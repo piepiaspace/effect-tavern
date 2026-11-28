@@ -1,7 +1,7 @@
 // Tests for src/derived.ts: the facts code folds along a path, over hand-written Turns on the self-check card. No model,
 // no session: the gate's counters and floors, the readable list, and the fold boundary asserted directly.
 import assert from "node:assert/strict"
-import { makeCard, type Beat, type Card } from "../src/card.ts"
+import { activeLore, makeCard, type Beat, type Card } from "../src/card.ts"
 import type { State as Paths } from "../src/cond.ts"
 import { gateOf, makeDerived } from "../src/derived.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
@@ -15,7 +15,7 @@ type Turn = TurnOf<Beat>
 const derivedOf = (card: Card, policy = { budget: 0, keep: 2, block: 2 }) =>
   makeDerived({
     rpg: makeCard(card.rules),
-    L: () => makeLore<Paths, readonly string[]>(card.lore.map((e) => ({ ...e, ...gateOf(e.id, e.offer) }))),
+    L: () => makeLore<Paths, readonly string[]>(activeLore(card).map((e) => ({ ...e, ...gateOf(e.id, e.offer) }))),
     lore: card.lore,
     products: () => resolve(card, {}).products,
     policy: () => policy,
@@ -92,7 +92,7 @@ const none = { events: [], before: [] }
     D.at(b)
       .resources()
       .find((r) => r.resourceId === "card:li")!
-      .text.includes(full.lore[0].layers[1]),
+      .text.includes(full.lore.find((e) => e.id === "li")!.layers![1]),
   )
 }
 
@@ -295,7 +295,7 @@ console.log("derived ok")
     view()
       .resident()
       .map((d) => d.resourceId),
-    ["2", "3"],
+    [],
   )
   assert.equal(view().ledger()[0]?.text, " → -; read -; fired -\n3 → -; read -; fired -")
 }

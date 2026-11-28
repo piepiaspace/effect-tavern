@@ -30,24 +30,24 @@ try {
       initial: { e1: { name: 17 } },
     },
   ]) {
-    const card = { ...decodeCard(Bun.YAML.parse(scaffold("invalid", "chat"))), products: [product] }
+    const card = { ...decodeCard(Bun.YAML.parse(scaffold("invalid", "rp"))), products: [product] }
     assert.ok(checkCard(Bun.YAML.stringify(card)).diagnostics.some((d) => d.level === "error"))
   }
-  assert.equal((await run("init", "chat", "--template", "chat")).exitCode, 0)
+  assert.equal((await run("init", "chat", "--template", "rp")).exitCode, 0)
   const original = readFileSync(join(dir, "chat.yaml"), "utf8")
   assert.equal((await run("init", "chat")).exitCode, 1)
   assert.equal(readFileSync(join(dir, "chat.yaml"), "utf8"), original)
   assert.equal((await run("test", "chat.yaml")).exitCode, 0)
   // Top-level Card.id rule shared by card init (scaffold) and card check (validateCard).
   for (const id of ["a.b", "竹林", "竹林-2.0_b"]) {
-    assert.deepEqual(checkCard(scaffold(id, "chat")).diagnostics, [], id)
-    assert.equal((await run("init", id, "--template", "chat")).exitCode, 0, id)
+    assert.deepEqual(checkCard(scaffold(id, "rp")).diagnostics, [], id)
+    assert.equal((await run("init", id, "--template", "rp")).exitCode, 0, id)
     assert.ok(existsSync(join(dir, `${id}.yaml`)), id)
     assert.equal((await run("check", `${id}.yaml`)).exitCode, 0, id)
   }
   const chatCard = decodeCard(Bun.YAML.parse(original))
   for (const id of ["a:b", ".", "..", ""]) {
-    assert.throws(() => scaffold(id, "chat"), /card id/i, JSON.stringify(id))
+    assert.throws(() => scaffold(id, "rp"), /card id/i, JSON.stringify(id))
     const init = await run("init", id)
     assert.equal(init.exitCode, 1, JSON.stringify(id))
     assert.match(init.stderr, /card id/i, JSON.stringify(id))
@@ -93,7 +93,7 @@ try {
   for (const source of [
     "foo: [",
     "id: only",
-    scaffold("bad", "chat").replace("fields: []", "fields: [{path: x, type: int, initial: wrong}]"),
+    scaffold("bad", "rp").replace("fields: []", "fields: [{path: x, type: int, initial: wrong}]"),
   ]) {
     writeFileSync(join(dir, "bad.yml"), source)
     const result = await run("check", "bad.yml", "--json")
@@ -105,7 +105,7 @@ try {
   }
   assert.equal(JSON.parse((await run("check", "missing.yml", "--json")).stdout).diagnostics[0].rule, "io")
   const card: Card = {
-    ...decodeCard(Bun.YAML.parse(scaffold("contract", "chat"))),
+    ...decodeCard(Bun.YAML.parse(scaffold("contract", "rp"))),
     director: true,
     rules: {
       fields: [{ path: "hp", type: "int", initial: 1, min: 0, max: 2 }],
@@ -202,17 +202,11 @@ try {
   }
   const preview = view(collision, rows, { pin: "pack:p/secret" })
   // narrate reads both bodies, no ids; lookup, which reads by id, keeps them apart
-  assert.ok(
-    preview.doc.some(
-      (m) =>
-        typeof m.content === "string" &&
-        m.content.includes(
-          '<recalled_context>\n<entry>\nCARD BODY\n</entry>\n\n<entry title="secret">\nPACK BODY\n</entry>\n</recalled_context>',
-        ),
-    ),
-  )
+  const blocks = preview.doc.flatMap((m) => (typeof m.content === "string" ? [m.content] : []))
+  assert.ok(blocks.some((m) => m.includes("<standing_context>") && m.includes("CARD BODY")))
+  assert.ok(blocks.some((m) => m.includes("<recalled_context>") && m.includes("PACK BODY") && !m.includes("CARD BODY")))
   const document = JSON.stringify(view(collision, rows, { pin: "pack:p/secret", stage: "lookup" }).doc)
-  assert.match(document, /\[card:p\/secret revision=.*CARD BODY/)
+  assert.match(document, /<standing_context>.*CARD BODY/)
   assert.match(document, /\[pack:p\/secret revision=.*PACK BODY/)
   assert.throws(() => view(collision, rows, { pin: "card:p/secret" }), /not available/)
   const locked = {
@@ -226,10 +220,6 @@ try {
   const when = { path: "hp", is: 2 }
   const gated: Card = {
     ...card,
-    frame: [
-      { id: "style", text: "Frame", when },
-      { id: "tail", text: "Tail", at: "tail", when },
-    ],
     fiction: [
       { id: "conditional", text: "Fiction", when },
       { id: "plain", text: "Plain" },
@@ -243,8 +233,6 @@ try {
   }
   const gates = view(gated, starter).sections.find((s) => s.name === "gates")!.text
   for (const path of [
-    "frame.style.when",
-    "tail.tail.when",
     "fiction.conditional.when",
     "actions.act.when",
     "readouts.q.when",
@@ -266,7 +254,7 @@ try {
 // Workshop boundaries: no generated prose, existing rubric preserved, sort copies bytes.
 const { applyCompile, applySort, CompileOutput, SortOutput, ReviewOutput } = await import("../src/workshop.ts")
 const { Schema } = await import("effect")
-const base = decodeCard(Bun.YAML.parse(scaffold("workshop", "chat")))
+const base = decodeCard(Bun.YAML.parse(scaffold("workshop", "rp")))
 const wiring = {
   fields: [{ path: "bond", type: "int" as const, initial: 0, min: 0, max: 10 }],
   actions: [{ id: "close", do: [{ path: "bond", add: 1 }] }],
@@ -316,10 +304,10 @@ const sorted = applySort(base, source, [
   { paragraphs: [1], to: "lore.letter.layers[0]" },
 ])
 assert.equal(sorted.fiction.at(-1)!.text, source[0] + "\n\n" + source[2])
-assert.equal(sorted.lore[0].layers[0], source[1])
-assert.deepEqual(sorted.lore[0].unlock, { all: [] })
-assert.deepEqual(sorted.lore[0].offer, { any: [] })
-assert.deepEqual(base, decodeCard(Bun.YAML.parse(scaffold("workshop", "chat"))))
+assert.equal(sorted.lore[0].layers![0], source[1])
+assert.equal(sorted.lore[0].unlock, undefined)
+assert.equal(sorted.lore[0].offer, undefined)
+assert.deepEqual(base, decodeCard(Bun.YAML.parse(scaffold("workshop", "rp"))))
 for (const placements of [
   [{ paragraphs: [3], to: "fiction.new" }],
   [{ paragraphs: [0, 0], to: "fiction.new" }],
@@ -329,13 +317,10 @@ for (const placements of [
   [{ paragraphs: [0], to: "frame.persona" }],
 ])
   assert.throws(() => applySort(base, source, placements))
-assert.equal(
-  applySort({ ...base, frame: [{ id: "voice" }] }, source, [{ paragraphs: [0], to: "frame.voice" }]).frame[0].text,
-  source[0],
-)
+assert.equal(applySort(base, source, [{ paragraphs: [0], to: "lore.voice.text" }]).lore[0].text, source[0])
 const emptyEverywhere = {
   ...candidate,
-  frame: [{ id: "voice", text: " " }],
+  persona: " ",
   fiction: [{ id: "new", text: "" }],
   greetings: [{ text: "" }],
   guard: [""],
@@ -369,7 +354,7 @@ assert.deepEqual(linked.greetings[0].do, [{ event: "letter:open" }])
 assert.equal(linked.greetings[0].text, base.greetings[0].text)
 assert.equal(linked.fiction.at(-1)!.text, "")
 assert.equal(linked.greetings[1].text, "")
-assert.equal(linked.lore[1].layers[0], "")
+assert.equal(linked.lore[1].layers![0], "")
 assert.equal(linked.products![0].text, "")
 assert.deepEqual(linked.rules.actions[0].roll, { judge: "" })
 assert.throws(() =>
@@ -593,7 +578,6 @@ assert.ok(paths.has(catalogError.path))
 {
   const worldCard = decodeCard({
     id: "world",
-    frame: [],
     fiction: [{ id: "s", text: "门外。" }],
     greetings: [{ text: "开场。" }],
     rules: { fields: [], actions: [] },
@@ -672,7 +656,6 @@ assert.ok(paths.has(catalogError.path))
   // a catalog column has no `options` until the run resolves it: a script is held to the catalog's declared items
   const catalogCard = decodeCard({
     id: "faces",
-    frame: [],
     fiction: [{ id: "s", text: "门外。" }],
     greetings: [{ text: "开场。" }],
     rules: { fields: [], actions: [] },
@@ -722,7 +705,6 @@ assert.ok(paths.has(catalogError.path))
   const rainy = { path: "天气", is: "雨" }
   const droppedCard = decodeCard({
     id: "drops",
-    frame: [],
     fiction: [{ id: "s", text: "门外。" }],
     greetings: [{ text: "开场。" }],
     rules: { fields: [{ path: "天气", type: "enum", options: ["晴", "雨"], initial: "晴" }], actions: [] },

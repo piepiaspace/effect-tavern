@@ -33,7 +33,6 @@ import {
   NARRATIVE_TOOL_DESCRIPTION,
 } from "@effect-tavern/provider/src/deliver.ts"
 import {
-  SLOTS,
   hatToolName,
   hatWraps,
   type Hat,
@@ -41,6 +40,7 @@ import {
   type HatNarrateSlot,
   type Msg,
   type Slotted,
+  type Writing,
 } from "./fragment.ts"
 import type { DeliverySnapshot, Source, Unit } from "./context.ts"
 import type { Input } from "./journal.ts"
@@ -116,6 +116,7 @@ export interface Wire {
 export type HatSource = SourceRef & { rawReasoning?: string }
 /** What every stage shares: the evaluated frame and this turn's input. */
 export interface Common {
+  pov?: Writing["pov"]
   frame: readonly Slotted[]
   effectivePovLine?: string | undefined
   input: Input
@@ -224,37 +225,21 @@ const block = (
   })
   w.raw(`\n</${name}>`)
 }
-/** The slots that get a tag inside `<world>`; every other world line follows them untagged. */
-const TAGGED = [
-  ["persona", { attrs: 'role="player_character"', note: NOTE.persona }],
-  ["setting", {}],
-] as const
-/** `<world>` into a writer: `<persona>`, `<setting>`, then the other slots' lines in their order, blank-line separated. */
-const writeWorld = (w: Writer, ms: readonly Slotted[], piece: (m: Slotted) => Piece) => {
-  w.raw(`<world>\n${NOTE.world}\n`)
-  let first = true
-  const sep = () => {
-    if (!first) w.raw("\n\n")
-    first = false
-  }
-  for (const [id, o] of TAGGED) {
-    const items = ms.filter((m) => m.id === id)
-    if (!items.length) continue
-    sep()
-    block(w, id, items.map(piece), o)
-  }
-  for (const m of ms.filter((m) => !TAGGED.some(([id]) => id === m.id))) {
-    sep()
-    const p = piece(m)
-    w.push(p.text, p.kind, p.source)
-  }
-  w.raw("\n</world>")
-}
 /** Minimal background shared by the Decision check and its offline probes. */
 export const worldBlock = (world: readonly Slotted[]) => {
   if (!world.length) return ""
   const w = writer()
-  writeWorld(w, world, (m) => ({ text: m.text, kind: "fragment", source: { kind: "card" } }))
+  block(
+    w,
+    "world",
+    world.map((m) => ({
+      text: m.text,
+      kind: "fragment",
+      source: { kind: "card" },
+      ...(m.persona && { element: "persona" as const }),
+    })),
+    { note: NOTE.world },
+  )
   return w.text()
 }
 const attribute = (s: string) =>
@@ -270,7 +255,7 @@ const lookupEntry = (s: Extract<Ask, { stage: "lookup" }>["context"][number]) =>
       ? [`Sections (read_context): ${s.sections.map((x) => `${x.resourceId} ${x.title}`).join(" | ")}`]
       : []),
   ].join("\n")
-const itemTitle = (m: Slotted) => m.label?.trim() || (m.id && SLOTS.includes(m.id) ? m.id : undefined)
+const itemTitle = (m: Slotted) => m.label?.trim() || (m.persona || m.compiled ? m.id : undefined)
 const standingBlock = (items: readonly Slotted[], c: Common, note: string) => {
   const w = writer()
   block(
@@ -1141,7 +1126,9 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             "scene",
             a.history
               ? "Use the preceding story transcript as context for this interval."
-              : sceneBody(c.input, a.prose),
+              : c.pov === "none"
+                ? a.prose
+                : sceneBody(c.input, a.prose),
             [...a.asks, ...(a.tools ? [RECORD_TOOLS] : [])].join("\n"),
             a.questions ? `${RECORD_READOUT}\nQuestions: ${a.questions.join("\n")}` : "",
           ),

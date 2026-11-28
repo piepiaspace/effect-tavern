@@ -134,8 +134,9 @@ const padTo = (s: string, len: number) => `${"é›¨".repeat(len - s.length - 1)}ã€
 // `<text>:<start>-<end> <hits> # <hints>`. `GOLDEN_WRITE=1 bun test/polish.ts` writes the file anew.
 {
   const prose = (card: Card) => [
-    ...[...card.frame, ...card.fiction].flatMap((f) => (f.text ? [f.text] : [])),
-    ...card.lore.flatMap((e) => [...e.layers, ...(e.sections ?? []).map((x) => x.text)]),
+    ...(card.persona ? [card.persona] : []),
+    ...card.fiction.flatMap((f) => (f.text ? [f.text] : [])),
+    ...card.lore.flatMap((e) => [...(e.layers ?? [e.text!]), ...(e.sections ?? []).map((x) => x.text)]),
     ...[...card.greetings, ...(card.passages ?? [])].flatMap((g) => [g.text ?? "", g.note ?? ""]).filter(Boolean),
   ]
   const fieldsOf = (card: Card) => fieldLexicon(card.rules.fields) // the very lexicon `field-in-prose` scans with

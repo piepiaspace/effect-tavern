@@ -27,9 +27,9 @@ import {
 import { readStage } from "../support/script.ts"
 
 const frame: Slotted[] = [
-  { id: "language", role: "system", text: "Write in Chinese." },
-  { id: "persona", role: "system", text: "你是新来到小镇的牧师。" },
-  { id: "setting", role: "system", text: "边境小镇。" },
+  { label: "language", id: "language", role: "system", text: "Write in Chinese." },
+  { label: "persona", id: "persona", persona: true, role: "system", text: "你是新来到小镇的牧师。" },
+  { label: "setting", id: "setting", role: "system", text: "边境小镇。" },
   { id: "pov", compiled: true, role: "system", text: "用第二人称写玩家。" },
 ]
 const fiction: Msg[] = [{ role: "system", text: "A: swordsman" }]
@@ -47,12 +47,11 @@ const open = [
   { id: "echo", text: "E2, with a comma" },
 ]
 // Background used by the independent Decision checker.
-const world = frame.slice(0, 3)
+const world = [frame[1], frame[2]]
 const worldBlock = [
   `<world>\n${NOTE.world}`,
   `<persona role="player_character">\n${NOTE.persona}\n你是新来到小镇的牧师。\n</persona>\n`,
-  "<setting>\n边境小镇。\n</setting>\n",
-  "Write in Chinese.\n</world>",
+  "边境小镇。\n</world>",
 ].join("\n")
 assert.equal(renderWorld(world), worldBlock)
 assert.equal(renderWorld([]), "")
@@ -183,7 +182,7 @@ assert.equal(
 // The writing switches can appear on their own.
 const unworlded = request({ ...c({ text: "x" }), frame: [frame[3]] }, asks.narrate)
 assert.deepEqual(unworlded.slice(0, 2).map(text), narrateHead.slice(1))
-const unwritten = request({ ...c({ text: "x" }), frame: world }, asks.narrate)
+const unwritten = request({ ...c({ text: "x" }), frame: frame.filter((m) => !m.compiled) }, asks.narrate)
 assert.deepEqual(unwritten.slice(0, 3).map(text), [narrateHead[0], narrateHead[2], "hello"])
 // Fiction keeps its authored runs. System runs form the prefix before the raw role messages.
 const mixed = request(c({ text: "x" }), {

@@ -104,7 +104,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     }
     const candidateCard = {
       ...beforeWhole.card,
-      frame: [...beforeWhole.card.frame, { id: "style", text: "UNSAVED-FRAME-MARKER" }],
+      lore: [...beforeWhole.card.lore, { activation: "always", id: "style", text: "UNSAVED-FRAME-MARKER" }],
       fiction: [...beforeWhole.card.fiction, { id: "unsaved-fic", label: "Unsaved", text: "UNSAVED-FICTION-MARKER" }],
     }
     const candRes = await postPreview({ cardId: lifeOfPi.id, candidateCard })
@@ -179,7 +179,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     lib.packs.put({
       id: "tone-pack",
       name: "文风包",
-      fragments: [{ id: "pack-note", text: "PACK-FRAGMENT-TEXT" }],
+      entries: [{ activation: "always", id: "pack-note", text: "PACK-FRAGMENT-TEXT" }],
     })
     lib.locals.write({
       id: "local",

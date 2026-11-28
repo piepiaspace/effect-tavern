@@ -121,6 +121,36 @@ const dc: Card = {
   ],
   passages: [{ ...card.passages![0], digest: ["memory"] }],
 }
+// A free narrator remembers the author's plan. Both settlement paths see only the scenes it wrote.
+{
+  const plan = "下一幕让县令辞官，这幕先写送信"
+  const prose = "信使把信递给了门房。"
+  const scenes = { narrate: [] as string[], record: [] as string[], digest: [] as string[] }
+  const s = makeSession({
+    card: { ...dc, pov: "third", passages: [{ ...dc.passages![0], when: { path: "fields.clock", is: 2 } }] },
+    rows: () => ({ local: { id: "local", name: "Local", card: dc.id, switches: { pov: "none" } } }),
+    model: () =>
+      fake((o) => {
+        const doc = readStage(o)
+        if (doc.phase === "narrate") {
+          scenes.narrate.push(JSON.stringify(o.prompt))
+          return { text: prose }
+        }
+        if (doc.phase === "record")
+          scenes[doc.asked.includes("memory") ? "digest" : "record"].push(JSON.stringify(o.prompt))
+        return defaultAnswer(doc, { memory: prose })
+      }),
+  })
+  const first = await Effect.runPromise(outcome(s.act(null, { text: plan })))
+  const second = await Effect.runPromise(outcome(s.act(first.id, { text: "继续送信" })))
+  assert.equal(second.passage, true)
+  assert.ok(scenes.narrate[1].includes(plan))
+  assert.deepEqual([scenes.record.length, scenes.digest.length], [2, 1])
+  for (const request of [...scenes.record, ...scenes.digest]) {
+    assert.ok(request.includes(prose))
+    assert.ok(!request.includes("辞官") && !request.includes("Player's line:"))
+  }
+}
 const R = makeSession({
   card: dc,
   rows: () => ({}),
@@ -172,7 +202,7 @@ const lp = path.map((t, i) =>
     ? {
         ...t,
         deliveries: (["window", "permanent"] as const).map((residency) => ({
-          resourceId: residency,
+          resourceId: "card:secret",
           revision: "1",
           title: residency,
           text: residency,
@@ -187,7 +217,7 @@ assert.deepEqual(
     .at(lp)
     .resident()
     .map((d) => d.resourceId),
-  ["permanent"],
+  ["card:secret"],
 )
 assert.equal((ld.at(lp).context().lore as Record<string, { floor: number }>).secret.floor, 1)
 const longer = [

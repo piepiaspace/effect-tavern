@@ -1,6 +1,6 @@
 // Model outputs contain wiring only; pure application consumes decoded values.
 import { Schema } from "effect"
-import { type Card, Field } from "./card.ts"
+import { type Card, Field, loreLayers } from "./card.ts"
 import { type Cond } from "./cond.ts"
 import { identifier } from "./lint.ts"
 import { Product, Col, type RecordShape } from "./product.ts"
@@ -12,9 +12,8 @@ export const mechanical = (card: Card) => {
   return {
     id: card.id,
     heading: card.heading,
-    input: card.input,
+    pov: card.pov,
     director: card.director,
-    frame: card.frame.map(fragment),
     fiction: card.fiction.map(fragment),
     greetings: card.greetings.map((g) => ({ do: g.do })),
     ...(card.passages && { passages: card.passages.map(({ text: _text, note: _note, ...p }) => p) }),
@@ -34,9 +33,9 @@ export const mechanical = (card: Card) => {
         options: options.map(({ text: _t, ...wiring }) => wiring),
       })),
     },
-    lore: card.lore.map(({ layers, sections, ...wiring }) => ({
+    lore: card.lore.map(({ text: _text, layers, title: _title, summary: _summary, sections, ...wiring }) => ({
       ...wiring,
-      layers: layers.map(() => ""),
+      ...(layers ? { layers: layers.map(() => "") } : { text: "" }),
       sections: sections?.map(({ id }) => ({ id })),
     })),
     products: card.products?.map(({ text: _t, label: _l, initial: _i, ...wiring }) => wiring),
@@ -156,7 +155,9 @@ export const CompileOutput = Schema.Struct({
   bindings: Schema.Array(Binding),
   // Explicitly requested unwritten slots. No prose can travel through these declarations.
   slots: optional(
-    Schema.Array(Schema.String.check(Schema.isPattern(/^(?:fiction\..+|lore\..+\.layers\[\d+\]|greetings\[\d+\])$/))),
+    Schema.Array(
+      Schema.String.check(Schema.isPattern(/^(?:fiction\..+|lore\..+\.(?:layers\[\d+\]|text)|greetings\[\d+\])$/)),
+    ),
   ),
   products: optional(
     Schema.Array(
@@ -179,7 +180,7 @@ export const CompileOutput = Schema.Struct({
 export const SortOutput = Schema.Array(
   Schema.Struct({
     paragraphs: Schema.Array(Schema.Int),
-    to: Schema.String.check(Schema.isPattern(/^(?:(?:frame|fiction)\..+|greetings\[\d+\]|lore\..+\.layers\[\d+\])$/)),
+    to: Schema.String.check(Schema.isPattern(/^(?:fiction\..+|greetings\[\d+\]|lore\..+\.(?:layers\[\d+\]|text))$/)),
   }),
 )
 export const ReviewOutput = Schema.Array(
@@ -195,30 +196,27 @@ export type CompileOutput = typeof CompileOutput.Type
 export type SortOutput = typeof SortOutput.Type
 // Only the four destination families below can receive text. Existing entries are never replaced.
 const place = (card: Card, to: string, text: string): Card => {
-  const f = /^(fiction|frame)\.(.+)$/.exec(to)
+  const f = /^fiction\.(.+)$/.exec(to)
   if (f) {
-    const kind = f[1] as "fiction" | "frame",
-      id = f[2]
-    if (!identifier.test(id)) throw new Error(`invalid identifier ${id}`)
-    const old = card[kind].find((x) => x.id === id)
-    if (kind === "frame" && !old) throw new Error(`undeclared frame slot ${to}`)
-    if (old && (kind !== "frame" || (old.text !== undefined && old.text !== ""))) throw new Error(`occupied slot ${to}`)
-    return {
-      ...card,
-      [kind]: old ? card[kind].map((x) => (x === old ? { ...x, text } : x)) : [...card[kind], { id, text }],
-    }
+    const id = f[1]
+    if (!identifier.test(id)) throw new Error("invalid identifier " + id)
+    if (card.fiction.some((x) => x.id === id)) throw new Error("occupied slot " + to)
+    return { ...card, fiction: [...card.fiction, { id, text }] }
   }
   const g = /^greetings\[(\d+)\]$/.exec(to)
   if (g && Number(g[1]) === card.greetings.length) return { ...card, greetings: [...card.greetings, { text }] }
+  const single = /^lore\.(.+)\.text$/.exec(to)
+  if (single && identifier.test(single[1]) && !card.lore.some((e) => e.id === single[1]))
+    return { ...card, lore: [...card.lore, { id: single[1], text }] }
   const l = /^lore\.(.+)\.layers\[(\d+)\]$/.exec(to)
   if (l) {
     const id = l[1],
       index = Number(l[2])
     if (!identifier.test(id)) throw new Error(`invalid identifier ${id}`)
     const old = card.lore.find((e) => e.id === id)
-    if (index !== (old?.layers.length ?? 0)) throw new Error(`layers must append: ${to}`)
-    const entry = old ?? { id, layers: [], unlock: { all: [] }, offer: { any: [] } }
-    const next = { ...entry, layers: [...entry.layers, text] }
+    if (index !== (old ? loreLayers(old).length : 0)) throw new Error(`layers must append: ${to}`)
+    const { text: _single, ...entry } = old ?? { id }
+    const next = { ...entry, layers: [...(old ? loreLayers(old) : []), text] }
     return { ...card, lore: old ? card.lore.map((e) => (e === old ? next : e)) : [...card.lore, next] }
   }
   throw new Error(`invalid destination ${to}`)
@@ -329,13 +327,13 @@ export const applyCompile = (card: Card, output: CompileOutput): Card => {
           found = true
           return { ...e, unlock: b.when }
         }
-        const i = e.layers.findIndex((_, i) => b.to === `lore.${e.id}.unlock[${i}]`)
+        const i = loreLayers(e).findIndex((_, i) => b.to === `lore.${e.id}.unlock[${i}]`)
         if (i < 0) return e
         found = true
         const unlock = Array.isArray(e.unlock)
           ? [...e.unlock]
-          : e.layers.map((_, i): Cond => (i === 0 ? (e.unlock as Cond) : { any: [] }))
-        while (unlock.length < e.layers.length) unlock.push({ any: [] })
+          : loreLayers(e).map((_, i): Cond => (i === 0 ? ((e.unlock as Cond | undefined) ?? { all: [] }) : { any: [] }))
+        while (unlock.length < loreLayers(e).length) unlock.push({ any: [] })
         unlock[i] = b.when
         return { ...e, unlock }
       }),

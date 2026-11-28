@@ -1,3 +1,4 @@
+import { activeLore, loreLayers } from "./card.ts"
 // A session: one card, the player's rows (layer.ts), one connection, one log tree. Its interface is the crossing protocol the
 // client speaks: player actions in (each returns the stream of events it causes, ending with the node), node
 // projections out. The in-process callers (test/loop.ts, test/live.ts) and the wire adapter cross the same seam.
@@ -42,7 +43,6 @@ import {
   fedResources,
   contextLookup,
   turnDeliveries,
-  inStandingHead,
   freeze,
   latest,
   loreResource,
@@ -85,7 +85,6 @@ import {
   resolveWithTrace,
   shown,
   checkBackground,
-  packHead,
   type Resolved,
   type ResolvedTrace,
   type Rows,
@@ -321,16 +320,24 @@ const emitting = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>): Even
 /** What a card is, read off its structure (design/new-story-and-tags.md §5.1): the harness's closed vocabulary (the
  *  player's own filing words are `Local.tags`, #133). `mode` is the default channel; each flag is whether the card has that mechanism (a
  *  visible field, an action, a readout, a lore entry, more than one opening); `tokens` is what the card's own text
- *  costs each turn, estimated (tokens.ts): every frame and fiction fragment, as if all held. The keys are
+ *  costs each turn, estimated (tokens.ts): the persona, fixed entries and fiction, as if all held. The keys are
  *  identifiers; a client draws them in its own words. Feeds both GET /cards rows and `cardView`. */
 export const facets = (card: Card) => ({
-  mode: card.input ?? "act",
+  ...(card.pov && { pov: card.pov }),
   fields: card.rules.fields.some((f) => !f.hidden),
   actions: card.rules.actions.length > 0,
   readouts: !!card.rules.readouts?.length,
   lore: card.lore.length > 0,
   openings: card.greetings.length > 1,
-  tokens: tokens([...card.frame, ...card.fiction].map((f) => f.text ?? "").join("\n")),
+  tokens: tokens(
+    [
+      card.persona ?? "",
+      ...card.fiction.map((f) => f.text ?? ""),
+      ...activeLore(card)
+        .filter((e) => e.position)
+        .flatMap((e) => e.layers),
+    ].join("\n"),
+  ),
 })
 export type Facets = ReturnType<typeof facets>
 
@@ -342,9 +349,6 @@ export const cardView = (card: Card, rows: Rows = {}) => {
   const f = facets(card) // once: the shelf row's facets and the head size are the same reading
   const catalogs = catalogsOf(card, rows)
   return {
-    // its name and one line, the turn-heading reference, and its size as numbers. `input` is the card's default channel,
-    // the one client-facing coordinate of participant vs author mode: on `act` the box is the player's line and a note or
-    // a thought is this turn's deviation; on `note` every input is direction.
     meta: {
       id: card.id,
       title: card.title ?? card.id,
@@ -353,10 +357,10 @@ export const cardView = (card: Card, rows: Rows = {}) => {
       version: card.version,
       source: card.source,
       heading: card.heading,
-      input: f.mode,
+      ...(f.pov && { pov: f.pov }),
       director: !!card.director,
       guard: card.guard.length,
-      lore: { entries: card.lore.length, layers: card.lore.reduce((n, e) => n + e.layers.length, 0) }, // the card's size; what is readable now is on the node
+      lore: { entries: card.lore.length, layers: card.lore.reduce((n, e) => n + loreLayers(e).length, 0) }, // the card's size; what is readable now is on the node
       tokens: { head: f.tokens }, // what the card's own text costs each turn, estimated (`facets`)
       facets: f, // what the card is: the shelf's `#facet` filter, the same function GET /cards rows read
     }, // leaves as JSON, which drops undefined
@@ -399,7 +403,7 @@ export const makeSession = ({
   policy?: Policy | (() => Policy)
 }) => {
   const rpg = makeCard(card.rules)
-  const cardLore = card.lore.map((e) => ({ ...e, source: "card" as const, ...gateOf(e.id, e.offer) }))
+  const cardLore = activeLore(card).map((e) => ({ ...e, source: "card" as const, ...gateOf(e.id, e.offer) }))
   /** Resolve one request's rows and card lore. Pack resources bypass the story disclosure
    *  engine, so a same-named Pack can never unlock card lore. Historical text lives on turns. */
   let now:
@@ -450,7 +454,7 @@ export const makeSession = ({
     catalogs: catalogs(),
     rpg,
     L,
-    lore: card.lore,
+    lore: activeLore(card),
     packs: () => layer().entries,
     heading: card.heading,
     products,
@@ -468,12 +472,13 @@ export const makeSession = ({
   /** A stage's document: the frame at this state, the input, then the stage's own ask. */
   const ask = (state: Paths, input: Input, a: Ask) => {
     const M = modelFor(a.stage)
-    const { frame, tail, entries, switches, names: N } = layer()
+    const { frame, tail, standing, switches, names: N } = layer()
     const worn = M.hat === undefined ? undefined : hat?.(M.hat)
     const prepHat = worn ? prepareHat(worn, N) : undefined
     return request(
       {
-        frame: [...headOf(frame, { state }), ...packHead(entries)],
+        pov: switches.value.pov,
+        frame: [...headOf(frame, { state }), ...standing],
         effectivePovLine: switches.effectivePovLine && expandState(switches.effectivePovLine, state),
         tail: headOf(tail, { state }),
         input,
@@ -628,7 +633,16 @@ export const makeSession = ({
       ...(settlement && { tools: true }),
       questions: qs?.lines,
       prose: interval ? "" : proseOf(scene.reply),
-      ...(interval && { history: derived.at(path).history() }),
+      ...(interval && {
+        history:
+          layer().switches.value.pov === "none"
+            ? derived
+                .at(path)
+                .history()
+                .filter((m) => m.role === "assistant")
+                .map(({ role, text }) => ({ role, text }))
+            : derived.at(path).history(),
+      }),
     })
   }
 
@@ -826,7 +840,7 @@ export const makeSession = ({
       const looked: Disclosure[] = reused ? [...base!.read] : initial.flatMap((r) => r.disclosures)
       // An edit keeps its original context, but newly selected player tools still need a frozen delivery.
       if (reused) {
-        const added = selected.filter((r) => !inStandingHead(r) && !base!.input.invoke?.includes(r.resourceId))
+        const added = selected.filter((r) => !r.position && !base!.input.invoke?.includes(r.resourceId))
         deliveries.push(
           ...added
             .filter((r) => !deliveries.some((s) => s.resourceId === r.resourceId && s.revision === r.revision))
@@ -1100,7 +1114,7 @@ export const makeSession = ({
         // stands whole; the prose is written by now, so the fast pass never fails the turn. Its call is on the trace.
         const fast = (text: string) => {
           const { state, questions } = checkQuestions({
-            world: worldBlock(headOf(checkBackground(card, layer().frame), { state: pre })),
+            world: worldBlock(checkBackground(layer(), pre)),
             draft: text,
             rules: guard,
             open,

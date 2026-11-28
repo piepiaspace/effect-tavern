@@ -168,7 +168,7 @@ const ok = async (...args: string[]) => {
   return result.out
 }
 const file = join(dir, "cli.yaml")
-writeFileSync(file, scaffold("cli", "chat"))
+writeFileSync(file, scaffold("cli", "rp"))
 let server: ReturnType<typeof Bun.spawn> | undefined
 /** The address a starting server's banner names on stderr (its 地址 row). */
 const announced = async (child: ReturnType<typeof Bun.spawn>) => {
@@ -196,7 +196,7 @@ try {
   const { id: story } = JSON.parse(await here("story", "new", "cli", "--json"))
   assert.equal(JSON.parse(await here("story", "list", "--json"))[0].id, story)
   const numericFile = join(dir, "numeric.yaml")
-  writeFileSync(numericFile, scaffold(String(story), "chat"))
+  writeFileSync(numericFile, scaffold(String(story), "rp"))
   await here("card", "install", numericFile)
   const numericEvents = (await ok("play", String(story), "--card", "--user", "阿青", "--input", "/greet", "--jsonl"))
     .trim()
@@ -244,7 +244,7 @@ try {
   assert.equal(found.err, `经由正在运行的酒馆 ${address.url}\n`)
   assert.equal(JSON.parse(found.out)[0].id, story)
   const second = join(dir, "second.yaml")
-  writeFileSync(second, scaffold("second", "chat"))
+  writeFileSync(second, scaffold("second", "rp"))
   await ok("card", "install", second)
   assert.ok(((await (await fetch(`${url}/cards`)).json()) as { id: string }[]).some((c) => c.id === "second"))
   const foundInProcess = await run(["card", "list", "--json"], { DATA: dir })

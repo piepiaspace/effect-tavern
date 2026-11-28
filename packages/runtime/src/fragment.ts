@@ -1,28 +1,20 @@
-// §8 / §18: Fragment = text + position + condition. The head zone = player layer → card frame → fiction.
-// Frame ids are slots; how a player's slot meets the card's same slot is the player's per-fragment setting.
 import { isToolName, NARRATIVE_TOOL, toolNameProblem } from "@effect-tavern/provider/src/deliver.ts"
 import { Schema } from "effect"
 import { Cond, holds, expandState, type State } from "./cond.ts"
 import type { SourceRef } from "./trace.ts"
 
 export const Fragment = Schema.Struct({
-  id: Schema.String, // in the frame, the id is the slot
-  text: Schema.optionalKey(Schema.String), // absent = a slot the player may fill
+  id: Schema.String,
+  text: Schema.optionalKey(Schema.String),
   label: Schema.optionalKey(Schema.String), // a fiction module's shown name (the id when absent): the card page lists modules by it, never by their text
   role: Schema.optionalKey(Schema.Literals(["system", "user", "assistant"])),
   enabled: Schema.optionalKey(Schema.Boolean),
   when: Schema.optionalKey(Cond),
-  mode: Schema.optionalKey(Schema.Literals(["override", "yield", "both", "mute"])), // a player row's: vs the lower ranks' same slot (layer.ts)
-  // GLOSSARY Head / Tail: no depth, only head or tail. head (absent) = the frame slot; tail = the end of the narrate request,
+  // GLOSSARY Head / Tail: no depth, only head or tail. head (absent) = the shared prefix; tail = the end of the narrate request,
   // after this turn's directives and before the hat's tail (request.ts); no other stage reads a tail fragment
   at: Schema.optionalKey(Schema.Literals(["head", "tail"])),
 })
 export type Fragment = typeof Fragment.Type
-/** The frame's slots (GLOSSARY Slot): the ids a player's layer meets a card's frame on. `persona`, `pov` and `verbosity`
- *  the harness itself fills or compiles; the rest are the names cards and players write. The list is open at the
- *  mechanism (layer.ts merges by id, whatever the id), closed here for lint: a frame fragment under another id is most
- *  often a person or a world put where every stage reads it (lint `unknown-frame-slot`). */
-export const SLOTS: readonly string[] = ["persona", "pov", "voice", "style", "setting", "language", "verbosity"]
 export const decodeFragments = Schema.decodeUnknownSync(Schema.Array(Fragment))
 
 /** What the model wrote, as parts: the prose, and reasoning carrying whatever the provider needs to take it back. */
@@ -206,7 +198,7 @@ export const uniqueHatName = (
   for (let n = 2; ; n++) if (!taken.has(`${root} ${n}`) && !taken.has(`${root}${n}`)) return `${root} ${n}`
 }
 
-/** A head message with its fragment's id: in the frame the id is the slot, which request.ts tags (`persona`, `setting`). */
+/** A rendered prompt with its authored identity and trace metadata. Structured anchors carry their tags when written to the request. */
 export interface Slotted extends Msg {
   id?: string
   label?: string
@@ -237,10 +229,6 @@ export const evaluateHead = (
   const kept: Slotted[] = []
   const omitted: HeadOmitted[] = []
   for (const f of layers) {
-    if (f.mode === "mute") {
-      omitted.push({ fragment: f, reason: "muted" })
-      continue
-    }
     if (!(options[f.id] ?? f.enabled ?? true)) {
       omitted.push({ fragment: f, reason: "disabled" })
       continue

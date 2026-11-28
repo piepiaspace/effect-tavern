@@ -71,7 +71,7 @@ function here(r: Partial<Local> = {}): Local {
   const variant = async (name: string): Promise<Card> => {
     if (name !== "wuxia+") return loadCard(name)
     const c = await loadCard("wuxia")
-    return { ...c, director: true, input: "note", lexicon: [{ pattern: "不是*而是", hint: "八股" }] }
+    return { ...c, director: true, pov: "none", lexicon: [{ pattern: "不是*而是", hint: "八股" }] }
   }
   for (const name of [...cardNames, "wuxia+"]) {
     const card = await variant(name)
@@ -94,15 +94,15 @@ function here(r: Partial<Local> = {}): Local {
 // ───────── The author order: the later wins by id, for every kind ─────────
 const card: Card = {
   ...chat,
-  frame: [{ id: "style", text: "CARD" }],
+  lore: [{ activation: "always" as const, id: "style", text: "CARD" }],
   fiction: [],
   names: { user: "C", a: "C", b: "C", c: "C", d: "C" },
   lexicon: [{ pattern: "p", hint: "CARD" }],
 }
 const packA = row("A", {
-  fragments: [
-    { id: "style", text: "A" },
-    { id: "voice", text: "VOICE-A" },
+  entries: [
+    { activation: "always" as const, id: "style", text: "A" },
+    { activation: "always" as const, id: "voice", text: "VOICE-A" },
   ],
   names: { b: "A", c: "A", d: "A" },
   snippets: [{ name: "q", text: "A" }],
@@ -110,15 +110,15 @@ const packA = row("A", {
   lexicon: [{ pattern: "p", hint: "A" }],
 })
 const packB = row("B", {
-  fragments: [{ id: "style", text: "B" }],
+  entries: [{ activation: "always" as const, id: "style", text: "B" }],
   names: { c: "B", d: "B" },
   snippets: [{ name: "q", text: "B" }],
   format: [{ label: "k", text: "B" }],
 })
 const overlay = row("base", {
-  fragments: [
-    { id: "style", text: "OVER" },
-    { id: "own", text: "OWN" },
+  entries: [
+    { activation: "always" as const, id: "style", text: "OVER" },
+    { activation: "always" as const, id: "own", text: "OWN" },
   ],
   names: { a: "OVER", b: "OVER", c: "OVER", d: "OVER", e: "OVER" },
   snippets: [
@@ -130,36 +130,11 @@ const overlay = row("base", {
 })
 const packs = [packB, packA]
 {
-  const texts = (r: Rows) => resolve(card, r).frame.map((f) => [f.id, f.text, f.from])
-  // the card's alone
-  assert.deepEqual(texts({}), [["style", "CARD", "card"]])
-  // the default pack under the card, its fragment yielding by default; a pack not mounted is not there
-  assert.deepEqual(texts({ defaultPack: overlay, packs }), [
-    ["own", "OWN", "base"],
-    ["style", "CARD", "card"],
-  ])
-  // packs in mount order, whatever the library's order; a missing id skipped, a repeated one once
   const mounted = { defaultPack: overlay, packs, local: here({ mounts: ["A", "gone", "B", "A"] }) }
-  assert.deepEqual(texts(mounted), [
-    ["own", "OWN", "base"],
-    ["style", "B", "B"],
-    ["voice", "VOICE-A", "A"],
-  ])
   assert.deepEqual(
-    texts({ defaultPack: overlay, packs, local: here({ mounts: ["B", "A"] }) }).find((f) => f[0] === "style"),
-    ["style", "A", "A"],
+    resolve(card, mounted).standing.map((e) => e.text),
+    ["OVER", "OWN", "CARD", "A", "VOICE-A", "B"],
   )
-  // local over all of them
-  const top = {
-    defaultPack: overlay,
-    packs,
-    local: here({ mounts: ["A", "B"], fragments: [{ id: "style", text: "L" }] }),
-  }
-  assert.deepEqual(
-    texts(top).find((f) => f[0] === "style"),
-    ["style", "L", "local"],
-  )
-
   // the other kinds the same
   const R = resolve(card, {
     ...mounted,
@@ -248,126 +223,21 @@ const packs = [packB, packA]
     [{ pattern: "指节*白", enabled: false }],
   )
   assert.throws(() => decodeLayer({ id: "d", name: "D", lexicon: [{ pattern: "像", max: -1 }] }))
-  // the note channel takes the channel switch out of the menu; the thought mark is a snippet like any other
-  const note = new Set(
-    resolve(
-      { ...card, input: "note" },
-      {
-        defaultPack: row("base", {
-          snippets: [
-            { name: "t", text: "⦅", after: "⦆" },
-            { name: "c", text: "", note: true },
-            { name: "n", text: "N" },
-          ],
-        }),
-      },
-    ).snippets.map((s) => s.name),
-  )
-  assert.ok(note.has("n") && note.has("t") && !note.has("c"))
-
-  // one document zone order: the player's slots in first-written order, then what is left of the card's
-  const both = resolve(
-    {
-      ...card,
-      frame: [
-        { id: "style", text: "CARD" },
-        { id: "x", text: "X" },
-      ],
-    },
-    { defaultPack: row("base", { fragments: [{ id: "style", text: "B", mode: "both" }] }) },
-  )
-  assert.deepEqual(
-    both.frame.map((f) => f.text),
-    ["B", "CARD", "X"],
-  )
-  // at: tail goes to the tail; a text-less slot stands and says nothing
-  const tailed = resolve(chat, {
-    defaultPack: row("base", {
-      fragments: [{ id: "t", text: "T", at: "tail" }, { id: "s" }],
-    }),
-  })
-  assert.deepEqual([tailed.tail.map((f) => f.text), tailed.frame.some((f) => f.id === "s")], [["T"], true])
-  // a tail fragment is not a slot: named like the card's head slot it neither yields to it nor knocks it out
-  const slotted = { ...chat, frame: [...chat.frame, { id: "pov", text: "CARD-POV" }] }
-  const named = resolve(slotted, {
-    defaultPack: row("base", { fragments: [{ id: "pov", text: "TAIL-POV", at: "tail" }] }),
-    local: here({ fragments: [{ id: "pov", text: "LOCAL-TAIL", at: "tail", mode: "override" }] }),
-  })
-  assert.deepEqual(
-    [named.tail.map((f) => [f.text, f.from]), named.frame.find((f) => f.id === "pov")?.text],
-    [[["LOCAL-TAIL", "local"]], "CARD-POV"],
-  )
-  // nor does a tail directive hold the slot: with the card's pov gone the head slot is free
-  const onlyTail = resolve(chat, { defaultPack: row("base", { fragments: [{ id: "pov", text: "T", at: "tail" }] }) })
-  assert.deepEqual([onlyTail.switches.taken.pov, onlyTail.frame.some((f) => f.id === "pov")], [null, false])
-  // a card's slot with no text is left for the player: nobody holds it until a switch compiles there, and `taken` says so
-  assert.equal(resolve({ ...chat, frame: [...chat.frame, { id: "pov" }] }, {}).switches.taken.pov, null)
-  const emptySlot = resolve(
-    { ...chat, frame: [...chat.frame, { id: "pov" }] },
-    { local: here({ switches: { pov: "third" } }) },
-  )
-  assert.deepEqual(
-    [emptySlot.switches.taken.pov, emptySlot.frame.filter((f) => f.id === "pov").map((f) => f.compiled)],
-    ["local", [true]],
-  )
-}
-
-// ───────── Yield: a lower rank has filled the slot, it does not stand ─────────
-{
-  const f = (id: string, text: string, mode?: "yield" | "override") => ({ id, text, ...(mode && { mode }) })
-  const of = (r: Rows) => resolve(card, r).frame.map((x) => x.text)
-  assert.deepEqual(of({ defaultPack: row("base", { fragments: [f("style", "Y", "yield")] }) }), ["CARD"]) // to the card
-  assert.deepEqual(of({ defaultPack: row("base", { fragments: [f("v", "Y", "yield")] }) }), ["Y", "CARD"]) // nothing under it
-  // the overlay against the card: no mode yields, `override` beats the card's slot
-  assert.deepEqual(of({ defaultPack: row("base", { fragments: [f("style", "O")] }) }), ["CARD"])
-  assert.deepEqual(of({ defaultPack: row("base", { fragments: [f("style", "O", "override")] }) }), ["O"])
-  // a pack and the local row over an overriding overlay, by id
-  assert.deepEqual(
-    of({
-      defaultPack: row("base", { fragments: [f("style", "O", "override")] }),
-      packs: [row("p", { fragments: [f("style", "P")] })],
-      local: here({ mounts: ["p"] }),
-    }),
-    ["P"],
-  )
-  assert.deepEqual(
-    of({
-      defaultPack: row("base", { fragments: [f("v", "BASE")] }),
-      local: here({ fragments: [f("v", "L", "yield")] }),
-    }),
-    ["BASE", "CARD"], // to the overlay, whose slot the card left empty
-  )
-  assert.deepEqual(
-    of({
-      defaultPack: row("base", { fragments: [f("style", "Y", "yield")] }),
-      local: here({ fragments: [f("style", "L")] }),
-    }),
-    ["L"], // a yield that did not stand does not stop the rank above it
-  )
-  // an item switched off is not there: it blanks neither the slot under it nor the card's
-  const off = { id: "style", text: "OFF", enabled: false }
-  assert.deepEqual(of({ defaultPack: row("base", { fragments: [off] }) }), ["CARD"])
-  assert.deepEqual(
-    of({
-      defaultPack: row("base", { fragments: [f("v", "BASE")] }),
-      local: here({ fragments: [{ ...f("v", "x"), enabled: false }] }),
-    }),
-    ["BASE", "CARD"],
-  )
 }
 
 // ───────── The switches: compiled, yielding; merged by key down the ranks; `taken` ─────────
 {
   const line = (id: string) => resolve(chat, {}).switches.sentences[id]
   const sw = { pov: "second", echo: false, agency: "strict", verbosity: "concise" } as const
-  const R = resolve(chat, { defaultPack: row("base", { switches: sw, fragments: [{ id: "language", text: "L" }] }) })
+  const R = resolve(chat, {
+    defaultPack: row("base", { switches: sw, entries: [{ activation: "always" as const, id: "language", text: "L" }] }),
+  })
   // pov, echo and agency are one slot, verbosity its own, before the row's own fragments
   assert.deepEqual(
-    R.frame.slice(0, 3).map((f) => [f.id, f.compiled, f.from]),
+    R.frame.slice(0, 2).map((f) => [f.id, f.compiled, f.from]),
     [
       ["pov", true, "base"],
       ["verbosity", true, "base"],
-      ["language", undefined, "base"],
     ],
   )
   assert.equal(R.frame[0].text, line("switch.pov.second") + line("switch.echo.false") + line("switch.agency.strict"))
@@ -403,8 +273,6 @@ const packs = [packB, packA]
   })
   assert.equal(inheritedCustom.switches.value.povText, undefined)
   assert.equal(inheritedCustom.switches.taken.pov, null)
-  const cardSlot = resolve({ ...chat, frame: [{ id: "pov", text: "Card perspective" }] }, { local: emptyOverride })
-  assert.equal(cardSlot.frame.find((f) => f.id === "pov")?.text, "Card perspective")
   const customHole = resolveWithTrace(chat, {
     defaultPack: second,
     local: here({ switches: { pov: "custom", povText: "{{absent}}", echo: false, agency: "strict" } }),
@@ -419,117 +287,27 @@ const packs = [packB, packA]
   })
   assert.equal(merged.frame[0].text, line("switch.pov.third") + line("switch.agency.strict"))
   assert.deepEqual([merged.frame[0].from, merged.switches.value.agency], ["local", "strict"])
-  // a card that writes the slot takes the group: the compiled one yields, the taker named and not compiled
-  const carded = resolve(
-    { ...chat, frame: [{ id: "pov", text: "全知" }] },
-    { defaultPack: row("base", { switches: sw }) },
-  )
-  assert.deepEqual(
-    carded.frame.map((f) => [f.id, f.text === "全知"]),
-    [
-      ["verbosity", false],
-      ["pov", true],
-    ],
-  )
-  assert.equal(customHole.resolved.switches.effectivePovLine, undefined)
-  assert.equal(carded.switches.effectivePovLine, undefined)
-  assert.equal(carded.switches.taken.pov, "card")
-  // free text takes the group, at its own row or below; a switch above it yields; the same row's yielding text still stands
-  const free = (r: Rows) => {
-    const x = resolve(chat, r)
-    assert.equal(
-      x.switches.effectivePovLine,
-      x.frame.some((f) => f.id === "pov" && f.compiled) ? line("switch.pov.second") : undefined,
-    )
-    const pov = x.frame.find((f) => f.id === "pov")!
-    return [pov.text, pov.compiled, x.switches.taken.pov]
-  }
-  const text = { id: "pov", text: "FREE" }
-  assert.deepEqual(free({ defaultPack: row("base", { switches: sw, fragments: [text] }) }), ["FREE", undefined, "base"])
-  assert.deepEqual(free({ defaultPack: row("base", { switches: sw, fragments: [{ ...text, mode: "yield" }] }) }), [
-    "FREE",
-    undefined,
-    "base",
-  ])
-  assert.deepEqual(free({ defaultPack: row("base", { fragments: [text] }), local: here({ switches: sw }) }), [
-    "FREE",
-    undefined,
-    "base",
-  ])
-  // a yielding text above a compiled slot: the lower rank filled it
+  const free = { ...card, pov: "none" as const, persona: "Default identity" }
+  assert.equal(resolve(free, { defaultPack: second }).switches.value.pov, "none")
+  assert.equal(resolve(free, { local: here({ switches: { pov: "first" } }) }).switches.value.pov, "first")
   assert.equal(
-    free({ defaultPack: row("base", { switches: sw }), local: here({ fragments: [{ ...text, mode: "yield" }] }) })[1],
-    true,
+    resolve(free, { persona: { name: "Player", text: "Inherited", yields: true } }).frame.some((f) => f.persona),
+    false,
   )
-  // the default pack's own switches are the lowest rank's: under a pack key by key, yielding to the card like any
-  const low = row("base", { switches: { pov: "second", verbosity: "concise" } })
-  const lowest = resolve(chat, {
-    defaultPack: low,
-    packs: [row("p", { switches: { pov: "third" } })],
-    local: here({ mounts: ["p"] }),
+  assert.equal(
+    resolve(free, { persona: { name: "Player", text: "Selected" } }).frame.find((f) => f.persona)?.text,
+    "Selected",
+  )
+}
+// Player entries cannot carry story gates, including through a caller that supplies already typed rows.
+{
+  const f = { id: "x", text: "T", unlock: { all: [] }, layers: ["hidden"], offer: { all: [] } }
+  assert.deepEqual(decodeLayer({ id: "d", name: "D", entries: [f] }).entries, [{ id: "x", text: "T" }])
+  assert.deepEqual(resolve(chat, { defaultPack: row("base", { entries: [f] }) }).entries[0], {
+    id: "base/x",
+    text: "T",
+    from: "base",
   })
-  assert.equal(lowest.frame.find((f) => f.id === "pov")!.text, line("switch.pov.third"))
-  assert.deepEqual(lowest.switches.taken, { pov: "p", verbosity: "base" })
-}
-
-// ───────── The persona: its text the end of the local row, its name the last word on `user` ─────────
-{
-  const persona = { name: "阿青", text: "P {{user}}" }
-  const R = resolve(
-    { ...card, frame: [{ id: "persona", text: "CARD-P" }] },
-    {
-      persona,
-      local: here({
-        fragments: [
-          { id: "persona", text: "MINE" },
-          { id: "z", text: "Z" },
-        ],
-        names: { user: "ME" },
-      }),
-    },
-  )
-  assert.deepEqual(
-    R.frame.map((f) => [f.id, f.text, f.from]),
-    [
-      ["persona", "P 阿青", "local"],
-      ["z", "Z", "local"],
-    ],
-  )
-  assert.equal(R.names.user, "阿青")
-  for (const yields of [true, false]) {
-    const muted = resolve(card, {
-      persona: { ...persona, yields },
-      local: here({ fragments: [{ id: "persona", mode: "mute" }] }),
-    })
-    assert.equal(muted.frame.find((f) => f.id === "persona")?.mode, "mute")
-    assert.equal(muted.names.user, yields ? card.names!.user : persona.name)
-  }
-  // no local row is no obstacle
-  assert.equal(resolve(chat, { persona }).frame[0].text, "P 阿青")
-  // the lock holds on it too: `user` stays what it was, in the ledger
-  const bad = resolve(chat, { persona: { name: "两\n行", text: "T" } })
-  assert.equal(bad.names.user, undefined)
-  assert.deepEqual(bad.dropped, [{ from: "local", kind: "name", id: "user", why: "a name is one line with no {{" }])
-  // a persona with no text names `user` and nothing else: the card's own persona slot stands
-  const blank = resolve(
-    { ...card, frame: [{ id: "persona", text: "CARD-P" }] },
-    { persona: { name: "阿青", text: " \n" } },
-  )
-  assert.deepEqual(
-    blank.frame.map((f) => [f.id, f.text, f.from]),
-    [["persona", "CARD-P", "card"]],
-  )
-  assert.equal(blank.names.user, "阿青")
-}
-
-// ───────── The locks: at the boundary, and again in resolve; `dropped`, never a throw ─────────
-{
-  // when and role: gone from every stored row, the overlay's too, at decode and over a row that skipped it
-  const f = { id: "x", text: "T", role: "user", when: { all: [] } }
-  assert.deepEqual(decodeLayer({ id: "d", name: "D", fragments: [f] }).fragments, [{ id: "x", text: "T" }])
-  assert.deepEqual(decodeLocal({ id: "l", name: "L", card: "c", fragments: [f] }).fragments, [{ id: "x", text: "T" }])
-  const direct = resolve(chat, { defaultPack: row("base", { fragments: [f as never] }) }).frame[0]
-  assert.deepEqual([direct.when, direct.role], [undefined, undefined])
   // names at the boundary, and in resolve
   for (const bad of ["两\n行", "两\r行", "含 {{x}} 洞", "{{"])
     assert.throws(() => decodeLayer({ id: "d", name: "D", names: { k: bad } }))
@@ -913,7 +691,7 @@ const packs = [packB, packA]
   // Hole expansion across title, summary, text, section.title, section.text:
   // all filled -> all expanded; any unfilled -> whole entry omitted with all missingHoles, and Resolved.holes lists them.
   const unfilledTrace = resolveWithTrace(
-    { ...chat, frame: [], lore: [] },
+    { ...chat, lore: [] },
     {
       packs: [
         row("p", {
@@ -960,15 +738,14 @@ const packs = [packB, packA]
   const rows: Rows = {
     defaultPack: row("base", {
       names: { place: "贝克兰德" },
-      fragments: [
-        { id: "good", text: "F {{place}}" },
-        { id: "bad", text: "F-NO {{missing}}" },
-        { id: "tg", text: "T {{place}}", at: "tail" },
-        { id: "tb", text: "T-NO {{missing}}", at: "tail" },
-      ],
+
       entries: [
         { id: "good", text: "E {{place}}." },
         { id: "bad", text: "E-NO {{missing}}." },
+        { activation: "always" as const, id: "head-good", text: "F {{place}}" },
+        { activation: "always" as const, id: "head-bad", text: "F-NO {{missing}}" },
+        { activation: "always" as const, id: "tg", text: "T {{place}}", at: "tail" },
+        { activation: "always" as const, id: "tb", text: "T-NO {{missing}}", at: "tail" },
       ],
       snippets: [
         { name: "good", text: "S {{place}}", after: "{{place}}" },
@@ -981,10 +758,10 @@ const packs = [packB, packA]
       ],
     }),
   }
-  const R = resolve({ ...chat, frame: [], lore: [] }, rows)
+  const R = resolve({ ...chat, lore: [] }, rows)
   // a fragment, an entry, a quick input: filled, or not there
   assert.deepEqual(
-    R.frame.map((f) => f.text),
+    R.standing.map((f) => f.text),
     ["F 贝克兰德"],
   )
   assert.deepEqual(
@@ -992,7 +769,7 @@ const packs = [packB, packA]
     ["T 贝克兰德"],
   )
   assert.deepEqual(
-    R.entries.map((e) => e.text),
+    R.entries.filter((e) => !e.activation).map((e) => e.text),
     ["E 贝克兰德."],
   )
   assert.deepEqual(
@@ -1011,10 +788,7 @@ const packs = [packB, packA]
 {
   const card: Card = {
     ...chat,
-    frame: [
-      { id: "setting", text: "S {{place}}" },
-      { id: "off", text: "OFF {{offhole}}", enabled: false },
-    ],
+
     greetings: [{ text: "早安，{{user}}" }],
     lore: [
       {
@@ -1024,20 +798,22 @@ const packs = [packB, packA]
         unlock: { all: [] },
         offer: { any: [] },
       },
+      { activation: "always" as const, id: "setting", text: "S {{place}}" },
+      { activation: "always" as const, id: "off", text: "OFF {{offhole}}", enabled: false },
     ],
   }
   const R = resolve(card, {})
   // no fallback name: `user` is a hole like any other; a disabled fragment is not in force; a section is scanned
-  assert.deepEqual(R.holes, ["place", "user", "sec"])
-  assert.equal(R.frame.find((f) => f.id === "setting")!.text, "S {{place}}")
+  assert.deepEqual(R.holes, ["user", "sec", "place"])
+  assert.equal(R.standing.find((f) => f.source?.entryId === "setting")!.text, "S {{place}}")
   // a persona, a local name, a player's slot text over the card's: each closes its hole
   const named = resolve(card, {
     local: {
       id: "local",
       name: "local",
       card: card.id,
-      names: { sec: "节" },
-      fragments: [{ id: "setting", text: "S" }],
+      names: { sec: "节", place: "山" },
+      entries: [{ activation: "always" as const, id: "setting", text: "S" }],
     },
     persona: { name: "阿青", text: "P" },
   })
@@ -1055,54 +831,19 @@ const packs = [packB, packA]
   assert.deepEqual(reworded.products.find((p) => p.id === "q")!.unasked, true)
   // a nameless card under a global theater holding {{char}}: the theater stays out, the card runs (packs-brief §八)
   const ensemble = resolve(
-    { ...chat, frame: [], greetings: [], lore: [] },
+    { ...chat, greetings: [], lore: [] },
     { defaultPack: row("base", { products: [{ id: "aside", text: "{{char}} 的旁白" }] }) },
   )
   assert.deepEqual(ensemble.holes, ["char"])
   assert.equal(ensemble.products.find((p) => p.id === "aside")!.unasked, true)
 }
 
-// ───────── The default pack: below the card, yielding, a pack by its own id; mounted, at its mount rank alone ─────────
+// Mounting the default pack moves it to that rank, once.
 {
-  const def = row("starter", {
-    fragments: [{ id: "style", text: "DEF" }],
-    entries: [{ id: "e", text: "Entry." }],
-    names: { n: "DEF" },
-  })
-  const T = resolveWithTrace(card, { defaultPack: def, packs: [def] })
-  // under the card: its fragment yields to the card's slot, its name under the card's
+  const mounted = resolve(card, { defaultPack: packA, packs, local: here({ mounts: ["B", "A"] }) })
   assert.deepEqual(
-    T.resolved.frame.map((f) => [f.id, f.text, f.from]),
-    [["style", "CARD", "card"]],
-  )
-  assert.deepEqual(T.omitted.find((o) => o.id === "style")?.source, {
-    kind: "pack",
-    from: "starter",
-    path: "frame.style",
-    packId: "starter",
-    packName: "starter",
-    label: "style",
-    fragmentId: "style",
-    rawText: "DEF",
-  })
-  assert.deepEqual(
-    T.resolved.entries.map((e) => e.id),
-    ["starter/e"],
-  )
-  // the card mounts it: it stands at its mount rank alone, over the card's slot, its entry once
-  const mounted = resolve(card, { defaultPack: def, packs: [def], local: here({ mounts: ["starter"] }) })
-  assert.deepEqual(
-    mounted.frame.map((f) => [f.id, f.text, f.from]),
-    [["style", "DEF", "starter"]],
-  )
-  assert.deepEqual(
-    mounted.entries.map((e) => e.id),
-    ["starter/e"],
-  )
-  // mounted, it stands even when the library's list does not hold it
-  assert.deepEqual(
-    resolve(card, { defaultPack: def, local: here({ mounts: ["starter"] }) }).frame.map((f) => f.text),
-    ["DEF"],
+    mounted.standing.map((e) => e.text),
+    ["CARD", "B", "A", "VOICE-A"],
   )
 }
 
@@ -1110,9 +851,9 @@ const packs = [packB, packA]
 {
   const c: Card = {
     ...chat,
-    frame: [
-      { id: "style", text: "SECRET" },
-      { id: "t", text: "TAIL-SECRET", at: "tail" },
+    lore: [
+      { activation: "always" as const, id: "style", text: "SECRET" },
+      { activation: "always" as const, id: "t", text: "TAIL-SECRET", at: "tail" },
     ],
     products: [{ role: "world" as const, id: "scene", text: "PRODUCT-SECRET", shape: { kind: "text" } }],
     lexicon: [{ pattern: "LEXICON-SHOWN", max: 3 }], // a ban is a prompt, to a player too: it goes whole
@@ -1120,7 +861,7 @@ const packs = [packB, packA]
   const R = shown(
     resolve(c, {
       defaultPack: row("base", {
-        fragments: [{ id: "mine", text: "MINE" }],
+        entries: [{ activation: "always" as const, id: "mine", text: "MINE" }],
         products: createStarterPack().products!.filter((p) => p.id === "notes"),
       }),
       local: here({ lexicon: [{ pattern: "LOCAL-OFF", enabled: false }] }),
@@ -1128,13 +869,6 @@ const packs = [packB, packA]
   )
   const wire = JSON.stringify(R)
   assert.ok(!/SECRET/.test(wire), wire)
-  assert.deepEqual(
-    R.frame.map((f) => [f.id, f.from, "text" in f]),
-    [
-      ["mine", "base", true],
-      ["style", "card", false],
-    ],
-  )
   assert.equal(R.products.find((p) => p.id === "scene")!.from, "card")
   assert.ok("text" in R.products.find((p) => p.id === "notes")!) // a pack's question is the player's to read
   assert.ok(wire.includes("MINE"))
@@ -1203,29 +937,26 @@ for (const povText of ["", "{{missing}}"]) {
   assert.ok(!messages.includes("{{missing}}"))
 }
 
-// Only system background slots declared by the card join persona and setting in the Decision check.
+// Decision receives the resolved identity plus just the card-owned standing body.
 {
-  const card = {
-    ...chat,
-    frame: [
-      { id: "history", text: "Card fact" },
-      { id: "style", text: "Style" },
-      { id: "example", role: "user" as const, text: "Example" },
-    ],
-  }
-  const rows = resolve(card, {
-    defaultPack: row("pack", {
-      fragments: [
-        { id: "guide", text: "Pack guidance" },
-        { id: "setting", text: "Place" },
+  const rows = resolve(
+    {
+      ...card,
+      persona: "Identity {{fields.rank}}",
+      lore: [
+        ...card.lore,
+        { id: "off", text: "disabled", enabled: false, activation: "always" },
+        { id: "manual", text: "manual", access: { model: false, player: true } },
+        { id: "tail", text: "writing tail", activation: "always", at: "tail" },
+        { id: "locked", text: "dynamic", activation: "always", unlock: { path: "fields.rank", is: 3 } },
+        { id: "sectioned", text: "Town", activation: "always", sections: [{ id: "spoiler", text: "hidden section" }] },
       ],
-    }),
-  })
+    },
+    { defaultPack: packA },
+  )
   assert.deepEqual(
-    checkBackground(card, rows.frame)
-      .map((f) => f.id)
-      .sort(),
-    ["history", "setting"],
+    checkBackground(rows, { fields: { rank: 3 } }).map((m) => m.text),
+    ["Identity 3", "CARD", "Town"],
   )
 }
 // A disabled entry and all its sections leave the layer before name resolution.
@@ -1256,10 +987,10 @@ for (const povText of ["", "{{missing}}"]) {
 // The lookup index, and replay once the pack is gone.
 {
   const packA = row("packA", {
-    entries: [{ id: "x", text: "The first sentence. The rest of it." }],
-    fragments: [
-      { id: "style", text: "PACK-STYLE" },
-      { id: "taste", text: "PACK-TAIL", at: "tail" },
+    entries: [
+      { id: "x", text: "The first sentence. The rest of it." },
+      { activation: "always" as const, id: "style", text: "PACK-STYLE" },
+      { activation: "always" as const, id: "taste", text: "PACK-TAIL", at: "tail" },
     ],
   })
   const packB = row("packB", { entries: [{ id: "y", text: "Unmounted." }] })

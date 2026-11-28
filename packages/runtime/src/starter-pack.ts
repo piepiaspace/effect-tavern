@@ -24,13 +24,13 @@ export const createStarterPack = (id = "starter"): Layer => ({
   // the player is 你, the narrator restates their line before the reaction and writes nothing they did not give
   // (without the last, Haiku wrote the player's answer to the confession for them, docs/provider-reading.md §10)
   switches: { pov: "second", echo: true, agency: "strict" },
-  fragments: [
-    { id: "language", label: "语言", text: "使用自然、舒展的现代中文写作。", mode: "yield" },
+  entries: [
+    { id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" },
     {
       id: "thought-syntax",
-      label: "心声记号",
+      title: "心声记号",
       text: "玩家输入中用 ⦅ 与 ⦆ 括起的内容是玩家角色的内心想法：未说出口，也未付诸行动，故事中的其他角色无法感知。",
-      mode: "yield",
+      activation: "always",
     },
   ],
   products: [

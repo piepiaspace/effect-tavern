@@ -84,7 +84,7 @@ export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => 
           { id: "notes", on: true },
           { id: "options", on: false },
         ],
-        ...(o.setting && { frame: [{ id: "setting", text: o.setting }] }),
+        ...(o.setting && { lore: [{ id: "setting", activation: "always", text: o.setting }] }),
       })
       const s = lib.stories.create(id)
       if (o.named) data.stories.title(s, o.named)

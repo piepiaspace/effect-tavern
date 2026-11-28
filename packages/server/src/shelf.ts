@@ -47,7 +47,6 @@ const noCard = (id: string) => new Refused("no-card", `no card ${id}`)
 const blank = (id: string, title?: string): Card => ({
   id,
   ...(title && { title }),
-  frame: [],
   fiction: [],
   greetings: [],
   rules: { fields: [], actions: [] },

@@ -254,7 +254,6 @@ import { chat } from "./cards/index.ts"
 {
   const card: Card = {
     ...chat,
-    frame: [],
     fiction: [],
     rules: {
       fields: [{ path: "weather", type: "enum", options: ["clear", "rain"], initial: "clear", start: true }],

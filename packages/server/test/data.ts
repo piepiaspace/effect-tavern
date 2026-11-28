@@ -16,6 +16,13 @@ import type { Call } from "../src/turn.ts"
 import { open, traced } from "../src/data.ts"
 
 const v9Schema = readFileSync(new URL("fixtures/v9.sql", import.meta.url), "utf8")
+const migratedEntry = (id: string, text: string) => ({
+  id,
+  text,
+  activation: "always",
+  access: { model: true, player: false },
+  residency: "window",
+})
 type Row = Record<string, unknown>
 
 function call(phase: Call["phase"], out: unknown = null): Call {
@@ -36,12 +43,41 @@ function call(phase: Call["phase"], out: unknown = null): Call {
       insert into persona values('p','Me','"我"');
       insert into local values('free','{"id":"local","name":"free","card":"free","tags":["mine"]}');
     `)
+    const fragments = [
+      { id: "voice", label: "  Voice  ", text: "old tail", at: "tail", enabled: false },
+      { id: "skip", mode: "mute", text: "muted" },
+      { id: "blank", text: "   " },
+    ]
+    const existing = { id: "voice", text: "existing entry" }
+    const expected = [existing, { ...migratedEntry("voice-2", "old tail"), title: "Voice", at: "tail", enabled: false }]
+    old.query("update pack set json=? where id='plain'").run(JSON.stringify({ entries: [existing], fragments }))
+    old.query("update local set json=? where card='free'").run(
+      JSON.stringify({
+        id: "local",
+        name: "free",
+        card: "free",
+        tags: ["mine"],
+        entries: [existing],
+        fragments,
+      }),
+    )
     const blank = { frame: [], fiction: [], greetings: [], rules: { fields: [], actions: [] }, lore: [], guard: [] }
     const insertCard = old.query("insert into card(id,title,json,updated,origin) values(?,?,?,0,?)")
     insertCard.run(
       "old",
       "Old",
-      JSON.stringify({ ...blank, title: "Old", summary: "山中旧事".repeat(32) }),
+      JSON.stringify({
+        ...blank,
+        title: "Old",
+        summary: "山中旧事".repeat(32),
+        input: "note",
+        frame: [
+          { id: "persona", text: "courier" },
+          { id: "pov", text: "wide angle" },
+          { id: "setting", text: "salt road" },
+        ],
+        lore: [{ id: "setting", layers: ["old shrine"], unlock: { all: [] }, offer: { any: [] } }],
+      }),
       JSON.stringify({ via: "file", edited: true }),
     )
     insertCard.run("free", "Free", JSON.stringify(blank), JSON.stringify({ via: "builtin" }))
@@ -61,11 +97,22 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const { default: personaDefault, ...persona } = lib.personas.list()[0]
     const { default: packDefault, ...pack } = lib.packs.list()[0]
     assert.ok(personaDefault && packDefault)
+    const restoredCard = lib.cards.get("old")
+    assert.deepEqual(
+      [restoredCard.pov, restoredCard.persona, restoredCard.fiction],
+      ["none", "courier", [{ id: "pov", text: "wide angle" }]],
+    )
+    assert.deepEqual(restoredCard.lore, [
+      { id: "setting", text: "old shrine" },
+      migratedEntry("setting-2", "salt road"),
+    ])
+    assert.deepEqual(pack.entries, expected)
+    assert.deepEqual(d.locals.get("free")!.entries, expected)
     const targets: [CheckpointKind, string, unknown][] = [
       ["card", "old", lib.cards.get("old")],
       ["local", "old", {}],
       ["local", "blank", {}],
-      ["local", "free", { tags: ["mine"] }],
+      ["local", "free", { tags: ["mine"], entries: expected }],
       ["hat", "tool", lib.hats.list()[0]],
       ["persona", "p", persona],
       ["pack", "plain", pack],
@@ -76,6 +123,28 @@ function call(phase: Call["phase"], out: unknown = null): Call {
       assert.equal(standing.status, "clean")
       assert.equal(standing.hash, hashUtf8(canonicalJson(value)))
     }
+    // Make each working copy drift, then exercise the same revert path as the editor.
+    lib.cards.save("old", { ...restoredCard, lore: [] }, lib.cards.revision("old"))
+    d.locals.put({ id: "local", name: "free", card: "free" })
+    d.packs.put({ ...pack, entries: [] })
+    for (const [kind, id] of [
+      ["card", "old"],
+      ["local", "free"],
+      ["pack", "plain"],
+    ] as const) {
+      const { standing, rev } = lib.checkpoints.get(kind, id)
+      assert.equal(standing.status, "drifted")
+      const reverted = lib.checkpoints.mutate(kind, id, {
+        action: "revert",
+        expectedWorkingHash: standing.workingHash,
+        expectedAnchorHash: standing.anchorHash,
+        rev,
+      })
+      assert.equal(reverted.standing.status, "clean")
+    }
+    assert.deepEqual({ ...(d.cards.get("old") as object), id: "old" }, restoredCard)
+    assert.deepEqual(d.locals.get("free")!.entries, expected)
+    assert.deepEqual(d.packs.list().find((p) => p.id === "plain")!.entries, expected)
     assert.throws(() => lib.checkpoints.get("card", "free"))
     const story = d.stories.create("blank")
     const body = canonicalJson(lib.cards.get("old"))
@@ -92,19 +161,39 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 11)
+    assert.equal(db.query("pragma user_version").values()[0][0], 12)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
       db.query("select origin_edited from checkpoint where kind='card' and entity_id='old'").values()[0][0],
       1,
     )
     assert.throws(() => db.query("delete from blob where hash=?").run(hash), /foreign key/i)
+    // A v11 library may already have a manual pin that differs from its working copy.
+    const pinned = canonicalJson({ ...pack, entries: [], fragments: [{ id: "pinned", text: "saved voice" }] })
+    const oldHash = hashUtf8(pinned)
+    db.query("insert into blob values(?,'utf8',?,?,0)").run(oldHash, pinned, Buffer.byteLength(pinned))
+    db.query("update checkpoint set hash=?, updated_at=123 where kind='pack' and entity_id='plain'").run(oldHash)
+    db.exec("pragma user_version=11")
     db.close()
     const edited = open(file)
+    const checkpoints = library({ data: edited }).checkpoints
+    const { standing: drift } = checkpoints.get("pack", "plain")
+    assert.equal(drift.status, "drifted")
+    assert.equal(drift.updatedAt, 123)
+    assert.deepEqual(edited.packs.list().find((p) => p.id === "plain")!.entries, expected)
+    checkpoints.mutate("pack", "plain", {
+      action: "revert",
+      expectedWorkingHash: drift.workingHash,
+      expectedAnchorHash: drift.anchorHash,
+    })
+    assert.deepEqual(edited.packs.list().find((p) => p.id === "plain")!.entries, [
+      migratedEntry("pinned", "saved voice"),
+    ])
     edited.cards.del("old")
     edited.close()
     const referenced = new Database(file)
     referenced.exec("pragma foreign_keys=on")
+    assert.equal(referenced.query("select 1 from blob where hash=?").get(oldHash), null)
     assert.throws(() => referenced.query("delete from blob where hash=?").run(hash), /foreign key/i)
     referenced.close()
     const cleanup = open(file)
@@ -515,11 +604,7 @@ data.close()
     const [options, notes, inner] = s.products!
     assert.deepEqual(overlay, {
       ...s,
-      fragments: [
-        { id: "language", text: "L", mode: "yield" }, // the old default written down
-        s.fragments![1],
-        { id: "style", text: "S", mode: "override" }, // no Cond and no role below the card
-      ],
+      entries: [...s.entries!, migratedEntry("language-2", "L"), migratedEntry("style", "S")],
       switches: { ...s.switches, pov: "second", echo: true, polish: false },
       products: [
         { ...options, on: true },
@@ -542,7 +627,7 @@ data.close()
       id: "local",
       name: "wuxia",
       card: "wuxia",
-      fragments: [{ id: "voice", text: "V" }],
+      entries: [migratedEntry("voice", "V")],
       products: toggles,
       names: { char: "C" },
       mounts: ["kit", "gone"],
@@ -617,15 +702,16 @@ data.close()
   const [options, notes, inner] = s.products!
   const merged = {
     ...s,
-    fragments: [
-      ...s.fragments!,
-      { id: "a", text: "OVER-A" },
-      { id: "s", text: "BASE-S", mode: "override" },
-      { id: "b", text: "BASE-B", mode: "yield" },
-    ],
+
     switches: { ...s.switches, pov: "third", verbosity: "concise" },
     products: [options, { ...notes, label: "OVER", text: "BASE", on: false }, inner, { id: "town", text: "gossip" }],
-    entries: [{ id: "e", text: "E." }],
+    entries: [
+      ...s.entries!,
+      { id: "e", text: "E." },
+      migratedEntry("a", "OVER-A"),
+      migratedEntry("s", "BASE-S"),
+      migratedEntry("b", "BASE-B"),
+    ],
     lexicon: [
       ...s.lexicon!,
       { pattern: "o" },
@@ -758,10 +844,10 @@ data.close()
   failed.close()
   const retried = open(file)
   assert.equal(retried.stories.get(7)!.persona, "friend")
-  assert.equal(retried.packs.list()[0].fragments!.find((f) => f.id === "style")!.text, "Keep me")
+  assert.equal(retried.packs.list()[0].entries!.find((f) => f.id === "style")!.text, "Keep me")
   retried.close()
   const upgraded = new DatabaseSync(file)
-  assert.equal((upgraded.prepare("pragma user_version").get() as Row)["user_version"], 11)
+  assert.equal((upgraded.prepare("pragma user_version").get() as Row)["user_version"], 12)
   assert.equal(upgraded.prepare("select name from sqlite_master where name = 'player'").get(), undefined)
   assert.equal(
     upgraded.prepare("select json_extract(json, '$.settlementStatus') as s from node where id = 0").get()!.s,
@@ -802,7 +888,7 @@ data.close()
   open(freshFile).close()
   const fresh = new DatabaseSync(freshFile)
   const prior = new DatabaseSync(file)
-  assert.equal((fresh.prepare("pragma user_version").get() as Row)["user_version"], 11)
+  assert.equal((fresh.prepare("pragma user_version").get() as Row)["user_version"], 12)
   assert.deepEqual(fresh.prepare("pragma table_info(story)").all(), prior.prepare("pragma table_info(story)").all())
   prior.close()
   // a library from before the workshop wrote the shelf itself: its draft table goes on open, its cards stay
@@ -823,9 +909,9 @@ data.close()
       stepped.prepare("select name from sqlite_master where name = 'draft'").get(),
       stepped.prepare("select title from card where id = 'kept'").get()!["title"],
     ],
-    [11, undefined, "留下"],
+    [12, undefined, "留下"],
   )
-  stepped.exec("pragma user_version = 12")
+  stepped.exec("pragma user_version = 13")
   stepped.close()
   assert.throws(() => open(legacyFile), /newer than supported/)
   rmSync(dir, { recursive: true, force: true })
@@ -938,7 +1024,7 @@ data.close()
   assert.deepEqual([custom.packs.list().map((p) => p.id), custom.packs.default()], [["starter"], "starter"])
   assert.deepEqual(custom.packs.list()[0], {
     ...s,
-    fragments: [{ id: "language", text: "L", mode: "override" }, s.fragments![1], { id: "voice", text: "V" }],
+    entries: [...s.entries!, migratedEntry("language-2", "L"), migratedEntry("voice", "V")],
     switches: { ...s.switches, pov: "third", verbosity: "concise" },
     products: [
       { ...options, on: false },

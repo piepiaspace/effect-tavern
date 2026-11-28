@@ -13,10 +13,6 @@ version: "1.0"
 source: hand
 names:
   char: 阿岚
-frame:
-  - id: setting
-    text: |-
-      海拔三千米的山口上有一间石砌小屋，屋里一只铸铁炉、一架木搁板、一台旧电台。风雪封山的日子，过路人只能在这里等。
 fiction:
   - id: keeper
     label: 守屋人
@@ -59,7 +55,11 @@ rules:
       op: sum
       table: supplies
       column: count
-lore: []
+lore:
+  - id: setting
+    activation: always
+    text: |-
+      海拔三千米的山口上有一间石砌小屋，屋里一只铸铁炉、一架木搁板、一台旧电台。风雪封山的日子，过路人只能在这里等。
 guard: []
 catalogs:
   # State-driven image: the first item whose `when` holds fills the view's `scene` slot.

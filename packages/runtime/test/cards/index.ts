@@ -13,7 +13,7 @@ const { switches: _switches, lexicon: _packLexicon, ...bareStarter } = pack
 export const recordingPlayer: Rows = {
   defaultPack: {
     ...bareStarter,
-    fragments: pack.fragments!.filter((f) => f.id === "language"),
+    entries: pack.entries!.filter((f) => f.id === "language"),
     products: pack.products!.map((p) => (p.id === "notes" ? { ...p, on: true } : p)),
   },
 }
@@ -64,12 +64,16 @@ const awkward = [
 export const verbatim: Card = {
   ...full,
   id: "verbatim",
-  frame: full.frame.map((f, i) => ({ ...f, text: awkward[i % awkward.length] })),
+  persona: awkward[0],
   fiction: [
     ...awkward.map((text, i) => ({ id: `awkward-${i}`, text })),
     { id: "long-cjk", text: "山川异域，风月同天。".repeat(20_000) }, // one line of 200 K characters
     { id: "long-spaced", text: "the wind rose. ".repeat(6_700).trimEnd() }, // one line of 100 K characters
   ],
   greetings: [...awkward.map((text) => ({ text })), { text: "开场", note: awkward.join("\n") }],
-  lore: full.lore.map((entry) => ({ ...entry, layers: entry.layers.map((_, i) => awkward[i % awkward.length]) })),
+  lore: full.lore.map((entry) =>
+    entry.layers
+      ? { ...entry, layers: entry.layers.map((_, i) => awkward[i % awkward.length]) }
+      : { ...entry, text: awkward[0] },
+  ),
 }

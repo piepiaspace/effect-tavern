@@ -39,6 +39,7 @@ import { STORY_ROW, gcSteps } from "./sqlite-queries.ts"
 export { STORY_ROW } from "./sqlite-queries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
+import { migrateUnifiedEntries, type LegacyFragment } from "./sqlite-entries.ts"
 import { checkpointStore, migrateCheckpoints, upgradeCheckpointDates, anchorSteps } from "./sqlite-checkpoints.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 export { traced } from "./sqlite-calls.ts"
@@ -124,7 +125,7 @@ interface OldPlayer {
   format?: unknown[]
 }
 /** A row as stored before #239: its questions to the model (`asks`) beside it. */
-type Asked = Partial<Layer> & { asks?: readonly { id: string; text?: string }[] }
+type Asked = Partial<Layer> & { fragments?: readonly LegacyFragment[]; asks?: readonly { id: string; text?: string }[] }
 /** The old row as the new rows. Global → the harness overlay (`defaultPack` folds it into the default pack), per-card
  *  maps → a local row per card. What a default mode said is written on the fragment. The product toggles go on the
  *  overlay and on each local row: a toggle was the last word over a pack's 小剧场, and only a rank above the packs still is. */
@@ -300,6 +301,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   defaultPack,
   migrateCheckpoints,
   upgradeCheckpointDates,
+  migrateUnifiedEntries,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {

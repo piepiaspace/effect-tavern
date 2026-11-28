@@ -105,8 +105,8 @@ const init = Command.make(
   {
     id: Argument.String("id").pipe(Argument.withDescription("card id; writes <id>.yaml in the current directory")),
     template: Flag.Literals("template", templates).pipe(
-      Flag.withDefault("chat"),
-      Flag.withDescription("coordinate scaffold: chat | readout | rpg | world"),
+      Flag.withDefault("rp"),
+      Flag.withDescription("card template: rp | novel"),
     ),
   },
   ({ id, template }) =>

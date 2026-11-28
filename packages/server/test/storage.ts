@@ -49,7 +49,7 @@ assert.deepEqual(decideCheckpoint(state, revert, 6, conflict), { code: "checkpoi
 
 const local = { id: "local", name: "c", card: "c", tags: [], switches: {}, mounts: [] }
 const localOwner = { kind: "local", card: "c" } as const
-for (const row of [undefined, local, { ...local, fragments: [], switches: {} }]) {
+for (const row of [undefined, local, { ...local, switches: {} }]) {
   const delta = layerDelta(row)
   assert.equal(hashUtf8(canonicalJson(delta)), EMPTY_OVERLAY_HASH)
   assert.equal(restoreLayerDelta(delta, localOwner), undefined)
@@ -62,10 +62,14 @@ assert.deepEqual(layerDelta(restoreLayerDelta(delta, localOwner)), delta)
 const editable = {
   ...picked,
   switches: { polish: undefined },
-  fragments: [{ id: "voice", text: "quiet", role: "user" as const }],
+  entries: [{ activation: "always" as const, id: "voice", text: "quiet", role: "user" as const }],
 }
 const writableDelta = layerDelta(editable)
-assert.deepEqual(writableDelta, { persona: null, names: { user: "" }, fragments: [{ id: "voice", text: "quiet" }] })
+assert.deepEqual(writableDelta, {
+  persona: null,
+  names: { user: "" },
+  entries: [{ activation: "always" as const, id: "voice", text: "quiet" }],
+})
 assert.deepEqual(layerDelta(restoreLayerDelta(writableDelta, localOwner)), writableDelta)
 
 const recordCall: Call = {

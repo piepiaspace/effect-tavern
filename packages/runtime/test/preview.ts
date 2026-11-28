@@ -27,12 +27,7 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
   const card: Card = {
     id: "trace-card",
     title: "Trace Test",
-    input: "act",
-    frame: [
-      { id: "setting", text: "Cold harbor for {{char}}." },
-      { id: "voice", text: "Card voice line" },
-      { id: "style", text: "" },
-    ],
+
     fiction: [
       {
         id: "fic-on",
@@ -65,6 +60,9 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
         offer: { all: [] },
         access: { model: true, player: true },
       },
+      { activation: "always" as const, id: "setting", text: "Cold harbor for {{char}}." },
+      { activation: "always" as const, id: "voice", text: "Card voice line" },
+      { activation: "always" as const, id: "style", text: "" },
     ],
     guard: [],
     rules: {
@@ -79,19 +77,18 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
       id: "base",
       name: "Base",
       switches: { pov: "third", verbosity: "medium" },
-      fragments: [{ id: "voice", mode: "yield", text: "Should yield to card" }],
+      entries: [{ activation: "always" as const, id: "voice", text: "Should yield to card" }],
     },
     packs: [
       {
         id: "pack-a",
         name: "Pack A",
-        fragments: [
-          { id: "setting", mode: "override", text: "Pack override setting" },
-          { id: "extra-tail", at: "tail", text: "Pack tail with {{missingHole}}" },
-        ],
+
         entries: [
           { id: "world-note", text: "Pack note for {{user}}." },
           { id: "missing", text: "{{unnamed}}" },
+          { activation: "always" as const, id: "setting", text: "Pack override setting" },
+          { activation: "always" as const, id: "extra-tail", at: "tail", text: "Pack tail with {{missingHole}}" },
         ],
         products: [{ id: "scrap", text: "Write to {{char}}.", on: true }],
       },
@@ -101,7 +98,7 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
       name: "Local",
       card: "trace-card",
       mounts: ["pack-a"],
-      fragments: [{ id: "disabled-frag", enabled: false, text: "Off local fragment" }],
+      entries: [{ activation: "always" as const, id: "disabled-frag", enabled: false, text: "Off local fragment" }],
     },
     persona: { id: "p-1", name: "Alex", text: "A quiet sailor.", yields: false },
   }
@@ -130,11 +127,9 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
     assumedReads: ["card:missing", "card:harbor#dock", "pack:pack-a/world-note"],
   })
 
-  assert.ok(res.omitted.some((o) => o.id === "voice" && o.reason === "yielded"))
-  assert.ok(res.omitted.some((o) => o.id === "setting" && o.reason === "overridden" && o.source.kind === "card"))
   assert.ok(
     res.omitted.some(
-      (o) => o.id === "extra-tail" && o.reason === "unfilled_hole" && o.missingHoles?.includes("missingHole"),
+      (o) => o.id === "pack-a/extra-tail" && o.reason === "unfilled_hole" && o.missingHoles?.includes("missingHole"),
     ),
   )
   assert.ok(res.omitted.some((o) => o.id === "disabled-frag" && o.reason === "disabled"))
@@ -266,12 +261,8 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   const card: Card = {
     id: `parity-${format}`,
     title: "Parity",
-    input: "act",
-    frame: [
-      { id: "persona", text: "Sailor of {{char}}" },
-      { id: "setting", text: "Stormy deck" },
-      { id: "voice", text: "Terse nautical tone" },
-    ],
+
+    persona: "Sailor of {{char}}",
     fiction: [{ id: "f1", text: "Waves hit the hull." }],
     greetings: [{ text: "The mast creaks for {{user}}." }],
     lore: [
@@ -290,6 +281,8 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
         offer: { all: [] },
         access: { model: false, player: true },
       },
+      { activation: "always" as const, id: "setting", text: "Stormy deck" },
+      { activation: "always" as const, id: "voice", text: "Terse nautical tone" },
     ],
     guard: [],
     rules: { fields: [], actions: [] },
@@ -435,8 +428,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   const card: Card = {
     id: "parts-res",
     title: "Parts & Sections",
-    input: "act",
-    frame: [],
+
     fiction: [],
     greetings: [{ text: "Hi" }],
     lore: [
@@ -544,13 +536,13 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   const card: Card = {
     id: "edge-card",
     title: "Edge Card",
-    frame: [{ id: "setting", text: "A quiet room." }],
+
     fiction: [
       { id: "ev-frag", label: "Event Frag", when: { event: "alarm" }, text: "Alarm sounded." },
       { id: "hole-frag", label: "Hole Frag", text: "Hello {{user}}." },
     ],
     greetings: [{ text: "Unused greeting with {{unused_hole}}." }],
-    lore: [],
+    lore: [{ activation: "always" as const, id: "setting", text: "A quiet room." }],
     guard: [],
     rules: { fields: [], actions: [] },
   }
@@ -585,7 +577,6 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   const scCard: Card = {
     id: "sc-card",
     title: "Short Circuit",
-    frame: [],
     fiction: [
       {
         id: "sc-frag",
@@ -768,11 +759,10 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   const card: Card = {
     id: "tool-deliver-card",
     title: "Tool Deliver",
-    input: "act",
-    frame: [{ id: "setting", text: "Harbor at dusk." }],
+
     fiction: [],
     greetings: [{ text: "Evening." }],
-    lore: [],
+    lore: [{ activation: "always" as const, id: "setting", text: "Harbor at dusk." }],
     guard: [],
     rules: { fields: [], actions: [] },
   }
@@ -879,14 +869,11 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   const card: Card = {
     id: "shell-preview-card",
     title: "Shell Preview",
-    input: "act",
-    frame: [
-      { id: "persona", text: "Companion of {{char}}." },
-      { id: "setting", text: "Observatory dome." },
-    ],
+
+    persona: "Companion of {{char}}.",
     fiction: [{ id: "f1", text: "Starlight falls." }],
     greetings: [{ text: "Welcome {{user}}." }],
-    lore: [],
+    lore: [{ activation: "always" as const, id: "setting", text: "Observatory dome." }],
     guard: [],
     products: [
       {
@@ -1088,11 +1075,10 @@ console.log("preview: ok")
   const card: Card = {
     id: "wrap-card",
     title: "Wrap",
-    input: "act",
-    frame: [{ id: "setting", text: "Harbor at dusk." }],
+
     fiction: [],
     greetings: [{ text: "Evening." }],
-    lore: [],
+    lore: [{ activation: "always" as const, id: "setting", text: "Harbor at dusk." }],
     guard: [],
     rules: { fields: [], actions: [] },
     names: { char: "Lin" },
@@ -1232,10 +1218,10 @@ console.log("preview: ok")
   const card: Card = {
     id: "pack-sec-preview",
     title: "Pack Section Preview",
-    frame: [{ id: "setting", text: "Harbor." }],
+
     fiction: [],
     greetings: [{ text: "Opening." }],
-    lore: [],
+    lore: [{ activation: "always" as const, id: "setting", text: "Harbor." }],
     guard: [],
     rules: { fields: [], actions: [] },
     names: { char: "Marin" },

@@ -7,13 +7,7 @@ version: "1.0"
 source: hand
 names:
   char: 同行者
-frame:
-  - id: persona
-    label: 玩家身份
-    text: 你是一名路过此地的旅人。
-  - id: setting
-    label: 场景前提
-    text: 一座安静的驿站，壁炉正暖，窗外天色将晚。
+persona: 你是一名路过此地的旅人。
 fiction:
   - id: companion
     label: 同行者
@@ -55,7 +49,11 @@ rules:
       op: sum
       table: pack
       column: count
-lore: []
+lore:
+  - id: setting
+    title: 场景前提
+    activation: always
+    text: 一座安静的驿站，壁炉正暖，窗外天色将晚。
 guard: []
 products:
   - id: scene

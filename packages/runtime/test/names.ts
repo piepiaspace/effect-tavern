@@ -43,7 +43,7 @@ const card: Card = {
   ...chat,
   names: { char: "依瑞丝" },
   greetings: [{ text: "G {{char}}" }],
-  frame: [{ id: "style", text: "FRAME {{char}}" }],
+
   fiction: [{ id: "a", text: "FICTION {{char}}" }],
   lore: [
     {
@@ -54,6 +54,7 @@ const card: Card = {
       offer: { any: [] },
     },
     { id: "held", layers: ["HELD {{given}}."], unlock: { all: [] }, offer: { any: [] } },
+    { activation: "always" as const, id: "style", text: "FRAME {{char}}" },
   ],
   products: [
     { role: "theater" as const, id: "kept", text: "ASK {{char}}", shape: { kind: "text" } },
@@ -67,8 +68,9 @@ const pack: Layer = {
   entries: [
     { id: "x", text: "ENTRY {{place}}." },
     { id: "y", text: "ENTRY-NO {{missing}}." },
+    { activation: "always" as const, id: "setting", text: "PACK {{place}}" },
   ],
-  fragments: [{ id: "setting", text: "PACK {{place}}" }],
+
   products: [
     { id: "town", text: "TOWN {{place}}", on: true },
     { id: "gone", text: "TOWN-NO {{missing}}", on: true },
@@ -79,9 +81,9 @@ const player: Rows = {
   defaultPack: {
     id: "base",
     name: "base",
-    fragments: [
-      { id: "t", text: "TAIL {{char}}", at: "tail" },
-      { id: "u", text: "TAIL-NO {{missing}}", at: "tail" },
+    entries: [
+      { activation: "always" as const, id: "t", text: "TAIL {{char}}", at: "tail" },
+      { activation: "always" as const, id: "u", text: "TAIL-NO {{missing}}", at: "tail" },
     ],
   },
   packs: [pack],
@@ -224,7 +226,7 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
     makeSession({ card: { ...chat, greetings: [{ text: "G" }], ...c }, rows: () => r, model: () => scripted })
   const always = { unlock: { all: [] }, offer: { any: [] }, activation: "always" as const }
   for (const [c, phase, seen] of [
-    [{ frame: [{ id: "style", text: "F {{missing}}" }] }, "narrate", "F {{missing}}"],
+    [{ lore: [{ activation: "always" as const, id: "style", text: "F {{missing}}" }] }, "narrate", "F {{missing}}"],
     [{ fiction: [{ id: "f", text: "F {{missing}}" }] }, "narrate", "F {{missing}}"],
     [{ guard: ["别替 {{user}} 说话"] }, "check", "<rules>\n别替 {{user}} 说话"], // the guard line kept, the literal in it
     [
@@ -335,20 +337,24 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
   const view = (c: Card, r: Rows = {}) => resolve(c, r).holes
   const shelf: Card = {
     ...chat,
-    frame: [
-      { id: "style", text: "{{a}} {{user}}" },
-      { id: "voice", text: "{{off}}", enabled: false }, // never goes out
-    ],
+
     fiction: [{ id: "f", text: "{{b}}" }],
     greetings: [{ text: "{{c}}" }],
-    lore: [{ id: "l", layers: ["{{d}}", "{{e}}"], unlock: { all: [] }, offer: { any: [] } }],
+    lore: [
+      { id: "l", layers: ["{{d}}", "{{e}}"], unlock: { all: [] }, offer: { any: [] } },
+      { activation: "always" as const, id: "style", text: "{{a}} {{user}}" },
+      { activation: "always" as const, id: "voice", text: "{{off}}", enabled: false },
+    ],
     products: [{ role: "theater" as const, id: "q", text: "{{f}}", shape: { kind: "text" }, on: false }], // off is still demandable
   }
   const kit: Layer = {
     id: "k",
     name: "K",
-    fragments: [{ id: "setting", text: "{{g}}" }],
-    entries: [{ id: "x", text: "{{h}}" }],
+
+    entries: [
+      { id: "x", text: "{{h}}" },
+      { activation: "always" as const, id: "setting", text: "{{g}}" },
+    ],
     products: [{ id: "t", text: "{{i}}" }],
     snippets: [{ name: "s", text: "{{j}}", after: "{{k}}" }],
     names: { h: "H" },
@@ -356,10 +362,10 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
   const on = { id: "local", name: "local", card: chat.id }
   // in order of appearance, `user` a hole like any other, the disabled fragment and the pack's own name out
   const mounted = { packs: [kit], local: { ...on, mounts: ["k"] } }
-  assert.deepEqual(view(shelf, mounted), ["g", "a", "user", "b", "c", "d", "e", "f", "i", "j", "k"])
+  assert.deepEqual(view(shelf, mounted), ["b", "c", "d", "e", "a", "user", "g", "f", "i", "j", "k"])
   // a player's name fills it; a slot the player's fragment overrides does not go out, so its hole is not one
-  const mine = { ...on, fragments: [{ id: "style", text: "plain" }], names: { b: "B" } }
-  assert.deepEqual(view(shelf, { local: mine }), ["c", "d", "e", "f"])
+  const mine = { ...on, entries: [{ activation: "always" as const, id: "style", text: "plain" }], names: { b: "B" } }
+  assert.deepEqual(view(shelf, { local: mine }), ["c", "d", "e", "a", "user", "f"])
   // guard lines and readouts
   assert.deepEqual(
     view({
@@ -370,10 +376,9 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
     ["m", "n", "o"],
   )
   // the persona's own text is scanned; its name fills `user`
-  assert.deepEqual(
-    view({ ...chat, frame: [], fiction: [], products: [] }, { persona: { name: "N", text: "{{z}} {{user}}" } }),
-    ["z"],
-  )
+  assert.deepEqual(view({ ...chat, fiction: [], products: [] }, { persona: { name: "N", text: "{{z}} {{user}}" } }), [
+    "z",
+  ])
 }
 
 console.log("ok")
