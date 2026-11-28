@@ -310,7 +310,6 @@ assert.equal("media" in cardView(legacyCard), false)
 const ferryCard: Card = decodeCard({
   id: "ferry",
   title: "渡口",
-  frame: [{ id: "setting", text: "江岸古渡。" }],
   fiction: [{ id: "cast", text: "老艄公守着渡船。" }],
   greetings: [
     { text: "晴岸薄雾，渡船泊在桩边。" },

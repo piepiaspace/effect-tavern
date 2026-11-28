@@ -881,7 +881,7 @@ export const makeSession = ({
                 stage: "lookup",
                 ledger: here.ledger(),
                 // lookup's own reading: an entry's unread sections listed under it; narrate's `told` stays bare
-                context: lookup.withoutStanding(latest([...resident, ...deliveries])).map(lookup.told),
+                context: latest([...resident, ...deliveries]).map(lookup.told),
                 current: here.known(false, tx.world).current,
                 catalog: catalogBlock(view),
               }),
@@ -1078,7 +1078,7 @@ export const makeSession = ({
             state: pre,
             history: transition?.boundary ? [] : transcript.history(),
             summarized: sum !== undefined,
-            told: latest([...lookup.withoutStanding(resident), ...deliveries]),
+            told: latest([...resident, ...deliveries]),
             known: transition?.boundary ? fed.known : undefined,
             outcome: events,
             current: fed.current,

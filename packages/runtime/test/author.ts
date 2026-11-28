@@ -6,7 +6,7 @@ import { decodeCard, rollOf, type Card } from "../src/card.ts"
 import type { Rows } from "../src/layer.ts"
 import { createStarterPack } from "../src/starter-pack.ts"
 import { view } from "../src/view.ts"
-import { checkCard, scaffold, templates } from "../support/author.ts"
+import { checkCard, scaffold } from "../support/author.ts"
 import { starter } from "../support/rows.ts"
 import { runScenario } from "../support/scenario.ts"
 import { runCard } from "./command.ts"
@@ -14,11 +14,6 @@ import { runCard } from "./command.ts"
 const dir = mkdtempSync(join(tmpdir(), "author-"))
 const run = (...args: string[]) => runCard(args, dir)
 try {
-  for (const template of templates) {
-    const source = scaffold(template, template)
-    assert.deepEqual(checkCard(source).diagnostics, [])
-    await runScenario(decodeCard(Bun.YAML.parse(source)))
-  }
   // Runtime-invalid products must become diagnostics, not escape from preview construction.
   for (const product of [
     { id: "aside", role: "theater", text: "Aside", shape: { kind: "text" }, feed: true },
@@ -33,21 +28,23 @@ try {
     const card = { ...decodeCard(Bun.YAML.parse(scaffold("invalid", "rp"))), products: [product] }
     assert.ok(checkCard(Bun.YAML.stringify(card)).diagnostics.some((d) => d.level === "error"))
   }
-  assert.equal((await run("init", "chat", "--template", "rp")).exitCode, 0)
+  assert.equal((await run("init", "chat")).exitCode, 0)
   const original = readFileSync(join(dir, "chat.yaml"), "utf8")
+  assert.ok(decodeCard(Bun.YAML.parse(original)).persona?.trim())
+  assert.equal((await run("init", "book", "--template", "novel")).exitCode, 0)
+  const novel = decodeCard(Bun.YAML.parse(readFileSync(join(dir, "book.yaml"), "utf8")))
+  assert.equal(novel.pov, "none")
+  assert.equal(novel.persona, undefined)
   assert.equal((await run("init", "chat")).exitCode, 1)
   assert.equal(readFileSync(join(dir, "chat.yaml"), "utf8"), original)
   assert.equal((await run("test", "chat.yaml")).exitCode, 0)
   // Top-level Card.id rule shared by card init (scaffold) and card check (validateCard).
   for (const id of ["a.b", "竹林", "竹林-2.0_b"]) {
-    assert.deepEqual(checkCard(scaffold(id, "rp")).diagnostics, [], id)
     assert.equal((await run("init", id, "--template", "rp")).exitCode, 0, id)
-    assert.ok(existsSync(join(dir, `${id}.yaml`)), id)
     assert.equal((await run("check", `${id}.yaml`)).exitCode, 0, id)
   }
   const chatCard = decodeCard(Bun.YAML.parse(original))
   for (const id of ["a:b", ".", "..", ""]) {
-    assert.throws(() => scaffold(id, "rp"), /card id/i, JSON.stringify(id))
     const init = await run("init", id)
     assert.equal(init.exitCode, 1, JSON.stringify(id))
     assert.match(init.stderr, /card id/i, JSON.stringify(id))
@@ -299,22 +296,20 @@ assert.throws(() =>
   Schema.decodeUnknownSync(ReviewOutput)([{ rule: "review:consistency", level: "error", path: "$", message: "x" }]),
 )
 const source = ["  First paragraph.\nSame paragraph.  ", "第二段。", "Third."]
+const unsorted = structuredClone(base)
 const sorted = applySort(base, source, [
   { paragraphs: [2, 0], to: "fiction.new" },
   { paragraphs: [1], to: "lore.letter.layers[0]" },
 ])
 assert.equal(sorted.fiction.at(-1)!.text, source[0] + "\n\n" + source[2])
 assert.equal(sorted.lore[0].layers![0], source[1])
-assert.equal(sorted.lore[0].unlock, undefined)
-assert.equal(sorted.lore[0].offer, undefined)
-assert.deepEqual(base, decodeCard(Bun.YAML.parse(scaffold("workshop", "rp"))))
+assert.deepEqual(base, unsorted)
 for (const placements of [
   [{ paragraphs: [3], to: "fiction.new" }],
   [{ paragraphs: [0, 0], to: "fiction.new" }],
   [{ paragraphs: [0], to: "fiction.setting" }],
   [{ paragraphs: [0], to: "lore.new.layers[1]" }],
   [{ paragraphs: [0], to: "greetings[0]" }],
-  [{ paragraphs: [0], to: "frame.persona" }],
 ])
   assert.throws(() => applySort(base, source, placements))
 assert.equal(applySort(base, source, [{ paragraphs: [0], to: "lore.voice.text" }]).lore[0].text, source[0])

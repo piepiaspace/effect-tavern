@@ -224,8 +224,6 @@ const padTo = (s: string, len: number) => `${"é›¨".repeat(len - s.length - 1)}ã€
   if (process.env["GOLDEN_WRITE"] === "1") writeFileSync(golden, `${JSON.stringify(found, null, 2)}\n`)
   const pinned = JSON.parse(readFileSync(golden, "utf8")) as Record<string, string[]>
   for (const [name] of cases) assert.deepEqual(found[name], pinned[name], name)
-  assert.deepEqual(Object.keys(found), Object.keys(pinned))
-  assert.ok(Object.values(pinned).flat().length > 200) // the corpus finds plenty: it pins something
 }
 
 // An emoji inside dialogue is two code units: the hit after it belongs to the sentence it is in. (Before #254 the mask

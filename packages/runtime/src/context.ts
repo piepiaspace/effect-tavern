@@ -67,7 +67,7 @@ export const loreResource = (
   const source = entry.source ?? "card"
   const text = entry.layers.slice(0, depth).join("\n\n")
   const explicitTitle = entry.title?.trim()
-  const title = explicitTitle || (source === "pack" ? shortEntryId(entry.id) : hook(entry.layers[0]))
+  const title = explicitTitle || (source === "pack" ? shortEntryId(entry.id) : hook(entry.layers[0]).trim() || entry.id)
   const fallbackSummary =
     (entry.activation ?? "on_demand") !== "always" && text.trim() ? hook(entry.layers[0].trim()).trim() : ""
   const summary = entry.summary?.trim() || (fallbackSummary && fallbackSummary !== title ? fallbackSummary : "")
@@ -121,7 +121,9 @@ export const sectionResources = (
 export const inStandingHead = (r: Pick<Resource, "position">) => r.position === "head"
 
 export const turnDeliveries = (resources: readonly Resource[], selected: readonly Resource[]) => [
-  ...resources.filter((r) => r.source === "card" && !r.position && r.access.model && r.activation === "always"),
+  ...resources.filter(
+    (r) => r.source === "card" && !r.position && r.access.model && r.activation === "always" && r.text.trim(),
+  ),
   ...selected.filter((r) => !r.position),
 ]
 
@@ -227,13 +229,9 @@ export const catalogBlock = (c: Catalog) =>
 
 export const contextLookup = (resources: readonly Resource[], injected: readonly DeliverySnapshot[]) => {
   const byId = new Map(resources.map((r) => [r.resourceId, r]))
-  const standing = resources.filter(inStandingHead)
-  const emptyModelFace = (r: Resource) => r.source === "pack" && !r.of && r.access.model && !r.text.trim()
+  const emptyModelFace = (r: Resource) => r.source !== "memory" && !r.of && r.access.model && !r.text.trim()
   const preheld = resources.filter((r) => inStandingHead(r) || emptyModelFace(r))
   const held = new Map([...injected, ...preheld].map((s) => [s.resourceId, s]))
-  const standingIds = new Set(standing.map((r) => r.resourceId))
-  const withoutStanding = (snapshots: readonly DeliverySnapshot[]) =>
-    snapshots.filter((s) => !standingIds.has(s.resourceId))
   const delivered: DeliverySnapshot[] = []
   const disclosures: Disclosure[] = []
   const unheld = (r: Resource) => held.get(r.resourceId)?.revision !== r.revision
@@ -386,7 +384,7 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
       async ({ refs }) => read(refs),
     ),
   }
-  return { tools, readable, units, search, catalog, read, told, withoutStanding, delivered, disclosures }
+  return { tools, readable, units, search, catalog, read, told, delivered, disclosures }
 }
 
 /** Materialize unlocked lore, pack entries and recalled rows before applying reader permissions. */
