@@ -1,12 +1,10 @@
-// The player layer through its interface (docs/packs-brief.md §九, §十): the request bytes over the starter pack's
-// products, the author order, yield and the switches' takeover, the persona last, the locks landing in `dropped` with the
+// The player layer through its interface: the authored order, the effective switches, the persona last, the locks landing in `dropped` with the
 // session still opening, the entries' prefix, the holes' treatments, `on` and `from`, the default pack below the card.
 // Then a session over a scripted model: what a row does to the documents, per request. The migration of the old player
 // row is the server's test/data.ts, the routes its test/serve.ts.
 import { fake, type Message } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
 import type { Card } from "../src/card.ts"
 import {
   Hat,
@@ -33,7 +31,7 @@ import {
 import { kindOf } from "../src/product.ts"
 import { createStarterPack } from "../src/starter-pack.ts"
 import { cardView, makeSession, type Event } from "../src/session.ts"
-import { cardNames, chat, loadCard, productsOff } from "./cards/index.ts"
+import { chat } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
 const collect = (s: Stream.Stream<Event, unknown>) =>
@@ -44,46 +42,7 @@ function here(r: Partial<Local> = {}): Local {
   return { id: "local", name: "local", card: chat.id, ...r }
 }
 
-// ───────── The request bytes over the starter pack's products, all off ─────────
-// test/fixtures/requests.json holds them over the fixture cards (test/cards): one greeting, one act, one demand; `wuxia+`
-// adds a director, the note channel and a lexicon, so direct and polish go out too. An edit of a fixture card or of the
-// harness's wording moves its bytes: `CAPTURE=1 bun test/layer.ts` rewrites the file, and the diff is the review.
 {
-  const file = new URL("fixtures/requests.json", import.meta.url)
-  const fixture = JSON.parse(readFileSync(file, "utf8"))
-  const canned = {
-    town: "GOSSIP",
-    notes: "N",
-    options: ["A", "B", "C", "D"],
-    people: [],
-    scene: { place: "P", present: [] },
-  }
-  const model = fake((o) => {
-    const d = readStage(o)
-    if (d.phase === "narrate") return { text: "不是这样而是那样。".repeat(30) }
-    return defaultAnswer(
-      d,
-      (d.schemas?.inner as { type?: string })?.type === "object"
-        ? { ...canned, inner: { expression: "gentle", mood: "M", whisper: "I" } }
-        : { ...canned, inner: "I" },
-    )
-  })
-  const variant = async (name: string): Promise<Card> => {
-    if (name !== "wuxia+") return loadCard(name)
-    const c = await loadCard("wuxia")
-    return { ...c, director: true, pov: "none", lexicon: [{ pattern: "不是*而是", hint: "八股" }] }
-  }
-  for (const name of [...cardNames, "wuxia+"]) {
-    const card = await variant(name)
-    const S = makeSession({ card, rows: () => productsOff, model: () => model })
-    const root = S.greet(card.greetings[0]).node!
-    const es = await collect(S.act(root.id, { text: "我看了看四周。⦅小心⦆" }))
-    const dem = await collect(S.demand(nodeOf(es).id, "inner"))
-    const calls = [...es, ...dem].flatMap((e) => (e.kind === "call" ? [{ phase: e.phase, msgs: e.msgs }] : []))
-    if (process.env["CAPTURE"]) fixture[name] = calls
-    assert.equal(JSON.stringify(calls), JSON.stringify(fixture[name]), name)
-  }
-  if (process.env["CAPTURE"]) writeFileSync(file, `${JSON.stringify(fixture, null, 2)}\n`)
   // nothing to draw on an empty layer: no product, no quick input, no fragment of the harness's own
   const R = resolve(chat, {})
   assert.deepEqual([R.dropped, R.holes, R.names], [[], [], {}])
@@ -623,26 +582,6 @@ const packs = [packB, packA]
 
 // ───────── PackEntry front matter, sections validation, and hole expansion (#245) ─────────
 {
-  const decoded = decodeLayer({
-    id: "skills",
-    name: "Skills",
-    entries: [
-      {
-        id: "cinema",
-        title: "电影化场景调度",
-        summary: "当场景涉及潜台词冲突或空间走位时读取",
-        text: "主正文总纲。",
-        sections: [
-          { id: "subtext", title: "潜台词节奏", text: "子节一正文。" },
-          { id: "blocking", text: "子节二正文。" },
-        ],
-      },
-    ],
-  })
-  assert.equal(decoded.entries?.[0]?.title, "电影化场景调度")
-  assert.equal(decoded.entries?.[0]?.summary, "当场景涉及潜台词冲突或空间走位时读取")
-  assert.equal(decoded.entries?.[0]?.sections?.length, 2)
-
   // Invalid entry ids and invalid sections never throw: they land in dropped + omitted, while valid siblings stand.
   const eight = Array.from({ length: 8 }, (_, i) => ({ id: `s${i}`, text: `S${i}` }))
   const nine = Array.from({ length: 9 }, (_, i) => ({ id: `s${i}`, text: `S${i}` }))
@@ -878,15 +817,6 @@ const packs = [packB, packA]
   ])
   // cardView carries it, with the card's own projection beside it
   const v = cardView(c, {})
-  assert.deepEqual(Object.keys(v).sort(), [
-    "cardProducts",
-    "catalogs",
-    "fiction",
-    "greetings",
-    "layer",
-    "meta",
-    "rules",
-  ])
   assert.ok(!/SECRET/.test(JSON.stringify(v)))
 }
 

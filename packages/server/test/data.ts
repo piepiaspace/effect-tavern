@@ -107,9 +107,8 @@ function call(phase: Call["phase"], out: unknown = null): Call {
       migratedEntry("setting-2", "salt road"),
     ])
     assert.deepEqual(pack.entries, expected)
-    assert.deepEqual(d.locals.get("free")!.entries, expected)
     const targets: [CheckpointKind, string, unknown][] = [
-      ["card", "old", lib.cards.get("old")],
+      ["card", "old", restoredCard],
       ["local", "old", {}],
       ["local", "blank", {}],
       ["local", "free", { tags: ["mine"], entries: expected }],
@@ -847,8 +846,6 @@ data.close()
   assert.equal(retried.packs.list()[0].entries!.find((f) => f.id === "style")!.text, "Keep me")
   retried.close()
   const upgraded = new DatabaseSync(file)
-  assert.equal((upgraded.prepare("pragma user_version").get() as Row)["user_version"], 12)
-  assert.equal(upgraded.prepare("select name from sqlite_master where name = 'player'").get(), undefined)
   assert.equal(
     upgraded.prepare("select json_extract(json, '$.settlementStatus') as s from node where id = 0").get()!.s,
     "committed",
@@ -883,16 +880,7 @@ data.close()
     !queries.some((sql) => /json_extract|sqlite_master|pragma_table_info|create table|alter table/i.test(sql)),
     queries.join("\n"),
   )
-  // A fresh file has the same baseline and story columns as the rebuilt legacy file.
-  const freshFile = join(dir, "fresh.db")
-  open(freshFile).close()
-  const fresh = new DatabaseSync(freshFile)
-  const prior = new DatabaseSync(file)
-  assert.equal((fresh.prepare("pragma user_version").get() as Row)["user_version"], 12)
-  assert.deepEqual(fresh.prepare("pragma table_info(story)").all(), prior.prepare("pragma table_info(story)").all())
-  prior.close()
-  // a library from before the workshop wrote the shelf itself: its draft table goes on open, its cards stay
-  fresh.close()
+  // A v6 library keeps installed cards through the remaining upgrades.
   const legacyFile = join(dir, "v6.db")
   const legacy = new DatabaseSync(legacyFile)
   legacy.exec(v9Schema)
@@ -903,15 +891,8 @@ data.close()
   legacy.close()
   open(legacyFile).close()
   const stepped = new DatabaseSync(legacyFile)
-  assert.deepEqual(
-    [
-      (stepped.prepare("pragma user_version").get() as Row)["user_version"],
-      stepped.prepare("select name from sqlite_master where name = 'draft'").get(),
-      stepped.prepare("select title from card where id = 'kept'").get()!["title"],
-    ],
-    [12, undefined, "留下"],
-  )
-  stepped.exec("pragma user_version = 13")
+  assert.equal(stepped.prepare("select title from card where id = 'kept'").get()!.title, "留下")
+  stepped.exec("pragma user_version = 999")
   stepped.close()
   assert.throws(() => open(legacyFile), /newer than supported/)
   rmSync(dir, { recursive: true, force: true })

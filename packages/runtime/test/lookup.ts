@@ -17,6 +17,7 @@ import {
   type Unit,
 } from "../src/context.ts"
 import { snapshot } from "../src/log.ts"
+import type { PackEntry } from "../src/layer.ts"
 import type { Card } from "../src/card.ts"
 import { lookupQuestions, lookupSelect } from "../src/decision.ts"
 import { makeLore } from "../src/lore.ts"
@@ -80,7 +81,7 @@ const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c
   const growing: Card["lore"][number] = {
     id: "growing",
     activation: "always",
-    layers: ["First clue.", "Last clue."],
+    layers: ["First clue.", "Second clue.", "Last clue."],
     offer: { all: [] },
   }
   const tail = { id: "closing", activation: "always", at: "tail", text: "Close the scene." } as const
@@ -648,8 +649,6 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
     invoked.delivered.map((r) => r.resourceId),
     [child.resourceId],
   )
-  const legacy = freeze(byId.get("pack:craft/outline")!)
-  assert.deepEqual(l.withoutStanding([legacy, { ...legacy, revision: "earlier" }]), [])
 
   // `summary` participates in anchor search ranking; section `title` participates in section hit ordering
   const sumHit = l.search("视线交锋")
@@ -678,7 +677,7 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
   // Empty-body section containers: `always` and `auto` expose unread sections immediately without delivering an empty face;
   // `manual` stays invisible until `/` invoked, then unlocks its sections.
   const containers = resourcesAt({
-    lore: makeLore([]),
+    lore: makeLore([{ id: "index", layers: [""], unlock: () => 1, sections: [{ id: "map", text: "Harbor map." }] }]),
     state: { fields: {}, world: {}, lore: {} },
     seen: [],
     packs: [
@@ -709,123 +708,69 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
   assert.deepEqual(
     dirLookup.units().map((u) => [u.resourceId, u.resident, u.sections?.map((s) => s.resourceId)]),
     [
+      ["card:index", true, ["card:index#map"]],
       ["pack:dir/always-dir", true, ["pack:dir/always-dir#s1"]],
       ["pack:dir/auto-dir", true, ["pack:dir/auto-dir#s2"]],
     ],
   )
-  const autoSecRead = dirLookup.read(["pack:dir/auto-dir#s2"])
+  const autoSecRead = dirLookup.read(["card:index#map", "pack:dir/auto-dir#s2"])
   assert.equal(autoSecRead.ok, true)
   assert.deepEqual(
     dirLookup.delivered.map((d) => d.resourceId),
-    ["pack:dir/auto-dir#s2"],
+    ["card:index#map", "pack:dir/auto-dir#s2"],
   )
   const manualDir = containers.find((r) => r.resourceId === "pack:dir/manual-dir")!
   const manualInvoked = contextLookup(containers, [freeze(manualDir)])
   assert.ok(manualInvoked.units().some((u) => u.resourceId === "pack:dir/manual-dir" && u.resident))
 
-  // End-to-end session: always-on outline injects body every turn while lookup drills down into `outline#climax` on turn 1
-  const calls: Extract<Event, { kind: "call" }>[] = []
-  let step = 0
-  const lookupModel = fake(() =>
-    step++ === 0 ? call("read_context", { refs: ["pack:craft/outline#climax", "pack:craft/cinema"] }) : done,
-  )
-  const otherModel = fake((o) => defaultAnswer(readStage(o), { notes: "n" }))
+  // Change the position of entries already read on this branch: new turns use live text once,
+  // while rewording the first turn still uses the two bodies it actually read.
+  let mounted: readonly PackEntry[] = packs.map((e) => ({ ...e, id: e.id.slice("craft/".length) }))
+  let refs: string[] = []
+  const requests: { phase: string; text: string }[] = []
   const S = makeSession({
-    card: { ...chat, lore: [], products: [] },
+    card: chat,
     rows: () => ({
-      packs: [
-        {
-          id: "craft",
-          name: "Craft",
-          entries: packs.map((e) => ({ ...e, id: e.id.slice("craft/".length) })),
-        },
-      ],
+      packs: [{ id: "craft", name: "Craft", entries: mounted }],
       local: { id: "local", name: "Local", card: chat.id, mounts: ["craft"] },
     }),
-    model: (p) => (p === "lookup" ? lookupModel : otherModel),
-  })
-  const g = S.greet({ text: "开场" }).node!
-  const t1 = await Effect.runPromise(
-    outcome(
-      S.act(g.id, { text: "高潮对峙" }).pipe(
-        Stream.tap((e) =>
-          Effect.sync(() => {
-            if (e.kind === "call") calls.push(e)
-          }),
-        ),
-      ),
-    ),
-  )
-  assert.deepEqual(
-    t1.deliveries.map((d) => d.resourceId),
-    ["pack:craft/outline#climax", "pack:craft/cinema"],
-  )
-  const narrateDoc = JSON.stringify(calls.find((c) => c.phase === "narrate")!.msgs)
-  assert.ok(narrateDoc.includes("总纲常驻：先立感官锚点，再推进冲突。"))
-  assert.ok(narrateDoc.includes("高潮处缩短句长，留出呼吸余地。"))
-  assert.ok(narrateDoc.includes("第一句不作为标题切分。用动作停顿替代心理直白解释。"))
-  assert.ok(!narrateDoc.includes("手动模板正文。"))
-  // Turn 2: `craft/cinema` is now resident in window, so lookup lists `craft/cinema#subtext` & `#blocking` as `resident: sections only`
-  calls.length = 0
-  step = 0
-  const lookupModel2 = fake(() => (step++ === 0 ? call("read_context", { refs: ["pack:craft/cinema#subtext"] }) : done))
-  const oldFace = { ...legacy, text: "旧版总纲。", revision: revision("旧版总纲。") }
-  const S2 = makeSession({
-    card: { ...chat, lore: [], products: [] },
-    rows: () => ({
-      packs: [{ id: "craft", name: "Craft", entries: packs.map((e) => ({ ...e, id: e.id.slice("craft/".length) })) }],
-      local: { id: "local", name: "Local", card: chat.id, mounts: ["craft"] },
-    }),
-    model: (p) => (p === "lookup" ? lookupModel2 : otherModel),
-    store: {
-      read: () => ({
-        nodes: [...S.log.nodes.values()].map((n) =>
-          n.id === t1.id ? { ...n, deliveries: [oldFace, ...n.deliveries] } : n,
-        ),
-        head: t1.id,
+    model: (phase) =>
+      fake((o) => {
+        requests.push({ phase, text: JSON.stringify(o.prompt) })
+        return phase === "lookup" && refs.length
+          ? call("read_context", { refs: refs.splice(0) })
+          : defaultAnswer(readStage(o))
       }),
-      write: () => {},
-    },
   })
-  const t2 = await Effect.runPromise(
-    outcome(
-      S2.act(t1.id, { text: "继续试探" }).pipe(
-        Stream.tap((e) =>
-          Effect.sync(() => {
-            if (e.kind === "call") calls.push(e)
-          }),
-        ),
-      ),
-    ),
+  refs = ["pack:craft/cinema", "pack:craft/bare"]
+  const first = await Effect.runPromise(outcome(S.act(null, { text: "高潮对峙" })))
+  const oldHead = packs[0].text
+  const oldTail = packs[1].text
+  mounted = mounted.map((e) =>
+    e.id === "cinema"
+      ? { ...e, text: "New head.", activation: "always" }
+      : e.id === "bare"
+        ? { ...e, text: "New tail.", activation: "always", at: "tail" }
+        : e,
   )
-  for (const stage of ["lookup", "narrate"]) {
-    const message = JSON.stringify(calls.find((c) => c.phase === stage)!.msgs)
-    assert.equal(message.split(legacy.text).length - 1, 1)
-    assert.ok(!message.includes(oldFace.text))
-  }
-  const lookupPrompt2 = JSON.stringify(calls.find((c) => c.phase === "lookup")!.msgs)
-  assert.ok(lookupPrompt2.includes("pack:craft/cinema 电影化场景调度 — 当对白存在潜台词博弈"))
-  assert.ok(lookupPrompt2.includes("(resident: sections only)"))
-  assert.ok(lookupPrompt2.includes("pack:craft/cinema#subtext 电影化场景调度 › 潜台词与停顿"))
+  requests.length = 0
+  refs = ["pack:craft/cinema#subtext"]
+  const second = await Effect.runPromise(outcome(S.act(first.id, { text: "继续试探" })))
   assert.deepEqual(
-    t2.deliveries.map((d) => d.resourceId),
+    second.deliveries.map((d) => d.resourceId),
     ["pack:craft/cinema#subtext"],
   )
-  calls.length = 0
-  const replayed = await Effect.runPromise(
-    outcome(
-      S2.reword(t1.id).pipe(
-        Stream.tap((e) =>
-          Effect.sync(() => {
-            if (e.kind === "call") calls.push(e)
-          }),
-        ),
-      ),
-    ),
-  )
-  assert.deepEqual(replayed.deliveries, [oldFace, ...t1.deliveries])
-  const replayDoc = JSON.stringify(calls.find((c) => c.phase === "narrate")!.msgs)
-  assert.equal(replayDoc.split(oldFace.text).length - 1, 1)
-  assert.ok(!replayDoc.includes(legacy.text))
+  for (const phase of ["lookup", "narrate"]) {
+    const doc = requests.find((r) => r.phase === phase)!.text
+    assert.ok(!doc.includes(oldHead) && !doc.includes(oldTail), phase)
+    assert.equal(doc.split("New head.").length - 1, 1, phase)
+    assert.equal(doc.split("New tail.").length - 1, phase === "narrate" ? 1 : 0, phase)
+  }
+  requests.length = 0
+  const replayed = await Effect.runPromise(outcome(S.reword(first.id)))
+  assert.deepEqual(replayed.deliveries, first.deliveries)
+  const replayDoc = requests.find((r) => r.phase === "narrate")!.text
+  for (const body of [oldHead, oldTail]) assert.equal(replayDoc.split(body).length - 1, 1)
+  assert.doesNotMatch(replayDoc, /New head|New tail/)
 }
 console.log("lookup ok")

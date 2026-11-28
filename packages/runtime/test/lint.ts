@@ -207,6 +207,7 @@ assert.deepEqual(
 {
   const sections = (ids: string[]) => ids.map((id) => ({ id, text: "节。" }))
   const card = lored([
+    { id: "index", text: " ", sections: sections(["map"]) },
     { id: "x#y", layers: ["一。"], unlock: { all: [] }, offer: { all: [] } },
     { id: "s", layers: ["一。"], sections: sections(["a", "a", "b#c"]), unlock: { all: [] }, offer: { all: [] } },
     { id: "n", layers: ["一。"], sections: sections("abcdefghi".split("")), unlock: { all: [] }, offer: { all: [] } },

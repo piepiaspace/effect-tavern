@@ -265,9 +265,13 @@ export const makeDerived = ({
   }
 
   const resident = (path: readonly Turn[], start: number) => {
-    const active = new Set(resourcesOn(path).map((r) => r.resourceId))
-    // The original turn keeps its frozen evidence when the author removes a resource.
-    return residentOn(path, start).filter((s) => active.has(s.resourceId))
+    // Live fixed entries already have a place in the request. Only recalled resources carry a snapshot forward.
+    const recalled = new Set(
+      resourcesOn(path)
+        .filter((r) => !r.position)
+        .map((r) => r.resourceId),
+    )
+    return residentOn(path, start).filter((s) => recalled.has(s.resourceId))
   }
   const currentResources = (path: readonly Turn[]) => fedResources(resourcesOn(path), products())
   const playerCatalog = (path: readonly Turn[]) =>

@@ -179,10 +179,10 @@ const loreTexts = (card: Card): [string, string][] =>
   card.lore.flatMap((e) => [
     ...(e.title ? [[`lore.${e.id}.title`, e.title] as [string, string]] : []),
     ...(e.summary ? [[`lore.${e.id}.summary`, e.summary] as [string, string]] : []),
-    ...loreLayers(e).map((t, i): [string, string] => [
-      e.text !== undefined ? `lore.${e.id}.text` : `lore.${e.id}.layers[${i}]`,
-      t,
-    ]),
+    ...(e.text !== undefined && (e.text.trim() || !e.sections?.length)
+      ? [[`lore.${e.id}.text`, e.text] as [string, string]]
+      : []),
+    ...(e.layers ?? []).map((t, i): [string, string] => [`lore.${e.id}.layers[${i}]`, t]),
     ...(e.sections ?? []).map((x): [string, string] => [`lore.${e.id}.sections.${x.id}`, x.text]),
   ])
 const openings = (card: Card) => [

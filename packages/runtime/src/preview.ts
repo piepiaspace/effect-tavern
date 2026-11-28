@@ -36,7 +36,7 @@ import {
 import { narratorHistory, policyFor, type Policy } from "./history.ts"
 import { type Input, type Turn as TurnOf } from "./journal.ts"
 import { resolveWithTrace, type ResolvedTrace, type Rows } from "./layer.ts"
-import { shortEntryId, hook, makeLore, namedLore, type Disclosure } from "./lore.ts"
+import { hook, makeLore, namedLore, type Disclosure } from "./lore.ts"
 import { expand, fill, keepHoles, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
@@ -753,29 +753,15 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     const raw = lore.get(d.id)?.layers[d.layer - 1]
     return { ...d, source: sourceForDisclosure(cardId, d, raw !== d.text ? raw : undefined) }
   }
-  const standing = R.standing
-  const standingById = new Map(standing.map((m) => [m.source?.resourceId, m]))
-  const recalled: DeliverySnapshot[] = []
-  for (const d of o.told) {
-    const face = standingById.get(d.resourceId)
-    if (!face) {
-      recalled.push(d)
-      continue
-    }
-    // Legacy rewords own their frozen pack face. Render it once in its usual head position.
-    standingById.set(d.resourceId, {
-      role: "system",
-      text: d.text,
-      label: d.title === shortEntryId(d.resourceId) && face.label !== d.title ? undefined : d.title,
-      source: sourceForDelivery(cardId, d, o.packNames, rawDelivery(d)),
-    })
-  }
+  // A reword owns the bodies delivered on that turn, even if an editor has since moved them to the head or tail.
+  const frozen = new Set(o.told.map((d) => d.resourceId))
+  const useLive = (m: Slotted) => !m.source?.resourceId || !frozen.has(m.source.resourceId)
   const ask: Ask = {
     stage: "narrate",
     fiction: keptFiction,
     history: o.history,
     summarized: o.summarized,
-    told: recalled.map((d) => ({
+    told: o.told.map((d) => ({
       title: d.title,
       text: d.text,
       source: d.source,
@@ -791,8 +777,8 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   }
   const common: Common = {
     cardId,
-    frame: [...keptFrame, ...standingById.values()],
-    tail: keptTail,
+    frame: [...keptFrame, ...R.standing.filter(useLive)],
+    tail: keptTail.filter(useLive),
     input: o.input,
   }
   const detailed = requestDetailed(common, ask, {
@@ -1160,7 +1146,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     state: s1Context,
     history: opts.mode === "story" ? here.history() : narratorHistory(basePath),
     summarized: sum !== undefined,
-    told: lookupCtx.withoutStanding(latest([...resident, ...deliveries])),
+    told: latest([...resident, ...deliveries]),
     outcome: actionEvents,
     current: fed.current,
     must: open.filter((d) => mustIds.includes(d.id)),
@@ -1263,7 +1249,6 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const postInjected = latest([...resident, ...currentRes, ...deliveries])
   const lookupAfter = contextLookup(resources, postInjected)
   const unitsAfter = new Map(lookupAfter.units().map((u) => [u.resourceId, u]))
-  const postHeld = new Map(postInjected.map((d) => [d.resourceId, d]))
   const resourceMap = new Map(resources.map((r) => [r.resourceId, r]))
   const residentMap = new Map([...resident, ...resources.filter(inStandingHead)].map((d) => [d.resourceId, d]))
   const deliveredMap = new Map(deliveries.map((d) => [d.resourceId, d]))
@@ -1279,12 +1264,12 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     const loreEntry = L.entries.find((x) => x.id === e.id)!
     const depth = L.current(loreEntry, s1Context, seenDisclosures)
     const liveRes = resourceMap.get(rid)
+    const face = liveRes ?? loreResource(loreEntry, depth)
     const pol = policyDefaults("card", e)
     const resSnap = residentMap.get(rid)
     const delivSnap = deliveredMap.get(rid)
     const u = unitsAfter.get(rid)
     const openNext = windowOfferMap.get(e.id)
-    const faceUnread = !!liveRes && !inStandingHead(liveRes) && postHeld.get(rid)?.revision !== liveRes.revision
 
     const residencyStatus: ResidencyStatus = delivSnap
       ? "delivered_this_turn"
@@ -1312,11 +1297,11 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
               ...(sDeliv?.superseded && { supersededRevision: sDeliv.superseded }),
             }
           })
-        : (e.sections ?? []).map((sec) => ({
+        : (loreEntry.sections ?? []).map((sec) => ({
             resourceId: `${rid}#${sec.id}`,
             sectionId: sec.id,
-            title: hook(expand(sec.text, R.names, "card") ?? sec.text),
-            text: expand(sec.text, R.names, "card") ?? sec.text,
+            title: sec.title?.trim() || hook(sec.text),
+            text: sec.text,
             inCatalog: false,
             deliveredThisTurn: false,
             resident: false,
@@ -1332,7 +1317,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     resourceViews.push({
       resourceId: rid,
       origin: "card",
-      title: loreEntry.title?.trim() || hook(loreEntry.layers[0]),
+      title: face.title,
+      ...(face.summary && { summary: face.summary }),
       text: depth > 0 ? loreEntry.layers.slice(0, depth).join("\n\n") : "",
       access: pol.access,
       activation: pol.activation,
@@ -1346,7 +1332,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       windowOpen: openNext !== undefined,
       ...(openNext !== undefined && { windowNextLayer: openNext }),
       inCatalog: !!u && !u.resident,
-      modelSelectable: pol.access.model && pol.activation === "on_demand" && depth > 0 && faceUnread,
+      modelSelectable: !!u && !u.resident,
       playerSelectable: !!liveRes?.access.player,
       simulatedRead: assumedReads.includes(rid) || sections.some((s) => assumedReads.includes(s.resourceId)),
       playerInvoked: invokedIds.includes(rid),
@@ -1417,8 +1403,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       fellOutOfWindow: seenIds.has(rid) && !resSnap && !delivSnap,
       windowOpen: false,
       inCatalog: !!u && !u.resident,
-      modelSelectable:
-        pol.access.model && pol.activation === "on_demand" && postHeld.get(rid)?.revision !== liveRes?.revision,
+      modelSelectable: !!u && !u.resident,
       playerSelectable: pol.access.player,
       simulatedRead: assumedReads.includes(rid) || sections.some((s) => assumedReads.includes(s.resourceId)),
       playerInvoked: invokedIds.includes(rid),
@@ -1462,8 +1447,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       fellOutOfWindow: seenIds.has(r.resourceId) && !resSnap && !delivSnap,
       windowOpen: false,
       inCatalog: !!u && !u.resident,
-      modelSelectable:
-        r.access.model && r.activation === "on_demand" && postHeld.get(r.resourceId)?.revision !== r.revision,
+      modelSelectable: !!u && !u.resident,
       playerSelectable: r.access.player,
       simulatedRead: assumedReads.includes(r.resourceId),
       playerInvoked: invokedIds.includes(r.resourceId),
