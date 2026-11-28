@@ -1,7 +1,6 @@
 // The Writing page's and pack workbench's pure parts: the switch table against the sentences it compiles to, the
 // lexicon file format, and the per-card supplement, prompt projection, and proper-noun holes over `Layer` and `Local`.
 import { resolve, type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
-import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import assert from "node:assert/strict"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf } from "../src/inserts.ts"
 import { cleanLex, mergeLexicon, parseLexicon, serializeLexicon } from "../src/lexicon.ts"
@@ -314,24 +313,50 @@ assert.deepEqual(productEdit(undefined, "th-1", "", "写", "demand"), {
 })
 
 // a product's kind by its declaration, never its id; each kind writes its whole structure, clearing the others'
+const declaredProducts = [
+  {
+    id: "p-composer",
+    label: "行动选项",
+    role: "theater" as const,
+    surface: "composer" as const,
+    shape: { kind: "list" as const, max: 4 },
+    on: true,
+    text: "Four inputs that could come next.",
+  },
+  {
+    id: "p-chronicle",
+    role: "chronicle" as const,
+    shape: { kind: "text" as const },
+    fold: "append" as const,
+    feed: true,
+    text: "Record what settled.",
+  },
+  {
+    id: "p-theater",
+    role: "theater" as const,
+    surface: "theater" as const,
+    shape: { kind: "text" as const },
+    text: "Aside.",
+  },
+]
 assert.deepEqual(
-  createStarterPack().products!.map((p) => [p.id, productKind(p)]),
+  declaredProducts.map((p) => [p.id, productKind(p)]),
   [
-    ["options", "composer"],
-    ["notes", "chronicle"],
-    ["inner", "theater"],
+    ["p-composer", "composer"],
+    ["p-chronicle", "chronicle"],
+    ["p-theater", "theater"],
   ],
 )
 assert.equal(productKind({}), "theater")
-const asTheater = withProductPatch(createStarterPack().products, { id: "options", ...kindFields("theater", "demand") })
+const asTheater = withProductPatch(declaredProducts, { id: "p-composer", ...kindFields("theater", "demand") })
 assert.deepEqual(asTheater[0], {
-  id: "options",
+  id: "p-composer",
   label: "行动选项",
   role: "theater",
   shape: { kind: "text" },
   on: true,
   trigger: "demand",
-  text: createStarterPack().products![0].text,
+  text: "Four inputs that could come next.",
 })
 assert.deepEqual(withProductPatch([], { id: "n", ...kindFields("chronicle", "turn") }), [
   { id: "n", role: "chronicle", shape: { kind: "text" }, fold: "append", feed: true },
@@ -404,34 +429,43 @@ assert.deepEqual(
 
 // unified prompts projection (`promptsOf` <-> `layerOf`): lossless round-trip, zero drift on untouched items,
 // tail positioning, sections, and blank draft dropping
-const starter = { ...createStarterPack("starter"), default: true as const }
-const starterItems = promptsOf(starter)
-assert.equal(starterItems.length, 2)
-assert.equal(starterItems[0].title, "语言")
-assert.equal(starterItems[0].position, "head")
-assert.equal(starterItems[1].title, "心声记号")
-assert.equal(starterItems[1].position, "head")
-assert.equal(JSON.stringify(layerOf(starter, starterItems)), JSON.stringify(starter))
+const seedPack: Layer & { default: true } = {
+  id: "seed",
+  name: "种子写作包",
+  default: true,
+  switches: { pov: "second", echo: true, agency: "strict" },
+  entries: [
+    { id: "language", title: "语言", text: "使用现代中文写作。", activation: "always" },
+    { id: "pacing", title: "节奏", text: "留白克制。", activation: "always" },
+  ],
+  products: declaredProducts,
+  lexicon: [{ pattern: "指节*白", hint: "套路微表情" }],
+}
+const seedItems = promptsOf(seedPack)
+assert.equal(seedItems.length, 2)
+assert.equal(seedItems[0].title, "语言")
+assert.equal(seedItems[0].position, "head")
+assert.equal(seedItems[1].title, "节奏")
+assert.equal(seedItems[1].position, "head")
+assert.equal(JSON.stringify(layerOf(seedPack, seedItems)), JSON.stringify(seedPack))
 
-// toggling enabled on item 0 leaves item 1 (`thought-syntax`) byte-identical
-const toggledStarter = layerOf(
-  starter,
-  starterItems.map((x, i) => (i === 0 ? { ...x, enabled: false } : x)),
+// toggling enabled on item 0 leaves item 1 byte-identical
+const toggledSeed = layerOf(
+  seedPack,
+  seedItems.map((x, i) => (i === 0 ? { ...x, enabled: false } : x)),
 )
-assert.equal(toggledStarter.entries?.[0].enabled, false)
-assert.deepEqual(toggledStarter.entries?.[1], starter.entries![1])
+assert.equal(toggledSeed.entries?.[0].enabled, false)
+assert.deepEqual(toggledSeed.entries?.[1], seedPack.entries![1])
 
 // editing text or adding a section stays in `entries` with the same id
 const withSection = layerOf(
-  starter,
-  starterItems.map((x, i) =>
-    i === 1 ? { ...x, sections: [{ id: "sec-1", title: "示例", body: "⦅他心里一沉⦆" }] } : x,
-  ),
+  seedPack,
+  seedItems.map((x, i) => (i === 1 ? { ...x, sections: [{ id: "sec-1", title: "示例", body: "停顿两拍。" }] } : x)),
 )
 assert.equal(withSection.entries?.length, 2)
-assert.equal(withSection.entries?.[1].id, "thought-syntax")
+assert.equal(withSection.entries?.[1].id, "pacing")
 assert.equal(withSection.entries?.[1].activation, "always")
-assert.deepEqual(withSection.entries?.[1].sections, [{ id: "sec-1", title: "示例", text: "⦅他心里一沉⦆" }])
+assert.deepEqual(withSection.entries?.[1].sections, [{ id: "sec-1", title: "示例", text: "停顿两拍。" }])
 
 // blank new draft is dropped; auto playerAccess persists; tail entry lands in entries with `at: "tail"`
 const customPack: Layer = { id: "p-custom", name: "自定义包" }

@@ -4,23 +4,58 @@ import type { Card } from "../../src/card.ts"
 import { readCard } from "../../support/author.ts"
 export * from "../../support/rows.ts"
 import type { Rows } from "../../src/layer.ts"
-import { createStarterPack } from "../../src/starter-pack.ts"
+import type { ProductPatch } from "../../src/product.ts"
 
-/** Explicit opt-ins for fixtures that exercise per-turn settlement and compressed history: the starter pack with its
- *  notes switched on, its language its one fragment, and no switches or lexicon. */
-const pack = createStarterPack()
-const { switches: _switches, lexicon: _packLexicon, ...bareStarter } = pack
+const fixtureProducts: readonly ProductPatch[] = [
+  {
+    id: "options",
+    label: "行动选项",
+    role: "theater",
+    surface: "composer",
+    shape: { kind: "list", max: 4 },
+    on: true,
+    text: "Four inputs that could come next.",
+  },
+  {
+    id: "notes",
+    label: "事件摘要",
+    role: "chronicle",
+    shape: { kind: "text" },
+    fold: "append",
+    feed: true,
+    on: false,
+    text: "One or two plain sentences in the third person recording what <scene> settled on the page.",
+  },
+  {
+    id: "inner",
+    label: "人物心声",
+    role: "theater",
+    surface: "theater",
+    shape: { kind: "text" },
+    on: false,
+    text: "What the character thought this scene but did not say.",
+  },
+]
+
+/** Explicit opt-ins for fixtures that exercise per-turn settlement and compressed history: `notes` and `options`
+ *  switched on, one standing language entry, and no switches or lexicon. */
 export const recordingPlayer: Rows = {
   defaultPack: {
-    ...bareStarter,
-    entries: pack.entries!.filter((f) => f.id === "language"),
-    products: pack.products!.map((p) => (p.id === "notes" ? { ...p, on: true } : p)),
+    id: "starter",
+    name: "基础写作包",
+    entries: [{ id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" }],
+    products: fixtureProducts.map((p) => (p.id === "notes" ? { ...p, on: true } : p)),
+    snippets: [
+      { name: "场外", text: "", note: true },
+      { name: "继续", text: "继续。", note: true },
+    ],
+    format: [{ label: "「」", text: "「", after: "」" }],
   },
 }
 
-/** The starter pack's products alone, every one off: a theater product (`inner`) to demand, nothing else asked. */
+/** Three standard product shapes, every one off: a theater product (`inner`) to demand, nothing else asked. */
 export const productsOff: Rows = {
-  defaultPack: { id: pack.id, name: pack.name, products: pack.products!.map((p) => ({ ...p, on: false })) },
+  defaultPack: { id: "starter", name: "基础写作包", products: fixtureProducts.map((p) => ({ ...p, on: false })) },
 }
 
 export const cardNames = ["wuxia", "yandao", "banxing", "ri"]

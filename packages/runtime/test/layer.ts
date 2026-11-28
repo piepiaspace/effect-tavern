@@ -29,8 +29,7 @@ import {
   type Local,
   type Rows,
 } from "../src/layer.ts"
-import { kindOf } from "../src/product.ts"
-import { createStarterPack } from "../src/starter-pack.ts"
+import { kindOf, type ProductPatch } from "../src/product.ts"
 import { cardView, makeSession, type Event } from "../src/session.ts"
 import { chat } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
@@ -39,6 +38,36 @@ const collect = (s: Stream.Stream<Event, unknown>) =>
   Effect.runPromise(Stream.runCollect(s)).then((c) => [...c] as Event[])
 const nodeOf = (es: readonly Event[]) => es.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
 const row = (id: string, r: Partial<Layer> = {}): Layer => ({ id, name: id, ...r })
+const stockProducts: readonly ProductPatch[] = [
+  {
+    id: "options",
+    label: "行动选项",
+    role: "theater",
+    surface: "composer",
+    shape: { kind: "list", max: 4 },
+    on: true,
+    text: "Four inputs that could come next.",
+  },
+  {
+    id: "notes",
+    label: "事件摘要",
+    role: "chronicle",
+    shape: { kind: "text" },
+    fold: "append",
+    feed: true,
+    on: false,
+    text: "Record what <scene> settled.",
+  },
+  {
+    id: "inner",
+    label: "人物心声",
+    role: "theater",
+    surface: "theater",
+    shape: { kind: "text" },
+    on: false,
+    text: "What the character thought.",
+  },
+]
 function here(r: Partial<Local> = {}): Local {
   return { id: "local", name: "local", card: chat.id, ...r }
 }
@@ -293,8 +322,7 @@ const packs = [packB, packA]
     [["base", "name", "k"]],
   )
 
-  // The starter pack's products stand in for a library's default pack.
-  const stock = createStarterPack().products!
+  const stock = stockProducts
   const pk = row("base", { products: stock })
   // A player row's partial patch on a pack product below it: label, text, on and trigger alone; structure stays.
   const P = (r: Rows, id: string) => resolve(chat, r).products.find((p) => p.id === id)
@@ -825,7 +853,7 @@ const packs = [packB, packA]
     resolve(c, {
       defaultPack: row("base", {
         entries: [{ activation: "always" as const, id: "mine", text: "MINE" }],
-        products: createStarterPack().products!.filter((p) => p.id === "notes"),
+        products: stockProducts.filter((p) => p.id === "notes"),
       }),
       local: here({ lexicon: [{ pattern: "LOCAL-OFF", enabled: false }] }),
     }),
@@ -1095,7 +1123,7 @@ for (const povText of ["", "{{missing}}"]) {
   rows.local = here({ mounts: ["t"], products: [{ id: "town", on: true }] })
   assert.ok(recordAsks(await collect(S.act(n2.id, { text: "c" })), "town: "))
   // a patch on the default pack's record product rewords its question where record asks it
-  rows.defaultPack = row("base", { products: createStarterPack().products! })
+  rows.defaultPack = row("base", { products: stockProducts })
   rows.local = here({ products: [{ id: "notes", text: "MY-NOTES", on: true }] })
   assert.ok(
     texts(asked(await collect(S.act(n2.id, { text: "d" })), "record"))

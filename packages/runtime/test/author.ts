@@ -4,10 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { decodeCard, rollOf, type Card } from "../src/card.ts"
 import type { Rows } from "../src/layer.ts"
-import { createStarterPack } from "../src/starter-pack.ts"
 import { view } from "../src/view.ts"
 import { checkCard, scaffold } from "../support/author.ts"
-import { starter } from "../support/rows.ts"
 import { runScenario } from "../support/scenario.ts"
 import { runCard } from "./command.ts"
 
@@ -72,10 +70,25 @@ try {
   await runScenario(
     {
       ...decodeCard(Bun.YAML.parse(original)),
-      // the starter pack's notes and options declared whole on the card, both on
-      products: createStarterPack()
-        .products!.filter((p) => p.id !== "inner")
-        .map((p) => ({ ...p, on: true })),
+      products: [
+        {
+          id: "options",
+          role: "theater",
+          surface: "composer",
+          shape: { kind: "list", max: 4 },
+          on: true,
+          text: "Options.",
+        },
+        {
+          id: "notes",
+          role: "chronicle",
+          shape: { kind: "text" },
+          fold: "append",
+          feed: true,
+          on: true,
+          text: "Notes.",
+        },
+      ],
     },
     {
       steps: [
@@ -226,9 +239,9 @@ try {
       actions: [{ id: "act", text: "Act", when }],
       readouts: [{ id: "q", text: "Question", when, options: [{ id: "yes", text: "Yes", do: [] }] }],
     },
-    products: [{ id: "options", on: true, when }],
+    products: [{ id: "options", role: "theater", shape: { kind: "list", max: 4 }, text: "Options", on: true, when }],
   }
-  const gates = view(gated, starter).sections.find((s) => s.name === "gates")!.text
+  const gates = view(gated, {}).sections.find((s) => s.name === "gates")!.text
   for (const path of [
     "fiction.conditional.when",
     "actions.act.when",

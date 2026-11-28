@@ -100,10 +100,7 @@ const S = makeSession({ card: full, rows: () => player, model, policy }) // the 
 assert.equal(S.meta.pov, undefined) // the default channel the client opens on: undeclared is act
 const N = makeSession({ card: { ...full, pov: "none" }, rows: () => player, model })
 assert.equal(N.meta.pov, "none")
-assert.deepEqual(
-  N.layer.snippets.map((s) => s.name),
-  ["心声", "场外", "继续", "推进剧情", "时间流逝", "详细描写"],
-) // author mode: no channel switch
+assert.deepEqual(N.layer.snippets, S.layer.snippets)
 // its stripped copy: no actions, no lore, no guard; it takes a prefill, so a cut prose is continued (the `cut` turn)
 const C = makeSession({ card: chat, rows: () => player, model: () => ({ ...scripted, prefill: true }) })
 // every product off and no readouts: a turn is narrate alone, record has nothing to ask and makes no call

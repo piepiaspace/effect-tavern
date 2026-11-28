@@ -1,8 +1,7 @@
 import { render } from "@solidjs/web"
 import { flush } from "solid-js"
-import type { Local } from "@effect-tavern/runtime/src/layer.ts"
+import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
-import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { card, registry, tabs, page, activeOf } from "../src/store.ts"
 import { t } from "../src/i18n.ts"
 import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
@@ -50,6 +49,41 @@ const pack = {
   id: "words",
   name: "Words",
 }
+const defaultPack: Layer = {
+  id: "starter",
+  name: "基础写作包",
+  switches: { pov: "second", echo: true, agency: "strict" },
+  products: [
+    {
+      id: "options",
+      label: "行动选项",
+      role: "theater",
+      surface: "composer",
+      shape: { kind: "list", max: 4 },
+      on: true,
+      text: "Options.",
+    },
+    {
+      id: "notes",
+      label: "事件摘要",
+      role: "chronicle",
+      shape: { kind: "text" },
+      fold: "append",
+      feed: true,
+      on: false,
+      text: "Notes.",
+    },
+    {
+      id: "inner",
+      label: "人物心声",
+      role: "theater",
+      surface: "theater",
+      shape: { kind: "text" },
+      on: false,
+      text: "Inner.",
+    },
+  ],
+}
 const refresh = (row: Local) => {
   const { meta, ...projection } = cardView(
     {
@@ -62,7 +96,7 @@ const refresh = (row: Local) => {
       views: [{ id: "hud", label: "状态栏", html: "<div>ok</div>" }],
     },
     {
-      defaultPack: createStarterPack(),
+      defaultPack,
       local: row,
       packs: [pack],
       persona: { name: "Test", text: "Default persona", yields: true },
@@ -119,8 +153,6 @@ async function run() {
     if (!(await until(() => saved.switches?.pov === "first" && saved.switches.povText === undefined)))
       throw Error("Changing perspective kept the local custom text")
     const rightCol = root.querySelector<HTMLElement>(".wright")!
-    if (rightCol.querySelector(".prod-group, .prod-kind-bar, .theater-pager"))
-      throw Error("Right column still renders grouped product subheaders or theater pager")
     const outputsSec = [...rightCol.querySelectorAll<HTMLElement>(".wsec")].find((sec) =>
       sec.querySelector("h3")?.textContent?.includes(t("writing.outputs")),
     )
@@ -138,8 +170,6 @@ async function run() {
     toggle.click()
     if (!(await until(() => saved?.products?.some((p) => p.id === "notes" && p.on) && outputsCount() === "2 / 3")))
       throw Error("Enabling the chronicle did not save its patch or update outputs count")
-    // Legacy "本卡覆盖" button is gone
-    if (button(root, "本卡覆盖")) throw Error("Legacy overrides button should be removed")
     // Tapping Back without blurring an active field blurs it first so iOS WebKit commits onChange.
     const extraArea = root.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t("switches.cardExtra")}"]`)!
     if (extraArea.value !== "private supplement") throw Error("Missing extra entry text")

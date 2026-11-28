@@ -1,4 +1,5 @@
 // Real editors and the HTTP/SQLite library. The second editor uses the same HTTP endpoints.
+import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
@@ -10,9 +11,11 @@ import { openSettings } from "../src/settings-navigation.ts"
 import { cards, packs, page, registry } from "../src/store.ts"
 import { fetchHats, fetchPacks, fetchPersonas } from "../src/wire.ts"
 import { ManuscriptPage } from "../src/workshop.tsx"
-import { quiet, tracked, until } from "./settle.ts"
+import { defects, quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
+const bridge = installDiagnosticsBridge()
+bridge.begin()
 if (locale() !== "zh-CN") flip()
 const network = globalThis.fetch
 const requests: { path: string; method: string; body?: string; status: number }[] = []
@@ -136,6 +139,19 @@ async function editPrompts() {
   check(
     el(".prompt-list").textContent.includes(t("packs.sectionsCount", { n: 1 })),
     "the closed list agrees with storage",
+  )
+  const rowSwitch = el<HTMLButtonElement>(".prompt-row-switch .switch")
+  rowSwitch.click()
+  await quiet()
+  check(
+    rowSwitch.getAttribute("aria-checked") === "false" && (await stored()).entries![0].enabled === false,
+    "row switch toggles off",
+  )
+  rowSwitch.click()
+  await quiet()
+  check(
+    rowSwitch.getAttribute("aria-checked") === "true" && (await stored()).entries![0].enabled === undefined,
+    "row switch toggles back on",
   )
   el<HTMLButtonElement>(".prompt-row").click()
   await quiet()
@@ -331,6 +347,8 @@ const run = async () => {
     await until(() => at() === "card" && document.querySelector("h1")?.textContent === "Baseline"),
     "the play page shows the restored title",
   )
+  const diagnostics = defects(bridge.end().diagnostics)
+  check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
 
 void run()

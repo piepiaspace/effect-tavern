@@ -5,7 +5,6 @@ import { readFileSync, writeFileSync } from "node:fs"
 import type { Card } from "../src/card.ts"
 import { fieldLexicon } from "../src/lint.ts"
 import { Entry, FLOOR, marked, scan, sentences, splice } from "../src/polish.ts"
-import { createStarterPack } from "../src/starter-pack.ts"
 import { readCard } from "../support/author.ts"
 import { cardNames, loadCard } from "./cards/index.ts"
 
@@ -143,7 +142,18 @@ const padTo = (s: string, len: number) => `${"雨".repeat(len - s.length - 1)}�
   const 他 = { path: "他", type: "int", initial: 0 } as const // a field named so that prose is full of it
   const 你 = { path: "你", type: "int", initial: 0 } as const
   const slop: Entry[] = [
-    ...createStarterPack().lexicon!,
+    { pattern: "指节*白", hint: "套路微表情" },
+    { pattern: "喉结*滚动", hint: "套路微表情" },
+    { pattern: "嘴角*勾起", hint: "套路微表情" },
+    { pattern: "眼底*闪过一丝", hint: "套路微表情" },
+    { pattern: "不易察觉", hint: "叙述者替读者察觉" },
+    { pattern: "深吸一口气", hint: "填充动作" },
+    { pattern: "绷紧的弦", hint: "陈词比喻" },
+    { pattern: "石子*湖", hint: "陈词比喻" },
+    { pattern: "空气*凝固", hint: "陈词比喻" },
+    { pattern: "漏了一拍", hint: "陈词比喻" },
+    { pattern: "仿佛*静止", hint: "陈词比喻" },
+    { pattern: "不是*而是", hint: "先否定再肯定的八股句式" },
     { pattern: "像", hint: "比喻过多", max: 3 },
     { pattern: "仿佛", max: 1 },
     { pattern: "的", hint: "的字", max: 40 },

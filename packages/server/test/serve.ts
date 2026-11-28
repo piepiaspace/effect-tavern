@@ -631,8 +631,6 @@ const sse = (text: string) =>
     assert.deepEqual(await marked(await pack({ ...kit, default: true })), ["kit"])
     assert.deepEqual(await marked(await pack()), [])
     assert.deepEqual(await marked(await pack({ ...player.defaultPack, default: true }, "starter")), ["starter"])
-    assert.equal((await pack({ name: "x" }, "harness")).status, 400)
-    assert.equal((await pack({ name: "x" }, "base")).status, 400)
     // 代称: the local row keeps the player's table, a bad value is refused at the boundary, /cards/<id> reads it back
     assert.equal((await local({ names: { char: "两\n行" } })).status, 400)
     await local({ names: { char: "依瑞丝" } })

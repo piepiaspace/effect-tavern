@@ -18,7 +18,6 @@ import { cardView, makeSession, type Event, type Turn } from "../src/session.ts"
 import { applyCompile, applySort, mechanical } from "../src/workshop.ts"
 import { parseCard, printCard } from "../support/author.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
-import { createStarterPack } from "../src/starter-pack.ts"
 import { loadCard } from "./cards/index.ts"
 
 const collect = (s: Stream.Stream<Event, unknown>) =>
@@ -206,7 +205,29 @@ assert.deepEqual(checkValue(ferry).diagnostics, [])
     ri.views?.map((v) => ({ id: v.id, label: v.label, residency: v.residency, consumes: v.consumes })),
     [{ id: "ri_hud", label: "圣女手记", residency: "latest", consumes: ["inner", "options"] }],
   )
-  const pack = createStarterPack()
+  const pack = {
+    id: "starter",
+    name: "基础写作包",
+    lexicon: [{ pattern: "深吸一口气", hint: "填充动作" }],
+    products: [
+      {
+        id: "options",
+        role: "theater" as const,
+        surface: "composer" as const,
+        shape: { kind: "list" as const, max: 4 },
+        on: true,
+        text: "Options.",
+      },
+      {
+        id: "inner",
+        role: "theater" as const,
+        surface: "theater" as const,
+        shape: { kind: "text" as const },
+        on: false,
+        text: "Inner thoughts.",
+      },
+    ],
+  }
   let enabled = true
   const inner = { expression: "gentle", mood: "温柔", whisper: "牧师先生今天也很温柔呢。" }
   const M = fake((o) => {

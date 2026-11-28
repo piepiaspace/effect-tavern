@@ -336,9 +336,9 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
     lib.packs.list().map((r) => [r.id, r.default]),
     [["starter", true]],
   )
-  assert.equal("default" in data.packs.list()[0], false)
-  const language = player.defaultPack!.entries![0].text
-  assert.ok(lib.session(a).layer.entries.some((f) => f.from === "starter" && f.text === language))
+  const seeded = data.packs.list()[0]
+  assert.equal("default" in seeded, false)
+  assert.ok(lib.session(a).layer.entries.some((f) => f.from === "starter" && f.text === seeded.entries![0].text))
   // the names of the ranks, those before included, are not a pack's to take
   for (const id of ["local", "card", "base", "harness"])
     assert.throws(() => lib.packs.put({ id, name: "x" }), /reserved/)

@@ -48,10 +48,11 @@ const unledgered = (m: string) => m.replace(/<ledger>\n[\s\S]*?\n<\/ledger>(?:\n
 const at = (stage: "narrate" | "lookup" | "record") =>
   view(yandao, player, { greeting: 1, state: { 局势: "8" }, stage })
 
-// narrate: the fragments view prints as on, in order, are the first messages the narrator got
+// narrate: the prefix messages match the preview document, and every active fragment printed in `head` is in them
 const n = at("narrate")
 assert.deepEqual(n.state, { 局势: 8, 起点: "血案" })
-const on = n.sections[0].text.split(/\n(?=\[)/).filter((f) => !/\((off|slot, empty)\)$/.test(f.split("\n")[0]))
+assert.deepEqual(sent("narrate").slice(0, 3), n.doc.map(text).slice(0, 3))
+const on = n.sections[0].text.split(/\n(?=\[)/).filter((f) => !f.split("\n")[0].endsWith("(off)"))
 const head = on.map((f) =>
   f
     .split("\n")
@@ -59,8 +60,8 @@ const head = on.map((f) =>
     .map((l) => l.slice(4))
     .join("\n"),
 )
-assert.equal(head.length, 9)
-assert.match(sent("narrate")[0], /语言.*心声记号/s)
+const prefix = sent("narrate").slice(0, 3).join("\n")
+for (const body of head) assert.ok(prefix.includes(body), body)
 assert.match(sent("narrate")[1], /<writing_switches>.*全知第三人称/s)
 assert.match(sent("narrate")[2], /<fiction>.*白描/s)
 // lookup and record: preview has no path ledger; the final message is the session's note/prose (empty in preview).
