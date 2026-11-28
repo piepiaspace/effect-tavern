@@ -275,15 +275,23 @@ const standingBlock = (items: readonly Slotted[], c: Common, note: string) => {
 const openLine = (open: readonly Told[]) => `Open: ${open.map((d) => `${d.id}=${d.text}`).join(" | ")}`
 /** The fold's opening, before its text: the same bytes in narrate's transcript and the off-stage ledger. */
 const SUMMARY = `<story_summary>\n${NOTE.summary}\n`
+const summaryBlock = (text: string) => `${SUMMARY}${text}\n</story_summary>`
 /** Lines in a tag, or nothing when there are none. */
 const lines = (name: string, ls: readonly string[], sep = "\n") => (ls.length ? [tag(name, ls.join(sep))] : [])
 /** The ledger's messages (history.ts `ledger`): the fold as `<story_summary>`, the tail's lines as `<ledger>`. */
 const ledgerBlocks = (ms: readonly Msg[]) =>
-  ms.map((m) => (m.summaryRange ? `${SUMMARY}${m.text}\n</story_summary>` : tag("ledger", m.text)))
+  ms.map((m) => (m.summaryRange ? summaryBlock(m.text) : tag("ledger", m.text)))
 /** An off-stage pass's reference: its blocks in one system message, none when there are none. */
 const reference = (...blocks: readonly string[]) => (blocks.length ? [sys(blocks.join("\n\n"))] : [])
 
 // ───────── The input and scene material ─────────
+/** In free narration each published scene gets a neutral user turn, including an opening with no player input. */
+const recordHistory = (history: readonly Msg[], pov: Common["pov"], wire: Wire): Message[] =>
+  history.flatMap((m): Message[] => {
+    if (m.summaryRange) return [sys(summaryBlock(m.text))]
+    if (pov !== "none" || m.role === "system") return [toP(wire)(m)]
+    return m.role === "assistant" ? [usr("Continue the story."), { role: "assistant", content: m.text }] : []
+  })
 /** This turn's input text: the line when there is one, else the note itself (directed prose: the player writes to the
  *  narrator, not as anyone in the story). A chip-only turn continues the story: keep a nonempty boundary even if its
  *  invoked entries were removed before a rerun. */
@@ -1121,7 +1129,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         messages: [
           ...offstage(true),
           ...reference(...lines("state", [a.known, a.current ?? ""].filter(Boolean))),
-          ...(a.history ?? []).map(toP(w)),
+          ...recordHistory(a.history ?? [], c.pov, w),
           tagged(
             "scene",
             a.history

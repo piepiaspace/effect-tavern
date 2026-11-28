@@ -1221,7 +1221,7 @@ console.log("preview: ok")
 
     fiction: [],
     greetings: [{ text: "Opening." }],
-    lore: [{ activation: "always" as const, id: "setting", text: "Harbor." }],
+    lore: [{ activation: "always", id: "setting", at: "tail", text: "Harbor." }],
     guard: [],
     rules: { fields: [], actions: [] },
     names: { char: "Marin" },
@@ -1253,7 +1253,13 @@ console.log("preview: ok")
         ],
       },
     ],
-    local: { id: "local", name: "Local", card: card.id, mounts: ["craft"] },
+    local: {
+      id: "local",
+      name: "Local",
+      card: card.id,
+      mounts: ["craft"],
+      entries: [{ id: "extra", text: "End at dusk.", activation: "always", at: "tail" }],
+    },
   }
   const res = previewNarrate({
     card,
@@ -1263,6 +1269,10 @@ console.log("preview: ok")
     input: { text: "Talk." },
     assumedReads: ["pack:craft/outline#pacing", "pack:craft/cinema#prop"],
   })
+  for (const id of ["card:setting", "pack:local/extra"]) {
+    const tail = res.resources.find((r) => r.resourceId === id)!
+    assert.equal(tail.residencyStatus, "resident_permanent", id)
+  }
   const outlineView = res.resources.find((r) => r.resourceId === "pack:craft/outline")!
   assert.equal(outlineView.title, "叙事总纲 (Marin)")
   assert.equal(outlineView.summary, "围绕 Marin 的核心节奏规范")

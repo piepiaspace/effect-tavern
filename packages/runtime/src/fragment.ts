@@ -217,7 +217,7 @@ export type HeadInput = Fragment & {
 
 export interface HeadOmitted {
   fragment: HeadInput
-  reason: "muted" | "disabled" | "when_false" | "empty_slot" | "empty_text"
+  reason: "disabled" | "when_false" | "empty_slot" | "empty_text"
   when?: Cond
 }
 

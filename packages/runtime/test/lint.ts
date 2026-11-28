@@ -207,7 +207,7 @@ assert.deepEqual(
 {
   const sections = (ids: string[]) => ids.map((id) => ({ id, text: "节。" }))
   const card = lored([
-    { id: "index", text: " ", sections: sections(["map"]) },
+    { id: "index", title: "", summary: "", text: " ", sections: [{ id: "map", title: "", text: "Dock." }] },
     { id: "x#y", layers: ["一。"], unlock: { all: [] }, offer: { all: [] } },
     { id: "s", layers: ["一。"], sections: sections(["a", "a", "b#c"]), unlock: { all: [] }, offer: { all: [] } },
     { id: "n", layers: ["一。"], sections: sections("abcdefghi".split("")), unlock: { all: [] }, offer: { all: [] } },
@@ -219,7 +219,12 @@ assert.deepEqual(
     "error lore.s.sections.b#c: a section id holds no #",
     "error lore.n.sections: 9 sections (ceiling 8)",
   ])
-  assert.deepEqual(said(card, "empty-text"), ["error lore.e.sections.a: author text is empty"])
+  assert.deepEqual(said(card, "empty-text"), [
+    "error lore.index.title: author text is empty",
+    "error lore.index.summary: author text is empty",
+    "error lore.index.sections.map.title: author text is empty",
+    "error lore.e.sections.a: author text is empty",
+  ])
 }
 
 // hook-length: the first sentence of layers[0], as the index will cut it.
@@ -316,7 +321,15 @@ const holed: Card = {
   persona: "{{char}} 与 {{user}}，{{a}}",
   fiction: [{ id: "f", text: "{{b}}" }],
   greetings: [{ text: "{{c}}" }],
-  lore: [{ id: "l", layers: ["{{d}}。"], unlock: { all: [] }, offer: { any: [] } }],
+  lore: [
+    {
+      id: "l",
+      layers: ["{{d}}。"],
+      sections: [{ id: "map", title: "{{dock}}", text: "The map." }],
+      unlock: { all: [] },
+      offer: { any: [] },
+    },
+  ],
   products: [{ id: "town", text: "{{f}}" }],
   guard: ["{{g}}"],
   rules: { ...base.rules, readouts: [{ id: "q", text: "{{h}}", options: [{ id: "o", text: "{{i}}", do: [] }] }] },
@@ -325,6 +338,7 @@ assert.deepEqual(said(holed, "unfilled-name"), [
   "warn persona: {{a}} has no default in the card's names",
   "warn fiction.f.text: {{b}} has no default in the card's names",
   "warn lore.l.layers[0]: {{d}} has no default in the card's names",
+  "warn lore.l.sections.map.title: {{dock}} has no default in the card's names",
   "warn greetings[0].text: {{c}} has no default in the card's names",
   "warn products.town.text: {{f}} has no default in the card's names",
   "warn guard[0]: {{g}} has no default in the card's names",

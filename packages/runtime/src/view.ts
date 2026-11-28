@@ -253,6 +253,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const detailed = requestDetailed(
     {
       frame: [...head(R.frame, { state: context }), ...standing],
+      pov: R.switches.value.pov,
       effectivePovLine: R.switches.effectivePovLine && expandState(R.switches.effectivePovLine, context),
       tail: head(R.tail, { state: context }),
       input: { text: "" },

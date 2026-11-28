@@ -23,10 +23,12 @@ export const entryFields = {
   ...ContextPolicy.fields,
 }
 export type Position = "head" | "tail"
-export function fixedPosition(entry: ContextPolicy & { enabled?: boolean; at?: Position }, dynamic = false) {
-  return !dynamic && entry.enabled !== false && entry.activation === "always" && entry.access?.model !== false
-    ? (entry.at ?? "head")
-    : undefined
+export function fixedPosition(
+  entry: ContextPolicy & { enabled?: boolean; at?: Position; sections?: readonly unknown[] },
+) {
+  if (entry.enabled === false || entry.activation !== "always" || entry.access?.model === false) return undefined
+  if (entry.at === "tail" && entry.sections?.length) return undefined
+  return entry.at ?? "head"
 }
 
 /** Reject the removed policy before decoding can strip unknown fields and change its meaning. */

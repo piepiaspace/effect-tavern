@@ -603,6 +603,13 @@ const packs = [packB, packA]
             ],
           },
           { id: "empty-sec-text", text: "Body", sections: [{ id: "s1", text: "   " }] },
+          {
+            id: "private-tail",
+            text: "Private",
+            at: "tail",
+            activation: "always",
+            access: { model: false, player: true },
+          },
           { id: "ok-eight", title: "Eight Sections", text: "Body", sections: eight },
         ],
       }),
@@ -623,9 +630,10 @@ const packs = [packB, packA]
       ["entry", "hash-sec-id", "a section id has no #"],
       ["entry", "dup-sec-id", "dup is declared twice"],
       ["entry", "empty-sec-text", "section s1 text is empty"],
+      ["entry", "private-tail", "tail requires an unsectioned, model-readable always entry"],
     ],
   )
-  assert.equal(T.omitted.filter((o) => o.category === "entry" && o.reason === "invalid").length, 7)
+  assert.equal(T.omitted.filter((o) => o.category === "entry" && o.reason === "invalid").length, 8)
 
   // Hole expansion across title, summary, text, section.title, section.text:
   // all filled -> all expanded; any unfilled -> whole entry omitted with all missingHoles, and Resolved.holes lists them.

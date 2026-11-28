@@ -81,7 +81,18 @@ function call(phase: Call["phase"], out: unknown = null): Call {
       JSON.stringify({ via: "file", edited: true }),
     )
     insertCard.run("free", "Free", JSON.stringify(blank), JSON.stringify({ via: "builtin" }))
-    insertCard.run("blank", "Blank", JSON.stringify(blank), null)
+    insertCard.run(
+      "blank",
+      "Blank",
+      JSON.stringify({
+        ...blank,
+        frame: [
+          { id: "persona", mode: "mute", text: "Retired persona" },
+          { id: "pov", mode: "mute", text: "Retired perspective" },
+        ],
+      }),
+      null,
+    )
     assert.equal(old.query("pragma auto_vacuum").values()[0][0], 0)
     old.exec("insert into story(id,card,updated) values(17,'old',0); insert into node(story,id,json) values(17,0,'{}')")
     const legacyCall = call("record", "旧追踪")
@@ -97,6 +108,9 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const { default: personaDefault, ...persona } = lib.personas.list()[0]
     const { default: packDefault, ...pack } = lib.packs.list()[0]
     assert.ok(personaDefault && packDefault)
+    const inactive = lib.cards.get("blank")
+    assert.equal(inactive.persona, undefined)
+    assert.deepEqual(inactive.fiction, [])
     const restoredCard = lib.cards.get("old")
     assert.deepEqual(
       [restoredCard.pov, restoredCard.persona, restoredCard.fiction],
@@ -603,7 +617,11 @@ data.close()
     const [options, notes, inner] = s.products!
     assert.deepEqual(overlay, {
       ...s,
-      entries: [...s.entries!, migratedEntry("language-2", "L"), migratedEntry("style", "S")],
+      entries: [
+        ...s.entries!.filter((e) => e.id !== "language"),
+        migratedEntry("language", "L"),
+        migratedEntry("style", "S"),
+      ],
       switches: { ...s.switches, pov: "second", echo: true, polish: false },
       products: [
         { ...options, on: true },
@@ -1005,7 +1023,11 @@ data.close()
   assert.deepEqual([custom.packs.list().map((p) => p.id), custom.packs.default()], [["starter"], "starter"])
   assert.deepEqual(custom.packs.list()[0], {
     ...s,
-    entries: [...s.entries!, migratedEntry("language-2", "L"), migratedEntry("voice", "V")],
+    entries: [
+      ...s.entries!.filter((e) => e.id !== "language"),
+      migratedEntry("language", "L"),
+      migratedEntry("voice", "V"),
+    ],
     switches: { ...s.switches, pov: "third", verbosity: "concise" },
     products: [
       { ...options, on: false },
