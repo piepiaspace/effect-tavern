@@ -77,7 +77,6 @@ const { meta, ...view } = cardView(
   {
     id: CARD,
     title: CARD_TITLE,
-    frame: [],
     fiction: [],
     greetings: [],
     rules: { fields: [], actions: [] },

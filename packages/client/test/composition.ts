@@ -43,7 +43,7 @@ const { artifact } = await captureArtifact(
     const catalog = [a, b].map((i) => ({ ...i, available: true, category: "guide", summary: "写作技巧" }))
     const locked = { ...catalog[0], resourceId: "card:locked", available: false }
     assert.deepEqual(availableInvocations([...catalog, locked], [a]), [catalog[1]])
-    registry.set(card, { input: "act" } as CardView)
+    registry.set(card, {} as CardView)
     registry.set(log, L.of())
     const typed = { ...two, text: "  草稿  ", note: "旁注", noteOpen: true }
     registry.set(composition, typed)

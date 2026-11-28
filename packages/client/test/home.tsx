@@ -81,7 +81,6 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       {
         id: FREE_CHAT_ID,
         title: "自由对话",
-        frame: [],
         fiction: [],
         greetings: [],
         rules: { fields: [], actions: [] },

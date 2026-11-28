@@ -136,17 +136,17 @@ export const packs = Atom.make<readonly Pack[]>([]).pipe(Atom.keepAlive)
 export const composition = Atom.make<DraftModel>(emptyDraft())
 export const updateComposition = (patch: Partial<DraftModel>): void =>
   registry.update(composition, (d) => ({ ...d, ...patch }))
-/** Participant mode: the main box is the character's line and a note may go with it. Author mode: every input is a
- *  direction, the main box is the note and there is no line. One mapping at the edges (send, revise, withdraw). */
-export const acting = (): boolean => card()?.input === "act" // tracked: the composer draws by it
+/** Daily input always lives in `input.text`; `note` is an optional per-turn direction on any card. */
+export const acting = (): boolean => true
 export const boxesOf = (i: {
   text: string
   note?: string
   invoke?: readonly string[]
-}): { text: string; note: string } =>
-  acting() ? { text: i.text, note: i.note ?? "" } : { text: i.note ?? "", note: "" }
-export const inputOf = (text: string, note: string): { text: string; note?: string; invoke?: readonly string[] } =>
-  acting() ? { text, ...(note && { note }) } : { text: "", note: text }
+}): { text: string; note: string } => ({ text: i.text, note: i.note ?? "" })
+export const inputOf = (text: string, note: string): { text: string; note?: string; invoke?: readonly string[] } => ({
+  text,
+  ...(note && { note }),
+})
 export const stage = Atom.make<Phase | null>(null)
 /** The prose is done and the turn settles (check, polish, record): the queue plays out, nothing halts it any more. */
 export const settling = (phase: Phase | null): boolean => phase === "check" || phase === "polish" || phase === "record"

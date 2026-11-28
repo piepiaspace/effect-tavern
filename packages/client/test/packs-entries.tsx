@@ -142,14 +142,17 @@ const cinemaPack: Pack = {
   id: "cinema-craft",
   name: "电影感群像与潜台词",
   names: { user: "林默" },
-  fragments: [
+  entries: [
     {
       id: "camera-eye",
       at: "tail",
+      activation: "always",
+      access: { model: true, player: false },
+      residency: "window",
       text: "落笔保持摄影机在场感，优先描写可被看见与听见的具体动作。",
     },
+    ...DEMO_ENTRIES,
   ],
-  entries: DEMO_ENTRIES,
   snippets: [
     { name: "心声", text: "⦅", after: "⦆" },
     { name: "场外", text: "", note: true },

@@ -26,7 +26,6 @@ import en from "../src/locales/en.ts"
 import zh from "../src/locales/zh-CN.ts"
 
 const off = {
-  mode: "act",
   fields: false,
   actions: false,
   readouts: false,
@@ -38,7 +37,7 @@ const origin = { via: "file" } as const
 const shelf: ShelfCard[] = [
   { id: "wuxia", title: "竹林", summary: "苦竹岭的剑客", facets: { ...off, actions: true, lore: true }, origin },
   { id: "banxing", title: "伴星 Star", facets: off, origin },
-  { id: "yandao", title: "盐道", facets: { ...off, mode: "note", openings: true }, origin },
+  { id: "yandao", title: "盐道", facets: { ...off, pov: "none", openings: true }, origin },
   { id: "table", title: "表里", origin }, // a row with no facets
 ]
 const tags: Record<string, string[]> = { wuxia: ["武侠", "对峙"], banxing: ["日常"] } // the player's, per card

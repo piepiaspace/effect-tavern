@@ -3,6 +3,72 @@
    what is in it (`field-sizing`), so a long chapter is read down the page, not inside a box. */
 .workshop-page > header {
   justify-content: flex-start;
+  gap: var(--space-2);
+}
+.workshop-page > header > h1 {
+  flex: none;
+  white-space: nowrap;
+}
+.workshop-tabs {
+  margin-left: var(--space-2);
+}
+.workshop-prompts {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.workshop-pov-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+.workshop-pov-pills button {
+  height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--alpha-1);
+  color: var(--ink-2);
+  font-size: var(--text-footnote);
+  white-space: nowrap;
+  transition:
+    background var(--dur-2) var(--ease),
+    color var(--dur-2) var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .workshop-pov-pills button:hover:not(:disabled) {
+    background: var(--alpha-2);
+    color: var(--ink);
+  }
+}
+.workshop-pov-pills button:active:not(:disabled) {
+  background: var(--alpha-2);
+  color: var(--ink);
+  scale: 0.97;
+}
+.workshop-pov-pills button[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+.workshop-persona-well {
+  margin-top: var(--space-2);
+}
+.workshop-persona-well textarea {
+  min-height: 4.5rem;
+}
+@media (width < 72rem) {
+  .workshop-page > header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: calc(var(--topbar) + var(--safe-top));
+    padding-top: calc(var(--safe-top) + var(--space-2));
+    padding-bottom: var(--space-2);
+    row-gap: var(--space-2);
+  }
+  .workshop-tabs {
+    margin-left: 0;
+  }
 }
 .workshop-end {
   margin-left: auto;
@@ -142,16 +208,24 @@
   display: flex;
   flex-direction: column;
 }
-.workshop-manuscript > input {
+.workshop-manuscript > .workshop-title,
+.workshop-manuscript > .workshop-summary {
   box-sizing: border-box;
+  display: block;
   width: 100%;
   min-width: 0;
   padding: 0;
   border: 0;
+  border-radius: var(--radius-sm);
   background: none;
   color: inherit;
   font: inherit;
   outline: none;
+  resize: none;
+  field-sizing: content;
+  transition:
+    background var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
 }
 .workshop-manuscript ::placeholder {
   color: var(--ink-3);
@@ -164,11 +238,24 @@
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: var(--leading-tight);
+  overflow: hidden;
 }
 .workshop-manuscript > .workshop-summary {
   margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  margin-inline: calc(-1 * var(--space-2));
+  width: calc(100% + 2 * var(--space-2));
   font-size: var(--text-field);
+  line-height: 1.55;
   color: var(--ink-2);
+  max-height: 6.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.workshop-manuscript > .workshop-summary:focus {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
 }
 .workshop-manuscript section {
   margin-top: var(--space-6);

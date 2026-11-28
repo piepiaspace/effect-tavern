@@ -162,7 +162,6 @@ const preview = previewNarrate({
   mode: "sandbox",
   card: {
     id: "sandbox",
-    frame: [],
     fiction: [],
     rules: { fields: [], actions: [] },
     greetings: [],
@@ -258,7 +257,6 @@ const toolDiagPreview = previewNarrate({
   mode: "sandbox",
   card: {
     id: "sandbox",
-    frame: [],
     fiction: [],
     rules: { fields: [], actions: [] },
     greetings: [],
@@ -323,7 +321,6 @@ const structuredPreview = previewNarrate({
   mode: "sandbox",
   card: {
     id: "sandbox",
-    frame: [],
     fiction: [],
     rules: { fields: [], actions: [] },
     greetings: [],
@@ -369,7 +366,6 @@ assert.deepEqual(turnSrc && sourceDestination(turnSrc), {
 // wrapped messages are the description's own sections (`wrappedTexts`), in order, with no breakpoint anywhere
 const sandboxCard = {
   id: "sandbox",
-  frame: [],
   fiction: [{ id: "shore", text: "The shore at dawn." }],
   rules: { fields: [], actions: [] },
   greetings: [],

@@ -15,13 +15,12 @@ const view = (over: Partial<CardView>): CardView => ({
   id: "t",
   title: "t",
   origin: { via: "file" },
-  input: "act",
   greetings: [],
   director: false,
   guard: 0,
   lore: { entries: 0, layers: 0 },
   tokens: { head: 0 },
-  facets: { mode: "act", fields: false, actions: false, readouts: false, lore: false, openings: false, tokens: 0 },
+  facets: { fields: false, actions: false, readouts: false, lore: false, openings: false, tokens: 0 },
   fiction: [],
   rules: { fields: [], actions: [] },
   local: { id: "local", name: "local", card: "t" },
@@ -58,7 +57,7 @@ const ri = view({
   },
 })
 assert.deepEqual(chips(ri), [{ label: "参与模式" }, { label: "状态", items: ["好感度"] }]) // no module label, no hidden field
-assert.deepEqual(chips(view({ input: "note", facets: { ...view({}).facets, mode: "note" } })), [{ label: "作者模式" }]) // nothing tracked
+assert.deepEqual(chips(view({ pov: "none", facets: { ...view({}).facets, pov: "none" } })), [{ label: "作者模式" }]) // nothing tracked
 // each mechanism the card has, in the shelf's words (no card tags: the player's words are Local.tags, #133)
 assert.deepEqual(
   chips(view({ facets: { ...view({}).facets, actions: true, openings: true } })).map((c) => c.label),

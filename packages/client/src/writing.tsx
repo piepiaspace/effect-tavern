@@ -1,11 +1,11 @@
 // The Writing page (docs/packs-brief.md §九 §7): the per-card writing workbench over the reader, laid out as a
 // full-stage two-column page (`.stage-card`, matching `card.tsx`). Left column: header, `dropped` warning strip, pack
 // mounting chips (`local.mounts`) with `管理 →` pinned to the block header's right, proper-noun inputs (`layer.names`
-// + `layer.holes`), and the per-card supplement (`extra` tail fragment in `local.fragments`). Right column: the 4
+// + `layer.holes`), and the per-card supplement (`extra` tail entry in `local.entries`). Right column: the 4
 // narration switches (`local.switches` + compiled `layer.switches.sentences` + `taken` grey-out) and a unified two-column
 // grid of products.
 import type { Writing } from "@effect-tavern/runtime/src/fragment.ts"
-import type { Layer, Local, Resolved } from "@effect-tavern/runtime/src/layer.ts"
+import type { Local, Resolved } from "@effect-tavern/runtime/src/layer.ts"
 import { unfilled } from "@effect-tavern/runtime/src/names.ts"
 import { composer } from "@effect-tavern/runtime/src/product.ts"
 import { createSignal, For, Show } from "solid-js"
@@ -26,8 +26,8 @@ import {
   withPackName,
   withProductPatch,
 } from "./pack.ts"
-import { KindPick, ProseTab, TriggerPick } from "./layer-tabs.tsx"
-import { EXTRA, atOf, extraOf, withExtra } from "./requirements.ts"
+import { KindPick, TriggerPick } from "./layer-tabs.tsx"
+import { extraOf, withExtra } from "./requirements.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { close } from "./pages.ts"
 import { activeOf, tabs, registry, card, cardTitle, isFreeChat, packs, page, personas, stories } from "./store.ts"
@@ -137,16 +137,8 @@ export const WritingPage = () => {
     return allPacks().find((p) => p.id === from)?.name ?? from
   }
 
-  const overrides = dialogHandle()
-  const saveLayer = (edit: (row: Layer) => Layer) => putLocalAndRefresh(cardId(), (l) => ({ ...edit(l), card: l.card }))
   const mountedIds = () => loc()?.mounts ?? []
   const chips = () => orderedPacks(allPacks(), mountedIds())
-  const inheritedSlots = () => {
-    const slots = [...(layer()?.frame ?? []), ...(layer()?.tail ?? [])].filter(
-      (f) => f.id !== EXTRA && f.enabled !== false && f.mode !== "mute" && (f.from !== "local" || f.persona),
-    )
-    return [...new Map(slots.map((f) => [atOf(f) + ":" + f.id, f])).values()]
-  }
   const nameKeys = () => cardNameKeys(layer()?.holes, layer()?.names)
   const extra = () => extraOf(loc())
   const dropped = () => layer()?.dropped ?? []
@@ -285,14 +277,11 @@ export const WritingPage = () => {
             </div>
           </Show>
 
-          {/* 3. 本卡补充 (`extra` fragment in `local.fragments`) */}
+          {/* 3. 本卡补充 (`extra` entry in `local.entries`) */}
           <div class="wcard grow">
             <div class="block-title">
               <h3>{t("switches.cardExtra")}</h3>
               <div class="right">
-                <button type="button" class="btn sm" disabled={!loc()} onClick={() => void overrides.open()}>
-                  {t("writing.overrides")}
-                </button>
                 <span class="tag mono">{t("common.chars", { n: extra().length })}</span>
               </div>
             </div>
@@ -311,13 +300,6 @@ export const WritingPage = () => {
               />
             </div>
           </div>
-          <Modal title={t("writing.overrides")} controller={overrides}>
-            <div class="modal-body">
-              <Show when={loc()}>
-                {(local) => <ProseTab pack={local()} onSave={saveLayer} inherited={inheritedSlots()} />}
-              </Show>
-            </div>
-          </Modal>
         </section>
 
         {/* Right column: narration switches and per-turn record products */}

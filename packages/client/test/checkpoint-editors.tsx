@@ -152,21 +152,19 @@ async function editPrompts() {
   await click(t("prompts.positionTail"))
   check(
     el<HTMLInputElement>(".prompt-title-input").value === "收束",
-    "conversion to a tail fragment keeps the editor open",
+    "conversion to a tail entry keeps the editor open",
   )
-  check((await stored()).fragments?.[0].text === "留一个线索。", "the tail is present in SQLite")
+  const tailEntry = async () => (await stored()).entries?.find((e) => e.at === "tail")
+  check((await tailEntry())?.text === "留一个线索。", "the tail is present in SQLite")
   el<HTMLButtonElement>(".prompt-more-trigger").click()
   await quiet()
   const tail = el<HTMLTextAreaElement>(".prompt-editor-textarea")
   failPut = "/api/" + path
   change(tail, "失败后继续编辑。")
   check(await until(() => document.querySelector(".prompt-modal [role=alert]")), "a rejected save is visible")
-  check(
-    tail.value === "失败后继续编辑。" && (await stored()).fragments?.[0].text === "留一个线索。",
-    "failure keeps the draft",
-  )
+  check(tail.value === "失败后继续编辑。" && (await tailEntry())?.text === "留一个线索。", "failure keeps the draft")
   await click(t("common.retry"))
-  check((await stored()).fragments?.[0].text === tail.value, "retry saved the retained text")
+  check((await tailEntry())?.text === tail.value, "retry saved the retained text")
 
   const leave = Promise.withResolvers<void>()
   holdPut = { path: "/api/" + path, release: leave.promise }
@@ -176,7 +174,7 @@ async function editPrompts() {
   openSettings("packs", pack.id)
   leave.resolve()
   await quiet()
-  check((await stored()).fragments?.[0].text === "切包前的最后一句。", "the last edit belongs to the original pack")
+  check((await tailEntry())?.text === "切包前的最后一句。", "the last edit belongs to the original pack")
   check(
     el(".prompt-list").textContent.includes("切包前的最后一句。"),
     "reopening waits for the previous editor's last save",
@@ -278,9 +276,11 @@ const run = async () => {
   await click(t("workshop.reread"))
   check(title().value === "Editor B", "reread shows the other editor's saved text")
 
-  await click("添加一段")
-  change(el<HTMLTextAreaElement>('[aria-label="世界、人物、此刻的处境，想写什么都可以"]'), "{{setvar::x::1}}")
+  await click(t("prompts.tab"))
+  await click(t("prompts.add"))
+  change(el<HTMLTextAreaElement>(".prompt-editor-textarea"), "{{setvar::x::1}}")
   await click("关闭")
+  await click(t("workshop.tabCard"))
   await click(t("checkpoint.title"))
   check(el<HTMLButtonElement>(".checkpoint-actions button").disabled, "invalid workshop draft cannot be pinned")
   await click(t("checkpoint.revert"))

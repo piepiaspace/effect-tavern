@@ -17,7 +17,6 @@ const post = globalThis.fetch
 const failures: string[] = []
 const card: Card = {
   id: "island",
-  frame: [],
   fiction: [
     { id: "gate", text: "Gate opened", when: { path: "score", op: "gte", value: 4 } },
     { id: "crossing", label: "Crossing", text: "First step only", when: { path: "score", is: 1 } },

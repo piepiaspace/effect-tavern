@@ -27,7 +27,7 @@ export const chips = (c: CardView): Chip[] => {
   }
   const has = (k: keyof typeof items) => (k === "fields" ? items.fields.length > 0 : c.facets[k])
   return [
-    { label: t(c.facets.mode === "note" ? "card.modeAuthor" : "card.modeParticipant") },
+    { label: t(c.facets.pov === "none" ? "card.modeAuthor" : "card.modeParticipant") },
     ...FLAGS.filter(([k]) => has(k)).map(([k, key]) => ({ label: t(key), items: items[k] })),
   ]
 }

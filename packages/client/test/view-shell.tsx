@@ -29,11 +29,10 @@ version: "1.0"
 source: hand
 names:
   char: 理
-frame:
+fiction:
   - id: setting
     label: 礼拜堂
     text: 石砌礼拜堂与花园长廊。
-fiction:
   - id: saint
     label: 圣女理
     text: 温柔照看礼拜堂的圣女。

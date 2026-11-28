@@ -3,19 +3,31 @@
 // - `cardNameKeys`, `orderedPacks`, `toggleMount`, `withProductPatch`, `withoutProductPatch` for the Writing page;
 // - `fillKnown` for filling `{{key}}` holes from `cardView.layer.names` when inserting a snippet or sending a turn;
 // - `serializePack` for exporting a pack as a JSON file (an import is the server's decode of that file).
-import { SLOTS, type Fragment } from "@effect-tavern/runtime/src/fragment.ts"
-import type { Layer, Local, PackEntry, PackSection } from "@effect-tavern/runtime/src/layer.ts"
+import type { LoreEntry } from "@effect-tavern/runtime/src/card.ts"
+import { policy } from "@effect-tavern/runtime/src/context.ts"
+import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
+import type { Layer, Local, PackEntry } from "@effect-tavern/runtime/src/layer.ts"
+import type { EntrySection } from "@effect-tavern/runtime/src/lore.ts"
 import { HOLE, holes } from "@effect-tavern/runtime/src/names.ts"
 import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
 import type { Key } from "./i18n.ts"
 
 export const MAX_ENTRY_SECTIONS = 8
 
-export type { PackSection }
+export type PackSection = typeof EntrySection.Type
 export type ReferenceEntry = PackEntry
+export type PromptMode = "always" | "auto" | "manual"
+export type PromptPosition = "head" | "tail"
+export type PromptResidency = "window" | "turn" | "permanent"
+export type PromptSource = "pack" | "card"
 
-export const entryModeOf = (e: Pick<ReferenceEntry, "access" | "activation">): PromptMode =>
-  e.activation === "always" ? "always" : e.access?.model === false ? "manual" : "auto"
+export const entryModeOf = (
+  e: Pick<ReferenceEntry, "access" | "activation">,
+  source: PromptSource = "pack",
+): PromptMode => {
+  const p = policy(source, e)
+  return p.activation === "always" ? "always" : !p.access.model ? "manual" : "auto"
+}
 
 /** Sanitize an entry or section slug so it never contains `/` (pack separator) or `#` (section separator). */
 export const cleanEntrySlug = (raw: string): string =>
@@ -26,7 +38,11 @@ export const cleanEntrySlug = (raw: string): string =>
 
 /** Normalize a reference entry for persistence: strips blank optional front-matter fields and empty sections,
  *  guarantees unique `#`-free section slugs, and caps sections at `MAX_ENTRY_SECTIONS`. */
-export const cleanReferenceEntry = (e: ReferenceEntry, fallbackId: string): ReferenceEntry | undefined => {
+export const cleanReferenceEntry = (
+  e: ReferenceEntry,
+  fallbackId: string,
+  source: PromptSource = "pack",
+): ReferenceEntry | undefined => {
   const seen = new Set<string>()
   const sections: PackSection[] = []
   for (const s of (e.sections ?? []).slice(0, MAX_ENTRY_SECTIONS)) {
@@ -49,20 +65,23 @@ export const cleanReferenceEntry = (e: ReferenceEntry, fallbackId: string): Refe
   const title = e.title?.trim()
   const summary = e.summary?.trim()
   const id = cleanEntrySlug(e.id) || cleanEntrySlug(title ?? "") || fallbackId
-  const mode = entryModeOf(e)
+  const p = policy(source, e)
+  const mode = entryModeOf(e, source)
   const access =
     mode === "manual"
       ? { model: false, player: true }
       : mode === "always"
         ? { model: true, player: false }
-        : { model: true, player: e.access?.player ?? true }
+        : { model: true, player: p.access.player }
   const activation = mode === "always" ? ("always" as const) : ("on_demand" as const)
-  const residency = e.residency ?? (mode === "manual" ? "turn" : "window")
+  const residency = e.residency ?? (mode === "manual" ? "turn" : p.residency)
+  const at = mode === "always" && !sections.length && e.at === "tail" ? ("tail" as const) : undefined
   return {
     id,
     ...(title && { title }),
     ...(summary && { summary }),
     text: e.text,
+    ...(at && { at }),
     ...(sections.length && { sections }),
     access,
     activation,
@@ -98,7 +117,6 @@ export const fillKnown = (text: string, names?: Readonly<Record<string, string>>
 export const packHoles = (p: Partial<Layer>): string[] => {
   const entries = p.entries ?? []
   const text = [
-    ...(p.fragments ?? []).map((x) => x.text ?? ""),
     ...entries.flatMap((x) => [
       x.title ?? "",
       x.summary ?? "",
@@ -211,13 +229,7 @@ export function editedProduct(
 export const serializePack = (p: Layer & { default?: boolean }): string =>
   JSON.stringify({ ...p, id: undefined, default: undefined }, null, 2) + "\n"
 
-// ───────── Unified Prompts workbench projection (`Layer.fragments` + `Layer.entries`) ─────────
-export type PromptMode = "always" | "auto" | "manual"
-export type PromptPosition = "head" | "tail"
-export type PromptSlot = "language" | "style" | "voice" | "setting" | "pov" | "verbosity" | "persona"
-export type SlotStrategy = "yield" | "override" | "both" | "mute"
-export type PromptResidency = "window" | "turn" | "permanent"
-
+// ───────── Unified Prompts workbench projection (`Layer.entries` & `Card.fiction` / `Card.lore`) ─────────
 export interface PromptSection {
   id: string
   title: string
@@ -225,8 +237,9 @@ export interface PromptSection {
 }
 
 export type PromptOrigin =
-  | { kind: "fragment"; raw: Fragment; baseline: string }
   | { kind: "entry"; raw: PackEntry; baseline: string }
+  | { kind: "lore"; raw: LoreEntry; baseline: string }
+  | { kind: "fiction"; raw: Fragment; baseline: string }
 
 export interface PromptItem {
   id: string
@@ -236,17 +249,17 @@ export interface PromptItem {
   mode: PromptMode
   hint: string
   position: PromptPosition
-  slot: PromptSlot | null
-  slotStrategy: SlotStrategy
   residency: PromptResidency
   playerAccess: boolean
   sections: PromptSection[]
+  /** Multi-layer card lore bodies (`layers.length > 1`); `body` mirrors `layers[0]`. */
+  layers?: string[]
   from?: PromptOrigin
 }
 
-const isGeneratedSlug = (id: string) => /^(ref|entry|sec|req|prompt)-[0-9a-z-]+$/i.test(id)
+export const isGeneratedSlug = (id: string) => /^(ref|entry|sec|req|prompt|chapter)-[0-9a-z-]+$/i.test(id)
 
-const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
+export const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
   JSON.stringify([
     item.title,
     item.body,
@@ -254,14 +267,13 @@ const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
     item.mode,
     item.hint,
     item.position,
-    item.slot,
-    item.slotStrategy,
     item.residency,
     item.playerAccess,
     item.sections.map((s) => [s.id, s.title, s.body]),
+    item.layers ?? [],
   ])
 
-const uniqueUiId = (base: string, used: Set<string>): string => {
+export const uniqueUiId = (base: string, used: Set<string>): string => {
   let id = base
   let n = 2
   while (used.has(id)) id = `${base}-${n++}`
@@ -269,49 +281,26 @@ const uniqueUiId = (base: string, used: Set<string>): string => {
   return id
 }
 
-/** Project a pack's `fragments` and `entries` into one flat `PromptItem[]` list while keeping each item's `from` origin
+export const stripUiPrefix = (id: string) => id.replace(/^(entry|lore|fiction):/, "")
+
+/** Project a pack's `entries` into one flat `PromptItem[]` list while keeping each item's `from` origin
  *  and baseline snapshot so untouched items round-trip byte-for-byte without drifting checkpoints. */
 export const promptsOf = (pack: Layer & { default?: boolean }): PromptItem[] => {
   const out: PromptItem[] = []
   const usedIds = new Set<string>()
-  const defaultStrat: SlotStrategy = pack.default ? "yield" : "override"
-
-  for (const f of pack.fragments ?? []) {
-    const isTail = f.at === "tail"
-    const isStdSlot = !isTail && SLOTS.includes(f.id)
-    const fields: Omit<PromptItem, "id" | "from"> = {
-      title: f.label ?? "",
-      body: f.text ?? "",
-      enabled: f.enabled !== false,
-      mode: "always",
-      hint: "",
-      position: isTail ? "tail" : "head",
-      slot: isStdSlot ? (f.id as PromptSlot) : null,
-      slotStrategy: f.mode ?? defaultStrat,
-      residency: "window",
-      playerAccess: false,
-      sections: [],
-    }
-    out.push({
-      id: uniqueUiId(`frag:${f.id}`, usedIds),
-      ...fields,
-      from: { kind: "fragment", raw: f, baseline: promptBaseline(fields) },
-    })
-  }
 
   for (const e of pack.entries ?? []) {
-    const mode = entryModeOf(e)
+    const p = policy("pack", e)
+    const mode = entryModeOf(e, "pack")
     const fields: Omit<PromptItem, "id" | "from"> = {
       title: e.title ?? (!isGeneratedSlug(e.id) ? e.id : ""),
       body: e.text,
       enabled: e.enabled !== false,
       mode,
       hint: e.summary ?? "",
-      position: "head",
-      slot: null,
-      slotStrategy: defaultStrat,
-      residency: e.residency ?? (mode === "manual" ? "turn" : "window"),
-      playerAccess: mode === "manual" ? true : mode === "always" ? false : (e.access?.player ?? true),
+      position: e.at === "tail" ? "tail" : "head",
+      residency: p.residency,
+      playerAccess: p.access.player,
       sections: (e.sections ?? []).map((s, si) => ({
         id: s.id || `sec-${si + 1}`,
         title: s.title ?? (!isGeneratedSlug(s.id) ? s.id : ""),
@@ -328,95 +317,40 @@ export const promptsOf = (pack: Layer & { default?: boolean }): PromptItem[] => 
   return out
 }
 
-const stripUiPrefix = (id: string) => id.replace(/^(frag|entry):/, "")
-
-/** Write edited `PromptItem[]` back onto `pack`, keeping untouched rows verbatim via `from.raw`, preserving legacy free
- *  head fragments in `fragments` until they gain sections or change mode, and dropping blank new drafts. */
+/** Write edited `PromptItem[]` back onto `pack`, keeping untouched rows verbatim via `from.raw`
+ *  and dropping blank new drafts. */
 export const layerOf = <R extends Layer & { default?: boolean }>(
   pack: R,
   items: readonly PromptItem[],
   written?: Map<string, PromptOrigin>,
 ): R => {
-  const nextFragments: Fragment[] = []
   const nextEntries: PackEntry[] = []
-  const usedTailIds = new Set<string>()
   const usedEntryIds = new Set<string>()
 
-  // Reserve untouched IDs first so new/renamed/promoted items never collide with them.
+  // Reserve untouched IDs first so new/renamed items never collide with them.
   for (const item of items) {
-    if (!item.from || promptBaseline(item) !== item.from.baseline) continue
-    if (item.from.kind === "entry") usedEntryIds.add(item.from.raw.id)
-    else if (item.from.raw.at === "tail") usedTailIds.add(item.from.raw.id)
+    if (item.from?.kind !== "entry" || promptBaseline(item) !== item.from.baseline) continue
+    usedEntryIds.add(item.from.raw.id)
   }
 
   for (const item of items) {
-    const untouched = item.from !== undefined && promptBaseline(item) === item.from.baseline
-    if (untouched) {
-      if (item.from!.kind === "fragment") nextFragments.push(item.from!.raw)
-      else nextEntries.push(item.from!.raw)
+    const untouched = item.from?.kind === "entry" && promptBaseline(item) === item.from.baseline
+    if (untouched && item.from?.kind === "entry") {
+      nextEntries.push(item.from.raw)
       continue
     }
 
-    const isLegacyFreeHead =
-      item.from?.kind === "fragment" && item.from.raw.at !== "tail" && !SLOTS.includes(item.from.raw.id)
-
-    const staysFragment =
-      item.slot !== null ||
-      item.position === "tail" ||
-      (isLegacyFreeHead && item.mode === "always" && item.sections.length === 0)
-
-    if (staysFragment) {
-      const muted = item.slot !== null && item.slotStrategy === "mute"
-      if (!muted && !item.body.trim()) continue
-
-      const baseId =
-        item.slot !== null
-          ? item.slot
-          : item.from?.kind === "fragment" && !SLOTS.includes(item.from.raw.id)
-            ? item.from.raw.id
-            : cleanEntrySlug(item.title) || cleanEntrySlug(stripUiPrefix(item.id)) || `req-${nextFragments.length + 1}`
-
-      let id = baseId
-      if (item.position === "tail") {
-        let n = 2
-        while (usedTailIds.has(id)) id = `${baseId}-${n++}`
-        usedTailIds.add(id)
-      }
-
-      const label = item.title.trim()
-      const at = item.position === "tail" ? ("tail" as const) : undefined
-      const mode: Fragment["mode"] =
-        item.slot !== null
-          ? !pack.default && item.slotStrategy === "override"
-            ? undefined
-            : item.slotStrategy
-          : isLegacyFreeHead && item.from?.kind === "fragment"
-            ? item.from.raw.mode
-            : undefined
-
-      const frag: Fragment = {
-        id,
-        ...(label && { label }),
-        ...(!muted && { text: item.body }),
-        ...(at && { at }),
-        ...(mode && { mode }),
-        ...(item.enabled === false && { enabled: false }),
-      }
-      written?.set(item.id, { kind: "fragment", raw: frag, baseline: promptBaseline(item) })
-      nextFragments.push(frag)
-      continue
-    }
-
+    const at =
+      item.mode === "always" && item.sections.length === 0 && item.position === "tail" ? ("tail" as const) : undefined
     const rawEntry: PackEntry = {
       id:
         item.from?.kind === "entry"
           ? item.from.raw.id
-          : item.from?.kind === "fragment"
-            ? cleanEntrySlug(item.from.raw.id) || cleanEntrySlug(item.title) || `entry-${nextEntries.length + 1}`
-            : cleanEntrySlug(item.title) || cleanEntrySlug(stripUiPrefix(item.id)) || `entry-${nextEntries.length + 1}`,
+          : cleanEntrySlug(item.title) || cleanEntrySlug(stripUiPrefix(item.id)) || `entry-${nextEntries.length + 1}`,
       ...(item.title.trim() && { title: item.title.trim() }),
       ...(item.hint.trim() && { summary: item.hint.trim() }),
       text: item.body,
+      ...(at && { at }),
       ...(item.sections.length > 0 && {
         sections: item.sections.map((s) => ({
           id: s.id,
@@ -434,7 +368,7 @@ export const layerOf = <R extends Layer & { default?: boolean }>(
       residency: item.residency,
     }
 
-    const cleaned = cleanReferenceEntry(rawEntry, `entry-${nextEntries.length + 1}`)
+    const cleaned = cleanReferenceEntry(rawEntry, `entry-${nextEntries.length + 1}`, "pack")
     if (!cleaned) continue
 
     let uid = cleaned.id
@@ -448,8 +382,6 @@ export const layerOf = <R extends Layer & { default?: boolean }>(
   }
 
   const out: Record<string, unknown> = { ...pack }
-  if (nextFragments.length > 0) out.fragments = nextFragments
-  else delete out.fragments
   if (nextEntries.length > 0) out.entries = nextEntries
   else delete out.entries
   return out as R

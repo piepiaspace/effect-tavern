@@ -520,10 +520,6 @@ title: 渡口速写
 summary: 验证自定义产品 ID 的按需插图小剧场去重与重选。
 version: "1.0"
 source: hand
-frame:
-  - id: setting
-    label: 江岸
-    text: 沧江北岸青石埠头。
 fiction:
   - id: ferryman
     label: 老艄公
@@ -537,7 +533,11 @@ rules:
   fields:
     - { path: 潮位, label: 潮位, group: 江面, type: int, min: 0, max: 3, initial: 1 }
   actions: []
-lore: []
+lore:
+  - id: setting
+    title: 江岸
+    activation: always
+    text: 沧江北岸青石埠头。
 guard: []
 views:
   - id: gauge

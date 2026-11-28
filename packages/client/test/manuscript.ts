@@ -1,16 +1,17 @@
-// The workshop's reading of a card and its way back (src/manuscript.ts), on the values alone: every fixture card comes
-// back as it was, a blank card grows the three kinds of text and passes the gate at every step, what the manuscript
-// does not show stays where it was through any edit, and what the author did not touch is written as it was read.
+// The workshop's reading of a card and its way back (src/manuscript.ts): every fixture card comes back byte-for-byte
+// untouched, Tab 1 edits title/summary/pov/persona/greetings losslessly, and Tab 2 shares PromptsTab(source="card")
+// over `card.fiction` + `card.lore` (plain fiction & new unsectioned always prompts live in `card.fiction`, promoting
+// to `card.lore` when switched to auto/manual or given sections; constrained fiction & gated/layered lore stay lossless).
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { cardNames, loadCard } from "../../runtime/test/cards/index.ts"
 import assert from "node:assert/strict"
-import { added, cardOf, manuscriptOf, same, token, type Manuscript } from "../src/manuscript.ts"
+import { added, cardOf, manuscriptOf, same, type Manuscript } from "../src/manuscript.ts"
+import type { PromptItem } from "../src/pack.ts"
 
 const errors = (card: Card) => validateCard(card).diagnostics.filter((d) => d.level === "error")
 const blank: Card = {
   id: "card-1",
-  frame: [],
   fiction: [],
   greetings: [],
   rules: { fields: [], actions: [] },
@@ -26,11 +27,9 @@ for (const name of cardNames) {
   const card = await loadCard(name)
   const m = manuscriptOf(card)
   assert.equal(JSON.stringify(cardOf(card, m)), JSON.stringify(card), name)
-  // and what it shows is the plain part only: no banded fragment, no layered entry
-  assert.ok(m.chapters.every((c) => c.from!.when === undefined))
-  assert.ok(m.entries.every((e) => e.from!.layers.length === 1))
 }
-// the same for what an editor would tidy if it wrote every field back: an empty or padded title, summary or label
+
+// Untouched padded or empty strings stay verbatim until edited.
 {
   const loose: Card = {
     ...blank,
@@ -43,111 +42,128 @@ for (const name of cardNames) {
   }
   const m = manuscriptOf(loose)
   assert.ok(same(cardOf(loose, m), loose))
-  // touched, a word is tidied: trimmed, and gone when blank; the one beside it stays as it was
   const tidied = cardOf(loose, {
     ...m,
     title: "雨夜  ",
-    chapters: [{ ...m.chapters[0], label: " 甲 " }, m.chapters[1]],
+    prompts: [{ ...m.prompts[0], title: " 甲 " }, m.prompts[1]],
   })
   assert.deepEqual([tidied.title, tidied.summary, tidied.fiction.map((f) => f.label)], ["雨夜", "", ["甲", " 乙 "]])
 }
 
-// A blank card: nothing on the manuscript, nothing to save. Blocks added are on the page and not in the card until
-// they say something, so the card passes the gate after every keystroke.
+// A blank card: Tab 1 (title, summary, pov, persona, openings) + Tab 2:
+// - New always + unsectioned prompt lands in `card.fiction` (not `card.lore`);
+// - Switching it to auto or adding sections migrates it cleanly into `card.lore`!
 {
   let m = manuscriptOf(blank)
-  assert.deepEqual(m, { title: "", summary: "", chapters: [], openings: [], entries: [] })
-  m = added.entry(blank, added.opening(added.chapter(blank, m)))
-  assert.deepEqual([m.chapters[0].id, m.entries[0].id, cardOf(blank, m)], ["chapter-1", "entry-1", blank])
+  assert.deepEqual(m, { title: "", summary: "", pov: undefined, persona: "", openings: [], prompts: [] })
+  m = added.opening(m)
+  assert.deepEqual(cardOf(blank, m), blank)
+  const newStanding: PromptItem = {
+    id: "prompt-1",
+    title: "盐 帮",
+    body: "盐帮是城里最大的帮会。",
+    enabled: true,
+    mode: "always",
+    hint: "",
+    position: "head",
+    residency: "window",
+    playerAccess: false,
+    sections: [],
+  }
+  const newAuto: PromptItem = {
+    id: "prompt-2",
+    title: "密道",
+    body: "旧码头的暗渠通向城外。",
+    enabled: true,
+    mode: "auto",
+    hint: "提到退路时",
+    position: "head",
+    residency: "window",
+    playerAccess: false,
+    sections: [],
+  }
   const typed: Manuscript = {
     title: " 雨夜 ",
     summary: "",
-    chapters: [{ ...m.chapters[0], label: "镇子", text: "雨停了。\n" }],
+    pov: "second",
+    persona: " 初来乍到的客商 ",
     openings: [{ ...m.openings[0], text: "门开了。" }],
-    entries: [{ ...m.entries[0], name: "盐 帮", text: "盐帮是城里最大的帮会。" }],
+    prompts: [newStanding, newAuto],
   }
   const card = cardOf(blank, typed)
   assert.deepEqual(card, {
     ...blank,
     title: "雨夜",
-    fiction: [{ id: "chapter-1", text: "雨停了。\n", label: "镇子" }],
+    pov: "second",
+    persona: "初来乍到的客商",
+    fiction: [{ id: "盐-帮", label: "盐 帮", text: "盐帮是城里最大的帮会。" }],
     greetings: [{ text: "门开了。" }],
-    lore: [{ unlock: { all: [] }, offer: { any: [] }, id: "盐-帮", layers: ["盐帮是城里最大的帮会。"] }],
+    lore: [
+      {
+        id: "密道",
+        title: "密道",
+        summary: "提到退路时",
+        text: "旧码头的暗渠通向城外。",
+        access: { model: true, player: false },
+        activation: "on_demand",
+        residency: "window",
+      },
+    ],
   })
   assert.deepEqual(errors(card), [])
-  // the page goes on from the card it read, however many times it saves: the same manuscript writes the same card
   assert.ok(same(cardOf(blank, typed), card))
-  // read again it is the same manuscript (the keys aside), and written again the same card
   const again = manuscriptOf(card)
-  assert.deepEqual(
-    [again.chapters.map((c) => [c.id, c.label, c.text]), again.entries.map((e) => [e.id, e.name, e.text])],
-    [[["chapter-1", "镇子", "雨停了。\n"]], [["盐-帮", "盐-帮", "盐帮是城里最大的帮会。"]]],
-  )
   assert.ok(same(cardOf(card, again), card))
-  // a title or a block emptied leaves the card: no empty key, no empty text
-  const emptied = cardOf(card, { ...again, title: " ", chapters: [{ ...again.chapters[0], text: " \n" }] })
-  assert.deepEqual([emptied.title, "title" in emptied, emptied.fiction, errors(emptied)], [undefined, false, [], []])
-  // a label goes when it is cleared; the fragment stays
-  assert.deepEqual(cardOf(card, { ...again, chapters: [{ ...again.chapters[0], label: "" }] }).fiction, [
-    { id: "chapter-1", text: "雨停了。\n" },
-  ])
+
+  // Editing tail position on plain fiction keeps it in `card.fiction` with `at: "tail"`
+  const asTail = cardOf(card, {
+    ...again,
+    prompts: [{ ...again.prompts[0], position: "tail" }, again.prompts[1]],
+  })
+  assert.deepEqual(asTail.fiction, [{ id: "盐-帮", label: "盐 帮", text: "盐帮是城里最大的帮会。", at: "tail" }])
+  assert.equal(asTail.lore.length, 1)
+
+  // Adding a section or switching plain fiction to auto promotes it into `card.lore`
+  const promoted = cardOf(card, {
+    ...again,
+    prompts: [
+      {
+        ...again.prompts[0],
+        mode: "auto",
+        hint: "涉及盐帮时",
+        sections: [{ id: "sec-1", title: "帮规", body: "不得私贩。" }],
+      },
+      again.prompts[1],
+    ],
+  })
+  assert.equal(promoted.fiction.length, 0)
+  assert.equal(promoted.lore.length, 2)
+  assert.equal(promoted.lore[0].id, "盐-帮")
+  assert.equal(promoted.lore[0].activation, "on_demand")
+  assert.equal(promoted.lore[0].access?.player, false)
+  assert.deepEqual(promoted.lore[0].sections, [{ id: "sec-1", title: "帮规", text: "不得私贩。" }])
+  assert.deepEqual(errors(promoted), [])
 }
 
-// Names are ids: an entry with no name is written under the id it took when it was made and reads back unnamed; two
-// of one name do not collide; a second block takes the next id, past the ones the card and the page already hold.
+// Hidden on_demand card lore: editing ONLY the title keeps `access.player === false` (never leaks into player `/` menu).
 {
-  let m = added.entry(blank, added.entry(blank, added.entry(blank, manuscriptOf(blank))))
-  assert.deepEqual(
-    m.entries.map((e) => e.id),
-    ["entry-1", "entry-2", "entry-3"],
-  )
-  m = {
-    ...m,
-    entries: [
-      { ...m.entries[0], text: "无名。" },
-      { ...m.entries[1], name: "盐帮", text: "一。" },
-      { ...m.entries[2], name: "盐帮", text: "二。" },
-    ],
+  const secretCard: Card = {
+    ...blank,
+    lore: [{ id: "secret", title: "密信", text: "真相藏在书房暗格里。" }],
   }
-  const card = cardOf(blank, m)
-  assert.deepEqual(
-    card.lore.map((e) => e.id),
-    ["entry-1", "盐帮", "盐帮-2"],
-  )
-  assert.deepEqual(errors(card), [])
-  const read = manuscriptOf(card)
-  assert.deepEqual(
-    read.entries.map((e) => e.name),
-    ["", "盐帮", "盐帮-2"],
-  )
-  assert.equal(added.entry(card, read).entries.at(-1)!.id, "entry-2")
-  assert.deepEqual(["  盐 帮\t总舵 ", "a/b#c{d}", "x:y.z-1_2"].map(token), ["盐-帮-总舵", "abcd", "x:y.z-1_2"])
-  // a rename onto a name another entry holds gives way to it: the entry that was not touched keeps its id
-  const renamed = cardOf(card, {
-    ...read,
-    entries: [read.entries[0], read.entries[1], { ...read.entries[2], name: "盐帮" }],
+  const m = manuscriptOf(secretCard)
+  assert.equal(m.prompts[0].mode, "auto")
+  assert.equal(m.prompts[0].playerAccess, false)
+  const renamed = cardOf(secretCard, {
+    ...m,
+    prompts: [{ ...m.prompts[0], title: "一封密信" }],
   })
-  assert.deepEqual(
-    renamed.lore.map((e) => e.id),
-    ["entry-1", "盐帮", "盐帮-2"],
-  )
-  const taken = cardOf(card, {
-    ...read,
-    entries: [{ ...read.entries[0], name: "盐帮" }, read.entries[1], read.entries[2]],
-  })
-  assert.deepEqual(
-    taken.lore.map((e) => [e.id, e.layers[0]]),
-    [
-      ["盐帮-3", "无名。"],
-      ["盐帮", "一。"],
-      ["盐帮-2", "二。"],
-    ],
-  )
+  assert.equal(renamed.lore[0].title, "一封密信")
+  assert.equal(renamed.lore[0].access?.player, false)
+  assert.deepEqual(errors(renamed), [])
 }
 
-// What the manuscript does not show is carried through, in its place: a banded fragment between two chapters, an
-// opening that is a note alone, a layered entry, a greeting's opening effects, an entry's own lock; and the rules and
-// guard. An edit moves nothing it did not touch.
+// Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`), gated lore (`unlock` / `offer`), and note/do openings roundtrip losslessly.
 {
   const made: Card = {
     ...blank,
@@ -167,8 +183,8 @@ for (const name of cardNames) {
         offer: { any: [] },
       },
       {
-        id: "盐/帮",
-        layers: ["盐帮。"],
+        id: "盐帮",
+        text: "盐帮。",
         unlock: { path: "fields.warmth", op: "gte", value: 2 },
         offer: { any: [] },
         residency: "permanent",
@@ -177,55 +193,47 @@ for (const name of cardNames) {
     guard: ["不替玩家说话"],
   }
   const m = manuscriptOf(made)
-  assert.deepEqual(
-    [m.chapters.map((c) => c.id), m.openings.map((o) => o.text), m.entries.map((e) => e.name)],
-    [["a", "b"], ["门开了。"], ["盐/帮"]],
-  )
   assert.ok(same(cardOf(made, m), made))
-  const edited = cardOf(
-    made,
-    added.chapter(made, {
-      ...m,
-      chapters: [m.chapters[1]], // the first one deleted
-      openings: [{ ...m.openings[0], text: "门开了，风进来。" }],
-      entries: [{ ...m.entries[0], text: "盐帮，城里最大。" }],
-    }),
-  )
-  assert.deepEqual(edited, {
-    ...made,
-    fiction: [made.fiction[1], made.fiction[2]], // the band where it was, the chapter after it still after it
-    greetings: [made.greetings[0], { text: "门开了，风进来。", do: [{ path: "warmth", set: 3 }] }],
-    lore: [made.lore[0], { ...made.lore[1], layers: ["盐帮，城里最大。"] }], // its id as written, its lock kept
+  assert.equal(m.prompts[3].layers?.length, 2)
+  // Editing constrained fiction keeps `when`/`role` and order; editing layered/gated lore keeps `unlock`/`offer`; editing opening keeps `note`/`do`
+  const edited = cardOf(made, {
+    ...m,
+    openings: [
+      { ...m.openings[0], text: "雨夜开场" },
+      { ...m.openings[1], text: "门开了，风进来。" },
+    ],
+    prompts: [
+      m.prompts[0],
+      { ...m.prompts[1], body: "她微微一笑。" },
+      m.prompts[2],
+      { ...m.prompts[3], layers: ["一封旧信。", "信是她写的。"], body: "一封旧信。" },
+      { ...m.prompts[4], body: "盐帮，城里最大。" },
+    ],
   })
-  // a chapter emptied and written again is back in its own place; one made here goes to the end
-  const grown = added.chapter(made, m)
-  const back = cardOf(made, {
-    ...grown,
-    chapters: [{ ...grown.chapters[0], text: "甲，改过。" }, grown.chapters[1], { ...grown.chapters[2], text: "丙。" }],
-  })
-  assert.deepEqual(
-    back.fiction.map((f) => f.id),
-    ["a", "warm", "b", "chapter-1"],
-  )
+  assert.deepEqual(edited.fiction[1], { ...made.fiction[1], text: "她微微一笑。" })
+  assert.deepEqual(edited.greetings, [
+    { note: "从雨里写起。", text: "雨夜开场" },
+    { text: "门开了，风进来。", do: [{ path: "warmth", set: 3 }] },
+  ])
+  assert.deepEqual(edited.lore[0].layers, ["一封旧信。", "信是她写的。"])
+  assert.deepEqual(edited.lore[0].unlock, made.lore[0].unlock)
+  assert.deepEqual(edited.lore[0].offer, made.lore[0].offer)
+  assert.equal(edited.lore[1].text, "盐帮，城里最大。")
+  assert.deepEqual(edited.lore[1].unlock, made.lore[1].unlock)
+  assert.deepEqual(edited.lore[1].offer, made.lore[1].offer)
+  assert.equal(edited.lore[1].residency, "permanent")
 }
 
-// An opening emptied that was a note's caption is that note still, once: saved again and again from the same page it
-// stays one greeting. One that was text alone is gone.
+// An opening emptied that was a note's caption keeps its `note`; one that was text alone is removed.
 {
   const noted: Card = { ...blank, greetings: [{ text: "雨。", note: "从雨里写起。" }, { text: "门开了。" }] }
   const m = manuscriptOf(noted)
   const cleared = { ...m, openings: m.openings.map((o) => ({ ...o, text: "" })) }
   assert.deepEqual(cardOf(noted, cleared).greetings, [{ note: "从雨里写起。" }])
   assert.ok(same(cardOf(noted, cleared), cardOf(noted, cleared)))
-  // and typed again, the caption is back on the same greeting
-  assert.deepEqual(
-    cardOf(noted, { ...cleared, openings: [{ ...cleared.openings[0], text: "又下雨了。" }, cleared.openings[1]] })
-      .greetings,
-    [{ text: "又下雨了。", note: "从雨里写起。" }],
-  )
 }
 
-// Media bindings, catalogs (`kind`, `baseUrl`, `label`, `variants`), and bound products survive untouched roundtrips and edits.
+// Media bindings, catalogs, and bound products survive untouched roundtrips and edits.
 {
   const mediaCard: Card = {
     ...blank,
@@ -238,12 +246,6 @@ for (const name of cardNames) {
         kind: "image",
         baseUrl: "https://media.tavern.example/ferry/crossings",
         items: [{ id: "misty_pier", label: "渡口薄雾", variants: ["misty-1.webp", "misty-2.webp"] }],
-      },
-      {
-        id: "ferry_bgm",
-        kind: "audio",
-        baseUrl: "https://media.tavern.example/ferry/audio",
-        items: [{ id: "clear_water", label: "晴江远棹", variants: ["clear-1.mp3"] }],
       },
     ],
     products: [
@@ -262,20 +264,11 @@ for (const name of cardNames) {
           ],
         },
       },
-      {
-        id: "score",
-        role: "chronicle",
-        feed: false,
-        label: "江上曲目",
-        text: "挑选本轮曲目",
-        shape: { kind: "table", max: 1, columns: [{ key: "id", type: "enum", catalog: "ferry_bgm" }] },
-      },
     ],
     media: {
       illustrations: [{ product: "ferry_cg" }],
       portraits: [{ catalog: "crossings", label: "渡口" }],
       gallery: ["crossings"],
-      bgm: { product: "score" },
     },
   }
   assert.deepEqual(errors(mediaCard), [])
@@ -283,14 +276,15 @@ for (const name of cardNames) {
   assert.ok(same(cardOf(mediaCard, m), mediaCard))
   const edited = cardOf(mediaCard, {
     ...m,
-    chapters: [{ ...m.chapters[0], text: "老艄公撑篙离岸。" }],
+    prompts: [{ ...m.prompts[0], body: "老艄公撑篙离岸。" }],
   })
   assert.deepEqual(errors(edited), [])
   assert.deepEqual(edited.catalogs, mediaCard.catalogs)
   assert.deepEqual(edited.products, mediaCard.products)
   assert.deepEqual(edited.media, mediaCard.media)
 }
-// And the shipped `samples/ferry/ferry.yaml` sample card roundtrips key-for-key through the workshop manuscript.
+
+// The shipped `samples/ferry/ferry.yaml` sample card roundtrips key-for-key through the workshop manuscript.
 {
   const { readFileSync } = await import("node:fs")
   const { resolve } = await import("node:path")

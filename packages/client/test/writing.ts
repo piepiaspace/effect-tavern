@@ -1,5 +1,5 @@
 // The Writing page's and pack workbench's pure parts: the switch table against the sentences it compiles to, the
-// lexicon file format, and the prose requirements and proper-noun holes over `Layer` and `Local`.
+// lexicon file format, and the per-card supplement, prompt projection, and proper-noun holes over `Layer` and `Local`.
 import { resolve, type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import assert from "node:assert/strict"
@@ -28,21 +28,12 @@ import {
   withPackName,
   withProductPatch,
 } from "../src/pack.ts"
-import {
-  addFragment,
-  atOf,
-  extraOf,
-  removeFragment,
-  setFragmentAt,
-  setFragmentText,
-  withExtra,
-} from "../src/requirements.ts"
+import { extraOf, withExtra } from "../src/requirements.ts"
 import { chosen, moot, pressing, sentence, SWITCHES, takenBy, writingLine } from "../src/switches.ts"
 
 // every value the table offers compiles to a sentence the resolved layer carries, and only those values do
 const blank = {
   id: "blank",
-  frame: [],
   fiction: [],
   greetings: [],
   lore: [],
@@ -87,7 +78,7 @@ assert.deepEqual(chosen(undefined), ["跟随卡片"])
 assert.deepEqual(chosen({ pov: "third", echo: false, verbosity: "concise" }), ["第三人称", "直接反应", "简短"])
 assert.deepEqual(chosen({ pov: "first", echo: true }), ["第一人称", "转述言行"])
 assert.deepEqual(chosen({ pov: "custom", povText: "半文言旁白。", echo: false }), ["自定义", "直接反应"])
-assert.deepEqual(chosen({ pov: "none", echo: true, agency: "free" }), ["无主角"])
+assert.deepEqual(chosen({ pov: "none", echo: true, agency: "free" }), ["自由叙事"])
 assert.deepEqual(chosen({ polish: false }, true), ["跟随卡片", "本卡补充"])
 assert.ok(moot("echo", { pov: "none" }) && !moot("echo", { pov: "third" }) && !moot("pov", { pov: "none" }))
 // the writing row: the first switch in force, the slot free text holds left out, 跟随卡片 when nothing is chosen
@@ -113,7 +104,10 @@ assert.ok(moot("echo", { pov: "none" }) && !moot("echo", { pov: "third" }) && !m
     writingLine(view(null, sw), { other: loc({ card: "other", switches: { echo: true } }) }, "other"),
     "转述言行",
   ) // another card's view
-  assert.equal(writingLine(undefined, { wuxia: loc({ fragments: [{ id: "x", text: "补充" }] }) }, "wuxia"), "跟随卡片")
+  assert.equal(
+    writingLine(undefined, { wuxia: loc({ entries: [{ id: "extra", text: "补充" }] }) }, "wuxia"),
+    "跟随卡片",
+  )
 }
 // a press on the set value unsets it, on another sets it
 assert.equal(pressing("pov", { pov: "second" }, "second"), undefined)
@@ -179,44 +173,38 @@ assert.deepEqual(mergeLexicon([{ pattern: "a", hint: "mine" }], [{ pattern: "a",
   { pattern: "b" },
 ])
 
-// the per-card supplement: one tail fragment under `extra` in `local.fragments`; cleared, it leaves
-const l0: Local = { id: "local", name: "local", card: "wuxia", fragments: [{ id: "style", text: "S" }] }
+// the per-card supplement: one always-on tail entry under `extra` in `local.entries`; cleared, it leaves
+const l0: Local = {
+  id: "local",
+  name: "local",
+  card: "wuxia",
+  entries: [{ id: "style", text: "S", activation: "always" }],
+}
 const l1 = withExtra(l0, "  多写风物  ")
-assert.deepEqual(l1.fragments, [
-  { id: "style", text: "S" },
-  { id: "extra", at: "tail", mode: "both", text: "多写风物" },
+assert.deepEqual(l1.entries, [
+  { id: "style", text: "S", activation: "always" },
+  {
+    id: "extra",
+    text: "多写风物",
+    at: "tail",
+    activation: "always",
+    access: { model: true, player: false },
+    residency: "window",
+  },
 ])
 assert.equal(extraOf(l1), "多写风物")
 assert.equal(extraOf(undefined), "")
-assert.deepEqual(withExtra(l1, "改").fragments!.at(-1), {
+assert.deepEqual(withExtra(l1, "改").entries!.at(-1), {
   id: "extra",
-  at: "tail",
-  mode: "both",
   text: "改",
+  at: "tail",
+  activation: "always",
+  access: { model: true, player: false },
+  residency: "window",
 })
-assert.deepEqual(withExtra(l1, " ").fragments, [{ id: "style", text: "S" }])
+assert.deepEqual(withExtra(l1, " ").entries, [{ id: "style", text: "S", activation: "always" }])
 const bareLocal: Local = { id: "local", name: "local", card: "yandao" }
-assert.equal(withExtra(withExtra(bareLocal, "x"), "").fragments, undefined)
-
-// fragment list helpers on a Layer: new ones go first, text edits keep the fragment's other keys, a cleared text removes it
-const g0: Layer = {
-  id: "starter",
-  name: "基础写作包",
-  fragments: [{ id: "language", text: "L", mode: "override" }],
-}
-const g1 = addFragment(g0, "req-1", " 白描 ", "tail")
-assert.deepEqual(g1.fragments![0], { id: "req-1", at: "tail", text: "白描" })
-assert.deepEqual(addFragment(g0, "req-2", "  ", "tail"), g0)
-assert.deepEqual(setFragmentText(g1, 1, " L2 ").fragments![1], {
-  id: "language",
-  text: "L2",
-  mode: "override",
-})
-assert.deepEqual(setFragmentText(g1, 0, "").fragments, g0.fragments)
-assert.deepEqual(setFragmentAt(g1, 0, "head").fragments![0], { id: "req-1", text: "白描" })
-assert.equal(setFragmentAt(g1, 1, "tail").fragments![1].at, "tail")
-assert.deepEqual([atOf(g1.fragments![0]), atOf(g1.fragments![1])], ["tail", "head"])
-assert.deepEqual(removeFragment(g1, 0).fragments, g0.fragments)
+assert.equal(withExtra(withExtra(bareLocal, "x"), "").entries, undefined)
 
 // the quick inputs: a key or a snippet round-trips through the editor's draft
 assert.deepEqual(formatOf(draftOfFormat({ label: "「」", text: "「", after: "」" })), {
@@ -252,8 +240,10 @@ assert.equal(
 const samplePack: Layer = {
   id: "wuxia-pack",
   name: "古风江湖",
-  fragments: [{ id: "f1", text: "多写{{char_place}}风物" }],
-  entries: [{ id: "竹叶青", text: "烈酒" }],
+  entries: [
+    { id: "f1", text: "多写{{char_place}}风物", activation: "always" },
+    { id: "竹叶青", text: "烈酒" },
+  ],
   lexicon: [{ pattern: "眸子", hint: "眼睛" }],
   products: [{ id: "reading", label: "阅读体", text: "{{char}}与{{user}}观影", on: false }],
   snippets: [{ name: "重逢", text: "{{char1}}见{{char2}}" }],
@@ -397,11 +387,6 @@ assert.deepEqual(cleanedRef.sections, [
   { id: "subtext-1", title: "潜台词", text: "停顿与动作" },
   { id: "subtext-1-2", title: "重复标识", text: "器物支点" },
 ])
-const labeledPack: Layer = { id: "p", name: "P" }
-assert.equal(
-  addFragment(labeledPack, "req-labeled", "  正文  ", "head", "both", "  我的标题  ").fragments?.[0]?.label,
-  "我的标题",
-)
 assert.deepEqual(
   packHoles({
     entries: [
@@ -418,16 +403,14 @@ assert.deepEqual(
 )
 
 // unified prompts projection (`promptsOf` <-> `layerOf`): lossless round-trip, zero drift on untouched items,
-// slot yield/mute, legacy free head fragment preservation & promotion, cross-table moves, and blank draft dropping
+// tail positioning, sections, and blank draft dropping
 const starter = { ...createStarterPack("starter"), default: true as const }
 const starterItems = promptsOf(starter)
 assert.equal(starterItems.length, 2)
-assert.equal(starterItems[0].slot, "language")
-assert.equal(starterItems[0].slotStrategy, "yield")
 assert.equal(starterItems[0].title, "语言")
-assert.equal(starterItems[1].slot, null)
-assert.equal(starterItems[1].position, "head")
+assert.equal(starterItems[0].position, "head")
 assert.equal(starterItems[1].title, "心声记号")
+assert.equal(starterItems[1].position, "head")
 assert.equal(JSON.stringify(layerOf(starter, starterItems)), JSON.stringify(starter))
 
 // toggling enabled on item 0 leaves item 1 (`thought-syntax`) byte-identical
@@ -435,34 +418,22 @@ const toggledStarter = layerOf(
   starter,
   starterItems.map((x, i) => (i === 0 ? { ...x, enabled: false } : x)),
 )
-assert.equal(toggledStarter.fragments?.[0].enabled, false)
-assert.deepEqual(toggledStarter.fragments?.[1], starter.fragments![1])
+assert.equal(toggledStarter.entries?.[0].enabled, false)
+assert.deepEqual(toggledStarter.entries?.[1], starter.entries![1])
 
-// editing text of legacy free head fragment keeps it in `fragments` with original id & mode; adding a section promotes it to `entries`
-const editedThought = layerOf(
-  starter,
-  starterItems.map((x, i) => (i === 1 ? { ...x, body: "更新后的心声规则" } : x)),
-)
-assert.equal(editedThought.entries, undefined)
-assert.deepEqual(editedThought.fragments?.[1], {
-  id: "thought-syntax",
-  label: "心声记号",
-  text: "更新后的心声规则",
-  mode: "yield",
-})
-const promotedThought = layerOf(
+// editing text or adding a section stays in `entries` with the same id
+const withSection = layerOf(
   starter,
   starterItems.map((x, i) =>
     i === 1 ? { ...x, sections: [{ id: "sec-1", title: "示例", body: "⦅他心里一沉⦆" }] } : x,
   ),
 )
-assert.equal(promotedThought.fragments?.length, 1)
-assert.equal(promotedThought.entries?.length, 1)
-assert.equal(promotedThought.entries?.[0].id, "thought-syntax")
-assert.equal(promotedThought.entries?.[0].activation, "always")
-assert.deepEqual(promotedThought.entries?.[0].sections, [{ id: "sec-1", title: "示例", text: "⦅他心里一沉⦆" }])
+assert.equal(withSection.entries?.length, 2)
+assert.equal(withSection.entries?.[1].id, "thought-syntax")
+assert.equal(withSection.entries?.[1].activation, "always")
+assert.deepEqual(withSection.entries?.[1].sections, [{ id: "sec-1", title: "示例", text: "⦅他心里一沉⦆" }])
 
-// blank new draft is dropped; new plain item lands in entries; mute slot with empty body lands in fragments; auto playerAccess persists
+// blank new draft is dropped; auto playerAccess persists; tail entry lands in entries with `at: "tail"`
 const customPack: Layer = { id: "p-custom", name: "自定义包" }
 const newItems: PromptItem[] = [
   {
@@ -473,10 +444,8 @@ const newItems: PromptItem[] = [
     mode: "always",
     hint: "",
     position: "head",
-    slot: null,
-    slotStrategy: "override",
     residency: "window",
-    playerAccess: true,
+    playerAccess: false,
     sections: [],
   },
   {
@@ -487,22 +456,6 @@ const newItems: PromptItem[] = [
     mode: "auto",
     hint: "雨夜触发",
     position: "head",
-    slot: null,
-    slotStrategy: "override",
-    residency: "window",
-    playerAccess: false,
-    sections: [],
-  },
-  {
-    id: "prompt-mute-style",
-    title: "静音文风",
-    body: "",
-    enabled: true,
-    mode: "always",
-    hint: "",
-    position: "head",
-    slot: "style",
-    slotStrategy: "mute",
     residency: "window",
     playerAccess: false,
     sections: [],
@@ -515,18 +468,12 @@ const newItems: PromptItem[] = [
     mode: "always",
     hint: "",
     position: "tail",
-    slot: null,
-    slotStrategy: "override",
     residency: "window",
     playerAccess: false,
     sections: [],
   },
 ]
 const writtenCustom = layerOf(customPack, newItems)
-assert.deepEqual(writtenCustom.fragments, [
-  { id: "style", label: "静音文风", mode: "mute" },
-  { id: "收束提醒", label: "收束提醒", text: "留出互动支点", at: "tail", enabled: false },
-])
 assert.deepEqual(writtenCustom.entries, [
   {
     id: "雨夜光影",
@@ -537,37 +484,32 @@ assert.deepEqual(writtenCustom.entries, [
     activation: "on_demand",
     residency: "window",
   },
+  {
+    id: "收束提醒",
+    title: "收束提醒",
+    text: "留出互动支点",
+    at: "tail",
+    access: { model: true, player: false },
+    activation: "always",
+    residency: "window",
+    enabled: false,
+  },
 ])
 // round-trip writtenCustom back through promptsOf -> layerOf is zero-drift
 assert.equal(JSON.stringify(layerOf(writtenCustom, promptsOf(writtenCustom))), JSON.stringify(writtenCustom))
 
-// unbinding a muted standard slot or a tail fragment moves it into entries cleanly (no lingering `mode: "mute"` or slot rebind)
-const unboundMuted = layerOf(
-  writtenCustom,
-  promptsOf(writtenCustom).map((x) =>
-    x.slot === "style" ? { ...x, slot: null, title: "style", body: "改写为普通常驻" } : x,
-  ),
-)
-assert.equal(
-  unboundMuted.fragments?.some((f) => f.id === "style"),
-  false,
-)
-const migratedEntry = unboundMuted.entries?.find((e) => e.text === "改写为普通常驻")
-assert.ok(migratedEntry)
-assert.equal(migratedEntry.activation, "always")
-assert.equal("mode" in migratedEntry, false)
-
-const unboundTail = layerOf(
+// switching a tail entry back to head clears `at`
+const backToHead = layerOf(
   writtenCustom,
   promptsOf(writtenCustom).map((x) => (x.position === "tail" ? { ...x, position: "head" } : x)),
 )
 assert.equal(
-  unboundTail.fragments?.some((f) => f.at === "tail"),
+  backToHead.entries?.some((e) => e.at === "tail"),
   false,
 )
-assert.ok(unboundTail.entries?.some((e) => e.text === "留出互动支点" && e.activation === "always"))
+assert.ok(backToHead.entries?.some((e) => e.text === "留出互动支点" && e.activation === "always"))
 
-// duplicate tail titles in the same pack receive unique fragment IDs so runtime `tail:<id>` never silently overrides
+// duplicate tail titles in the same pack receive unique IDs
 const dupTailPack = layerOf<Layer>({ id: "p-tail", name: "末尾去重" }, [
   {
     id: "prompt-t1",
@@ -577,8 +519,6 @@ const dupTailPack = layerOf<Layer>({ id: "p-tail", name: "末尾去重" }, [
     mode: "always",
     hint: "",
     position: "tail",
-    slot: null,
-    slotStrategy: "override",
     residency: "window",
     playerAccess: false,
     sections: [],
@@ -591,15 +531,13 @@ const dupTailPack = layerOf<Layer>({ id: "p-tail", name: "末尾去重" }, [
     mode: "always",
     hint: "",
     position: "tail",
-    slot: null,
-    slotStrategy: "override",
     residency: "window",
     playerAccess: false,
     sections: [],
   },
 ])
 assert.deepEqual(
-  dupTailPack.fragments?.map((f) => f.id),
+  dupTailPack.entries?.map((e) => e.id),
   ["收束提醒", "收束提醒-2"],
 )
 

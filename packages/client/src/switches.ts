@@ -118,5 +118,5 @@ export const writingLine = (
       ...(takenBy("verbosity", v.layer) === null && { verbosity }),
     }
   }
-  return chosen(sw, !!loc?.fragments?.some((f) => f.text?.trim()))[0] ?? t("switches.followCard")
+  return chosen(sw, !!loc?.entries?.some((e) => e.text.trim()))[0] ?? t("switches.followCard")
 }

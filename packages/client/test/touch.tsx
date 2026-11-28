@@ -63,7 +63,6 @@ const { meta, ...view } = cardView(
     id: CARD,
     title: "测试卡",
     summary: "卡片的简介，长按可以复制。",
-    frame: [],
     fiction: [],
     greetings: [],
     rules: { fields: [], actions: [] },

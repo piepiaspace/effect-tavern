@@ -1,3 +1,5 @@
+import { staticLore } from "@effect-tavern/runtime/src/card.ts"
+import { policy } from "@effect-tavern/runtime/src/context.ts"
 import { canonicalJson } from "@effect-tavern/runtime/src/storage.ts"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
@@ -27,49 +29,52 @@ import {
   type PromptOrigin,
   type PromptResidency,
   type PromptSection,
-  type PromptSlot,
-  type SlotStrategy,
+  type PromptSource,
 } from "./pack.ts"
 import type { Pack } from "./store.ts"
 import { settleAssetWrites } from "./wire.ts"
 
 type FilterMode = "all" | PromptMode
 
+export type PromptsTabProps =
+  | {
+      source: "pack"
+      pack: Pack
+      reload: number
+      onSave: Save
+    }
+  | {
+      source: "card"
+      prompts: readonly PromptItem[]
+      reload: number
+      onChange: (items: PromptItem[]) => void
+    }
+
 const SAVE_DELAY = 350
 const MODES: readonly PromptMode[] = ["always", "auto", "manual"]
 const FILTERS: readonly FilterMode[] = ["all", "always", "auto", "manual"]
-const SLOTS: readonly PromptSlot[] = ["language", "style", "voice", "setting", "pov", "verbosity", "persona"]
-const STRATEGIES: readonly SlotStrategy[] = ["yield", "override", "both", "mute"]
 
 const modeLabel = (m: PromptMode) =>
   m === "always" ? t("prompts.modeAlways") : m === "auto" ? t("prompts.modeAuto") : t("prompts.modeManual")
 
-const SLOT_LABEL: Record<PromptSlot, () => string> = {
-  language: () => t("packs.slotLanguage"),
-  style: () => t("packs.slotStyle"),
-  voice: () => t("packs.slotVoice"),
-  setting: () => t("packs.slotSetting"),
-  pov: () => t("prompts.slotPov"),
-  verbosity: () => t("switches.verbosity"),
-  persona: () => t("common.persona"),
-}
-
-const slotLabel = (s: PromptSlot) => SLOT_LABEL[s]()
-
-const strategyLabel = (s: SlotStrategy) =>
-  s === "yield"
-    ? t("packs.modeYield")
-    : s === "override"
-      ? t("packs.modeOverride")
-      : s === "both"
-        ? t("packs.modeBoth")
-        : t("prompts.strategyMute")
-
 const residencyLabel = (r: PromptResidency) =>
   r === "window" ? t("invoke.window") : r === "turn" ? t("invoke.turn") : t("invoke.permanent")
 
+const isConditionalFiction = (item: PromptItem) => item.from?.kind === "fiction" && item.from.raw.when !== undefined
+const isConstrainedFiction = (item: PromptItem) =>
+  item.from?.kind === "fiction" &&
+  (item.from.raw.when !== undefined || (item.from.raw.role !== undefined && item.from.raw.role !== "system"))
+const isMultiLayer = (item: PromptItem) => (item.layers?.length ?? 0) > 1
+const isGatedLore = (item: PromptItem) => item.from?.kind === "lore" && !staticLore(item.from.raw)
+const itemModeLabel = (item: PromptItem) =>
+  isConditionalFiction(item) ? t("prompts.modeConditional") : modeLabel(item.mode)
+
 const charCountOf = (item: PromptItem) => {
-  if (item.slot !== null && item.slotStrategy === "mute") return 0
+  if (isMultiLayer(item)) {
+    let total = 0
+    for (const l of item.layers!) total += l.trim().length
+    return total
+  }
   let total = item.body.trim().length
   for (const s of item.sections) total += s.body.trim().length
   return total
@@ -81,31 +86,23 @@ const firstLineOf = (text: string) =>
     .map((l) => l.trim())
     .find(Boolean) ?? ""
 
-const isSpecialPlacement = (item: PromptItem) => item.slot !== null || item.position === "tail"
-
 const isEmptyPrompt = (item: PromptItem) =>
-  !(item.slot !== null && item.slotStrategy === "mute") &&
-  !item.body.trim() &&
-  !item.sections.some((s) => s.body.trim())
+  isMultiLayer(item)
+    ? !item.layers!.some((l) => l.trim())
+    : !item.body.trim() && !item.sections.some((s) => s.body.trim())
 
-const placementTextOf = (item: PromptItem): string | null => {
-  if (item.slot !== null) {
-    const slotText = slotLabel(item.slot)
-    const stratText = item.slotStrategy === "mute" ? t("prompts.mutedBadge") : strategyLabel(item.slotStrategy)
-    return `${slotText} · ${stratText}`
-  }
-  if (item.position === "tail") return t("prompts.positionTail")
-  return null
-}
+const displayTitleOf = (item: PromptItem) =>
+  item.title.trim() || (item.from?.kind === "fiction" ? item.from.raw.id : t("prompts.untitled"))
 
-const promptContent = (p: Pack) => canonicalJson([p.fragments ?? [], p.entries ?? []])
+const promptContent = (p: Pack) => canonicalJson(p.entries ?? [])
 
-export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) => {
+export const PromptsTab = (props: PromptsTabProps) => {
   const [items, setItems] = createStore<PromptItem[]>([])
   const [filter, setFilter] = createSignal<FilterMode>("all")
   const [query, setQuery] = createSignal("")
   const [editingId, setEditingId] = createSignal<string | null>(null)
   const [activeSecId, setActiveSecId] = createSignal<string | null>(null)
+  const [activeLayerIdx, setActiveLayerIdx] = createSignal(0)
   const editor = dialogHandle()
 
   let focusTitleFor: string | null = null
@@ -113,10 +110,9 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
   let titleInput: HTMLInputElement | undefined
   let secTitleInput: HTMLInputElement | undefined
 
-  // One mounted tab belongs to one pack. An open editor owns its rows and their UI ids.
-  // Only the idle list follows the server. A PUT acknowledgement never replaces an active draft.
-  let base = untrack(() => props.pack)
-  const [ready, setReady] = createSignal(false)
+  const source = (): PromptSource => props.source
+  let basePack = untrack(() => (props.source === "pack" ? props.pack : undefined))
+  const [ready, setReady] = createSignal(untrack(() => props.source === "card"))
   const [saving, setSaving] = createSignal(false)
   const [saveError, setSaveError] = createSignal("")
   let submitted: { content: string; version: number } | undefined
@@ -125,13 +121,33 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
   let saveTimer: ReturnType<typeof setTimeout> | undefined
 
   // Reopening a pack can race the last write from its previous editor.
-  void settleAssetWrites("pack").then(() => setReady(true))
+  if (untrack(() => props.source === "pack")) {
+    void settleAssetWrites("pack").then(() => setReady(true))
+  }
+
   createEffect(
-    () => (ready() && !editingId() && !saving() && !saveError() ? props.pack : null),
-    (pack) => {
-      if (!pack) return
-      base = pack
-      setItems(reconcile(promptsOf(pack)))
+    () => {
+      if (!ready() || editingId() || saving() || saveError()) return null
+      return props.source === "pack"
+        ? { kind: "pack" as const, pack: props.pack }
+        : { kind: "card" as const, prompts: props.prompts }
+    },
+    (incoming) => {
+      if (!incoming) return
+      if (incoming.kind === "pack") {
+        basePack = incoming.pack
+        setItems(reconcile(promptsOf(incoming.pack)))
+      } else {
+        setItems(
+          reconcile(
+            incoming.prompts.map((x) => ({
+              ...x,
+              sections: x.sections.map((s) => ({ ...s })),
+              ...(x.layers && { layers: [...x.layers] }),
+            })),
+          ),
+        )
+      }
     },
   )
 
@@ -152,11 +168,18 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
       editor.close()
       setEditingId(null)
       setActiveSecId(null)
+      setActiveLayerIdx(0)
     },
   )
 
   const flushSave = () => {
     clearTimer()
+    if (props.source === "card") {
+      props.onChange(snapshot(items))
+      return
+    }
+    const base = basePack
+    if (!base) return
     const written = new Map<string, PromptOrigin>()
     const next = layerOf(base, snapshot(items), written)
     const content = promptContent(next)
@@ -178,12 +201,15 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
     setSaving(true)
     setSaveError("")
     void props
-      .onSave((p) => ({ ...p, fragments: next.fragments, entries: next.entries }))
+      .onSave((p) => {
+        const { entries: _, ...rest } = p
+        return next.entries ? { ...rest, entries: next.entries } : rest
+      })
       .then(
         () => {
           if (write.version > confirmed) {
             confirmed = write.version
-            base = next
+            basePack = next
           }
           if (submitted !== write) return
           submitted = undefined
@@ -199,6 +225,10 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
   }
 
   const scheduleSave = () => {
+    if (props.source === "card") {
+      props.onChange(snapshot(items))
+      return
+    }
     clearTimer()
     saveTimer = setTimeout(flushSave, SAVE_DELAY)
   }
@@ -255,7 +285,13 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
     return items.filter((item) => {
       if (f !== "all" && item.mode !== f) return false
       if (!needle) return true
-      const haystack = [item.title, item.hint, item.body, ...item.sections.flatMap((s) => [s.title, s.body])]
+      const haystack = [
+        item.title,
+        item.hint,
+        item.body,
+        ...(item.layers ?? []),
+        ...item.sections.flatMap((s) => [s.title, s.body]),
+      ]
         .join("\n")
         .toLowerCase()
       return haystack.includes(needle)
@@ -275,6 +311,7 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
     blurField()
     setEditingId(id)
     setActiveSecId(null)
+    setActiveLayerIdx(0)
     void editor.open()
   }
 
@@ -295,12 +332,13 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
     }
     setEditingId(null)
     setActiveSecId(null)
+    setActiveLayerIdx(0)
   }
 
   const createPrompt = () => {
     blurField()
     const id = newId("prompt")
-    const defaultStrat: SlotStrategy = props.pack.default ? "yield" : "override"
+    const p = policy(source(), { activation: "always" })
     const fresh: PromptItem = {
       id,
       title: "",
@@ -309,10 +347,8 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
       mode: "always",
       hint: "",
       position: "head",
-      slot: null,
-      slotStrategy: defaultStrat,
-      residency: "window",
-      playerAccess: true,
+      residency: p.residency,
+      playerAccess: p.access.player,
       sections: [],
     }
     focusTitleFor = id
@@ -336,9 +372,11 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
       })
       flushSave()
     }
-    const hasContent = Boolean(item.title.trim() || item.hint.trim() || item.body.trim()) || item.sections.length > 0
+    const hasContent =
+      Boolean(item.title.trim() || item.hint.trim() || item.body.trim() || item.layers?.some((l) => l.trim())) ||
+      item.sections.length > 0
     if (hasContent) {
-      ask(t("prompts.confirmDelete", { name: item.title.trim() || t("prompts.untitled") }), run)
+      ask(t("prompts.confirmDelete", { name: displayTitleOf(item) }), run)
     } else {
       run()
     }
@@ -459,18 +497,16 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
             <Show when={filtered().length > 0} fallback={<p class="prompt-empty">{t("prompts.noMatch")}</p>}>
               <For each={filtered()} keyed={(x) => x.id}>
                 {(item) => {
-                  const displayTitle = () => item().title.trim() || t("prompts.untitled")
-                  const placement = () => placementTextOf(item())
-                  const mutedSlot = () => item().slot !== null && item().slotStrategy === "mute"
+                  const displayTitle = () => displayTitleOf(item())
                   const chars = () => charCountOf(item())
                   const secondaryCol = () =>
-                    placement() ??
-                    (item().sections.length > 0 ? t("packs.sectionsCount", { n: item().sections.length }) : "")
+                    item().position === "tail"
+                      ? t("prompts.positionTail")
+                      : item().sections.length > 0
+                        ? t("packs.sectionsCount", { n: item().sections.length })
+                        : ""
                   const microSummary = () => {
                     const cur = item()
-                    if (cur.slot !== null && cur.slotStrategy === "mute") {
-                      return t("prompts.mutedNotice", { slot: slotLabel(cur.slot) })
-                    }
                     if (cur.mode !== "always" && cur.hint.trim()) return cur.hint.trim()
                     return firstLineOf(cur.body)
                   }
@@ -480,18 +516,30 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
                       <div class="prompt-row-wrap">
                         <button type="button" class="prompt-row" onClick={() => openEditor(item().id)}>
                           <span class="prompt-row-text">
-                            <span class={{ "prompt-row-title": true, untitled: !item().title.trim() }}>
-                              {displayTitle()}
+                            <span class="prompt-row-headline">
+                              <span
+                                class={{
+                                  "prompt-row-title": true,
+                                  untitled: !item().title.trim() && item().from?.kind !== "fiction",
+                                }}
+                              >
+                                {displayTitle()}
+                              </span>
+                              <Show when={isMultiLayer(item())}>
+                                <span class="tag prompt-badge">
+                                  {t("card.loreLayers", { n: item().layers!.length })}
+                                </span>
+                              </Show>
                             </span>
                             <Show when={microSummary()}>{(sum) => <span class="prompt-row-gist">{sum()}</span>}</Show>
                           </span>
 
                           <span class="prompt-row-cols">
-                            <span class={{ "prompt-col-slot": true, muted: mutedSlot() }}>{secondaryCol()}</span>
+                            <span class="prompt-col-slot">{secondaryCol()}</span>
                             <span class="prompt-col-chars mono">
                               {chars() > 0 ? t("common.chars", { n: chars() }) : ""}
                             </span>
-                            <span class="prompt-col-mode">{modeLabel(item().mode)}</span>
+                            <span class="prompt-col-mode">{itemModeLabel(item())}</span>
                           </span>
                         </button>
 
@@ -520,36 +568,39 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
         <DialogContent class="modal prompt-modal">
           <Show when={editingItem()}>
             {(item) => {
-              const displayTitle = () => item().title.trim() || t("prompts.untitled")
-              const placement = () => placementTextOf(item())
-              const lockedToAlways = () => isSpecialPlacement(item())
-              const mutedSlot = () => item().slot !== null && item().slotStrategy === "mute"
+              const displayTitle = () => displayTitleOf(item())
+              const constrainedFiction = () => isConstrainedFiction(item())
+              const multiLayer = () => isMultiLayer(item())
+              const gated = () => isGatedLore(item())
+              const lockedToAlways = () => constrainedFiction() || item().position === "tail"
+              const modeLocked = () => constrainedFiction() || multiLayer() || gated()
               const hasSections = () => item().sections.length > 0
-              const canHaveSections = () => !isSpecialPlacement(item())
+              const canHaveSections = () => !constrainedFiction() && !multiLayer() && item().position !== "tail"
+              const canSetPosition = () =>
+                !constrainedFiction() && !multiLayer() && !gated() && item().mode === "always"
               const showResidency = () => {
                 const cur = item()
                 return (
-                  cur.mode === "auto" || cur.mode === "manual" || (cur.mode === "always" && cur.sections.length > 0)
+                  !isConstrainedFiction(cur) &&
+                  (cur.mode === "auto" || cur.mode === "manual" || (cur.mode === "always" && cur.sections.length > 0))
                 )
               }
+              const showAllowManual = () => !constrainedFiction() && item().mode === "auto"
+              const showAdvanced = () => showResidency() || showAllowManual() || canSetPosition()
               const residencyOptions = (): readonly PromptResidency[] =>
                 item().mode === "manual" ? ["turn", "window"] : ["window", "turn", "permanent"]
               const totalChars = () => charCountOf(item())
               const peekSummary = () => {
                 const cur = item()
-                if (cur.slot !== null && cur.slotStrategy === "mute") {
-                  return t("prompts.mutedNotice", { slot: slotLabel(cur.slot) })
-                }
                 if (cur.mode !== "always" && cur.hint.trim()) return cur.hint.trim()
                 return firstLineOf(cur.body)
               }
               const peekMeta = () => {
                 const parts: string[] = []
-                const p = placement()
-                if (p) parts.push(p)
+                if (item().position === "tail") parts.push(t("prompts.positionTail"))
                 else if (item().sections.length > 0) parts.push(t("packs.sectionsCount", { n: item().sections.length }))
                 if (totalChars() > 0) parts.push(t("common.chars", { n: totalChars() }))
-                parts.push(modeLabel(item().mode))
+                parts.push(itemModeLabel(item()))
                 return parts.join(" · ")
               }
 
@@ -564,7 +615,12 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
                       <span class="prompt-peek-dot" data-on={item().enabled ? "true" : "false"} aria-hidden="true" />
                       <div class="prompt-peek-main">
                         <div class="prompt-peek-top">
-                          <span class={{ "prompt-peek-title": true, untitled: !item().title.trim() }}>
+                          <span
+                            class={{
+                              "prompt-peek-title": true,
+                              untitled: !item().title.trim() && item().from?.kind !== "fiction",
+                            }}
+                          >
                             {displayTitle()}
                           </span>
                           <Show when={activeSection()}>
@@ -577,7 +633,7 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
                         </div>
                         <Show when={peekSummary()}>{(sum) => <span class="prompt-peek-gist">{sum()}</span>}</Show>
                       </div>
-                      <span class={{ "prompt-peek-meta": true, mono: true, muted: mutedSlot() }}>{peekMeta()}</span>
+                      <span class="prompt-peek-meta mono">{peekMeta()}</span>
                     </div>
                   </div>
 
@@ -586,7 +642,7 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
                       class="prompt-mode-tabs"
                       role="group"
                       aria-label={t("invoke.mode")}
-                      title={lockedToAlways() ? t("prompts.modeLockHint") : undefined}
+                      title={modeLocked() || lockedToAlways() ? t("prompts.modeLockHint") : undefined}
                     >
                       <For each={MODES}>
                         {(m) => (
@@ -594,7 +650,7 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
                             type="button"
                             class="prompt-mode-tab"
                             aria-pressed={item().mode === m ? "true" : "false"}
-                            disabled={lockedToAlways() && m !== "always"}
+                            disabled={modeLocked() ? m !== item().mode : lockedToAlways() && m !== "always"}
                             onClick={() => {
                               blurField()
                               updateItem(item().id, (draft) => {
@@ -605,7 +661,8 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
                                   draft.playerAccess = true
                                 } else if (m === "auto") {
                                   if (prev === "manual") draft.residency = "window"
-                                  if (prev === "always") draft.playerAccess = true
+                                  if (prev === "always")
+                                    draft.playerAccess = policy(source(), { activation: "on_demand" }).access.player
                                 } else {
                                   if (draft.residency === "turn") draft.residency = "window"
                                   draft.playerAccess = false
@@ -621,167 +678,100 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
 
                     <span class="spacer" />
 
-                    <Popover>
-                      <PopoverTrigger class="icon sm prompt-more-trigger" aria-label={t("prompts.advanced")}>
-                        <More aria-hidden="true" />
-                      </PopoverTrigger>
-                      <PopoverContent class="prompt-pop" align="end" sideOffset={6} collisionPadding={12}>
-                        <PopoverTitle class="sr-only">{t("prompts.advanced")}</PopoverTitle>
+                    <Show when={showAdvanced()}>
+                      <Popover>
+                        <PopoverTrigger class="icon sm prompt-more-trigger" aria-label={t("prompts.advanced")}>
+                          <More aria-hidden="true" />
+                        </PopoverTrigger>
+                        <PopoverContent class="prompt-pop" align="end" sideOffset={6} collisionPadding={12}>
+                          <PopoverTitle class="sr-only">{t("prompts.advanced")}</PopoverTitle>
 
-                        <Show when={showResidency()}>
-                          <div class="prompt-pop-group">
-                            <div class="prompt-pop-head">
-                              <span class="prompt-pop-label">{t("invoke.residency")}</span>
+                          <Show when={showResidency()}>
+                            <div class="prompt-pop-group">
+                              <div class="prompt-pop-head">
+                                <span class="prompt-pop-label">{t("invoke.residency")}</span>
+                              </div>
+                              <div class="prompt-pop-pills" role="group" aria-label={t("invoke.residency")}>
+                                <For each={residencyOptions()}>
+                                  {(r) => (
+                                    <button
+                                      type="button"
+                                      class="prompt-pop-pill"
+                                      aria-pressed={item().residency === r ? "true" : "false"}
+                                      onClick={() =>
+                                        updateItem(item().id, (draft) => {
+                                          draft.residency = r
+                                        })
+                                      }
+                                    >
+                                      {residencyLabel(r)}
+                                    </button>
+                                  )}
+                                </For>
+                              </div>
                             </div>
-                            <div class="prompt-pop-pills" role="group" aria-label={t("invoke.residency")}>
-                              <For each={residencyOptions()}>
-                                {(r) => (
-                                  <button
-                                    type="button"
-                                    class="prompt-pop-pill"
-                                    aria-pressed={item().residency === r ? "true" : "false"}
-                                    onClick={() =>
-                                      updateItem(item().id, (draft) => {
-                                        draft.residency = r
-                                      })
-                                    }
-                                  >
-                                    {residencyLabel(r)}
-                                  </button>
-                                )}
-                              </For>
+                          </Show>
+
+                          <Show when={showAllowManual()}>
+                            <div class="prompt-pop-group">
+                              <div class="prompt-pop-toggle">
+                                <span class="prompt-pop-label">{t("prompts.allowManual")}</span>
+                                <Switch
+                                  on={item().playerAccess}
+                                  label={t("prompts.allowManual")}
+                                  onFlip={() =>
+                                    updateItem(item().id, (draft) => {
+                                      draft.playerAccess = !draft.playerAccess
+                                    })
+                                  }
+                                />
+                              </div>
                             </div>
-                          </div>
-                        </Show>
+                          </Show>
 
-                        <Show when={item().mode === "auto"}>
-                          <div class="prompt-pop-group">
-                            <div class="prompt-pop-toggle">
-                              <span class="prompt-pop-label">{t("prompts.allowManual")}</span>
-                              <Switch
-                                on={item().playerAccess}
-                                label={t("prompts.allowManual")}
-                                onFlip={() =>
-                                  updateItem(item().id, (draft) => {
-                                    draft.playerAccess = !draft.playerAccess
-                                  })
-                                }
-                              />
-                            </div>
-                          </div>
-                        </Show>
-
-                        <div class="prompt-pop-group" data-locked={hasSections() ? "true" : "false"}>
-                          <div class="prompt-pop-head">
-                            <span class="prompt-pop-label">{t("prompts.positionLabel")}</span>
-                            <Show when={hasSections()}>
-                              <span class="prompt-pop-hint">{t("prompts.sectionsLockHint")}</span>
-                            </Show>
-                          </div>
-                          <div class="prompt-pop-pills" role="group" aria-label={t("prompts.positionLabel")}>
-                            <button
-                              type="button"
-                              class="prompt-pop-pill"
-                              disabled={hasSections()}
-                              aria-pressed={item().position === "head" ? "true" : "false"}
-                              onClick={() =>
-                                updateItem(item().id, (draft) => {
-                                  draft.position = "head"
-                                })
-                              }
-                            >
-                              {t("prompts.positionHead")}
-                            </button>
-                            <button
-                              type="button"
-                              class="prompt-pop-pill"
-                              disabled={hasSections()}
-                              aria-pressed={item().position === "tail" ? "true" : "false"}
-                              onClick={() => {
-                                setActiveSecId(null)
-                                updateItem(item().id, (draft) => {
-                                  draft.position = "tail"
-                                  draft.slot = null
-                                  draft.mode = "always"
-                                })
-                              }}
-                            >
-                              {t("prompts.positionTail")}
-                            </button>
-                          </div>
-                        </div>
-
-                        <div class="prompt-pop-group" data-locked={hasSections() ? "true" : "false"}>
-                          <div class="prompt-pop-head">
-                            <span class="prompt-pop-label">{t("prompts.slotLabel")}</span>
-                            <Show when={hasSections()}>
-                              <span class="prompt-pop-hint">{t("prompts.sectionsLockHint")}</span>
-                            </Show>
-                          </div>
-                          <div class="prompt-pop-grid" role="group" aria-label={t("prompts.slotLabel")}>
-                            <button
-                              type="button"
-                              class="prompt-pop-pill"
-                              disabled={hasSections()}
-                              aria-pressed={item().slot === null ? "true" : "false"}
-                              onClick={() =>
-                                updateItem(item().id, (draft) => {
-                                  draft.slot = null
-                                })
-                              }
-                            >
-                              {t("prompts.slotNone")}
-                            </button>
-                            <For each={SLOTS}>
-                              {(slot) => (
+                          <Show when={canSetPosition()}>
+                            <div class="prompt-pop-group" data-locked={hasSections() ? "true" : "false"}>
+                              <div class="prompt-pop-head">
+                                <span class="prompt-pop-label">{t("prompts.positionLabel")}</span>
+                                <Show when={hasSections()}>
+                                  <span class="prompt-pop-hint">{t("prompts.sectionsLockHint")}</span>
+                                </Show>
+                              </div>
+                              <div class="prompt-pop-pills" role="group" aria-label={t("prompts.positionLabel")}>
                                 <button
                                   type="button"
                                   class="prompt-pop-pill"
                                   disabled={hasSections()}
-                                  aria-pressed={item().slot === slot ? "true" : "false"}
+                                  aria-pressed={item().position === "head" ? "true" : "false"}
+                                  onClick={() =>
+                                    updateItem(item().id, (draft) => {
+                                      draft.position = "head"
+                                    })
+                                  }
+                                >
+                                  {t("prompts.positionHead")}
+                                </button>
+                                <button
+                                  type="button"
+                                  class="prompt-pop-pill"
+                                  disabled={hasSections()}
+                                  aria-pressed={item().position === "tail" ? "true" : "false"}
                                   onClick={() => {
                                     setActiveSecId(null)
                                     updateItem(item().id, (draft) => {
-                                      draft.slot = slot
-                                      draft.position = "head"
+                                      draft.position = "tail"
                                       draft.mode = "always"
                                     })
                                   }}
                                 >
-                                  {slotLabel(slot)}
+                                  {t("prompts.positionTail")}
                                 </button>
-                              )}
-                            </For>
-                          </div>
-                        </div>
-
-                        <Show when={item().slot !== null && !hasSections()}>
-                          <div class="prompt-pop-group">
-                            <div class="prompt-pop-head">
-                              <span class="prompt-pop-label">{t("prompts.strategyLabel")}</span>
+                              </div>
                             </div>
-                            <div class="prompt-pop-grid" role="group" aria-label={t("prompts.strategyLabel")}>
-                              <For each={STRATEGIES}>
-                                {(strat) => (
-                                  <button
-                                    type="button"
-                                    class={{ "prompt-pop-pill": true, "is-mute": strat === "mute" }}
-                                    aria-pressed={item().slotStrategy === strat ? "true" : "false"}
-                                    onClick={() =>
-                                      updateItem(item().id, (draft) => {
-                                        draft.slotStrategy = strat
-                                      })
-                                    }
-                                  >
-                                    {strategyLabel(strat)}
-                                  </button>
-                                )}
-                              </For>
-                            </div>
-                          </div>
-                        </Show>
-                      </PopoverContent>
-                    </Popover>
+                          </Show>
+                        </PopoverContent>
+                      </Popover>
+                    </Show>
 
                     <button
                       type="button"
@@ -831,35 +821,54 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
                         onKeyDown={leaveInput}
                       />
 
-                      <div
-                        class="prompt-hint-collapse"
-                        data-open={item().mode !== "always" ? "true" : "false"}
-                        aria-hidden={item().mode === "always" ? "true" : "false"}
-                      >
-                        <div class="prompt-hint-inner">
-                          <textarea
-                            class="prompt-hint-input"
-                            rows="1"
-                            tabindex={item().mode === "always" ? -1 : 0}
-                            ref={autosize(() => item().hint)}
-                            placeholder={t("prompts.hintPlaceholder")}
-                            aria-label={t("prompts.hintLabel")}
-                            value={item().hint}
-                            onInput={(e) => {
-                              const v = e.currentTarget.value
-                              updateItem(
-                                item().id,
-                                (draft) => {
-                                  draft.hint = v
-                                },
-                                "debounced",
-                              )
-                            }}
-                            onBlur={flushSave}
-                            onKeyDown={leaveArea}
-                          />
+                      <Show when={!constrainedFiction()}>
+                        <div
+                          class="prompt-hint-collapse"
+                          data-open={item().mode !== "always" ? "true" : "false"}
+                          aria-hidden={item().mode === "always" ? "true" : "false"}
+                        >
+                          <div class="prompt-hint-inner">
+                            <textarea
+                              class="prompt-hint-input"
+                              rows="1"
+                              tabindex={item().mode === "always" ? -1 : 0}
+                              ref={autosize(() => item().hint)}
+                              placeholder={t("prompts.hintPlaceholder")}
+                              aria-label={t("prompts.hintLabel")}
+                              value={item().hint}
+                              onInput={(e) => {
+                                const v = e.currentTarget.value
+                                updateItem(
+                                  item().id,
+                                  (draft) => {
+                                    draft.hint = v
+                                  },
+                                  "debounced",
+                                )
+                              }}
+                              onBlur={flushSave}
+                              onKeyDown={leaveArea}
+                            />
+                          </div>
                         </div>
-                      </div>
+                      </Show>
+
+                      <Show when={multiLayer()}>
+                        <div class="prompt-sec-rail" role="group" aria-label={t("prompts.layersRail")}>
+                          <For each={item().layers} keyed={false}>
+                            {(_, idx) => (
+                              <button
+                                type="button"
+                                class="prompt-sec-tab"
+                                aria-pressed={activeLayerIdx() === idx ? "true" : "false"}
+                                onClick={() => (blurField(), setActiveLayerIdx(idx))}
+                              >
+                                {t("prompts.layerN", { n: idx + 1 })}
+                              </button>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
 
                       <Show when={canHaveSections()}>
                         <div class="prompt-sec-rail" role="group" aria-label={t("prompts.sectionsRail")}>
@@ -914,37 +923,32 @@ export const PromptsTab = (props: { pack: Pack; reload: number; onSave: Save }) 
                       <Show
                         when={activeSection()}
                         fallback={
-                          <Show
-                            when={!mutedSlot()}
-                            fallback={
-                              <p class="prompt-muted-notice">
-                                {t("prompts.mutedNotice", {
-                                  slot: item().slot ? slotLabel(item().slot!) : "",
-                                })}
-                              </p>
+                          <textarea
+                            class="prompt-editor-textarea scroller"
+                            placeholder={
+                              hasSections() ? t("prompts.overviewPlaceholder") : t("prompts.bodyPlaceholder")
                             }
-                          >
-                            <textarea
-                              class="prompt-editor-textarea scroller"
-                              placeholder={
-                                hasSections() ? t("prompts.overviewPlaceholder") : t("prompts.bodyPlaceholder")
-                              }
-                              aria-label={t("prompts.bodyLabel")}
-                              value={item().body}
-                              onInput={(e) => {
-                                const v = e.currentTarget.value
-                                updateItem(
-                                  item().id,
-                                  (draft) => {
+                            aria-label={t("prompts.bodyLabel")}
+                            value={multiLayer() ? (item().layers![activeLayerIdx()] ?? "") : item().body}
+                            onInput={(e) => {
+                              const v = e.currentTarget.value
+                              const idx = activeLayerIdx()
+                              updateItem(
+                                item().id,
+                                (draft) => {
+                                  if (draft.layers && draft.layers.length > 1) {
+                                    draft.layers[idx] = v
+                                    if (idx === 0) draft.body = v
+                                  } else {
                                     draft.body = v
-                                  },
-                                  "debounced",
-                                )
-                              }}
-                              onBlur={flushSave}
-                              onKeyDown={leaveArea}
-                            />
-                          </Show>
+                                  }
+                                },
+                                "debounced",
+                              )
+                            }}
+                            onBlur={flushSave}
+                            onKeyDown={leaveArea}
+                          />
                         }
                       >
                         {(sec) => (

@@ -262,7 +262,14 @@ export const Packs = (props: Pane) => {
 
                 <div class="pack-tab-body">
                   <Show when={tab() === "prompts" && p().id} keyed>
-                    {(id) => <PromptsTab pack={p()} reload={promptReload()} onSave={(edit) => savePack(id, edit)} />}
+                    {(id) => (
+                      <PromptsTab
+                        source="pack"
+                        pack={p()}
+                        reload={promptReload()}
+                        onSave={(edit) => savePack(id, edit)}
+                      />
+                    )}
                   </Show>
                   <Show when={tab() === "lexicon"}>
                     <LexiconTab pack={p()} onSave={save} />

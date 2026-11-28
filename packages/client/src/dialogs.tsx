@@ -97,9 +97,11 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   })
   /** A fixed row stays while the search is empty or names it. */
   const named = (word: string) => !q().trim() || word.includes(q().trim())
-  // not on an author-mode card: nobody in its fiction is the player, so there is no default to follow
+  // not on a free-narration card: nobody in its fiction is the player, so there is no default to follow
   const showFollow = () =>
-    !story() && !(view()?.id === cardId() && view()?.input === "note") && named(t("side.followDefault"))
+    !story() &&
+    !(view()?.id === cardId() && (view()?.layer?.switches?.value?.pov ?? view()?.pov) === "none") &&
+    named(t("side.followDefault"))
   const showNone = () => named(t("side.noPersona"))
   /** The settings page's personas: the picker and any open phone drawer close (a page is a leave). */
   const manage = () => {

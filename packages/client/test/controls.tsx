@@ -1109,7 +1109,6 @@ const run = async () => {
     {
       id: "fixture",
       title: "测试卡",
-      frame: [],
       fiction: [],
       greetings: [{ text: "第一幕开场" }, { text: "第二幕开场" }],
       lore: [{ id: "note", layers: ["一段线索"], unlock: { all: [] }, offer: { any: [] } }],
