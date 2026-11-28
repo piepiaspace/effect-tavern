@@ -15,6 +15,9 @@ export const Fragment = Schema.Struct({
   at: Schema.optionalKey(Schema.Literals(["head", "tail"])),
 })
 export type Fragment = typeof Fragment.Type
+export const isConstrainedFiction = (f: Fragment): boolean =>
+  f.when !== undefined || (f.role !== undefined && f.role !== "system")
+
 export const decodeFragments = Schema.decodeUnknownSync(Schema.Array(Fragment))
 
 /** What the model wrote, as parts: the prose, and reasoning carrying whatever the provider needs to take it back. */
@@ -53,15 +56,11 @@ export const Format = Schema.Struct({
   after: Schema.optionalKey(Schema.String),
 })
 export type Format = typeof Format.Type
-// The writing switches: a bounded front over slots the player layer and a card already fill as free text. Each value
-// compiles to one sentence the harness owns (fixed once, every player and dev script gets it); a free-text fragment on
-// the same slot, from the player or the card, overrides the compiled one by the usual slot rules. Three faces, like Cond
-// and Product: compiles to head text, draws as toggles, decodes from a sentence of the player's. `pov`, `echo` and
-// `agency` are one slot (`pov`): a card that writes the player's place in the story itself (盐道: no player in the
-// fiction) takes the whole group with it. `verbosity` is its own slot. Only switches with live evidence are here.
+// Each writing switch compiles to its own sentence under the row that supplied it.
+// Free narration suppresses echo and agency. A new perspective replaces the previous row's custom wording.
 export const Writing = Schema.Struct({
   pov: Schema.optionalKey(Schema.Literals(["first", "second", "third", "none", "custom"])), // the player in the prose: 我, 你, by name, absent, or custom
-  povText: Schema.optionalKey(Schema.String), // free-form perspective instruction when pov === "custom"
+  povText: Schema.optionalKey(Schema.String), // authored wording for the perspective
   echo: Schema.optionalKey(Schema.Boolean), // restate the player's line before the reaction (转述), or start from the reaction
   agency: Schema.optionalKey(Schema.Literals(["strict", "free"])), // only what the player gave, or the narrator may continue them (co-writing)
   verbosity: Schema.optionalKey(Schema.Literals(["concise", "medium", "detailed"])),

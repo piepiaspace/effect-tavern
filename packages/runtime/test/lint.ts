@@ -236,6 +236,22 @@ assert.deepEqual(
   [`warn lore.h.layers[0]: the hook is 42 characters (ceiling 40): 「${"长".repeat(41)}。」`],
 )
 
+{
+  const text = "长".repeat(41)
+  const warnings = said(
+    lored([
+      { id: "setting", activation: "always", text },
+      { id: "hint", summary: "索引简介", text },
+      { id: "sections", activation: "always", text, sections: [{ id: "part", text }] },
+    ]),
+    "hook-length",
+  )
+  assert.deepEqual(
+    warnings.map((w) => w.split(":")[0]),
+    ["warn lore.hint.text", "warn lore.sections.text", "warn lore.sections.sections.part"],
+  )
+}
+
 // field-in-prose: a field next to a number or a comparison, in any text the narrator reads. Dialogue is skipped.
 assert.deepEqual(
   of({

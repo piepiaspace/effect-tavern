@@ -55,7 +55,7 @@ export const sentence = (
   value: string | boolean,
   sentences: Readonly<Record<string, string>> | undefined,
 ): string => sentences?.[`switch.${key}.${String(value)}`] ?? ""
-/** Which frame slot a switch compiles into (`pov` holds pov, echo, agency; `verbosity` holds verbosity). */
+/** Legacy free-text POV slots take over all three player-facing switches. */
 const slotOfSwitch = (key: SwitchKey): "pov" | "verbosity" => (key === "verbosity" ? "verbosity" : "pov")
 /** Who took over the switch's slot with free text (card or a fragment that is not `compiled: true`), or null when the
  *  switches remain in control. */

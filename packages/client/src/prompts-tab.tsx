@@ -22,7 +22,9 @@ import { ask, blurField, dialogHandle, newId, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Close, Clue, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
-import { isConstrainedFiction as isConstrainedFragment } from "./manuscript.ts"
+import { isConstrainedFiction as isConstrainedFragment } from "@effect-tavern/runtime/src/fragment.ts"
+import { cond } from "@effect-tavern/runtime/src/phrase.ts"
+import { unlocks } from "@effect-tavern/runtime/src/paths.ts"
 import {
   isGeneratedSlug,
   layerOf,
@@ -88,17 +90,39 @@ const isEmptyPrompt = (item: PromptItem) =>
     ? !item.layers!.some((l) => l.trim()) && !item.sections.some((s) => s.body.trim())
     : !item.body.trim() && !item.sections.some((s) => s.body.trim())
 
-const displayTitleOf = (item: PromptItem) => {
-  const explicit = item.title.trim()
-  if (explicit) return explicit
-  if (item.from?.kind === "fiction") {
-    return !isGeneratedSlug(item.from.raw.id) ? item.from.raw.id : t("prompts.untitled")
-  }
-  if (item.from?.kind === "lore") {
-    return hook(item.body.trim()).trim() || t("prompts.untitled")
-  }
-  return t("prompts.untitled")
+const displayTitleOf = (item: PromptItem, source: PromptSource) => {
+  if (item.title.trim()) return item.title.trim()
+  if (item.narrationOnly && item.from && !isGeneratedSlug(item.from.raw.id)) return item.from.raw.id
+  return (source === "card" && hook(item.body.trim()).trim()) || t("prompts.untitled")
 }
+
+const badgesOf = (item: PromptItem): string[] => {
+  const badges = item.narrationOnly ? [t("prompts.narrationOnly")] : []
+  const from = item.from
+  const byPath = (path: string) => path
+  if (from?.kind === "fiction") {
+    if (from.raw.role && from.raw.role !== "system") badges.push(from.raw.role)
+    if (from.raw.when) badges.push(cond(from.raw.when, byPath))
+  }
+  if (from?.kind === "lore" && isGatedLore(item)) {
+    if (item.layers) badges.push(t("card.loreLayers", { n: item.layers.length }))
+    for (const [i, gate] of unlocks(from.raw).entries()) {
+      badges.push(t("prompts.unlock", { n: i + 1, condition: cond(gate, byPath) }))
+    }
+    if (from.raw.offer) badges.push(t("prompts.offer", { condition: cond(from.raw.offer, byPath) }))
+  }
+  return badges
+}
+
+const PromptBadges = (props: { item: PromptItem }) => (
+  <For each={badgesOf(props.item)}>
+    {(badge) => (
+      <span class="tag prompt-badge" title={badge}>
+        {badge}
+      </span>
+    )}
+  </For>
+)
 
 const promptContent = (p: Pack) => canonicalJson(p.entries ?? [])
 
@@ -382,7 +406,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
       Boolean(item.title.trim() || item.hint.trim() || item.body.trim() || item.layers?.some((l) => l.trim())) ||
       item.sections.length > 0
     if (hasContent) {
-      ask(t("prompts.confirmDelete", { name: displayTitleOf(item) }), run)
+      ask(t("prompts.confirmDelete", { name: displayTitleOf(item, source()) }), run)
     } else {
       run()
     }
@@ -396,7 +420,10 @@ export const PromptsTab = (props: PromptsTabProps) => {
     focusSecFor = secId
     setItems((list) => {
       const item = list.find((x) => x.id === itemId)
-      if (item) item.sections.push({ id: secId, title: "", body: "" })
+      if (item) {
+        item.narrationOnly = false
+        item.sections.push({ id: secId, title: "", body: "" })
+      }
     })
     setActiveSecId(secId)
   }
@@ -503,7 +530,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
             <Show when={filtered().length > 0} fallback={<p class="prompt-empty">{t("prompts.noMatch")}</p>}>
               <For each={filtered()} keyed={(x) => x.id}>
                 {(item) => {
-                  const displayTitle = () => displayTitleOf(item())
+                  const displayTitle = () => displayTitleOf(item(), source())
                   const chars = () => charCountOf(item())
                   const secondaryCol = () =>
                     item().position === "tail"
@@ -531,11 +558,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                               >
                                 {displayTitle()}
                               </span>
-                              <Show when={isMultiLayer(item())}>
-                                <span class="tag prompt-badge">
-                                  {t("card.loreLayers", { n: item().layers!.length })}
-                                </span>
-                              </Show>
+                              <PromptBadges item={item()} />
                             </span>
                             <Show when={microSummary()}>{(sum) => <span class="prompt-row-gist">{sum()}</span>}</Show>
                           </span>
@@ -574,7 +597,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
         <DialogContent class="modal prompt-modal">
           <Show when={editingItem()}>
             {(item) => {
-              const displayTitle = () => displayTitleOf(item())
+              const displayTitle = () => displayTitleOf(item(), source())
               const constrainedFiction = () => isConstrainedFiction(item())
               const multiLayer = () => isMultiLayer(item())
               const gated = () => isGatedLore(item())
@@ -629,6 +652,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           >
                             {displayTitle()}
                           </span>
+                          <PromptBadges item={item()} />
                           <Show when={activeSection()}>
                             {(sec) => (
                               <span class="prompt-peek-crumb">
@@ -662,6 +686,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                               updateItem(item().id, (draft) => {
                                 const prev = draft.mode
                                 draft.mode = m
+                                if (m !== "always") draft.narrationOnly = false
                                 if (m === "manual") {
                                   draft.residency = "turn"
                                   draft.playerAccess = true
@@ -728,6 +753,23 @@ export const PromptsTab = (props: PromptsTabProps) => {
                                   onFlip={() =>
                                     updateItem(item().id, (draft) => {
                                       draft.playerAccess = !draft.playerAccess
+                                    })
+                                  }
+                                />
+                              </div>
+                            </div>
+                          </Show>
+
+                          <Show when={source() === "card" && canSetPosition() && !hasSections()}>
+                            <div class="prompt-pop-group">
+                              <div class="prompt-pop-toggle">
+                                <span class="prompt-pop-label">{t("prompts.narrationOnly")}</span>
+                                <Switch
+                                  on={!!item().narrationOnly}
+                                  label={t("prompts.narrationOnly")}
+                                  onFlip={() =>
+                                    updateItem(item().id, (draft) => {
+                                      draft.narrationOnly = !draft.narrationOnly
                                     })
                                   }
                                 />
@@ -957,6 +999,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                             value={multiLayer() ? (item().layers![activeLayerIdx()] ?? "") : item().body}
                             onInput={(e) => {
                               const v = e.currentTarget.value
+                              if (multiLayer() && !v.trim()) return
                               const idx = activeLayerIdx()
                               updateItem(
                                 item().id,
@@ -971,7 +1014,11 @@ export const PromptsTab = (props: PromptsTabProps) => {
                                 "debounced",
                               )
                             }}
-                            onBlur={flushSave}
+                            onBlur={(e) => {
+                              if (multiLayer() && !e.currentTarget.value.trim())
+                                e.currentTarget.value = item().layers![activeLayerIdx()]
+                              flushSave()
+                            }}
                             onKeyDown={leaveArea}
                           />
                         }

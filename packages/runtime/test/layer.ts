@@ -192,15 +192,20 @@ const packs = [packB, packA]
   const R = resolve(chat, {
     defaultPack: row("base", { switches: sw, entries: [{ activation: "always" as const, id: "language", text: "L" }] }),
   })
-  // pov, echo and agency are one slot, verbosity its own, before the row's own fragments
+  // Each sentence has its own frame and source.
   assert.deepEqual(
-    R.frame.slice(0, 2).map((f) => [f.id, f.compiled, f.from]),
+    R.frame.filter((f) => f.compiled).map((f) => [f.id, f.compiled, f.from]),
     [
       ["pov", true, "base"],
+      ["echo", true, "base"],
+      ["agency", true, "base"],
       ["verbosity", true, "base"],
     ],
   )
-  assert.equal(R.frame[0].text, line("switch.pov.second") + line("switch.echo.false") + line("switch.agency.strict"))
+  assert.deepEqual(
+    R.frame.filter((f) => f.compiled).map((f) => f.text),
+    Object.entries(sw).map(([k, v]) => line(`switch.${k}.${v}`)),
+  )
   assert.equal(R.switches.effectivePovLine, line("switch.pov.second"))
   assert.deepEqual(R.switches.taken, { pov: "base", verbosity: "base" })
   assert.deepEqual(R.switches.value, sw)
@@ -219,7 +224,10 @@ const packs = [packB, packA]
   assert.equal(
     resolve(chat, {
       defaultPack: row("base", { switches: { pov: "custom", povText: "以半文言旁白叙述。", echo: false } }),
-    }).frame[0].text,
+    })
+      .frame.filter((f) => f.compiled)
+      .map((f) => f.text)
+      .join(""),
     "以半文言旁白叙述。" + line("switch.echo.false"),
   )
   const second = row("base", { switches: { pov: "second" } })
@@ -237,15 +245,22 @@ const packs = [packB, packA]
     defaultPack: second,
     local: here({ switches: { pov: "custom", povText: "{{absent}}", echo: false, agency: "strict" } }),
   })
-  assert.equal(customHole.resolved.frame[0].text, line("switch.echo.false") + line("switch.agency.strict"))
+  assert.deepEqual(
+    customHole.resolved.frame.filter((f) => f.compiled).map((f) => f.text),
+    [line("switch.echo.false"), line("switch.agency.strict")],
+  )
+  assert.equal(customHole.resolved.switches.effectivePovLine, undefined)
   const hole = customHole.omitted.find((o) => o.reason === "unfilled_hole")
   assert.deepEqual([hole?.category, hole?.preview, hole?.missingHoles], ["switch", "{{absent}}", ["absent"]])
-  // a later row's switch wins key by key: one slot compiled from the merge, the later row's name on it
+  // A later row wins only the switches it sets.
   const merged = resolve(chat, {
     defaultPack: row("base", { switches: { pov: "second", agency: "strict" } }),
     local: here({ switches: { pov: "third" } }),
   })
-  assert.equal(merged.frame[0].text, line("switch.pov.third") + line("switch.agency.strict"))
+  assert.deepEqual(
+    merged.frame.filter((f) => f.compiled).map((f) => f.text),
+    [line("switch.pov.third"), line("switch.agency.strict")],
+  )
   assert.deepEqual([merged.frame[0].from, merged.switches.value.agency], ["local", "strict"])
   const free = { ...card, pov: "none" as const, persona: "Default identity" }
   assert.equal(resolve(free, { defaultPack: second }).switches.value.pov, "none")
@@ -1213,6 +1228,26 @@ for (const povText of ["", "{{missing}}"]) {
   assert.equal(r3.switches.value.pov, "second")
   assert.equal(r3.switches.value.povText, undefined)
   assert.equal(r3.switches.effectivePovLine, SWITCH_SENTENCES["switch.pov.second"])
+
+  const mixed = resolveWithTrace(
+    { ...chat, pov: "second", povText: "{{char}}看着{{user}}。", names: { char: "阿青" } },
+    {
+      local: here({ mounts: ["voice"], switches: { echo: false } }),
+      packs: [row("voice", { switches: { agency: "strict" } })],
+      persona: null,
+    },
+  )
+  assert.equal(mixed.resolved.switches.effectivePovLine, "阿青看着{{user}}。")
+  assert.equal(mixed.resolved.switches.taken.pov, "card")
+  assert.deepEqual(
+    mixed.sources.frame.map((f) => f.from),
+    ["card", "local", "voice"],
+  )
+  assert.deepEqual(
+    shown(mixed.resolved).frame.map((f) => "text" in f),
+    [false, true, true],
+  )
+  assert.deepEqual(mixed.omitted, [])
 }
 
 console.log("layer ok")

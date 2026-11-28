@@ -40,9 +40,6 @@ export const Composer = () => {
   const text = () => model().text
   const noteText = () => model().note
   const view = read(card)
-  // The card's default channel is the mode for the whole session (GET /card `input`): in participant mode the box is the
-  // character's line, a thought is this turn's deviation inside it, and a note to the narrator is a second box under it
-  // that goes with the line or alone; in author mode every input is direction and neither exists (store.ts `acting`).
   const quick = () => view()?.layer?.snippets ?? []
   // The snippets menu groups by meaning: a note snippet is a word to the narrator, the rest stay in the story.
   const inStory = () => quick().filter((s) => !s.note)
@@ -279,7 +276,9 @@ export const Composer = () => {
                 quick={
                   <>
                     <Items of={inStory()} />
-                    <CommandSeparator class="rule" />
+                    <Show when={inStory().length > 0 && toNarrator().length > 0}>
+                      <CommandSeparator class="rule" />
+                    </Show>
                     <Items of={toNarrator()} />
                   </>
                 }

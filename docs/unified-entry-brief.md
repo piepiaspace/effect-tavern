@@ -163,7 +163,7 @@ flowchart LR
      - 合并至 `entries`（原 `entries` 的 ID 优先保留；搬入的 fragment 若遇同 ID 冲突则追加确定性后缀 `-2`, `-3`…），删除 `fragments` 键。
    - **`transformCard(raw)`**（用于库内已安装的旧 `card` 行）：
      - 若存在顶层 `input: "note"` 且未设 `pov`，设顶层 `pov: "none"`，删除 `input` 键；
-     - 若存在 `frame` 数组：将 `id === "persona"` 且有正文的项提至顶层 `persona`；若 `id === "pov"` 且有正文则移入 `fiction`（保留作者原话）；其余有正文的 `frame` 项转为静态单层 `always` 条目并入 `lore`（遇同 ID 冲突追加确定性后缀），删除 `frame` 键；
+     - 若存在 `frame` 数组，忽略静音及无正文项。带 `when`、非 system 角色或 `id === "pov"` 的项移入 `fiction`。普通 `persona` 项提至顶层 `persona`，其余项转为静态单层 `always` 条目并入 `lore`（遇同 ID 冲突追加确定性后缀），删除 `frame` 键；
      - 旧 `lore` 中恒真锁 `{ unlock: { all: [] }, offer: { any: [] } }` 且 `layers.length === 1` 的单层项，可归一化为简洁的 `text: layers[0]`（其余多层或带锁项保留 `layers / unlock / offer`）。
 2. **工作表与检查点（`checkpoint` + `blob`）同步更新**：
    - 遍历 `card`、`pack`、`local` 三张表更新工作行 JSON；
@@ -179,7 +179,7 @@ flowchart LR
 1. **`PromptsTab` & `pack.ts`**：
    - 删除 `PromptSlot`、`SlotStrategy`（`yield | override | both | mute`）类型、二级 `⋯` 菜单中的「标准槽位绑定 + 槽位策略」整块 UI，以及 `pack.ts` 中 `fragments ↔ entries` 的双轨分流代码；
    - `PromptsTab` 接收 `source: "card" | "pack"` 参数，内部调用运行时的 `policy(source, entry)` 决定缺省 `access.player`（`pack` 为 `true`，`card` 为 `false`），确保在工坊中编辑卡片隐藏按需词条不会误开玩家 `/` 访问权限；
-   - 二级 `⋯` 菜单仅保留纯粹调度项：无分节无锁常驻项可选位置 `[头部 | 每轮末尾]`，按需项可选 `驻留时长` 与 `允许玩家 / 调用`。
+   - 卡片无锁、无分节的常驻项在二级 `⋯` 菜单可切换「仅叙事」。其余调度项：无分节无锁常驻项可选位置 `[头部 | 每轮末尾]`，按需项可选 `驻留时长` 与 `允许玩家 / 调用`。
 2. **`writing.tsx` & `layer-tabs.tsx` & `switches.ts`**：
    - 删除 `writing.tsx` 中的「本卡覆盖」按钮/弹窗及 `layer-tabs.tsx` 中整块遗留的 `ProseTab` 组件（约 300 行旧代码）；单卡「本卡补充」文本框直接读写 `Local.entries` 下的 `extra`（`at: "tail"`）；
    - `locales/{zh-CN,en}.ts` 中 `switches.povNone` 更新为 `自由叙事` / `Free narration`。
@@ -191,7 +191,7 @@ flowchart LR
 | 工坊页签 | 承载内容与交互 | 存储映射与无损保护 |
 | :--- | :--- | :--- |
 | **Tab 1 · 卡面与开场** | 1. 卡名 `title` 与一句话简介 `summary`<br>2. **默认视角选择**（跟随玩家 / 第一 / 第二 / 第三人称 / 自由叙事）<br>3. **默认玩家人设 `persona`**（视角非「自由叙事」时展示自适应文本框）<br>4. **开场白列表 `greetings`** | `from` 原对象回写：仅带 `note` 或带 `do` 效果的开场白在编辑 `text` 时完整保留原有 `note / do` 字段，未触碰项逐键不变 |
-| **Tab 2 · 提示词** | **直接复用 `PromptsTab`（`source="card"`）**：<br>顶栏 `[全部 \| 常驻 \| 按需 \| 手动]` 筛选、搜索框、`+ 新建提示词`；行内标题、字数、模式标签、**只读条件/类型徽章**与 `Switch` 启停开关 | 1. **新建项**统一写入 `card.lore`（常驻即 `activation: "always"` 单层 `text`，增删 `#sections` 或切换三档均在同一对象内完成，零 ID 跳变）；<br>2. **存量 `card.fiction` 项**在列表中展示并附 `仅叙事`（及可选 `when` 条件，由 `phrase.ts` `cond()` 生成）只读徽章，编辑标题/正文/开关后原位写回 `card.fiction`，保留 `role / when` 与顺序；<br>3. **带锁或多层 `card.lore` 项**展示 `cond()` 只读条件徽章（多层项标记层数并锁定模式/分节结构，或按层编辑正文），保存时 `unlock / offer` 原封不动透传 |
+| **Tab 2 · 提示词** | **直接复用 `PromptsTab`（`source="card"`）**：<br>顶栏 `[全部 \| 常驻 \| 按需 \| 手动]` 筛选、搜索框、`+ 新建提示词`；行内标题、字数、模式标签、**只读条件/类型徽章**与 `Switch` 启停开关 | 1. **新建项**默认写入 `card.lore`（常驻即 `activation: "always"` 单层 `text`，增删 `#sections` 或切换三档均在同一对象内完成，零 ID 跳变）。作者显式开启「仅叙事」后写入 `card.fiction`；<br>2. **存量 `card.fiction` 项**在列表中展示并附 `仅叙事`（及可选 `when` 条件，由 `phrase.ts` `cond()` 生成）只读徽章，编辑标题/正文/开关后原位写回 `card.fiction`，保留 `role / when` 与顺序；<br>3. **带锁或多层 `card.lore` 项**展示 `cond()` 只读条件徽章（多层项标记层数并锁定模式/分节结构，或按层编辑正文），保存时 `unlock / offer` 原封不动透传 |
 
 ---
 

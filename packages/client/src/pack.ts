@@ -254,6 +254,7 @@ export interface PromptItem {
   sections: PromptSection[]
   /** Multi-layer card lore bodies (`layers.length > 1`); `body` mirrors `layers[0]`. */
   layers?: string[]
+  narrationOnly?: boolean
   from?: PromptOrigin
 }
 
@@ -271,6 +272,7 @@ export const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
     item.playerAccess,
     item.sections.map((s) => [s.id, s.title, s.body]),
     item.layers ?? [],
+    !!item.narrationOnly,
   ])
 
 export const uniqueUiId = (base: string, used: Set<string>): string => {

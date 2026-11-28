@@ -14,7 +14,7 @@ import {
   type LoreEntry,
 } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/context.ts"
-import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
+import { isConstrainedFiction, type Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import { holes } from "@effect-tavern/runtime/src/names.ts"
 import {
   cleanEntrySlug,
@@ -23,7 +23,6 @@ import {
   isGeneratedSlug,
   MAX_ENTRY_SECTIONS,
   promptBaseline,
-  stripUiPrefix,
   uniqueUiId,
   type PackSection,
   type PromptItem,
@@ -33,6 +32,7 @@ import {
 export interface Opening {
   key: number
   text: string
+  note?: string
   from?: Greeting
 }
 
@@ -51,18 +51,6 @@ let keys = 0
 const key = () => ++keys
 const said = (s: string) => s.trim() !== ""
 
-/** Whether a fiction fragment carries structural rules (`when` or non-system dialogue `role`) that lock its mode. */
-export const isConstrainedFiction = (f: Fragment): boolean =>
-  f.when !== undefined || (f.role !== undefined && f.role !== "system")
-
-const claimId = (base: string, used: Set<string>): string => {
-  let id = base
-  let n = 2
-  while (used.has(id)) id = `${base}-${n++}`
-  used.add(id)
-  return id
-}
-
 const policyFields = (mode: PromptMode, playerAccess: boolean) => ({
   access:
     mode === "manual"
@@ -79,7 +67,7 @@ const cleanSections = (raw: PromptItem["sections"]): PackSection[] => {
   for (const s of raw.slice(0, MAX_ENTRY_SECTIONS)) {
     if (!s.body.trim()) continue
     const base = cleanEntrySlug(s.id) || cleanEntrySlug(s.title) || `sec-${out.length + 1}`
-    const id = claimId(base, seen)
+    const id = uniqueUiId(base, seen)
     const title = s.title.trim()
     out.push({ id, ...(title && { title }), text: s.body })
   }
@@ -93,6 +81,7 @@ export const cardPromptsOf = (card: Card): PromptItem[] => {
 
   for (const f of card.fiction) {
     const fields: Omit<PromptItem, "id" | "from"> = {
+      narrationOnly: true,
       title: f.label ?? "",
       body: f.text ?? "",
       enabled: f.enabled !== false,
@@ -149,7 +138,7 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   povText: card.povText ?? "",
   persona: card.persona ?? "",
   names: card.names ? { ...card.names } : {},
-  openings: card.greetings.map((g) => ({ key: key(), text: g.text ?? "", from: g })),
+  openings: card.greetings.map((g) => ({ key: key(), text: g.text ?? "", note: g.note, from: g })),
   prompts: cardPromptsOf(card),
 })
 
@@ -158,7 +147,7 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
   const text = [
     m.povText,
     m.persona,
-    ...m.openings.flatMap((o) => [o.text, o.from?.note ?? ""]),
+    ...m.openings.flatMap((o) => [o.text, o.note ?? ""]),
     ...m.prompts.flatMap((p) => [
       p.title,
       p.hint,
@@ -208,9 +197,10 @@ const put = <T extends object, K extends keyof T>(o: T, key: K, v: T[K] | undefi
  *  that same card back, key for key. */
 export const cardOf = (card: Card, m: Manuscript): Card => {
   const greetings: Greeting[] = m.openings.flatMap((o): Greeting[] => {
-    if (o.from && o.text === (o.from.text ?? "")) return [o.from]
-    if (said(o.text)) return [{ ...o.from, text: o.text }]
-    return o.from?.note === undefined ? [] : [put(o.from, "text", undefined)]
+    if (o.from && o.text === (o.from.text ?? "") && o.note === o.from.note) return [o.from]
+    const greeting = put<Greeting, "text">(o.from ?? {}, "text", said(o.text) ? o.text : undefined)
+    const note = o.note?.trim() ? o.note : undefined
+    return greeting.text || note ? [put(greeting, "note", note)] : []
   })
 
   const nextFiction: Fragment[] = []
@@ -225,59 +215,30 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
   }
 
   for (const item of m.prompts) {
-    // 1. Existing fiction items: untouched stays verbatim; edited plain fiction stays in fiction while always + unsectioned,
-    //    and migrates to card.lore once switched to auto/manual or given sections.
-    if (item.from?.kind === "fiction") {
-      const raw = item.from.raw
-      if (promptBaseline(item) === item.from.baseline) {
-        nextFiction.push(raw)
-        continue
-      }
-      const staysFiction = isConstrainedFiction(raw) || (item.mode === "always" && item.sections.length === 0)
-      if (staysFiction) {
-        if (!said(item.body)) continue
-        let frag = put({ ...raw, text: item.body }, "label", word(item.title, raw.label))
-        frag = put(frag, "enabled", item.enabled === false ? false : undefined)
-        if (!isConstrainedFiction(raw)) {
-          frag = put(frag, "at", item.position === "tail" ? "tail" : undefined)
-        }
-        nextFiction.push(frag)
-        continue
-      }
-      // Plain fiction promoted to auto/manual or given sections -> write into card.lore below.
+    const from = item.from
+    if (from && promptBaseline(item) === from.baseline) {
+      if (from.kind === "fiction") nextFiction.push(from.raw)
+      if (from.kind === "lore") nextLore.push(from.raw)
+      continue
     }
 
-    // 2. Newly created always + unsectioned prompts land in card.fiction so standing persona/style prose
-    //    does not pollute the independent Decision checker `<world>`.
-    if (item.from === undefined && item.mode === "always" && item.sections.length === 0) {
+    const rawFiction = from?.kind === "fiction" ? from.raw : undefined
+    const constrained = rawFiction && isConstrainedFiction(rawFiction)
+    if (constrained || (item.narrationOnly && item.mode === "always" && !item.sections.length)) {
       if (!said(item.body)) continue
-      const baseId =
-        cleanEntrySlug(item.title) || cleanEntrySlug(stripUiPrefix(item.id)) || `fiction-${nextFiction.length + 1}`
-      const fid = claimId(baseId, usedFictionIds)
-      const label = item.title.trim()
-      const frag: Fragment = {
-        id: fid,
-        ...(label && { label }),
-        text: item.body,
-        ...(item.position === "tail" && { at: "tail" }),
-        ...(item.enabled === false && { enabled: false }),
-      }
+      const id = rawFiction?.id ?? uniqueUiId(from?.raw.id ?? item.id, usedFictionIds)
+      let frag = put({ ...rawFiction, id, text: item.body }, "label", word(item.title, rawFiction?.label))
+      frag = put(frag, "enabled", item.enabled === false ? false : undefined)
+      if (!constrained) frag = put(frag, "at", item.position === "tail" ? "tail" : undefined)
       nextFiction.push(frag)
       continue
     }
 
-    // 3. Existing untouched lore stays verbatim.
-    if (item.from?.kind === "lore" && promptBaseline(item) === item.from.baseline) {
-      nextLore.push(item.from.raw)
-      continue
-    }
-
-    // 4. Edited/multi-layer lore, promoted fiction, or new on_demand/manual/sectioned prompts -> card.lore.
     const rawFrom = item.from?.kind === "lore" ? item.from.raw : undefined
     const isMulti = (item.layers?.length ?? 0) > 1
     if (isMulti && rawFrom) {
-      const layers = item.layers!
-      if (!layers.some((l) => l.trim())) continue
+      const original = loreLayers(rawFrom)
+      const layers = item.layers!.map((text, i) => (said(text) ? text : original[i]))
       const title = item.title.trim()
       const summary = item.hint.trim()
       const sections = cleanSections(item.sections)
@@ -285,7 +246,7 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
         id: rawFrom.id,
         ...(title && { title }),
         ...(summary && { summary }),
-        layers: [...layers],
+        layers,
         ...(rawFrom.unlock !== undefined && { unlock: rawFrom.unlock }),
         ...(rawFrom.offer !== undefined && { offer: rawFrom.offer }),
         ...(sections.length > 0 && { sections }),
@@ -303,11 +264,7 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
         ? ("tail" as const)
         : undefined
     const candidate = {
-      id:
-        rawFrom?.id ??
-        (item.from?.kind === "fiction"
-          ? cleanEntrySlug(item.from.raw.id) || cleanEntrySlug(item.title) || `entry-${nextLore.length + 1}`
-          : cleanEntrySlug(item.title) || cleanEntrySlug(stripUiPrefix(item.id)) || `entry-${nextLore.length + 1}`),
+      id: from?.raw.id ?? item.id,
       ...(item.title.trim() && { title: item.title.trim() }),
       ...(item.hint.trim() && { summary: item.hint.trim() }),
       text: item.body,
@@ -325,7 +282,7 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
     const cleaned = cleanReferenceEntry(candidate, `entry-${nextLore.length + 1}`, "card")
     if (!cleaned) continue
 
-    const uid = rawFrom ? rawFrom.id : claimId(cleaned.id, usedLoreIds)
+    const uid = rawFrom ? rawFrom.id : uniqueUiId(cleaned.id, usedLoreIds)
     const entry: LoreEntry = {
       ...cleaned,
       id: uid,

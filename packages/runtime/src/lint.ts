@@ -757,7 +757,7 @@ const rules: Rule[] = [
   (card) =>
     card.lore.flatMap((e) =>
       [
-        ...(e.title || e.summary
+        ...(e.title?.trim() || (e.activation === "always" && !e.sections?.length)
           ? []
           : [[e.text !== undefined ? `lore.${e.id}.text` : `lore.${e.id}.layers[0]`, loreLayers(e)[0] ?? ""] as const]),
         ...(e.sections ?? []).filter((s) => !s.title).map((x) => [`lore.${e.id}.sections.${x.id}`, x.text] as const),

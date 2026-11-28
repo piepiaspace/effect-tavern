@@ -37,7 +37,9 @@ const made: Card = {
   fiction: [
     { id: "town", label: "镇子", text: "盐道上的镇子。" },
     { id: "warm", text: "她笑了。", when: { path: "fields.warmth", op: "gte", value: 5 } },
+    { id: "reply", text: "请进。", role: "assistant" },
   ],
+  greetings: [{ note: "从雨里写起。" }],
   rules: { fields: [{ path: "warmth", type: "int", min: 0, max: 10, initial: 0 }], actions: [] },
   lore: [
     { id: "信", layers: ["一封信。", "信是她写的。"], unlock: { all: [] }, offer: { any: [] } },
@@ -249,17 +251,31 @@ const run = async () => {
   await settled()
   check(last().greetings[0]?.text === "门开了。", "opening saved")
 
-  // Switch to Tab 2 (提示词) and create a new always + unsectioned prompt (lands in card.fiction)
+  // A new, untitled standing prompt gets its display title from the body immediately.
   await press("提示词")
   await press("新建提示词")
-  await type("提示词标题", "盐帮")
   await type("提示词正文", "盐帮是城里最大的帮会。")
   await press("关闭")
   await settled()
   check(
-    last().fiction.length === 1 && last().fiction[0].text === "盐帮是城里最大的帮会。" && last().lore.length === 0,
-    `new always unsectioned prompt saved to card.fiction: ${JSON.stringify(last())}`,
+    last().fiction.length === 0 &&
+      last().lore[0]?.text === "盐帮是城里最大的帮会。" &&
+      last().lore[0].activation === "always",
+    `new standing prompt saved to card.lore: ${JSON.stringify(last())}`,
   )
+  check(document.querySelector(".prompt-row-title")?.textContent === last().lore[0]?.text, "new prompt uses its hook")
+  const standingId = last().lore[0]?.id
+  document.querySelector<HTMLButtonElement>(".prompt-row")?.click()
+  await quiet()
+  await press("进阶设置")
+  await press("仅叙事")
+  await settled()
+  check(last().fiction[0]?.id === standingId && !last().lore.length, "narration only moves the entry to fiction")
+  await press("仅叙事")
+  await settled()
+  check(last().lore[0]?.id === standingId && !last().fiction.length, "turning narration only off restores shared lore")
+  await press("进阶设置")
+  await press("关闭")
 
   // Gate refusal on prompt text shows notice, and Play stays on the page
   const beforeRefuse = saves.length
@@ -298,12 +314,21 @@ const run = async () => {
   const untouched = saves.length
   await settled()
   check(saves.length === untouched, "opening a card saves nothing")
+  await press("从雨里写起。")
+  check(fields("开场指令")[0]?.value === "从雨里写起。", "note-only opening shows its direction")
+  await type("开场指令", "从雪里写起。")
+  await press("关闭")
+  await settled()
+  check(
+    last().greetings[0]?.note === "从雪里写起。" && !last().greetings[0].text,
+    "editing a direction keeps the dynamic opening",
+  )
 
   await press("提示词")
   const listText = flat(document.querySelector<HTMLElement>(".prompt-list")?.innerText)
   check(
-    !listText.includes("仅叙事") && listText.includes("条件") && listText.includes("2层"),
-    `no 仅叙事 badge, conditional fiction shows 条件, multi-layer shows 2层: ${listText}`,
+    ["仅叙事", "fields.warmth≥5", "assistant", "2层", "解锁", "never"].every((badge) => listText.includes(badge)),
+    `fiction roles and conditions, layer counts and gates are visible: ${listText}`,
   )
   // Plain fiction ("镇子") has unlocked mode tabs (按需 is enabled)
   const plainFictionRow = [...document.querySelectorAll<HTMLButtonElement>(".prompt-row")].find((r) =>
@@ -316,6 +341,19 @@ const run = async () => {
   )
   check(autoTab && !autoTab.disabled, "plain fiction allows switching to 按需")
   await press("关闭")
+  const layered = [...document.querySelectorAll<HTMLButtonElement>(".prompt-row")].find((r) =>
+    r.textContent?.includes("一封信"),
+  )
+  layered?.click()
+  await quiet()
+  const beforeBlank = saves.length
+  await type("提示词正文", "")
+  await settled()
+  check(fields("提示词正文")[0]?.value === "" && saves.length === beforeBlank, "blank layer stays in the editor")
+  await type("提示词正文", "一封旧信。")
+  await press("关闭")
+  await settled()
+  check(last().lore[0]?.layers?.join("") === "一封旧信。信是她写的。", "rewriting one layer preserves the other")
   // Open hidden on_demand lore ("书房暗格") and edit ONLY its title -> access.player stays false
   const secretRow = [...document.querySelectorAll<HTMLButtonElement>(".prompt-row")].find((r) =>
     r.textContent?.includes("书房暗格"),

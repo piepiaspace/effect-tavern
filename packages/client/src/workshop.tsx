@@ -367,8 +367,8 @@ export const ManuscriptPage = () => {
     d.write(next)
     setManuscript(next)
   }
-  const setOpening = (key: number, text: string) =>
-    write((m) => ({ ...m, openings: m.openings.map((x) => (x.key === key ? { ...x, text } : x)) }))
+  const setOpening = (key: number, field: "text" | "note", value: string) =>
+    write((m) => ({ ...m, openings: m.openings.map((x) => (x.key === key ? { ...x, [field]: value } : x)) }))
   /** An opening off the page; one that says something asks first, for there is no way back. */
   const dropOpening = (key: number, text: string) => {
     const run = () => write((m) => ({ ...m, openings: m.openings.filter((x) => x.key !== key) }))
@@ -692,10 +692,10 @@ export const ManuscriptPage = () => {
                 <For each={manuscript().openings} keyed={(o) => o.key}>
                   {(o) => (
                     <Row
-                      text={o().text || o().from?.note || ""}
+                      text={o().text || o().note || ""}
                       empty={t("workshop.openingText")}
                       onOpen={() => openOpening(o().key)}
-                      onRemove={() => dropOpening(o().key, o().text || o().from?.note || "")}
+                      onRemove={() => dropOpening(o().key, o().text || o().note || "")}
                     />
                   )}
                 </For>
@@ -719,12 +719,28 @@ export const ManuscriptPage = () => {
         <Show when={editingOpening()}>
           {(o) => (
             <div class="workshop-editor">
+              <Show when={o().note !== undefined}>
+                <label class="workshop-opening-label" for="workshop-opening-note">
+                  {t("workshop.openingNote")}
+                </label>
+                <textarea
+                  id="workshop-opening-note"
+                  class="well-full"
+                  aria-label={t("workshop.openingNote")}
+                  value={o().note}
+                  onInput={(ev) => setOpening(o().key, "note", ev.currentTarget.value)}
+                />
+                <label class="workshop-opening-label" for="workshop-opening-text">
+                  {t("workshop.openingText")}
+                </label>
+              </Show>
               <textarea
+                id="workshop-opening-text"
                 class="well-full"
                 aria-label={t("workshop.openingText")}
                 placeholder={t("workshop.openingText")}
                 value={o().text}
-                onInput={(ev) => setOpening(o().key, ev.currentTarget.value)}
+                onInput={(ev) => setOpening(o().key, "text", ev.currentTarget.value)}
               />
             </div>
           )}

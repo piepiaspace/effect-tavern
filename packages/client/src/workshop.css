@@ -376,6 +376,11 @@
   display: flex;
   flex-direction: column;
 }
+.workshop-opening-label {
+  padding: var(--space-2) var(--space-4) 0;
+  color: var(--ink-3);
+  font-size: var(--text-footnote);
+}
 .workshop-name {
   box-sizing: border-box;
   margin: 0 var(--space-4);

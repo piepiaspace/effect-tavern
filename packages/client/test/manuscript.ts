@@ -1,7 +1,7 @@
 // The workshop's reading of a card and its way back (src/manuscript.ts): every fixture card comes back byte-for-byte
 // untouched, Tab 1 edits title/summary/pov/persona/greetings losslessly, and Tab 2 shares PromptsTab(source="card")
-// over `card.fiction` + `card.lore` (plain fiction & new unsectioned always prompts live in `card.fiction`, promoting
-// to `card.lore` when switched to auto/manual or given sections; constrained fiction & gated/layered lore stay lossless).
+// over card.fiction and card.lore.
+import { checkBackground, resolve } from "@effect-tavern/runtime/src/layer.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { cardNames, loadCard } from "../../runtime/test/cards/index.ts"
@@ -50,9 +50,7 @@ for (const name of cardNames) {
   assert.deepEqual([tidied.title, tidied.summary, tidied.fiction.map((f) => f.label)], ["雨夜", "", ["甲", " 乙 "]])
 }
 
-// A blank card: Tab 1 (title, summary, pov, persona, openings) + Tab 2:
-// - New always + unsectioned prompt lands in `card.fiction` (not `card.lore`);
-// - Switching it to auto or adding sections migrates it cleanly into `card.lore`!
+// A new standing entry is visible to background stages unless its author selects narration only.
 {
   let m = manuscriptOf(blank)
   assert.deepEqual(m, {
@@ -109,11 +107,19 @@ for (const name of cardNames) {
     povText: "以近身跟拍的第二人称镜头叙述。",
     persona: "初来乍到的客商",
     names: { user: "阿客", char: "裴青舟" },
-    fiction: [{ id: "盐-帮", label: "盐 帮", text: "盐帮是城里最大的帮会。" }],
+    fiction: [],
     greetings: [{ text: "{{char}}推开了门。" }],
     lore: [
       {
-        id: "密道",
+        id: "prompt-1",
+        title: "盐 帮",
+        text: newStanding.body,
+        access: { model: true, player: false },
+        activation: "always",
+        residency: "window",
+      },
+      {
+        id: "prompt-2",
         title: "密道",
         summary: "提到退路时",
         text: "旧码头的暗渠通向城外。",
@@ -130,20 +136,28 @@ for (const name of cardNames) {
   const again = manuscriptOf(card)
   assert.ok(same(cardOf(card, again), card))
 
-  // Editing tail position on plain fiction keeps it in `card.fiction` with `at: "tail"`
+  assert.ok(checkBackground(resolve(card, {})).some((m) => m.text === newStanding.body))
   const asTail = cardOf(card, {
     ...again,
-    prompts: [{ ...again.prompts[0], position: "tail" }, again.prompts[1]],
+    prompts: [{ ...again.prompts[0], narrationOnly: true, position: "tail" }, again.prompts[1]],
   })
-  assert.deepEqual(asTail.fiction, [{ id: "盐-帮", label: "盐 帮", text: "盐帮是城里最大的帮会。", at: "tail" }])
+  assert.deepEqual(asTail.fiction, [{ id: "prompt-1", label: "盐 帮", text: "盐帮是城里最大的帮会。", at: "tail" }])
   assert.equal(asTail.lore.length, 1)
+  assert.ok(!checkBackground(resolve(asTail, {})).some((m) => m.text === newStanding.body))
+  const reread = manuscriptOf(asTail)
+  const shared = cardOf(asTail, {
+    ...reread,
+    prompts: [{ ...reread.prompts[0], narrationOnly: false, position: "head" }, reread.prompts[1]],
+  })
+  assert.deepEqual(shared, card)
 
   // Adding a section or switching plain fiction to auto promotes it into `card.lore`
-  const promoted = cardOf(card, {
-    ...again,
+  const promoted = cardOf(asTail, {
+    ...reread,
     prompts: [
       {
-        ...again.prompts[0],
+        ...reread.prompts[0],
+        position: "head",
         mode: "auto",
         hint: "涉及盐帮时",
         sections: [{ id: "sec-1", title: "帮规", body: "不得私贩。" }],
@@ -153,7 +167,7 @@ for (const name of cardNames) {
   })
   assert.equal(promoted.fiction.length, 0)
   assert.equal(promoted.lore.length, 2)
-  assert.equal(promoted.lore[0].id, "盐-帮")
+  assert.equal(promoted.lore[0].id, "prompt-1")
   assert.equal(promoted.lore[0].activation, "on_demand")
   assert.equal(promoted.lore[0].access?.player, false)
   assert.deepEqual(promoted.lore[0].sections, [{ id: "sec-1", title: "帮规", text: "不得私贩。" }])

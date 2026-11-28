@@ -14,7 +14,7 @@ export type PackEntry = typeof PackEntry.Type
 export const Layer = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
-  switches: Schema.optionalKey(Writing), // compiled to `pov` / `verbosity` in rank order
+  switches: Schema.optionalKey(Writing), // merged by key in rank order
   products: Schema.optionalKey(Schema.Array(ProductPatch)), // a new id whole (`locked`), an id below patched by label, text, on and trigger
   entries: Schema.optionalKey(Schema.Array(PackEntry)), // indexed as `<row>/<entry>`: one layer, no Cond
   lexicon: Schema.optionalKey(Schema.Array(LexiconEntry)),
@@ -120,22 +120,13 @@ export interface Resolved {
   dropped: { from: From; kind: "name" | "product" | "entry"; id: string; why: string }[]
 }
 
-/** The switches as slot fragments: `pov` (pov, echo, agency; the last two drop when there is no player in the fiction)
- *  and `verbosity`. */
 const line = (k: string, v: string | boolean) => SWITCH_SENTENCES[`switch.${k}.${String(v)}`]
-const povLineOf = (w: Writing) => w.povText?.trim() || (w.pov ? line("pov", w.pov) : undefined)
-const compile = (w: Writing): Fragment[] => {
-  const povLine = povLineOf(w)
-  const pov = [
-    povLine,
-    w.pov !== "none" && w.echo !== undefined && line("echo", w.echo),
-    w.pov !== "none" && w.agency && line("agency", w.agency),
-  ].filter((x): x is string => typeof x === "string")
-  return [
-    ...(pov.length || w.pov === "custom" ? [{ id: "pov", text: pov.join("") }] : []),
-    ...(w.verbosity ? [{ id: "verbosity", text: line("verbosity", w.verbosity) }] : []),
-  ]
-}
+const compile = (w: Writing) => ({
+  pov: w.povText?.trim() || (w.pov && line("pov", w.pov)),
+  echo: w.pov !== "none" && w.echo !== undefined && line("echo", w.echo),
+  agency: w.pov !== "none" && w.agency && line("agency", w.agency),
+  verbosity: w.verbosity && line("verbosity", w.verbosity),
+})
 
 /** Independent checks see the same effective persona and card-owned standing text as the narrator. */
 export const checkBackground = (layer: Resolved, state: State = {}): Slotted[] => [
@@ -185,7 +176,7 @@ function authorRows(card: Card, rows: Rows) {
 }
 function mergeSwitches(up: readonly { from: From; row: Partial<Layer> }[]) {
   let value: Writing = {}
-  const owners = { pov: null, verbosity: null } as Record<"pov" | "verbosity", From | null>
+  const owners: Partial<Record<keyof ReturnType<typeof compile>, From>> = {}
   for (const { from, row } of up) {
     const w = row.switches
     if (!w) continue
@@ -194,8 +185,9 @@ function mergeSwitches(up: readonly { from: From; row: Partial<Layer> }[]) {
       value = rest
     }
     value = { ...value, ...w }
-    if (w.pov !== undefined || w.echo !== undefined || w.agency !== undefined || w.povText !== undefined)
-      owners.pov = from
+    if (w.pov !== undefined || w.povText !== undefined) owners.pov = from
+    if (w.echo !== undefined) owners.echo = from
+    if (w.agency !== undefined) owners.agency = from
     if (w.verbosity !== undefined) owners.verbosity = from
   }
   return { value, owners }
@@ -257,15 +249,17 @@ export const resolveWithTrace = (
   if (rows.persona && !rows.persona.yields) name("local", "user", rows.persona.name)
   const names: Names = Object.fromEntries(pairs)
 
-  const zoneTracked: { item: Item<Fragment>; source: SourceRef }[] = compile(value)
-    .filter((f) => f.text)
-    .map((f) => {
-      const from = owners[f.id as keyof typeof owners]!
-      return {
-        item: { ...f, from, compiled: true },
-        source: sourceOf(from, "switches." + f.id, { label: f.id, rawText: f.text }),
-      }
+  const zoneTracked: { item: Item<Fragment>; source: SourceRef }[] = []
+  const sentences = compile(value)
+  for (const id of ["pov", "echo", "agency", "verbosity"] as const) {
+    const text = sentences[id]
+    const from = owners[id]
+    if (!text || !from) continue
+    zoneTracked.push({
+      item: { id, text, from, compiled: true },
+      source: sourceOf(from, "switches." + id, { label: id, rawText: text }),
     })
+  }
   const worn = rows.persona
   const useCard = (!worn || worn.yields) && value.pov !== "none" && !!card.persona?.trim() && worn !== null
   const persona = useCard ? card.persona : worn && (!worn.yields || value.pov !== "none") ? worn.text : undefined
@@ -285,24 +279,16 @@ export const resolveWithTrace = (
     if (!x.text) return [entry]
     const text = expand(x.text, names, x.from)
     if (text === undefined) {
-      // A custom perspective can have holes; the echo and agency sentences compiled beside it hold none.
-      const custom = x.compiled && x.id === "pov" && value.povText?.trim() ? value.povText.trim() : undefined
-      const missingCustom = custom && unfilled(custom, names).length > 0 ? custom : undefined
-      const raw = missingCustom ?? x.text
       omitted.push({
         category: x.compiled ? "switch" : "frame",
         id: x.id,
         ...(x.label && { label: x.label }),
         reason: "unfilled_hole",
-        missingHoles: unfilled(raw, names),
-        preview: raw,
-        source: { ...entry.source, rawText: raw },
+        missingHoles: unfilled(x.text, names),
+        preview: x.text,
+        source: entry.source,
       })
-      if (!missingCustom) return []
-      const remaining = x.text.slice(missingCustom.length)
-      const switches = expand(remaining, names, x.from)
-      if (!switches) return []
-      return [{ item: { ...x, text: switches }, source: { ...entry.source, rawText: remaining } }]
+      return []
     }
     return [{ item: { ...x, text }, source: entry.source }]
   })
@@ -571,8 +557,6 @@ export const resolveWithTrace = (
     ...allSnippets.flatMap((s) => [s.text, s.after ?? ""]),
   ]
   const compiledPov = frameEntries.find(({ item }) => item.id === "pov" && item.compiled)
-  const povLine = povLineOf(value)
-  const effectivePovLine = compiledPov && povLine ? expand(povLine, names, compiledPov.item.from) : undefined
   const standing: Slotted[] = []
   const tailEntries: typeof frameEntries = []
   for (const { from } of up) {
@@ -625,8 +609,8 @@ export const resolveWithTrace = (
       switches: {
         value,
         sentences: SWITCH_SENTENCES,
-        ...(effectivePovLine && { effectivePovLine }),
-        taken: { pov: compiledPov?.item.from ?? null, verbosity: owners.verbosity },
+        ...(compiledPov && { effectivePovLine: compiledPov.item.text }),
+        taken: { pov: compiledPov?.item.from ?? null, verbosity: owners.verbosity ?? null },
       },
       dropped,
     },

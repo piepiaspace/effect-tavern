@@ -63,6 +63,8 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     )
     const blank = { frame: [], fiction: [], greetings: [], rules: { fields: [], actions: [] }, lore: [], guard: [] }
     const insertCard = old.query("insert into card(id,title,json,updated,origin) values(?,?,?,0,?)")
+    const conditional = { id: "persona", text: "guest", when: { all: [] } }
+    const dialogue = { id: "example", text: "hello", role: "assistant" }
     insertCard.run(
       "old",
       "Old",
@@ -75,6 +77,8 @@ function call(phase: Call["phase"], out: unknown = null): Call {
           { id: "persona", text: "courier" },
           { id: "pov", text: "wide angle" },
           { id: "setting", text: "salt road" },
+          conditional,
+          dialogue,
         ],
         lore: [{ id: "setting", layers: ["old shrine"], unlock: { all: [] }, offer: { any: [] } }],
       }),
@@ -114,7 +118,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const restoredCard = lib.cards.get("old")
     assert.deepEqual(
       [restoredCard.pov, restoredCard.persona, restoredCard.fiction],
-      ["none", "courier", [{ id: "pov", text: "wide angle" }]],
+      ["none", "courier", [{ id: "pov", text: "wide angle" }, conditional, dialogue]],
     )
     assert.deepEqual(restoredCard.lore, [
       { id: "setting", text: "old shrine" },

@@ -26,7 +26,7 @@ import {
   withPackName,
   withProductPatch,
 } from "./pack.ts"
-import { KindPick, TriggerPick } from "./layer-tabs.tsx"
+import { KindPick, TriggerPick, leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { extraOf, withExtra } from "./requirements.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { close } from "./pages.ts"
@@ -43,17 +43,6 @@ const putLocalAndRefresh = async (cardId: string, edit: (l: Local) => Local) => 
   if (!cardId) return
   await putLocal(cardId, edit)
   await refreshActiveCard()
-}
-
-const leaveArea = (e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
-  if (e.key !== "Escape") return
-  e.preventDefault()
-  e.currentTarget.blur()
-}
-const leaveInput = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
-  if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return
-  e.preventDefault()
-  e.currentTarget.blur()
 }
 
 /** `{{user}}` as a name chip (#170): the persona in force (the open story's, else the card's default: the picker's own
@@ -366,11 +355,7 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string }) => 
 
   const activeSentence = (key: SwitchKey) => {
     const val = effSw()?.[key]
-    if (key === "pov") {
-      const custom = effSw()?.povText?.trim()
-      if (custom) return custom
-      if (val === "custom") return ""
-    }
+    if (key === "pov") return layer()?.switches.effectivePovLine ?? ""
     return val !== undefined ? sentence(key, val, sentences()) : ""
   }
 
