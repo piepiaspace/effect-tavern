@@ -17,6 +17,7 @@ import {
 } from "../src/fragment.ts"
 import { prose as proseOf } from "../src/journal.ts"
 import {
+  SWITCH_SENTENCES,
   checkBackground,
   decodeLayer,
   decodeLocal,
@@ -1189,6 +1190,22 @@ for (const povText of ["", "{{missing}}"]) {
   assert.equal(hatToolProblem({}), undefined)
   assert.match(hatToolProblem({ tool: { name: "9 lives" } }) ?? "", /is not one every model accepts/)
   assert.match(hatToolProblem({ tool: { name: "x".repeat(65) } }) ?? "", /at most 64/)
+}
+
+// Card.povText (#274): overrides the default sentence for card.pov, and yields when the player picks another pov
+{
+  const card: Card = { ...chat, pov: "none", povText: "全知第三人称，镜头自由切换。" }
+  const r1 = resolve(card, { local: here({ card: card.id }) })
+  assert.equal(r1.switches.value.pov, "none")
+  assert.equal(r1.switches.value.povText, "全知第三人称，镜头自由切换。")
+  assert.equal(r1.switches.effectivePovLine, "全知第三人称，镜头自由切换。")
+  assert.match(r1.frame.find((f) => f.id === "pov")?.text ?? "", /全知第三人称，镜头自由切换。/)
+
+  const r2 = resolve(card, { local: here({ card: card.id, switches: { pov: "first" } }) })
+  assert.equal(r2.switches.value.pov, "first")
+  assert.equal(r2.switches.value.povText, undefined)
+  assert.equal(r2.switches.effectivePovLine, SWITCH_SENTENCES["switch.pov.first"])
+  assert.equal(r2.frame.find((f) => f.id === "pov")?.text, SWITCH_SENTENCES["switch.pov.first"])
 }
 
 console.log("layer ok")

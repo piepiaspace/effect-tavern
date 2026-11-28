@@ -332,6 +332,7 @@ export const facets = (card: Card) => ({
   tokens: tokens(
     [
       card.persona ?? "",
+      card.povText ?? "",
       ...card.fiction.map((f) => f.text ?? ""),
       ...activeLore(card)
         .filter((e) => e.position)

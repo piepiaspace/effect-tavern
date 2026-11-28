@@ -15,6 +15,7 @@ import {
 } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/context.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
+import { holes } from "@effect-tavern/runtime/src/names.ts"
 import {
   cleanEntrySlug,
   cleanReferenceEntry,
@@ -39,7 +40,9 @@ export interface Manuscript {
   title: string
   summary: string
   pov: CardPov | undefined
+  povText: string
   persona: string
+  names: Readonly<Record<string, string>>
   openings: readonly Opening[]
   prompts: readonly PromptItem[]
 }
@@ -143,10 +146,38 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   title: card.title ?? "",
   summary: card.summary ?? "",
   pov: card.pov,
+  povText: card.povText ?? "",
   persona: card.persona ?? "",
+  names: card.names ? { ...card.names } : {},
   openings: card.greetings.map((g) => ({ key: key(), text: g.text ?? "", from: g })),
   prompts: cardPromptsOf(card),
 })
+
+/** Every `{{key}}` placeholder referenced across the manuscript's texts, plus any keys already in `m.names`. */
+export const cardHoles = (m: Manuscript): string[] => {
+  const text = [
+    m.povText,
+    m.persona,
+    ...m.openings.flatMap((o) => [o.text, o.from?.note ?? ""]),
+    ...m.prompts.flatMap((p) => [
+      p.title,
+      p.hint,
+      ...(p.layers ?? [p.body]),
+      ...p.sections.flatMap((s) => [s.title, s.body]),
+    ]),
+  ].join("\n")
+  const found = holes(text)
+  for (const k of Object.keys(m.names)) if (!found.includes(k)) found.push(k)
+  return found
+}
+
+export const withCardName = (m: Manuscript, nameKey: string, value: string): Manuscript => {
+  if (value === "") {
+    const { [nameKey]: _, ...rest } = m.names
+    return { ...m, names: rest }
+  }
+  return { ...m, names: { ...m.names, [nameKey]: value } }
+}
 
 export const added = {
   opening: (m: Manuscript): Manuscript => ({ ...m, openings: [...m.openings, { key: key(), text: "" }] }),
@@ -300,7 +331,23 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
   let next = put(card, "title", word(m.title, card.title))
   next = put(next, "summary", word(m.summary, card.summary))
   next = put(next, "pov", m.pov)
+  next = put(next, "povText", m.pov === undefined ? undefined : word(m.povText, card.povText))
   next = put(next, "persona", word(m.persona, card.persona))
+  const sameNames = (() => {
+    const ka = Object.keys(m.names)
+    const kb = Object.keys(card.names ?? {})
+    return (
+      ka.length === kb.length && ka.every((k) => Object.hasOwn(card.names ?? {}, k) && m.names[k] === card.names![k])
+    )
+  })()
+  if (!sameNames) {
+    const cleanedNames: Record<string, string> = {}
+    for (const [k, v] of Object.entries(m.names)) {
+      const trimmed = v.trim()
+      if (trimmed) cleanedNames[k] = trimmed
+    }
+    next = put(next, "names", Object.keys(cleanedNames).length ? cleanedNames : undefined)
+  }
   return {
     ...next,
     fiction: nextFiction,

@@ -212,17 +212,31 @@ const run = async () => {
   check(key("卡面与开场") && key("提示词"), "dual-tab bar renders 卡面与开场 and 提示词")
   check(fields("默认玩家人设").length === 1, "persona textarea shows when pov is not 自由叙事")
 
-  // Switching POV to 自由叙事 hides persona textarea; switching to 第一人称 shows it again
+  // Switching POV to 自由叙事 shows 视角提示词 and hides persona textarea; switching to 第一人称 shows persona + {{user}}
+  check(fields("视角提示词").length === 0, "pov prompt textarea hides under 跟随玩家")
   await press("自由叙事")
   check(fields("默认玩家人设").length === 0, "persona textarea hides under 自由叙事")
+  check(fields("视角提示词").length === 1, "pov prompt textarea shows under 自由叙事")
+  await type("视角提示词", "全知第三人称镜头。")
   await settled()
-  check(last().pov === "none", `pov saved as none: ${JSON.stringify(last())}`)
+  check(
+    last().pov === "none" && last().povText === "全知第三人称镜头。",
+    `pov + povText saved: ${JSON.stringify(last())}`,
+  )
   await press("第一人称")
-  check(fields("默认玩家人设").length === 1, "persona textarea returns under 第一人称")
+  check(fields("默认玩家人设").length === 1 && fields("user").length === 1, "persona + {{user}} return under 第一人称")
+  await type("user", "沈青")
   await type("默认玩家人设", "落魄书生")
   await type("卡片名", "雨夜")
   await settled()
-  check(last().title === "雨夜" && last().pov === "first" && last().persona === "落魄书生", "Tab 1 fields saved")
+  check(
+    last().title === "雨夜" &&
+      last().pov === "first" &&
+      last().povText === undefined &&
+      last().persona === "落魄书生" &&
+      last().names?.user === "沈青",
+    `Tab 1 fields saved: ${JSON.stringify(last())}`,
+  )
   check(flat(document.querySelector(".workshop-standing")?.textContent) === "已保存", "the page says it is saved")
 
   // Add an opening, confirm empty opening is not saved until typed

@@ -74,7 +74,7 @@ export const decodeLocal = (u: unknown): Local => {
 
 // The sentence each writing switch value compiles to, by id `switch.<key>.<value>`; a client shows it as the value's
 // title (`Resolved.switches.sentences`).
-const SWITCH_SENTENCES: Readonly<Record<string, string>> = {
+export const SWITCH_SENTENCES: Readonly<Record<string, string>> = {
   "switch.pov.first": "用第一人称「我」写玩家。",
   "switch.pov.second": "用第二人称「你」写玩家。",
   "switch.pov.third": "用玩家角色的名字、以第三人称写玩家。",
@@ -123,7 +123,7 @@ export interface Resolved {
 /** The switches as slot fragments: `pov` (pov, echo, agency; the last two drop when there is no player in the fiction)
  *  and `verbosity`. */
 const line = (k: string, v: string | boolean) => SWITCH_SENTENCES[`switch.${k}.${String(v)}`]
-const povLineOf = (w: Writing) => (w.pov === "custom" ? w.povText?.trim() : w.pov && line("pov", w.pov))
+const povLineOf = (w: Writing) => w.povText?.trim() || (w.pov ? line("pov", w.pov) : undefined)
 const compile = (w: Writing): Fragment[] => {
   const povLine = povLineOf(w)
   const pov = [
@@ -171,7 +171,12 @@ function authorRows(card: Card, rows: Rows) {
     ...(local ? [{ from: "local", row: locked(local) }] : []),
   ]
   const cardRow: Partial<Layer> = {
-    ...(card.pov && { switches: { pov: card.pov } }),
+    ...((card.pov || card.povText?.trim()) && {
+      switches: {
+        ...(card.pov && { pov: card.pov }),
+        ...(card.povText?.trim() && { povText: card.povText.trim() }),
+      },
+    }),
     ...(card.names && { names: card.names }),
     ...(card.lexicon && { lexicon: card.lexicon }),
   }
@@ -281,7 +286,7 @@ export const resolveWithTrace = (
     const text = expand(x.text, names, x.from)
     if (text === undefined) {
       // A custom perspective can have holes; the echo and agency sentences compiled beside it hold none.
-      const custom = x.compiled && x.id === "pov" && value.pov === "custom" ? value.povText?.trim() : undefined
+      const custom = x.compiled && x.id === "pov" && value.povText?.trim() ? value.povText.trim() : undefined
       const missingCustom = custom && unfilled(custom, names).length > 0 ? custom : undefined
       const raw = missingCustom ?? x.text
       omitted.push({

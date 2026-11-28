@@ -6,7 +6,7 @@ import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { cardNames, loadCard } from "../../runtime/test/cards/index.ts"
 import assert from "node:assert/strict"
-import { added, cardOf, manuscriptOf, same, type Manuscript } from "../src/manuscript.ts"
+import { added, cardHoles, cardOf, manuscriptOf, same, withCardName, type Manuscript } from "../src/manuscript.ts"
 import type { PromptItem } from "../src/pack.ts"
 
 const errors = (card: Card) => validateCard(card).diagnostics.filter((d) => d.level === "error")
@@ -55,7 +55,16 @@ for (const name of cardNames) {
 // - Switching it to auto or adding sections migrates it cleanly into `card.lore`!
 {
   let m = manuscriptOf(blank)
-  assert.deepEqual(m, { title: "", summary: "", pov: undefined, persona: "", openings: [], prompts: [] })
+  assert.deepEqual(m, {
+    title: "",
+    summary: "",
+    pov: undefined,
+    povText: "",
+    persona: "",
+    names: {},
+    openings: [],
+    prompts: [],
+  })
   m = added.opening(m)
   assert.deepEqual(cardOf(blank, m), blank)
   const newStanding: PromptItem = {
@@ -86,8 +95,10 @@ for (const name of cardNames) {
     title: " 雨夜 ",
     summary: "",
     pov: "second",
+    povText: " 以近身跟拍的第二人称镜头叙述。 ",
     persona: " 初来乍到的客商 ",
-    openings: [{ ...m.openings[0], text: "门开了。" }],
+    names: { user: " 阿客 ", char: " 裴青舟 " },
+    openings: [{ ...m.openings[0], text: "{{char}}推开了门。" }],
     prompts: [newStanding, newAuto],
   }
   const card = cardOf(blank, typed)
@@ -95,9 +106,11 @@ for (const name of cardNames) {
     ...blank,
     title: "雨夜",
     pov: "second",
+    povText: "以近身跟拍的第二人称镜头叙述。",
     persona: "初来乍到的客商",
+    names: { user: "阿客", char: "裴青舟" },
     fiction: [{ id: "盐-帮", label: "盐 帮", text: "盐帮是城里最大的帮会。" }],
-    greetings: [{ text: "门开了。" }],
+    greetings: [{ text: "{{char}}推开了门。" }],
     lore: [
       {
         id: "密道",
@@ -110,6 +123,8 @@ for (const name of cardNames) {
       },
     ],
   })
+  assert.deepEqual(cardHoles(manuscriptOf(card)), ["char", "user"])
+  assert.deepEqual(withCardName(manuscriptOf(card), "user", "").names, { char: "裴青舟" })
   assert.deepEqual(errors(card), [])
   assert.ok(same(cardOf(blank, typed), card))
   const again = manuscriptOf(card)

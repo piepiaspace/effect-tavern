@@ -372,6 +372,7 @@ export const Card = Schema.Struct({
   source: Schema.optionalKey(Schema.String), // what the author made it from: a URL, a file, "hand". How it reached this install is the shelf row's `origin`
   persona: Schema.optionalKey(Schema.String),
   pov: Schema.optionalKey(CardPov),
+  povText: Schema.optionalKey(Schema.String),
   fiction: Schema.Array(Fragment), // a character, a cast or a world; variants carry `when`
   greetings: Schema.Array(Greeting),
   passages: Schema.optionalKey(Schema.Array(Passage)),

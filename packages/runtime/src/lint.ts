@@ -199,6 +199,7 @@ const openings = (card: Card) => [
 ]
 const texts = (card: Card): [string, string][] => [
   ...(card.persona ? [["persona", card.persona] as [string, string]] : []),
+  ...(card.povText ? [["povText", card.povText] as [string, string]] : []),
   ...card.fiction.flatMap((f): [string, string][] => (f.text ? [[`fiction.${f.id}.text`, f.text]] : [])),
   ...loreTexts(card),
   ...openings(card).flatMap((g): [string, string][] => [
@@ -407,6 +408,7 @@ const rules: Rule[] = [
         ]),
       ),
       ["persona", card.persona],
+      ["povText", card.povText],
       ...card.fiction.map((f): [string, string] => [`fiction.${f.id}.text`, f.text ?? ""]),
       ...openings(card).flatMap((g): [string, string | undefined][] => [
         [`${g.path}.text`, g.text],

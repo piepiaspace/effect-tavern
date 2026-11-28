@@ -6,6 +6,7 @@
 // Both tabs share one `desk` (debounced autosave with `rev` optimistic locking and `CheckpointControl`), so switching
 // tabs or leaving via Back / Play / Preview always flushes cleanly without overwriting unseen changes.
 import type { Card, CardPov } from "@effect-tavern/runtime/src/card.ts"
+import { SWITCH_SENTENCES } from "@effect-tavern/runtime/src/layer.ts"
 import type { JSX } from "@solidjs/web"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
@@ -18,8 +19,8 @@ import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Plus, Stack, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
-import { leaveArea } from "./layer-tabs.tsx"
-import { added, cardOf, manuscriptOf, same, type Manuscript } from "./manuscript.ts"
+import { leaveArea, leaveInput } from "./layer-tabs.tsx"
+import { added, cardHoles, cardOf, manuscriptOf, same, withCardName, type Manuscript } from "./manuscript.ts"
 import { close, editCard, guardClose, newCard, showCard } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { PromptsTab } from "./prompts-tab.tsx"
@@ -271,7 +272,16 @@ const leaveSingleLine = (e: KeyboardEvent & { currentTarget: HTMLTextAreaElement
   e.currentTarget.blur()
 }
 
-const EMPTY: Manuscript = { title: "", summary: "", pov: undefined, persona: "", openings: [], prompts: [] }
+const EMPTY: Manuscript = {
+  title: "",
+  summary: "",
+  pov: undefined,
+  povText: "",
+  persona: "",
+  names: {},
+  openings: [],
+  prompts: [],
+}
 
 export const ManuscriptPage = () => {
   const at = read(focus)
@@ -279,6 +289,7 @@ export const ManuscriptPage = () => {
   const activeId = createMemo(() => strip().active)
   const [tab, setTab] = createSignal<WorkshopTab>("card")
   const [promptReload, setPromptReload] = createSignal(0)
+  const [povDraft, setPovDraft] = createSignal<string | null>(null)
   // the card on the desk, once read: `desk` is none when the shelf has no such card to read
   const [opened, setOpened] = createSignal<{ id: string; desk: Desk | null } | null>(null)
   const [manuscript, setManuscript] = createSignal<Manuscript>(EMPTY)
@@ -299,6 +310,7 @@ export const ManuscriptPage = () => {
       },
     )
     setManuscript(owner.desk.manuscript())
+    setPovDraft(null)
     setPromptReload((n) => n + 1)
     setStanding({ is: "clean" })
     setBusy(false)
@@ -416,6 +428,12 @@ export const ManuscriptPage = () => {
       install(owner, whole)
     },
   })
+  const defaultPovText = () => {
+    const p = manuscript().pov
+    return p ? (SWITCH_SENTENCES[`switch.pov.${p}`] ?? "") : ""
+  }
+  const povPromptValue = () => povDraft() ?? (manuscript().povText || defaultPovText())
+  const otherNames = () => cardHoles(manuscript()).filter((k) => manuscript().pov === "none" || k !== "user")
   const notice = () => {
     const s = standing()
     return unsaved(s) ? s : null
@@ -584,17 +602,49 @@ export const ManuscriptPage = () => {
                 onValueChange={(v) => {
                   if (!v) return
                   blurField()
-                  write((m) => ({ ...m, pov: v === "follow" ? undefined : v }))
+                  setPovDraft(null)
+                  write((m) => ({ ...m, pov: v === "follow" ? undefined : v, povText: "" }))
                 }}
               >
                 <For each={POV_OPTIONS} keyed={(p) => p ?? "follow"}>
                   {(p) => <SegmentedControlItem value={p() ?? "follow"}>{povLabel(p())}</SegmentedControlItem>}
                 </For>
               </SegmentedControl>
+              <Show when={manuscript().pov !== undefined}>
+                <div class="field-well workshop-pov-well">
+                  <textarea
+                    ref={autosize(povPromptValue)}
+                    rows={2}
+                    aria-label={t("workshop.povPrompt")}
+                    placeholder={defaultPovText()}
+                    value={povPromptValue()}
+                    onInput={(e) => {
+                      const v = e.currentTarget.value
+                      setPovDraft(v)
+                      write((m) => ({ ...m, povText: v.trim() === defaultPovText().trim() ? "" : v }))
+                    }}
+                    onBlur={() => setPovDraft(null)}
+                    onKeyDown={leaveArea}
+                  />
+                </div>
+              </Show>
             </Part>
 
             <Show when={manuscript().pov !== "none"}>
               <Part id="workshop-persona" title={t("workshop.defaultPersona")}>
+                <div class="workshop-persona-name">
+                  <label class="name-chip">
+                    <span class="hole-key mono">{"{{user}}"}</span>
+                    <input
+                      enterkeyhint="done"
+                      value={manuscript().names.user ?? ""}
+                      placeholder={t("packs.defaultValue")}
+                      aria-label="user"
+                      onInput={(e) => write((m) => withCardName(m, "user", e.currentTarget.value))}
+                      onKeyDown={leaveInput}
+                    />
+                  </label>
+                </div>
                 <div class="field-well workshop-persona-well">
                   <textarea
                     ref={autosize(() => manuscript().persona)}
@@ -605,6 +655,28 @@ export const ManuscriptPage = () => {
                     onInput={(e) => write((m) => ({ ...m, persona: e.currentTarget.value }))}
                     onKeyDown={leaveArea}
                   />
+                </div>
+              </Part>
+            </Show>
+
+            <Show when={otherNames().length > 0}>
+              <Part id="workshop-names" title={t("packs.names")}>
+                <div class="name-chips workshop-name-chips">
+                  <For each={otherNames()} keyed={(k) => k}>
+                    {(k) => (
+                      <label class="name-chip">
+                        <span class="hole-key mono">{`{{${k()}}}`}</span>
+                        <input
+                          enterkeyhint="done"
+                          value={manuscript().names[k()] ?? ""}
+                          placeholder={t("packs.defaultValue")}
+                          aria-label={k()}
+                          onInput={(e) => write((m) => withCardName(m, k(), e.currentTarget.value))}
+                          onKeyDown={leaveInput}
+                        />
+                      </label>
+                    )}
+                  </For>
                 </div>
               </Part>
             </Show>

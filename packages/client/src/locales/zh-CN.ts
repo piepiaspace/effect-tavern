@@ -566,6 +566,7 @@ const zh = {
     personaPlaceholder: "描述玩家在这张卡里的默认身份、处境或性格……",
     play: "去游玩",
     povFollowPlayer: "跟随玩家",
+    povPrompt: "视角提示词",
     refused: "没有保存：这张卡过不了检查",
     reread: "重新读取",
     retry: "重试",

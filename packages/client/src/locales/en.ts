@@ -570,6 +570,7 @@ const en: Dict = {
     personaPlaceholder: "Describe the player's default identity, standing, or character in this card…",
     play: "Play",
     povFollowPlayer: "Follow player",
+    povPrompt: "Perspective prompt",
     refused: "Not saved: this card does not pass the check",
     reread: "Read it again",
     retry: "Retry",

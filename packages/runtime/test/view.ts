@@ -59,10 +59,10 @@ const head = on.map((f) =>
     .map((l) => l.slice(4))
     .join("\n"),
 )
-assert.equal(head.length, 10)
+assert.equal(head.length, 9)
 assert.match(sent("narrate")[0], /语言.*心声记号/s)
-assert.match(sent("narrate")[1], /<writing_switches>.*没有固定的玩家角色/s)
-assert.match(sent("narrate")[2], /<fiction>.*全知第三人称.*白描/s)
+assert.match(sent("narrate")[1], /<writing_switches>.*全知第三人称/s)
+assert.match(sent("narrate")[2], /<fiction>.*白描/s)
 // lookup and record: preview has no path ledger; the final message is the session's note/prose (empty in preview).
 assert.deepEqual(sent("lookup").map(unledgered).slice(0, -1), at("lookup").doc.map(text).slice(0, -1))
 // the catalog view, the same block in the preview and the turn (#168)

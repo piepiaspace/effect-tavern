@@ -6,11 +6,8 @@ summary: |-
 version: "1.0"
 source: hand
 pov: none
+povText: 全知第三人称叙述，镜头可以在任何人物之间切换。
 fiction:
-  - id: pov
-    label: 全知群像视角
-    text: |-
-      全知第三人称叙述，镜头可以在任何人物之间切换。
   - id: style
     label: 冷峻白描
     text: |-
