@@ -16,7 +16,6 @@ import { imeController } from "./ime.ts"
 import { caretOf } from "./inserts.ts"
 import { fillKnown } from "./pack.ts"
 import {
-  acting,
   composition,
   updateComposition,
   cancelRevise,
@@ -63,8 +62,7 @@ export const Composer = () => {
   // An empty line on a card with openings: the story starts from one of them (the card page), not from a typed root.
   const waiting = () => line().length === 0 && (view()?.greetings.length ?? 0) > 0
   // The placeholder is one line of invitation; the keys live on the buttons' tooltips, not in the writing space.
-  const prompt = () =>
-    waiting() ? t("composer.pickOpening") : acting() ? t("composer.yourLine") : t("composer.toNarrator")
+  const prompt = () => (waiting() ? t("composer.pickOpening") : t("composer.yourLine"))
   let box: HTMLTextAreaElement | undefined
   let noteBox: HTMLTextAreaElement | undefined
   // the snippets menu: opened by a press it keeps the hand in the box; opened from the keyboard (`/`, or Enter on its
@@ -84,7 +82,7 @@ export const Composer = () => {
     if (!open && !picked && document.activeElement?.closest("#snippets")) box?.focus()
   }
   /** What a send carries: the main box, and the note box when it is there. */
-  const filled = () => selected().length > 0 || !!(text().trim() || (acting() && noteText().trim()))
+  const filled = () => selected().length > 0 || !!(text().trim() || noteText().trim())
   // The caret lands after what went in, and the hand with it: a note snippet puts the hand in the note's box, where
   // its words are (sent as they stand, or finished there), and the line's box, with the keys that serve it, waits for
   // a tap of its own.
@@ -104,7 +102,7 @@ export const Composer = () => {
   // behind it, the selection between them. A note snippet opens the note box and goes in there; an empty one only
   // opens it.
   const insert = (s: { text: string; after?: string; note?: boolean }) => {
-    const note = !!s.note && acting()
+    const note = !!s.note
     if (note) {
       updateComposition({ noteOpen: true })
       flush() // the note's strip is inert until it opens: the hand can only land in it once it has
@@ -202,41 +200,39 @@ export const Composer = () => {
             </div>
           )}
         </Show>
-        <Show when={acting()}>
-          <div class={{ attach: true, note: true, closed: !toNarratorOn() }} inert={!toNarratorOn()}>
-            <span class="tag">{t("composer.noteTag")}</span>
-            <textarea
-              ref={[(el) => (noteBox = el), autosize(noteText)]}
-              class="note"
-              value={noteText()}
-              enterkeyhint="enter"
-              aria-label={t("composer.noteTag")}
-              onInput={(e) => updateComposition({ note: e.currentTarget.value })}
-              onCompositionStart={noteIme.compositionStart}
-              onCompositionEnd={noteIme.compositionEnd}
-              onKeyDown={(e) => {
-                if (e.key === "Escape" && revise()) cancelRevise()
-                else if (e.key === "Escape" && !noteText()) {
-                  updateComposition({ noteOpen: false }) // the strip goes inert: the hand leaves it, and returns to the line only if words wait there (as ×)
-                  if (text()) box?.focus()
-                } else noteIme.keyDown(e)
-              }}
-            />
-            <button
-              type="button"
-              class="icon"
-              aria-label={t("composer.closeNote")}
-              onPointerDown={keep}
-              onClick={() => (
-                updateComposition({ noteOpen: false }),
-                updateComposition({ note: "" }),
-                text() && box?.focus()
-              )}
-            >
-              <Close />
-            </button>
-          </div>
-        </Show>
+        <div class={{ attach: true, note: true, closed: !toNarratorOn() }} inert={!toNarratorOn()}>
+          <span class="tag">{t("composer.noteTag")}</span>
+          <textarea
+            ref={[(el) => (noteBox = el), autosize(noteText)]}
+            class="note"
+            value={noteText()}
+            enterkeyhint="enter"
+            aria-label={t("composer.noteTag")}
+            onInput={(e) => updateComposition({ note: e.currentTarget.value })}
+            onCompositionStart={noteIme.compositionStart}
+            onCompositionEnd={noteIme.compositionEnd}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && revise()) cancelRevise()
+              else if (e.key === "Escape" && !noteText()) {
+                updateComposition({ noteOpen: false }) // the strip goes inert: the hand leaves it, and returns to the line only if words wait there (as ×)
+                if (text()) box?.focus()
+              } else noteIme.keyDown(e)
+            }}
+          />
+          <button
+            type="button"
+            class="icon"
+            aria-label={t("composer.closeNote")}
+            onPointerDown={keep}
+            onClick={() => (
+              updateComposition({ noteOpen: false }),
+              updateComposition({ note: "" }),
+              text() && box?.focus()
+            )}
+          >
+            <Close />
+          </button>
+        </div>
         {/* the format keys: a row of glyph chips right over the text, there while the hand is in the box or words are
             (reader.css); at rest the box is one line */}
         <Show when={keys().length > 0}>

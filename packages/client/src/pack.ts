@@ -257,7 +257,7 @@ export interface PromptItem {
   from?: PromptOrigin
 }
 
-export const isGeneratedSlug = (id: string) => /^(ref|entry|sec|req|prompt|chapter)-[0-9a-z-]+$/i.test(id)
+export const isGeneratedSlug = (id: string) => /^(ref|entry|sec|req|prompt|chapter|fiction)-[0-9a-z-]+$/i.test(id)
 
 export const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
   JSON.stringify([

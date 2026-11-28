@@ -163,6 +163,47 @@ for (const name of cardNames) {
   assert.deepEqual(errors(renamed), [])
 }
 
+// Unset explicit `title` on `card.lore` stays empty so editing body/switch never solidifies an English `id` into `title`.
+{
+  const untitledLore: Card = {
+    ...blank,
+    lore: [{ id: "kokuhaku", text: "告白的秘密。" }],
+  }
+  const m = manuscriptOf(untitledLore)
+  assert.equal(m.prompts[0].title, "")
+  const toggled = cardOf(untitledLore, {
+    ...m,
+    prompts: [{ ...m.prompts[0], enabled: false }],
+  })
+  assert.equal(toggled.lore[0].title, undefined)
+  assert.equal(toggled.lore[0].id, "kokuhaku")
+  assert.equal(toggled.lore[0].enabled, false)
+}
+
+// Promoted fiction colliding with an edited existing lore entry yields to the existing lore ID (`<id>-2`).
+{
+  const collision: Card = {
+    ...blank,
+    fiction: [{ id: "dup", text: "叙事条目" }],
+    lore: [{ id: "dup", text: "原有词条" }],
+  }
+  const m = manuscriptOf(collision)
+  const resolved = cardOf(collision, {
+    ...m,
+    prompts: [
+      { ...m.prompts[0], mode: "auto" },
+      { ...m.prompts[1], body: "原有词条已改" },
+    ],
+  })
+  assert.deepEqual(
+    resolved.lore.map((e) => [e.id, e.text]),
+    [
+      ["dup-2", "叙事条目"],
+      ["dup", "原有词条已改"],
+    ],
+  )
+}
+
 // Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`), gated lore (`unlock` / `offer`), and note/do openings roundtrip losslessly.
 {
   const made: Card = {

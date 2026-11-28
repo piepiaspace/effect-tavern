@@ -1,8 +1,10 @@
 import { staticLore } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/context.ts"
+import { hook } from "@effect-tavern/runtime/src/lore.ts"
 import { canonicalJson } from "@effect-tavern/runtime/src/storage.ts"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
+import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
 import {
   createEffect,
   createMemo,
@@ -20,7 +22,9 @@ import { ask, blurField, dialogHandle, newId, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Close, Clue, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
+import { isConstrainedFiction as isConstrainedFragment } from "./manuscript.ts"
 import {
+  isGeneratedSlug,
   layerOf,
   MAX_ENTRY_SECTIONS,
   promptsOf,
@@ -61,21 +65,14 @@ const residencyLabel = (r: PromptResidency) =>
   r === "window" ? t("invoke.window") : r === "turn" ? t("invoke.turn") : t("invoke.permanent")
 
 const isConditionalFiction = (item: PromptItem) => item.from?.kind === "fiction" && item.from.raw.when !== undefined
-const isConstrainedFiction = (item: PromptItem) =>
-  item.from?.kind === "fiction" &&
-  (item.from.raw.when !== undefined || (item.from.raw.role !== undefined && item.from.raw.role !== "system"))
+const isConstrainedFiction = (item: PromptItem) => item.from?.kind === "fiction" && isConstrainedFragment(item.from.raw)
 const isMultiLayer = (item: PromptItem) => (item.layers?.length ?? 0) > 1
 const isGatedLore = (item: PromptItem) => item.from?.kind === "lore" && !staticLore(item.from.raw)
 const itemModeLabel = (item: PromptItem) =>
   isConditionalFiction(item) ? t("prompts.modeConditional") : modeLabel(item.mode)
 
 const charCountOf = (item: PromptItem) => {
-  if (isMultiLayer(item)) {
-    let total = 0
-    for (const l of item.layers!) total += l.trim().length
-    return total
-  }
-  let total = item.body.trim().length
+  let total = isMultiLayer(item) ? item.layers!.reduce((sum, l) => sum + l.trim().length, 0) : item.body.trim().length
   for (const s of item.sections) total += s.body.trim().length
   return total
 }
@@ -88,11 +85,20 @@ const firstLineOf = (text: string) =>
 
 const isEmptyPrompt = (item: PromptItem) =>
   isMultiLayer(item)
-    ? !item.layers!.some((l) => l.trim())
+    ? !item.layers!.some((l) => l.trim()) && !item.sections.some((s) => s.body.trim())
     : !item.body.trim() && !item.sections.some((s) => s.body.trim())
 
-const displayTitleOf = (item: PromptItem) =>
-  item.title.trim() || (item.from?.kind === "fiction" ? item.from.raw.id : t("prompts.untitled"))
+const displayTitleOf = (item: PromptItem) => {
+  const explicit = item.title.trim()
+  if (explicit) return explicit
+  if (item.from?.kind === "fiction") {
+    return !isGeneratedSlug(item.from.raw.id) ? item.from.raw.id : t("prompts.untitled")
+  }
+  if (item.from?.kind === "lore") {
+    return hook(item.body.trim()).trim() || t("prompts.untitled")
+  }
+  return t("prompts.untitled")
+}
 
 const promptContent = (p: Pack) => canonicalJson(p.entries ?? [])
 
@@ -520,7 +526,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                               <span
                                 class={{
                                   "prompt-row-title": true,
-                                  untitled: !item().title.trim() && item().from?.kind !== "fiction",
+                                  untitled: displayTitle() === t("prompts.untitled"),
                                 }}
                               >
                                 {displayTitle()}
@@ -535,7 +541,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           </span>
 
                           <span class="prompt-row-cols">
-                            <span class="prompt-col-slot">{secondaryCol()}</span>
+                            <span class="prompt-col-meta">{secondaryCol()}</span>
                             <span class="prompt-col-chars mono">
                               {chars() > 0 ? t("common.chars", { n: chars() }) : ""}
                             </span>
@@ -661,7 +667,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                                   draft.playerAccess = true
                                 } else if (m === "auto") {
                                   if (prev === "manual") draft.residency = "window"
-                                  if (prev === "always")
+                                  if (prev !== "auto")
                                     draft.playerAccess = policy(source(), { activation: "on_demand" }).access.player
                                 } else {
                                   if (draft.residency === "turn") draft.residency = "window"
@@ -854,20 +860,39 @@ export const PromptsTab = (props: PromptsTabProps) => {
                       </Show>
 
                       <Show when={multiLayer()}>
-                        <div class="prompt-sec-rail" role="group" aria-label={t("prompts.layersRail")}>
+                        <SegmentedControl
+                          class="prompt-sec-rail"
+                          aria-label={t("prompts.layersRail")}
+                          value={activeSecId() ? `sec:${activeSecId()}` : `layer:${activeLayerIdx()}`}
+                          onValueChange={(v) => {
+                            if (!v) return
+                            blurField()
+                            if (v.startsWith("sec:")) {
+                              setActiveSecId(v.slice(4))
+                            } else if (v.startsWith("layer:")) {
+                              setActiveSecId(null)
+                              setActiveLayerIdx(Number(v.slice(6)))
+                            }
+                          }}
+                        >
                           <For each={item().layers} keyed={false}>
                             {(_, idx) => (
-                              <button
-                                type="button"
-                                class="prompt-sec-tab"
-                                aria-pressed={activeLayerIdx() === idx ? "true" : "false"}
-                                onClick={() => (blurField(), setActiveLayerIdx(idx))}
-                              >
+                              <SegmentedControlItem class="prompt-sec-tab" value={`layer:${idx}`}>
                                 {t("prompts.layerN", { n: idx + 1 })}
-                              </button>
+                              </SegmentedControlItem>
                             )}
                           </For>
-                        </div>
+                          <For each={item().sections} keyed={(s) => s.id}>
+                            {(sec) => (
+                              <SegmentedControlItem
+                                class={{ "prompt-sec-tab": true, untitled: !sec().title.trim() }}
+                                value={`sec:${sec().id}`}
+                              >
+                                {sec().title.trim() || t("packs.untitledSection")}
+                              </SegmentedControlItem>
+                            )}
+                          </For>
+                        </SegmentedControl>
                       </Show>
 
                       <Show when={canHaveSections()}>

@@ -34,7 +34,8 @@
   white-space: nowrap;
   transition:
     background var(--dur-2) var(--ease),
-    color var(--dur-2) var(--ease);
+    color var(--dur-2) var(--ease),
+    scale var(--dur-1) var(--ease);
 }
 @media (hover: hover) and (pointer: fine) {
   .workshop-pov-pills button:hover:not(:disabled) {
@@ -47,7 +48,7 @@
   color: var(--ink);
   scale: 0.97;
 }
-.workshop-pov-pills button[aria-pressed="true"] {
+.workshop-pov-pills button:is([aria-checked="true"], [data-checked]) {
   background: var(--primary);
   color: var(--primary-ink);
 }
@@ -201,9 +202,8 @@
   line-clamp: 2;
   overflow: hidden;
 }
-/* one card open: its name and line bare at the top, then three parts, each a head with its + key over one grouped
-   list of its blocks. A row is what the block says cut short (an entry: its name, then its first line), the whole of
-   it opening in the editor; its remove shows on the row (always on touch). */
+/* one card open (Tab 1: 卡面与开场): title and summary at the top, then default POV, default player persona, and
+   openings; Tab 2 reuses PromptsTab. */
 .workshop-manuscript {
   display: flex;
   flex-direction: column;

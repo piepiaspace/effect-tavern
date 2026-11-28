@@ -135,7 +135,6 @@ const zh = {
     showTurn: "显示这一轮",
     snippets: "快捷片段",
     stop: "停止",
-    toNarrator: "场外指导…",
     yourLine: "你的台词…",
     noMatches: "无匹配",
     removeInvocation: "移除 {title}",

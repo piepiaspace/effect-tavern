@@ -137,7 +137,6 @@ export const composition = Atom.make<DraftModel>(emptyDraft())
 export const updateComposition = (patch: Partial<DraftModel>): void =>
   registry.update(composition, (d) => ({ ...d, ...patch }))
 /** Daily input always lives in `input.text`; `note` is an optional per-turn direction on any card. */
-export const acting = (): boolean => true
 export const boxesOf = (i: {
   text: string
   note?: string
@@ -565,7 +564,7 @@ export const revise = (n: Node, field: "text" | "note"): void => {
     previous,
   })
   const b = boxesOf(n.input)
-  registry.set(composition, { ...b, noteOpen: acting() && (!!b.note || field === "note"), invocations: n.invocations })
+  registry.set(composition, { ...b, noteOpen: !!b.note || field === "note", invocations: n.invocations })
 }
 /** Revising given up: the line put back, the displaced draft restored. */
 export const cancelRevise = (): void => {

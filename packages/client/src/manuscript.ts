@@ -20,10 +20,13 @@ import {
   cleanReferenceEntry,
   entryModeOf,
   isGeneratedSlug,
+  MAX_ENTRY_SECTIONS,
   promptBaseline,
   stripUiPrefix,
   uniqueUiId,
+  type PackSection,
   type PromptItem,
+  type PromptMode,
 } from "./pack.ts"
 
 export interface Opening {
@@ -48,6 +51,37 @@ const said = (s: string) => s.trim() !== ""
 /** Whether a fiction fragment carries structural rules (`when` or non-system dialogue `role`) that lock its mode. */
 export const isConstrainedFiction = (f: Fragment): boolean =>
   f.when !== undefined || (f.role !== undefined && f.role !== "system")
+
+const claimId = (base: string, used: Set<string>): string => {
+  let id = base
+  let n = 2
+  while (used.has(id)) id = `${base}-${n++}`
+  used.add(id)
+  return id
+}
+
+const policyFields = (mode: PromptMode, playerAccess: boolean) => ({
+  access:
+    mode === "manual"
+      ? { model: false, player: true }
+      : mode === "always"
+        ? { model: true, player: false }
+        : { model: true, player: playerAccess },
+  activation: mode === "always" ? ("always" as const) : ("on_demand" as const),
+})
+
+const cleanSections = (raw: PromptItem["sections"]): PackSection[] => {
+  const seen = new Set<string>()
+  const out: PackSection[] = []
+  for (const s of raw.slice(0, MAX_ENTRY_SECTIONS)) {
+    if (!s.body.trim()) continue
+    const base = cleanEntrySlug(s.id) || cleanEntrySlug(s.title) || `sec-${out.length + 1}`
+    const id = claimId(base, seen)
+    const title = s.title.trim()
+    out.push({ id, ...(title && { title }), text: s.body })
+  }
+  return out
+}
 
 /** Project `card.fiction` and `card.lore` into one `PromptItem[]` list for `PromptsTab(source="card")`. */
 export const cardPromptsOf = (card: Card): PromptItem[] => {
@@ -79,7 +113,8 @@ export const cardPromptsOf = (card: Card): PromptItem[] => {
     const multi = rawLayers.length > 1
     const mode = entryModeOf(e, "card")
     const fields: Omit<PromptItem, "id" | "from"> = {
-      title: e.title ?? (!isGeneratedSlug(e.id) ? e.id : ""),
+      // Keep unset explicit `title` empty so editing body/switch never solidifies an English `id` into `LoreEntry.title`.
+      title: e.title ?? "",
       body: rawLayers[0] ?? "",
       ...(multi && { layers: [...rawLayers] }),
       enabled: e.enabled !== false,
@@ -144,13 +179,10 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
   const usedFictionIds = new Set<string>()
   const usedLoreIds = new Set<string>()
 
-  // Reserve untouched IDs first so new/migrated items never collide with them.
+  // Reserve every existing fiction/lore ID upfront so new or promoted items never steal an existing entry's ID.
   for (const item of m.prompts) {
-    if (item.from?.kind === "fiction" && promptBaseline(item) === item.from.baseline) {
-      usedFictionIds.add(item.from.raw.id)
-    } else if (item.from?.kind === "lore" && promptBaseline(item) === item.from.baseline) {
-      usedLoreIds.add(item.from.raw.id)
-    }
+    if (item.from?.kind === "fiction") usedFictionIds.add(item.from.raw.id)
+    else if (item.from?.kind === "lore") usedLoreIds.add(item.from.raw.id)
   }
 
   for (const item of m.prompts) {
@@ -170,7 +202,6 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
         if (!isConstrainedFiction(raw)) {
           frag = put(frag, "at", item.position === "tail" ? "tail" : undefined)
         }
-        usedFictionIds.add(frag.id)
         nextFiction.push(frag)
         continue
       }
@@ -183,10 +214,7 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
       if (!said(item.body)) continue
       const baseId =
         cleanEntrySlug(item.title) || cleanEntrySlug(stripUiPrefix(item.id)) || `fiction-${nextFiction.length + 1}`
-      let fid = baseId
-      let n = 2
-      while (usedFictionIds.has(fid)) fid = `${baseId}-${n++}`
-      usedFictionIds.add(fid)
+      const fid = claimId(baseId, usedFictionIds)
       const label = item.title.trim()
       const frag: Fragment = {
         id: fid,
@@ -211,29 +239,18 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
     if (isMulti && rawFrom) {
       const layers = item.layers!
       if (!layers.some((l) => l.trim())) continue
-      const access =
-        item.mode === "manual"
-          ? { model: false, player: true }
-          : item.mode === "always"
-            ? { model: true, player: false }
-            : { model: true, player: item.playerAccess }
-      const activation = item.mode === "always" ? ("always" as const) : ("on_demand" as const)
       const title = item.title.trim()
       const summary = item.hint.trim()
-      let uid = rawFrom.id
-      let n = 2
-      while (usedLoreIds.has(uid)) uid = `${rawFrom.id}-${n++}`
-      usedLoreIds.add(uid)
+      const sections = cleanSections(item.sections)
       const entry: LoreEntry = {
-        id: uid,
+        id: rawFrom.id,
         ...(title && { title }),
         ...(summary && { summary }),
         layers: [...layers],
         ...(rawFrom.unlock !== undefined && { unlock: rawFrom.unlock }),
         ...(rawFrom.offer !== undefined && { offer: rawFrom.offer }),
-        ...(rawFrom.sections?.length && { sections: rawFrom.sections }),
-        access,
-        activation,
+        ...(sections.length > 0 && { sections }),
+        ...policyFields(item.mode, item.playerAccess),
         residency: item.residency,
         ...(item.enabled === false && { enabled: false }),
       }
@@ -263,23 +280,13 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
           text: s.body,
         })),
       }),
-      access:
-        item.mode === "manual"
-          ? { model: false, player: true }
-          : item.mode === "always"
-            ? { model: true, player: false }
-            : { model: true, player: item.playerAccess },
-      activation: item.mode === "always" ? ("always" as const) : ("on_demand" as const),
+      ...policyFields(item.mode, item.playerAccess),
       residency: item.residency,
     }
     const cleaned = cleanReferenceEntry(candidate, `entry-${nextLore.length + 1}`, "card")
     if (!cleaned) continue
 
-    let uid = cleaned.id
-    let n = 2
-    while (usedLoreIds.has(uid)) uid = `${cleaned.id}-${n++}`
-    usedLoreIds.add(uid)
-
+    const uid = rawFrom ? rawFrom.id : claimId(cleaned.id, usedLoreIds)
     const entry: LoreEntry = {
       ...cleaned,
       id: uid,

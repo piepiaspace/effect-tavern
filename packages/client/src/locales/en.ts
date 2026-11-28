@@ -136,7 +136,6 @@ const en: Dict = {
     showTurn: "Show the turn",
     snippets: "Snippets",
     stop: "Stop",
-    toNarrator: "Note…",
     yourLine: "Your line…",
     noMatches: "No matches",
     removeInvocation: "Remove {title}",

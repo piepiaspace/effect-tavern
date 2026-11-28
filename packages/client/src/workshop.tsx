@@ -7,6 +7,8 @@
 // tabs or leaving via Back / Play / Preview always flushes cleanly without overwriting unseen changes.
 import type { Card, CardPov } from "@effect-tavern/runtime/src/card.ts"
 import type { JSX } from "@solidjs/web"
+import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
@@ -137,10 +139,8 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, busy: (on: boo
 type Desk = ReturnType<typeof desk>
 type WorkshopTab = "card" | "prompts"
 
-const WORKSHOP_TABS: readonly [WorkshopTab, Key][] = [
-  ["card", "workshop.tabCard"],
-  ["prompts", "prompts.tab"],
-]
+const WORKSHOP_TABS: readonly WorkshopTab[] = ["card", "prompts"]
+const tabLabel = (k: WorkshopTab) => (k === "card" ? t("workshop.tabCard") : t("prompts.tab"))
 
 const POV_OPTIONS: readonly (CardPov | undefined)[] = [undefined, "first", "second", "third", "none"]
 
@@ -421,27 +421,27 @@ export const ManuscriptPage = () => {
     return unsaved(s) ? s : null
   }
   return (
-    <div class="status-page workshop-page">
+    <Tabs
+      class="status-page workshop-page"
+      value={tab()}
+      onValueChange={(next) => {
+        if (next === "card" || next === "prompts") {
+          blurField()
+          setTab(next)
+        }
+      }}
+    >
       <header>
         <button type="button" class="icon" aria-label={t("common.back")} onClick={() => void leave(close)}>
           <Back />
         </button>
         <h1>{t("side.workshop")}</h1>
         <Show when={here()?.desk}>
-          <nav class="wtabs workshop-tabs" role="tablist" aria-label={t("workshop.tabs")}>
-            <For each={WORKSHOP_TABS} keyed={(row) => row[0]}>
-              {(row) => (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab() === row()[0] ? "true" : "false"}
-                  onClick={() => (blurField(), setTab(row()[0]))}
-                >
-                  {t(row()[1])}
-                </button>
-              )}
+          <TabsList class="wtabs workshop-tabs" aria-label={t("workshop.tabs")}>
+            <For each={WORKSHOP_TABS} keyed={(k) => k}>
+              {(k) => <TabsTab value={k()}>{tabLabel(k())}</TabsTab>}
             </For>
-          </nav>
+          </TabsList>
         </Show>
         <span class="workshop-end">
           <span class="workshop-standing" role="status" aria-busy={busy() ? "true" : "false"}>
@@ -551,97 +551,96 @@ export const ManuscriptPage = () => {
         </div>
       </Show>
       <Show when={here()?.desk}>
-        <Show when={tab() === "card"}>
-          <div class="workshop-body" role="tabpanel" aria-label={t("workshop.tabCard")}>
-            <div class="workshop-manuscript">
-              <textarea
-                ref={autosize(() => manuscript().title)}
-                class="workshop-title"
-                rows={1}
-                enterkeyhint="done"
-                aria-label={t("workshop.name")}
-                placeholder={t("workshop.name")}
-                value={manuscript().title}
-                onInput={(e) => write((m) => ({ ...m, title: e.currentTarget.value.replace(/[\r\n]+/g, " ") }))}
-                onKeyDown={leaveSingleLine}
-              />
-              <textarea
-                ref={autosize(() => manuscript().summary)}
-                class="workshop-summary"
-                rows={1}
-                enterkeyhint="done"
-                aria-label={t("workshop.summary")}
-                placeholder={t("workshop.summary")}
-                value={manuscript().summary}
-                onInput={(e) => write((m) => ({ ...m, summary: e.currentTarget.value.replace(/[\r\n]+/g, " ") }))}
-                onKeyDown={leaveSingleLine}
-              />
+        <TabsPanel value="card" class="workshop-body">
+          <div class="workshop-manuscript">
+            <textarea
+              ref={autosize(() => manuscript().title)}
+              class="workshop-title"
+              rows={1}
+              enterkeyhint="done"
+              aria-label={t("workshop.name")}
+              placeholder={t("workshop.name")}
+              value={manuscript().title}
+              onInput={(e) => write((m) => ({ ...m, title: e.currentTarget.value.replace(/[\r\n]+/g, " ") }))}
+              onKeyDown={leaveSingleLine}
+            />
+            <textarea
+              ref={autosize(() => manuscript().summary)}
+              class="workshop-summary"
+              rows={1}
+              enterkeyhint="done"
+              aria-label={t("workshop.summary")}
+              placeholder={t("workshop.summary")}
+              value={manuscript().summary}
+              onInput={(e) => write((m) => ({ ...m, summary: e.currentTarget.value.replace(/[\r\n]+/g, " ") }))}
+              onKeyDown={leaveSingleLine}
+            />
 
-              <Part id="workshop-pov" title={t("workshop.defaultPov")}>
-                <div class="workshop-pov-pills" role="group" aria-label={t("workshop.defaultPov")}>
-                  <For each={POV_OPTIONS} keyed={(p) => p ?? "follow"}>
-                    {(p) => (
-                      <button
-                        type="button"
-                        aria-pressed={manuscript().pov === p() ? "true" : "false"}
-                        onClick={() => (blurField(), write((m) => ({ ...m, pov: p() })))}
-                      >
-                        {povLabel(p())}
-                      </button>
-                    )}
-                  </For>
+            <Part id="workshop-pov" title={t("workshop.defaultPov")}>
+              <SegmentedControl
+                class="workshop-pov-pills"
+                aria-label={t("workshop.defaultPov")}
+                value={manuscript().pov ?? "follow"}
+                onValueChange={(v) => {
+                  if (!v) return
+                  blurField()
+                  write((m) => ({ ...m, pov: v === "follow" ? undefined : v }))
+                }}
+              >
+                <For each={POV_OPTIONS} keyed={(p) => p ?? "follow"}>
+                  {(p) => <SegmentedControlItem value={p() ?? "follow"}>{povLabel(p())}</SegmentedControlItem>}
+                </For>
+              </SegmentedControl>
+            </Part>
+
+            <Show when={manuscript().pov !== "none"}>
+              <Part id="workshop-persona" title={t("workshop.defaultPersona")}>
+                <div class="field-well workshop-persona-well">
+                  <textarea
+                    ref={autosize(() => manuscript().persona)}
+                    rows={3}
+                    aria-label={t("workshop.defaultPersona")}
+                    placeholder={t("workshop.personaPlaceholder")}
+                    value={manuscript().persona}
+                    onInput={(e) => write((m) => ({ ...m, persona: e.currentTarget.value }))}
+                    onKeyDown={leaveArea}
+                  />
                 </div>
               </Part>
+            </Show>
 
-              <Show when={manuscript().pov !== "none"}>
-                <Part id="workshop-persona" title={t("workshop.defaultPersona")}>
-                  <div class="field-well workshop-persona-well">
-                    <textarea
-                      ref={autosize(() => manuscript().persona)}
-                      rows={3}
-                      aria-label={t("workshop.defaultPersona")}
-                      placeholder={t("workshop.personaPlaceholder")}
-                      value={manuscript().persona}
-                      onInput={(e) => write((m) => ({ ...m, persona: e.currentTarget.value }))}
-                      onKeyDown={leaveArea}
+            <Part
+              id="workshop-openings"
+              title={t("workshop.openings")}
+              add={t("workshop.addOpening")}
+              onAdd={addOpening}
+            >
+              <ul>
+                <For each={manuscript().openings} keyed={(o) => o.key}>
+                  {(o) => (
+                    <Row
+                      text={o().text || o().from?.note || ""}
+                      empty={t("workshop.openingText")}
+                      onOpen={() => openOpening(o().key)}
+                      onRemove={() => dropOpening(o().key, o().text || o().from?.note || "")}
                     />
-                  </div>
-                </Part>
-              </Show>
-
-              <Part
-                id="workshop-openings"
-                title={t("workshop.openings")}
-                add={t("workshop.addOpening")}
-                onAdd={addOpening}
-              >
-                <ul>
-                  <For each={manuscript().openings} keyed={(o) => o.key}>
-                    {(o) => (
-                      <Row
-                        text={o().text || o().from?.note || ""}
-                        empty={t("workshop.openingText")}
-                        onOpen={() => openOpening(o().key)}
-                        onRemove={() => dropOpening(o().key, o().text || o().from?.note || "")}
-                      />
-                    )}
-                  </For>
-                </ul>
-              </Part>
-            </div>
+                  )}
+                </For>
+              </ul>
+            </Part>
           </div>
-        </Show>
+        </TabsPanel>
 
-        <Show when={tab() === "prompts"}>
-          <div class="workshop-prompts">
+        <TabsPanel value="prompts" class="workshop-prompts">
+          <Show when={tab() === "prompts"}>
             <PromptsTab
               source="card"
               prompts={manuscript().prompts}
               reload={promptReload()}
               onChange={(prompts) => write((m) => ({ ...m, prompts }))}
             />
-          </div>
-        </Show>
+          </Show>
+        </TabsPanel>
       </Show>
       <Modal title={t("workshop.openings")} full controller={editor} onClose={() => setEditingKey(null)}>
         <Show when={editingOpening()}>
@@ -658,6 +657,6 @@ export const ManuscriptPage = () => {
           )}
         </Show>
       </Modal>
-    </div>
+    </Tabs>
   )
 }
