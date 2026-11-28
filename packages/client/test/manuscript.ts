@@ -352,4 +352,35 @@ for (const name of cardNames) {
   assert.ok(same(cardOf(ferry, m), ferry))
   assert.deepEqual(errors(cardOf(ferry, m)), [])
 }
+
+// cardHoles(m, card) also scans read-only card fields (passages, guard, rules, products)
+{
+  const cardWithMacros: Card = {
+    ...blank,
+    passages: [{ when: { path: "step", op: "gte", value: 1 }, text: "来到{{town}}。", note: "{{guide}}带路。" }],
+    guard: ["不要替{{user}}做决定，也别漏掉{{oath}}。"],
+    rules: {
+      fields: [],
+      actions: [
+        {
+          id: "talk",
+          text: "向{{lord}}汇报",
+          roll: { judge: "评估{{lord}}对{{envoy}}的信任" },
+        },
+      ],
+      readouts: [
+        {
+          id: "mood",
+          text: "{{host}}的反应",
+          options: [{ id: "calm", text: "对{{guest}}保持冷静", do: [] }],
+        },
+      ],
+    },
+    products: [{ id: "note", role: "world", label: "记录", text: "记下{{item}}的去向" }],
+  }
+  const found = cardHoles(manuscriptOf(cardWithMacros), cardWithMacros)
+  for (const key of ["town", "guide", "user", "oath", "lord", "envoy", "host", "guest", "item"]) {
+    assert.ok(found.includes(key), `expected ${key} in ${found.join(",")}`)
+  }
+}
 console.log("manuscript ok")

@@ -153,8 +153,8 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   prompts: cardPromptsOf(card),
 })
 
-/** Every `{{key}}` placeholder referenced across the manuscript's texts, plus any keys already in `m.names`. */
-export const cardHoles = (m: Manuscript): string[] => {
+/** Every `{{key}}` placeholder referenced across the manuscript's texts (and any read-only card texts), plus any keys already in `m.names`. */
+export const cardHoles = (m: Manuscript, card?: Card): string[] => {
   const text = [
     m.povText,
     m.persona,
@@ -165,6 +165,14 @@ export const cardHoles = (m: Manuscript): string[] => {
       ...(p.layers ?? [p.body]),
       ...p.sections.flatMap((s) => [s.title, s.body]),
     ]),
+    ...(card?.passages ?? []).flatMap((g) => [g.text ?? "", g.note ?? ""]),
+    ...(card?.guard ?? []),
+    ...(card?.rules.actions ?? []).flatMap((a) => [
+      a.text,
+      a.roll && typeof a.roll === "object" && "judge" in a.roll ? a.roll.judge : "",
+    ]),
+    ...(card?.rules.readouts ?? []).flatMap((q) => [q.text, ...q.options.map((o) => o.text)]),
+    ...(card?.products ?? []).map((p) => p.text ?? ""),
   ].join("\n")
   const found = holes(text)
   for (const k of Object.keys(m.names)) if (!found.includes(k)) found.push(k)

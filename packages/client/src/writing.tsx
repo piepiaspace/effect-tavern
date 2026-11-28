@@ -366,7 +366,11 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string }) => 
 
   const activeSentence = (key: SwitchKey) => {
     const val = effSw()?.[key]
-    if (key === "pov" && val === "custom") return effSw()?.povText ?? ""
+    if (key === "pov") {
+      const custom = effSw()?.povText?.trim()
+      if (custom) return custom
+      if (val === "custom") return ""
+    }
     return val !== undefined ? sentence(key, val, sentences()) : ""
   }
 

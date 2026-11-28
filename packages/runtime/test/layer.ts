@@ -1206,6 +1206,13 @@ for (const povText of ["", "{{missing}}"]) {
   assert.equal(r2.switches.value.povText, undefined)
   assert.equal(r2.switches.effectivePovLine, SWITCH_SENTENCES["switch.pov.first"])
   assert.equal(r2.frame.find((f) => f.id === "pov")?.text, SWITCH_SENTENCES["switch.pov.first"])
+
+  // An orphan card.povText without card.pov must not graft onto a default pack's pov
+  const orphan: Card = { ...chat, pov: undefined, povText: "不应生效的孤儿视角。" }
+  const r3 = resolve(orphan, { defaultPack: row("def", { switches: { pov: "second" } }) })
+  assert.equal(r3.switches.value.pov, "second")
+  assert.equal(r3.switches.value.povText, undefined)
+  assert.equal(r3.switches.effectivePovLine, SWITCH_SENTENCES["switch.pov.second"])
 }
 
 console.log("layer ok")

@@ -171,9 +171,9 @@ function authorRows(card: Card, rows: Rows) {
     ...(local ? [{ from: "local", row: locked(local) }] : []),
   ]
   const cardRow: Partial<Layer> = {
-    ...((card.pov || card.povText?.trim()) && {
+    ...(card.pov !== undefined && {
       switches: {
-        ...(card.pov && { pov: card.pov }),
+        pov: card.pov,
         ...(card.povText?.trim() && { povText: card.povText.trim() }),
       },
     }),

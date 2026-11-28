@@ -291,7 +291,7 @@ export const ManuscriptPage = () => {
   const [promptReload, setPromptReload] = createSignal(0)
   const [povDraft, setPovDraft] = createSignal<string | null>(null)
   // the card on the desk, once read: `desk` is none when the shelf has no such card to read
-  const [opened, setOpened] = createSignal<{ id: string; desk: Desk | null } | null>(null)
+  const [opened, setOpened] = createSignal<{ id: string; desk: Desk | null; card: Card | null } | null>(null)
   const [manuscript, setManuscript] = createSignal<Manuscript>(EMPTY)
   const [standing, setStanding] = createSignal<Standing>({ is: "clean" })
   const [busy, setBusy] = createSignal(false) // a write waiting or under way: aria-busy on the standing
@@ -314,7 +314,7 @@ export const ManuscriptPage = () => {
     setPromptReload((n) => n + 1)
     setStanding({ is: "clean" })
     setBusy(false)
-    setOpened({ id: owner.id, desk: owner.desk })
+    setOpened({ id: owner.id, desk: owner.desk, card })
   }
   const [checkpointTick, setCheckpointTick] = createSignal(0)
   createEffect(
@@ -334,7 +334,7 @@ export const ManuscriptPage = () => {
       void wholeCard(id).then(
         (whole) => install(owner, whole),
         () => {
-          if (active === owner) setOpened({ id, desk: null })
+          if (active === owner) setOpened({ id, desk: null, card: null })
         },
       )
       return () => {
@@ -433,7 +433,8 @@ export const ManuscriptPage = () => {
     return p ? (SWITCH_SENTENCES[`switch.pov.${p}`] ?? "") : ""
   }
   const povPromptValue = () => povDraft() ?? (manuscript().povText || defaultPovText())
-  const otherNames = () => cardHoles(manuscript()).filter((k) => manuscript().pov === "none" || k !== "user")
+  const otherNames = () =>
+    cardHoles(manuscript(), here()?.card ?? undefined).filter((k) => manuscript().pov === "none" || k !== "user")
   const notice = () => {
     const s = standing()
     return unsaved(s) ? s : null
