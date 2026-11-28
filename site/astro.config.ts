@@ -7,7 +7,7 @@ import { tableScroll } from "@cloudflare/nimbus-docs/markdown";
 import { tableLayout } from "./src/lib/table-layout";
 
 const nimbusConfig = defineNimbusConfig({
-  site: "https://piepiaspace.github.io",
+  site: "https://tavern.piepia.space",
   title: "Effect Tavern",
   description:
     "Declarative cards, multi-stage turn harness, and deterministic state settlement on Effect v4.",
@@ -27,7 +27,6 @@ const nimbusConfig = defineNimbusConfig({
 });
 
 export default defineConfig({
-  base: "/effect-tavern",
   output: "static",
   vite: {
     plugins: [tailwindcss()],
