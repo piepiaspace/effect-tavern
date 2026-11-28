@@ -8,7 +8,7 @@ import { tableLayout } from "./src/lib/table-layout";
 
 const nimbusConfig = defineNimbusConfig({
   site: "https://tavern.piepia.space",
-  title: "Effect Tavern",
+  title: "Effect Tavern Docs",
   description:
     "Declarative cards, multi-stage turn harness, and deterministic state settlement on Effect v4.",
   locale: "en",
