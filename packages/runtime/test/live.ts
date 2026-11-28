@@ -73,7 +73,7 @@ const script = async (): Promise<Script> => {
         card,
         turns: turns.map((text: string, i: number) => ({
           parent: i === 0 ? (first ? 0 : null) : i - 1 + first,
-          input: card.input === "note" ? { text: "", note: text } : { text },
+          input: { text },
         })),
       }
     }

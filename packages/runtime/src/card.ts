@@ -1,4 +1,4 @@
-// §22: the card as DATA. `Card` is the whole thing: frame and fiction fragments, greetings, rules, lore, guard lines.
+// §22: the card as DATA. `Card` is the whole thing: persona, narrative POV, fiction fragments, greetings, rules, lore, guard lines.
 // Everything the loop needs is derived from it (a card with no actions has no decide stage; no lore, no lookup).
 // The RPG half, `Rules`: fields with bounds, actions whose only branch is the die, effects that are
 // mutations (set / add / event) and a termination condition. Every node is a GUI control, a structured-
@@ -8,7 +8,7 @@
 // inside the record call, after the prose, recorded on the node; see `Readout`).
 // Ceilings (developer modules, same `settle` signature): parameterised actions over tables, formulas beyond one path
 // reference, dynamic entities, time. Fields are flat paths for now.
-import { ContextPolicy, checkContextPolicies } from "./lore.ts"
+import { entryFields, fixedPosition, checkContextPolicies } from "./lore.ts"
 import { Effect, Random, Schema } from "effect"
 import { fieldMeta } from "./field-meta.ts"
 import { Cond, holds, expandState, type State as Paths } from "./cond.ts"
@@ -302,19 +302,35 @@ export type Rpg = ReturnType<typeof makeCard>
 // has happened, never a filter on the instant (a filter is what `offer` is for). `offer` is the moment: a Cond over
 // state + this turn's events, opening the next layer to the narrator for this turn only.
 export const LoreEntry = Schema.Struct({
-  id: Schema.String,
-  layers: Schema.Array(Schema.String),
-  // Sections (docs/sections-brief.md): additive text under the entry, read on demand by lookup as `card:<id>#<section>`.
-  // No gate of their own: they exist while the entry is visible. Story-gated text is a layer, another entity an entry.
-  sections: Schema.optionalKey(Schema.Array(Schema.Struct({ id: Schema.String, text: Schema.String }))),
-  ...ContextPolicy.fields,
-  unlock: Schema.Union([Cond, Schema.Array(Cond)]),
-  offer: Cond,
-})
-// Two coordinates place a card among the ways people write (1:1 RP, a world with no fixed protagonist, directed prose):
-// who the player is in the fiction is the frame slot `persona` (card default, player override like any slot), and
-// which channel the input takes by default: `act` (in-fiction, enters the transcript) or `note` (direction to the
-// narrator, this turn only). `input` is read by the client, not the loop; the loop takes both channels on every turn.
+  ...entryFields,
+  text: Schema.optionalKey(Schema.String),
+  layers: Schema.optionalKey(Schema.Array(Schema.String)),
+  unlock: Schema.optionalKey(Schema.Union([Cond, Schema.Array(Cond)])),
+  offer: Schema.optionalKey(Cond),
+}).check(
+  Schema.makeFilter(
+    (e) =>
+      ((e.text !== undefined) !== (e.layers !== undefined) && e.layers?.length !== 0) ||
+      "provide text or one or more layers, exclusively",
+  ),
+)
+export const loreLayers = (e: LoreEntry): readonly string[] => e.layers ?? [e.text!]
+const unlocked: Cond = { all: [] }
+const closed: Cond = { any: [] }
+export const normalizeLore = (e: LoreEntry) => {
+  const layers = loreLayers(e)
+  const unlock = e.unlock ?? unlocked
+  const offer = e.offer ?? closed
+  const gates = Array.isArray(unlock) ? unlock : [unlock]
+  const fixed =
+    layers.length === 1 &&
+    gates.length === 1 &&
+    "all" in gates[0] &&
+    !gates[0].all.length &&
+    (("any" in offer && !offer.any.length) || ("all" in offer && !offer.all.length))
+  return { ...e, layers, unlock, offer, position: fixedPosition(e, !fixed) }
+}
+export const activeLore = (card: Card) => card.lore.filter((e) => e.enabled !== false).map(normalizeLore)
 // A greeting is node 0 with no player input. `do` is its opening: the effects that make this opening differ from the
 // card's initial state (an IF line's route, a later date, a tenser town). Fiction variants read the result through
 // `when`; its events reach the first turn's gate. Two ecosystem cards needed exactly this and had no place for it.
@@ -345,7 +361,8 @@ export const Card = Schema.Struct({
   creator: Schema.optionalKey(Schema.String), // who wrote it, in their own words: the card is theirs. Never reaches the model
   version: Schema.optionalKey(Schema.String), // the author's; a changed card under a running log is the client's call to notice
   source: Schema.optionalKey(Schema.String), // what the author made it from: a URL, a file, "hand". How it reached this install is the shelf row's `origin`
-  frame: Schema.Array(Fragment), // slots: persona, voice, style, setting …
+  persona: Schema.optionalKey(Schema.String),
+  pov: Schema.optionalKey(Schema.Literals(["first", "second", "third", "none"])),
   fiction: Schema.Array(Fragment), // a character, a cast or a world; variants carry `when`
   greetings: Schema.Array(Greeting),
   passages: Schema.optionalKey(Schema.Array(Passage)),
@@ -353,7 +370,6 @@ export const Card = Schema.Struct({
   lore: Schema.Array(LoreEntry),
   guard: Schema.Array(Schema.String), // checked after the prose, never shown to the narrator
   director: Schema.optionalKey(Schema.Boolean),
-  input: Schema.optionalKey(Schema.Literals(["act", "note"])),
   views: Schema.optionalKey(Schema.Array(ViewShell)),
   catalogs: Schema.optionalKey(Schema.Array(Catalog)), // attachments by id: an enum column's `catalog` names one
   products: Schema.optionalKey(Schema.Array(ProductPatch)), // whole products, or patches over the default pack's by id (layer.ts)

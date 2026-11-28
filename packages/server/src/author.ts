@@ -23,7 +23,7 @@ const ReviewRequest = Schema.Struct({ card: Card })
 const prompts = {
   compile:
     "Compile mechanical increments and bindings from selected prose and intent; judged:true creates an empty author rubric, and slots are created only when explicitly requested. `views` names the products each view consumes (and a latest view reads world products): renaming or dropping one leaves that view empty.",
-  sort: "Place whole paragraph indices at frame.<id>, fiction.<new-id>, greetings[n], or lore.<id>.layers[n]; append only and combine paragraphs in source order.",
+  sort: "Place whole paragraph indices at lore.<new-id>.text, fiction.<new-id>, greetings[n], or lore.<id>.layers[n]; append only and combine paragraphs in source order.",
   review: "Report consistency warnings at existing card paths.",
 }
 export const author = (model: () => Model) => {
@@ -69,7 +69,6 @@ export const author = (model: () => Model) => {
       const placements = await ask(SortOutput, "sort", {
         card: mechanical(card),
         paragraphs,
-        writableFrame: card.frame.filter((f) => f.text === undefined || f.text === "").map((f) => f.id),
       })
       return { candidate: applySort(card, paragraphs, placements), placements }
     },

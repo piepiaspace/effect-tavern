@@ -86,12 +86,7 @@ const layerOf = (card: Card, persona: string | null, yields: boolean): Resolved 
     persona: persona === null || !personas.has(persona) ? undefined : { ...personas.get(persona)!, yields },
   })
 /** The compact <world> used by the independent Decision check. */
-const worldText = (card: Card, layer: Resolved): string =>
-  worldBlock(
-    checkBackground(card, layer.frame).flatMap((f) =>
-      f.text ? [{ id: f.id, role: "system" as const, text: f.text }] : [],
-    ),
-  )
+const worldText = (layer: Resolved): string => worldBlock(checkBackground(layer))
 /** What the turn's check fast pass sends (runtime decision.ts `checkQuestions`):
  *  <world> + <draft>, one yes/no "does the draft break it" per guard line (`g0`, `g1`, …), filled as a turn fills
  *  them (names.ts `lines`), and one "conveyed?" per entry the node had open (`o0`, …; its stored `opportunities`). A card with no guard line gets one generic question instead, so the block rate and latency
@@ -179,7 +174,7 @@ for (const x of nodes) {
   const card = cards.get(x.card)
   const layer = card && layerOf(card, x.persona, x.yields)
   const guard = card && layer ? lines(card.guard, layer.names, "card") : []
-  const world = card && layer ? worldText(card, layer) : ""
+  const world = card && layer ? worldText(layer) : ""
   // the label: a guard line the node recorded as broken; a generic question has none
   const expect = guard.length ? (x.n.violated ?? []).length > 0 : undefined
   const open = card && layer ? (x.n.opportunities ?? []) : []

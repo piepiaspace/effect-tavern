@@ -74,7 +74,9 @@ try {
     const transcript: { who: string; texts: string[] }[] = []
     for (const input of ["你好", "再见", "继续"]) {
       if (input === "继续")
-        await api(`/cards/${card.id}/local`, "PUT", { fragments: [{ id: "language", text: "请用中文。" }] })
+        await api(`/cards/${card.id}/local`, "PUT", {
+          entries: [{ activation: "always" as const, id: "language", title: "language", text: "请用中文。" }],
+        })
       requests.length = 0
       const events = await api("/", "POST", { kind: "act", input: { text: input } })
       assert.equal(requests.length, 1, format + " " + events)
@@ -113,10 +115,13 @@ try {
       .said.filter((m) => m.who === "system")
       .flatMap((m) => m.texts)
   }
-  await api("/packs/frame", "PUT", { name: "Frame", fragments: [{ id: "style", text: "Pack style" }] })
+  await api("/packs/frame", "PUT", {
+    name: "Frame",
+    entries: [{ activation: "always" as const, id: "style", title: "style", text: "Pack style" }],
+  })
   await api(local, "PUT", { mounts: ["frame"] })
   assert.deepEqual(await head(), [standing("style", "Pack style")])
-  await api(local, "PUT", { mounts: ["frame"], fragments: [{ id: "style", mode: "mute" }] })
+  await api(local, "PUT", { mounts: [] })
   assert.deepEqual(await head(), [])
   await api(local, "PUT", { mounts: ["frame"] })
   assert.deepEqual(await head(), [standing("style", "Pack style")])

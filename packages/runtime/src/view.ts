@@ -1,3 +1,4 @@
+import { activeLore } from "./card.ts"
 import { fieldMeta } from "./field-meta.ts"
 // What a stage reads at a state, as plain text for a person or an agent writing a card (issue #28): the head fragment by
 // fragment, the lore at that state, what record asks, and each fiction band beside the readout that moves its field.
@@ -9,7 +10,7 @@ import type { Message } from "@effect-tavern/provider"
 import { drawn, makeCard, type Card, type State } from "./card.ts"
 import { expandState, holds, lookup, reads, type Cond } from "./cond.ts"
 import { head, type Fragment, type Hat } from "./fragment.ts"
-import { catalogsOf, resolve, packHead, type Rows } from "./layer.ts"
+import { catalogsOf, resolve, type Rows } from "./layer.ts"
 import { hook, makeLore, namedLore } from "./lore.ts"
 import { lines, fill } from "./names.ts"
 import { prepareHat } from "./preview.ts"
@@ -101,7 +102,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     const t = tokens(on[0].text)
     return { tokens: t, text: `${name}  ~${t}\n${indent(on[0].text)}` }
   }
-  const standing = packHead(R.entries)
+  const standing = R.standing
   const frags = [
     ...(stage === "narrate" ? layers : R.frame.filter((f) => !f.compiled && (f.role ?? "system") === "system")).map(
       (f) => frag(f.at === "tail" ? "tail" : "frame", f),
@@ -115,12 +116,10 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
 
   // ───────── lore ─────────
   const snapshots = [scope(rpg.initial, baseWorld), scope(opened.s, world), context]
-  const floors = new Map(
-    card.lore.map((e) => [e.id, Math.max(...snapshots.map((snapshot) => floorAt(e.unlock, snapshot)))]),
-  )
+  const own = namedLore(activeLore(card), R.names)
+  const floors = new Map(own.map((e) => [e.id, Math.max(...snapshots.map((snapshot) => floorAt(e.unlock, snapshot)))]))
   // the index as the session builds it (session.ts `current`): the card's entries expanded, a hole nothing fills left as
   // written. Pack resources stay separate from story disclosure, as in derived.ts.
-  const own = namedLore(card.lore, R.names)
   const L = makeLore<Record<string, unknown>, readonly string[]>(
     own.map((e) => ({
       ...e,
@@ -130,7 +129,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   )
   const gated = {
     ...context,
-    lore: Object.fromEntries(card.lore.map((e) => [e.id, { since: Infinity, shown: 0, floor: floors.get(e.id)! }])),
+    lore: Object.fromEntries(Array.from(floors, ([id, floor]) => [id, { since: Infinity, shown: 0, floor }])),
   }
   const resources = resourcesAt({ lore: L, state: gated, seen: [], packs: R.entries, products: R.products })
   // Bare ids refer to card lore; pack ids use the runtime's pack:<row>/<entry> identity.
@@ -192,7 +191,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   ]
   // the same rule for lore: `{ all: [] }` / `{ any: [] }` is a constant, not a gate
   const constant = (c: Cond) => ("all" in c && !c.all.length) || ("any" in c && !c.any.length)
-  const loreGates = card.lore.flatMap((e) => [
+  const loreGates = activeLore(card).flatMap((e) => [
     ...unlocks(e).flatMap((c, i) => (constant(c) ? [] : explain(unlockPath(e, i), c))),
     ...(constant(e.offer) ? [] : explain(`lore.${e.id}.offer`, e.offer, events)),
   ])

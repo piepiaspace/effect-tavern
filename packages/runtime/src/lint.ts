@@ -10,7 +10,7 @@ import { unlocks, unlockPath, whenPaths } from "./paths.ts"
 import { fieldMeta } from "./field-meta.ts"
 import type { Card, Effect_, Field } from "./card.ts"
 import { type Cond, holds, reads, namespaceOf, stateNamespaces, STATE_HOLE } from "./cond.ts"
-import { SLOTS } from "./fragment.ts"
+import { loreLayers, normalizeLore } from "./card.ts"
 import { hook } from "./lore.ts"
 import { mediaAspectError, mediaBaseUrlError, mediaFileError, mediaFocusError } from "./media.ts"
 import { colsAt, type Product, type Shape } from "./product.ts"
@@ -37,14 +37,13 @@ const eventsOf = (c: Cond) => leaves(c).flatMap((l) => ("event" in l ? [l.event]
 /** Every Cond over state in the card, with its place. Product table filters read rows, not state, and are left out. */
 const conds = (card: Card): [string, Cond][] => [
   ...(card.passages ?? []).map((p, i): [string, Cond] => [`passages[${i}].when`, p.when]),
-  ...whenPaths("frame", card.frame),
   ...whenPaths("fiction", card.fiction),
   ...whenPaths("rules.actions", card.rules.actions),
   ...whenPaths("rules.readouts", card.rules.readouts ?? []),
   ...(card.rules.over ? [["rules.over", card.rules.over] as [string, Cond]] : []),
   ...card.lore.flatMap((e): [string, Cond][] => [
     ...unlocks(e).map((c, i): [string, Cond] => [unlockPath(e, i), c]),
-    [`lore.${e.id}.offer`, e.offer],
+    ...(e.offer ? [[`lore.${e.id}.offer`, e.offer] as [string, Cond]] : []),
   ]),
   ...whenPaths("products", card.products ?? []),
   ...(card.views ?? []).flatMap((v): [string, Cond][] => (v.when ? [["views." + v.id + ".when", v.when]] : [])),
@@ -178,7 +177,12 @@ const NEVER = (c: Cond) => "any" in c && c.any.length === 0 // `{ any: [] }`: th
 /** An entry's text: its layers, then its sections. */
 const loreTexts = (card: Card): [string, string][] =>
   card.lore.flatMap((e) => [
-    ...e.layers.map((t, i): [string, string] => [`lore.${e.id}.layers[${i}]`, t]),
+    ...(e.title ? [[`lore.${e.id}.title`, e.title] as [string, string]] : []),
+    ...(e.summary ? [[`lore.${e.id}.summary`, e.summary] as [string, string]] : []),
+    ...loreLayers(e).map((t, i): [string, string] => [
+      e.text !== undefined ? `lore.${e.id}.text` : `lore.${e.id}.layers[${i}]`,
+      t,
+    ]),
     ...(e.sections ?? []).map((x): [string, string] => [`lore.${e.id}.sections.${x.id}`, x.text]),
   ])
 const openings = (card: Card) => [
@@ -186,7 +190,7 @@ const openings = (card: Card) => [
   ...(card.passages ?? []).map((g, i) => ({ ...g, path: `passages[${i}]` })),
 ]
 const texts = (card: Card): [string, string][] => [
-  ...card.frame.flatMap((f): [string, string][] => (f.text ? [[`frame.${f.id}.text`, f.text]] : [])),
+  ...(card.persona ? [["persona", card.persona] as [string, string]] : []),
   ...card.fiction.flatMap((f): [string, string][] => (f.text ? [[`fiction.${f.id}.text`, f.text]] : [])),
   ...loreTexts(card),
   ...openings(card).flatMap((g): [string, string][] => [
@@ -394,7 +398,7 @@ const rules: Rule[] = [
           b.label,
         ]),
       ),
-      ...card.frame.map((f): [string, string | undefined] => [`frame.${f.id}.text`, f.text]),
+      ["persona", card.persona],
       ...card.fiction.map((f): [string, string] => [`fiction.${f.id}.text`, f.text ?? ""]),
       ...openings(card).flatMap((g): [string, string | undefined][] => [
         [`${g.path}.text`, g.text],
@@ -472,20 +476,6 @@ const rules: Rule[] = [
         level: "error" as const,
         path: `rules.fields.${f.path}`,
         message: `${f.path} is a reserved state namespace`,
-      })),
-  // The frame is the head of every stage's document, the structured ones included, and its ids are the slots the
-  // player's layer meets it on (fragment.ts SLOTS). A frame fragment under any other id is most often a person or a
-  // world put where every stage reads it: ri's npc sat in the frame, and the director wrote the old priest's reaction
-  // in place of the heroine's (#83). A warn, since the mechanism merges any id and a card may open a slot on purpose.
-  (card) =>
-    card.frame
-      .filter((f) => !SLOTS.includes(f.id))
-      .map((f) => ({
-        rule: "unknown-frame-slot",
-        level: "warn" as const,
-        path: `frame.${f.id}`,
-        message: `${f.id} is not a frame slot (${SLOTS.join(", ")}); every stage reads it as part of the frame`,
-        hint: "a person, a cast or a world goes in fiction; keep it in the frame only as a slot the player may fill",
       })),
   // A hole with no default: it goes out as the literal `{{key}}` (names.ts) until a pack or the player names it, so a typo
   // (`{{chr}}`) reaches the model as written. A warn, since leaving one to the player may be the card's design. `user` is exempt: it is the player's to name (a persona or
@@ -725,7 +715,7 @@ const rules: Rule[] = [
   // is the leading layers that hold at one state), or layers past every unlock behind an offer that never holds.
   (card) => {
     const fields = new Map(card.rules.fields.map((f) => [f.path, f]))
-    return card.lore.flatMap((e): Diagnostic[] => {
+    return card.lore.map(normalizeLore).flatMap((e): Diagnostic[] => {
       const cs = unlocks(e)
       if (cs[0] && NEVER(cs[0])) return [] // deliberately out of play
       let floor = 0
@@ -757,8 +747,10 @@ const rules: Rule[] = [
   (card) =>
     card.lore.flatMap((e) =>
       [
-        [`lore.${e.id}.layers[0]`, e.layers[0] ?? ""] as const,
-        ...(e.sections ?? []).map((x) => [`lore.${e.id}.sections.${x.id}`, x.text] as const),
+        ...(e.title || e.summary
+          ? []
+          : [[e.text !== undefined ? `lore.${e.id}.text` : `lore.${e.id}.layers[0]`, loreLayers(e)[0] ?? ""] as const]),
+        ...(e.sections ?? []).filter((s) => !s.title).map((x) => [`lore.${e.id}.sections.${x.id}`, x.text] as const),
       ].flatMap(([path, text]) => {
         const h = hook(text)
         return h.length > HOOK
@@ -1121,6 +1113,15 @@ const rules: Rule[] = [
         hint,
       })
       return [
+        ...(e.at === "tail" && (ids.length || !normalizeLore({ ...e, enabled: true }).position)
+          ? [
+              bad(
+                "lore." + e.id + ".at",
+                "tail requires an unsectioned static always entry",
+                "remove at or use a single unconditional always entry",
+              ),
+            ]
+          : []),
         ...(e.id.includes("#") ? [bad(`lore.${e.id}`, "an entry id holds no #", "rename the entry")] : []),
         ...ids
           .filter((id, i) => !id || id.includes("#") || ids.indexOf(id) !== i)

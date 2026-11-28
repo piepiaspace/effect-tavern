@@ -40,7 +40,7 @@ export interface CardView {
   origin: Origin
   facets: Facets // what the card is, off its structure (session.ts `facets`): the keys a client draws in its own words
   heading?: string // what titles a turn (Card.heading); absent, turns have no titles
-  input: "act" | "note" // the default channel: participant mode (act) or author mode (note), fixed for the session
+  pov?: Card["pov"]
   greetings: readonly Greeting[] // the openings: a story starts with one (greet, by index) or, with none, with the player's line
   director: boolean
   guard: number // must-nots check enforces: a count, never the words

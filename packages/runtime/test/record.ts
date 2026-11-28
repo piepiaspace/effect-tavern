@@ -52,7 +52,6 @@ const scene: Product = {
       products: [{ ...scene, when: never }],
       rules: { fields: [], actions: [], readouts: [{ id: "time", text: "Time?", when: never, options: [] }] },
       passages: [{ when: never, text: "Next" }],
-      frame: [],
       fiction: [],
     },
     rows: () => productsOff,
@@ -246,8 +245,10 @@ console.log("record transactions ok")
     ...chat,
     heading: "scene.place",
     products: [scene, { ...people, when: inWoods }],
-    frame: [{ id: "setting", text: "PLACE={{world.scene.place}} SCORE={{fields.score}}" }],
-    fiction: [{ id: "forest", text: "FOREST-ONLY", when: inWoods }],
+    fiction: [
+      { id: "setting", text: "PLACE={{world.scene.place}} SCORE={{fields.score}}" },
+      { id: "forest", text: "FOREST-ONLY", when: inWoods },
+    ],
     lore: [{ id: "trail", layers: ["Hidden trail."], unlock: inWoods, offer: { any: [] } }],
     rules: {
       fields: [{ path: "score", type: "int", initial: 0 }],
@@ -507,7 +508,6 @@ console.log("catalog picks ok")
   const card = {
     ...chat,
     products,
-    frame: [],
     fiction: [{ id: "door", when: used, text: "OPEN_FIXTURE_DOOR" }],
     greetings: [{ note: "unlock", do: [scenePatch("OPENING")] }],
     lore: [],

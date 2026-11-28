@@ -11,7 +11,7 @@ import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex } from "@noble/hashes/utils.js"
 import { Schema } from "effect"
 import { stageTool } from "@effect-tavern/provider/src/stage.ts"
-import { shortEntryId, sectionTitle, hook, type Disclosure, type ContextPolicy } from "./lore.ts"
+import { fixedPosition, shortEntryId, sectionTitle, hook, type Disclosure, type ContextPolicy } from "./lore.ts"
 
 export type Source = "card" | "pack" | "memory"
 export interface DeliverySnapshot {
@@ -27,6 +27,7 @@ export interface Resource extends DeliverySnapshot {
   summary?: string
   access: { model: boolean; player: boolean }
   activation: "always" | "on_demand"
+  position?: "head" | "tail"
   disclosures: readonly Disclosure[]
   product?: string
   of?: string // a section's entry resource (`card:<entry>` or `pack:<row>/<entry>`); never frozen into the snapshot
@@ -58,6 +59,7 @@ export const loreResource = (
     title?: string
     summary?: string
     source?: "card" | "pack"
+    position?: "head" | "tail"
     layers: readonly string[]
   },
   depth: number,
@@ -67,7 +69,7 @@ export const loreResource = (
   const explicitTitle = entry.title?.trim()
   const title = explicitTitle || (source === "pack" ? shortEntryId(entry.id) : hook(entry.layers[0]))
   const fallbackSummary =
-    source === "pack" && (entry.activation ?? "on_demand") !== "always" && text.trim() ? hook(text.trim()).trim() : ""
+    (entry.activation ?? "on_demand") !== "always" && text.trim() ? hook(entry.layers[0].trim()).trim() : ""
   const summary = entry.summary?.trim() || (fallbackSummary && fallbackSummary !== title ? fallbackSummary : "")
   return {
     resourceId: `${source}:${entry.id}`,
@@ -78,7 +80,11 @@ export const loreResource = (
     text,
     source,
     ...policy(source, entry),
-    disclosures: source === "card" ? Array.from({ length: depth }, (_, i) => ({ id: entry.id, layer: i + 1 })) : [],
+    position: entry.position,
+    disclosures:
+      !entry.position && source === "card"
+        ? Array.from({ length: depth }, (_, i) => ({ id: entry.id, layer: i + 1 }))
+        : [],
   }
 }
 /** An entry's sections, one resource each (docs/sections-brief.md §2): visible with the entry, read on demand only,
@@ -111,13 +117,12 @@ export const sectionResources = (
         }
       })
 }
-/** Pack faces in the standing head count as held without a journal delivery. */
-export const inStandingHead = (r: Pick<Resource, "source" | "access" | "activation">) =>
-  r.source === "pack" && r.access.model && r.activation === "always"
+/** Static faces in the standing head count as held without a journal delivery. */
+export const inStandingHead = (r: Pick<Resource, "position">) => r.position === "head"
 
 export const turnDeliveries = (resources: readonly Resource[], selected: readonly Resource[]) => [
-  ...resources.filter((r) => r.source === "card" && r.access.model && r.activation === "always"),
-  ...selected.filter((r) => !inStandingHead(r)),
+  ...resources.filter((r) => r.source === "card" && !r.position && r.access.model && r.activation === "always"),
+  ...selected.filter((r) => !r.position),
 ]
 
 /** Preserve every delivered version in the journal, while request assembly selects the latest. */
@@ -407,7 +412,7 @@ export const resourcesAt = ({
   })
   entries.push(
     ...packs.flatMap((e) => {
-      const packEntry = { ...e, source: "pack" as const, layers: [e.text] }
+      const packEntry = { ...e, source: "pack" as const, position: fixedPosition(e), layers: [e.text] }
       return [loreResource(packEntry, 1), ...sectionResources(packEntry, 1)]
     }),
   )

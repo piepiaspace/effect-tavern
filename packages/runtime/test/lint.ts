@@ -7,7 +7,6 @@ import { loadCard } from "./cards/index.ts"
 
 const base: Card = {
   id: "t",
-  frame: [],
   fiction: [],
   greetings: [{ text: "开场。" }],
   rules: { fields: [], actions: [] },
@@ -309,29 +308,11 @@ assert.deepEqual(
   ],
 )
 
-// unknown-frame-slot: a frame id outside the slot list is a warn (fiction misfiled); a slot left empty is still a slot.
-assert.deepEqual(
-  said(
-    {
-      ...base,
-      frame: [
-        { id: "persona", text: "你是新来的牧师。" },
-        { id: "npc", text: "罗伦斯：六十岁的老牧师。" },
-        { id: "voice" },
-      ],
-    },
-    "unknown-frame-slot",
-  ),
-  [
-    "warn frame.npc: npc is not a frame slot (persona, pov, voice, style, setting, language, verbosity); every stage reads it as part of the frame",
-  ],
-)
-
 // unfilled-name: a hole the card gives no default, wherever its text is; `user` needs none.
 const holed: Card = {
   ...base,
   names: { char: "依瑞丝" },
-  frame: [{ id: "style", text: "{{char}} 与 {{user}}，{{a}}" }],
+  persona: "{{char}} 与 {{user}}，{{a}}",
   fiction: [{ id: "f", text: "{{b}}" }],
   greetings: [{ text: "{{c}}" }],
   lore: [{ id: "l", layers: ["{{d}}。"], unlock: { all: [] }, offer: { any: [] } }],
@@ -340,7 +321,7 @@ const holed: Card = {
   rules: { ...base.rules, readouts: [{ id: "q", text: "{{h}}", options: [{ id: "o", text: "{{i}}", do: [] }] }] },
 }
 assert.deepEqual(said(holed, "unfilled-name"), [
-  "warn frame.style.text: {{a}} has no default in the card's names",
+  "warn persona: {{a}} has no default in the card's names",
   "warn fiction.f.text: {{b}} has no default in the card's names",
   "warn lore.l.layers[0]: {{d}} has no default in the card's names",
   "warn greetings[0].text: {{c}} has no default in the card's names",
@@ -355,23 +336,21 @@ assert.deepEqual(
     {
       ...base,
       names: { x: "X" },
-      frame: [{ id: "style", text: "{{x}} {{setvar::hp::1}} {{random::a,b}}" }],
+      persona: "{{x}} {{setvar::hp::1}} {{random::a,b}}",
       products: [{ id: "town", text: "{{ 1x }}" }],
     },
     "unsupported-macro",
   ),
   [
-    "error frame.style.text: {{setvar::hp::1}} is not a name: only a plain {{key}} is filled",
-    "error frame.style.text: {{random::a,b}} is not a name: only a plain {{key}} is filled",
+    "error persona: {{setvar::hp::1}} is not a name: only a plain {{key}} is filled",
+    "error persona: {{random::a,b}} is not a name: only a plain {{key}} is filled",
     "error products.town.text: {{ 1x }} is not a name: only a plain {{key}} is filled",
   ],
 )
 
 // inline-product: an output format asked in the text.
-assert.deepEqual(of({ ...base, frame: [{ id: "style", text: "每次回复末尾附上状态栏，并给出三个选项。" }] }), [
-  "error inline-product frame.style.text",
-])
-assert.match(lint({ ...base, frame: [{ id: "style", text: "在回复的末尾列出选项。" }] })[0].hint!, /product/)
+assert.deepEqual(of({ ...base, persona: "每次回复末尾附上状态栏，并给出三个选项。" }), ["error inline-product persona"])
+assert.match(lint({ ...base, persona: "在回复的末尾列出选项。" })[0].hint!, /product/)
 
 // empty-greeting: a greeting is text, a note, or both; with neither there is no node 0
 assert.deepEqual(of({ ...base, greetings: [{ text: "开场。" }, { note: "由叙事者开场。" }, { do: [] }] }), [

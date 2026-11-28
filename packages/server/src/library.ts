@@ -55,7 +55,14 @@ import { author } from "./author.ts"
 import { type Card } from "@effect-tavern/runtime/src/card.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery, uniqueHatName } from "@effect-tavern/runtime/src/fragment.ts"
-import { decodeLayer, decodeLocal, type Layer, type Local, type Rows } from "@effect-tavern/runtime/src/layer.ts"
+import {
+  effectivePov,
+  decodeLayer,
+  decodeLocal,
+  type Layer,
+  type Local,
+  type Rows,
+} from "@effect-tavern/runtime/src/layer.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import type { Id } from "@effect-tavern/runtime/src/log.ts"
 import { policyFor } from "@effect-tavern/runtime/src/history.ts"
@@ -123,7 +130,6 @@ export class PreviewError extends Error {
 const FREE_CHAT_CARD: Card = {
   id: FREE_CHAT_ID,
   title: "自由对话",
-  frame: [],
   fiction: [],
   greetings: [],
   rules: { fields: [], actions: [] },
@@ -336,20 +342,22 @@ export const library = ({
     return [...byUrl.values()]
   }
   const personaOf = (pid: string | null | undefined, yields = false) => {
-    const p = pid == null ? undefined : data.personas.list().find((x) => x.id === pid)
+    if (pid == null) return pid === null && !yields ? null : undefined
+    const p = data.personas.list().find((x) => x.id === pid)
     return p && { ...p, yields }
   }
   /** THE persona a card is on with no story: what a new story copies, and what the card's view wears. The card's pick
    *  (`local.persona`) when it makes one (an id, or null: none), else the install's default, inherited: it `yields`
    *  (layer.ts: a `persona` slot the card writes stays, the default's name fills `user` where nothing else does). An
-   *  author-mode card (`input: note`, nobody in the fiction is the player) inherits nothing: a persona there is only
+   *  card in free narration inherits nothing: a persona there is only
    *  ever the player's explicit pick. */
   const personaFor = (card: Card, pick: string | null | undefined): { id: string | null; yields: boolean } =>
     pick !== undefined
       ? { id: pick, yields: false }
-      : card.input === "note"
-        ? { id: null, yields: false }
-        : { id: data.personas.fallback(), yields: true }
+      : {
+          id: effectivePov(card, rowsOf(card.id, undefined)) === "none" ? null : data.personas.fallback(),
+          yields: true,
+        }
   const listHats = (): Hat[] => data.hats.list().map(normalizeHatDelivery)
   const hat = (id: string) => listHats().find((h) => h.id === id)
   /** The player's rows on a card, as `resolve` takes them: read on every request, a session keeps none. */
@@ -447,7 +455,10 @@ export const library = ({
     const store = data.store<Logged>(id)
     const session = makeSession({
       card,
-      rows: () => rowsOf(card.id, personaOf(row(id)?.persona, row(id)?.yields)),
+      rows: () => {
+        const current = row(id)
+        return rowsOf(card.id, personaOf(current?.persona, current?.yields))
+      },
       model,
       // check's fast pass (#171): the saved decision model while it is switched on; what it lacks throws on the turn's
       // fast pass, which records it and falls back to the LLM check
@@ -646,8 +657,8 @@ export const library = ({
         origin,
         local,
         mounts,
-        persona: picked?.id ?? null,
-        follows: personaFor(c, undefined).id,
+        persona: on.yields && rest.layer.switches.value.pov === "none" ? null : (picked?.id ?? null),
+        follows: rest.layer.switches.value.pov === "none" ? null : data.personas.fallback(),
       }
     },
     hats: {
@@ -884,7 +895,7 @@ export const library = ({
         ? { id: storyRow.persona, yields: storyRow.yields }
         : personaFor(card, data.locals.get(effectiveCardId)?.persona)
       const personaPick = personaOf(on.id, on.yields)
-      const rows = rowsOf(effectiveCardId, personaPick ? { ...personaPick, id: personaPick.id } : undefined)
+      const rows = rowsOf(effectiveCardId, personaPick)
       const packNames = Object.fromEntries((rows.packs ?? []).map((p) => [p.id, p.name]))
 
       const r = pinned ? {} : routing()

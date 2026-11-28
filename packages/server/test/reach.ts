@@ -70,7 +70,7 @@ try {
     assert.ok((await h.list()).some((s) => s.id === story && s.card === "cli"))
     await h.name("cli", "阿青")
     assert.equal(lib.locals.read("cli").names?.user, "阿青")
-    assert.equal((await h.card(story)).input, "act")
+    assert.equal((await h.card(story)).pov, undefined)
     const events: CliEvent[] = []
     await h.submit(story, { kind: "act", input: { text: "hello" } }, (e) => events.push(e))
     assert.ok(events.some((e) => e.kind === "delta"))

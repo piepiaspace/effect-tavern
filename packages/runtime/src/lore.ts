@@ -8,6 +8,27 @@ export const ContextPolicy = Schema.Struct({
 })
 export type ContextPolicy = typeof ContextPolicy.Type
 
+export const EntrySection = Schema.Struct({
+  id: Schema.String,
+  title: Schema.optionalKey(Schema.String),
+  text: Schema.String,
+})
+export const entryFields = {
+  id: Schema.String,
+  title: Schema.optionalKey(Schema.String),
+  summary: Schema.optionalKey(Schema.String),
+  enabled: Schema.optionalKey(Schema.Boolean),
+  at: Schema.optionalKey(Schema.Literals(["head", "tail"])),
+  sections: Schema.optionalKey(Schema.Array(EntrySection)),
+  ...ContextPolicy.fields,
+}
+export type Position = "head" | "tail"
+export function fixedPosition(entry: ContextPolicy & { enabled?: boolean; at?: Position }, dynamic = false) {
+  return !dynamic && entry.enabled !== false && entry.activation === "always" && entry.access?.model !== false
+    ? (entry.at ?? "head")
+    : undefined
+}
+
 /** Reject the removed policy before decoding can strip unknown fields and change its meaning. */
 export const checkContextPolicies = (entries: unknown): void => {
   if (Array.isArray(entries))
@@ -29,9 +50,12 @@ export interface Disclosure {
 }
 export interface Entry<S, C> extends ContextPolicy {
   source?: "card" | "pack"
+  title?: string
+  summary?: string
   id: string
   layers: readonly string[]
-  sections?: readonly { id: string; text: string }[] // lookup's on-demand appendices (context.ts `sectionResources`)
+  sections?: readonly { id: string; title?: string; text: string }[] // lookup's on-demand appendices (context.ts `sectionResources`)
+  position?: Position
   unlock?: (s: S) => number
   offer?: (s: S, ctx: C) => boolean
 }
@@ -90,12 +114,26 @@ export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {
 export type Lore<S, C> = ReturnType<typeof makeLore<S, C>>
 
 /** The card's entries with its names filled in every layer and section; a hole nothing fills stays as written (names.ts). */
-export const namedLore = <T extends { layers: readonly string[]; sections?: readonly { id: string; text: string }[] }>(
+export const namedLore = <
+  T extends {
+    title?: string
+    summary?: string
+    layers: readonly string[]
+    sections?: readonly { id: string; title?: string; text: string }[]
+  },
+>(
   entries: readonly T[],
   names: Names,
 ): T[] =>
   entries.map((e) => ({
     ...e,
     layers: e.layers.map((text) => expand(text, names, "card")!),
-    ...(e.sections && { sections: fill(e.sections, names, "card") }),
+    ...(e.title && { title: expand(e.title, names, "card") }),
+    ...(e.summary && { summary: expand(e.summary, names, "card") }),
+    ...(e.sections && {
+      sections: fill(e.sections, names, "card").map((s) => ({
+        ...s,
+        ...(s.title && { title: expand(s.title, names, "card") }),
+      })),
+    }),
   }))

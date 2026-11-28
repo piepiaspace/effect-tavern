@@ -2,7 +2,8 @@
 import type { Card } from "./card.ts"
 import type { Cond } from "./cond.ts"
 
-export const unlocks = (e: Card["lore"][number]) => (Array.isArray(e.unlock) ? e.unlock : [e.unlock]) as readonly Cond[]
+export const unlocks = (e: Card["lore"][number]) =>
+  (Array.isArray(e.unlock) ? e.unlock : e.unlock ? [e.unlock] : []) as readonly Cond[]
 export const unlockPath = (e: Card["lore"][number], i: number) =>
   Array.isArray(e.unlock) ? `lore.${e.id}.unlock[${i}]` : `lore.${e.id}.unlock`
 export const whenPaths = (zone: string, entries: readonly { id: string; when?: Cond }[]): [string, Cond][] =>
@@ -34,8 +35,10 @@ export const cardPaths = (card: Card): Set<string> => {
 export const selectedText = (card: Card, path: string): string => {
   const f = card.fiction.find((f) => path === `fiction.${f.id}`)
   if (f && f.text !== undefined) return f.text
-  for (const e of card.lore)
-    for (const [i, text] of e.layers.entries()) if (path === `lore.${e.id}.layers[${i}]`) return text
+  for (const e of card.lore) {
+    if (path === `lore.${e.id}.text` && e.text !== undefined) return e.text
+    for (const [i, text] of (e.layers ?? []).entries()) if (path === `lore.${e.id}.layers[${i}]`) return text
+  }
   const g = /^greetings\[(\d+)\]$/.exec(path)
   if (g && card.greetings[Number(g[1])]) {
     const gr = card.greetings[Number(g[1])]

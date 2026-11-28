@@ -306,14 +306,14 @@ assert.throws(() => Schema.decodeUnknownSync(Field)({ path: "x", type: "int", in
 // facets (session.ts): what a card is, off its structure. 竹林 has every mechanism and more than one opening; 伴星 (no rules, no
 // lore) has none, and a note-default card reads as author mode. `tokens` is the head estimate cardView reports too.
 const { tokens: head, ...wuxia } = facets(full)
-assert.deepEqual(wuxia, { mode: "act", fields: true, actions: true, readouts: true, lore: true, openings: true })
+assert.deepEqual(wuxia, { fields: true, actions: true, readouts: true, lore: true, openings: true })
 assert.equal(head, cardView(full, plain).meta.tokens.head)
 const banxing = await loadCard("banxing")
 assert.deepEqual(
   { ...facets(banxing), tokens: 0 },
-  { mode: "act", fields: false, actions: false, readouts: false, lore: false, openings: false, tokens: 0 },
+  { fields: false, actions: false, readouts: false, lore: false, openings: false, tokens: 0 },
 )
-assert.equal(facets({ ...banxing, input: "note" }).mode, "note")
+assert.equal(facets({ ...banxing, pov: "none" }).pov, "none")
 assert.equal(
   facets({ ...full, rules: { ...full.rules, fields: [{ ...full.rules.fields[0], hidden: true }] } }).fields,
   false,

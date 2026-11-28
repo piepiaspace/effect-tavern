@@ -97,12 +97,12 @@ const model = () => scripted
 // the boundary a block of two behind them.
 const policy = { budget: 0, keep: 2, block: 2 }
 const S = makeSession({ card: full, rows: () => player, model, policy }) // the self-check RPG card
-assert.equal(S.meta.input, "act") // the default channel the client opens on: undeclared is act
-const N = makeSession({ card: { ...full, input: "note" }, rows: () => player, model })
-assert.equal(N.meta.input, "note")
+assert.equal(S.meta.pov, undefined) // the default channel the client opens on: undeclared is act
+const N = makeSession({ card: { ...full, pov: "none" }, rows: () => player, model })
+assert.equal(N.meta.pov, "none")
 assert.deepEqual(
   N.layer.snippets.map((s) => s.name),
-  ["心声", "继续", "推进剧情", "时间流逝", "详细描写"],
+  ["心声", "场外", "继续", "推进剧情", "时间流逝", "详细描写"],
 ) // author mode: no channel switch
 // its stripped copy: no actions, no lore, no guard; it takes a prefill, so a cut prose is continued (the `cut` turn)
 const C = makeSession({ card: chat, rows: () => player, model: () => ({ ...scripted, prefill: true }) })
@@ -176,8 +176,11 @@ const program = Effect.gen(function* () {
   assert.ok(!str(prompts("lookup")[0]).includes("Index:"))
   assert.deepEqual(since(i), ["lookup", "decide", "narrate", "check", "record", "record"])
   assert.deepEqual(t1.read, [{ id: "li", layer: 1 }])
-  assert.equal(S.node(t1.id).delivered[0].text, full.lore[0].layers[0])
-  assert.ok(str(lastNarr()).includes(full.lore[0].layers[0]) && !str(lastNarr()).includes(full.lore[0].layers[1]))
+  assert.equal(S.node(t1.id).delivered[0].text, full.lore.find((e) => e.id === "li")!.layers![0])
+  assert.ok(
+    str(lastNarr()).includes(full.lore.find((e) => e.id === "li")!.layers![0]) &&
+      !str(lastNarr()).includes(full.lore.find((e) => e.id === "li")!.layers![1]),
+  )
   // Readout: asked at record, answered by enum, no number anywhere the prose stages can see.
   assert.deepEqual(t1.answers, { warmth: "flat" })
   const rec1 = str(prompts("record").at(-1)!)
@@ -213,7 +216,7 @@ const program = Effect.gen(function* () {
   assert.ok(S.node(t2.id).events.some((e) => e.startsWith("strike:")))
   assert.deepEqual([t2.brief.may, t2.fired], [["li"], [{ id: "li", layer: 2 }]])
   assert.ok(
-    str(lastNarr()).includes(`MAY reveal: ${full.lore[0].layers[1]}`) &&
+    str(lastNarr()).includes(`MAY reveal: ${full.lore.find((e) => e.id === "li")!.layers![1]}`) &&
       str(lastNarr()).includes("NOTE#2") &&
       str(lastNarr()).includes(`Tone: TONE#`),
   )
@@ -227,17 +230,24 @@ const program = Effect.gen(function* () {
   const t3 = yield* go(S.act(t2.id, { text: "speak about Li" }))
   const v3 = str(lastNarr())
   assert.deepEqual(t3.read, [])
-  assert.ok(v3.includes(full.lore[0].layers[1]) && v3.includes(full.lore[0].layers[0]) && v3.includes(prose(t2)))
+  assert.ok(
+    v3.includes(full.lore.find((e) => e.id === "li")!.layers![1]) &&
+      v3.includes(full.lore.find((e) => e.id === "li")!.layers![0]) &&
+      v3.includes(prose(t2)),
+  )
   assert.ok(!v3.includes("NOTE#2") && !v3.includes(t2.brief.tone!))
   assert.ok(v3.includes(full.fiction[1].text!)) // bond was 4 when this head was built; the answer lands after the prose
   assert.equal(S.node(t3.id).state.bond, 8)
   assert.deepEqual(prompts("narrate").at(-1)!.slice(0, 2), prompts("narrate").at(-2)!.slice(0, 2))
   const [standing, fiction] = prompts("narrate").at(-1)!.map(msgText)
   assert.ok(standing.startsWith("<standing_context>"))
-  for (const slot of ["persona", "setting", "style"])
-    assert.ok(standing.includes(full.frame.find((f) => f.id === slot)!.text!))
-  assert.ok(standing.includes(player.defaultPack!.fragments![0].text!))
-  assert.equal(fiction, `<fiction>\n${NOTE.fiction}\n${full.fiction[0].text!}\n\n${full.fiction[1].text!}\n</fiction>`)
+  assert.ok(standing.includes(full.persona!))
+  assert.ok(standing.includes(full.lore.find((e) => e.id === "setting")!.text!))
+  assert.ok(standing.includes(player.defaultPack!.entries![0].text))
+  assert.equal(
+    fiction,
+    `<fiction>\n${NOTE.fiction}\n${full.fiction[0].text!}\n\n${full.fiction[1].text!}\n\n${full.fiction.at(-1)!.text!}\n</fiction>`,
+  )
   assert.deepEqual(since(i), ["lookup", "decide", "narrate", "check", "record", "record"])
   assert.deepEqual(t3.brief, { must: [], may: [] }) // no beat event this turn, t2's readout emitted none: no window
   // Cache breakpoints: the head's last message and the last history message (t2's reply, what next turn resends
@@ -278,7 +288,7 @@ const program = Effect.gen(function* () {
   const v5 = str(lastNarr())
   assert.ok(v5.includes(full.fiction[2].text!) && !v5.includes(full.fiction[1].text!))
   // prefix intact: the frame message, and the fiction block's text up to the band
-  assert.deepEqual(prompts("narrate").at(-1)!.slice(0, 1), prompts("narrate").at(-3)!.slice(0, 1))
+  assert.equal(msgText(prompts("narrate").at(-1)![0]), standing)
   assert.ok(
     msgText(prompts("narrate").at(-1)![1]).startsWith(`<fiction>\n${NOTE.fiction}\n${full.fiction[0].text!}\n\n`),
   )
@@ -306,7 +316,7 @@ const program = Effect.gen(function* () {
   assert.deepEqual(since(i), ["lookup", "decide", "direct", "narrate", "check", "record", "record"])
   assert.ok(!str(prompts("lookup").at(-1)!).includes("Index:"))
   assert.deepEqual(t6.brief.may, ["li"])
-  assert.ok(str(lastNarr()).includes(`MAY reveal: ${full.lore[0].layers[2]}`))
+  assert.ok(str(lastNarr()).includes(`MAY reveal: ${full.lore.find((e) => e.id === "li")!.layers![2]}`))
   assert.equal(S.node(t6.id).state.bond, 16)
 
   // Compression in the loop: at 4 turns on the path, the first block (t1, t2) is folded.
@@ -318,7 +328,10 @@ const program = Effect.gen(function* () {
       v6.includes(prose(t3)) &&
       v6.includes(prose(t5)),
   )
-  assert.ok(v6.includes(full.lore[0].layers[1]) && v6.includes(full.lore[0].layers[0])) // lore delivered inside the folded range survives in the fold
+  assert.ok(
+    v6.includes(full.lore.find((e) => e.id === "li")!.layers![1]) &&
+      v6.includes(full.lore.find((e) => e.id === "li")!.layers![0]),
+  ) // lore delivered inside the folded range survives in the fold
   const summary = (v: string) => v.match(/Summary:[^]*?(?=\n(?:user|assistant):|$)/)?.[0]
   // Boundary moves in blocks: one more turn keeps the same summary; lore dedupe still sees the folded deliveries (li is
   // fully delivered on the folded nodes), and the lookup reads t1's row, now folded.
@@ -382,8 +395,13 @@ const program = Effect.gen(function* () {
     { id: "li", layer: 1 },
     { id: "li", layer: 2 },
   ])
-  assert.ok(str(lastNarr()).includes(`MAY reveal: ${full.lore[0].layers[2]}`))
-  assert.ok(full.lore[0].layers.slice(0, 2).every((l) => str(lastNarr()).includes(l)))
+  assert.ok(str(lastNarr()).includes(`MAY reveal: ${full.lore.find((e) => e.id === "li")!.layers![2]}`))
+  assert.ok(
+    full.lore
+      .find((e) => e.id === "li")!
+      .layers!.slice(0, 2)
+      .every((l) => str(lastNarr()).includes(l)),
+  )
   assert.deepEqual(S.node(t9.id).playerCatalog, []) // nothing under the window is left unread
   assert.deepEqual(readStage({ prompt: prompts("check").at(-1)! } as unknown as FakeCall).open, ["li"]) // li opened once
   assert.ok(str(lastNarr()).includes(full.fiction[2].text!) && str(lastNarr()).includes("G"))
@@ -527,7 +545,10 @@ const program = Effect.gen(function* () {
     rows: () => ({
       defaultPack: {
         ...player.defaultPack!,
-        fragments: [...player.defaultPack!.fragments!, { id: "taste", text: "TASTE-TAIL", at: "tail" }],
+        entries: [
+          ...player.defaultPack!.entries!,
+          { activation: "always", id: "taste", text: "TASTE-TAIL", at: "tail" },
+        ],
       },
     }),
     model: () => ({ ...scripted, hat: "h" }),
@@ -598,7 +619,6 @@ const program = Effect.gen(function* () {
   const opts = {
     card: {
       ...chat,
-      frame: [],
       fiction: [],
       rules: {
         fields: [{ path: "hp", type: "int" as const, initial: 10, min: 0, max: 10 }],

@@ -7,12 +7,11 @@ version: "1.0"
 source: v3
 names:
   char: 依瑞丝
-frame:
+fiction:
   - id: style
     label: 静谧文风
     text: |-
       使用静谧的文本风格，突出安宁、一成不变与静滞感。
-fiction:
   - id: character
     label: 依瑞丝
     text: |-

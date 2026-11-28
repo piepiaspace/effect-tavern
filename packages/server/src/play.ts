@@ -46,7 +46,6 @@ export const play = async (
   }
   let head = (await host.timeline(story)).head
   const view = await host.card(story)
-  const channel = view.input
   const suggestions = view.layer.products.filter(composer)
   const emit = (event: CliEvent) => {
     if (event.kind === "change") head = event.head
@@ -100,8 +99,7 @@ export const play = async (
     console.log(JSON.stringify(options.jsonl ? { kind, value } : value, null, options.jsonl ? undefined : 2))
   const line = async (text: string) => {
     if (!text.trim()) return
-    if (!text.startsWith("/"))
-      return send({ kind: "act", input: channel === "note" ? { text: "", note: text } : { text } })
+    if (!text.startsWith("/")) return send({ kind: "act", input: { text } })
     const [command, ...parts] = text.split(" ")
     const rest = parts.join(" ").trim()
     switch (command) {

@@ -100,7 +100,7 @@ const turn = (decision?: () => DecisionModel | undefined) =>
   assert.deepEqual(c.msgs, [{ role: "user", content: sent.at(-1)!.state }])
   assert.ok(sent.at(-1)!.state.startsWith("<world>") && sent.at(-1)!.state.endsWith("hello world\n</draft>"))
   assert.ok(sent.at(-1)!.questions.some((q) => q.includes(rule)))
-  assert.ok(sent.at(-1)!.questions.some((q) => q.includes(full.lore[0].layers[2])))
+  assert.ok(sent.at(-1)!.questions.some((q) => q.includes(full.lore.find((e) => e.id === "li")!.layers![2])))
 }
 // one answer in the middle: the LLM check runs and its verdict stands whole
 {

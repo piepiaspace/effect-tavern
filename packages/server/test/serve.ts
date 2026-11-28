@@ -204,7 +204,7 @@ const sse = (text: string) =>
     assert.equal((await globalThis.fetch(`${base}/nodes`)).status, 404) // a story route names its story
     assert.deepEqual(await (await fetch(`${base}/nodes`)).json(), wired(lib.session(story).timeline()))
     const about = (await (await fetch(`${base}/card`)).json()) as Record<string, unknown>
-    assert.equal(about["input"], "act") // undeclared = act
+    assert.equal(about["pov"], undefined) // undeclared = act
     // the card's projection: the openings whole, the fiction without its text, the guard and lore as counts
     assert.deepEqual(
       [about["greetings"], about["guard"], about["lore"], about["director"], about["fiction"]],
@@ -217,6 +217,7 @@ const sse = (text: string) =>
           { id: "pei", label: "裴青舟" },
           { id: "pei-cool", label: "裴青舟（戒备）", when: { path: "bond", op: "lt", value: 8 } },
           { id: "pei-warm", label: "裴青舟（松动）", when: { path: "bond", op: "gte", value: 8 } },
+          { id: "style", label: "传统白话武侠" },
         ],
       ],
     )
@@ -224,8 +225,11 @@ const sse = (text: string) =>
     assert.ok(JSON.stringify(about).includes("CARD-BAN")) // a card's lexicon entry goes whole: a ban is a prompt, to a player too
     // what the card page reads: the player's row, its mounts by name, the one merge, a card's items without their text
     assert.deepEqual([about["local"], about["mounts"]], [{ id: "local", name: chat.id, card: chat.id }, []])
-    const merged = about["layer"] as { frame: { from: string; text?: string }[]; names: unknown }
-    assert.ok(merged.frame.some((f) => f.from === "starter" && f.text))
+    const merged = about["layer"] as {
+      frame: { from: string; text?: string }[]
+      entries: { from: string; text: string }[]
+    }
+    assert.ok(merged.entries.some((f) => f.from === "starter" && f.text))
     assert.ok(merged.frame.some((f) => f.from === "card") && merged.frame.every((f) => f.from !== "card" || !f.text))
 
     // the local row: read whole, replaced whole, its card the URL's; the card follows at once, a bad body is a 400
@@ -594,11 +598,11 @@ const sse = (text: string) =>
         method: v === undefined ? "DELETE" : "PUT",
         body: v === undefined ? undefined : JSON.stringify(v),
       })
-    const kit = { name: "文风", fragments: [{ id: "style", text: "PACK-STYLE" }] }
+    const kit = { name: "文风", entries: [{ activation: "always" as const, id: "style", text: "PACK-STYLE" }] }
     const others = (rows: { id: string }[]) => rows.filter((r) => r.id !== "starter")
     const packsIn = async (r: Response) => others((await r.json()) as { id: string }[])
     assert.deepEqual(
-      await packsIn(await pack({ ...kit, fragments: [{ ...kit.fragments[0], role: "user", when: { all: [] } }] })),
+      await packsIn(await pack({ ...kit, entries: [{ ...kit.entries[0], role: "user", unlock: { all: [] } }] })),
       [{ id: "kit", ...kit }],
     )
     assert.equal((await pack({ name: 1 })).status, 400)

@@ -16,7 +16,6 @@ import { Busy } from "../src/turn.ts"
 const card: Card = {
   id: "headless",
   title: "Original",
-  frame: [],
   fiction: [{ id: "secret", text: "PRIVATE FICTION" }],
   greetings: [{ text: "Hello" }],
   lore: [],

@@ -42,7 +42,6 @@ const card: Card = decodeCard({
   id: "hostile",
   title: `T${CLOSE}`,
   names: { char: BREAK },
-  frame: [],
   fiction: [{ id: "s", text: "门外。" }],
   greetings: [{ text: "开场。" }],
   rules: { fields: [], actions: [] },

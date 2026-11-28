@@ -30,21 +30,19 @@ export const checkCard = (source: string): ReturnType<typeof checkValue> => {
   }
 }
 
-export const templates = ["chat", "readout", "rpg", "world"] as const
+export const templates = ["rp", "novel"] as const
 export const scaffold = (id: string, template: (typeof templates)[number]) => {
   const idError = cardIdError(id)
   if (idError) throw new Error(idError)
-  const persona = template === "chat" || template === "readout"
   const card: Card = {
     id,
     title: id,
-    input: template === "readout" || template === "world" ? "note" : "act",
-    frame: persona ? [{ id: "persona", text: "{{user}}是来到此地的旅人。" }] : [],
+    ...(template === "rp" ? { persona: "{{user}}是来到此地的旅人。" } : { pov: "none" as const }),
     fiction: [{ id: "setting", text: "雨停了，门外传来脚步声。" }],
     greetings: [{ text: "门被轻轻推开。" }],
     rules: { fields: [], actions: [] },
     lore: [],
     guard: [],
   }
-  return `# ${template}: persona=${persona}, input=${card.input}\n# frame: 玩家身份与叙事约定；fiction: 世界、人物与条件变体。\n# rules: 声明字段与动作；lore: 分层知识；guard: 叙事约束。\n# greetings[].do 可设置开场状态。使用 card check / view / test 验证。\n${Bun.YAML.stringify(card)}`
+  return `# ${template}\n# fiction: 世界、人物与条件变体。\n# rules: 声明字段与动作；lore: 分层知识；guard: 叙事约束。\n# greetings[].do 可设置开场状态。使用 card check / view / test 验证。\n${Bun.YAML.stringify(card)}`
 }

@@ -15,7 +15,7 @@ import { Schema } from "effect"
 
 const mock = new LLMock({ port: 0 })
 await mock.start()
-const card = decodeCard(Bun.YAML.parse(scaffold("workshop", "chat")))
+const card = decodeCard(Bun.YAML.parse(scaffold("workshop", "rp")))
 const data = open(":memory:")
 const configure = (db: typeof data) => {
   db.secrets.put({ id: "k", name: "K", type: "api_key", value: "test-key" })

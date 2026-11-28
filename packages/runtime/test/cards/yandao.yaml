@@ -1,25 +1,20 @@
-# 盐道: the world-card template, hand-written. No protagonist and no player in the fiction: the frame has no `persona`,
-# the card fills `pov` itself (so the player's global pov slot yields), and `input` defaults to the note channel: what
-# the player types is direction to the narrator, never a line of anyone in the story. Nothing else is special: the
-# fiction is a town instead of a person, one world-state field moved by a readout, one layered lore entry whose second
-# layer opens on an event the readout emits, the director on so MUST/MAY plays.
+# 盐道：自由叙事的群像卡。
 id: yandao
 title: 盐道
 summary: |-
   大世界指导续写：川南盐运码头上，官府与盐帮在新立的查验卡前对峙；没有玩家角色，输入是给叙述者的指示。
 version: "1.0"
 source: hand
-input: note
-frame:
+pov: none
+fiction:
   - id: pov
     label: 全知群像视角
     text: |-
-      全知第三人称叙述，镜头可以在任何人物之间切换。故事里没有玩家角色；输入是作者给叙述者的指示，不是任何人物的话，不要把它写进故事。
+      全知第三人称叙述，镜头可以在任何人物之间切换。
   - id: style
     label: 冷峻白描
     text: |-
       白描，少用形容词；对白短，带方言味；每一幕有一个具体的物件或动作收尾。
-fiction:
   - id: town
     label: 盐津镇
     text: |-

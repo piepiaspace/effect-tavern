@@ -611,7 +611,7 @@ try {
   // ---- failures in plain words, through explain: both languages, and one JSON line each -------------------------
   {
     const lib = join(root, "failures")
-    writeFileSync(join(root, "bad.yaml"), "id: bad\nframe: 3\n")
+    writeFileSync(join(root, "bad.yaml"), "id: bad\nfiction: 3\n")
     const newer = join(root, "newer")
     mkdirSync(newer)
     const { Database } = await import("bun:sqlite")

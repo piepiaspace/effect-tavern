@@ -1,53 +1,20 @@
-// The player layer as one module (docs/packs-brief.md §九, GLOSSARY Layer): one kind of row, one author order, one pure
-// `resolve`, a result that says where each item came from. Every author writes a `Layer`: each pack (the install's
-// default pack among them) and the player on one card (`Local`); a card is projected into a row here and never stored
-// as one. The harness writes no row: its wording is code (request.ts, decision.ts, the switch sentences below).
-//
-// THE AUTHOR ORDER, stated here and nowhere else: the default pack (`Rows.defaultPack`, unless the card mounts it) →
-// card → the packs in `local.mounts` order → local → the persona (its text the `persona` fragment at the end of the
-// local row, its name last into `names.user`). The later wins by id, for every kind. The one exception is a fragment's
-// `mode: "yield"`: when a lower rank has filled the slot it does not stand. The default pack's fragment sits below the
-// card, so its `mode` is read against the card, and absent it yields; `override` beats the card's slot. A compiled
-// switch always yields to the card and to free text at its own or a higher rank; free text that itself says `yield`
-// defers to a lower rank's compiled switch like to any filled slot. Switches themselves merge by key down the ranks, so
-// the local row's `pov` beats the default pack's and one slot compiles from the merge. Products: a player row declares a
-// new one whole (no world state) or patches one below it by label, text, on and trigger alone; the card's go over the
-// default pack's, and a card's patch over an id no lower rank declares is skipped.
-//
-// The locks are all here and never throw for a player's row (a throw would kill a card at session open for what a pack
-// happens to declare): what they refuse lands in `dropped`, for a client to draw. Only the card's own bad product throws.
-// Names are filled per item by its `from` (names.ts `expand`): a player's entry with a hole nothing fills stays out, the
-// card's goes out with the literal `{{key}}`; `holes` lists what nothing fills, either way.
-import { ContextPolicy, checkContextPolicies } from "./lore.ts"
+// Resolve the authored rows in a single order: default pack, card, mounted packs, local.
+import { entryFields, fixedPosition, checkContextPolicies } from "./lore.ts"
 import { Schema } from "effect"
-import type { Card } from "./card.ts"
-import { Format, Fragment, Snippet, Writing, type Slotted } from "./fragment.ts"
+import { normalizeLore, type Card } from "./card.ts"
+import { Format, Fragment, Snippet, Writing, head, type Slotted } from "./fragment.ts"
+import type { State } from "./cond.ts"
 import { expand, nameOk, Names, unfilled } from "./names.ts"
 import { Entry as LexiconEntry } from "./polish.ts"
 import { ProductPatch, validate, type Catalog, type Product } from "./product.ts"
 import { sourceKindFrom, type OmittedItem, type SourceRef } from "./trace.ts"
 
-export const PackSection = Schema.Struct({
-  id: Schema.String,
-  title: Schema.optionalKey(Schema.String),
-  text: Schema.String,
-})
-export type PackSection = typeof PackSection.Type
-export const PackEntry = Schema.Struct({
-  id: Schema.String,
-  title: Schema.optionalKey(Schema.String),
-  summary: Schema.optionalKey(Schema.String),
-  text: Schema.String,
-  enabled: Schema.optionalKey(Schema.Boolean),
-  sections: Schema.optionalKey(Schema.Array(PackSection)),
-  ...ContextPolicy.fields,
-}) // one layer + optional on-demand sections; explicit front matter (`title`, `summary`)
+export const PackEntry = Schema.Struct({ ...entryFields, text: Schema.String })
 export type PackEntry = typeof PackEntry.Type
 export const Layer = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
-  fragments: Schema.optionalKey(Schema.Array(Fragment)), // the id is a slot or its own, `at` head or tail, `mode` vs the lower ranks
-  switches: Schema.optionalKey(Writing), // compiled to `pov` / `verbosity` before this row's own fragments, yielding
+  switches: Schema.optionalKey(Writing), // compiled to `pov` / `verbosity` in rank order
   products: Schema.optionalKey(Schema.Array(ProductPatch)), // a new id whole (`locked`), an id below patched by label, text, on and trigger
   entries: Schema.optionalKey(Schema.Array(PackEntry)), // indexed as `<row>/<entry>`: one layer, no Cond
   lexicon: Schema.optionalKey(Schema.Array(LexiconEntry)),
@@ -67,11 +34,12 @@ export const Local = Schema.Struct({
 })
 export type Local = typeof Local.Type
 
-/** A row as a player may store it: no Cond and no role on a fragment; a product without Cond, recall or initial value,
+/** A row as a player may store it: single-layer prompt entries; a product without Cond, recall or initial value,
  *  never world state (role theater or chronicle, shape text or list, fold latest or append). */
+const decodeEntry = Schema.decodeUnknownSync(PackEntry)
 export const locked = <R extends Layer>(r: R): R => ({
   ...r,
-  ...(r.fragments && { fragments: r.fragments.map(({ when: _w, role: _r, ...f }) => f) }),
+  ...(r.entries && { entries: r.entries.map((e) => decodeEntry(e)) }),
   ...(r.products && {
     products: r.products.map(({ id, label, text, on, trigger, role, shape, fold, feed, surface }) => ({
       id,
@@ -110,7 +78,7 @@ const SWITCH_SENTENCES: Readonly<Record<string, string>> = {
   "switch.pov.first": "用第一人称「我」写玩家。",
   "switch.pov.second": "用第二人称「你」写玩家。",
   "switch.pov.third": "用玩家角色的名字、以第三人称写玩家。",
-  "switch.pov.none": "故事里没有玩家角色；输入是给叙述者的指示，不是任何人物的话，不要把它写进故事。",
+  "switch.pov.none": "故事中没有固定的玩家角色，根据本轮输入自然推进叙事。",
   "switch.echo.true": "开头可先用一句转述玩家本轮的言行，再写对方的反应。",
   "switch.echo.false": "不要转述或扩写玩家本轮已输入的话，直接从对方或周遭的反应写起。",
   "switch.agency.strict": "只承接玩家已给出的言行，不要替玩家扩写未说出口的话、未声明的动作或下一步决定。",
@@ -122,16 +90,17 @@ const SWITCH_SENTENCES: Readonly<Record<string, string>> = {
 
 // ───────── resolve ─────────
 export interface Rows {
-  defaultPack?: Layer | undefined // the install's default pack: below the card, its fragments yielding (unless mounted here)
+  defaultPack?: Layer | undefined // the install's default pack: below the card (unless mounted here)
   packs?: readonly Layer[] | undefined // the library; `local.mounts` says which stand here, and in what order
   local?: Local | undefined
   // `yields`: worn by inheritance (the install's default), not picked: its text leaves a `persona` slot the card writes
   // alone and its name is the lowest `user`, under the card's and the player's own
-  persona?: { id?: string; name: string; text: string; yields?: boolean } | undefined
+  persona?: { id?: string; name: string; text: string; yields?: boolean } | null | undefined
 }
 export type From = string // "card" | "local" | a pack's id
 export type Item<T> = T & { from: From; compiled?: true; persona?: true; unasked?: true }
 export interface Resolved {
+  standing: Slotted[]
   frame: Item<Fragment>[] // the head, names filled (names.ts: a player's entry with a hole nothing fills is not here)
   tail: Item<Fragment>[]
   products: Item<Product>[] // `on` decided; the question filled, or a player's `unasked` with its raw text when it does not fill
@@ -168,33 +137,14 @@ const compile = (w: Writing): Fragment[] => {
   ]
 }
 
-/** The independent Decision checker reads the persona, setting and other card-declared background slots. */
-const writingSlots = new Set(["language", "voice", "style", "pov", "verbosity"])
-export const checkBackground = <F extends Fragment>(card: Card, frame: readonly F[]): F[] => {
-  const declared = new Set(card.frame.map((f) => f.id))
-  return frame.filter(
-    (f) =>
-      (f.role ?? "system") === "system" &&
-      !writingSlots.has(f.id) &&
-      (f.id === "persona" || f.id === "setting" || declared.has(f.id)),
-  )
-}
-
-/** The pack faces rendered in the standing head. Untitled faces keep their resource ID only in the trace. */
-export const packHead = (entries: Resolved["entries"], sources?: Readonly<Record<string, SourceRef>>): Slotted[] =>
-  entries
-    .filter((e) => e.activation === "always" && e.access?.model !== false && e.text.trim())
-    .map((e) => ({
-      role: "system",
-      text: e.text,
-      ...(e.title?.trim() && { label: e.title.trim() }),
-      source: sources?.[e.id] ?? {
-        kind: sourceKindFrom(e.from),
-        from: e.from,
-        entryId: e.id,
-        resourceId: `pack:${e.id}`,
-      },
-    }))
+/** Independent checks see the same effective persona and card-owned standing text as the narrator. */
+export const checkBackground = (layer: Resolved, state: State = {}): Slotted[] => [
+  ...head(
+    layer.frame.filter((f) => f.persona),
+    { state },
+  ),
+  ...layer.standing.filter((m) => m.source?.kind === "card"),
+]
 
 export interface ResolvedTrace {
   resolved: Resolved
@@ -206,15 +156,7 @@ export interface ResolvedTrace {
   }
 }
 
-/** The one place a layer is merged, with full source & omission traces for Prompt Tree. */
-export const resolveWithTrace = (
-  card: Card,
-  rows: Rows,
-  meta: { cardId?: string; personaId?: string } = {},
-): ResolvedTrace => {
-  const dropped: Resolved["dropped"] = []
-  const omitted: OmittedItem[] = []
-  const input = card.input ?? "act"
+function authorRows(card: Card, rows: Rows) {
   const local = rows.local
   const mounts = [...new Set(local?.mounts)]
   const def = rows.defaultPack
@@ -228,7 +170,47 @@ export const resolveWithTrace = (
     }),
     ...(local ? [{ from: "local", row: locked(local) }] : []),
   ]
-  const packNames = new Map([...(rows.packs ?? []), ...(def ? [def] : [])].map((p) => [p.id, p.name]))
+  const cardRow: Partial<Layer> = {
+    ...(card.pov && { switches: { pov: card.pov } }),
+    ...(card.names && { names: card.names }),
+    ...(card.lexicon && { lexicon: card.lexicon }),
+  }
+  const up: { from: From; row: Partial<Layer> }[] = [...(base ? [base] : []), { from: "card", row: cardRow }, ...mine]
+  return { base, mine, up }
+}
+function mergeSwitches(up: readonly { from: From; row: Partial<Layer> }[]) {
+  let value: Writing = {}
+  const owners = { pov: null, verbosity: null } as Record<"pov" | "verbosity", From | null>
+  for (const { from, row } of up) {
+    const w = row.switches
+    if (!w) continue
+    if (w.pov !== undefined) {
+      const { povText: _, ...rest } = value
+      value = rest
+    }
+    value = { ...value, ...w }
+    if (w.pov !== undefined || w.echo !== undefined || w.agency !== undefined || w.povText !== undefined)
+      owners.pov = from
+    if (w.verbosity !== undefined) owners.verbosity = from
+  }
+  return { value, owners }
+}
+export function effectivePov(card: Card, rows: Rows) {
+  return mergeSwitches(authorRows(card, rows).up).value.pov
+}
+
+/** The one place a layer is merged, with full source & omission traces for Prompt Tree. */
+export const resolveWithTrace = (
+  card: Card,
+  rows: Rows,
+  meta: { cardId?: string; personaId?: string } = {},
+): ResolvedTrace => {
+  const dropped: Resolved["dropped"] = []
+  const omitted: OmittedItem[] = []
+  const { base, mine, up } = authorRows(card, rows)
+  const packNames = new Map(
+    [...(rows.packs ?? []), ...(rows.defaultPack ? [rows.defaultPack] : [])].map((p) => [p.id, p.name]),
+  )
   const cardId = meta.cardId ?? card.id
   const personaId = rows.persona?.id ?? meta.personaId
   const sourceOf = (from: From, path?: string, extra: Partial<SourceRef> = {}): SourceRef => {
@@ -244,13 +226,9 @@ export const resolveWithTrace = (
       ...extra,
     }
   }
-  // The card as a row: its frame and products are merged below, its fiction, lore and rules are not the layer's.
-  const cardRow: Partial<Layer> = {
-    ...(card.names && { names: card.names }),
-    ...(card.lexicon && { lexicon: card.lexicon }),
-  }
-  const up: { from: From; row: Partial<Layer> }[] = [...(base ? [base] : []), { from: "card", row: cardRow }, ...mine]
   const down = [...up].reverse() // the highest rank first: a menu, the polish hints
+
+  const { value, owners } = mergeSwitches(up)
 
   // ───────── names ─────────
   const pairs: [string, string][] = []
@@ -269,231 +247,32 @@ export const resolveWithTrace = (
       })
     }
   }
-  if (rows.persona?.yields) name("local", "user", rows.persona.name)
+  if (rows.persona?.yields && value.pov !== "none") name("local", "user", rows.persona.name)
   for (const { from, row } of up) for (const [k, v] of Object.entries(row.names ?? {})) name(from, k, v)
   if (rows.persona && !rows.persona.yields) name("local", "user", rows.persona.name)
   const names: Names = Object.fromEntries(pairs)
 
-  // ───────── the frame: the player zone in first-written order, then what is left of the card's ─────────
-  // A card's slot with no text is left for the player to fill (fragment.ts): it holds nothing.
-  const theirs = new Set(card.frame.flatMap((f) => (f.text && f.enabled !== false ? [f.id] : [])))
-  const slots = new Map<string, { item: Item<Fragment>; source: SourceRef }>()
-  let value: Writing = {}
-  const switched = (from: From, row: Partial<Layer>) => {
-    if (!row.switches) return
-    // Selecting a perspective also selects its text. An explicitly empty custom
-    // perspective must not pick up the previous row's custom sentence.
-    if (row.switches.pov !== undefined) {
-      const { povText: _, ...others } = value
-      value = others
-    }
-    value = { ...value, ...row.switches }
-    for (const c of compile(value)) {
-      const src = sourceOf(from, `switches.${c.id}`, { label: c.id, fragmentId: c.id, rawText: c.text })
-      const held = slots.get(c.id)
-      const setHere =
-        c.id === "pov"
-          ? "pov" in row.switches || "povText" in row.switches || "echo" in row.switches || "agency" in row.switches
-          : "verbosity" in row.switches
-      if (theirs.has(c.id)) {
-        if (setHere && c.text)
-          omitted.push({
-            category: "switch",
-            id: c.id,
-            label: c.id,
-            reason: "yielded",
-            preview: c.text,
-            source: src,
-            by: sourceOf("card", `frame.${c.id}`, { label: c.id, fragmentId: c.id }),
-          })
-        continue
+  const zoneTracked: { item: Item<Fragment>; source: SourceRef }[] = compile(value)
+    .filter((f) => f.text)
+    .map((f) => {
+      const from = owners[f.id as keyof typeof owners]!
+      return {
+        item: { ...f, from, compiled: true },
+        source: sourceOf(from, "switches." + f.id, { label: f.id, rawText: f.text }),
       }
-      if (held && (!held.item.compiled || held.item.text === c.text)) {
-        if (setHere && c.text && !held.item.compiled)
-          omitted.push({
-            category: "switch",
-            id: c.id,
-            label: c.id,
-            reason: "yielded",
-            preview: c.text,
-            source: src,
-            by: held.source,
-          })
-        continue
-      }
-      if (held && held.item.compiled) {
-        omitted.push({
-          category: "switch",
-          id: held.item.id,
-          ...(held.item.label && { label: held.item.label }),
-          reason: "overridden",
-          preview: held.item.text,
-          source: held.source,
-          by: src,
-        })
-      }
-      if (c.text) slots.set(c.id, { item: { ...c, from, compiled: true }, source: src })
-      else slots.delete(c.id)
-    }
-  }
-  // A tail fragment is a per-turn directive, not a slot (GLOSSARY Head / Tail): its id meets the other rows' tail ids, never
-  // the card's head slots, so a tail row named `pov` neither yields to the card's pov nor knocks it out.
-  const keyOf = (f: Fragment) => (f.at === "tail" ? `tail:${f.id}` : f.id)
-  const cards = (f: Fragment) => f.at !== "tail" && theirs.has(f.id)
-  if (base) switched(base.from, base.row)
-  for (const f of base?.row.fragments ?? []) {
-    const cat = f.at === "tail" ? "tail" : "frame"
-    const src = sourceOf(base!.from, `${cat}.${f.id}`, { label: f.label ?? f.id, fragmentId: f.id, rawText: f.text })
-    if (f.enabled === false) {
-      omitted.push({
-        category: cat,
-        id: f.id,
-        ...(f.label && { label: f.label }),
-        reason: "disabled",
-        preview: f.text,
-        source: src,
-      })
-      continue
-    }
-    if ((f.mode ?? "yield") === "yield" && cards(f)) {
-      omitted.push({
-        category: cat,
-        id: f.id,
-        ...(f.label && { label: f.label }),
-        reason: "yielded",
-        preview: f.text,
-        source: src,
-        by: sourceOf("card", `frame.${f.id}`, { fragmentId: f.id }),
-      })
-      continue
-    }
-    const held = slots.get(keyOf(f))
-    if (held)
-      omitted.push({
-        category: held.item.compiled ? "switch" : held.item.at === "tail" ? "tail" : "frame",
-        id: held.item.id,
-        ...(held.item.label && { label: held.item.label }),
-        reason: f.mode === "mute" ? "muted" : "overridden",
-        preview: held.item.text,
-        source: held.source,
-        by: src,
-      })
-    slots.set(keyOf(f), { item: { ...f, from: base!.from }, source: src })
-  }
-  for (const { from, row } of mine) {
-    switched(from, row)
-    for (const f of row.fragments ?? []) {
-      const cat = f.at === "tail" ? "tail" : "frame"
-      const src = sourceOf(from, `${cat}.${f.id}`, { label: f.label ?? f.id, fragmentId: f.id, rawText: f.text })
-      if (f.enabled === false) {
-        omitted.push({
-          category: cat,
-          id: f.id,
-          ...(f.label && { label: f.label }),
-          reason: "disabled",
-          preview: f.text,
-          source: src,
-        })
-        continue
-      }
-      const held = slots.get(keyOf(f))
-      if (f.mode === "yield" && (cards(f) || (held && held.item.from !== from))) {
-        omitted.push({
-          category: cat,
-          id: f.id,
-          ...(f.label && { label: f.label }),
-          reason: "yielded",
-          preview: f.text,
-          source: src,
-          by: cards(f) ? sourceOf("card", `frame.${f.id}`, { fragmentId: f.id }) : held!.source,
-        })
-        continue
-      }
-      if (held)
-        omitted.push({
-          category: held.item.persona
-            ? "persona"
-            : held.item.compiled
-              ? "switch"
-              : held.item.at === "tail"
-                ? "tail"
-                : "frame",
-          id: held.item.id,
-          ...(held.item.label && { label: held.item.label }),
-          reason: f.mode === "mute" ? "muted" : "overridden",
-          preview: held.item.text,
-          source: held.source,
-          by: src,
-        })
-      slots.set(keyOf(f), { item: { ...f, from }, source: src })
-    }
-  }
-  // A worn persona supplies the head slot. An inherited persona yields to existing text;
-  // a local mute also suppresses an explicitly selected persona, while its name remains available.
-  const worn = rows.persona
-  const heldPersona = slots.get("persona")
-  if (worn?.text.trim()) {
-    const personaSrc = sourceOf("local", "frame.persona", {
-      label: worn.name,
-      fragmentId: "persona",
-      rawText: worn.text,
-      ...(personaId !== undefined && { personaId }),
-      personaName: worn.name,
     })
-    if (heldPersona?.item.from === "local" && heldPersona.item.mode === "mute") {
-      omitted.push({
-        category: "persona",
-        id: "persona",
-        label: worn.name,
-        reason: "muted",
-        preview: worn.text,
-        source: personaSrc,
-        by: heldPersona.source,
-      })
-    } else if (worn.yields && (theirs.has("persona") || heldPersona)) {
-      omitted.push({
-        category: "persona",
-        id: "persona",
-        label: worn.name,
-        reason: "yielded",
-        preview: worn.text,
-        source: personaSrc,
-        by: theirs.has("persona") ? sourceOf("card", "frame.persona", { fragmentId: "persona" }) : heldPersona!.source,
-      })
-    } else {
-      if (heldPersona)
-        omitted.push({
-          category: heldPersona.item.compiled ? "switch" : "frame",
-          id: heldPersona.item.id,
-          ...(heldPersona.item.label && { label: heldPersona.item.label }),
-          reason: "overridden",
-          preview: heldPersona.item.text,
-          source: heldPersona.source,
-          by: personaSrc,
-        })
-      slots.set("persona", {
-        item: { id: "persona", text: worn.text, from: "local", persona: true },
-        source: personaSrc,
-      })
-    }
-  }
-  const zoneTracked: { item: Item<Fragment>; source: SourceRef }[] = [...slots.values()]
-  for (const f of card.frame) {
-    const cardSrc = sourceOf("card", `frame.${f.id}`, { label: f.label ?? f.id, fragmentId: f.id, rawText: f.text })
-    const winner = slots.get(f.id)
-    if (!winner || !["override", "mute"].includes(winner.item.mode ?? "override")) {
-      zoneTracked.push({ item: { ...f, from: "card" }, source: cardSrc })
-    } else if (f.text) {
-      omitted.push({
-        category: "frame",
-        id: f.id,
-        ...(f.label && { label: f.label }),
-        reason: winner.item.mode === "mute" ? "muted" : "overridden",
-        preview: f.text,
-        source: cardSrc,
-        by: winner.source,
-      })
-    }
+  const worn = rows.persona
+  const useCard = (!worn || worn.yields) && value.pov !== "none" && !!card.persona?.trim() && worn !== null
+  const persona = useCard ? card.persona : worn && (!worn.yields || value.pov !== "none") ? worn.text : undefined
+  if (persona?.trim()) {
+    const from = useCard ? "card" : "local"
+    zoneTracked.push({
+      item: { id: "persona", label: "persona", text: persona, from, persona: true },
+      source: sourceOf(from, "persona", {
+        rawText: persona,
+        ...(useCard ? {} : { personaId, personaName: worn?.name }),
+      }),
+    })
   }
   const zone = zoneTracked.map((z) => z.item)
   const filledTracked = zoneTracked.flatMap((entry) => {
@@ -522,12 +301,6 @@ export const resolveWithTrace = (
     }
     return [{ item: { ...x, text }, source: entry.source }]
   })
-  const filled = filledTracked.map((x) => x.item)
-  // who holds a head slot: a tail directive is not a slot; an empty or disabled entry, or a player's with an unfilled hole, holds nothing
-  const holder = (id: string) =>
-    filled.find((f) => f.id === id && f.at !== "tail" && f.mode !== "mute" && f.text && f.enabled !== false)?.from ??
-    null
-
   // ───────── products: a player row's whole or patched by rank, the card's over the default pack's ─────────
   const stock = new Map<string, Item<Product>>()
   const refuse = (from: From, id: string, why: string, label?: string) => {
@@ -632,6 +405,8 @@ export const resolveWithTrace = (
     if (e.id.includes("/")) return "an entry id has no /"
     if (e.id.includes("#")) return "an entry id has no #"
     const secs = e.sections ?? []
+    if (e.at === "tail" && (e.activation !== "always" || secs.length))
+      return "tail requires an unsectioned always entry"
     if (!e.text.trim() && !secs.length) return "entry text is empty"
     if (secs.length > 8) return `${secs.length} sections (ceiling 8)`
     const seen = new Set<string>()
@@ -767,8 +542,6 @@ export const resolveWithTrace = (
     const text = expand(s.text, names, s.from)
     const after = s.after === undefined ? undefined : expand(s.after, names, s.from)
     if (text === undefined || (s.after !== undefined && after === undefined)) return []
-    // in author mode every send is already a note: the channel switch has nothing to do there
-    if (input === "note" && text === "") return []
     return [{ ...s, text, ...(after !== undefined && { after }) }]
   })
 
@@ -778,7 +551,15 @@ export const resolveWithTrace = (
     ...card.fiction.flatMap((x) => x.text ?? []),
     ...card.greetings.flatMap((g) => [g.text ?? "", g.note ?? ""]),
     ...(card.passages ?? []).flatMap((g) => [g.text ?? "", g.note ?? ""]),
-    ...card.lore.flatMap((e) => [...e.layers, ...(e.sections ?? []).map((x) => x.text)]),
+    ...card.lore
+      .filter((e) => e.enabled !== false)
+      .map(normalizeLore)
+      .flatMap((e) => [
+        ...(e.title ? [e.title] : []),
+        ...(e.summary ? [e.summary] : []),
+        ...e.layers,
+        ...(e.sections ?? []).flatMap((s) => [s.title ?? "", s.text]),
+      ]),
     ...written.flatMap(entryTexts),
     ...card.guard,
     ...(card.rules.readouts ?? []).flatMap((q) => [q.text, ...q.options.map((o) => o.text)]),
@@ -789,9 +570,40 @@ export const resolveWithTrace = (
   const compiledPov = frameEntries.find(({ item }) => item.id === "pov" && item.compiled)
   const povLine = povLineOf(value)
   const effectivePovLine = compiledPov && povLine ? expand(povLine, names, compiledPov.item.from) : undefined
-  const tailEntries = filledTracked.filter((x) => x.item.at === "tail")
+  const standing: Slotted[] = []
+  const tailEntries: typeof filledTracked = []
+  for (const { from } of up) {
+    const place = (
+      at: "head" | "tail" | undefined,
+      id: string,
+      text: string,
+      label: string | undefined,
+      source: SourceRef,
+    ) => {
+      if (!at || !text.trim()) return
+      if (at === "tail") tailEntries.push({ item: { id, text, label, at, from }, source })
+      else standing.push({ role: "system", text, label, source })
+    }
+    if (from === "card") {
+      for (const raw of card.lore) {
+        const e = normalizeLore(raw)
+        const source = sourceOf(from, "lore." + e.id, {
+          entryId: e.id,
+          resourceId: "card:" + e.id,
+          rawText: e.layers[0],
+        })
+        if (e.enabled === false) omitted.push({ category: "entry", id: e.id, reason: "disabled", source })
+        if (e.position)
+          place(e.position, e.id, expand(e.layers[0], names, from)!, e.title && expand(e.title, names, from), source)
+      }
+    } else {
+      for (const e of entries.filter((e) => e.from === from))
+        place(fixedPosition(e), e.id, e.text, e.title, entrySources[e.id])
+    }
+  }
   return {
     resolved: {
+      standing,
       frame: frameEntries.map((x) => x.item),
       tail: tailEntries.map((x) => x.item),
       products: asked,
@@ -811,7 +623,7 @@ export const resolveWithTrace = (
         value,
         sentences: SWITCH_SENTENCES,
         ...(effectivePovLine && { effectivePovLine }),
-        taken: { pov: holder("pov"), verbosity: holder("verbosity") },
+        taken: { pov: compiledPov?.item.from ?? null, verbosity: owners.verbosity },
       },
       dropped,
     },
@@ -838,8 +650,9 @@ export const shown = (r: Resolved) => {
     const { text: _, ...rest } = x
     return rest
   }
+  const { standing: _, ...rest } = r
   return {
-    ...r,
+    ...rest,
     frame: r.frame.map(bare),
     tail: r.tail.map(bare),
     products: r.products.map(bare),

@@ -1,3 +1,4 @@
+import { activeLore } from "./card.ts"
 // Shared `narrate` request preparation and design-time Prompt Tree preview (sandbox & story branch).
 // Both `session.ts` (real play) and `previewNarrate` assemble the narrate document through `prepareNarrate`,
 // guaranteeing identical head (<standing_context>, <writing_switches>, <fiction>), hat, history, turn and tail output.
@@ -34,7 +35,7 @@ import {
 } from "./fragment.ts"
 import { narratorHistory, policyFor, type Policy } from "./history.ts"
 import { type Input, type Turn as TurnOf } from "./journal.ts"
-import { resolveWithTrace, packHead, type ResolvedTrace, type Rows } from "./layer.ts"
+import { resolveWithTrace, type ResolvedTrace, type Rows } from "./layer.ts"
 import { shortEntryId, hook, makeLore, namedLore, type Disclosure } from "./lore.ts"
 import { expand, fill, keepHoles, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
@@ -718,7 +719,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   const keptFiction = enrichKept(evalFiction.kept)
 
   // Only attach a template when it reproduces the frozen delivery. A resident snapshot may predate an editor change.
-  const lore = new Map(card.lore.map((entry) => [entry.id, entry]))
+  const lore = new Map(activeLore(card).map((entry) => [entry.id, entry]))
   const rawDelivery = (d: DeliverySnapshot) => {
     if (d.source === "memory") return undefined
     const id = d.resourceId.slice(d.source.length + 1)
@@ -752,7 +753,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     const raw = lore.get(d.id)?.layers[d.layer - 1]
     return { ...d, source: sourceForDisclosure(cardId, d, raw !== d.text ? raw : undefined) }
   }
-  const standing = packHead(R.entries, RT.sources.entries)
+  const standing = R.standing
   const standingById = new Map(standing.map((m) => [m.source?.resourceId, m]))
   const recalled: DeliverySnapshot[] = []
   for (const d of o.told) {
@@ -872,7 +873,7 @@ const eventOptions = (card: Card, rpg: ReturnType<typeof makeCard>, state: State
     if ("event" in c) events.add(c.event)
     else for (const [, child] of conditionChildren("", c)) collect(child)
   }
-  for (const entry of card.lore) collect(entry.offer)
+  for (const entry of card.lore) if (entry.offer && entry.enabled !== false) collect(entry.offer)
   return [...events]
 }
 
@@ -923,14 +924,14 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const R = RT.resolved
   const by = labels(card.rules)
   const rpg = makeCard(card.rules)
-  const cardLore = card.lore.map((e) => ({ ...e, source: "card" as const, ...gateOf(e.id, e.offer) }))
+  const cardLore = activeLore(card).map((e) => ({ ...e, source: "card" as const, ...gateOf(e.id, e.offer) }))
   const L = makeLore<Paths, readonly string[]>(namedLore(cardLore, R.names))
   const policy = summarizePolicy(connection.contextTokens, connection.foldThreshold)
   const derived = makeDerived({
     catalogs: card.catalogs ?? [],
     rpg,
     L: () => L,
-    lore: card.lore,
+    lore: activeLore(card),
     packs: () => R.entries,
     heading: card.heading,
     products: () => R.products,
@@ -1273,7 +1274,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const resourceViews: ResourceEntryView[] = []
 
   // Card lore entries (including currently locked layer 0 ones!)
-  for (const e of card.lore) {
+  for (const e of activeLore(card)) {
     const rid = `card:${e.id}`
     const loreEntry = L.entries.find((x) => x.id === e.id)!
     const depth = L.current(loreEntry, s1Context, seenDisclosures)
@@ -1283,19 +1284,19 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     const delivSnap = deliveredMap.get(rid)
     const u = unitsAfter.get(rid)
     const openNext = windowOfferMap.get(e.id)
-    const faceUnread = !!liveRes && postHeld.get(rid)?.revision !== liveRes.revision
+    const faceUnread = !!liveRes && !inStandingHead(liveRes) && postHeld.get(rid)?.revision !== liveRes.revision
 
     const residencyStatus: ResidencyStatus = delivSnap
       ? "delivered_this_turn"
       : resSnap
-        ? resSnap.residency === "permanent"
+        ? resSnap.residency === "permanent" || (liveRes && inStandingHead(liveRes))
           ? "resident_permanent"
           : "resident_in_window"
         : "none"
 
     const sections: ResourceSectionView[] =
       depth > 0
-        ? sectionResources({ ...e, source: "card" }, depth).map((sec) => {
+        ? sectionResources(loreEntry, depth).map((sec) => {
             const secId = sec.resourceId.slice(rid.length + 1)
             const sDeliv = deliveredMap.get(sec.resourceId)
             const sRes = residentMap.get(sec.resourceId)
@@ -1331,7 +1332,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     resourceViews.push({
       resourceId: rid,
       origin: "card",
-      title: depth > 0 ? hook(loreEntry.layers[0]) : hook(expand(e.layers[0], R.names, "card") ?? e.layers[0]),
+      title: loreEntry.title?.trim() || hook(loreEntry.layers[0]),
       text: depth > 0 ? loreEntry.layers.slice(0, depth).join("\n\n") : "",
       access: pol.access,
       activation: pol.activation,

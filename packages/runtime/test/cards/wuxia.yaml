@@ -9,20 +9,8 @@ version: "1.0"
 source: hand
 names:
   char: 裴青舟
-# The card gives the player's role (the persona slot's default; a player overrides or yields it like any slot).
-frame:
-  - id: persona
-    label: 旧友送剑
-    text: |-
-      你是替故人李鹤送还遗物的旧友。三年前李鹤在江南犯下大案、遭官府与师门两道追索，在关外与你结识并托付了随身短剑，只说若有朝一日听闻他的死讯，便去越州苦竹岭找他的同门师兄裴青舟。你并不知道当年江南那桩旧案的内情，只为践行诺言、寻访故人死因而来。
-  - id: setting
-    label: 苦竹岭荒亭
-    text: |-
-      故事发生在暮春雨后的越州苦竹岭。竹林深处有一座废弃的歇脚茶亭，你此行是为寻访故人李鹤的下落，在亭中遇上了独自守着孤坟的剑客裴青舟。
-  - id: style
-    label: 传统白话武侠
-    text: |-
-      行文当如传统白话与新派武侠般气息绵长、句读自然，善用连词、副词与语气虚词把人物的动作、神态和周遭风物融在一口气里写出来。切忌写碎成电报式的短句或用冒号堆砌信息，不要每次都用动作把人物的一句话硬生生截成两半。
+persona: |-
+  你是替故人李鹤送还遗物的旧友。三年前李鹤在江南犯下大案、遭官府与师门两道追索，在关外与你结识并托付了随身短剑，只说若有朝一日听闻他的死讯，便去越州苦竹岭找他的同门师兄裴青舟。你并不知道当年江南那桩旧案的内情，只为践行诺言、寻访故人死因而来。
 # Bands of the readout are `when` fragments: the narrator reads the band's text, never the number.
 fiction:
   - id: pei
@@ -39,6 +27,10 @@ fiction:
     when: { path: bond, op: gte, value: 8 }
     text: |-
       眼下裴青舟已信了你是真心记挂李鹤的关外故人，先前那股随时准备拔剑的戒备已然敛去，神色间透出几分压抑已久的疲态与悲凉，不再拿话试探驱赶，愿意与你正面谈起李鹤与江南那场变故。
+  - id: style
+    label: 传统白话武侠
+    text: |-
+      行文当如传统白话与新派武侠般气息绵长、句读自然，善用连词、副词与语气虚词把人物的动作、神态和周遭风物融在一口气里写出来。切忌写碎成电报式的短句或用冒号堆砌信息，不要每次都用动作把人物的一句话硬生生截成两半。
 greetings:
   - text: |-
       暮春的雨刚歇，苦竹岭上雾气未散，竹叶间积着的水珠顺着破败的亭檐一滴一滴砸在青石阶上。
@@ -99,6 +91,11 @@ rules:
       - { path: hp, is: 0 }
       - { path: foe, is: 0 }
 lore:
+  - id: setting
+    title: 苦竹岭荒亭
+    activation: always
+    text: |-
+      故事发生在暮春雨后的越州苦竹岭。竹林深处有一座废弃的歇脚茶亭，你此行是为寻访故人李鹤的下落，在亭中遇上了独自守着孤坟的剑客裴青舟。
   # The lock: layer 2 is unlocked once Pei has trusted the player (bond ≥ 8, and it stays unlocked when bond falls back);
   # layer 3 only ever comes through a window. The moments: layer 2 is offered on a beat event (settled before the
   # prose); layer 3 on a readout event, emitted after the prose and so opening the window next turn.

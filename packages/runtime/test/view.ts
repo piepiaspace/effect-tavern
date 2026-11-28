@@ -9,7 +9,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Card } from "../src/card.ts"
 import type { Hat } from "../src/fragment.ts"
-import { NOTE } from "../src/request.ts"
 import { makeSession } from "../src/session.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { fields, openings, view } from "../src/view.ts"
@@ -60,18 +59,16 @@ const head = on.map((f) =>
     .map((l) => l.slice(4))
     .join("\n"),
 )
-assert.equal(head.length, 9) // language, thought-syntax, pov, style; town, sides, now, tense (局势 ≥ 6), blood (起点 血案)
-const titles = ["语言", "心声记号", "全知群像视角", "冷峻白描"]
-assert.deepEqual(sent("narrate").slice(0, 2), [
-  `<standing_context>\n${NOTE.standing}\n${titles.map((title, i) => `<item title="${title}">\n${head[i]}\n</item>`).join("\n\n")}\n</standing_context>`,
-  `<fiction>\n${NOTE.fiction}\n${head.slice(4).join("\n\n")}\n</fiction>`,
-])
+assert.equal(head.length, 10)
+assert.match(sent("narrate")[0], /语言.*心声记号/s)
+assert.match(sent("narrate")[1], /<writing_switches>.*没有固定的玩家角色/s)
+assert.match(sent("narrate")[2], /<fiction>.*全知第三人称.*白描/s)
 // lookup and record: preview has no path ledger; the final message is the session's note/prose (empty in preview).
 assert.deepEqual(sent("lookup").map(unledgered).slice(0, -1), at("lookup").doc.map(text).slice(0, -1))
 // the catalog view, the same block in the preview and the turn (#168)
 assert.match(sent("lookup").join("\n"), /\nAvailable \(1, complete\):\ncard:yandao /)
 const r = at("record")
-for (const body of head.slice(0, 4)) assert.ok(r.sections[0].text.includes(body))
+assert.doesNotMatch(r.sections[0].text, /冷峻白描|全知群像视角/)
 assert.deepEqual(sent("record").slice(0, -1), r.doc.map(text).slice(0, -1))
 for (const line of r.sections.find((x) => x.name === "record")!.text.split("\n"))
   assert.ok(sent("record").join("\n").includes(line), line)
@@ -127,7 +124,6 @@ assert.match(
 )
 const bad: Card = {
   id: "bad",
-  frame: [],
   fiction: [],
   greetings: [{ text: "开场。" }],
   rules: { fields: [], actions: [] },
@@ -153,7 +149,7 @@ const section = (v: ReturnType<typeof view>, name: string) => v.sections.find((x
 const narrated = view(open, player)
 assert.match(
   section(narrated, "lore")!,
-  /^yandao {2}layer 1\/2[^]*\n\(1 more fully unlocked, no window; --lore lists them\)$/,
+  /^yandao {2}layer 1\/2[^]*\n\(1 more fully unlocked, no window; --lore lists them\)(?:\n|$)/,
 )
 assert.match(section(view(open, player, { lore: true }), "lore")!, /\nplain {2}layer 1\/1/)
 assert.match(section(narrated, "gates")!, /lore\.yandao\./)
@@ -184,7 +180,7 @@ assert.doesNotMatch(section(recorded, "gates")!, /lore\./)
   )
   assert.match(
     preview("lookup").doc.map(text).join("\n"),
-    /\nSections \(read_context\): card:keeper#past The keeper's years/,
+    /\(resident: sections only\)\n  card:keeper#past .*The keeper's years/,
   )
   const narrated = preview("narrate").doc.map(text).join("\n")
   assert.ok(narrated.includes("The keeper of the salt road.") && !narrated.includes("#past"))

@@ -68,7 +68,8 @@ export interface Node {
 }
 
 /** How many leading layers `unlock` holds for at one state: a single Cond is layer 1's, a list is one per layer. */
-export const floorAt = (unlock: Cond | readonly Cond[], s: Paths) => {
+export const floorAt = (unlock: Cond | readonly Cond[] | undefined, s: Paths) => {
+  if (!unlock) return 1
   const cs = Array.isArray(unlock) ? unlock : [unlock]
   let n = 0
   while (n < cs.length && holds(cs[n], s)) n++
@@ -265,11 +266,8 @@ export const makeDerived = ({
 
   const resident = (path: readonly Turn[], start: number) => {
     const active = new Set(resourcesOn(path).map((r) => r.resourceId))
-    return residentOn(path, start).filter(
-      (s) =>
-        // Removed entities no longer provide current context; their frozen evidence remains on the original turn.
-        s.source === "card" || active.has(s.resourceId),
-    )
+    // The original turn keeps its frozen evidence when the author removes a resource.
+    return residentOn(path, start).filter((s) => active.has(s.resourceId))
   }
   const currentResources = (path: readonly Turn[]) => fedResources(resourcesOn(path), products())
   const playerCatalog = (path: readonly Turn[]) =>

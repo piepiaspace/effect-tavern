@@ -16,6 +16,7 @@ import {
   type Resource,
   type Unit,
 } from "../src/context.ts"
+import { snapshot } from "../src/log.ts"
 import type { Card } from "../src/card.ts"
 import { lookupQuestions, lookupSelect } from "../src/decision.ts"
 import { makeLore } from "../src/lore.ts"
@@ -66,6 +67,55 @@ const fixture = (
 const call = (name: string, input: unknown): FakeReply => ({ text: "", toolCalls: [{ name, input }] })
 const done = { text: "Context ready." }
 const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c."), lore("c"), lore("d")]
+// A standing card face exposes sections on turn one. Disabling its parent and a layered entry
+// after saving retires their live context, including window snapshots, but keeps the recorded turn replayable.
+{
+  const atlas: Card["lore"][number] = {
+    id: "atlas",
+    title: "Atlas",
+    text: "Standing atlas body.",
+    activation: "always",
+    sections: [{ id: "dock", title: "Dock", text: "Dock coordinates." }],
+  }
+  const growing: Card["lore"][number] = {
+    id: "growing",
+    activation: "always",
+    layers: ["First clue.", "Last clue."],
+    offer: { all: [] },
+  }
+  const tail = { id: "closing", activation: "always", at: "tail", text: "Close the scene." } as const
+  const f = fixture([atlas, growing, tail], (_, n) =>
+    n === 0 ? call("read_context", { refs: ["card:atlas#dock"] }) : done,
+  )
+  const first = await f.go(f.S.act(f.g.id, { text: "visit the docks" }))
+  const lookup = JSON.stringify(f.lookup[0].prompt)
+  assert.ok(lookup.includes("resident: sections only") && lookup.includes("card:atlas#dock"))
+  assert.ok(!lookup.includes(tail.text))
+  assert.deepEqual([...new Set(first.deliveries.map((d) => d.resourceId))].sort(), ["card:atlas#dock", "card:growing"])
+  assert.ok(!first.read.some((d) => d.id === atlas.id))
+  const messages = f.calls.find((c) => c.phase === "narrate")!.msgs
+  const head = JSON.stringify(messages[0])
+  assert.ok(head.includes(atlas.text!) && !head.includes("First clue.") && !head.includes(tail.text))
+  assert.ok(JSON.stringify(messages.slice(1)).includes(tail.text))
+  const seen: string[] = []
+  const reopened = makeSession({
+    card: { ...chat, lore: [atlas, growing].map((e) => ({ ...e, enabled: false })), products: [] },
+    rows: () => ({}),
+    store: { read: () => snapshot(f.S.log), write: () => {} },
+    model: () =>
+      fake((o) => {
+        seen.push(JSON.stringify(o.prompt))
+        return defaultAnswer(readStage(o))
+      }),
+  })
+  const next = await f.go(reopened.act(first.id, { text: "continue" }))
+  assert.deepEqual(next.deliveries, [])
+  assert.deepEqual(next.opportunities, [])
+  assert.doesNotMatch(seen.join(" "), /Standing atlas body|Dock coordinates|First clue|Last clue/)
+  assert.deepEqual(reopened.log.nodes.get(first.id)!.deliveries, first.deliveries)
+  const replay = await f.go(reopened.reword(first.id))
+  assert.deepEqual(replay.deliveries, first.deliveries)
+}
 // Multi-hop follows native tool results.
 {
   const f = fixture(entries, (o, n) => {
@@ -123,7 +173,7 @@ const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c
   const f = fixture([{ ...lore("shared"), activation: "always", access: { model: true, player: true } }], () => done)
   const t = await f.go(f.S.act(f.g.id, { text: "go" }))
   const edited = await f.go(f.S.edit(t.id, { input: { text: "go", invoke: ["card:shared"] } }))
-  assert.equal(t.deliveries.length, 1)
+  assert.equal(t.deliveries.length, 0)
   assert.deepEqual(edited.deliveries, t.deliveries)
 }
 // Recoverable permission errors return to the model; forbidden text never reaches a tool response.

@@ -285,7 +285,6 @@ const collect = (s: Stream.Stream<Event, unknown>) =>
 // Legacy card without media: no `media` key on cardView or TimelineNode; catalogs stays undefined.
 const legacyCard = decodeCard({
   id: "legacy",
-  frame: [],
   fiction: [],
   greetings: [{ text: "开场。" }],
   rules: { fields: [], actions: [] },

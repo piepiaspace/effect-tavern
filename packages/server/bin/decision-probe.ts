@@ -10,7 +10,7 @@ import { Database } from "bun:sqlite"
 import { join } from "node:path"
 import { blocked, compileDecision, decide, type Question } from "@effect-tavern/provider"
 import { checkQuestions, checkVerdict } from "@effect-tavern/runtime/src/decision.ts"
-import { checkBackground } from "@effect-tavern/runtime/src/layer.ts"
+import { resolve, checkBackground } from "@effect-tavern/runtime/src/layer.ts"
 import { worldBlock } from "@effect-tavern/runtime/src/request.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { readCard } from "@effect-tavern/runtime/support/author.ts"
@@ -27,11 +27,11 @@ const model = compileDecision(config, secret, { fetch })
 const card = await readCard(join(import.meta.dir, "../../../samples/life-of-pi/life-of-pi.yaml"))
 const named = (text: string) => expand(text, { user: "你", ...card.names }, "card")!
 const world = worldBlock(
-  checkBackground(card, card.frame).flatMap((f) =>
-    f.text ? [{ id: f.id, role: "system" as const, text: named(f.text) }] : [],
+  checkBackground(
+    resolve(card, { local: { id: "local", name: "local", card: card.id, names: { user: "你", ...card.names } } }),
   ),
 )
-const layers = card.lore.find((l) => l.id === "timeline")!.layers.map(named)
+const layers = card.lore.find((l) => l.id === "timeline")!.layers!.map(named)
 
 /** The record stage's rule of evidence for readouts (request.ts `RECORD_READOUT`), in the card's language. */
 const EVIDENCE = "只按这一幕里已经写定的事回答，不按它将要走向哪里；这一幕没有涉及的，选表示没有发生的那一项。"

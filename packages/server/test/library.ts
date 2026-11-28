@@ -230,8 +230,9 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
 // default yields (the card's text stays, the default's name fills `user`) and an explicit pick overrides; a change of
 // default leaves a running story alone; deleting the default clears the mark and moves it to nobody.
 {
-  const plain: Card = { ...chat, id: "plain", frame: chat.frame.filter((f) => f.id !== "persona") }
-  const note: Card = { ...plain, id: "note", input: "note" }
+  const { persona: _persona, ...withoutPersona } = chat
+  const plain: Card = { ...withoutPersona, id: "plain" }
+  const note: Card = { ...plain, id: "note", pov: "none" }
   const data = open(":memory:")
   const lib = library({ data: stocked(data, chat, plain, note), model })
   const persona = (id: number) => lib.stories.list().find((x) => x.id === id)!.persona
@@ -336,8 +337,8 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
     [["starter", true]],
   )
   assert.equal("default" in data.packs.list()[0], false)
-  const language = player.defaultPack!.fragments![0].text
-  assert.ok(lib.session(a).layer.frame.some((f) => f.from === "starter" && f.text === language))
+  const language = player.defaultPack!.entries![0].text
+  assert.ok(lib.session(a).layer.entries.some((f) => f.from === "starter" && f.text === language))
   // the names of the ranks, those before included, are not a pack's to take
   for (const id of ["local", "card", "base", "harness"])
     assert.throws(() => lib.packs.put({ id, name: "x" }), /reserved/)
