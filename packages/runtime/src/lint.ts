@@ -177,13 +177,21 @@ const NEVER = (c: Cond) => "any" in c && c.any.length === 0 // `{ any: [] }`: th
 /** An entry's text: its layers, then its sections. */
 const loreTexts = (card: Card): [string, string][] =>
   card.lore.flatMap((e) => [
-    ...(e.title ? [[`lore.${e.id}.title`, e.title] as [string, string]] : []),
-    ...(e.summary ? [[`lore.${e.id}.summary`, e.summary] as [string, string]] : []),
+    ...(e.title !== undefined ? [[`lore.${e.id}.title`, e.title] as [string, string]] : []),
+    ...(e.summary !== undefined ? [[`lore.${e.id}.summary`, e.summary] as [string, string]] : []),
     ...(e.text !== undefined && (e.text.trim() || !e.sections?.length)
       ? [[`lore.${e.id}.text`, e.text] as [string, string]]
       : []),
     ...(e.layers ?? []).map((t, i): [string, string] => [`lore.${e.id}.layers[${i}]`, t]),
-    ...(e.sections ?? []).map((x): [string, string] => [`lore.${e.id}.sections.${x.id}`, x.text]),
+    ...(e.sections ?? []).flatMap((section): [string, string][] => {
+      const path = "lore." + e.id + ".sections." + section.id
+      return section.title === undefined
+        ? [[path, section.text]]
+        : [
+            [path + ".title", section.title],
+            [path, section.text],
+          ]
+    }),
   ])
 const openings = (card: Card) => [
   ...card.greetings.map((g, i) => ({ ...g, path: `greetings[${i}]` })),
@@ -1113,7 +1121,7 @@ const rules: Rule[] = [
         hint,
       })
       return [
-        ...(e.at === "tail" && (ids.length || !normalizeLore({ ...e, enabled: true }).position)
+        ...(e.at === "tail" && !normalizeLore({ ...e, enabled: true }).position
           ? [
               bad(
                 "lore." + e.id + ".at",

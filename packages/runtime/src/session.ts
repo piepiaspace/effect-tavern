@@ -633,16 +633,7 @@ export const makeSession = ({
       ...(settlement && { tools: true }),
       questions: qs?.lines,
       prose: interval ? "" : proseOf(scene.reply),
-      ...(interval && {
-        history:
-          layer().switches.value.pov === "none"
-            ? derived
-                .at(path)
-                .history()
-                .filter((m) => m.role === "assistant")
-                .map(({ role, text }) => ({ role, text }))
-            : derived.at(path).history(),
-      }),
+      ...(interval && { history: derived.at(path).history() }),
     })
   }
 

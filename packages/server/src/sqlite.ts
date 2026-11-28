@@ -273,11 +273,14 @@ const defaultPack = (db: Database) => {
   let id = "starter"
   for (let i = 2; ids.has(id); i++) id = `starter-${i}`
   const { id: _i, name, ...starter } = createStarterPack(id)
-  const overlay = parse<Partial<Layer>>(db.query("select json from pack where id = 'harness'").get() as Row | null)
+  const overlay = parse<Asked>(db.query("select json from pack where id = 'harness'").get() as Row | null)
+  // The overlay's old slots already replaced these starter defaults before fragments became entries.
+  const overridden = new Set(overlay?.fragments?.map((f) => f.id))
+  const defaults = { ...starter, entries: starter.entries?.filter((e) => !overridden.has(e.id)) }
   db.query("insert into pack (id, name, json) values (?, ?, ?)").run(
     id,
     name,
-    JSON.stringify(overlay ? foldIn(starter, overlay) : starter),
+    JSON.stringify(overlay ? foldIn(defaults, overlay) : starter),
   )
   db.query("delete from pack where id = 'harness'").run()
   db.query("insert or replace into pack_default (id, pack) values (1, ?)").run(id)

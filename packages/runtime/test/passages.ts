@@ -127,7 +127,16 @@ const dc: Card = {
   const prose = "信使把信递给了门房。"
   const scenes = { narrate: [] as string[], record: [] as string[], digest: [] as string[] }
   const s = makeSession({
-    card: { ...dc, pov: "third", passages: [{ ...dc.passages![0], when: { path: "fields.clock", is: 2 } }] },
+    card: {
+      ...dc,
+      pov: "third",
+      products: [
+        ...dc.products!,
+        { id: "notes", role: "chronicle", text: "Record this scene", shape: { kind: "text" }, feed: true, on: true },
+      ],
+      passages: [{ ...dc.passages![0], when: { path: "fields.clock", is: 3 } }],
+    },
+    policy: { budget: 0, keep: 2, block: 1 },
     rows: () => ({ local: { id: "local", name: "Local", card: dc.id, switches: { pov: "none" } } }),
     model: () =>
       fake((o) => {
@@ -138,14 +147,23 @@ const dc: Card = {
         }
         if (doc.phase === "record")
           scenes[doc.asked.includes("memory") ? "digest" : "record"].push(JSON.stringify(o.prompt))
-        return defaultAnswer(doc, { memory: prose })
+        return defaultAnswer(doc, { notes: "收到了来信", memory: prose })
       }),
   })
   const first = await Effect.runPromise(outcome(s.act(null, { text: plan })))
   const second = await Effect.runPromise(outcome(s.act(first.id, { text: "继续送信" })))
-  assert.equal(second.passage, true)
+  const third = await Effect.runPromise(outcome(s.act(second.id, { text: "把信交给县令" })))
+  assert.equal(third.passage, true)
   assert.ok(scenes.narrate[1].includes(plan))
-  assert.deepEqual([scenes.record.length, scenes.digest.length], [2, 1])
+  assert.deepEqual([scenes.record.length, scenes.digest.length], [3, 1])
+  const digest = JSON.parse(scenes.digest[0]) as { role: string; content: unknown }[]
+  const fold = digest.findIndex((m) => JSON.stringify(m.content).includes("<story_summary>"))
+  assert.ok(fold >= 0 && JSON.stringify(digest[fold].content).includes("收到了来信"))
+  assert.deepEqual(
+    digest.slice(fold + 1).map((m) => m.role),
+    ["user", "assistant", "user", "assistant", "user"],
+  )
+  assert.doesNotMatch(scenes.digest[0], /继续送信|把信交给县令/)
   for (const request of [...scenes.record, ...scenes.digest]) {
     assert.ok(request.includes(prose))
     assert.ok(!request.includes("辞官") && !request.includes("Player's line:"))

@@ -100,8 +100,8 @@ export interface Rows {
 export type From = string // "card" | "local" | a pack's id
 export type Item<T> = T & { from: From; compiled?: true; persona?: true; unasked?: true }
 export interface Resolved {
-  standing: Slotted[]
-  frame: Item<Fragment>[] // the head, names filled (names.ts: a player's entry with a hole nothing fills is not here)
+  standing: Slotted[] // fixed entry bodies shared by every stage
+  frame: Item<Fragment>[] // effective persona and compiled writing switches
   tail: Item<Fragment>[]
   products: Item<Product>[] // `on` decided; the question filled, or a player's `unasked` with its raw text when it does not fill
   entries: Item<PackEntry>[] // the lookup index's player-layer entries
@@ -275,7 +275,7 @@ export const resolveWithTrace = (
     })
   }
   const zone = zoneTracked.map((z) => z.item)
-  const filledTracked = zoneTracked.flatMap((entry) => {
+  const frameEntries = zoneTracked.flatMap((entry) => {
     const x = entry.item
     if (!x.text) return [entry]
     const text = expand(x.text, names, x.from)
@@ -285,7 +285,7 @@ export const resolveWithTrace = (
       const missingCustom = custom && unfilled(custom, names).length > 0 ? custom : undefined
       const raw = missingCustom ?? x.text
       omitted.push({
-        category: x.compiled ? "switch" : x.at === "tail" ? "tail" : "frame",
+        category: x.compiled ? "switch" : "frame",
         id: x.id,
         ...(x.label && { label: x.label }),
         reason: "unfilled_hole",
@@ -405,8 +405,7 @@ export const resolveWithTrace = (
     if (e.id.includes("/")) return "an entry id has no /"
     if (e.id.includes("#")) return "an entry id has no #"
     const secs = e.sections ?? []
-    if (e.at === "tail" && (e.activation !== "always" || secs.length))
-      return "tail requires an unsectioned always entry"
+    if (e.at === "tail" && !fixedPosition(e)) return "tail requires an unsectioned, model-readable always entry"
     if (!e.text.trim() && !secs.length) return "entry text is empty"
     if (secs.length > 8) return `${secs.length} sections (ceiling 8)`
     const seen = new Set<string>()
@@ -566,12 +565,11 @@ export const resolveWithTrace = (
     ...raw.map((p) => p.text),
     ...allSnippets.flatMap((s) => [s.text, s.after ?? ""]),
   ]
-  const frameEntries = filledTracked.filter((x) => x.item.at !== "tail")
   const compiledPov = frameEntries.find(({ item }) => item.id === "pov" && item.compiled)
   const povLine = povLineOf(value)
   const effectivePovLine = compiledPov && povLine ? expand(povLine, names, compiledPov.item.from) : undefined
   const standing: Slotted[] = []
-  const tailEntries: typeof filledTracked = []
+  const tailEntries: typeof frameEntries = []
   for (const { from } of up) {
     const place = (
       at: "head" | "tail" | undefined,

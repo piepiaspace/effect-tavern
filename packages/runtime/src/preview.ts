@@ -10,7 +10,6 @@ import {
   catalogBlock,
   contextLookup,
   turnDeliveries,
-  inStandingHead,
   fedResources,
   freeze,
   latest,
@@ -1250,7 +1249,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const lookupAfter = contextLookup(resources, postInjected)
   const unitsAfter = new Map(lookupAfter.units().map((u) => [u.resourceId, u]))
   const resourceMap = new Map(resources.map((r) => [r.resourceId, r]))
-  const residentMap = new Map([...resident, ...resources.filter(inStandingHead)].map((d) => [d.resourceId, d]))
+  const residentMap = new Map([...resident, ...resources.filter((r) => r.position)].map((d) => [d.resourceId, d]))
   const deliveredMap = new Map(deliveries.map((d) => [d.resourceId, d]))
   const seenIds = new Set(seenOnPath.map((s) => s.resourceId))
   const seenDisclosures: Disclosure[] = basePath.flatMap((t) => [...t.read, ...t.fired])
@@ -1274,7 +1273,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     const residencyStatus: ResidencyStatus = delivSnap
       ? "delivered_this_turn"
       : resSnap
-        ? resSnap.residency === "permanent" || (liveRes && inStandingHead(liveRes))
+        ? resSnap.residency === "permanent" || liveRes?.position
           ? "resident_permanent"
           : "resident_in_window"
         : "none"
@@ -1359,7 +1358,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     const residencyStatus: ResidencyStatus = delivSnap
       ? "delivered_this_turn"
       : resSnap
-        ? resSnap.residency === "permanent" || (liveRes && inStandingHead(liveRes))
+        ? resSnap.residency === "permanent" || liveRes?.position
           ? "resident_permanent"
           : "resident_in_window"
         : "none"

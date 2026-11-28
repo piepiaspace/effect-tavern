@@ -1,6 +1,6 @@
 // v11 → v12. Only this upgrade reads the removed authoring shapes.
 import type { Database } from "bun:sqlite"
-import { type Card, type LoreEntry } from "@effect-tavern/runtime/src/card.ts"
+import { staticLore, type Card, type LoreEntry } from "@effect-tavern/runtime/src/card.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { PackEntry } from "@effect-tavern/runtime/src/layer.ts"
 import { facets } from "@effect-tavern/runtime/src/session.ts"
@@ -52,7 +52,7 @@ function transformCard(row: Card & { input?: string; frame?: LegacyFragment[] })
   if (input === "note" && !card.pov) card.pov = "none"
   const entries: LoreEntry[] = []
   for (const f of frame) {
-    if (!f.text?.trim()) continue
+    if (!f.text?.trim() || f.mode === "mute") continue
     if (f.id === "persona") {
       if (f.enabled !== false) card.persona = f.text
     } else if (f.id === "pov") {
@@ -61,16 +61,7 @@ function transformCard(row: Card & { input?: string; frame?: LegacyFragment[] })
     } else entries.push(...prompt(f))
   }
   const lore = (card.lore ?? []).map((e) => {
-    if (
-      e.layers?.length !== 1 ||
-      !e.unlock ||
-      !("all" in e.unlock) ||
-      e.unlock.all.length ||
-      !e.offer ||
-      !("any" in e.offer) ||
-      e.offer.any.length
-    )
-      return e
+    if (!e.layers || !staticLore(e)) return e
     const { layers, unlock: _, offer: __, ...rest } = e
     return { ...rest, text: layers[0] }
   })

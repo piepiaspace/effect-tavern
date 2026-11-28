@@ -317,19 +317,26 @@ export const LoreEntry = Schema.Struct({
 export const loreLayers = (e: LoreEntry): readonly string[] => e.layers ?? [e.text!]
 const unlocked: Cond = { all: [] }
 const closed: Cond = { any: [] }
-export const normalizeLore = (e: LoreEntry) => {
-  const layers = loreLayers(e)
+/** A single body whose visibility and depth cannot change with the story. */
+export const staticLore = (e: LoreEntry): boolean => {
   const unlock = e.unlock ?? unlocked
   const offer = e.offer ?? closed
   const gates = Array.isArray(unlock) ? unlock : [unlock]
-  const fixed =
-    layers.length === 1 &&
+  return (
+    loreLayers(e).length === 1 &&
     gates.length === 1 &&
     "all" in gates[0] &&
     !gates[0].all.length &&
     (("any" in offer && !offer.any.length) || ("all" in offer && !offer.all.length))
-  return { ...e, layers, unlock, offer, position: fixedPosition(e, !fixed) }
+  )
 }
+export const normalizeLore = (e: LoreEntry) => ({
+  ...e,
+  layers: loreLayers(e),
+  unlock: e.unlock ?? unlocked,
+  offer: e.offer ?? closed,
+  position: staticLore(e) ? fixedPosition(e) : undefined,
+})
 export const activeLore = (card: Card) => card.lore.filter((e) => e.enabled !== false).map(normalizeLore)
 // A greeting is node 0 with no player input. `do` is its opening: the effects that make this opening differ from the
 // card's initial state (an IF line's route, a later date, a tenser town). Fiction variants read the result through
@@ -353,6 +360,8 @@ export type Passage = typeof Passage.Type
  *  on the server like every other direction to the narrator. */
 export const shownGreeting = ({ note, ...g }: Greeting) => ({ ...g, text: g.text ?? note?.split("\n")[0] ?? "" })
 export type ShownGreeting = ReturnType<typeof shownGreeting>
+export const CardPov = Schema.Literals(["first", "second", "third", "none"])
+export type CardPov = typeof CardPov.Type
 export const Card = Schema.Struct({
   id: Schema.String,
   title: Schema.optionalKey(Schema.String), // shown in the client's header; the id when absent. Never reaches the model
@@ -362,7 +371,7 @@ export const Card = Schema.Struct({
   version: Schema.optionalKey(Schema.String), // the author's; a changed card under a running log is the client's call to notice
   source: Schema.optionalKey(Schema.String), // what the author made it from: a URL, a file, "hand". How it reached this install is the shelf row's `origin`
   persona: Schema.optionalKey(Schema.String),
-  pov: Schema.optionalKey(Schema.Literals(["first", "second", "third", "none"])),
+  pov: Schema.optionalKey(CardPov),
   fiction: Schema.Array(Fragment), // a character, a cast or a world; variants carry `when`
   greetings: Schema.Array(Greeting),
   passages: Schema.optionalKey(Schema.Array(Passage)),
