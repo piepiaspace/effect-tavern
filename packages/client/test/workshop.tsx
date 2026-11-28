@@ -1,6 +1,6 @@
 // The workshop in a real browser (test/ui.ts builds this beside test/cards.tsx): its two pages as the app mounts them,
 // over a stand-in for the server's shelf. Verifies the dual-tab ManuscriptPage (Tab 1: 卡面与开场, Tab 2: 提示词
-// reusing PromptsTab(source="card")), POV/persona controls, lossless round-trip, read-only badges, access.player=false
+// reusing PromptsTab(source="card")), POV/persona controls, lossless round-trip, access.player=false
 // preservation on card lore, conflict handling, export/delete, and zero Solid 2.0 diagnostics.
 import { render } from "@solidjs/web"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
@@ -325,11 +325,6 @@ const run = async () => {
   )
 
   await press("提示词")
-  const listText = flat(document.querySelector<HTMLElement>(".prompt-list")?.innerText)
-  check(
-    ["仅叙事", "fields.warmth≥5", "assistant", "2层", "解锁", "never"].every((badge) => listText.includes(badge)),
-    `fiction roles and conditions, layer counts and gates are visible: ${listText}`,
-  )
   // Plain fiction ("镇子") has unlocked mode tabs (按需 is enabled)
   const plainFictionRow = [...document.querySelectorAll<HTMLButtonElement>(".prompt-row")].find((r) =>
     r.textContent?.includes("镇子"),

@@ -23,8 +23,6 @@ import { t } from "./i18n.ts"
 import { Close, Clue, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
 import { isConstrainedFiction as isConstrainedFragment } from "@effect-tavern/runtime/src/fragment.ts"
-import { cond } from "@effect-tavern/runtime/src/phrase.ts"
-import { unlocks } from "@effect-tavern/runtime/src/paths.ts"
 import {
   isGeneratedSlug,
   layerOf,
@@ -66,12 +64,9 @@ const modeLabel = (m: PromptMode) =>
 const residencyLabel = (r: PromptResidency) =>
   r === "window" ? t("invoke.window") : r === "turn" ? t("invoke.turn") : t("invoke.permanent")
 
-const isConditionalFiction = (item: PromptItem) => item.from?.kind === "fiction" && item.from.raw.when !== undefined
 const isConstrainedFiction = (item: PromptItem) => item.from?.kind === "fiction" && isConstrainedFragment(item.from.raw)
 const isMultiLayer = (item: PromptItem) => (item.layers?.length ?? 0) > 1
 const isGatedLore = (item: PromptItem) => item.from?.kind === "lore" && !staticLore(item.from.raw)
-const itemModeLabel = (item: PromptItem) =>
-  isConditionalFiction(item) ? t("prompts.modeConditional") : modeLabel(item.mode)
 
 const charCountOf = (item: PromptItem) => {
   let total = isMultiLayer(item) ? item.layers!.reduce((sum, l) => sum + l.trim().length, 0) : item.body.trim().length
@@ -95,34 +90,6 @@ const displayTitleOf = (item: PromptItem, source: PromptSource) => {
   if (item.narrationOnly && item.from && !isGeneratedSlug(item.from.raw.id)) return item.from.raw.id
   return (source === "card" && hook(item.body.trim()).trim()) || t("prompts.untitled")
 }
-
-const badgesOf = (item: PromptItem): string[] => {
-  const badges = item.narrationOnly ? [t("prompts.narrationOnly")] : []
-  const from = item.from
-  const byPath = (path: string) => path
-  if (from?.kind === "fiction") {
-    if (from.raw.role && from.raw.role !== "system") badges.push(from.raw.role)
-    if (from.raw.when) badges.push(cond(from.raw.when, byPath))
-  }
-  if (from?.kind === "lore" && isGatedLore(item)) {
-    if (item.layers) badges.push(t("card.loreLayers", { n: item.layers.length }))
-    for (const [i, gate] of unlocks(from.raw).entries()) {
-      badges.push(t("prompts.unlock", { n: i + 1, condition: cond(gate, byPath) }))
-    }
-    if (from.raw.offer) badges.push(t("prompts.offer", { condition: cond(from.raw.offer, byPath) }))
-  }
-  return badges
-}
-
-const PromptBadges = (props: { item: PromptItem }) => (
-  <For each={badgesOf(props.item)}>
-    {(badge) => (
-      <span class="tag prompt-badge" title={badge}>
-        {badge}
-      </span>
-    )}
-  </For>
-)
 
 const promptContent = (p: Pack) => canonicalJson(p.entries ?? [])
 
@@ -549,16 +516,13 @@ export const PromptsTab = (props: PromptsTabProps) => {
                       <div class="prompt-row-wrap">
                         <button type="button" class="prompt-row" onClick={() => openEditor(item().id)}>
                           <span class="prompt-row-text">
-                            <span class="prompt-row-headline">
-                              <span
-                                class={{
-                                  "prompt-row-title": true,
-                                  untitled: displayTitle() === t("prompts.untitled"),
-                                }}
-                              >
-                                {displayTitle()}
-                              </span>
-                              <PromptBadges item={item()} />
+                            <span
+                              class={{
+                                "prompt-row-title": true,
+                                untitled: displayTitle() === t("prompts.untitled"),
+                              }}
+                            >
+                              {displayTitle()}
                             </span>
                             <Show when={microSummary()}>{(sum) => <span class="prompt-row-gist">{sum()}</span>}</Show>
                           </span>
@@ -568,7 +532,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                             <span class="prompt-col-chars mono">
                               {chars() > 0 ? t("common.chars", { n: chars() }) : ""}
                             </span>
-                            <span class="prompt-col-mode">{itemModeLabel(item())}</span>
+                            <span class="prompt-col-mode">{modeLabel(item().mode)}</span>
                           </span>
                         </button>
 
@@ -629,7 +593,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                 if (item().position === "tail") parts.push(t("prompts.positionTail"))
                 else if (item().sections.length > 0) parts.push(t("packs.sectionsCount", { n: item().sections.length }))
                 if (totalChars() > 0) parts.push(t("common.chars", { n: totalChars() }))
-                parts.push(itemModeLabel(item()))
+                parts.push(modeLabel(item().mode))
                 return parts.join(" · ")
               }
 
@@ -652,7 +616,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           >
                             {displayTitle()}
                           </span>
-                          <PromptBadges item={item()} />
                           <Show when={activeSection()}>
                             {(sec) => (
                               <span class="prompt-peek-crumb">

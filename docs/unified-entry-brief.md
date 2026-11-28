@@ -191,7 +191,7 @@ flowchart LR
 | 工坊页签 | 承载内容与交互 | 存储映射与无损保护 |
 | :--- | :--- | :--- |
 | **Tab 1 · 卡面与开场** | 1. 卡名 `title` 与一句话简介 `summary`<br>2. **默认视角选择**（跟随玩家 / 第一 / 第二 / 第三人称 / 自由叙事）<br>3. **默认玩家人设 `persona`**（视角非「自由叙事」时展示自适应文本框）<br>4. **开场白列表 `greetings`** | `from` 原对象回写：仅带 `note` 或带 `do` 效果的开场白在编辑 `text` 时完整保留原有 `note / do` 字段，未触碰项逐键不变 |
-| **Tab 2 · 提示词** | **直接复用 `PromptsTab`（`source="card"`）**：<br>顶栏 `[全部 \| 常驻 \| 按需 \| 手动]` 筛选、搜索框、`+ 新建提示词`；行内标题、字数、模式标签、**只读条件/类型徽章**与 `Switch` 启停开关 | 1. **新建项**默认写入 `card.lore`（常驻即 `activation: "always"` 单层 `text`，增删 `#sections` 或切换三档均在同一对象内完成，零 ID 跳变）。作者显式开启「仅叙事」后写入 `card.fiction`；<br>2. **存量 `card.fiction` 项**在列表中展示并附 `仅叙事`（及可选 `when` 条件，由 `phrase.ts` `cond()` 生成）只读徽章，编辑标题/正文/开关后原位写回 `card.fiction`，保留 `role / when` 与顺序；<br>3. **带锁或多层 `card.lore` 项**展示 `cond()` 只读条件徽章（多层项标记层数并锁定模式/分节结构，或按层编辑正文），保存时 `unlock / offer` 原封不动透传 |
+| **Tab 2 · 提示词** | **直接复用 `PromptsTab`（`source="card"`）**：<br>顶栏 `[全部 \| 常驻 \| 按需 \| 手动]` 筛选、搜索框、`+ 新建提示词`；行内仅展示纯粹可编辑的标题、摘要/首行、字数、模式列与 `Switch` 启停开关（**不渲染无法在工坊编辑的 `when / unlock / offer` 硬编码条件胶囊**；变量与条件留待独立的第三页「变量与条件」承载） | 1. **新建项**默认写入 `card.lore`（常驻即 `activation: "always"` 单层 `text`，增删 `#sections` 或切换三档均在同一对象内完成，零 ID 跳变）。作者显式开启「仅叙事」后写入 `card.fiction`；<br>2. **存量 `card.fiction` 项**编辑标题/正文/开关后原位写回 `card.fiction`，无损保留底层 `role / when` 与顺序；<br>3. **带锁或多层 `card.lore` 项**支持按层编辑正文（锁定模式与分节结构），保存时底层 `unlock / offer` 原封不动无损透传 |
 
 ---
 
@@ -213,4 +213,4 @@ flowchart LR
 - **硬性验收项**：
   - [ ] 写作包 `PromptsTab` 移除槽位绑定与四态策略菜单，单卡写作页移除「本卡覆盖」弹窗与旧 `ProseTab`；
   - [ ] 工坊拆分为「卡面与开场」+「提示词」两页，共用 `PromptsTab(source="card")`；打开含未揭示按需秘密的卡片仅改标题再保存，`access.player` 仍为 `false`（不泄漏进玩家 `/` 菜单），且未编辑卡片打开不会触发重写或改变 `rev`；
-  - [ ] 只读条件徽章（`when` / `unlock` / `仅叙事`）正确渲染且原对象属性零丢失；全仓 `vp check`、`vp run verify` 与 `packages/client` `vp run verify:ui`（零无障碍缺名、零 Solid 2.0 诊断告警）全绿。
+  - [ ] 存量 `when` / `unlock` / `offer` / `role` 底层属性在编辑保存后零丢失（不在 `PromptsTab` 渲染硬编码只读条件徽章）；全仓 `vp check`、`vp run verify` 与 `packages/client` `vp run verify:ui`（零无障碍缺名、零 Solid 2.0 诊断告警）全绿。

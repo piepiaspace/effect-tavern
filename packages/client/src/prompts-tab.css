@@ -231,22 +231,6 @@
   font-weight: 450;
 }
 
-.prompt-row-headline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.prompt-badge {
-  flex: none;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .prompt-row-gist {
   font-size: var(--text-footnote);
   color: var(--ink-3);
@@ -430,7 +414,6 @@
 
 .prompt-peek-top {
   display: flex;
-  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-1);
   min-width: 0;
