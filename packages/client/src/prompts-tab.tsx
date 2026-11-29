@@ -50,7 +50,7 @@ export type PromptsTabProps =
       pack: Pack
       packs?: readonly Pack[]
       reload: number
-      focusItemId?: string
+      focusItem?: { id: string; seq: number }
       onSave: Save
       onTransferred?: (id: string, renamed: readonly RenamedItem[]) => void
     }
@@ -331,15 +331,26 @@ export const PromptsTab = (props: PromptsTabProps) => {
   const showPalette = () => paletteOpen() || query().trim().length > 0 || regularItems().length === 0
   const shownGroups = () => (query().trim().length > 0 ? paletteGroups().map((g) => g.tag) : openGroups())
 
+  let panelEl: HTMLElement | undefined
+  let lastFocusedSeq = 0
   createEffect(
-    () => (props.source === "pack" ? props.focusItemId : undefined),
-    (targetId) => {
-      if (!targetId) return
-      const hit = items.find((x) => x.tag && x.from?.kind === "entry" && x.from.raw.id === targetId)
-      if (hit?.tag) {
+    () => {
+      if (props.source !== "pack" || !ready()) return null
+      const req = props.focusItem
+      if (!req || req.seq === lastFocusedSeq) return null
+      const hit = items.find((x) => x.from?.kind === "entry" && x.from.raw.id === req.id)
+      return hit ? { id: req.id, seq: req.seq, tag: hit.tag } : null
+    },
+    (target) => {
+      if (!target) return
+      lastFocusedSeq = target.seq
+      if (target.tag) {
         setPaletteOpen(true)
-        setOpenGroups([hit.tag])
+        setOpenGroups((prev) => (prev.includes(target.tag!) ? prev : [...prev, target.tag!]))
       }
+      requestAnimationFrame(() => {
+        panelEl?.querySelector<HTMLElement>(`[data-pack-item="${CSS.escape(target.id)}"]`)?.focus()
+      })
     },
   )
 
@@ -555,7 +566,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
   }
 
   return (
-    <section class="wpanel prompt-panel" role="tabpanel" aria-label={t("prompts.tab")}>
+    <section class="wpanel prompt-panel" ref={panelEl} role="tabpanel" aria-label={t("prompts.tab")}>
       <div class="prompt-toolbar">
         <div class="prompt-toolbar-in">
           <div class="prompt-filters" role="group" aria-label={t("prompts.filterLabel")}>

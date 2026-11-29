@@ -52,7 +52,8 @@ export const Packs = (props: Pane) => {
     text: "",
   }))
   let detail!: HTMLElement
-  const [focusPromptId, setFocusPromptId] = createSignal<string>()
+  const [focusPrompt, setFocusPrompt] = createSignal<{ id: string; seq: number }>()
+  let focusSeq = 0
   createEffect(
     () => [packNavigation(), pack()?.id] as const,
     ([, id]) => {
@@ -60,16 +61,14 @@ export const Packs = (props: Pane) => {
       if (!target) return
       setTab(target.tab)
       const item = target.itemId
-      setFocusPromptId(target.tab === "prompts" ? item : undefined)
-      if (item) {
-        const ready = target.tab === "prompts" ? pendingPackWrite().catch(() => {}) : Promise.resolve()
-        void ready.then(() =>
-          requestAnimationFrame(() => {
-            if (detail.isConnected && pack()?.id === id && tab() === target.tab) {
-              detail.querySelector<HTMLElement>(`[data-pack-item="${CSS.escape(item)}"]`)?.focus()
-            }
-          }),
-        )
+      if (target.tab === "prompts" && item) {
+        setFocusPrompt({ id: item, seq: ++focusSeq })
+      } else if (item) {
+        requestAnimationFrame(() => {
+          if (detail.isConnected && pack()?.id === id && tab() === target.tab) {
+            detail.querySelector<HTMLElement>(`[data-pack-item="${CSS.escape(item)}"]`)?.focus()
+          }
+        })
       }
     },
   )
@@ -288,7 +287,7 @@ export const Packs = (props: Pane) => {
                         pack={p()}
                         packs={list()}
                         reload={promptReload()}
-                        focusItemId={focusPromptId()}
+                        focusItem={focusPrompt()}
                         onSave={(edit) => savePack(id, edit)}
                         onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
                       />
@@ -569,7 +568,7 @@ const ProductsTab = (props: {
     })
     void dlg.open()
   }
-  const save = () => {
+  const persistDraft = () => {
     const d = editing()
     if (!d || !d.label.trim() || !d.text.trim()) return
     void props.onSave((pack) => {
@@ -580,6 +579,11 @@ const ProductsTab = (props: {
       )
       return { ...pack, products: d.isNew ? [...list, item] : list.map((p) => (p.id === d.id ? item : p)) }
     })
+  }
+  const save = () => {
+    const d = editing()
+    if (!d || !d.label.trim() || !d.text.trim()) return
+    persistDraft()
     dlg.close()
   }
   const remove = () => {
@@ -696,6 +700,7 @@ const ProductsTab = (props: {
                     section="products"
                     itemId={d().id}
                     itemName={d().label}
+                    beforeTransfer={persistDraft}
                     onCopied={(_, renamed) => props.onTransferred(props.pack.id, renamed)}
                     onMoved={(_, renamed) => {
                       dlg.close()
@@ -763,12 +768,18 @@ const InputsTab = (props: {
     const e = editing()
     return e ? (e.snippet ? snippetOf(e.draft) : formatOf(e.draft)) : undefined
   }
-  const save = () => {
+  const persistDraft = () => {
     const e = editing()
     const v = made()
     if (!e || !v) return
     if (e.snippet) setSnips((list) => placed(list, v as Snippet, e.isNew))
     else setKeys((list) => placed(list, v as Format, e.isNew))
+  }
+  const save = () => {
+    const e = editing()
+    const v = made()
+    if (!e || !v) return
+    persistDraft()
     dlg.close()
   }
   const remove = () => {
@@ -947,6 +958,7 @@ const InputsTab = (props: {
                     section={e().snippet ? "snippets" : "format"}
                     itemId={e().draft.id}
                     itemName={e().draft.label}
+                    beforeTransfer={persistDraft}
                     onCopied={(_, renamed) => props.onTransferred(props.pack.id, renamed)}
                     onMoved={(_, renamed) => {
                       dlg.close()
