@@ -2,6 +2,8 @@ import { staticLore } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/context.ts"
 import { PALETTE_LIMIT, PALETTE_TAGS, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import { canonicalJson } from "@effect-tavern/runtime/src/storage.ts"
+import { Accordion, AccordionHeader, AccordionItem, AccordionPanel, AccordionTrigger } from "@ui-sdk/solid/accordion"
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
@@ -20,7 +22,7 @@ import {
 import { autosize } from "./autosize.ts"
 import { ask, blurField, dialogHandle, Menu, newId, type Option, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { Close, Clue, More, Plus, Trash } from "./icons.tsx"
+import { Caret, Close, Clue, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
 import { isConstrainedFiction as isConstrainedFragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
@@ -48,6 +50,7 @@ export type PromptsTabProps =
       pack: Pack
       packs?: readonly Pack[]
       reload: number
+      focusItemId?: string
       onSave: Save
       onTransferred?: (id: string, renamed: readonly RenamedItem[]) => void
     }
@@ -97,6 +100,8 @@ export const PromptsTab = (props: PromptsTabProps) => {
   const [items, setItems] = createStore<PromptItem[]>([])
   const [filter, setFilter] = createSignal<FilterMode>("all")
   const [query, setQuery] = createSignal("")
+  const [paletteOpen, setPaletteOpen] = createSignal(false)
+  const [openGroups, setOpenGroups] = createSignal<PaletteTag[]>([])
   const [editingId, setEditingId] = createSignal<string | null>(null)
   const [activeSecId, setActiveSecId] = createSignal<string | null>(null)
   const [activeLayerIdx, setActiveLayerIdx] = createSignal(0)
@@ -306,6 +311,38 @@ export const PromptsTab = (props: PromptsTabProps) => {
     })
   })
 
+  const paletteGroups = createMemo(() => {
+    if (props.source !== "pack") return []
+    const rows = filtered()
+    return PALETTE_TAGS.map((tag) => ({
+      tag,
+      items: rows.filter((item) => item.tag === tag),
+    })).filter((g) => g.items.length > 0)
+  })
+
+  const regularItems = createMemo(() => (props.source === "pack" ? filtered().filter((item) => !item.tag) : filtered()))
+
+  const activePalette = createMemo(() =>
+    paletteGroups()
+      .map((g) => g.items.find((item) => item.enabled))
+      .filter((item): item is PromptItem => item !== undefined),
+  )
+
+  const showPalette = () => paletteOpen() || query().trim().length > 0 || regularItems().length === 0
+  const shownGroups = () => (query().trim().length > 0 ? paletteGroups().map((g) => g.tag) : openGroups())
+
+  createEffect(
+    () => (props.source === "pack" ? props.focusItemId : undefined),
+    (targetId) => {
+      if (!targetId) return
+      const hit = items.find((x) => x.tag && x.from?.kind === "entry" && x.from.raw.id === targetId)
+      if (hit?.tag) {
+        setPaletteOpen(true)
+        setOpenGroups([hit.tag])
+      }
+    },
+  )
+
   const updateItem = (id: string, fn: (draft: PromptItem) => void, mode: "immediate" | "debounced" = "immediate") => {
     setItems((list) => {
       const target = list.find((x) => x.id === id)
@@ -332,6 +369,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
   const onEditorClosed = () => {
     const closedId = editingId()
     if (closedId) {
+      let closedTag: PaletteTag | undefined
       setItems((list) => {
         const idx = list.findIndex((x) => x.id === closedId)
         if (idx < 0) return
@@ -341,7 +379,12 @@ export const PromptsTab = (props: PromptsTabProps) => {
           if (!s.body.trim()) target.sections.splice(j, 1)
         }
         if (isEmptyPrompt(target)) list.splice(idx, 1)
+        else closedTag = target.tag
       })
+      if (closedTag) {
+        setPaletteOpen(true)
+        setOpenGroups((prev) => (prev.includes(closedTag!) ? prev : [...prev, closedTag!]))
+      }
       flushSave()
     }
     setEditingId(null)
@@ -452,6 +495,65 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
   const filterLabel = (f: FilterMode) => (f === "all" ? t("prompts.filterAll") : modeLabel(f))
 
+  const PromptRow = (rowProps: { item: PromptItem }) => {
+    const displayTitle = () => displayTitleOf(rowProps.item)
+    const chars = () => charCountOf(rowProps.item)
+    const secondaryCol = () =>
+      rowProps.item.position === "tail"
+        ? t("prompts.positionTail")
+        : rowProps.item.sections.length > 0
+          ? t("packs.sectionsCount", { n: rowProps.item.sections.length })
+          : ""
+    const microSummary = () => {
+      const cur = rowProps.item
+      if (cur.mode !== "always" && cur.hint.trim()) return cur.hint.trim()
+      return firstLineOf(cur.body)
+    }
+
+    return (
+      <div class="prompt-item" data-disabled={rowProps.item.enabled ? "false" : "true"}>
+        <div class="prompt-row-wrap">
+          <button
+            type="button"
+            class="prompt-row"
+            data-pack-item={rowProps.item.from?.kind === "entry" ? rowProps.item.from?.raw.id : undefined}
+            onClick={() => openEditor(rowProps.item.id)}
+          >
+            <span class="prompt-row-text">
+              <span
+                class={{
+                  "prompt-row-title": true,
+                  untitled: displayTitle() === t("prompts.untitled"),
+                }}
+              >
+                {displayTitle()}
+              </span>
+              <Show when={microSummary()}>{(sum) => <span class="prompt-row-gist">{sum()}</span>}</Show>
+            </span>
+
+            <span class="prompt-row-cols">
+              <span class="prompt-col-meta">{secondaryCol()}</span>
+              <span class="prompt-col-chars mono">{chars() > 0 ? t("common.chars", { n: chars() }) : ""}</span>
+              <span class="prompt-col-mode">{modeLabel(rowProps.item.mode)}</span>
+            </span>
+          </button>
+
+          <div class="prompt-row-switch">
+            <Switch
+              on={rowProps.item.enabled}
+              label={t("prompts.toggleItem", { name: displayTitle() })}
+              onFlip={() =>
+                updateItem(rowProps.item.id, (draft) => {
+                  draft.enabled = !draft.enabled
+                })
+              }
+            />
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <section class="wpanel prompt-panel" role="tabpanel" aria-label={t("prompts.tab")}>
       <div class="prompt-toolbar">
@@ -512,67 +614,59 @@ export const PromptsTab = (props: PromptsTabProps) => {
         <div class="prompt-column">
           <Show when={items.length > 0} fallback={<p class="prompt-empty">{t("prompts.empty")}</p>}>
             <Show when={filtered().length > 0} fallback={<p class="prompt-empty">{t("prompts.noMatch")}</p>}>
-              <For each={filtered()} keyed={(x) => x.id}>
-                {(item) => {
-                  const displayTitle = () => displayTitleOf(item())
-                  const chars = () => charCountOf(item())
-                  const secondaryCol = () =>
-                    item().position === "tail"
-                      ? t("prompts.positionTail")
-                      : item().sections.length > 0
-                        ? t("packs.sectionsCount", { n: item().sections.length })
-                        : ""
-                  const microSummary = () => {
-                    const cur = item()
-                    if (cur.mode !== "always" && cur.hint.trim()) return cur.hint.trim()
-                    return firstLineOf(cur.body)
-                  }
-
-                  return (
-                    <div class="prompt-item" data-disabled={item().enabled ? "false" : "true"}>
-                      <div class="prompt-row-wrap">
-                        <button
-                          type="button"
-                          class="prompt-row"
-                          data-pack-item={item().from?.kind === "entry" ? item().from?.raw.id : undefined}
-                          onClick={() => openEditor(item().id)}
-                        >
-                          <span class="prompt-row-text">
-                            <span
-                              class={{
-                                "prompt-row-title": true,
-                                untitled: displayTitle() === t("prompts.untitled"),
-                              }}
-                            >
-                              {displayTitle()}
-                            </span>
-                            <Show when={microSummary()}>{(sum) => <span class="prompt-row-gist">{sum()}</span>}</Show>
-                          </span>
-
-                          <span class="prompt-row-cols">
-                            <span class="prompt-col-meta">{secondaryCol()}</span>
-                            <span class="prompt-col-chars mono">
-                              {chars() > 0 ? t("common.chars", { n: chars() }) : ""}
-                            </span>
-                            <span class="prompt-col-mode">{modeLabel(item().mode)}</span>
-                          </span>
-                        </button>
-
-                        <div class="prompt-row-switch">
-                          <Switch
-                            on={item().enabled}
-                            label={t("prompts.toggleItem", { name: displayTitle() })}
-                            onFlip={() =>
-                              updateItem(item().id, (draft) => {
-                                draft.enabled = !draft.enabled
-                              })
-                            }
-                          />
-                        </div>
-                      </div>
+              <Show when={paletteGroups().length > 0}>
+                <Collapsible
+                  class="prompt-palette-box"
+                  open={showPalette()}
+                  onOpenChange={(open) => setPaletteOpen(open)}
+                >
+                  <CollapsibleTrigger class="prompt-palette-head">
+                    <span class="prompt-palette-title">{t("writing.palette")}</span>
+                    <div class="prompt-palette-active">
+                      <For each={activePalette()} keyed={(item) => item.id}>
+                        {(item) => <span class="tag clip">{displayTitleOf(item())}</span>}
+                      </For>
                     </div>
-                  )
-                }}
+                    <Caret class="prompt-palette-caret" aria-hidden="true" />
+                  </CollapsibleTrigger>
+                  <CollapsiblePanel class="prompt-palette-panel">
+                    <Accordion
+                      class="prompt-palette-acc"
+                      value={shownGroups()}
+                      onValueChange={(next) => setOpenGroups(next)}
+                    >
+                      <For each={paletteGroups()} keyed={(g) => g.tag}>
+                        {(group) => {
+                          const active = () => group().items.find((item) => item.enabled)
+                          return (
+                            <AccordionItem class="prompt-palette-card" value={group().tag}>
+                              <AccordionHeader class="prompt-palette-card-head">
+                                <AccordionTrigger class="prompt-palette-card-trigger">
+                                  <span class="prompt-palette-card-title">{paletteLabel(group().tag)}</span>
+                                  <span class="prompt-palette-card-meta">
+                                    <Show when={active()}>
+                                      {(entry) => <span class="tag clip">{displayTitleOf(entry())}</span>}
+                                    </Show>
+                                    <span class="prompt-palette-card-count mono">{group().items.length}</span>
+                                    <Caret class="prompt-palette-caret" aria-hidden="true" />
+                                  </span>
+                                </AccordionTrigger>
+                              </AccordionHeader>
+                              <AccordionPanel class="prompt-palette-card-panel">
+                                <For each={group().items} keyed={(x) => x.id}>
+                                  {(item) => <PromptRow item={item()} />}
+                                </For>
+                              </AccordionPanel>
+                            </AccordionItem>
+                          )
+                        }}
+                      </For>
+                    </Accordion>
+                  </CollapsiblePanel>
+                </Collapsible>
+              </Show>
+              <For each={regularItems()} keyed={(x) => x.id}>
+                {(item) => <PromptRow item={item()} />}
               </For>
             </Show>
           </Show>

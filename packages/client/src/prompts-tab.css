@@ -275,6 +275,153 @@
   align-items: center;
 }
 
+/* Pinned, framed collapsible palette tray with per-group accordion cards */
+.prompt-palette-box {
+  margin-block: var(--space-3) var(--space-3);
+  border-radius: calc(var(--radius) + var(--space-2));
+  background: var(--alpha-1);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  overflow: hidden;
+}
+
+.prompt-palette-head {
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .prompt-palette-head:hover {
+    background: var(--ghost-hover);
+  }
+  .prompt-palette-card-trigger:hover {
+    background: var(--ghost-hover);
+  }
+}
+
+.prompt-palette-title {
+  flex: none;
+  font-size: var(--text-footnote);
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.prompt-palette-active {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.prompt-palette-caret {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-3);
+  transition: rotate var(--dur-2) var(--ease);
+}
+
+.prompt-palette-head[data-open] .prompt-palette-caret,
+.prompt-palette-card-trigger[data-open] .prompt-palette-caret {
+  rotate: 180deg;
+}
+
+.prompt-palette-panel {
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+
+.prompt-palette-acc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.prompt-palette-card {
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow:
+    inset 0 0 0 var(--hairline) var(--line),
+    var(--shadow-1);
+  overflow: hidden;
+}
+
+.prompt-palette-card-head {
+  margin: 0;
+}
+
+.prompt-palette-card-trigger {
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease);
+}
+
+.prompt-palette-card-title {
+  flex: none;
+  font-size: var(--text-footnote);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.prompt-palette-card-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.prompt-palette-card-count {
+  font-size: var(--text-caption);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.prompt-palette-card-panel {
+  border-top: var(--hairline) solid var(--line);
+  padding: 0;
+}
+
+.prompt-palette-card-panel .prompt-item {
+  box-shadow: none;
+}
+
+.prompt-palette-card-panel .prompt-item + .prompt-item {
+  box-shadow: inset 0 var(--hairline) 0 var(--line);
+}
+
+.prompt-palette-card-panel .prompt-row-wrap {
+  margin-inline: 0;
+  padding-inline: var(--space-4);
+  border-radius: 0;
+}
+
+.prompt-palette-card-panel .prompt-row {
+  padding-block: var(--space-3);
+}
+
 @media (width < 44rem) {
   .prompt-toolbar-in {
     gap: var(--space-3) var(--space-3);

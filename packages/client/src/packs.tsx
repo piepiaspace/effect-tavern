@@ -52,6 +52,7 @@ export const Packs = (props: Pane) => {
     text: "",
   }))
   let detail!: HTMLElement
+  const [focusPromptId, setFocusPromptId] = createSignal<string>()
   createEffect(
     () => [packNavigation(), pack()?.id] as const,
     ([, id]) => {
@@ -59,6 +60,7 @@ export const Packs = (props: Pane) => {
       if (!target) return
       setTab(target.tab)
       const item = target.itemId
+      setFocusPromptId(target.tab === "prompts" ? item : undefined)
       if (item) {
         const ready = target.tab === "prompts" ? pendingPackWrite().catch(() => {}) : Promise.resolve()
         void ready.then(() =>
@@ -286,6 +288,7 @@ export const Packs = (props: Pane) => {
                         pack={p()}
                         packs={list()}
                         reload={promptReload()}
+                        focusItemId={focusPromptId()}
                         onSave={(edit) => savePack(id, edit)}
                         onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
                       />

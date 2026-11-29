@@ -1440,6 +1440,19 @@ const run = async () => {
     promptHost,
   )
   await quiet()
+  check(
+    promptHost.querySelectorAll(".prompt-row").length === 1 && !!promptHost.querySelector(".prompt-palette-head"),
+    "palette entries collapse into a pinned box above free prompts",
+  )
+  promptHost.querySelector<HTMLButtonElement>(".prompt-palette-head")!.click()
+  await quiet()
+  check(
+    promptHost.querySelectorAll(".prompt-row").length === 1 &&
+      promptHost.querySelectorAll(".prompt-palette-card-trigger").length === 1,
+    "expanding the palette tray shows collapsed group cards first",
+  )
+  promptHost.querySelector<HTMLButtonElement>(".prompt-palette-card-trigger")!.click()
+  await quiet()
   const openEntry = async (index: number) => {
     document.querySelector<HTMLButtonElement>(`.prompt-modal button[aria-label="${t("common.close")}"]`)?.click()
     await quiet()
