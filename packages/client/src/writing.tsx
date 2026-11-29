@@ -106,9 +106,7 @@ export const WritingPage = () => {
               <Back />
             </Button>
             <h1>{isFreeChat(view()) ? t("writing.freeChatTitle") : t("writing.title")}</h1>
-            <Show when={cardTitle(view())}>
-              {(name) => <span class="tag clip">{name()}</span>}
-            </Show>
+            <Show when={cardTitle(view())}>{(name) => <span class="tag clip">{name()}</span>}</Show>
             <Button
               type="button"
               class="icon whead-actions"
