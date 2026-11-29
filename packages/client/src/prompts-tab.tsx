@@ -180,7 +180,9 @@ export const PromptsTab = (props: PromptsTabProps) => {
     const written = new Map<string, PromptOrigin>()
     const next = layerOf(base, snapshot(items), written)
     const content = promptContent(next)
-    if (content === (submitted?.content ?? promptContent(base))) {
+    // Compare against the live acknowledged `props.pack` (not lagging `basePack`) when no write is in flight,
+    // so a failed revert back to the original content still retries while an earlier save's post-PUT refresh settles.
+    if (content === (submitted?.content ?? promptContent(props.pack))) {
       setSaveError("")
       return
     }
