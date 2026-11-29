@@ -1,3 +1,5 @@
+import { PackTransferError, packSections, transferReasons } from "@effect-tavern/runtime/src/pack-assets.ts"
+
 // HTTP failures have the same meaning for JSON requests and failed SSE handshakes.
 export const responseError = async (response: Response): Promise<Error & { code?: string }> => {
   const text = await response.text()
@@ -12,7 +14,18 @@ export const responseError = async (response: Response): Promise<Error & { code?
       ? body.error
       : text.trim() || `HTTP ${response.status}`,
   )
-  if (body && typeof body === "object" && "code" in body && typeof body.code === "string") error.code = body.code
+  if (body && typeof body === "object" && "code" in body && typeof body.code === "string") {
+    error.code = body.code
+    if (body.code === "pack-transfer" && "reason" in body) {
+      const reason = transferReasons.find((r) => r === body.reason)
+      const section = "section" in body ? packSections.find((s) => s === body.section) : undefined
+      const index =
+        "index" in body && typeof body.index === "number" && Number.isSafeInteger(body.index) && body.index >= 0
+          ? body.index
+          : undefined
+      if (reason) return new PackTransferError(reason, error.message, section, index)
+    }
+  }
   return error
 }
 export const responseValue = async <T>(response: Response): Promise<T> => {

@@ -1,5 +1,5 @@
 // Resolve the card and its single selected writing pack.
-import { entryFields, fixedPosition, checkContextPolicies, checkAssetIds } from "./lore.ts"
+import { entryFields, fixedPosition, checkContextPolicies, checkAssetIds, AssetValidationError } from "./lore.ts"
 import { Schema } from "effect"
 import { hasCardPersona, normalizeLore, type CardPersona, type Card } from "./card.ts"
 import { Format, Fragment, Snippet, head, type Slotted } from "./fragment.ts"
@@ -73,7 +73,12 @@ export const decodeLayer = (value: unknown): Layer => {
         throw new Error("unsupported writing pack product")
       validate(p)
     } catch (error) {
-      throw new Error(`products[${index}]: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+      throw new AssetValidationError(
+        "products",
+        index,
+        "invalid-item",
+        error instanceof Error ? error.message : String(error),
+      )
     }
   }
   return row

@@ -315,6 +315,22 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   const shelf = await (await api(localPath)).json()
   assert.deepEqual([shelf.persona, shelf.tags, shelf.pack], [null, ["收藏"], undefined])
   await putLocal("", {})
+  const target = await (await api("/packs/starter/fork", { method: "POST", body: "{}" })).json()
+  const beforeMove = bridgeRequests
+  const moved = await api("/pack-transfers", {
+    method: "POST",
+    body: JSON.stringify({
+      action: "move",
+      source: "starter",
+      target: target.id,
+      selection: { entries: ["language"] },
+    }),
+  })
+  assert.equal(moved.status, 200)
+  assert.equal(bridgeRequests - beforeMove, 2) // read the two bodies, then commit both changes in one batch
+  const afterMove = (await (await api("/packs")).json()) as { id: string; entries?: { id: string }[] }[]
+  assert.ok(!afterMove.find((p) => p.id === "starter")?.entries?.some((e) => e.id === "language"))
+  assert.equal(afterMove.find((p) => p.id === target.id)?.entries?.length, 13)
   // A second editor saves after the first editor fetched its standing.
   const path = "/checkpoints/persona/race"
   const putPersona = (name: string) =>

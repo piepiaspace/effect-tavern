@@ -1,12 +1,15 @@
-import { createSignal, For, onSettled, Show } from "solid-js"
+import { Button } from "@ui-sdk/solid/button"
+import { createSignal, For, Show } from "solid-js"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import {
+  PackTransferError,
   packSections,
   selectPackItems,
   type PackSection,
   type PackSelection,
+  type RenamedItem,
 } from "@effect-tavern/runtime/src/pack-assets.ts"
-import { blurField, dialogHandle, Modal } from "./controls.tsx"
+import { blurField, dialogHandle, Menu, Modal, Tick } from "./controls.tsx"
 import { t, type Key } from "./i18n.ts"
 import { pendingPackWrite, saveFile, transferPackItems } from "./wire.ts"
 
@@ -18,88 +21,92 @@ const sectionNames: Record<PackSection, Key> = {
   format: "composer.formatKeys",
 }
 
-export const PackTransfer = (props: {
+function failure(error: unknown) {
+  if (!(error instanceof PackTransferError)) return t("packs.transferFailed")
+  if (
+    (error.reason === "invalid-item" || error.reason === "duplicate-id") &&
+    error.section &&
+    error.index !== undefined
+  )
+    return t(error.reason === "duplicate-id" ? "packs.duplicateItem" : "packs.invalidItem", {
+      section: t(sectionNames[error.section]),
+      n: error.index + 1,
+    })
+  switch (error.reason) {
+    case "empty-selection":
+      return t("packs.chooseItems")
+    case "missing-item":
+    case "missing-pack":
+      return t("packs.selectionChanged")
+    case "same-pack":
+      return t("packs.differentDestination")
+    case "invalid-file":
+    case "invalid-item":
+    case "duplicate-id":
+      return t("packs.invalidFile")
+    default:
+      return t("packs.transferFailed")
+  }
+}
+
+export function slotNotice(renamed: readonly RenamedItem[]) {
+  const slots = renamed.filter((item) => item.section === "products").map(({ before, after }) => before + " → " + after)
+  return slots.length ? t("packs.newSlots", { slots: slots.join(", ") }) : ""
+}
+
+export const PackImport = (props: {
   packs: readonly Layer[]
-  pack?: Layer | undefined
-  manage: (open: () => void) => void
-  notice: (message: string) => void
-  onPick: (id: string) => void
+  onImported: (id: string, renamed: readonly RenamedItem[]) => void
 }) => {
   const modal = dialogHandle()
-  const [sourceId, setSourceId] = createSignal("")
-  const source = () => props.packs.find((p) => p.id === sourceId())
-  const [selection, setSelection] = createSignal<PackSelection>({})
+  const [file, setFile] = createSignal<{ body: unknown; name: string }>()
+  const [error, setError] = createSignal("")
+  const [fileError, setFileError] = createSignal(false)
   const [target, setTarget] = createSignal("")
-  const [file, setFile] = createSignal<{ body: unknown; name: string } | null>(null)
-  const [busy, setBusy] = createSignal(false)
-  const [message, setMessage] = createSignal("")
-  const options = () => props.packs.filter((p) => file() || p.id !== sourceId())
-  const count = () => Object.values(selection()).reduce((n, ids) => n + ids.length, 0)
   let input!: HTMLInputElement
-  const show = async () => {
-    blurField()
-    await pendingPackWrite()
-    props.notice("")
-    setSelection({})
-    setMessage("")
-    setFile(null)
-    setSourceId(props.pack!.id)
-    setTarget(props.packs.find((p) => p.id !== props.pack!.id)?.id ?? "")
-    void modal.open()
-  }
-  const report = (e: unknown) => setMessage(e instanceof Error ? e.message : String(e))
   const openFile = async (f: File) => {
-    const body: unknown = JSON.parse(await f.text())
-    const name =
-      body && typeof body === "object" && "name" in body && typeof body.name === "string"
-        ? body.name
-        : f.name.replace(/(?:\.pack)?\.json$/i, "")
-    setFile({ body, name })
-    setTarget("")
-    setMessage("")
-    void modal.open()
-  }
-  const apply = async (action: "copy" | "move" | "import" | "export") => {
-    if (busy()) return
-    setBusy(true)
-    setMessage("")
+    setFileError(false)
     try {
-      await pendingPackWrite()
-      if (action === "export") {
-        const pack = source()!
-        const contents = selectPackItems(pack, selection())
-        await saveFile(
-          new Blob([JSON.stringify(contents, null, 2) + "\n"], { type: "application/json" }),
-          pack.name + ".items.pack.json",
-        )
-      } else {
-        const importing = file()
-        const result = await transferPackItems(
-          action === "import" && importing
-            ? { action, target: target() || null, file: importing.body, name: importing.name }
-            : { action, target: target(), source: sourceId(), selection: selection() },
-        )
-        if (action === "import") props.onPick(result.id)
-        const ids = result.renamed.filter((item) => item.section === "products")
-        if (ids.length)
-          props.notice(
-            t("packs.newSlots", { slots: ids.map(({ before, after }) => before + " → " + after).join(", ") }),
-          )
-      }
-      modal.close()
-    } catch (e) {
-      report(e)
-    } finally {
-      setBusy(false)
+      const body: unknown = JSON.parse(await f.text())
+      const name =
+        body && typeof body === "object" && "name" in body && typeof body.name === "string" && body.name.trim()
+      setFile({ body, name: name || f.name.replace(/(?:\.pack)?\.json$/i, "").trim() || t("packs.newPack") })
+      setTarget("")
+      setError("")
+      void modal.open()
+    } catch {
+      setFileError(true)
     }
   }
-  const openManager = () => void show().catch(report)
-  onSettled(() => props.manage(openManager))
+  const apply = async () => {
+    const imported = file()
+    if (!imported) return
+    setError("")
+    try {
+      await pendingPackWrite()
+      const result = await transferPackItems({
+        action: "import",
+        file: imported.body,
+        name: imported.name,
+        target: target() || null,
+      })
+      modal.close()
+      props.onImported(result.id, result.renamed)
+    } catch (e) {
+      setError(failure(e))
+    }
+  }
   return (
     <>
-      <button type="button" class="btn sm" onClick={() => (blurField(), input.click())}>
+      <Button
+        class="btn sm"
+        onClick={() => {
+          blurField()
+          input.click()
+        }}
+      >
         {t("writing.import")}
-      </button>
+      </Button>
       <input
         type="file"
         ref={(el) => (input = el)}
@@ -108,111 +115,168 @@ export const PackTransfer = (props: {
         onChange={(e) => {
           const f = e.currentTarget.files?.[0]
           e.currentTarget.value = ""
-          if (f) void openFile(f).catch(report)
+          if (f) void openFile(f)
         }}
       />
-      <Show when={message()}>
-        <span class="tag wrap" role="status">
-          {message()}
+      <Show when={fileError()}>
+        <span class="tag warn" role="alert">
+          {t("packs.invalidFile")}
         </span>
       </Show>
-      <Modal controller={modal} title={file() ? t("writing.import") : t("packs.transfer")}>
+      <Modal controller={modal} title={t("writing.import")}>
         <div class="modal-body">
-          <Show when={!file()}>
-            <For each={packSections}>
-              {(section) => {
-                const rows = () => source()?.[section] ?? []
-                const ids = () => selection()[section] ?? []
-                const pick = (items: string[]) => setSelection((prev) => ({ ...prev, [section]: items }))
-                return (
-                  <Show when={rows().length}>
-                    <fieldset class="transfer-section">
-                      <legend>
-                        <label>
-                          <input
-                            type="checkbox"
-                            checked={ids().length === rows().length}
-                            onChange={(e) => pick(e.currentTarget.checked ? rows().map((r) => r.id) : [])}
-                          />{" "}
-                          {t(sectionNames[section])}
-                        </label>
-                      </legend>
-                      <For each={rows()} keyed={(r) => r.id}>
-                        {(row) => {
-                          const title = () => {
-                            const r = row()
-                            if ("pattern" in r) return r.pattern
-                            if ("name" in r) return r.name
-                            if ("label" in r && r.label) return r.label
-                            if ("title" in r && r.title) return r.title
-                            return t("prompts.untitled")
-                          }
-                          return (
-                            <label>
-                              <input
-                                type="checkbox"
-                                checked={ids().includes(row().id)}
-                                onChange={(e) =>
-                                  pick(
-                                    e.currentTarget.checked
-                                      ? [...ids(), row().id]
-                                      : ids().filter((id) => id !== row().id),
-                                  )
-                                }
-                              />{" "}
-                              {title()}
-                            </label>
-                          )
-                        }}
-                      </For>
-                    </fieldset>
-                  </Show>
-                )
-              }}
-            </For>
-          </Show>
-          <label class="mfield">
-            <span>{t("packs.destination")}</span>
-            <select class="field" value={target()} onChange={(e) => setTarget(e.currentTarget.value)}>
-              <Show when={file()}>
-                <option value="">{t("packs.newPack")}</option>
-              </Show>
-              <For each={options()}>{(p) => <option value={p.id}>{p.name}</option>}</For>
-            </select>
-          </label>
-          <Show when={message()}>
-            <p role="status">{message()}</p>
+          <Menu
+            value={target()}
+            label={t("packs.destination")}
+            onPick={setTarget}
+            options={[
+              { value: "", label: t("packs.newPack") },
+              ...props.packs.map((p) => ({ value: p.id, label: p.name || t("prompts.untitled") })),
+            ]}
+          />
+          <Show when={error()}>
+            <p role="alert">{error()}</p>
           </Show>
         </div>
         <div class="modal-foot">
-          <Show
-            when={!file()}
-            fallback={
-              <button class="btn" type="button" disabled={busy()} onClick={() => void apply("import")}>
-                {t("writing.import")}
-              </button>
-            }
-          >
-            <button class="btn" type="button" disabled={busy() || !count()} onClick={() => void apply("export")}>
-              {t("common.export")}
-            </button>
-            <button
-              class="btn"
-              type="button"
-              disabled={busy() || !count() || !target()}
-              onClick={() => void apply("copy")}
-            >
-              {t("common.copy")}
-            </button>
-            <button
-              class="btn"
-              type="button"
-              disabled={busy() || !count() || !target()}
-              onClick={() => void apply("move")}
-            >
-              {t("packs.moveItems")}
-            </button>
+          <Button class="btn" onClick={apply}>
+            {t("writing.import")}
+          </Button>
+        </div>
+      </Modal>
+    </>
+  )
+}
+
+export const PackTransfer = (props: {
+  pack: Layer
+  packs: readonly Layer[]
+  onTransferred: (id: string, renamed: readonly RenamedItem[]) => void
+}) => {
+  const modal = dialogHandle()
+  const [selection, setSelection] = createSignal<PackSelection>({})
+  const [target, setTarget] = createSignal("")
+  const [busy, setBusy] = createSignal(false)
+  const [error, setError] = createSignal("")
+  const options = () =>
+    props.packs
+      .filter((p) => p.id !== props.pack.id)
+      .map((p) => ({ value: p.id, label: p.name || t("prompts.untitled") }))
+  const selected = () => Object.values(selection()).some((ids) => ids.length)
+  const show = async () => {
+    blurField()
+    setSelection({})
+    setTarget(options()[0]?.value ?? "")
+    setError("")
+    try {
+      await pendingPackWrite()
+    } catch (e) {
+      setError(failure(e))
+    }
+    void modal.open()
+  }
+  const apply = async (action: "copy" | "move" | "export") => {
+    if (busy()) return
+    setBusy(true)
+    setError("")
+    const source = props.pack.id
+    try {
+      await pendingPackWrite()
+      if (action === "export") {
+        const contents = selectPackItems(props.pack, selection())
+        await saveFile(
+          new Blob([JSON.stringify(contents, null, 2) + "\n"], { type: "application/json" }),
+          props.pack.name + ".items.pack.json",
+        )
+      } else {
+        const result = await transferPackItems({ action, source, target: target(), selection: selection() })
+        props.onTransferred(source, result.renamed)
+      }
+      modal.close()
+    } catch (e) {
+      setError(failure(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <Button class="btn sm ghost" onClick={show}>
+        {t("packs.transfer")}
+      </Button>
+      <Modal controller={modal} title={t("packs.transfer")}>
+        <div class="modal-body">
+          <For each={packSections}>
+            {(section) => {
+              const rows = () => props.pack[section] ?? []
+              const ids = () => selection()[section] ?? []
+              const pick = (items: readonly string[]) => setSelection((prev) => ({ ...prev, [section]: items }))
+              return (
+                <Show when={rows().length}>
+                  <fieldset class="transfer-section">
+                    <legend>
+                      <Tick
+                        on={ids().length === rows().length}
+                        onFlip={() => pick(ids().length === rows().length ? [] : rows().map((r) => r.id))}
+                      >
+                        {t(sectionNames[section])}
+                      </Tick>
+                    </legend>
+                    <For each={rows()} keyed={(r) => r.id}>
+                      {(row, index) => {
+                        const title = () => {
+                          const r = row()
+                          return (
+                            ("pattern" in r
+                              ? r.pattern
+                              : "name" in r
+                                ? r.name
+                                : "label" in r
+                                  ? r.label
+                                  : "title" in r
+                                    ? r.title
+                                    : "") || t("prompts.untitled")
+                          )
+                        }
+                        return (
+                          <Tick
+                            label={t("packs.itemLabel", {
+                              section: t(sectionNames[section]),
+                              n: index() + 1,
+                              title: title(),
+                            })}
+                            on={ids().includes(row().id)}
+                            onFlip={() =>
+                              pick(
+                                ids().includes(row().id) ? ids().filter((id) => id !== row().id) : [...ids(), row().id],
+                              )
+                            }
+                          >
+                            {title()}
+                          </Tick>
+                        )
+                      }}
+                    </For>
+                  </fieldset>
+                </Show>
+              )
+            }}
+          </For>
+          <Menu value={target()} label={t("packs.destination")} options={options()} onPick={setTarget} />
+          <Show when={error()}>
+            <p role="alert">{error()}</p>
           </Show>
+        </div>
+        <div class="modal-foot">
+          <Button class="btn" disabled={busy() || !selected()} onClick={() => apply("export")}>
+            {t("common.export")}
+          </Button>
+          <Button class="btn" disabled={busy() || !selected() || !target()} onClick={() => apply("copy")}>
+            {t("common.copy")}
+          </Button>
+          <Button class="btn" disabled={busy() || !selected() || !target()} onClick={() => apply("move")}>
+            {t("packs.moveItems")}
+          </Button>
         </div>
       </Modal>
     </>

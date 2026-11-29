@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import { open } from "../src/data.ts"
 import { transferPack } from "../src/pack-transfer.ts"
 import { packSections, selectPackItems } from "@effect-tavern/runtime/src/pack-assets.ts"
+import { handle } from "../src/serve.ts"
+import { library } from "../src/library.ts"
 
 const data = open(":memory:")
 try {
@@ -66,6 +68,37 @@ try {
       }),
     /entries\[2\]/,
   )
+  assert.deepEqual(data.packs.list(), saved)
+  const wire = handle(
+    library({
+      data,
+      model: () => {
+        throw new Error("Unexpected model request")
+      },
+    }),
+  )
+  const check = async (body: unknown, reason: string, section?: string, index?: number) => {
+    const response = await wire(
+      new Request("http://localhost/pack-transfers", { method: "POST", body: JSON.stringify(body) }),
+    )
+    assert.equal(response.status, reason === "missing-pack" ? 404 : 400)
+    const error = await response.json()
+    assert.ok(error.error.length > 0)
+    assert.deepEqual([error.code, error.reason, error.section, error.index], ["pack-transfer", reason, section, index])
+  }
+  const importing = (file: unknown) => ({ action: "import", target: "a", name: "A", file })
+  await check(importing(null), "invalid-file")
+  await check(importing({ unexpected: [] }), "invalid-file")
+  await check(importing({ format: [source.format[0], { id: "broken" }] }), "invalid-item", "format", 1)
+  await check(importing({ products: [{ ...source.products[0], role: "world" }] }), "invalid-item", "products", 0)
+  await check(importing({ entries: [{ id: "empty", text: "" }] }), "invalid-item", "entries", 0)
+  await check(importing({ lexicon: [...source.lexicon, ...source.lexicon] }), "duplicate-id", "lexicon", 1)
+  const moving = { action: "move", source: imported.id, target: "a", selection: { entries: ["one", "missing"] } }
+  await check(moving, "missing-item", "entries", 1)
+  await check({ ...moving, selection: {} }, "empty-selection")
+  await check({ ...moving, target: imported.id }, "same-pack")
+  await check({ ...moving, target: "missing" }, "missing-pack")
+  await check({ ...moving, action: "unknown" }, "invalid-request")
   assert.deepEqual(data.packs.list(), saved)
 } finally {
   data.close()

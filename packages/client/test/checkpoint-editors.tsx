@@ -1,5 +1,6 @@
 // Real editors and the HTTP/SQLite library. The second editor uses the same HTTP endpoints.
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
+import { createAgent } from "@ui-sdk/solid/agent"
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
@@ -224,23 +225,24 @@ async function transferItems() {
   await fetchPacks()
   openSettings("packs", "transfer-source")
   await quiet()
-  await click(t("packs.transfer"))
+  const agent = createAgent()
   const dialog = () => el<HTMLElement>("[role=dialog]")
-  const selectLabel = (name: string) => {
-    const label = [...dialog().querySelectorAll("label")].find((l) => l.textContent.trim() === name)
-    const box = label?.querySelector<HTMLInputElement>("input[type=checkbox]")
-    check(box, "missing transfer checkbox: " + name)
-    box.click()
-  }
-  selectLabel("Rain")
-  selectLabel(t("packs.tabProducts"))
-  const destination = dialog().querySelector("select")!
-  destination.value = "transfer-target"
-  destination.dispatchEvent(new Event("change", { bubbles: true }))
+  const opened = await agent.act({ steps: [{ ref: t("packs.transfer"), action: "press" }] })
+  check(opened.ok, "the agent opens item management")
   await quiet()
-  const move = [...dialog().querySelectorAll("button")].find((b) => b.textContent.trim() === t("packs.moveItems"))
-  check(move && !move.disabled, "can move the selected entries into the destination pack")
-  move.click()
+  const movedItems = await agent.act({
+    steps: [
+      {
+        ref: t("packs.itemLabel", { section: t("prompts.tab"), n: 1, title: "Rain" }),
+        action: "setChecked",
+        args: [true],
+      },
+      { ref: t("packs.tabProducts"), action: "setChecked", args: [true] },
+      { ref: t("packs.destination"), action: "setValue", args: ["Target"] },
+      { ref: t("packs.moveItems"), action: "press" },
+    ],
+  })
+  check(movedItems.ok, "agent moves the selected entries: " + movedItems.error?.message)
   await quiet()
   const latest = () => registry.get(packs)
   const moved = latest().find((p) => p.id === "transfer-target")
@@ -252,16 +254,46 @@ async function transferItems() {
     "new result slot is visible",
   )
   const file = el<HTMLInputElement>(".pack-foot input[type=file]")
-  const transfer = new DataTransfer()
-  transfer.items.add(
-    new File([JSON.stringify({ entries: moved.entries })], "Extract.pack.json", { type: "application/json" }),
+  const upload = (body: string) => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([body], "Extract.pack.json", { type: "application/json" }))
+    file.files = transfer.files
+    file.dispatchEvent(new Event("change", { bubbles: true }))
+  }
+  upload("{")
+  check(
+    await until(() => document.querySelector(".pack-foot [role=alert]")?.textContent === t("packs.invalidFile")),
+    "invalid JSON has a localized error",
   )
-  file.files = transfer.files
-  file.dispatchEvent(new Event("change", { bubbles: true }))
-  check(await until(() => document.querySelector("[role=dialog] select")), "import asks for the destination")
-  const importButton = [...dialog().querySelectorAll("button")].find((b) => b.textContent === t("writing.import"))
-  check(importButton, "import command")
-  importButton.click()
+  upload(
+    JSON.stringify({
+      entries: [
+        { id: "x", text: "valid" },
+        { id: "bad", text: "" },
+      ],
+    }),
+  )
+  check(await until(() => document.querySelector("[role=dialog] .select")), "import asks for the destination")
+  const submitImport = async () => {
+    const buttons = agent
+      .snapshot()
+      .filter((e) => e.label === t("writing.import") && e.actions.includes("press") && !e.offPage)
+    const pressed = await agent.act({ steps: [{ ref: buttons.at(-1)!.ref, action: "press" }] })
+    check(pressed.ok, "import submits through the agent")
+  }
+  await submitImport()
+  check(
+    await until(
+      () =>
+        dialog().querySelector("[role=alert]")?.textContent ===
+        t("packs.invalidItem", { section: t("prompts.tab"), n: 2 }),
+    ),
+    "the invalid item is identified in the current language",
+  )
+  await click(t("common.close"))
+  upload(JSON.stringify({ entries: moved.entries }))
+  check(await until(() => document.querySelector("[role=dialog] .select")), "reopening clears the old error")
+  await submitImport()
   check(
     await until(() => latest().some((p) => p.name === "Extract" && p.entries?.[0]?.id === "rain")),
     "partial import creates a new pack",

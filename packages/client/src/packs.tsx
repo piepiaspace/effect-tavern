@@ -10,7 +10,7 @@ import type { Entry } from "@effect-tavern/runtime/src/polish.ts"
 import type { Product } from "@effect-tavern/runtime/src/product.ts"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { PackTransfer } from "./pack-transfer.tsx"
+import { PackImport, PackTransfer, slotNotice } from "./pack-transfer.tsx"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Modal, Name, newId, Switch, ToList, type Pane, dialogHandle } from "./controls.tsx"
 import { Clue, Close, Export, Import, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
@@ -46,7 +46,11 @@ export const Packs = (props: Pane) => {
   const known = read(cards)
   const pack = () => list().find((p) => p.id === props.picked) ?? list()[0]
   const [tab, setTab] = createSignal<PackTab>("prompts")
-  let manageItems!: () => void
+  const [notice, setNotice] = createSignal({ id: "", text: "" })
+  createEffect(
+    () => pack()?.id,
+    (id) => setNotice((last) => (last.id === id ? last : { id: "", text: "" })),
+  )
   let detail!: HTMLElement
   createEffect(
     () => [packNavigation(), pack()?.id] as const,
@@ -145,14 +149,13 @@ export const Packs = (props: Pane) => {
           >
             <Package />
           </button>
-          <PackTransfer
+          <PackImport
             packs={list()}
-            pack={pack()}
-            manage={(open) => (manageItems = open)}
-            notice={setImportError}
-            onPick={props.onPick}
+            onImported={(id, renamed) => {
+              props.onPick(id)
+              setNotice({ id, text: slotNotice(renamed) })
+            }}
           />
-          <Show when={importError()}>{(m) => <span class="tag warn">{m()}</span>}</Show>
         </div>
       </aside>
       <section ref={(el) => (detail = el)} class="detail-card pack-detail-card" aria-label={t("settings.packs")}>
@@ -199,9 +202,11 @@ export const Packs = (props: Pane) => {
                   >
                     {t("packs.fork")}
                   </button>
-                  <button class="btn sm ghost" type="button" onClick={() => manageItems()}>
-                    {t("packs.transfer")}
-                  </button>
+                  <PackTransfer
+                    packs={list()}
+                    pack={p()}
+                    onTransferred={(id, renamed) => setNotice({ id, text: slotNotice(renamed) })}
+                  />
                   <CheckpointControl
                     kind="pack"
                     id={p().id}
@@ -240,6 +245,9 @@ export const Packs = (props: Pane) => {
                   </button>
                 </header>
 
+                <Show when={notice().id === p().id && notice().text}>
+                  {(message) => <p role="status">{message()}</p>}
+                </Show>
                 <Show when={importError()}>
                   {(m) => (
                     <p class="tag wrap" role="status">

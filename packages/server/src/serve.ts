@@ -149,6 +149,7 @@ import { backup, cardDisposition, disposition, markdown } from "./export.ts"
 import { PreviewError, Routing, type Library, type PublicEvent } from "./library.ts"
 import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { Refused } from "./shelf.ts"
+import { PackTransferError } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { CheckpointRefused } from "./checkpoint.ts"
 import { CheckpointKind, CheckpointMutation } from "@effect-tavern/runtime/src/storage.ts"
 import { Busy } from "./turn.ts"
@@ -271,6 +272,10 @@ export const handle = (
     /** The path and query as the routes match them. */
     const url = at.pathname + at.search
     const bad = (e: unknown, status = 400) => {
+      if (e instanceof PackTransferError) {
+        const { code, reason, section, index } = e
+        return json(reason === "missing-pack" ? 404 : 400, { error: e.message, code, reason, section, index })
+      }
       if (e instanceof CheckpointRefused)
         return json(e.detail.code === "no-checkpoint" ? 404 : 409, { error: e.message, ...e.detail })
       const code = e instanceof Busy || e instanceof Refused || e instanceof PreviewError ? e.code : undefined

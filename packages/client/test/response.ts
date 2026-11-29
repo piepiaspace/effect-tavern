@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { responseError, responseValue } from "../src/response.ts"
+import { PackTransferError } from "@effect-tavern/runtime/src/pack-assets.ts"
 const busy = () => new Response(JSON.stringify({ error: "story is busy", code: "busy" }), { status: 409 })
 const streamError = await responseError(busy())
 assert.equal(streamError.message, "story is busy")
@@ -13,5 +14,22 @@ assert.equal(
   "upstream unavailable",
 )
 assert.equal((await responseError(new Response("", { status: 503 }))).message, "HTTP 503")
+const transfer = await responseError(
+  new Response(
+    JSON.stringify({
+      error: "format[0]: missing label",
+      code: "pack-transfer",
+      reason: "invalid-item",
+      section: "format",
+      index: 0,
+    }),
+    { status: 400 },
+  ),
+)
+assert.ok(transfer instanceof PackTransferError)
+assert.deepEqual(
+  [transfer.reason, transfer.section, transfer.index, transfer.message],
+  ["invalid-item", "format", 0, "format[0]: missing label"],
+)
 assert.deepEqual(await responseValue(new Response('{"ok":true}')), { ok: true })
 console.log("response ok")
