@@ -15,6 +15,8 @@ import {
 import {
   checkBackground,
   decodeLayer,
+  PackPaletteError,
+  PALETTE_TAGS,
   resolve,
   resolveWithTrace,
   type Layer,
@@ -91,6 +93,35 @@ const packA = row("A", {
   }
   assert.equal(resolve(chat, { pack: starter }).standing.length, 4)
   assert.equal(starter.entries?.filter((e) => e.enabled === false).length, 8)
+  assert.deepEqual(
+    starter.entries.map((e) => e.tag),
+    [
+      undefined,
+      ...Array(4).fill("perspective"),
+      ...Array(2).fill("echo"),
+      ...Array(2).fill("agency"),
+      ...Array(3).fill("length"),
+    ],
+  )
+  assert.deepEqual(decodeLayer(starter), starter)
+  for (const tag of PALETTE_TAGS) {
+    assert.throws(
+      () =>
+        decodeLayer({
+          ...starter,
+          entries: [...starter.entries!, { id: "extra", text: "Extra", tag, enabled: false }],
+        }),
+      (error) =>
+        error instanceof PackPaletteError &&
+        error.code === "pack-palette-full" &&
+        error.index === 12 &&
+        error.tag === tag,
+    )
+  }
+  assert.throws(
+    () => decodeLayer({ ...starter, entries: [{ id: "x", text: "X", tag: "custom" }] }),
+    (error) => error instanceof PackPaletteError && error.code === "pack-palette-tag" && error.index === 0,
+  )
   const yandao = await loadCard("yandao")
   const notes = resolve(yandao, { pack: starter }).products.filter((p) => p.id === "notes")
   assert.equal(notes.length, 1)

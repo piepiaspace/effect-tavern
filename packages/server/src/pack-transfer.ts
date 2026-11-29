@@ -1,5 +1,5 @@
 import { Schema, SchemaIssue } from "effect"
-import { decodeLayer, entryProblem, Layer } from "@effect-tavern/runtime/src/layer.ts"
+import { decodeLayer, entryProblem, Layer, PackPaletteError } from "@effect-tavern/runtime/src/layer.ts"
 import { AssetValidationError } from "@effect-tavern/runtime/src/lore.ts"
 import {
   packSections,
@@ -40,9 +40,25 @@ export function transferPack(data: Data, raw: unknown) {
   }
 }
 
+/** Report the first incoming entry that would exceed a group's limit. Destination entries precede the selection. */
+function checkedPack(value: Layer, before = 0): Layer {
+  try {
+    return decodeLayer(value)
+  } catch (error) {
+    if (error instanceof PackPaletteError)
+      throw new PackTransferError(
+        error.code === "pack-palette-full" ? "palette-full" : "invalid-item",
+        error.message,
+        "entries",
+        error.index - before,
+      )
+    throw error
+  }
+}
+
 function importPack(body: unknown): Layer {
   try {
-    return decodeLayer(Schema.decodeUnknownSync(Layer)(body, { onExcessProperty: "error" }))
+    return checkedPack(Schema.decodeUnknownSync(Layer)(body, { onExcessProperty: "error" }))
   } catch (error) {
     if (!Schema.isSchemaError(error)) throw error
     const path = SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues[0]?.path
@@ -110,7 +126,7 @@ function applyTransfer(data: Data, raw: unknown) {
         Object.assign(remaining, { [section]: source![section]!.filter((item) => !ids.has(item.id)) })
     }
     if (names) Object.assign(added, { names: { ...names, ...destination.names } })
-    const write = [decodeLayer(added)]
+    const write = [checkedPack(added, destination.entries?.length)]
     if (op.action === "move") write.push(decodeLayer(remaining))
     return { write, result: { id: destination.id, renamed } }
   })

@@ -1,16 +1,21 @@
 // Seed used by v8 → v9. Replaying an old library must keep these switch defaults and declarations.
 export const legacySentences = [
-  ["pov.first", "第一人称", "用第一人称「我」写玩家。"],
-  ["pov.second", "第二人称", "用第二人称「你」写玩家。"],
-  ["pov.third", "第三人称", "用玩家角色的名字、以第三人称写玩家。"],
-  ["pov.none", "自由叙事", "故事中没有固定的玩家角色，根据本轮输入自然推进叙事。"],
-  ["echo.true", "转述输入", "开头可先用一句转述玩家本轮的言行，再写对方的反应。"],
-  ["echo.false", "直接回应", "不要转述或扩写玩家本轮已输入的话，直接从对方或周遭的反应写起。"],
-  ["agency.strict", "严格代写", "只承接玩家已给出的言行，不要替玩家扩写未说出口的话、未声明的动作或下一步决定。"],
-  ["agency.free", "自由代写", "可以替玩家续写言行与决定，像合写一部小说那样推进。"],
-  ["verbosity.concise", "简短篇幅", "每轮篇幅简短，一两段，点到即止。"],
-  ["verbosity.medium", "适中篇幅", "每轮三四段，写到对方的反应落定为止。"],
-  ["verbosity.detailed", "详细篇幅", "每轮篇幅从容，把动作、神态与周遭风物写足。"],
+  ["pov.first", "第一人称", "用第一人称「我」写玩家。", "perspective"],
+  ["pov.second", "第二人称", "用第二人称「你」写玩家。", "perspective"],
+  ["pov.third", "第三人称", "用玩家角色的名字、以第三人称写玩家。", "perspective"],
+  ["pov.none", "自由叙事", "故事中没有固定的玩家角色，根据本轮输入自然推进叙事。", "perspective"],
+  ["echo.true", "转述输入", "开头可先用一句转述玩家本轮的言行，再写对方的反应。", "echo"],
+  ["echo.false", "直接回应", "不要转述或扩写玩家本轮已输入的话，直接从对方或周遭的反应写起。", "echo"],
+  [
+    "agency.strict",
+    "严格代写",
+    "只承接玩家已给出的言行，不要替玩家扩写未说出口的话、未声明的动作或下一步决定。",
+    "agency",
+  ],
+  ["agency.free", "自由代写", "可以替玩家续写言行与决定，像合写一部小说那样推进。", "agency"],
+  ["verbosity.concise", "简短篇幅", "每轮篇幅简短，一两段，点到即止。", "length"],
+  ["verbosity.medium", "适中篇幅", "每轮三四段，写到对方的反应落定为止。", "length"],
+  ["verbosity.detailed", "详细篇幅", "每轮篇幅从容，把动作、神态与周遭风物写足。", "length"],
 ] as const
 
 const lexicon = [

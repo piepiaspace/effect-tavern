@@ -13,7 +13,7 @@ try {
     names: { city: "港口" },
     entries: [
       { id: "one", text: "{{city}}" },
-      { id: "two", text: "Second." },
+      { id: "two", text: "Second.", tag: "echo" },
     ],
     snippets: [{ id: "s", name: "Say", text: "Say" }],
     format: [{ id: "f", label: "()", text: "(", after: ")" }],
@@ -37,6 +37,7 @@ try {
     assert.equal(data.packs.get("a")![section]?.length, 0)
     assert.equal(data.packs.get(imported.id)![section]?.length, source[section].length * 2)
   }
+  assert.equal(data.packs.get(imported.id)?.entries?.filter((entry) => entry.tag === "echo").length, 2)
   transferPack(data, { action: "copy", source: imported.id, target: "a", selection: { lexicon: ["x"] } })
   assert.deepEqual(data.packs.get("a")!.lexicon, source.lexicon)
   const saved = data.packs.list()
@@ -100,6 +101,32 @@ try {
   await check({ ...moving, target: "missing" }, "missing-pack")
   await check({ ...moving, action: "unknown" }, "invalid-request")
   assert.deepEqual(data.packs.list(), saved)
+
+  const echo = { id: "extra", text: "Echo.", tag: "echo" } as const
+  const full = {
+    id: "full",
+    name: "Full",
+    entries: [
+      { ...echo, id: "first", enabled: false },
+      { ...echo, id: "second" },
+    ],
+  }
+  const pickup = { id: "pickup", name: "Pickup", entries: [{ id: "plain", text: "Ordinary" }, echo] }
+  data.packs.put(full)
+  data.packs.put(pickup)
+  const both = data.packs.list()
+  for (const action of ["copy", "move"])
+    await check(
+      { action, source: pickup.id, target: full.id, selection: { entries: ["plain", echo.id] } },
+      "palette-full",
+      "entries",
+      1,
+    )
+  await check({ ...importing(pickup), target: full.id }, "palette-full", "entries", 1)
+  await check({ ...importing({ entries: [...full.entries, echo] }), target: null }, "palette-full", "entries", 2)
+  assert.deepEqual(data.packs.list(), both)
+  transferPack(data, { action: "move", source: pickup.id, target: full.id, selection: { entries: ["plain"] } })
+  assert.deepEqual(data.packs.get(pickup.id)?.entries, [echo])
 } finally {
   data.close()
 }

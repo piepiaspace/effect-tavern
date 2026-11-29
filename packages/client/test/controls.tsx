@@ -5,7 +5,7 @@ import { PackImport, PackTransfer } from "../src/pack-transfer.tsx"
 import { render } from "@solidjs/web"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
-import { createSignal, flush } from "solid-js"
+import { createSignal, flush, untrack } from "solid-js"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -43,6 +43,8 @@ import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import type { CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
 import { card, page, registry, type CardView, type StoryRow } from "../src/store.ts"
 import { flip, locale, t } from "../src/i18n.ts"
+import { paletteLabel } from "../src/pack.ts"
+import { PromptsTab } from "../src/prompts-tab.tsx"
 import { verifyWritingControls } from "./writing-controls.tsx"
 import { timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until, defects } from "./settle.ts"
@@ -1412,6 +1414,59 @@ const run = async () => {
 
   disposeCp()
   cpHost.remove()
+
+  const promptHost = document.createElement("div")
+  document.body.append(promptHost)
+  const [voice, setVoice] = createSignal<import("../src/store.ts").Pack>({
+    id: "voice",
+    name: "声音",
+    entries: [
+      { id: "one", text: "A.", tag: "echo" },
+      { id: "four", text: "D.", tag: "echo", enabled: false },
+      { id: "five", text: "E." },
+    ],
+  })
+  const closePrompts = render(
+    () => (
+      <PromptsTab
+        source="pack"
+        pack={voice()}
+        reload={0}
+        onSave={(edit) => {
+          setVoice(edit)
+          return Promise.resolve()
+        }}
+      />
+    ),
+    promptHost,
+  )
+  await quiet()
+  const openEntry = async (index: number) => {
+    document.querySelector<HTMLButtonElement>(`.prompt-modal button[aria-label="${t("common.close")}"]`)?.click()
+    await quiet()
+    promptHost.querySelectorAll<HTMLButtonElement>(".prompt-row")[index].click()
+    await quiet()
+  }
+  const group = t("prompts.standTag")
+  const echo = paletteLabel("echo")
+  const full = t("prompts.paletteFull", { name: echo })
+  await openEntry(2)
+  await agent.act({ steps: [{ ref: group, action: "setOpen", args: [true] }] })
+  await quiet()
+  const fullOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === full)
+  check(fullOption?.getAttribute("aria-disabled") === "true", "a disabled prompt still takes a palette slot")
+  fullOption?.click()
+  await quiet()
+  check(!untrack(voice).entries?.[2].tag, "a full two-slot group refuses a third assignment")
+  await agent.act({ steps: [{ ref: group, action: "setOpen", args: [false] }] })
+  await openEntry(0)
+  const clear = await agent.act({ steps: [{ ref: group, action: "setValue", args: [t("prompts.noPaletteGroup")] }] })
+  check(clear.ok && (await until(() => !untrack(voice).entries?.[0].tag)), "a member can leave its full group")
+  await openEntry(2)
+  const add = await agent.act({ steps: [{ ref: group, action: "setValue", args: [echo] }] })
+  check(add.ok && (await until(() => untrack(voice).entries?.[2].tag === "echo")), "the free slot can be reused")
+  closePrompts()
+  promptHost.remove()
 
   const stand = document.createElement("div")
   document.body.append(stand)

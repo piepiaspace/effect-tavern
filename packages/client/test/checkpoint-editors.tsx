@@ -3,9 +3,11 @@ import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
+import { createAgent } from "@ui-sdk/solid/agent"
 import { read } from "../src/bridge.ts"
 import { CardPage } from "../src/card.tsx"
 import { flip, locale, t } from "../src/i18n.ts"
+import { paletteLabel } from "../src/pack.ts"
 import { close, newCard } from "../src/pages.ts"
 import { PromptTreePage } from "../src/prompt-tree.tsx"
 import { openPromptTree } from "../src/prompt-tree-state.ts"
@@ -130,6 +132,13 @@ async function editPrompts() {
   )
   const first = (await stored()).entries![0]
   check(first.text === body.value, "the complete draft reached SQLite")
+  const agent = createAgent()
+  const choosePalette = async (name: string) => {
+    const result = await agent.act({ steps: [{ ref: t("prompts.standTag"), action: "setValue", args: [name] }] })
+    check(result.ok, result.error?.message ?? "palette group selection")
+    await quiet()
+  }
+  await choosePalette(paletteLabel("perspective"))
   change(title, "雨夜改名")
   title.blur()
   await quiet()
@@ -172,11 +181,20 @@ async function editPrompts() {
     el<HTMLTextAreaElement>(".prompt-editor-textarea").value === first.text,
     "reopening reads the complete overview",
   )
+  check(
+    el(".prompt-tag-field .label").textContent === paletteLabel("perspective") &&
+      (await stored()).entries![0].tag === "perspective",
+    "the saved palette group survives editing and reopening",
+  )
   await click(t("common.close"))
 
   await click(t("prompts.add"))
   change(el<HTMLInputElement>(".prompt-title-input"), "收束")
   change(el<HTMLTextAreaElement>(".prompt-editor-textarea"), "留一个线索。")
+  await choosePalette(paletteLabel("agency"))
+  check((await stored()).entries?.[1].tag === "agency", "choosing a group saves its stable key")
+  await choosePalette(t("prompts.noPaletteGroup"))
+  check(!("tag" in (await stored()).entries![1]), "clearing the group omits tag on disk")
   await click(t("prompts.advanced"))
   await click(t("prompts.positionTail"))
   check(

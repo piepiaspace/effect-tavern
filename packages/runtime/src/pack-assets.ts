@@ -8,6 +8,7 @@ export type RenamedItem = { section: PackSection; before: string; after: string 
 export const transferReasons = [
   "invalid-request",
   "invalid-file",
+  "palette-full",
   "invalid-item",
   "duplicate-id",
   "missing-pack",

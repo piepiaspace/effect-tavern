@@ -604,6 +604,13 @@
   font-weight: 500;
 }
 
+.prompt-tag-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-footnote);
+  color: var(--ink-2);
+}
 /* Smooth reveal for auto / manual activation note */
 .prompt-hint-collapse {
   display: grid;

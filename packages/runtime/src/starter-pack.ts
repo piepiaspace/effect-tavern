@@ -25,10 +25,18 @@ export const createStarterPack = (id = "starter"): Layer => ({
   // (without the last, Haiku wrote the player's answer to the confession for them, docs/provider-reading.md §10)
   entries: [
     { id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" },
-    { id: "pov.first", title: "第一人称", text: "用第一人称「我」写玩家。", activation: "always", enabled: false },
-    { id: "pov.second", title: "第二人称", text: "用第二人称「你」写玩家。", activation: "always" },
+    {
+      id: "pov.first",
+      tag: "perspective",
+      title: "第一人称",
+      text: "用第一人称「我」写玩家。",
+      activation: "always",
+      enabled: false,
+    },
+    { id: "pov.second", tag: "perspective", title: "第二人称", text: "用第二人称「你」写玩家。", activation: "always" },
     {
       id: "pov.third",
+      tag: "perspective",
       title: "第三人称",
       text: "用玩家角色的名字、以第三人称写玩家。",
       activation: "always",
@@ -36,6 +44,7 @@ export const createStarterPack = (id = "starter"): Layer => ({
     },
     {
       id: "pov.none",
+      tag: "perspective",
       title: "自由叙事",
       text: "故事中没有固定的玩家角色，根据本轮输入自然推进叙事。",
       activation: "always",
@@ -43,12 +52,14 @@ export const createStarterPack = (id = "starter"): Layer => ({
     },
     {
       id: "echo.true",
+      tag: "echo",
       title: "转述输入",
       text: "开头可先用一句转述玩家本轮的言行，再写对方的反应。",
       activation: "always",
     },
     {
       id: "echo.false",
+      tag: "echo",
       title: "直接回应",
       text: "不要转述或扩写玩家本轮已输入的话，直接从对方或周遭的反应写起。",
       activation: "always",
@@ -56,12 +67,14 @@ export const createStarterPack = (id = "starter"): Layer => ({
     },
     {
       id: "agency.strict",
+      tag: "agency",
       title: "严格代写",
       text: "只承接玩家已给出的言行，不要替玩家扩写未说出口的话、未声明的动作或下一步决定。",
       activation: "always",
     },
     {
       id: "agency.free",
+      tag: "agency",
       title: "自由代写",
       text: "可以替玩家续写言行与决定，像合写一部小说那样推进。",
       activation: "always",
@@ -69,6 +82,7 @@ export const createStarterPack = (id = "starter"): Layer => ({
     },
     {
       id: "verbosity.concise",
+      tag: "length",
       title: "简短篇幅",
       text: "每轮篇幅简短，一两段，点到即止。",
       activation: "always",
@@ -76,6 +90,7 @@ export const createStarterPack = (id = "starter"): Layer => ({
     },
     {
       id: "verbosity.medium",
+      tag: "length",
       title: "适中篇幅",
       text: "每轮三四段，写到对方的反应落定为止。",
       activation: "always",
@@ -83,6 +98,7 @@ export const createStarterPack = (id = "starter"): Layer => ({
     },
     {
       id: "verbosity.detailed",
+      tag: "length",
       title: "详细篇幅",
       text: "每轮篇幅从容，把动作、神态与周遭风物写足。",
       activation: "always",

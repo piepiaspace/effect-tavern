@@ -33,6 +33,8 @@ function failure(error: unknown) {
       n: error.index + 1,
     })
   switch (error.reason) {
+    case "palette-full":
+      return error.index === undefined ? t("packs.paletteFull") : t("packs.paletteFullItem", { n: error.index + 1 })
     case "empty-selection":
       return t("packs.chooseItems")
     case "missing-item":

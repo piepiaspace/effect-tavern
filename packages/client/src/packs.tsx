@@ -197,7 +197,7 @@ export const Packs = (props: Pane) => {
                       blurField()
                       const id = p().id
                       try {
-                        const copy = await forkPack(id, {})
+                        const copy = await forkPack(id)
                         props.onPick(copy.id)
                       } catch {
                         setNotice({ id, text: t("writing.forkFailed"), error: true })

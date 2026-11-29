@@ -62,13 +62,11 @@ export function writeLocal(
   ]).at(-1) as { rows: string[][] }
   return result.rows.length ? JSON.parse(result.rows[0][0]) : localId(card)
 }
-export function selectStoryPack(db: Database, id: number, pack?: string | null) {
+export function selectStoryPack(db: Database, id: number, pack: string | null) {
   batch(db, [
     requiredStory(id),
     ...(typeof pack === "string" ? [requiredPack(pack)] : []),
-    pack === undefined
-      ? run(`update story set pack=${globalPack} where id=?`, id)
-      : run("update story set pack=? where id=?", pack, id),
+    run("update story set pack=? where id=?", pack, id),
   ])
 }
 /** A card page can reuse its existing row only until the first node is written. */
@@ -98,8 +96,7 @@ export function packSteps(pack: Layer) {
     ...initialPackAnchor(id, checkpointObject(checkpointValue("pack", pack))),
   ]
 }
-type Scope = { story?: number; card?: string; reuseStory?: number }
-type Update<T> = { write: Layer[]; result: T; fork?: Scope }
+type Update<T> = { write: Layer[]; result: T }
 export function editPacks<T>(
   db: Database,
   ids: string[],
@@ -120,7 +117,7 @@ export function editPacks<T>(
       if (!found?.json) throw new MissingPack(id)
       return found
     })
-    const { write, result, fork } = build(
+    const { write, result } = build(
       observed.map((p) => ({ ...JSON.parse(p.json!), id: p.id, name: p.name })),
       (base) => uniqueAssetName(snapshots, base),
     )
@@ -138,17 +135,6 @@ export function editPacks<T>(
         )
       }
     }
-    if (fork?.story !== undefined)
-      steps.push(requiredStory(fork.story), run("update story set pack=? where id=?", write[0].id, fork.story))
-    if (fork?.card !== undefined)
-      steps.push(
-        requireRow(
-          "select a free chat story to fork its pack",
-          `select 1 where not exists(select 1 from card c where c.id=? and ${builtin})`,
-          fork.card,
-        ),
-        ...localWrites(fork.card, { pack: write[0].id }, ["pack"], fork.reuseStory),
-      )
     try {
       batch(db, steps)
       return result

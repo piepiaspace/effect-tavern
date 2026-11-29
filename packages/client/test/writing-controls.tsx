@@ -35,23 +35,43 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   let asset: Card = {
     id: "blank",
     title: "渡口",
-    fiction: [],
+    fiction: [{ id: "secret-scene", text: "Hidden card fiction." }],
     greetings: [],
     guard: [],
-    lore: [],
+    lore: [{ id: "secret", text: "Hidden lore reveal." }],
     rules: { fields: [], actions: [] },
-    products: [{ id: "notes", role: "chronicle", shape: { kind: "text" }, text: "Record events.", on: false }],
+    products: [
+      { id: "notes", role: "chronicle", shape: { kind: "text" }, text: "Record events.", on: false },
+      { id: "world", role: "world", shape: { kind: "text" }, text: "Hidden world rule." },
+    ],
   }
   const shared: Pack = {
     id: "starter",
     name: "渡口",
     default: true,
     entries: [
-      { id: "one", text: "First.", activation: "always" },
-      { id: "two", text: "Second.", activation: "always" },
+      { id: "length", title: "Short", text: "Brief.", tag: "length", activation: "always" },
+      { id: "one", title: "Slow", text: "First {{place}}.", tag: "perspective", activation: "always" },
+      { id: "invisible", title: "幕后", text: "Untagged instruction.", activation: "always" },
+      { id: "agency", title: "Ask", text: "Ask first.", tag: "agency", activation: "always" },
+      { id: "tempo", title: "Listen", text: "Use sound.", tag: "echo", activation: "always" },
+      { id: "two", title: "Quick", text: "Second.", tag: "perspective", enabled: false, activation: "always" },
+    ],
+    names: { place: "渡口" },
+    lexicon: [{ id: "ban", pattern: "Hidden ban." }],
+    products: [
+      { id: "notes", role: "chronicle", shape: { kind: "text" }, text: "Shadowed notes." },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        id: "item-" + i,
+        label: "记事 " + i,
+        role: "theater" as const,
+        shape: { kind: "text" as const },
+        text: "Theater body " + i,
+        on: i === 0,
+      })),
     ],
   }
-  let library = [shared]
+  let library = [shared, { id: "other", name: "备选包" }]
   let saved: Local = { id: "local", card: "blank", name: "渡口", tags: ["原标签"] }
   let storyRow: StoryRow = {
     id: 3,
@@ -91,11 +111,16 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   edit({ card: "blank", story: 3, page: "writing", under: ["card"] })
 
   const writes: { path: string; body: Record<string, unknown> }[] = []
-  let failFork = false
+  const reads: string[] = []
   globalThis.fetch = tracked(async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input, location.href).pathname.replace(/^.*?\/api/, "")
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : {}
     if (init?.method && init.method !== "GET") writes.push({ path, body })
+    else reads.push(path)
+    if (init?.method === "PUT" && path === "/cards/blank/local/names") {
+      saved = { ...saved, names: body.names }
+      return Response.json(saved)
+    }
     if (init?.method === "PUT" && path === "/cards/blank/local/pack") {
       saved = { ...saved, pack: body.pack }
       if (body.reuseStory === 3) storyRow = { ...storyRow, pack: body.pack === undefined ? shared.id : body.pack }
@@ -103,30 +128,25 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     }
     if (init?.method === "PUT" && path === "/stories/3") {
       if (body.useCardPack) storyRow = { ...storyRow, pack: view(false).pack }
-      else if (body.followPack || "pack" in body)
-        storyRow = { ...storyRow, pack: body.followPack ? shared.id : body.pack }
+      else if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
       return Response.json(listing())
     }
     if (path === "/cards/blank/toggle") {
-      asset = { ...asset, products: asset.products!.map((p) => ({ ...p, on: body.enabled })) }
+      asset = { ...asset, products: asset.products!.map((p) => (p.id === body.id ? { ...p, on: body.enabled } : p)) }
       return Response.json({ ok: true })
     }
     if (path === "/packs/starter/toggle") {
-      library = library.map((p) => ({
-        ...p,
-        entries: p.entries?.map((e) => (e.id === body.id ? { ...e, enabled: body.enabled } : e)),
-      }))
+      library = library.map((p) => {
+        if (p.id !== shared.id) return p
+        if (body.kind === "entries")
+          return { ...p, entries: p.entries?.map((e) => (e.id === body.id ? { ...e, enabled: body.enabled } : e)) }
+        return {
+          ...p,
+          products: p.products?.map((product) => (product.id === body.id ? { ...product, on: body.enabled } : product)),
+        }
+      })
       return Response.json({ ok: true })
     }
-    if (path === "/packs/starter/fork") {
-      if (failFork) return Response.json({ error: "injected fixture failure" }, { status: 409 })
-      const copy = { ...shared, id: "copy", name: "独立副本", default: false }
-      library = [shared, copy]
-      if (body.card) saved = { ...saved, pack: copy.id }
-      if (body.story === 3 || body.reuseStory === 3) storyRow = { ...storyRow, pack: copy.id }
-      return Response.json(copy)
-    }
-    if (path.endsWith("/whole")) return Response.json({ card: asset, rev: "1" })
     if (path === "/cards/blank") return Response.json(view(false))
     if (path === "/nodes") return Response.json({ head: null, nodes: [] })
     if (path === "/turn") return new Response(null, { status: 204 })
@@ -137,11 +157,22 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     if (path === "/cards/blank/local") return Response.json(saved)
     return Response.json([])
   })
+  host.style.cssText = "display:flex; flex-direction:column; height:100dvh; width:100%"
   const dispose = render(
     () => (
-      <Show when={activeOf(tabs()).page === "card"} fallback={<WritingPage />}>
-        <CardPage />
-      </Show>
+      <>
+        <header class="shell-top" />
+        <div class="canvas">
+          <aside class="side" />
+          <div class="stage">
+            <section class="stage-card">
+              <Show when={activeOf(tabs()).page === "card"} fallback={<WritingPage />}>
+                <CardPage />
+              </Show>
+            </section>
+          </div>
+        </div>
+      </>
     ),
     host,
   )
@@ -150,69 +181,148 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     check(res.ok, `${ref} ${action}: ${res.error?.message}`)
     await quiet()
   }
-  const choose = async (label: string) => {
+  const openPicker = async () => {
     await act(t("writing.pickPack"), "press")
+    return [...document.querySelectorAll('.writing-pick[role="option"]')].map((n) => n.textContent)
+  }
+  const choose = async (label: string) => {
+    await openPicker()
     await act(t("writing.packChoices"), "setValue", label)
   }
   const last = () => writes.at(-1)!
+  const groups = () => Array.from(host.querySelectorAll("fieldset"))
+  const groupTexts = () =>
+    groups().map((group) => [...group.querySelectorAll(".sw-sentence")].map((n) => n.textContent).join("/"))
+  const flip = async (name: string) => {
+    const pill = Array.from(host.querySelectorAll<HTMLButtonElement>("fieldset button")).find(
+      (b) => b.textContent === name,
+    )
+    check(pill, "palette entry " + name)
+    await act(pill.getAttribute("aria-label")!, "setPressed", pill.getAttribute("aria-pressed") !== "true")
+  }
+  const output = (name: string, role: "read" | "toggle") => {
+    const row = [...host.querySelectorAll(".wprod-row")].find(
+      (n) => n.querySelector(".wprod-title")?.textContent === name,
+    )
+    const label = row?.querySelector(role === "read" ? ".edit-product" : "[role=switch]")?.getAttribute("aria-label")
+    check(label, role + " control for " + name)
+    return label
+  }
   try {
     flush()
     await quiet()
-    check(host.scrollWidth <= innerWidth, "writing page fits the viewport")
-    const labels = agent
-      .snapshot()
-      .filter((e) => !e.offPage)
-      .map((e) => e.label ?? "")
-    const readLabels = labels.filter((label) => label.startsWith(t("writing.readAsset", { name: "" })))
-    const toggles = labels.filter((label) => label.startsWith(t("writing.toggleAsset", { name: "" })))
+    const page = host.querySelector<HTMLElement>(".wpage")!
+    const stage = host.querySelector<HTMLElement>(".stage-card")!
     check(
-      readLabels.length === 3 && toggles.length === 3 && new Set([...readLabels, ...toggles]).size === 6,
-      "every unnamed pack and shelf asset has distinct read and toggle controls",
+      Math.abs(page.getBoundingClientRect().width - stage.clientWidth) < 1 && page.scrollWidth <= page.clientWidth,
+      `writing page fits the stage (${page.clientWidth}/${page.scrollWidth}/${stage.clientWidth})`,
     )
-    const shelfName = t("writing.fromCard", { name: asset.title! })
-    const packName = t("writing.fromPack", { name: shared.name })
-    await act(
-      readLabels.find((l) => l.includes(shelfName))!,
-      "press",
+    const left = host.querySelector(".wleft")!.getBoundingClientRect()
+    const right = host.querySelector(".woutputs")!.getBoundingClientRect()
+    if (innerWidth === 1280) {
+      check(
+        getComputedStyle(page).overflowY === "hidden" &&
+          left.right <= right.left &&
+          right.bottom <= stage.getBoundingClientRect().bottom + 1,
+        "desktop columns and last output page fit the fixed stage",
+      )
+    } else if (innerWidth === 390) {
+      check(
+        getComputedStyle(page).overflowY === "auto" && right.top >= left.bottom,
+        "phone stacks outputs below the scrollable palette",
+      )
+    }
+    check(
+      groups()
+        .map((g) => g.querySelector("legend")?.textContent)
+        .join("/") === "叙事视角/开头衔接/代写边界/单轮篇幅",
+      "palette groups have a fixed order independent of the file",
     )
     check(
-      document.querySelector(".writing-body")?.textContent === "Record events." && !writes.length,
-      "reads the card body without writing",
+      groups()[0].querySelector(".sw-pills")?.textContent === "SlowQuick",
+      "interleaved entries keep their order within a tag",
     )
-    await act(t("prompts.untitled"), "setOpen", false)
-    await act(
-      toggles.find((l) => l.includes(shelfName))!,
-      "setChecked",
-      true,
+    check(
+      groupTexts().join("|") === "First 渡口.|Use sound.|Ask first.|Brief.",
+      "only enabled wording is shown with name expansion",
     )
+    for (const forbidden of [
+      "Hidden card fiction.",
+      "Hidden lore reveal.",
+      "Hidden world rule.",
+      "Hidden ban.",
+      "Untagged instruction.",
+      "Shadowed notes.",
+    ])
+      check(!page.textContent.includes(forbidden), "hidden writing content leaked: " + forbidden)
+    await flip("Quick")
+    check(
+      last().path === "/packs/starter/toggle" && last().body.id === "two" && groupTexts()[0] === "First 渡口./Second.",
+      "two pills can both be on",
+    )
+    await flip("Slow")
+    await flip("Quick")
+    check(groupTexts().join("|") === "|Use sound.|Ask first.|Brief.", "all pills in a group can be off independently")
+    await flip("Slow")
+    const alias = host.querySelector<HTMLInputElement>('input[aria-label="place"]')!
+    check(alias, "binding is available")
+    alias.focus()
+    await act("place", "setValue", "北岸")
+    check(alias.value === "北岸", "typed name persists until blur")
+    alias.blur()
+    await quiet()
+    check(
+      saved.names?.place === "北岸" && groupTexts()[0] === "First 北岸.",
+      "saving a local name updates enabled text",
+    )
+    const firstPage = host.querySelector(".wprod-page-num")?.textContent
+    check(firstPage?.startsWith("1 / "), "additional outputs have a pager")
+    await act(t("packs.tabProducts"), "next")
+    check(host.querySelector(".wprod-page-num")?.textContent.startsWith("2 / "), "next moves one page")
+    await act(t("packs.tabProducts"), "previous")
+    check(host.querySelector(".wprod-page-num")?.textContent === firstPage, "previous restores first page")
+    const unnamed = t("prompts.untitled")
+    await act(output(unnamed, "read"), "press")
+    check(
+      document.querySelector(".writing-body")?.textContent === "Record events.",
+      "shelf-owned output reads the winning card body",
+    )
+    check(
+      !document.querySelector("[role=dialog]")?.textContent.includes(t("promptTree.jumpEditor")),
+      "shelf-owned output keeps editor link hidden",
+    )
+    await act(unnamed, "setOpen", false)
+    await act(output(unnamed, "toggle"), "setChecked", true)
     check(
       last().path === "/cards/blank/toggle" && last().body.id === "notes" && asset.products![0].on,
       "shelf switch writes to its card",
     )
-    await act(toggles.filter((l) => l.includes(packName))[1], "setChecked", false)
+    await act(t("writing.filterActive"), "press")
     check(
-      last().path === "/packs/starter/toggle" && last().body.id === "two",
-      "same-source unnamed switch resolves to its ID",
+      host.querySelectorAll(".wprod-row").length === 2 && !host.querySelector(".wprod-pager"),
+      "active filter counts only the two enabled outputs",
     )
-    failFork = true
-    await act(t("writing.forkCard"), "press")
-    check(host.querySelector("[role=alert]")?.textContent === t("writing.forkFailed"), "fork rejection is localized")
-    failFork = false
-    await act(t("writing.forkCard"), "press")
+    await act(output("记事 0", "read"), "press")
     check(
-      last().body.card === "blank" &&
-        last().body.reuseStory === 3 &&
-        last().body.fallbackName === t("packs.newPack") &&
-        saved.pack === "copy" &&
-        storyRow.pack === "copy",
-      "card fork updates the reusable empty story",
+      document.querySelector(".writing-body")?.textContent === "Theater body 0" &&
+        document.querySelector("[role=dialog]")?.textContent.includes(t("promptTree.jumpEditor")),
+      "pack-owned output shows its text and editor link",
     )
+    await act("记事 0", "setOpen", false)
+    await act(output("记事 0", "toggle"), "setChecked", false)
+    check(
+      last().path === "/packs/starter/toggle" &&
+        last().body.id === "item-0" &&
+        host.querySelectorAll(".wprod-row").length === 1,
+      "pack toggle refreshes active filter",
+    )
+    await act(t("prompts.filterAll"), "press")
     await choose(t("writing.noPack"))
     check(
       saved.pack === null && storyRow.pack === null && saved.tags?.[0] === "原标签",
       "bare card preference reaches its empty story",
     )
-    await choose(t("writing.followPack"))
+    await choose([t("writing.followPack"), shared.name].join(" "))
     check(
       !("pack" in last().body) && last().body.reuseStory === 3 && storyRow.pack === shared.id,
       "card follow resolves on the server for the empty story",
@@ -222,15 +332,15 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     edit({ page: "writing", under: ["reader"] })
     registry.set(card, view(true))
     await quiet()
-    await choose(t("writing.useDefault"))
+    const items = await openPicker()
     check(
-      last().path === "/stories/3" && last().body.followPack === true && !("pack" in last().body),
-      "story default requests server resolution",
+      items.length === 3 && !items.some((label) => label?.includes(t("writing.followPack"))),
+      "a story offers only the library packs and bare play",
     )
-    await act(t("writing.forkStory"), "press")
+    await act(t("writing.packChoices"), "setValue", "备选包")
     check(
-      last().body.story === 3 && saved.pack === undefined && storyRow.pack === "copy",
-      "story fork affects only its story",
+      last().path === "/stories/3" && last().body.pack === "other" && saved.pack === undefined,
+      "story writes one explicit pack without changing the card preference",
     )
     await act(t("promptTree.preview"), "press")
     check(
@@ -242,8 +352,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     registry.set(card, view(false))
     await quiet()
     check(
-      !host.querySelector(`[aria-label="${t("writing.pickPack")}"]`) &&
-        !host.textContent.includes(t("writing.forkCard")),
+      !host.querySelector(`[aria-label="${t("writing.pickPack")}"]`),
       "no unused preference or fork on the builtin card before creation",
     )
     edit({ story: 3, page: "writing", under: ["reader"] })
@@ -251,6 +360,10 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     await quiet()
     await choose(t("writing.noPack"))
     check(last().path === "/stories/3" && storyRow.pack === null, "free chat story independently chooses bare play")
+    check(
+      !reads.some((path) => path.endsWith("/whole")) && !writes.some((w) => w.path.endsWith("/fork")),
+      "the writing stand uses the projection and never forks",
+    )
     free = false
     registry.set(card, view(false))
     edit({ page: "card", under: [] })

@@ -147,9 +147,6 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   assert.equal(lib.view(free).pack, "starter")
   assert.equal(lib.locals.pack(free, null).pack, undefined)
   assert.deepEqual(data.locals.get(free)?.tags, ["保留"])
-  const count = lib.packs.list().length
-  assert.throws(() => lib.packs.fork("starter", { card: free }), /free chat story/)
-  assert.equal(lib.packs.list().length, count)
   const first = lib.stories.create(free),
     bare = lib.stories.create(free)
   lib.stories.pack(bare, null)
@@ -183,14 +180,12 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
     [reuse, sibling, opening].map((s) => data.stories.get(s)?.pack),
     ["starter", null, "other"],
   )
-  const fork = lib.packs.fork("starter", { card: id, reuseStory: reuse })
-  assert.equal(data.stories.get(reuse)?.pack, fork.id)
   lib.locals.pack(id, "starter", opening)
   assert.equal(data.stories.get(opening)?.pack, "other")
   lib.locals.pack(id, "starter", third)
   assert.equal(data.stories.get(third)?.pack, "other")
-  lib.stories.pack(sibling)
-  assert.equal(data.stories.get(sibling)?.pack, "other")
+  lib.stories.useCardPack(sibling)
+  assert.equal(data.stories.get(sibling)?.pack, "starter")
 
   data.close()
 }
@@ -205,8 +200,8 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   ]
   lib.cards.install({ ...card, lore: entries }, { via: "file" }, { replace: true })
   lib.packs.put({ id: "test", name: "", entries })
-  assert.equal(lib.packs.fork("test", { fallbackName: "Writing pack" }).name, "Writing pack")
-  assert.throws(() => lib.packs.fork("test", {}), /needs a name/)
+  assert.equal(lib.packs.fork("test", "Writing pack").name, "Writing pack")
+  assert.throws(() => lib.packs.fork("test"), /needs a name/)
   for (const [kind, id] of [
     ["pack", "test"],
     ["card", card.id],

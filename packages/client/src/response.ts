@@ -1,4 +1,5 @@
 import { PackTransferError, packSections, transferReasons } from "@effect-tavern/runtime/src/pack-assets.ts"
+import { t } from "./i18n.ts"
 
 // HTTP failures have the same meaning for JSON requests and failed SSE handshakes.
 export const responseError = async (response: Response): Promise<Error & { code?: string }> => {
@@ -25,6 +26,8 @@ export const responseError = async (response: Response): Promise<Error & { code?
           : undefined
       if (reason) return new PackTransferError(reason, error.message, section, index)
     }
+    if (body.code === "pack-palette-full") error.message = t("packs.paletteFull")
+    if (body.code === "pack-palette-tag") error.message = t("packs.paletteInvalid")
   }
   return error
 }

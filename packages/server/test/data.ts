@@ -193,7 +193,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 15)
+    assert.equal(db.query("pragma user_version").values()[0][0], 16)
     assert.equal(db.query("select count(*) from checkpoint where kind='local'").values()[0][0], 0)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
@@ -434,7 +434,14 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const db = new Database(file)
     const row = {
       switches: { pov: "second" },
-      switchSentences: { "pov.second": "第二人称。", "echo.true": "转述。" },
+      entries: [{ id: "pov.first", tag: "perspective", text: "我的视角", enabled: false }],
+      switchSentences: {
+        "pov.first": "一。",
+        "pov.second": "第二人称。",
+        "pov.third": "三。",
+        "pov.none": "全景。",
+        "echo.true": "转述。",
+      },
       snippets: [{ name: "继续", text: "继续。" }],
     }
     db.query("update pack set json=? where id='montage'").run(JSON.stringify(row))
@@ -482,10 +489,14 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     assert.equal(libraryAfter.checkpoints.get("pack", "montage").standing.status, "clean")
     const lines = data.packs.get("montage")!.entries!
     assert.deepEqual(
-      lines.map((e) => [e.title, e.enabled !== false]),
+      lines.map((e) => [e.id, e.text, e.enabled !== false, e.tag]),
       [
-        ["第二人称", true],
-        ["转述输入", false],
+        ["pov.first", "我的视角", false, "perspective"],
+        ["pov.first-2", "一。", false, "perspective"],
+        ["pov.second", "第二人称。", true, "perspective"],
+        ["pov.third", "三。", false, "perspective"],
+        ["pov.none", "全景。", false, undefined],
+        ["echo.true", "转述。", false, "echo"],
       ],
     )
     const { standing, rev } = libraryAfter.checkpoints.get("card", card.id)
@@ -514,6 +525,65 @@ function call(phase: Call["phase"], out: unknown = null): Call {
       { ...createStarterPack().products?.find((p) => p.id === "notes"), text: "旧记事" },
     ])
     data.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// The v15 preview already installed ordinary untagged entries. Match stock declarations only inside its starter pack.
+{
+  const dir = mkdtempSync(join(tmpdir(), "tavern-v15-starter-"))
+  const file = join(dir, "tavern.db")
+  try {
+    const data = open(file)
+    const starter = createStarterPack()
+    const entries = starter.entries!.map(({ tag: _tag, ...e }) => e)
+    const untagged = { ...starter, entries }
+    data.packs.put(untagged)
+    const checkpoints = library({ data }).checkpoints
+    const pin = checkpoints.get("pack", "starter")
+    assert.equal(pin.standing.status, "drifted")
+    const pinned = checkpoints.mutate("pack", "starter", {
+      action: "pin",
+      expectedWorkingHash: pin.standing.workingHash,
+      expectedAnchorHash: pin.standing.anchorHash,
+    })
+    data.packs.put({
+      ...untagged,
+      entries: entries.map((e) => {
+        if (e.id === "pov.third") return { ...e, text: "保留我的提示" }
+        if (e.id === "language" || e.id === "verbosity.medium") return { ...e, tag: "perspective" }
+        if (e.id === "echo.false") return { ...e, enabled: true }
+        return e
+      }),
+    })
+    const fork = { ...untagged, id: "other" }
+    data.packs.put(fork)
+    data.close()
+    const db = new Database(file)
+    db.exec("pragma user_version=15")
+    db.close()
+
+    const upgraded = open(file)
+    assert.deepEqual(upgraded.packs.get("other"), fork)
+    const changed = upgraded.packs.get("starter")!.entries!
+    assert.equal(changed.find((e) => e.id === "pov.third")?.tag, undefined)
+    assert.equal(changed.find((e) => e.id === "pov.none")?.tag, undefined)
+    assert.equal(changed.filter((e) => e.tag === "perspective").length, 4)
+    assert.equal(changed.find((e) => e.id === "verbosity.medium")?.tag, "perspective")
+    assert.equal(changed.find((e) => e.id === "echo.false")?.tag, "echo")
+    assert.equal(changed.find((e) => e.id === "echo.false")?.enabled, true)
+    const restored = library({ data: upgraded }).checkpoints
+    const { standing } = restored.get("pack", "starter")
+    assert.equal(standing.status, "drifted")
+    assert.equal(standing.updatedAt, pinned.standing.updatedAt)
+    restored.mutate("pack", "starter", {
+      action: "revert",
+      expectedWorkingHash: standing.workingHash,
+      expectedAnchorHash: standing.anchorHash,
+    })
+    assert.deepEqual(upgraded.packs.get("starter")?.entries, starter.entries)
+    upgraded.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

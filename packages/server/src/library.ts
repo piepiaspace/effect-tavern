@@ -698,20 +698,18 @@ export const library = ({
         if (r.id.includes("/")) throw new Error(`${r.id}: a pack id has no / (it prefixes the pack's entry ids)`)
         data.packs.put(r, mark)
       },
-      /** A new pack with its own checkpoint, optionally selected on one card or story. */
-      fork: (source: string, scope: { story?: number; card?: string; reuseStory?: number; fallbackName?: string }) => {
-        if (scope.story !== undefined && scope.card !== undefined) throw new Error("choose one fork destination")
-        return data.packs.edit([source], true, ([old], nameFor) => {
-          const name = old.name.trim() || scope.fallbackName?.trim()
+      /** A settings copy with its own checkpoint. */
+      fork: (source: string, fallbackName?: string) =>
+        data.packs.edit([source], true, ([old], nameFor) => {
+          const name = old.name.trim() || fallbackName?.trim()
           if (!name) throw new Error("a copy of an unnamed pack needs a name")
           const copy = {
             ...old,
             id: crypto.randomUUID(),
             name: nameFor(name),
           }
-          return { write: [copy], result: copy, fork: scope }
-        })
-      },
+          return { write: [copy], result: copy }
+        }),
       del: data.packs.del,
     },
     /** The vault as the wire lists it: never a value (that is `value`, one key on request). A provider naming a deleted secret has no key. */
