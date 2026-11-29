@@ -183,14 +183,14 @@ async function run() {
         "Unexpected page scroll mode at " + width + "px",
       )
       check(
-        desktop ? getComputedStyle(strip).flexDirection === "row" : getComputedStyle(strip).flexDirection === "column",
-        "Unexpected strip direction at " + width + "px",
+        desktop ? getComputedStyle(strip).display === "grid" : getComputedStyle(strip).display === "flex",
+        "Unexpected strip layout at " + width + "px",
       )
       if (desktop) {
         const nameChip = document.querySelector<HTMLElement>(".wstrip-names .name-chip")!
         check(nameChip.getBoundingClientRect().width < 320, "Name chip stretched across desktop width")
       }
-      for (const selector of [".pack-chip", ".sw-pills button", ".wprod-row .edit-product", ".wprod-row .switch"]) {
+      for (const selector of [".wstrip-manage", ".sw-pills button", ".wprod-row .edit-product", ".wprod-row .switch"]) {
         const el = document.querySelector<HTMLElement>(selector)!
         const rect = el.getBoundingClientRect()
         if (rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth) {
@@ -214,9 +214,16 @@ async function run() {
       "Writing page is wider than the viewport",
     )
     check(
-      matching(".pack-chip", extra.name)?.getAttribute("aria-pressed") === "false",
-      "Unmounted pack marked as mounted",
+      ![...document.querySelectorAll(".pack-badge")].some((el) => el.textContent.includes(extra.name)),
+      "Unmounted pack should not be dumped into the card assembly strip",
     )
+    click(".wstrip-packs .wstrip-manage", t("writing.mountPacks"))
+    check(await until(dialog), "Pack mount picker did not open")
+    check(
+      matching(".writing-pick", extra.name)?.getAttribute("aria-pressed") === "false",
+      "Unmounted pack marked as mounted in picker",
+    )
+    await dismiss()
     check(document.querySelectorAll(".sw-card:disabled").length === 2, "Free narration lost its echo/agency protection")
     check(!document.querySelector(".wpage textarea,.whead .checkpoint-trigger"), "Obsolete local editor rendered")
     await inspect(".sw-sentence", cardAsset.povText!)

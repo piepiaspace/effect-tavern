@@ -75,6 +75,16 @@ export const WritingPage = () => {
 
   const mountedIds = () => loc()?.mounts ?? []
   const chips = () => orderedPacks(allPacks(), mountedIds())
+  const activePacks = () => {
+    const list = allPacks()
+    const mounted = mountedIds()
+    const explicit = mounted.flatMap((id) => {
+      const p = list.find((item) => item.id === id)
+      return p ? [{ pack: p, mounted: true }] : []
+    })
+    const def = list.find((p) => p.default && !mounted.includes(p.id))
+    return def ? [{ pack: def, mounted: false }, ...explicit] : explicit
+  }
   const nameKeys = () => cardNameKeys(layer()?.holes, layer()?.names)
   const hasAssembly = () =>
     loc()?.mounts?.length ||
@@ -84,6 +94,7 @@ export const WritingPage = () => {
   const dropped = () => layer()?.dropped ?? []
   const [detail, setDetail] = createSignal<Detail | null>(null)
   const details = dialogHandle()
+  const packPicker = dialogHandle()
   const inspect = (value: Detail) => {
     setDetail(value)
     void details.open()
@@ -141,23 +152,23 @@ export const WritingPage = () => {
             </div>
           </Show>
 
-          {/* Compact assembly strip inside left column: packs + names without stretching */}
-          <div class="wstrip">
+          {/* Compact assembly strip inside left column: only active packs + names */}
+          <div class="wstrip" data-has-names={nameKeys().length > 0 ? "true" : "false"}>
             <div class="wstrip-group wstrip-packs">
               <span class="wstrip-label">{t("settings.packs")}</span>
               <div class="wstrip-items">
-                <Show when={chips().length > 0} fallback={<p class="none">{t("packs.noUserPacks")}</p>}>
+                <Show when={activePacks().length > 0} fallback={<p class="none">{t("packs.noUserPacks")}</p>}>
                   <div class="pack-chips">
-                    <For each={chips()} keyed={(p) => p.id}>
-                      {(p) => {
-                        const mounted = () => mountedIds().includes(p().id)
+                    <For each={activePacks()} keyed={(item) => item.pack.id}>
+                      {(item) => {
+                        const p = () => item().pack
+                        const mounted = () => item().mounted
                         const isDefault = () => !!p().default
                         return (
-                          <button
-                            type="button"
-                            class="pack-chip"
+                          <span
+                            class="pack-badge"
                             data-default={isDefault() ? "true" : undefined}
-                            aria-pressed={mounted() ? "true" : "false"}
+                            data-mounted={mounted() ? "true" : undefined}
                             title={
                               isDefault()
                                 ? mounted()
@@ -165,11 +176,6 @@ export const WritingPage = () => {
                                   : t("packs.defaultActiveHint")
                                 : undefined
                             }
-                            disabled={!cardId()}
-                            onClick={() => {
-                              const pid = p().id
-                              void save((l) => toggleMount(l, pid))
-                            }}
                           >
                             <Show when={isDefault()}>
                               <StarFill class="pack-chip-mark" aria-hidden="true" />
@@ -178,19 +184,34 @@ export const WritingPage = () => {
                             <Show when={isDefault() && !mounted()}>
                               <span class="pack-chip-note">{t("packs.defaultChip")}</span>
                             </Show>
-                          </button>
+                          </span>
                         )
                       }}
                     </For>
                   </div>
                 </Show>
-                <button
-                  type="button"
-                  class="btn sm ghost wstrip-manage"
-                  onClick={() => (blurField(), openSettings("packs"))}
+                <Show
+                  when={chips().length > 0}
+                  fallback={
+                    <button
+                      type="button"
+                      class="btn sm ghost wstrip-manage"
+                      onClick={() => (blurField(), openSettings("packs"))}
+                    >
+                      <span>{t("packs.manage")}</span> <Next />
+                    </button>
+                  }
                 >
-                  <span>{t("packs.manage")}</span> <Next />
-                </button>
+                  <button
+                    type="button"
+                    class="btn sm ghost wstrip-manage"
+                    disabled={!cardId()}
+                    onClick={() => (blurField(), void packPicker.open())}
+                  >
+                    <Plus aria-hidden="true" />
+                    <span>{t("writing.mountPacks")}</span>
+                  </button>
+                </Show>
               </div>
             </div>
 
@@ -235,6 +256,62 @@ export const WritingPage = () => {
           onInspect={inspect}
         />
       </article>
+
+      <Modal title={t("writing.mountPacksTitle")} controller={packPicker}>
+        <div class="modal-body">
+          <For each={chips()} keyed={(p) => p.id} fallback={<p class="none">{t("packs.noUserPacks")}</p>}>
+            {(p) => {
+              const mounted = () => mountedIds().includes(p().id)
+              const isDefault = () => !!p().default
+              const hint = () => {
+                if (isDefault()) return mounted() ? t("packs.defaultMountedHint") : t("packs.defaultActiveHint")
+                return mounted() ? t("writing.packMounted") : undefined
+              }
+              return (
+                <Button
+                  class="writing-pick"
+                  type="button"
+                  disabled={!cardId()}
+                  aria-pressed={mounted() ? "true" : "false"}
+                  onClick={() => {
+                    const pid = p().id
+                    void save((l) => toggleMount(l, pid))
+                  }}
+                >
+                  <strong class="pack-pick-name">
+                    <Show when={isDefault()}>
+                      <StarFill class="pack-chip-mark" aria-hidden="true" />
+                    </Show>
+                    <span>{p().name}</span>
+                  </strong>
+                  <Show when={isDefault() && !mounted()}>
+                    <span class="tag">{t("packs.defaultChip")}</span>
+                  </Show>
+                  <Show when={mounted()}>
+                    <span class="tag">{t("writing.packMounted")}</span>
+                  </Show>
+                  <Show when={hint()}>{(h) => <small>{h()}</small>}</Show>
+                </Button>
+              )
+            }}
+          </For>
+        </div>
+        <div class="modal-foot">
+          <button
+            type="button"
+            class="btn sm ghost"
+            onClick={() => {
+              packPicker.close()
+              openSettings("packs")
+            }}
+          >
+            <span>{t("packs.manage")}</span> <Next />
+          </button>
+          <button type="button" class="btn sm" onClick={() => packPicker.close()}>
+            {t("common.close")}
+          </button>
+        </div>
+      </Modal>
     </div>
   )
 }

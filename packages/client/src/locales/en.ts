@@ -664,6 +664,9 @@ const en: Dict = {
     prevPage: "Previous page",
     nextPage: "Next page",
     pageStatus: "Page {page} of {total}",
+    mountPacks: "Mount",
+    mountPacksTitle: "Card writing packs",
+    packMounted: "Mounted on this card",
     droppedEntry: "The entry “{id}” in {from} contains a /, so it is left out",
   },
   packs: {

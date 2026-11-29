@@ -110,6 +110,31 @@
   padding-inline: var(--space-2);
   color: var(--ink-2);
 }
+.pack-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--alpha-1);
+  color: var(--ink);
+  font-size: var(--text-footnote);
+  font-weight: 550;
+}
+.pack-badge[data-default="true"]:not([data-mounted="true"]) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.pack-badge[data-mounted="true"] {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+.pack-pick-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
 .wstrip-names {
   padding-top: var(--space-3);
   border-top: var(--hairline) solid var(--line);
@@ -1210,10 +1235,10 @@
 }
 
 @container stage (width >= 44rem) {
-  .wstrip {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: flex-start;
+  .wstrip[data-has-names="true"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
     gap: var(--space-4);
   }
   .wstrip-names {

@@ -660,6 +660,9 @@ const zh = {
     prevPage: "上一页",
     nextPage: "下一页",
     pageStatus: "第 {page} / {total} 页",
+    mountPacks: "挂载",
+    mountPacksTitle: "本卡写作包",
+    packMounted: "已挂载到本卡",
     droppedEntry: "{from}的词条「{id}」含 /，未采用",
   },
   packs: {
