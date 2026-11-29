@@ -66,6 +66,7 @@ let storyRow: StoryRow = {
   card: CARD,
   title: STORY_TITLE,
   starred: false,
+  pack: null,
   persona: null,
   updated: Date.now(),
   turns: 1,
@@ -91,7 +92,7 @@ const viewOf = () => ({
   ...view,
   origin: { via: "file" },
   local: { id: "local", name: CARD, card: CARD },
-  mounts: [],
+  pack: null,
   persona: storyRow.persona,
   personaChoice,
   cardPersonaLabel: "灯塔守夜人",
@@ -370,10 +371,10 @@ const run = async () => {
   }
   registry.set(card, {
     ...activeView,
-    layer: { ...activeView.layer, switches: { ...activeView.layer.switches, value: { pov: "none" } } },
+    hasPlayerCharacter: false,
   })
   check(
-    await until(() => personaRow()?.disabled && personaRow()?.textContent?.includes("自由叙事")),
+    await until(() => personaRow()?.disabled && personaRow()?.textContent?.includes("作者模式")),
     "free narration disables the persona picker",
   )
   registry.set(card, activeView)

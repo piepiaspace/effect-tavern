@@ -35,7 +35,7 @@ try {
   assert.doesNotMatch(unnamedPreview.stdout, /<name>|^\s*你\s*$/m)
   assert.equal((await run("init", "book", "--template", "novel")).exitCode, 0)
   const novel = decodeCard(Bun.YAML.parse(readFileSync(join(dir, "book.yaml"), "utf8")))
-  assert.equal(novel.pov, "none")
+  assert.equal(novel.hasPlayerCharacter, false)
   assert.equal(novel.persona, undefined)
   assert.equal((await run("init", "chat")).exitCode, 1)
   assert.equal(readFileSync(join(dir, "chat.yaml"), "utf8"), original)
@@ -211,8 +211,7 @@ try {
     ],
   }
   const rows: Rows = {
-    local: { id: "local", name: "Local", card: collision.id, mounts: ["p"] },
-    packs: [{ id: "p", name: "P", entries: [{ id: "secret", text: "PACK BODY" }] }],
+    pack: { id: "p", name: "P", entries: [{ id: "secret", text: "PACK BODY" }] },
   }
   const preview = view(collision, rows, { pin: "pack:p/secret" })
   // narrate reads both bodies, no ids; lookup, which reads by id, keeps them apart

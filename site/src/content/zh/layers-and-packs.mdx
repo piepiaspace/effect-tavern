@@ -1,6 +1,6 @@
 ---
 title: 玩家层、写作包与帽子
-description: 无预设（Preset-free）分层定制架构、五级 Layer 合并序、写作开关、Pack 写作包与 Hat 协议壳。
+description: 为故事选写作包、编辑包内资产，以及配置模型使用的帽子。
 sidebar:
   order: 4
 ---
@@ -13,46 +13,28 @@ Effect Tavern 彻底取消了预设这一概念，将传统预设混装的五类
 | --- | --- | --- |
 | 消息拼装顺序、阶段隔离与角色标记 | Harness 代码（`packages/runtime/src/request.ts`） | 协议不变量——保证各阶段工具契约与 KV 缓存断点不被篡改。 |
 | 模型续写握手壳与 `assistant` 预填（Prefill / JB） | **帽子 `Hat`**（`/hats`，由阶段路由佩戴：`Routing.hat`、`Routing.stageHats`） | 取决于模型家族与端点能力（如当前 Claude 不支持末尾 `assistant` 预填），绝不该污染卡片或文风包。 |
-| 人称、防抢话（防 `bleedthrough`）、篇幅与文风滤镜 | **玩家层 `Layer` / `Pack` 与写作开关 `switches`** | 包提供默认档位和文案，卡片可选择自身的视角。 |
+| 人称、防抢话（防 `bleedthrough`）、篇幅与文风滤镜 | **卡片与写作包的普通词条** | 作者和玩家可以逐条编辑提示词原文。 |
 | `<thinking>` 思维链、`<status>` 状态栏与选项输出指令 | **卡片 `products` / `rules`** + 按需开启的独立阶段 | 状态结算与边栏小剧场由独立阶段与强类型 Schema 承担，不再靠叙事提示词硬抠格式。 |
 | 接口地址、模型 ID、思考预算与最大输出长度 | **模型连接 `Connection`**（`/providers`）、阶段路由与 **`DecisionModel`**（`/decision`） | 基础设施与密钥只留在本机库，绝不随卡片或写作包外流；底座亦不硬编码任何采样参数（`temperature`、`topP` 等）。 |
 
-## 1. 写作设置的生效顺序
+## 为故事选择写作包
 
-标星的默认写作包提供初始设置，随后依次应用卡片、按 `local.mounts` 顺序挂载的包，以及玩家在本卡的选择。显式挂载默认包会把它移到对应的挂载位置。新库会将可编辑的基础写作包设为默认包。
+每局可以选一个写作包，也可以选「不用写作包」。开局前，卡页记住本卡的新局偏好，缺省跟随库中标星的默认包。从首页新建自由对话会取当时的全局默认。换全局默认只影响之后的新局，已开的局可以在局内单独换包。
 
-单卡写作页展示生效的提示词正文和来源。玩家可以切换叙事档位、填写代称、挂载包和启停产物，也可以从未挂载的包中单独选一个产物。两个包有同名产物时，选择器会显示即将被替换的来源。卡片自有产物保留其定义和触发时机。删除单抽的原件后，下层同名产物按其自身的启停状态恢复。
+## 编辑词条与其他资产
 
-重置本卡装配会清空这些写作选择，保留书架标签和人设选择。显式选定的人设优先。跟随默认时，先取卡片自带人设，再取库的默认人设。未填的 `{{key}}` 代称在正文中保留原样。
+写作台列出提示词、记事、小剧场和禁词，并显示每条的来源。拨动卡条目的开关会写回书架卡。拨动包条目的开关后，共用该包的故事从下一轮起读到修改。只想给当前故事单独调整时，先选「复制为本局用包」。
 
-## 2. 叙事开关
+基础包将人称、转述、代写和篇幅写成十一条普通提示词，初始开启第二人称、转述和严格代写。可在「设置 → 写作包」逐条修改。没有固定玩家角色的卡声明 `hasPlayerCharacter: false`，视角措辞可写进卡内常驻词条。
 
-在「设置 → 写作包 → 叙事开关」中，可为包设置默认档位，并分别编辑 11 句文案。每个档位的文案独立继承。卡片也可用 `povText` 为自身声明的视角提供文案。写作页会显示当前生效句子的实际来源。
+写作包包含提示词、完整的记事或小剧场产物、禁词、快捷输入、格式键与代称绑定。每项资产有稳定 ID。同一位置先投递卡内词条，再投递所选包的词条。卡和包声明同一产物 ID 时，采用卡内的完整声明。代称依次取卡片、所选包和本卡填写的名字，`{{user}}` 由生效人设提供。
 
-| 开关 | 档位 | 作用 |
-| --- | --- | --- |
-| `pov` | `first`、`second`、`third`、`none` | 叙述时如何称呼玩家角色。自由叙事（`none`）会静默人设、转述与代演。 |
-| `echo` | `true`、`false` | 是否先转述玩家的言行再写对方的反应。 |
-| `agency` | `strict`、`free` | 是否允许叙述者续写玩家的言行或决定。 |
-| `verbosity` | `concise`、`medium`、`detailed` | 每轮的叙事篇幅。 |
-| `polish` | `true`、`false` | 包级设置，控制校对后的润色阶段。 |
-
-## 3. 写作包（`Pack` / Enhancer）
-
-写作包（库表 `/packs`，对应社区常说的 *text LoRA*）是可复用的 `Layer`（可标星一份作为全局默认 `defaultPack`，也可按卡挂载到 `local.mounts`），可包含：
-
-- **开关文案**（`switchSentences`）按档位提供对应的提示词，留空时继承下层文案。
-- **写作开关（`switches`）**：提供默认的人称、转述、抢话边界、篇幅与润色偏好；
-- **产物与产物补丁**：完整声明 `chronicle` / `composer` / `theater` 产物，或调整已有产物的名称与开关；新增带提示词的 ID 默认创建一个由 `record` 生成的文本小剧场；
-- **提示词词条（`entries` / `PackEntry`）**：以 `<包id>/<词条id>` 编入检索索引，支持可选 `title` / `summary`（未填时对按需/手动词条自动取正文首句作目录线索）、`enabled` 启停开关、`ContextPolicy` 以及最多 8 个按需分节（`sections`）；启用且模型可读的常驻词条（`activation: "always"`）正文归位 `<standing_context>`，其未读分节从首轮起即可在 `lookup` 按需读取；
-- **套话词表（`lexicon`）**、**快捷输入（`snippets`）**、**标点格式键**（`format`）与**代称字典（`names`）**。
-
-## 4. 帽子（`Hat`）、模型连接与决策预检
+## 帽子（`Hat`）、模型连接与决策预检
 
 不同模型家族往往需要不同的续写握手外壳，这类适配既不属于卡片设定，也不属于文风包。**`Hat`**（`/hats`）专门承载这层协议壳，由阶段路由佩戴而非挂在模型条目上：`Routing.hat` 是所有可戴帽阶段的主帽，`Routing.stageHats.<阶段>` 逐阶段覆盖（帽子 ID，或 `null` 表示不戴）；切换阶段模型不会丢帽。共五个槽位：
 
 - **`narrate.lead`**：`narrate` 请求最前，位于底座阶段说明与 `<standing_context>` 之前；
-- **`narrate.head`**：系统消息接在 `<standing_context>`、`<writing_switches>` 与 `<fiction>` 之后，握手消息排在全部头区系统消息之后，位于头区缓存断点与历史转录稿之前；
+- **`narrate.head`**：系统消息接在 `<standing_context>` 与 `<fiction>` 之后，握手消息排在全部头区系统消息之后，位于头区缓存断点与历史转录稿之前；
 - **`narrate.turn`**：历史之后、本回合玩家输入之前；
 - **`narrate.tail`**：落在 `narrate` 请求最末尾（若连接声明 `prefill: false`，如当前 Claude 模型，则拒绝以 `assistant` 消息收尾）；
 - **`review.head`**：供读取正文的阶段（`check`、`polish`、`record`）佩戴，接在 `<standing_context>` 之后；
@@ -64,6 +46,6 @@ Effect Tavern 彻底取消了预设这一概念，将传统预设混装的五类
 
 工具交付下，帽子还可以给交付工具命名并改写说明（**`tool`**）：工具名 `name`（默认 `narrative`；以字母或 `_` 开头，至多 64 个字母、数字、`_` 与 `-`，否则保存被拒）只属于帽子；`description` 与 `param` 覆盖交付工具的默认说明与 `text` 参数说明。在这些文字以及帽子自己的消息里，`{{tool}}` 都是当前工具名。**`wrap: true`**（与任一 `toolChoice` 兼容）即工具封装：`messages[]` 只保留帽子的 `narrate.lead` 与 `narrate.tail`，叙述者读到的其余内容按原本发送的样子、以带角色标记的分段（`<message role="system">` … `</message>`）写进工具说明，放在其 `{{context}}` 处，没有该占位则接在说明文字之后。lead 与 tail 都没有 `user` 消息时，底座会自动补一条收尾的 `user` 消息。封装下任何消息都不带缓存断点，前缀缓存失效；按需补写的单块同样封装。其余阶段不受影响。
 
-语言模型连接 **`Connection`**（`/providers`）仅维护接口凭据、模型 ID、`maxOutputTokens` 与思考预算（`effort`），底座**不发送任何硬编码采样参数**（`temperature`、`topP` 等），一律交由推理端点默认策略决定。只有 `narrate` 读取完整 `frame`、`<writing_switches>`、`<fiction>` 与叙事帽；其余六个幕后阶段通过只读角色围栏共享 `<standing_context>` 前缀缓存（其中 `check`/`polish`/`record` 还共享 `review.head`，`polish` 仅在编译开关持有 `pov` 槽位时于断点后补充视角提示），而独立 `DecisionModel` 核查器仅接收紧凑的 `<world>` 背景（`checkBackground`）。
+语言模型连接 **`Connection`**（`/providers`）仅维护接口凭据、模型 ID、`maxOutputTokens` 与思考预算（`effort`），底座**不发送任何硬编码采样参数**（`temperature`、`topP` 等），一律交由推理端点默认策略决定。只有 `narrate` 读取完整 `frame`、`<fiction>` 与叙事帽；其余六个幕后阶段通过只读角色围栏共享 `<standing_context>` 前缀缓存（其中 `check`/`polish`/`record` 还共享 `review.head`），而独立 `DecisionModel` 核查器仅接收紧凑的 `<world>` 背景（`checkBackground`）。
 
 除常规阶段路由外，实例还可配置可选的专用决策模型 **`DecisionModel`**（`/decision`，位于默认模型路由页的 `pre-check` 卡片，支持 `google`、`openai`、`typesafe` 三种驱动）：单次纯概率调用即可完成一组二元命题打分，零 LLM 往返直接结算完整目录 `lookup`（`≤ 256` 单元且 `≤ 10,000` 字符）与边界分明的 `check`（`< 0.25` / `> 0.75`），遇到目录超界或概率处于模糊区间时无缝回退至该阶段路由的常规语言模型。

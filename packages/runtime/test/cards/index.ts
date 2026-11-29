@@ -4,9 +4,9 @@ import type { Card } from "../../src/card.ts"
 import { readCard } from "../../support/author.ts"
 export * from "../../support/rows.ts"
 import type { Rows } from "../../src/layer.ts"
-import type { ProductPatch } from "../../src/product.ts"
+import type { Product } from "../../src/product.ts"
 
-const fixtureProducts: readonly ProductPatch[] = [
+const fixtureProducts: readonly Product[] = [
   {
     id: "options",
     label: "行动选项",
@@ -40,22 +40,22 @@ const fixtureProducts: readonly ProductPatch[] = [
 /** Explicit opt-ins for fixtures that exercise per-turn settlement and compressed history: `notes` and `options`
  *  switched on, one standing language entry, and no switches or lexicon. */
 export const recordingPlayer: Rows = {
-  defaultPack: {
+  pack: {
     id: "starter",
     name: "基础写作包",
     entries: [{ id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" }],
     products: fixtureProducts.map((p) => (p.id === "notes" ? { ...p, on: true } : p)),
     snippets: [
-      { name: "场外", text: "", note: true },
-      { name: "继续", text: "继续。", note: true },
+      { id: "aside", name: "场外", text: "", note: true },
+      { id: "again", name: "继续", text: "继续。", note: true },
     ],
-    format: [{ label: "「」", text: "「", after: "」" }],
+    format: [{ id: "quotes", label: "「」", text: "「", after: "」" }],
   },
 }
 
 /** Three standard product shapes, every one off: a theater product (`inner`) to demand, nothing else asked. */
 export const productsOff: Rows = {
-  defaultPack: { id: "starter", name: "基础写作包", products: fixtureProducts.map((p) => ({ ...p, on: false })) },
+  pack: { id: "starter", name: "基础写作包", products: fixtureProducts.map((p) => ({ ...p, on: false })) },
 }
 
 export const cardNames = ["wuxia", "yandao", "banxing", "ri"]

@@ -1821,34 +1821,6 @@
   display: flex;
   flex-direction: column;
 }
-.pack-switches {
-  align-content: start;
-  padding: var(--space-3);
-}
-.pack-switches .sw-pills {
-  display: flex;
-  flex-wrap: wrap;
-}
-.pack-switches .sw-pills [aria-checked="true"] {
-  background: var(--primary);
-  color: var(--primary-ink);
-}
-.pack-sentence {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: var(--space-1);
-  margin-top: var(--space-3);
-}
-.pack-sentence label {
-  font-size: var(--text-footnote);
-}
-.pack-sentence textarea {
-  grid-column: 1 / -1;
-  padding: var(--space-2);
-  width: 100%;
-  resize: vertical;
-}
 .field.sm {
   height: var(--control-sm);
   padding: 0 var(--space-2);

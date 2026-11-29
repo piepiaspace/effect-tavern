@@ -1,5 +1,4 @@
 // Public read contracts. The journal and complete path state never travel with a timeline.
-import { shortEntryId } from "./lore.ts"
 import type { Id } from "./log.ts"
 import type { Input } from "./journal.ts"
 import type { Phase } from "./session.ts"
@@ -22,7 +21,7 @@ export interface InvocationToken {
 }
 export interface PlayerCatalogItem extends InvocationToken {
   category: string
-  summary: string
+  summary?: string
   available: boolean
 }
 export interface TimelineNode {
@@ -97,7 +96,7 @@ export const timelineNode = (
     return [
       {
         resourceId,
-        title: packTitle?.(entryId) || shortEntryId(entryId),
+        title: packTitle?.(entryId) ?? "",
         source: "pack" as const,
       },
     ]

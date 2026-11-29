@@ -11,7 +11,7 @@ import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex } from "@noble/hashes/utils.js"
 import { Schema } from "effect"
 import { stageTool } from "@effect-tavern/provider/src/stage.ts"
-import { fixedPosition, shortEntryId, sectionTitle, hook, type Disclosure, type ContextPolicy } from "./lore.ts"
+import { fixedPosition, sectionTitle, type Disclosure, type ContextPolicy } from "./lore.ts"
 
 export type Source = "card" | "pack" | "memory"
 export interface DeliverySnapshot {
@@ -66,15 +66,11 @@ export const loreResource = (
 ): Resource => {
   const source = entry.source ?? "card"
   const text = entry.layers.slice(0, depth).join("\n\n")
-  const explicitTitle = entry.title?.trim()
-  const title = explicitTitle || (source === "pack" ? shortEntryId(entry.id) : hook(entry.layers[0]).trim() || entry.id)
-  const fallbackSummary =
-    (entry.activation ?? "on_demand") !== "always" && text.trim() ? hook(entry.layers[0].trim()).trim() : ""
-  const summary = entry.summary?.trim() || (fallbackSummary && fallbackSummary !== title ? fallbackSummary : "")
+  const title = entry.title?.trim() ?? ""
+  const summary = entry.summary?.trim()
   return {
     resourceId: `${source}:${entry.id}`,
-    revision:
-      source === "pack" && explicitTitle ? revision({ title: explicitTitle, text, depth }) : revision({ text, depth }),
+    revision: revision({ text, depth }),
     title,
     ...(summary ? { summary } : {}),
     text,
@@ -105,8 +101,8 @@ export const sectionResources = (
         const explicitTitle = x.title?.trim()
         return {
           resourceId: `${source}:${entry.id}#${x.id}`,
-          revision: explicitTitle ? revision({ title: explicitTitle, text: x.text }) : revision({ text: x.text }),
-          title: explicitTitle || (source === "pack" ? x.id : hook(x.text)),
+          revision: revision({ text: x.text }),
+          title: explicitTitle ?? "",
           text: x.text,
           source,
           access: { model: p.access.model || p.activation === "on_demand", player: false },
@@ -143,15 +139,11 @@ export const freeze = (r: Resource, previous?: DeliverySnapshot): DeliverySnapsh
 })
 export const catalogEntry = (r: Resource): PlayerCatalogItem => {
   const title = r.title.slice(0, 160)
-  const summary = r.summary
-    ? r.summary.replace(/\s+/g, " ").slice(0, 240)
-    : r.source === "pack"
-      ? ""
-      : (r.text.slice(r.title.length).trim() || r.title).replace(/\s+/g, " ").slice(0, 240)
+  const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
   return {
     resourceId: r.resourceId,
     title,
-    summary,
+    ...(summary && { summary }),
     category: r.source === "pack" ? r.resourceId.slice(5).split("/")[0] : "card",
     source: r.source,
     available: true,
@@ -214,7 +206,7 @@ export type Catalog =
 // instrument, not by feel.
 export const CATALOG_UNITS = 256
 export const CATALOG_CHARS = 10000
-const headOf = (u: { title: string; summary?: string }) => (u.summary ? `${u.title} — ${u.summary}` : u.title)
+const headOf = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
 const lineOf = (u: Unit) =>
   [
     `${u.resourceId} ${headOf(u)}${u.resident ? " (resident: sections only)" : ""}`,

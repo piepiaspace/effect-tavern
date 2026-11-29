@@ -62,7 +62,7 @@ export const lookupQuestions = (o: {
     asked,
   }
 }
-const unitLabel = (u: { title: string; summary?: string }) => (u.summary ? `${u.title} — ${u.summary}` : u.title)
+const unitLabel = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
 // an unread entry's face (with optional front-matter summary), or the unread sections of a face the request holds
 const askedOf = (units: readonly Unit[]): { resourceId: string; title: string; summary?: string }[] =>
   units.flatMap((u) =>

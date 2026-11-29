@@ -79,7 +79,7 @@ try {
     assert.equal((await h.card(story)).layer.names.user, "阿青")
     assert.equal((await h.card(other)).layer.names.user, undefined)
     assert.equal(lib.locals.read("cli").names?.user, undefined)
-    assert.equal((await h.card(story)).pov, undefined)
+    assert.equal((await h.card(story)).pack, lib.packs.list().find((p) => p.default)?.id ?? null)
     const events: CliEvent[] = []
     await h.submit(story, { kind: "act", input: { text: "hello" } }, (e) => events.push(e))
     assert.ok(events.some((e) => e.kind === "delta"))

@@ -1,15 +1,13 @@
 // Settings → 写作包 (docs/packs-brief.md §九 §7, §十, docs/harness-neutralization-brief.md §4): every pack is one row
-// shape (`Layer`) in one full-height workbench (提示词, 叙事开关, 润色禁词, 小剧场, 快捷输入). One pack may
+// shape (`Layer`) in one full-height workbench (提示词, 润色禁词, 小剧场, 快捷输入). One pack may
 // be the install's default (starred, as a persona is). Every edit is one `PUT /packs/<id>` and a re-read of the active
 // card.
 import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import type { Format, Snippet } from "@effect-tavern/runtime/src/fragment.ts"
-import { DEFAULT_SWITCH_SENTENCES, type SwitchSentenceKey, type Layer } from "@effect-tavern/runtime/src/layer.ts"
+import { type Layer } from "@effect-tavern/runtime/src/layer.ts"
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import type { Entry } from "@effect-tavern/runtime/src/polish.ts"
-import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
-import { Button } from "@ui-sdk/solid/button"
-import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
+import type { Product } from "@effect-tavern/runtime/src/product.ts"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
@@ -25,21 +23,17 @@ import {
   productKind,
   packHoles,
   serializePack,
-  withoutProductPatch,
   withPackName,
-  withProductPatch,
 } from "./pack.ts"
 import { cards, cardTitle, locals, packs, type Pack } from "./store.ts"
 import { KindPick, leaveInput, TriggerPick, type Save } from "./layer-tabs.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { type Key, t } from "./i18n.ts"
-import { deletePack, pendingPackWrite, putPack, refreshActiveCard, saveFile } from "./wire.ts"
+import { deletePack, forkPack, pendingPackWrite, putPack, refreshActiveCard, saveFile } from "./wire.ts"
 
-import { SWITCHES, type SwitchKey } from "./switches.ts"
 import { packNavigation, takePackTarget, type PackTab } from "./settings-navigation.ts"
 const PACK_TABS: [PackTab, Key][] = [
   ["prompts", "prompts.tab"],
-  ["switches", "writing.switches"],
   ["lexicon", "packs.lexicon"],
   ["products", "packs.tabProducts"],
   ["inputs", "writing.tabInputs"],
@@ -74,16 +68,16 @@ export const Packs = (props: Pane) => {
   const [promptReload, setPromptReload] = createSignal(0)
   let fileInput!: HTMLInputElement
 
-  /** Each pack's mounted cards by title, derived from `locals[cardId].mounts`. */
-  const mounts = createMemo(() => {
+  /** Shelf cards that explicitly select this pack for new stories. */
+  const cardsByPack = createMemo(() => {
     const by = new Map<string, string[]>()
     for (const [cid, loc] of Object.entries(allLocals())) {
       const title = cardTitle(known().find((x) => x.id === cid) ?? cid, known())
-      for (const pid of loc.mounts ?? []) by.set(pid, [...(by.get(pid) ?? []), title])
+      if (loc.pack) by.set(loc.pack, [...(by.get(loc.pack) ?? []), title])
     }
     return by
   })
-  const onCards = (id: string) => mounts().get(id) ?? []
+  const onCards = (id: string) => cardsByPack().get(id) ?? []
 
   const savePack = async (id: string, edit: (p: Pack) => Pack) => {
     await putPack(id, edit)
@@ -219,6 +213,20 @@ export const Packs = (props: Pane) => {
                       )}
                     </For>
                   </nav>
+                  <button
+                    type="button"
+                    class="btn sm ghost"
+                    onClick={async () => {
+                      try {
+                        const copy = await forkPack(p().id, {})
+                        props.onPick(copy.id)
+                      } catch (e) {
+                        setImportError(e instanceof Error ? e.message : String(e))
+                      }
+                    }}
+                  >
+                    {t("packs.fork")}
+                  </button>
                   <CheckpointControl
                     kind="pack"
                     id={p().id}
@@ -295,14 +303,11 @@ export const Packs = (props: Pane) => {
                       />
                     )}
                   </Show>
-                  <Show when={tab() === "switches"}>
-                    <SwitchesTab pack={p()} onSave={save} />
-                  </Show>
                   <Show when={tab() === "lexicon"}>
                     <LexiconTab pack={p()} onSave={save} />
                   </Show>
                   <Show when={tab() === "products"}>
-                    <ProductsTab pack={p()} all={list()} onSave={save} />
+                    <ProductsTab pack={p()} onSave={save} />
                   </Show>
                   <Show when={tab() === "inputs"}>
                     <InputsTab pack={p()} onSave={save} />
@@ -317,113 +322,30 @@ export const Packs = (props: Pane) => {
   )
 }
 
-export const SwitchesTab = (props: { pack: Pack; onSave: Save }) => {
-  const setDefault = (key: SwitchKey, choice?: string | boolean) =>
-    void props.onSave(({ switches, ...row }) => {
-      const { [key]: _, ...others } = switches ?? {}
-      if (choice !== undefined) return { ...row, switches: { ...others, [key]: choice } }
-      return Object.keys(others).length ? { ...row, switches: others } : row
-    })
-
-  const saveSentence = (key: SwitchSentenceKey, text: string) =>
-    props.onSave(({ switchSentences, ...row }) => {
-      const sentences = { ...switchSentences }
-      if (text.trim()) sentences[key] = text
-      else delete sentences[key]
-      return Object.keys(sentences).length ? { ...row, switchSentences: sentences } : row
-    })
-
-  return (
-    <section class="sw-grid pack-switches scroller" role="tabpanel" aria-label={t("writing.switches")}>
-      <For each={SWITCHES}>
-        {(group) => (
-          <fieldset class="sw-card">
-            <legend>{t(group.label)}</legend>
-            <SegmentedControl
-              class="sw-pills"
-              aria-label={t("writing.packDefault", { group: t(group.label) })}
-              value={String(props.pack.switches?.[group.key] ?? "inherit")}
-              onValueChange={(picked) => {
-                if (picked !== null) setDefault(group.key, group.values.find(([v]) => String(v) === picked)?.[0])
-              }}
-            >
-              <SegmentedControlItem value="inherit">{t("writing.inherit")}</SegmentedControlItem>
-              <For each={group.values}>
-                {([value, label]) => <SegmentedControlItem value={String(value)}>{t(label)}</SegmentedControlItem>}
-              </For>
-            </SegmentedControl>
-            <For each={group.values}>
-              {([value, label]) => {
-                const key = `${group.key}.${value}` as SwitchSentenceKey
-                return (
-                  <div class="pack-sentence">
-                    <label for={`pack-sentence-${key}`}>{t(label)}</label>
-                    <Show when={props.pack.switchSentences?.[key]}>
-                      <Button
-                        class="btn sm ghost"
-                        aria-label={t("packs.resetSentenceLabel", { group: t(group.label), option: t(label) })}
-                        onClick={() => saveSentence(key, "")}
-                      >
-                        {t("packs.resetSentence")}
-                      </Button>
-                    </Show>
-                    <textarea
-                      id={`pack-sentence-${key}`}
-                      data-pack-item={key}
-                      rows={2}
-                      value={props.pack.switchSentences?.[key] ?? ""}
-                      placeholder={DEFAULT_SWITCH_SENTENCES[key]}
-                      onChange={(e) => {
-                        if (!e.currentTarget.value.trim()) e.currentTarget.value = ""
-                        void saveSentence(key, e.currentTarget.value)
-                      }}
-                    />
-                  </div>
-                )
-              }}
-            </For>
-          </fieldset>
-        )}
-      </For>
-    </section>
-  )
-}
-
-// ───────── 2. 润色禁词 (`Layer.lexicon` + `Layer.switches.polish`) ─────────
 const LexiconTab = (props: { pack: Layer; onSave: Save }) => {
   const lex = (): readonly Entry[] => props.pack.lexicon ?? []
-  const on = () => props.pack.switches?.polish !== false
   const setLex = (edit: (entries: readonly Entry[]) => readonly Entry[]) =>
     void props.onSave((p) => {
       const next = edit(p.lexicon ?? [])
       const { lexicon: _, ...rest } = p
       return next.length ? { ...rest, lexicon: [...next] } : rest
     })
-  const flipPolish = () =>
-    void props.onSave((p) => {
-      const { polish, ...restSw } = p.switches ?? {}
-      const nextSw = polish !== false ? { ...restSw, polish: false } : restSw
-      const { switches: _s, ...restPack } = p
-      return Object.keys(nextSw).length ? { ...restPack, switches: nextSw } : restPack
-    })
-  const edit = (i: number, patch: Partial<Entry>) =>
-    setLex((entries) => entries.map((e, j) => (j === i ? cleanLex({ ...e, ...patch }) : e)).filter((e) => e.pattern))
-  const remove = (i: number) => setLex((entries) => entries.filter((_, j) => j !== i))
+  const edit = (id: string, patch: Partial<Entry>) =>
+    setLex((entries) => entries.map((e) => (e.id === id ? cleanLex({ ...e, ...patch }) : e)).filter((e) => e.pattern))
+  const remove = (id: string) => setLex((entries) => entries.filter((entry) => entry.id !== id))
 
   const [q, setQ] = createSignal("")
   const [searching, setSearching] = createSignal(false)
   const shown = () => {
     const s = q().trim()
-    return lex()
-      .map((e, i) => ({ e, i }))
-      .filter(({ e }) => !s || e.pattern.includes(s) || (e.hint ?? "").includes(s))
+    return lex().filter((e) => !s || e.pattern.includes(s) || (e.hint ?? "").includes(s))
   }
   const [draft, setDraft] = createSignal<{ pattern: string; hint: string } | null>(null)
   const commitDraft = () => {
     const d = draft()
     if (!d) return
     setDraft(null)
-    if (d.pattern.trim()) setLex((entries) => [cleanLex(d), ...entries])
+    if (d.pattern.trim()) setLex((entries) => [cleanLex({ id: newId("lex"), ...d }), ...entries])
   }
   let file!: HTMLInputElement
   const [notice, setNotice] = createSignal<string | null>(null)
@@ -481,10 +403,6 @@ const LexiconTab = (props: { pack: Layer; onSave: Save }) => {
           >
             <Plus /> <span>{t("writing.addEntry")}</span>
           </button>
-          <label class="polish-switch">
-            <span>{t("writing.polish")}</span>
-            <Switch on={on()} label={t("writing.polish")} onFlip={flipPolish} />
-          </label>
         </div>
       </div>
       <input
@@ -511,7 +429,7 @@ const LexiconTab = (props: { pack: Layer; onSave: Save }) => {
           </div>
         }
       >
-        <div class="lex-wrap" data-off={on() ? "false" : "true"}>
+        <div class="lex-wrap">
           <div class="lex-head">
             <span>{t("writing.lexicon")}</span>
             <span>{t("writing.hint")}</span>
@@ -559,7 +477,7 @@ const LexiconTab = (props: { pack: Layer; onSave: Save }) => {
                 </div>
               )}
             </Show>
-            <For each={shown()} keyed={(x) => x.i}>
+            <For each={shown()} keyed={(x) => x.id}>
               {(x) => (
                 <div class="lex-row">
                   <input
@@ -569,8 +487,9 @@ const LexiconTab = (props: { pack: Layer; onSave: Save }) => {
                     spellcheck="false"
                     enterkeyhint="done"
                     aria-label={t("writing.pattern")}
-                    value={x().e.pattern}
-                    onChange={(e) => edit(x().i, { pattern: e.currentTarget.value })}
+                    data-pack-item={x().id}
+                    value={x().pattern}
+                    onChange={(e) => edit(x().id, { pattern: e.currentTarget.value })}
                     onKeyDown={leaveInput}
                   />
                   <input
@@ -578,15 +497,15 @@ const LexiconTab = (props: { pack: Layer; onSave: Save }) => {
                     enterkeyhint="done"
                     placeholder={t("writing.hintPlaceholder")}
                     aria-label={t("writing.hint")}
-                    value={x().e.hint ?? ""}
-                    onChange={(e) => edit(x().i, { hint: e.currentTarget.value })}
+                    value={x().hint ?? ""}
+                    onChange={(e) => edit(x().id, { hint: e.currentTarget.value })}
                     onKeyDown={leaveInput}
                   />
                   <button
                     type="button"
                     class="icon sm"
                     aria-label={t("writing.deleteEntry")}
-                    onClick={() => remove(x().i)}
+                    onClick={() => remove(x().id)}
                   >
                     <Close />
                   </button>
@@ -604,26 +523,20 @@ const LexiconTab = (props: { pack: Layer; onSave: Save }) => {
 }
 
 // ───────── 4. 记录与小剧场 (`Layer.products`) ─────────
-interface ProductDraft extends ProductEditDraft {
-  whole: boolean
-}
-const ProductsTab = (props: { pack: Layer; all: readonly Layer[]; onSave: Save }) => {
+const ProductsTab = (props: { pack: Layer; onSave: Save }) => {
   const products = () => props.pack.products ?? []
-  const [editing, setEditing] = createSignal<ProductDraft | null>(null)
+  const [editing, setEditing] = createSignal<ProductEditDraft | null>(null)
   const dlg = dialogHandle()
 
-  /** A row's kind: its own declaration's, else the declaration of its id in another pack. */
-  const kindOf = (p: ProductPatch) =>
-    productKind(p.role ? p : (props.all.flatMap((x) => x.products ?? []).find((x) => x.id === p.id && x.role) ?? p))
   const groups = () =>
-    PRODUCT_KINDS.map((kind) => ({ kind, rows: products().filter((p) => kindOf(p) === kind) })).filter(
+    PRODUCT_KINDS.map((kind) => ({ kind, rows: products().filter((p) => productKind(p) === kind) })).filter(
       (g) => g.rows.length,
     )
   const openNew = () => {
     setEditing({
       id: newId("th"),
       isNew: true,
-      whole: true,
+
       kind: "theater",
       label: "",
       trigger: "demand",
@@ -633,13 +546,13 @@ const ProductsTab = (props: { pack: Layer; all: readonly Layer[]; onSave: Save }
   }
   // the stored name the edit dialog's title says, kept through its close (the draft goes null as the dialog leaves)
   let editName = ""
-  const openEdit = (p: ProductPatch) => {
+  const openEdit = (p: Product) => {
     editName = p.label ?? p.id
-    const kind = kindOf(p)
+    const kind = productKind(p)
     setEditing({
       id: p.id,
       isNew: false,
-      whole: p.role !== undefined && p.shape !== undefined,
+
       kind,
       label: p.label ?? p.id,
       trigger: p.trigger ?? "turn",
@@ -649,19 +562,22 @@ const ProductsTab = (props: { pack: Layer; all: readonly Layer[]; onSave: Save }
   }
   const save = () => {
     const d = editing()
-    if (!d || !d.label.trim() || (d.whole && !d.text.trim())) return
-    const original = products().find((p) => p.id === d.id)
-    const patch = editedProduct(original, d, d.whole, d.kind === "theater")
-    const clearText = !d.whole && !d.text.trim() && original?.text !== undefined
-    const item = clearText ? { ...patch, id: d.id, text: undefined } : patch
-    if (item) void props.onSave((p) => ({ ...p, products: withProductPatch(p.products, item) }))
+    if (!d || !d.label.trim() || !d.text.trim()) return
+    void props.onSave((pack) => {
+      const list = pack.products ?? []
+      const item = editedProduct(
+        list.find((p) => p.id === d.id),
+        d,
+      )
+      return { ...pack, products: d.isNew ? [...list, item] : list.map((p) => (p.id === d.id ? item : p)) }
+    })
     dlg.close()
   }
   const remove = () => {
     const d = editing()
     if (!d) return
     void props.onSave((p) => {
-      const next = withoutProductPatch(p.products, d.id)
+      const next = (p.products ?? []).filter((item) => item.id !== d.id)
       const { products: _, ...rest } = p
       return next.length ? { ...rest, products: next } : rest
     })
@@ -704,11 +620,16 @@ const ProductsTab = (props: { pack: Layer; all: readonly Layer[]; onSave: Save }
                       <span class="row-text">{p().text ?? ""}</span>
 
                       <Switch
-                        on={!!p().on}
+                        on={p().on !== false}
                         label={p().label ?? p().id}
                         onFlip={() => {
-                          const flip = { id: p().id, on: !p().on }
-                          void props.onSave((x) => ({ ...x, products: withProductPatch(x.products, flip) }))
+                          const id = p().id
+                          void props.onSave((x) => ({
+                            ...x,
+                            products: x.products?.map((product) =>
+                              product.id === id ? { ...product, on: product.on === false } : product,
+                            ),
+                          }))
                         }}
                       />
                     </div>
@@ -740,9 +661,7 @@ const ProductsTab = (props: { pack: Layer; all: readonly Layer[]; onSave: Save }
                     onInput={(e) => setEditing({ ...d(), label: e.currentTarget.value })}
                   />
                 </label>
-                <Show when={d().whole}>
-                  <KindPick value={d().kind} onPick={(kind) => setEditing({ ...d(), kind })} />
-                </Show>
+                <KindPick value={d().kind} onPick={(kind) => setEditing({ ...d(), kind })} />
                 <Show when={d().kind === "theater"}>
                   <TriggerPick value={d().trigger} onPick={(trigger) => setEditing({ ...d(), trigger })} />
                 </Show>
@@ -770,7 +689,7 @@ const ProductsTab = (props: { pack: Layer; all: readonly Layer[]; onSave: Save }
                 <button
                   type="button"
                   class="btn sm primary"
-                  disabled={!d().label.trim() || (d().whole && !d().text.trim())}
+                  disabled={!d().label.trim() || !d().text.trim()}
                   onClick={save}
                 >
                   {t("common.save")}
@@ -785,11 +704,11 @@ const ProductsTab = (props: { pack: Layer; all: readonly Layer[]; onSave: Save }
 }
 
 // ───────── 5. 快捷输入 (`Layer.format` & `Layer.snippets`) ─────────
-const placed = <T,>(l: readonly T[], x: T, at: number): T[] =>
-  at < 0 ? [x, ...l] : l.map((y, i) => (i === at ? x : y))
+const placed = <T extends { id: string }>(list: readonly T[], next: T, isNew: boolean): T[] =>
+  isNew ? [next, ...list] : list.map((item) => (item.id === next.id ? next : item))
 interface InputEditing {
   snippet: boolean
-  at: number
+  isNew: boolean
   draft: InsertDraft
 }
 const InputsTab = (props: { pack: Layer; onSave: Save }) => {
@@ -819,15 +738,15 @@ const InputsTab = (props: { pack: Layer; onSave: Save }) => {
     const e = editing()
     const v = made()
     if (!e || !v) return
-    if (e.snippet) setSnips((list) => placed(list, v as Snippet, e.at))
-    else setKeys((list) => placed(list, v as Format, e.at))
+    if (e.snippet) setSnips((list) => placed(list, v as Snippet, e.isNew))
+    else setKeys((list) => placed(list, v as Format, e.isNew))
     dlg.close()
   }
   const remove = () => {
     const e = editing()
-    if (!e || e.at < 0) return
-    if (e.snippet) setSnips((list) => list.filter((_, i) => i !== e.at))
-    else setKeys((list) => list.filter((_, i) => i !== e.at))
+    if (!e || e.isNew) return
+    if (e.snippet) setSnips((list) => list.filter((item) => item.id !== e.draft.id))
+    else setKeys((list) => list.filter((item) => item.id !== e.draft.id))
     dlg.close()
   }
   return (
@@ -840,20 +759,20 @@ const InputsTab = (props: { pack: Layer; onSave: Save }) => {
             <button
               type="button"
               class="btn sm"
-              onClick={() => open({ snippet: false, at: -1, draft: emptyDraft(false) })}
+              onClick={() => open({ snippet: false, isNew: true, draft: emptyDraft(false) })}
             >
               <Plus /> <span>{t("writing.addKey")}</span>
             </button>
           </div>
         </div>
         <div class="fmt-chips">
-          <For each={keys()} keyed={false}>
-            {(k, i) => (
+          <For each={keys()} keyed={(k) => k.id}>
+            {(k) => (
               <button
                 type="button"
                 class="fmt-btn"
                 title={caretOf(k())}
-                onClick={() => open({ snippet: false, at: i, draft: draftOfFormat(k()) })}
+                onClick={() => open({ snippet: false, isNew: false, draft: draftOfFormat(k()) })}
               >
                 <span class="glyph">{k().label}</span>
                 <span class="mode">{k().after !== undefined ? t("writing.caretMiddle") : t("writing.caretEnd")}</span>
@@ -870,19 +789,19 @@ const InputsTab = (props: { pack: Layer; onSave: Save }) => {
             <button
               type="button"
               class="btn sm"
-              onClick={() => open({ snippet: true, at: -1, draft: emptyDraft(true) })}
+              onClick={() => open({ snippet: true, isNew: true, draft: emptyDraft(true) })}
             >
               <Plus /> <span>{t("writing.addSnippet")}</span>
             </button>
           </div>
         </div>
         <div class="snip-list scroller fade">
-          <For each={snips()} keyed={false}>
-            {(s, i) => (
+          <For each={snips()} keyed={(s) => s.id}>
+            {(s) => (
               <button
                 type="button"
                 class="snip-row"
-                onClick={() => open({ snippet: true, at: i, draft: draftOfSnippet(s()) })}
+                onClick={() => open({ snippet: true, isNew: false, draft: draftOfSnippet(s()) })}
               >
                 <span class="snip-cell sname">{s().name}</span>
                 <span class="snip-cell stext mono">{caretOf(s()) || "—"}</span>
@@ -894,7 +813,7 @@ const InputsTab = (props: { pack: Layer; onSave: Save }) => {
       </div>
       <Modal
         title={
-          editing()?.at === -1
+          editing()?.isNew
             ? editing()?.snippet
               ? t("writing.newSnippet")
               : t("writing.newKey")
@@ -989,7 +908,7 @@ const InputsTab = (props: { pack: Layer; onSave: Save }) => {
                 </div>
               </div>
               <div class="modal-foot">
-                <Show when={e().at >= 0}>
+                <Show when={!e().isNew}>
                   <button type="button" class="btn sm ghost danger" onClick={remove}>
                     {t("common.delete")}
                   </button>

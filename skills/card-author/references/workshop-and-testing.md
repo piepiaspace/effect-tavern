@@ -18,10 +18,10 @@ Target mapping (preserve author prose verbatim; strip single-completion scaffold
 | `mes_example` (`<START>`)                              | Unlabelled voice-sample fragment in `fiction`                                                                                                                         |
 | `first_mes` + `alternate_greetings`                    | `greetings[n].text`, with per-opening deltas in `greetings[n].do`                                                                                                     |
 | `character_book` `constant`                            | Always-on `fiction`, or `lore` with `activation: "always"` when `unlock`-gated                                                                                        |
-| `character_book` `selective`                           | `lore` (`layers` for progressive secrets, `sections` for horizontal appendices; natural first-sentence hook; drop regex keys)                                         |
+| `character_book` `selective`                           | `lore` (`layers` for progressive secrets, `sections` for horizontal appendices; explicit title and optional summary; drop regex keys)                                 |
 | `at_depth`, Author's Note, `post_history_instructions` | Voice/register → `frame`; prohibitions → `guard`; slop → `lexicon`; state reminders → `fiction` bands                                                                 |
 | Inline `<status>` bars, MVU JSON, regexes              | Scalar axes → `rules.fields`; structured state → `world` products; side blocks → `theater`; UI → `views` ([views.md §8](views.md#8-porting-a-sillytavern-status-bar)) |
-| Anti-impersonation / CoT `<thinking>` walls            | Handled by `switches.agency` (`pov`), `Hat`, and stage separation; omit                                                                                               |
+| Anti-impersonation / CoT `<thinking>` walls            | Put writing preferences in ordinary standing entries. Hats handle model delivery.                                                                                     |
 | `{{user}}` / `{{char}}` vs. `{{setvar}}` / `{{roll}}`  | Proper nouns → `names`; stateful/random macros → `rules.fields`, `Cond`, `Effect_`, `Action.roll`                                                                     |
 
 Workflow: `unroll` → build Hat 1 skeleton (`card init` or copy `examples/starter.yaml`) → place verbatim paragraphs manually or via `tavern card sort` → verify with `scripts/verify-card.sh`.

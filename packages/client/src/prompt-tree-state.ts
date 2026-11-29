@@ -11,7 +11,7 @@ import type {
   WrapTrace,
 } from "@effect-tavern/runtime/src/trace.ts"
 import type { PreviewDiagnostic, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
-import type { PreviewRequest } from "./wire.ts"
+import { begun, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
 import {
   activeOf,
@@ -154,7 +154,7 @@ export const previewFromPlay = (target: { cardId: string } | { nodeId: number })
     if (story) openPromptTree({ cardId: story.card, storyId: story.id, nodeId: target.nodeId, play: true })
     return
   }
-  const own = story?.card === target.cardId ? story : undefined
+  const own = story?.card === target.cardId && !begun(tab) ? story : undefined
   openPromptTree({ cardId: target.cardId, storyId: own?.id, nodeId: own ? registry.get(log).head : null, play: true })
 }
 
@@ -230,12 +230,10 @@ const packTarget = ({ path = "", sectionId }: SourceRef): PackTarget => {
       const suffix = sectionId && `.sections.${sectionId}`
       return { tab: "prompts", itemId: suffix && id.endsWith(suffix) ? id.slice(0, -suffix.length) : id }
     }
-    case "switchSentences":
-      return { tab: "switches", itemId: id }
     case "products":
       return { tab: "products", itemId: id }
     case "lexicon":
-      return { tab: "lexicon" }
+      return { tab: "lexicon", itemId: id }
     default:
       return { tab: "prompts" }
   }

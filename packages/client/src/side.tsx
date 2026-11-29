@@ -3,8 +3,8 @@
 // with a search; a card's row has a dot while a turn runs on any of its stories) and the workspace (one card: its
 // head, which opens its page; the player's filing words on it (`Local.tags`, #133) as wrapping chips right under the
 // head (click a word to filter the shelf by `#word`, × to remove, + to add or open the tag manager); two rows under it,
-// the persona in force (the open story's when it is of this card, else the card's default) and the writing in force
-// on this card, worded by stories.ts `personaLine` and switches.ts `writingLine`; a search; its stories, starred
+// the selected persona and writing pack (the open story's when it belongs to this card, else the new-story preferences);
+// a search; its stories, starred
 // first then newest, the open one on a tint, a dot on one with a turn in flight; "新建故事" at the foot, which opens
 // the card's page and makes no story: a story begins at Begin). The top strip (the way back to the shelf, with a dot
 // when another card is busy; this card's story manager at the right end) and, in the phone's drawer, the foot are one
@@ -73,6 +73,7 @@ import {
   focus,
   isFreeChat,
   layer,
+  packs,
   locals,
   page,
   personas,
@@ -80,7 +81,7 @@ import {
   stories,
   type StoryRow,
 } from "./store.ts"
-import { writingLine } from "./switches.ts"
+import { writingLine } from "./pack.ts"
 import { cycle, pick } from "./theme.ts"
 import { cardFile, fetchStories, onDownload, putLocalMetadata, searchStories } from "./wire.ts"
 import { flip as flipLocale, t } from "./i18n.ts"
@@ -150,11 +151,12 @@ export const Sidebar = (props: {
   }
   const freeChat = () => isFreeChat(card() ?? at(), shelf())
   // who the player is here (the open story's persona, else the card's default), and the writing in force: a change rewrites the cached prefix, no new story
+  const allPacks = read(packs)
   const allLocals = read(locals)
   const view = read(cardAtom)
   const people = read(personas)
   const persona = () => personaLine(people(), view(), at())
-  const writing = createMemo(() => writingLine(view(), allLocals(), at()))
+  const writing = createMemo(() => writingLine(view()?.pack, allPacks()))
   // the player's filing words on this card: wrapping chips under the head (click a word to filter the shelf by `#word`,
   // × to remove, + to open the popover); each change is one PUT /cards/<id>/local over the last acknowledged local row (query.ts `withTags`)
   const sameStrings = (a: readonly string[], b: readonly string[]) =>

@@ -42,14 +42,14 @@ registry.set(card, {
   guard: 0,
   input: "act",
   greetings: [],
-  mounts: [{ id: "p", name: "叙事写作包" }],
+  pack: "p",
   rules: { fields: [{ path: "hp", type: "int", min: 0, max: 100, initial: 40 }], actions: [] },
   fiction: [],
   layer: {
     snippets: [
-      { name: "心声", text: "⦅", after: "⦆" },
-      { name: "场外", text: "", note: true },
-      { name: "继续", text: "继续" },
+      { id: "voice", name: "心声", text: "⦅", after: "⦆" },
+      { id: "aside", name: "场外", text: "", note: true },
+      { id: "continue", name: "继续", text: "继续" },
     ],
     format: [],
     products: [],

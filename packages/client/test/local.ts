@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { locals, packs, registry } from "../src/store.ts"
-import { putLocalMetadata, putLocalAssembly, putPack } from "../src/wire.ts"
+import { putLocalMetadata, pickLocalPack, putLocalNames, putPack } from "../src/wire.ts"
 
 const initial: Local = {
   id: "local",
@@ -14,7 +14,7 @@ const initial: Local = {
 }
 registry.set(locals, { wuxia: initial })
 const requests: {
-  body: Partial<Layer> & Pick<Local, "mounts" | "persona" | "tags">
+  body: Partial<Layer> & Pick<Local, "pack" | "persona" | "tags">
   reply: (response: Response) => void
 }[] = []
 let notify: (() => void) | undefined
@@ -32,8 +32,8 @@ globalThis.fetch = (async (url: unknown, init: RequestInit) => {
 }) as typeof fetch
 
 let sent = requested()
-const names = putLocalAssembly("wuxia", (l) => ({ ...l, names: { ally: "new" } }))
-const mounted = putLocalAssembly("wuxia", (l) => ({ ...l, mounts: ["starter"] }))
+const names = putLocalNames("wuxia", (l) => ({ ...l, names: { ally: "new" } }))
+const mounted = pickLocalPack("wuxia", "starter")
 await sent
 assert.equal(requests.length, 1)
 assert.equal(registry.get(locals).wuxia, initial)
@@ -41,18 +41,15 @@ sent = requested()
 requests[0].reply(Response.json({ ...initial, ...requests[0].body }))
 await names
 await sent
-assert.equal(requests[1].body.names?.ally, "new")
-assert.deepEqual(requests[1].body, { mounts: ["starter"], names: { ally: "new" } })
+assert.equal(requests[0].body.names?.ally, "new")
+assert.deepEqual(requests[1].body, { pack: "starter" })
 requests[1].reply(Response.json({ ...initial, ...requests[1].body }))
 await mounted
 
 // A rejected write stays rejected, but does not block the next edit or enter its unacknowledged fields.
 const saved = registry.get(locals).wuxia
 sent = requested()
-const failed = assert.rejects(
-  putLocalAssembly("wuxia", (l) => ({ ...l, switches: { pov: "third" } })),
-  /offline/,
-)
+const failed = assert.rejects(pickLocalPack("wuxia", null), /offline/)
 const following = putLocalMetadata("wuxia", (l) => ({ ...l, persona: "me" }))
 await sent
 sent = requested()
@@ -60,7 +57,7 @@ requests[2].reply(Response.json({ error: "offline" }, { status: 500 }))
 await failed
 await sent
 assert.equal(registry.get(locals).wuxia, saved)
-assert.equal(requests[3].body.switches, undefined)
+assert.equal(requests[3].body.pack, undefined)
 assert.deepEqual(requests[3].body, { persona: "me", tags: ["shelf"] })
 requests[3].reply(Response.json({ ...saved, ...requests[3].body }))
 await following

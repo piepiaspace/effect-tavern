@@ -1,6 +1,5 @@
 import { staticLore } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/context.ts"
-import { hook } from "@effect-tavern/runtime/src/lore.ts"
 import { canonicalJson } from "@effect-tavern/runtime/src/storage.ts"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
@@ -24,7 +23,6 @@ import { Close, Clue, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
 import { isConstrainedFiction as isConstrainedFragment } from "@effect-tavern/runtime/src/fragment.ts"
 import {
-  isGeneratedSlug,
   layerOf,
   MAX_ENTRY_SECTIONS,
   promptsOf,
@@ -85,11 +83,7 @@ const isEmptyPrompt = (item: PromptItem) =>
     ? !item.layers!.some((l) => l.trim()) && !item.sections.some((s) => s.body.trim())
     : !item.body.trim() && !item.sections.some((s) => s.body.trim())
 
-const displayTitleOf = (item: PromptItem, source: PromptSource) => {
-  if (item.title.trim()) return item.title.trim()
-  if (item.narrationOnly && item.from && !isGeneratedSlug(item.from.raw.id)) return item.from.raw.id
-  return (source === "card" && hook(item.body.trim()).trim()) || t("prompts.untitled")
-}
+const displayTitleOf = (item: PromptItem) => item.title.trim() || t("prompts.untitled")
 
 const promptContent = (p: Pack) => canonicalJson(p.entries ?? [])
 
@@ -375,7 +369,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
       Boolean(item.title.trim() || item.hint.trim() || item.body.trim() || item.layers?.some((l) => l.trim())) ||
       item.sections.length > 0
     if (hasContent) {
-      ask(t("prompts.confirmDelete", { name: displayTitleOf(item, source()) }), run)
+      ask(t("prompts.confirmDelete", { name: displayTitleOf(item) }), run)
     } else {
       run()
     }
@@ -499,7 +493,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
             <Show when={filtered().length > 0} fallback={<p class="prompt-empty">{t("prompts.noMatch")}</p>}>
               <For each={filtered()} keyed={(x) => x.id}>
                 {(item) => {
-                  const displayTitle = () => displayTitleOf(item(), source())
+                  const displayTitle = () => displayTitleOf(item())
                   const chars = () => charCountOf(item())
                   const secondaryCol = () =>
                     item().position === "tail"
@@ -568,7 +562,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
         <DialogContent class="modal prompt-modal">
           <Show when={editingItem()}>
             {(item) => {
-              const displayTitle = () => displayTitleOf(item(), source())
+              const displayTitle = () => displayTitleOf(item())
               const constrainedFiction = () => isConstrainedFiction(item())
               const multiLayer = () => isMultiLayer(item())
               const gated = () => isGatedLore(item())

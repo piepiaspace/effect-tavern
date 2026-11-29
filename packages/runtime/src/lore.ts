@@ -41,7 +41,7 @@ export const checkContextPolicies = (entries: unknown): void => {
 
 // §14 / §19: layered, state-gated knowledge. Pure queries over (state, deliveries); no LLM calls.
 //   layer 0      hidden: not in the index, not readable, never offered
-//   layer 1..n   layers[i-1]; the first sentence of layers[0] is the index hook
+//   layer 1..n   layers[i-1]; title and summary describe the entry in the index
 //   current      max(code floor `unlock(s)`, deepest layer delivered on this path)
 //                the floor is the caller's; the session supplies one that is monotone along the path (derived.ts `gated`)
 // Existence is the code floor's call; windows (`offer`) only deepen what is already visible, one layer at a time.
@@ -61,14 +61,16 @@ export interface Entry<S, C> extends ContextPolicy {
   unlock?: (s: S) => number
   offer?: (s: S, ctx: C) => boolean
 }
-/** Display name of a pack entry whose ID is scoped to a row. */
-export const shortEntryId = (id: string) => id.slice(id.indexOf("/") + 1)
-export const sectionTitle = (parent: string, section: string) => `${parent} › ${section}`
+export const sectionTitle = (parent: string, section: string) => [parent, section].filter(Boolean).join(" › ")
 export const key = (d: Disclosure) => `${d.id}#${d.layer}`
-/** An entry's line in the lookup index: the first sentence of its first layer. A CJK end or `!?` ends one where it
- *  stands; an ASCII period only before whitespace or the end, so "D.E.E.P" and "E.H.的档案" stay whole.
- *  ponytail: "Dr. Smith" still cuts at "Dr."; add an abbreviation list when a card's hooks need one. */
-export const hook = (layer: string) => layer.split(/(?<=[。！？!?])\s*|(?<=\.)(?:\s+|$)/)[0]
+/** Asset IDs are unique within their owning collection. */
+export function checkAssetIds(field: string, rows?: readonly { id: string }[]) {
+  const used = new Set<string>()
+  for (const [index, row] of (rows ?? []).entries()) {
+    if (!row.id.trim() || used.has(row.id)) throw new Error(`${field}[${index}]: empty or duplicate id '${row.id}'`)
+    used.add(row.id)
+  }
+}
 
 export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {
   const byId = new Map(entries.map((e) => [e.id, e]))

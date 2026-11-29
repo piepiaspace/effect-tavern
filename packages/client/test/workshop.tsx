@@ -212,29 +212,24 @@ const run = async () => {
   check(requests.includes("POST /cards/new") && held.has("card-0001"), `New makes a card: ${requests.join(", ")}`)
   check(fields("卡片名")[0]?.value === "未命名卡片", `the new card is open: ${fields("卡片名")[0]?.value}`)
   check(key("卡面与开场") && key("提示词"), "dual-tab bar renders 卡面与开场 and 提示词")
-  check(fields("角色设定").length === 1, "persona textarea shows when pov is not 自由叙事")
+  check(fields("角色设定").length === 1, "persona textarea shows when the card has a player character")
 
-  // Switching POV to 自由叙事 shows 视角提示词 and hides persona textarea; switching to 第一人称 shows profile and name
-  check(fields("视角提示词").length === 0, "pov prompt textarea hides under 跟随玩家")
-  await press("自由叙事")
-  check(fields("角色设定").length === 0, "persona textarea hides under 自由叙事")
-  check(fields("视角提示词").length === 1, "pov prompt textarea shows under 自由叙事")
-  await type("视角提示词", "全知第三人称镜头。")
+  const role = () => document.querySelector<HTMLElement>('[aria-label="有固定玩家角色"]')!
+  role().click()
   await settled()
   check(
-    last().pov === "none" && last().povText === "全知第三人称镜头。",
-    `pov + povText saved: ${JSON.stringify(last())}`,
+    last().hasPlayerCharacter === false && fields("角色设定").length === 0,
+    "no fixed character hides the persona fields",
   )
-  await press("第一人称")
-  check(fields("角色设定").length === 1 && fields("角色名").length === 1, "profile and name return under 第一人称")
+  role().click()
+  await quiet()
   await type("角色名", "沈青")
   await type("角色设定", "落魄书生")
   await type("卡片名", "雨夜")
   await settled()
   check(
     last().title === "雨夜" &&
-      last().pov === "first" &&
-      last().povText === undefined &&
+      last().hasPlayerCharacter !== false &&
       last().persona?.text === "落魄书生" &&
       last().persona?.name === "沈青",
     `Tab 1 fields saved: ${JSON.stringify(last())}`,
@@ -251,7 +246,7 @@ const run = async () => {
   await settled()
   check(last().greetings[0]?.text === "门开了。", "opening saved")
 
-  // A new, untitled standing prompt gets its display title from the body immediately.
+  // An untitled standing prompt stays unnamed after saving its body.
   await press("提示词")
   await press("新建提示词")
   await type("提示词正文", "盐帮是城里最大的帮会。")
@@ -263,7 +258,7 @@ const run = async () => {
       last().lore[0].activation === "always",
     `new standing prompt saved to card.lore: ${JSON.stringify(last())}`,
   )
-  check(document.querySelector(".prompt-row-title")?.textContent === last().lore[0]?.text, "new prompt uses its hook")
+  check(document.querySelector(".prompt-row-title")?.textContent === "未命名", "untitled prompt uses a localized label")
   const standingId = last().lore[0]?.id
   document.querySelector<HTMLButtonElement>(".prompt-row")?.click()
   await quiet()

@@ -31,7 +31,7 @@ Build or revise cards in strict order:
    - **Done when:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes.
 2. **Hat 2 — Novelist (Prose & Voice)**
    - Freeze the mechanism. Fill `frame`, `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
-   - **Done when:** `card check` passes (`empty-text`, `field-in-prose`, `inline-product`, `hook-length`, `unfilled-name`), `card view` confirms prompt assembly across boundary states, and `card view --views --scenario <file> --html <out>` renders all views cleanly.
+   - **Done when:** `card check` passes (`empty-text`, `field-in-prose`, `inline-product`, `unfilled-name`), `card view` confirms prompt assembly across boundary states, and `card view --views --scenario <file> --html <out>` renders all views cleanly.
 
 ## 3. Author Prose Boundaries
 

@@ -6,4 +6,4 @@ import { createStarterPack } from "../src/starter-pack.ts"
 // The minimal player contributes no instructions or products.
 export const plain: Rows = {}
 // The first-party writing pack as the install's default, what a new library starts with.
-export const starter: Rows = { defaultPack: createStarterPack() }
+export const starter: Rows = { pack: createStarterPack() }

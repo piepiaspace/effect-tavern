@@ -4,7 +4,10 @@
 // channel (note: a word to the narrator).
 import type { Format, Snippet } from "@effect-tavern/runtime/src/fragment.ts"
 
+import { newId } from "./id.ts"
+
 export interface InsertDraft {
+  id: string
   label: string // a key's glyph, or a snippet's name
   between: boolean // the caret lands between the halves (a pair); off, `after` is dropped
   text: string
@@ -12,6 +15,7 @@ export interface InsertDraft {
   note: boolean // snippets only
 }
 export const emptyDraft = (snippet: boolean): InsertDraft => ({
+  id: newId(snippet ? "snippet" : "format"),
   label: "",
   between: !snippet,
   text: "",
@@ -19,6 +23,7 @@ export const emptyDraft = (snippet: boolean): InsertDraft => ({
   note: snippet,
 })
 export const draftOfFormat = (f: Format): InsertDraft => ({
+  id: f.id,
   label: f.label,
   between: f.after !== undefined,
   text: f.text,
@@ -26,6 +31,7 @@ export const draftOfFormat = (f: Format): InsertDraft => ({
   note: false,
 })
 export const draftOfSnippet = (s: Snippet): InsertDraft => ({
+  id: s.id,
   label: s.name,
   between: s.after !== undefined,
   text: s.text,
@@ -38,7 +44,7 @@ export const formatOf = (d: InsertDraft): Format | undefined => {
   const after = d.between ? d.after : ""
   if (!text && !after) return undefined
   const label = d.label.trim() || text + after
-  return d.between && after ? { label, text, after } : { label, text }
+  return d.between && after ? { id: d.id, label, text, after } : { id: d.id, label, text }
 }
 /** A snippet from the editor: it needs a name; a bare one (no text) is the channel switch itself (the default 场外). */
 export const snippetOf = (d: InsertDraft): Snippet | undefined => {
@@ -46,6 +52,7 @@ export const snippetOf = (d: InsertDraft): Snippet | undefined => {
   if (!name) return undefined
   const after = d.between ? d.after : ""
   return {
+    id: d.id,
     name,
     text: d.text,
     ...(d.between && after && { after }),

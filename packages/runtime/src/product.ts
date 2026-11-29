@@ -89,14 +89,6 @@ export type Product = typeof Product.Type
 export const feedsChronicle = (p: Product) => p.role === "chronicle" && !!p.on && !!p.feed
 /** A list the client offers above the input box, each item a next input the player may pick. */
 export const composer = (p: Pick<Product, "surface">) => p.surface === "composer"
-/** A row's entry: a patch over a lower rank's product of the same id, or a whole new product (layer.ts). */
-export const ProductPatch = Schema.Struct({
-  ...Product.fields,
-  text: Schema.optionalKey(Schema.String),
-  shape: Schema.optionalKey(Shape),
-  role: Schema.optionalKey(Product.fields.role),
-})
-export type ProductPatch = typeof ProductPatch.Type
 export const decodeProducts = Schema.decodeUnknownSync(Schema.Array(Product))
 
 type Row = Record<string, unknown>
@@ -317,8 +309,7 @@ export const fold = (ps: readonly Pick<Product, "id" | "shape" | "fold">[], hist
 export const kindOf = (p: Pick<Product, "role">): "world" | "context" | "theater" =>
   p.role === "chronicle" ? "context" : p.role
 
-/** A product once its patches are in (layer.ts walks the ranks): complete, its `fold` and `recall` fitting its shape, `on`
- *  decided. Throws, naming it: a card's bad patch fails when the session opens. */
+/** Validate the declared product against its shape and resolve the effective on/off state. */
 export const validate = <P extends Partial<Product> & { id: string }>(p: P): P & Product => {
   if (p.role === "theater" && (p.feed || p.recall)) throw new Error(`${p.id}: theater cannot feed or recall`)
   if (!p.shape || p.text === undefined) throw new Error(`${p.id}: a product needs text and shape`)
@@ -351,7 +342,7 @@ export const validate = <P extends Partial<Product> & { id: string }>(p: P): P &
       throw new Error(`${p.id}: recall names a column`)
     if (p.shape.kind === "text" || p.shape.kind === "record") throw new Error(`${p.id}: only lists and tables recall`)
   }
-  return { ...(p as P & Product), on: p.on ?? true }
+  return { ...(p as P & Product), on: p.role === "world" || (p.on ?? true) }
 }
 
 /** The automatic products record asks at this state; demand products have their own explicit invocation. */

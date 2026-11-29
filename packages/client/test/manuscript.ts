@@ -1,5 +1,5 @@
 // The workshop's reading of a card and its way back (src/manuscript.ts): every fixture card comes back byte-for-byte
-// untouched, Tab 1 edits title/summary/pov/persona/greetings losslessly, and Tab 2 shares PromptsTab(source="card")
+// untouched, Tab 1 edits title/summary/player character/persona/greetings losslessly, and Tab 2 shares PromptsTab(source="card")
 // over card.fiction and card.lore.
 import { checkBackground, resolve } from "@effect-tavern/runtime/src/layer.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
@@ -68,8 +68,7 @@ for (const name of cardNames) {
   assert.deepEqual(m, {
     title: "",
     summary: "",
-    pov: undefined,
-    povText: "",
+    hasPlayerCharacter: true,
     personaName: "",
     personaText: "",
     names: {},
@@ -105,8 +104,7 @@ for (const name of cardNames) {
   const typed: Manuscript = {
     title: " 雨夜 ",
     summary: "",
-    pov: "second",
-    povText: " 以近身跟拍的第二人称镜头叙述。 ",
+    hasPlayerCharacter: false,
     personaName: " 阿客 ",
     personaText: " 初来乍到的客商 ",
     names: { char: " 裴青舟 " },
@@ -117,8 +115,7 @@ for (const name of cardNames) {
   assert.deepEqual(card, {
     ...blank,
     title: "雨夜",
-    pov: "second",
-    povText: "以近身跟拍的第二人称镜头叙述。",
+    hasPlayerCharacter: false,
     persona: { name: "阿客", text: "初来乍到的客商" },
     names: { char: "裴青舟" },
     fiction: [],
@@ -404,7 +401,7 @@ for (const name of cardNames) {
         },
       ],
     },
-    products: [{ id: "note", role: "world", label: "记录", text: "记下{{item}}的去向" }],
+    products: [{ id: "note", role: "world", shape: { kind: "text" }, label: "记录", text: "记下{{item}}的去向" }],
   }
   const found = cardHoles(manuscriptOf(cardWithMacros), cardWithMacros)
   assert.ok(!found.includes("user"))

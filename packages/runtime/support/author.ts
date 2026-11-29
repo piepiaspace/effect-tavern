@@ -37,7 +37,7 @@ export const scaffold = (id: string, template: (typeof templates)[number]) => {
   const card: Card = {
     id,
     title: id,
-    ...(template === "rp" ? { persona: { text: "你是一名路过此地的旅人。" } } : { pov: "none" as const }),
+    ...(template === "rp" ? { persona: { text: "你是一名路过此地的旅人。" } } : { hasPlayerCharacter: false }),
     fiction: [{ id: "setting", text: "雨停了，门外传来脚步声。" }],
     greetings: [{ text: "门被轻轻推开。" }],
     rules: { fields: [], actions: [] },

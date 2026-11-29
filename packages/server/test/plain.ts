@@ -1,14 +1,14 @@
 // A fresh standalone installation through its HTTP API and the real SDKs, with a local model gateway.
+import { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
 import { LLMock } from "@copilotkit/aimock"
 import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { NOTE } from "@effect-tavern/runtime/src/request.ts"
 import { readRequest } from "../src/logbook/body.ts"
 
 const standing = (title: string, body: string) =>
-  `<standing_context>\n${NOTE.standing}\n<item title="${title}">\n${body}\n</item>\n</standing_context>`
+  `<standing_context>\n<item title="${title}">\n${body}\n</item>\n</standing_context>`
 
 const dir = mkdtempSync(join(tmpdir(), "tavern-plain-"))
 const mock = new LLMock({ port: 0 })
@@ -69,8 +69,7 @@ try {
       models: [{ id: model }],
     })
     await api("/routing", "PUT", { default: { provider: "mock", model } })
-    const { card } = await api("/cards/new", "POST", {})
-    story = (await api("/stories", "POST", { card: card.id })).current
+    story = (await api("/stories", "POST", { card: FREE_CHAT_ID })).current
     const transcript: { who: string; texts: string[] }[] = []
     for (const input of ["你好", "再见", "继续"]) {
       if (input === "继续") {
@@ -78,7 +77,7 @@ try {
           name: "language",
           entries: [{ activation: "always" as const, id: "language", title: "language", text: "请用中文。" }],
         })
-        await api(`/cards/${card.id}/local/assembly`, "PUT", { mounts: ["language"] })
+        await api(`/stories/${story}`, "PUT", { pack: "language" })
       }
       requests.length = 0
       const events = await api("/", "POST", { kind: "act", input: { text: input } })
@@ -108,7 +107,7 @@ try {
 
   // Reload each saved row through the host. Fresh stories isolate the effective head from prior turns.
   const { card } = await api("/cards/new", "POST", {})
-  const local = `/cards/${card.id}/local/assembly`
+  const local = `/cards/${card.id}/local/pack`
   const head = async () => {
     story = (await api("/stories", "POST", { card: card.id })).current
     requests.length = 0
@@ -122,12 +121,29 @@ try {
     name: "Frame",
     entries: [{ activation: "always" as const, id: "style", title: "style", text: "Pack style" }],
   })
-  await api(local, "PUT", { mounts: ["frame"] })
+  await api(local, "PUT", { pack: "frame" })
   assert.deepEqual(await head(), [standing("style", "Pack style")])
-  await api(local, "PUT", { mounts: [] })
+  await api(local, "PUT", { pack: null })
   assert.deepEqual(await head(), [])
-  await api(local, "PUT", { mounts: ["frame"] })
+  await api(local, "PUT", { pack: "frame" })
   assert.deepEqual(await head(), [standing("style", "Pack style")])
+  // A pre-game preview and its dynamic opening read the same selected pack at turn zero.
+  const whole = await api(`/cards/${card.id}/whole`, "GET")
+  await api("/cards?replace=1", "POST", { ...whole.card, greetings: [{ note: "写开场" }] })
+  const preview = await api("/preview", "POST", { cardId: card.id, greetingIndex: 0 })
+  assert.ok(JSON.stringify(preview.messages).includes("Pack style"))
+  story = (await api("/stories", "POST", { card: card.id })).current
+  requests.length = 0
+  await api("/", "POST", { kind: "greet", greeting: 0 })
+  assert.equal(requests.length, 1)
+  const opening = readRequest(requests[0])!.said
+  assert.deepEqual(
+    opening.map(({ who, texts }) => [who, texts]),
+    [
+      ["system", [standing("style", "Pack style")]],
+      ["user", ["写开场"]],
+    ],
+  )
 } finally {
   host.kill()
   await host.exited

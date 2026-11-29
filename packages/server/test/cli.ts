@@ -360,7 +360,7 @@ try {
       new Response(pipe.stderr).text(),
     ])
     assert.equal(status, 1, error)
-    assert.match(error, bad === "/badcmd" ? /unknown command/ : /not invocable/)
+    assert.match(error, bad === "/badcmd" ? /unknown command/ : /empty input/)
     assert.doesNotMatch(output, /AFTER-ERROR/)
     const after = JSON.parse(await ok("story", "show", String(story), "--json"))
     assert.equal(after.nodes.length, prior.nodes.length + 1)

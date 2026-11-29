@@ -1,5 +1,5 @@
 // The workshop's reading of a card, and its way back (docs/unified-entry-brief.md §4.2):
-// Tab 1 (卡面与开场): title, summary, default POV (`card.pov`), default player persona (`card.persona`), and
+// Tab 1 (卡面与开场): title, summary, player character (`card.hasPlayerCharacter`), default player persona (`card.persona`), and
 // openings (`card.greetings`).
 // Tab 2 (提示词): `card.fiction` and `card.lore` projected as `PromptItem[]` for the shared `PromptsTab`.
 //
@@ -9,7 +9,6 @@ import {
   loreLayers,
   staticLore,
   type Card,
-  type CardPov,
   type CardPersona,
   type Greeting,
   type LoreEntry,
@@ -21,7 +20,6 @@ import {
   cleanEntrySlug,
   cleanReferenceEntry,
   entryModeOf,
-  isGeneratedSlug,
   MAX_ENTRY_SECTIONS,
   promptBaseline,
   uniqueUiId,
@@ -40,8 +38,7 @@ export interface Opening {
 export interface Manuscript {
   title: string
   summary: string
-  pov: CardPov | undefined
-  povText: string
+  hasPlayerCharacter: boolean
   personaName: string
   personaText: string
   names: Readonly<Record<string, string>>
@@ -68,7 +65,7 @@ const cleanSections = (raw: PromptItem["sections"]): PackSection[] => {
   const out: PackSection[] = []
   for (const s of raw.slice(0, MAX_ENTRY_SECTIONS)) {
     if (!s.body.trim()) continue
-    const base = cleanEntrySlug(s.id) || cleanEntrySlug(s.title) || `sec-${out.length + 1}`
+    const base = cleanEntrySlug(s.id) || `sec-${out.length + 1}`
     const id = uniqueUiId(base, seen)
     const title = s.title.trim()
     out.push({ id, ...(title && { title }), text: s.body })
@@ -119,7 +116,7 @@ export const cardPromptsOf = (card: Card): PromptItem[] => {
       playerAccess: p.access.player,
       sections: (e.sections ?? []).map((s, si) => ({
         id: s.id || `sec-${si + 1}`,
-        title: s.title ?? (!isGeneratedSlug(s.id) ? s.id : ""),
+        title: s.title ?? "",
         body: s.text,
       })),
     }
@@ -136,8 +133,7 @@ export const cardPromptsOf = (card: Card): PromptItem[] => {
 export const manuscriptOf = (card: Card): Manuscript => ({
   title: card.title ?? "",
   summary: card.summary ?? "",
-  pov: card.pov,
-  povText: card.povText ?? "",
+  hasPlayerCharacter: card.hasPlayerCharacter !== false,
   personaName: card.persona?.name ?? "",
   personaText: card.persona?.text ?? "",
   names: card.names ? { ...card.names } : {},
@@ -148,7 +144,6 @@ export const manuscriptOf = (card: Card): Manuscript => ({
 /** Every `{{key}}` placeholder referenced across the manuscript's texts (and any read-only card texts), plus any keys already in `m.names`. */
 export const cardHoles = (m: Manuscript, card?: Card): string[] => {
   const text = [
-    m.povText,
     m.personaText,
     ...m.openings.flatMap((o) => [o.text, o.note ?? ""]),
     ...m.prompts.flatMap((p) => [
@@ -298,8 +293,8 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
 
   let next = put(card, "title", word(m.title, card.title))
   next = put(next, "summary", word(m.summary, card.summary))
-  next = put(next, "pov", m.pov)
-  next = put(next, "povText", m.pov === undefined ? undefined : word(m.povText, card.povText))
+  if (m.hasPlayerCharacter !== (card.hasPlayerCharacter !== false))
+    next = put(next, "hasPlayerCharacter", m.hasPlayerCharacter ? undefined : false)
   const name = word(m.personaName, card.persona?.name)
   const text = word(m.personaText, card.persona?.text)
   if (name !== card.persona?.name || text !== card.persona?.text)

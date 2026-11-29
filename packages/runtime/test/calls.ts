@@ -10,7 +10,12 @@ import { loadCard, chat, productsOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
 const base = await loadCard("wuxia")
-const card = { ...base, director: true, pov: "none" as const, lexicon: [{ pattern: "不是*而是", hint: "八股" }] }
+const card = {
+  ...base,
+  director: true,
+  hasPlayerCharacter: false,
+  lexicon: [{ id: "phrase", pattern: "不是*而是", hint: "八股" }],
+}
 const canned = { notes: "N", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }
 /** What an Anthropic endpoint throws for a refused key, in the shape ai-sdk's `APICallError` carries it. */
 const refused = () =>
@@ -559,7 +564,7 @@ for (const [phase, demand] of [
       ...chat,
       names: { char: "Lin" },
       guard: ["Never break character."],
-      lexicon: [{ pattern: "发白", hint: "avoid cliche" }],
+      lexicon: [{ id: "phrase", pattern: "发白", hint: "avoid cliche" }],
       products: [
         {
           id: "notes",

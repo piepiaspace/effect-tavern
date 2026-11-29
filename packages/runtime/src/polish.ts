@@ -6,12 +6,14 @@
 import { Schema } from "effect"
 
 export const Entry = Schema.Struct({
+  id: Schema.String,
   pattern: Schema.String,
   hint: Schema.optionalKey(Schema.String),
   max: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
   enabled: Schema.optionalKey(Schema.Boolean),
 })
 export type Entry = typeof Entry.Type
+export type Rule = Omit<Entry, "id">
 /** A sentence to polish: `text.slice(start, end)` is the sentence, `hits` the matched runs, `hints` their entries' hints. */
 export interface Target {
   id: string
@@ -104,14 +106,13 @@ const compile = (pattern: string) =>
  *  when the prose is under the floor or the lexicon is empty; lint scans card text with floor 0. Entries with
  *  `enabled: false` are skipped; an entry with `max` counts its matches across the masked prose and marks sentences only
  *  when `count / (text.length / 1000) > max`. */
-export const scan = (text: string, lexicon: readonly Entry[], floor = FLOOR): Target[] => {
-  if (text.length < floor || !lexicon.length) return []
+export const scan = (text: string, lexicon: readonly Rule[], floor = FLOOR): Target[] => {
+  if (text.length < floor) return []
+  const rules = lexicon.filter((e) => e.enabled !== false && e.pattern.replace(/\*/g, ""))
+  if (!rules.length) return []
   const masked = mask(text)
   // a pattern found nowhere in the masked prose is found in none of its sentences: only the others are run per sentence
-  const res = lexicon
-    .filter((e) => e.enabled !== false && e.pattern.replace(/\*/g, ""))
-    .map((e) => ({ e, re: compile(e.pattern) }))
-    .filter(({ re }) => masked.search(re) >= 0)
+  const res = rules.map((e) => ({ e, re: compile(e.pattern) })).filter(({ re }) => masked.search(re) >= 0)
   if (!res.length) return []
   const spans = sentences(text)
   const count = (re: RegExp) =>

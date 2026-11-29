@@ -79,7 +79,7 @@ export const Composer = () => {
     if (!open && !picked && document.activeElement?.closest("#snippets")) box?.focus()
   }
   /** What a send carries: the main box, and the note box when it is there. */
-  const filled = () => selected().length > 0 || !!(text().trim() || noteText().trim())
+  const filled = () => !!(text().trim() || noteText().trim())
   // The caret lands after what went in, and the hand with it: a note snippet puts the hand in the note's box, where
   // its words are (sent as they stand, or finished there), and the line's box, with the keys that serve it, waits for
   // a tap of its own.
@@ -116,11 +116,11 @@ export const Composer = () => {
     put(v.slice(0, a) + before + inner + after + v.slice(b), a + before.length + inner.length, note)
   }
   const Items = (p: { of: readonly Snippet[] }) => (
-    <For each={p.of} keyed={(s) => s.name}>
+    <For each={p.of} keyed={(s) => s.id}>
       {(s) => (
         <CommandItem
           class="item"
-          value={`snippet/${s().name}`}
+          value={`snippet/${s().id}`}
           label={s().name}
           keywords={s().text ? [s().text] : []}
           onPointerDown={keep} // a press does not take the focus from the box
@@ -234,7 +234,7 @@ export const Composer = () => {
             (reader.css); at rest the box is one line */}
         <Show when={keys().length > 0}>
           <div class="format" aria-label={t("composer.formatKeys")}>
-            <For each={keys()} keyed={(k) => k.label}>
+            <For each={keys()} keyed={(k) => k.id}>
               {(k) => (
                 <button type="button" class="chip" onPointerDown={keep} onClick={() => insert(k())}>
                   {k().label}
@@ -282,8 +282,8 @@ export const Composer = () => {
                     <Items of={toNarrator()} />
                   </>
                 }
-                insert={(name) => {
-                  const s = quick().find((x) => x.name === name)
+                insert={(id) => {
+                  const s = quick().find((x) => x.id === id)
                   if (s) insert(s)
                 }}
                 choose={(item) => {
@@ -301,14 +301,14 @@ export const Composer = () => {
                 <button
                   type="button"
                   class="chip invocation"
-                  aria-label={t("composer.removeInvocation", { title: item().title })}
+                  aria-label={t("composer.removeInvocation", { title: item().title || t("prompts.untitled") })}
                   onPointerDown={keep}
                   onClick={() => {
                     const id = item().resourceId
                     registry.update(composition, (d) => removeInvocation(d, id))
                   }}
                 >
-                  {item().title}
+                  {item().title || t("prompts.untitled")}
                   <Close />
                 </button>
               )}
@@ -342,7 +342,7 @@ export const Composer = () => {
                   e.preventDefault()
                   openMenu(true)
                 } else if (e.key === "Escape" && revise()) cancelRevise()
-                else ime.keyDown(e, selected().length > 0 && !text().trim() && !noteText().trim())
+                else ime.keyDown(e)
               }}
             />
           </div>

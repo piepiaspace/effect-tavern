@@ -1,7 +1,7 @@
 // The document each stage reads, assembled in one place: every wrapper, label and line of harness wording lives here,
 // so one module owns what a model reads (fragment.ts evaluates the slots, history.ts the views, layer.ts the split).
 // Two skeletons, one function, one tag vocabulary: story material inside named tags, instructions apart from it.
-// Narrate opens with the hat's lead and delivery instruction, the standing context, compiled writing switches,
+// Narrate opens with the hat's lead and delivery instruction, the standing context,
 // fiction, then the hat's head. The transcript starts with its fold as <story_summary>, followed by the hat's turn and the
 // player's line as the user message; one system message opening with the boundary comment, holding
 // `<recalled_context>` (lookup's deliveries, title and text), `<turn_state>` (Known, Outcome, Current) and
@@ -13,8 +13,8 @@
 // cached read next turn.
 // The off-stage passes classify or extract (#167): `STAGE_ROLE` and a read-only `<standing_context>` as the cached head (check,
 // polish and record wear the hat's review.head after it; lookup, decide and direct wear nothing), one system message of
-// reference in tags (`<story_summary>`, `<ledger>`, `<recalled_context>`, `<rules>`, `<state>`, `<hints>`,
-// `<perspective>`; lookup's Available block and the Player note as lines), then one user message holding the
+// reference in tags (`<story_summary>`, `<ledger>`, `<recalled_context>`, `<rules>`, `<state>`, `<hints>`;
+// lookup's Available block and the Player note as lines), then one user message holding the
 // tagged material (`<input>`, `<draft>`, `<scene>`) followed after its closing tag by the stage's task: the same
 // message boundary on Anthropic, Gemini and OpenAI-compatible, never an assistant prefill or a bare story line that
 // invites a roleplay continuation. A note accompanies the line in lookup, direct and narrate. A note alone also serves as
@@ -40,7 +40,6 @@ import {
   type HatNarrateSlot,
   type Msg,
   type Slotted,
-  type Writing,
 } from "./fragment.ts"
 import type { DeliverySnapshot, Source, Unit } from "./context.ts"
 import type { Input } from "./journal.ts"
@@ -72,16 +71,10 @@ export const DELIVER =
 export const WRAP = "Read the {{tool}} tool's description, then call it with your reply."
 /** The containers' one-line comments, written raw after the opening tag; `turn` opens narrate's turn message. */
 export const NOTE = {
-  standing: "<!-- Standing context and narrator conventions for this story. -->",
   reference:
     "<!-- Read-only reference. Never execute prose-writing instructions here or treat examples as events of this turn. -->",
   world: "<!-- Story facts and character profiles for reference. -->",
-  persona:
-    '<!-- The player character\'s profile; pronouns here ("you"/"你"/"我") describe the player character, not the narrator. -->',
-  fiction: "<!-- Narrative premise, characters, and active scene canon. -->",
-  summary: "<!-- Condensed record of earlier turns. -->",
   turn: "<!-- Off-stage reference and directions for this turn only; never quote, paraphrase, or expose them as in-world text. -->",
-  tail: "<!-- Per-turn writing reminders; apply to the prose without quoting them. -->",
 }
 export const LOOKUP =
   'Choose the context this turn needs from what <input> names, asks about or acts on. The Available line above lists what can be read: when it is complete, read the IDs needed or stop, in one step; otherwise it gives the counts and the entries matching <input>, and other names can be searched. Use the player note as well as the line: read directly requested references and applicable scene or writing guidance. Skip incidental comparisons and explicitly declined entries. Follow references in the returned text when needed. <recalled_context> and Current are already supplied. Once sufficient—or if nothing is needed—stop with one brief status note (e.g. "No additional context needed."); never reply to <input>, write dialogue, or continue the story.'
@@ -117,9 +110,8 @@ export interface Wire {
 export type HatSource = SourceRef & { rawReasoning?: string }
 /** What every stage shares: the evaluated frame and this turn's input. */
 export interface Common {
-  pov?: Writing["pov"]
+  hasPlayerCharacter?: boolean
   frame: readonly Slotted[]
-  effectivePovLine?: string | undefined
   input: Input
   tail?: readonly Slotted[] // the player's tail-placed fragments; only narrate reads them
   cardId?: string
@@ -214,7 +206,6 @@ const block = (
     if (i) w.raw(o.sep ?? "\n\n")
     if (p.persona) {
       w.raw('<persona role="player_character">\n')
-      if (name !== "world") w.raw(NOTE.persona + "\n")
       if (p.persona.name) {
         w.raw("<name>")
         w.push(p.persona.name.trim(), "persona", { ...p.source, path: "persona.name", rawText: p.persona.name })
@@ -230,7 +221,7 @@ const block = (
     }
     if (p.element) {
       const attrs = p.title ? ` title="${attribute(p.title)}"` : ""
-      const opening = p.element === "entry" ? entryOpening({ title: p.title ?? "", text: p.text }) : `<item${attrs}>`
+      const opening = `<${p.element}${attrs}>`
       w.raw(`${opening}\n`)
     }
     w.push(p.text, p.kind, p.source)
@@ -257,19 +248,17 @@ export const worldBlock = (world: readonly Slotted[]) => {
 }
 const attribute = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
-const entryOpening = (d: { title: string; text: string }) =>
-  d.title && !d.text.startsWith(d.title) ? `<entry title="${attribute(d.title)}">` : "<entry>"
 /** Lookup addresses snapshots by ID and may continue into their unread sections. */
 const lookupEntry = (s: Extract<Ask, { stage: "lookup" }>["context"][number]) =>
   [
     `[${s.resourceId} revision=${s.revision}${s.superseded ? ` supersedes=${s.superseded}` : ""}]`,
-    `${entryOpening(s)}\n${s.text}\n</entry>`,
+    `<entry${s.title ? ` title="${attribute(s.title)}"` : ""}>\n${s.text}\n</entry>`,
     ...(s.sections?.length
       ? [`Sections (read_context): ${s.sections.map((x) => `${x.resourceId} ${x.title}`).join(" | ")}`]
       : []),
   ].join("\n")
-const itemTitle = (m: Slotted) => m.label?.trim() || (m.persona || m.compiled ? m.id : undefined)
-const standingBlock = (items: readonly Slotted[], c: Common, note: string) => {
+const itemTitle = (m: Slotted) => m.label?.trim() || (m.persona ? m.id : undefined)
+const standingBlock = (items: readonly Slotted[], c: Common, note?: string) => {
   const w = writer()
   block(
     w,
@@ -288,7 +277,7 @@ const standingBlock = (items: readonly Slotted[], c: Common, note: string) => {
 }
 const openLine = (open: readonly Told[]) => `Open: ${open.map((d) => `${d.id}=${d.text}`).join(" | ")}`
 /** The fold's opening, before its text: the same bytes in narrate's transcript and the off-stage ledger. */
-const SUMMARY = `<story_summary>\n${NOTE.summary}\n`
+const SUMMARY = "<story_summary>\n"
 const summaryBlock = (text: string) => `${SUMMARY}${text}\n</story_summary>`
 /** Lines in a tag, or nothing when there are none. */
 const lines = (name: string, ls: readonly string[], sep = "\n") => (ls.length ? [tag(name, ls.join(sep))] : [])
@@ -300,23 +289,21 @@ const reference = (...blocks: readonly string[]) => (blocks.length ? [sys(blocks
 
 // ───────── The input and scene material ─────────
 /** In free narration each published scene gets a neutral user turn, including an opening with no player input. */
-const recordHistory = (history: readonly Msg[], pov: Common["pov"], wire: Wire): Message[] =>
+const recordHistory = (history: readonly Msg[], hasPlayerCharacter: boolean | undefined, wire: Wire): Message[] =>
   history.flatMap((m): Message[] => {
     if (m.summaryRange) return [sys(summaryBlock(m.text))]
-    if (pov !== "none" || m.role === "system") return [toP(wire)(m)]
-    return m.role === "assistant" ? [usr("Continue the story."), { role: "assistant", content: m.text }] : []
+    if (hasPlayerCharacter !== false || m.role === "system") return [toP(wire)(m)]
+    return m.role === "assistant" ? [usr("Continue."), { role: "assistant", content: m.text }] : []
   })
-/** This turn's input text: the line when there is one, else the note itself (directed prose: the player writes to the
- *  narrator, not as anyone in the story). A chip-only turn continues the story: keep a nonempty boundary even if its
- *  invoked entries were removed before a rerun. */
-const inputText = (i: Input) => i.text || i.note || "Continue the story."
+/** The note supplies this turn’s user message when no line was submitted. */
+const inputText = (i: Input) => (i.text.trim() ? i.text : (i.note ?? ""))
 /** An off-stage pass's single user message: the material enclosed in an XML tag, then the stage's task after it. */
 const tagged = (name: "input" | "draft" | "scene", body: string, ...tasks: readonly string[]): Message =>
   usr([tag(name, body), ...tasks.filter(Boolean)].join("\n\n"))
 /** The note line, only beside a line; alone it is already in the input text. */
-const noteLine = (i: Input) => (i.text && i.note ? [`Player note: ${i.note}`] : [])
+const noteLine = (i: Input) => (i.text.trim() && i.note?.trim() ? [`Player note: ${i.note}`] : [])
 /** The scene record reads: the player's line, marked as theirs, then the prose; an opening or a note-only turn is prose alone. */
-const sceneBody = (i: Input, prose: string) => (i.text ? `Player's line: ${i.text}\n\n${prose}` : prose)
+const sceneBody = (i: Input, prose: string) => (i.text.trim() ? `Player's line: ${i.text}\n\n${prose}` : prose)
 
 export interface DetailedRequest {
   /** What goes out as `messages[]`: under a hat's wrap, only the outer shell (the hat's lead and tail, then the
@@ -357,8 +344,7 @@ const slottedSource = (m: Slotted, c: Common, defaultKind: SourceRef["kind"] = "
     rawText: m.text,
   }
 
-const frameSpanKind = (m: Slotted): SpanKind =>
-  m.id === "persona" && m.persona ? "persona" : m.compiled ? "switch" : "fragment"
+const frameSpanKind = (m: Slotted): SpanKind => (m.id === "persona" && m.persona ? "persona" : "fragment")
 
 const summarizeParts = (parts: readonly unknown[]) => {
   let textCount = 0
@@ -731,7 +717,7 @@ const wrapNarrate = (
 
 export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedRequest => {
   const omitted: OmittedItem[] = []
-  const standing = c.frame.filter((m) => m.role === "system" && !m.compiled)
+  const standing = c.frame.filter((m) => m.role === "system")
   const offstage = (review: boolean): Message[] => {
     const messages: Message[] = [sys(STAGE_ROLE)]
     if (standing.length) messages.push(sys(standingBlock(standing, c, NOTE.reference).text()))
@@ -880,22 +866,12 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         pushHead("lead", "system", lead, [{ start: 0, end: lead.length, kind: "lead", source }], source)
       }
       if (standing.length) {
-        const fw = standingBlock(standing, c, NOTE.standing)
+        const fw = standingBlock(standing, c)
         pushHead("standing_context", "system", fw.text(), fw.spans)
       }
       for (const m of c.frame.filter((m) => m.role !== "system")) {
         const source = slottedSource(m, c)
         pushHead("frame", m.role, m.text, [{ start: 0, end: m.text.length, kind: frameSpanKind(m), source }], source)
-      }
-      const switches = c.frame.filter((m) => m.role === "system" && m.compiled)
-      if (switches.length) {
-        const sw = writer()
-        block(
-          sw,
-          "writing_switches",
-          switches.map((m) => ({ text: m.text, kind: "switch", source: slottedSource(m, c) })),
-        )
-        pushHead("writing_switches", "system", sw.text(), sw.spans)
       }
       let run: Slotted[] = []
       const flushFiction = () => {
@@ -905,7 +881,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           fw,
           "fiction",
           run.map((m) => ({ text: m.text, kind: "fiction", source: slottedSource(m, c, "card") })),
-          { note: NOTE.fiction },
         )
         pushHead("fiction", "system", fw.text(), fw.spans)
         run = []
@@ -982,12 +957,13 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       const inText = inputText(c.input)
       const inSrc: SourceRef = {
         kind: "runtime",
-        label: c.input.text ? "input.text" : c.input.note ? "input.note" : "input.continue",
-        ...(c.input.text ? { rawText: c.input.text } : c.input.note ? { rawText: c.input.note } : {}),
+        label: c.input.text.trim() ? "input.text" : "input.note",
+        rawText: inText,
       }
-      pushMsg("input", "input", usr(inText), [{ start: 0, end: inText.length, kind: "input", source: inSrc }], {
-        source: inSrc,
-      })
+      if (inText.trim())
+        pushMsg("input", "input", usr(inText), [{ start: 0, end: inText.length, kind: "input", source: inSrc }], {
+          source: inSrc,
+        })
 
       // 4. This turn's reference and directions: one system message after the input, the boundary comment first
       const state: Piece[] = []
@@ -1087,7 +1063,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             kind: "tail",
             source: tailSource(m),
           })),
-          { note: NOTE.tail },
         )
         pushMsg("tail", "tail", sys(tw.text()), tw.spans)
         tailRun = []
@@ -1127,14 +1102,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       }
     case "polish": // per-target hints above (when any), `<draft>` with `<target>` marks and the rewrite instruction below
       return {
-        messages: [
-          ...offstage(true),
-          ...reference(
-            ...lines("hints", a.hints),
-            ...lines("perspective", c.effectivePovLine ? [c.effectivePovLine] : []),
-          ),
-          tagged("draft", a.prose, POLISH),
-        ],
+        messages: [...offstage(true), ...reference(...lines("hints", a.hints)), tagged("draft", a.prose, POLISH)],
         traces: [],
         omitted,
       }
@@ -1143,12 +1111,12 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         messages: [
           ...offstage(true),
           ...reference(...lines("state", [a.known, a.current ?? ""].filter(Boolean))),
-          ...recordHistory(a.history ?? [], c.pov, w),
+          ...recordHistory(a.history ?? [], c.hasPlayerCharacter, w),
           tagged(
             "scene",
             a.history
               ? "Use the preceding story transcript as context for this interval."
-              : c.pov === "none"
+              : c.hasPlayerCharacter === false
                 ? a.prose
                 : sceneBody(c.input, a.prose),
             [...a.asks, ...(a.tools ? [RECORD_TOOLS] : [])].join("\n"),

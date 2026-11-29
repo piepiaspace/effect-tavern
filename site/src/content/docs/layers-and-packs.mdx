@@ -1,6 +1,6 @@
 ---
 title: Layers, Packs & Hats
-description: Preset-free prompt customization, rank-ordered Layer resolution, enhancer Packs, writing switches, and provider Hats.
+description: Choose a writing pack for a story, edit its prompts, and configure model-specific hats.
 sidebar:
   order: 4
 ---
@@ -13,46 +13,28 @@ Effect Tavern eliminates presets completely, decomposing what a legacy preset us
 | --- | --- | --- |
 | Prompt order, stage boundaries & message roles | Harness (`packages/runtime/src/request.ts`) | Structural invariant—keeps KV cache breakpoints and stage schemas intact. |
 | Model continuation framing & assistant prefills | **`Hat`** (`/hats`, worn by stage routing: `Routing.hat`, `Routing.stageHats`) | Belongs to the model family/endpoint (e.g. `prefill: false` on Claude), never to a card or prose pack. |
-| POV, agency ("don't speak for `{{user}}`"), length & prose register | **`Layer` / `Pack` & `switches`** (`pov`, `echo`, `agency`, `verbosity`, `polish`) | Packs supply defaults and wording. Each card can select its own perspective. |
+| POV, agency ("don't speak for `{{user}}`"), length & prose register | **Card lore and writing pack entries** | Authors and players can edit the wording of each prompt. |
 | CoT `<thinking>`, `<status>` bars, memory & option lists | **`Card` `products` / `rules`** + opt-in harness stages (`decide`, `check`, `record`) | Structured state and side blocks belong to typed schemas, not fragile narrator prompt prose. |
 | Endpoint URL, model ID, reasoning budget & token limits | **`Connection`** (`/providers`), stage routing & **`DecisionModel`** (`/decision`) | Infrastructure and credentials never travel inside exported cards or style packs; the harness sends zero hardcoded sampling knobs (`temperature`, `topP`, etc.). |
 
-## 1. How layers resolve
+## Choosing a writing pack
 
-The default writing pack supplies the starting values. The card comes next, followed by packs in `local.mounts` order and the player's choices for this card. Explicitly mounting the default pack moves it to that position. A fresh library stars the editable starter pack.
+Each story uses one writing pack or runs bare. Before starting a story, choose a pack on the card page, choose no pack, or follow the starred library default. Starting a free chat from Home uses the current library default. A story remembers its selection when the default changes. You can switch packs for that story at any time.
 
-The card's writing page shows effective prompt text and its source. Players can change the switches, fill names, mount packs and enable products. They can also take one product from an unmounted pack. When two packs use the same product ID, the picker identifies the definition it will replace. A card-owned product keeps its definition and trigger. Removing a selected declaration restores the lower-ranked product and its own on/off setting.
+## Editing prompts and other assets
 
-Resetting this card's assembly clears those writing choices while preserving its shelf tags and persona selection. An explicit persona selection wins. When following the default, the card's own persona takes precedence over the library default. Unfilled `{{key}}` names remain visible in the text.
+The writing page shows each prompt, chronicle, theater product and polish pattern with its source. Toggling a card item updates the shelf card. Toggling a pack item affects every story using that pack on its next turn. Choose **Copy for this story** before editing to give the current story its own copy.
 
-## 2. Writing switches
+The starter pack supplies eleven ordinary prompts for perspective, restatement, player agency and length. Second person, restatement and strict player agency start enabled. Add or edit these prompts in Settings → Writing packs. A card without a fixed player character declares `hasPlayerCharacter: false`; its perspective can be written as an ordinary card entry.
 
-Under **Settings → Writing packs**, the narrative switches tab holds the pack's default choices and its eleven sentence templates. Each value inherits independently. The card can supply its own `povText` for its declared perspective. The writing page shows the source of the sentence currently in effect.
+A pack stores prompt entries, complete chronicle or theater products, polish patterns, quick-input snippets, format keys and name bindings. Each asset has a stable ID. Card entries precede pack entries at the same position. When a card and pack declare the same product ID, the card supplies the whole product. Name bindings resolve from the card, the selected pack and finally the card’s local names. The active persona supplies `{{user}}`.
 
-| Switch | Values | Effect |
-| --- | --- | --- |
-| `pov` | `first`, `second`, `third`, `none` | How the narrator refers to the player character. Free narration (`none`) suppresses the persona, echo and agency. |
-| `echo` | `true`, `false` | Whether to restate the player's action before the reaction. |
-| `agency` | `strict`, `free` | Whether the narrator can continue the player's speech or actions. |
-| `verbosity` | `concise`, `medium`, `detailed` | How much prose to write per turn. |
-| `polish` | `true`, `false` | A pack-level control for the post-check polish stage. |
-
-## 3. Enhancer Packs (`/packs`)
-
-An enhancer **`Pack`** (analogous to a *text LoRA*) is a reusable, mountable `Layer` stored in the library (one pack may be starred as the global `defaultPack`, and any pack may be mounted per card via `local.mounts`). A pack can bundle:
-
-- **`switchSentences`** supply wording for individual switch values. An empty sentence inherits the wording below it.
-- **`switches`** (default POV, echo, agency, verbosity, and polish preferences).
-- **Products & product patches** (declaring whole `chronicle` / `composer` / `theater` products, or renaming/toggling existing products; a new ID with `text` defaults to a text theater product generated by `record`).
-- **Prompt `entries` (`PackEntry`)** (indexed in `lookup` as `<pack>/<entry>`, carrying optional `title` / `summary`—falling back to the first sentence for `on_demand` entries—`enabled` toggle, `ContextPolicy`, and up to 8 on-demand `sections`; enabled, model-readable `always` entries live in `<standing_context>` and expose unread sections from the first lookup).
-- **`lexicon` patterns** (merged ahead of the card's slop patterns for `polish`), **`snippets`**, **`format` keys**, and **`names`** defaults.
-
-## 4. Hats (`/hats`), Connections & Decision Pre-Check
+## Hats (`/hats`), Connections & Decision Pre-Check
 
 Different model families respond best to different continuation framing—without that framing belonging in a card or style pack. A **`Hat`** is a named protocol shell the stage routing wears, not a model entry: `Routing.hat` is the main hat for every hat stage, and `Routing.stageHats.<stage>` overrides it per stage (a hat id, or `null` for bare). Switching a stage's model keeps its hat. It has five slots:
 
 - **`narrate.lead`**: First in the `narrate` request, before harness stage framing and `<standing_context>`.
-- **`narrate.head`**: System messages after `<standing_context>`, `<writing_switches>`, and `<fiction>`, handshake messages after every head system message (right before the head cache breakpoint and `transcript`).
+- **`narrate.head`**: System messages after `<standing_context>` and `<fiction>`, handshake messages after every head system message (right before the head cache breakpoint and `transcript`).
 - **`narrate.turn`**: Just before this turn's player input, after the history.
 - **`narrate.tail`**: At the very end of the `narrate` request (rejected at the wire if it ends with an `assistant` prefill on a connection where `prefill: false`, such as current Claude models).
 - **`review.head`**: Worn by prose-reading stages (`check`, `polish`, `record`), after `<standing_context>`.
@@ -64,6 +46,6 @@ Each slot entry is either a role message (`system`, `user`, or `assistant`, an a
 
 Under tool delivery a hat may also name its delivery **`tool`**: `name` (default `narrative`; a letter or `_` first, at most 64 letters, digits, `_` and `-`, or the save is refused) is the hat's alone, while `description` and `param` override the delivery tool's default description and `text` parameter description. In all of these, and in the hat's own messages, `{{tool}}` is the tool's name. **`wrap: true`** (with either `toolChoice`) is tool wrap: `messages[]` keeps only the hat's `narrate.lead` and `narrate.tail`, and everything else the narrator reads, as it would have been sent, goes into the tool's description as role-marked sections (`<message role="system">` … `</message>`), at its `{{context}}` hole or after its wording. When the lead and tail hold no `user` message, a built-in closing `user` message is added automatically. No message carries a cache breakpoint under wrap, so the prefix cache is off; an on-demand block wraps the same way. Every other stage is untouched.
 
-Language-model **`Connection`** configurations (`/providers`) carry endpoint credentials, model IDs, `maxOutputTokens`, and optional reasoning effort, while the harness deliberately sends **zero hardcoded sampling parameters** (`temperature`, `topP`, etc.) so provider defaults govern decoding. Only `narrate` receives the full `frame`, `<writing_switches>`, `<fiction>`, and prose hats; the six off-stage passes share `<standing_context>` behind a read-only stage fence (`lookup`/`decide`/`direct` share the `frame` prefix; `check`/`polish`/`record` share `reviewed` including `review.head`, with `polish` appending `pov` after the breakpoint only when compiled switches hold that slot), while the independent `DecisionModel` checker receives a compact `<world>` projection (`checkBackground`).
+Language-model **`Connection`** configurations (`/providers`) carry endpoint credentials, model IDs, `maxOutputTokens`, and optional reasoning effort, while the harness deliberately sends **zero hardcoded sampling parameters** (`temperature`, `topP`, etc.) so provider defaults govern decoding. Only `narrate` receives the full `frame`, `<fiction>`, and prose hats; the six off-stage passes share `<standing_context>` behind a read-only stage fence (`lookup`/`decide`/`direct` share the `frame` prefix; `check`/`polish`/`record` share `reviewed` including `review.head`), while the independent `DecisionModel` checker receives a compact `<world>` projection (`checkBackground`).
 
 Alongside stage routing, an optional install-wide **`DecisionModel`** (`/decision`, toggled via the `pre-check` card on the default-model routing page; drivers: `google`, `openai`, `typesafe`) scores binary question batches in a single probability-only call—settling complete-catalog `lookup` passes (`≤ 256` units and `≤ 10,000` chars) and clear-cut `check` passes (`< 0.25` / `> 0.75`) with zero LLM round-trips while falling back seamlessly to the routed language model whenever ambiguous or incomplete.

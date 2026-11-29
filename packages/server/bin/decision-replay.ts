@@ -51,7 +51,7 @@ interface Node {
   brief?: { must?: string[] }
 }
 const nodes = all(
-  "select n.story, n.id, s.card, s.persona, s.yields, n.json from node n join story s on s.id = n.story order by 1, 2",
+  "select n.story, n.id, s.card, s.pack, s.persona, s.yields, n.json from node n join story s on s.id = n.story order by 1, 2",
 )
   .map((r) => {
     const n = json<Node>(r)!
@@ -59,6 +59,7 @@ const nodes = all(
     return {
       at: `${r["card"] as string} ${r["story"] as number}/${r["id"] as number}`,
       card: r["card"] as string,
+      pack: r["pack"] as string | null,
       persona: r["persona"] as string | null,
       yields: r["yields"] === 1, // worn by inheritance: under the card (layer.ts `yields`)
       prose,
@@ -71,18 +72,15 @@ const nodes = all(
 const packs = all("select id, name, json from pack").map(
   (r) => ({ ...json<object>(r), id: r["id"], name: r["name"] }) as Layer,
 )
-/** The pack the install stands on by default (server sqlite.ts `pack_default`). */
-const mark = db.query("select pack from pack_default where id = 1").get() as { pack: string } | null
 const personas = new Map(
   all("select id, name, json from persona").map((r) => [
     r["id"] as string,
     { id: r["id"] as string, name: r["name"] as string, text: json<string>(r)! },
   ]),
 )
-const layerOf = (card: Card, persona: string | null, yields: boolean): Resolved =>
+const layerOf = (card: Card, pack: string | null, persona: string | null, yields: boolean): Resolved =>
   resolve(card, {
-    defaultPack: packs.find((p) => p.id === mark?.pack),
-    packs,
+    pack: packs.find((p) => p.id === pack),
     local: json<Local>(db.query("select json from local where card = ?").get(card.id) as Row | null),
     persona: storyPersona(persona, yields, (id) => personas.get(id)),
   })
@@ -173,7 +171,7 @@ console.log(`${config.driver} ${config.model} · ${nodes.length} proses from ${d
 const controlled = new Set<string>()
 for (const x of nodes) {
   const card = cards.get(x.card)
-  const layer = card && layerOf(card, x.persona, x.yields)
+  const layer = card && layerOf(card, x.pack, x.persona, x.yields)
   const guard = card && layer ? lines(card.guard, layer.names) : []
   const world = card && layer ? worldText(layer) : ""
   // the label: a guard line the node recorded as broken; a generic question has none

@@ -52,6 +52,7 @@ const storyRow: StoryRow = {
   card: CARD,
   title: "第三夜",
   starred: false,
+  pack: null,
   persona: null,
   updated: Date.now(),
   turns: 2,
@@ -76,7 +77,7 @@ const viewOf = () => ({
   ...view,
   origin: { via: "file" },
   local: { id: "local", name: CARD, card: CARD },
-  mounts: [],
+  pack: null,
   persona: null,
   follows: null,
 })

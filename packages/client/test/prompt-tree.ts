@@ -86,11 +86,10 @@ assert.deepEqual(sourceDestination({ kind: "card", cardId: FREE_CHAT_ID }, { isF
 for (const [path, tab, itemId] of [
   ["entries.intro", "prompts", "intro"],
   ["entries.my.intro.sections.dawn", "prompts", "my.intro"],
-  ["switchSentences.echo.false", "switches", "echo.false"],
   ["products.inner", "products", "inner"],
   ["products.inner.alt", "products", "inner.alt"],
   ["entries", "prompts", undefined],
-  ["lexicon.grin", "lexicon", undefined],
+  ["lexicon.grin", "lexicon", "grin"],
 ] as const) {
   assert.deepEqual(sourceDestination({ kind: "pack", packId: "style", path, sectionId: "dawn" }), {
     ok: true,
@@ -103,7 +102,6 @@ assert.deepEqual(sourceDestination({ kind: "card", path: "products.inner", cardI
   reason: "cardProductReadonly",
 })
 for (const [path, tab] of [
-  ["povText", "card"],
   ["persona.text", "card"],
   ["lore.city", "prompts"],
   ["fiction.world", "prompts"],
@@ -113,7 +111,7 @@ for (const [path, tab] of [
     target: { kind: "workshop", cardId: "island", tab },
   })
 }
-assert.equal(sourceDestination({ kind: "local", path: "switches.pov" }).ok, false)
+assert.equal(sourceDestination({ kind: "local", path: "names.place" }).ok, false)
 assert.deepEqual(sourceDestination({ kind: "hat", hatId: "hat-1" }), {
   ok: true,
   target: { kind: "hat", hatId: "hat-1" },
@@ -358,6 +356,7 @@ const structuredPreview = previewNarrate({
     guard: [],
     lore: [],
   },
+  input: { text: "Open the book." },
   hat: structuredHat,
   connection: { prefill: true, reasoningBack: true, tools: false },
   rows: {},

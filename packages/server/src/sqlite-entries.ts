@@ -48,7 +48,7 @@ function transformLayer(row: { fragments?: LegacyFragment[]; entries?: PackEntry
   return entries.length ? { ...rest, entries } : rest
 }
 
-type LegacyCard = Omit<Card, "persona"> & { persona?: string; input?: string; frame?: LegacyFragment[] }
+type LegacyCard = Omit<Card, "persona"> & { persona?: string; pov?: string; input?: string; frame?: LegacyFragment[] }
 
 function transformCard(row: LegacyCard) {
   const { input, frame = [], ...card } = row

@@ -355,7 +355,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           </button>
         }
       >
-        <Show when={enabled()} fallback={<div class="empty">{t("switches.povNone")}</div>}>
+        <Show when={enabled()} fallback={<div class="empty">{t("card.modeAuthor")}</div>}>
           <div class="picker">
             <div class="input-box sm">
               <Clue aria-hidden="true" />

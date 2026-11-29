@@ -82,7 +82,10 @@ const model = fake((o) => {
 })
 let saved: Log.Snapshot<Turn> | undefined
 const S = makeSession({
-  card: { ...chat, products: [scene, people, { id: "notes", on: true }] },
+  card: {
+    ...chat,
+    products: [scene, people, { ...productsOff.pack!.products!.find((p) => p.id === "notes")!, on: true }],
+  },
   rows: () => productsOff,
   model: () => model,
   store: {

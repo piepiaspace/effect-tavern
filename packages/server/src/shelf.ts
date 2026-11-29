@@ -142,7 +142,7 @@ export const shelf = (
      *  elsewhere keeps where it came from and is marked `edited`; one that began here is the workshop's. A save that
      *  changes nothing writes nothing: the origin stands and no open session is moved. With `was`, the revision the
      *  caller read, a card that has changed since is `card-changed` and stands. */
-    save: (id: string, value: unknown, was?: string): CardRow => {
+    save: (id: string, value: unknown, was?: string, edited = false): CardRow => {
       const had = row(id)
       if (!had) throw noCard(id)
       if (had.origin.via === "builtin") throw new Refused("card-invalid", `error schema id: ${id} is reserved`)
@@ -151,7 +151,7 @@ export const shelf = (
       const card = checkedCard(value)
       if (card.id !== id) throw new Refused("card-invalid", `error schema id: the card is ${card.id}, not ${id}`)
       if (JSON.stringify(card) === JSON.stringify(get(id))) return had
-      return put(card, had.origin.via === "workshop" ? had.origin : { ...had.origin, edited: true }, false)
+      return put(card, had.origin.via === "workshop" && !edited ? had.origin : { ...had.origin, edited: true }, false)
     },
   }
 }

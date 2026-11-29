@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import type { Card } from "../src/card.ts"
 import { fieldLexicon } from "../src/lint.ts"
-import { Entry, FLOOR, marked, scan, sentences, splice } from "../src/polish.ts"
+import { Entry, type Rule, FLOOR, marked, scan, sentences, splice } from "../src/polish.ts"
 import { readCard } from "../support/author.ts"
 import { cardNames, loadCard } from "./cards/index.ts"
 
@@ -58,17 +58,23 @@ assert.equal(splice(text, [t], { "hit-1": "  \n" }), text)
 
 // Entry schema: max (non-negative finite number) and enabled (boolean) are optional; negative/non-finite max fails.
 const decodeEntry = Schema.decodeUnknownSync(Entry)
-assert.deepEqual(decodeEntry({ pattern: "生理性" }), { pattern: "生理性" })
-assert.deepEqual(decodeEntry({ pattern: "像", hint: "比喻过多", max: 3, enabled: true }), {
+assert.deepEqual(decodeEntry({ id: "rule", pattern: "生理性" }), { id: "rule", pattern: "生理性" })
+assert.deepEqual(decodeEntry({ id: "rule", pattern: "像", hint: "比喻过多", max: 3, enabled: true }), {
+  id: "rule",
   pattern: "像",
   hint: "比喻过多",
   max: 3,
   enabled: true,
 })
-assert.deepEqual(decodeEntry({ pattern: "微微", max: 0, enabled: false }), { pattern: "微微", max: 0, enabled: false })
-assert.deepEqual(decodeEntry({ pattern: "缓缓", max: 2.5 }), { pattern: "缓缓", max: 2.5 })
+assert.deepEqual(decodeEntry({ id: "rule", pattern: "微微", max: 0, enabled: false }), {
+  id: "rule",
+  pattern: "微微",
+  max: 0,
+  enabled: false,
+})
+assert.deepEqual(decodeEntry({ id: "rule", pattern: "缓缓", max: 2.5 }), { id: "rule", pattern: "缓缓", max: 2.5 })
 for (const bad of [-1, -0.1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])
-  assert.throws(() => decodeEntry({ pattern: "像", max: bad }))
+  assert.throws(() => decodeEntry({ id: "rule", pattern: "像", max: bad }))
 
 // enabled: false disables an entry directly in scan; enabled: true or absent still scans.
 assert.deepEqual(scan(text, [{ pattern: "指节*白", hint: "stock image", enabled: false }]), [])
@@ -77,7 +83,7 @@ assert.equal(scan(text, [{ pattern: "指节*白", hint: "stock image", enabled: 
 // max: hits allowed per 1000 characters of scanned prose; only strictly above max marks all hit sentences.
 const padTo = (s: string, len: number) => `${"雨".repeat(len - s.length - 1)}。${s}`
 {
-  const simile: Entry = { pattern: "像", hint: "too many similes", max: 3 }
+  const simile: Rule = { pattern: "像", hint: "too many similes", max: 3 }
   // 1000 chars: 3 hits -> 3 / 1.0 = 3 (at ceiling, not over); 4 hits -> 4 / 1.0 = 4 > 3 (marks every hit sentence).
   const three = padTo("风像刀。雨像针。雪像盐。", 1000)
   assert.equal(three.length, 1000)
@@ -141,7 +147,7 @@ const padTo = (s: string, len: number) => `${"雨".repeat(len - s.length - 1)}�
   const fieldsOf = (card: Card) => fieldLexicon(card.rules.fields) // the very lexicon `field-in-prose` scans with
   const 他 = { path: "他", type: "int", initial: 0 } as const // a field named so that prose is full of it
   const 你 = { path: "你", type: "int", initial: 0 } as const
-  const slop: Entry[] = [
+  const slop: Rule[] = [
     { pattern: "指节*白", hint: "套路微表情" },
     { pattern: "喉结*滚动", hint: "套路微表情" },
     { pattern: "嘴角*勾起", hint: "套路微表情" },
@@ -203,8 +209,8 @@ const padTo = (s: string, len: number) => `${"雨".repeat(len - s.length - 1)}�
       ]),
     )),
   ]
-  const cases: [string, string[], Entry[], number][] = [
-    ...cards.flatMap(([n, card]): [string, string[], Entry[], number][] => [
+  const cases: [string, string[], Rule[], number][] = [
+    ...cards.flatMap(([n, card]): [string, string[], Rule[], number][] => [
       [`${n} slop`, prose(card), slop, 0],
       [`${n} slop floor`, prose(card), slop, FLOOR], // as the polish stage scans a turn
       [`${n} fields`, prose(card), fieldsOf(card), 0],

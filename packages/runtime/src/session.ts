@@ -10,7 +10,7 @@ import { activeLore, loreLayers } from "./card.ts"
 // checked again (#63): a deliberate saving of one call, taken because the rewrite is confined to the hit sentences
 // outside dialogue, the question asks for the same sentence said plainly, and a blank answer keeps the sentence
 // (polish.ts `splice`). The verdict on the node is check's, on the prose before polish; a rewrite that drops a clue's
-// wording or brushes a guard rule is the price, and `switches.polish: false` turns the stage off.
+// wording or brushes a guard rule is the price.
 // record uses an attempt-local transaction; lookup uses native read-only tools and revisioned context snapshots.
 // Truncation: a narrate that finishes with "length" is re-asked once with the partial as a trailing assistant message
 // when the connection declares `prefill`; the turn records the concatenation once. Current Claude rejects the prefix
@@ -322,7 +322,7 @@ const emitting = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>): Even
  *  costs each turn, estimated (tokens.ts): the persona, fixed entries and fiction, as if all held. The keys are
  *  identifiers; a client draws them in its own words. Feeds both GET /cards rows and `cardView`. */
 export const facets = (card: Card, personaLines = [card.persona?.name, card.persona?.text].filter(Boolean)) => ({
-  ...(card.pov && { pov: card.pov }),
+  hasPlayerCharacter: card.hasPlayerCharacter !== false,
   fields: card.rules.fields.some((f) => !f.hidden),
   actions: card.rules.actions.length > 0,
   readouts: !!card.rules.readouts?.length,
@@ -331,7 +331,6 @@ export const facets = (card: Card, personaLines = [card.persona?.name, card.pers
   tokens: tokens(
     [
       ...personaLines,
-      card.povText ?? "",
       ...card.fiction.map((f) => f.text ?? ""),
       ...activeLore(card)
         .filter((e) => e.position)
@@ -343,7 +342,7 @@ export type Facets = ReturnType<typeof facets>
 
 /** What a client draws a card by (server GET /card, GET /cards/<id>): read off the Card and the player's rows alone, so
  *  the card page opens before any story of the card exists. Not the card: fragment bodies, guard lines and lore stay on
- *  the server (a ban is a prompt, to a player too). `layer` is the one merge (layer.ts), including visible product and switch wording:
+ *  the server (a ban is a prompt, to a player too). `layer` is the one merge (layer.ts), including visible product wording:
  *  a client merges nothing. */
 export const cardView = (card: Card, rows: Rows = {}) => {
   const resolved = resolve(card, rows)
@@ -358,7 +357,7 @@ export const cardView = (card: Card, rows: Rows = {}) => {
       version: card.version,
       source: card.source,
       heading: card.heading,
-      ...(f.pov && { pov: f.pov }),
+      hasPlayerCharacter: f.hasPlayerCharacter,
       director: !!card.director,
       guard: card.guard.length,
       lore: { entries: card.lore.length, layers: card.lore.reduce((n, e) => n + loreLayers(e).length, 0) }, // the card's size; what is readable now is on the node
@@ -372,7 +371,6 @@ export const cardView = (card: Card, rows: Rows = {}) => {
     catalogs: catalogs.length ? catalogs : card.catalogs, // attachments by id as declared: a gallery draws them, a reader resolves a node's id
     ...(card.views?.length && { views: compileCardViews(card.views) }),
     ...(card.media !== undefined && { media: card.media }),
-    ...(resolved.cardProducts.length && { cardProducts: resolved.cardProducts }),
     layer: shown(resolved),
   }
 }
@@ -422,9 +420,7 @@ export const makeSession = ({
     const RT = resolveWithTrace(card, rawRows, { cardId: card.id })
     const R = RT.resolved
     const I = makeLore<Paths, readonly string[]>(namedLore(cardLore, R.names))
-    const packNames = Object.fromEntries(
-      [...(rawRows.packs ?? []), ...(rawRows.defaultPack ? [rawRows.defaultPack] : [])].map((p) => [p.id, p.name]),
-    )
+    const packNames = rawRows.pack ? { [rawRows.pack.id]: rawRows.pack.name } : {}
     const catalogs = catalogsOf(card, rawRows)
     return (now = { RT, R, I, packNames, catalogs })
   }
@@ -473,14 +469,13 @@ export const makeSession = ({
   /** A stage's document: the frame at this state, the input, then the stage's own ask. */
   const ask = (state: Paths, input: Input, a: Ask) => {
     const M = modelFor(a.stage)
-    const { frame, tail, standing, switches, names: N } = layer()
+    const { frame, tail, standing, names: N } = layer()
     const worn = M.hat === undefined ? undefined : hat?.(M.hat)
     const prepHat = worn ? prepareHat(worn, N) : undefined
     return request(
       {
-        pov: switches.value.pov,
+        hasPlayerCharacter: card.hasPlayerCharacter,
         frame: [...headOf(frame, { state }), ...standing],
-        effectivePovLine: switches.effectivePovLine && expandState(switches.effectivePovLine, state),
         tail: headOf(tail, { state }),
         input,
       },
@@ -786,7 +781,7 @@ export const makeSession = ({
       const input = base ? submitted : expandInput(submitted, layer().names)
       // no line and no note: nothing to run the narrator from (an act of nothing, or a sibling of an opening; an edit
       // of the prose alone starts at check and needs none)
-      if (from !== "check" && !input.text && !input.note && !input.invoke?.length)
+      if (from !== "check" && !input.text.trim() && !input.note?.trim())
         return yield* new Rejected({ message: base ? `node ${base.id}: nothing to rerun` : "empty input" })
       const path = chain(parent)
       if (parent !== null && turnOf(parent).end === "over")
@@ -1160,12 +1155,11 @@ export const makeSession = ({
       if (!cut && from !== "check" && !proseOf(reply).trim()) {
         return yield* Effect.fail(emptyReplyError({ finishReason: "stop", parts: reply }, nameOf(M.model)))
       }
-      // polish: code scans the final prose for the lexicon (layer.ts: the highest rank's first); hit sentences go to one call
+      // polish: code scans the final prose for enabled lexicon entries; hit sentences go to one call
       // keyed by target id, and only the answers that differ from their sentence are spliced into the prose. Never on a
       // cut draft or the player's own prose (an edit), same as the correction. The other parts (reasoning) stand.
       const text = proseOf(reply)
-      const targets =
-        cut || from === "check" || layer().switches.value.polish === false ? [] : scan(text, layer().lexicon)
+      const targets = cut || from === "check" ? [] : scan(text, layer().lexicon)
       if (targets.length) {
         const out = yield* obj(
           emit,

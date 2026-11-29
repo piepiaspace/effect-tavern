@@ -446,11 +446,11 @@ const fixtures: FixtureEntry[] = [
   ["test/turn-status.tsx", () => "turn status renders every stage orb and label with zero diagnostics"],
   [
     "test/writing-page.tsx",
-    () => "writing assembly preserves source navigation, product references and shelf metadata",
+    () => "writing stand toggles a shelf product, forks the selected pack and switches to bare play",
   ],
   [
     "test/writing-page.tsx",
-    () => "mobile writing assembly opens the source editor and returns to the same card",
+    () => "mobile writing stand reads and toggles the shelf product, forks and switches packs",
     ["--window-size=390,844", COARSE],
   ],
   [

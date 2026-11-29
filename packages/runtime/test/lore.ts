@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { hook, makeLore, type Entry } from "../src/lore.ts"
+import { makeLore, type Entry } from "../src/lore.ts"
 
 interface State {
   chapter: number
@@ -37,17 +37,6 @@ assert.deepEqual(L.read(ch2, [], [], "heir"), [{ id: "heir", layer: 1 }])
 assert.deepEqual(L.offers(ch2, [], "throne"), [{ id: "heir", layer: 2, text: "The heir was hidden in the north." }])
 assert.equal(L.current(heir, ch1, [{ id: "heir", layer: 2 }]), 2)
 assert.equal(L.current(heir, ch1, revealed), 0)
-
-// an ASCII period ends one only before whitespace or the end, never inside an abbreviation (#168: nikke's titles)
-for (const [layer, first] of [
-  ["甲在竹林。乙在镇上。", "甲在竹林。"],
-  ["DEEP (D.E.E.P)的档案与设定。\n\n正文。", "DEEP (D.E.E.P)的档案与设定。"],
-  ["E.H.的档案与设定。正文。", "E.H.的档案与设定。"],
-  ["Version 3.5 is out. Next.", "Version 3.5 is out."],
-  ["Ends here.", "Ends here."],
-  ["Wait!他走了。", "Wait!"],
-] as const)
-  assert.equal(hook(layer), first)
 
 // Derived counters for `offer`: turns since last shown (this turn = 0, never = Infinity) and how many turns shown.
 assert.deepEqual(

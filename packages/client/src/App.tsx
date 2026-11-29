@@ -545,7 +545,7 @@ export const Said = (props: {
     <div class={{ said: true, note: p.field === "note", revising: props.revising === p.field }} data-selectable>
       <Show when={p.field === field()}>
         <For each={props.node?.invocations ?? props.invocations ?? []}>
-          {(item) => <span class="chip invocation">{item.title}</span>}
+          {(item) => <span class="chip invocation">{item.title || t("prompts.untitled")}</span>}
         </For>
       </Show>
       {p.text}

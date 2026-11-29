@@ -2,7 +2,7 @@
 // the thumb. Its head names the card and story in full. The upper block is the install's routing as the settings
 // page's 默认模型 words it (connections.ts): by stage off, the main model and the default template; by stage on, the
 // narrate stage's model and template, each able to follow the main one, which the row then names. The lower block is
-// this story's persona and this card's writing (the drawer's workspace rows, stories.ts `personaLine` and switches.ts
+// this story's persona and writing pack (the drawer's workspace rows, stories.ts `personaLine` and pack.ts
 // `writingLine`), and a light foot leads to the prompt tree, the Inspector on the line's last node and the settings.
 // A pick on a menu is written at once and the sheet stays; the persona picker rises over it and returns to it; a row
 // that opens a page closes it. While a turn runs the menus and the persona are held (the server reads the routing at
@@ -48,7 +48,7 @@ import {
   focus,
   hats,
   isFreeChat,
-  locals,
+  packs,
   path,
   personas,
   providers,
@@ -56,7 +56,7 @@ import {
   stories,
   working,
 } from "./store.ts"
-import { writingLine } from "./switches.ts"
+import { writingLine } from "./pack.ts"
 import { putRouting } from "./wire.ts"
 import { t } from "./i18n.ts"
 
@@ -82,7 +82,8 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
   const at = read(focus)
   const view = read(cardAtom)
   const people = read(personas)
-  const allLocals = read(locals)
+  const allPacks = read(packs)
+
   const shelf = read(cards)
   const portraits = activePortraits
   const pairs = createMemo(() => modelOptions(list()))
@@ -255,7 +256,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
               <Write aria-hidden="true" />
               <span>{freeChat() ? t("side.freeChatWriting") : t("side.writing")}</span>
             </span>
-            <span class="val">{writingLine(view(), allLocals(), at())}</span>
+            <span class="val">{writingLine(view()?.pack, allPacks())}</span>
           </button>
         </div>
       </div>

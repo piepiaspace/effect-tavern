@@ -49,7 +49,6 @@ export interface SourceRef {
 export type SpanKind =
   | "lead"
   | "persona"
-  | "switch"
   | "fragment"
   | "fiction"
   | "hat"
@@ -77,7 +76,6 @@ export type MessageSubzone =
   | "frame" // a raw card role message in the narrator head
   | "standing_context" // `<standing_context>`: resolved head fragments and standing pack entries
   | "fiction"
-  | "writing_switches" // `<writing_switches>`: narrator-only compiled writing switches
   | "hat-head"
   | "summary"
   | "history"
@@ -121,17 +119,7 @@ export type OmittedReason =
   | "invalid"
   | "not_wrapped" // under a hat's wrap: part of a message the text form cannot carry (hand-written hat reasoning)
 
-export type OmittedCategory =
-  | "frame"
-  | "tail"
-  | "fiction"
-  | "hat"
-  | "persona"
-  | "switch"
-  | "turn"
-  | "name"
-  | "product"
-  | "entry"
+export type OmittedCategory = "frame" | "tail" | "fiction" | "hat" | "persona" | "turn" | "name" | "product" | "entry"
 
 export interface OmittedItem {
   category: OmittedCategory
@@ -184,10 +172,4 @@ export interface WireErrorInfo {
   messageIndex: number
   format: Format
   source?: SourceRef
-}
-
-export const sourceKindFrom = (from: string, opts?: { persona?: boolean }): SourceKind => {
-  if (opts?.persona) return "persona"
-  if (from === "card" || from === "local" || from === "harness") return from
-  return "pack"
 }

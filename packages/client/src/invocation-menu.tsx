@@ -17,23 +17,17 @@ import {
   createCommandController,
 } from "@ui-sdk/solid/command"
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
-import { card, composition, path, registry } from "./store.ts"
+import { composition, path, registry } from "./store.ts"
 import { fetchContext } from "./wire.ts"
 import { t } from "./i18n.ts"
 
 const keep = (e: Event) => e.preventDefault() // a press on a row must not take the focus from the box
 
-const entrySlug = (resourceId: string): string => {
-  const raw = resourceId.replace(/^(?:pack|card):/, "")
-  const slash = raw.indexOf("/")
-  return slash >= 0 ? raw.slice(slash + 1) : raw
-}
-
 /** The only source is the authorized player catalog. Model lore and memory indexes never reach this menu. */
 export const InvocationMenu = (props: {
-  /** The card's snippets as rows, each valued `snippet/<name>`; `insert` gets the name of the one that ran. */
+  /** The card's snippets as rows, each valued `snippet/<id>`; `insert` gets the ID of the one that ran. */
   quick: JSX.Element
-  insert: (name: string) => void
+  insert: (id: string) => void
   /** Opened from the keyboard: the field takes the focus, so the arrows and typing work at once. */
   keyboard?: boolean
   choose: (item: InvocationToken) => void
@@ -53,30 +47,23 @@ export const InvocationMenu = (props: {
   const [query, setQuery] = createSignal("")
   const available = createMemo(() => availableInvocations(catalog(), composition().invocations))
   const from = (source: "pack" | "card") => available().filter((i) => i.source === source)
-  const groups = () => [...new Set(from("pack").map((i) => i.category))]
-  const label = (name: string) =>
-    card()?.mounts.find((m) => m.id === name)?.name ?? (name === "local" ? t("packs.local") : t("settings.packs"))
   const page = () => pages().at(-1)
   let field: HTMLInputElement | undefined
   onSettled(() => {
     load()
     if (props.keyboard) field?.focus()
   })
-  const title = () => {
-    const p = page()
-    return p === "pack" ? t("settings.packs") : p === "card" ? t("card.card") : p ? label(p.slice(5)) : ""
-  }
+  const title = () => (page() === "pack" ? t("settings.packs") : t("card.card"))
   const Entry = (p: { item: PlayerCatalogItem }) => {
-    const slug = () => entrySlug(p.item.resourceId)
     return (
       <CommandItem
         class="item asset"
         value={p.item.resourceId}
-        label={p.item.title}
-        keywords={[p.item.summary, slug()]}
+        label={p.item.title || t("prompts.untitled")}
+        keywords={p.item.summary ? [p.item.summary] : []}
         onPointerDown={keep}
       >
-        <span class="name">{p.item.title}</span>
+        <span class="name">{p.item.title || t("prompts.untitled")}</span>
         <Show when={p.item.summary && p.item.summary !== p.item.title}>
           <span class="hint">{p.item.summary}</span>
         </Show>
@@ -151,34 +138,10 @@ export const InvocationMenu = (props: {
           </Show>
         </CommandPage>
         <CommandPage value="pack">
-          <Show
-            when={!query()}
-            fallback={
-              <For each={from("pack")} keyed={(i) => i.resourceId}>
-                {(item) => <Entry item={item()} />}
-              </For>
-            }
-          >
-            <For each={groups()}>
-              {(g) => (
-                <CommandItem class="item" value={`pack/${g}`} page={`pack/${g}`} onPointerDown={keep}>
-                  <span class="name">{label(g)}</span>
-                  <span class="hint mono">{from("pack").filter((i) => i.category === g).length}</span>
-                  <span aria-hidden="true">›</span>
-                </CommandItem>
-              )}
-            </For>
-          </Show>
+          <For each={from("pack")} keyed={(i) => i.resourceId}>
+            {(item) => <Entry item={item()} />}
+          </For>
         </CommandPage>
-        <For each={groups()}>
-          {(g) => (
-            <CommandPage value={`pack/${g}`}>
-              <For each={from("pack").filter((i) => i.category === g)} keyed={(i) => i.resourceId}>
-                {(item) => <Entry item={item()} />}
-              </For>
-            </CommandPage>
-          )}
-        </For>
         <CommandPage value="card">
           <For each={from("card")} keyed={(i) => i.resourceId}>
             {(item) => <Entry item={item()} />}

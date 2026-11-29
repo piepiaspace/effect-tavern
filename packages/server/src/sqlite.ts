@@ -40,7 +40,8 @@ export { STORY_ROW } from "./sqlite-queries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { migrateStructuredPersona, migrateUnifiedEntries, type LegacyFragment } from "./sqlite-entries.ts"
-import { migrateLocalAssembly } from "./sqlite-writing.ts"
+import { migratePackSelection } from "./sqlite-pack-selection.ts"
+import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite-writing.ts"
 import {
   checkpointStore,
   migrateCheckpoints,
@@ -48,13 +49,13 @@ import {
   anchorSteps,
   initialPackAnchor,
 } from "./sqlite-checkpoints.ts"
-import { editLocal, prunePack, removeEmptyLocals, type LocalEdit } from "./sqlite-assembly.ts"
+
 import { storyCalls } from "./sqlite-calls.ts"
 export { traced } from "./sqlite-calls.ts"
 import { batch, run, type Step } from "./sqlite-batch.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import { locked, standaloneProducts, type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
-import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
+import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
+
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import type { Change, Id, Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
 import type { Facets } from "@effect-tavern/runtime/src/session.ts"
@@ -133,7 +134,10 @@ interface OldPlayer {
   format?: unknown[]
 }
 /** A row as stored before #239: its questions to the model (`asks`) beside it. */
-type Asked = Partial<Layer> & { fragments?: readonly LegacyFragment[]; asks?: readonly { id: string; text?: string }[] }
+type Asked = Partial<OldPack> & {
+  fragments?: readonly LegacyFragment[]
+  asks?: readonly { id: string; text?: string }[]
+}
 /** The old row as the new rows. Global → the harness overlay (`defaultPack` folds it into the default pack), per-card
  *  maps → a local row per card. What a default mode said is written on the fragment. The product toggles go on the
  *  overlay and on each local row: a toggle was the last word over a pack's 小剧场, and only a rank above the packs still is. */
@@ -142,7 +146,7 @@ const fromPlayer = (p: OldPlayer): { overlay: Asked; locals: Local[] } => {
   const toggles = Object.entries(p.products ?? {}).map(([id, on]) => ({ id, on }))
   const moded = (fs: readonly { mode?: string }[] | undefined, mode: string | undefined) =>
     fs?.map((f) => ({ ...f, ...((f.mode ?? mode) && { mode: f.mode ?? mode }) }))
-  const overlay = locked({
+  const overlay = {
     id: "harness",
     name: "内置",
     ...set("fragments", moded(p.global, p.defaults?.global ?? "yield")),
@@ -155,7 +159,7 @@ const fromPlayer = (p: OldPlayer): { overlay: Asked; locals: Local[] } => {
     ...set("lexicon", lexicon),
     ...set("snippets", p.snippets),
     ...set("format", p.format),
-  })
+  }
   const cards = new Set([p.forCard, p.persona, p.packs, p.names, p.tags].flatMap((m) => Object.keys(m ?? {})))
   const locals = [...cards].map((card) => ({
     id: "local",
@@ -176,7 +180,7 @@ const foldIn = (o: Asked, r: Asked): Asked => {
   const list = <T>(a: readonly T[] = [], b: readonly T[] = [], key: (x: T) => unknown) => [
     ...new Map([...a, ...b].map((x) => [key(x), x])).values(),
   ]
-  const products = new Map<string, ProductPatch>()
+  const products = new Map<string, LegacyProduct>()
   for (const p of [...(o.products ?? []), ...(r.products ?? [])]) products.set(p.id, { ...products.get(p.id), ...p })
   const switches = { ...o.switches, ...r.switches }
   const switchSentences = { ...o.switchSentences, ...r.switchSentences }
@@ -251,7 +255,7 @@ export class LibraryNewer extends Error {
 const baseline = 1
 /** A row's `product.<id>` asks as product patches (a text the row's own patch writes stands), its other asks gone: the
  *  harness's wording is code now (#239). */
-const unasked = ({ asks, ...r }: Asked): Partial<Layer> => {
+const unasked = ({ asks, ...r }: Asked): Asked => {
   const products = new Map((r.products ?? []).map((p) => [p.id, p]))
   for (const a of asks ?? []) {
     const id = a.id.startsWith("product.") ? a.id.slice("product.".length) : undefined
@@ -315,6 +319,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migrateUnifiedEntries,
   migrateStructuredPersona,
   migrateLocalAssembly,
+  migratePackSelection,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
@@ -465,8 +470,11 @@ export const openSqlite = (file: string, onClose?: () => void) => {
   }
   let closed = false
   const q = (sql: string) => db.query(sql)
+  let inTransaction = false
   const tx = <A>(f: () => A): A => {
+    if (inTransaction) return f()
     db.exec("begin immediate")
+    inTransaction = true
     try {
       const a = f()
       db.exec("commit")
@@ -474,6 +482,8 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     } catch (e) {
       db.exec("rollback")
       throw e
+    } finally {
+      inTransaction = false
     }
   }
   /** A table of named records: the json column holds the record without its id and name, the row's own columns. Listed
@@ -487,6 +497,10 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       void q(`insert or replace into ${table} (id, name, json) values (?, ?, ?)`).run(id, name, JSON.stringify(rest)),
     del: (id: string) => void q(`delete from ${table} where id = ?`).run(id),
   })
+  const removeEmptyLocals = () =>
+    run(
+      "delete from local where not exists (select 1 from json_each(local.json) where key not in ('id','name','card'))",
+    )
   const checkpoints = checkpointStore(db)
   const gc = (pages?: number) => void batch(db, gcSteps(pages))
   const removeAsset = (kind: "card" | "hat" | "pack" | "persona", id: string, related: Step[] = []) => {
@@ -506,12 +520,12 @@ export const openSqlite = (file: string, onClose?: () => void) => {
   }
   return {
     checkpoints,
+    transaction: tx,
     gc,
     /** The file open: the one asked for, or this process's own when another process holds that one. */
     file,
     /** The player on each card, a row a card, decoded at the wire (serve.ts). */
     locals: {
-      edit: (card: string, edit: LocalEdit) => editLocal(db, card, edit),
       del: (card: string) => void q("delete from local where card=?").run(card),
       get: (card: string): Local | undefined =>
         parse<Local>(q("select json from local where card = ?").get(card) as Row | null),
@@ -555,19 +569,28 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     },
     packs: {
       list: named<Layer>("pack").list,
+      get: (id: string): Layer | undefined => {
+        const r = q("select name,json from pack where id=?").get(id) as Row | null
+        return r ? { ...parse<Layer>(r)!, id, name: r["name"] as string } : undefined
+      },
       put: (pack: Layer, mark?: unknown) => {
         const { id, name, ...body } = pack
         const steps = [
           run("insert or replace into pack(id,name,json) values(?,?,?)", id, name, JSON.stringify(body)),
           ...initialPackAnchor(id, checkpointObject(checkpointValue("pack", pack))),
-          ...prunePack(id, standaloneProducts(pack).keys()),
         ]
         if (mark === true) steps.push(run("insert or replace into pack_default(id,pack) values(1,?)", id))
         if (mark === false) steps.push(run("delete from pack_default where pack=?", id))
-        batch(db, steps)
+        if (inTransaction) for (const step of steps) q(step.sql).run(...(step.params ?? []))
+        else batch(db, steps)
       },
       del: (id: string) =>
-        removeAsset("pack", id, [run("delete from pack_default where pack=?", id), ...prunePack(id)]),
+        removeAsset("pack", id, [
+          run("delete from pack_default where pack=?", id),
+          run("update story set pack=null where pack=?", id),
+          run("update local set json=json_remove(json,'$.pack') where json_extract(json,'$.pack')=?", id),
+          removeEmptyLocals(),
+        ]),
       /** The pack marked the install's default, or none. */
       default: (): string | null =>
         ((q("select pack from pack_default where id = 1").get() as Row | null)?.["pack"] as string | undefined) ?? null,
@@ -646,7 +669,15 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       get: (
         id: Id,
       ):
-        | { id: Id; card: string; persona: string | null; yields: boolean; title: string | null; cardTitle: string }
+        | {
+            id: Id
+            card: string
+            persona: string | null
+            pack: string | null
+            yields: boolean
+            title: string | null
+            cardTitle: string
+          }
         | undefined => {
         const r = q(STORY_ROW).get(id) as Row | null
         if (!r) return undefined
@@ -655,6 +686,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           card: r["card"] as string,
           persona: r["persona"] as string | null,
           yields: r["yields"] === 1,
+          pack: r["pack"] as string | null,
           title: (r["title"] as string | null) ?? null,
           cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
         }
@@ -674,7 +706,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
              turns as (
                select story, count(*) as turns, max(id) as last from line
                  where text != '' or note is not null or invocations > 0 group by story)
-             select s.id, s.card, s.title, s.starred, s.persona, s.updated, coalesce(t.turns, 0) as turns,
+             select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.updated, coalesce(t.turns, 0) as turns,
                (select json_extract(json, '$.input') from node where story = s.id and id = t.last) as last
              from story s left join turns t on t.story = s.id
              where (?1 is null or s.card = ?1) and (?2 is null or s.id = ?2) order by s.updated desc, s.id desc`,
@@ -685,6 +717,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           title: (r["title"] as string | null) ?? null,
           starred: r["starred"] === 1,
           persona: (r["persona"] as string | null) ?? null,
+          pack: r["pack"] as string | null,
           updated: r["updated"] as number,
           turns: r["turns"] as number,
           last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,
@@ -697,13 +730,15 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       persona: (id: Id, persona: string | null, yields = false) =>
         void q("update story set persona = ?, yields = ? where id = ?").run(persona, yields ? 1 : 0, id),
       /** A new story, on `persona` from its first request (the card's default pick, copied: after this it is the story's own). */
-      create: (card: string, persona: string | null = null, yields = false): Id =>
+      pack: (id: Id, pack: string | null) => void q("update story set pack=? where id=?").run(pack, id),
+      create: (card: string, persona: string | null = null, yields = false, pack: string | null = null): Id =>
         Number(
-          q("insert into story (card, updated, persona, yields) values (?, ?, ?, ?)").run(
+          q("insert into story (card, updated, persona, yields, pack) values (?, ?, ?, ?, ?)").run(
             card,
             Date.now(),
             persona,
             yields ? 1 : 0,
+            pack,
           ).lastInsertRowid,
         ),
       del: (id: Id) => {

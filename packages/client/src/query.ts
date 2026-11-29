@@ -37,7 +37,7 @@ const facetWords = (c: ShelfCard): string[] => {
   const f = c.facets
   if (!f) return []
   return [
-    t(f.pov === "none" ? "card.modeAuthor" : "card.modeParticipant"),
+    t(f.hasPlayerCharacter === false ? "card.modeAuthor" : "card.modeParticipant"),
     ...FLAGS.filter(([k]) => f[k]).map(([, key]) => t(key)),
   ]
 }

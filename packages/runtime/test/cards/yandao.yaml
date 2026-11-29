@@ -5,8 +5,7 @@ summary: |-
   大世界指导续写：川南盐运码头上，官府与盐帮在新立的查验卡前对峙；没有玩家角色，输入是给叙述者的指示。
 version: "1.0"
 source: hand
-pov: none
-povText: 全知第三人称叙述，镜头可以在任何人物之间切换。
+hasPlayerCharacter: false
 fiction:
   - id: style
     label: 冷峻白描
@@ -72,6 +71,10 @@ rules:
             - { path: 局势, add: 4 }
             - { event: 冲突:升级 }
 lore:
+  - id: perspective
+    title: 叙述视角
+    activation: always
+    text: 全知第三人称叙述，镜头可以在任何人物之间切换。
   - id: yandao
     layers:
       - 盐道之争已经半年，镇上人都说县令是外省人不懂盐。
@@ -81,8 +84,12 @@ lore:
 guard: []
 director: true
 # A world card's notes came back as scenery (docs/provider-reading.md §10). The fix is the question, not the mechanism:
-# the card patches the notes wording by id when the player's pack declares notes, and the shape (one text a turn) stays.
 products:
   - id: notes
+    role: chronicle
+    shape: { kind: text }
+    fold: append
+    feed: true
+    on: false
     text: |-
       记事只记事实：谁做了什么、谁说了什么要紧的话、什么变了、新出现的人名和地名。不写景物、天气和气氛，不评价文字。一两句话。

@@ -29,7 +29,7 @@ export default {
     // its pick):
     // used, though no call names them
     keysInUse: [
-      "switches.*",
+      "writing.kind*",
       "writing.tab*",
       "models.effort*",
       "settings.stage*",
@@ -58,7 +58,6 @@ export default {
       "app.waiting",
       "card.spec*",
       "card.facet*",
-      "writing.dropped*",
       "providers.url*",
       "fault.*",
       "side.theme*",

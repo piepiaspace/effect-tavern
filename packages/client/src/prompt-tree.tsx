@@ -774,7 +774,7 @@ export const PromptTreePage = () => {
                           {(res) => (
                             <div class="pt-res-card">
                               <div class="pt-res-head">
-                                <span class="pt-res-title">{res().title}</span>
+                                <span class="pt-res-title">{res().title || t("prompts.untitled")}</span>
                                 <span class="pill mono">{residencyLabel(res().residencyStatus)}</span>
                                 <Show when={res().access.model}>
                                   <span class="pill soft">{t("promptTree.accessModel")}</span>
@@ -821,7 +821,7 @@ export const PromptTreePage = () => {
                                           on={mem().assumedReads.includes(sec().resourceId)}
                                           onFlip={() => toggleAssumedRead(sec().resourceId)}
                                         >
-                                          <span>{sec().title}</span>
+                                          <span>{sec().title || t("prompts.untitled")}</span>
                                           <Show when={sec().resident}>
                                             <span class="pill mono">{t("promptTree.resWindow")}</span>
                                           </Show>

@@ -4,11 +4,6 @@
 import { render } from "@solidjs/web"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
-import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
-import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
-import { SwitchesTab } from "../src/packs.tsx"
-import { WritingPage } from "../src/writing.tsx"
-import { SWITCHES } from "../src/switches.ts"
 import { createSignal, flush } from "solid-js"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers.ts"
@@ -19,7 +14,7 @@ import { CheckpointControl } from "../src/checkpoint-control.tsx"
 import { ModelDialog } from "../src/models.tsx"
 import { DeliveryTool } from "../src/settings.tsx"
 import { InstallKeys, Sidebar } from "../src/side.tsx"
-import { cards, composition, locals, packs, personas, providers, stories, tabs } from "../src/store.ts"
+import { cards, composition, locals, personas, providers, stories, tabs } from "../src/store.ts"
 import {
   ask,
   Confirm,
@@ -46,7 +41,7 @@ import { ViewBlock } from "../src/view-shell.tsx"
 import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import type { CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
 import { card, page, registry, type CardView, type StoryRow } from "../src/store.ts"
-import { flip, locale, t } from "../src/i18n.ts"
+import { flip, locale } from "../src/i18n.ts"
 import { timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until, defects } from "./settle.ts"
 import "../src/app.css"
@@ -106,10 +101,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     savedModels = next.models
     return Response.json([next])
   }
-  if (
-    init?.method === "PUT" &&
-    (url.endsWith("/cards/fixture/local") || url.endsWith("/cards/fixture/local/assembly"))
-  ) {
+  if (init?.method === "PUT" && url.endsWith("/cards/fixture/local")) {
     return Response.json({
       ...registry.get(locals).fixture,
       ...JSON.parse(typeof init.body === "string" ? init.body : "{}"),
@@ -155,13 +147,12 @@ registry.set(card, {
   follows: null,
   personaChoice: "follow",
   greetings: [],
-  mounts: [{ id: "p", name: "叙事写作包" }],
+  pack: "p",
   layer: {
-    switches: { value: {} },
     products: [{ id: "diary", label: "日记", role: "theater", shape: { kind: "text" }, on: true }],
     snippets: [
-      { name: "继续", text: "继续" },
-      { name: "场外", text: "写细一点。", note: true },
+      { id: "continue", name: "继续", text: "继续" },
+      { id: "aside", name: "场外", text: "写细一点。", note: true },
     ],
     format: [],
     names: {},
@@ -402,55 +393,6 @@ render(
 const failures: string[] = []
 const check = (ok: unknown, what: string) => ok || failures.push(what)
 const run = async () => {
-  const switchHost = document.createElement("div")
-  document.body.append(switchHost)
-  let storedPack: Layer = createStarterPack("test")
-  const [pack, setPack] = createSignal(storedPack)
-  const savePack = (edit: (row: Layer) => Layer) => {
-    storedPack = edit(storedPack)
-    setPack(storedPack)
-    return Promise.resolve()
-  }
-  const disposeSwitches = render(() => <SwitchesTab pack={pack()} onSave={savePack} />, switchHost)
-  flush()
-  const switchControls = agent.snapshot()
-  for (const group of SWITCHES) {
-    const label = t("writing.packDefault", { group: t(group.label) })
-    check(
-      switchControls.filter((e) => e.label === label && e.actions.includes("setValue")).length === 1,
-      `unique pack level: ${label}`,
-    )
-    for (const [, option] of group.values) {
-      const label = t("packs.resetSentenceLabel", { group: t(group.label), option: t(option) })
-      check(
-        switchControls.filter((e) => e.label === label && e.actions.includes("press")).length === 1,
-        `unique template reset: ${label}`,
-      )
-    }
-  }
-  const resetOne = await agent.act({
-    steps: [
-      {
-        ref: t("writing.packDefault", { group: t("switches.echo") }),
-        action: "setValue",
-        args: [t("switches.echoOff")],
-      },
-      {
-        ref: t("packs.resetSentenceLabel", { group: t("switches.echo"), option: t("switches.echoOn") }),
-        action: "press",
-      },
-    ],
-  })
-  check(
-    resetOne.ok &&
-      storedPack.switches?.echo === false &&
-      !storedPack.switchSentences?.["echo.true"] &&
-      !!storedPack.switchSentences?.["echo.false"],
-    `agent selects a pack level and resets its chosen template: ${resetOne.error?.message}`,
-  )
-  disposeSwitches()
-  switchHost.remove()
-
   const entries = agent.snapshot().filter((e) => !e.offPage)
   for (const e of entries) check(e.label, `${e.component} ${e.ref} has no name`)
   const labels = entries.map((e) => e.label)
@@ -679,6 +621,7 @@ const run = async () => {
     registry.get(composition).invocations.some((i) => i.resourceId === "pack:p/guide"),
     "Enter attaches the entry to the turn",
   )
+  check(document.querySelector<HTMLButtonElement>(".composer .send")?.disabled, "a chip alone cannot send a turn")
   check(!document.querySelector("#snippets") && document.activeElement === line, "and the hand is back in the line")
   // into the card's page and back; a note snippet opens the note box and leaves the hand in it
   key(line, "/")
@@ -1192,74 +1135,12 @@ const run = async () => {
     ...projection,
     local: localRow,
     origin: { via: "file" },
-    mounts: [],
+    pack: null,
     persona: null,
     personaChoice: "follow" as const,
     follows: null,
   })
   flush()
-  // The writing pills select and clear local overrides. Only ambiguous pack/product names need an ID.
-  const pickerHost = document.body.appendChild(document.createElement("div"))
-  const savedPacks = registry.get(packs)
-  registry.set(packs, [
-    {
-      id: "A",
-      name: "心声",
-      products: [
-        { id: "inner", label: "旁白", text: "a" },
-        { id: "aside", label: "旁白", text: "b" },
-      ],
-    },
-    {
-      id: "B",
-      name: "心声",
-      products: [
-        { id: "inner", label: "旁白", text: "c" },
-        { id: "notes", label: "纪要", text: "d" },
-      ],
-    },
-  ])
-  const unmountPicker = render(() => <WritingPage />, pickerHost)
-  flush()
-  const writingPills = new Set(agent.snapshot().map((entry) => entry.label))
-  for (const group of SWITCHES)
-    for (const [, label] of group.values)
-      check(
-        writingPills.has([t(group.label), t(label)].join(" · ")),
-        "The agent can reach the writing pill " + t(label),
-      )
-  const chooseFirst = { steps: [{ ref: [t("switches.pov"), t("switches.povFirst")].join(" · "), action: "press" }] }
-  check(
-    (await agent.act(chooseFirst)).ok && registry.get(locals).fixture?.switches?.pov === "first",
-    "The agent selects a writing override",
-  )
-  check(
-    (await agent.act(chooseFirst)).ok && registry.get(locals).fixture?.switches?.pov === undefined,
-    "Pressing the same writing pill clears its local override",
-  )
-  const openPickerResult = await agent.act({ steps: [{ ref: t("packs.addTheater"), action: "press" }] })
-  check(openPickerResult.ok, "The agent can open the product picker")
-  await quiet()
-  const choices = new Set(agent.snapshot().map((entry) => entry.label))
-  check(choices.has("心声 · 纪要"), "Unambiguous choices keep their readable name")
-  for (const [packId, id] of [
-    ["A", "aside"],
-    ["B", "inner"],
-  ]) {
-    const ref = "心声 · 旁白 (" + packId + "/" + id + ")"
-    const pickProduct = await agent.act({ steps: [{ ref, action: "press" }] })
-    check(
-      choices.has(ref) &&
-        pickProduct.ok &&
-        registry.get(locals).fixture?.products?.some((p) => p.id === id && p.fromPack === packId),
-      "Agent can pick a specific product despite identical names: " + ref,
-    )
-  }
-  escape()
-  await quiet()
-  unmountPicker()
-  pickerHost.remove()
-  registry.set(packs, savedPacks)
   registry.set(locals, { fixture: localRow })
   registry.update(card, (v) => v && { ...v, local: localRow })
   const host = Object.assign(document.createElement("div"), {
