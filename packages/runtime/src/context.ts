@@ -161,16 +161,20 @@ export const catalogEntry = (r: Resource): PlayerCatalogItem => {
 export const latest = (snapshots: readonly DeliverySnapshot[]) => [
   ...new Map(snapshots.map((s) => [s.resourceId, s])).values(),
 ]
-/** Both narrator and lookup inject this same set. Permanent survives the window, turn never does. */
+/** Both narrator and lookup inject this same set. Permanent survives the window, turn never does.
+ *  Resolve the latest delivery per resource first so an expired revision never resurrects an older one. */
 export const residentOn = (
   path: readonly { deliveries: readonly DeliverySnapshot[] }[],
   start: number,
-): DeliverySnapshot[] =>
-  latest(
-    path.flatMap((t, i) =>
-      t.deliveries.filter((d) => d.residency === "permanent" || (d.residency === "window" && i >= start)),
-    ),
-  )
+): DeliverySnapshot[] => {
+  const last = new Map<string, { snap: DeliverySnapshot; at: number }>()
+  path.forEach((t, i) => {
+    for (const d of t.deliveries) last.set(d.resourceId, { snap: d, at: i })
+  })
+  return [...last.values()]
+    .filter(({ snap, at }) => snap.residency === "permanent" || (snap.residency === "window" && at >= start))
+    .map(({ snap }) => snap)
+}
 
 const Scope = Schema.Literals(["all", "card", "pack", "memory"])
 // Whole chunks between spaces and punctuation; a CJK chunk found nowhere (an unspaced phrase such as 拉毗的过去) falls

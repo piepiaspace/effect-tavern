@@ -303,6 +303,20 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
     ["P"],
   )
   assert.equal(contextLookup(snapshots, []).readable().length, 3)
+
+  // A newer delivery that later expires (window -> turn, or permanent -> window folded out) must not resurrect
+  // the older superseded snapshot from an earlier turn.
+  const w1 = freeze(r("pack:style/tone", "v1", { source: "pack", residency: "window" }))
+  const t2 = freeze(r("pack:style/tone", "v2", { source: "pack", residency: "turn" }), w1)
+  assert.deepEqual(residentOn([{ deliveries: [w1] }, { deliveries: [t2] }], 0), [])
+
+  const p1 = freeze(r("pack:style/rule", "v1", { source: "pack", residency: "permanent" }))
+  const w2 = freeze(r("pack:style/rule", "v2", { source: "pack", residency: "window" }), p1)
+  assert.deepEqual(
+    residentOn([{ deliveries: [p1] }, { deliveries: [w2] }], 1).map((s) => s.text),
+    ["v2"],
+  )
+  assert.deepEqual(residentOn([{ deliveries: [p1] }, { deliveries: [w2] }], 2), [])
 }
 // Ensemble ranking (#160): the named entry beats nine earlier entries that mention the name once in their body; the
 // segmenter splits 茉璃 into single characters, which other ids share.
