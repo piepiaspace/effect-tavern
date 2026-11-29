@@ -140,8 +140,10 @@ const makeMyGo = (
 const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${schemeOrigin}/`).origin) => {
   /** db.go over bun:sqlite: one JSON call per synchronous request, integers as integers. */
   const db = new Database(":memory:")
+  let bridgeRequests = 0
+  let afterRead: (() => void) | undefined
   const answer = (body: string): [number, string] => {
-    type Step = { sql: string; mode: string; params?: never[] }
+    type Step = { sql: string; mode: string; required?: string; params?: never[] }
     const c = JSON.parse(body) as Step & { steps: Step[] }
     const execute = (step: Step) => {
       if (step.mode === "exec") {
@@ -152,6 +154,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       const params = step.params ?? []
       if (step.mode === "rows") {
         const rows = q.values(...params)
+        if (step.required && !rows.length) throw new Error(step.required)
         return { columns: q.columnNames, rows }
       }
       const r = q.run(...params)
@@ -177,7 +180,11 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     setRequestHeader() {}
     send(body: string) {
       assert.equal(this.path, "/__db")
+      bridgeRequests++
       ;[this.status, this.responseText] = answer(body)
+      const interleave = afterRead
+      afterRead = undefined
+      interleave?.()
     }
   }
 
@@ -305,12 +312,39 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     return response.json()
   }
   await putLocal("", { persona: null, tags: ["收藏"] })
+  let before = bridgeRequests
   const chosen = await putLocal("/pack", { pack: "starter" })
+  assert.equal(bridgeRequests - before, 1)
   assert.deepEqual([chosen.persona, chosen.tags, chosen.pack], [null, ["收藏"], "starter"])
+  before = bridgeRequests
   const fork = await api("/packs/starter/fork", { method: "POST", body: JSON.stringify({ card: "wuxia" }) })
   assert.equal(fork.status, 200)
+  assert.equal(bridgeRequests - before, 2)
   const copy = await fork.json()
   assert.equal((await (await api(localPath)).json()).pack, copy.id)
+  // Another editor changes an unrelated field after the first read. Retry against the new body in two more crossings.
+  const toggle = (owner: string, kind: string, id: string, enabled: boolean) =>
+    api(owner + "/toggle", { method: "PUT", body: JSON.stringify({ kind, id, enabled }) })
+  before = bridgeRequests
+  afterRead = () => db.query("update pack set name='Other editor' where id=?").run(copy.id)
+  assert.equal((await toggle("/packs/" + copy.id, "entries", "language", false)).status, 200)
+  assert.equal(bridgeRequests - before, 4)
+  assert.deepEqual(
+    db.query("select name,json_extract(json,'$.entries[0].enabled') from pack where id=?").values(copy.id),
+    [["Other editor", 0]],
+  )
+  // A deleted source cannot be resurrected by a stale toggle.
+  const vanished = await (await api("/packs/starter/fork", { method: "POST", body: "{}" })).json()
+  afterRead = () => db.query("delete from pack where id=?").run(vanished.id)
+  assert.equal((await toggle("/packs/" + vanished.id, "entries", "language", false)).status, 400)
+  assert.equal(db.query("select 1 from pack where id=?").get(vanished.id), null)
+  // Names and tags already committed by a second editor survive scoped local writes.
+  db.query("update local set json=json_set(json,'$.tags',json(?)) where card='wuxia'").run(JSON.stringify(["并发"]))
+  await putLocal("/names", { names: { char: "并发" } })
+  assert.deepEqual((await (await api(localPath)).json()).tags, ["并发"])
+  await putLocal("/names", { names: {} })
+  await putLocal("", { persona: null, tags: ["收藏"] })
+
   assert.equal((await api(`/packs/${copy.id}`, { method: "DELETE" })).status, 200)
   const shelf = await (await api(localPath)).json()
   assert.deepEqual([shelf.persona, shelf.tags, shelf.pack], [null, ["收藏"], undefined])

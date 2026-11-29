@@ -107,7 +107,7 @@ const ask = async (
   if (!model) {
     console.log(`${at.padEnd(16)} ${pool.length} units, ${state.length} chars  ${line}`)
     for (const r of pool.filter((r) => pool.length <= 12 || label(r.resourceId)))
-      console.log(`    ${label(r.resourceId) ? "+" : " "} ${r.resourceId}  ${r.title.slice(0, 60)}`)
+      console.log(`    ${label(r.resourceId) ? "+" : " "} ${r.resourceId}  ${r.label.slice(0, 60)}`)
     return
   }
   const chunks = Number.isFinite(batch)

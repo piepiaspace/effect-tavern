@@ -226,6 +226,17 @@ assert.deepEqual(routed.apply(routed.initial, g.do!), { s: { route: "blood", hea
 assert.throws(() => Schema.decodeUnknownSync(Greeting)({ text: "G", do: [{ path: "route", go: "blood" }] }))
 
 assert.deepEqual(decodeCard({ ...full, version: "1.2", source: "hand" }).version, "1.2") // optional metadata, decoded as-is
+assert.throws(
+  () =>
+    decodeCard({
+      ...full,
+      fiction: [
+        { id: "a", text: "First" },
+        { id: "a", text: "Second" },
+      ],
+    }),
+  /fiction\[1\].*duplicate id/,
+)
 // catalogs: items by id with an optional `when` and variant files; an enum column names one by `catalog`; the card view
 // sends them as declared
 const cg = {

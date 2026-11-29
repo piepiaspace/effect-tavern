@@ -24,7 +24,7 @@ export type OldPack = Omit<Layer, "products" | "lexicon" | "snippets" | "format"
   snippets?: readonly { name: string }[]
   format?: readonly { label: string }[]
 }
-function freeId(base: string, used: Set<string>) {
+export function freeId(base: string, used: Set<string>) {
   let id = base
   for (let n = 2; used.has(id); n++) id = base + "-" + n
   used.add(id)

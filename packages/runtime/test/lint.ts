@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
 import { lint } from "../src/lint.ts"
+import { validateCard } from "../src/author.ts"
 import { cardPaths } from "../src/paths.ts"
 import { loadCard } from "./cards/index.ts"
 
@@ -25,6 +26,20 @@ assert.ok(
   ),
 )
 const of = (card: Card) => lint(card).map((d) => `${d.level} ${d.rule} ${d.path}`)
+// A parked product may contain output instructions. It round-trips through the shelf gate while disabled;
+// reactivating it as prompt text runs the normal prose checks.
+{
+  const text = "在每轮末尾列出四个选项。"
+  const parked = { id: "backup", enabled: false, text }
+  const restored = validateCard({ ...base, lore: [parked], fiction: [{ id: "backup", text: "另一项资产。" }] })
+  assert.deepEqual(restored.diagnostics, [])
+  assert.equal(restored.card!.lore[0].text, text)
+  assert.ok(
+    validateCard({ ...restored.card, lore: [{ ...parked, enabled: true }] }).diagnostics.some(
+      (d) => d.rule === "inline-product" && d.path === "lore.backup.text",
+    ),
+  )
+}
 const said = (card: Card, rule: string) =>
   lint(card)
     .filter((d) => d.rule === rule)

@@ -573,6 +573,38 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
   assert.ok(sent[1].questions.some((q) => q.includes("Mira keeps the lighthouse. › Mira's years at sea.")))
   assert.ok(t2.deliveries.some((d) => d.resourceId === "card:mira#past"))
 }
+// Unlabeled faces and sections still use a single Decision pass, with authored evidence for the question.
+for (const section of [false, true]) {
+  const body = "Dock coordinates. " + "A".repeat(300)
+  const ref = section ? "card:atlas#s" : "card:atlas"
+  const entry = section
+    ? {
+        id: "atlas",
+        title: "Atlas",
+        activation: "always" as const,
+        text: "Directory.",
+        sections: [{ id: "s", text: body }],
+      }
+    : { id: "atlas", text: body }
+  const seen: string[] = []
+  const decision = fakeDecision((c) => {
+    seen.push(c.questions.u0.instructions as string)
+    return { u0: { type: "boolean", probability: 0.98 } }
+  })
+  const f = fixture(
+    [entry],
+    () => done,
+    () => decision,
+  )
+  const t = await f.go(f.S.act(f.g.id, { text: "dock" }))
+  assert.equal(seen.length, 1)
+  assert.ok(seen[0].endsWith((section ? "Atlas › " : "") + body.slice(0, 160)))
+  assert.equal(f.lookup.length, 0)
+  assert.deepEqual(
+    t.deliveries.map((r) => [r.resourceId, r.title, r.text]),
+    [[ref, "", body]],
+  )
+}
 // A failed decision call: the LLM loop runs, the whole catalog in its first request, and nothing was delivered early.
 {
   const boom = fakeDecision(() => {
@@ -696,7 +728,8 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
   )
 
   // Decision model `lookupQuestions` receives `title — summary` for unread faces, and unread section titles for resident outline
-  const q = lookupQuestions({ scene: "", input: { text: "两人隔桌对视，谁都没先开口" }, units: l.units() })
+  const input = { text: "两人隔桌对视，谁都没先开口" }
+  const q = lookupQuestions({ scene: "", input, units: l.units() })
   assert.deepEqual(
     q.asked.map((a) => a.resourceId),
     ["pack:craft/cinema", "pack:craft/bare", "pack:craft/outline#climax", "pack:craft/outline#transition"],
@@ -704,7 +737,7 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
   assert.ok(
     (q.questions.u0.instructions as string).includes("电影化场景调度 — 当对白存在潜台词博弈、视线交锋或留白张力时读取"),
   )
-  assert.ok(!(q.questions.u1.instructions as string).includes("一段没有显式标题和摘要的正文。"))
+  assert.ok((q.questions.u1.instructions as string).endsWith(packs[1].text))
   assert.ok((q.questions.u2.instructions as string).includes("高潮收束技法"))
 
   // Empty-body section containers: `always` and `auto` expose unread sections immediately without delivering an empty face;

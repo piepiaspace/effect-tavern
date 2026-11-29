@@ -397,6 +397,6 @@ const decodeCardSchema = Schema.decodeUnknownSync(Card)
 export const decodeCard = (value: unknown): Card => {
   if (value && typeof value === "object" && "lore" in value) checkContextPolicies(value.lore)
   const card = decodeCardSchema(value)
-  for (const field of ["lexicon", "products", "lore"] as const) checkAssetIds(field, card[field])
+  for (const field of ["fiction", "lore", "lexicon", "products"] as const) checkAssetIds(field, card[field])
   return card
 }

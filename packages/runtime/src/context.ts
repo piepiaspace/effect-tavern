@@ -188,12 +188,15 @@ const count = (h: string, t: string) => h.split(t).length - 1
 
 /** A catalog line: an entry by id, title and optional front-matter summary. `resident`: the request holds its face,
  *  and only its unread sections, listed under it, are left to read; an unread entry lists none. */
-export interface Unit {
+interface CatalogLabel {
   resourceId: string
   title: string
   summary?: string
+  excerpt?: string // verbatim input to Decision when the author supplied neither title nor summary
+}
+export interface Unit extends CatalogLabel {
   resident?: boolean
-  sections?: readonly { resourceId: string; title: string }[]
+  sections?: readonly CatalogLabel[]
 }
 /** What lookup can read this turn, computed once by the host for both readers (#168): the whole pool when it fits
  *  (`complete`), else the count by source and the top 8 of `search` over the input. */
@@ -344,19 +347,25 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
   }
   /** The catalog view of this request (`Catalog`); `query` is the input, matched only when the pool does not fit. */
   /** The readable entries as catalog lines (`Unit`), whatever their number. */
+  const label = (r: Resource): CatalogLabel => {
+    const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
+    return {
+      resourceId: r.resourceId,
+      title: r.title.slice(0, 160),
+      ...(summary && { summary }),
+      ...(!r.title && !summary && { excerpt: r.text.trim().slice(0, 160) }),
+    }
+  }
   const units = (): Unit[] =>
     readable().map((r) => {
       const xs = sectionsOf(r.resourceId)
-      const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
       return {
-        resourceId: r.resourceId,
-        title: r.title.slice(0, 160),
-        ...(summary ? { summary } : {}),
+        ...label(r),
         // Sections are listed only under a face the request already holds: an unread entry shows its face alone, and
         // its sections come back on its read (the tool result) or enter the catalog the turn after. The reading
         // economy of sections (docs/sections-brief.md), and what keeps an encyclopedia card's catalog complete: the
         // nikke sample is 227 units / 8,355 characters this way, 386 / 14,303 with every section listed.
-        ...(unheld(r) ? {} : { resident: true as const, ...(xs.length ? { sections: directory(xs) } : {}) }),
+        ...(unheld(r) ? {} : { resident: true as const, ...(xs.length ? { sections: xs.map(label) } : {}) }),
       }
     })
   const catalog = (query: string): Catalog => {

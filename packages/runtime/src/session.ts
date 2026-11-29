@@ -857,7 +857,7 @@ export const makeSession = ({
                   const s = lookupSelect(answers, units)
                   const r = s.ids && lookup.read(s.ids) // read_context's own delivery: freeze, held, disclosures
                   if (!r || !r.ok) return { lines: s.lines.map(({ label, p }) => ({ label, p })) } // nothing was delivered
-                  const delivered = r.value.flatMap((x) => ("title" in x ? [x.title] : []))
+                  const delivered = s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []
                   return { lines: s.lines, value: delivered, delivered }
                 })
               : undefined

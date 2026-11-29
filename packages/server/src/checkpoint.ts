@@ -53,15 +53,31 @@ const decodeHat = Schema.decodeUnknownSync(Hat)
 export const checkpointPersona = Schema.decodeUnknownSync(
   Schema.Struct({ id: Schema.String, name: PersonaName, text: Schema.String }),
 )
+// Optional asset switches default to true. Equal settings share a content hash on both sides of a pin.
+function toggleDefaults(value: unknown, collections: string[]) {
+  if (!value || typeof value !== "object") return value
+  const result: Record<string, unknown> = { ...value }
+  for (const key of collections) {
+    const list = result[key]
+    const flag = key === "products" ? "on" : "enabled"
+    if (Array.isArray(list))
+      result[key] = list.map((item) => {
+        if (item[flag] !== true) return item
+        const { [flag]: _flag, ...rest } = item
+        return rest
+      })
+  }
+  return result
+}
 // The same JSON projection seeds old libraries, anchors new assets, and measures edits.
 export function checkpointValue(kind: CheckpointKind, value: unknown) {
   switch (kind) {
     case "card":
-      return value
+      return toggleDefaults(value, ["lore", "fiction", "lexicon", "products"])
     case "hat":
       return normalizeHatDelivery(decodeHat(value))
     case "pack":
-      return decodeLayer(value)
+      return toggleDefaults(decodeLayer(value), ["entries", "lexicon", "products"])
     case "persona":
       return checkpointPersona(value)
   }

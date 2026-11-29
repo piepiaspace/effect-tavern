@@ -20,7 +20,6 @@
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import {
   FREE_CHAT_ID,
-  isFreeChatCard,
   storyPersona,
   uniqueAssetName,
   type CardView,
@@ -190,7 +189,7 @@ export const library = ({
   // itself is being removed, in which case its turn is aborted before its stories are deleted.
   const changed = (card: string) => {
     for (const [id, cached] of sessions) {
-      if (data.stories.get(id)?.card !== card) continue
+      if (cached.session.meta.id !== card) continue
       if (cached.turn.busy !== null || cached.turn.pendingFailure) cached.stale = true
       else sessions.delete(id)
     }
@@ -198,7 +197,7 @@ export const library = ({
   const cards = shelf(data, {
     removing: (card) => {
       for (const [id, cached] of sessions) {
-        if (data.stories.get(id)?.card !== card) continue
+        if (cached.session.meta.id !== card) continue
         cached.turn.abort()
         sessions.delete(id)
       }
@@ -411,59 +410,32 @@ export const library = ({
   const decodeShelf = Schema.decodeUnknownSync(
     Schema.Struct({ tags: LocalSchema.fields.tags, persona: LocalSchema.fields.persona }),
   )
-  const checkPack = (id: string | null | undefined) => {
-    if (id != null && !data.packs.get(id)) throw new Error(`no pack ${id}`)
-  }
-  const editLocal = (card: string, edit: (old: Local) => Local) =>
-    data.transaction(() => {
-      if (!cards.has(card)) throw new Refused("no-card", `no card ${card}`, 404)
-      const next = edit(localOf(card))
-      if (
-        next.tags?.length ||
-        next.persona !== undefined ||
-        next.pack !== undefined ||
-        Object.keys(next.names ?? {}).length
-      )
-        data.locals.put(next)
-      else data.locals.del(card)
-      return next
-    })
-  const selectLocalPack = (card: string, pack?: string | null) =>
-    editLocal(card, (current) => {
-      const { pack: _pack, ...local } = current
-      checkPack(pack)
-      return pack === undefined ? local : { ...local, pack }
-    })
-  const selectStoryPack = (story: Id, pack: string | null) =>
-    data.transaction(() => {
-      if (!data.stories.get(story)) throw new Error(`no story ${story}`)
-      checkPack(pack)
-      data.stories.pack(story, pack)
-    })
   const toggle = (
     kind: "card" | "pack",
     id: string,
     change: { kind: "entries" | "fiction" | "products" | "lexicon"; id: string; enabled: boolean },
-  ) =>
-    data.transaction(() => {
-      const owner = kind === "card" ? cards.get(id) : data.packs.get(id)
-      if (!owner) throw new Error(`no ${kind} ${id}`)
-      const key = kind === "card" && change.kind === "entries" ? "lore" : change.kind
-      const source: Partial<Record<typeof key, readonly { id: string; role?: string }[]>> = owner
+  ) => {
+    const key = kind === "card" && change.kind === "entries" ? "lore" : change.kind
+    const update = <O extends Card | Layer>(owner: O) => {
+      const source: Partial<
+        Record<typeof key, readonly { id: string; role?: string; on?: boolean; enabled?: boolean }[]>
+      > = owner
       const items = source[key]
       const target = items?.find((item) => item.id === change.id)
       if (!target || !items) throw new Error(`no ${key} item ${change.id}`)
       if (key === "products" && target.role === "world") throw new Error("world products are always enabled")
-      const value = {
-        ...owner,
-        [key]: items.map((item) =>
-          item === target ? { ...item, [key === "products" ? "on" : "enabled"]: change.enabled } : item,
-        ),
-      }
-      if (kind === "card") cards.save(id, value, undefined, true)
-      else data.packs.put(decodeLayer(value))
-      return { ok: true }
-    })
+      const flag = key === "products" ? "on" : "enabled"
+      if ((target[flag] ?? true) === change.enabled) return owner
+      return { ...owner, [key]: items.map((item) => (item === target ? { ...item, [flag]: change.enabled } : item)) }
+    }
+    if (kind === "card") cards.edit(id, update)
+    else
+      data.packs.edit([id], false, ([pack]) => {
+        const changed = update(pack)
+        return { write: changed === pack ? [] : [changed], result: undefined }
+      })
+    return { ok: true }
+  }
   const row = (id: Id) => data.stories.get(id)
   const exists = (id: Id) => row(id) !== undefined
   /** A story's session and its turn, opened on its first request on the story's card, the same ones after. */
@@ -591,18 +563,19 @@ export const library = ({
           cards.list().map((c) => [c.id, rows.get(c.id) ?? { id: "local", name: c.id, card: c.id }]),
         )
       },
-      write: (card: string, value: unknown) =>
-        editLocal(card, (current) => {
-          const { tags: _tags, persona: _persona, ...local } = current
-          return { ...local, ...decodeShelf(value) }
-        }),
-      pack: selectLocalPack,
-      names: (card: string, names: NonNullable<Local["names"]>) =>
-        editLocal(card, (current) => {
-          const { names: _names, ...local } = current
-          const { user: _user, ...bindings } = names
-          return Object.keys(bindings).length ? { ...local, names: bindings } : local
-        }),
+      write: (card: string, value: unknown) => {
+        const fields = decodeShelf(value)
+        return data.locals.edit(card, { ...fields, tags: fields.tags?.length ? fields.tags : undefined }, [
+          "tags",
+          "persona",
+        ])
+      },
+      pack: (card: string, pack?: string | null, reuseStory?: number) =>
+        data.locals.edit(card, { pack }, ["pack"], reuseStory),
+      names: (card: string, names: NonNullable<Local["names"]>) => {
+        const { user: _user, ...bindings } = names
+        return data.locals.edit(card, Object.keys(bindings).length ? { names: bindings } : {}, ["names"])
+      },
     },
     toggle,
     calls: (id: Id) => data.calls(id),
@@ -619,7 +592,7 @@ export const library = ({
       star: (id: Id, starred: boolean) => data.stories.star(id, starred),
       /** On this story alone (null: explicit none), in force from its next request. */
       persona: (id: Id, persona: string | null) => data.stories.persona(id, persona),
-      pack: selectStoryPack,
+      pack: data.stories.pack,
       /** Reset this story to the card persona or current library default. */
       follow: (id: Id) => {
         const r = row(id)
@@ -631,17 +604,7 @@ export const library = ({
        *  card's pick or the install's default leaves it alone. Throws when there is no such card. */
       create: (card: string): Id => {
         if (card === FREE_CHAT_ID && !cards.has(card)) cards.ensureFreeChat()
-        return data.transaction(() => {
-          const c = cards.get(card)
-          const local = data.locals.get(c.id)
-          const p = personaFor(c, local?.persona)
-          return data.stories.create(
-            c.id,
-            p.id,
-            p.yields,
-            isFreeChatCard(data.cards.row(card)) ? data.packs.default() : packFor(local),
-          )
-        })
+        return data.stories.new(card)
       },
       /** Refused (throws) while a turn runs on the story: its writes would land on nothing. */
       del: (id: Id) => {
@@ -729,21 +692,19 @@ export const library = ({
         data.packs.put(r, mark)
       },
       /** A new pack with its own checkpoint, optionally selected on one card or story. */
-      fork: (source: string, scope: { story?: number; card?: string }) =>
-        data.transaction(() => {
-          if (scope.story !== undefined && scope.card !== undefined) throw new Error("choose one fork destination")
-          const old = data.packs.get(source)
-          if (!old) throw new Error(`no pack ${source}`)
+      fork: (source: string, scope: { story?: number; card?: string; reuseStory?: number; fallbackName?: string }) => {
+        if (scope.story !== undefined && scope.card !== undefined) throw new Error("choose one fork destination")
+        return data.packs.edit([source], true, ([old], nameFor) => {
+          const name = old.name.trim() || scope.fallbackName?.trim()
+          if (!name) throw new Error("a copy of an unnamed pack needs a name")
           const copy = {
             ...old,
             id: crypto.randomUUID(),
-            name: uniqueAssetName(data.packs.list(), old.name.trim() || "写作包"),
+            name: nameFor(name),
           }
-          data.packs.put(copy)
-          if (scope.story !== undefined) selectStoryPack(scope.story, copy.id)
-          if (scope.card !== undefined) selectLocalPack(scope.card, copy.id)
-          return copy
-        }),
+          return { write: [copy], result: copy, fork: scope }
+        })
+      },
       del: data.packs.del,
     },
     /** The vault as the wire lists it: never a value (that is `value`, one key on request). A provider naming a deleted secret has no key. */

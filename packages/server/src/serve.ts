@@ -201,10 +201,17 @@ const TestBody = Schema.decodeUnknownSync(Schema.Struct({ model: Schema.optional
 const RoutingBody = Schema.decodeUnknownSync(Routing)
 const ProxyBody = Schema.decodeUnknownSync(Schema.NullOr(ProxySetting))
 const DecisionBody = Schema.decodeUnknownSync(DecisionConfig)
-const PackPickBody = Schema.decodeUnknownSync(Schema.Struct({ pack: Schema.optionalKey(Schema.NullOr(Schema.String)) }))
+const PackPickBody = Schema.decodeUnknownSync(
+  Schema.Struct({ pack: Schema.optionalKey(Schema.NullOr(Schema.String)), reuseStory: Schema.optionalKey(Schema.Int) }),
+)
 const BindingsBody = Schema.decodeUnknownSync(Schema.Struct({ names: Names }))
 const ForkBody = Schema.decodeUnknownSync(
-  Schema.Struct({ story: Schema.optionalKey(Schema.Int), card: Schema.optionalKey(Schema.String) }),
+  Schema.Struct({
+    story: Schema.optionalKey(Schema.Int),
+    card: Schema.optionalKey(Schema.String),
+    reuseStory: Schema.optionalKey(Schema.Int),
+    fallbackName: Schema.optionalKey(Schema.String),
+  }),
 )
 const ToggleBody = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -215,6 +222,7 @@ const ToggleBody = Schema.decodeUnknownSync(
 )
 const StoryBody = Schema.decodeUnknownSync(
   Schema.Struct({
+    followPack: Schema.optionalKey(Schema.Literal(true)),
     title: Schema.optionalKey(Schema.NullOr(Schema.String)),
     starred: Schema.optionalKey(Schema.Boolean),
     persona: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -341,7 +349,8 @@ export const handle = (
           const raw = await body(request)
           if (raw === "") return stories(id) // a blank body is the switch: this story becomes the current one
           const b = StoryBody(JSON.parse(raw))
-          if (b.pack !== undefined) lib.stories.pack(id, b.pack)
+          if (b.followPack && b.pack !== undefined) throw new Error("choose a pack or use the current default")
+          if (b.followPack || b.pack !== undefined) lib.stories.pack(id, b.pack)
           if (b.title !== undefined) lib.stories.title(id, b.title)
           if (b.starred !== undefined) lib.stories.star(id, b.starred)
           if (b.persona !== undefined) lib.stories.persona(id, b.persona)
@@ -515,7 +524,10 @@ export const handle = (
       return reply(async () => {
         if (method === "PUT") {
           try {
-            if (localAt[2] === "pack") return lib.locals.pack(card, (await read(PackPickBody)).pack)
+            if (localAt[2] === "pack") {
+              const b = await read(PackPickBody)
+              return lib.locals.pack(card, b.pack, b.reuseStory)
+            }
             if (localAt[2] === "names") return lib.locals.names(card, (await read(BindingsBody)).names)
             return lib.locals.write(card, await read((u) => u))
           } catch (e) {
