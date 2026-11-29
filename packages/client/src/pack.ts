@@ -2,11 +2,19 @@
 import type { LoreEntry } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/context.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
-import type { Layer, PackEntry } from "@effect-tavern/runtime/src/layer.ts"
+import type { Layer, PackEntry, PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import type { EntrySection } from "@effect-tavern/runtime/src/lore.ts"
 import { holes } from "@effect-tavern/runtime/src/names.ts"
 import type { Product } from "@effect-tavern/runtime/src/product.ts"
 import { type Key, t } from "./i18n.ts"
+
+const PALETTE_LABEL: Record<PaletteTag, () => string> = {
+  perspective: () => t("prompts.perspective"),
+  echo: () => t("prompts.echo"),
+  agency: () => t("prompts.agency"),
+  length: () => t("prompts.length"),
+}
+export const paletteLabel = (tag: PaletteTag) => PALETTE_LABEL[tag]()
 
 export const MAX_ENTRY_SECTIONS = 8
 
@@ -76,6 +84,7 @@ export const cleanReferenceEntry = (
     id,
     ...(title && { title }),
     ...(summary && { summary }),
+    ...(e.tag && { tag: e.tag }),
     text: e.text,
     ...(at && { at }),
     ...(sections.length && { sections }),
@@ -184,6 +193,7 @@ export type PromptOrigin =
 
 export interface PromptItem {
   id: string
+  tag?: PaletteTag
   title: string
   body: string
   enabled: boolean
@@ -206,6 +216,7 @@ export const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
     item.enabled,
     item.mode,
     item.hint,
+    item.tag ?? "",
     item.position,
     item.residency,
     item.playerAccess,
@@ -233,6 +244,7 @@ export const promptsOf = (pack: Layer & { default?: boolean }): PromptItem[] => 
     const mode = entryModeOf(e, "pack")
     const fields: Omit<PromptItem, "id" | "from"> = {
       title: e.title ?? "",
+      tag: e.tag,
       body: e.text,
       enabled: e.enabled !== false,
       mode,
@@ -285,6 +297,7 @@ export const layerOf = <R extends Layer & { default?: boolean }>(
       id: item.from?.raw.id ?? item.id,
       ...(item.title.trim() && { title: item.title.trim() }),
       ...(item.hint.trim() && { summary: item.hint.trim() }),
+      ...(item.tag && { tag: item.tag }),
       text: item.body,
       ...(at && { at }),
       ...(item.sections.length > 0 && {

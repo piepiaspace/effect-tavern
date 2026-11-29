@@ -46,10 +46,18 @@ let rows: Rows = {
     id: "p",
     name: "P",
     entries: [
-      { id: "always", title: "常驻规范", summary: "每轮驻留的叙事底线", text: "ALWAYS BODY", activation: "always" },
+      {
+        id: "always",
+        title: "常驻规范",
+        tag: "perspective",
+        summary: "每轮驻留的叙事底线",
+        text: "ALWAYS BODY",
+        activation: "always",
+      },
       {
         id: "manual",
         title: "手动小剧场",
+        tag: "perspective",
         summary: "仅玩家通过菜单调用",
         text: "MANUAL BODY",
         access: { model: false, player: true },
@@ -115,6 +123,15 @@ await Effect.runPromise(
     assert.ok(!S.node(t.id).playerCatalog.some((e) => e.resourceId === "card:p/auto"))
     assert.ok(!text("narrate").includes("COLLIDING SECRET"))
     assert.equal(narratorHistory([g.turn, t]).filter((m) => m.role === "user").length, 1)
+    const tagged = rows.pack!
+    const withTags = calls.map((c) => c.msgs)
+    rows = { ...rows, pack: { ...tagged, entries: tagged.entries!.map(({ tag: _tag, ...entry }) => entry) } }
+    yield* go(S.act(g.id, t.input))
+    assert.deepEqual(
+      calls.map((c) => c.msgs),
+      withTags,
+    )
+    rows = { ...rows, pack: tagged }
     const next = yield* go(S.act(t.id, { text: "continue" }))
     assert.ok(!text("narrate").includes("GUIDE ONE") && !text("narrate").includes("MANUAL BODY"))
     assert.ok(text("narrate").includes("AUTO BODY") && text("lookup").includes("AUTO BODY"))

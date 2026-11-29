@@ -51,7 +51,7 @@
 //                 names?, default?} writes one whole (decoded at this boundary, in force from the next request;
 //                 `default` true makes it the default for new stories, false unmarks it); a PUT naming `card`,
 //                 `local`, `base` or `harness` is a 400. DELETE /packs/<id> clears the mark, card preferences and story selections using it.
-//                 POST /packs/<id>/fork {card?, story?} copies the whole pack and selects it for the named card or story.
+//                 POST /packs/<id>/fork {fallbackName?} copies the whole pack into Settings.
 //   GET  /secrets the key vault as {id, name, type, hint}: a value never leaves the server. POST /secrets
 //                 {name, type?, value} adds one and answers it the same way; PUT /secrets/<id> {name, type?, value?} renames,
 //                 retypes or rekeys it in place; DELETE /secrets/<id> removes it (a provider naming it then has no key). Both answer the list.
@@ -136,6 +136,7 @@
 //                 tavern by its address (reach.ts) reads it before anything else.
 // Both `handle` and `app` are Wires (wire.ts): a Request in, its Response out, the same whether a command calls it
 // in-process or `node` mounts it on a listener.
+import { PackPaletteError } from "@effect-tavern/runtime/src/layer.ts"
 import { Names } from "@effect-tavern/runtime/src/names.ts"
 import { ProxySetting } from "@effect-tavern/provider/src/proxy.ts"
 import { DecisionConfig, Provider, Secret } from "@effect-tavern/provider"
@@ -205,14 +206,9 @@ const PackPickBody = Schema.decodeUnknownSync(
   Schema.Struct({ pack: Schema.optionalKey(Schema.NullOr(Schema.String)), reuseStory: Schema.optionalKey(Schema.Int) }),
 )
 const BindingsBody = Schema.decodeUnknownSync(Schema.Struct({ names: Names }))
-const ForkBody = Schema.decodeUnknownSync(
-  Schema.Struct({
-    story: Schema.optionalKey(Schema.Int),
-    card: Schema.optionalKey(Schema.String),
-    reuseStory: Schema.optionalKey(Schema.Int),
-    fallbackName: Schema.optionalKey(Schema.String),
-  }),
-)
+const ForkBody = Schema.decodeUnknownSync(Schema.Struct({ fallbackName: Schema.optionalKey(Schema.String) }), {
+  onExcessProperty: "error",
+})
 const ToggleBody = Schema.decodeUnknownSync(
   Schema.Struct({
     kind: Schema.Literals(["entries", "products", "lexicon", "fiction"]),
@@ -223,13 +219,13 @@ const ToggleBody = Schema.decodeUnknownSync(
 const StoryBody = Schema.decodeUnknownSync(
   Schema.Struct({
     useCardPack: Schema.optionalKey(Schema.Literal(true)),
-    followPack: Schema.optionalKey(Schema.Literal(true)),
     title: Schema.optionalKey(Schema.NullOr(Schema.String)),
     starred: Schema.optionalKey(Schema.Boolean),
     persona: Schema.optionalKey(Schema.NullOr(Schema.String)),
     pack: Schema.optionalKey(Schema.NullOr(Schema.String)),
     follow: Schema.optionalKey(Schema.Literal(true)), // back on the persona its card is on, as a new story takes it
   }),
+  { onExcessProperty: "error" },
 )
 const IdsBody = Schema.decodeUnknownSync(Schema.Struct({ ids: Schema.Array(Schema.Number) }))
 const NewStory = Schema.decodeUnknownSync(Schema.Struct({ card: Schema.String }))
@@ -282,7 +278,10 @@ export const handle = (
     const bad = (e: unknown, status = 400) => {
       if (e instanceof CheckpointRefused)
         return json(e.detail.code === "no-checkpoint" ? 404 : 409, { error: e.message, ...e.detail })
-      const code = e instanceof Busy || e instanceof Refused || e instanceof PreviewError ? e.code : undefined
+      const code =
+        e instanceof Busy || e instanceof Refused || e instanceof PreviewError || e instanceof PackPaletteError
+          ? e.code
+          : undefined
       return json(
         e instanceof Busy
           ? 409
@@ -355,8 +354,7 @@ export const handle = (
             lib.stories.useCardPack(id)
             return stories(id)
           }
-          if (b.followPack && b.pack !== undefined) throw new Error("choose a pack or use the current default")
-          if (b.followPack || b.pack !== undefined) lib.stories.pack(id, b.pack)
+          if (b.pack !== undefined) lib.stories.pack(id, b.pack)
           if (b.title !== undefined) lib.stories.title(id, b.title)
           if (b.starred !== undefined) lib.stories.star(id, b.starred)
           if (b.persona !== undefined) lib.stories.persona(id, b.persona)
@@ -397,7 +395,7 @@ export const handle = (
     if (method === "GET" && url === "/packs") return json(200, lib.packs.list())
     const forkAt = /^\/packs\/([^/]+)\/fork$/.exec(url)
     if (method === "POST" && forkAt)
-      return reply(async () => lib.packs.fork(decodeURIComponent(forkAt[1]), await read(ForkBody)))
+      return reply(async () => lib.packs.fork(decodeURIComponent(forkAt[1]), (await read(ForkBody, "{}")).fallbackName))
     const toggleAt = /^\/(packs|cards)\/([^/]+)\/toggle$/.exec(url)
     if (method === "PUT" && toggleAt)
       return reply(async () =>

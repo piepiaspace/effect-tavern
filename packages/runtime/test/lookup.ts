@@ -662,13 +662,15 @@ for (const section of [false, true]) {
       sections: [{ id: "extra", title: "隐藏附录", text: "不应进入模型检索。" }],
     },
   ]
-  const res = resourcesAt({
+  const context: Parameters<typeof resourcesAt>[0] = {
     lore: makeLore([]),
     state: { fields: {}, world: {}, lore: {} },
     seen: [],
     packs,
     products: [],
-  })
+  }
+  const res = resourcesAt(context)
+  assert.deepEqual(resourcesAt({ ...context, packs: packs.map((e) => ({ ...e, tag: "length" })) }), res)
   const byId = new Map(res.map((x) => [x.resourceId, x]))
   // Catalog metadata comes from the author.
   assert.equal(byId.get("pack:craft/cinema")!.title, "电影化场景调度")

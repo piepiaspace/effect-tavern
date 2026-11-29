@@ -1,3 +1,5 @@
+import { t } from "./i18n.ts"
+
 // HTTP failures have the same meaning for JSON requests and failed SSE handshakes.
 export const responseError = async (response: Response): Promise<Error & { code?: string }> => {
   const text = await response.text()
@@ -12,7 +14,11 @@ export const responseError = async (response: Response): Promise<Error & { code?
       ? body.error
       : text.trim() || `HTTP ${response.status}`,
   )
-  if (body && typeof body === "object" && "code" in body && typeof body.code === "string") error.code = body.code
+  if (body && typeof body === "object" && "code" in body && typeof body.code === "string") {
+    error.code = body.code
+    if (body.code === "pack-palette-full") error.message = t("packs.paletteFull")
+    if (body.code === "pack-palette-tag") error.message = t("packs.paletteInvalid")
+  }
   return error
 }
 export const responseValue = async <T>(response: Response): Promise<T> => {

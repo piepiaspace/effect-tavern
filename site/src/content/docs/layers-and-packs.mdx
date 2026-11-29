@@ -19,13 +19,17 @@ Effect Tavern eliminates presets completely, decomposing what a legacy preset us
 
 ## Choosing a writing pack
 
-Each story uses one writing pack or runs bare. Before starting a story, choose a pack on the card page, choose no pack, or follow the starred library default. Starting a free chat from Home uses the current library default. A story remembers its selection when the default changes. You can switch packs for that story at any time.
+Open the pack badge in the writing stand header. Choose a pack or **No writing pack**. The star marks the library default. Before starting a story, the card also offers **Follow global default**. Once started, the story keeps its selection even if the library default changes. A new free chat starts with the current library default. The header also lets you fill in name bindings used by the card or selected pack.
 
 ## Editing prompts and other assets
 
-The writing page shows each prompt, chronicle, theater product and polish pattern with its source. Toggling a card item updates the shelf card. Toggling a pack item affects every story using that pack on its next turn. Choose **Copy for this story** before editing to give the current story its own copy.
+To add a prompt to the writing stand, open **Settings → Writing packs → Prompts**, open the prompt and choose a **Palette group**. The four groups appear in this order: **Narrative perspective** (4 slots), **Opening transition** (2), **Player agency** (2) and **Turn length** (3). Within a group, prompts follow pack order. Disabled prompts still occupy a slot. To free one, select **Outside the palette** for that prompt. It keeps its original activation setting.
 
-The starter pack supplies eleven ordinary prompts for perspective, restatement, player agency and length. Second person, restatement and strict player agency start enabled. Add or edit these prompts in Settings → Writing packs. A card without a fixed player character declares `hasPlayerCharacter: false`; its perspective can be written as an ordinary card entry.
+In the stand, press a prompt to toggle it independently. The preview shows the wording of enabled prompts in the group. Each change updates the pack for all stories using it on their next turn. For a change specific to one story, use **Manage** in the pack picker, duplicate the pack in Settings, then select the copy in the story.
+
+The starter pack groups eleven prompts by perspective, opening transitions, player agency and turn length. Second person, restatement and strict player agency start enabled. Edit card fiction and lore in the card workshop, and polish patterns under **Settings → Writing packs**.
+
+The outputs panel lists the chronicles and theater products supplied by the card and pack, with their types and sources. Choose the enabled-only filter to see which ones are on, or page through the full list. Toggling a product updates its source pack or shelf card.
 
 A pack stores prompt entries, complete chronicle or theater products, polish patterns, quick-input snippets, format keys and name bindings. Each asset has a stable ID. Card entries precede pack entries at the same position. When a card and pack declare the same product ID, the card supplies the whole product. Name bindings resolve from the card, the selected pack and finally the card’s local names. The active persona supplies `{{user}}`.
 

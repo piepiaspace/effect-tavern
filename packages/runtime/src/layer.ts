@@ -9,7 +9,14 @@ import { Entry as LexiconEntry } from "./polish.ts"
 import { Product, validate, type Catalog } from "./product.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
 
-export const PackEntry = Schema.Struct({ ...entryFields, text: Schema.String })
+export const PALETTE_TAGS = ["perspective", "echo", "agency", "length"] as const
+const paletteTag = Schema.Literals(PALETTE_TAGS)
+export type PaletteTag = typeof paletteTag.Type
+export const PALETTE_LIMIT = { perspective: 4, echo: 2, agency: 2, length: 3 } as const satisfies Record<
+  PaletteTag,
+  number
+>
+export const PackEntry = Schema.Struct({ ...entryFields, text: Schema.String, tag: Schema.optionalKey(paletteTag) })
 export type PackEntry = typeof PackEntry.Type
 export const Layer = Schema.Struct({
   id: Schema.String,
@@ -53,10 +60,41 @@ export const entryProblem = (e: PackEntry): string | undefined => {
   return undefined
 }
 
+export class PackPaletteError extends Error {
+  constructor(
+    readonly code: "pack-palette-tag" | "pack-palette-full",
+    readonly index: number,
+    readonly tag?: PaletteTag,
+  ) {
+    super(
+      tag !== undefined
+        ? `entries[${index}]: ${tag} allows at most ${PALETTE_LIMIT[tag]} entries`
+        : `entries[${index}]: unknown palette tag`,
+    )
+  }
+}
+
+const isPaletteTag = Schema.is(paletteTag)
+function checkPalette(entries: unknown) {
+  if (!Array.isArray(entries)) return
+  const counts = new Map<PaletteTag, number>()
+  for (const [index, entry] of entries.entries()) {
+    const tag: unknown = entry?.tag
+    if (tag === undefined) continue
+    if (!isPaletteTag(tag)) throw new PackPaletteError("pack-palette-tag", index)
+    const count = (counts.get(tag) ?? 0) + 1
+    if (count > PALETTE_LIMIT[tag]) throw new PackPaletteError("pack-palette-full", index, tag)
+    counts.set(tag, count)
+  }
+}
+
 const decodeRow = Schema.decodeUnknownSync(Layer)
 export const decodeLocal = Schema.decodeUnknownSync(Local)
 export const decodeLayer = (value: unknown): Layer => {
-  if (value && typeof value === "object" && "entries" in value) checkContextPolicies(value.entries)
+  if (value && typeof value === "object" && "entries" in value) {
+    checkContextPolicies(value.entries)
+    checkPalette(value.entries)
+  }
   const row = decodeRow(value)
   for (const field of ["entries", "lexicon", "snippets", "format", "products"] as const)
     checkAssetIds(field, row[field])

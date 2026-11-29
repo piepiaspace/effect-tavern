@@ -86,6 +86,7 @@ export const copyKey = async (value: string | Promise<string>, flash: (on: boole
 export interface Option<T extends string> {
   value: T
   label: string
+  disabled?: boolean
   glyph?: string // a model id: its family glyph leads the row
   wrap?: boolean // a template that wraps (#220): its mark follows the name
 }
@@ -121,7 +122,7 @@ export const Menu = <T extends string>(props: {
   return (
     <Select
       value={props.value ?? null}
-      items={props.options.map((o) => ({ value: o.value, label: o.label }))}
+      items={[...props.options]}
       onValueChange={(v) => v !== null && props.onPick(v)}
       onOpenChange={(open) => props.onOpenChange?.(open)}
       onOpenChangeComplete={(open) => props.onOpenChangeComplete?.(open)}
@@ -143,7 +144,7 @@ export const Menu = <T extends string>(props: {
         <div class="rows scroller">
           <For each={props.options} keyed={(o) => o.value}>
             {(o) => (
-              <SelectItem value={o().value} class="item">
+              <SelectItem value={o().value} disabled={o().disabled} class="item">
                 <span class="name">
                   <Show when={o().glyph}>{(g) => <Family id={g()} />}</Show>
                   <span class="text">{o().label}</span>

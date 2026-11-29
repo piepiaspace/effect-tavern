@@ -1,5 +1,6 @@
 import { staticLore } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/context.ts"
+import { PALETTE_LIMIT, PALETTE_TAGS, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import { canonicalJson } from "@effect-tavern/runtime/src/storage.ts"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
@@ -17,7 +18,7 @@ import {
   untrack,
 } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { ask, blurField, dialogHandle, newId, Switch } from "./controls.tsx"
+import { ask, blurField, dialogHandle, Menu, newId, type Option, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Close, Clue, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
@@ -25,6 +26,7 @@ import { isConstrainedFiction as isConstrainedFragment } from "@effect-tavern/ru
 import {
   layerOf,
   MAX_ENTRY_SECTIONS,
+  paletteLabel,
   promptsOf,
   type PromptItem,
   type PromptMode,
@@ -252,6 +254,15 @@ export const PromptsTab = (props: PromptsTabProps) => {
     const id = editingId()
     return id ? (items.find((x) => x.id === id) ?? null) : null
   })
+
+  const paletteOptions = (current?: PaletteTag): Option<PaletteTag | "none">[] => [
+    { value: "none", label: t("prompts.noPaletteGroup") },
+    ...PALETTE_TAGS.map((tag) => {
+      const full = current !== tag && items.filter((row) => row.tag === tag).length >= PALETTE_LIMIT[tag]
+      const name = paletteLabel(tag)
+      return { value: tag, label: full ? t("prompts.paletteFull", { name }) : name, disabled: full }
+    }),
+  ]
 
   const activeSection = createMemo(() => {
     const item = editingItem()
@@ -832,6 +843,23 @@ export const PromptsTab = (props: PromptsTabProps) => {
                         onBlur={flushSave}
                         onKeyDown={leaveInput}
                       />
+
+                      <Show when={source() === "pack"}>
+                        <div class="prompt-tag-field">
+                          <span>{t("prompts.standTag")}</span>
+                          <Menu
+                            small
+                            label={t("prompts.standTag")}
+                            value={item().tag ?? "none"}
+                            options={paletteOptions(item().tag)}
+                            onPick={(tag) =>
+                              updateItem(item().id, (draft) => {
+                                draft.tag = tag === "none" ? undefined : tag
+                              })
+                            }
+                          />
+                        </div>
+                      </Show>
 
                       <Show when={!constrainedFiction()}>
                         <div

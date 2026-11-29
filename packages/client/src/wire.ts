@@ -279,8 +279,8 @@ export const putLocalNames = (card: string, edit: (row: Local) => Local) =>
 /** At Begin a reused empty story takes the same current card preference as a newly created story. */
 export const useCardPack = async (id: number) =>
   keep(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))
-export const pickStoryPack = async (id: number, pack?: string | null) =>
-  keep(await got(call(`${base}/stories/${id}`, json("PUT", pack === undefined ? { followPack: true } : { pack }))))
+export const pickStoryPack = async (id: number, pack: string | null) =>
+  keep(await got(call(`${base}/stories/${id}`, json("PUT", { pack }))))
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
@@ -455,19 +455,12 @@ export const putPack = (id: string, edit: (p: Layer) => Layer): Promise<void> =>
     const { id: _, ...body } = edit(current)
     registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, json("PUT", body))))
   })
-export const forkPack = async (
-  id: string,
-  target: { story?: number; card?: string; reuseStory?: number },
-): Promise<Layer> => {
+export const forkPack = async (id: string): Promise<Layer> => {
   await pendingPackWrite()
   const pack = await got<Layer>(
-    call(`${base}/packs/${enc(id)}/fork`, json("POST", { ...target, fallbackName: t("packs.newPack") })),
+    call(`${base}/packs/${enc(id)}/fork`, json("POST", { fallbackName: t("packs.newPack") })),
   )
-  await Promise.all([
-    fetchPacks(),
-    (target.story !== undefined || target.reuseStory !== undefined) && fetchStories(),
-    target.card && fetchLocal(target.card),
-  ])
+  await fetchPacks()
   return pack
 }
 

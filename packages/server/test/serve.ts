@@ -151,6 +151,22 @@ const lib = library({
   assert.equal(l.cards.list().find((c) => c.id === id)?.origin.edited, true)
   assert.notEqual(l.session(story), session)
 
+  // A fifth disabled perspective or an unknown tag is rejected before a new pack is stored.
+  for (const [tag, code] of [
+    ["perspective", "pack-palette-full"],
+    ["custom", "pack-palette-tag"],
+  ]) {
+    const entries = Array.from({ length: 5 }, (_, n) => ({ id: String(n), tag, enabled: false, text: "Text" }))
+    const response = await wire(
+      new Request("http://localhost/packs/rejected", {
+        method: "PUT",
+        body: JSON.stringify({ name: "Rejected", entries }),
+      }),
+    )
+    assert.equal(response.status, 400)
+    assert.equal((await response.json()).code, code)
+    assert.equal(data.packs.get("rejected"), undefined)
+  }
   const free = l.cards.ensureFreeChat()
   assert.equal((await endpoint("card", free.id)).status, 404)
   l.packs.put({ id: "p", name: "First", default: true })
@@ -173,15 +189,15 @@ const lib = library({
     [a, b].map((story) => l.view(id, story).layer.entries.length),
     [0, 0],
   )
-  const copy = l.packs.fork("p", { story: a })
+  const copy = l.packs.fork("p")
+  assert.deepEqual([l.view(id, a).pack, l.locals.read(id).pack], ["p", "p"])
+  l.stories.pack(a, copy.id)
   l.toggle("pack", copy.id, { kind: "entries", id: "line", enabled: true })
   assert.deepEqual(
     [a, b].map((story) => l.view(id, story).layer.entries.length),
     [1, 0],
   )
   assert.equal(l.checkpoints.get("pack", copy.id).standing.status, "drifted")
-  assert.throws(() => l.packs.fork("p", { story: -1 }), /no story/)
-  assert.equal(l.packs.list().length, 3)
   await apply("pack", "p", "revert")
   assert.equal(l.view(id, b).pack, "p")
   l.packs.del("p")

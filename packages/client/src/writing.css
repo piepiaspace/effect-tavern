@@ -745,19 +745,398 @@
 .writing-pick[aria-selected="true"] {
   background: var(--alpha-2);
 }
-.writing-stand {
-  max-width: 58rem;
-  align-content: start;
-}
-.writing-stand h2 {
-  font-size: var(--text-body);
-}
-.writing-stand .pack-row {
+.wleft {
+  min-width: 0;
+  min-height: 0;
   display: flex;
-  gap: var(--space-2);
-  align-items: center;
+  flex-direction: column;
+  gap: var(--space-4);
 }
-.writing-stand .pack-row .edit-product {
+.wstrip-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.pack-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--alpha-1);
+  color: var(--ink);
+  font-size: var(--text-footnote);
+  font-weight: 550;
+}
+.pack-pick-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.wstrip-names {
+  padding-top: var(--space-3);
+  border-top: var(--hairline) solid var(--line);
+}
+.wstrip-names .name-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  height: 28px;
+}
+.wstrip-names .name-chip input {
+  flex: 0 1 auto;
+  width: 6.5rem;
+  min-width: 4rem;
+}
+.pack-chip-mark {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  opacity: 0.78;
+}
+
+.pack-badge {
+  align-self: flex-start;
+  max-width: 100%;
+  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+}
+.pack-badge .clip,
+.pack-pick-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.writing-pick small {
+  grid-column: 1 / -1;
+  color: var(--ink-3);
+}
+.sw-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.sw-card {
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  transition: opacity var(--dur-3) var(--ease);
+}
+/* a legend is drawn on its fieldset's top edge, outside the padding; floated, it is an ordinary first row inside
+   the card (the pills clear it) */
+.sw-card legend {
+  float: left;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0;
+  font-size: var(--text-footnote);
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+.sw-card .sw-pills {
+  clear: both;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+}
+.sw-card .sw-pills button {
+  height: 32px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--alpha-1);
+  color: var(--ink-2);
+  max-width: 100%;
+  font-size: var(--text-footnote);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition:
+    background var(--dur-2) var(--ease),
+    color var(--dur-2) var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .sw-card .sw-pills button:hover:not(:disabled) {
+    background: var(--alpha-2);
+    color: var(--ink);
+  }
+}
+.sw-card .sw-pills button:active:not(:disabled) {
+  background: var(--alpha-2);
+  color: var(--ink);
+  scale: 0.97;
+}
+.sw-card .sw-pills button[aria-pressed="true"] {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.wpage .sw-sentence {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-caption);
+  color: var(--ink-3);
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.prod-tags {
+  display: flex;
+  min-width: 0;
+  gap: var(--space-1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pack-badge:hover:not(:disabled),
+  .writing-pick:hover,
+  .wfilter-pill:hover {
+    background: var(--alpha-2);
+  }
+  .wprod-row .edit-product:hover .wprod-title {
+    color: var(--primary);
+  }
+}
+/* Outputs column: sits directly on the canvas with individual tactile cards + stepped paging */
+.woutputs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+.woutputs-head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--control);
+}
+.woutputs-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.woutputs-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  padding: var(--space-half);
+  border-radius: var(--radius-pill);
+  background: var(--alpha-1);
+}
+.wfilter-pill {
+  height: 24px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--text-caption);
+  font-weight: 550;
+  transition:
+    background var(--dur-2) var(--ease),
+    color var(--dur-2) var(--ease);
+}
+.wfilter-pill[aria-pressed="true"] {
+  background: var(--surface-3);
+  color: var(--ink);
+  box-shadow: var(--shadow-1);
+}
+
+.wprod-pages {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+.wprod-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.wprod-content {
+  display: flex;
+  align-items: start;
+}
+.wprod-list {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.wprod-row {
+  position: relative;
+  box-sizing: border-box;
+  height: 96px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  transition: box-shadow var(--dur-2) var(--ease);
+}
+.wprod-row .switch {
+  position: relative;
+  z-index: 1;
+}
+.wprod-row[data-off="true"] .edit-product {
+  opacity: 0.72;
+}
+.wprod-row .edit-product {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: 0;
   text-align: start;
+}
+.wprod-title {
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color var(--dur-2) var(--ease);
+}
+.wprod-row .prod-preview {
+  color: var(--ink-3);
+  line-height: 1.35;
+  -webkit-line-clamp: 1;
+}
+.wprod-empty {
+  margin: 0;
+  padding: var(--space-6) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  text-align: center;
+  color: var(--ink-3);
+  font-size: var(--text-footnote);
+}
+.wprod-pager {
+  box-sizing: border-box;
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wprod-dots {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.wprod-dot {
+  width: 6px;
+  height: 6px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  background: var(--alpha-2);
+  transition:
+    width var(--dur-2) var(--ease),
+    background var(--dur-2) var(--ease);
+}
+.wprod-dot[aria-selected="true"] {
+  width: 16px;
+  background: var(--primary);
+}
+.wprod-page-num {
+  margin-inline-start: var(--space-2);
+  font-size: var(--text-caption);
+  color: var(--ink-3);
+}
+
+.wprod-row .prod-preview {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  font-size: var(--text-caption);
+}
+@container stage (width >= 40rem) {
+  .sw-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container stage (width >= 44rem) {
+  .wstrip[data-has-names="true"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--space-4);
+  }
+  .wstrip-names {
+    padding-top: 0;
+    border-top: 0;
+    padding-inline-start: var(--space-4);
+    border-inline-start: var(--hairline) solid var(--line);
+  }
+}
+
+@container stage (width >= 56rem) {
+  .wsheet {
+    grid-template-columns: minmax(0, 1.35fr) minmax(20rem, 1fr);
+    gap: var(--space-5);
+    padding: calc(var(--space-5) + var(--safe-top)) max(var(--space-5), var(--safe-right))
+      calc(var(--space-5) + var(--safe-bottom)) max(var(--space-5), var(--safe-left));
+    align-items: start;
+  }
+}
+
+/* Full-stage fixed-height workbench on tall screens (matching card.css): left and right columns align top to bottom */
+@media (width >= 72rem), (height > 40rem) {
+  @container stage (width >= 56rem) {
+    .wpage {
+      overflow: hidden;
+      mask-image: none;
+    }
+    .wsheet {
+      flex: 1;
+      height: 100%;
+      min-height: 0;
+      grid-template-rows: minmax(0, 1fr);
+      align-items: stretch;
+    }
+    .wleft {
+      height: 100%;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .woutputs {
+      height: 100%;
+      min-height: 0;
+    }
+  }
 }

@@ -2,7 +2,7 @@
 
 2026-11-29，基于主干 `bad02ff`。对应 [#282](https://github.com/piepiaspace/effect-tavern/issues/282)（统一整合 #279、#280、#281），衔接 [#273 写作台](writing-stand-sdd-brief.md) 与 [#275 人设](persona-sdd-brief.md)，作为直接实施与验收契约。
 
-**核心定论：一局只选零个或一个写作包，条目开关直接存在资产本身，绝不叠覆盖层。** 两个自由对话可以一局裸跑问代码、一局挂基础包写小说；两局共用基础包时，在看台关掉「转述」对两局下一回合同时生效；只想改当前这一局，就点「复制为本局用包」在副本上改。
+**核心定论：一局只选零个或一个写作包，条目开关直接存在资产本身，绝不叠覆盖层。** 两个自由对话可以一局裸跑问代码、一局挂基础包写小说；两局共用基础包时，在看台关掉「转述」对两局下一回合同时生效；要为一局单独调整，从选包面板进入「管理」，在设置页复制整包，再回到该局选中副本。
 
 ---
 
@@ -12,18 +12,19 @@
 | --- | --- |
 | 卡页选包（未开局） | `Local` 仅存单标量偏好 `pack?: string \| null`（缺省跟随此刻全局默认，`null` 表示不用写作包，与 `local.persona` 对称）。无局预览与卡页看台直接读此解析结果 |
 | 新建故事开局 | `Story` 存解析后的 `pack: string \| null`。普通卡开局取 `local.pack !== undefined ? local.pack : (defaultPack ?? null)`（含动态开场第 0 轮）；首页新建自由对话直接取 `defaultPack ?? null` |
-| 局内换包 | 只写当前 `story.pack`。「使用当前默认包」取一次此刻的全局默认 ID（无则为 `null`）写入。后续全局默认从 A 换成 B 时，已选 A 的局继续用 A |
-| 开关条目 | 看台展示提示词、非 `world` 产物（`chronicle / theater`）与禁词三类开关，按来源直写资产本身：包条目直接写该 `Pack` 的 `enabled / on`；书架卡自带条目直接写回该书架 `Card`（走 `shelf` 门禁并标 `origin.edited: true`）。`role: "world"` 状态产物属卡片规则协议，固定运行不设开关。读原文、跳源编辑与拨开关热区分离 |
-| 复制为本局用包 | 在同一事务内克隆当前整包并把当前 `story.pack`（卡页未开局则为 `local.pack`）切到新包。其他使用原包的局不受影响 |
+| 写作台页头与选包 | 页头显示包名与代称。点击包名打开选包面板。局内列出「不用写作包」和现存各包，星标标出当前默认包。选中某包只写当局 `story.pack`。未开局卡页另有「跟随全局默认」，副标题显示当前解析结果。面板底部「管理」打开设置页 |
+| 包内提示词 | `PackEntry.tag?: PaletteTag` 仅用于调色盘。设置页可选「不加入调色盘」或一个固定分组。看台按叙事视角（`perspective`，4 项）、开头衔接（`echo`，2 项）、代写边界（`agency`，2 项）、单轮篇幅（`length`，3 项）排列，组内保持包内原序。已停用词条也占位置。组满后先移出一条才能加入新词条。各按钮独立启停并直接更新包条目，组内预览展示启用词条原文。卡片词条、无分组词条及禁词继续按各自运行规则生效 |
+| 产物 | 产物区列出生效的非世界产物声明、来源与类型，支持筛选已启用与翻页。`chronicle / theater` 开关直接更新来源包或书架卡（书架写入走 `shelf` 并标 `origin.edited: true`）。`world` 状态产物由卡片规则管理 |
+| 复制写作包 | 从设置页复制整包并选中新副本。用户可在故事或卡页重新选中副本，专用于本局或该卡的新故事 |
 | 删除包 | 在删包事务内，将 `story.pack = id` 置为 `null`（裸跑），清除指向它的 `local.pack`（恢复缺省跟随默认）与 `pack_default`。切包写口只接受现存包 ID 或 `null` |
 
-`Local` 仅保留书架 `tags`、`persona?: string | null`、`pack?: string | null` 与非 `user` 代称绑定 `names`。彻底删除旧装配写口（`PUT /cards/<id>/local/assembly`）、多包数组 `mounts`、多包排序、跨包单抽（`fromPack`）及一切按卡/按局启停覆盖表。[开局与预览](../packages/server/src/library.ts) · [原装配写口](../packages/server/src/sqlite-assembly.ts)
+`Local` 仅保留书架 `tags`、`persona?: string | null`、`pack?: string | null` 与非 `user` 代称绑定 `names`。彻底删除旧装配写口（`PUT /cards/<id>/local/assembly`）、多包数组 `mounts`、多包排序、跨包单抽（`fromPack`）及一切按卡/按局启停覆盖表。[开局与预览](../packages/server/src/library.ts) · [装配写入](../packages/server/src/sqlite-pack-edits.ts)
 
 ---
 
 ## 2. 卡片与所选包的决议规则（`packages/runtime`）
 
-- **提示词回归普通词条。** `starter-pack.ts` 的 11 句改为普通 `head` 常驻 `PackEntry`，初始开启「第二人称、转述开、严格代写」三句，其余八句 `enabled: false`。玩家可自由改写、增删或同时开启任意多句。同一位置按卡内顺序、再按所选包内顺序投递；关闭的词条从常驻头尾、`lookup` 目录和 `@` 手动调用入口一并移除。删除 `Writing`、`LocalSwitches`、`SwitchSentences`、`DEFAULT_SWITCH_SENTENCES`、写作包第 5 个「叙事开关」页签与 `<writing_switches>` 块。[词条解析](../packages/runtime/src/layer.ts) · [基础包](../packages/runtime/src/starter-pack.ts)
+- **提示词回归普通词条。** `starter-pack.ts` 的 11 句改为普通 `head` 常驻 `PackEntry`，初始开启「第二人称、转述开、严格代写」三句，其余八句 `enabled: false`。四个标签为「叙事视角」「开头衔接」「代写边界」「单轮篇幅」。玩家可自由改写、增删或同时开启任意多句。同一位置按卡内顺序、再按所选包内顺序投递；关闭的词条从常驻头尾、`lookup` 目录和 `@` 手动调用入口一并移除。删除 `Writing`、`LocalSwitches`、`SwitchSentences`、`DEFAULT_SWITCH_SENTENCES`、写作包第 5 个「叙事开关」页签与 `<writing_switches>` 块。[词条解析](../packages/runtime/src/layer.ts) · [基础包](../packages/runtime/src/starter-pack.ts)
 - **五类资产统一补齐不透明 `id`。** `entries`、`products`、`lexicon`（含 `Card.lexicon`）、`snippets`、`format` 均具备稳定 `id`，同一来源同分区内唯一（写入时重 `id` 拒收）。改标题、按钮名或禁词 `pattern` 均保持 `id` 不变；不同来源或同包内允许同名按钮、同 `pattern` 禁词并存。`snippets` 与 `format` 的 `id` 仅用于稳定编辑与跨包流转，不增设 `enabled` 字段，也不进入看台开关列表。代称依次按 `Card → 所选 Pack → Local.names` 覆盖，`{{user}}` 由 `#275` 生效人设独占。
 - **产物完整自包含。** 卡和包提交的每条产物均必填完整 `id / text / role / shape`（包侧继续限制为 `chronicle / theater` 与 `text / list`），彻底删除 `ProductPatch` 逐字段合并与 `standaloneProducts` 兜底推导。卡与包的 `product.id` 相同时，整条采用卡声明并读卡自身的 `on`（卡关闭则该结果槽位关闭，玩家可在看台直接拨开书架卡的该开关）；历史节点仍按 `product.id` 读写。仓库内《盐道》的 `notes` 补全 `role: chronicle`、`shape: { kind: "text" }`、`fold: "append"`、`feed: true` 与 `on: false`。[产物结构](../packages/runtime/src/product.ts) · [盐道](../packages/runtime/test/cards/yandao.yaml)
 - **最小 1-bit 玩家角色位。** 砍掉 `Card.pov` 四档枚举与 `Card.povText`，`Card` 顶层仅保留 `hasPlayerCharacter?: boolean`（缺省为 `true`）。《盐道》设为 `false`，原全知第三人称措辞迁入卡内普通 `head` 常驻词条。`hasPlayerCharacter === false` 时：所有阶段与独立 Decision 核查器停用 `<persona>` 与 `names.user`，`holes` 排除 `"user"`，逐轮 `record` 不加 `Player's line:` 归因前缀。普通角色卡选「无人设」仍保留玩家台词归因。工坊、书架筛选、人设预览统一读此布尔事实。
@@ -47,7 +48,7 @@
 
 ## 4. 写作包横向细粒度流转（#281）
 
-1. **整包一键 Fork**：分配新包 `id` 与唯一包名，完整克隆四页签下的五类资产、内部顺序、条目 `id` 与 `names`；新包建立独立检查点锚点，原包的全局默认星标保持不动。设置页 Fork 新建并选中副本；看台「复制为本局用包」在同一事务内新建副本并切换当前局（或卡页偏好）。
+1. **整包一键 Fork**：分配新包 `id` 与唯一包名，完整克隆四页签下的五类资产、内部顺序、条目 `id` 与 `names`；新包建立独立检查点锚点，原包的全局默认星标保持不动。设置页 Fork 新建并选中副本。故事与卡页选择副本后使用该包。
 2. **单条目跨包复制与移动**：覆盖五类资产（`entries / products / lexicon / snippets / format`），与局部导入共用同一追加规则——目标包同分区 `id` 空闲时保留原 `id`，冲突时为新入条目分配新 `id`（产物变更 `id` 时在 UI 提示将使用新结果槽位）。移动在单事务内写入目标包并从源包移除，只涉及这两个包本身，正在使用任一包的存档在下一回合自然读到最新包内容。
 3. **细粒度局部导出与导入**：支持单条、多选或单分区导出，文件沿用标准包 JSON 子集（仅包含所选分区数组及其原始顺序与完整字段；整包导出带 `names`，局部导出保留正文中的 `{{key}}` 交由目标环境展开）。导入时可选「新建写作包」或「合入指定现有包」，整批校验不合法时返回具体分区与条目位置，不写入半截数据。
 
@@ -74,7 +75,8 @@
 | --- | --- |
 | 两个自由对话隔离与裸跑净度 | 自由对话甲选基础包、乙选「不用写作包」，重启后把全局默认改为包 B 再开丙局：甲、乙、丙分别保持基础包、`null`、包 B；乙局在无人设、无帽子、无场外材料下首轮发「帮我看这段代码」，主叙事 `messages` 仅有 1 条同文 `user` 消息，零英文注释、零伪造词 |
 | 卡页开局前选包与动态开场 | 在新卡页面未开局时切为「不用写作包」或包 B，无局预览即时反映；点击带 `note` 的动态开场白，第 0 轮即按所选包运行并落入该局 `story.pack` |
-| 共用包直改、一键复制分叉与书架卡开关 | 两局共用包 A，在甲局关掉「转述」，两局下轮均不发转述；在甲局点「复制为本局用包」并打开转述，仅甲局切到副本并发出转述，乙局仍用包 A；在《盐道》看台打开卡自带的 `notes`，书架卡 `notes.on` 变为 `true`（`origin.edited: true`）且下轮正常提取记事 |
+| 共用包直改、一键复制分叉与书架卡开关 | 两局共用包 A，在甲局关掉「转述」，两局下轮均不发转述；在设置页复制包 A，回甲局选中副本并打开转述，仅甲局发出转述，乙局仍用包 A；在《盐道》看台打开卡自带的 `notes`，书架卡 `notes.on` 变为 `true`（`origin.edited: true`）且下轮正常提取记事 |
+| 调色盘分组与看台 | 组内各条按声明顺序独立启停。每包各组最多 4／2／2／3 项，含停用条目。编辑器禁选其他已满组，移出一条即可补位。包写入、导入与跨包复制或移动均校验分组与容量。将词条移出调色盘后仍可按原有激活方式投递。分组修改不影响请求正文与驻留 |
 | 发送门禁与场外历史边界 | 仅挂 `@` 词条或填纯空白时前端禁发、服务端拒收 `empty input`；仅填场外 `note` 时当轮以 `note` 原文作 `user` 消息发送，下一轮历史隐去该 `note` 并以 `"Continue."` 维持消息交替 |
 | 纯 `ID` 身份与驻留稳定性 | 修改词条 `title` 或 `summary` 不触发窗口内已驻留快照重发；无 `title` 词条召回时输出纯 `<entry>`（不含机器 `id`），UI 显示「未命名」；重命名快捷按钮或复制同 `pattern` 禁词均保持各自独立 `id` |
 | 存量库单轨迁移与检查点回退 | 含旧 `mounts`、`switchSentences`、`povText`、半残产物与检查点的旧库一步升级成功，在包或卡上执行检查点回退后仍为合法新结构，全仓 `vp check`、`vp run verify` 与 `verify:ui` 全绿 |

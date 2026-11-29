@@ -220,7 +220,7 @@ export const Packs = (props: Pane) => {
                     onClick={async () => {
                       blurField()
                       try {
-                        const copy = await forkPack(p().id, {})
+                        const copy = await forkPack(p().id)
                         props.onPick(copy.id)
                       } catch {
                         setImportError(t("writing.forkFailed"))

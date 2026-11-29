@@ -40,7 +40,7 @@ export { STORY_ROW } from "./sqlite-queries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { migrateStructuredPersona, migrateUnifiedEntries, type LegacyFragment } from "./sqlite-entries.ts"
-import { migratePackSelection } from "./sqlite-pack-selection.ts"
+import { migratePackSelection, migrateStarterTags } from "./sqlite-pack-selection.ts"
 import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite-writing.ts"
 import { checkpointStore, migrateCheckpoints, upgradeCheckpointDates, anchorSteps } from "./sqlite-checkpoints.ts"
 
@@ -300,7 +300,7 @@ const defaultPack = (db: Database) => {
   db.query("delete from pack where id = 'harness'").run()
   db.query("insert or replace into pack_default (id, pack) values (1, ?)").run(id)
 }
-// Steps after the baseline, in order: step i takes a library from version baseline + i to the next, in one transaction.
+// Step i upgrades a library at version baseline + i in one transaction.
 const steps: readonly (string | ((db: Database) => void))[] = [
   // the decision model's connection (provider decision.ts), one row
   "create table if not exists decision (id integer primary key check (id = 1), json text not null)",
@@ -323,20 +323,24 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migrateStructuredPersona,
   migrateLocalAssembly,
   migratePackSelection,
+  migrateStarterTags,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
   if (version === latest) return
   if (version < baseline) rebase(db)
-  for (let v = Math.max(version, baseline); v < latest; v++) {
+  for (let v = Math.max(version, baseline); v < latest;) {
     const step = steps[v - baseline]
+    // v14 writes the tagged assets directly. Only databases already on the v15 preview need its repair.
+    const next = v + (step === migratePackSelection ? 2 : 1)
     if (step === migrateCheckpoints && db.query("pragma auto_vacuum").values()[0][0] !== 2)
       db.exec("pragma auto_vacuum=incremental; vacuum")
     db.exec("begin immediate")
     try {
       if (typeof step === "string") db.exec(step)
       else step(db)
-      db.exec(`pragma user_version = ${v + 1}; commit`)
+      db.exec(`pragma user_version = ${next}; commit`)
+      v = next
     } catch (e) {
       db.exec("rollback")
       throw e
