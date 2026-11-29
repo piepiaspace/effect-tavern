@@ -14,8 +14,8 @@ import { dropTag, renameTag, tagCounts, tagsOfLocals, withTags } from "./query.t
 import { Sheet } from "./readings.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { deleteStories, deleteStory, openStory } from "./pages.ts"
-import { card, focus, locals, log, page, personas, stories, type StoryRow } from "./store.ts"
-import { openOn } from "./stories.ts"
+import { activeOf, card, focus, locals, log, personas, stories, tabs, type StoryRow } from "./store.ts"
+import { openOn, personaDisplayName } from "./stories.ts"
 import {
   exportUrl,
   followStoryPersona,
@@ -30,7 +30,6 @@ import { t } from "./i18n.ts"
 // the picker's values: a persona's id, or one of two words no id takes (newId ids hold no `:`)
 const FOLLOW = ":follow"
 const NONE = ":none"
-const choiceOf = (id: string | null | undefined) => (id === undefined ? FOLLOW : id === null ? NONE : id)
 const pickOf = (v: string) => (v === FOLLOW ? undefined : v === NONE ? null : v)
 /** Two maps of card to words with the same cards, each with the same words in the same order. */
 const sameTags = (a: Readonly<Record<string, readonly string[]>>, b: Readonly<Record<string, readonly string[]>>) => {
@@ -76,32 +75,28 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   const people = read(personas)
   const allLocals = read(locals)
   const cardId = read(focus)
-  const pg = read(page)
+  const allTabs = read(tabs)
   const nodes = read(log)
-  // what is picked: the open story's own when it is of the focused card (none or a persona), and the pick writes that
-  // story alone; on the card's page or with none open there, the card's pick (`Local.persona`: absent follows the
-  // install's default, null is none, or a persona), which a new story of the card starts on
-  const story = () => openOn(lib(), cardId(), pg())
-  const picked = (): string | null | undefined => {
-    const s = story()
-    return s ? s.persona : allLocals()[cardId() ?? ""]?.persona
-  }
-  // what following gives on this card (the view's `follows`): none on a card that does not inherit the default
   const view = read(card)
-  const fallback = () => people().find((p) => view()?.id === cardId() && p.id === view()?.follows)
+  const picked = () => {
+    const v = view()
+    if (v?.personaChoice === "picked") return v.persona
+    return v?.personaChoice === "none" ? NONE : FOLLOW
+  }
+  const fallback = () => {
+    const v = view()
+    if (!v || v.id !== cardId()) return undefined
+    const p = people().find((p) => p.id === v.follows)
+    return v.cardPersonaLabel ?? (p ? personaDisplayName(p) : t("side.noPersona"))
+  }
   // the picker: the search over name and text, the rows it leaves; opened from the workspace's row, closed by a pick
   const [q, setQ] = createSignal("")
-  const hits = createMemo(() => {
-    const t = q().trim().toLowerCase()
-    return t ? people().filter((p) => p.name.toLowerCase().includes(t) || p.text.toLowerCase().includes(t)) : people()
-  })
-  /** A fixed row stays while the search is empty or names it. */
-  const named = (word: string) => !q().trim() || word.includes(q().trim())
-  // not on a free-narration card: nobody in its fiction is the player, so there is no default to follow
-  const showFollow = () =>
-    !story() &&
-    !(view()?.id === cardId() && (view()?.layer?.switches?.value?.pov ?? view()?.pov) === "none") &&
-    named(t("side.followDefault"))
+  const query = () => q().trim().toLowerCase()
+  const named = (word: string) => word.toLowerCase().includes(query())
+  const hits = createMemo(() =>
+    query() ? people().filter((p) => named(personaDisplayName(p)) || named(p.text)) : people(),
+  )
+  const showFollow = () => named(t("side.followDefault"))
   const showNone = () => named(t("side.noPersona"))
   /** The settings page's personas: the picker and any open phone drawer close (a page is a leave). */
   const manage = () => {
@@ -109,21 +104,22 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     props.onLeave?.()
     openSettings("personas")
   }
-  /** A persona's id, null for none, undefined to follow the install's default (the card's pick only). */
-  const pick = (id: string | null | undefined) => {
+  /** Resetting a story re-resolves the card or library default on the server. */
+  const pick = async (id: string | null | undefined) => {
     const c = cardId()
     if (c === null) return
-    const s = story()
-    if (s) return void pickStoryPersona(s.id, id ?? null).then(refreshActiveCard)
-    // the card's page: Begin lands in the open story when it is empty and of this card (card.tsx `fresh`), so that one
-    // takes the card's new persona too, as the server resolves it
-    const kept = openOn(lib(), c, "reader")
-    const fresh = kept && nodes().nodes.size === 0 ? kept : undefined
-    void putLocal(c, ({ persona: _p, ...rest }) => (id === undefined ? rest : { ...rest, persona: id }))
-      .then(async () => {
-        if (fresh) await (id === undefined ? followStoryPersona(fresh.id) : pickStoryPersona(fresh.id, id))
-      })
-      .then(refreshActiveCard)
+    const tab = activeOf(allTabs())
+    const s = openOn(lib(), c)
+    const writeStory = (row: StoryRow) => (id === undefined ? followStoryPersona(row.id) : pickStoryPersona(row.id, id))
+    if (s && tab.page !== "card" && !tab.under.includes("card")) {
+      await writeStory(s)
+    } else {
+      // Begin reuses an empty story of this card, so give that story the new card pick too.
+      const fresh = s && nodes().nodes.size === 0
+      await putLocal(c, ({ persona: _p, ...rest }) => (id === undefined ? rest : { ...rest, persona: id }))
+      if (fresh) await writeStory(s)
+    }
+    await refreshActiveCard()
   }
   // the rename dialog: the confirm's shape with a field; Enter or Save names it, blank clears the name back to
   // "New story", Escape or Cancel keeps it
@@ -376,21 +372,24 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
               </div>
             }
           >
-            {/* pressing the pick in force unselects it: that only closes the sheet */}
             <Listbox
               class="list scroller"
               aria-label={t("side.pickPersona")}
               activation="manual"
               loop
               deselectable
-              value={choiceOf(picked())}
-              onValueChange={(v) => (picker.close(), v !== null && pick(pickOf(v)))}
+              value={picked()}
+              onValueChange={(value) => {
+                picker.close()
+                if (value !== null) void pick(pickOf(value))
+                else if (picked() === FOLLOW) void pick(undefined)
+              }}
             >
               <Show when={showFollow()}>
                 <ListboxItem value={FOLLOW} class="tile item">
                   <span class="name">{t("side.followDefault")}</span>
                   <Check class="check" aria-hidden="true" />
-                  <Show when={fallback()}>{(p) => <span class="bio">{p().name}</span>}</Show>
+                  <Show when={fallback()}>{(label) => <span class="bio">{label()}</span>}</Show>
                 </ListboxItem>
               </Show>
               <Show when={showNone()}>
@@ -401,10 +400,10 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
               </Show>
               <For each={hits()} keyed={(p) => p.id}>
                 {(p) => {
-                  const bio = () => p().text.split("\n")[0]?.trim() ?? ""
+                  const bio = () => p().name.trim() && p().text.trim().split("\n")[0]
                   return (
                     <ListboxItem value={p().id} class="tile item">
-                      <span class="name">{p().name}</span>
+                      <span class="name">{personaDisplayName(p())}</span>
                       <Check class="check" aria-hidden="true" />
                       <Show when={bio()}>{(b) => <span class="bio">{b()}</span>}</Show>
                     </ListboxItem>

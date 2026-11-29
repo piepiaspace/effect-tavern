@@ -35,7 +35,7 @@ const pack = {
       activation: "always" as const,
       access: { model: true, player: false },
       residency: "window" as const,
-      text: "Opening",
+      text: "Opening for {{user}} and {{ally}}",
     },
     {
       id: "style-tail",
@@ -130,6 +130,11 @@ async function run() {
     const root = document.getElementById("root")!
     const dispose = render(() => <WritingPage />, root)
     flush()
+    if (
+      !root.querySelector('input[aria-label="ally"]') ||
+      root.querySelector(".name-chips")?.textContent?.includes("{{user}}")
+    )
+      throw Error("Only non-persona names should appear in the writing editor")
     const customPov = () => button(root, t("switches.povCustom"))!
     if (customPov().getAttribute("aria-pressed") !== "true") throw Error("Missing inherited custom perspective")
     customPov().click()

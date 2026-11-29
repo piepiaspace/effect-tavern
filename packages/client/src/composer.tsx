@@ -320,13 +320,6 @@ export const Composer = () => {
               aria-label={prompt()}
               enterkeyhint="enter"
               onInput={(e) => updateComposition({ text: e.currentTarget.value })}
-              // a thought's open bracket brings its close: half a pair would leave the model guessing where the thought ends
-              onBeforeInput={(e) => {
-                if (e.inputType !== "insertText" || e.data !== "⦅") return
-                e.preventDefault()
-                const { selectionStart: a, selectionEnd: b, value } = e.currentTarget
-                put(`${value.slice(0, a)}⦅${value.slice(a, b)}⦆${value.slice(b)}`, a + 1)
-              }}
               onCompositionStart={ime.compositionStart}
               onCompositionEnd={ime.compositionEnd}
               onKeyDown={(e) => {

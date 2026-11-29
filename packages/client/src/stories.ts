@@ -1,7 +1,9 @@
 // The stories as the left card and the manager (side.tsx) arrange them: starred first, the open one kept in view on
 // the card's four rows; the manager's search over the title here and over the turns on the server (its hits by
 // story id), the quick picks of the cleanup (#75), the preview a row carries. Pure over the rows the wire holds.
-import type { Page, StoryRow } from "./store.ts"
+import type { CardView, Persona } from "@effect-tavern/runtime/src/library.ts"
+import { hook } from "@effect-tavern/runtime/src/lore.ts"
+import type { StoryRow } from "./store.ts"
 import { t } from "./i18n.ts"
 
 /** A search hit as the server answers it (server data.ts `Hit`): the earliest turn on the head's line whose player
@@ -28,47 +30,27 @@ export const arranged = (rows: readonly StoryRow[]): StoryRow[] =>
 /** The story most recently touched among `rows`: what a card picked on the shelf opens on. */
 export const latestOf = (rows: readonly StoryRow[]): StoryRow | undefined =>
   rows.reduce<StoryRow | undefined>((best, s) => (!best || s.updated > best.updated ? s : best), undefined)
-/** Whether a card has a turn in flight on any of its stories (the dot on its shelf row, and beside the back button
- *  for every other card). */
-/** The open story when it is of `card` and the stage is not the card's page (the workspace's persona row then reads
- *  and writes it), else none: the row is the card's default (`Local.persona`). On the card's page the tab keeps
- *  its story only for Escape (pages.ts `showCard`): what is picked there is for the story Begin makes. */
+/** A matching open story on the focused card. */
 export const openOn = (
   lib: { current: number | null; stories: readonly StoryRow[] } | null,
   card: string | null,
-  page: Page,
-): StoryRow | undefined =>
-  page === "card" ? undefined : lib?.stories.find((s) => s.id === lib.current && s.card === card)
-/** The persona id the workspace's row shows: the open story's own, else the one the card is on as the server resolved
- *  it (its view's `persona`: the card's pick or the install's default); none = the card's own. */
-export const personaOn = (
-  lib: { current: number | null; stories: readonly StoryRow[] } | null,
-  view: { id: string; persona: string | null } | null | undefined,
-  card: string | null,
-  page: Page,
-): string | undefined => {
-  const s = openOn(lib, card, page)
-  if (s) return s.persona ?? undefined
-  return (view?.id === card && view.persona) || undefined
+): StoryRow | undefined => lib?.stories.find((s) => s.id === lib.current && s.card === card)
+
+export const personaDisplayName = (p: Pick<Persona, "name" | "text">): string =>
+  p.name.trim() || hook(p.text.trim()) || t("settings.unnamedPersona")
+
+export const canPickPersona = (view: CardView | null, card: string | null): boolean =>
+  !!view && view.id === card && view.layer.switches.value.pov !== "none"
+
+/** The server resolves the persona for the current story or card page, including a following story’s snapshot. */
+export const personaLine = (people: readonly Persona[], view: CardView | null, card: string | null): string => {
+  if (!view || view.id !== card) return t("side.noPersona")
+  if (view.layer.switches.value.pov === "none") return t("switches.povNone")
+  const picked = people.find((p) => p.id === view.persona)
+  if (picked) return personaDisplayName(picked)
+  return (view.personaChoice === "follow" && view.cardPersonaLabel) || t("side.noPersona")
 }
-/** The workspace's persona row in words: the name of the persona in force (`personaOn`); with none, the card's own
- *  character when the card writes a `persona` slot (its view's frame), else nobody. */
-export const personaLine = (
-  people: readonly { id: string; name: string }[],
-  lib: { current: number | null; stories: readonly StoryRow[] } | null,
-  view:
-    | { id: string; persona: string | null; layer: { frame: readonly { id: string; from: string }[] } }
-    | null
-    | undefined,
-  card: string | null,
-  page: Page,
-): string =>
-  people.find((p) => p.id === personaOn(lib, view, card, page))?.name ??
-  t(
-    view?.id === card && view.layer.frame.some((f) => f.id === "persona" && f.from === "card")
-      ? "switches.followCard"
-      : "side.noPersona",
-  )
+
 export const busyOn = (rows: readonly StoryRow[], card: string): boolean =>
   rows.some((s) => s.card === card && s.busy !== null)
 export const busyElsewhere = (rows: readonly StoryRow[], card: string): boolean =>

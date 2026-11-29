@@ -60,6 +60,7 @@ import {
   type Hit,
   kindLabel,
   matches,
+  canPickPersona,
   personaLine,
   pieces,
   turnLabel,
@@ -152,7 +153,7 @@ export const Sidebar = (props: {
   const allLocals = read(locals)
   const view = read(cardAtom)
   const people = read(personas)
-  const persona = () => personaLine(people(), lib(), view(), at(), pg())
+  const persona = () => personaLine(people(), view(), at())
   const writing = createMemo(() => writingLine(view(), allLocals(), at()))
   // the player's filing words on this card: wrapping chips under the head (click a word to filter the shelf by `#word`,
   // × to remove, + to open the popover); each change is one PUT /cards/<id>/local over the last acknowledged local row (query.ts `withTags`)
@@ -660,7 +661,12 @@ export const Sidebar = (props: {
               </div>
             </Show>
             <div class="workspace-tools">
-              <button type="button" class="tile row" disabled={at() === null} onClick={() => openSheet(openPicker)}>
+              <button
+                type="button"
+                class="tile row"
+                disabled={!canPickPersona(view(), at())}
+                onClick={() => openSheet(openPicker)}
+              >
                 <span class="lbl">
                   <User aria-hidden="true" />
                   <span>{t("common.persona")}</span>

@@ -61,6 +61,7 @@ import {
 } from "@effect-tavern/runtime/src/layer.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import type { Id } from "@effect-tavern/runtime/src/log.ts"
+import { hook } from "@effect-tavern/runtime/src/lore.ts"
 import { policyFor } from "@effect-tavern/runtime/src/history.ts"
 import {
   previewNarrate,
@@ -653,6 +654,7 @@ export const library = ({
         mounts,
         persona:
           rest.layer.switches.value.pov === "none" || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
+        cardPersonaLabel: c.persona?.name?.trim() || hook(c.persona?.text?.trim() ?? "") || undefined,
         personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
         follows: hasCardPersona(c) || rest.layer.switches.value.pov === "none" ? null : data.personas.fallback(),
       }

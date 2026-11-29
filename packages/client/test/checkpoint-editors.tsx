@@ -221,6 +221,35 @@ const run = async () => {
     "the default star preserves the text just edited",
   )
 
+  openSettings("personas")
+  await quiet()
+  await click(t("settings.newPersona"))
+  const newName = el<HTMLInputElement>(".detail-header .name input")
+  const selected = () => el<HTMLElement>('.p-row[aria-selected="true"]')
+  check(await until(() => document.activeElement === newName), "new persona focuses its name")
+  check(
+    newName.value === "" && selected().textContent.includes(t("settings.unnamedPersona")),
+    "new persona starts empty",
+  )
+  change(newName, "阿青")
+  newName.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  check(selected().querySelector(".p-name")?.textContent === "阿青", "a name alone labels the persona")
+  const profile = el<HTMLTextAreaElement>(".persona-text")
+  change(profile, "你是行脚僧。途经此地。")
+  profile.dispatchEvent(new Event("change", { bubbles: true }))
+  change(newName, "")
+  newName.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  await fetchPersonas()
+  await quiet()
+  check(
+    newName.value === "" &&
+      selected().querySelector(".p-name")?.textContent === "你是行脚僧。" &&
+      selected().querySelector(".avatar svg"),
+    "a cleared name persists and the profile labels its icon",
+  )
+
   const hat = {
     name: "Tools",
     deliver: "tool",

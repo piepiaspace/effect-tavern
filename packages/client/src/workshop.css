@@ -58,14 +58,12 @@
 .workshop-pov-well textarea {
   min-height: 3rem;
 }
-.workshop-persona-name {
+.workshop-persona-field {
+  display: grid;
+  gap: var(--space-1);
   margin-top: var(--space-2);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.workshop-persona-well {
-  margin-top: var(--space-2);
+  font-size: var(--text-footnote);
+  color: var(--ink-2);
 }
 .workshop-persona-well textarea {
   min-height: 4.5rem;

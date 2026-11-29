@@ -85,6 +85,7 @@ const { meta, ...view } = cardView(
   },
   {},
 )
+let personaChoice: "follow" | "none" | "picked" = "follow"
 const viewOf = () => ({
   ...meta,
   ...view,
@@ -92,6 +93,8 @@ const viewOf = () => ({
   local: { id: "local", name: CARD, card: CARD },
   mounts: [],
   persona: storyRow.persona,
+  personaChoice,
+  cardPersonaLabel: "灯塔守夜人",
   follows: null,
 })
 registry.set(providers, [provider])
@@ -119,7 +122,9 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return Response.json(next)
   }
   if (method === "PUT" && path === "/stories/10") {
-    storyRow = { ...storyRow, ...(JSON.parse(body) as Partial<StoryRow>) }
+    const { follow, persona } = JSON.parse(body) as { follow?: true; persona?: string | null }
+    personaChoice = follow ? "follow" : persona ? "picked" : "none"
+    storyRow = { ...storyRow, persona: persona ?? null }
     return Response.json({ current: 10, stories: [storyRow] })
   }
   if (method === "GET" && path === "/card") return Response.json(viewOf())
@@ -312,6 +317,37 @@ const run = async () => {
     `the persona row names the pick: ${document.querySelector(".play-row .val")?.textContent}`,
   )
 
+  const optionNamed = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>('.picker [role="option"]')].find(
+      (el) => el.querySelector(".name")?.textContent === name,
+    )
+  for (const [previous, choice, label] of [
+    ["阿青", "不用人设", "不用人设"],
+    ["不用人设", "跟随默认人设", "灯塔守夜人"],
+  ]) {
+    personaRow()?.click()
+    check(await until(() => optionNamed(choice)), "the story offers " + choice)
+    check(
+      optionNamed("跟随默认人设")?.querySelector(".bio")?.textContent === "灯塔守夜人",
+      "the current card default appears before picking",
+    )
+    check(optionNamed(previous)?.getAttribute("aria-selected") === "true", "the story marks " + previous)
+    optionNamed(choice)!.click()
+    check(
+      await until(() => !picker() && personaRow()?.querySelector(".val")?.textContent === label),
+      "the story applies " + choice,
+    )
+  }
+  const activeView = registry.get(card)!
+  registry.set(card, {
+    ...activeView,
+    layer: { ...activeView.layer, switches: { ...activeView.layer.switches, value: { pov: "none" } } },
+  })
+  check(
+    await until(() => personaRow()?.disabled && personaRow()?.textContent?.includes("自由叙事")),
+    "free narration disables the persona picker",
+  )
+  registry.set(card, activeView)
   // a system back with the picker over the sheet closes the picker alone (back.ts), then the sheet; the sheet was
   // opened by a touch, which a headless page never has (no entry is pushed before one)
   const unmountBack = mountBack()

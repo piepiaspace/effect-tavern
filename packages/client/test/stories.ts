@@ -7,7 +7,7 @@ import {
   matches,
   openOn,
   personaLine,
-  personaOn,
+  personaDisplayName,
   pieces,
   preview,
   ranked,
@@ -99,36 +99,12 @@ assert.equal(empty(row(7, { turns: 0 })), true)
 assert.deepEqual(rows.map(unnamed), [true, false, true, true, false, true]) // starred or named is kept
 assert.deepEqual([turnLabel({ ...hits.get(3)!, turn: 0 }), turnLabel(hits.get(3)!)], ["开场白", "第 2 轮"])
 
-// The workspace's persona row: the open story's own when it is of the card, else the one the server says the card is on
-// (its view's `persona`), and nothing from a view of another card.
-{
-  const lib = { current: 2, stories: [row(1, { persona: "monk" }), row(2), row(3, { card: "other", persona: "nun" })] }
-  const view = { id: "wuxia", persona: "friend" }
-  assert.equal(personaOn(lib, view, "wuxia", "reader"), undefined) // story 2 is open, on the card's own
-  assert.equal(personaOn({ ...lib, current: 1 }, view, "wuxia", "reader"), "monk")
-  // the card's page: the tab keeps story 1 for Escape, but the row is the card's
-  assert.equal(openOn({ ...lib, current: 1 }, "wuxia", "card"), undefined)
-  assert.equal(personaOn({ ...lib, current: 1 }, view, "wuxia", "card"), "friend")
-  assert.equal(personaOn(lib, { id: "other", persona: "monk" }, "other", "reader"), "monk") // another card's story is open
-  assert.equal(personaOn(lib, view, "other", "reader"), undefined) // the view is another card's
-  assert.equal(personaOn({ ...lib, current: 1 }, { id: "wuxia", persona: null }, "wuxia", "card"), undefined)
-}
-// The persona row in words: the name in force, else the card's own character when the card writes a `persona` slot,
-// else nobody.
-{
-  const lib = { current: 2, stories: [row(1, { persona: "monk" }), row(2)] }
-  const people = [
-    { id: "monk", name: "Monk" },
-    { id: "friend", name: "Friend" },
-  ]
-  const layer = (from?: string) => ({ frame: from ? [{ id: "persona", from }] : [{ id: "pov", from: "harness" }] })
-  const view = { id: "wuxia", persona: "friend", layer: layer() }
-  assert.equal(personaLine(people, { ...lib, current: 1 }, view, "wuxia", "reader"), "Monk") // the open story's
-  assert.equal(personaLine(people, lib, view, "wuxia", "card"), "Friend") // the card's default
-  const none = { id: "wuxia", persona: null }
-  assert.equal(personaLine(people, lib, { ...none, layer: layer() }, "wuxia", "card"), "不用人设")
-  assert.equal(personaLine(people, lib, { ...none, layer: layer("card") }, "wuxia", "card"), "跟随卡片")
-  assert.equal(personaLine(people, lib, { ...none, layer: layer("local") }, "wuxia", "card"), "不用人设") // not the card's
-  assert.equal(personaLine(people, lib, { ...none, layer: layer("card") }, "other", "card"), "不用人设") // another card's view
-}
+const people = [{ id: "monk", name: "   ", text: " 你是行脚僧。途经此地。" }]
+assert.equal(personaDisplayName(people[0]), "你是行脚僧。")
+assert.equal(personaDisplayName({ name: "", text: "" }), "未命名人设")
+assert.equal(personaDisplayName({ name: " 阿青 ", text: "青城人。" }), "阿青")
+const lib = { current: 1, stories: [row(1)] }
+assert.equal(openOn(lib, "other"), undefined)
+assert.equal(openOn(lib, "wuxia")?.id, 1)
+assert.equal(personaLine(people, null, "other"), "不用人设")
 console.log("ok")

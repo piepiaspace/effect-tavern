@@ -248,9 +248,9 @@ const samplePack: Layer = {
   snippets: [{ name: "重逢", text: "{{char1}}见{{char2}}" }],
   names: { extra_key: "默认" },
 }
-// #170: `user` is a hole like any other, no hidden value behind it
-assert.deepEqual(packHoles(samplePack), ["char_place", "char", "user", "char1", "char2", "extra_key"])
-assert.deepEqual(packHoles({ names: { user: "林默" } }), ["user"])
+// Only the effective persona supplies `user`; other names remain editable.
+assert.deepEqual(packHoles(samplePack), ["char_place", "char", "char1", "char2", "extra_key"])
+assert.deepEqual(packHoles({ names: { user: "林默" } }), [])
 const pNamed = withPackName(samplePack, "char_place", " 临安 ")
 assert.deepEqual(pNamed.names, { extra_key: "默认", char_place: "临安" })
 assert.deepEqual(withPackName(withPackName(pNamed, "char_place", ""), "extra_key", "").names, undefined)
@@ -259,11 +259,10 @@ assert.deepEqual(cardNameKeys(["char", "user", "char2"], { char: "伴星", char_
   "char",
   "char2",
   "char_place",
-  "user",
 ])
 // one order whether a key is filled or not: a field does not move when its name is typed
 assert.deepEqual(cardNameKeys(["npc"], { place: "临安" }), cardNameKeys(["place", "npc"], {}))
-assert.deepEqual(cardNameKeys([], { user: "林默", char: "伴星" }), ["char", "user"])
+assert.deepEqual(cardNameKeys([], { user: "林默", char: "伴星" }), ["char"])
 assert.deepEqual(cardNameKeys(undefined, undefined), [])
 
 const pkA: Layer = { id: "a", name: "A" }
@@ -424,7 +423,7 @@ assert.deepEqual(
       },
     ],
   }),
-  ["char", "user", "ally", "place"],
+  ["char", "ally", "place"],
 )
 
 // unified prompts projection (`promptsOf` <-> `layerOf`): lossless round-trip, zero drift on untouched items,

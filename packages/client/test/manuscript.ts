@@ -50,6 +50,17 @@ for (const name of cardNames) {
   assert.deepEqual([tidied.title, tidied.summary, tidied.fiction.map((f) => f.label)], ["雨夜", "", ["甲", " 乙 "]])
 }
 
+// Editing either half preserves the other; clearing the last meaningful field removes the slot.
+{
+  const card = { ...blank, persona: { text: "  ", name: "阿青" } }
+  const m = manuscriptOf(card)
+  assert.ok(same(cardOf(card, m), card))
+  assert.ok(!("persona" in cardOf(card, { ...m, personaName: "" })))
+  const empty = manuscriptOf(blank)
+  assert.deepEqual(cardOf(blank, { ...empty, personaText: "剑客" }).persona, { text: "剑客" })
+  assert.deepEqual(cardOf(blank, { ...empty, personaName: "阿青" }).persona, { name: "阿青" })
+}
+
 // A new standing entry is visible to background stages unless its author selects narration only.
 {
   let m = manuscriptOf(blank)
@@ -395,6 +406,7 @@ for (const name of cardNames) {
     products: [{ id: "note", role: "world", label: "记录", text: "记下{{item}}的去向" }],
   }
   const found = cardHoles(manuscriptOf(cardWithMacros), cardWithMacros)
+  assert.ok(!found.includes("user"))
   for (const key of ["town", "guide", "oath", "lord", "envoy", "host", "guest", "item"]) {
     assert.ok(found.includes(key), `expected ${key} in ${found.join(",")}`)
   }

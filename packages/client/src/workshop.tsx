@@ -633,30 +633,32 @@ export const ManuscriptPage = () => {
 
             <Show when={manuscript().pov !== "none"}>
               <Part id="workshop-persona" title={t("workshop.defaultPersona")}>
-                <div class="workshop-persona-name">
-                  <label class="name-chip">
-                    <span class="hole-key mono">{"{{user}}"}</span>
-                    <input
-                      enterkeyhint="done"
-                      value={manuscript().personaName}
-                      placeholder={t("packs.defaultValue")}
-                      aria-label="user"
-                      onInput={(e) => write((m) => ({ ...m, personaName: e.currentTarget.value }))}
-                      onKeyDown={leaveInput}
-                    />
-                  </label>
-                </div>
-                <div class="field-well workshop-persona-well">
-                  <textarea
-                    ref={autosize(() => manuscript().personaText)}
-                    rows={3}
-                    aria-label={t("workshop.defaultPersona")}
-                    placeholder={t("workshop.personaPlaceholder")}
-                    value={manuscript().personaText}
-                    onInput={(e) => write((m) => ({ ...m, personaText: e.currentTarget.value }))}
-                    onKeyDown={leaveArea}
+                <label class="workshop-persona-field">
+                  <span>{t("settings.personaName")}</span>
+                  <input
+                    class="field"
+                    enterkeyhint="done"
+                    value={manuscript().personaName}
+                    placeholder={t("workshop.personaNamePlaceholder")}
+                    aria-label={t("settings.personaName")}
+                    onInput={(e) => write((m) => ({ ...m, personaName: e.currentTarget.value }))}
+                    onKeyDown={leaveInput}
                   />
-                </div>
+                </label>
+                <label class="workshop-persona-field">
+                  <span>{t("settings.personaText")}</span>
+                  <span class="field-well workshop-persona-well">
+                    <textarea
+                      ref={autosize(() => manuscript().personaText)}
+                      rows={3}
+                      aria-label={t("settings.personaText")}
+                      placeholder={t("workshop.personaPlaceholder")}
+                      value={manuscript().personaText}
+                      onInput={(e) => write((m) => ({ ...m, personaText: e.currentTarget.value }))}
+                      onKeyDown={leaveArea}
+                    />
+                  </span>
+                </label>
               </Part>
             </Show>
 

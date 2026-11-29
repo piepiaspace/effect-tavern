@@ -41,7 +41,7 @@ import { open } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { Sheet } from "./readings.tsx"
 import { openSettings } from "./settings-navigation.ts"
-import { personaLine } from "./stories.ts"
+import { canPickPersona, personaLine } from "./stories.ts"
 import {
   card as cardAtom,
   cards,
@@ -49,7 +49,6 @@ import {
   hats,
   isFreeChat,
   locals,
-  page,
   path,
   personas,
   providers,
@@ -85,7 +84,6 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
   const people = read(personas)
   const allLocals = read(locals)
   const shelf = read(cards)
-  const pg = read(page)
   const portraits = activePortraits
   const pairs = createMemo(() => modelOptions(list()))
   // the template list is read again each time the settings open, mostly to the same rows: equal options are one value
@@ -234,12 +232,17 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
           <For each={notes()}>{(n) => <div class="note">{noteText(n)}</div>}</For>
         </div>
         <div class="play-story">
-          <button type="button" class="play-row" disabled={busy() || at() === null} onClick={openPicker}>
+          <button
+            type="button"
+            class="play-row"
+            disabled={busy() || !canPickPersona(view(), at())}
+            onClick={openPicker}
+          >
             <span class="lbl">
               <User aria-hidden="true" />
               <span>{t("common.persona")}</span>
             </span>
-            <span class="val">{personaLine(people(), lib(), view(), at(), pg())}</span>
+            <span class="val">{personaLine(people(), view(), at())}</span>
           </button>
           <button
             type="button"

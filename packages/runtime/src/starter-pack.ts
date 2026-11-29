@@ -24,15 +24,7 @@ export const createStarterPack = (id = "starter"): Layer => ({
   // the player is 你, the narrator restates their line before the reaction and writes nothing they did not give
   // (without the last, Haiku wrote the player's answer to the confession for them, docs/provider-reading.md §10)
   switches: { pov: "second", echo: true, agency: "strict" },
-  entries: [
-    { id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" },
-    {
-      id: "thought-syntax",
-      title: "心声记号",
-      text: "玩家输入中用 ⦅ 与 ⦆ 括起的内容是玩家角色的内心想法：未说出口，也未付诸行动，故事中的其他角色无法感知。",
-      activation: "always",
-    },
-  ],
+  entries: [{ id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" }],
   products: [
     {
       id: "options",
@@ -63,10 +55,9 @@ export const createStarterPack = (id = "starter"): Layer => ({
       text: "What the character thought this scene but did not say, one short paragraph.",
     },
   ],
-  // quick inputs with a meaning in play: the thought mark, the note channel, directions to the narrator; inserted at the
+  // quick inputs with a meaning in play: the note channel, directions to the narrator; inserted at the
   // caret, never sent; an empty note snippet only switches the channel
   snippets: [
-    { name: "心声", text: "⦅", after: "⦆" },
     { name: "场外", text: "", note: true },
     { name: "继续", text: "继续。", note: true },
     { name: "推进剧情", text: "推进剧情到下一个场景。", note: true },

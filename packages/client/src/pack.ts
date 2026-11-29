@@ -1,14 +1,14 @@
 // Pure helpers for `Layer` and `Local` rows (Settings → 写作包 and the Writing page):
 // - `packHoles` and `withPackName` for proper-noun defaults on any row (`Layer` or `Local`);
 // - `cardNameKeys`, `orderedPacks`, `toggleMount`, `withProductPatch`, `withoutProductPatch` for the Writing page;
-// - `fillKnown` for filling `{{key}}` holes from `cardView.layer.names` when inserting a snippet or sending a turn;
+// - `fillKnown` for filling `{{key}}` holes from `cardView.layer.names` when displaying a greeting or inserting a snippet;
 // - `serializePack` for exporting a pack as a JSON file (an import is the server's decode of that file).
 import type { LoreEntry } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/context.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Layer, Local, PackEntry } from "@effect-tavern/runtime/src/layer.ts"
 import type { EntrySection } from "@effect-tavern/runtime/src/lore.ts"
-import { HOLE, holes } from "@effect-tavern/runtime/src/names.ts"
+import { expand, holes } from "@effect-tavern/runtime/src/names.ts"
 import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
 import type { Key } from "./i18n.ts"
 
@@ -111,7 +111,7 @@ export const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<
 
 /** Fills every `{{key}}` that `names` has a value for, leaving any unfilled hole as written. */
 export const fillKnown = (text: string, names?: Readonly<Record<string, string>>): string =>
-  !names ? text : text.replace(HOLE, (raw, k: string) => (Object.hasOwn(names, k) ? names[k] : raw))
+  names ? expand(text, names) : text
 
 /** The proper-noun holes in a row's own texts, plus any keys already in `p.names`. */
 export const packHoles = (p: Partial<Layer>): string[] => {
@@ -128,7 +128,7 @@ export const packHoles = (p: Partial<Layer>): string[] => {
   ].join("\n")
   const found = holes(text)
   for (const k of Object.keys(p.names ?? {})) if (!found.includes(k)) found.push(k)
-  return found
+  return found.filter((key) => key !== "user")
 }
 
 export const withPackName = <R extends Layer>(p: R, key: string, value: string): R => {
@@ -144,7 +144,8 @@ export const withPackName = <R extends Layer>(p: R, key: string, value: string):
 export const cardNameKeys = (
   unfilledHoles: readonly string[] | undefined,
   mergedNames: Readonly<Record<string, string>> | undefined,
-): string[] => [...new Set([...(unfilledHoles ?? []), ...Object.keys(mergedNames ?? {})])].sort()
+): string[] =>
+  [...new Set([...(unfilledHoles ?? []), ...Object.keys(mergedNames ?? {})])].filter((key) => key !== "user").sort()
 
 /** The install's packs, mounted first in their mount order, then the rest. */
 export const orderedPacks = <P extends Layer>(all: readonly P[], mountedIds: readonly string[] = []): P[] => {

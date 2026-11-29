@@ -28,7 +28,7 @@ import {
 } from "@ui-sdk/solid/number-input"
 import { Family } from "./family.tsx"
 import { copyText } from "./host.ts"
-import { Back, Caret, Check, Close, Expand, Minus, Plus, Wrapped } from "./icons.tsx"
+import { Back, Caret, Check, Close, Expand, Minus, Plus, User, Wrapped } from "./icons.tsx"
 import { names } from "./store.ts"
 import { type Key, t } from "./i18n.ts"
 
@@ -235,11 +235,24 @@ export const Stepper = (props: {
     </NumberInputGroup>
   </NumberInput>
 )
-export const Avatar = (props: { name: string }) => <span class="avatar">{props.name.slice(0, 1).toUpperCase()}</span>
-/** A record's name edited in place in the detail header; an empty edit is not written. The box shows the name kept:
+export const Avatar = (props: { name: string }) => (
+  <span class="avatar" aria-hidden="true">
+    <Show when={props.name.trim()} fallback={<User />}>
+      {(name) => Array.from(name())[0].toUpperCase()}
+    </Show>
+  </span>
+)
+/** A record's name edited in place in the detail header; an empty edit is written only for optional names. The box shows the name kept:
  *  the record's own after an empty edit, and the caller's answer when `onCommit` returns the name it settled on (a
  *  template renamed onto another's name keeps a numbered one, often its own: then `value` never changes to redraw it). */
-export const Name = (props: { value: string; label: string; onCommit: (v: string) => string | void }) => (
+export const Name = (props: {
+  value: string
+  label: string
+  allowEmpty?: boolean
+  placeholder?: string
+  inputRef?: (el: HTMLInputElement) => void
+  onCommit: (v: string) => string | void
+}) => (
   <div class="input-box name">
     <input
       type="text"
@@ -249,12 +262,14 @@ export const Name = (props: { value: string; label: string; onCommit: (v: string
         e.preventDefault()
         e.currentTarget.blur()
       }}
+      ref={props.inputRef}
       value={props.value}
+      placeholder={props.placeholder}
       aria-label={props.label}
       onChange={(e) => {
         const box = e.currentTarget
         const typed = box.value.trim()
-        const kept = typed ? props.onCommit(typed) : props.value
+        const kept = typed || props.allowEmpty ? (props.onCommit(typed) ?? typed) : props.value
         if (typeof kept === "string" && box.value !== kept) box.value = kept
       }}
     />

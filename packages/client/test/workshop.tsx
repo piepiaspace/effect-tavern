@@ -212,12 +212,12 @@ const run = async () => {
   check(requests.includes("POST /cards/new") && held.has("card-0001"), `New makes a card: ${requests.join(", ")}`)
   check(fields("卡片名")[0]?.value === "未命名卡片", `the new card is open: ${fields("卡片名")[0]?.value}`)
   check(key("卡面与开场") && key("提示词"), "dual-tab bar renders 卡面与开场 and 提示词")
-  check(fields("默认玩家人设").length === 1, "persona textarea shows when pov is not 自由叙事")
+  check(fields("角色设定").length === 1, "persona textarea shows when pov is not 自由叙事")
 
-  // Switching POV to 自由叙事 shows 视角提示词 and hides persona textarea; switching to 第一人称 shows persona + {{user}}
+  // Switching POV to 自由叙事 shows 视角提示词 and hides persona textarea; switching to 第一人称 shows profile and name
   check(fields("视角提示词").length === 0, "pov prompt textarea hides under 跟随玩家")
   await press("自由叙事")
-  check(fields("默认玩家人设").length === 0, "persona textarea hides under 自由叙事")
+  check(fields("角色设定").length === 0, "persona textarea hides under 自由叙事")
   check(fields("视角提示词").length === 1, "pov prompt textarea shows under 自由叙事")
   await type("视角提示词", "全知第三人称镜头。")
   await settled()
@@ -226,9 +226,9 @@ const run = async () => {
     `pov + povText saved: ${JSON.stringify(last())}`,
   )
   await press("第一人称")
-  check(fields("默认玩家人设").length === 1 && fields("user").length === 1, "persona + {{user}} return under 第一人称")
-  await type("user", "沈青")
-  await type("默认玩家人设", "落魄书生")
+  check(fields("角色设定").length === 1 && fields("角色名").length === 1, "profile and name return under 第一人称")
+  await type("角色名", "沈青")
+  await type("角色设定", "落魄书生")
   await type("卡片名", "雨夜")
   await settled()
   check(

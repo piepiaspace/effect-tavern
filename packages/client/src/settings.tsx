@@ -133,6 +133,7 @@ import {
   tabs,
   type Pair,
 } from "./store.ts"
+import { personaDisplayName } from "./stories.ts"
 import { type Key, t } from "./i18n.ts"
 import {
   deleteHat,
@@ -1693,11 +1694,15 @@ const Personas = (props: Pane) => {
     return by
   })
   const onCards = (id: string) => picks().get(id) ?? []
+  let nameInput: HTMLInputElement | undefined
   const create = async () => {
     const id = newId("persona")
-    await putPersona(id, (p) => ({ ...p, name: t("settings.newPersona") }))
+    await putPersona(id, (p) => p)
     void refreshActiveCard() // the install's first persona is its default: the card under this page may wear it now
     props.onPick(id)
+    requestAnimationFrame(() => {
+      if (persona()?.id === id) nameInput?.focus()
+    })
   }
   return (
     <>
@@ -1712,7 +1717,7 @@ const Personas = (props: Pane) => {
                 onClick={() => props.onPick(x().id)}
               >
                 <Avatar name={x().name} />
-                <span class="p-name">{x().name}</span>
+                <span class="p-name">{personaDisplayName(x())}</span>
                 <For each={onCards(x().id)}>{(t) => <span class="tag clip">{t}</span>}</For>
                 <Show when={x().default}>
                   <StarFill class="p-mark" aria-label={t("settings.defaultPersona")} />
@@ -1736,6 +1741,9 @@ const Personas = (props: Pane) => {
                 <Name
                   value={x().name}
                   label={t("settings.personaName")}
+                  allowEmpty
+                  inputRef={(el) => (nameInput = el)}
+                  placeholder={t("settings.personaNamePlaceholder")}
                   onCommit={(name) => void putPersona(x().id, (p) => ({ ...p, name })).then(refreshActiveCard)}
                 />
                 <For each={onCards(x().id)}>{(t) => <span class="tag clip">{t}</span>}</For>
@@ -1760,7 +1768,7 @@ const Personas = (props: Pane) => {
                   aria-label={t("settings.deletePersona")}
                   onClick={() =>
                     ask(
-                      t("settings.confirmDeletePersona", { name: x().name }),
+                      t("settings.confirmDeletePersona", { name: personaDisplayName(x()) }),
                       () => void deletePersona(x().id).then(refreshActiveCard),
                     )
                   }

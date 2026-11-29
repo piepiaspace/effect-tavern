@@ -13,7 +13,7 @@ import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { blurField, Modal, newId, Switch, dialogHandle } from "./controls.tsx"
-import { Back, Next, Stack, Plus, StarFill, User } from "./icons.tsx"
+import { Back, Next, Stack, Plus, StarFill } from "./icons.tsx"
 import {
   cardNameKeys,
   orderedPacks,
@@ -30,9 +30,7 @@ import { KindPick, TriggerPick, leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { extraOf, withExtra } from "./requirements.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { close } from "./pages.ts"
-import { activeOf, tabs, registry, card, cardTitle, isFreeChat, packs, page, personas, stories } from "./store.ts"
-import { personaOn } from "./stories.ts"
-import { openPicker } from "./dialogs.tsx"
+import { activeOf, tabs, registry, card, cardTitle, isFreeChat, packs } from "./store.ts"
 import { kindOf } from "./record.ts"
 import { moot, pressing, sentence, SWITCHES, takenBy, type SwitchKey } from "./switches.ts"
 import { previewFromPlay } from "./prompt-tree-state.ts"
@@ -43,52 +41,6 @@ const putLocalAndRefresh = async (cardId: string, edit: (l: Local) => Local) => 
   if (!cardId) return
   await putLocal(cardId, edit)
   await refreshActiveCard()
-}
-
-/** `{{user}}` as a name chip (#170): the persona in force (the open story's, else the card's default: the picker's own
- *  `current`) fills it last and wins, so with one picked the chip shows that name and takes no typing; with none, the
- *  name typed here (`local.names.user`). The person key opens the persona picker. */
-const UserChip = (props: { cardId: string; unfilled: boolean }) => {
-  const view = read(card)
-  const lib = read(stories)
-  const people = read(personas)
-  const pg = read(page)
-  const persona = () => people().find((p) => p.id === personaOn(lib(), view(), props.cardId, pg()))
-  return (
-    <span class="name-chip" data-unfilled={props.unfilled ? "true" : "false"}>
-      <span class="hole-key mono">{"{{user}}"}</span>
-      <Show
-        when={persona()}
-        fallback={
-          <input
-            enterkeyhint="done"
-            value={view()?.local.names?.user ?? view()?.layer.names.user ?? ""}
-            placeholder={t("packs.unfilled")}
-            aria-label="user"
-            disabled={!props.cardId}
-            onChange={(e) => {
-              const cid = props.cardId
-              const val = e.currentTarget.value
-              void putLocalAndRefresh(cid, (l) => withPackName(l, "user", val))
-            }}
-            onKeyDown={leaveInput}
-          />
-        }
-      >
-        {(p) => <span class="persona-name">{p().name}</span>}
-      </Show>
-      <button
-        type="button"
-        class="icon"
-        aria-label={t("side.pickPersona")}
-        aria-pressed={persona() ? "true" : "false"}
-        disabled={!props.cardId}
-        onClick={openPicker}
-      >
-        <User />
-      </button>
-    </span>
-  )
 }
 
 /** A refused row's sentence, by the lock that refused it (layer.ts `dropped`). */
@@ -238,28 +190,23 @@ export const WritingPage = () => {
               <div class="name-chips">
                 <For each={nameKeys()} keyed={(k) => k}>
                   {(k) => (
-                    <Show
-                      when={k() !== "user"}
-                      fallback={<UserChip cardId={cardId()} unfilled={!!layer()?.holes.includes("user")} />}
-                    >
-                      <label class="name-chip" data-unfilled={layer()?.holes.includes(k()) ? "true" : "false"}>
-                        <span class="hole-key mono">{`{{${k()}}}`}</span>
-                        <input
-                          enterkeyhint="done"
-                          value={loc()?.names?.[k()] ?? layer()?.names[k()] ?? ""}
-                          placeholder={t("packs.unfilled")}
-                          aria-label={k()}
-                          disabled={!cardId()}
-                          onChange={(e) => {
-                            const cid = cardId()
-                            const key = k()
-                            const val = e.currentTarget.value
-                            void putLocalAndRefresh(cid, (l) => withPackName(l, key, val))
-                          }}
-                          onKeyDown={leaveInput}
-                        />
-                      </label>
-                    </Show>
+                    <label class="name-chip" data-unfilled={layer()?.holes.includes(k()) ? "true" : "false"}>
+                      <span class="hole-key mono">{`{{${k()}}}`}</span>
+                      <input
+                        enterkeyhint="done"
+                        value={loc()?.names?.[k()] ?? layer()?.names[k()] ?? ""}
+                        placeholder={t("packs.unfilled")}
+                        aria-label={k()}
+                        disabled={!cardId()}
+                        onChange={(e) => {
+                          const cid = cardId()
+                          const key = k()
+                          const val = e.currentTarget.value
+                          void putLocalAndRefresh(cid, (l) => withPackName(l, key, val))
+                        }}
+                        onKeyDown={leaveInput}
+                      />
+                    </label>
                   )}
                 </For>
               </div>

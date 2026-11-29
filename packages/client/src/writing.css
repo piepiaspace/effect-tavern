@@ -111,10 +111,6 @@
   width: auto;
   min-width: 0;
 }
-.wcard .name-chip .persona-name {
-  flex: 1;
-  max-width: none;
-}
 .pack-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1046,10 +1042,6 @@
     .wcard .name-chip input {
       flex: none;
       width: 6.5rem;
-    }
-    .wcard .name-chip .persona-name {
-      flex: none;
-      max-width: 6.5rem;
     }
     .sw-card .sw-pills {
       display: flex;

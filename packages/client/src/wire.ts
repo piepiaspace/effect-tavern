@@ -209,8 +209,7 @@ export const nameStory = async (id: number, title: string): Promise<void> =>
 /** Starred or not: the same write as a name, only the listing comes back. */
 export const starStory = async (id: number, starred: boolean): Promise<void> =>
   keep(await got(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ starred }) })))
-/** The persona on this story alone (none: the card's own): the same write as a star. */
-/** The story back on the persona its card is on (the card's pick, or the install's default), as a new one takes it. */
+/** Follow the card's own persona or snapshot the current library default. */
 export const followStoryPersona = async (id: number): Promise<void> =>
   keep(await got(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ follow: true }) })))
 export const pickStoryPersona = async (id: number, persona: string | null): Promise<void> =>

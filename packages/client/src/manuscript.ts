@@ -302,7 +302,13 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
   const name = word(m.personaName, card.persona?.name)
   const text = word(m.personaText, card.persona?.text)
   if (name !== card.persona?.name || text !== card.persona?.text)
-    next = put(next, "persona", name || text ? { ...(name && { name }), ...(text && { text }) } : undefined)
+    next = put(
+      next,
+      "persona",
+      name?.trim() || text?.trim()
+        ? { ...(name !== undefined && { name }), ...(text !== undefined && { text }) }
+        : undefined,
+    )
   const sameNames = (() => {
     const ka = Object.keys(m.names)
     const kb = Object.keys(card.names ?? {})
