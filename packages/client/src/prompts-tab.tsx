@@ -917,6 +917,10 @@ export const PromptsTab = (props: PromptsTabProps) => {
                         }}
                         onMoved={(_, renamed) => {
                           clearTimer()
+                          confirmed = version
+                          submitted = undefined
+                          setSaving(false)
+                          setSaveError("")
                           setEditingId(null)
                           setActiveSecId(null)
                           setActiveLayerIdx(0)
