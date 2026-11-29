@@ -115,8 +115,13 @@ export const HomeMechanism = (props: {
     }
     lastClientX = e.clientX
     lastClientY = e.clientY
-    phys.targetPx = clamp1(((e.clientX - r.left) / r.width - 0.5) * 2)
-    phys.targetPy = clamp1(((e.clientY - r.top) / r.height - cy) * 2)
+    const anchor = rootEl?.getBoundingClientRect()
+    const cx = anchor?.width ? anchor.left + anchor.width * 0.5 : r.left + r.width * 0.5
+    const cyPx = anchor?.height ? anchor.top + anchor.height * 0.5 : r.top + r.height * cy
+    const rx = Math.max(140, Math.min(r.width * 0.34, 340))
+    const ry = Math.max(140, Math.min(r.height * 0.36, 280))
+    phys.targetPx = clamp1(Math.tanh(((e.clientX - cx) / rx) * 1.15))
+    phys.targetPy = clamp1(Math.tanh(((e.clientY - cyPx) / ry) * 1.15))
     phys.hasPointer = true
     phys.lastMove = now
     props.sound.setWarmth(phys.targetPx)
@@ -225,10 +230,10 @@ export const HomeMechanism = (props: {
       }
       if (fine && (dirty("px", phys.px, 0.002) || dirty("py", phys.py, 0.002))) {
         if (frameEl) {
-          frameEl.style.transform = `translate3d(${(phys.px * 5).toFixed(2)}px, ${(phys.py * 4).toFixed(2)}px, 0)`
+          frameEl.style.transform = `perspective(720px) translate3d(${(phys.px * 11).toFixed(2)}px, ${(phys.py * 9).toFixed(2)}px, 0) rotateY(${(phys.px * 7.5).toFixed(2)}deg) rotateX(${(-phys.py * 6).toFixed(2)}deg)`
         }
         if (reticleSvg) {
-          reticleSvg.style.transform = `translate3d(${(-phys.px * 3.5).toFixed(2)}px, ${(-phys.py * 2.5).toFixed(2)}px, 0)`
+          reticleSvg.style.transform = `translate3d(${(-phys.px * 7.5).toFixed(2)}px, ${(-phys.py * 5.5).toFixed(2)}px, 0)`
         }
       }
       activeRig?.apply(phys, dirty)
@@ -272,7 +277,7 @@ export const HomeMechanism = (props: {
         ? (Math.atan2(phys.targetPy, phys.targetPx) * 180) / Math.PI
         : -35 + Math.sin(now * 0.00045) * 28
       const vernierDiff = ((targetVernier - phys.vernier + 540) % 360) - 180
-      const dialTarget = phys.hasPointer ? phys.px * 10 : Math.sin(now * 0.0005) * 3
+      const dialTarget = phys.hasPointer ? phys.px * 22 : Math.sin(now * 0.0005) * 3
 
       // Boost to 60fps only while pointer recently moved, typing impulse is decaying, or springs are still settling;
       // once settled, drop back to calm 24fps cinema idle even if the pointer remains stationary on the page.
@@ -307,12 +312,12 @@ export const HomeMechanism = (props: {
         props.sound.setEnergy(phys.dampedEnergy)
       }
 
-      const k = 1 - Math.exp(-6.5 * dt)
+      const k = 1 - Math.exp(-9.5 * dt)
       phys.px += (phys.targetPx - phys.px) * k
       phys.py += (phys.targetPy - phys.py) * k
-      phys.iris += (irisTarget - phys.iris) * (1 - Math.exp(-5.2 * dt))
-      phys.vernier += vernierDiff * (1 - Math.exp(-5.0 * dt))
-      phys.dial += (dialTarget - phys.dial) * (1 - Math.exp(-4.8 * dt))
+      phys.iris += (irisTarget - phys.iris) * (1 - Math.exp(-6.2 * dt))
+      phys.vernier += vernierDiff * (1 - Math.exp(-8.5 * dt))
+      phys.dial += (dialTarget - phys.dial) * (1 - Math.exp(-7.5 * dt))
 
       applyStage()
 

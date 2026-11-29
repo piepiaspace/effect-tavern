@@ -164,8 +164,8 @@ export const noirArchEclipse: HomeFigure = {
         const rad = (s.theta * Math.PI) / 180
 
         // Live eclipse offset driven by pointer parallax + gentle celestial drift
-        const ex = s.px * 24 + Math.cos(rad * 0.6) * 6
-        const ey = s.py * 18 + Math.sin(rad * 0.6) * 5
+        const ex = s.px * 38 + Math.cos(rad * 0.6) * 6
+        const ey = s.py * 28 + Math.sin(rad * 0.6) * 5
         if (moon && (dirty("eX", ex, 0.04) || dirty("eY", ey, 0.04))) {
           moon.setAttribute("transform", `translate(${ex.toFixed(2)} ${ey.toFixed(2)})`)
         }
@@ -186,13 +186,13 @@ export const noirArchEclipse: HomeFigure = {
         }
 
         // Pendulum star sway from arch suspension points
-        const fl = Math.sin(rad * 0.8 + 0.4) * 2.2 + s.px * 3.0
+        const fl = Math.sin(rad * 0.8 + 0.4) * 2.2 + s.px * 5.5
         if (pendFL && dirty("fl", fl, 0.03)) pendFL.setAttribute("transform", `rotate(${fl.toFixed(2)} 322 144)`)
 
-        const ml = Math.sin(rad * 0.95 + 1.8) * 3.0 + s.px * 3.8
+        const ml = Math.sin(rad * 0.95 + 1.8) * 3.0 + s.px * 6.8
         if (pendML && dirty("ml", ml, 0.03)) pendML.setAttribute("transform", `rotate(${ml.toFixed(2)} 370 154)`)
 
-        const pr = Math.sin(rad * 0.75 + 2.9) * 2.0 + s.px * 2.6
+        const pr = Math.sin(rad * 0.75 + 2.9) * 2.0 + s.px * 4.8
         if (pendR && dirty("pr", pr, 0.03)) pendR.setAttribute("transform", `rotate(${pr.toFixed(2)} 701 144)`)
 
         if (spill && dirty("spill", s.iris, 0.005)) {

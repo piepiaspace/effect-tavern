@@ -492,9 +492,10 @@ export const projectorRosette04: HomeFigure = {
           if (dialMarks) dialMarks.setAttribute("transform", rot)
           if (brandDial) brandDial.setAttribute("transform", rot)
         }
-        if (irisBlades && dirty("iris", s.iris, 0.002)) {
-          const sc = 1 + s.iris * 0.024
-          const rot = s.iris * 7.5
+        const aperture = s.iris + Math.hypot(s.px, s.py) * 0.35
+        if (irisBlades && dirty("iris", aperture, 0.002)) {
+          const sc = 1 + aperture * 0.032
+          const rot = aperture * 11 + s.py * 6
           irisBlades.setAttribute(
             "transform",
             `translate(343 482) rotate(${rot.toFixed(2)}) scale(${sc.toFixed(4)}) translate(-343 -482)`,

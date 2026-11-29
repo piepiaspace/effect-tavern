@@ -167,13 +167,13 @@ export const noirCelestialMobile: HomeFigure = {
         const breeze = Math.min(4.5, Math.abs(s.vel) * 0.03)
 
         // Primary Calder balance beam tilt
-        const mainTilt = Math.sin(rad * 0.7) * 3.0 + s.px * 5.2 + Math.sin(rad * 1.9) * breeze
+        const mainTilt = Math.sin(rad * 0.7) * 3.0 + s.px * 9.5 + Math.sin(rad * 1.9) * breeze
         if (mainArm && dirty("main", mainTilt, 0.03)) {
           mainArm.setAttribute("transform", `rotate(${mainTilt.toFixed(2)} ${ARM_PX} ${ARM_PY})`)
         }
 
         // Coupled gravity-restoring counter-sway on each suspended branch
-        const leftSway = -mainTilt * 0.72 + Math.sin(rad * 0.9 + 1.1) * 3.6 + s.py * 2.4
+        const leftSway = -mainTilt * 0.72 + Math.sin(rad * 0.9 + 1.1) * 3.6 + s.py * 4.5
         if (leftBranch && dirty("left", leftSway, 0.03)) {
           leftBranch.setAttribute("transform", `rotate(${leftSway.toFixed(2)} 181.3 171.2)`)
         }
@@ -183,12 +183,12 @@ export const noirCelestialMobile: HomeFigure = {
           centerBranch.setAttribute("transform", `rotate(${centerSway.toFixed(2)} 513.4 156.4)`)
         }
 
-        const ringTilt = s.py * 4.5 + Math.sin(rad * 1.1) * 1.8
+        const ringTilt = s.py * 8.5 + Math.sin(rad * 1.1) * 1.8
         if (saturnRing && dirty("ring", ringTilt, 0.03)) {
           saturnRing.setAttribute("transform", `rotate(${ringTilt.toFixed(2)} 513 475)`)
         }
 
-        const starSway = Math.sin(rad * 1.15 + 0.5) * 4.2 - s.px * 3.2
+        const starSway = Math.sin(rad * 1.15 + 0.5) * 4.2 - s.px * 6.5
         if (centerStar && dirty("star", starSway, 0.03)) {
           centerStar.setAttribute("transform", `rotate(${starSway.toFixed(2)} 513 629.9)`)
         }
@@ -198,7 +198,7 @@ export const noirCelestialMobile: HomeFigure = {
           rightBranch.setAttribute("transform", `rotate(${rightSway.toFixed(2)} 776.2 220.5)`)
         }
 
-        const subSway = Math.sin(rad * 1.2 + 1.7) * 5.0 + s.px * 4.0 + s.py * 2.2
+        const subSway = Math.sin(rad * 1.2 + 1.7) * 5.0 + s.px * 7.5 + s.py * 4.2
         if (rightSub && dirty("sub", subSway, 0.03)) {
           rightSub.setAttribute("transform", `rotate(${subSway.toFixed(2)} 776.3 484.2)`)
         }
@@ -209,7 +209,7 @@ export const noirCelestialMobile: HomeFigure = {
         }
       },
       readout: (s) => {
-        const tilt = (Math.sin(((s.theta * Math.PI) / 180) * 0.7) * 3.0 + s.px * 5.2).toFixed(1)
+        const tilt = (Math.sin(((s.theta * Math.PI) / 180) * 0.7) * 3.0 + s.px * 9.5).toFixed(1)
         return t("home.tiltReadout", {
           angle: tilt.startsWith("-") ? tilt : `+${tilt}`,
           scale: (1 + s.iris * 0.3).toFixed(2),

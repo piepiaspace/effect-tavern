@@ -221,18 +221,19 @@ export const projectorRosette03: HomeFigure = {
           dialMarks.setAttribute("transform", `rotate(${(-s.dial * 0.9).toFixed(2)} 577 483)`)
         }
 
-        const treadFlex = s.iris + s.vel * 0.008
+        const treadFlex = s.iris + s.vel * 0.008 + s.py * 0.45
         if (tread && dirty("tread", treadFlex, 0.002)) {
-          const rot = -treadFlex * 5.2
-          const sc = 1 + s.iris * 0.02
+          const rot = -treadFlex * 7.5
+          const sc = 1 + (s.iris + Math.hypot(s.px, s.py) * 0.25) * 0.026
           tread.setAttribute(
             "transform",
             `translate(512 508) rotate(${rot.toFixed(2)}) scale(${sc.toFixed(4)}) translate(-512 -508)`,
           )
         }
 
-        if (hubRings && dirty("iris", s.iris, 0.002)) {
-          const sc = 1 + s.iris * 0.024
+        const hubOpen = s.iris + Math.hypot(s.px, s.py) * 0.3
+        if (hubRings && dirty("iris", hubOpen, 0.002)) {
+          const sc = 1 + hubOpen * 0.032
           hubRings.setAttribute("transform", `translate(576 487) scale(${sc.toFixed(4)}) translate(-576 -487)`)
         }
 

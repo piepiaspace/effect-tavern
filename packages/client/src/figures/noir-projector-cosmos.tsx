@@ -204,9 +204,9 @@ export const noirProjectorCosmos: HomeFigure = {
         }
 
         const rad = (s.theta * Math.PI) / 180
-        const px = s.px * 12
-        const py = s.py * 9
-        const pRock = Math.sin(rad * 0.7) * 2.2 + s.dial * 0.25
+        const px = s.px * 22
+        const py = s.py * 16
+        const pRock = Math.sin(rad * 0.7) * 2.2 + s.dial * 0.35
         if (planet && (dirty("pX", px, 0.04) || dirty("pY", py, 0.04) || dirty("pR", pRock, 0.03))) {
           planet.setAttribute(
             "transform",
@@ -214,24 +214,24 @@ export const noirProjectorCosmos: HomeFigure = {
           )
         }
 
-        const mx = s.px * 18 + Math.cos(rad * 0.9) * 8
-        const my = s.py * 14 + Math.sin(rad * 0.9) * 6
+        const mx = s.px * 32 + Math.cos(rad * 0.9) * 8
+        const my = s.py * 24 + Math.sin(rad * 0.9) * 6
         if (moon && (dirty("mX", mx, 0.04) || dirty("mY", my, 0.04))) {
           moon.setAttribute("transform", `translate(${mx.toFixed(2)} ${my.toFixed(2)})`)
         }
 
-        const sx = s.px * 5
-        const sy = s.py * 4
+        const sx = s.px * 12
+        const sy = s.py * 9
         if (stars && (dirty("sX", sx, 0.04) || dirty("sY", sy, 0.04))) {
           stars.setAttribute("transform", `translate(${sx.toFixed(2)} ${sy.toFixed(2)})`)
         }
 
-        const swayL = Math.sin(rad * 0.8 + 0.6) * 2.4 + s.px * 3.5
+        const swayL = Math.sin(rad * 0.8 + 0.6) * 2.4 + s.px * 6.5
         if (plumbL && dirty("plumbL", swayL, 0.03)) {
           plumbL.setAttribute("transform", `rotate(${swayL.toFixed(2)} 528 352)`)
         }
 
-        const swayR = Math.sin(rad * 0.65 + 2.1) * 1.6 + s.px * 2.2
+        const swayR = Math.sin(rad * 0.65 + 2.1) * 1.6 + s.px * 4.5
         if (plumbR && dirty("plumbR", swayR, 0.03)) {
           plumbR.setAttribute("transform", `rotate(${swayR.toFixed(2)} 920 93)`)
         }

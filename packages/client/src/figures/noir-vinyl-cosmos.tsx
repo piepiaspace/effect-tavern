@@ -310,8 +310,8 @@ export const noirVinylCosmos: HomeFigure = {
           platter.setAttribute("transform", `rotate(${spin.toFixed(2)} ${CX} ${CY})`)
         }
 
-        // Tonearm subtly tracks groove depth with hover/focus iris + pointer dial
-        const armAng = -s.iris * 4.2 + s.px * 2.6 + Math.sin(((s.theta * Math.PI) / 180) * 0.6) * 0.6
+        // Tonearm tracks groove depth with hover/focus iris + pointer parallax
+        const armAng = -s.iris * 4.2 + s.px * 6.5 + s.py * 2.2 + Math.sin(((s.theta * Math.PI) / 180) * 0.6) * 0.6
         if (tonearm && dirty("arm", armAng, 0.03)) {
           tonearm.setAttribute("transform", `rotate(${armAng.toFixed(2)} ${PIVOT_X} ${PIVOT_Y})`)
         }
@@ -322,9 +322,9 @@ export const noirVinylCosmos: HomeFigure = {
           spark.setAttribute("transform", `translate(639.6 692.6) scale(${sc.toFixed(3)}) translate(-639.6 -692.6)`)
         }
 
-        // Outer stars drift gently with pointer parallax
-        const ox = s.px * 10
-        const oy = s.py * 8
+        // Outer stars drift with pointer parallax
+        const ox = s.px * 26
+        const oy = s.py * 20
         if (outerStars && (dirty("oX", ox, 0.04) || dirty("oY", oy, 0.04))) {
           outerStars.setAttribute("transform", `translate(${ox.toFixed(2)} ${oy.toFixed(2)})`)
         }
