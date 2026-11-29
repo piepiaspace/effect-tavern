@@ -14,6 +14,7 @@
     "prepare": "vp config --no-agent",
     "dev": "cd packages/client && bun --bun vp dev",
     "verify": "bun run --filter './packages/*' verify && bun test/install.ts && bun test/release.ts && bun test/docs.ts && bun test/mdlint.ts && bun tools/mdlint/index.ts",
+    "verify:spec": "bun tools/verify-spec.ts",
     "tavern": "TAVERN_DATA=${TAVERN_DATA:-${DATA:-.dev}} bun packages/server/bin/tavern.ts",
     "docs:dev": "bun --bun --cwd site run dev",
     "docs:build": "bun --bun --cwd site run build",
