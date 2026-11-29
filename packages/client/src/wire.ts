@@ -444,6 +444,13 @@ export const deleteHat = async (id: string): Promise<void> => {
 }
 export const fetchPacks = async (): Promise<void> => registry.set(packs, await got(call(`${base}/packs`)))
 export const pendingPackWrite = () => pendingAssetWrite("pack")
+export const transferPackItems = async (body: object) => {
+  const result = await got<{ id: string; renamed: import("@effect-tavern/runtime/src/pack-assets.ts").RenamedItem[] }>(
+    call(`${base}/pack-transfers`, json("POST", body)),
+  )
+  await Promise.all([fetchPacks(), refreshActiveCard()])
+  return result
+}
 /** Apply each edit to the last acknowledged row for `id` (the `packs` atom; a row it lacks starts bare), serially, as
  *  local edits do: two edits in one blur/click sequence never overwrite each other. */
 export const putPack = (id: string, edit: (p: Layer) => Layer): Promise<void> =>

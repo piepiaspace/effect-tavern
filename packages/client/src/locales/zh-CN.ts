@@ -621,6 +621,10 @@ const zh = {
   },
   packs: {
     fork: "复制写作包",
+    transfer: "管理条目",
+    destination: "目标写作包",
+    moveItems: "移动",
+    newSlots: "产物使用新的结果槽位：{slots}",
     newPack: "新写作包",
     packName: "写作包名称",
     noPacks: "尚未创建写作包",

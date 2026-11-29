@@ -213,8 +213,65 @@ async function editPrompts() {
   check(!document.querySelector(".prompt-row") && !(await stored()).entries?.length, "reverting reloads the empty pack")
 }
 
+async function transferItems() {
+  const products = [{ id: "slot", label: "Aside", text: "Scene", role: "theater", shape: { kind: "text" } }]
+  await put("packs/transfer-source", {
+    name: "Source",
+    products,
+    entries: [{ id: "rain", title: "Rain", text: "{{city}}" }],
+  })
+  await put("packs/transfer-target", { name: "Target", products })
+  await fetchPacks()
+  openSettings("packs", "transfer-source")
+  await quiet()
+  await click(t("packs.transfer"))
+  const dialog = () => el<HTMLElement>("[role=dialog]")
+  const selectLabel = (name: string) => {
+    const label = [...dialog().querySelectorAll("label")].find((l) => l.textContent.trim() === name)
+    const box = label?.querySelector<HTMLInputElement>("input[type=checkbox]")
+    check(box, "missing transfer checkbox: " + name)
+    box.click()
+  }
+  selectLabel("Rain")
+  selectLabel(t("packs.tabProducts"))
+  const destination = dialog().querySelector("select")!
+  destination.value = "transfer-target"
+  destination.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  const move = [...dialog().querySelectorAll("button")].find((b) => b.textContent.trim() === t("packs.moveItems"))
+  check(move && !move.disabled, "can move the selected entries into the destination pack")
+  move.click()
+  await quiet()
+  const latest = () => registry.get(packs)
+  const moved = latest().find((p) => p.id === "transfer-target")
+  check(moved?.entries?.[0]?.text === "{{city}}", "moving keeps raw name holes")
+  check(moved?.products?.length === 2 && moved.products[1].id !== "slot", "collision creates a second product slot")
+  check(!latest().find((p) => p.id === "transfer-source")?.entries?.length, "the source lost its selected entry")
+  check(
+    document.querySelector(".pack-detail-card [role=status]")?.textContent.includes(moved.products[1].id),
+    "new result slot is visible",
+  )
+  const file = el<HTMLInputElement>(".pack-foot input[type=file]")
+  const transfer = new DataTransfer()
+  transfer.items.add(
+    new File([JSON.stringify({ entries: moved.entries })], "Extract.pack.json", { type: "application/json" }),
+  )
+  file.files = transfer.files
+  file.dispatchEvent(new Event("change", { bubbles: true }))
+  check(await until(() => document.querySelector("[role=dialog] select")), "import asks for the destination")
+  const importButton = [...dialog().querySelectorAll("button")].find((b) => b.textContent === t("writing.import"))
+  check(importButton, "import command")
+  importButton.click()
+  check(
+    await until(() => latest().some((p) => p.name === "Extract" && p.entries?.[0]?.id === "rain")),
+    "partial import creates a new pack",
+  )
+  await quiet()
+}
+
 const run = async () => {
   await editPrompts()
+  await transferItems()
   await put("personas/first", { name: "First", text: "" })
   await put("personas/writer", { name: "Writer", text: "original", default: false })
   await fetchPersonas()

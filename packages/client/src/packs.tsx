@@ -10,6 +10,7 @@ import type { Entry } from "@effect-tavern/runtime/src/polish.ts"
 import type { Product } from "@effect-tavern/runtime/src/product.ts"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
+import { PackTransfer } from "./pack-transfer.tsx"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Modal, Name, newId, Switch, ToList, type Pane, dialogHandle } from "./controls.tsx"
 import { Clue, Close, Export, Import, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
@@ -45,6 +46,7 @@ export const Packs = (props: Pane) => {
   const known = read(cards)
   const pack = () => list().find((p) => p.id === props.picked) ?? list()[0]
   const [tab, setTab] = createSignal<PackTab>("prompts")
+  let manageItems!: () => void
   let detail!: HTMLElement
   createEffect(
     () => [packNavigation(), pack()?.id] as const,
@@ -66,7 +68,6 @@ export const Packs = (props: Pane) => {
     },
   )
   const [promptReload, setPromptReload] = createSignal(0)
-  let fileInput!: HTMLInputElement
 
   /** Shelf cards that explicitly select this pack for new stories. */
   const cardsByPack = createMemo(() => {
@@ -101,23 +102,6 @@ export const Packs = (props: Pane) => {
     props.onPick(id)
   }
   const [importError, setImportError] = createSignal("")
-  const onImportFile = async (f: File) => {
-    let body: unknown
-    try {
-      body = JSON.parse(await f.text())
-    } catch {
-      return setImportError(t("packs.invalidFile"))
-    }
-    const { id: _, ...rest } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>
-    const id = newId("pack")
-    try {
-      await savePack(id, () => ({ id, ...rest }) as Layer)
-      setImportError("")
-      props.onPick(id)
-    } catch (e) {
-      setImportError(e instanceof Error ? e.message : t("packs.invalidFile"))
-    }
-  }
   const exportPack = async (id: string) => {
     blurField()
     await pendingPackWrite().catch(() => {})
@@ -161,24 +145,12 @@ export const Packs = (props: Pane) => {
           >
             <Package />
           </button>
-          <button
-            type="button"
-            class="icon boxed"
-            aria-label={t("writing.import")}
-            onClick={() => (blurField(), fileInput.click())}
-          >
-            <Import />
-          </button>
-          <input
-            type="file"
-            accept=".json,application/json"
-            hidden
-            ref={(el) => (fileInput = el)}
-            onChange={(e) => {
-              const f = e.currentTarget.files?.[0]
-              e.currentTarget.value = ""
-              if (f) void onImportFile(f)
-            }}
+          <PackTransfer
+            packs={list()}
+            pack={pack()}
+            manage={(open) => (manageItems = open)}
+            notice={setImportError}
+            onPick={props.onPick}
           />
           <Show when={importError()}>{(m) => <span class="tag warn">{m()}</span>}</Show>
         </div>
@@ -227,6 +199,9 @@ export const Packs = (props: Pane) => {
                   >
                     {t("packs.fork")}
                   </button>
+                  <button class="btn sm ghost" type="button" onClick={() => manageItems()}>
+                    {t("packs.transfer")}
+                  </button>
                   <CheckpointControl
                     kind="pack"
                     id={p().id}
@@ -265,6 +240,13 @@ export const Packs = (props: Pane) => {
                   </button>
                 </header>
 
+                <Show when={importError()}>
+                  {(m) => (
+                    <p class="tag wrap" role="status">
+                      {m()}
+                    </p>
+                  )}
+                </Show>
                 <Show when={holes().length > 0}>
                   <div class="wmount">
                     <div class="wmount-row">

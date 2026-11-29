@@ -625,6 +625,10 @@ const en: Dict = {
   },
   packs: {
     fork: "Duplicate pack",
+    transfer: "Manage items",
+    destination: "Destination pack",
+    moveItems: "Move",
+    newSlots: "New product result slots: {slots}",
     newPack: "New pack",
     packName: "Pack name",
     noPacks: "No writing packs",

@@ -379,6 +379,8 @@ export const handle = (
         return lib.hats.list()
       })
     }
+    if (method === "POST" && url === "/pack-transfers")
+      return reply(async () => lib.packs.transfer(await read((value) => value)))
     if (method === "GET" && url === "/packs") return json(200, lib.packs.list())
     const forkAt = /^\/packs\/([^/]+)\/fork$/.exec(url)
     if (method === "POST" && forkAt)
