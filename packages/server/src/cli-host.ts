@@ -131,7 +131,7 @@ export const host = (wire: Wire): CliHost => {
       const personas = await json<Persona[]>("/personas")
       const existing = personas.find((p) => p.name === name && p.text === "")
       const id = existing?.id ?? crypto.randomUUID()
-      if (!existing) await request(`/personas/${id}`, "PUT", { name, text: "", default: false })
+      if (!existing) await request(`/personas/${id}`, "PUT", { name, text: "" })
       await request(`/stories/${story}`, "PUT", { persona: id })
     },
     drop: async (id) => {

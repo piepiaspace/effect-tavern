@@ -15,6 +15,7 @@ import { join } from "node:path"
 import { blocked, compileDecision, decide, type Question, type Trace } from "@effect-tavern/provider"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { resolve, checkBackground, type Layer, type Local, type Resolved } from "@effect-tavern/runtime/src/layer.ts"
+import { storyPersona } from "@effect-tavern/runtime/src/library.ts"
 import { worldBlock } from "@effect-tavern/runtime/src/request.ts"
 import { HI, LO, checkQuestions, checkVerdict } from "@effect-tavern/runtime/src/decision.ts"
 import { lines } from "@effect-tavern/runtime/src/names.ts"
@@ -75,7 +76,7 @@ const mark = db.query("select pack from pack_default where id = 1").get() as { p
 const personas = new Map(
   all("select id, name, json from persona").map((r) => [
     r["id"] as string,
-    { name: r["name"] as string, text: json<string>(r)! },
+    { id: r["id"] as string, name: r["name"] as string, text: json<string>(r)! },
   ]),
 )
 const layerOf = (card: Card, persona: string | null, yields: boolean): Resolved =>
@@ -83,14 +84,7 @@ const layerOf = (card: Card, persona: string | null, yields: boolean): Resolved 
     defaultPack: packs.find((p) => p.id === mark?.pack),
     packs,
     local: json<Local>(db.query("select json from local where card = ?").get(card.id) as Row | null),
-    persona:
-      persona === null
-        ? yields
-          ? undefined
-          : null
-        : !personas.has(persona)
-          ? undefined
-          : { ...personas.get(persona)!, yields },
+    persona: storyPersona(persona, yields, (id) => personas.get(id)),
   })
 /** The compact <world> used by the independent Decision check. */
 const worldText = (layer: Resolved): string => worldBlock(checkBackground(layer))

@@ -8,7 +8,7 @@
 // inside the record call, after the prose, recorded on the node; see `Readout`).
 // Ceilings (developer modules, same `settle` signature): parameterised actions over tables, formulas beyond one path
 // reference, dynamic entities, time. Fields are flat paths for now.
-import { entryFields, fixedPosition, checkContextPolicies } from "./lore.ts"
+import { entryFields, fixedPosition, hook, checkContextPolicies } from "./lore.ts"
 import { Effect, Random, Schema } from "effect"
 import { fieldMeta } from "./field-meta.ts"
 import { Cond, holds, expandState, type State as Paths } from "./cond.ts"
@@ -364,6 +364,7 @@ export const CardPov = Schema.Literals(["first", "second", "third", "none"])
 export type CardPov = typeof CardPov.Type
 export const CardPersona = Schema.Struct({ name: Schema.optionalKey(Name), text: Schema.optionalKey(Schema.String) })
 export type CardPersona = typeof CardPersona.Type
+export const personaLabel = (p?: CardPersona): string => p?.name?.trim() || hook(p?.text?.trim() ?? "")
 export const hasCardPersona = (card: { persona?: CardPersona }) =>
   Boolean(card.persona?.name?.trim() || card.persona?.text?.trim())
 

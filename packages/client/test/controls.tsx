@@ -140,9 +140,13 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
 registry.set(card, {
   id: "fixture",
   input: "act",
+  persona: null,
+  follows: null,
+  personaChoice: "follow",
   greetings: [],
   mounts: [{ id: "p", name: "叙事写作包" }],
   layer: {
+    switches: { value: {} },
     products: [{ id: "diary", label: "日记", role: "theater", shape: { kind: "text" }, on: true }],
     snippets: [
       { name: "继续", text: "继续" },

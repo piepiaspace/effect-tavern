@@ -10,6 +10,7 @@ import {
   staticLore,
   type Card,
   type CardPov,
+  type CardPersona,
   type Greeting,
   type LoreEntry,
 } from "@effect-tavern/runtime/src/card.ts"
@@ -306,7 +307,7 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
       next,
       "persona",
       name?.trim() || text?.trim()
-        ? { ...(name !== undefined && { name }), ...(text !== undefined && { text }) }
+        ? put(put<CardPersona, "name">(card.persona ?? {}, "name", name), "text", text)
         : undefined,
     )
   const sameNames = (() => {

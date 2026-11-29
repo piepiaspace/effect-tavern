@@ -397,6 +397,7 @@ const zh = {
     noPersonas: "尚未创建人设",
     personaDetail: "人设详情",
     personaName: "角色名",
+    personaNameFailed: "角色名保存失败，已恢复上次保存的名字。",
     personaNamePlaceholder: "角色名（留空则不设姓名）",
     unnamedPersona: "未命名人设",
     personaPlaceholder: "外貌、身份、性格……",

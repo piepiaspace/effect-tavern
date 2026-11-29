@@ -2,7 +2,7 @@
 // the card's four rows; the manager's search over the title here and over the turns on the server (its hits by
 // story id), the quick picks of the cleanup (#75), the preview a row carries. Pure over the rows the wire holds.
 import type { CardView, Persona } from "@effect-tavern/runtime/src/library.ts"
-import { hook } from "@effect-tavern/runtime/src/lore.ts"
+import { personaLabel } from "@effect-tavern/runtime/src/card.ts"
 import type { StoryRow } from "./store.ts"
 import { t } from "./i18n.ts"
 
@@ -37,7 +37,7 @@ export const openOn = (
 ): StoryRow | undefined => lib?.stories.find((s) => s.id === lib.current && s.card === card)
 
 export const personaDisplayName = (p: Pick<Persona, "name" | "text">): string =>
-  p.name.trim() || hook(p.text.trim()) || t("settings.unnamedPersona")
+  personaLabel(p) || t("settings.unnamedPersona")
 
 export const canPickPersona = (view: CardView | null, card: string | null): boolean =>
   !!view && view.id === card && view.layer.switches.value.pov !== "none"

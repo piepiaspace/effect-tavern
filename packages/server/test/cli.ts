@@ -210,8 +210,7 @@ try {
     removed: true,
   })
   assert.match(await here("story", "show", String(story)), /Story .*head root/)
-  // the template leaves `{{user}}` to the player: unnamed, the turn goes through with the literal (names.ts); `--user`
-  // selects a persona on this story (read from the server below)
+  // The template can run unnamed, and --user selects a persona for this story.
   const turn = async (...flags: string[]) =>
     (await ok("play", String(story), ...flags, "--input", "hello", "--model", "fake", "--jsonl"))
       .trim()

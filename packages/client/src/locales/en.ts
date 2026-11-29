@@ -401,6 +401,7 @@ const en: Dict = {
     noPersonas: "No persona yet",
     personaDetail: "Persona details",
     personaName: "Character name",
+    personaNameFailed: "Couldn’t save the character name. The last saved name has been restored.",
     personaNamePlaceholder: "Character name (optional)",
     unnamedPersona: "Unnamed persona",
     personaPlaceholder: "Looks, standing, character…",

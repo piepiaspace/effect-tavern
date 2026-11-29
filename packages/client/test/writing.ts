@@ -9,7 +9,6 @@ import {
   cleanEntrySlug,
   cleanReferenceEntry,
   entryModeOf,
-  fillKnown,
   editedProduct,
   kindFields,
   layerOf,
@@ -232,10 +231,6 @@ assert.equal(caretOf({ text: "「", after: "」" }), "「」")
 assert.equal(caretOf({ text: "继续。" }), "继续。")
 
 // packs, product patches, and proper-noun holes
-assert.equal(
-  fillKnown("推进到{{char}}与{{user}}在{{char_place}}重逢", { char: "谢危", user: "姜雪宁" }),
-  "推进到谢危与姜雪宁在{{char_place}}重逢",
-)
 const samplePack: Layer = {
   id: "wuxia-pack",
   name: "古风江湖",

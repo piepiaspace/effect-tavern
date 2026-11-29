@@ -257,7 +257,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   const worn = lib.stories.create(chat.id)
   assert.deepEqual([slot(worn).from, lib.session(worn).layer.names.user], ["card", undefined])
   lib.stories.persona(worn, "monk")
-  assert.deepEqual([slot(worn).from, slot(worn).text], ["local", "你是路过的行脚僧。"])
+  assert.deepEqual([slot(worn).from, slot(worn).persona?.text], ["local", "你是路过的行脚僧。"])
   lib.stories.follow(worn) // back on what the card gives: inherited again
   assert.equal(slot(worn).from, "card")
   // an explicit pick stands over the default on any card, an explicit none on a card that would inherit

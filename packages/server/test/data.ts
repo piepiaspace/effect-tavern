@@ -64,6 +64,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
         fragments,
       }),
     )
+    old.query("update persona set name=? where id='p'").run("{{old}}")
     const blank = { frame: [], fiction: [], greetings: [], rules: { fields: [], actions: [] }, lore: [], guard: [] }
     const insertCard = old.query("insert into card(id,title,json,updated,origin) values(?,?,?,0,?)")
     const conditional = { id: "persona", text: "guest", when: { all: [] } }
@@ -105,7 +106,18 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     old.exec("insert into story(id,card,updated) values(17,'old',0); insert into node(story,id,json) values(17,0,'{}')")
     const legacyCall = call("record", "旧追踪")
     old.query("insert into call(story,node,json) values(17,0,?)").run(JSON.stringify(legacyCall))
+    old.exec(`update card set facets='{}' where id='old';
+      create trigger fail_persona_upgrade before update of name on persona begin select raise(abort,'fail v13'); end`)
     old.close()
+    assert.throws(() => open(file), /fail v13/)
+    const v12 = new Database(file)
+    assert.equal(v12.query("pragma user_version").values()[0][0], 12)
+    const card12 = v12.query("select json, facets from card where id='old'").get() as { json: string; facets: string }
+    assert.equal(JSON.parse(card12.json).persona, "courier")
+    assert.equal(JSON.parse(card12.facets).lore, true)
+    assert.ok(JSON.parse(card12.facets).tokens > 0)
+    v12.exec("drop trigger fail_persona_upgrade")
+    v12.close()
     const d = open(file)
     const mixed = d.calls(17)
     const nextCall = call("narrate", "新追踪".repeat(100))
@@ -116,6 +128,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const { default: personaDefault, ...persona } = lib.personas.list()[0]
     const { default: packDefault, ...pack } = lib.packs.list()[0]
     assert.ok(personaDefault && packDefault)
+    assert.equal(persona.name, "")
     const inactive = lib.cards.get("blank")
     assert.equal(inactive.persona, undefined)
     assert.deepEqual(inactive.fiction, [])
@@ -196,10 +209,27 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const oldHash = hashUtf8(pinned)
     db.query("insert into blob values(?,'utf8',?,?,0)").run(oldHash, pinned, Buffer.byteLength(pinned))
     db.query("update checkpoint set hash=?, updated_at=123 where kind='pack' and entity_id='plain'").run(oldHash)
+    const pinnedPersona = canonicalJson({ ...persona, name: "old\nname", text: "archived profile" })
+    const pinnedHash = hashUtf8(pinnedPersona)
+    db.query("insert into blob values(?,'utf8',?,?,0)").run(pinnedHash, pinnedPersona, Buffer.byteLength(pinnedPersona))
+    db.query("update checkpoint set hash=?, updated_at=456 where kind='persona' and entity_id='p'").run(pinnedHash)
+    db.query("update persona set name='Working name' where id='p'").run()
     db.exec("pragma user_version=11")
     db.close()
     const edited = open(file)
     const checkpoints = library({ data: edited }).checkpoints
+    const person = checkpoints.get("persona", "p").standing
+    assert.equal(person.status, "drifted")
+    assert.equal(person.updatedAt, 456)
+    checkpoints.mutate("persona", "p", {
+      action: "revert",
+      expectedWorkingHash: person.workingHash,
+      expectedAnchorHash: person.anchorHash,
+    })
+    assert.deepEqual(
+      edited.personas.list().find((p) => p.id === "p"),
+      { ...persona, name: "", text: "archived profile" },
+    )
     const { standing: drift } = checkpoints.get("pack", "plain")
     assert.equal(drift.status, "drifted")
     assert.equal(drift.updatedAt, 123)

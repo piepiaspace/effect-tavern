@@ -15,7 +15,7 @@ import { Sheet } from "./readings.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { deleteStories, deleteStory, openStory } from "./pages.ts"
 import { activeOf, card, focus, locals, log, personas, stories, tabs, type StoryRow } from "./store.ts"
-import { openOn, personaDisplayName } from "./stories.ts"
+import { canPickPersona, openOn, personaDisplayName } from "./stories.ts"
 import {
   exportUrl,
   followStoryPersona,
@@ -78,10 +78,12 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   const allTabs = read(tabs)
   const nodes = read(log)
   const view = read(card)
+  const enabled = () => canPickPersona(view(), cardId())
   const picked = () => {
     const v = view()
-    if (v?.personaChoice === "picked") return v.persona
-    return v?.personaChoice === "none" ? NONE : FOLLOW
+    if (!v) return null
+    if (v.personaChoice === "follow" && v.persona === v.follows) return FOLLOW
+    return v.persona ?? NONE
   }
   const fallback = () => {
     const v = view()
@@ -96,7 +98,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   const hits = createMemo(() =>
     query() ? people().filter((p) => named(personaDisplayName(p)) || named(p.text)) : people(),
   )
-  const showFollow = () => named(t("side.followDefault"))
+  const showFollow = () => enabled() && named(t("side.followDefault"))
   const showNone = () => named(t("side.noPersona"))
   /** The settings page's personas: the picker and any open phone drawer close (a page is a leave). */
   const manage = () => {
@@ -107,7 +109,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   /** Resetting a story re-resolves the card or library default on the server. */
   const pick = async (id: string | null | undefined) => {
     const c = cardId()
-    if (c === null) return
+    if (c === null || !enabled()) return
     const tab = activeOf(allTabs())
     const s = openOn(lib(), c)
     const writeStory = (row: StoryRow) => (id === undefined ? followStoryPersona(row.id) : pickStoryPersona(row.id, id))
@@ -353,66 +355,68 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           </button>
         }
       >
-        <div class="picker">
-          <div class="input-box sm">
-            <Clue aria-hidden="true" />
-            <input
-              type="search"
-              enterkeyhint="search"
-              placeholder={t("side.searchPersonas")}
-              aria-label={t("side.searchPersonasLabel")}
-              onInput={(e) => setQ(e.currentTarget.value)}
-            />
-          </div>
-          <Show
-            when={showFollow() || showNone() || hits().length}
-            fallback={
-              <div class="empty">
-                <span>{t("side.noPersonaMatch", { q: q().trim() })}</span>
-              </div>
-            }
-          >
-            <Listbox
-              class="list scroller"
-              aria-label={t("side.pickPersona")}
-              activation="manual"
-              loop
-              deselectable
-              value={picked()}
-              onValueChange={(value) => {
-                picker.close()
-                if (value !== null) void pick(pickOf(value))
-                else if (picked() === FOLLOW) void pick(undefined)
-              }}
+        <Show when={enabled()} fallback={<div class="empty">{t("switches.povNone")}</div>}>
+          <div class="picker">
+            <div class="input-box sm">
+              <Clue aria-hidden="true" />
+              <input
+                type="search"
+                enterkeyhint="search"
+                placeholder={t("side.searchPersonas")}
+                aria-label={t("side.searchPersonasLabel")}
+                onInput={(e) => setQ(e.currentTarget.value)}
+              />
+            </div>
+            <Show
+              when={showFollow() || showNone() || hits().length}
+              fallback={
+                <div class="empty">
+                  <span>{t("side.noPersonaMatch", { q: q().trim() })}</span>
+                </div>
+              }
             >
-              <Show when={showFollow()}>
-                <ListboxItem value={FOLLOW} class="tile item">
-                  <span class="name">{t("side.followDefault")}</span>
-                  <Check class="check" aria-hidden="true" />
-                  <Show when={fallback()}>{(label) => <span class="bio">{label()}</span>}</Show>
-                </ListboxItem>
-              </Show>
-              <Show when={showNone()}>
-                <ListboxItem value={NONE} class="tile item">
-                  <span class="name">{t("side.noPersona")}</span>
-                  <Check class="check" aria-hidden="true" />
-                </ListboxItem>
-              </Show>
-              <For each={hits()} keyed={(p) => p.id}>
-                {(p) => {
-                  const bio = () => p().name.trim() && p().text.trim().split("\n")[0]
-                  return (
-                    <ListboxItem value={p().id} class="tile item">
-                      <span class="name">{personaDisplayName(p())}</span>
-                      <Check class="check" aria-hidden="true" />
-                      <Show when={bio()}>{(b) => <span class="bio">{b()}</span>}</Show>
-                    </ListboxItem>
-                  )
+              <Listbox
+                class="list scroller"
+                aria-label={t("side.pickPersona")}
+                activation="manual"
+                loop
+                deselectable
+                value={picked()}
+                onValueChange={(value) => {
+                  const choice = value ?? picked()
+                  picker.close()
+                  if (choice !== null) void pick(pickOf(choice))
                 }}
-              </For>
-            </Listbox>
-          </Show>
-        </div>
+              >
+                <Show when={showFollow()}>
+                  <ListboxItem value={FOLLOW} class="tile item">
+                    <span class="name">{t("side.followDefault")}</span>
+                    <Check class="check" aria-hidden="true" />
+                    <Show when={fallback()}>{(label) => <span class="bio">{label()}</span>}</Show>
+                  </ListboxItem>
+                </Show>
+                <Show when={showNone()}>
+                  <ListboxItem value={NONE} class="tile item">
+                    <span class="name">{t("side.noPersona")}</span>
+                    <Check class="check" aria-hidden="true" />
+                  </ListboxItem>
+                </Show>
+                <For each={hits()} keyed={(p) => p.id}>
+                  {(p) => {
+                    const bio = () => p().name.trim() && p().text.trim().split("\n")[0]
+                    return (
+                      <ListboxItem value={p().id} class="tile item">
+                        <span class="name">{personaDisplayName(p())}</span>
+                        <Check class="check" aria-hidden="true" />
+                        <Show when={bio()}>{(b) => <span class="bio">{b()}</span>}</Show>
+                      </ListboxItem>
+                    )
+                  }}
+                </For>
+              </Listbox>
+            </Show>
+          </div>
+        </Show>
       </Sheet>
     </>
   )

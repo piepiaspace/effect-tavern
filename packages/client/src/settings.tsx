@@ -1695,6 +1695,23 @@ const Personas = (props: Pane) => {
   })
   const onCards = (id: string) => picks().get(id) ?? []
   let nameInput: HTMLInputElement | undefined
+  let nameEdit = 0
+  const [nameFailure, setNameFailure] = createSignal<string | null>(null)
+  const rename = async (id: string, name: string) => {
+    const edit = ++nameEdit
+    setNameFailure(null)
+    try {
+      await putPersona(id, (p) => ({ ...p, name }))
+    } catch {
+      const current = persona()
+      if (edit === nameEdit && current?.id === id && nameInput?.value === name) {
+        nameInput.value = current.name
+        setNameFailure(id)
+      }
+      return
+    }
+    await refreshActiveCard()
+  }
   const create = async () => {
     const id = newId("persona")
     await putPersona(id, (p) => p)
@@ -1744,8 +1761,13 @@ const Personas = (props: Pane) => {
                   allowEmpty
                   inputRef={(el) => (nameInput = el)}
                   placeholder={t("settings.personaNamePlaceholder")}
-                  onCommit={(name) => void putPersona(x().id, (p) => ({ ...p, name })).then(refreshActiveCard)}
+                  onCommit={(name) => void rename(x().id, name)}
                 />
+                <Show when={nameFailure() === x().id}>
+                  <span class="warn" role="alert">
+                    {t("settings.personaNameFailed")}
+                  </span>
+                </Show>
                 <For each={onCards(x().id)}>{(t) => <span class="tag clip">{t}</span>}</For>
                 <span class="spacer" />
                 <CheckpointControl kind="persona" id={x().id} watch={x()} />

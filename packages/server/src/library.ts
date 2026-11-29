@@ -18,7 +18,13 @@
 // Every turn's stream passes through the `logbook` (logbook.ts), which files its calls under the node; a library given
 // none has a silent one (nothing is printed before a host says it is up).
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
-import { FREE_CHAT_ID, type CardView, type Persona, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import {
+  FREE_CHAT_ID,
+  storyPersona,
+  type CardView,
+  type Persona,
+  type StoryRow,
+} from "@effect-tavern/runtime/src/library.ts"
 export type { CardRow } from "@effect-tavern/runtime/src/library.ts"
 export { Routing } from "@effect-tavern/runtime/src/session.ts"
 import {
@@ -48,7 +54,7 @@ import {
   type Trace,
 } from "@effect-tavern/provider"
 import { author } from "./author.ts"
-import { hasCardPersona, type Card } from "@effect-tavern/runtime/src/card.ts"
+import { hasCardPersona, personaLabel, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery, uniqueHatName } from "@effect-tavern/runtime/src/fragment.ts"
 import {
@@ -61,7 +67,6 @@ import {
 } from "@effect-tavern/runtime/src/layer.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import type { Id } from "@effect-tavern/runtime/src/log.ts"
-import { hook } from "@effect-tavern/runtime/src/lore.ts"
 import { policyFor } from "@effect-tavern/runtime/src/history.ts"
 import {
   previewNarrate,
@@ -338,11 +343,8 @@ export const library = ({
     }
     return [...byUrl.values()]
   }
-  const personaOf = (pid: string | null | undefined, yields = false) => {
-    if (pid == null) return pid === null && !yields ? null : undefined
-    const p = data.personas.list().find((x) => x.id === pid)
-    return p && { ...p, yields }
-  }
+  const personaOf = (id: string | null | undefined, yields = false) =>
+    storyPersona(id, yields, (id) => data.personas.list().find((p) => p.id === id))
   /** New stories copy the card's explicit pick, or snapshot the default persona. */
   const personaFor = (card: Card, pick: string | null | undefined): { id: string | null; yields: boolean } =>
     pick !== undefined
@@ -654,7 +656,7 @@ export const library = ({
         mounts,
         persona:
           rest.layer.switches.value.pov === "none" || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
-        cardPersonaLabel: c.persona?.name?.trim() || hook(c.persona?.text?.trim() ?? "") || undefined,
+        cardPersonaLabel: personaLabel(c.persona) || undefined,
         personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
         follows: hasCardPersona(c) || rest.layer.switches.value.pov === "none" ? null : data.personas.fallback(),
       }

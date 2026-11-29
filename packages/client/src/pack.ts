@@ -1,14 +1,13 @@
 // Pure helpers for `Layer` and `Local` rows (Settings → 写作包 and the Writing page):
 // - `packHoles` and `withPackName` for proper-noun defaults on any row (`Layer` or `Local`);
 // - `cardNameKeys`, `orderedPacks`, `toggleMount`, `withProductPatch`, `withoutProductPatch` for the Writing page;
-// - `fillKnown` for filling `{{key}}` holes from `cardView.layer.names` when displaying a greeting or inserting a snippet;
 // - `serializePack` for exporting a pack as a JSON file (an import is the server's decode of that file).
 import type { LoreEntry } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/context.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Layer, Local, PackEntry } from "@effect-tavern/runtime/src/layer.ts"
 import type { EntrySection } from "@effect-tavern/runtime/src/lore.ts"
-import { expand, holes } from "@effect-tavern/runtime/src/names.ts"
+import { holes } from "@effect-tavern/runtime/src/names.ts"
 import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
 import type { Key } from "./i18n.ts"
 
@@ -108,10 +107,6 @@ export const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<
   if (kind === "composer") return { ...none, role: "theater", surface: "composer", shape: { kind: "list", max: 4 } }
   return { ...none, role: "theater", shape: { kind: "text" }, trigger }
 }
-
-/** Fills every `{{key}}` that `names` has a value for, leaving any unfilled hole as written. */
-export const fillKnown = (text: string, names?: Readonly<Record<string, string>>): string =>
-  names ? expand(text, names) : text
 
 /** The proper-noun holes in a row's own texts, plus any keys already in `p.names`. */
 export const packHoles = (p: Partial<Layer>): string[] => {

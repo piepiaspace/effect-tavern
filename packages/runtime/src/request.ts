@@ -44,7 +44,8 @@ import {
 } from "./fragment.ts"
 import type { DeliverySnapshot, Source, Unit } from "./context.ts"
 import type { Input } from "./journal.ts"
-import { fillHoles } from "./names.ts"
+import type { CardPersona } from "./card.ts"
+import { expand } from "./names.ts"
 import type {
   DeliveryToolTrace,
   MessageSubzone,
@@ -196,8 +197,8 @@ type Piece = {
   text: string
   kind: SpanKind
   source: SourceRef
-  personaName?: string
-  element?: "item" | "entry" | "persona"
+  persona?: CardPersona
+  element?: "item" | "entry"
   title?: string | undefined
 }
 type Writer = ReturnType<typeof writer>
@@ -211,17 +212,17 @@ const block = (
   w.raw(`<${name}${o.attrs ? ` ${o.attrs}` : ""}>\n${o.note ? `${o.note}\n` : ""}`)
   pieces.forEach((p, i) => {
     if (i) w.raw(o.sep ?? "\n\n")
-    if (p.element === "persona") {
+    if (p.persona) {
       w.raw('<persona role="player_character">\n')
       if (name !== "world") w.raw(NOTE.persona + "\n")
-      if (p.personaName) {
+      if (p.persona.name) {
         w.raw("<name>")
-        w.push(p.personaName.trim(), "persona", { ...p.source, path: "persona.name", rawText: p.personaName })
+        w.push(p.persona.name.trim(), "persona", { ...p.source, path: "persona.name", rawText: p.persona.name })
         w.raw("</name>\n")
       }
-      if (p.text) {
+      if (p.persona.text) {
         w.raw("<profile>")
-        w.push(p.text, "persona", { ...p.source, path: "persona.text" })
+        w.push(p.persona.text, "persona", { ...p.source, path: "persona.text" })
         w.raw("</profile>\n")
       }
       w.raw("</persona>")
@@ -248,7 +249,7 @@ export const worldBlock = (world: readonly Slotted[]) => {
       text: m.text,
       kind: "fragment",
       source: { kind: "card" },
-      ...(m.persona && { element: "persona" as const, personaName: m.personaName }),
+      persona: m.persona,
     })),
     { note: NOTE.world },
   )
@@ -277,8 +278,8 @@ const standingBlock = (items: readonly Slotted[], c: Common, note: string) => {
       text: m.text,
       kind: m.source?.entryId ? "context" : frameSpanKind(m),
       source: slottedSource(m, c),
-      element: m.persona ? "persona" : "item",
-      personaName: m.personaName,
+      element: "item",
+      persona: m.persona,
       title: itemTitle(m),
     })),
     { note },
@@ -574,7 +575,7 @@ const deliveryTool = (hat: Hat, wraps: boolean, omitted: OmittedItem[]): ToolDra
     const own = hat.tool?.[field]
     const source = hatField(hat, `tool.${field}`)
     if (own?.trim()) {
-      const text = fillHoles(own, { tool: name })
+      const text = expand(own, { tool: name })
       if (field !== "description" || wraps || !CONTEXT_HOLE.test(text)) return { text, source }
       omitted.push({
         category: "hat",
@@ -660,7 +661,7 @@ const wrapNarrate = (
     }
   }
   if (!outer.some((m) => m.role === "user")) {
-    const text = fillHoles(WRAP, { tool: draft.name })
+    const text = expand(WRAP, { tool: draft.name })
     const source = builtIn("narrate.wrap")
     outerTraces.push({
       index: outer.length,
@@ -874,7 +875,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       }
 
       if (tool) {
-        const lead = fillHoles(DELIVER, { tool: tool.name })
+        const lead = expand(DELIVER, { tool: tool.name })
         const source = builtIn("narrate.deliver")
         pushHead("lead", "system", lead, [{ start: 0, end: lead.length, kind: "lead", source }], source)
       }

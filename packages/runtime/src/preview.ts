@@ -608,7 +608,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   const frameInputs: HeadInput[] = R.frame.map((f, i) => ({
     ...f,
     source: RT.sources.frame[i] ?? {
-      kind: sourceKindFrom(f.from, { persona: f.persona }),
+      kind: sourceKindFrom(f.from, { persona: !!f.persona && f.from !== "card" }),
       from: f.from,
       fragmentId: f.id,
       path: `frame.${f.id}`,

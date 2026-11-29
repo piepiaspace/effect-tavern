@@ -227,7 +227,7 @@ const show = (hostSheets: HostSheets) =>
           try: () =>
             view(
               c,
-              { ...starter, ...(Option.isSome(persona) ? { persona: { name: "你", text: persona.value } } : {}) },
+              { ...starter, ...(Option.isSome(persona) ? { persona: { name: "", text: persona.value } } : {}) },
               {
                 state: Option.getOrUndefined(state),
                 greeting: Option.getOrUndefined(greeting),

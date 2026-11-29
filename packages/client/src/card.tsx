@@ -19,7 +19,7 @@ import { MediaFrame } from "./lightbox.tsx"
 import { admitsOpening, chips, firstLine, openingTags } from "./manifest.ts"
 import { activeStoryMatchesCard, galleryReadsEvent, resolveGallery } from "./media.ts"
 import { Prose } from "./prose.tsx"
-import { fillKnown } from "./pack.ts"
+import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { openSettings } from "./settings-navigation.ts"
 import {
   backOf,
@@ -79,7 +79,7 @@ const Line = (props: { c: CardView; g: Greeting; i: number }) => (
         <span class="est mono">~{compact.format(tokens(props.g.text))}</span>
       </span>
     </span>
-    <span class="first">{firstLine(fillKnown(props.g.text, props.c.layer.names))}</span>
+    <span class="first">{firstLine(expand(props.g.text, props.c.layer.names))}</span>
   </>
 )
 
@@ -433,7 +433,7 @@ export const CardPage = () => {
                     <div class="well">
                       <div class="wscroll">
                         {/* the names in force; a hole still unfilled stays literal, marked (prose.tsx) */}
-                        <Prose text={fillKnown(g().text.trim(), view()?.layer.names)} />
+                        <Prose text={expand(g().text.trim(), view()?.layer.names)} />
                       </div>
                     </div>
                   )}

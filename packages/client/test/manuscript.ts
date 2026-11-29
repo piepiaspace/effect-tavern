@@ -55,6 +55,7 @@ for (const name of cardNames) {
   const card = { ...blank, persona: { text: "  ", name: "阿青" } }
   const m = manuscriptOf(card)
   assert.ok(same(cardOf(card, m), card))
+  assert.deepEqual(Object.keys(cardOf(card, { ...m, personaName: "新名字" }).persona!), ["text", "name"])
   assert.ok(!("persona" in cardOf(card, { ...m, personaName: "" })))
   const empty = manuscriptOf(blank)
   assert.deepEqual(cardOf(blank, { ...empty, personaText: "剑客" }).persona, { text: "剑客" })

@@ -62,8 +62,8 @@ export function migrateCheckpoints(db: Database) {
   for (const kind of ["card", "hat", "pack", "persona", "local"] as const) {
     for (const row of db.query<AssetRow, []>(assets(kind)).all()) {
       const raw = assetValue(kind, row)
-      // Preserve pre-v10 pack fragments until the entries migration upgrades both copies.
-      const obj = checkpointObject(kind === "pack" ? raw : checkpointValue(kind, raw))
+      // Preserve legacy fragments and persona names until their own migrations upgrade both copies.
+      const obj = checkpointObject(kind === "pack" || kind === "persona" ? raw : checkpointValue(kind, raw))
       for (const step of anchorSteps(kind, row.id, obj, !!(row.origin && JSON.parse(row.origin).edited)))
         db.query(step.sql).run(...(step.params ?? []))
     }

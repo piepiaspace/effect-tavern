@@ -60,6 +60,16 @@ export interface CardView {
   follows: string | null // what following the install's default gives on this card: that persona, or none where the card does not inherit
   layer: ReturnType<typeof shown>
 }
+/** Decode a persisted story pick. Only an explicit null silences the card persona. */
+export const storyPersona = (
+  id: string | null | undefined,
+  yields: boolean,
+  find: (id: string) => Persona | undefined,
+) => {
+  if (id == null) return id === null && !yields ? null : undefined
+  const persona = find(id)
+  return persona && { ...persona, yields }
+}
 export interface StoredStory {
   id: Id
   card: string

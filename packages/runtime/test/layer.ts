@@ -741,6 +741,8 @@ const packs = [packB, packA]
     [{ ...ri, persona: { name: "罗伊" } }, { name: "", text: "剑客" }, undefined, "剑客"],
     [ri, { name: "", text: "" }, undefined, undefined],
     [ri, null, undefined, undefined],
+    [ri, { name: "", text: "{{world.missing}}" }, undefined, undefined],
+    [ri, { name: "张三", text: " {{world.missing}} " }, "张三", undefined],
     [{ ...ri, pov: "none" }, inherited, undefined, undefined],
     [{ ...ri, pov: "none" }, { name: "张三", text: "剑客" }, undefined, undefined],
   ] as const) {

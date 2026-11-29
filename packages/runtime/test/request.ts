@@ -28,7 +28,7 @@ import { readStage } from "../support/script.ts"
 
 const frame: Slotted[] = [
   { label: "language", id: "language", role: "system", text: "Write in Chinese." },
-  { label: "persona", id: "persona", persona: true, personaName: "张三", role: "system", text: "" },
+  { label: "persona", id: "persona", persona: { name: "张三" }, role: "system", text: "" },
   { label: "setting", id: "setting", role: "system", text: "边境小镇。" },
   { id: "pov", compiled: true, role: "system", text: "用第二人称写玩家。" },
 ]

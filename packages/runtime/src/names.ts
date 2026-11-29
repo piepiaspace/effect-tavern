@@ -18,11 +18,9 @@ export const unfilled = (text: string, names: Names): string[] => holes(text).fi
  *  `prepareHat` fill them, and there they win over a Names key of the same spelling. */
 export const keepHoles = (names: Names, keys: readonly string[]): Names =>
   keys.length ? { ...names, ...Object.fromEntries(keys.map((k) => [k, `{{${k}}}`])) } : names
-/** Only the given holes filled, every other left as written. */
-export const fillHoles = (text: string, values: Readonly<Record<string, string>>): string =>
-  text.replace(HOLE, (hole, k: string) => (Object.hasOwn(values, k) ? values[k] : hole))
 /** Expand known names once and preserve unknown holes as authored. */
-export const expand = fillHoles
+export const expand = (text: string, values?: Readonly<Record<string, string>>): string =>
+  values ? text.replace(HOLE, (hole, k: string) => (Object.hasOwn(values, k) ? values[k] : hole)) : text
 export const fill = <T extends { readonly text?: string }>(items: readonly T[], names: Names): T[] =>
   items.map((item) => (item.text ? { ...item, text: expand(item.text, names) } : item))
 export const lines = (texts: readonly string[], names: Names): string[] => texts.map((text) => expand(text, names))

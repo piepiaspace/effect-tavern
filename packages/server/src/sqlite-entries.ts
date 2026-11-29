@@ -10,7 +10,7 @@ import { anchorSteps } from "./sqlite-checkpoints.ts"
 import { gcSteps } from "./sqlite-queries.ts"
 
 export type LegacyFragment = Fragment & { mode?: string }
-type Kind = "card" | "pack" | "local"
+type Kind = "card" | "pack" | "local" | "persona"
 
 function appendPrompts<T extends { id: string }>(entries: readonly T[], added: readonly T[]): T[] {
   const used = new Set(entries.map((e) => e.id))
@@ -72,11 +72,7 @@ function transformCard(row: LegacyCard) {
 }
 
 /** Working rows and their pinned revisions go through the same conversion independently. */
-function migrateAssets(
-  db: Database,
-  convert: (kind: Kind, raw: Record<string, unknown>) => unknown,
-  refreshFacets: boolean,
-) {
+function migrateAssets(db: Database, convert: (kind: Kind, raw: Record<string, unknown>) => unknown, version: 12 | 13) {
   for (const kind of ["card", "pack", "local"] as const) {
     const key = kind === "local" ? "card" : "id"
     for (const row of db
@@ -86,20 +82,26 @@ function migrateAssets(
       .all()) {
       const raw = JSON.parse(row.json)
       const value = convert(kind, raw)
-      if (kind === "card" && refreshFacets) {
+      if (kind === "card") {
+        const legacy = value as LegacyCard
+        const card = value as Card
         db.query("update card set json=?, facets=? where id=?").run(
           JSON.stringify(value),
-          row.facets ? JSON.stringify(facets(value as Card)) : null,
+          row.facets ? JSON.stringify(version === 12 ? facets(card, [legacy.persona ?? ""]) : facets(card)) : null,
           row.id,
         )
       } else db.query(`update ${kind} set json=? where ${key}=?`).run(JSON.stringify(value), row.id)
     }
   }
+  if (version === 13) {
+    for (const row of db.query<{ id: string; name: string }, []>("select id,name from persona").all())
+      if (!nameOk(row.name)) db.query("update persona set name='' where id=?").run(row.id)
+  }
   const anchors = db
-    .query<{ kind: Kind; entity_id: string; body: string; origin_edited: number; updated_at: number | null }, []>(
-      "select c.*,b.body from checkpoint c join blob b on b.hash=c.hash where c.kind in ('card','pack','local')",
+    .query<{ kind: Kind; entity_id: string; body: string; origin_edited: number; updated_at: number | null }, [number]>(
+      "select c.*,b.body from checkpoint c join blob b on b.hash=c.hash where c.kind in ('card','pack','local') or (c.kind='persona' and ?=13)",
     )
-    .all()
+    .all(version)
   for (const a of anchors) {
     const raw = JSON.parse(a.body)
     const value = convert(a.kind, raw)
@@ -111,13 +113,14 @@ function migrateAssets(
 }
 
 export function migrateUnifiedEntries(db: Database) {
-  migrateAssets(db, (kind, raw) => (kind === "card" ? transformCard(raw as LegacyCard) : transformLayer(raw)), false)
+  migrateAssets(db, (kind, raw) => (kind === "card" ? transformCard(raw as LegacyCard) : transformLayer(raw)), 12)
 }
 
 export function migrateStructuredPersona(db: Database) {
   migrateAssets(
     db,
     (kind, raw) => {
+      if (kind === "persona") return { ...raw, name: nameOk(raw.name as string) ? raw.name : "" }
       const { names, ...row } = raw
       const { user, ...otherNames } = (names ?? {}) as Record<string, string>
       if (Object.keys(otherNames).length) row.names = otherNames
@@ -129,6 +132,6 @@ export function migrateStructuredPersona(db: Database) {
       }
       return row
     },
-    true,
+    13,
   )
 }

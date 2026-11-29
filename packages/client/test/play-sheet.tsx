@@ -339,6 +339,35 @@ const run = async () => {
     )
   }
   const activeView = registry.get(card)!
+  registry.update(personas, (p) => [...p, { id: "persona-b", name: "李四", text: "" }])
+  for (const [saved, currentDefault, selected] of [
+    [null, "persona-a", "不用人设"],
+    ["persona-a", "persona-b", "阿青"],
+  ] as const) {
+    registry.set(card, {
+      ...activeView,
+      cardPersonaLabel: undefined,
+      personaChoice: "follow",
+      persona: saved,
+      follows: currentDefault,
+    })
+    personaRow()?.click()
+    check(
+      await until(() => optionNamed(selected)?.getAttribute("aria-selected") === "true"),
+      "a stale snapshot marks " + selected,
+    )
+    check(
+      optionNamed("跟随默认人设")?.getAttribute("aria-selected") !== "true",
+      "a changed default requires a new pick",
+    )
+    check(
+      optionNamed("跟随默认人设")?.querySelector(".bio")?.textContent ===
+        (currentDefault === "persona-a" ? "阿青" : "李四"),
+      "follow previews the current default",
+    )
+    optionNamed("跟随默认人设")!.click()
+    await quiet()
+  }
   registry.set(card, {
     ...activeView,
     layer: { ...activeView.layer, switches: { ...activeView.layer.switches, value: { pov: "none" } } },

@@ -9,7 +9,7 @@ import { unlocks, unlockPath, whenPaths, conditionChildren } from "./paths.ts"
 import type { Message } from "@effect-tavern/provider"
 import { drawn, makeCard, type Card, type State } from "./card.ts"
 import { expandState, holds, lookup, reads, type Cond } from "./cond.ts"
-import { head, type Fragment, type Hat } from "./fragment.ts"
+import { head, type HeadInput, type Hat } from "./fragment.ts"
 import { catalogsOf, resolve, type Rows } from "./layer.ts"
 import { hook, makeLore, namedLore } from "./lore.ts"
 import { lines, fill } from "./names.ts"
@@ -94,12 +94,12 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const events = [...opened.events, ...(o.events ?? [])]
   const fiction = fill(card.fiction, R.names)
   const layers = [...R.frame, ...R.tail]
-  const frag = (zone: string, f: Fragment & { personaName?: string }) => {
+  const frag = (zone: string, f: HeadInput) => {
     const on = head([f], { state: context })
     const name = `[${zone}] ${f.id}${f.label ? ` ${f.label}` : ""}${f.when ? ` when ${cond(f.when, labels(card.rules))}` : ""}${"from" in f ? ` (from ${String(f.from)})` : ""}`
-    if (!f.text && !f.personaName) return { tokens: 0, text: `${name}  (slot, empty)` }
+    if (!f.text && !f.persona?.name && !f.persona?.text) return { tokens: 0, text: `${name}  (slot, empty)` }
     if (!on.length) return { tokens: 0, text: `${name}  (off)` }
-    const body = [on[0].personaName?.trim(), on[0].text].filter(Boolean).join("\n")
+    const body = [on[0].persona?.name?.trim(), on[0].text].filter(Boolean).join("\n")
     const t = tokens(body)
     return { tokens: t, text: `${name}  ~${t}\n${indent(body)}` }
   }

@@ -26,7 +26,7 @@ import { openManager, openPicker } from "../src/dialogs.tsx"
 import { flip, locale } from "../src/i18n.ts"
 import { Close, Plus } from "../src/icons.tsx"
 import { Failed } from "../src/readings.tsx"
-import { close as closePage, open as openPage } from "../src/pages.ts"
+import { close as closePage, open as openPage, openStory } from "../src/pages.ts"
 import { InstallKeys } from "../src/side.tsx"
 import { card, cards, log, page, providers, registry, routing, stories, tabs, type StoryRow } from "../src/store.ts"
 import { timelineNode } from "./fixtures.ts"
@@ -406,8 +406,8 @@ const run = async () => {
   await quiet()
   closePage()
   await until(() => at() === '"home"')
-  closePage()
-  await until(() => at() === '"reader"')
+  await openStory(storyRow.id)
+  check(at() === '"reader"', "the focus test opens its story")
   await quiet()
 
   // focus: a sheet that opens on its search

@@ -28,7 +28,11 @@ try {
   }
   assert.equal((await run("init", "chat")).exitCode, 0)
   const original = readFileSync(join(dir, "chat.yaml"), "utf8")
-  assert.ok(decodeCard(Bun.YAML.parse(original)).persona?.text?.trim())
+  assert.equal(decodeCard(Bun.YAML.parse(original)).persona?.text, "你是一名路过此地的旅人。")
+  const unnamedPreview = await run("view", "chat.yaml", "--persona", "河边的旅人")
+  assert.equal(unnamedPreview.exitCode, 0)
+  assert.match(unnamedPreview.stdout, /河边的旅人/)
+  assert.doesNotMatch(unnamedPreview.stdout, /<name>|^\s*你\s*$/m)
   assert.equal((await run("init", "book", "--template", "novel")).exitCode, 0)
   const novel = decodeCard(Bun.YAML.parse(readFileSync(join(dir, "book.yaml"), "utf8")))
   assert.equal(novel.pov, "none")

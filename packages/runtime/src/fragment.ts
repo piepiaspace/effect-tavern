@@ -1,6 +1,7 @@
 import { isToolName, NARRATIVE_TOOL, toolNameProblem } from "@effect-tavern/provider/src/deliver.ts"
 import { Schema } from "effect"
 import { Cond, holds, expandState, type State } from "./cond.ts"
+import type { CardPersona } from "./card.ts"
 import type { SourceRef } from "./trace.ts"
 
 export const Fragment = Schema.Struct({
@@ -202,8 +203,7 @@ export interface Slotted extends Msg {
   id?: string
   label?: string
   compiled?: boolean
-  persona?: boolean
-  personaName?: string
+  persona?: CardPersona
   hatStage?: "narrate" | "review"
   hatSlot?: HatNarrateSlot
   hatIndex?: number
@@ -212,8 +212,7 @@ export interface Slotted extends Msg {
 export type HeadInput = Fragment & {
   source?: SourceRef
   compiled?: boolean
-  persona?: boolean
-  personaName?: string
+  persona?: CardPersona
 }
 
 export interface HeadOmitted {
@@ -238,24 +237,25 @@ export const evaluateHead = (
       omitted.push({ fragment: f, reason: "when_false", when: f.when })
       continue
     }
-    if (!f.text && !f.personaName) {
-      omitted.push({ fragment: f, reason: f.text === undefined ? "empty_slot" : "empty_text" })
+    const raw = f.persona?.text ?? f.text
+    const expanded = expandState(raw ?? "", state)
+    const text = f.persona ? expanded.trim() : expanded
+    if (f.persona ? !text && !f.persona.name?.trim() : !raw) {
+      omitted.push({ fragment: f, reason: raw === undefined ? "empty_slot" : "empty_text" })
       continue
     }
-    const text = expandState(f.text ?? "", state)
     const entry: Slotted = {
       id: f.id,
       role: f.role ?? "system",
       text,
       ...(f.label !== undefined && { label: f.label }),
       ...(f.compiled !== undefined && { compiled: f.compiled }),
-      ...(f.personaName !== undefined && { personaName: f.personaName }),
-      ...(f.persona !== undefined && { persona: f.persona }),
+      ...(f.persona && { persona: { ...f.persona, text } }),
       ...(f.source !== undefined && {
         source: {
           ...f.source,
           ...(f.when !== undefined && { when: f.when, whenResult: true }),
-          ...(f.text !== undefined && !f.source.rawText && { rawText: f.text }),
+          ...(raw !== undefined && !f.source.rawText && { rawText: raw }),
         },
       }),
     }
@@ -267,6 +267,6 @@ export const evaluateHead = (
 /** Head messages: `enabled`/options and `when` evaluated, in zone then document order. Order is the author's; a
  * `when` flip costs one cache miss on a rare event, not a reordering of the document. */
 export const head = (
-  layers: readonly Fragment[],
+  layers: readonly HeadInput[],
   { state = {}, options = {} }: { state?: State; options?: Record<string, boolean> } = {},
 ): Slotted[] => evaluateHead(layers, { state, options }).kept

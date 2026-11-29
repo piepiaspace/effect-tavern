@@ -1,7 +1,7 @@
 // Resolve the authored rows in a single order: default pack, card, mounted packs, local.
 import { entryFields, fixedPosition, checkContextPolicies } from "./lore.ts"
 import { Schema } from "effect"
-import { hasCardPersona, normalizeLore, type Card } from "./card.ts"
+import { hasCardPersona, normalizeLore, type CardPersona, type Card } from "./card.ts"
 import { Format, Fragment, Snippet, Writing, head, type Slotted } from "./fragment.ts"
 import type { State } from "./cond.ts"
 import { expand, nameOk, Names, unfilled } from "./names.ts"
@@ -97,7 +97,7 @@ export interface Rows {
   persona?: { id?: string; name: string; text: string; yields?: boolean } | null | undefined
 }
 export type From = string // "card" | "local" | a pack's id
-export type Item<T> = T & { from: From; compiled?: true; persona?: true; personaName?: string }
+export type Item<T> = T & { from: From; compiled?: true; persona?: CardPersona }
 export interface Resolved {
   standing: Slotted[] // fixed entry bodies shared by every stage
   frame: Item<Fragment>[] // effective persona and compiled writing switches
@@ -280,10 +280,8 @@ export const resolveWithTrace = (
       item: {
         id: "persona",
         label: "persona",
-        text: profile,
         from: personaFrom,
-        persona: true,
-        ...(names.user && { personaName: rawName }),
+        persona: { ...(names.user && { name: rawName }), text: profile },
       },
       source: sourceOf(personaFrom, "persona.text", {
         rawText: profile,
@@ -292,12 +290,13 @@ export const resolveWithTrace = (
     })
   }
   const zone = zoneTracked.map((z) => z.item)
-  const frameEntries = zoneTracked
-    .map(({ item, source }) => {
-      const text = expand(item.text ?? "", names)
-      return { item: { ...item, text: item.persona ? text.trim() : text }, source }
-    })
-    .filter(({ item }) => !item.persona || item.personaName || item.text)
+  const frameEntries = zoneTracked.map(({ item, source }) => {
+    if (item.persona) {
+      const text = expand(item.persona.text ?? "", names).trim()
+      return { item: { ...item, persona: { ...item.persona, text } }, source }
+    }
+    return { item: { ...item, text: expand(item.text ?? "", names) }, source }
+  })
   // ───────── products: a player row's whole or patched by rank, the card's over the default pack's ─────────
   const stock = new Map<string, Item<Product>>()
   const refuse = (from: From, id: string, why: string, label?: string) => {
@@ -508,7 +507,7 @@ export const resolveWithTrace = (
 
   // every text that goes out, or that a client fills and sends: what a player may be asked to name
   const out = [
-    ...zone.flatMap((x) => (x.enabled === false ? [] : (x.text ?? []))),
+    ...zone.flatMap((x) => (x.enabled === false ? [] : (x.persona?.text ?? x.text ?? []))),
     ...card.fiction.flatMap((x) => x.text ?? []),
     ...card.greetings.flatMap((g) => [g.text ?? "", g.note ?? ""]),
     ...(card.passages ?? []).flatMap((g) => [g.text ?? "", g.note ?? ""]),
@@ -602,10 +601,10 @@ export const catalogsOf = (card: Card, _rows: Rows = {}): readonly Catalog[] => 
 /** A resolved layer as it leaves the server: a card's item goes without its text, a card's lexicon entry goes whole (the
  *  pattern is the text, and a ban is a prompt, to a player too). */
 export const shown = (r: Resolved) => {
-  const bare = <T extends { from: From; text?: string }>(x: T) => {
+  const bare = <T extends { from: From; text?: string; persona?: CardPersona }>(x: T) => {
     if (x.from !== "card") return x
-    const { text: _, ...rest } = x
-    return rest
+    const { text: _, persona, ...rest } = x
+    return persona ? { ...rest, persona: { name: persona.name } } : rest
   }
   const { standing: _, ...rest } = r
   return {

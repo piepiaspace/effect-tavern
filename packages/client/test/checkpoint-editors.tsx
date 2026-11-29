@@ -235,6 +235,12 @@ const run = async () => {
   newName.dispatchEvent(new Event("change", { bubbles: true }))
   await quiet()
   check(selected().querySelector(".p-name")?.textContent === "阿青", "a name alone labels the persona")
+  change(newName, "{{foo}}")
+  newName.dispatchEvent(new Event("change", { bubbles: true }))
+  check(
+    await until(() => newName.value === "阿青" && !!document.querySelector(".detail-header [role=alert]")),
+    "a rejected name restores the saved name",
+  )
   const profile = el<HTMLTextAreaElement>(".persona-text")
   change(profile, "你是行脚僧。途经此地。")
   profile.dispatchEvent(new Event("change", { bubbles: true }))

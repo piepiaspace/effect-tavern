@@ -321,7 +321,7 @@ const emitting = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>): Even
  *  visible field, an action, a readout, a lore entry, more than one opening); `tokens` is what the card's own text
  *  costs each turn, estimated (tokens.ts): the persona, fixed entries and fiction, as if all held. The keys are
  *  identifiers; a client draws them in its own words. Feeds both GET /cards rows and `cardView`. */
-export const facets = (card: Card) => ({
+export const facets = (card: Card, personaLines = [card.persona?.name, card.persona?.text].filter(Boolean)) => ({
   ...(card.pov && { pov: card.pov }),
   fields: card.rules.fields.some((f) => !f.hidden),
   actions: card.rules.actions.length > 0,
@@ -330,7 +330,7 @@ export const facets = (card: Card) => ({
   openings: card.greetings.length > 1,
   tokens: tokens(
     [
-      ...[card.persona?.name, card.persona?.text].filter(Boolean),
+      ...personaLines,
       card.povText ?? "",
       ...card.fiction.map((f) => f.text ?? ""),
       ...activeLore(card)
