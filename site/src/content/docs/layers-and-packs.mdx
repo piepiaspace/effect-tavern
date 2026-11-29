@@ -23,9 +23,9 @@ Open the pack badge in the writing stand header. Choose a pack or **No writing p
 
 ## Editing prompts and other assets
 
-To add a prompt to the writing stand, open **Settings → Writing packs → Prompts**, open the prompt and choose a **Palette group**. The four groups appear in this order: **Narrative perspective** (4 slots), **Opening transition** (2), **Player agency** (2) and **Turn length** (3). Within a group, prompts follow pack order. Disabled prompts still occupy a slot. To free one, select **Outside the palette** for that prompt. It keeps its original activation setting.
+To add a prompt to the writing stand, open **Settings → Writing packs → Prompts**, open the prompt and choose a **Palette group**. The four groups appear in this order: **Narrative perspective** (4 slots), **Opening transition** (2), **Player agency** (2) and **Turn length** (3). Palette prompts group at the top of the prompts list inside collapsible cards; within each group they follow pack order, at most one entry can be active at a time, and disabled prompts still occupy a slot. To free a slot, select **Outside the palette** for that prompt; it keeps its original activation setting.
 
-In the stand, press a prompt to toggle it independently. The preview shows the wording of enabled prompts in the group. Each change updates the pack for all stories using it on their next turn. For a change specific to one story, use **Manage** in the pack picker, duplicate the pack in Settings, then select the copy in the story.
+In the writing stand, press an inactive tab on a group rail to switch to it, or press the active tab again to turn the group off. Click the preview line underneath to read the full expanded wording and jump to its source editor. Each change updates the pack for all stories using it on their next turn. For a change specific to one story, use **Manage writing packs** in the pack picker, duplicate the pack in Settings, then select the copy in the story.
 
 The starter pack groups eleven prompts by perspective, opening transitions, player agency and turn length. Second person, restatement and strict player agency start enabled. Edit card fiction and lore in the card workshop, and polish patterns under **Settings → Writing packs**.
 
@@ -35,9 +35,9 @@ A pack stores prompt entries, complete chronicle or theater products, polish pat
 
 ## Transferring items between packs
 
-Open the source pack in Settings → Writing packs and choose **Manage items**. Select individual items or check a section name to select the whole section. Choose a destination and copy or move the selection. An incoming item whose ID already exists in that section gets a fresh ID. The editor shows the new result slot for each affected product.
+Open any prompt, product, format key, or snippet in **Settings → Writing packs** and use its standalone action icons to **Export item**, **Copy to pack**, or **Move to pack**. An incoming item whose ID already exists in that section gets a fresh ID, and the editor shows the new result slot for each affected product. If the destination pack already has an active entry in the same palette group, the incoming prompt lands disabled so it never overrides the destination’s choice. Banned-phrase lexicons import and export as a whole list.
 
-Export a selection to save those items as a pack JSON file with literal `{{key}}` placeholders. Whole-pack exports include name bindings. When importing either file, choose a new pack or merge it into an existing one.
+Both single-item and whole-pack exports save standard pack JSON with literal `{{key}}` placeholders (whole-pack exports also include name bindings). When importing either file from the packs list, choose a new pack or merge it into an existing one.
 
 ## Hats (`/hats`), Connections & Decision Pre-Check
 
