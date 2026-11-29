@@ -15,6 +15,8 @@ const builtin = "coalesce(json_extract(c.origin,'$.via'),'file')='builtin'"
 export const localValue = `case when ${builtin} then json_remove(l.json,'$.pack') else l.json end`
 const globalPack = "(select pack from pack_default where id=1)"
 const currentPack = `case when ${builtin} or json_type(l.json,'$.pack') is null then ${globalPack} else json_extract(l.json,'$.pack') end`
+const packOfCard = `select ${currentPack} from card c left join local l on c.id=l.card where c.id=story.card`
+const emptyStory = "not exists(select 1 from node where node.story=story.id)"
 const requiredPack = (id: string) => requireRow(`no pack ${id}`, "select 1 from pack where id=?", id)
 const requiredStory = (id: number) => requireRow(`no story ${id}`, "select 1 from story where id=?", id)
 const localId = (card: string) => ({ id: "local", name: card, card })
@@ -44,14 +46,7 @@ function localWrites(card: string, fields: Fields, keys: readonly Keys[], reuseS
     ),
   )
   if (reuseStory !== undefined && keys.includes("pack"))
-    steps.push(
-      run(
-        `update story set pack=(select ${currentPack} from card c left join local l on c.id=l.card where c.id=story.card) where id=? and card=? and not exists(select 1 from node where story=?)`,
-        reuseStory,
-        card,
-        reuseStory,
-      ),
-    )
+    steps.push(run(`update story set pack=(${packOfCard}) where id=? and card=? and ${emptyStory}`, reuseStory, card))
   return steps
 }
 export function writeLocal(
@@ -75,6 +70,14 @@ export function selectStoryPack(db: Database, id: number, pack?: string | null) 
       ? run(`update story set pack=${globalPack} where id=?`, id)
       : run("update story set pack=? where id=?", pack, id),
   ])
+}
+/** A card page can reuse its existing row only until the first node is written. */
+export function useCardPack(db: Database, story: number) {
+  const result = db
+    .query(`update story set pack=(${packOfCard}) where id=? and ${emptyStory}
+    and exists(select 1 from card c where c.id=story.card and not (${builtin}))`)
+    .run(story)
+  return result.changes > 0
 }
 export function newStory(db: Database, card: string) {
   const result = db

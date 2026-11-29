@@ -64,11 +64,6 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
   seen(t.story)
   await reading.activate(t.story) // none: the slots empty, no story named
   if (!current()) return
-  // `activate` read the story's own view: a card page over it reads the card's again (wire.ts `begun`)
-  if (registry.get(card)?.id !== t.card || wire.begun(t)) await wire.fetchTabCard(t, current)
-  if (!current()) return
-  else if (t.page === "settings") await wire.fetchSettings()
-  if (!current()) return
   if (
     t.story !== null &&
     !isFreeChat(t.card) &&
@@ -78,6 +73,11 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
     edit({ page: "card", under: [] })
   else if (typeof t.page === "object" && !registry.get(log).nodes.has(t.page.inspect))
     edit({ page: "reader", under: [] })
+  const dest = activeOf(now())
+  if (registry.get(card)?.id !== dest.card || wire.onCardPage(dest)) await wire.fetchTabCard(dest, current)
+  if (!current()) return
+  if (dest.page === "settings") await wire.fetchSettings()
+  if (!current()) return
   if (t.scroll !== undefined) scroll.set(t.scroll)
 }
 let last: Promise<void> = Promise.resolve()

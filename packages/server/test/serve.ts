@@ -59,6 +59,34 @@ const lib = library({
   model,
 })
 
+// A card-page Begin resolves the current preference on its empty story at the time of reuse.
+{
+  const data = open(":memory:")
+  const lib = library({ data, model })
+  const wire = handle(lib)
+  const card = lib.cards.create()
+  const first = lib.stories.create(card.id)
+  const second = lib.stories.create(card.id)
+  const use = (id: number) =>
+    wire(new Request(`http://localhost/stories/${id}`, { method: "PUT", body: JSON.stringify({ useCardPack: true }) }))
+  lib.packs.put({ id: "new", name: "New default", default: true })
+  assert.equal((await use(first)).status, 200)
+  assert.deepEqual(
+    [first, second].map((s) => data.stories.get(s)?.pack),
+    ["new", "starter"],
+  )
+  lib.locals.pack(card.id, null)
+  assert.equal((await use(first)).status, 200)
+  assert.equal(data.stories.get(first)?.pack, null)
+  lib.session(first).greet({ text: "开始" })
+  lib.locals.pack(card.id, "starter")
+  assert.equal((await use(first)).status, 409)
+  assert.equal(data.stories.get(first)?.pack, null)
+  const free = lib.stories.create(lib.cards.ensureFreeChat().id)
+  assert.equal((await use(free)).status, 409)
+  data.close()
+}
+
 // Installation-level checkpoints through the wire, without a story header.
 {
   const data = open(":memory:")

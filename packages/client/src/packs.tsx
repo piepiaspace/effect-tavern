@@ -25,7 +25,7 @@ import {
   serializePack,
   withPackName,
 } from "./pack.ts"
-import { cards, cardTitle, locals, packs, type Pack } from "./store.ts"
+import { cards, cardTitle, isFreeChat, locals, packs, type Pack } from "./store.ts"
 import { KindPick, leaveInput, TriggerPick, type Save } from "./layer-tabs.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { type Key, t } from "./i18n.ts"
@@ -72,6 +72,7 @@ export const Packs = (props: Pane) => {
   const cardsByPack = createMemo(() => {
     const by = new Map<string, string[]>()
     for (const [cid, loc] of Object.entries(allLocals())) {
+      if (isFreeChat(cid, known())) continue
       const title = cardTitle(known().find((x) => x.id === cid) ?? cid, known())
       if (loc.pack) by.set(loc.pack, [...(by.get(loc.pack) ?? []), title])
     }
@@ -124,7 +125,7 @@ export const Packs = (props: Pane) => {
     const latest = list().find((x) => x.id === id)
     if (!latest) return
     void saveFile(new Blob([serializePack(latest)], { type: "application/json" }), `${latest.name}.pack.json`).catch(
-      (e: unknown) => setImportError(e instanceof Error ? e.message : String(e)),
+      () => setImportError(t("packs.exportFailed")),
     )
   }
 
@@ -217,11 +218,12 @@ export const Packs = (props: Pane) => {
                     type="button"
                     class="btn sm ghost"
                     onClick={async () => {
+                      blurField()
                       try {
                         const copy = await forkPack(p().id, {})
                         props.onPick(copy.id)
-                      } catch (e) {
-                        setImportError(e instanceof Error ? e.message : String(e))
+                      } catch {
+                        setImportError(t("writing.forkFailed"))
                       }
                     }}
                   >

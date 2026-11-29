@@ -26,6 +26,7 @@ import type { Data } from "./data.ts"
 export class Refused extends Error {
   constructor(
     readonly code:
+      | "cannot-reuse-story"
       | "no-card"
       | "card-exists"
       | "card-invalid"

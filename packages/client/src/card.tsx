@@ -9,6 +9,7 @@
 import type { ShownGreeting as Greeting } from "@effect-tavern/runtime/src/card.ts"
 import type { ActiveContextView } from "@effect-tavern/runtime/src/projection.ts"
 import { tokens } from "@effect-tavern/runtime/src/tokens.ts"
+import { Button } from "@ui-sdk/solid/button"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
@@ -38,7 +39,7 @@ import {
 import { activeOf, card, isFreeChat, log, path, routing, stories, tabs, working } from "./store.ts"
 import type { CardView } from "./store.ts"
 import { turn } from "./turn.ts"
-import { cardFile, fetchContext, fetchDetail, onDownload } from "./wire.ts"
+import { cardFile, fetchContext, fetchDetail, onDownload, useCardPack } from "./wire.ts"
 import { t } from "./i18n.ts"
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 })
@@ -97,6 +98,7 @@ export const CardPage = () => {
   const [oq, setOq] = createSignal(() => (id(), ""))
   const [searching, setSearching] = createSignal(false)
   const [starting, setStarting] = createSignal(false)
+  const [startFailed, setStartFailed] = createSignal(() => (id(), false))
   const [showAll, setShowAll] = createSignal(() => (id(), false))
   const [peeked, setPeeked] = createSignal<ReadonlySet<string>>(() => (id(), emptyPeeked))
   const openingsPop = createPopoverController()
@@ -201,7 +203,7 @@ export const CardPage = () => {
   const fresh = () => {
     const l = lib()
     const cur = l?.stories.find((s) => s.id === l.current)
-    return !inStory() && cur !== undefined && cur.card === view()?.id
+    return !inStory() && cur?.card === view()?.id ? cur : undefined
   }
   const openings = () => view()?.greetings ?? []
   const opening = () => openings()[at()]
@@ -216,12 +218,18 @@ export const CardPage = () => {
   const begin = async () => {
     if (starting()) return
     setStarting(true)
-    // a story in progress, none yet (an empty library), or an empty story of another card (this one was browsed from
-    // the shelf): a new, empty one of this card, landing on the card page
+    setStartFailed(false)
+    const tab = activeOf(strip())
+    const story = fresh()
     try {
-      if (!fresh() && !(await newStory(view()!.id))) return
+      if (story) {
+        if (!isFreeChat(view())) await useCardPack(story.id)
+        if (activeOf(strip()) !== tab) return
+      } else if (!(await newStory(view()!.id))) return
       turn.greet(at())
-      open("reader") // a draft is a reason to be in the reader, whatever the log holds yet and whatever was browsed before
+      open("reader")
+    } catch {
+      setStartFailed(true)
     } finally {
       setStarting(false)
     }
@@ -519,15 +527,20 @@ export const CardPage = () => {
                     </span>
                   </Show>
                   <Show when={opening()}>{(g) => <Size label={t("card.opening")} n={tokens(g().text)} />}</Show>
-                  <button
+                  <Show when={startFailed()}>
+                    <span class="warn" role="alert">
+                      {t("card.startFailed")}
+                    </span>
+                  </Show>
+                  <Button
                     type="button"
-                    class={{ begin: true, primary: fresh() }}
+                    class={{ begin: true, primary: !!fresh() }}
                     disabled={busy() || starting()}
                     onClick={() => void begin()}
                   >
                     {fresh() ? t("card.begin") : t("side.newStory")}
                     <Change />
-                  </button>
+                  </Button>
                 </footer>
               </section>
             </Show>

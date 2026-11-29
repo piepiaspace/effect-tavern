@@ -222,6 +222,7 @@ const ToggleBody = Schema.decodeUnknownSync(
 )
 const StoryBody = Schema.decodeUnknownSync(
   Schema.Struct({
+    useCardPack: Schema.optionalKey(Schema.Literal(true)),
     followPack: Schema.optionalKey(Schema.Literal(true)),
     title: Schema.optionalKey(Schema.NullOr(Schema.String)),
     starred: Schema.optionalKey(Schema.Boolean),
@@ -349,6 +350,11 @@ export const handle = (
           const raw = await body(request)
           if (raw === "") return stories(id) // a blank body is the switch: this story becomes the current one
           const b = StoryBody(JSON.parse(raw))
+          if (b.useCardPack) {
+            if (Object.keys(b).length !== 1) throw new Error("useCardPack must be requested alone")
+            lib.stories.useCardPack(id)
+            return stories(id)
+          }
           if (b.followPack && b.pack !== undefined) throw new Error("choose a pack or use the current default")
           if (b.followPack || b.pack !== undefined) lib.stories.pack(id, b.pack)
           if (b.title !== undefined) lib.stories.title(id, b.title)

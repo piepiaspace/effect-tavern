@@ -593,6 +593,11 @@ export const library = ({
       /** On this story alone (null: explicit none), in force from its next request. */
       persona: (id: Id, persona: string | null) => data.stories.persona(id, persona),
       pack: data.stories.pack,
+      useCardPack: (id: Id) => {
+        if (sessions.get(id)?.turn.busy) throw new Busy()
+        if (!data.stories.useCardPack(id))
+          throw new Refused("cannot-reuse-story", "the card can only reuse an empty story", 409)
+      },
       /** Reset this story to the card persona or current library default. */
       follow: (id: Id) => {
         const r = row(id)

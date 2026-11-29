@@ -151,7 +151,7 @@ const arrive = async (valid: () => boolean): Promise<void> => {
       ? "home"
       : "card"
   edit({ story: cur?.id ?? null, card: id, page: at, under: cur || id === null ? [] : ["home"] })
-  if (!cur && id !== null && registry.get(card)?.id !== id) await wire.fetchCardOf(id, valid)
+  if (at === "card" && id !== null) await wire.fetchCardOf(id, valid)
 }
 /** Back to the reader from any page: what covered it is dropped, and the card view is the tab's story's again (a card
  *  browsed from the shelf had replaced it), as is the sidebar's workspace. A tab with no story has no reader: a home
@@ -194,7 +194,7 @@ const onCard = (
  *  Where "新建故事" and a card's head go: no story is made until Begin (#116). From a home tab the card page is pushed
  *  over home: its Back returns there, and the tab is a home tab again. Over a story in progress the view is by id
  *  too: Begin's new story starts on the card's default persona (#170). */
-export const showCard = (id: string): Promise<void> => onCard(id, "card", () => registry.get(log).nodes.size > 0)
+export const showCard = (id: string): Promise<void> => onCard(id, "card", () => true)
 /** A card open in the workshop (workshop.tsx), by id: its manuscript over whatever the tab was on, so its Back
  *  returns there (the workshop's list, a story, the card's page). */
 export const editCard = (id: string, initialTab: WorkshopTab = "card"): Promise<void> =>
@@ -378,7 +378,7 @@ export const openStory = (id: number): Promise<void> =>
 const restoreReading = async (valid: () => boolean): Promise<void> => {
   const dest = tab()
   await reading.activate(dest.story)
-  if (valid() && (registry.get(card)?.id !== dest.card || wire.begun(dest))) await wire.fetchTabCard(dest, valid)
+  if (valid() && (registry.get(card)?.id !== dest.card || wire.onCardPage(dest))) await wire.fetchTabCard(dest, valid)
 }
 
 /** Open a story source over its preview, retaining the original tab's story and card in the return stack. */

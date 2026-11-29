@@ -46,7 +46,15 @@ import { checkpointStore, migrateCheckpoints, upgradeCheckpointDates, anchorStep
 
 import { storyCalls } from "./sqlite-calls.ts"
 export { traced } from "./sqlite-calls.ts"
-import { editPacks, writeLocal, localValue, selectStoryPack, newStory, packSteps } from "./sqlite-pack-edits.ts"
+import {
+  editPacks,
+  writeLocal,
+  localValue,
+  selectStoryPack,
+  useCardPack,
+  newStory,
+  packSteps,
+} from "./sqlite-pack-edits.ts"
 import { batch, run, rows, type Step } from "./sqlite-batch.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
@@ -673,6 +681,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
      *  line is walked once, each node read by its key and only its input extracted. */
     stories: {
       new: newStory.bind(null, db),
+      useCardPack: useCardPack.bind(null, db),
       /** The row's own columns that a request needs (identity, card, persona) and what names its turns (its title and
        *  its card's): never a walk of the story's line. */
       get: (
