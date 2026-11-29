@@ -851,8 +851,8 @@ export const PromptsTab = (props: PromptsTabProps) => {
                       />
 
                       <Show when={source() === "pack"}>
-                        <div class="prompt-tag-field">
-                          <span>{t("prompts.standTag")}</span>
+                        <div class="prompt-tag-field" data-empty={item().tag ? undefined : "true"}>
+                          <span class="prompt-tag-label">{t("prompts.standTag")}</span>
                           <Menu
                             small
                             label={t("prompts.standTag")}

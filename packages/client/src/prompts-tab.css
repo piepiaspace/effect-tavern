@@ -606,9 +606,34 @@
 
 .prompt-tag-field {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
+}
+
+.prompt-tag-label {
+  flex: none;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.prompt-tag-field .select.sm {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  gap: var(--space-1);
+  border-radius: var(--radius-pill);
   font-size: var(--text-footnote);
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.prompt-tag-field[data-empty="true"] .select.sm {
+  font-weight: 450;
   color: var(--ink-2);
 }
 /* Smooth reveal for auto / manual activation note */
