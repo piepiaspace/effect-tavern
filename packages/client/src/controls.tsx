@@ -243,7 +243,7 @@ export const Stepper = (props: {
 export const Avatar = (props: { name: string }) => (
   <span class="avatar" aria-hidden="true">
     <Show when={props.name.trim()} fallback={<User />}>
-      {(name) => Array.from(name())[0].toUpperCase()}
+      {(name) => <>{Array.from(name())[0].toUpperCase()}</>}
     </Show>
   </span>
 )
