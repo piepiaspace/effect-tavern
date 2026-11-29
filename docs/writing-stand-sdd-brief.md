@@ -217,28 +217,19 @@ flowchart LR
 
 - **路由**：`PUT /cards/<id>/local/assembly`
   - 若 `card` 不在书架（且非内置自由聊天卡允许范围，与现有 `/local` 对齐）返回 `404`；请求体按 `LocalAssembly` 解码失败返回 `400`；
-  - 服务端读取当前最新 `cur = data.locals.get(card)`，**原样保留 `cur?.persona`（含显式 `null`）与 `cur?.tags`**，仅用本次解码并剥除空集合后的 `{ mounts, switches, products, names }` 替换装配部分；
-  - **空行自动回收**：若合并后 `mounts / switches / products / names / tags` 全空且 `persona === undefined`，调用 `data.locals.del(card)` 删除空物理行；否则写入 `data.locals.put(next)`；
-  - 在同一写事务中读取最新行和包声明，过滤已删除的挂载与失效的显式引用，并整条移除失效引用及其 `on`。删包后迟到的装配请求也经过此检查。响应返回提交后的 `Local`。
+  - 服务端读取当前本卡行 `cur`，**原样保留 `cur?.persona`（含显式 `null`）与 `cur?.tags`**，仅用本次解码并剥除空集合后的 `{ mounts, switches, products, names }` 替换装配部分；
+  - **空行自动回收**：若合并后 `mounts / switches / products / names / tags` 全空且 `persona === undefined`，删除空物理行；否则写入合并后的行；
+  - 仅查询这次请求引用的包和产物。写入语句内再次比对该快照及本卡行，若并发修改则重新读取。过滤已删除的挂载与失效的显式引用，并整条移除失效引用及其 `on`。删包后迟到的装配请求也经过此检查。响应返回提交后的 `Local`。
   - 书架的 `PUT /cards/<id>/local` 仅写 `tags / persona`，在事务中保留最新装配。同步更新 `wire.ts`、`side.tsx`、`dialogs.tsx` 的调用。两个装配 PUT 之间按提交顺序整片替换。
 - **「重置本卡装配」**：客户端直接调用 `PUT /cards/<id>/local/assembly` 发送 `{}`。即使另一台设备刚将本卡人设设为「明确不用」（`persona: null`）或刚修改了书架分类 `tags`，旧页面点重置或拨动开关也绝不会覆盖它们。
 
 ### 3.2 跨包引用的全路径级联清理（封堵包检查点回退漏口）
 
-在 [`packages/server/src/library.ts`](../packages/server/src/library.ts) 中抽取统一清理过程 `prunePackReferences()`：
+[`prunePack`](../packages/server/src/sqlite-assembly.ts) 在 SQLite 内按发生变更的包清理本卡引用。包变更、默认标记、初始检查点及引用清理在同一批事务中提交。选择器、装配写口、清理及运行时均按 §2.2 的独立声明规则判定。
 
-```ts
-// 计算当前所有存活包各自提供的独立产物集合 Map<packId, Set<productId>>
-// 遍历所有 local 行：
-// 1. l.mounts 过滤掉已不存在的 packId；
-// 2. l.products 过滤掉满足 `p.fromPack !== undefined && !validPackProducts.get(p.fromPack)?.has(p.id)` 的悬空单抽项；
-// 3. 若清理后整行变为空壳（无任何装配字段、无 tags 且 persona === undefined），执行 data.locals.del(l.card)，否则写回。
-```
-
-包变更和引用清理须在同一 SQLite 写事务中提交，Bun 和移动端 SQLite 桥遵守同一边界。选择器、装配写口、清理及运行时均按 §2.2 的独立声明规则判定。三个入口都参与清理。
-1. `packs.put(value)`（包内删除某产物，或将其改写为不含正文的纯补丁）；
-2. `packs.del(id)`（整包删除）；
-3. **`checkpoints` `revert` 的 `case "pack"`**（[`library.ts`](../packages/server/src/library.ts#L410-L412) 回退 `data.packs.put(decodeLayer(value))` 之后立即调用 `prunePackReferences()`，防止检查点回退导致产物消失后 `local` 残留悬空 `fromPack` 引用）。
+1. `packs.put` 按新包提供的独立产物集合，删除已失效的 `{ id, fromPack, on }` 整项。属于其他包的引用和裸启停项保留。
+2. `packs.del` 移除各卡对该包的挂载和全部单抽引用。清理后只剩身份字段的本卡行直接回收，显式 `persona: null` 仍是有效的书架选择。
+3. `checkpoints.mutate` 回退包锚点时经同一个 `data.packs.put` 写口恢复正文，同时清理随回退失效的单抽引用。
 
 ### 3.3 下线 `local` 检查点机制
 
@@ -250,9 +241,9 @@ flowchart LR
    - 删除 [`sqlite.ts`](../packages/server/src/sqlite.ts#L598-L599) 新卡落架时 `anchorSteps("local", card.id, ...)` 的建锚逻辑，简化 `removeAsset` 中针对 `kind='local'` 的删除 SQL；
    - **历史升级步自包含保护**：[`sqlite-checkpoints.ts`](../packages/server/src/sqlite-checkpoints.ts)（`v9 → v10` `migrateCheckpoints`）与 [`sqlite-entries.ts`](../packages/server/src/sqlite-entries.ts)（`v11 → v12`、`v12 → v13`）内部对旧数据的中间态哈希计算保持自包含局部函数，保留当时的 `local` 与 `pack` 投影（包括旧包的 `custom`），避免提前套用 v14 解码器，确保 `v9.sql` 等老库可从任意历史版本无错跨步升级至最新 `v14`。
 
-### 3.4 SQLite 一步确定性迁移（`v13 → v14`：`migrateWritingStand(db)`）
+### 3.4 SQLite 一步确定性迁移（`v13 → v14`：`migrateLocalAssembly(db)`）
 
-在 [`packages/server/src/sqlite.ts`](../packages/server/src/sqlite.ts) `steps` 末尾追加迁移函数 `migrateWritingStand(db)`：
+在 [`packages/server/src/sqlite.ts`](../packages/server/src/sqlite.ts) `steps` 末尾追加迁移函数 `migrateLocalAssembly(db)`：
 
 1. **补齐默认基础包文案 & 清洗全部 `pack` 工作行及其 `checkpoint`（`kind = 'pack'`）快照**：
    - 对库内 `pack` 工作行及 `checkpoint` 表中 `kind = 'pack'` 关联的 `blob.body` 执行同一纯转换：
@@ -267,10 +258,10 @@ flowchart LR
      - 存在旧 Schema 支持的 `lexicon / snippets / format` 内容或显式 `switches.polish`，将这些值移到该卡的迁移包；
      - `products` 中存在带非空 `text`、`label` 或 `trigger` 的本地自建产物或改写补丁。
    - **仅当存在上述实质旧稿时**（纯开关、纯挂载、纯代称或纯布尔启停的卡**不生成迁移包**）：
-     - 读取对应卡片标题 `<卡名>`（若卡片已不在架上则回退 `card` ID），以 `migrated-<card>` 为基名生成未占用且合法的包 ID 与不重名包名 `uniqueHatName(existingPacks, "<卡名> · 迁移补充包")`；
+     - 读取对应卡片标题 `<卡名>`（若卡片已不在架上则回退 `card` ID），以 `migrated-<card>` 为基名生成未占用且合法的包 ID 与不重名包名 `uniqueAssetName(existingPacks, "<卡名> · 迁移补充包")`；
      - 将原 `local.entries` 非空项原样迁入迁移包 `entries`（原 `extra` 保持启用、`at: "tail"` 继续生效）；
      - 将原 `local.switches` 中的非空 `povText`：若原 `pov` 为合法四档则迁入迁移包 `switchSentences["pov." + pov]`（继续生效）；若原 `pov === "custom"`（无法反推用户微调前的语义档位），则恢复 `local.switches` 的下层继承档位（删掉 `local.switches.pov`），并将 `povText` 作为 `enabled: false` 的停用词条存入迁移包 `entries`，供用户手动归入合适档位；
-     - 将原 `local.products` 中本地自建产物或针对玩家包的改写补丁迁入迁移包 `products`（若某补丁针对该卡自有 `card.products` 改写了 `text`，将其重命名为不冲突的新 ID `migrated-<id>` 作为停用小剧场保存在迁移包中，避免被卡片锁死规则丢弃）；
+     - 将原 `local.products` 中本地自建产物或针对玩家包的改写补丁迁入迁移包 `products`（若某补丁针对该卡自有 `card.products` 改写了 `text`，将其重命名为不冲突的新 ID `migrated-<id>` 作为停用小剧场保存在迁移包中，避免被卡片锁死规则丢弃。仅针对已锁死产物的 `label / trigger` 补丁无需归档，有显式 `on` 时仍保留本卡启停选择）；
      - 写入 `pack` 表并为该迁移包建立标准初始 `pack` 检查点锚点，同时将该迁移包 ID 追加至本卡 `local.mounts` 末尾（排在原有挂载之后，保持最高玩家包秩）。
    - **收敛 `local` 行**：剥除 `entries / lexicon / snippets / format / switches.povText` 与非法 `pov: "custom"`，`products` 仅保留 `{ id, on }`；空壳行直接删除。
 3. **移除 `local` 检查点并执行垃圾回收**：
@@ -322,7 +313,7 @@ flowchart LR
      - 遍历用户所有写作包 `allPacks()`，按包分组列出其中通过 §2.2 同一独立声明校验的产物；
      - 每行展示产物名、类型标签（纪要 / 输入建议 / 小剧场 · 按需或每轮）、1 行提示词摘要，以及明确的状态/冲突提示：
        - 若 运行时的卡片锁定集合已含同名 `id`：行置灰禁用，右侧标注 `已由本卡定义`；
-       - 若该包当前已整包挂载（或为生效默认包且未被上层同 ID 覆盖）：标注 `已随包生效`；
+       - 若该包当前已整包挂载（或为生效默认包且未被上层同 ID 覆盖）：标注 `已随包生效`。若本卡单抽了别包的同名产物，原包一行可直接清除单抽并恢复继承；
        - 若已被本卡通过 `fromPack === pack.id` 单抽：显示已勾选（点击可取消单抽引用）；
        - 若下层默认包或其他已挂载包存在同名 `id`（如 `inner`）：允许点选添加，副标题提示 `将替换来自〈原包名〉的同名产物`；点选后写入 `{ id: p.id, fromPack: pack.id, on: true }`。
 
@@ -361,22 +352,22 @@ flowchart LR
 接入 `vp run verify:spec`（[`tools/verify-spec.ts`](../tools/verify-spec.ts)），专门锚定**跨包单抽产物引用、同名 ID 竞争、多入口包变更（含包检查点回退）与服务端原子重置**的交错状态空间：
 
 - **有界模型常量（Bounds）**：
-  - 2 个写作包 `Packs = {"A", "B"}`（均可持有同名产物 `inner`，各自拥有工作态与检查点锚点态以建模 `RevertPackCheckpoint`），1 张卡片 `Card`（可选是否自带锁死 `cardHasInner`），本卡 `Local`（含 `mounts`、单抽引用 `localPick: "none" | ("A" | "B")`、纯开关 `localOn`、以及非装配元数据 `personaPick` / `hasTags`）。
+  - 2 个写作包 `Packs = {"A", "B"}`（均可持有同名产物 `inner`，各自拥有工作态与检查点锚点态以建模 `RevertPackCheckpoint`），1 张卡片 `Card`（可选是否自带锁死 `cardHasInner`），本卡 `Local`（含 `mounts`、单抽引用 `fromPack: "none" | ("A" | "B")`、纯开关 `on`、以及非装配元数据 `shelf.persona` / `shelf.tags`）。
 - **交错动作集（`Next`）**：
-  1. `CreateOrEditPackProduct(p, hasInner, defOn)`：对应 `packs.put`（含增删 `inner`）+ 触发 `prunePackReferences`；
-  2. `PinPackCheckpoint(p)` / `RevertPackCheckpoint(p)`：对应 `checkpoints` `pin` / `revert`（验证回退路径同样触发 `prunePackReferences`，若漏调则在 `*Broken.cfg` 中暴露反例）；
-  3. `DeletePack(p)`：对应 `packs.del(p)` + 触发 `prunePackReferences`；
+  1. `CreateOrEditPackProduct(p, row)`：对应 `packs.put`（含增删 `inner`）+ 触发 `prunePack`；
+  2. `PinPackCheckpoint(p)` / `RevertPackCheckpoint(p)`：对应 `checkpoints` `pin` / `revert`（验证回退路径同样触发 `prunePack`，若漏调则在 `*Broken.cfg` 中暴露反例）；
+  3. `DeletePack(p)`：对应 `packs.del(p)` + 触发 `prunePack`；
   4. `ToggleDefaultPack(p)`：切换星标默认包；
   5. `ToggleMount(p)`：在本卡挂载/卸载包 `p`；
   6. `PickCrossPackProduct(p, on)` / `DropCrossPackProduct` / `FlipProductOn(on)`：对应写作页单抽、移除单抽与启停切换；
-  7. `ToggleCardDefinesInner(b)`：卡片自身是否声明锁死 `inner`；
-  8. `SetShelfMeta(persona, tags)` & `ResetLocalAssembly`：并发交错修改 `persona / tags` 与执行 `PUT /cards/<id>/local/assembly {}`。
+  7. `ToggleCardDefinesInner`：卡片自身是否声明锁死 `inner`；
+  8. `SetShelfMeta(meta)` & `ResetLocalAssembly`：并发交错修改 `persona / tags` 与执行 `PUT /cards/<id>/local/assembly {}`。
 - **核心安全不变量（`INVARIANTS`）**：
   - `TypeOK`：所有状态变量位于合法有限域内；
   - `NoCrossPackMasquerade`（反张冠李戴核心承诺）：任意可达状态下，若本卡生效产物 `effFrom = p`，则包 `p` 当前必定存活且工作行中真实持有完整的 `inner` 声明；特别地，经历「单抽 `A` → 挂载同名 `B` → 通过编辑、删包或检查点回退使 `A` 的原件消失」后，绝不允许把 `B` 的正文标为 `A`，也绝不允许用已失效的 `A` 单抽 `on` 状态篡改 `B` 自身的默认启停；
   - `CardProductImmutable`：当 `cardHasInner = TRUE` 时，无论包 `A / B` 如何挂载或单抽，生效产物正文归属恒为 `"card"`；
   - `NoDanglingLocalRefs`：`local.mounts` 与 `local.products.fromPack` 中绝不残留已删除包或已失去该产物的包引用；
-  - `ResetPreservesShelfMeta`：执行 `ResetLocalAssembly` 的任意步前后，`personaPick` 与 `hasTags` 严格恒等不变。
+  - `ResetPreservesShelfMeta`：执行 `ResetLocalAssembly` 的任意步前后，`shelf.persona` 与 `shelf.tags` 严格恒等不变。
 - **变异反例配置（`CrossPackProductBroken.cfg`）**：
   - 通过布尔常量开关（如 `FallbackToBareIdOnMissingPack = TRUE` 或 `PruneOnCheckpointRevert = FALSE`）验证模型检验器以 `exit 12` 精准抓出「单抽 A → 挂载 B → 回退/删除 A 原件 → 串台或残留幽灵开关」的最短反例轨迹。
   - EveryState 0.4.1 以 `-workers auto` 检查正常配置，遍历 **86,400 个可达状态**，生成 2,059,441 个状态，深度 11，本机一次运行用时 0.99 秒，五条不变量全部通过。

@@ -53,6 +53,25 @@ export function anchorSteps(
     ),
   ]
 }
+
+/** Seed a newly created pack without overwriting an editor's existing pin or storing an unused blob. */
+export function initialPackAnchor(id: string, obj: ReturnType<typeof checkpointObject>) {
+  return [
+    run(
+      "insert or ignore into blob(hash,encoding,body,byte_len,created_at) select ?,'utf8',?,?,? where not exists(select 1 from checkpoint where kind='pack' and entity_id=?)",
+      obj.hash,
+      obj.body,
+      obj.size,
+      Date.now(),
+      id,
+    ),
+    run(
+      "insert or ignore into checkpoint(kind,entity_id,hash,origin_edited,updated_at) values('pack',?,?,0,null)",
+      id,
+      obj.hash,
+    ),
+  ]
+}
 const anchorTable = `create table checkpoint(kind text not null, entity_id text not null, hash text not null references blob(hash) on delete restrict,
   origin_edited integer not null, updated_at integer, primary key(kind,entity_id))`
 // v10-v13 accepted authoring fields on local rows and the custom POV on packs.

@@ -55,7 +55,7 @@ const extra: Layer = {
     {
       id: "inner",
       label: "新心声",
-      text: "A separate voice.",
+      text: "A separate voice for {{ally}}.",
       role: "theater",
       shape: { kind: "text" },
       trigger: "demand",
@@ -246,6 +246,17 @@ async function run() {
       !saved.mounts?.length && saved.products?.[0]?.fromPack === extra.id,
       "Pin mounted the pack or lost its address",
     )
+    check(
+      await until(() => matching(".writing-pick", "旧心声")?.textContent.includes(t("writing.restoreInherited"))),
+      "The lower source was offered as another pin",
+    )
+    click(".writing-pick", "旧心声")
+    check(
+      await until(() => !saved.products?.length && matching(".writing-pick", "旧心声")?.disabled),
+      "Restoring the original created a new pin",
+    )
+    click(".writing-pick", "新心声")
+    check(await until(() => saved.products?.[0]?.fromPack === extra.id), "Reselect did not restore the pin")
     await dismiss()
     const toggle = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="新心声"]')
     check(toggle?.getAttribute("aria-checked") === "true", "Cross-pack switch has no accessible state")
@@ -256,7 +267,9 @@ async function run() {
     )
     await inspect(".edit-product", "新心声")
     check(
-      dialog()?.textContent.includes("A separate voice.") && dialog()?.textContent.includes(t("packs.onDemand")),
+      dialog()?.querySelector(".writing-body")?.textContent === "A separate voice for Mae." &&
+        dialog()?.querySelector("details")?.textContent.includes("A separate voice for {{ally}}.") &&
+        dialog()?.textContent.includes(t("packs.onDemand")),
       "Wrong product body or trigger",
     )
     click(".modal-foot button", t("writing.editPack"))

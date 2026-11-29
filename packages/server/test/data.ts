@@ -279,9 +279,11 @@ function call(phase: Call["phase"], out: unknown = null): Call {
       products: [{ id: "migrated-scene", text: "已有同名产物" }],
     }
     db.query("update pack set json=? where id='migrated-story'").run(JSON.stringify(oldPack))
-    db.query("insert into card(id,title,updated,json) values('story','旧卡',0,?)").run(
-      JSON.stringify({ products: [{ id: "scene", text: "卡片原文" }] }),
-    )
+    const scene = { id: "scene", role: "theater", shape: { kind: "text" }, text: "卡片原文" }
+    const insertCard = db.query("insert into card(id,title,updated,json) values(?, ?, 0, ?)")
+    insertCard.run("story", "旧卡", JSON.stringify({ products: [scene] }))
+    insertCard.run("locked", "锁定产物", JSON.stringify({ products: [scene, { id: "inner", on: false }] }))
+    insertCard.run("mounted-default", "挂载默认包", JSON.stringify({ products: [{ id: "inner", on: false }] }))
     const extra = { id: "extra", text: "旧尾部", at: "tail" }
     const lexicon = [{ pattern: "bad" }]
     const snippets = [{ name: "go", text: "GO" }]
@@ -300,7 +302,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
       format,
       switches: { pov: "custom", povText: " 本卡视角 ", echo: false, polish: false },
       products: [
-        { id: "scene", text: "改写", on: true },
+        { id: "scene", text: "改写", trigger: "demand", on: true },
         { id: "new", label: "自建", text: "我的剧场", trigger: "demand", on: false },
       ],
     }
@@ -309,6 +311,18 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     locals.run("story", JSON.stringify(row))
     locals.run("pure", JSON.stringify(bare))
     locals.run("empty", "{}")
+    locals.run(
+      "locked",
+      JSON.stringify({
+        products: [
+          { id: "scene", label: "旧标签", on: false },
+          { id: "inner", trigger: "demand" },
+        ],
+      }),
+    )
+    // Mounting the default above the card leaves this partial card declaration without a lower definition.
+    const playerPatch = { id: "inner", label: "本卡命名", trigger: "demand" }
+    locals.run("mounted-default", JSON.stringify({ mounts: ["starter"], products: [playerPatch] }))
     locals.run("orphan", JSON.stringify({ switches: { povText: "没有档位的旧稿" } }))
     const dead = canonicalJson({ entries: [{ id: "unused", text: "旧本卡锚点" }] })
     const hash = hashUtf8(dead)
@@ -338,7 +352,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
       { ...migratedEntry("custom-pov", "本卡视角"), title: "自定义视角（迁移备份）", enabled: false },
     ])
     assert.deepEqual(rescue.products, [
-      { id: "migrated-scene-2", text: "改写", role: "theater", shape: { kind: "text" }, on: false },
+      { id: "migrated-scene-2", text: "改写", trigger: "demand", role: "theater", shape: { kind: "text" }, on: false },
       row.products[1],
     ])
     assert.deepEqual(
@@ -363,7 +377,14 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     assert.deepEqual(upgraded.locals.get("pure"), { id: "local", name: "pure", card: "pure", ...bare })
     assert.equal(upgraded.locals.get("empty"), undefined)
     assert.equal(packs.find((p) => p.id === "migrated-orphan")?.entries?.[0]?.text, "没有档位的旧稿")
-    assert.equal(packs.length, 4)
+    assert.deepEqual(upgraded.locals.get("locked")?.products, [{ id: "scene", on: false }])
+    assert.equal(upgraded.locals.get("locked")?.mounts, undefined)
+    assert.equal(
+      packs.some((p) => p.id === "migrated-locked"),
+      false,
+    )
+    assert.deepEqual(packs.find((p) => p.id === "migrated-mounted-default")?.products, [playerPatch])
+    assert.equal(packs.length, 5)
     upgraded.close()
     const again = open(file)
     assert.deepEqual(again.packs.list(), packs)

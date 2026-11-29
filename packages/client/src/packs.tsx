@@ -1,13 +1,15 @@
 // Settings → 写作包 (docs/packs-brief.md §九 §7, §十, docs/harness-neutralization-brief.md §4): every pack is one row
-// shape (`Layer`) in one 4-tab full-height workbench (提示词, 润色禁词, 小剧场, 快捷输入). One pack may
+// shape (`Layer`) in one full-height workbench (提示词, 叙事开关, 润色禁词, 小剧场, 快捷输入). One pack may
 // be the install's default (starred, as a persona is). Every edit is one `PUT /packs/<id>` and a re-read of the active
 // card.
-import { uniqueHatName } from "@effect-tavern/runtime/src/fragment.ts"
+import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import type { Format, Snippet } from "@effect-tavern/runtime/src/fragment.ts"
 import { DEFAULT_SWITCH_SENTENCES, type SwitchSentenceKey, type Layer } from "@effect-tavern/runtime/src/layer.ts"
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import type { Entry } from "@effect-tavern/runtime/src/polish.ts"
 import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
+import { Button } from "@ui-sdk/solid/button"
+import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
@@ -94,14 +96,14 @@ export const Packs = (props: Pane) => {
   const create = async () => {
     blurField()
     const id = newId("pack")
-    await savePack(id, () => ({ id, name: uniqueHatName(list(), t("packs.newPack")) }))
+    await savePack(id, () => ({ id, name: uniqueAssetName(list(), t("packs.newPack")) }))
     props.onPick(id)
   }
   const loadStarter = async () => {
     blurField()
     const id = newId("pack")
     const starter = createStarterPack(id)
-    await savePack(id, () => ({ ...starter, name: uniqueHatName(list(), starter.name) }))
+    await savePack(id, () => ({ ...starter, name: uniqueAssetName(list(), starter.name) }))
     props.onPick(id)
   }
   const [importError, setImportError] = createSignal("")
@@ -315,16 +317,20 @@ export const Packs = (props: Pane) => {
   )
 }
 
-const SwitchesTab = (props: { pack: Pack; onSave: Save }) => {
+export const SwitchesTab = (props: { pack: Pack; onSave: Save }) => {
   const setDefault = (key: SwitchKey, choice?: string | boolean) =>
-    void props.onSave((p) => ({ ...p, switches: { ...p.switches, [key]: choice } }))
+    void props.onSave(({ switches, ...row }) => {
+      const { [key]: _, ...others } = switches ?? {}
+      if (choice !== undefined) return { ...row, switches: { ...others, [key]: choice } }
+      return Object.keys(others).length ? { ...row, switches: others } : row
+    })
 
   const saveSentence = (key: SwitchSentenceKey, text: string) =>
-    void props.onSave((p) => {
-      const sentences = { ...p.switchSentences }
+    props.onSave(({ switchSentences, ...row }) => {
+      const sentences = { ...switchSentences }
       if (text.trim()) sentences[key] = text
       else delete sentences[key]
-      return { ...p, switchSentences: sentences }
+      return Object.keys(sentences).length ? { ...row, switchSentences: sentences } : row
     })
 
   return (
@@ -333,26 +339,19 @@ const SwitchesTab = (props: { pack: Pack; onSave: Save }) => {
         {(group) => (
           <fieldset class="sw-card">
             <legend>{t(group.label)}</legend>
-            <div class="sw-pills" role="group" aria-label={t("writing.packDefault")}>
-              <button
-                type="button"
-                aria-pressed={props.pack.switches?.[group.key] === undefined ? "true" : "false"}
-                onClick={() => setDefault(group.key)}
-              >
-                {t("writing.inherit")}
-              </button>
+            <SegmentedControl
+              class="sw-pills"
+              aria-label={t("writing.packDefault", { group: t(group.label) })}
+              value={String(props.pack.switches?.[group.key] ?? "inherit")}
+              onValueChange={(picked) => {
+                if (picked !== null) setDefault(group.key, group.values.find(([v]) => String(v) === picked)?.[0])
+              }}
+            >
+              <SegmentedControlItem value="inherit">{t("writing.inherit")}</SegmentedControlItem>
               <For each={group.values}>
-                {([value, label]) => (
-                  <button
-                    type="button"
-                    aria-pressed={props.pack.switches?.[group.key] === value ? "true" : "false"}
-                    onClick={() => setDefault(group.key, value)}
-                  >
-                    {t(label)}
-                  </button>
-                )}
+                {([value, label]) => <SegmentedControlItem value={String(value)}>{t(label)}</SegmentedControlItem>}
               </For>
-            </div>
+            </SegmentedControl>
             <For each={group.values}>
               {([value, label]) => {
                 const key = `${group.key}.${value}` as SwitchSentenceKey
@@ -360,9 +359,13 @@ const SwitchesTab = (props: { pack: Pack; onSave: Save }) => {
                   <div class="pack-sentence">
                     <label for={`pack-sentence-${key}`}>{t(label)}</label>
                     <Show when={props.pack.switchSentences?.[key]}>
-                      <button type="button" class="btn sm ghost" onClick={() => saveSentence(key, "")}>
+                      <Button
+                        class="btn sm ghost"
+                        aria-label={t("packs.resetSentenceLabel", { group: t(group.label), option: t(label) })}
+                        onClick={() => saveSentence(key, "")}
+                      >
                         {t("packs.resetSentence")}
-                      </button>
+                      </Button>
                     </Show>
                     <textarea
                       id={`pack-sentence-${key}`}
@@ -372,7 +375,7 @@ const SwitchesTab = (props: { pack: Pack; onSave: Save }) => {
                       placeholder={DEFAULT_SWITCH_SENTENCES[key]}
                       onChange={(e) => {
                         if (!e.currentTarget.value.trim()) e.currentTarget.value = ""
-                        saveSentence(key, e.currentTarget.value)
+                        void saveSentence(key, e.currentTarget.value)
                       }}
                     />
                   </div>

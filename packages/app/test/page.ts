@@ -140,6 +140,8 @@ const makeMyGo = (
 const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${schemeOrigin}/`).origin) => {
   /** db.go over bun:sqlite: one JSON call per synchronous request, integers as integers. */
   const db = new Database(":memory:")
+  let bridgeRequests = 0
+  let afterNextRequest: (() => void) | undefined
   const answer = (body: string): [number, string] => {
     type Step = { sql: string; mode: string; params?: never[] }
     const c = JSON.parse(body) as Step & { steps: Step[] }
@@ -158,6 +160,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       return { changes: r.changes, lastInsertRowid: Number(r.lastInsertRowid) }
     }
     try {
+      if (c.mode === "batch" && db.inTransaction) throw new Error("cannot start a transaction within a transaction")
       const result =
         c.mode === "batch" ? { results: db.transaction(() => c.steps.map(execute)).immediate() } : execute(c)
       return [200, JSON.stringify(result)]
@@ -176,7 +179,11 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     setRequestHeader() {}
     send(body: string) {
       assert.equal(this.path, "/__db")
+      bridgeRequests++
       ;[this.status, this.responseText] = answer(body)
+      const interleave = afterNextRequest
+      afterNextRequest = undefined
+      interleave?.()
     }
   }
 
@@ -304,11 +311,76 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     return response.json()
   }
   await putLocal("", { persona: null, tags: ["收藏"] })
+  let before = bridgeRequests
   const assembled = await putLocal("/assembly", { switches: { pov: "first" } })
+  assert.equal(bridgeRequests - before, 2)
   assert.deepEqual(assembled.switches, { pov: "first" })
+  before = bridgeRequests
   await putLocal("/assembly", {})
+  assert.equal(bridgeRequests - before, 2)
   const shelf = await putLocal("", assembled)
   assert.deepEqual([shelf.persona, shelf.tags, shelf.switches], [null, ["收藏"], undefined])
+  await putLocal("", {})
+  for (const body of ["{", JSON.stringify({ entries: [] })]) {
+    const response = await api("/cards/missing/local/assembly", { method: "PUT", body })
+    assert.equal(response.status, 404)
+  }
+  const product = { id: "inner", text: "From P" }
+  const pack = (products: (typeof product)[]) =>
+    api("/packs/p", { method: "PUT", body: JSON.stringify({ name: "P", products }) })
+  const pick = { id: "inner", fromPack: "p", on: true }
+  assert.equal((await pack([])).status, 200)
+  assert.equal((await pack([product])).status, 200)
+  await putLocal("/assembly", { products: [pick] })
+  // A different connection commits after validation. The pending edit rereads its shelf row and pack.
+  afterNextRequest = () =>
+    db.exec(`update local set json=json_set(json,'$.persona',null,'$.tags',json('["new"]')) where card='wuxia';
+    update pack set json=json_remove(json,'$.products') where id='p'`)
+  const concurrent = await putLocal("/assembly", { products: [pick] })
+  assert.deepEqual([concurrent.products, concurrent.persona, concurrent.tags], [undefined, null, ["new"]])
+  const seedPicks = () => {
+    const write = db.query("insert or replace into local(card,json) values(?,?)")
+    for (let i = 0; i < 64; i++) {
+      const id = "ref-" + i
+      write.run(id, JSON.stringify({ id: "local", name: id, card: id, products: [pick] }))
+    }
+  }
+  const countPicks = () => db.query("select count(*) from local where card like 'ref-%'").values()[0][0]
+  assert.equal((await pack([product])).status, 200)
+  seedPicks()
+  const pinned = (await (await api("/checkpoints/pack/p")).json()).standing
+  const revertPack = () =>
+    api("/checkpoints/pack/p", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "revert",
+        expectedWorkingHash: pinned.workingHash,
+        expectedAnchorHash: pinned.anchorHash,
+      }),
+    })
+  db.exec(
+    "create trigger fail_trim before delete on local when old.card='ref-42' begin select raise(abort,'fail trim'); end",
+  )
+  assert.equal((await revertPack()).status, 400)
+  assert.equal(countPicks(), 64)
+  assert.deepEqual((await (await api("/checkpoints/pack/p")).json()).standing, pinned)
+  db.exec("drop trigger fail_trim")
+  before = bridgeRequests
+  assert.equal((await revertPack()).status, 200)
+  assert.equal(bridgeRequests - before, 4)
+  assert.equal(countPicks(), 0)
+  assert.equal((await pack([product])).status, 200)
+  seedPicks()
+  before = bridgeRequests
+  assert.equal((await pack([])).status, 200)
+  assert.equal(bridgeRequests - before, 3)
+  assert.equal(countPicks(), 0)
+  assert.equal((await pack([product])).status, 200)
+  seedPicks()
+  before = bridgeRequests
+  assert.equal((await api("/packs/p", { method: "DELETE" })).status, 200)
+  assert.equal(bridgeRequests - before, 3)
+  assert.equal(countPicks(), 0)
   await putLocal("", {})
   // A second editor saves after the first editor fetched its standing.
   const path = "/checkpoints/persona/race"

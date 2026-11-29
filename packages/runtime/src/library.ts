@@ -7,6 +7,21 @@ import type { Id } from "./log.ts"
 import type { Local, shown } from "./layer.ts"
 import type { Facets, Phase } from "./session.ts"
 
+/** Number a colliding name within an asset collection, skipping the asset being renamed and both
+ *  spellings of an existing numbered name (e.g. "模板 2" and "模板2"). */
+export const uniqueAssetName = (
+  existing: readonly { id: string; name: string }[],
+  desired: string,
+  selfId?: string,
+): string => {
+  const base = desired.trim()
+  if (!base) return desired
+  const taken = new Set(existing.filter((x) => x.id !== selfId).map((x) => x.name.trim()))
+  if (!taken.has(base)) return base
+  const root = base.replace(/\s+\d+$/, "") || base
+  for (let n = 2; ; n++) if (!taken.has(`${root} ${n}`) && !taken.has(`${root}${n}`)) return `${root} ${n}`
+}
+
 /** The most a card file may weigh, in bytes, wherever one travels: an upload, a link, a card library's file. A
  *  ceiling so that no request can ask the host to hold an unbounded body, read whole and judged by the gate up to the
  *  last byte (server test/serve.ts). Cards in the wild run to several MB, a dozen with what some authors inline; this

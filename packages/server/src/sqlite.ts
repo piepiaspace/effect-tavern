@@ -40,13 +40,20 @@ export { STORY_ROW } from "./sqlite-queries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { migrateStructuredPersona, migrateUnifiedEntries, type LegacyFragment } from "./sqlite-entries.ts"
-import { migrateWritingStand } from "./sqlite-writing.ts"
-import { checkpointStore, migrateCheckpoints, upgradeCheckpointDates, anchorSteps } from "./sqlite-checkpoints.ts"
+import { migrateLocalAssembly } from "./sqlite-writing.ts"
+import {
+  checkpointStore,
+  migrateCheckpoints,
+  upgradeCheckpointDates,
+  anchorSteps,
+  initialPackAnchor,
+} from "./sqlite-checkpoints.ts"
+import { editLocal, prunePack, removeEmptyLocals, type LocalEdit } from "./sqlite-assembly.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 export { traced } from "./sqlite-calls.ts"
 import { batch, run, type Step } from "./sqlite-batch.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import { locked, type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
+import { locked, standaloneProducts, type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
 import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import type { Change, Id, Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
@@ -307,7 +314,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   upgradeCheckpointDates,
   migrateUnifiedEntries,
   migrateStructuredPersona,
-  migrateWritingStand,
+  migrateLocalAssembly,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
@@ -458,10 +465,8 @@ export const openSqlite = (file: string, onClose?: () => void) => {
   }
   let closed = false
   const q = (sql: string) => db.query(sql)
-  let writing = false
   const tx = <A>(f: () => A): A => {
     db.exec("begin immediate")
-    writing = true
     try {
       const a = f()
       db.exec("commit")
@@ -469,19 +474,6 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     } catch (e) {
       db.exec("rollback")
       throw e
-    } finally {
-      writing = false
-    }
-  }
-  const writeSteps = (steps: Step[]) => {
-    if (!writing) {
-      batch(db, steps)
-      return
-    }
-    // A bridge batch opens its own transaction. Inside an outer write, use its existing connection instead.
-    for (const step of steps) {
-      if (step.mode === "exec") db.exec(step.sql)
-      else q(step.sql).run(...(step.params ?? []))
     }
   }
   /** A table of named records: the json column holds the record without its id and name, the row's own columns. Listed
@@ -496,38 +488,30 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     del: (id: string) => void q(`delete from ${table} where id = ?`).run(id),
   })
   const checkpoints = checkpointStore(db)
-  const gc = (pages?: number) => writeSteps(gcSteps(pages))
+  const gc = (pages?: number) => void batch(db, gcSteps(pages))
   const removeAsset = (kind: "card" | "hat" | "pack" | "persona", id: string, related: Step[] = []) => {
-    writeSteps([
+    batch(db, [
       ...related,
       run(`delete from ${kind} where id=?`, id),
       run("delete from checkpoint where entity_id=? and kind=?", id, kind),
+      ...gcSteps(),
     ])
-    gc()
   }
-  const putNamed = (kind: "hat" | "pack" | "persona", id: string, name: string, json: string, value: unknown) => {
+  const putNamed = (kind: "hat" | "persona", id: string, name: string, json: string, value: unknown) => {
     if (q(`update ${kind} set name=?,json=? where id=?`).run(name, json, id).changes) return
-    writeSteps([
+    batch(db, [
       run(`insert into ${kind}(id,name,json) values(?,?,?)`, id, name, json),
       ...anchorSteps(kind, id, checkpointObject(checkpointValue(kind, value))),
     ])
   }
-  const editable = <T extends Hat | Layer>(kind: "hat" | "pack") => ({
-    list: named<T>(kind).list,
-    put: (value: T) => {
-      const { id, name, ...body } = value
-      putNamed(kind, id, name, JSON.stringify(body), value)
-    },
-    del: (id: string) => removeAsset(kind, id),
-  })
   return {
     checkpoints,
-    transaction: tx,
     gc,
     /** The file open: the one asked for, or this process's own when another process holds that one. */
     file,
     /** The player on each card, a row a card, decoded at the wire (serve.ts). */
     locals: {
+      edit: (card: string, edit: LocalEdit) => editLocal(db, card, edit),
       del: (card: string) => void q("delete from local where card=?").run(card),
       get: (card: string): Local | undefined =>
         parse<Local>(q("select json from local where card = ?").get(card) as Row | null),
@@ -543,7 +527,13 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           text: parse<string>(r)!,
         })),
       put: (p: Persona) => putNamed("persona", p.id, p.name, JSON.stringify(p.text), p),
-      del: (id: string) => removeAsset("persona", id, [run("delete from persona_default where persona=?", id)]),
+      del: (id: string) =>
+        removeAsset("persona", id, [
+          run("delete from persona_default where persona=?", id),
+          run("update story set persona=null,yields=1 where persona=?", id),
+          run("update local set json=json_remove(json,'$.persona') where json_extract(json,'$.persona')=?", id),
+          removeEmptyLocals(),
+        ]),
       /** The persona marked the install's default, or none. */
       fallback: (): string | null =>
         ((q("select persona from persona_default where id = 1").get() as Row | null)?.["persona"] as
@@ -555,10 +545,29 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           ? q("delete from persona_default").run()
           : q("insert or replace into persona_default (id, persona) values (1, ?)").run(id)),
     },
-    hats: editable<Hat>("hat"),
+    hats: {
+      list: named<Hat>("hat").list,
+      put: (hat: Hat) => {
+        const { id, name, ...body } = hat
+        putNamed("hat", id, name, JSON.stringify(body), hat)
+      },
+      del: (id: string) => removeAsset("hat", id),
+    },
     packs: {
-      ...editable<Layer>("pack"),
-      del: (id: string) => removeAsset("pack", id, [run("delete from pack_default where pack=?", id)]),
+      list: named<Layer>("pack").list,
+      put: (pack: Layer, mark?: unknown) => {
+        const { id, name, ...body } = pack
+        const steps = [
+          run("insert or replace into pack(id,name,json) values(?,?,?)", id, name, JSON.stringify(body)),
+          ...initialPackAnchor(id, checkpointObject(checkpointValue("pack", pack))),
+          ...prunePack(id, standaloneProducts(pack).keys()),
+        ]
+        if (mark === true) steps.push(run("insert or replace into pack_default(id,pack) values(1,?)", id))
+        if (mark === false) steps.push(run("delete from pack_default where pack=?", id))
+        batch(db, steps)
+      },
+      del: (id: string) =>
+        removeAsset("pack", id, [run("delete from pack_default where pack=?", id), ...prunePack(id)]),
       /** The pack marked the install's default, or none. */
       default: (): string | null =>
         ((q("select pack from pack_default where id = 1").get() as Row | null)?.["pack"] as string | undefined) ?? null,
@@ -687,9 +696,6 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       /** Write this story’s pick or follow snapshot; `updated` untouched like a rename. */
       persona: (id: Id, persona: string | null, yields = false) =>
         void q("update story set persona = ?, yields = ? where id = ?").run(persona, yields ? 1 : 0, id),
-      /** Every story naming `persona` back on its card's own: a deleted persona leaves no stale id behind. */
-      dropPersona: (persona: string) =>
-        void q("update story set persona = null, yields = 1 where persona = ?").run(persona),
       /** A new story, on `persona` from its first request (the card's default pick, copied: after this it is the story's own). */
       create: (card: string, persona: string | null = null, yields = false): Id =>
         Number(

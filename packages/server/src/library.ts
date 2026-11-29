@@ -21,6 +21,7 @@ import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import {
   FREE_CHAT_ID,
   storyPersona,
+  uniqueAssetName,
   type CardView,
   type Persona,
   type StoryRow,
@@ -56,12 +57,11 @@ import {
 import { author } from "./author.ts"
 import { hasCardPersona, personaLabel, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
-import { Hat, hatToolProblem, normalizeHatDelivery, uniqueHatName } from "@effect-tavern/runtime/src/fragment.ts"
+import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
 import {
   effectivePov,
   decodeLayer,
   LocalAssembly,
-  standaloneProducts,
   Local as LocalSchema,
   type Layer,
   type Local,
@@ -409,61 +409,22 @@ export const library = ({
         break
       }
       case "pack":
-        putPack(decodeLayer(value))
+        data.packs.put(decodeLayer(value))
         break
       case "persona":
         data.personas.put(checkpointPersona(value))
         break
     }
   }
-  const editableLocal = (card: string): Local => {
-    if (!cards.has(card)) throw new Refused("no-card", `no card ${card}`, 404)
-    return localOf(card)
-  }
   const decodeAssembly = Schema.decodeUnknownSync(LocalAssembly)
   const decodeShelf = Schema.decodeUnknownSync(
     Schema.Struct({ tags: LocalSchema.fields.tags, persona: LocalSchema.fields.persona }),
   )
-  const validPacks = () => new Map(data.packs.list().map((pack) => [pack.id, standaloneProducts(pack)]))
-  const cleanAssembly = (a: LocalAssembly, valid: ReturnType<typeof validPacks>): LocalAssembly => {
-    const mounts = [...new Set(a.mounts)].filter((p) => valid.has(p))
-    const products = [...new Map(a.products?.map((ref) => [ref.id, ref])).values()].filter(
-      (ref) => ref.fromPack === undefined || valid.get(ref.fromPack)?.has(ref.id),
-    )
-    const { user: _, ...names } = a.names ?? {}
-    return {
-      ...(mounts.length && { mounts }),
-      ...(products.length && { products }),
-      ...(Object.keys(names).length && { names }),
-      ...(Object.keys(a.switches ?? {}).length && { switches: a.switches }),
-    }
-  }
-  const storeLocal = (card: string, assembly: LocalAssembly, meta: Pick<Local, "tags" | "persona">) => {
-    const value = {
-      ...assembly,
-      ...(meta.tags?.length && { tags: meta.tags }),
-      ...(meta.persona !== undefined && { persona: meta.persona }),
-    }
-    const row: Local = { id: "local", name: card, card, ...value }
-    if (Object.keys(value).length) data.locals.put(row)
-    else data.locals.del(card)
+  const editLocal = (card: string, edit: Parameters<typeof data.locals.edit>[1]) => {
+    const row = data.locals.edit(card, edit)
+    if (!row) throw new Refused("no-card", `no card ${card}`, 404)
     return row
   }
-  const prunePackReferences = () => {
-    const valid = validPacks()
-    for (const l of data.locals.list()) {
-      const assembly = cleanAssembly(l, valid)
-      if (l.mounts?.length !== assembly.mounts?.length || l.products?.length !== assembly.products?.length)
-        storeLocal(l.card, assembly, l)
-    }
-  }
-  const putPack = (p: Layer, mark?: unknown) =>
-    data.transaction(() => {
-      data.packs.put(p)
-      if (mark === true) data.packs.mark(p.id)
-      else if (mark === false && data.packs.default() === p.id) data.packs.mark(null)
-      prunePackReferences()
-    })
   const row = (id: Id) => data.stories.get(id)
   const exists = (id: Id) => row(id) !== undefined
   /** A story's session and its turn, opened on its first request on the story's card, the same ones after. */
@@ -591,19 +552,9 @@ export const library = ({
           cards.list().map((c) => [c.id, rows.get(c.id) ?? { id: "local", name: c.id, card: c.id }]),
         )
       },
-      write: (card: string, value: unknown) =>
-        data.transaction(() => {
-          return storeLocal(card, decodeAssembly(editableLocal(card)), decodeShelf(value))
-        }),
+      write: (card: string, value: unknown) => editLocal(card, { shelf: decodeShelf(value) }),
       assembly: (card: string, value: unknown) =>
-        data.transaction(() => {
-          const current = editableLocal(card)
-          return storeLocal(
-            card,
-            cleanAssembly(decodeAssembly(value, { onExcessProperty: "error" }), validPacks()),
-            current,
-          )
-        }),
+        editLocal(card, { assembly: decodeAssembly(value, { onExcessProperty: "error" }) }),
     },
     calls: (id: Id) => data.calls(id),
     stories: {
@@ -695,11 +646,11 @@ export const library = ({
     },
     hats: {
       list: listHats,
-      /** Written under a name no other hat holds (fragment.ts `uniqueHatName`): a colliding one is numbered, the same
+      /** Written under a name no other hat holds (library.ts `uniqueAssetName`): a colliding one is numbered, the same
        *  hat rewritten keeps its own. A delivery tool name not every model accepts is refused in plain words. */
       put: (h: Hat) => {
         const hat = checkedHat(h)
-        data.hats.put({ ...hat, name: uniqueHatName(data.hats.list(), h.name, h.id) })
+        data.hats.put({ ...hat, name: uniqueAssetName(data.hats.list(), h.name, h.id) })
       },
       del: (id: string) => {
         data.hats.del(id)
@@ -720,14 +671,10 @@ export const library = ({
         const r = decodeLayer(rest)
         if (["card", "local", "base", "harness"].includes(r.id)) throw new Error(`${r.id}: a reserved id`)
         if (r.id.includes("/")) throw new Error(`${r.id}: a pack id has no / (it prefixes the pack's entry ids)`)
-        putPack(r, mark)
+        data.packs.put(r, mark)
       },
       /** Gone from the table, from the install's default, and off every card it was mounted on. */
-      del: (id: string) =>
-        data.transaction(() => {
-          data.packs.del(id)
-          prunePackReferences()
-        }),
+      del: data.packs.del,
     },
     /** The vault as the wire lists it: never a value (that is `value`, one key on request). A provider naming a deleted secret has no key. */
     secrets: {
@@ -1044,13 +991,7 @@ export const library = ({
       },
       /** Gone from the table, from the install's default, and from every story and card pick it was on: the card's own
        *  persona is back in force there, or the default on a card that follows it. */
-      del: (id: string) =>
-        data.transaction(() => {
-          data.personas.del(id)
-          data.stories.dropPersona(id)
-          for (const row of data.locals.list())
-            if (row.persona === id) storeLocal(row.card, decodeAssembly(row), { tags: row.tags })
-        }),
+      del: data.personas.del,
     },
   }
 }

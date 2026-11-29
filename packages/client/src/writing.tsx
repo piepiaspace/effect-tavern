@@ -1,5 +1,6 @@
 import {
   standaloneProducts,
+  type Layer,
   type Local,
   type LocalAssembly,
   type LocalProductRef,
@@ -7,6 +8,7 @@ import {
 } from "@effect-tavern/runtime/src/layer.ts"
 import { sourceKindFrom, type SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import { composer, kindOf, type Product } from "@effect-tavern/runtime/src/product.ts"
+import { Button } from "@ui-sdk/solid/button"
 import { createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { blurField, Modal, Switch, dialogHandle } from "./controls.tsx"
@@ -238,6 +240,27 @@ function productInfo(product: Product) {
   )
 }
 
+function productChoices(packs: readonly Layer[]) {
+  const counts = new Map<string, number>()
+  const groups = packs.map((pack) => {
+    const options = [...standaloneProducts(pack).values()].map((product) => {
+      const name = [pack.name, product.label ?? product.id].join(" · ")
+      counts.set(name, (counts.get(name) ?? 0) + 1)
+      return { product, name }
+    })
+    return { pack, options }
+  })
+  return groups
+    .filter((group) => group.options.length)
+    .map(({ pack, options }) => ({
+      pack,
+      options: options.map(({ product, name }) => ({
+        ...product,
+        choiceName: counts.get(name) === 1 ? name : name + " (" + pack.id + "/" + product.id + ")",
+      })),
+    }))
+}
+
 const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save: EditAssembly }) => {
   const view = read(card)
   const allPacks = read(packs)
@@ -256,12 +279,12 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save:
       products: [...(row.products ?? []).filter((p) => p.id !== id), ...(ref ? [ref] : [])],
     }))
   const lockedProduct = (id: string) => view()?.cardProducts?.includes(id)
-  const currentRef = (id: string) => view()?.local.products?.find((p) => p.id === id)
-  const pinned = (id: string, from: string) => !lockedProduct(id) && currentRef(id)?.fromPack === from
-  const groups = () =>
-    allPacks()
-      .map((pack) => ({ pack, options: [...standaloneProducts(pack).values()] }))
-      .filter((group) => group.options.length)
+  const effectiveProduct = (id: string) => products().find((p) => p.id === id)
+  const pinned = (id: string, from: string) => {
+    const product = effectiveProduct(id)
+    return product?.inheritedFrom !== undefined && product.from === from
+  }
+  const groups = () => productChoices(allPacks())
 
   const [detail, setDetail] = createSignal<Detail | null>(null)
   const details = dialogHandle()
@@ -312,23 +335,27 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save:
                   <div class="sw-pills" data-count={s.values.length}>
                     <For each={s.values}>
                       {([value, label]) => (
-                        <button
+                        <Button
                           type="button"
+                          aria-label={[t(s.label), t(label)].join(" · ")}
+                          disabled={moot(s.key, choices())}
                           aria-pressed={choices()?.[s.key] === value ? "true" : "false"}
-                          onClick={() => void setSwitch(s.key, value)}
+                          onClick={() => setSwitch(s.key, value)}
                         >
                           {t(label)}
-                        </button>
+                        </Button>
                       )}
                     </For>
                   </div>
-                  <Show when={line()}>
-                    {(l) => (
-                      <button type="button" class="sw-sentence" onClick={() => inspect({ title: t(s.label), ...l() })}>
-                        <span>{l().text}</span>
-                        <span class="tag">{props.fromLabel(l().from)}</span>
-                      </button>
-                    )}
+                  <Show when={!!line()}>
+                    <button
+                      type="button"
+                      class="sw-sentence"
+                      onClick={() => inspect({ title: t(s.label), ...line()! })}
+                    >
+                      <span>{line()!.text}</span>
+                      <span class="tag">{props.fromLabel(line()!.from)}</span>
+                    </button>
                   </Show>
                 </fieldset>
               )
@@ -343,10 +370,10 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save:
             <span class="tag mono">
               {products().filter((p) => p.on).length} / {products().length}
             </span>
-            <button type="button" class="btn sm" onClick={() => void picker.open()}>
+            <Button type="button" class="btn sm" onClick={() => picker.open()}>
               <Plus />
               {t("packs.addTheater")}
-            </button>
+            </Button>
           </div>
         </div>
         <div class="prod-grid">
@@ -360,6 +387,7 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save:
                     inspect({
                       title: p().label ?? p().id,
                       text: p().text,
+                      rawText: p().rawText,
                       info: productInfo(p()),
                       from: p().from,
                       path: "products." + p().id,
@@ -443,27 +471,32 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save:
                 <h3>{group().pack.name}</h3>
                 <For each={group().options} keyed={(p) => p.id}>
                   {(p) => {
+                    const packId = () => group().pack.id
                     const locked = () => lockedProduct(p().id)
-                    const selected = () => pinned(p().id, group().pack.id)
-                    const lower = () => products().find((x) => x.id === p().id)
-                    const inherited = () => !selected() && lower()?.from === group().pack.id
+                    const effective = () => effectiveProduct(p().id)
+                    const selected = () => pinned(p().id, packId())
+                    const restores = () => effective()?.inheritedFrom === packId()
+                    const inherited = () => !selected() && effective()?.from === packId()
                     const hint = () => {
                       if (locked()) return t("writing.cardDefines")
                       if (selected()) return t("writing.removeRef")
+                      if (restores()) return t("writing.restoreInherited")
                       if (inherited()) return t("writing.alreadyActive")
-                      const existing = lower()
-                      return existing && t("writing.replaceFrom", { from: props.fromLabel(existing.from) })
+                      const current = effective()
+                      return current && t("writing.replaceFrom", { from: props.fromLabel(current.from) })
                     }
                     return (
-                      <button
+                      <Button
                         class="writing-pick"
                         type="button"
+                        aria-label={p().choiceName}
+                        aria-description={hint()}
                         disabled={locked() || inherited()}
                         aria-pressed={selected() ? "true" : "false"}
                         onClick={() =>
-                          void writeRef(
+                          writeRef(
                             p().id,
-                            selected() ? undefined : { id: p().id, fromPack: group().pack.id, on: true },
+                            selected() || restores() ? undefined : { id: p().id, fromPack: packId(), on: true },
                           )
                         }
                       >
@@ -471,7 +504,7 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save:
                         <span class="tag">{productInfo(p())}</span>
                         <span class="prod-preview">{p().text}</span>
                         <Show when={hint()}>{(h) => <small>{h()}</small>}</Show>
-                      </button>
+                      </Button>
                     )
                   }}
                 </For>

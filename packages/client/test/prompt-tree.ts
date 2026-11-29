@@ -88,6 +88,8 @@ for (const [path, tab, itemId] of [
   ["entries.my.intro.sections.dawn", "prompts", "my.intro"],
   ["switchSentences.echo.false", "switches", "echo.false"],
   ["products.inner", "products", "inner"],
+  ["products.inner.alt", "products", "inner.alt"],
+  ["entries", "prompts", undefined],
   ["lexicon.grin", "lexicon", undefined],
 ] as const) {
   assert.deepEqual(sourceDestination({ kind: "pack", packId: "style", path, sectionId: "dawn" }), {

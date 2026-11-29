@@ -99,7 +99,7 @@ import {
   toggleMainHat,
   toggleStageHat,
   toolNameOk,
-  uniqueHatName,
+  uniqueAssetName,
   validToolInput,
   withDefaultPair,
   withDeliver,
@@ -681,11 +681,11 @@ const Templates = (props: Pane) => {
     pin(next.id)
     setDraft(next)
   }
-  /** A rename onto another template's name keeps a numbered one (`uniqueHatName`), which may be its own: no write then. */
+  /** A rename onto another template's name keeps a numbered one (`uniqueAssetName`), which may be its own: no write then. */
   const rename = (raw: string): string => {
     const h = hat()
     if (!h) return raw
-    const name = uniqueHatName(list(), raw, h.id)
+    const name = uniqueAssetName(list(), raw, h.id)
     if (name === h.name) return name
     const next = { ...h, name }
     pin(h.id)
@@ -746,7 +746,7 @@ const Templates = (props: Pane) => {
   const create = async () => {
     commitPending()
     const id = newId("hat")
-    await putHat({ id, name: uniqueHatName(list(), t("settings.newHat")) })
+    await putHat({ id, name: uniqueAssetName(list(), t("settings.newHat")) })
     setImportError("")
     props.onPick(id)
   }
@@ -756,7 +756,7 @@ const Templates = (props: Pane) => {
     if (!parsed) return setImportError(t("settings.invalidHatFile"))
     const id = newId("hat")
     try {
-      await putHat({ id, ...parsed, name: uniqueHatName(list(), parsed.name) })
+      await putHat({ id, ...parsed, name: uniqueAssetName(list(), parsed.name) })
       setImportError("")
       props.onPick(id)
     } catch (e) {

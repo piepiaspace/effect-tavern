@@ -119,7 +119,7 @@ stateDiagram-v2
    - 自由对话卡的正文由程序管理，它的 `local` 仍是用户可编辑资产。所有卡首次创建时为 `local` 建立空锚点，覆盖安装普通卡时保留已有的 `local` 锚点和工作态。
 2. **硬不变量 · `Revert` 成功即保证 `Clean`（拒绝静默改写漂移）**：
    - 恢复资产必须经过领域校验并在提交后触发完整副作用，但**绝不允许静默篡改快照内容导致写回后哈希仍不等于 `anchorHash`**：
-     - **`hat`**：校验 `normalizeHatDelivery` 与 `hatToolProblem`；若锚点中的 `hat.name` 已被另一顶不同 ID 的 Hat 占用，**不调用自动编号改名的 `uniqueHatName`**，而是拒绝恢复并返回 `409 checkpoint-conflict`（指明冲突名称），保留现场交由用户处理。
+     - **`hat`**：校验 `normalizeHatDelivery` 与 `hatToolProblem`；若锚点中的 `hat.name` 已被另一顶不同 ID 的 Hat 占用，**不调用自动编号改名的 `uniqueAssetName`**，而是拒绝恢复并返回 `409 checkpoint-conflict`（指明冲突名称），保留现场交由用户处理。
      - **`local`**：校验所属 `card` 存在；若锚点中的 `mounts` 含已删除的 `pack` ID，或 `persona` 指向已删除的 `persona` ID，**不静默剥离引用**，而是返回 `409 checkpoint-conflict`（列出缺失引用 ID）。回退到 `H_empty` 时删除 `local` 表物理行。
      - **`pack`**：所有写作包（含预置基础写作包）按完整可写层建锚，经 `decodeLayer` 校验写回。全局默认指针 `pack_default` 由安装库单独管理。
      - **`card`**：校验非 `builtin` 且通过 `validateCard`，写回卡片正文并重算 `summary` 与 `facets(card)`，按 `checkpoint.origin_edited` 恢复锚点当时的 `origin.edited` 位（改卡后 `Pin` 会记下 `origin_edited = 1`，故再改再回退仍保持相对上游 `edited: true`；而未 `Pin` 直接回退到干净安装基线则恢复 `origin_edited = 0`），事务提交后调用 `changed(card.id)` 刷新空闲缓存 `Session` 并返回最新 `rev`。

@@ -1,13 +1,15 @@
 // v13 stored authoring fields on both packs and card-local rows.
 import type { Database } from "bun:sqlite"
 import {
+  authoredProducts,
   decodeLayer,
   decodeLocal,
   type Layer,
   type Local,
   type SwitchSentenceKey,
 } from "@effect-tavern/runtime/src/layer.ts"
-import { uniqueHatName, type Writing } from "@effect-tavern/runtime/src/fragment.ts"
+import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
+import type { Writing } from "@effect-tavern/runtime/src/fragment.ts"
 import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
 import { checkpointObject } from "./checkpoint.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
@@ -50,14 +52,18 @@ function convertPack(row: OldPack): Layer {
   return decodeLayer({ ...pack, ...(Object.keys(switches).length && { switches }) })
 }
 
-export function migrateWritingStand(db: Database) {
+export function migrateLocalAssembly(db: Database) {
   const packs = db.query<{ id: string; name: string; json: string }, []>("select * from pack order by id").all()
   const used = new Set(packs.map((p) => p.id))
   const existingPackIds = new Set(used)
   const packProductIds = new Set<string>()
+  const defaultId = db.query<{ pack: string }, []>("select pack from pack_default where id=1").get()?.pack
+  let defaultPack: Layer | undefined
   const names = packs.map(({ id, name }) => ({ id, name }))
   for (const row of packs) {
-    const { id, name: _name, ...body } = convertPack({ ...JSON.parse(row.json), id: row.id, name: row.name })
+    const pack = convertPack({ ...JSON.parse(row.json), id: row.id, name: row.name })
+    if (pack.id === defaultId) defaultPack = pack
+    const { id, name: _name, ...body } = pack
     for (const product of body.products ?? []) packProductIds.add(product.id)
     db.query("update pack set json=? where id=?").run(JSON.stringify(body), id)
   }
@@ -77,49 +83,48 @@ export function migrateWritingStand(db: Database) {
     )
     .all()) {
     const old: OldPack & Pick<Local, "persona" | "tags" | "mounts"> = JSON.parse(row.json)
-    const cardIds = new Set<string>(JSON.parse(row.products ?? "[]").map((p: ProductPatch) => p.id))
+    const declarations: ProductPatch[] = JSON.parse(row.products ?? "[]")
     const entries = (old.entries ?? []).filter((e) => e.text.trim() || e.sections?.length)
     const authored = (old.products ?? []).filter((p) => p.text?.trim() || p.label?.trim() || p.trigger)
-    const ids = new Set([...cardIds, ...packProductIds, ...(old.products ?? []).map((p) => p.id)])
-    const products = authored.map((p) =>
-      cardIds.has(p.id) && p.text?.trim()
-        ? {
-            id: freeId("migrated-" + p.id, ids),
-            text: p.text,
-            ...(p.label !== undefined && { label: p.label }),
-            role: "theater" as const,
-            shape: { kind: "text" as const },
-            on: false,
-          }
-        : p,
-    )
-    const { polish, povText, pov, ...switches } = old.switches ?? {}
     const mounts = [...new Set(old.mounts)].filter((id) => existingPackIds.has(id))
-    if (
-      entries.length ||
-      products.length ||
-      povText?.trim() ||
-      polish !== undefined ||
-      old.lexicon?.length ||
-      old.snippets?.length ||
-      old.format?.length
-    ) {
-      const id = freeId("migrated-" + encodeURIComponent(row.card), used)
-      const name = uniqueHatName(names, (row.title || row.card) + " · 迁移补充包")
-      names.push({ id, name })
-      const pack = convertPack({
-        id,
-        name,
-        ...(entries.length && { entries }),
-        ...(products.length && { products }),
-        ...(old.lexicon?.length && { lexicon: old.lexicon }),
-        ...(old.snippets?.length && { snippets: old.snippets }),
-        ...(old.format?.length && { format: old.format }),
+    const base = defaultPack && !mounts.includes(defaultPack.id) ? defaultPack : undefined
+    const authoredIds = new Set(authored.map((p) => p.id))
+    const overlapping = declarations.filter((p) => authoredIds.has(p.id))
+    const cardIds = overlapping.length ? authoredProducts(base, overlapping, []).cardIds : new Set<string>()
+    const ids = new Set([...declarations.map((p) => p.id), ...packProductIds, ...(old.products ?? []).map((p) => p.id)])
+    const products: ProductPatch[] = []
+    for (const p of authored) {
+      if (!cardIds.has(p.id)) products.push(p)
+      else if (p.text?.trim()) {
+        products.push({
+          id: freeId("migrated-" + p.id, ids),
+          text: p.text,
+          ...(p.label !== undefined && { label: p.label }),
+          ...(p.trigger && { trigger: p.trigger }),
+          role: "theater",
+          shape: { kind: "text" },
+          on: false,
+        })
+      }
+    }
+    const { polish, povText, pov, ...switches } = old.switches ?? {}
+    const asset = {
+      ...(entries.length && { entries }),
+      ...(products.length && { products }),
+      ...(old.lexicon?.length && { lexicon: old.lexicon }),
+      ...(old.snippets?.length && { snippets: old.snippets }),
+      ...(old.format?.length && { format: old.format }),
+      ...((polish !== undefined || povText?.trim()) && {
         switches: { ...(polish !== undefined && { polish }), ...(povText?.trim() && { povText, ...(pov && { pov }) }) },
-      })
+      }),
+    }
+    if (Object.keys(asset).length) {
+      const id = freeId("migrated-" + encodeURIComponent(row.card), used)
+      const name = uniqueAssetName(names, (row.title || row.card) + " · 迁移补充包")
+      names.push({ id, name })
       // POV templates travel in the pack. Its default POV remains inherited.
-      const { switches: _assetSwitches, ...asset } = pack
-      const saved = { ...asset, ...(polish !== undefined && { switches: { polish } }) }
+      const { switches: _defaults, ...pack } = convertPack({ ...asset, id, name })
+      const saved = { ...pack, ...(polish !== undefined && { switches: { polish } }) }
       const { id: _, name: _n, ...body } = saved
       db.query("insert into pack(id,name,json) values(?,?,?)").run(id, name, JSON.stringify(body))
       for (const step of anchorSteps("pack", id, checkpointObject(saved)))

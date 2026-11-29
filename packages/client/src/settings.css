@@ -1829,6 +1829,10 @@
   display: flex;
   flex-wrap: wrap;
 }
+.pack-switches .sw-pills [aria-checked="true"] {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
 .pack-sentence {
   display: grid;
   grid-template-columns: 1fr auto;

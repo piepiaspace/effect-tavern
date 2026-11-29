@@ -228,7 +228,10 @@ const packs = [packB, packA]
   assert.equal(R.sources.frame[0].from, "base")
   assert.equal(R.sources.frame[0].path, "switchSentences.pov.first")
   assert.equal(R.resolved.switches.active.echo?.from, "harness")
-  assert.deepEqual(decodeLayer({ id: "p", name: "P", switchSentences: { "pov.first": "  " } }), { id: "p", name: "P" })
+  const bare = { id: "p", name: "P" }
+  assert.deepEqual(decodeLayer({ ...bare, switches: {}, switchSentences: { "pov.first": "  " } }), bare)
+  const disabled = { echo: false, polish: false }
+  assert.deepEqual(decodeLayer({ ...bare, switches: disabled }), { ...bare, switches: disabled })
   const free = { ...card, pov: "none" as const, persona: { text: "Default identity" } }
   assert.equal(resolve(free, { defaultPack: second }).switches.value.pov, "none")
   assert.equal(resolve(free, { local: here({ switches: { pov: "first" } }) }).switches.value.pov, "first")
@@ -393,6 +396,7 @@ const packs = [packB, packA]
     shape: { kind: "text" },
     on: true,
     from: "p",
+    inheritedFrom: null,
   })
   assert.equal(kindOf(town), "theater")
   const blank = resolve(chat, {
@@ -1280,9 +1284,17 @@ for (const povText of ["", "{{missing}}"]) {
   const item = (res: ReturnType<typeof actual>) =>
     res.products.filter((p) => p.id === "inner").map((p) => [p.from, p.text, p.on, p.trigger])
   assert.deepEqual([...standaloneProducts(selected).keys()], ["inner"])
-  assert.deepEqual(item(actual([selected, lower])), [["A", "Aside for Alice", true, "demand"]])
+  const inner = (result: ReturnType<typeof actual>) => result.products.find((product) => product.id === "inner")!
+  const picked = actual([selected, lower])
+  assert.deepEqual(item(picked), [["A", "Aside for Alice", true, "demand"]])
+  assert.equal(inner(picked).rawText, "Aside for {{char}}")
+  assert.equal(inner(picked).inheritedFrom, "B")
+  assert.equal(inner(actual([selected])).inheritedFrom, null)
   for (const packs of [[lower], [row("A", { products: [{ id: "inner", on: true }] }), lower]]) {
-    assert.deepEqual(item(actual(packs)), [["B", "B's version", false, undefined]])
+    const fallback = actual(packs)
+    assert.deepEqual(item(fallback), [["B", "B's version", false, undefined]])
+    assert.equal(inner(fallback).inheritedFrom, undefined)
+    assert.equal(inner(fallback).rawText, undefined)
   }
   const card: Card = {
     ...chat,
@@ -1292,6 +1304,7 @@ for (const povText of ["", "{{missing}}"]) {
   }
   const blocked = actual([selected], card)
   assert.deepEqual(blocked.cardProducts, ["inner"])
+  assert.equal(inner(blocked).inheritedFrom, undefined)
   assert.deepEqual(item(blocked), [["card", "Card body", false, "demand"]])
   assert.deepEqual(
     blocked.dropped.map((x) => x.why),

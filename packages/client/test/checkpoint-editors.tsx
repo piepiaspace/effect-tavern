@@ -110,6 +110,7 @@ async function editPrompts() {
   }
   openSettings("packs", pack.id, { tab: "switches", itemId: "pov.first" })
   await quiet()
+  const standing = async () => (await (await network("/api/checkpoints/pack/" + pack.id)).json()).standing.status
   const sentence = el<HTMLTextAreaElement>('[data-pack-item="pov.first"]')
   check(
     document.activeElement === sentence && document.querySelectorAll(".pack-sentence textarea").length === 11,
@@ -126,8 +127,9 @@ async function editPrompts() {
     (await stored()).switches?.pov === "first" && (await stored()).switchSentences?.["pov.first"] === sentence.value,
     "pack level and sentence persist independently",
   )
+  check((await standing()) === "drifted", "the edited pack diverges from its SQLite checkpoint")
   check(
-    choice[1].getAttribute("aria-pressed") === "true" && !!document.querySelector('.name-chip [aria-label="narrator"]'),
+    choice[1].getAttribute("aria-checked") === "true" && !!document.querySelector('.name-chip [aria-label="narrator"]'),
     "the selected level and saved template hole appear",
   )
   choice[0].click()
@@ -140,6 +142,13 @@ async function editPrompts() {
   check(
     !(await stored()).switchSentences?.["pov.first"] && sentence.value === "",
     "reset restores the factory placeholder",
+  )
+  const restored = await stored()
+  const lastBody = JSON.parse(requestsTo(path, "PUT").at(-1)!.body!)
+  check(!("switches" in lastBody) && !("switchSentences" in lastBody), "reset sends the original sparse pack")
+  check(
+    !("switches" in restored) && !("switchSentences" in restored) && (await standing()) === "clean",
+    "restoring the last template and level returns SQLite to the clean pack checkpoint",
   )
   await click(t("prompts.tab"))
   await click(t("prompts.add"))

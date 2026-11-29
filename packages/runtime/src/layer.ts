@@ -29,7 +29,12 @@ export const SwitchSentences = Schema.Struct(
   Object.fromEntries(SWITCH_SENTENCE_KEYS.map((k) => [k, field])) as Record<SwitchSentenceKey, typeof field>,
 )
 export type SwitchSentences = typeof SwitchSentences.Type
-export type CompiledSwitchLine = { text: string; rawText: string; from: From; path: string }
+export type CompiledSwitchLine = {
+  text: string
+  rawText: string
+  from: From
+  path: "povText" | `switchSentences.${SwitchSentenceKey}` | `harness.${SwitchSentenceKey}`
+}
 type SwitchKey = keyof typeof LocalSwitches.Type
 
 export const PackEntry = Schema.Struct({ ...entryFields, text: Schema.String })
@@ -99,10 +104,12 @@ const lockProduct = ({
   ...(feed !== undefined && { feed }),
   ...(surface !== undefined && { surface }),
 })
-export const locked = ({ switchSentences, ...row }: Layer): Layer => {
+export const locked = ({ switches, switchSentences, ...row }: Layer): Layer => {
+  const levels = Object.fromEntries(Object.entries(switches ?? {}).filter(([, value]) => value !== undefined))
   const sentences = Object.fromEntries(Object.entries(switchSentences ?? {}).filter(([, text]) => text.trim()))
   return {
     ...row,
+    ...(Object.keys(levels).length > 0 && { switches: levels }),
     ...(Object.keys(sentences).length > 0 && { switchSentences: sentences }),
     ...(row.entries && { entries: row.entries.map((e) => decodeEntry(e)) }),
     ...(row.products && { products: row.products.map(lockProduct) }),
@@ -144,12 +151,16 @@ export interface Rows {
 }
 export type From = string // "card" | "local" | "harness" | a pack's id
 export type Item<T> = T & { from: From; compiled?: true; persona?: CardPersona }
+type ResolvedProduct = Item<Product> & {
+  rawText?: string // original wording when name expansion changed the text
+  inheritedFrom?: From | null // on a successful pick: source restored on removal, or null if the slot then disappears
+}
 export interface Resolved {
   standing: Slotted[] // fixed entry bodies shared by every stage
   frame: Item<Fragment>[] // effective persona and compiled writing switches
   tail: Item<Fragment>[]
   cardProducts: string[]
-  products: Item<Product>[]
+  products: ResolvedProduct[]
   entries: Item<PackEntry>[] // the lookup index's player-layer entries
   lexicon: Item<LexiconEntry>[] // keyed by pattern, the highest rank's copy standing (enabled: false switches off a lower rank's)
   snippets: Item<Snippet>[]
@@ -215,6 +226,78 @@ function mergeSwitches(up: readonly { from: From; row: Partial<Layer> }[]) {
 }
 export function effectivePov(card: Card, rows: Rows) {
   return mergeSwitches(authorRows(card, rows).up).pov
+}
+
+/** Resolve authored declarations in rank order. Migration uses the same card locks to decide which legacy
+ *  product edits can still apply as pack patches. */
+export function authoredProducts(
+  base: Layer | undefined,
+  cardProducts: readonly ProductPatch[],
+  mounts: readonly Layer[],
+  refuse?: (from: From, id: string, why: string, label?: string) => void,
+) {
+  const stock = new Map<string, ResolvedProduct>()
+  /** A player's product stands only valid: an invalid one is refused and what stood before stays. */
+  const tryStock = (p: Partial<Product> & { id: string; from: From }, from: From) => {
+    try {
+      stock.set(p.id, validate(p) as Item<Product>)
+    } catch (e) {
+      refuse?.(from, p.id, e instanceof Error ? e.message : String(e), p.label)
+    }
+  }
+  /** A toggle on an id nobody below declares says nothing about this card (a pack's `people` on a card without it). */
+  const toggleOnly = (p: { id: string }) => Object.keys(p).every((k) => k === "id" || k === "on" || k === "trigger")
+  // A successfully resolved card declaration locks the definition, including its trigger.
+  // Pack patches retain the author of the question until they supply new wording.
+  const cardIds = new Set<string>()
+  const whole = (p: ProductPatch) => p.text !== undefined && p.shape !== undefined && p.role !== undefined
+  const patched = (from: From, p: ProductPatch) => {
+    const was = stock.get(p.id)
+    if (was) {
+      if (cardIds.has(p.id)) {
+        if (p.on !== undefined) stock.set(p.id, { ...was, on: p.on })
+        return
+      }
+      if (whole(p)) {
+        tryStock({ ...p, from }, from)
+        return
+      }
+      const { label, text, on, trigger } = p
+      const patch = {
+        ...(label !== undefined && { label }),
+        ...(text !== undefined && { text }),
+        ...(on !== undefined && { on }),
+        ...(trigger !== undefined && { trigger }),
+      }
+      tryStock({ ...was, ...patch, from: text === undefined ? was.from : from }, from)
+    } else if (toggleOnly(p)) return
+    else if (p.text === undefined) refuse?.(from, p.id, "a new product needs text", p.label)
+    else tryStock({ role: "theater", shape: { kind: "text" }, ...p, from }, from)
+  }
+  // the default pack's toggle on a card's own product: the card's `on`, when it writes one, goes over it
+  const under = new Map<string, boolean>()
+  for (const p of base?.products ?? [])
+    if (toggleOnly(p) && p.on !== undefined && cardProducts.some((c) => c.id === p.id)) under.set(p.id, p.on)
+    else patched(base!.id, p)
+  for (const p of cardProducts) {
+    const was = stock.get(p.id)
+    const on = under.get(p.id)
+    // the card's whole product stands on its own (its error fails the session at open); only a toggle-only defaultPack patch holds
+    if (whole(p)) {
+      cardIds.add(p.id)
+      stock.set(p.id, validate({ ...(on !== undefined && { on }), ...p, from: "card" }))
+    } else if (!was) {
+      refuse?.("card", p.id, "no lower rank declares this product", p.label)
+    } else
+      try {
+        stock.set(p.id, validate({ ...was, ...p, from: p.text === undefined ? was.from : "card" }))
+        cardIds.add(p.id)
+      } catch (e) {
+        refuse?.("card", p.id, e instanceof Error ? e.message : String(e), p.label)
+      }
+  }
+  for (const pack of mounts) for (const p of pack.products ?? []) patched(pack.id, p)
+  return { stock, cardIds }
 }
 
 /** The one place a layer is merged, with full source & omission traces for Prompt Tree. */
@@ -291,7 +374,8 @@ export const resolveWithTrace = (
     const owner = down.find(({ row }) => row.switchSentences?.[key]?.trim())
     const from = owner?.from ?? "harness"
     const rawText = owner?.row.switchSentences?.[key] ?? DEFAULT_SWITCH_SENTENCES[key]
-    const path = from === "card" ? "povText" : (from === "harness" ? "harness." : "switchSentences.") + key
+    const path: CompiledSwitchLine["path"] =
+      from === "card" ? "povText" : from === "harness" ? `harness.${key}` : `switchSentences.${key}`
     sentences[key] = { from, rawText, path, text: expand(rawText, names) }
   }
   const active: Partial<Record<SwitchKey, CompiledSwitchLine>> = {}
@@ -329,9 +413,8 @@ export const resolveWithTrace = (
     return { item: { ...item, text: expand(item.text ?? "", names) }, source }
   })
   // ───────── products: a player row's whole or patched by rank, the card's over the default pack's ─────────
-  const stock = new Map<string, Item<Product>>()
   const refuse = (from: From, id: string, why: string, label?: string) => {
-    dropped.push({ from, kind: "product", id, why })
+    if (from !== "card") dropped.push({ from, kind: "product", id, why })
     omitted.push({
       category: "product",
       id,
@@ -340,79 +423,12 @@ export const resolveWithTrace = (
       source: sourceOf(from, `products.${id}`, { label: label ?? id }),
     })
   }
-  /** A player's product stands only valid: an invalid one is refused and what stood before stays. */
-  const tryStock = (p: Partial<Product> & { id: string; from: From }, from: From) => {
-    try {
-      stock.set(p.id, validate(p) as Item<Product>)
-    } catch (e) {
-      refuse(from, p.id, e instanceof Error ? e.message : String(e), p.label)
-    }
-  }
-  /** A toggle on an id nobody below declares says nothing about this card (a pack's `people` on a card without it). */
-  const toggleOnly = (p: { id: string }) => Object.keys(p).every((k) => k === "id" || k === "on" || k === "trigger")
-  // A successfully resolved card declaration locks the definition, including its trigger.
-  // Pack patches retain the author of the question until they supply new wording.
-  const cardIds = new Set<string>()
-  const whole = (p: ProductPatch) => p.text !== undefined && p.shape !== undefined && p.role !== undefined
-  const patched = (from: From, p: ProductPatch) => {
-    const was = stock.get(p.id)
-    if (was) {
-      if (cardIds.has(p.id)) {
-        if (p.on !== undefined) stock.set(p.id, { ...was, on: p.on })
-        return
-      }
-      if (whole(p)) {
-        tryStock({ ...p, from }, from)
-        return
-      }
-      const { label, text, on, trigger } = p
-      const patch = {
-        ...(label !== undefined && { label }),
-        ...(text !== undefined && { text }),
-        ...(on !== undefined && { on }),
-        ...(trigger !== undefined && { trigger }),
-      }
-      tryStock({ ...was, ...patch, from: text === undefined ? was.from : from }, from)
-    } else if (toggleOnly(p)) return
-    else if (p.text === undefined) refuse(from, p.id, "a new product needs text", p.label)
-    else tryStock({ role: "theater", shape: { kind: "text" }, ...p, from }, from)
-  }
-  // the default pack's toggle on a card's own product: the card's `on`, when it writes one, goes over it
-  const under = new Map<string, boolean>()
-  for (const p of base?.row.products ?? [])
-    if (toggleOnly(p) && p.on !== undefined && card.products?.some((c) => c.id === p.id)) under.set(p.id, p.on)
-    else patched(base!.from, p)
-  for (const p of card.products ?? []) {
-    const was = stock.get(p.id)
-    const on = under.get(p.id)
-    // the card's whole product stands on its own (its error fails the session at open); only a toggle-only defaultPack patch holds
-    if (whole(p)) {
-      cardIds.add(p.id)
-      stock.set(p.id, validate({ ...(on !== undefined && { on }), ...p, from: "card" }))
-    } else if (!was) {
-      const why = "no lower rank declares this product"
-      omitted.push({
-        category: "product",
-        id: p.id,
-        reason: "invalid",
-        detail: why,
-        source: sourceOf("card", `products.${p.id}`, { label: p.label ?? p.id }),
-      })
-    } else
-      try {
-        stock.set(p.id, validate({ ...was, ...p, from: p.text === undefined ? was.from : "card" }))
-        cardIds.add(p.id)
-      } catch (e) {
-        omitted.push({
-          category: "product",
-          id: p.id,
-          reason: "invalid",
-          detail: e instanceof Error ? e.message : String(e),
-          source: sourceOf("card", `products.${p.id}`, { label: p.label ?? p.id }),
-        })
-      }
-  }
-  for (const { from, row } of mine) for (const p of row.products ?? []) patched(from, p)
+  const { stock, cardIds } = authoredProducts(
+    base?.row,
+    card.products ?? [],
+    mine.map(({ row }) => row),
+    refuse,
+  )
   const picks = new Map<string, Map<string, Product>>()
   for (const ref of new Map(rows.local?.products?.map((ref) => [ref.id, ref])).values()) {
     const lower = stock.get(ref.id)
@@ -427,11 +443,14 @@ export const resolveWithTrace = (
       if (!pack) continue
       if (!picks.has(pack.id)) picks.set(pack.id, standaloneProducts(pack))
       const product = picks.get(pack.id)?.get(ref.id)
-      if (product) stock.set(ref.id, { ...product, from: ref.fromPack, on: ref.on })
+      if (product) stock.set(ref.id, { ...product, from: ref.fromPack, on: ref.on, inheritedFrom: lower?.from ?? null })
     }
   }
   const raw = [...stock.values()]
-  const asked = raw.map((p) => ({ ...p, text: expand(p.text, names) }))
+  const asked = raw.map((p) => {
+    const text = expand(p.text, names)
+    return text === p.text ? p : { ...p, text, rawText: p.text }
+  })
 
   // ───────── entries, the quick inputs, the format keys, the lexicon ─────────
   // `/` joins row and entry, `#` joins entry and section: an entry id holding either is refused; sections mirror card

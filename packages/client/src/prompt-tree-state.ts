@@ -220,6 +220,27 @@ export const forgetPreviewHat = (id: string): void => {
   }
 }
 
+/** Only the first dot separates the field. Entry, section and product IDs can themselves contain dots. */
+const packTarget = ({ path = "", sectionId }: SourceRef): PackTarget => {
+  const dot = path.indexOf(".")
+  const field = dot < 0 ? "" : path.slice(0, dot)
+  const id = path.slice(dot + 1)
+  switch (field) {
+    case "entries": {
+      const suffix = sectionId && `.sections.${sectionId}`
+      return { tab: "prompts", itemId: suffix && id.endsWith(suffix) ? id.slice(0, -suffix.length) : id }
+    }
+    case "switchSentences":
+      return { tab: "switches", itemId: id }
+    case "products":
+      return { tab: "products", itemId: id }
+    case "lexicon":
+      return { tab: "lexicon" }
+    default:
+      return { tab: "prompts" }
+  }
+}
+
 /** Resolves where clicking a SourceRef's edit link should navigate, or why jumping is disabled. */
 export const sourceDestination = (
   source: SourceRef,
@@ -249,18 +270,7 @@ export const sourceDestination = (
     case "pack": {
       const id = source.packId ?? source.from
       if (!id || (ctx.hasPack && !ctx.hasPack(id))) return { ok: false }
-      const path = source.path ?? ""
-      let location: PackTarget = { tab: "prompts" }
-      if (path.startsWith("entries.")) {
-        const suffix = source.sectionId ? `.sections.${source.sectionId}` : ""
-        const entry = path.slice("entries.".length)
-        location.itemId = suffix && entry.endsWith(suffix) ? entry.slice(0, -suffix.length) : entry
-      } else if (path.startsWith("switchSentences.")) {
-        location = { tab: "switches", itemId: path.slice("switchSentences.".length) }
-      } else if (path.startsWith("products.")) {
-        location = { tab: "products", itemId: path.slice("products.".length) }
-      } else if (path.startsWith("lexicon.")) location = { tab: "lexicon" }
-      return { ok: true, target: { kind: "pack", packId: id, location } }
+      return { ok: true, target: { kind: "pack", packId: id, location: packTarget(source) } }
     }
     case "hat":
       return { ok: true, target: { kind: "hat", hatId: source.hatId } }

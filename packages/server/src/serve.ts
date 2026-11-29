@@ -488,11 +488,16 @@ export const handle = (
     const localAt = /^\/cards\/([^/]+)\/local(\/assembly)?$/.exec(url)
     if (localAt && ((method === "GET" && !localAt[2]) || method === "PUT")) {
       const card = decodeURIComponent(localAt[1])
-      if (!lib.cards.has(card)) return json(404, { error: `no card ${card}` })
+      if (method === "GET" && !lib.cards.has(card)) return json(404, { error: `no card ${card}` })
       return reply(async () => {
         if (method === "PUT") {
-          const raw = await read((u) => u)
-          return localAt[2] ? lib.locals.assembly(card, raw) : lib.locals.write(card, raw)
+          try {
+            const raw = await read((u) => u)
+            return localAt[2] ? lib.locals.assembly(card, raw) : lib.locals.write(card, raw)
+          } catch (e) {
+            if (!(e instanceof Refused) && !lib.cards.has(card)) throw new Refused("no-card", `no card ${card}`, 404)
+            throw e
+          }
         }
         return lib.locals.read(card)
       })
