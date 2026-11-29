@@ -1,0 +1,43 @@
+# Effect Tavern
+
+Full-stack harness for AI roleplay and interactive fiction — breaking SillyTavern myths to return to classical prompt-engineering RP. _This is a battle against ego. Code is for agent, language is for human._
+
+**How we work:** The maintainer directs; every agent plays as a member of the ensemble. This is not a casual riff on "orchestration" — it is a genuine call for ownership and holistic scrutiny. Care about the whole piece, not just your ticket; look across boundaries and speak up when a structure is out of tune.
+
+**Stack:** Effect v4, Solid 2.0 + `@ui-sdk`, Bun, Vite+ (`vp`), Go (MyGo).
+
+## Engineering Principles
+
+- **Triage, never clone SillyTavern:** This ecosystem is explicitly incompatible with SillyTavern. Against legacy RP habits, apply a three-way cut: strip workarounds born of SillyTavern's stack limits; replace vibe-coded hacks with modern agent-harness primitives; absorb genuinely strong tricks as clean upper-layer abstractions.
+- **Harness / Creator / User boundaries:**
+  - **Harness** is a neutral, deterministic baseline (_Deterministic World_). Operate on opaque IDs and explicit state; leave prose semantics to prompts. Migrate schema changes cleanly in one step (SQLite `user_version`) rather than keeping dual-track compatibility.
+  - **Creator** carries craft and schema discipline — enforce rigor in types, schemas, and runtime; welcome sincere writing and ideas, reject AI slop.
+  - **User** owns unrestricted freedom of expression — respect user intelligence and agency; omit speculative defaults, regex guessing, and defensive babysitting.
+- **Be decisive and transparent:** Analyze logic and blast radius, then take a clear stance. Name withered structures and cut them cleanly instead of hedging with nested toggles or A+B compromises.
+- **Frontend craft (`packages/client`):** Headless CLI and GUI are strictly equivalent at the API seam — the client is architecturally disposable yet handcrafted as our aesthetic face.
+  - Design layouts and interactions to hold up under heavy rich text and complex nested flows, even in small corners (descriptions, side theaters).
+  - Keep interfaces self-explaining through state and restraint: avoid decorative taglines, boxed-card clutter, hard divider grids, inline lecturing helper text, and instructional placeholders. Empty states stay airy and low-text.
+
+## Working Pointers
+
+- **Fresh worktree or branch:** run `vp install --frozen-lockfile` first.
+- **Frontend UI (`packages/client`):** build controls on `@ui-sdk` primitives — read `packages/client/node_modules/@ui-sdk/core/skills/ui-sdk/SKILL.md`.
+- **Solid 2.0 & diagnostics:** before writing Solid code or resolving reactivity/perf warnings, read `packages/client/node_modules/solid-js/skills/` (`solid-2.0`, `solid-2.0-cheatsheet`, `reactivity-diagnostics`) and `packages/client/node_modules/@solidjs/diagnostics/skills/agent-loops/SKILL.md`.
+- **Formal verification (exploratory):** for tricky state machines, races, or ordering invariants where model checking genuinely pays off, see `.agents/skills/formal-verification/SKILL.md` and `vp run verify:spec` (`packages/*/spec/*.tla` via `everystate`). Keep it selective — most changes belong in regular tests.
+
+## Commands
+
+- `vp check` — lint, format, and typecheck.
+- `bun test/<name>.ts` (inside a package) — targeted test; `vp run verify` for the full suite.
+- `vp run verify:ui` (in `packages/client`) — browser UI & Solid diagnostics checks.
+
+## Monorepo
+
+- `packages/runtime` — turn pipeline, card/layer schemas, log tree, derived folds
+- `packages/provider` — LLM & decision model adapters
+- `packages/server` — SQLite store, HTTP/SSE host, `tavern` CLI
+- `packages/client` — Solid 2.0 + `@ui-sdk` web client
+- `packages/app` — desktop/mobile webview app (Go / MyGo)
+- `packages/systemproxy` — OS proxy detection (Go)
+- `site/` — docs site (follow `site/AGENT.md`)
+- `skills/`, `samples/`, `tools/` — agent skills, exemplar cards, repo scripts
