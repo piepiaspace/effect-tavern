@@ -163,17 +163,49 @@ async function run() {
     flush()
     const stage = document.querySelector<HTMLElement>(".stage-card")!
     stage.style.height = "760px"
+    const wpage = document.querySelector<HTMLElement>(".wpage")!
     const sheet = document.querySelector<HTMLElement>(".wsheet")!
-    for (const [width, columns] of [
-      [390, 1],
-      [1120, 2],
+    const strip = document.querySelector<HTMLElement>(".wstrip")!
+    for (const [width, desktop] of [
+      [390, false],
+      [1120, true],
     ] as const) {
       stage.style.width = width + "px"
-      check(getComputedStyle(sheet).gridTemplateColumns.split(" ").length === 1, "Assembly must read as one column")
       check(
-        getComputedStyle(document.querySelector(".prod-grid")!).gridTemplateColumns.split(" ").length === columns,
-        "Unexpected product columns at " + width + "px",
+        getComputedStyle(sheet).gridTemplateColumns.split(" ").length === (desktop ? 2 : 1),
+        "Unexpected sheet columns at " + width + "px",
       )
+      const tallStage = innerWidth >= 1152 || innerHeight > 640
+      check(
+        desktop && tallStage
+          ? getComputedStyle(wpage).overflowY === "hidden"
+          : getComputedStyle(wpage).overflowY === "auto",
+        "Unexpected page scroll mode at " + width + "px",
+      )
+      check(
+        desktop ? getComputedStyle(strip).flexDirection === "row" : getComputedStyle(strip).flexDirection === "column",
+        "Unexpected strip direction at " + width + "px",
+      )
+      if (desktop) {
+        const nameChip = document.querySelector<HTMLElement>(".wstrip-names .name-chip")!
+        check(nameChip.getBoundingClientRect().width < 320, "Name chip stretched across desktop width")
+      }
+      for (const selector of [".pack-chip", ".sw-pills button", ".wprod-row .edit-product", ".wprod-row .switch"]) {
+        const el = document.querySelector<HTMLElement>(selector)!
+        const rect = el.getBoundingClientRect()
+        if (rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth) {
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+          check(
+            hit && el.contains(hit),
+            "Element blocked by overlay: " +
+              selector +
+              " at " +
+              width +
+              "px -> hit: " +
+              (hit ? hit.tagName + "." + hit.className : "null"),
+          )
+        }
+      }
       check(sheet.scrollWidth <= width, "Assembly overflow at " + width + "px")
     }
     stage.style.width = ""
@@ -298,6 +330,60 @@ async function run() {
       "Reset failed to send an empty assembly",
     )
     check(saved.persona === null && saved.tags?.[0] === "原标签", "Reset touched shelf metadata")
+    // Verify stepped pagination and active filter with 7 products
+    const manyPack: Layer = {
+      ...base,
+      products: [
+        ...base.products!,
+        ...Array.from({ length: 6 }, (_, i) => ({
+          id: "extra-" + i,
+          label: "产物 " + (i + 1),
+          text: "Output body " + (i + 1),
+          role: "theater" as const,
+          shape: { kind: "text" as const },
+          on: i < 2,
+        })),
+      ],
+    }
+    const manyView = () => {
+      const { meta, ...projection } = cardView(cardAsset, {
+        defaultPack: manyPack,
+        packs: [manyPack, extra],
+        local: saved,
+      })
+      return {
+        ...meta,
+        ...projection,
+        local: saved,
+        origin: { via: "file" as const },
+        mounts: [],
+        persona: null,
+        personaChoice: "none" as const,
+        follows: null,
+      }
+    }
+    stage.style.width = "390px"
+    registry.set(card, manyView())
+    check(
+      await until(() => document.querySelector(".wprod-pager") && document.querySelectorAll(".wprod-row").length === 4),
+      "Paged outputs did not clamp mobile page size to 4",
+    )
+    document.querySelector<HTMLButtonElement>('button[aria-label="' + t("writing.nextPage") + '"]')!.click()
+    check(
+      await until(() => document.querySelector(".wprod-page-num")?.textContent?.trim() === "2 / 2"),
+      "Next page did not step outputs to page 2",
+    )
+    click(".woutputs-filter button", t("writing.filterActive"))
+    check(
+      await until(
+        () => !document.querySelector(".wprod-pager") && document.querySelectorAll(".wprod-row").length === 3,
+      ),
+      "Active filter did not collapse active outputs into one page",
+    )
+    click(".woutputs-filter button", t("writing.filterAll"))
+    stage.style.width = ""
+    registry.set(card, view())
+    check(await until(() => document.querySelectorAll(".wprod-row").length === 2), "Restoring original view failed")
     const gate = Promise.withResolvers<void>()
     pending = gate.promise
     click(".sw-pills button", t("switches.povSecond"))

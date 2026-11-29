@@ -9,10 +9,10 @@ import {
 import { sourceKindFrom, type SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import { composer, kindOf, type Product } from "@effect-tavern/runtime/src/product.ts"
 import { Button } from "@ui-sdk/solid/button"
-import { createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { blurField, Modal, Switch, dialogHandle } from "./controls.tsx"
-import { Back, Next, Stack, Plus, StarFill } from "./icons.tsx"
+import { Back, Next, Plus, Prev, Stack, StarFill } from "./icons.tsx"
 import { cardNameKeys, orderedPacks, toggleMount, withPackName } from "./pack.ts"
 import { leaveInput } from "./layer-tabs.tsx"
 import { openSettings } from "./settings-navigation.ts"
@@ -82,139 +82,158 @@ export const WritingPage = () => {
     Object.keys(loc()?.switches ?? {}).length ||
     Object.keys(loc()?.names ?? {}).length
   const dropped = () => layer()?.dropped ?? []
+  const [detail, setDetail] = createSignal<Detail | null>(null)
+  const details = dialogHandle()
+  const inspect = (value: Detail) => {
+    setDetail(value)
+    void details.open()
+  }
+  let pageEl: HTMLDivElement | undefined
   return (
-    <div class="inspect wpage">
+    <div class="inspect wpage" ref={pageEl}>
       <article class="wsheet" aria-label={t("writing.title")}>
-        <header class="whead">
-          <button
-            type="button"
-            class="icon"
-            aria-label={t("common.backToStory")}
-            onClick={() => (blurField(), close())}
-          >
-            <Back />
-          </button>
-          <h1>{freeChat() ? t("writing.freeChatTitle") : t("writing.title")}</h1>
-          <Show when={freeChat()} fallback={<Show when={title()}>{(c) => <span class="tag clip">{c()}</span>}</Show>}>
-            <span class="tag">{t("writing.freeChatScope")}</span>
-          </Show>
-          <div class="whead-actions">
-            <Show when={hasAssembly()}>
-              <button class="btn sm ghost" type="button" onClick={() => void save(() => ({}))}>
-                {t("writing.resetAssembly")}
-              </button>
-            </Show>
+        <div class="wleft">
+          <header class="whead">
             <button
               type="button"
               class="icon"
-              disabled={!cardId()}
-              aria-label={t("promptTree.preview")}
-              title={t("promptTree.preview")}
-              onClick={() => void preview()}
+              aria-label={t("common.backToStory")}
+              onClick={() => (blurField(), close())}
             >
-              <Stack aria-hidden="true" />
+              <Back />
             </button>
-          </div>
-        </header>
-
-        <Show when={writeError()}>
-          {(message) => (
-            <p class="warn" role="alert">
-              {message()}
-            </p>
-          )}
-        </Show>
-
-        <Show when={dropped().length > 0}>
-          <div class="dropped-strip">
-            <For each={dropped()} keyed={false}>
-              {(d) => <span class="tag warn">{t(DROPPED[d().kind], { from: fromLabel(d().from), id: d().id })}</span>}
-            </For>
-          </div>
-        </Show>
-
-        {/* 1. 写作包挂载 (`local.mounts`) */}
-        <div class="wcard">
-          <div class="block-title">
-            <h3>{t("settings.packs")}</h3>
-            <div class="right">
-              <button type="button" class="btn sm ghost" onClick={() => (blurField(), openSettings("packs"))}>
-                <span>{t("packs.manage")}</span> <Next />
+            <h1>{freeChat() ? t("writing.freeChatTitle") : t("writing.title")}</h1>
+            <Show when={freeChat()} fallback={<Show when={title()}>{(c) => <span class="tag clip">{c()}</span>}</Show>}>
+              <span class="tag">{t("writing.freeChatScope")}</span>
+            </Show>
+            <div class="whead-actions">
+              <Show when={hasAssembly()}>
+                <button class="btn sm ghost" type="button" onClick={() => void save(() => ({}))}>
+                  {t("writing.resetAssembly")}
+                </button>
+              </Show>
+              <button
+                type="button"
+                class="icon"
+                disabled={!cardId()}
+                aria-label={t("promptTree.preview")}
+                title={t("promptTree.preview")}
+                onClick={() => void preview()}
+              >
+                <Stack aria-hidden="true" />
               </button>
             </div>
-          </div>
-          <Show when={chips().length > 0} fallback={<p class="none">{t("packs.noUserPacks")}</p>}>
-            <div class="pack-chips">
-              <For each={chips()} keyed={(p) => p.id}>
-                {(p) => {
-                  const mounted = () => mountedIds().includes(p().id)
-                  const isDefault = () => !!p().default
-                  return (
-                    <button
-                      type="button"
-                      class="pack-chip"
-                      data-default={isDefault() ? "true" : undefined}
-                      aria-pressed={mounted() ? "true" : "false"}
-                      title={
-                        isDefault()
-                          ? mounted()
-                            ? t("packs.defaultMountedHint")
-                            : t("packs.defaultActiveHint")
-                          : undefined
-                      }
-                      disabled={!cardId()}
-                      onClick={() => {
-                        const pid = p().id
-                        void save((l) => toggleMount(l, pid))
-                      }}
-                    >
-                      <Show when={isDefault()}>
-                        <StarFill class="pack-chip-mark" aria-hidden="true" />
-                      </Show>
-                      <span>{p().name}</span>
-                      <Show when={isDefault() && !mounted()}>
-                        <span class="pack-chip-note">{t("packs.defaultChip")}</span>
-                      </Show>
-                    </button>
-                  )
-                }}
+          </header>
+
+          <Show when={writeError()}>
+            {(message) => (
+              <p class="warn" role="alert">
+                {message()}
+              </p>
+            )}
+          </Show>
+
+          <Show when={dropped().length > 0}>
+            <div class="dropped-strip">
+              <For each={dropped()} keyed={false}>
+                {(d) => <span class="tag warn">{t(DROPPED[d().kind], { from: fromLabel(d().from), id: d().id })}</span>}
               </For>
             </div>
           </Show>
+
+          {/* Compact assembly strip inside left column: packs + names without stretching */}
+          <div class="wstrip">
+            <div class="wstrip-group wstrip-packs">
+              <span class="wstrip-label">{t("settings.packs")}</span>
+              <div class="wstrip-items">
+                <Show when={chips().length > 0} fallback={<p class="none">{t("packs.noUserPacks")}</p>}>
+                  <div class="pack-chips">
+                    <For each={chips()} keyed={(p) => p.id}>
+                      {(p) => {
+                        const mounted = () => mountedIds().includes(p().id)
+                        const isDefault = () => !!p().default
+                        return (
+                          <button
+                            type="button"
+                            class="pack-chip"
+                            data-default={isDefault() ? "true" : undefined}
+                            aria-pressed={mounted() ? "true" : "false"}
+                            title={
+                              isDefault()
+                                ? mounted()
+                                  ? t("packs.defaultMountedHint")
+                                  : t("packs.defaultActiveHint")
+                                : undefined
+                            }
+                            disabled={!cardId()}
+                            onClick={() => {
+                              const pid = p().id
+                              void save((l) => toggleMount(l, pid))
+                            }}
+                          >
+                            <Show when={isDefault()}>
+                              <StarFill class="pack-chip-mark" aria-hidden="true" />
+                            </Show>
+                            <span>{p().name}</span>
+                            <Show when={isDefault() && !mounted()}>
+                              <span class="pack-chip-note">{t("packs.defaultChip")}</span>
+                            </Show>
+                          </button>
+                        )
+                      }}
+                    </For>
+                  </div>
+                </Show>
+                <button
+                  type="button"
+                  class="btn sm ghost wstrip-manage"
+                  onClick={() => (blurField(), openSettings("packs"))}
+                >
+                  <span>{t("packs.manage")}</span> <Next />
+                </button>
+              </div>
+            </div>
+
+            <Show when={nameKeys().length > 0}>
+              <div class="wstrip-group wstrip-names">
+                <span class="wstrip-label">{t("packs.names")}</span>
+                <div class="name-chips">
+                  <For each={nameKeys()} keyed={(k) => k}>
+                    {(k) => (
+                      <label class="name-chip" data-unfilled={layer()?.holes.includes(k()) ? "true" : "false"}>
+                        <span class="hole-key mono">{`{{${k()}}}`}</span>
+                        <input
+                          enterkeyhint="done"
+                          value={loc()?.names?.[k()] ?? layer()?.names[k()] ?? ""}
+                          placeholder={t("packs.unfilled")}
+                          aria-label={k()}
+                          disabled={!cardId()}
+                          onChange={(e) => {
+                            const key = k()
+                            const val = e.currentTarget.value
+                            void save((l) => withPackName(l, key, val))
+                          }}
+                          onKeyDown={leaveInput}
+                        />
+                      </label>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
+          </div>
+
+          <SwitchesSection fromLabel={fromLabel} save={save} onInspect={inspect} />
         </div>
 
-        {/* 2. 本卡代称 (`layer.names` + `layer.holes`) */}
-        <Show when={nameKeys().length > 0}>
-          <div class="wcard">
-            <div class="block-title">
-              <h3>{t("packs.names")}</h3>
-            </div>
-            <div class="name-chips">
-              <For each={nameKeys()} keyed={(k) => k}>
-                {(k) => (
-                  <label class="name-chip" data-unfilled={layer()?.holes.includes(k()) ? "true" : "false"}>
-                    <span class="hole-key mono">{`{{${k()}}}`}</span>
-                    <input
-                      enterkeyhint="done"
-                      value={loc()?.names?.[k()] ?? layer()?.names[k()] ?? ""}
-                      placeholder={t("packs.unfilled")}
-                      aria-label={k()}
-                      disabled={!cardId()}
-                      onChange={(e) => {
-                        const key = k()
-                        const val = e.currentTarget.value
-                        void save((l) => withPackName(l, key, val))
-                      }}
-                      onKeyDown={leaveInput}
-                    />
-                  </label>
-                )}
-              </For>
-            </div>
-          </div>
-        </Show>
-
-        <SwitchesAndProducts fromLabel={fromLabel} save={save} />
+        <OutputsSection
+          fromLabel={fromLabel}
+          save={save}
+          pageEl={() => pageEl}
+          detail={detail}
+          details={details}
+          onInspect={inspect}
+        />
       </article>
     </div>
   )
@@ -261,10 +280,16 @@ function productChoices(packs: readonly Layer[]) {
     }))
 }
 
-const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save: EditAssembly }) => {
+const PRODUCT_ROW_PITCH = 104 // 96px tactile card + 8px gap
+const PRODUCT_PAGER_HEIGHT = 44
+const MOBILE_PRODUCT_PAGE_SIZE = 4
+
+const SwitchesSection = (props: {
+  fromLabel: (from: string) => string
+  save: EditAssembly
+  onInspect: (value: Detail) => void
+}) => {
   const view = read(card)
-  const allPacks = read(packs)
-  const cardId = () => view()?.id ?? ""
   const layer = () => view()?.layer
   const choices = () => layer()?.switches.value
   const setSwitch = (key: SwitchKey, value: string | boolean) =>
@@ -272,7 +297,130 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save:
       ...row,
       switches: { ...row.switches, [key]: pressing(key, row.switches, value) },
     }))
+  return (
+    <section class="wsec wswitches">
+      <h3>{t("writing.switches")}</h3>
+      <div class="sw-grid">
+        <For each={SWITCHES}>
+          {(s) => {
+            const line = () => layer()?.switches.active[s.key]
+            return (
+              <fieldset class="sw-card" disabled={moot(s.key, choices())}>
+                <legend>{t(s.label)}</legend>
+                <div class="sw-pills" data-count={s.values.length}>
+                  <For each={s.values}>
+                    {([value, label]) => (
+                      <Button
+                        type="button"
+                        aria-label={[t(s.label), t(label)].join(" · ")}
+                        disabled={moot(s.key, choices())}
+                        aria-pressed={choices()?.[s.key] === value ? "true" : "false"}
+                        onClick={() => setSwitch(s.key, value)}
+                      >
+                        {t(label)}
+                      </Button>
+                    )}
+                  </For>
+                </div>
+                <Show when={!!line()}>
+                  <button
+                    type="button"
+                    class="sw-sentence"
+                    onClick={() => props.onInspect({ title: t(s.label), ...line()! })}
+                  >
+                    <span>{line()!.text}</span>
+                    <span class="tag">{props.fromLabel(line()!.from)}</span>
+                  </button>
+                </Show>
+              </fieldset>
+            )
+          }}
+        </For>
+      </div>
+    </section>
+  )
+}
+
+const OutputsSection = (props: {
+  fromLabel: (from: string) => string
+  save: EditAssembly
+  pageEl: () => HTMLDivElement | undefined
+  detail: () => Detail | null
+  details: ReturnType<typeof dialogHandle>
+  onInspect: (value: Detail) => void
+}) => {
+  const view = read(card)
+  const allPacks = read(packs)
+  const cardId = () => view()?.id ?? ""
+  const layer = () => view()?.layer
   const products = () => layer()?.products ?? []
+  const activeCount = createMemo(() => products().filter((p) => p.on).length)
+  const [filter, setFilter] = createSignal<"all" | "active">("all")
+  const [page, setPage] = createSignal(0)
+  const [slotHeight, setSlotHeight] = createSignal<number | null>(null)
+
+  let outputsEl: HTMLElement | undefined
+  let headEl: HTMLDivElement | undefined
+
+  onSettled(() => {
+    const measure = () => {
+      if (!outputsEl || !headEl) return
+      const pageNode = props.pageEl()
+      const constrained = pageNode ? getComputedStyle(pageNode).overflowY === "hidden" : false
+      if (!constrained) {
+        setSlotHeight(null)
+        return
+      }
+      const available = outputsEl.clientHeight - headEl.offsetHeight
+      setSlotHeight(available > 0 ? available : null)
+    }
+    const ro = new ResizeObserver(measure)
+    if (outputsEl) ro.observe(outputsEl)
+    if (headEl) ro.observe(headEl)
+    const pageNode = props.pageEl()
+    if (pageNode) ro.observe(pageNode)
+    measure()
+    return () => ro.disconnect()
+  })
+
+  const filteredProducts = createMemo(() => (filter() === "active" ? products().filter((p) => p.on) : products()))
+  const pageSize = createMemo(() => {
+    const avail = slotHeight()
+    if (avail === null) return MOBILE_PRODUCT_PAGE_SIZE
+    const total = filteredProducts().length
+    if (total * PRODUCT_ROW_PITCH - 8 <= avail) return Math.max(3, Math.floor((avail + 8) / PRODUCT_ROW_PITCH))
+    return Math.max(3, Math.floor((avail - PRODUCT_PAGER_HEIGHT + 8) / PRODUCT_ROW_PITCH))
+  })
+  const totalPages = createMemo(() => Math.max(1, Math.ceil(filteredProducts().length / pageSize())))
+  const currentPage = createMemo(() => Math.min(page(), totalPages() - 1))
+  const pagedProducts = createMemo(() => {
+    const start = currentPage() * pageSize()
+    return filteredProducts().slice(start, start + pageSize())
+  })
+  const pageIndices = createMemo(() => Array.from({ length: totalPages() }, (_, i) => i))
+  const stepPage = (delta: number) => setPage(Math.max(0, Math.min(totalPages() - 1, currentPage() + delta)))
+
+  let touchStart: { x: number; y: number } | null = null
+  const onTouchStart = (e: TouchEvent) => {
+    if (totalPages() <= 1 || e.touches.length !== 1) return
+    const touch = e.touches[0]
+    if (touch) touchStart = { x: touch.clientX, y: touch.clientY }
+  }
+  const onTouchEnd = (e: TouchEvent) => {
+    if (!touchStart || e.changedTouches.length !== 1) {
+      touchStart = null
+      return
+    }
+    const touch = e.changedTouches[0]
+    const start = touchStart
+    touchStart = null
+    if (!touch) return
+    const dx = touch.clientX - start.x
+    const dy = touch.clientY - start.y
+    if (Math.abs(dx) >= 42 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+      stepPage(dx < 0 ? 1 : -1)
+    }
+  }
   const writeRef = (id: string, ref?: LocalProductRef) =>
     props.save((row) => ({
       ...row,
@@ -286,22 +434,34 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save:
   }
   const groups = () => productChoices(allPacks())
 
-  const [detail, setDetail] = createSignal<Detail | null>(null)
-  const details = dialogHandle()
   const picker = dialogHandle()
-  const inspect = (value: Detail) => {
-    setDetail(value)
-    void details.open()
-  }
   const sourceLabel = (from: string) => {
     const name = props.fromLabel(from)
     if (from === "harness") return name
     return from === "card" ? t("writing.fromCard", { name }) : t("writing.fromPack", { name })
   }
   const destination = () => {
-    const item = detail()
+    const item = props.detail()
     if (!item) return
     const kind = sourceKindFrom(item.from)
+    if (kind === "harness" && item.path.startsWith("harness.")) {
+      const mounted = view()?.local?.mounts ?? []
+      const packList = allPacks()
+      const targetPack =
+        [...mounted]
+          .reverse()
+          .map((id) => packList.find((p) => p.id === id))
+          .find(Boolean) ??
+        packList.find((p) => p.default) ??
+        packList[0]
+      if (targetPack) {
+        return {
+          kind: "pack" as const,
+          packId: targetPack.id,
+          location: { tab: "switches" as const, itemId: item.path.slice("harness.".length) },
+        }
+      }
+    }
     const source: SourceRef = {
       kind,
       from: item.from,
@@ -316,110 +476,150 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save:
   }
   const jump = () => {
     const dest = destination()
-    details.close()
+    props.details.close()
     if (dest?.kind === "pack") openSettings("packs", dest.packId, dest.location)
     if (dest?.kind === "workshop") void openPreviewEditor(dest.cardId, "manuscript", dest.tab)
   }
 
   return (
     <>
-      <section class="wsec">
-        <h3>{t("writing.switches")}</h3>
-        <div class="sw-grid">
-          <For each={SWITCHES}>
-            {(s) => {
-              const line = () => layer()?.switches.active[s.key]
-              return (
-                <fieldset class="sw-card" disabled={moot(s.key, choices())}>
-                  <legend>{t(s.label)}</legend>
-                  <div class="sw-pills" data-count={s.values.length}>
-                    <For each={s.values}>
-                      {([value, label]) => (
-                        <Button
-                          type="button"
-                          aria-label={[t(s.label), t(label)].join(" · ")}
-                          disabled={moot(s.key, choices())}
-                          aria-pressed={choices()?.[s.key] === value ? "true" : "false"}
-                          onClick={() => setSwitch(s.key, value)}
-                        >
-                          {t(label)}
-                        </Button>
-                      )}
-                    </For>
-                  </div>
-                  <Show when={!!line()}>
-                    <button
-                      type="button"
-                      class="sw-sentence"
-                      onClick={() => inspect({ title: t(s.label), ...line()! })}
-                    >
-                      <span>{line()!.text}</span>
-                      <span class="tag">{props.fromLabel(line()!.from)}</span>
-                    </button>
-                  </Show>
-                </fieldset>
-              )
-            }}
-          </For>
-        </div>
-      </section>
-      <section class="wsec">
-        <div class="block-title">
-          <h3>{t("writing.outputs")}</h3>
-          <div class="right">
+      <section class="woutputs" ref={outputsEl} aria-label={t("writing.outputs")}>
+        <div class="woutputs-head block-title" ref={headEl}>
+          <div class="woutputs-title">
+            <h3>{t("writing.outputs")}</h3>
             <span class="tag mono">
-              {products().filter((p) => p.on).length} / {products().length}
+              {activeCount()} / {products().length}
             </span>
+          </div>
+          <div class="woutputs-actions right">
+            <Show when={products().length > 0}>
+              <div class="woutputs-filter" role="group" aria-label={t("writing.outputs")}>
+                <button
+                  type="button"
+                  class="wfilter-pill"
+                  aria-pressed={filter() === "all" ? "true" : "false"}
+                  onClick={() => {
+                    setFilter("all")
+                    setPage(0)
+                  }}
+                >
+                  {t("writing.filterAll")}
+                </button>
+                <button
+                  type="button"
+                  class="wfilter-pill"
+                  aria-pressed={filter() === "active" ? "true" : "false"}
+                  onClick={() => {
+                    setFilter("active")
+                    setPage(0)
+                  }}
+                >
+                  {t("writing.filterActive")}
+                </button>
+              </div>
+            </Show>
             <Button type="button" class="btn sm" onClick={() => picker.open()}>
               <Plus />
               {t("packs.addTheater")}
             </Button>
           </div>
         </div>
-        <div class="prod-grid">
-          <For each={products()} keyed={(p) => p.id}>
-            {(p) => (
-              <div class="tile prod-item">
-                <button
-                  type="button"
-                  class="edit-product"
-                  onClick={() =>
-                    inspect({
-                      title: p().label ?? p().id,
-                      text: p().text,
-                      rawText: p().rawText,
-                      info: productInfo(p()),
-                      from: p().from,
-                      path: "products." + p().id,
-                      productId: p().id,
-                    })
-                  }
-                >
-                  <strong>{p().label ?? p().id}</strong>
-                  <span class="prod-tags">
-                    <span class="tag">{productInfo(p())}</span>
-                    <span class="tag">{props.fromLabel(p().from)}</span>
-                  </span>
-                  <span class="prod-preview">{p().text}</span>
-                </button>
-                <Switch
-                  label={p().label ?? p().id}
-                  on={!!p().on}
-                  onFlip={() =>
-                    void writeRef(p().id, {
-                      id: p().id,
-                      on: !p().on,
-                      ...(pinned(p().id, p().from) && { fromPack: p().from }),
-                    })
-                  }
-                />
-              </div>
-            )}
-          </For>
+        <div class="wprod-viewport" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+          <Show
+            when={filteredProducts().length > 0}
+            fallback={
+              <p class="wprod-empty">{filter() === "active" ? t("writing.noActiveProducts") : t("packs.noProducts")}</p>
+            }
+          >
+            <div class="wprod-list" data-page={currentPage()}>
+              <For each={pagedProducts()} keyed={(p) => p.id}>
+                {(p) => (
+                  <div class="wprod-row" data-off={p().on ? "false" : "true"}>
+                    <button
+                      type="button"
+                      class="edit-product"
+                      onClick={() =>
+                        props.onInspect({
+                          title: p().label ?? p().id,
+                          text: p().text,
+                          rawText: p().rawText,
+                          info: productInfo(p()),
+                          from: p().from,
+                          path: "products." + p().id,
+                          productId: p().id,
+                        })
+                      }
+                    >
+                      <strong class="wprod-title">{p().label ?? p().id}</strong>
+                      <span class="prod-tags">
+                        <span class="tag">{productInfo(p())}</span>
+                        <span class="tag">{props.fromLabel(p().from)}</span>
+                      </span>
+                      <span class="prod-preview">{p().text}</span>
+                    </button>
+                    <Switch
+                      label={p().label ?? p().id}
+                      on={!!p().on}
+                      onFlip={() =>
+                        void writeRef(p().id, {
+                          id: p().id,
+                          on: !p().on,
+                          ...(pinned(p().id, p().from) && { fromPack: p().from }),
+                        })
+                      }
+                    />
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
         </div>
+        <Show when={totalPages() > 1}>
+          <footer
+            class="wprod-pager"
+            aria-label={t("writing.pageStatus", { page: currentPage() + 1, total: totalPages() })}
+          >
+            <button
+              type="button"
+              class="icon sm"
+              disabled={currentPage() === 0}
+              aria-label={t("writing.prevPage")}
+              onClick={() => stepPage(-1)}
+            >
+              <Prev aria-hidden="true" />
+            </button>
+            <div class="wprod-dots">
+              <Show when={totalPages() <= 7}>
+                <For each={pageIndices()} keyed={(i) => i}>
+                  {(i) => (
+                    <button
+                      type="button"
+                      class="wprod-dot"
+                      aria-current={i() === currentPage() ? "page" : undefined}
+                      aria-label={t("writing.pageStatus", { page: i() + 1, total: totalPages() })}
+                      onClick={() => setPage(i())}
+                    />
+                  )}
+                </For>
+              </Show>
+              <span class="wprod-page-num mono">
+                {currentPage() + 1} / {totalPages()}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="icon sm"
+              disabled={currentPage() >= totalPages() - 1}
+              aria-label={t("writing.nextPage")}
+              onClick={() => stepPage(1)}
+            >
+              <Next aria-hidden="true" />
+            </button>
+          </footer>
+        </Show>
       </section>
-      <Modal title={detail()?.title ?? t("packs.prompt")} controller={details}>
-        <Show when={detail()}>
+      <Modal title={props.detail()?.title ?? t("packs.prompt")} controller={props.details}>
+        <Show when={props.detail()}>
           {(d) => (
             <>
               <div class="modal-body">
@@ -442,7 +642,7 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save:
                     class="btn sm ghost"
                     onClick={() => {
                       void writeRef(d().productId!)
-                      details.close()
+                      props.details.close()
                     }}
                   >
                     {t("writing.removeRef")}
@@ -455,7 +655,7 @@ const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save:
                     </button>
                   )}
                 </Show>
-                <button type="button" class="btn sm ghost" onClick={() => details.close()}>
+                <button type="button" class="btn sm ghost" onClick={() => props.details.close()}>
                   {t("common.close")}
                 </button>
               </div>
