@@ -1,37 +1,43 @@
 // v13 stored authoring fields on both packs and card-local rows.
 import type { Database } from "bun:sqlite"
-import {
-  authoredProducts,
-  decodeLayer,
-  decodeLocal,
-  type Layer,
-  type Local,
-  type SwitchSentenceKey,
-} from "@effect-tavern/runtime/src/layer.ts"
+import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
+import type { Product } from "@effect-tavern/runtime/src/product.ts"
 import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
-import type { Writing } from "@effect-tavern/runtime/src/fragment.ts"
-import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
 import { checkpointObject } from "./checkpoint.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
 import { gcSteps } from "./sqlite-queries.ts"
 
-type OldWriting = Omit<Writing, "pov"> & { pov?: Writing["pov"] | "custom"; povText?: string }
-type OldPack = Omit<Layer, "switches"> & { switches?: OldWriting }
-
-function freeId(base: string, used: Set<string>) {
+export type LegacyProduct = Pick<Product, "id"> & Partial<Product>
+type OldWriting = {
+  pov?: string
+  povText?: string
+  echo?: boolean
+  polish?: boolean
+  agency?: string
+  verbosity?: string
+}
+export type OldPack = Omit<Layer, "products" | "lexicon" | "snippets" | "format"> & {
+  products?: readonly LegacyProduct[]
+  switches?: OldWriting
+  switchSentences?: Record<string, string>
+  lexicon?: readonly { pattern: string }[]
+  snippets?: readonly { name: string }[]
+  format?: readonly { label: string }[]
+}
+export function freeId(base: string, used: Set<string>) {
   let id = base
   for (let n = 2; used.has(id); n++) id = base + "-" + n
   used.add(id)
   return id
 }
 
-function convertPack(row: OldPack): Layer {
+function convertPack(row: OldPack): OldPack {
   const { switches: old, ...pack } = row
   const { pov, povText, ...rest } = old ?? {}
   const switches = { ...rest, ...(pov && pov !== "custom" && { pov }) }
   if (povText?.trim()) {
     if (pov && pov !== "custom") {
-      const key: SwitchSentenceKey = `pov.${pov}`
+      const key = `pov.${pov}`
       pack.switchSentences = { ...pack.switchSentences, [key]: povText }
     } else {
       const id = freeId("custom-pov", new Set(pack.entries?.map((e) => e.id)))
@@ -49,16 +55,15 @@ function convertPack(row: OldPack): Layer {
       ]
     }
   }
-  return decodeLayer({ ...pack, ...(Object.keys(switches).length && { switches }) })
+  return { ...pack, ...(Object.keys(switches).length && { switches }) }
 }
 
 export function migrateLocalAssembly(db: Database) {
   const packs = db.query<{ id: string; name: string; json: string }, []>("select * from pack order by id").all()
   const used = new Set(packs.map((p) => p.id))
-  const existingPackIds = new Set(used)
   const packProductIds = new Set<string>()
   const defaultId = db.query<{ pack: string }, []>("select pack from pack_default where id=1").get()?.pack
-  let defaultPack: Layer | undefined
+  let defaultPack: OldPack | undefined
   const names = packs.map(({ id, name }) => ({ id, name }))
   for (const row of packs) {
     const pack = convertPack({ ...JSON.parse(row.json), id: row.id, name: row.name })
@@ -82,17 +87,26 @@ export function migrateLocalAssembly(db: Database) {
       "select l.card,l.json,c.title,json_extract(c.json,'$.products') as products from local l left join card c on c.id=l.card order by l.card",
     )
     .all()) {
-    const old: OldPack & Pick<Local, "persona" | "tags" | "mounts"> = JSON.parse(row.json)
-    const declarations: ProductPatch[] = JSON.parse(row.products ?? "[]")
+    const old: OldPack & Pick<Local, "persona" | "tags"> & { mounts?: string[] } = JSON.parse(row.json)
+    const declarations: LegacyProduct[] = JSON.parse(row.products ?? "[]")
     const entries = (old.entries ?? []).filter((e) => e.text.trim() || e.sections?.length)
     const authored = (old.products ?? []).filter((p) => p.text?.trim() || p.label?.trim() || p.trigger)
-    const mounts = [...new Set(old.mounts)].filter((id) => existingPackIds.has(id))
+    // The next migration distinguishes an explicit list whose last surviving pack is gone from an absent choice.
+    const mounts = [...new Set(old.mounts)]
     const base = defaultPack && !mounts.includes(defaultPack.id) ? defaultPack : undefined
     const authoredIds = new Set(authored.map((p) => p.id))
     const overlapping = declarations.filter((p) => authoredIds.has(p.id))
-    const cardIds = overlapping.length ? authoredProducts(base, overlapping, []).cardIds : new Set<string>()
+    const cardIds = new Set(
+      overlapping
+        .filter(
+          (p) =>
+            (p.text !== undefined && p.role && p.shape) ||
+            base?.products?.some((d) => d.id === p.id && d.text !== undefined),
+        )
+        .map((p) => p.id),
+    )
     const ids = new Set([...declarations.map((p) => p.id), ...packProductIds, ...(old.products ?? []).map((p) => p.id)])
-    const products: ProductPatch[] = []
+    const products: LegacyProduct[] = []
     for (const p of authored) {
       if (!cardIds.has(p.id)) products.push(p)
       else if (p.text?.trim()) {
@@ -146,7 +160,7 @@ export function migrateLocalAssembly(db: Database) {
     }
     if (Object.keys(fields).length)
       db.query("update local set json=? where card=?").run(
-        JSON.stringify(decodeLocal({ id: "local", name: row.card, card: row.card, ...fields })),
+        JSON.stringify({ id: "local", name: row.card, card: row.card, ...fields }),
         row.card,
       )
     else db.query("delete from local where card=?").run(row.card)

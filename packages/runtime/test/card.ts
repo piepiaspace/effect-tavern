@@ -226,6 +226,17 @@ assert.deepEqual(routed.apply(routed.initial, g.do!), { s: { route: "blood", hea
 assert.throws(() => Schema.decodeUnknownSync(Greeting)({ text: "G", do: [{ path: "route", go: "blood" }] }))
 
 assert.deepEqual(decodeCard({ ...full, version: "1.2", source: "hand" }).version, "1.2") // optional metadata, decoded as-is
+assert.throws(
+  () =>
+    decodeCard({
+      ...full,
+      fiction: [
+        { id: "a", text: "First" },
+        { id: "a", text: "Second" },
+      ],
+    }),
+  /fiction\[1\].*duplicate id/,
+)
 // catalogs: items by id with an optional `when` and variant files; an enum column names one by `catalog`; the card view
 // sends them as declared
 const cg = {
@@ -306,14 +317,21 @@ assert.throws(() => Schema.decodeUnknownSync(Field)({ path: "x", type: "int", in
 // facets (session.ts): what a card is, off its structure. 竹林 has every mechanism and more than one opening; 伴星 (no rules, no
 // lore) has none, and a note-default card reads as author mode. `tokens` is the head estimate cardView reports too.
 const { tokens: head, ...wuxia } = facets(full)
-assert.deepEqual(wuxia, { fields: true, actions: true, readouts: true, lore: true, openings: true })
+assert.deepEqual(wuxia, {
+  hasPlayerCharacter: true,
+  fields: true,
+  actions: true,
+  readouts: true,
+  lore: true,
+  openings: true,
+})
 assert.equal(head, cardView(full, plain).meta.tokens.head)
 const banxing = await loadCard("banxing")
 assert.deepEqual(
   { ...facets(banxing), tokens: 0 },
-  { fields: false, actions: false, readouts: false, lore: false, openings: false, tokens: 0 },
+  { hasPlayerCharacter: true, fields: false, actions: false, readouts: false, lore: false, openings: false, tokens: 0 },
 )
-assert.equal(facets({ ...banxing, pov: "none" }).pov, "none")
+assert.equal(facets({ ...banxing, hasPlayerCharacter: false }).hasPlayerCharacter, false)
 assert.equal(
   facets({ ...full, rules: { ...full.rules, fields: [{ ...full.rules.fields[0], hidden: true }] } }).fields,
   false,

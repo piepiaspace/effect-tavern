@@ -55,7 +55,7 @@ export interface CardView {
   origin: Origin
   facets: Facets // what the card is, off its structure (session.ts `facets`): the keys a client draws in its own words
   heading?: string // what titles a turn (Card.heading); absent, turns have no titles
-  pov?: Card["pov"]
+  hasPlayerCharacter?: boolean
   greetings: readonly Greeting[] // the openings: a story starts with one (greet, by index) or, with none, with the player's line
   director: boolean
   guard: number // must-nots check enforces: a count, never the words
@@ -65,10 +65,9 @@ export interface CardView {
   catalogs?: Card["catalogs"]
   media?: Card["media"]
   views?: readonly CompiledView[]
-  cardProducts?: readonly string[] // ids whose definitions were successfully locked by the card
   rules: Rules
   local: Local
-  mounts: readonly { id: string; name: string }[]
+  pack: string | null
   persona: string | null // the persona this view wears: its story's, with no story the card's (server library.ts `personaFor`)
   cardPersonaLabel?: string // the card default’s name or opening sentence, including when another persona is picked
   personaChoice: "follow" | "none" | "picked"
@@ -90,6 +89,7 @@ export interface StoredStory {
   card: string
   title: string | null
   starred: boolean
+  pack: string | null
   persona: string | null
   updated: number
   turns: number

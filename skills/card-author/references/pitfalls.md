@@ -10,8 +10,8 @@
 ## 2. Openings, `frame` Isolation & Hooks
 
 1. **Set `Field.initial` to the lowest baseline shared across greetings; put route-specific deltas in `greetings[n].do`.** (Including `world` patches when openings start in different places or times.) Verify per-greeting state, active bands, and turn-1 windows in `card check` output.
-2. **Keep character sheets out of `frame`.** Non-writing `frame` slots enter `<world>` on every off-stage pass (`lookup`, `decide`, `direct`). Put characters, casts, and world prose in `fiction` (`narrate` only); keep `frame` for `persona`, `pov`, `setting`, `voice`, `style`, `language`, and `verbosity`.
-3. **Write lore hooks as natural first sentences.** `layers[0]`'s first sentence (and each `section`'s first sentence) is what `lookup` scans—write how a player refers to the topic, not keyword lists.
+2. **Write character and setting prose in `fiction`.** Use `persona` for the player identity and always-active head entries for shared writing direction.
+3. **Write the lookup directory explicitly.** Give each entry a title and an optional summary, and title each section a reader can request.
 
 ## 3. Live-Verified Reference Cards
 
@@ -22,5 +22,5 @@ Inspect these cards for concrete YAML idioms:
 - **`packages/runtime/test/cards/banxing.yaml`** — Pure chat (`participant mode`, no rules/lore, `fiction` voice samples).
 - **`packages/runtime/test/cards/ri.yaml`** — Multi-stage affection (`Field.bands` + `meta.*`, `views[].consts`, `hidden` route switches, 3 greetings, latching readout, `director: true`, expression/portrait catalogs).
 - **`packages/runtime/test/cards/wuxia.yaml`** — Full RPG + memory (`actions` with rolls, readout-driven `bond`, 3-layer `lore`, `world` record + `world` table with `recall`, `guard`).
-- **`packages/runtime/test/cards/yandao.yaml`** — `author mode` (`input: "note"`, no `persona`, card-supplied `pov`, greeting-triggered window).
+- **`packages/runtime/test/cards/yandao.yaml`** — `author mode` (`hasPlayerCharacter: false`, a card-authored standing perspective entry, greeting-triggered window).
 - **`samples/life-of-pi/life-of-pi.yaml`** — Multi-day time loop (`passages`, `digest` epoch `boundary`, cooldown band, `end: true`).

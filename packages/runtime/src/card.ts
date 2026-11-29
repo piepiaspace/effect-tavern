@@ -8,7 +8,7 @@
 // inside the record call, after the prose, recorded on the node; see `Readout`).
 // Ceilings (developer modules, same `settle` signature): parameterised actions over tables, formulas beyond one path
 // reference, dynamic entities, time. Fields are flat paths for now.
-import { entryFields, fixedPosition, hook, checkContextPolicies } from "./lore.ts"
+import { entryFields, fixedPosition, checkAssetIds, checkContextPolicies } from "./lore.ts"
 import { Effect, Random, Schema } from "effect"
 import { fieldMeta } from "./field-meta.ts"
 import { Cond, holds, expandState, type State as Paths } from "./cond.ts"
@@ -17,7 +17,7 @@ import { expand, Name, Names } from "./names.ts"
 import { Media } from "./media.ts"
 import { Entry } from "./polish.ts"
 import { ViewShell } from "./view-shell.ts"
-import { Catalog, ProductPatch } from "./product.ts"
+import { Catalog, Product } from "./product.ts"
 
 const Num = Schema.Number
 const Scalar = Schema.Union([Num, Schema.Boolean, Schema.String])
@@ -360,11 +360,10 @@ export type Passage = typeof Passage.Type
  *  on the server like every other direction to the narrator. */
 export const shownGreeting = ({ note, ...g }: Greeting) => ({ ...g, text: g.text ?? note?.split("\n")[0] ?? "" })
 export type ShownGreeting = ReturnType<typeof shownGreeting>
-export const CardPov = Schema.Literals(["first", "second", "third", "none"])
-export type CardPov = typeof CardPov.Type
 export const CardPersona = Schema.Struct({ name: Schema.optionalKey(Name), text: Schema.optionalKey(Schema.String) })
 export type CardPersona = typeof CardPersona.Type
-export const personaLabel = (p?: CardPersona): string => p?.name?.trim() || hook(p?.text?.trim() ?? "")
+export const personaLabel = (p?: CardPersona): string =>
+  p?.name?.trim() || (p?.text?.trim() ?? "").split(/(?<=[。！？!?])\s*|(?<=\.)(?:\s+|$)/)[0]
 export const hasCardPersona = (card: { persona?: CardPersona }) =>
   Boolean(card.persona?.name?.trim() || card.persona?.text?.trim())
 
@@ -377,8 +376,7 @@ export const Card = Schema.Struct({
   version: Schema.optionalKey(Schema.String), // the author's; a changed card under a running log is the client's call to notice
   source: Schema.optionalKey(Schema.String), // what the author made it from: a URL, a file, "hand". How it reached this install is the shelf row's `origin`
   persona: Schema.optionalKey(CardPersona),
-  pov: Schema.optionalKey(CardPov),
-  povText: Schema.optionalKey(Schema.String),
+  hasPlayerCharacter: Schema.optionalKey(Schema.Boolean),
   fiction: Schema.Array(Fragment), // a character, a cast or a world; variants carry `when`
   greetings: Schema.Array(Greeting),
   passages: Schema.optionalKey(Schema.Array(Passage)),
@@ -388,7 +386,7 @@ export const Card = Schema.Struct({
   director: Schema.optionalKey(Schema.Boolean),
   views: Schema.optionalKey(Schema.Array(ViewShell)),
   catalogs: Schema.optionalKey(Schema.Array(Catalog)), // attachments by id: an enum column's `catalog` names one
-  products: Schema.optionalKey(Schema.Array(ProductPatch)), // whole products, or patches over the default pack's by id (layer.ts)
+  products: Schema.optionalKey(Schema.Array(Product)),
   media: Schema.optionalKey(Media), // closed media bindings over catalogs and record products
   lexicon: Schema.optionalKey(Schema.Array(Entry)), // slop patterns the polish stage scans for, after the player's own
   names: Schema.optionalKey(Names), // the author's defaults for the `{{key}}` holes in its text (GLOSSARY Names)
@@ -398,5 +396,7 @@ export type LoreEntry = typeof LoreEntry.Type
 const decodeCardSchema = Schema.decodeUnknownSync(Card)
 export const decodeCard = (value: unknown): Card => {
   if (value && typeof value === "object" && "lore" in value) checkContextPolicies(value.lore)
-  return decodeCardSchema(value)
+  const card = decodeCardSchema(value)
+  for (const field of ["fiction", "lore", "lexicon", "products"] as const) checkAssetIds(field, card[field])
+  return card
 }

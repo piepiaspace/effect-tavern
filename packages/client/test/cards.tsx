@@ -326,6 +326,7 @@ const run = async () => {
         card: "busy",
         title: "旧档",
         starred: false,
+        pack: null,
         persona: null,
         updated: 1,
         turns: 2,

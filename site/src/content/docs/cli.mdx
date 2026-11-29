@@ -159,7 +159,7 @@ MODEL=fake bun run tavern play my-card --greeting 1 --set bond=3 --user "陆沉"
 | --- | --- |
 | `/greet [index]` | Start a root opening (`0` by default) |
 | `/act <text>` / `/note <text>` | Send on the `act` or `note` channel |
-| `/pin <resource-id>` | Arm a context resource (`card:guide`, `pack:p/entry`) for the next turn |
+| `/pin <resource-id> <text>` | Send the text with a context resource such as `card:guide` or `pack:p/entry` attached |
 | `/set <field=value>` | Apply `setField` on the current node |
 | `/swipe [node]` / `/reword [note]` | Create a `swipe` or `reword` sibling |
 | `/checkout <node\|root>` | Move `head` to a branch's newest leaf or empty root |

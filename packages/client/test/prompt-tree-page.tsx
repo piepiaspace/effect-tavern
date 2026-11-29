@@ -25,7 +25,7 @@ const card: Card = {
   greetings: [],
   guard: [],
   rules: { fields: [{ path: "score", type: "int", initial: 0, min: 0, max: 10 }], actions: [] },
-  lore: [{ id: "vault", layers: ["Locked vault"], unlock: { any: [] }, offer: { all: [] } }],
+  lore: [{ id: "vault", title: "Locked vault", layers: ["Locked vault"], unlock: { any: [] }, offer: { all: [] } }],
 }
 const author: Tab = { id: 1, page: "prompt-tree", story: null, card: card.id, under: [] }
 const player: Tab = { ...author, id: 2, story: 3 }

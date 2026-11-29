@@ -19,9 +19,10 @@ import (
 )
 
 type dbStep struct {
-	SQL    string `json:"sql"`
-	Params []any  `json:"params"`
-	Mode   string `json:"mode"` // exec | run | rows
+	Required string `json:"required,omitempty"`
+	SQL      string `json:"sql"`
+	Params   []any  `json:"params"`
+	Mode     string `json:"mode"` // exec | run | rows
 }
 
 type dbCall struct {
@@ -186,6 +187,9 @@ func dbSingle(ctx context.Context, c dbStep) (any, error) {
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err
+		}
+		if c.Required != "" && len(out) == 0 {
+			return nil, errors.New(c.Required)
 		}
 		return map[string]any{"columns": cols, "rows": out}, nil
 	default:

@@ -13,7 +13,7 @@ import { chat, productsOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 const card: Card = {
   ...chat,
-  products: [...(chat.products ?? []), { id: "notes", on: true }],
+  products: [...(chat.products ?? []), { ...productsOff.pack!.products!.find((p) => p.id === "notes")!, on: true }],
   fiction: [],
   greetings: [{ text: "old dawn" }],
   rules: {
@@ -127,9 +127,10 @@ const dc: Card = {
   const prose = "信使把信递给了门房。"
   const scenes = { narrate: [] as string[], record: [] as string[], digest: [] as string[] }
   const s = makeSession({
+    rows: () => ({}),
     card: {
       ...dc,
-      pov: "third",
+      hasPlayerCharacter: false,
       products: [
         ...dc.products!,
         { id: "notes", role: "chronicle", text: "Record this scene", shape: { kind: "text" }, feed: true, on: true },
@@ -137,7 +138,6 @@ const dc: Card = {
       passages: [{ ...dc.passages![0], when: { path: "fields.clock", is: 3 } }],
     },
     policy: { budget: 0, keep: 2, block: 1 },
-    rows: () => ({ local: { id: "local", name: "Local", card: dc.id, switches: { pov: "none" } } }),
     model: () =>
       fake((o) => {
         const doc = readStage(o)

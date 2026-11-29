@@ -7,7 +7,7 @@ import { fake, fakeText, type Model } from "@effect-tavern/provider"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { policyFor } from "@effect-tavern/runtime/src/history.ts"
 import { makeSession } from "@effect-tavern/runtime/src/session.ts"
-import { chat, recordingPlayer as player } from "../../runtime/test/cards/index.ts"
+import { chat, loadCard, recordingPlayer as player } from "../../runtime/test/cards/index.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { Effect, Fiber, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -28,10 +28,30 @@ const at = (s: { address: () => unknown }) => `http://localhost:${(s.address() a
  *  the recording one (notes on). */
 const stocked = (data: Data, ...cards: Card[]) => {
   for (const c of cards) shelf(data).install(c, { via: "file" }, { replace: true })
-  data.packs.put(player.defaultPack!)
+  data.packs.put(player.pack!)
   return data
 }
 const canned = { notes: "N1", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }
+
+// A card-owned product can be enabled on the stand with no pack. The very next turn records it.
+{
+  const card = await loadCard("yandao")
+  const lib = library({
+    data: stocked(open(":memory:"), card),
+    model: () => fake((o) => defaultAnswer(readStage(o), canned)),
+  })
+  lib.locals.pack(card.id, null)
+  const story = lib.stories.create(card.id)
+  assert.equal(lib.session(story).layer.products.find((p) => p.id === "notes")?.on, false)
+  lib.toggle("card", card.id, { kind: "products", id: "notes", enabled: true })
+  assert.equal(lib.cards.get(card.id).products?.find((p) => p.id === "notes")?.on, true)
+  assert.equal(lib.cards.list().find((c) => c.id === card.id)?.origin.edited, true)
+  await Effect.runPromise(
+    Stream.runDrain(lib.turn(story).start({ kind: "act", parent: null, input: { text: "推开城门。" } })),
+  )
+  const log = lib.session(story).log
+  assert.equal(log.nodes.get(log.head!)!.products.notes, "N1")
+}
 
 /** A library over `data` with chat and `other` on its shelf. */
 const other: Card = { ...chat, id: "other", title: "别处" }
@@ -48,7 +68,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   const b = solo.stories.create(chat.id)
   assert.throws(() => solo.stories.create("nowhere"), /no card nowhere/)
   const sessions = [solo.session(a), solo.session(b)]
-  solo.locals.assembly(chat.id, { names: { char: "写入" } })
+  solo.locals.names(chat.id, { char: "写入" })
   assert.deepEqual(
     sessions.map((s) => s.layer.names["char"]),
     ["写入", "写入"],
@@ -105,6 +125,94 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   phases.length = 0
   await say("盐帮是什么")
   assert.deepEqual([...new Set(phases)], ["lookup", "narrate"])
+}
+
+// Home snapshots the global default for each new free chat. A card's dynamic opening uses its own selection at turn zero.
+{
+  const messages: { role: string; text: string }[][] = []
+  const data = open(":memory:")
+  const lib = library({
+    data,
+    model: () =>
+      fake((o) => {
+        const doc = readStage(o)
+        if (doc.phase === "narrate") messages.push(o.prompt.map((m) => ({ role: m.role, text: fakeText(m) })))
+        return defaultAnswer(doc, canned)
+      }),
+  })
+  const free = lib.cards.ensureFreeChat().id
+  data.locals.put({ id: "local", name: free, card: free, pack: null, tags: ["保留"] })
+  assert.equal(lib.locals.read(free).pack, undefined)
+  assert.equal(lib.locals.all()[free].pack, undefined)
+  assert.equal(lib.view(free).pack, "starter")
+  assert.equal(lib.locals.pack(free, null).pack, undefined)
+  assert.deepEqual(data.locals.get(free)?.tags, ["保留"])
+  const first = lib.stories.create(free),
+    bare = lib.stories.create(free)
+  lib.stories.pack(bare, null)
+  lib.packs.put({
+    id: "other",
+    name: "包乙",
+    default: true,
+    entries: [{ id: "voice", activation: "always", text: "包乙开场" }],
+  })
+  const third = lib.stories.create(free)
+  assert.deepEqual(
+    [first, bare, third].map((id) => data.stories.get(id)?.pack),
+    ["starter", null, "other"],
+  )
+  const text = "帮我看这段代码"
+  await Effect.runPromise(Stream.runDrain(lib.turn(bare).start({ kind: "act", parent: null, input: { text } })))
+  assert.deepEqual(messages, [[{ role: "user", text }]])
+  const id = lib.cards.create().id
+  lib.cards.save(id, { ...lib.cards.get(id), greetings: [{ note: "从城门说起。" }] })
+  lib.locals.pack(id, "other")
+  const opening = lib.stories.create(id)
+  lib.locals.pack(id, null)
+  assert.equal(lib.view(id).pack, null)
+  await Effect.runPromise(Stream.runDrain(lib.turn(opening).start({ kind: "greet" })))
+  assert.ok(messages.at(-1)?.some((m) => m.text.includes("包乙开场")))
+  assert.ok(messages.at(-1)?.some((m) => m.role === "user" && m.text === "从城门说起。"))
+  const reuse = lib.stories.create(id),
+    sibling = lib.stories.create(id)
+  lib.locals.pack(id, "starter", reuse)
+  assert.deepEqual(
+    [reuse, sibling, opening].map((s) => data.stories.get(s)?.pack),
+    ["starter", null, "other"],
+  )
+  lib.locals.pack(id, "starter", opening)
+  assert.equal(data.stories.get(opening)?.pack, "other")
+  lib.locals.pack(id, "starter", third)
+  assert.equal(data.stories.get(third)?.pack, "other")
+  lib.stories.useCardPack(sibling)
+  assert.equal(data.stories.get(sibling)?.pack, "starter")
+
+  data.close()
+}
+
+// Returning to an asset's authored default restores its clean checkpoint. The spelling of enabled is immaterial.
+{
+  const lib = library({ data: open(":memory:") })
+  const card = lib.cards.get(lib.cards.create().id)
+  const entries = [
+    { id: "implicit", text: "随时" },
+    { id: "explicit", text: "总是", enabled: true },
+  ]
+  lib.cards.install({ ...card, lore: entries }, { via: "file" }, { replace: true })
+  lib.packs.put({ id: "test", name: "", entries })
+  assert.equal(lib.packs.fork("test", "Writing pack").name, "Writing pack")
+  assert.throws(() => lib.packs.fork("test"), /needs a name/)
+  for (const [kind, id] of [
+    ["pack", "test"],
+    ["card", card.id],
+  ] as const) {
+    for (const entry of entries) {
+      lib.toggle(kind, id, { kind: "entries", id: entry.id, enabled: false })
+      assert.equal(lib.checkpoints.get(kind, id).standing.status, "drifted")
+      lib.toggle(kind, id, { kind: "entries", id: entry.id, enabled: true })
+      assert.equal(lib.checkpoints.get(kind, id).standing.status, "clean")
+    }
+  }
 }
 
 // The turn in flight is the story's (src/turn.ts), crossed in process as the wire crosses it. Three stories, two on one
@@ -232,7 +340,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
 {
   const { persona: _persona, ...withoutPersona } = chat
   const plain: Card = { ...withoutPersona, id: "plain" }
-  const note: Card = { ...plain, id: "note", pov: "none" }
+  const note: Card = { ...plain, id: "note", hasPlayerCharacter: false }
   const data = open(":memory:")
   const lib = library({ data: stocked(data, chat, plain, note), model })
   const persona = (id: number) => lib.stories.list().find((x) => x.id === id)!.persona
@@ -315,26 +423,31 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   assert.deepEqual(picks(), [undefined, undefined, undefined])
   // A pack the same way: off every card it hung on, the others' mounts and order kept, no empty list left; a card's view
   // shows the mounted pack's quick inputs before the defaults, and an open session reads the row on its next request.
-  lib.packs.put({ id: "k", name: "K", snippets: [{ name: "kq", text: "Q" }] })
+  lib.packs.put({ id: "k", name: "K", snippets: [{ id: "kq", name: "kq", text: "Q" }] })
   lib.packs.put({ id: "l", name: "L" })
-  lib.locals.assembly(chat.id, { mounts: ["l", "k", "gone"] })
-  lib.locals.assembly("other", { mounts: ["k"] })
+  lib.locals.pack(chat.id, "k")
+  lib.stories.pack(a, "k")
+  lib.locals.pack("other", "k")
   const quick = (ss: readonly { name: string }[]) => ss.some((x) => x.name === "kq")
   assert.equal(quick(lib.view(chat.id).layer.snippets), true)
   assert.equal(quick(lib.session(a).layer.snippets), true)
-  assert.deepEqual(lib.view(chat.id).mounts, [
-    { id: "l", name: "L" },
-    { id: "k", name: "K" },
-  ]) // by name, in mount order, a missing id skipped
-  assert.deepEqual(lib.view(chat.id).local.mounts, ["l", "k"]) // the row as it stands
+  assert.equal(lib.view(chat.id).pack, "k")
+  assert.equal(lib.view(chat.id).local.pack, "k")
   // Its 小剧场 too, and they name the block in an export; the session reads the row like the view.
-  lib.packs.put({ id: "k", name: "K", products: [{ id: "town", label: "T", text: "gossip", on: false }] })
+  lib.packs.put({
+    id: "k",
+    name: "K",
+    products: [{ id: "town", label: "T", text: "gossip", role: "theater", shape: { kind: "text" }, on: false }],
+  })
   const town = (ps: readonly { id: string; label?: string | undefined }[]) => ps.find((x) => x.id === "town")?.label
   assert.equal(town(lib.view(chat.id).layer.products), "T")
   assert.equal(town(lib.session(a).layer.products), "T")
   assert.equal(town(lib.stories.export(a)!.products), "T")
   lib.packs.del("k")
-  assert.deepEqual([lib.locals.read(chat.id).mounts, lib.locals.read("other").mounts], [["l"], undefined])
+  assert.deepEqual(
+    [lib.locals.read(chat.id).pack, lib.locals.read("other").pack, lib.view(chat.id, a).pack],
+    [undefined, undefined, null],
+  )
   assert.equal(town(lib.view(chat.id).layer.products), undefined)
   assert.equal(quick(lib.view(chat.id).layer.snippets), false)
   assert.equal(quick(lib.session(a).layer.snippets), false)
@@ -346,6 +459,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   )
   const seeded = data.packs.list()[0]
   assert.equal("default" in seeded, false)
+  lib.stories.pack(a, "starter")
   assert.ok(lib.session(a).layer.entries.some((f) => f.from === "starter" && f.text === seeded.entries![0].text))
   // the names of the ranks, those before included, are not a pack's to take
   for (const id of ["local", "card", "base", "harness"])

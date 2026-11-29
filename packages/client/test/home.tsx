@@ -61,6 +61,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
         card: cid,
         title: null,
         starred: false,
+        pack: null,
         persona: null,
         updated: Date.now(),
         turns: 0,
@@ -94,7 +95,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       ...rest,
       origin: { via: "builtin" },
       local: { id: "local", name: FREE_CHAT_ID, card: FREE_CHAT_ID },
-      mounts: [],
+      pack: null,
       persona: null,
       follows: null,
     })
@@ -342,8 +343,8 @@ void (async () => {
       "writing page uses free-chat title",
     )
     check(
-      document.querySelector(".whead .tag")?.textContent?.trim() === t("writing.freeChatScope"),
-      "writing page shows free-chat scope tag",
+      document.querySelector(".whead .tag")?.textContent?.trim() === t("home.freeChat"),
+      "writing page identifies the free-chat card",
     )
     check(registry.get(card)?.id === FREE_CHAT_ID, "active card view is free-chat")
     disposeRest()

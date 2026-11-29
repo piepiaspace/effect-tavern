@@ -10,12 +10,11 @@ import { unlocks, unlockPath, whenPaths } from "./paths.ts"
 import { fieldMeta } from "./field-meta.ts"
 import type { Card, Effect_, Field } from "./card.ts"
 import { type Cond, holds, reads, namespaceOf, stateNamespaces, STATE_HOLE } from "./cond.ts"
-import { hasCardPersona, loreLayers, normalizeLore } from "./card.ts"
-import { hook } from "./lore.ts"
+import { hasCardPersona, normalizeLore } from "./card.ts"
 import { mediaAspectError, mediaBaseUrlError, mediaFileError, mediaFocusError } from "./media.ts"
 import { colsAt, type Product, type Shape } from "./product.ts"
 import { HOLE, unfilled } from "./names.ts"
-import { type Entry, scan } from "./polish.ts"
+import { type Rule as PolishRule, scan } from "./polish.ts"
 
 const dupes = (ids: readonly string[]) => [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))]
 export const identifier = /^[\p{L}\p{N}_:.\-{}]+$/u
@@ -175,8 +174,8 @@ const NEVER = (c: Cond) => "any" in c && c.any.length === 0 // `{ any: [] }`: th
 
 // ───────── prose: the lexicon matcher (polish.ts) over the card's own text ─────────
 /** An entry's text: its layers, then its sections. */
-const loreTexts = (card: Card): [string, string][] =>
-  card.lore.flatMap((e) => [
+const loreTexts = (entries: Card["lore"]): [string, string][] =>
+  entries.flatMap((e) => [
     ...(e.title !== undefined ? [[`lore.${e.id}.title`, e.title] as [string, string]] : []),
     ...(e.summary !== undefined ? [[`lore.${e.id}.summary`, e.summary] as [string, string]] : []),
     ...(e.text !== undefined && (e.text.trim() || !e.sections?.length)
@@ -199,15 +198,14 @@ const openings = (card: Card) => [
 ]
 const texts = (card: Card): [string, string][] => [
   ...(card.persona?.text ? [["persona.text", card.persona.text] as [string, string]] : []),
-  ...(card.povText ? [["povText", card.povText] as [string, string]] : []),
   ...card.fiction.flatMap((f): [string, string][] => (f.text ? [[`fiction.${f.id}.text`, f.text]] : [])),
-  ...loreTexts(card),
+  ...loreTexts(card.lore.filter((e) => e.enabled !== false)),
   ...openings(card).flatMap((g): [string, string][] => [
     ...(g.text ? [[`${g.path}.text`, g.text] as [string, string]] : []),
     ...(g.note ? [[`${g.path}.note`, g.note] as [string, string]] : []),
   ]),
 ]
-const prose = (card: Card, rule: string, lexicon: readonly Entry[], message: string, hint: string): Diagnostic[] =>
+const prose = (card: Card, rule: string, lexicon: readonly PolishRule[], message: string, hint: string): Diagnostic[] =>
   texts(card).flatMap(([path, t]) =>
     scan(t, lexicon, 0).map((x) => ({
       rule,
@@ -220,7 +218,7 @@ const prose = (card: Card, rule: string, lexicon: readonly Entry[], message: str
 const DIGITS = "0123456789".split("")
 const COMPARE = ["大于", "小于", "高于", "低于", "超过", "不足", "达到", "不到", ">=", "<=", "≥", "≤", ">", "<"]
 /** The lexicon `field-in-prose` scans the card's prose with: each field next to a digit or a comparison. */
-export const fieldLexicon = (fields: Card["rules"]["fields"]): Entry[] =>
+export const fieldLexicon = (fields: Card["rules"]["fields"]): PolishRule[] =>
   fields.flatMap((f) => [
     ...[...DIGITS, ...COMPARE].map((w) => ({ pattern: `${f.path}*${w}` })),
     ...DIGITS.map((d) => ({ pattern: `${d}*${f.path}` })),
@@ -228,7 +226,7 @@ export const fieldLexicon = (fields: Card["rules"]["fields"]): Entry[] =>
 const STATUS = "state is a field the client draws, a record or table product, or the card's `heading`"
 const MENU = "options are the `options` product, asked in record after the prose"
 const TAIL = "what comes after the prose each turn is a product (record stage), never an ask in the text"
-const INLINE: Entry[] = [
+const INLINE: PolishRule[] = [
   { pattern: "状态栏", hint: STATUS },
   { pattern: "状态面板", hint: STATUS },
   { pattern: "status bar", hint: STATUS },
@@ -263,7 +261,6 @@ const named = (card: Card): [string, string][] => [
 ]
 
 // ───────── the rules ─────────
-const HOOK = 40 // ponytail: characters; a hook is the player's own words for the thing, one short sentence
 
 const rules: Rule[] = [
   (card) =>
@@ -429,14 +426,13 @@ const rules: Rule[] = [
           b.label,
         ]),
       ),
-      ["povText", card.povText],
       ...card.fiction.map((f): [string, string] => [`fiction.${f.id}.text`, f.text ?? ""]),
       ...openings(card).flatMap((g): [string, string | undefined][] => [
         [`${g.path}.text`, g.text],
         [`${g.path}.note`, g.note],
       ]),
       ...card.guard.map((t, i): [string, string] => [`guard[${i}]`, t]),
-      ...loreTexts(card),
+      ...loreTexts(card.lore),
       ...card.rules.actions.flatMap((a): [string, string][] => [
         [`rules.actions.${a.id}.text`, a.text],
         ...(a.roll && typeof a.roll === "object" && "judge" in a.roll
@@ -773,29 +769,6 @@ const rules: Rule[] = [
       return out
     })
   },
-  // Lookup shows each entry, and each of its sections, by its hook: the first sentence (lore.ts `hook`).
-  (card) =>
-    card.lore.flatMap((e) =>
-      [
-        ...(e.title?.trim() || (e.activation === "always" && !e.sections?.length)
-          ? []
-          : [[e.text !== undefined ? `lore.${e.id}.text` : `lore.${e.id}.layers[0]`, loreLayers(e)[0] ?? ""] as const]),
-        ...(e.sections ?? []).filter((s) => !s.title).map((x) => [`lore.${e.id}.sections.${x.id}`, x.text] as const),
-      ].flatMap(([path, text]) => {
-        const h = hook(text)
-        return h.length > HOOK
-          ? [
-              {
-                rule: "hook-length",
-                level: "warn" as const,
-                path,
-                message: `the hook is ${h.length} characters (ceiling ${HOOK}): 「${h}」`,
-                hint: "end the first sentence sooner: the index shows only it",
-              },
-            ]
-          : []
-      }),
-    ),
   // The narrator never sees a number: a field next to a digit or a comparison in the text is a band written as prose.
   (card) =>
     prose(

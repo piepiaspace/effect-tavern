@@ -64,21 +64,20 @@ const pack: Layer = {
   ],
 
   products: [
-    { id: "town", text: "TOWN {{place}}", on: true },
-    { id: "gone", text: "TOWN-NO {{missing}}", on: true },
+    { role: "theater", shape: { kind: "text" }, id: "town", text: "TOWN {{place}}", on: true },
+    { role: "theater", shape: { kind: "text" }, id: "gone", text: "TOWN-NO {{missing}}", on: true },
   ],
 }
-const local = { id: "local", name: "local", card: card.id, mounts: ["pk"] }
+const local = { id: "local", name: "local", card: card.id }
 const player: Rows = {
-  defaultPack: {
-    id: "base",
-    name: "base",
+  pack: {
+    ...pack,
     entries: [
+      ...pack.entries!,
       { activation: "always" as const, id: "t", text: "TAIL {{char}}", at: "tail" },
       { activation: "always" as const, id: "u", text: "TAIL-NO {{missing}}", at: "tail" },
     ],
   },
-  packs: [pack],
   local: { ...local, names: { given: "玩家给的" } },
   persona,
 }
@@ -296,9 +295,10 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
     card: yandao,
     rows: () => ({
       ...plain,
-      defaultPack: { id: "g", name: "G", products: [{ id: "aside", text: "{{char}} 的旁白", on: true }] },
-      packs: [kit],
-      local: { id: "local", name: "local", card: yandao.id, mounts: ["k"] },
+      pack: {
+        ...kit,
+        products: [{ id: "aside", role: "theater", shape: { kind: "text" }, text: "{{char}} 的旁白", on: true }],
+      },
     }),
     model: () => scripted,
   })
@@ -369,13 +369,13 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
       { id: "x", text: "{{h}}" },
       { activation: "always" as const, id: "setting", text: "{{g}}" },
     ],
-    products: [{ id: "t", text: "{{i}}" }],
-    snippets: [{ name: "s", text: "{{j}}", after: "{{k}}" }],
+    products: [{ role: "theater", shape: { kind: "text" }, id: "t", text: "{{i}}" }],
+    snippets: [{ id: "quick", name: "s", text: "{{j}}", after: "{{k}}" }],
     names: { h: "H" },
   }
   const on = { id: "local", name: "local", card: chat.id }
   // in order of appearance, `user` a hole like any other, the disabled fragment and the pack's own name out
-  const mounted = { packs: [kit], local: { ...on, mounts: ["k"] } }
+  const mounted = { pack: kit, local: on }
   assert.deepEqual(view(shelf, mounted), ["b", "c", "d", "e", "a", "user", "g", "f", "i", "j", "k"])
   // a player's name fills it; a slot the player's fragment overrides does not go out, so its hole is not one
   const mine = { ...on, entries: [{ activation: "always" as const, id: "style", text: "plain" }], names: { b: "B" } }

@@ -446,11 +446,12 @@ const fixtures: FixtureEntry[] = [
   ["test/turn-status.tsx", () => "turn status renders every stage orb and label with zero diagnostics"],
   [
     "test/writing-page.tsx",
-    () => "writing assembly preserves source navigation, product references and shelf metadata",
+    () => "desktop writing palette and output pages preserve order, ownership and story choices",
+    ["--window-size=1280,800", FINE],
   ],
   [
     "test/writing-page.tsx",
-    () => "mobile writing assembly opens the source editor and returns to the same card",
+    () => "mobile writing palette, output pages and empty-story reuse work in the stage",
     ["--window-size=390,844", COARSE],
   ],
   [
@@ -737,6 +738,8 @@ async function navigateWithViewport(
     { width: size.width, height: size.height, deviceScaleFactor: 1, mobile },
     attached.sessionId,
   )
+  // A headless tab navigated through DevTools needs focus for native blur-to-save controls.
+  await cdp("Emulation.setFocusEmulationEnabled", { enabled: true }, attached.sessionId)
   await cdp("Page.navigate", { url: targetUrl }, attached.sessionId)
   return ws
 }

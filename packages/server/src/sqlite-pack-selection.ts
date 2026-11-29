@@ -1,0 +1,168 @@
+// v14 → v16: materialize one pack choice and make each authored asset independently usable.
+import type { Database } from "bun:sqlite"
+import { Schema } from "effect"
+import { Product, validate } from "@effect-tavern/runtime/src/product.ts"
+import { decodeLayer, PALETTE_LIMIT, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
+import { legacySentences, legacyStarter } from "./sqlite-starter.ts"
+import { freeId } from "./sqlite-writing.ts"
+import { facets } from "@effect-tavern/runtime/src/session.ts"
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { checkpointObject, checkpointValue } from "./checkpoint.ts"
+import { anchorSteps } from "./sqlite-checkpoints.ts"
+import { gcSteps } from "./sqlite-queries.ts"
+
+type Asset = Record<string, unknown>
+type Kind = "pack" | "card"
+const decodeProduct = Schema.decodeUnknownSync(Product)
+const presets = new Map<string, { title: string; text: string; tag: PaletteTag }>(
+  legacySentences.map(([key, title, text, tag]) => [key, { title, text, tag }]),
+)
+
+const hasRoom = (entries: readonly Asset[], tag: PaletteTag) =>
+  entries.filter((e) => e.tag === tag).length < PALETTE_LIMIT[tag]
+
+function convert(kind: Kind, raw: Asset) {
+  const { switches, switchSentences, pov, povText, ...asset } = raw
+  const field = kind === "card" ? "lore" : "entries"
+  const entries = [...((asset[field] as Asset[] | undefined) ?? [])]
+  const used = new Set(entries.map((e) => String(e.id)))
+  const entry = (base: string, title: string, text: string, enabled: boolean, tag?: PaletteTag) => {
+    entries.push({
+      id: freeId(base, used),
+      title,
+      text,
+      ...(tag && hasRoom(entries, tag) && { tag }),
+      activation: "always",
+      ...(!enabled && { enabled: false }),
+    })
+  }
+  if (pov === "none") asset.hasPlayerCharacter = false
+  if (typeof povText === "string" && povText.trim()) entry("perspective", "视角", povText, true)
+  const choices = switches as Record<string, string | boolean> | undefined
+  // Checkpoint JSON sorts object keys; the working row can have the same sentences in any key order.
+  const sentences = (switchSentences ?? {}) as Record<string, string>
+  const keys = [...new Set([...presets.keys(), ...Object.keys(sentences).sort()])]
+  for (const key of keys) {
+    const text = sentences[key]
+    if (!text?.trim()) continue
+    const [group, level] = key.split(".")
+    const preset = presets.get(key)
+    entry(
+      key,
+      preset?.title ?? "写作提示",
+      text,
+      String(choices?.[group]) === level,
+      kind === "pack" ? preset?.tag : undefined,
+    )
+  }
+  if (Array.isArray(asset.products))
+    asset.products = asset.products.flatMap((p: Partial<Product> & { id: string }) => {
+      // Bare enable bits have no authored content. Named or shaped overrides can inherit a known question.
+      const known = legacyStarter.products.find((d) => d.id === p.id)
+      if (!p.text?.trim() && (!known || Object.keys(p).every((k) => ["id", "on", "text"].includes(k)))) return []
+      try {
+        const base = p.shape && p.role && p.text?.trim() ? {} : (known ?? { role: "theater", shape: { kind: "text" } })
+        const product = decodeProduct({ ...base, ...p, text: p.text?.trim() ? p.text : known?.text })
+        validate(product)
+        if (kind === "pack") decodeLayer({ id: "migration", name: "", products: [product] })
+        return [product]
+      } catch {
+        if (p.text?.trim()) entry("product-backup", p.label ?? "产物", p.text, false)
+        return []
+      }
+    })
+  if (entries.length) asset[field] = entries
+  for (const collection of [
+    ...(kind === "card" ? ["fiction"] : []),
+    field,
+    "products",
+    "lexicon",
+    "snippets",
+    "format",
+  ]) {
+    const list = asset[collection] as Asset[] | undefined
+    if (!list) continue
+    const ids = new Set(list.flatMap((item) => (typeof item.id === "string" ? [item.id] : [])))
+    const seen = new Set<string>()
+    asset[collection] = list.map((item, i) => {
+      if (typeof item.id === "string" && item.id.trim() && !seen.has(item.id)) {
+        seen.add(item.id)
+        return item
+      }
+      return { ...item, id: freeId(collection + "-" + (i + 1), ids) }
+    })
+  }
+  return asset
+}
+
+export function migratePackSelection(db: Database) {
+  db.exec(`alter table story add column pack text;
+    update local set json=json_set(json,'$.pack',(
+      select p.id from json_each(local.json,'$.mounts') m join pack p on p.id=m.value order by m.key desc limit 1
+    )) where json_array_length(json,'$.mounts') > 0;
+    update local set json=json_remove(json,'$.mounts','$.switches','$.products');
+    update story set pack=case when exists(select 1 from local where card=story.card and json_type(json,'$.pack') is not null)
+      then (select json_extract(json,'$.pack') from local where card=story.card)
+      else (select pack from pack_default where id=1) end;
+    update local set json=json_remove(json,'$.pack') where card in (select id from card where json_extract(origin,'$.via')='builtin');
+    delete from local where not exists(select 1 from json_each(local.json) where key not in ('id','name','card'));`)
+  for (const kind of ["card", "pack"] as const) {
+    for (const row of db.query<{ id: string; json: string }, []>(`select id,json from ${kind}`).all()) {
+      const asset = convert(kind, JSON.parse(row.json))
+      if (kind === "card" && Array.isArray(asset.fiction) && Array.isArray(asset.lore) && asset.rules)
+        db.query("update card set facets=? where id=?").run(JSON.stringify(facets(asset as unknown as Card)), row.id)
+      db.query(`update ${kind} set json=? where id=?`).run(JSON.stringify(asset), row.id)
+    }
+  }
+  const anchors = db
+    .query<{ kind: Kind; entity_id: string; body: string; updated_at: number | null; origin_edited: number }, []>(
+      "select c.*,b.body from checkpoint c join blob b on b.hash=c.hash where c.kind in ('card','pack')",
+    )
+    .all()
+  for (const a of anchors) {
+    const value = convert(a.kind, JSON.parse(a.body))
+    const obj = checkpointObject(checkpointValue(a.kind, value))
+    for (const step of anchorSteps(a.kind, a.entity_id, obj, !!a.origin_edited, a.updated_at))
+      db.query(step.sql).run(...(step.params ?? []))
+  }
+  for (const step of gcSteps()) db.exec(step.sql)
+}
+
+// Only the v15 preview shipped the stock entries without their display labels.
+export function migrateStarterTags(db: Database) {
+  const working = db.query<{ json: string }, []>("select json from pack where id='starter'").get()
+  if (!working) return
+  const tagStock = (json: string) => {
+    const pack = JSON.parse(json) as { entries?: Asset[] }
+    const entries = pack.entries ?? []
+    let changed = false
+    for (const entry of entries) {
+      const stock = presets.get(String(entry.id))
+      if (
+        stock &&
+        entry.tag === undefined &&
+        entry.title === stock.title &&
+        entry.text === stock.text &&
+        entry.activation === "always" &&
+        hasRoom(entries, stock.tag)
+      ) {
+        entry.tag = stock.tag
+        changed = true
+      }
+    }
+    return changed ? pack : undefined
+  }
+  const pack = tagStock(working.json)
+  if (pack) db.query("update pack set json=? where id='starter'").run(JSON.stringify(pack))
+  const pin = db
+    .query<{ body: string; updated_at: number | null; origin_edited: number }, []>(
+      "select b.body,c.updated_at,c.origin_edited from checkpoint c join blob b on b.hash=c.hash where c.kind='pack' and c.entity_id='starter'",
+    )
+    .get()
+  const anchor = pin && tagStock(pin.body)
+  if (pin && anchor) {
+    for (const step of anchorSteps("pack", "starter", checkpointObject(anchor), !!pin.origin_edited, pin.updated_at))
+      db.query(step.sql).run(...(step.params ?? []))
+    for (const step of gcSteps()) db.exec(step.sql)
+  }
+}

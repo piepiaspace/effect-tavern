@@ -16,6 +16,7 @@ import { composer, kindOf, type Catalog, type Product, type Shape } from "@effec
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 import { countEffectiveIllustrations, illustrationTheaterIds, type Media } from "./media.ts"
+import { t } from "./i18n.ts"
 import type { CardView } from "./store.ts"
 
 export type Element =
@@ -188,7 +189,7 @@ export const heading = (_ref: string | undefined, node: Node, _log?: L.Log<Node>
 
 /** The player's line on a turn: the act's text, else the note; a greeting has none. */
 export const lineOf = (node: Node): string =>
-  node.input.text || node.input.note || node.invocations.map((i) => i.title).join(" · ")
+  node.input.text || node.input.note || node.invocations.map((i) => i.title || t("prompts.untitled")).join(" · ")
 
 /** Which channel a turn's input took (GLOSSARY Channel): an act, a note, both, or neither (the greeting). */
 export const channelOf = (node: Node): "act" | "note" | "both" | "invoke" | "greeting" => {

@@ -124,8 +124,8 @@ lore:
 guard:
   - 裴青舟不会在交手中丧命
 lexicon:
-  - { pattern: 手指*松开, hint: 套路微表情 }
-  - { pattern: 摩挲*衣领, hint: 套路小动作 }
+  - { id: fingers, pattern: 手指*松开, hint: 套路微表情 }
+  - { id: collar, pattern: 摩挲*衣领, hint: 套路小动作 }
 director: true
 # World products (src/product.ts), one of each shape the card adds: a feed record with a nested table (scene: read
 # back to the model as `Current:`), and an entity table with recall (people: maintained by upsert/remove transactions

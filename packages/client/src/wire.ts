@@ -1,9 +1,11 @@
 import type { Listing } from "@effect-tavern/runtime/src/library.ts"
 export type { Listing } from "@effect-tavern/runtime/src/library.ts"
 import { host, runHostSave, saveFile } from "./host.ts"
+import { t } from "./i18n.ts"
 import { responseError, responseValue } from "./response.ts"
 import type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 import { readCache } from "./read-cache.ts"
+import { make } from "./atom.ts"
 import type { TimelineNode as Node, ActiveContextView, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 type Change = L.Change<Node> & { updated?: readonly Node[] }
 // The seam to packages/server: `GET /card`, `GET /nodes` (nodes and head) and the library (`/stories`, `/personas`,
@@ -22,7 +24,7 @@ import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/pr
 import type { Card, State } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
-import type { Layer, Local, LocalAssembly } from "@effect-tavern/runtime/src/layer.ts"
+import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
@@ -81,18 +83,14 @@ const call = (url: string, init: RequestInit = {}): Promise<Response> => {
 /** A body or its {error}: a non-2xx answer throws the server's reason. */
 const got = async <T>(res: Promise<Response>): Promise<T> => responseValue<T>(await res)
 
+const contextVersion = make((get) => [get(log), get(card)])
 const contexts = readCache<ActiveContextView>(1)
 const details = readCache<TurnDetail>(8)
 const traces = readCache<readonly Call[]>(1)
 // Include story identity even when two stories use the same numeric node id.
 const readKey = (node: number | null) => `${registry.get(stories)?.current}/${node}`
-export const fetchContext = (node: number | null): Promise<ActiveContextView> => {
-  const version = registry.get(log)
-  const c = registry.get(card)
-  return contexts(`${readKey(node)}/${JSON.stringify(c?.mounts)}/${JSON.stringify(c?.layer)}`, version, () =>
-    got(call(`${base}/context?node=${node ?? "root"}`)),
-  )
-}
+export const fetchContext = (node: number | null): Promise<ActiveContextView> =>
+  contexts(readKey(node), registry.get(contextVersion), () => got(call(`${base}/context?node=${node ?? "root"}`)))
 export const fetchDetail = (node: number): Promise<TurnDetail> =>
   details(readKey(node), registry.get(log), () => got(call(`${base}/nodes/${node}/detail`)))
 export const fetchTrace = (node: number): Promise<readonly Call[]> =>
@@ -157,7 +155,7 @@ export const dropNodes = async (id: number): Promise<void> => {
 const keep = (l: Listing): void => registry.update(stories, (prev) => (prev ? { ...l, current: prev.current } : l))
 export const fetchStories = async (): Promise<void> => keep(await got(call(`${base}/stories`)))
 export const fetchPersonas = async (): Promise<void> => registry.set(personas, await got(call(`${base}/personas`)))
-/** Re-reads the active tab's card view after a write that changes it: packs, mounts, names, products, persona,
+/** Re-reads the active tab's card view after a write that changes it: packs, names, products, persona,
  *  snippets, format keys. A tab switched meanwhile keeps the read from landing on the wrong card. */
 export const refreshActiveCard = async (): Promise<void> => {
   const cur = activeOf(registry.get(tabs))
@@ -171,16 +169,12 @@ export const refreshActiveCard = async (): Promise<void> => {
   )
     await fetchNodes()
 }
-/** The card's page over a story in progress: it is about the story Begin makes, on the card's default persona and not
- *  the open story's (#170). Read once the tab's story is in the slots. */
-export const begun = (t: Tab): boolean =>
-  (t.page === "card" || t.under.includes("card")) && registry.get(log).nodes.size > 0
-/** A tab's card view: its story's own (the story's persona in force), or the card by id (one browsed on the tab, or
- *  `begun`). The one place that decides, for a refresh and for a tab switched back to. */
+/** The card page and its tools edit preferences for the next opening, even when Begin reuses a zero-node story. */
+export const onCardPage = (t: Tab): boolean => t.page === "card" || t.under.includes("card")
 export const fetchTabCard = async (t: Tab, valid: () => boolean): Promise<void> => {
   if (t.card === null) return
   const own = registry.get(stories)?.stories.find((s) => s.id === t.story)?.card === t.card
-  await (own && !begun(t) ? fetchCard(valid) : fetchCardOf(t.card, valid))
+  await (own && !onCardPage(t) ? fetchCard(valid) : fetchCardOf(t.card, valid))
 }
 export const fetchLocal = async (cardId: string): Promise<Local> => {
   const l = await got<Local>(call(`${base}/cards/${encodeURIComponent(cardId)}/local`))
@@ -254,8 +248,8 @@ export const pendingLocalWrite = () => pendingAssetWrite("local")
 type LocalMetadata = Pick<Local, "tags" | "persona">
 const writeLocal = (
   cardId: string,
-  endpoint: "" | "/assembly",
-  bodyOf: (row: Local) => LocalAssembly | LocalMetadata,
+  endpoint: "" | "/pack" | "/names",
+  bodyOf: (row: Local) => Pick<Local, "pack" | "names"> | LocalMetadata,
 ): Promise<void> =>
   writes.local.run(cardId, async () => {
     const current = registry.get(locals)[cardId] ??
@@ -276,11 +270,17 @@ export const putLocalMetadata = (id: string, edit: (row: Local) => LocalMetadata
     const { persona, tags } = edit(row)
     return { persona, tags }
   })
-export const putLocalAssembly = (id: string, edit: (row: Local) => LocalAssembly) =>
-  writeLocal(id, "/assembly", (row) => {
-    const { mounts, switches, products, names } = edit(row)
-    return { mounts, switches, products, names }
-  })
+export const pickLocalPack = async (card: string, pack?: string | null, reuseStory?: number) => {
+  await writeLocal(card, "/pack", () => ({ pack, reuseStory }))
+  if (reuseStory !== undefined) await fetchStories()
+}
+export const putLocalNames = (card: string, edit: (row: Local) => Local) =>
+  writeLocal(card, "/names", (row) => ({ names: edit(row).names ?? {} }))
+/** At Begin a reused empty story takes the same current card preference as a newly created story. */
+export const useCardPack = async (id: number) =>
+  keep(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))
+export const pickStoryPack = async (id: number, pack: string | null) =>
+  keep(await got(call(`${base}/stories/${id}`, json("PUT", { pack }))))
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
@@ -454,16 +454,43 @@ export const putPack = (id: string, edit: (p: Layer) => Layer): Promise<void> =>
     const current = registry.get(packs).find((p) => p.id === id) ?? { id, name: id }
     const { id: _, ...body } = edit(current)
     registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, json("PUT", body))))
-    if (
-      body.products !== current.products &&
-      Object.values(registry.get(locals)).some((l) => l.products?.some((r) => r.fromPack === id))
-    ) {
-      await fetchLocals() // the saved pack may have lost a referenced declaration
-    }
   })
+export const forkPack = async (id: string): Promise<Layer> => {
+  await pendingPackWrite()
+  const pack = await got<Layer>(
+    call(`${base}/packs/${enc(id)}/fork`, json("POST", { fallbackName: t("packs.newPack") })),
+  )
+  await fetchPacks()
+  return pack
+}
+
+export type ToggleKind = "entries" | "products" | "lexicon" | "fiction"
+export const toggleAsset = async (
+  owner: "cards" | "packs",
+  source: string,
+  kind: ToggleKind,
+  id: string,
+  enabled: boolean,
+) => {
+  const write = () => call(`${base}/${owner}/${enc(source)}/toggle`, json("PUT", { kind, id, enabled }))
+  if (owner === "packs") {
+    await writes.pack.run(source, async () => {
+      const { pack } = await got<{ pack: Layer }>(write())
+      registry.update(packs, (list) => list.map((p) => (p.id === source ? { ...pack, default: p.default } : p)))
+    })
+  } else {
+    await got(write())
+    await fetchCards()
+  }
+  if (owner === "packs" && kind === "entries") {
+    // An entry can change recall, tail wording and name holes. Published nodes are independent of it.
+    const tab = activeOf(registry.get(tabs))
+    if (registry.get(card)?.pack === source) await fetchTabCard(tab, () => activeOf(registry.get(tabs)) === tab)
+  } else await refreshActiveCard()
+}
 export const deletePack = async (id: string): Promise<void> => {
   registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, { method: "DELETE" })))
-  await fetchLocals() // the mount on any card it held is gone with it
+  await Promise.all([fetchLocals(), fetchStories()])
 }
 
 export async function reloadAsset(kind: CheckpointKind, id: string): Promise<void> {

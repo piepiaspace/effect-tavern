@@ -2,9 +2,11 @@
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
+import { createAgent } from "@ui-sdk/solid/agent"
 import { read } from "../src/bridge.ts"
 import { CardPage } from "../src/card.tsx"
 import { flip, locale, t } from "../src/i18n.ts"
+import { paletteLabel } from "../src/pack.ts"
 import { close, newCard } from "../src/pages.ts"
 import { PromptTreePage } from "../src/prompt-tree.tsx"
 import { openPromptTree } from "../src/prompt-tree-state.ts"
@@ -108,48 +110,6 @@ async function editPrompts() {
     const rows: (typeof pack)[] = await (await network("/api/packs")).json()
     return rows.find((p) => p.id === pack.id)!
   }
-  openSettings("packs", pack.id, { tab: "switches", itemId: "pov.first" })
-  await quiet()
-  const standing = async () => (await (await network("/api/checkpoints/pack/" + pack.id)).json()).standing.status
-  const sentence = el<HTMLTextAreaElement>('[data-pack-item="pov.first"]')
-  check(
-    document.activeElement === sentence && document.querySelectorAll(".pack-sentence textarea").length === 11,
-    "switch deep link opens the matching template among all eleven",
-  )
-  check(sentence.value === "" && !!sentence.placeholder, "an inherited template shows the factory sentence")
-  const group = sentence.closest("fieldset")!
-  const choice = [...group.querySelectorAll<HTMLButtonElement>(".sw-pills button")]
-  choice[1].click()
-  change(sentence, "只由 {{narrator}} 讲述。")
-  sentence.dispatchEvent(new Event("change", { bubbles: true }))
-  await quiet()
-  check(
-    (await stored()).switches?.pov === "first" && (await stored()).switchSentences?.["pov.first"] === sentence.value,
-    "pack level and sentence persist independently",
-  )
-  check((await standing()) === "drifted", "the edited pack diverges from its SQLite checkpoint")
-  check(
-    choice[1].getAttribute("aria-checked") === "true" && !!document.querySelector('.name-chip [aria-label="narrator"]'),
-    "the selected level and saved template hole appear",
-  )
-  choice[0].click()
-  await quiet()
-  check(
-    (await stored()).switches?.pov === undefined && (await stored()).switchSentences?.["pov.first"] === sentence.value,
-    "inherit the level while retaining the sentence",
-  )
-  await click(t("packs.resetSentence"))
-  check(
-    !(await stored()).switchSentences?.["pov.first"] && sentence.value === "",
-    "reset restores the factory placeholder",
-  )
-  const restored = await stored()
-  const lastBody = JSON.parse(requestsTo(path, "PUT").at(-1)!.body!)
-  check(!("switches" in lastBody) && !("switchSentences" in lastBody), "reset sends the original sparse pack")
-  check(
-    !("switches" in restored) && !("switchSentences" in restored) && (await standing()) === "clean",
-    "restoring the last template and level returns SQLite to the clean pack checkpoint",
-  )
   await click(t("prompts.tab"))
   await click(t("prompts.add"))
   const title = el<HTMLInputElement>(".prompt-title-input")
@@ -171,6 +131,13 @@ async function editPrompts() {
   )
   const first = (await stored()).entries![0]
   check(first.text === body.value, "the complete draft reached SQLite")
+  const agent = createAgent()
+  const choosePalette = async (name: string) => {
+    const result = await agent.act({ steps: [{ ref: t("prompts.standTag"), action: "setValue", args: [name] }] })
+    check(result.ok, result.error?.message ?? "palette group selection")
+    await quiet()
+  }
+  await choosePalette(paletteLabel("perspective"))
   change(title, "雨夜改名")
   title.blur()
   await quiet()
@@ -213,11 +180,20 @@ async function editPrompts() {
     el<HTMLTextAreaElement>(".prompt-editor-textarea").value === first.text,
     "reopening reads the complete overview",
   )
+  check(
+    el(".prompt-tag-field .label").textContent === paletteLabel("perspective") &&
+      (await stored()).entries![0].tag === "perspective",
+    "the saved palette group survives editing and reopening",
+  )
   await click(t("common.close"))
 
   await click(t("prompts.add"))
   change(el<HTMLInputElement>(".prompt-title-input"), "收束")
   change(el<HTMLTextAreaElement>(".prompt-editor-textarea"), "留一个线索。")
+  await choosePalette(paletteLabel("agency"))
+  check((await stored()).entries?.[1].tag === "agency", "choosing a group saves its stable key")
+  await choosePalette(t("prompts.noPaletteGroup"))
+  check(!("tag" in (await stored()).entries![1]), "clearing the group omits tag on disk")
   await click(t("prompts.advanced"))
   await click(t("prompts.positionTail"))
   check(
@@ -469,10 +445,9 @@ const run = async () => {
   // Follow the compiled sentence from the live preview into its pack and back to the same card preview.
   await put("packs/voice", {
     name: "Voice",
-    switches: { pov: "third" },
-    switchSentences: { "pov.third": "Trace this voice." },
+    entries: [{ id: "voice", title: "Third person", text: "Trace this voice.", activation: "always" }],
   })
-  await put(`cards/${id}/local/assembly`, { mounts: ["voice"] })
+  await put(`cards/${id}/local/pack`, { pack: "voice" })
   await fetchPacks()
   close()
   openPromptTree({ cardId: id, mode: "sandbox" })
@@ -484,11 +459,9 @@ const run = async () => {
   span()!.click()
   await quiet()
   await click(t("promptTree.jumpPack"))
-  const activeTemplate = () => document.activeElement?.getAttribute("data-pack-item") === "pov.third"
   check(
-    (await until(activeTemplate)) &&
-      el<HTMLTextAreaElement>('[data-pack-item="pov.third"]').value === "Trace this voice.",
-    "Prompt Tree opens and focuses the actual pack sentence",
+    await until(() => document.activeElement?.getAttribute("data-pack-item") === "voice"),
+    "Prompt Tree opens and focuses the pack entry",
   )
   close()
   check(await until(span), "Back restores the same card preview")

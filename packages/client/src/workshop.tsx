@@ -5,17 +5,15 @@
 //
 // Both tabs share one `desk` (debounced autosave with `rev` optimistic locking and `CheckpointControl`), so switching
 // tabs or leaving via Back / Play / Preview always flushes cleanly without overwriting unseen changes.
-import type { Card, CardPov } from "@effect-tavern/runtime/src/card.ts"
-import { DEFAULT_SWITCH_SENTENCES } from "@effect-tavern/runtime/src/layer.ts"
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { JSX } from "@solidjs/web"
-import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
-import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
+import { ask, blurField, dialogHandle, Modal, Switch } from "./controls.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Plus, Stack, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
@@ -142,19 +140,6 @@ type Desk = ReturnType<typeof desk>
 const WORKSHOP_TABS: readonly WorkshopTab[] = ["card", "prompts"]
 const tabLabel = (k: WorkshopTab) => (k === "card" ? t("workshop.tabCard") : t("prompts.tab"))
 
-const POV_OPTIONS: readonly (CardPov | undefined)[] = [undefined, "first", "second", "third", "none"]
-
-const povLabel = (p: CardPov | undefined) =>
-  p === undefined
-    ? t("workshop.povFollowPlayer")
-    : p === "first"
-      ? t("switches.povFirst")
-      : p === "second"
-        ? t("switches.povSecond")
-        : p === "third"
-          ? t("switches.povThird")
-          : t("switches.povNone")
-
 const NewCard = (props: { primary?: boolean }) => (
   <button
     type="button"
@@ -274,8 +259,7 @@ const leaveSingleLine = (e: KeyboardEvent & { currentTarget: HTMLTextAreaElement
 const EMPTY: Manuscript = {
   title: "",
   summary: "",
-  pov: undefined,
-  povText: "",
+  hasPlayerCharacter: true,
   personaName: "",
   personaText: "",
   names: {},
@@ -289,7 +273,6 @@ export const ManuscriptPage = () => {
   const activeId = createMemo(() => strip().active)
   const [tab, setTab] = createSignal<WorkshopTab>("card")
   const [promptReload, setPromptReload] = createSignal(0)
-  const [povDraft, setPovDraft] = createSignal<string | null>(null)
   // the card on the desk, once read: `desk` is none when the shelf has no such card to read
   const [opened, setOpened] = createSignal<{ id: string; desk: Desk | null; card: Card | null } | null>(null)
   const [manuscript, setManuscript] = createSignal<Manuscript>(EMPTY)
@@ -310,7 +293,6 @@ export const ManuscriptPage = () => {
       },
     )
     setManuscript(owner.desk.manuscript())
-    setPovDraft(null)
     setPromptReload((n) => n + 1)
     setStanding({ is: "clean" })
     setBusy(false)
@@ -428,11 +410,6 @@ export const ManuscriptPage = () => {
       install(owner, whole)
     },
   })
-  const defaultPovText = () => {
-    const p = manuscript().pov
-    return p ? (DEFAULT_SWITCH_SENTENCES[`pov.${p}`] ?? "") : ""
-  }
-  const povPromptValue = () => povDraft() ?? (manuscript().povText || defaultPovText())
   const otherNames = () => cardHoles(manuscript(), here()?.card ?? undefined)
   const notice = () => {
     const s = standing()
@@ -594,43 +571,14 @@ export const ManuscriptPage = () => {
               onKeyDown={leaveSingleLine}
             />
 
-            <Part id="workshop-pov" title={t("workshop.defaultPov")}>
-              <SegmentedControl
-                class="workshop-pov-pills"
-                aria-label={t("workshop.defaultPov")}
-                value={manuscript().pov ?? "follow"}
-                onValueChange={(v) => {
-                  if (!v) return
-                  blurField()
-                  setPovDraft(null)
-                  write((m) => ({ ...m, pov: v === "follow" ? undefined : v, povText: "" }))
-                }}
-              >
-                <For each={POV_OPTIONS} keyed={(p) => p ?? "follow"}>
-                  {(p) => <SegmentedControlItem value={p() ?? "follow"}>{povLabel(p())}</SegmentedControlItem>}
-                </For>
-              </SegmentedControl>
-              <Show when={manuscript().pov !== undefined}>
-                <div class="field-well workshop-pov-well">
-                  <textarea
-                    ref={autosize(povPromptValue)}
-                    rows={2}
-                    aria-label={t("workshop.povPrompt")}
-                    placeholder={defaultPovText()}
-                    value={povPromptValue()}
-                    onInput={(e) => {
-                      const v = e.currentTarget.value
-                      setPovDraft(v)
-                      write((m) => ({ ...m, povText: v.trim() === defaultPovText().trim() ? "" : v }))
-                    }}
-                    onBlur={() => setPovDraft(null)}
-                    onKeyDown={leaveArea}
-                  />
-                </div>
-              </Show>
+            <Part id="workshop-role" title={t("workshop.playerCharacter")}>
+              <Switch
+                label={t("workshop.playerCharacter")}
+                on={manuscript().hasPlayerCharacter}
+                onFlip={() => write((m) => ({ ...m, hasPlayerCharacter: !m.hasPlayerCharacter }))}
+              />
             </Part>
-
-            <Show when={manuscript().pov !== "none"}>
+            <Show when={manuscript().hasPlayerCharacter}>
               <Part id="workshop-persona" title={t("workshop.defaultPersona")}>
                 <label class="workshop-persona-field">
                   <span>{t("settings.personaName")}</span>

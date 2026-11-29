@@ -20,7 +20,9 @@ const card: Card = {
   greetings: [{ text: "Hello" }],
   lore: [],
   guard: [],
-  products: [{ id: "notes", on: true }],
+  products: [
+    { id: "notes", text: "Summarize the scene.", shape: { kind: "text" }, role: "chronicle", fold: "append", on: true },
+  ],
   rules: { fields: [{ path: "score", type: "int", min: 0, max: 100, initial: 1 }], actions: [] },
 }
 const data = open(":memory:")
@@ -56,8 +58,7 @@ try {
   assert.equal((await http(remote, "/", "POST", invalid)).status, 400)
   assert.throws(() => lib.packs.put({ id: "p", name: 42 }))
   assert.equal((await http(remote, "/packs/p", "PUT", { name: 42 })).status, 400)
-  assert.throws(() => lib.locals.assembly(card.id, { mounts: 42 }))
-  assert.equal((await http(remote, `/cards/${card.id}/local/assembly`, "PUT", { mounts: 42 })).status, 400)
+  assert.equal((await http(remote, `/cards/${card.id}/local/pack`, "PUT", { pack: 42 })).status, 400)
 
   const greeting = { kind: "greet" }
   const localEvents = await collect(lib.submit(direct, greeting))
@@ -183,8 +184,22 @@ for (const slow of ["settlement", "options", "stop", "stop-passage", "skip", "fa
         ...card,
         ...(slow === "stop-passage" && { passages: [{ when: { all: [] }, text: "Next scene" }] }),
         products: [
-          { id: "notes", on: true },
-          { id: "options", on: true },
+          {
+            id: "notes",
+            text: "Summarize the scene.",
+            shape: { kind: "text" },
+            role: "chronicle",
+            fold: "append",
+            on: true,
+          },
+          {
+            id: "options",
+            text: "List the next actions.",
+            shape: { kind: "list" },
+            role: "theater",
+            surface: "composer",
+            on: true,
+          },
           { id: "forum", role: "theater", text: "Forum", shape: { kind: "text" }, on: true },
         ],
       },

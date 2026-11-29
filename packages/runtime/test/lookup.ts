@@ -26,6 +26,7 @@ import { defaultAnswer, readStage } from "../support/script.ts"
 
 const lore = (id: string, body = `${id} body`): Card["lore"][number] => ({
   id,
+  title: body,
   layers: [body],
   unlock: { all: [] },
   offer: { any: [] },
@@ -203,7 +204,7 @@ const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c
 // A huge catalog is incomplete: the first request carries the counts by source and the host's top 8 for the input,
 // never the whole list, and the decision model is never asked (#168).
 {
-  const large = Array.from({ length: 2000 }, (_, i) => lore(`entry${i}`, `Shared hook ${i}.`))
+  const large = Array.from({ length: 2000 }, (_, i) => ({ ...lore(`entry${i}`), title: `Shared hook ${i}.` }))
   let asked = 0
   const never = fakeDecision(() => {
     asked++
@@ -229,7 +230,10 @@ const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c
 {
   const title = "x".repeat(150)
   const n = Math.floor(CATALOG_CHARS / `card:wide000 ${title}.\n`.length)
-  const wide = Array.from({ length: n }, (_, i) => lore(`wide${String(i).padStart(3, "0")}`, `${title}.`))
+  const wide = Array.from({ length: n }, (_, i) => ({
+    ...lore(`wide${String(i).padStart(3, "0")}`),
+    title: `${title}.`,
+  }))
   const f = fixture(wide, () => done)
   await f.go(f.S.act(f.g.id, { text: "find" }))
   const first = JSON.stringify(f.lookup[0])
@@ -246,6 +250,18 @@ const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c
   assert.equal(f.lookup.length, 5)
   assert.equal(t.deliveries.length, 1)
   assert.equal((f.calls.find((c) => c.phase === "lookup")!.out as { status: string }).status, "budget_exhausted")
+}
+// Relabeling an entry or section keeps its delivered text resident. Editing the body invalidates it.
+for (const source of ["card", "pack"] as const) {
+  const face = { source, id: "opaque", layers: ["same body"] }
+  const section = { id: "s", title: "old", text: "section body" }
+  const held = [loreResource(face, 1), ...sectionResources({ ...face, sections: [section] }, 1)].map((r) => freeze(r))
+  const renamed = [
+    loreResource({ ...face, title: "new", summary: "updated" }, 1),
+    ...sectionResources({ ...face, sections: [{ ...section, title: "new" }] }, 1),
+  ]
+  assert.deepEqual(contextLookup(renamed, held).readable(), [])
+  assert.notEqual(loreResource({ ...face, layers: ["different body"] }, 1).revision, held[0].revision)
 }
 // Failed lookup leaves no journal deliveries or node; a later attempt can read the same revision.
 {
@@ -364,7 +380,11 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
       { id: "past", text: "Mira's years at sea. She sailed the Gray Reach for ten years." },
     ],
   }
-  const harbor = { id: "harbor", layers: ["The Gray Reach harbor. Boats come in at dusk."] }
+  const harbor = {
+    id: "harbor",
+    title: "The Gray Reach harbor.",
+    layers: ["The Gray Reach harbor. Boats come in at dusk."],
+  }
   const resources = [mira, harbor].flatMap((e) => [loreResource(e, 1), ...sectionResources(e, 1)])
   const [kin, past] = sectionResources(mira, 1)
   assert.equal(past.resourceId, "card:mira#past")
@@ -504,7 +524,7 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
 {
   const mira = {
     ...lore("mira", "Mira keeps the lighthouse."),
-    sections: [{ id: "past", text: "Mira's years at sea." }],
+    sections: [{ id: "past", title: "Mira's years at sea.", text: "Mira's years at sea." }],
   }
   const sent: { state: string; questions: string[] }[] = []
   const decision = fakeDecision((c) => {
@@ -552,6 +572,38 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
   assert.ok(sent[1].questions.some((q) => q.includes("Mira's years at sea.")))
   assert.ok(sent[1].questions.some((q) => q.includes("Mira keeps the lighthouse. › Mira's years at sea.")))
   assert.ok(t2.deliveries.some((d) => d.resourceId === "card:mira#past"))
+}
+// Unlabeled faces and sections still use a single Decision pass, with authored evidence for the question.
+for (const section of [false, true]) {
+  const body = "Dock coordinates. " + "A".repeat(300)
+  const ref = section ? "card:atlas#s" : "card:atlas"
+  const entry = section
+    ? {
+        id: "atlas",
+        title: "Atlas",
+        activation: "always" as const,
+        text: "Directory.",
+        sections: [{ id: "s", text: body }],
+      }
+    : { id: "atlas", text: body }
+  const seen: string[] = []
+  const decision = fakeDecision((c) => {
+    seen.push(c.questions.u0.instructions as string)
+    return { u0: { type: "boolean", probability: 0.98 } }
+  })
+  const f = fixture(
+    [entry],
+    () => done,
+    () => decision,
+  )
+  const t = await f.go(f.S.act(f.g.id, { text: "dock" }))
+  assert.equal(seen.length, 1)
+  assert.ok(seen[0].endsWith((section ? "Atlas › " : "") + body.slice(0, 160)))
+  assert.equal(f.lookup.length, 0)
+  assert.deepEqual(
+    t.deliveries.map((r) => [r.resourceId, r.title, r.text]),
+    [[ref, "", body]],
+  )
 }
 // A failed decision call: the LLM loop runs, the whole catalog in its first request, and nothing was delivered early.
 {
@@ -610,30 +662,31 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
       sections: [{ id: "extra", title: "隐藏附录", text: "不应进入模型检索。" }],
     },
   ]
-  const res = resourcesAt({
+  const context: Parameters<typeof resourcesAt>[0] = {
     lore: makeLore([]),
     state: { fields: {}, world: {}, lore: {} },
     seen: [],
     packs,
     products: [],
-  })
+  }
+  const res = resourcesAt(context)
+  assert.deepEqual(resourcesAt({ ...context, packs: packs.map((e) => ({ ...e, tag: "length" })) }), res)
   const byId = new Map(res.map((x) => [x.resourceId, x]))
-  // Explicit title vs short-id fallback; on-demand pack entries without summary fall back to first-sentence hook
+  // Catalog metadata comes from the author.
   assert.equal(byId.get("pack:craft/cinema")!.title, "电影化场景调度")
   assert.equal(byId.get("pack:craft/cinema")!.summary, "当对白存在潜台词博弈、视线交锋或留白张力时读取")
-  assert.equal(byId.get("pack:craft/bare")!.title, "bare")
-  assert.equal(byId.get("pack:craft/bare")!.summary, "一段没有显式标题和摘要的正文。")
+  assert.equal(byId.get("pack:craft/bare")!.title, "")
+  assert.equal(byId.get("pack:craft/bare")!.summary, undefined)
   assert.equal(byId.get("pack:craft/cinema#subtext")!.title, "潜台词与停顿")
-  assert.equal(byId.get("pack:craft/cinema#blocking")!.title, "blocking")
+  assert.equal(byId.get("pack:craft/cinema#blocking")!.title, "")
 
-  // Player `/` catalog: explicit summary preserved; bare on-demand pack entry falls back to first sentence; sections excluded
+  // The player catalog lists parents and preserves missing labels as empty strings.
   const playerItems = res.filter((x) => x.access.player).map(catalogEntry)
   assert.deepEqual(
     playerItems.map((x) => [x.resourceId, x.title, x.summary]),
     [
       ["pack:craft/cinema", "电影化场景调度", "当对白存在潜台词博弈、视线交锋或留白张力时读取"],
-      ["pack:craft/bare", "bare", "一段没有显式标题和摘要的正文。"],
-
+      ["pack:craft/bare", "", undefined],
       ["pack:craft/manual", "黑色幽默小剧场", "仅玩家主动点名触发的荒诞旁白模板"],
     ],
   )
@@ -647,7 +700,7 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
   )
   const block = catalogBlock(l.catalog(""))
   assert.ok(block.includes("pack:craft/cinema 电影化场景调度 — 当对白存在潜台词博弈、视线交锋或留白张力时读取"))
-  assert.ok(block.includes("pack:craft/bare bare — 一段没有显式标题和摘要的正文。\n"))
+  assert.ok(block.includes("pack:craft/bare "))
   assert.ok(
     block.includes(
       "pack:craft/outline 叙事节奏总纲 — 全篇节奏控制核心原则 (resident: sections only)\n  pack:craft/outline#climax 叙事节奏总纲 › 高潮收束技法\n  pack:craft/outline#transition 叙事节奏总纲 › 转场切镜",
@@ -677,7 +730,8 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
   )
 
   // Decision model `lookupQuestions` receives `title — summary` for unread faces, and unread section titles for resident outline
-  const q = lookupQuestions({ scene: "", input: { text: "两人隔桌对视，谁都没先开口" }, units: l.units() })
+  const input = { text: "两人隔桌对视，谁都没先开口" }
+  const q = lookupQuestions({ scene: "", input, units: l.units() })
   assert.deepEqual(
     q.asked.map((a) => a.resourceId),
     ["pack:craft/cinema", "pack:craft/bare", "pack:craft/outline#climax", "pack:craft/outline#transition"],
@@ -685,7 +739,7 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
   assert.ok(
     (q.questions.u0.instructions as string).includes("电影化场景调度 — 当对白存在潜台词博弈、视线交锋或留白张力时读取"),
   )
-  assert.ok((q.questions.u1.instructions as string).includes("bare — 一段没有显式标题和摘要的正文。"))
+  assert.ok((q.questions.u1.instructions as string).endsWith(packs[1].text))
   assert.ok((q.questions.u2.instructions as string).includes("高潮收束技法"))
 
   // Empty-body section containers: `always` and `auto` expose unread sections immediately without delivering an empty face;
@@ -745,8 +799,7 @@ const tc = { toolCallId: "test", signal: new AbortController().signal }
   const S = makeSession({
     card: chat,
     rows: () => ({
-      packs: [{ id: "craft", name: "Craft", entries: mounted }],
-      local: { id: "local", name: "Local", card: chat.id, mounts: ["craft"] },
+      pack: { id: "craft", name: "Craft", entries: mounted },
     }),
     model: (phase) =>
       fake((o) => {

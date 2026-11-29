@@ -44,6 +44,7 @@ export interface Insert {
 /** A quick input with a meaning in play: a perception scope (心声), the note channel, a direction to the narrator. The
  *  ecosystem's quick replies as player-layer data (the starter pack's, starter-pack.ts). */
 export const Snippet = Schema.Struct({
+  id: Schema.String,
   name: Schema.String,
   text: Schema.String,
   after: Schema.optionalKey(Schema.String),
@@ -52,25 +53,12 @@ export const Snippet = Schema.Struct({
 export type Snippet = typeof Snippet.Type
 /** A format key: a typing convenience with no meaning in play (brackets a phone keyboard lacks). Labelled by its glyph. */
 export const Format = Schema.Struct({
+  id: Schema.String,
   label: Schema.String,
   text: Schema.String,
   after: Schema.optionalKey(Schema.String),
 })
 export type Format = typeof Format.Type
-// Per-card choices select sentences supplied by the writing packs, card or harness.
-export const LocalSwitches = Schema.Struct({
-  pov: Schema.optionalKey(Schema.Literals(["first", "second", "third", "none"])), // the player in the prose: 我, 你, by name, or absent
-  echo: Schema.optionalKey(Schema.Boolean), // restate the player's line before the reaction (转述), or start from the reaction
-  agency: Schema.optionalKey(Schema.Literals(["strict", "free"])), // only what the player gave, or the narrator may continue them (co-writing)
-  verbosity: Schema.optionalKey(Schema.Literals(["concise", "medium", "detailed"])),
-})
-export const Writing = Schema.Struct({
-  ...LocalSwitches.fields,
-  // not head text: the polish stage after check (polish.ts), off only when false; no lexicon, nothing to polish
-  polish: Schema.optionalKey(Schema.Boolean),
-})
-export type Writing = typeof Writing.Type
-
 // A hat: the protocol shell a connection wears so its model opens in continuation mode, a library row of the player's
 // (`/hats`) that the routing puts on a stage (session.ts `Routing.hat`, `stageHats`). Every message is player data; the
 // harness has none of its own. narrate (writes prose) wears narrate.{lead,head,turn,tail}; check, polish, record (read prose) wear review.head; lookup, decide, direct
@@ -186,7 +174,6 @@ export const hatHasReasoning = (hat: Hat | undefined, stage: "narrate" | "review
 export interface Slotted extends Msg {
   id?: string
   label?: string
-  compiled?: boolean
   persona?: CardPersona
   hatStage?: "narrate" | "review"
   hatSlot?: HatNarrateSlot
@@ -195,7 +182,6 @@ export interface Slotted extends Msg {
 
 export type HeadInput = Fragment & {
   source?: SourceRef
-  compiled?: boolean
   persona?: CardPersona
 }
 
@@ -233,7 +219,6 @@ export const evaluateHead = (
       role: f.role ?? "system",
       text,
       ...(f.label !== undefined && { label: f.label }),
-      ...(f.compiled !== undefined && { compiled: f.compiled }),
       ...(f.persona && { persona: { ...f.persona, text } }),
       ...(f.source !== undefined && {
         source: {

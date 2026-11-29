@@ -89,7 +89,8 @@ assert.deepEqual(fold([keyed], [{ kbag: [bag[0]] }, { kbag: [] }]), { kbag: [bag
 
 // Validate: a product needs text and shape; recall and fold must fit the shape; `on` decided.
 assert.equal(validate(inventory).on, true)
-assert.equal(validate({ ...inventory, on: false }).on, false)
+assert.equal(validate({ ...inventory, on: false }).on, true) // world state always runs
+assert.equal(validate({ ...inventory, role: "chronicle", on: false }).on, false)
 assert.throws(() => validate({ id: "ghost" }), /needs text and shape/)
 assert.throws(() => validate({ ...inventory, recall: "weight" }), /names a column/)
 assert.throws(() => validate({ ...scene, recall: true }), /only lists and tables/)

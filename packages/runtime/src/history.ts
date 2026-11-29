@@ -113,7 +113,7 @@ export const narratorHistory = <B>(path: readonly Turn<B>[], sum?: Summary, star
         ? [
             {
               role: "user",
-              text: t.input.text || "Continue the story.",
+              text: t.input.text.trim() ? t.input.text : "Continue.",
               nodeId: t.id,
               source: { kind: "story", label: "turn.input", nodeId: t.id },
             } as Msg,

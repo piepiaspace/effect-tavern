@@ -34,7 +34,7 @@ Effect Tavern 以英文代码标识符作为**命名原语（Naming Primitives�
 | `Derived` | 沿根到节点路径实时折叠算出的纯函数结果（`derived.ts`），从不落库存储。 |
 | `WorldState` & `DomainChange` | 统一求值状态 `{ fields, world, lore }` 及两阶段稀疏世界事务（`insert_entity`、`patch_entity`、`remove_entity`、`patch_record`、`replace`）。 |
 | `Fold` | 产物沿路径累积规则（`latest`、`append`、`{ key }`），以及对旧轮 `notes` 与已揭示 lore 的字节稳定前缀压缩。 |
-| `Head` / `Tail` & `<standing_context>` | 提示词仅有的头尾两区（`request.ts`，取代破坏缓存的楼层深度插入）；`narrate` 读取 `<standing_context>`、`<writing_switches>`、`<fiction>` 与叙事帽，六个幕后阶段通过只读围栏共享 `<standing_context>` 前缀（`lookup`/`decide`/`direct` 共享 `frame`，`check`/`polish`/`record` 共享 `reviewed`），独立 Decision 核查器读取紧凑 `<world>`（`checkBackground`）。 |
+| `Head` / `Tail` & `<standing_context>` | 提示词仅有的头尾两区（`request.ts`，取代破坏缓存的楼层深度插入）；`narrate` 读取 `<standing_context>`、`<fiction>` 与叙事帽，六个幕后阶段通过只读围栏共享 `<standing_context>` 前缀（`lookup`/`decide`/`direct` 共享 `frame`，`check`/`polish`/`record` 共享 `reviewed`），独立 Decision 核查器读取紧凑 `<world>`（`checkBackground`）。 |
 | `Channel` (`act` / `note`) | 输入通道：`act` 进入转录稿，`note` 仅在本轮指导叙事者与导演。 |
 | `Fragment` / `Slot` / `Band` | 装配单元、框架具名槽位（`SLOTS`）与带 `when` 条件的 `fiction` 状态分段。 |
 | `Layer` / `Local` / `Pack` | 五级定制行（`defaultPack → card → packs → local → persona`）。 |
@@ -51,12 +51,12 @@ Effect Tavern 明确否定并拆解了传统酒馆生态中的若干常见抽象
 
 | 传统酒馆常见概念 | Effect Tavern 对应原语 | 架构原因与负向约束 |
 | --- | --- | --- |
-| **`Preset`（预设 / 破限预设）** | `request.ts` + `Layer` / `Pack` / `switches` + `Hat` + `Connection` | 传统预设把消息编排、模型预填/破限握手、玩家文风偏好、状态栏指令与采样参数混装在同一份 JSON 中，跨模型或换卡即失灵。 |
+| **`Preset`（预设 / 破限预设）** | `request.ts` + `Layer` / `Pack` + `Hat` + `Connection` | 传统预设把消息编排、模型预填/破限握手、玩家文风偏好、状态栏指令与采样参数混装在同一份 JSON 中，跨模型或换卡即失灵。 |
 | **`Character Card`（角色卡 V2/V3）** | `Card`（`frame` + `fiction` + `participant` / `author` 坐标） | 单 NPC 固定字段（`description`、`personality`、`mes_example`、`post_history_instructions`）迫使群像、跑团与无主角世界卡把人物栏当脚本容器滥用。 |
 | **`Depth`（`@D` 深度插入）与作者注释** | `at: "head" \| "tail"` + `note`（`Channel`） | 按倒数第 `N` 层往历史对话插队会每轮改写消息前缀，直接击穿推理端点的 KV 前缀缓存并污染 `transcript`；当轮高权重信息一律进 `tail`。 |
 | **`Worldbook`（世界书 / 蓝绿灯关键词触发）** | `Lore`（`unlock`、`offer`、`sections`）+ `lookup`（`hook`）+ `ContextPolicy` | 对聊天文本做子串/正则扫描会因顺口提及而误触发、因同义换词而漏检，且无法表达随剧情单调解锁的真相深度。 |
 | **内联 `<status>` 状态栏、MVU 与正则脚本** | `decide` / `settle` + `record`（`Readout`、`Product`、`DomainChange`）+ `ViewShell` | 让叙事模型一边写正文一边算数值、吐 JSON 尾块再用正则剥离，既损伤文笔又会在重抽/改文时导致状态漂移（静态检查 `inline-product` 直接拦截）。 |
 | **`[OOC: ...]` 聊天括号旁白** | `note`（场外通道）与 `thought`（场内私密心声 `mark`） | 把场外指令塞进普通发言会永久污染历史转录稿，还会混淆“给导演的场外指示”与“角色未说出口的心声”。 |
-| **负向咒语墙（“严禁抢话 / 严禁写某词”）** | `switches.agency`（`pov` 槽）+ `Guard`（`check`）+ `Lexicon`（`polish`） | 往 `narrate` 提示词堆砌大量“不要……”会挤占注意力并诱发粉红大象效应；禁忌核查与套话除垢一律后置到事后阶段。 |
+| **负向咒语墙（“严禁抢话 / 严禁写某词”）** | 普通写作提示词+ `Guard`（`check`）+ `Lexicon`（`polish`） | 往 `narrate` 提示词堆砌大量“不要……”会挤占注意力并诱发粉红大象效应；禁忌核查与套话除垢一律后置到事后阶段。 |
 | **有状态模板宏（`{{setvar}}`、`{{roll}}`）** | `Cond` + `Effect` + `Action.roll` + 单遍代称字典 `Names`（`{{key}}`） | 在字符串模板里夹带可变脚本会产生无法静态分析与回放的隐式状态（静态检查 `unsupported-macro` 拦截）。 |
 | **线性楼层 `swipes` 与分支拷贝文件** | `Log`（`Node`、`head`、`checkout`）+ `sibling`（`swipe`、`reword`、`edit`）+ `Derived` | 平面消息数组无法在中间楼层原位分叉，也容易与外部变量表失步；不可变树上的路径折叠保证任意分支状态绝对精确。 |

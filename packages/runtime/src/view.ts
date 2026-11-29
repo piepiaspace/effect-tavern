@@ -8,10 +8,10 @@ import { fieldMeta } from "./field-meta.ts"
 import { unlocks, unlockPath, whenPaths, conditionChildren } from "./paths.ts"
 import type { Message } from "@effect-tavern/provider"
 import { drawn, makeCard, type Card, type State } from "./card.ts"
-import { expandState, holds, lookup, reads, type Cond } from "./cond.ts"
+import { holds, lookup, reads, type Cond } from "./cond.ts"
 import { head, type HeadInput, type Hat } from "./fragment.ts"
 import { catalogsOf, resolve, type Rows } from "./layer.ts"
-import { hook, makeLore, namedLore } from "./lore.ts"
+import { makeLore, namedLore } from "./lore.ts"
 import { lines, fill } from "./names.ts"
 import { prepareHat } from "./preview.ts"
 import { requestDetailed, type Ask } from "./request.ts"
@@ -105,8 +105,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   }
   const standing = R.standing
   const frags = [
-    ...(stage === "narrate" ? layers : R.frame.filter((f) => !f.compiled && (f.role ?? "system") === "system")).map(
-      (f) => frag(f.at === "tail" ? "tail" : "frame", f),
+    ...(stage === "narrate" ? layers : R.frame.filter((f) => (f.role ?? "system") === "system")).map((f) =>
+      frag(f.at === "tail" ? "tail" : "frame", f),
     ),
     ...standing.map((m) => ({
       tokens: tokens(m.text),
@@ -153,7 +153,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     return {
       // an always-on entry spends request tokens every turn: it is never part of the quiet remainder
       settled: at === e.layers.length && !w && e.activation !== "always",
-      text: `${e.id}  layer ${at}/${e.layers.length}${e.sections?.length ? `  ${e.sections.length} sections` : ""}${readable.has(`card:${e.id}`) ? "  in the index" : ""}${w ? `  window opens layer ${w} next turn` : ""}\n    ${hook(e.layers[0])}${(e.sections ?? []).map((x) => `\n    #${x.id} ${hook(x.text)}`).join("")}`,
+      text: `${e.id}  layer ${at}/${e.layers.length}${e.sections?.length ? `  ${e.sections.length} sections` : ""}${readable.has(`card:${e.id}`) ? "  in the index" : ""}${w ? `  window opens layer ${w} next turn` : ""}\n    ${e.summary ?? e.title ?? ""}${(e.sections ?? []).map((x) => `\n    #${x.id} ${x.title ?? ""}`).join("")}`,
     }
   })
   const settled = o.lore ? 0 : listed.filter((r) => r.settled).length
@@ -161,11 +161,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ...listed.filter((r) => o.lore || !r.settled).map((r) => r.text),
     ...(settled ? [`(${settled} more fully unlocked, no window; --lore lists them)`] : []),
     ...R.entries.map((e) => {
-      const slash = e.id.indexOf("/")
-      const short = slash >= 0 ? e.id.slice(slash + 1) : e.id
-      const title = e.title?.trim() || short
-      const summary = e.summary?.trim()
-      const head = summary ? `${title} — ${summary}` : title
+      const head = [e.title?.trim(), e.summary?.trim()].filter(Boolean).join(" — ")
       const secs = (e.sections ?? [])
         .map((x) => `\n    #${x.id}${x.title?.trim() ? ` ${x.title.trim()}` : ""}`)
         .join("")
@@ -254,8 +250,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const detailed = requestDetailed(
     {
       frame: [...head(R.frame, { state: context }), ...standing],
-      pov: R.switches.value.pov,
-      effectivePovLine: R.switches.effectivePovLine && expandState(R.switches.effectivePovLine, context),
+      hasPlayerCharacter: card.hasPlayerCharacter,
       tail: head(R.tail, { state: context }),
       input: { text: "" },
     },

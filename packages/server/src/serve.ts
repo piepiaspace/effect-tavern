@@ -19,15 +19,15 @@
 //   GET  /nodes   the lightweight timeline and head, for a client that just opened.
 //   GET  /nodes/<id>/detail  the selected turn's frozen deliveries, changes and presentation values.
 //   GET  /context?node=<id|root>  the selected complete state and authorized player catalog.
-//   GET  /stories every card's stories (id, card, title or null, starred, persona or null, turns: the nodes with a player line or note,
+//   GET  /stories every card's stories (id, card, title or null, starred, persona and pack or null, turns: the nodes with a player line or note,
 //                 so a greeting is none, last: the last turn's input or null, updated, busy: the phase of a turn in
 //                 flight or null), newest first, and `current`: the story the client is to be on (the one it named
 //                 while that one is there, else the newest, null on an empty library).
 //                 POST /stories {card} makes a new one of that card (400 when there is none), on the card's
 //                 persona (library.ts `personaFor`), and answers it as `current`, PUT /stories/<id> answers that one (404
-//                 when there is none), with a body {title?: string | null, starred?: boolean, persona?: string | null}
+//                 when there is none), with a body {title?: string | null, starred?: boolean, persona?: string | null, pack?: string | null}
 //                 (or {follow: true}: use the card persona, or snapshot the library default)
-//                 names, stars or picks its persona instead (this story's alone; blank title = null, null persona = explicitly none;
+//                 names, stars or selects its persona or writing pack (this story's alone; blank title = null, null persona = explicitly none;
 //                 `updated` untouched), DELETE /stories/<id> removes it, DELETE /stories with
 //                 {ids: number[]} removes those among them in one go. Every one answers the listing.
 //                 The server opens nothing: the client adopts `current`, sends it from then on, re-reads /nodes, and
@@ -47,11 +47,11 @@
 //   GET  /hats    the player's hats; PUT /hats/<id> {name, narrate?, review?} writes one (decoded as `Hat`, in force
 //                 from the next request on a stage the routing puts it on), DELETE /hats/<id> removes it. Both answer the list.
 //   GET  /packs   the player's writing packs (runtime layer.ts `Layer`), the install's default marked `default: true`.
-//                 PUT /packs/<id> {name, fragments?, switches?, products?, entries?, lexicon?, snippets?, format?,
+//                 PUT /packs/<id> {name, products?, entries?, lexicon?, snippets?, format?,
 //                 names?, default?} writes one whole (decoded at this boundary, in force from the next request;
-//                 `default` true marks it the pack every card stands on, false unmarks it); a PUT naming `card`,
-//                 `local`, `base` or `harness` is a 400. DELETE /packs/<id> removes a pack, the mark and its mounts
-//                 on every card. Both answer the list.
+//                 `default` true makes it the default for new stories, false unmarks it); a PUT naming `card`,
+//                 `local`, `base` or `harness` is a 400. DELETE /packs/<id> clears the mark, card preferences and story selections using it.
+//                 POST /packs/<id>/fork {fallbackName?} copies the whole pack into Settings.
 //   GET  /secrets the key vault as {id, name, type, hint}: a value never leaves the server. POST /secrets
 //                 {name, type?, value} adds one and answers it the same way; PUT /secrets/<id> {name, type?, value?} renames,
 //                 retypes or rekeys it in place; DELETE /secrets/<id> removes it (a provider naming it then has no key). Both answer the list.
@@ -100,9 +100,9 @@
 //                 default channel, the rules as data (field bounds,
 //                 options, action ids), the openings whole, the fiction's modules without their text, the guard and
 //                 lore as counts, what the card's text costs each turn, estimated (session.ts `cardView`); `local`, the
-//                 player's row on the card; `mounts`, its packs as {id, name}; `persona`, the persona the view wears (the
+//                 player's row on the card; `pack`, its resolved writing pack ID or null; `persona`, the persona the view wears (the
 //                 story's on /card, else library.ts `personaFor`) or null; `layer`, the one merge (layer.ts
-//                 `Resolved`: frame, tail, products, entries, lexicon, snippets, format, names, holes, switches,
+//                 `Resolved`: frame, tail, products, entries, lexicon, snippets, format, names, holes,
 //                 dropped, each item with its `from`), with resolved frame and product bodies. Standing entries stay compact.
 //                 A client merges nothing.
 //                 GET /cards/<id>/whole is {card, rev}: the card whole, as the workshop edits it, and its revision
@@ -111,8 +111,8 @@
 //                 "card-invalid"} with every error line, 409 {code: "card-changed"} when `rev` is not the card's
 //                 revision any more, and either way the card on the shelf stands. There is no copy kept beside the
 //                 card: what is saved is the card, in force from the next request.
-//                 GET /cards/<id>/local returns the whole row. PUT updates tags/persona. PUT to /local/assembly
-//                 replaces mounts/switches/products/names; {} resets the assembly. Both return the new row.
+//                 GET /cards/<id>/local returns the whole row. PUT updates tags/persona. PUT /local/pack and /local/names update their own fields.
+//                 PUT /cards/<id>/toggle or /packs/<id>/toggle sets an authored asset’s enabled state by ID.
 //   GET  /locals  every card on the shelf with the player's row on it, {<card id>: Local}, each row what GET
 //                 /cards/<id>/local answers (a card with no row yet has the default one): what a client reads once
 //                 when it opens, in place of a request a card.
@@ -136,6 +136,8 @@
 //                 tavern by its address (reach.ts) reads it before anything else.
 // Both `handle` and `app` are Wires (wire.ts): a Request in, its Response out, the same whether a command calls it
 // in-process or `node` mounts it on a listener.
+import { PackPaletteError } from "@effect-tavern/runtime/src/layer.ts"
+import { Names } from "@effect-tavern/runtime/src/names.ts"
 import { ProxySetting } from "@effect-tavern/provider/src/proxy.ts"
 import { DecisionConfig, Provider, Secret } from "@effect-tavern/provider"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
@@ -200,13 +202,30 @@ const TestBody = Schema.decodeUnknownSync(Schema.Struct({ model: Schema.optional
 const RoutingBody = Schema.decodeUnknownSync(Routing)
 const ProxyBody = Schema.decodeUnknownSync(Schema.NullOr(ProxySetting))
 const DecisionBody = Schema.decodeUnknownSync(DecisionConfig)
+const PackPickBody = Schema.decodeUnknownSync(
+  Schema.Struct({ pack: Schema.optionalKey(Schema.NullOr(Schema.String)), reuseStory: Schema.optionalKey(Schema.Int) }),
+)
+const BindingsBody = Schema.decodeUnknownSync(Schema.Struct({ names: Names }))
+const ForkBody = Schema.decodeUnknownSync(Schema.Struct({ fallbackName: Schema.optionalKey(Schema.String) }), {
+  onExcessProperty: "error",
+})
+const ToggleBody = Schema.decodeUnknownSync(
+  Schema.Struct({
+    kind: Schema.Literals(["entries", "products", "lexicon", "fiction"]),
+    id: Schema.String,
+    enabled: Schema.Boolean,
+  }),
+)
 const StoryBody = Schema.decodeUnknownSync(
   Schema.Struct({
+    useCardPack: Schema.optionalKey(Schema.Literal(true)),
     title: Schema.optionalKey(Schema.NullOr(Schema.String)),
     starred: Schema.optionalKey(Schema.Boolean),
     persona: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    pack: Schema.optionalKey(Schema.NullOr(Schema.String)),
     follow: Schema.optionalKey(Schema.Literal(true)), // back on the persona its card is on, as a new story takes it
   }),
+  { onExcessProperty: "error" },
 )
 const IdsBody = Schema.decodeUnknownSync(Schema.Struct({ ids: Schema.Array(Schema.Number) }))
 const NewStory = Schema.decodeUnknownSync(Schema.Struct({ card: Schema.String }))
@@ -259,7 +278,10 @@ export const handle = (
     const bad = (e: unknown, status = 400) => {
       if (e instanceof CheckpointRefused)
         return json(e.detail.code === "no-checkpoint" ? 404 : 409, { error: e.message, ...e.detail })
-      const code = e instanceof Busy || e instanceof Refused || e instanceof PreviewError ? e.code : undefined
+      const code =
+        e instanceof Busy || e instanceof Refused || e instanceof PreviewError || e instanceof PackPaletteError
+          ? e.code
+          : undefined
       return json(
         e instanceof Busy
           ? 409
@@ -327,6 +349,12 @@ export const handle = (
           const raw = await body(request)
           if (raw === "") return stories(id) // a blank body is the switch: this story becomes the current one
           const b = StoryBody(JSON.parse(raw))
+          if (b.useCardPack) {
+            if (Object.keys(b).length !== 1) throw new Error("useCardPack must be requested alone")
+            lib.stories.useCardPack(id)
+            return stories(id)
+          }
+          if (b.pack !== undefined) lib.stories.pack(id, b.pack)
           if (b.title !== undefined) lib.stories.title(id, b.title)
           if (b.starred !== undefined) lib.stories.star(id, b.starred)
           if (b.persona !== undefined) lib.stories.persona(id, b.persona)
@@ -365,6 +393,14 @@ export const handle = (
       })
     }
     if (method === "GET" && url === "/packs") return json(200, lib.packs.list())
+    const forkAt = /^\/packs\/([^/]+)\/fork$/.exec(url)
+    if (method === "POST" && forkAt)
+      return reply(async () => lib.packs.fork(decodeURIComponent(forkAt[1]), (await read(ForkBody, "{}")).fallbackName))
+    const toggleAt = /^\/(packs|cards)\/([^/]+)\/toggle$/.exec(url)
+    if (method === "PUT" && toggleAt)
+      return reply(async () =>
+        lib.toggle(toggleAt[1] === "cards" ? "card" : "pack", decodeURIComponent(toggleAt[2]), await read(ToggleBody)),
+      )
     const packAt = /^\/packs\/([^/]+)$/.exec(url)
     if (packAt && (method === "PUT" || method === "DELETE")) {
       const id = decodeURIComponent(packAt[1])
@@ -485,15 +521,19 @@ export const handle = (
         return { card: lib.cards.save(id, value, rev), cards: lib.cards.list(), rev: lib.cards.whole(id).rev }
       })
     }
-    const localAt = /^\/cards\/([^/]+)\/local(\/assembly)?$/.exec(url)
+    const localAt = /^\/cards\/([^/]+)\/local(?:\/(pack|names))?$/.exec(url)
     if (localAt && ((method === "GET" && !localAt[2]) || method === "PUT")) {
       const card = decodeURIComponent(localAt[1])
       if (method === "GET" && !lib.cards.has(card)) return json(404, { error: `no card ${card}` })
       return reply(async () => {
         if (method === "PUT") {
           try {
-            const raw = await read((u) => u)
-            return localAt[2] ? lib.locals.assembly(card, raw) : lib.locals.write(card, raw)
+            if (localAt[2] === "pack") {
+              const b = await read(PackPickBody)
+              return lib.locals.pack(card, b.pack, b.reuseStory)
+            }
+            if (localAt[2] === "names") return lib.locals.names(card, (await read(BindingsBody)).names)
+            return lib.locals.write(card, await read((u) => u))
           } catch (e) {
             if (!(e instanceof Refused) && !lib.cards.has(card)) throw new Refused("no-card", `no card ${card}`, 404)
             throw e

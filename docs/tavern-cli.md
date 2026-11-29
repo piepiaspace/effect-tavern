@@ -242,7 +242,7 @@ MODEL=fake bun run tavern play my-card --greeting 1 --set world=古风 --set bon
 | --- | --- |
 | `/greet [index]` | 选择开场（默认 0） |
 | `/act text`、`/note text` | 角色行动或场外指导 |
-| `/pin resource-id` | 本轮调用可用上下文，如 `card:guide`、`pack:p/entry` |
+| `/pin resource-id text` | 发送正文，同时调用本轮上下文，如 `card:guide`、`pack:p/entry` |
 | `/set field=value` | 修改当前节点字段，支持 JSON 标量和未加引号的字符串 |
 | `/swipe [node]` | 对节点重跑，默认当前 head |
 | `/reword [note]` | 重写当前 head 的正文 |

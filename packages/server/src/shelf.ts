@@ -26,6 +26,7 @@ import type { Data } from "./data.ts"
 export class Refused extends Error {
   constructor(
     readonly code:
+      | "cannot-reuse-story"
       | "no-card"
       | "card-exists"
       | "card-invalid"
@@ -81,6 +82,22 @@ export const shelf = (
     return row(card.id)!
   }
   return {
+    edit: (id: string, change: (card: Card) => unknown) => {
+      for (;;) {
+        const saved = data.cards.snapshot(id)
+        if (!saved) throw noCard(id)
+        const origin: Origin = saved.origin ? JSON.parse(saved.origin) : { via: "file" }
+        if (origin.via === "builtin") throw new Refused("card-invalid", `error schema id: ${id} is reserved`)
+        const card = decodeCard({ ...JSON.parse(saved.json), id })
+        const next = change(card)
+        if (next === card) return
+        const checked = checkedCard(next)
+        if (data.cards.replace(id, saved, checked, facets(checked), { ...origin, edited: true })) {
+          changed(id)
+          return
+        }
+      }
+    },
     /** Every card of the install as a row, by title. */
     list: (): CardRow[] => data.cards.list(),
     /** One card whole; `no-card` when it is not here. */

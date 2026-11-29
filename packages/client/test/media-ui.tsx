@@ -22,8 +22,8 @@ import { App } from "../src/App.tsx"
 import { flip, locale, t } from "../src/i18n.ts"
 import { boot, showCard, toReader } from "../src/pages.ts"
 import { openSettings } from "../src/settings-navigation.ts"
-import { apply, dismiss, log, openStreams, packs, page, path, registry, working } from "../src/store.ts"
-import { fetchPacks, pendingPackWrite, putPack, putLocalAssembly, refreshActiveCard } from "../src/wire.ts"
+import { apply, dismiss, log, openStreams, packs, page, path, registry, stories, working } from "../src/store.ts"
+import { fetchPacks, pendingPackWrite, putPack, pickStoryPack, refreshActiveCard } from "../src/wire.ts"
 import { turn } from "../src/turn.ts"
 import { timelineNode } from "./fixtures.ts"
 import { installMediaTransport, mediaControl, postResult, waitForMedia } from "./media-transport.ts"
@@ -229,7 +229,16 @@ const runPhaseOne = async (isDesktop: boolean) => {
   await putPack(packId, (p) => ({
     ...p,
     name: "心声信纸",
-    products: [{ id: "postcard", label: "信纸", trigger: "demand", text: "写一封短信" }],
+    products: [
+      {
+        id: "postcard",
+        role: "theater",
+        shape: { kind: "text" },
+        label: "信纸",
+        trigger: "demand",
+        text: "写一封短信",
+      },
+    ],
   }))
   openSettings("packs", packId)
   await until(() => document.querySelector(".pack-detail-card .wtabs"))
@@ -239,7 +248,11 @@ const runPhaseOne = async (isDesktop: boolean) => {
   prompt.value = "  "
   prompt.dispatchEvent(new Event("input", { bubbles: true }))
   await quiet()
-  await press(t("common.save"), document.querySelector(".modal")!)
+  check(
+    findButton(t("common.save"), document.querySelector(".modal")!)?.disabled,
+    "a product requires a complete prompt",
+  )
+  await press(t("common.cancel"), document.querySelector(".modal")!)
   await pendingPackWrite()
   await fetchPacks()
   const savedProduct = registry
@@ -247,8 +260,8 @@ const runPhaseOne = async (isDesktop: boolean) => {
     .find((p) => p.id === packId)
     ?.products?.find((p) => p.id === "postcard")
   check(
-    savedProduct?.label === "信纸" && savedProduct.trigger === "demand" && !("text" in savedProduct),
-    `clearing a pack prompt drops its override and preserves the label and trigger: ${JSON.stringify(savedProduct)}`,
+    savedProduct?.label === "信纸" && savedProduct.trigger === "demand" && savedProduct.text === "写一封短信",
+    `a rejected empty product preserves the original text, label and trigger: ${JSON.stringify(savedProduct)}`,
   )
 
   // ── (a) Import `ferry.yaml` (+ `sketch-ferry.yaml`) -> static `CardPage` Gallery ──
@@ -1133,16 +1146,24 @@ const runPhaseTwo = async (isDesktop: boolean) => {
 
   // Imported stationery owns its product and consumes only the answer. The story keeps it across unmount/remount.
   const packId = "stationery"
-  const cardId = "sketch_ferry"
   const mount = async (on: boolean) => {
-    await putLocalAssembly(cardId, (l) => ({ ...l, mounts: on ? [packId] : [] }))
+    await pickStoryPack(registry.get(stories)!.current!, on ? packId : null)
     await refreshActiveCard()
     await quiet()
   }
   await putPack(packId, (p) => ({
     ...p,
     name: "心声信纸",
-    products: [{ id: "postcard", label: "信纸", text: "写一封短信", trigger: "demand" }],
+    products: [
+      {
+        id: "postcard",
+        role: "theater",
+        shape: { kind: "text" },
+        label: "信纸",
+        text: "写一封短信",
+        trigger: "demand",
+      },
+    ],
   }))
   await mount(true)
   await modelControl({ clear: true, demands: [{ postcard: "雨灯仍在。" }] })

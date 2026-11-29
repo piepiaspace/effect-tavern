@@ -51,7 +51,7 @@ const at = (stage: "narrate" | "lookup" | "record") =>
 // narrate: the prefix messages match the preview document, and every active fragment printed in `head` is in them
 const n = at("narrate")
 assert.deepEqual(n.state, { 局势: 8, 起点: "血案" })
-assert.deepEqual(sent("narrate").slice(0, 3), n.doc.map(text).slice(0, 3))
+assert.deepEqual(sent("narrate").slice(0, 2), n.doc.map(text).slice(0, 2))
 const on = n.sections[0].text.split(/\n(?=\[)/).filter((f) => !f.split("\n")[0].endsWith("(off)"))
 const head = on.map((f) =>
   f
@@ -60,10 +60,10 @@ const head = on.map((f) =>
     .map((l) => l.slice(4))
     .join("\n"),
 )
-const prefix = sent("narrate").slice(0, 3).join("\n")
+const prefix = sent("narrate").slice(0, 2).join("\n")
 for (const body of head) assert.ok(prefix.includes(body), body)
-assert.match(sent("narrate")[1], /<writing_switches>.*全知第三人称/s)
-assert.match(sent("narrate")[2], /<fiction>.*白描/s)
+assert.match(sent("narrate")[0], /<standing_context>.*全知第三人称/s)
+assert.match(sent("narrate")[1], /<fiction>.*白描/s)
 // lookup and record: preview has no path ledger; the final message is the session's note/prose (empty in preview).
 assert.deepEqual(sent("lookup").map(unledgered).slice(0, -1), at("lookup").doc.map(text).slice(0, -1))
 // the catalog view, the same block in the preview and the turn (#168)
@@ -150,7 +150,7 @@ const section = (v: ReturnType<typeof view>, name: string) => v.sections.find((x
 const narrated = view(open, player)
 assert.match(
   section(narrated, "lore")!,
-  /^yandao {2}layer 1\/2[^]*\n\(1 more fully unlocked, no window; --lore lists them\)(?:\n|$)/,
+  /^yandao {2}layer 1\/2[^]*\n\(1 more fully unlocked, no window; --lore lists them\)(?:\n|$)/m,
 )
 assert.match(section(view(open, player, { lore: true }), "lore")!, /\nplain {2}layer 1\/1/)
 assert.match(section(narrated, "gates")!, /lore\.yandao\./)
@@ -166,8 +166,15 @@ assert.doesNotMatch(section(recorded, "gates")!, /lore\./)
     lore: [
       {
         id: "keeper",
+        title: "The keeper of the salt road.",
         layers: ["The keeper of the salt road."],
-        sections: [{ id: "past", text: "The keeper's years before the road. Long." }],
+        sections: [
+          {
+            id: "past",
+            title: "The keeper's years before the road.",
+            text: "The keeper's years before the road. Long.",
+          },
+        ],
         activation: "always",
         unlock: { all: [] },
         offer: { any: [] },
@@ -192,25 +199,22 @@ assert.doesNotMatch(section(recorded, "gates")!, /lore\./)
       card,
       {
         ...player,
-        packs: [
-          {
-            id: "craft",
-            name: "Craft",
-            entries: [
-              {
-                id: "cinema",
-                title: "电影化场景调度",
-                summary: "潜台词与空间张力",
-                text: "正文第一句。",
-                sections: [
-                  { id: "subtext", title: "潜台词节奏", text: "子节一。" },
-                  { id: "blocking", text: "子节二。" },
-                ],
-              },
-            ],
-          },
-        ],
-        local: { id: "local", name: "local", card: card.id, mounts: ["craft"] },
+        pack: {
+          id: "craft",
+          name: "Craft",
+          entries: [
+            {
+              id: "cinema",
+              title: "电影化场景调度",
+              summary: "潜台词与空间张力",
+              text: "正文第一句。",
+              sections: [
+                { id: "subtext", title: "潜台词节奏", text: "子节一。" },
+                { id: "blocking", text: "子节二。" },
+              ],
+            },
+          ],
+        },
       },
       { stage },
     )
@@ -245,7 +249,13 @@ assert.doesNotMatch(section(recorded, "gates")!, /lore\./)
       },
       { id: "quiet", layers: ["SEARCHABLE"], unlock: { all: [] }, offer: { any: [] } },
       { id: "auto", layers: ["AUTOMATIC"], activation: "always", unlock: { all: [] }, offer: { any: [] } },
-      { id: "missing", layers: ["{{unknown_name}}"], unlock: { all: [] }, offer: { any: [] } },
+      {
+        id: "missing",
+        summary: "{{unknown_name}}",
+        layers: ["{{unknown_name}}"],
+        unlock: { all: [] },
+        offer: { any: [] },
+      },
     ],
   }
   const preview = (stage: "narrate" | "lookup" | "record", pin?: string) =>

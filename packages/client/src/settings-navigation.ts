@@ -18,7 +18,7 @@ const offDetail = closable({
 })
 import.meta.hot?.dispose(offDetail) // a hot reload registers the new module's own
 export const pickedAtom = Atom.make<Partial<Record<Section, string>>>({}).pipe(Atom.keepAlive)
-export type PackTab = "prompts" | "switches" | "products" | "inputs" | "lexicon"
+export type PackTab = "prompts" | "products" | "inputs" | "lexicon"
 export type PackTarget = { tab: PackTab; itemId?: string }
 let pendingPackTarget: (PackTarget & { id: string }) | undefined
 const [packNavigation, bumpPackNavigation] = createSignal(0)

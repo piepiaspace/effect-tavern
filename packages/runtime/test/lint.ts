@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
 import { lint } from "../src/lint.ts"
+import { validateCard } from "../src/author.ts"
 import { cardPaths } from "../src/paths.ts"
 import { loadCard } from "./cards/index.ts"
 
@@ -25,6 +26,20 @@ assert.ok(
   ),
 )
 const of = (card: Card) => lint(card).map((d) => `${d.level} ${d.rule} ${d.path}`)
+// A parked product may contain output instructions. It round-trips through the shelf gate while disabled;
+// reactivating it as prompt text runs the normal prose checks.
+{
+  const text = "在每轮末尾列出四个选项。"
+  const parked = { id: "backup", enabled: false, text }
+  const restored = validateCard({ ...base, lore: [parked], fiction: [{ id: "backup", text: "另一项资产。" }] })
+  assert.deepEqual(restored.diagnostics, [])
+  assert.equal(restored.card!.lore[0].text, text)
+  assert.ok(
+    validateCard({ ...restored.card, lore: [{ ...parked, enabled: true }] }).diagnostics.some(
+      (d) => d.rule === "inline-product" && d.path === "lore.backup.text",
+    ),
+  )
+}
 const said = (card: Card, rule: string) =>
   lint(card)
     .filter((d) => d.rule === rule)
@@ -227,31 +242,6 @@ assert.deepEqual(
   ])
 }
 
-// hook-length: the first sentence of layers[0], as the index will cut it.
-assert.deepEqual(
-  said(
-    lored([{ id: "h", layers: [`${"长".repeat(41)}。后面不算。`], unlock: { all: [] }, offer: { all: [] } }]),
-    "hook-length",
-  ),
-  [`warn lore.h.layers[0]: the hook is 42 characters (ceiling 40): 「${"长".repeat(41)}。」`],
-)
-
-{
-  const text = "长".repeat(41)
-  const warnings = said(
-    lored([
-      { id: "setting", activation: "always", text },
-      { id: "hint", summary: "索引简介", text },
-      { id: "sections", activation: "always", text, sections: [{ id: "part", text }] },
-    ]),
-    "hook-length",
-  )
-  assert.deepEqual(
-    warnings.map((w) => w.split(":")[0]),
-    ["warn lore.hint.text", "warn lore.sections.text", "warn lore.sections.sections.part"],
-  )
-}
-
 // field-in-prose: a field next to a number or a comparison, in any text the narrator reads. Dialogue is skipped.
 assert.deepEqual(
   of({
@@ -353,7 +343,7 @@ const holed: Card = {
       offer: { any: [] },
     },
   ],
-  products: [{ id: "town", text: "{{f}}" }],
+  products: [{ role: "theater", shape: { kind: "text" }, id: "town", text: "{{f}}" }],
   guard: ["{{g}}"],
   rules: { ...base.rules, readouts: [{ id: "q", text: "{{h}}", options: [{ id: "o", text: "{{i}}", do: [] }] }] },
 }
@@ -375,7 +365,7 @@ assert.deepEqual(
       ...base,
       names: { x: "X" },
       persona: { text: "{{x}} {{setvar::hp::1}} {{random::a,b}}" },
-      products: [{ id: "town", text: "{{ 1x }}" }],
+      products: [{ role: "theater", shape: { kind: "text" }, id: "town", text: "{{ 1x }}" }],
     },
     "unsupported-macro",
   ),

@@ -73,32 +73,18 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
   }
 
   const rows: Rows = {
-    defaultPack: {
-      id: "base",
-      name: "Base",
-      switches: { pov: "third", verbosity: "medium" },
-      entries: [{ activation: "always" as const, id: "voice", text: "Should yield to card" }],
-    },
-    packs: [
-      {
-        id: "pack-a",
-        name: "Pack A",
+    pack: {
+      id: "pack-a",
+      name: "Pack A",
 
-        entries: [
-          { activation: "always" as const, id: "disabled-frag", enabled: false, text: "Off local fragment" },
-          { id: "world-note", text: "Pack note for {{user}}." },
-          { id: "missing", text: "{{unnamed}}" },
-          { activation: "always" as const, id: "setting", text: "Pack override setting" },
-          { activation: "always" as const, id: "extra-tail", at: "tail", text: "Pack tail with {{missingHole}}" },
-        ],
-        products: [{ id: "scrap", text: "Write to {{char}}.", on: true }],
-      },
-    ],
-    local: {
-      id: "local",
-      name: "Local",
-      card: "trace-card",
-      mounts: ["pack-a"],
+      entries: [
+        { activation: "always" as const, id: "disabled-frag", enabled: false, text: "Off local fragment" },
+        { id: "world-note", text: "Pack note for {{user}}." },
+        { id: "missing", text: "{{unnamed}}" },
+        { activation: "always" as const, id: "setting", text: "Pack override setting" },
+        { activation: "always" as const, id: "extra-tail", at: "tail", text: "Pack tail with {{missingHole}}" },
+      ],
+      products: [{ id: "scrap", role: "theater", shape: { kind: "text" }, text: "Write to {{char}}.", on: true }],
     },
     persona: { id: "p-1", name: " Alex ", text: "A sailor with {{char}}.", yields: false },
   }
@@ -301,7 +287,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     },
   }
   const rows: Rows = {
-    defaultPack: { id: "base", name: "H", switches: { verbosity: "concise" } },
+    pack: { id: "base", name: "H", entries: [{ id: "brief", activation: "always", text: "Keep it short." }] },
   }
   const sdkCaptured: FakeCall["prompt"][] = []
   const callEvents: Extract<Event, { kind: "call" }>[] = []
@@ -1224,38 +1210,30 @@ console.log("preview: ok")
     names: { char: "Marin" },
   }
   const rows: Rows = {
-    packs: [
-      {
-        id: "craft",
-        name: "Craft",
-        entries: [
-          {
-            id: "outline",
-            title: "叙事总纲 ({{char}})",
-            summary: "围绕 {{char}} 的核心节奏规范",
-            text: "常驻总纲：观察 {{char}} 的动作。",
-            activation: "always",
-            sections: [
-              { id: "pacing", title: "快节奏切镜", text: "切镜聚焦 {{char}} 的手指细节。" },
-              { id: "silence", title: "留白张力", text: "沉默三拍后再接台词。" },
-            ],
-          },
-          { id: "extra", text: "End at dusk.", activation: "always", at: "tail" },
-          {
-            id: "cinema",
-            title: "潜台词调度",
-            summary: "用于试探对白",
-            text: "潜台词主文。",
-            sections: [{ id: "prop", title: "道具借代", text: "借茶杯冷暖写 {{char}} 心绪。" }],
-          },
-        ],
-      },
-    ],
-    local: {
-      id: "local",
-      name: "Local",
-      card: card.id,
-      mounts: ["craft"],
+    pack: {
+      id: "craft",
+      name: "Craft",
+      entries: [
+        {
+          id: "outline",
+          title: "叙事总纲 ({{char}})",
+          summary: "围绕 {{char}} 的核心节奏规范",
+          text: "常驻总纲：观察 {{char}} 的动作。",
+          activation: "always",
+          sections: [
+            { id: "pacing", title: "快节奏切镜", text: "切镜聚焦 {{char}} 的手指细节。" },
+            { id: "silence", title: "留白张力", text: "沉默三拍后再接台词。" },
+          ],
+        },
+        { id: "extra", text: "End at dusk.", activation: "always", at: "tail" },
+        {
+          id: "cinema",
+          title: "潜台词调度",
+          summary: "用于试探对白",
+          text: "潜台词主文。",
+          sections: [{ id: "prop", title: "道具借代", text: "借茶杯冷暖写 {{char}} 心绪。" }],
+        },
+      ],
     },
   }
   const res = previewNarrate({

@@ -18,46 +18,6 @@
   display: flex;
   flex-direction: column;
 }
-.workshop-pov-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-top: var(--space-2);
-}
-.workshop-pov-pills button {
-  height: 32px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-pill);
-  background: var(--alpha-1);
-  color: var(--ink-2);
-  font-size: var(--text-footnote);
-  white-space: nowrap;
-  transition:
-    background var(--dur-2) var(--ease),
-    color var(--dur-2) var(--ease),
-    scale var(--dur-1) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .workshop-pov-pills button:hover:not(:disabled) {
-    background: var(--alpha-2);
-    color: var(--ink);
-  }
-}
-.workshop-pov-pills button:active:not(:disabled) {
-  background: var(--alpha-2);
-  color: var(--ink);
-  scale: 0.97;
-}
-.workshop-pov-pills button:is([aria-checked="true"], [data-checked]) {
-  background: var(--primary);
-  color: var(--primary-ink);
-}
-.workshop-pov-well {
-  margin-top: var(--space-2);
-}
-.workshop-pov-well textarea {
-  min-height: 3rem;
-}
 .workshop-persona-field {
   display: grid;
   gap: var(--space-1);

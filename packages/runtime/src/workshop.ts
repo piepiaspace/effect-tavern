@@ -12,7 +12,7 @@ export const mechanical = (card: Card) => {
   return {
     id: card.id,
     heading: card.heading,
-    pov: card.pov,
+    hasPlayerCharacter: card.hasPlayerCharacter,
     director: card.director,
     fiction: card.fiction.map(fragment),
     greetings: card.greetings.map((g) => ({ do: g.do })),

@@ -4,7 +4,6 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
-import { resolve as resolveLayer } from "@effect-tavern/runtime/src/layer.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { parseCard } from "@effect-tavern/runtime/support/author.ts"
 import { full } from "../../runtime/test/cards/index.ts"
@@ -21,11 +20,19 @@ const view = (over: Partial<CardView>): CardView => ({
   guard: 0,
   lore: { entries: 0, layers: 0 },
   tokens: { head: 0 },
-  facets: { fields: false, actions: false, readouts: false, lore: false, openings: false, tokens: 0 },
+  facets: {
+    hasPlayerCharacter: true,
+    fields: false,
+    actions: false,
+    readouts: false,
+    lore: false,
+    openings: false,
+    tokens: 0,
+  },
   fiction: [],
   rules: { fields: [], actions: [] },
   local: { id: "local", name: "local", card: "t" },
-  mounts: [],
+  pack: null,
   persona: null,
   personaChoice: "follow" as const,
   follows: null,
@@ -39,10 +46,6 @@ const view = (over: Partial<CardView>): CardView => ({
     format: [],
     names: {},
     holes: [],
-    switches: resolveLayer(
-      { id: "t", fiction: [], greetings: [], guard: [], lore: [], rules: { fields: [], actions: [] } },
-      {},
-    ).switches,
     dropped: [],
   },
   ...over,
@@ -62,7 +65,10 @@ const ri = view({
   },
 })
 assert.deepEqual(chips(ri), [{ label: "参与模式" }, { label: "状态", items: ["好感度"] }]) // no module label, no hidden field
-assert.deepEqual(chips(view({ pov: "none", facets: { ...view({}).facets, pov: "none" } })), [{ label: "作者模式" }]) // nothing tracked
+assert.deepEqual(
+  chips(view({ hasPlayerCharacter: false, facets: { ...view({}).facets, hasPlayerCharacter: false } })),
+  [{ label: "作者模式" }],
+) // nothing tracked
 // each mechanism the card has, in the shelf's words (no card tags: the player's words are Local.tags, #133)
 assert.deepEqual(
   chips(view({ facets: { ...view({}).facets, actions: true, openings: true } })).map((c) => c.label),
@@ -138,7 +144,7 @@ const ferryView: CardView = {
   ...ferryProj,
   local: { id: "local", name: "渡口", card: "ferry" },
   origin: { via: "file" },
-  mounts: [],
+  pack: null,
   persona: null,
   personaChoice: "follow" as const,
   follows: null,
@@ -180,6 +186,7 @@ const storyRow = (id: number, cardId: string): StoryRow => ({
   busy: null,
   title: null,
   starred: false,
+  pack: null,
   persona: null,
   updated: 1,
   turns: 2,

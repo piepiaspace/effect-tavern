@@ -70,7 +70,7 @@ export const draftParent = Atom.make((get) => {
 /** What the client draws the card by (GET /card): read once at open, before anything subscribes, hence keepAlive. */
 export const card = Atom.make<CardView | null>(null).pipe(Atom.keepAlive)
 /** The library (GET /stories, /personas, /cards/<id>/local): every card's stories and which is open (a story is one root's tree),
- *  the player's personas, and each card's local row (mounts, persona default, tags, switches, fragments). Read at open. */
+ *  the player's personas, and each card's local row (new-story pack and persona preferences, tags, names). Read at open. */
 /** `current` is none on an empty library: the client is on the first card's page, no story yet. */
 export const stories = Atom.make<{ current: Id | null; stories: readonly StoryRow[] } | null>(null).pipe(Atom.keepAlive)
 export const personas = Atom.make<readonly Persona[]>([]).pipe(Atom.keepAlive)

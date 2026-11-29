@@ -344,8 +344,21 @@ try {
       .map((s) => JSON.parse(s))
       .some((e) => e.kind === "tree"),
   )
+  const cliCard = Bun.YAML.parse(scaffold("cli", "rp")) as Record<string, unknown>
+  cliCard.lore = [{ id: "guide", text: "Follow the river.", access: { model: false, player: true } }]
+  writeFileSync(file, Bun.YAML.stringify(cliCard))
+  await here("card", "install", file)
+  await ok("play", String(story), "--input", "/pin card:guide Follow  the river", "--jsonl")
+  const pinned = JSON.parse(await ok("story", "export", String(story), "--json"))
+  const pinnedTurn = pinned.snapshot.nodes.at(-1)
+  assert.deepEqual(pinnedTurn.input, { text: "Follow  the river", invoke: ["card:guide"] })
+  assert.ok(pinnedTurn.deliveries.some((item: { resourceId: string }) => item.resourceId === "card:guide"))
   // A failing piped line stops all already-buffered later mutations, for command and turn failures.
-  for (const bad of ["/badcmd", "/pin card:missing"]) {
+  for (const [bad, reason] of [
+    ["/badcmd", /unknown command/],
+    ["/pin card:guide", /empty input/],
+    ["/pin card:missing Look", /not invocable/],
+  ] as const) {
     const prior = JSON.parse(await ok("story", "show", String(story), "--json"))
     const pipe = Bun.spawn(["bun", bin, "play", String(story), "--jsonl"], {
       cwd: dir,
@@ -360,7 +373,7 @@ try {
       new Response(pipe.stderr).text(),
     ])
     assert.equal(status, 1, error)
-    assert.match(error, bad === "/badcmd" ? /unknown command/ : /not invocable/)
+    assert.match(error, reason)
     assert.doesNotMatch(output, /AFTER-ERROR/)
     const after = JSON.parse(await ok("story", "show", String(story), "--json"))
     assert.equal(after.nodes.length, prior.nodes.length + 1)

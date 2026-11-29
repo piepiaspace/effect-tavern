@@ -694,7 +694,7 @@ const InspectBody = (props: { id: Id }) => {
                       <span class="pill">note: {x().input.note}</span>
                     </Show>
                     <For each={x().invocations} keyed={(i) => i.resourceId}>
-                      {(item) => <span class="pill">{item().title}</span>}
+                      {(item) => <span class="pill">{item().title || t("prompts.untitled")}</span>}
                     </For>
                   </div>
                 </Show>
@@ -708,7 +708,7 @@ const InspectBody = (props: { id: Id }) => {
                     {(r) => (
                       <div class="hook">
                         <span class="hb">
-                          <span class="hid">{r().title}</span>
+                          <span class="hid">{r().title || t("prompts.untitled")}</span>
                           <span class="ht">{r().summary}</span>
                         </span>
                       </div>

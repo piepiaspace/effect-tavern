@@ -1,7 +1,7 @@
 import { activeLore } from "./card.ts"
 // Shared `narrate` request preparation and design-time Prompt Tree preview (sandbox & story branch).
 // Both `session.ts` (real play) and `previewNarrate` assemble the narrate document through `prepareNarrate`,
-// guaranteeing identical head (<standing_context>, <writing_switches>, <fiction>), hat, history, turn and tail output.
+// guaranteeing identical head (<standing_context>, <fiction>), hat, history, turn and tail output.
 import { signedOnly, wire, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { makeCard, shownGreeting, type Beat, type Card, type Field, type State } from "./card.ts"
@@ -34,13 +34,12 @@ import {
 import { narratorHistory, policyFor, type Policy } from "./history.ts"
 import { type Input, type Turn as TurnOf } from "./journal.ts"
 import { resolveWithTrace, type ResolvedTrace, type Rows } from "./layer.ts"
-import { hook, makeLore, namedLore, type Disclosure } from "./lore.ts"
+import { makeLore, namedLore, type Disclosure } from "./lore.ts"
 import { expand, expandInput, fill, keepHoles, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
 import {
-  sourceKindFrom,
   type ConditionDetail,
   type DeliveryToolTrace,
   type MessageTrace,
@@ -90,7 +89,7 @@ export type ResidencyStatus = "none" | "resident_in_window" | "resident_permanen
 
 export interface ResourceEntryView {
   resourceId: string
-  origin: "card" | "pack" | "local" | "memory"
+  origin: "card" | "pack" | "memory"
   title: string
   summary?: string
   text: string
@@ -564,11 +563,11 @@ export const sourceForDelivery = (
     const slash = entryId.indexOf("/")
     const from = slash >= 0 ? entryId.slice(0, slash) : entryId
     const entry = slash >= 0 ? entryId.slice(slash + 1) : entryId
-    const kind = sourceKindFrom(from)
     return {
-      kind,
+      kind: "pack",
       from,
-      ...(kind === "pack" && { packId: from, ...(packNames?.[from] && { packName: packNames[from] }) }),
+      packId: from,
+      ...(packNames?.[from] && { packName: packNames[from] }),
       entryId,
       ...(sectionId && { sectionId }),
       resourceId: d.resourceId,
@@ -607,23 +606,11 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
 
   const frameInputs: HeadInput[] = R.frame.map((f, i) => ({
     ...f,
-    source: RT.sources.frame[i] ?? {
-      kind: sourceKindFrom(f.from, { persona: !!f.persona && f.from !== "card" }),
-      from: f.from,
-      fragmentId: f.id,
-      path: `frame.${f.id}`,
-      label: f.label ?? f.id,
-    },
+    source: RT.sources.frame[i],
   }))
   const tailInputs: HeadInput[] = R.tail.map((f, i) => ({
     ...f,
-    source: RT.sources.tail[i] ?? {
-      kind: sourceKindFrom(f.from),
-      from: f.from,
-      fragmentId: f.id,
-      path: `tail.${f.id}`,
-      label: f.label ?? f.id,
-    },
+    source: RT.sources.tail[i],
   }))
   const rawFiction = card.fiction.map((f) => ({
     ...f,
@@ -861,11 +848,7 @@ const staticGreetingTurn = (
 export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult => {
   const { card, rows, hat, connection } = opts
   const cardId = opts.cardId ?? card.id
-  const packNames =
-    opts.packNames ??
-    Object.fromEntries(
-      [...(rows.packs ?? []), ...(rows.defaultPack ? [rows.defaultPack] : [])].map((p) => [p.id, p.name]),
-    )
+  const packNames = opts.packNames ?? (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
   const RT = resolveWithTrace(card, rows, { cardId })
   const R = RT.resolved
   const by = labels(card.rules)
@@ -886,17 +869,12 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   const diagnostics: PreviewDiagnostic[] = []
   const extraOmitted: OmittedItem[] = []
-  for (const d of R.dropped) {
+  for (const item of RT.omitted.filter((item) => item.reason === "invalid")) {
     diagnostics.push({
       level: "warn",
       code: "layer_dropped",
-      message: `${d.from}: ${d.kind} "${d.id}" skipped (${d.why})`,
-      source: {
-        kind: sourceKindFrom(d.from),
-        from: d.from,
-        path: `${d.kind}s.${d.id}`,
-        ...(d.from !== "local" && d.from !== "card" && { packId: d.from, packName: packNames[d.from] }),
-      },
+      message: `${item.source.from}: ${item.category} "${item.id}" skipped (${item.detail})`,
+      source: item.source,
     })
   }
 
@@ -1260,7 +1238,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         : (loreEntry.sections ?? []).map((sec) => ({
             resourceId: `${rid}#${sec.id}`,
             sectionId: sec.id,
-            title: sec.title?.trim() || hook(sec.text),
+            title: sec.title?.trim() ?? "",
             text: sec.text,
             inCatalog: false,
             deliveredThisTurn: false,
@@ -1323,10 +1301,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
           ? "resident_permanent"
           : "resident_in_window"
         : "none"
-    const origin = sourceKindFrom(e.from) as "pack" | "local"
     const slash = e.id.indexOf("/")
     const entryName = slash >= 0 ? e.id.slice(slash + 1) : e.id
-    const title = liveRes?.title ?? (e.title?.trim() || entryName)
+    const title = liveRes?.title ?? e.title?.trim() ?? ""
     const summary = liveRes?.summary ?? (e.summary?.trim() || undefined)
     const sections: ResourceSectionView[] = sectionResources({ ...e, source: "pack" }, 1).map((sec) => {
       const secId = sec.resourceId.slice(rid.length + 1)
@@ -1346,7 +1323,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     })
     resourceViews.push({
       resourceId: rid,
-      origin,
+      origin: "pack",
       title,
       ...(summary && { summary }),
       text: e.text,
@@ -1370,9 +1347,10 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       sections,
       unlockGates: [],
       source: RT.sources.entries[e.id] ?? {
-        kind: origin,
+        kind: "pack",
         from: e.from,
-        ...(origin === "pack" && { packId: e.from, ...(packNames[e.from] && { packName: packNames[e.from] }) }),
+        packId: e.from,
+        ...(packNames[e.from] && { packName: packNames[e.from] }),
         entryId: e.id,
         resourceId: rid,
         path: `entries.${entryName}`,

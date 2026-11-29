@@ -89,6 +89,7 @@ export const zh: Table = {
       kept: f.card ? `书架上原来的 ${f.card} 没有被改动。` : "书架上的卡片没有被改动。",
     }
   },
+  "cannot-reuse-story": () => ({ what: "无法用此存档开局", next: "回到卡片页，新建一局。" }),
   "card-changed": () => ({ what: "卡片在别处被改过了", next: "重新读取卡片，再改一次。" }),
   "no-depot": () => ({ what: "没有这个卡库", next: "到「设置」的「卡片」里看看已添加的卡库。" }),
   "depot-unreadable": () => ({

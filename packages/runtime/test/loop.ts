@@ -7,7 +7,7 @@ import assert from "node:assert/strict"
 import * as Log from "../src/log.ts"
 import type { Turn } from "../src/session.ts"
 import { prose } from "../src/journal.ts"
-import { CORRECTION, NOTE } from "../src/request.ts"
+import { CORRECTION } from "../src/request.ts"
 import { cardView, makeSession, outcome, perform, type Event } from "../src/session.ts"
 import { chat, full, recordingPlayer as player } from "./cards/index.ts"
 import { defaultAnswer, lookupAnswer, readStage } from "../support/script.ts"
@@ -97,22 +97,19 @@ const model = () => scripted
 // the boundary a block of two behind them.
 const policy = { budget: 0, keep: 2, block: 2 }
 const S = makeSession({ card: full, rows: () => player, model, policy }) // the self-check RPG card
-assert.equal(S.meta.pov, undefined) // the default channel the client opens on: undeclared is act
-const N = makeSession({ card: { ...full, pov: "none" }, rows: () => player, model })
-assert.equal(N.meta.pov, "none")
+assert.equal(S.meta.hasPlayerCharacter, true) // the default channel the client opens on: undeclared is act
+const N = makeSession({ card: { ...full, hasPlayerCharacter: false }, rows: () => player, model })
+assert.equal(N.meta.hasPlayerCharacter, false)
 assert.deepEqual(N.layer.snippets, S.layer.snippets)
 // its stripped copy: no actions, no lore, no guard; it takes a prefill, so a cut prose is continued (the `cut` turn)
 const C = makeSession({ card: chat, rows: () => player, model: () => ({ ...scripted, prefill: true }) })
 // every product off and no readouts: a turn is narrate alone, record has nothing to ask and makes no call
 const Q = makeSession({
-  card: chat,
+  card: { ...chat, products: [] },
   rows: () => ({
-    defaultPack: {
-      ...player.defaultPack!,
-      products: [
-        ...player.defaultPack!.products!.map((p) => ({ ...p, on: false })),
-        ...["scene", "people"].map((id) => ({ id, on: false })),
-      ],
+    pack: {
+      ...player.pack!,
+      products: player.pack!.products!.map((p) => ({ ...p, on: false })),
     },
   }),
   model,
@@ -240,10 +237,10 @@ const program = Effect.gen(function* () {
   assert.ok(standing.startsWith("<standing_context>"))
   assert.ok(standing.includes(full.persona!.text!))
   assert.ok(standing.includes(full.lore.find((e) => e.id === "setting")!.text!))
-  assert.ok(standing.includes(player.defaultPack!.entries![0].text))
+  assert.ok(standing.includes(player.pack!.entries![0].text))
   assert.equal(
     fiction,
-    `<fiction>\n${NOTE.fiction}\n${full.fiction[0].text!}\n\n${full.fiction[1].text!}\n\n${full.fiction.at(-1)!.text!}\n</fiction>`,
+    `<fiction>\n${full.fiction[0].text!}\n\n${full.fiction[1].text!}\n\n${full.fiction.at(-1)!.text!}\n</fiction>`,
   )
   assert.deepEqual(since(i), ["lookup", "decide", "narrate", "check", "record", "record"])
   assert.deepEqual(t3.brief, { must: [], may: [] }) // no beat event this turn, t2's readout emitted none: no window
@@ -286,9 +283,7 @@ const program = Effect.gen(function* () {
   assert.ok(v5.includes(full.fiction[2].text!) && !v5.includes(full.fiction[1].text!))
   // prefix intact: the frame message, and the fiction block's text up to the band
   assert.equal(msgText(prompts("narrate").at(-1)![0]), standing)
-  assert.ok(
-    msgText(prompts("narrate").at(-1)![1]).startsWith(`<fiction>\n${NOTE.fiction}\n${full.fiction[0].text!}\n\n`),
-  )
+  assert.ok(msgText(prompts("narrate").at(-1)![1]).startsWith(`<fiction>\n${full.fiction[0].text!}\n\n`))
   // A stop that fires while check runs (the client closed after the whole first draft): the rewrite halts before its
   // first character, the first draft stands as the stopped reply with its verdict, and no second check runs.
   i = calls().length
@@ -513,7 +508,10 @@ const program = Effect.gen(function* () {
     card: {
       ...full,
       lore: [...full.lore, echo],
-      products: [...(full.products ?? []), { id: "notes", text: "ASK#notes" }],
+      products: [
+        ...(full.products ?? []),
+        { ...player.pack!.products!.find((p) => p.id === "notes")!, text: "ASK#notes" },
+      ],
     },
     rows: () => player,
     model,
@@ -540,12 +538,9 @@ const program = Effect.gen(function* () {
   const H = makeSession({
     card: full,
     rows: () => ({
-      defaultPack: {
-        ...player.defaultPack!,
-        entries: [
-          ...player.defaultPack!.entries!,
-          { activation: "always", id: "taste", text: "TASTE-TAIL", at: "tail" },
-        ],
+      pack: {
+        ...player.pack!,
+        entries: [...player.pack!.entries!, { activation: "always", id: "taste", text: "TASTE-TAIL", at: "tail" }],
       },
     }),
     model: () => ({ ...scripted, hat: "h" }),
@@ -553,7 +548,7 @@ const program = Effect.gen(function* () {
   })
   yield* go(H.act(null, { text: "about li" }))
   assert.deepEqual(lastNarr().slice(-2).map(msgText), [
-    `<writing_tail>\n${NOTE.tail}\n<item>\nTASTE-TAIL\n</item>\n</writing_tail>`,
+    `<writing_tail>\n<item>\nTASTE-TAIL\n</item>\n</writing_tail>`,
     "HAT-TAIL",
   ])
   assert.ok(!str(prompts("record").at(-1)!).includes("TAIL"))
@@ -561,9 +556,14 @@ const program = Effect.gen(function* () {
   // ───────── Polish: code finds lexicon hits in the final prose, one call rewrites those sentences only ─────────
   // The chat card has no guard and nothing open, so the turn goes narrate → polish → record. The script rewrites the
   // sentence that "went" white and echoes the other: the first is spliced in, the echo stands, record reads the result.
-  let polishing = player
+  let polishing = {
+    pack: {
+      ...player.pack!,
+      lexicon: [{ id: "knuckles", pattern: "knuckles*white", hint: "stock image", enabled: true }],
+    },
+  }
   const P = makeSession({
-    card: { ...chat, lexicon: [{ pattern: "knuckles*white", hint: "stock image" }] },
+    card: chat,
     rows: () => polishing,
     model,
   })
@@ -580,12 +580,12 @@ const program = Effect.gen(function* () {
       !/went white/.test(str(prompts("record").at(-1)!)),
   )
   // The player's toggle off: no call, the prose stands.
-  polishing = { defaultPack: { ...player.defaultPack!, switches: { polish: false } } }
+  polishing = { pack: { ...polishing.pack, lexicon: polishing.pack.lexicon.map((e) => ({ ...e, enabled: false })) } }
   i = calls().length
   narrations.push("slop")
   const p2 = yield* go(P.act(p1.id, { text: "hello" }))
   assert.deepEqual([since(i), /went white/.test(prose(p2))], [["narrate", "record", "record"], true])
-  polishing = player
+  polishing = { pack: { ...polishing.pack, lexicon: polishing.pack.lexicon.map((e) => ({ ...e, enabled: true })) } }
   // The player's own prose (an edit) is never rewritten, hits or not.
   i = calls().length
   const p3 = yield* go(P.edit(p1.id, { text: prose(p2) }))

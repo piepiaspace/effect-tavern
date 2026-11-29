@@ -24,6 +24,7 @@ const row = (id: number, p: Partial<StoryRow> = {}): StoryRow => ({
   busy: null,
   title: null,
   starred: false,
+  pack: null,
   persona: null,
   updated: 100 - id, // newest first, as the listing comes
   turns: 1,

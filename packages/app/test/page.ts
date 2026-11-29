@@ -141,9 +141,9 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   /** db.go over bun:sqlite: one JSON call per synchronous request, integers as integers. */
   const db = new Database(":memory:")
   let bridgeRequests = 0
-  let afterNextRequest: (() => void) | undefined
+  let afterRead: (() => void) | undefined
   const answer = (body: string): [number, string] => {
-    type Step = { sql: string; mode: string; params?: never[] }
+    type Step = { sql: string; mode: string; required?: string; params?: never[] }
     const c = JSON.parse(body) as Step & { steps: Step[] }
     const execute = (step: Step) => {
       if (step.mode === "exec") {
@@ -154,6 +154,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       const params = step.params ?? []
       if (step.mode === "rows") {
         const rows = q.values(...params)
+        if (step.required && !rows.length) throw new Error(step.required)
         return { columns: q.columnNames, rows }
       }
       const r = q.run(...params)
@@ -181,8 +182,8 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       assert.equal(this.path, "/__db")
       bridgeRequests++
       ;[this.status, this.responseText] = answer(body)
-      const interleave = afterNextRequest
-      afterNextRequest = undefined
+      const interleave = afterRead
+      afterRead = undefined
       interleave?.()
     }
   }
@@ -312,75 +313,42 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   }
   await putLocal("", { persona: null, tags: ["收藏"] })
   let before = bridgeRequests
-  const assembled = await putLocal("/assembly", { switches: { pov: "first" } })
-  assert.equal(bridgeRequests - before, 2)
-  assert.deepEqual(assembled.switches, { pov: "first" })
+  const chosen = await putLocal("/pack", { pack: "starter" })
+  assert.equal(bridgeRequests - before, 1)
+  assert.deepEqual([chosen.persona, chosen.tags, chosen.pack], [null, ["收藏"], "starter"])
   before = bridgeRequests
-  await putLocal("/assembly", {})
+  const fork = await api("/packs/starter/fork", { method: "POST" })
+  assert.equal(fork.status, 200)
   assert.equal(bridgeRequests - before, 2)
-  const shelf = await putLocal("", assembled)
-  assert.deepEqual([shelf.persona, shelf.tags, shelf.switches], [null, ["收藏"], undefined])
-  await putLocal("", {})
-  for (const body of ["{", JSON.stringify({ entries: [] })]) {
-    const response = await api("/cards/missing/local/assembly", { method: "PUT", body })
-    assert.equal(response.status, 404)
-  }
-  const product = { id: "inner", text: "From P" }
-  const pack = (products: (typeof product)[]) =>
-    api("/packs/p", { method: "PUT", body: JSON.stringify({ name: "P", products }) })
-  const pick = { id: "inner", fromPack: "p", on: true }
-  assert.equal((await pack([])).status, 200)
-  assert.equal((await pack([product])).status, 200)
-  await putLocal("/assembly", { products: [pick] })
-  // A different connection commits after validation. The pending edit rereads its shelf row and pack.
-  afterNextRequest = () =>
-    db.exec(`update local set json=json_set(json,'$.persona',null,'$.tags',json('["new"]')) where card='wuxia';
-    update pack set json=json_remove(json,'$.products') where id='p'`)
-  const concurrent = await putLocal("/assembly", { products: [pick] })
-  assert.deepEqual([concurrent.products, concurrent.persona, concurrent.tags], [undefined, null, ["new"]])
-  const seedPicks = () => {
-    const write = db.query("insert or replace into local(card,json) values(?,?)")
-    for (let i = 0; i < 64; i++) {
-      const id = "ref-" + i
-      write.run(id, JSON.stringify({ id: "local", name: id, card: id, products: [pick] }))
-    }
-  }
-  const countPicks = () => db.query("select count(*) from local where card like 'ref-%'").values()[0][0]
-  assert.equal((await pack([product])).status, 200)
-  seedPicks()
-  const pinned = (await (await api("/checkpoints/pack/p")).json()).standing
-  const revertPack = () =>
-    api("/checkpoints/pack/p", {
-      method: "POST",
-      body: JSON.stringify({
-        action: "revert",
-        expectedWorkingHash: pinned.workingHash,
-        expectedAnchorHash: pinned.anchorHash,
-      }),
-    })
-  db.exec(
-    "create trigger fail_trim before delete on local when old.card='ref-42' begin select raise(abort,'fail trim'); end",
-  )
-  assert.equal((await revertPack()).status, 400)
-  assert.equal(countPicks(), 64)
-  assert.deepEqual((await (await api("/checkpoints/pack/p")).json()).standing, pinned)
-  db.exec("drop trigger fail_trim")
+  const copy = await fork.json()
+  assert.equal((await (await api(localPath)).json()).pack, "starter")
+  await putLocal("/pack", { pack: copy.id })
+  // Another editor changes an unrelated field after the first read. Retry against the new body in two more crossings.
+  const toggle = (owner: string, kind: string, id: string, enabled: boolean) =>
+    api(owner + "/toggle", { method: "PUT", body: JSON.stringify({ kind, id, enabled }) })
   before = bridgeRequests
-  assert.equal((await revertPack()).status, 200)
+  afterRead = () => db.query("update pack set name='Other editor' where id=?").run(copy.id)
+  assert.equal((await toggle("/packs/" + copy.id, "entries", "language", false)).status, 200)
   assert.equal(bridgeRequests - before, 4)
-  assert.equal(countPicks(), 0)
-  assert.equal((await pack([product])).status, 200)
-  seedPicks()
-  before = bridgeRequests
-  assert.equal((await pack([])).status, 200)
-  assert.equal(bridgeRequests - before, 3)
-  assert.equal(countPicks(), 0)
-  assert.equal((await pack([product])).status, 200)
-  seedPicks()
-  before = bridgeRequests
-  assert.equal((await api("/packs/p", { method: "DELETE" })).status, 200)
-  assert.equal(bridgeRequests - before, 3)
-  assert.equal(countPicks(), 0)
+  assert.deepEqual(
+    db.query("select name,json_extract(json,'$.entries[0].enabled') from pack where id=?").values(copy.id),
+    [["Other editor", 0]],
+  )
+  // A deleted source cannot be resurrected by a stale toggle.
+  const vanished = await (await api("/packs/starter/fork", { method: "POST", body: "{}" })).json()
+  afterRead = () => db.query("delete from pack where id=?").run(vanished.id)
+  assert.equal((await toggle("/packs/" + vanished.id, "entries", "language", false)).status, 400)
+  assert.equal(db.query("select 1 from pack where id=?").get(vanished.id), null)
+  // Names and tags already committed by a second editor survive scoped local writes.
+  db.query("update local set json=json_set(json,'$.tags',json(?)) where card='wuxia'").run(JSON.stringify(["并发"]))
+  await putLocal("/names", { names: { char: "并发" } })
+  assert.deepEqual((await (await api(localPath)).json()).tags, ["并发"])
+  await putLocal("/names", { names: {} })
+  await putLocal("", { persona: null, tags: ["收藏"] })
+
+  assert.equal((await api(`/packs/${copy.id}`, { method: "DELETE" })).status, 200)
+  const shelf = await (await api(localPath)).json()
+  assert.deepEqual([shelf.persona, shelf.tags, shelf.pack], [null, ["收藏"], undefined])
   await putLocal("", {})
   // A second editor saves after the first editor fetched its standing.
   const path = "/checkpoints/persona/race"

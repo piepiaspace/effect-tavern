@@ -30,7 +30,7 @@ const frame: Slotted[] = [
   { label: "language", id: "language", role: "system", text: "Write in Chinese." },
   { label: "persona", id: "persona", persona: { name: "张三" }, role: "system", text: "" },
   { label: "setting", id: "setting", role: "system", text: "边境小镇。" },
-  { id: "pov", compiled: true, role: "system", text: "用第二人称写玩家。" },
+  { id: "pov", role: "system", text: "用第二人称写玩家。" },
 ]
 const fiction: Msg[] = [{ role: "system", text: "A: swordsman" }]
 const reply: Msg = {
@@ -55,21 +55,17 @@ const worldBlock = [
 ].join("\n")
 assert.equal(renderWorld(world), worldBlock)
 assert.equal(renderWorld([]), "")
-const standing = (note: string) =>
+const standing = (note?: string) =>
   [
-    `<standing_context>\n${note}`,
+    note ? `<standing_context>\n${note}` : "<standing_context>",
     '<item title="language">\nWrite in Chinese.\n</item>\n',
-    `<persona role="player_character">\n${NOTE.persona}\n<name>张三</name>\n</persona>\n`,
-    '<item title="setting">\n边境小镇。\n</item>\n</standing_context>',
+    `<persona role="player_character">\n<name>张三</name>\n</persona>\n`,
+    '<item title="setting">\n边境小镇。\n</item>\n\n<item>\n用第二人称写玩家。\n</item>\n</standing_context>',
   ].join("\n")
 const offHead = [STAGE_ROLE, standing(NOTE.reference)]
-const fictionBlock = (...ts: string[]) => `<fiction>\n${NOTE.fiction}\n${ts.join("\n\n")}\n</fiction>`
-const narrateHead = [
-  standing(NOTE.standing),
-  "<writing_switches>\n用第二人称写玩家。\n</writing_switches>",
-  fictionBlock("A: swordsman"),
-]
-const tailBlock = (s: string) => `<writing_tail>\n${NOTE.tail}\n<item>\n${s}\n</item>\n</writing_tail>`
+const fictionBlock = (...ts: string[]) => `<fiction>\n${ts.join("\n\n")}\n</fiction>`
+const narrateHead = [standing(), fictionBlock("A: swordsman")]
+const tailBlock = (s: string) => `<writing_tail>\n<item>\n${s}\n</item>\n</writing_tail>`
 const c = (input: Common["input"]): Common => ({ frame, input })
 
 const text = (m: Message) =>
@@ -139,51 +135,37 @@ const stages = Object.keys(asks) as Ask["stage"][]
 const all = (input: Common["input"]) =>
   Object.fromEntries(stages.map((s) => [s, request(c(input), asks[s])])) as Record<Ask["stage"], Message[]>
 
-// Chip-only requests retain a user boundary after the history and at the end of structured stages.
-for (const stage of ["lookup", "decide", "direct"] as const) {
-  const ms = request(c({ text: "", invoke: ["p/manual"] }), asks[stage])
-  assert.ok(ms.slice(0, -1).every((m) => m.role === "system"))
-  assert.equal(ms.at(-1)!.role, "user")
-  assert.ok(text(ms.at(-1)!).trim())
-  for (const format of ["anthropic", "gemini"] as const)
-    assert.ok(wire(format, ms, false).some((m) => m.role === "user"))
-}
-// No remaining entry body, directives or products after an unmount: history must not become a prefill.
-const bare = request(c({ text: "", invoke: ["p/manual"] }), {
-  stage: "narrate",
-  fiction,
-  history,
-  summarized: false,
-  told: [],
-  outcome: [],
-  must: [],
-  may: [],
-})
-assert.deepEqual(
-  bare.slice(-2).map((m) => m.role),
-  ["assistant", "user"],
+// A recalled entry is additional material for the player's own message.
+const bare = request(
+  { frame: [], input: { text: "Read this." } },
+  {
+    stage: "narrate",
+    fiction: [],
+    history: [],
+    summarized: false,
+    told: [],
+    outcome: [],
+    must: [],
+    may: [],
+  },
 )
-assert.ok(text(bare.at(-1)!).trim())
-for (const format of ["anthropic", "gemini"] as const) assert.doesNotThrow(() => wire(format, bare, false))
-
+assert.deepEqual(
+  bare.map((m) => [m.role, text(m)]),
+  [["user", "Read this."]],
+)
 const line = all({ text: "我拔剑。", note: "虚晃一招" })
 assert.deepEqual(line.narrate.slice(0, narrateHead.length).map(text), narrateHead)
 for (const s of stages.filter((s) => s !== "narrate")) {
   assert.deepEqual(line[s].slice(0, offHead.length).map(text), offHead, s)
-  assert.ok(!doc(line[s]).includes("用第二人称写玩家"), s)
+  assert.ok(doc(line[s]).includes("用第二人称写玩家"), s)
 }
 assert.ok(!doc(line.narrate).includes(STAGE_ROLE))
 // Empty groups produce no shell.
-const plain = request({ ...c({ text: "x" }), frame: [frame[0], frame[3]] }, asks.narrate)
+const plain = request({ ...c({ text: "x" }), frame: [frame[0]] }, asks.narrate)
 assert.equal(
   text(plain[0]),
-  `<standing_context>\n${NOTE.standing}\n<item title="language">\nWrite in Chinese.\n</item>\n</standing_context>`,
+  `<standing_context>\n<item title="language">\nWrite in Chinese.\n</item>\n</standing_context>`,
 )
-// The writing switches can appear on their own.
-const unworlded = request({ ...c({ text: "x" }), frame: [frame[3]] }, asks.narrate)
-assert.deepEqual(unworlded.slice(0, 2).map(text), narrateHead.slice(1))
-const unwritten = request({ ...c({ text: "x" }), frame: frame.filter((m) => !m.compiled) }, asks.narrate)
-assert.deepEqual(unwritten.slice(0, 3).map(text), [narrateHead[0], narrateHead[2], "hello"])
 // Fiction keeps its authored runs. System runs form the prefix before the raw role messages.
 const mixed = request(c({ text: "x" }), {
   ...asks.narrate,
@@ -195,9 +177,8 @@ const mixed = request(c({ text: "x" }), {
   ],
 } as Ask)
 assert.deepEqual(
-  mixed.slice(1, 5).map((m) => [m.role, text(m)]),
+  mixed.slice(1, 4).map((m) => [m.role, text(m)]),
   [
-    ["system", narrateHead[1]],
     ["system", fictionBlock("F1", "F2")],
     ["system", fictionBlock("F3")],
     ["user", "U"],
@@ -219,8 +200,8 @@ for (const s of stages.filter((s) => s !== "narrate")) {
 // The narrator continues a conversation: head, the transcript ending in the last reply, the player's line as the user
 // message, then one system message: the boundary comment, <recalled_context> (title and text, no id or revision),
 // <turn_state> and <stage_directions> (each in a fixed order); <correction> after it.
-assert.equal(roles(line.narrate), "system system system user assistant user system system")
-assert.deepEqual(line.narrate.slice(5).map(text), [
+assert.equal(roles(line.narrate), "system system user assistant user system system")
+assert.deepEqual(line.narrate.slice(4).map(text), [
   "我拔剑。",
   [
     NOTE.turn,
@@ -242,12 +223,12 @@ assert.deepEqual(line.narrate.slice(5).map(text), [
   `<correction>\n${CORRECTION}\nrule\n</correction>`,
 ])
 assert.ok(!/revision=|\[li|supersedes/.test(doc(line.narrate)))
-// a lore entry's title is its first sentence: the text alone, never the sentence twice
+// An untitled entry carries only its body.
 assert.equal(
   text(
     request(c({ text: "x" }), {
       ...asks.narrate,
-      told: [{ title: "Li is A's friend.", text: "Li is A's friend. He is gone." }],
+      told: [{ title: "", text: "Li is A's friend. He is gone." }],
       outcome: [],
       current: undefined,
       must: [],
@@ -261,7 +242,7 @@ assert.equal(
 // nothing delivered: the state and directions alone; nothing to direct: <recalled_context> alone; neither: no message
 // (the bare narrate above)
 assert.ok(
-  text(request(c({ text: "x" }), { ...asks.narrate, told: [] } as Ask)[6]).startsWith(`${NOTE.turn}\n\n<turn_state>\n`),
+  text(request(c({ text: "x" }), { ...asks.narrate, told: [] } as Ask)[5]).startsWith(`${NOTE.turn}\n\n<turn_state>\n`),
 )
 assert.equal(
   text(
@@ -305,7 +286,7 @@ assert.equal(
       menu: [],
     })[offHead.length],
   ).split("\n\n<ledger>")[0],
-  `<story_summary>\n${NOTE.summary}\nSummary: N1\n</story_summary>`,
+  `<story_summary>\nSummary: N1\n</story_summary>`,
 )
 assert.deepEqual(line.direct.slice(offHead.length).map(text), [
   "<rules>\nB does not die\n</rules>\n\n<state>\nOpen: li=B is Li. | echo=E2, with a comma\nEvents: strike:hit\n</state>\n\nPlayer note: 虚晃一招",
@@ -360,7 +341,7 @@ for (const s of stages)
 const note = all({ text: "", note: "继续。" })
 for (const s of ["lookup", "decide", "direct"] as const)
   assert.match(text(note[s].at(-1)!), /^<input>\n继续。\n<\/input>\n\n/, s)
-assert.equal(text(note.narrate[5]), "继续。")
+assert.equal(text(note.narrate[4]), "继续。")
 assert.ok(!/Player note:/.test(doc(note.narrate)))
 assert.match(text(note.record.at(-1)!), /^<scene>\nPROSE#2\n<\/scene>\n\n/)
 // A record question without readouts has no Questions line; a narrate with nothing to say has no tail.
@@ -380,28 +361,28 @@ assert.equal(
       may: [],
     }),
   ),
-  "system system system user",
+  "system system user",
 )
 
 // ───────── Breakpoints and the wire ─────────
 // Structured: the off-stage head's last message. Narrate: the head's last (standing context, writing switches, fiction),
 // the summary, the last history message.
 for (const s of stages.filter((s) => s !== "narrate")) assert.deepEqual(marks(line[s]), [offHead.length - 1], s)
-assert.deepEqual(marks(line.narrate), [2, 4])
+assert.deepEqual(marks(line.narrate), [1, 3])
 const summarizedAsk = {
   ...asks.narrate,
   history: [{ role: "system", text: "Summary: N1" }, ...history],
   summarized: true,
 } as Ask
 const summarized = request(c({ text: "x" }), summarizedAsk)
-assert.deepEqual(marks(summarized), [2, 3, 5])
-assert.equal(text(summarized[3]), `<story_summary>\n${NOTE.summary}\nSummary: N1\n</story_summary>`)
+assert.deepEqual(marks(summarized), [1, 2, 4])
+assert.equal(text(summarized[2]), `<story_summary>\nSummary: N1\n</story_summary>`)
 // The connection's TTL rides on the head's breakpoint only; past parts go back only when the connection takes them.
 const wired = request(c({ text: "x" }), asks.narrate, { ttl: "1h", reasoningBack: true })
 const cc = (m: Message) => (m.providerOptions!.anthropic as { cacheControl: { ttl?: string } }).cacheControl
-assert.deepEqual([cc(wired[2]).ttl, cc(wired[4]).ttl], ["1h", undefined])
-assert.deepEqual(wired[4].content, reply.parts)
-assert.equal(line.narrate[4].content, "PROSE#1")
+assert.deepEqual([cc(wired[1]).ttl, cc(wired[3]).ttl], ["1h", undefined])
+assert.deepEqual(wired[3].content, reply.parts)
+assert.equal(line.narrate[3].content, "PROSE#1")
 
 // ───────── The connection's hat and the player's tail ─────────
 const drawn = { text: "我拔剑。", note: "虚晃一招" }
@@ -439,12 +420,12 @@ assert.deepEqual(n.map(text), [
   "HS-A",
   "hello",
   "PROSE#1",
-  ...line.narrate.slice(5).map(text),
+  ...line.narrate.slice(4).map(text),
   tailBlock("PLAYER-TAIL"),
   "TAIL-A",
   "TAIL-U",
 ])
-assert.deepEqual(marks(n), [5, 7]) // the head's breakpoint on the last head message: the handshake is in the prefix
+assert.deepEqual(marks(n), [4, 6]) // the head's breakpoint on the last head message: the handshake is in the prefix
 // check, polish, record wear review.head after the standing context, the breakpoint on it, nothing of narrate's hat
 for (const s of ["check", "polish", "record"] as const) {
   assert.equal(text(worn(s)[offHead.length]), "REVIEW", s)
@@ -475,7 +456,7 @@ for (const s of ["check", "polish", "record"] as const) assert.ok(!doc(worn(s)).
   for (const format of ["anthropic", "gemini"] as const) {
     const ms = wire(format, built, true)
     assert.deepEqual(
-      ms.slice(0, 7).map((m) => [m.role, text(m)]),
+      ms.slice(0, 6).map((m) => [m.role, text(m)]),
       [
         ...[...narrateHead, "HAT CONTEXT"].map((body) => ["system", body]),
         ["user", "FRAME-U"],
@@ -483,7 +464,7 @@ for (const s of ["check", "polish", "record"] as const) assert.ok(!doc(worn(s)).
         ["user", "HANDSHAKE"],
       ],
     )
-    assert.equal(marks(ms)[0], 6)
+    assert.equal(marks(ms)[0], 5)
     assert.equal(text(ms.at(-1)!), "TAIL EXAMPLE")
     assert.equal(ms.at(-1)!.role, "assistant")
   }
@@ -534,7 +515,7 @@ for (const s of stages)
   assert.equal(deliverSpan.kind, "lead")
   assert.equal(text(detailed.messages[0]).slice(deliverSpan.start, deliverSpan.end), deliverText)
   // Head cache breakpoint still covers the entire head prefix (including lead + hat-head)
-  assert.equal(detailed.traces[6]?.breakpoint?.zone, "head")
+  assert.equal(detailed.traces[5]?.breakpoint?.zone, "head")
   // Non-narrate stages never read `narrate.deliver`
   for (const s of stages.filter((s) => s !== "narrate")) {
     assert.deepEqual(request(withDeliver, asks[s], { hat: toolHat }), worn(s), s)
@@ -624,8 +605,8 @@ for (const s of stages)
     toolResultCount: 1,
   })
   assert.deepEqual(
-    detailed.traces.slice(4, 7).map((t) => t.subzone),
-    ["standing_context", "writing_switches", "fiction"],
+    detailed.traces.slice(4, 6).map((t) => t.subzone),
+    ["standing_context", "fiction"],
   )
 
   // 2. `narrate.head` places system first, then non-system + tool handshake; last head message carries `head` breakpoint
@@ -758,13 +739,12 @@ for (const s of stages)
     return tr.spans.map((sp) => text(rich.messages[tr.index]).slice(sp.start, sp.end))
   }
   assert.deepEqual(slice("summary"), ["Summary: N1"])
-  assert.deepEqual(slice("standing_context"), ["Write in Chinese.", "张三", "边境小镇。"])
-  assert.deepEqual(slice("writing_switches"), ["用第二人称写玩家。"])
+  assert.deepEqual(slice("standing_context"), ["Write in Chinese.", "张三", "边境小镇。", "用第二人称写玩家。"])
   assert.deepEqual(slice("correction"), [CORRECTION, "rule"])
   assert.deepEqual(
     rich.traces.filter((t) => t.subzone === "tail").map((t) => [t.role, text(rich.messages[t.index])]),
     [
-      ["system", `<writing_tail>\n${NOTE.tail}\n<item>\nTAIL-1\n</item>\n\n<item>\nTAIL-2\n</item>\n</writing_tail>`],
+      ["system", `<writing_tail>\n<item>\nTAIL-1\n</item>\n\n<item>\nTAIL-2\n</item>\n</writing_tail>`],
       ["user", "TAIL-U"],
     ],
   )

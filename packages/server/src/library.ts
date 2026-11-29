@@ -59,9 +59,7 @@ import { hasCardPersona, personaLabel, type Card } from "@effect-tavern/runtime/
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
 import {
-  effectivePov,
   decodeLayer,
-  LocalAssembly,
   Local as LocalSchema,
   type Layer,
   type Local,
@@ -191,7 +189,7 @@ export const library = ({
   // itself is being removed, in which case its turn is aborted before its stories are deleted.
   const changed = (card: string) => {
     for (const [id, cached] of sessions) {
-      if (data.stories.get(id)?.card !== card) continue
+      if (cached.session.meta.id !== card) continue
       if (cached.turn.busy !== null || cached.turn.pendingFailure) cached.stale = true
       else sessions.delete(id)
     }
@@ -199,7 +197,7 @@ export const library = ({
   const cards = shelf(data, {
     removing: (card) => {
       for (const [id, cached] of sessions) {
-        if (data.stories.get(id)?.card !== card) continue
+        if (cached.session.meta.id !== card) continue
         cached.turn.abort()
         sessions.delete(id)
       }
@@ -351,24 +349,17 @@ export const library = ({
     pick !== undefined
       ? { id: pick, yields: false }
       : {
-          id:
-            hasCardPersona(card) || effectivePov(card, rowsOf(card.id, undefined)) === "none"
-              ? null
-              : data.personas.fallback(),
+          id: hasCardPersona(card) || card.hasPlayerCharacter === false ? null : data.personas.fallback(),
           yields: true,
         }
   const listHats = (): Hat[] => data.hats.list().map(normalizeHatDelivery)
   const hat = (id: string) => listHats().find((h) => h.id === id)
   /** The player's rows on a card, as `resolve` takes them: read on every request, a session keeps none. */
-  const rowsOf = (card: string, persona: Rows["persona"]): Rows => {
-    const rows = data.packs.list()
-    const mark = data.packs.default()
-    return {
-      defaultPack: rows.find((p) => p.id === mark),
-      packs: rows,
-      local: data.locals.get(card),
-      persona,
-    }
+  const packFor = (local: Local | undefined) => (local?.pack === undefined ? data.packs.default() : local.pack)
+  const rowsOf = (card: string, persona: Rows["persona"], picked?: string | null): Rows => {
+    const local = data.locals.get(card)
+    const id = picked === undefined ? packFor(local) : picked
+    return { pack: id === null ? undefined : data.packs.get(id), local, persona }
   }
   const localOf = (card: string): Local => data.locals.get(card) ?? { id: "local", name: card, card }
   const checkedHat = (value: unknown) => {
@@ -416,14 +407,35 @@ export const library = ({
         break
     }
   }
-  const decodeAssembly = Schema.decodeUnknownSync(LocalAssembly)
   const decodeShelf = Schema.decodeUnknownSync(
     Schema.Struct({ tags: LocalSchema.fields.tags, persona: LocalSchema.fields.persona }),
   )
-  const editLocal = (card: string, edit: Parameters<typeof data.locals.edit>[1]) => {
-    const row = data.locals.edit(card, edit)
-    if (!row) throw new Refused("no-card", `no card ${card}`, 404)
-    return row
+  const toggle = (
+    kind: "card" | "pack",
+    id: string,
+    change: { kind: "entries" | "fiction" | "products" | "lexicon"; id: string; enabled: boolean },
+  ) => {
+    const key = kind === "card" && change.kind === "entries" ? "lore" : change.kind
+    const update = <O extends Card | Layer>(owner: O) => {
+      const source: Partial<
+        Record<typeof key, readonly { id: string; role?: string; on?: boolean; enabled?: boolean }[]>
+      > = owner
+      const items = source[key]
+      const target = items?.find((item) => item.id === change.id)
+      if (!target || !items) throw new Error(`no ${key} item ${change.id}`)
+      if (key === "products" && target.role === "world") throw new Error("world products are always enabled")
+      const flag = key === "products" ? "on" : "enabled"
+      if ((target[flag] ?? true) === change.enabled) return owner
+      return { ...owner, [key]: items.map((item) => (item === target ? { ...item, [flag]: change.enabled } : item)) }
+    }
+    if (kind === "card") {
+      cards.edit(id, update)
+      return { ok: true }
+    }
+    return data.packs.edit([id], false, ([pack]) => {
+      const changed = update(pack)
+      return { write: changed === pack ? [] : [changed], result: { ok: true, pack: changed } }
+    })
   }
   const row = (id: Id) => data.stories.get(id)
   const exists = (id: Id) => row(id) !== undefined
@@ -440,7 +452,7 @@ export const library = ({
       card,
       rows: () => {
         const current = row(id)
-        return rowsOf(card.id, personaOf(current?.persona, current?.yields))
+        return rowsOf(card.id, personaOf(current?.persona, current?.yields), current?.pack)
       },
       model,
       // check's fast pass (#171): the saved decision model while it is switched on; what it lacks throws on the turn's
@@ -541,7 +553,7 @@ export const library = ({
     exists,
     /** The card a story is of. */
     cardOf: (id: Id): string | undefined => row(id)?.card,
-    /** Shelf preferences and writing assembly share a row. Each write replaces its own fields. */
+    /** Each card preference write replaces its own fields. */
     locals: {
       read: localOf,
       /** Every card on the shelf with its row, each as `read` answers it: two statements whatever the shelf holds
@@ -552,10 +564,21 @@ export const library = ({
           cards.list().map((c) => [c.id, rows.get(c.id) ?? { id: "local", name: c.id, card: c.id }]),
         )
       },
-      write: (card: string, value: unknown) => editLocal(card, { shelf: decodeShelf(value) }),
-      assembly: (card: string, value: unknown) =>
-        editLocal(card, { assembly: decodeAssembly(value, { onExcessProperty: "error" }) }),
+      write: (card: string, value: unknown) => {
+        const fields = decodeShelf(value)
+        return data.locals.edit(card, { ...fields, tags: fields.tags?.length ? fields.tags : undefined }, [
+          "tags",
+          "persona",
+        ])
+      },
+      pack: (card: string, pack?: string | null, reuseStory?: number) =>
+        data.locals.edit(card, { pack }, ["pack"], reuseStory),
+      names: (card: string, names: NonNullable<Local["names"]>) => {
+        const { user: _user, ...bindings } = names
+        return data.locals.edit(card, Object.keys(bindings).length ? { names: bindings } : {}, ["names"])
+      },
     },
+    toggle,
     calls: (id: Id) => data.calls(id),
     stories: {
       /** A row: its card, the player's title or none (the client prints "New story"), the star, the turns and the last
@@ -570,6 +593,12 @@ export const library = ({
       star: (id: Id, starred: boolean) => data.stories.star(id, starred),
       /** On this story alone (null: explicit none), in force from its next request. */
       persona: (id: Id, persona: string | null) => data.stories.persona(id, persona),
+      pack: data.stories.pack,
+      useCardPack: (id: Id) => {
+        if (sessions.get(id)?.turn.busy) throw new Busy()
+        if (!data.stories.useCardPack(id))
+          throw new Refused("cannot-reuse-story", "the card can only reuse an empty story", 409)
+      },
       /** Reset this story to the card persona or current library default. */
       follow: (id: Id) => {
         const r = row(id)
@@ -580,10 +609,8 @@ export const library = ({
       /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the
        *  card's pick or the install's default leaves it alone. Throws when there is no such card. */
       create: (card: string): Id => {
-        if (card === FREE_CHAT_ID && !cards.has(FREE_CHAT_ID)) cards.ensureFreeChat()
-        const c = cards.get(card)
-        const p = personaFor(c, data.locals.get(c.id)?.persona)
-        return data.stories.create(c.id, p.id, p.yields)
+        if (card === FREE_CHAT_ID && !cards.has(card)) cards.ensureFreeChat()
+        return data.stories.new(card)
       },
       /** Refused (throws) while a turn runs on the story: its writes would land on nothing. */
       del: (id: Id) => {
@@ -611,7 +638,9 @@ export const library = ({
           card: found ?? { id: story.card, title: story.card },
           story,
           snapshot: data.store<Logged>(id).read()!,
-          products: found ? cardView(cards.get(story.card), rowsOf(story.card, undefined)).layer.products : [],
+          products: found
+            ? cardView(cards.get(story.card), rowsOf(story.card, undefined, story.pack)).layer.products
+            : [],
         }
       },
     },
@@ -621,27 +650,22 @@ export const library = ({
     view: (card: string, story?: Id): CardView => {
       const c = cards.get(card)
       const local = localOf(card)
-      const on =
-        story === undefined ? personaFor(c, local.persona) : { id: row(story)?.persona, yields: row(story)?.yields }
+      const current = story === undefined ? undefined : row(story)
+      const on = current ? { id: current.persona, yields: current.yields } : personaFor(c, local.persona)
       const picked = personaOf(on.id, on.yields)
-      const rows = rowsOf(card, picked)
+      const rows = rowsOf(card, picked, current?.pack)
       const { meta, ...rest } = cardView(c, rows)
-      const origin = cards.list().find((x) => x.id === card)!.origin
-      const mounts = [...new Set(local.mounts)].flatMap((id) => {
-        const p = rows.packs!.find((x) => x.id === id)
-        return p ? [{ id: p.id, name: p.name }] : []
-      })
+      const origin = data.cards.row(card)!.origin
       return {
         ...meta,
         ...rest,
         origin,
         local,
-        mounts,
-        persona:
-          rest.layer.switches.value.pov === "none" || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
+        pack: rows.pack?.id ?? null,
+        persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
         cardPersonaLabel: personaLabel(c.persona) || undefined,
         personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
-        follows: hasCardPersona(c) || rest.layer.switches.value.pov === "none" ? null : data.personas.fallback(),
+        follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : data.personas.fallback(),
       }
     },
     hats: {
@@ -673,7 +697,18 @@ export const library = ({
         if (r.id.includes("/")) throw new Error(`${r.id}: a pack id has no / (it prefixes the pack's entry ids)`)
         data.packs.put(r, mark)
       },
-      /** Gone from the table, from the install's default, and off every card it was mounted on. */
+      /** A settings copy with its own checkpoint. */
+      fork: (source: string, fallbackName?: string) =>
+        data.packs.edit([source], true, ([old], nameFor) => {
+          const name = old.name.trim() || fallbackName?.trim()
+          if (!name) throw new Error("a copy of an unnamed pack needs a name")
+          const copy = {
+            ...old,
+            id: crypto.randomUUID(),
+            name: nameFor(name),
+          }
+          return { write: [copy], result: copy }
+        }),
       del: data.packs.del,
     },
     /** The vault as the wire lists it: never a value (that is `value`, one key on request). A provider naming a deleted secret has no key. */
@@ -868,8 +903,8 @@ export const library = ({
         ? { id: storyRow.persona, yields: storyRow.yields }
         : personaFor(card, data.locals.get(effectiveCardId)?.persona)
       const personaPick = personaOf(on.id, on.yields)
-      const rows = rowsOf(effectiveCardId, personaPick)
-      const packNames = Object.fromEntries((rows.packs ?? []).map((p) => [p.id, p.name]))
+      const rows = rowsOf(effectiveCardId, personaPick, storyRow?.pack)
+      const packNames = rows.pack ? { [rows.pack.id]: rows.pack.name } : {}
 
       const r = pinned ? {} : routing()
       const pair = r.stages?.narrate ?? r.default

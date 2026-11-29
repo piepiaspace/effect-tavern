@@ -2,11 +2,19 @@
 import type { LoreEntry } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/context.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
-import type { Layer, Local, PackEntry } from "@effect-tavern/runtime/src/layer.ts"
+import type { Layer, PackEntry, PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import type { EntrySection } from "@effect-tavern/runtime/src/lore.ts"
 import { holes } from "@effect-tavern/runtime/src/names.ts"
-import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
-import type { Key } from "./i18n.ts"
+import type { Product } from "@effect-tavern/runtime/src/product.ts"
+import { type Key, t } from "./i18n.ts"
+
+const PALETTE_LABEL: Record<PaletteTag, () => string> = {
+  perspective: () => t("prompts.perspective"),
+  echo: () => t("prompts.echo"),
+  agency: () => t("prompts.agency"),
+  length: () => t("prompts.length"),
+}
+export const paletteLabel = (tag: PaletteTag) => PALETTE_LABEL[tag]()
 
 export const MAX_ENTRY_SECTIONS = 8
 
@@ -44,7 +52,7 @@ export const cleanReferenceEntry = (
   for (const s of (e.sections ?? []).slice(0, MAX_ENTRY_SECTIONS)) {
     const sText = s.text.trim()
     if (!sText) continue
-    const base = cleanEntrySlug(s.id) || cleanEntrySlug(s.title ?? "") || `sec-${sections.length + 1}`
+    const base = cleanEntrySlug(s.id) || `sec-${sections.length + 1}`
     let sid = base
     let n = 2
     while (seen.has(sid)) sid = `${base}-${n++}`
@@ -60,7 +68,7 @@ export const cleanReferenceEntry = (
   if (!text && !sections.length) return undefined
   const title = e.title?.trim()
   const summary = e.summary?.trim()
-  const id = cleanEntrySlug(e.id) || cleanEntrySlug(title ?? "") || fallbackId
+  const id = cleanEntrySlug(e.id) || fallbackId
   const p = policy(source, e)
   const mode = entryModeOf(e, source)
   const access =
@@ -76,6 +84,7 @@ export const cleanReferenceEntry = (
     id,
     ...(title && { title }),
     ...(summary && { summary }),
+    ...(e.tag && { tag: e.tag }),
     text: e.text,
     ...(at && { at }),
     ...(sections.length && { sections }),
@@ -95,10 +104,10 @@ export const KIND_LABEL: Record<ProductKind, Key> = {
   theater: "writing.kindTheater",
 }
 /** A row's kind by its declaration; a patch, which declares nothing, is a 小剧场 as a new id is (layer.ts `patched`). */
-export const productKind = (p: Pick<ProductPatch, "role" | "surface">): ProductKind =>
+export const productKind = (p: Pick<Product, "role" | "surface">): ProductKind =>
   p.role === "chronicle" ? "chronicle" : p.surface === "composer" ? "composer" : "theater"
-/** Switching kinds replaces the structural fields of the product (`withProductPatch` drops undefined keys). */
-export const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<ProductPatch, "id"> => {
+/** Switching kinds replaces the structural fields of the product (`withProduct` drops undefined keys). */
+export const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<Product, "id" | "text"> => {
   const none = { surface: undefined, fold: undefined, feed: undefined, trigger: undefined }
   if (kind === "chronicle") return { ...none, role: "chronicle", shape: { kind: "text" }, fold: "append", feed: true }
   if (kind === "composer") return { ...none, role: "theater", surface: "composer", shape: { kind: "list", max: 4 } }
@@ -109,7 +118,6 @@ export const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<
 export const packHoles = (p: Partial<Layer>): string[] => {
   const entries = p.entries ?? []
   const text = [
-    ...Object.values(p.switchSentences ?? {}),
     ...entries.flatMap((x) => [
       x.title ?? "",
       x.summary ?? "",
@@ -140,50 +148,9 @@ export const cardNameKeys = (
 ): string[] =>
   [...new Set([...(unfilledHoles ?? []), ...Object.keys(mergedNames ?? {})])].filter((key) => key !== "user").sort()
 
-/** The install's packs, mounted first in their mount order, then the rest. */
-export const orderedPacks = <P extends Layer>(all: readonly P[], mountedIds: readonly string[] = []): P[] => {
-  const byId = new Map(all.map((p) => [p.id, p]))
-  const mounted = mountedIds.map((id) => byId.get(id)).filter((p): p is P => p !== undefined)
-  const seen = new Set(mounted.map((p) => p.id))
-  return [...mounted, ...all.filter((p) => !seen.has(p.id))]
-}
-
-export const toggleMount = (l: Local, packId: string): Local => {
-  const cur = l.mounts ?? []
-  const next = cur.includes(packId) ? cur.filter((id) => id !== packId) : [...cur, packId]
-  const { mounts: _, ...rest } = l
-  return next.length ? { ...rest, mounts: next } : rest
-}
-
-export const withProductPatch = (list: readonly ProductPatch[] | undefined, item: ProductPatch): ProductPatch[] => {
-  const cur = list ?? []
-  const idx = cur.findIndex((p) => p.id === item.id)
-  const clean = (p: ProductPatch) =>
-    Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as ProductPatch
-  return idx >= 0 ? cur.map((p, i) => (i === idx ? clean({ ...p, ...item }) : p)) : [...cur, clean(item)]
-}
-
-export const withoutProductPatch = (list: readonly ProductPatch[] | undefined, id: string): ProductPatch[] =>
-  (list ?? []).filter((p) => p.id !== id)
-
-/** The pack editor saves changed label, text and trigger fields. A new product needs text and starts off. */
-export const productEdit = (
-  shown: { id: string; label?: string; text?: string; trigger?: "demand" | "turn" } | undefined,
-  id: string,
-  label: string,
-  text: string,
-  trigger?: "demand" | "turn",
-): ProductPatch | undefined => {
-  const l = label.trim()
-  const x = text.trim()
-  const shownTrigger = shown?.trigger ?? "turn"
-  const patch = {
-    ...(l && l !== (shown?.label ?? shown?.id)?.trim() && { label: l }),
-    ...(x && x !== shown?.text?.trim() && { text: x }),
-    ...(trigger !== undefined && (shown ? trigger !== shownTrigger : trigger === "demand") && { trigger }),
-  }
-  if (!shown) return x ? { id, ...patch, on: false } : undefined
-  return Object.keys(patch).length ? { id, ...patch } : undefined
+export const writingLine = (id: string | null | undefined, packs: readonly Layer[]) => {
+  const pack = packs.find((p) => p.id === id)
+  return pack ? pack.name || t("prompts.untitled") : t("writing.noPack")
 }
 
 export interface ProductEditDraft {
@@ -195,17 +162,16 @@ export interface ProductEditDraft {
   trigger: "demand" | "turn"
 }
 
-/** Both editors preserve a declaration's shape and folding policy on ordinary edits. */
-export function editedProduct(
-  shown: ProductPatch | undefined,
-  draft: ProductEditDraft,
-  canChangeKind: boolean,
-  canSetTrigger: boolean,
-): ProductPatch | undefined {
-  const patch = productEdit(shown, draft.id, draft.label, draft.text, canSetTrigger ? draft.trigger : undefined)
-  if (draft.isNew ? !!patch : canChangeKind && shown && draft.kind !== productKind(shown))
-    return { ...kindFields(draft.kind, draft.trigger), id: draft.id, ...patch }
-  return patch
+export function editedProduct(original: Product | undefined, draft: ProductEditDraft): Product {
+  const fields = original && draft.kind === productKind(original) ? original : kindFields(draft.kind, draft.trigger)
+  return {
+    ...fields,
+    id: draft.id,
+    label: draft.label.trim(),
+    text: draft.text.trim(),
+    on: original ? original.on : false,
+    ...(draft.kind === "theater" && { trigger: draft.trigger }),
+  }
 }
 
 /** The row without its id or the install's default mark (JSON drops an undefined key): what an import sends back
@@ -227,6 +193,7 @@ export type PromptOrigin =
 
 export interface PromptItem {
   id: string
+  tag?: PaletteTag
   title: string
   body: string
   enabled: boolean
@@ -242,8 +209,6 @@ export interface PromptItem {
   from?: PromptOrigin
 }
 
-export const isGeneratedSlug = (id: string) => /^(ref|entry|sec|req|prompt|chapter|fiction)-[0-9a-z-]+$/i.test(id)
-
 export const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
   JSON.stringify([
     item.title,
@@ -251,6 +216,7 @@ export const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
     item.enabled,
     item.mode,
     item.hint,
+    item.tag ?? "",
     item.position,
     item.residency,
     item.playerAccess,
@@ -267,8 +233,6 @@ export const uniqueUiId = (base: string, used: Set<string>): string => {
   return id
 }
 
-export const stripUiPrefix = (id: string) => id.replace(/^(entry|lore|fiction):/, "")
-
 /** Project a pack's `entries` into one flat `PromptItem[]` list while keeping each item's `from` origin
  *  and baseline snapshot so untouched items round-trip byte-for-byte without drifting checkpoints. */
 export const promptsOf = (pack: Layer & { default?: boolean }): PromptItem[] => {
@@ -279,7 +243,8 @@ export const promptsOf = (pack: Layer & { default?: boolean }): PromptItem[] => 
     const p = policy("pack", e)
     const mode = entryModeOf(e, "pack")
     const fields: Omit<PromptItem, "id" | "from"> = {
-      title: e.title ?? (!isGeneratedSlug(e.id) ? e.id : ""),
+      title: e.title ?? "",
+      tag: e.tag,
       body: e.text,
       enabled: e.enabled !== false,
       mode,
@@ -289,7 +254,7 @@ export const promptsOf = (pack: Layer & { default?: boolean }): PromptItem[] => 
       playerAccess: p.access.player,
       sections: (e.sections ?? []).map((s, si) => ({
         id: s.id || `sec-${si + 1}`,
-        title: s.title ?? (!isGeneratedSlug(s.id) ? s.id : ""),
+        title: s.title ?? "",
         body: s.text,
       })),
     }
@@ -313,9 +278,9 @@ export const layerOf = <R extends Layer & { default?: boolean }>(
   const nextEntries: PackEntry[] = []
   const usedEntryIds = new Set<string>()
 
-  // Reserve untouched IDs first so new/renamed items never collide with them.
+  // Reserve stored IDs so new items cannot claim an edited entry’s ID.
   for (const item of items) {
-    if (item.from?.kind !== "entry" || promptBaseline(item) !== item.from.baseline) continue
+    if (item.from?.kind !== "entry") continue
     usedEntryIds.add(item.from.raw.id)
   }
 
@@ -329,12 +294,10 @@ export const layerOf = <R extends Layer & { default?: boolean }>(
     const at =
       item.mode === "always" && item.sections.length === 0 && item.position === "tail" ? ("tail" as const) : undefined
     const rawEntry: PackEntry = {
-      id:
-        item.from?.kind === "entry"
-          ? item.from.raw.id
-          : cleanEntrySlug(item.title) || cleanEntrySlug(stripUiPrefix(item.id)) || `entry-${nextEntries.length + 1}`,
+      id: item.from?.raw.id ?? item.id,
       ...(item.title.trim() && { title: item.title.trim() }),
       ...(item.hint.trim() && { summary: item.hint.trim() }),
+      ...(item.tag && { tag: item.tag }),
       text: item.body,
       ...(at && { at }),
       ...(item.sections.length > 0 && {
@@ -357,10 +320,7 @@ export const layerOf = <R extends Layer & { default?: boolean }>(
     const cleaned = cleanReferenceEntry(rawEntry, `entry-${nextEntries.length + 1}`, "pack")
     if (!cleaned) continue
 
-    let uid = cleaned.id
-    let n = 2
-    while (usedEntryIds.has(uid)) uid = `${cleaned.id}-${n++}`
-    usedEntryIds.add(uid)
+    const uid = item.from?.raw.id ?? uniqueUiId(cleaned.id, usedEntryIds)
 
     const entry = { ...cleaned, id: uid, ...(item.enabled === false && { enabled: false }) }
     written?.set(item.id, { kind: "entry", raw: entry, baseline: promptBaseline(item) })

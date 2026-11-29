@@ -208,7 +208,7 @@ assert.deepEqual(checkValue(ferry).diagnostics, [])
   const pack = {
     id: "starter",
     name: "基础写作包",
-    lexicon: [{ pattern: "深吸一口气", hint: "填充动作" }],
+    lexicon: [{ id: "breath", pattern: "深吸一口气", hint: "填充动作" }],
     products: [
       {
         id: "options",
@@ -228,7 +228,7 @@ assert.deepEqual(checkValue(ferry).diagnostics, [])
       },
     ],
   }
-  let enabled = true
+  const playing = { ...ri, products: ri.products!.map((p) => ({ ...p })) }
   const inner = { expression: "gentle", mood: "温柔", whisper: "牧师先生今天也很温柔呢。" }
   const M = fake((o) => {
     const doc = readStage(o)
@@ -236,11 +236,8 @@ assert.deepEqual(checkValue(ferry).diagnostics, [])
     return defaultAnswer(doc, { inner, options: ["点头"], answers: { affinity: "warm" } })
   })
   const S = makeSession({
-    card: ri,
-    rows: () => ({
-      defaultPack: pack,
-      local: { id: "local", name: "local", card: ri.id, products: [{ id: "inner", on: enabled }] },
-    }),
+    card: playing,
+    rows: () => ({ pack }),
     model: () => M,
   })
   const root = S.greet(ri.greetings[0]).node!
@@ -273,7 +270,7 @@ assert.deepEqual(checkValue(ferry).diagnostics, [])
   const first = S.timelineNode(lastNode(events).id)
   assert.equal(first.latestContext?.fields.好感度, 18)
   assert.deepEqual(first.theater.inner, inner)
-  enabled = false
+  playing.products.find((p) => p.id === "inner")!.on = false
   const next = await collect(S.act(first.id, { text: "继续。" }))
   assert.ok(!next.some((e) => e.kind === "call" && e.product === "inner"))
   assert.equal(S.timelineNode(lastNode(next).id).theater.inner, undefined)

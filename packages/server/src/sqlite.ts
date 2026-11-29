@@ -40,22 +40,26 @@ export { STORY_ROW } from "./sqlite-queries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { migrateStructuredPersona, migrateUnifiedEntries, type LegacyFragment } from "./sqlite-entries.ts"
-import { migrateLocalAssembly } from "./sqlite-writing.ts"
-import {
-  checkpointStore,
-  migrateCheckpoints,
-  upgradeCheckpointDates,
-  anchorSteps,
-  initialPackAnchor,
-} from "./sqlite-checkpoints.ts"
-import { editLocal, prunePack, removeEmptyLocals, type LocalEdit } from "./sqlite-assembly.ts"
+import { migratePackSelection, migrateStarterTags } from "./sqlite-pack-selection.ts"
+import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite-writing.ts"
+import { checkpointStore, migrateCheckpoints, upgradeCheckpointDates, anchorSteps } from "./sqlite-checkpoints.ts"
+
 import { storyCalls } from "./sqlite-calls.ts"
 export { traced } from "./sqlite-calls.ts"
-import { batch, run, type Step } from "./sqlite-batch.ts"
+import {
+  editPacks,
+  writeLocal,
+  localValue,
+  selectStoryPack,
+  useCardPack,
+  newStory,
+  packSteps,
+} from "./sqlite-pack-edits.ts"
+import { batch, run, rows, type Step } from "./sqlite-batch.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import { locked, standaloneProducts, type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
-import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
-import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
+import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
+
+import { legacyStarter } from "./sqlite-starter.ts"
 import type { Change, Id, Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
 import type { Facets } from "@effect-tavern/runtime/src/session.ts"
 import { Database } from "bun:sqlite"
@@ -133,7 +137,10 @@ interface OldPlayer {
   format?: unknown[]
 }
 /** A row as stored before #239: its questions to the model (`asks`) beside it. */
-type Asked = Partial<Layer> & { fragments?: readonly LegacyFragment[]; asks?: readonly { id: string; text?: string }[] }
+type Asked = Partial<OldPack> & {
+  fragments?: readonly LegacyFragment[]
+  asks?: readonly { id: string; text?: string }[]
+}
 /** The old row as the new rows. Global → the harness overlay (`defaultPack` folds it into the default pack), per-card
  *  maps → a local row per card. What a default mode said is written on the fragment. The product toggles go on the
  *  overlay and on each local row: a toggle was the last word over a pack's 小剧场, and only a rank above the packs still is. */
@@ -142,7 +149,7 @@ const fromPlayer = (p: OldPlayer): { overlay: Asked; locals: Local[] } => {
   const toggles = Object.entries(p.products ?? {}).map(([id, on]) => ({ id, on }))
   const moded = (fs: readonly { mode?: string }[] | undefined, mode: string | undefined) =>
     fs?.map((f) => ({ ...f, ...((f.mode ?? mode) && { mode: f.mode ?? mode }) }))
-  const overlay = locked({
+  const overlay = {
     id: "harness",
     name: "内置",
     ...set("fragments", moded(p.global, p.defaults?.global ?? "yield")),
@@ -155,7 +162,7 @@ const fromPlayer = (p: OldPlayer): { overlay: Asked; locals: Local[] } => {
     ...set("lexicon", lexicon),
     ...set("snippets", p.snippets),
     ...set("format", p.format),
-  })
+  }
   const cards = new Set([p.forCard, p.persona, p.packs, p.names, p.tags].flatMap((m) => Object.keys(m ?? {})))
   const locals = [...cards].map((card) => ({
     id: "local",
@@ -176,7 +183,7 @@ const foldIn = (o: Asked, r: Asked): Asked => {
   const list = <T>(a: readonly T[] = [], b: readonly T[] = [], key: (x: T) => unknown) => [
     ...new Map([...a, ...b].map((x) => [key(x), x])).values(),
   ]
-  const products = new Map<string, ProductPatch>()
+  const products = new Map<string, LegacyProduct>()
   for (const p of [...(o.products ?? []), ...(r.products ?? [])]) products.set(p.id, { ...products.get(p.id), ...p })
   const switches = { ...o.switches, ...r.switches }
   const switchSentences = { ...o.switchSentences, ...r.switchSentences }
@@ -251,7 +258,7 @@ export class LibraryNewer extends Error {
 const baseline = 1
 /** A row's `product.<id>` asks as product patches (a text the row's own patch writes stands), its other asks gone: the
  *  harness's wording is code now (#239). */
-const unasked = ({ asks, ...r }: Asked): Partial<Layer> => {
+const unasked = ({ asks, ...r }: Asked): Asked => {
   const products = new Map((r.products ?? []).map((p) => [p.id, p]))
   for (const a of asks ?? []) {
     const id = a.id.startsWith("product.") ? a.id.slice("product.".length) : undefined
@@ -280,7 +287,7 @@ const defaultPack = (db: Database) => {
   const ids = new Set((db.query("select id from pack").all() as Row[]).map((r) => r["id"] as string))
   let id = "starter"
   for (let i = 2; ids.has(id); i++) id = `starter-${i}`
-  const { id: _i, name, ...starter } = createStarterPack(id)
+  const { name, ...starter } = legacyStarter
   const overlay = parse<Asked>(db.query("select json from pack where id = 'harness'").get() as Row | null)
   // The overlay's old slots already replaced these starter defaults before fragments became entries.
   const overridden = new Set(overlay?.fragments?.map((f) => f.id))
@@ -293,7 +300,7 @@ const defaultPack = (db: Database) => {
   db.query("delete from pack where id = 'harness'").run()
   db.query("insert or replace into pack_default (id, pack) values (1, ?)").run(id)
 }
-// Steps after the baseline, in order: step i takes a library from version baseline + i to the next, in one transaction.
+// Step i upgrades a library at version baseline + i in one transaction.
 const steps: readonly (string | ((db: Database) => void))[] = [
   // the decision model's connection (provider decision.ts), one row
   "create table if not exists decision (id integer primary key check (id = 1), json text not null)",
@@ -315,20 +322,25 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migrateUnifiedEntries,
   migrateStructuredPersona,
   migrateLocalAssembly,
+  migratePackSelection,
+  migrateStarterTags,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
   if (version === latest) return
   if (version < baseline) rebase(db)
-  for (let v = Math.max(version, baseline); v < latest; v++) {
+  for (let v = Math.max(version, baseline); v < latest;) {
     const step = steps[v - baseline]
+    // v14 writes the tagged assets directly. Only databases already on the v15 preview need its repair.
+    const next = v + (step === migratePackSelection ? 2 : 1)
     if (step === migrateCheckpoints && db.query("pragma auto_vacuum").values()[0][0] !== 2)
       db.exec("pragma auto_vacuum=incremental; vacuum")
     db.exec("begin immediate")
     try {
       if (typeof step === "string") db.exec(step)
       else step(db)
-      db.exec(`pragma user_version = ${v + 1}; commit`)
+      db.exec(`pragma user_version = ${next}; commit`)
+      v = next
     } catch (e) {
       db.exec("rollback")
       throw e
@@ -465,17 +477,6 @@ export const openSqlite = (file: string, onClose?: () => void) => {
   }
   let closed = false
   const q = (sql: string) => db.query(sql)
-  const tx = <A>(f: () => A): A => {
-    db.exec("begin immediate")
-    try {
-      const a = f()
-      db.exec("commit")
-      return a
-    } catch (e) {
-      db.exec("rollback")
-      throw e
-    }
-  }
   /** A table of named records: the json column holds the record without its id and name, the row's own columns. Listed
    *  by name, then id: `insert or replace` gives a rewritten row a new rowid, so ties must not fall to the scan order. */
   const named = <T extends { id: string; name: string }>(table: string) => ({
@@ -487,6 +488,10 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       void q(`insert or replace into ${table} (id, name, json) values (?, ?, ?)`).run(id, name, JSON.stringify(rest)),
     del: (id: string) => void q(`delete from ${table} where id = ?`).run(id),
   })
+  const removeEmptyLocals = () =>
+    run(
+      "delete from local where not exists (select 1 from json_each(local.json) where key not in ('id','name','card'))",
+    )
   const checkpoints = checkpointStore(db)
   const gc = (pages?: number) => void batch(db, gcSteps(pages))
   const removeAsset = (kind: "card" | "hat" | "pack" | "persona", id: string, related: Step[] = []) => {
@@ -511,11 +516,18 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     file,
     /** The player on each card, a row a card, decoded at the wire (serve.ts). */
     locals: {
-      edit: (card: string, edit: LocalEdit) => editLocal(db, card, edit),
+      edit: writeLocal.bind(null, db),
       del: (card: string) => void q("delete from local where card=?").run(card),
       get: (card: string): Local | undefined =>
-        parse<Local>(q("select json from local where card = ?").get(card) as Row | null),
-      list: (): Local[] => (q("select json from local").all() as Row[]).map((r) => parse<Local>(r)!),
+        parse<Local>(
+          q(`select ${localValue} as json from local l left join card c on c.id=l.card where l.card=?`).get(
+            card,
+          ) as Row | null,
+        ),
+      list: (): Local[] =>
+        (q(`select ${localValue} as json from local l left join card c on c.id=l.card`).all() as Row[]).map((r) =>
+          parse<Local>(r)!,
+        ),
       put: (l: Local) =>
         void q("insert or replace into local (card, json) values (?, ?)").run(l.card, JSON.stringify(l)),
     },
@@ -554,20 +566,27 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       del: (id: string) => removeAsset("hat", id),
     },
     packs: {
+      edit: <T>(ids: string[], names: boolean, build: Parameters<typeof editPacks<T>>[3]) =>
+        editPacks(db, ids, names, build),
       list: named<Layer>("pack").list,
+      get: (id: string): Layer | undefined => {
+        const r = q("select name,json from pack where id=?").get(id) as Row | null
+        return r ? { ...parse<Layer>(r)!, id, name: r["name"] as string } : undefined
+      },
       put: (pack: Layer, mark?: unknown) => {
-        const { id, name, ...body } = pack
-        const steps = [
-          run("insert or replace into pack(id,name,json) values(?,?,?)", id, name, JSON.stringify(body)),
-          ...initialPackAnchor(id, checkpointObject(checkpointValue("pack", pack))),
-          ...prunePack(id, standaloneProducts(pack).keys()),
-        ]
+        const { id } = pack
+        const steps = packSteps(pack)
         if (mark === true) steps.push(run("insert or replace into pack_default(id,pack) values(1,?)", id))
         if (mark === false) steps.push(run("delete from pack_default where pack=?", id))
         batch(db, steps)
       },
       del: (id: string) =>
-        removeAsset("pack", id, [run("delete from pack_default where pack=?", id), ...prunePack(id)]),
+        removeAsset("pack", id, [
+          run("delete from pack_default where pack=?", id),
+          run("update story set pack=null where pack=?", id),
+          run("update local set json=json_remove(json,'$.pack') where json_extract(json,'$.pack')=?", id),
+          removeEmptyLocals(),
+        ]),
       /** The pack marked the install's default, or none. */
       default: (): string | null =>
         ((q("select pack from pack_default where id = 1").get() as Row | null)?.["pack"] as string | undefined) ?? null,
@@ -604,6 +623,30 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         void q("insert or replace into names (id, etag, json) values (1, ?, ?)").run(t.etag, JSON.stringify(t.names)),
     },
     cards: {
+      snapshot: (id: string) =>
+        db.query<{ json: string; origin: string | null }, [string]>("select json, origin from card where id=?").get(id),
+      replace: (
+        id: string,
+        previous: { json: string; origin: string | null },
+        card: Card,
+        projected: Facets,
+        origin: Origin,
+      ) => {
+        const { id: _id, ...body } = card
+        return !!q(
+          "update card set json=?,title=?,summary=?,facets=?,origin=?,updated=? where id=? and json=? and origin is ?",
+        ).run(
+          JSON.stringify(body),
+          card.title ?? id,
+          card.summary ?? null,
+          JSON.stringify(projected),
+          JSON.stringify(origin),
+          Date.now(),
+          id,
+          previous.json,
+          previous.origin,
+        ).changes
+      },
       /** The install's cards by id and title, with the summary, facets and origin `put` stored beside the json, the Card
        *  in the json column left unread. */
       list: (): CardRow[] => (q(`select ${cardColumns} from card order by title`).all() as Row[]).map(cardRow),
@@ -621,7 +664,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         }
         const steps = [write]
         if (origin.via !== "builtin") {
-          steps.push(...anchorSteps("card", card.id, checkpointObject(card), !!origin.edited))
+          steps.push(...anchorSteps("card", card.id, checkpointObject(checkpointValue("card", card)), !!origin.edited))
           if (q("select 1 from card where id=?").get(card.id)) steps.push(...gcSteps())
         }
         batch(db, steps)
@@ -641,12 +684,22 @@ export const openSqlite = (file: string, onClose?: () => void) => {
      *  `last` is its input: what the manager previews, since every story of a card opens on the same greeting. Every
      *  line is walked once, each node read by its key and only its input extracted. */
     stories: {
+      new: newStory.bind(null, db),
+      useCardPack: useCardPack.bind(null, db),
       /** The row's own columns that a request needs (identity, card, persona) and what names its turns (its title and
        *  its card's): never a walk of the story's line. */
       get: (
         id: Id,
       ):
-        | { id: Id; card: string; persona: string | null; yields: boolean; title: string | null; cardTitle: string }
+        | {
+            id: Id
+            card: string
+            persona: string | null
+            pack: string | null
+            yields: boolean
+            title: string | null
+            cardTitle: string
+          }
         | undefined => {
         const r = q(STORY_ROW).get(id) as Row | null
         if (!r) return undefined
@@ -655,6 +708,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           card: r["card"] as string,
           persona: r["persona"] as string | null,
           yields: r["yields"] === 1,
+          pack: r["pack"] as string | null,
           title: (r["title"] as string | null) ?? null,
           cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
         }
@@ -674,7 +728,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
              turns as (
                select story, count(*) as turns, max(id) as last from line
                  where text != '' or note is not null or invocations > 0 group by story)
-             select s.id, s.card, s.title, s.starred, s.persona, s.updated, coalesce(t.turns, 0) as turns,
+             select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.updated, coalesce(t.turns, 0) as turns,
                (select json_extract(json, '$.input') from node where story = s.id and id = t.last) as last
              from story s left join turns t on t.story = s.id
              where (?1 is null or s.card = ?1) and (?2 is null or s.id = ?2) order by s.updated desc, s.id desc`,
@@ -685,6 +739,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           title: (r["title"] as string | null) ?? null,
           starred: r["starred"] === 1,
           persona: (r["persona"] as string | null) ?? null,
+          pack: r["pack"] as string | null,
           updated: r["updated"] as number,
           turns: r["turns"] as number,
           last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,
@@ -697,13 +752,15 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       persona: (id: Id, persona: string | null, yields = false) =>
         void q("update story set persona = ?, yields = ? where id = ?").run(persona, yields ? 1 : 0, id),
       /** A new story, on `persona` from its first request (the card's default pick, copied: after this it is the story's own). */
-      create: (card: string, persona: string | null = null, yields = false): Id =>
+      pack: selectStoryPack.bind(null, db),
+      create: (card: string, persona: string | null = null, yields = false, pack: string | null = null): Id =>
         Number(
-          q("insert into story (card, updated, persona, yields) values (?, ?, ?, ?)").run(
+          q("insert into story (card, updated, persona, yields, pack) values (?, ?, ?, ?, ?)").run(
             card,
             Date.now(),
             persona,
             yields ? 1 : 0,
+            pack,
           ).lastInsertRowid,
         ),
       del: (id: Id) => {
@@ -713,14 +770,15 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       /** Several at once, one transaction: the batch cleanup. Only the card's own go (any card's when it is absent);
        *  another card's, or no story, is skipped. The ids deleted are answered. */
       delMany: (card: string | undefined, ids: readonly Id[]): Id[] => {
-        const deleted = tx(() =>
-          ids.filter(
-            (id) =>
-              q("delete from story where id = ?1 and (?2 is null or card = ?2)").run(id, card ?? null).changes > 0,
+        const [result] = batch(db, [
+          rows(
+            "delete from story where id in (select value from json_each(?1)) and (?2 is null or card=?2) returning id",
+            JSON.stringify(ids),
+            card ?? null,
           ),
-        )
-        if (deleted.length) gc()
-        return deleted
+          ...gcSteps(),
+        ])
+        return (result as { rows: number[][] }).rows.map((r) => r[0])
       },
       /** The card's stories (every card's when it is absent) whose head's line holds `q` in a player's line, a note or the prose (the text parts of
        *  the reply), one Hit per story: the earliest hit node on the line (a snippet of the field that hit, the

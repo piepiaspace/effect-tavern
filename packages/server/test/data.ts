@@ -134,8 +134,8 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     assert.deepEqual(inactive.fiction, [])
     const restoredCard = lib.cards.get("old")
     assert.deepEqual(
-      [restoredCard.pov, restoredCard.persona, restoredCard.fiction],
-      ["none", { name: "罗伊", text: "courier" }, [{ id: "pov", text: "wide angle" }, conditional, dialogue]],
+      [restoredCard.hasPlayerCharacter, restoredCard.persona, restoredCard.fiction],
+      [false, { name: "罗伊", text: "courier" }, [{ id: "pov", text: "wide angle" }, conditional, dialogue]],
     )
     assert.deepEqual(restoredCard.lore, [
       { id: "setting", text: "old shrine" },
@@ -158,7 +158,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     }
     // Make each working copy drift, then exercise the same revert path as the editor.
     lib.cards.save("old", { ...restoredCard, lore: [] }, lib.cards.revision("old"))
-    const rescue = d.locals.get("free")!.mounts!.at(-1)
+    assert.equal(d.locals.get("free")?.pack, undefined)
     d.packs.put({ ...pack, entries: [] })
     for (const [kind, id] of [
       ["card", "old"],
@@ -175,7 +175,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
       assert.equal(reverted.standing.status, "clean")
     }
     assert.deepEqual({ ...(d.cards.get("old") as object), id: "old" }, restoredCard)
-    assert.deepEqual(d.packs.list().find((p) => p.id === rescue)!.entries, expected)
+    assert.deepEqual(d.packs.list().find((p) => p.id === "migrated-free")!.entries, expected)
     assert.deepEqual(d.packs.list().find((p) => p.id === "plain")!.entries, expected)
     assert.throws(() => lib.checkpoints.get("card", "free"))
     const story = d.stories.create("blank")
@@ -193,7 +193,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 14)
+    assert.equal(db.query("pragma user_version").values()[0][0], 16)
     assert.equal(db.query("select count(*) from checkpoint where kind='local'").values()[0][0], 0)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
@@ -216,7 +216,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     db.query("insert into blob values(?,'utf8',?,?,0)").run(pinnedHash, pinnedPersona, Buffer.byteLength(pinnedPersona))
     db.query("update checkpoint set hash=?, updated_at=456 where kind='persona' and entity_id='p'").run(pinnedHash)
     db.query("update persona set name='Working name' where id='p'").run()
-    db.exec("pragma user_version=11")
+    db.exec("alter table story drop column pack; pragma user_version=11")
     db.close()
     const edited = open(file)
     const checkpoints = library({ data: edited }).checkpoints
@@ -329,7 +329,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     db.query("insert into blob values(?,'utf8',?,?,0)").run(hash, dead, Buffer.byteLength(dead))
     db.query("insert into checkpoint values('local','story',?,0,9)").run(hash)
     db.exec(
-      "pragma user_version=13; create trigger fail_rescue before insert on pack begin select raise(abort,'fail rescue'); end",
+      "alter table story drop column pack; pragma user_version=13; create trigger fail_rescue before insert on pack begin select raise(abort,'fail rescue'); end",
     )
     db.close()
     assert.throws(() => open(file), /fail rescue/)
@@ -344,7 +344,10 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     failed.close()
     const upgraded = open(file)
     const packs = upgraded.packs.list()
-    assert.deepEqual(packs.find((p) => p.id === "migrated-story")?.switchSentences, { "pov.third": "第三人称旧稿" })
+    assert.deepEqual(
+      packs.find((p) => p.id === "migrated-story")?.entries?.find((e) => e.id === "pov.third")?.text,
+      "第三人称旧稿",
+    )
     const rescue = packs.find((p) => p.id === "migrated-story-2")!
     assert.equal(rescue.name, "旧卡 · 迁移补充包 2")
     assert.deepEqual(rescue.entries, [
@@ -353,11 +356,15 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     ])
     assert.deepEqual(rescue.products, [
       { id: "migrated-scene-2", text: "改写", trigger: "demand", role: "theater", shape: { kind: "text" }, on: false },
-      row.products[1],
+      { ...row.products[1], role: "theater", shape: { kind: "text" } },
     ])
     assert.deepEqual(
-      [rescue.switches, rescue.lexicon, rescue.snippets, rescue.format],
-      [{ polish: false }, lexicon, snippets, format],
+      [rescue.lexicon, rescue.snippets, rescue.format],
+      [
+        [{ ...lexicon[0], id: "lexicon-1" }],
+        [{ ...snippets[0], id: "snippets-1" }],
+        [{ ...format[0], id: "format-1" }],
+      ],
     )
     assert.equal(library({ data: upgraded }).checkpoints.get("pack", rescue.id).standing.status, "clean")
     assert.deepEqual(upgraded.locals.get("story"), {
@@ -367,62 +374,216 @@ function call(phase: Call["phase"], out: unknown = null): Call {
       tags: ["shelf"],
       persona: null,
       names: { char: "她" },
-      mounts: ["migrated-story", rescue.id],
-      switches: { echo: false },
-      products: [
-        { id: "scene", on: true },
-        { id: "new", on: false },
-      ],
+      pack: rescue.id,
     })
-    assert.deepEqual(upgraded.locals.get("pure"), { id: "local", name: "pure", card: "pure", ...bare })
+    assert.deepEqual(upgraded.locals.get("pure"), { id: "local", name: "pure", card: "pure", pack: "migrated-story" })
     assert.equal(upgraded.locals.get("empty"), undefined)
     assert.equal(packs.find((p) => p.id === "migrated-orphan")?.entries?.[0]?.text, "没有档位的旧稿")
-    assert.deepEqual(upgraded.locals.get("locked")?.products, [{ id: "scene", on: false }])
-    assert.equal(upgraded.locals.get("locked")?.mounts, undefined)
+    assert.equal(upgraded.locals.get("locked"), undefined)
     assert.equal(
       packs.some((p) => p.id === "migrated-locked"),
       false,
     )
-    assert.deepEqual(packs.find((p) => p.id === "migrated-mounted-default")?.products, [playerPatch])
+    assert.deepEqual(packs.find((p) => p.id === "migrated-mounted-default")?.products, [
+      { ...createStarterPack().products?.find((p) => p.id === "inner"), ...playerPatch },
+    ])
     assert.equal(packs.length, 5)
     upgraded.close()
     const again = open(file)
     assert.deepEqual(again.packs.list(), packs)
     const lib = library({ data: again })
     const source = "migrated-story"
-    const reference = { id: "migrated-scene", fromPack: source, on: true }
-    again.locals.put({ id: "local", name: "picked", card: "picked", products: [reference] })
+    again.locals.put({ id: "local", name: "picked", card: "picked", pack: source })
+    const story = again.stories.create("picked", null, false, source)
     const guard = new Database(file)
     guard.exec(
       "create trigger fail_prune before delete on local when old.card='picked' begin select raise(abort,'fail prune'); end",
     )
-    const before = lib.checkpoints.get("pack", source).standing
-    assert.equal(before.status, "drifted")
-    const replaced = { id: source, name: "without product", default: true }
-    for (const action of [
-      () => lib.packs.put(replaced),
-      () => lib.packs.del(source),
-      () =>
-        lib.checkpoints.mutate("pack", source, {
-          action: "revert",
-          expectedWorkingHash: before.workingHash,
-          expectedAnchorHash: before.anchorHash,
-        }),
-    ]) {
-      assert.throws(action, /fail prune/)
-      assert.deepEqual(lib.checkpoints.get("pack", source).standing, before)
-      assert.equal(again.packs.default(), "starter")
-      assert.deepEqual(again.locals.get("picked")?.products, [reference])
-    }
+    assert.throws(() => lib.packs.del(source), /fail prune/)
+    assert.equal(again.locals.get("picked")?.pack, source)
+    assert.equal(again.stories.get(story)?.pack, source)
+    assert.ok(again.packs.get(source))
     guard.exec("drop trigger fail_prune")
     guard.close()
-    lib.packs.put(replaced)
+    lib.packs.del(source)
     assert.equal(again.locals.get("picked"), undefined)
+    assert.equal(again.stories.get(story)?.pack, null)
     again.close()
     const raw = new Database(file, { readonly: true })
     assert.equal(raw.query("select 1 from checkpoint where kind='local'").get(), null)
     assert.equal(raw.query("select 1 from blob where hash=?").get(hash), null)
     raw.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// A v14 file with real pins upgrades both copies. A restored card owns its full product even when its pack is gone.
+{
+  const dir = mkdtempSync(join(tmpdir(), "tavern-v14-pack-"))
+  const file = join(dir, "tavern.db")
+  try {
+    const seed = open(file)
+    const lib = library({ data: seed })
+    const card = lib.cards.get(lib.cards.create("旧卡").id)
+    lib.packs.put({ id: "montage", name: "剪辑" })
+    const story = lib.stories.create(card.id)
+    const orphan = seed.stories.create("lost")
+    const follow = seed.stories.create("follow")
+    seed.close()
+    const db = new Database(file)
+    const row = {
+      switches: { pov: "second" },
+      entries: [{ id: "pov.first", tag: "perspective", text: "我的视角", enabled: false }],
+      switchSentences: {
+        "pov.first": "一。",
+        "pov.second": "第二人称。",
+        "pov.third": "三。",
+        "pov.none": "全景。",
+        "echo.true": "转述。",
+      },
+      snippets: [{ name: "继续", text: "继续。" }],
+    }
+    db.query("update pack set json=? where id='montage'").run(JSON.stringify(row))
+    db.query("insert into local(card,json) values(?,?)").run(
+      card.id,
+      JSON.stringify({ mounts: ["starter", "montage", "gone"] }),
+    )
+    db.query("insert into local(card,json) values('lost',?)").run(JSON.stringify({ mounts: ["gone"] }))
+    const fiction = [
+      { id: "scene", text: "A" },
+      { id: "scene", text: "B" },
+      { id: "fiction-2", text: "C" },
+    ]
+    db.query("update card set json=? where id=?").run(
+      JSON.stringify({ ...card, fiction, pov: "none", povText: "当前视角" }),
+      card.id,
+    )
+    const pin = (kind: string, id: string, value: unknown) => {
+      const body = canonicalJson(value),
+        hash = hashUtf8(body)
+      db.query("insert or ignore into blob values(?,'utf8',?,?,0)").run(hash, body, Buffer.byteLength(body))
+      db.query("update checkpoint set hash=?, updated_at=321 where kind=? and entity_id=?").run(hash, kind, id)
+    }
+    pin("pack", "montage", { id: "montage", name: "剪辑", ...row })
+    pin("card", card.id, {
+      ...card,
+      fiction,
+      pov: "none",
+      povText: "  原视角  ",
+      products: [
+        { id: "notes", text: "旧记事" },
+        { id: "inner", on: true },
+        { id: "broken", text: "  列出所有选项，并显示状态栏。  ", role: "theater", shape: { kind: "bad" } },
+      ],
+    })
+    db.exec("alter table story drop column pack; pragma user_version=14")
+    db.close()
+    const data = open(file)
+    const libraryAfter = library({ data })
+    assert.deepEqual(
+      [story, orphan, follow].map((s) => data.stories.get(s)?.pack),
+      ["montage", null, "starter"],
+    )
+    assert.equal(data.locals.get("lost")?.pack, null)
+    assert.equal(libraryAfter.checkpoints.get("pack", "montage").standing.status, "clean")
+    const lines = data.packs.get("montage")!.entries!
+    assert.deepEqual(
+      lines.map((e) => [e.id, e.text, e.enabled !== false, e.tag]),
+      [
+        ["pov.first", "我的视角", false, "perspective"],
+        ["pov.first-2", "一。", false, "perspective"],
+        ["pov.second", "第二人称。", true, "perspective"],
+        ["pov.third", "三。", false, "perspective"],
+        ["pov.none", "全景。", false, undefined],
+        ["echo.true", "转述。", false, "echo"],
+      ],
+    )
+    const { standing, rev } = libraryAfter.checkpoints.get("card", card.id)
+    assert.equal(standing.status, "drifted")
+    assert.equal(standing.updatedAt, 321)
+    libraryAfter.checkpoints.mutate("card", card.id, {
+      action: "revert",
+      expectedWorkingHash: standing.workingHash,
+      expectedAnchorHash: standing.anchorHash,
+      rev,
+    })
+    const restored = libraryAfter.cards.get(card.id)
+    assert.equal(restored.hasPlayerCharacter, false)
+    assert.deepEqual(
+      restored.fiction.map((f) => f.id),
+      ["scene", "fiction-2-2", "fiction-2"],
+    )
+    assert.deepEqual(
+      restored.lore.map((e) => [e.text, e.enabled !== false]),
+      [
+        ["  原视角  ", true],
+        ["  列出所有选项，并显示状态栏。  ", false],
+      ],
+    )
+    assert.deepEqual(restored.products, [
+      { ...createStarterPack().products?.find((p) => p.id === "notes"), text: "旧记事" },
+    ])
+    data.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+// The v15 preview already installed ordinary untagged entries. Match stock declarations only inside its starter pack.
+{
+  const dir = mkdtempSync(join(tmpdir(), "tavern-v15-starter-"))
+  const file = join(dir, "tavern.db")
+  try {
+    const data = open(file)
+    const starter = createStarterPack()
+    const entries = starter.entries!.map(({ tag: _tag, ...e }) => e)
+    const untagged = { ...starter, entries }
+    data.packs.put(untagged)
+    const checkpoints = library({ data }).checkpoints
+    const pin = checkpoints.get("pack", "starter")
+    assert.equal(pin.standing.status, "drifted")
+    const pinned = checkpoints.mutate("pack", "starter", {
+      action: "pin",
+      expectedWorkingHash: pin.standing.workingHash,
+      expectedAnchorHash: pin.standing.anchorHash,
+    })
+    data.packs.put({
+      ...untagged,
+      entries: entries.map((e) => {
+        if (e.id === "pov.third") return { ...e, text: "保留我的提示" }
+        if (e.id === "language" || e.id === "verbosity.medium") return { ...e, tag: "perspective" }
+        if (e.id === "echo.false") return { ...e, enabled: true }
+        return e
+      }),
+    })
+    const fork = { ...untagged, id: "other" }
+    data.packs.put(fork)
+    data.close()
+    const db = new Database(file)
+    db.exec("pragma user_version=15")
+    db.close()
+
+    const upgraded = open(file)
+    assert.deepEqual(upgraded.packs.get("other"), fork)
+    const changed = upgraded.packs.get("starter")!.entries!
+    assert.equal(changed.find((e) => e.id === "pov.third")?.tag, undefined)
+    assert.equal(changed.find((e) => e.id === "pov.none")?.tag, undefined)
+    assert.equal(changed.filter((e) => e.tag === "perspective").length, 4)
+    assert.equal(changed.find((e) => e.id === "verbosity.medium")?.tag, "perspective")
+    assert.equal(changed.find((e) => e.id === "echo.false")?.tag, "echo")
+    assert.equal(changed.find((e) => e.id === "echo.false")?.enabled, true)
+    const restored = library({ data: upgraded }).checkpoints
+    const { standing } = restored.get("pack", "starter")
+    assert.equal(standing.status, "drifted")
+    assert.equal(standing.updatedAt, pinned.standing.updatedAt)
+    restored.mutate("pack", "starter", {
+      action: "revert",
+      expectedWorkingHash: standing.workingHash,
+      expectedAnchorHash: standing.anchorHash,
+    })
+    assert.deepEqual(upgraded.packs.get("starter")?.entries, starter.entries)
+    upgraded.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -443,6 +604,7 @@ assert.deepEqual(
     id: story,
     card: "wuxia",
     persona: null,
+    pack: null,
     yields: false,
     title: null,
     cardTitle: "wuxia",
@@ -761,6 +923,14 @@ const routing = { default: { provider: "p", model: "m" }, stages: { lookup: { pr
 data.routing.write(routing)
 assert.deepEqual(data.routing.read(), routing)
 assert.equal(data.locals.get("wuxia"), undefined)
+function switchEntries(starter: ReturnType<typeof createStarterPack>, enabled: string[]) {
+  return starter.entries!.slice(1).map((entry) => {
+    const item = { ...entry }
+    if (enabled.includes(item.id)) delete item.enabled
+    else item.enabled = false
+    return item
+  })
+}
 const here = { id: "local", name: "wuxia", card: "wuxia", persona: "friend", mounts: ["k"] }
 data.locals.put(here)
 assert.deepEqual(data.locals.get("wuxia"), here)
@@ -775,7 +945,7 @@ data.close()
   const file = join(dir, "tavern.db")
   const old = new DatabaseSync(file)
   const player = {
-    writing: { pov: "second", echo: true, polish: false, lexicon: [{ pattern: "x", hint: "h" }] },
+    writing: { pov: "first", echo: false, agency: "free", polish: false, lexicon: [{ pattern: "x", hint: "h" }] },
     global: [
       { id: "language", text: "L" }, // no mode: a global fragment yielded
       { id: "style", text: "S", mode: "override", when: { all: [] }, role: "user" },
@@ -805,10 +975,6 @@ data.close()
     .prepare("insert into pack (id, name, json) values (?, ?, ?)")
     .run("older", "Older", JSON.stringify({ products: { options: false } })) // before §七: a map that did nothing
   old.close()
-  const toggles = [
-    { id: "options", on: true },
-    { id: "inner", on: false },
-  ]
   const s = createStarterPack()
   const check = (d: ReturnType<typeof open>) => {
     assert.deepEqual(
@@ -824,35 +990,33 @@ data.close()
     assert.deepEqual(overlay, {
       ...s,
       entries: [
-        ...s.entries!.filter((e) => e.id !== "language"),
         migratedEntry("language", "L"),
         migratedEntry("style", "S"),
+        ...switchEntries(s, ["pov.first", "echo.false", "agency.free"]),
       ],
-      switches: { ...s.switches, pov: "second", echo: true, polish: false },
       products: [
         { ...options, on: true },
         notes,
         { ...inner, on: false },
-        { id: "town", label: "T", text: "gossip", on: true },
+        { id: "town", label: "T", text: "gossip", on: true, role: "theater", shape: { kind: "text" } },
       ],
-      lexicon: [...s.lexicon!, { pattern: "x", hint: "h" }],
-      snippets: [...s.snippets!, { name: "q", text: "Q" }],
-      format: [...s.format!, { label: "k", text: "K" }],
+      lexicon: [...s.lexicon!, { id: "lexicon-13", pattern: "x", hint: "h" }],
+      snippets: [...s.snippets!, { id: "snippets-6", name: "q", text: "Q" }],
+      format: [...s.format!, { id: "format-6", label: "k", text: "K" }],
     })
     assert.deepEqual(kit, {
       id: "kit",
       name: "Kit",
-      products: [{ id: "town", text: "pack" }],
-      snippets: [{ name: "p", text: "P" }],
+      products: [{ id: "town", text: "pack", role: "theater", shape: { kind: "text" } }],
+      snippets: [{ id: "snippets-1", name: "p", text: "P" }],
     })
     assert.deepEqual(older, { id: "older", name: "Older" })
     assert.deepEqual(d.locals.get("wuxia"), {
       id: "local",
       name: "wuxia",
       card: "wuxia",
-      products: toggles,
       names: { char: "C" },
-      mounts: ["kit", "migrated-wuxia"],
+      pack: "migrated-wuxia",
       persona: "monk",
     })
     assert.deepEqual(d.packs.list().find((p) => p.id === "migrated-wuxia")?.entries, [migratedEntry("voice", "V")])
@@ -860,10 +1024,9 @@ data.close()
       id: "local",
       name: "yandao",
       card: "yandao",
-      products: toggles,
       tags: ["t"],
     })
-    assert.deepEqual(d.locals.get("other"), { id: "local", name: "other", card: "other", products: toggles })
+    assert.equal(d.locals.get("other"), undefined)
   }
   const first = open(file)
   check(first)
@@ -926,23 +1089,28 @@ data.close()
   const merged = {
     ...s,
 
-    switches: { ...s.switches, pov: "third", verbosity: "concise" },
-    products: [options, { ...notes, label: "OVER", text: "BASE", on: false }, inner, { id: "town", text: "gossip" }],
+    products: [
+      options,
+      { ...notes, label: "OVER", text: "BASE", on: false },
+      inner,
+      { id: "town", text: "gossip", role: "theater", shape: { kind: "text" } },
+    ],
     entries: [
-      ...s.entries!,
+      s.entries![0],
       { id: "e", text: "E." },
       migratedEntry("a", "OVER-A"),
       migratedEntry("s", "BASE-S"),
       migratedEntry("b", "BASE-B"),
+      ...switchEntries(s, ["pov.third", "echo.true", "agency.strict", "verbosity.concise"]),
     ],
     lexicon: [
       ...s.lexicon!,
-      { pattern: "o" },
-      { pattern: "shared", hint: "BASE", max: 3, enabled: false },
-      { pattern: "b" },
+      { id: "lexicon-13", pattern: "o" },
+      { id: "lexicon-14", pattern: "shared", hint: "BASE", max: 3, enabled: false },
+      { id: "lexicon-15", pattern: "b" },
     ],
-    snippets: [...s.snippets!, { name: "q", text: "OVER" }],
-    format: [...s.format!, { label: "k", text: "K" }],
+    snippets: [...s.snippets!, { id: "snippets-6", name: "q", text: "OVER" }],
+    format: [...s.format!, { id: "format-6", label: "k", text: "K" }],
     names: { place: "B" },
   }
   const ids = (d: ReturnType<typeof open>) =>
@@ -1195,9 +1363,9 @@ data.close()
       id: "kit",
       name: "kit",
       products: [
-        { id: "town", text: "OWN" },
-        { id: "mine", on: true, text: "ASKED-MINE" },
-        { id: "notes", text: "ASKED-NOTES" },
+        { id: "town", text: "OWN", role: "theater", shape: { kind: "text" } },
+        { id: "mine", on: true, text: "ASKED-MINE", role: "theater", shape: { kind: "text" } },
+        { ...s.products!.find((p) => p.id === "notes"), text: "ASKED-NOTES" },
       ],
     },
   )
@@ -1205,12 +1373,12 @@ data.close()
     id: "local",
     name: "wuxia",
     card: "wuxia",
-    mounts: ["migrated-wuxia"],
+    pack: "migrated-wuxia",
   })
   assert.deepEqual(plain.packs.list().find((p) => p.id === "migrated-wuxia")?.products, [
-    { id: "notes", text: "ASKED-NOTES" },
-    { id: "town", text: "ASKED-TOWN" },
-    { id: "mine", text: "ASKED-MINE" },
+    { ...s.products!.find((p) => p.id === "notes"), text: "ASKED-NOTES" },
+    { id: "town", text: "ASKED-TOWN", role: "theater", shape: { kind: "text" } },
+    { id: "mine", text: "ASKED-MINE", role: "theater", shape: { kind: "text" } },
   ])
   plain.close()
 
@@ -1240,21 +1408,24 @@ data.close()
   assert.deepEqual(custom.packs.list()[0], {
     ...s,
     entries: [
-      ...s.entries!.filter((e) => e.id !== "language"),
       migratedEntry("language", "L"),
       migratedEntry("voice", "V"),
+      ...switchEntries(s, ["pov.third", "echo.true", "agency.strict", "verbosity.concise"]),
     ],
-    switches: { ...s.switches, pov: "third", verbosity: "concise" },
     products: [
       { ...options, on: false },
       { ...notes, on: true, text: "MY-NOTES" },
       { ...inner, text: "MY-INNER" },
     ],
     lexicon: [
-      ...s.lexicon!.map((e) => (e.pattern === "不是*而是" ? { pattern: e.pattern, hint: "MINE" } : e)),
-      { pattern: "新词" },
+      ...s.lexicon!.map((e) =>
+        e.pattern === "不是*而是" ? { id: "lexicon-12", pattern: e.pattern, hint: "MINE" } : e,
+      ),
+      { id: "lexicon-13", pattern: "新词" },
     ],
-    snippets: s.snippets!.map((x) => (x.name === "继续" ? { name: "继续", text: "接着写。", note: true } : x)),
+    snippets: s.snippets!.map((x) =>
+      x.name === "继续" ? { id: "snippets-2", name: "继续", text: "接着写。", note: true } : x,
+    ),
   })
   custom.close()
   rmSync(dir, { recursive: true, force: true })

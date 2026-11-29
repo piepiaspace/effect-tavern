@@ -37,14 +37,12 @@ export const FORMAT: Record<Format, string> = {
   anthropic: "Anthropic",
   gemini: "Gemini",
 }
-// an id the player never sees; not crypto.randomUUID, which a phone on plain http (no secure context) lacks
-let made = 0
 /** Commit any focused field before acting: iOS WebKit taps a button without blurring the active input. */
 export const blurField = () => {
   const field = document.activeElement
   if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur()
 }
-export const newId = (kind: string) => `${kind}-${Date.now().toString(36)}${(made++).toString(36)}`
+export { newId } from "./id.ts"
 /** A model's group: its owner when the name table knows it (`meta`, `anthropic`), else its id up to the first `-`, `/`
  *  or `_` (the prototype's grouping). Tracked: the table arrives after the lists. */
 const groupOf = (id: string) =>
@@ -88,6 +86,7 @@ export const copyKey = async (value: string | Promise<string>, flash: (on: boole
 export interface Option<T extends string> {
   value: T
   label: string
+  disabled?: boolean
   glyph?: string // a model id: its family glyph leads the row
   wrap?: boolean // a template that wraps (#220): its mark follows the name
 }
@@ -123,7 +122,7 @@ export const Menu = <T extends string>(props: {
   return (
     <Select
       value={props.value ?? null}
-      items={props.options.map((o) => ({ value: o.value, label: o.label }))}
+      items={[...props.options]}
       onValueChange={(v) => v !== null && props.onPick(v)}
       onOpenChange={(open) => props.onOpenChange?.(open)}
       onOpenChangeComplete={(open) => props.onOpenChangeComplete?.(open)}
@@ -145,7 +144,7 @@ export const Menu = <T extends string>(props: {
         <div class="rows scroller">
           <For each={props.options} keyed={(o) => o.value}>
             {(o) => (
-              <SelectItem value={o().value} class="item">
+              <SelectItem value={o().value} disabled={o().disabled} class="item">
                 <span class="name">
                   <Show when={o().glyph}>{(g) => <Family id={g()} />}</Show>
                   <span class="text">{o().label}</span>

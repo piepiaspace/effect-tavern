@@ -11,7 +11,7 @@ import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex } from "@noble/hashes/utils.js"
 import { Schema } from "effect"
 import { stageTool } from "@effect-tavern/provider/src/stage.ts"
-import { fixedPosition, shortEntryId, sectionTitle, hook, type Disclosure, type ContextPolicy } from "./lore.ts"
+import { fixedPosition, sectionTitle, type Disclosure, type ContextPolicy } from "./lore.ts"
 
 export type Source = "card" | "pack" | "memory"
 export interface DeliverySnapshot {
@@ -66,15 +66,11 @@ export const loreResource = (
 ): Resource => {
   const source = entry.source ?? "card"
   const text = entry.layers.slice(0, depth).join("\n\n")
-  const explicitTitle = entry.title?.trim()
-  const title = explicitTitle || (source === "pack" ? shortEntryId(entry.id) : hook(entry.layers[0]).trim() || entry.id)
-  const fallbackSummary =
-    (entry.activation ?? "on_demand") !== "always" && text.trim() ? hook(entry.layers[0].trim()).trim() : ""
-  const summary = entry.summary?.trim() || (fallbackSummary && fallbackSummary !== title ? fallbackSummary : "")
+  const title = entry.title?.trim() ?? ""
+  const summary = entry.summary?.trim()
   return {
     resourceId: `${source}:${entry.id}`,
-    revision:
-      source === "pack" && explicitTitle ? revision({ title: explicitTitle, text, depth }) : revision({ text, depth }),
+    revision: revision({ text, depth }),
     title,
     ...(summary ? { summary } : {}),
     text,
@@ -105,8 +101,8 @@ export const sectionResources = (
         const explicitTitle = x.title?.trim()
         return {
           resourceId: `${source}:${entry.id}#${x.id}`,
-          revision: explicitTitle ? revision({ title: explicitTitle, text: x.text }) : revision({ text: x.text }),
-          title: explicitTitle || (source === "pack" ? x.id : hook(x.text)),
+          revision: revision({ text: x.text }),
+          title: explicitTitle ?? "",
           text: x.text,
           source,
           access: { model: p.access.model || p.activation === "on_demand", player: false },
@@ -143,15 +139,11 @@ export const freeze = (r: Resource, previous?: DeliverySnapshot): DeliverySnapsh
 })
 export const catalogEntry = (r: Resource): PlayerCatalogItem => {
   const title = r.title.slice(0, 160)
-  const summary = r.summary
-    ? r.summary.replace(/\s+/g, " ").slice(0, 240)
-    : r.source === "pack"
-      ? ""
-      : (r.text.slice(r.title.length).trim() || r.title).replace(/\s+/g, " ").slice(0, 240)
+  const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
   return {
     resourceId: r.resourceId,
     title,
-    summary,
+    ...(summary && { summary }),
     category: r.source === "pack" ? r.resourceId.slice(5).split("/")[0] : "card",
     source: r.source,
     available: true,
@@ -196,12 +188,15 @@ const count = (h: string, t: string) => h.split(t).length - 1
 
 /** A catalog line: an entry by id, title and optional front-matter summary. `resident`: the request holds its face,
  *  and only its unread sections, listed under it, are left to read; an unread entry lists none. */
-export interface Unit {
+interface CatalogLabel {
   resourceId: string
   title: string
   summary?: string
+  excerpt?: string // verbatim input to Decision when the author supplied neither title nor summary
+}
+export interface Unit extends CatalogLabel {
   resident?: boolean
-  sections?: readonly { resourceId: string; title: string }[]
+  sections?: readonly CatalogLabel[]
 }
 /** What lookup can read this turn, computed once by the host for both readers (#168): the whole pool when it fits
  *  (`complete`), else the count by source and the top 8 of `search` over the input. */
@@ -214,7 +209,7 @@ export type Catalog =
 // instrument, not by feel.
 export const CATALOG_UNITS = 256
 export const CATALOG_CHARS = 10000
-const headOf = (u: { title: string; summary?: string }) => (u.summary ? `${u.title} — ${u.summary}` : u.title)
+const headOf = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
 const lineOf = (u: Unit) =>
   [
     `${u.resourceId} ${headOf(u)}${u.resident ? " (resident: sections only)" : ""}`,
@@ -352,19 +347,25 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
   }
   /** The catalog view of this request (`Catalog`); `query` is the input, matched only when the pool does not fit. */
   /** The readable entries as catalog lines (`Unit`), whatever their number. */
+  const label = (r: Resource): CatalogLabel => {
+    const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
+    return {
+      resourceId: r.resourceId,
+      title: r.title.slice(0, 160),
+      ...(summary && { summary }),
+      ...(!r.title && !summary && { excerpt: r.text.trim().slice(0, 160) }),
+    }
+  }
   const units = (): Unit[] =>
     readable().map((r) => {
       const xs = sectionsOf(r.resourceId)
-      const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
       return {
-        resourceId: r.resourceId,
-        title: r.title.slice(0, 160),
-        ...(summary ? { summary } : {}),
+        ...label(r),
         // Sections are listed only under a face the request already holds: an unread entry shows its face alone, and
         // its sections come back on its read (the tool result) or enter the catalog the turn after. The reading
         // economy of sections (docs/sections-brief.md), and what keeps an encyclopedia card's catalog complete: the
         // nikke sample is 227 units / 8,355 characters this way, 386 / 14,303 with every section listed.
-        ...(unheld(r) ? {} : { resident: true as const, ...(xs.length ? { sections: directory(xs) } : {}) }),
+        ...(unheld(r) ? {} : { resident: true as const, ...(xs.length ? { sections: xs.map(label) } : {}) }),
       }
     })
   const catalog = (query: string): Catalog => {

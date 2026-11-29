@@ -4,33 +4,29 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 
 ## Stage Visibility Matrix
 
-| Card Field                              | Stages That Read It                                                                                                                |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `frame`                                 | `narrate` reads full `frame`; off-stage stages read `<world>` (card-declared slots + `persona`, minus `pov`, `verbosity`, `style`) |
-| `fiction` + `transcript`                | `narrate` only                                                                                                                     |
-| `lore` (`layers`, `sections`)           | `lookup` (catalog/search/read), `gate` / `direct` (windows), `narrate` (delivered text)                                            |
-| `rules.actions`                         | `decide` (menu + `{ judge }` chance), `settle` (deterministic code)                                                                |
-| `rules.readouts`                        | `record` (post-prose multiple choice), settled by code                                                                             |
-| `rules.derived`                         | `Cond`, state interpolation, and `residency: latest` views (`derived.<id>`)                                                        |
-| `products` + `catalogs`                 | `record`, including interval `digest` on passages                                                                                  |
-| `guard`                                 | `check` only (fast `DecisionModel` pass when configured, then LLM `check`)                                                         |
-| `lexicon`                               | `polish` only (rewrites matched sentences outside dialogue)                                                                        |
-| `greetings`                             | Node `0` (`do` settles initial state/world/events; `note` triggers dynamic narration)                                              |
-| `passages`                              | Post-`record` transition child node (first-match `when`; `do`, optional `digest` epoch `boundary`, optional `end`)                 |
-| `media` + `views`                       | Host validation & client Shadow DOM / `MediaFrame` rendering only (never sent to any model)                                        |
-| `title`, `summary`, `version`, `source` | Card page metadata only (never sent to any model)                                                                                  |
+| Card Field                              | Stages That Read It                                                                                                |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `persona`, fixed head lore entries      | Shared standing context. Decision reads the effective persona and card-owned fixed head entries.                   |
+| `fiction` + `transcript`                | `narrate` only                                                                                                     |
+| `lore` (`layers`, `sections`)           | `lookup` (catalog/search/read), `gate` / `direct` (windows), `narrate` (delivered text)                            |
+| `rules.actions`                         | `decide` (menu + `{ judge }` chance), `settle` (deterministic code)                                                |
+| `rules.readouts`                        | `record` (post-prose multiple choice), settled by code                                                             |
+| `rules.derived`                         | `Cond`, state interpolation, and `residency: latest` views (`derived.<id>`)                                        |
+| `products` + `catalogs`                 | `record`, including interval `digest` on passages                                                                  |
+| `guard`                                 | `check` only (fast `DecisionModel` pass when configured, then LLM `check`)                                         |
+| `lexicon`                               | `polish` only (rewrites matched sentences outside dialogue)                                                        |
+| `greetings`                             | Node `0` (`do` settles initial state/world/events; `note` triggers dynamic narration)                              |
+| `passages`                              | Post-`record` transition child node (first-match `when`; `do`, optional `digest` epoch `boundary`, optional `end`) |
+| `media` + `views`                       | Host validation & client Shadow DOM / `MediaFrame` rendering only (never sent to any model)                        |
+| `title`, `summary`, `version`, `source` | Card page metadata only (never sent to any model)                                                                  |
 
 ---
 
 ## Field-by-Field Placement
 
-### 1. `frame`: Voice, Register & Slots
+### 1. Persona and standing instructions
 
-- Array of `Fragment`: `{ id, text?, role?, enabled?, when? }` (`role` defaults to `"system"`).
-- Standard slots (`SLOTS`): `persona`, `pov`, `voice`, `style`, `setting`, `language`, `verbosity`.
-  - Omitting `text` opens an empty slot for the player.
-  - `pov` and `verbosity` compile from player `switches` unless filled by the card.
-  - Custom `id` triggers `unknown-frame-slot` (warn); non-writing card slots enter `<world>` on every off-stage pass.
+Use `persona: { name?, text? }` for the default player identity. Set `hasPlayerCharacter: false` on ensemble cards whose inputs direct the narrator. Put perspective and reusable writing instructions in ordinary `lore` entries with `activation: always` and a single `text` body. Each story can select one writing pack with additional entries.
 
 ### 2. `fiction`: Characters, Cast & State Bands
 
@@ -82,7 +78,7 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 ### 5. `lore`: Progressive Layers, Sections & `ContextPolicy`
 
 - `{ id, layers: string[], sections?: [{ id, text }], unlock, offer?, access?, activation?, residency? }`.
-- **Hook:** First sentence of `layers[0]` (and of each `section`); keep concise (`hook-length`).
+- Give entries and sections an explicit `title`. Use an optional entry `summary` to describe when lookup should read it.
 - **`unlock` (monotone floor):** Single `Cond` or array of `Cond` (one per layer). `{ all: [] }` = always unlocked; `{ any: [] }` = never unlocked.
 - **`offer` (turn window):** `Cond` over state, events, and `lore.<id>.since | shown`. Opens `current + 1` for this turn.
 - **`sections`:** Horizontal appendices (`card:<entry>#<section>`, max 8, unique IDs without `#`, `bad-section`). Available to `lookup` whenever the parent entry is visible.
@@ -112,7 +108,7 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
   - Reserved field names (`reserved-path`): `fields`, `world`, `lore`, `meta`, `derived`.
 - **`names`:** `{ user?, char?, [key]: string }` single-pass `{{key}}` expansion (`unfilled-name` warn, `unsupported-macro` error).
 - **`guard`:** `string[]` (post-prose checks in `check`).
-- **`lexicon`:** `[{ pattern, hint?, max? }]` (`*` intra-sentence wildcard, rewritten in `polish`).
+- **`lexicon`:** `[{ id, pattern, hint?, max?, enabled? }]` (`*` intra-sentence wildcard, rewritten in `polish`).
 - **`heading`:** `<field>` or `<worldOrRecordProduct>.<key>` shown as the turn's scene heading.
 
 ---
@@ -120,4 +116,4 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 ## Static Checks (`card check`)
 
 Schema decode + `packages/runtime/src/lint.ts` enforce:
-`unknown-frame-slot`, `unknown-path`, `reserved-path`, `orphan-event`, `dead-field`, `prose-cannot-move`, `band-gap`, `bad-band`, `bad-derived`, `bad-world-effect`, `unreachable-layer`, `hook-length`, `field-in-prose`, `inline-product`, `unfilled-name`, `unsupported-macro`, `unknown-catalog`, `duplicate-catalog-item`, `bad-view`, `bad-media-product`, `bad-media-slot`, `bad-media-url`, `bad-media-variant`, `media-focus`, `media-aspect`, `media-kind-mismatch`, `duplicate-media-binding`, `duplicate-media-slot`, `bad-section`, `bad-identifier`, `unknown-product`, `empty-greeting`, `empty-text` (error), `broken-text` (error).
+`unknown-path`, `reserved-path`, `orphan-event`, `dead-field`, `prose-cannot-move`, `band-gap`, `bad-band`, `bad-derived`, `bad-world-effect`, `unreachable-layer`, `field-in-prose`, `inline-product`, `unfilled-name`, `unsupported-macro`, `unknown-catalog`, `duplicate-catalog-item`, `bad-view`, `bad-media-product`, `bad-media-slot`, `bad-media-url`, `bad-media-variant`, `media-focus`, `media-aspect`, `media-kind-mismatch`, `duplicate-media-binding`, `duplicate-media-slot`, `bad-section`, `bad-identifier`, `unknown-product`, `empty-greeting`, `empty-text` (error), `broken-text` (error).

@@ -72,8 +72,6 @@ for (const r of all("select id, json from card"))
 const packs = all("select id, name, json from pack").map(
   (r) => ({ ...json<object>(r), id: r["id"], name: r["name"] }) as Layer,
 )
-/** The pack the install stands on by default (server sqlite.ts `pack_default`). */
-const mark = db.query("select pack from pack_default where id = 1").get() as { pack: string } | null
 
 interface Node {
   id: number
@@ -109,7 +107,7 @@ const ask = async (
   if (!model) {
     console.log(`${at.padEnd(16)} ${pool.length} units, ${state.length} chars  ${line}`)
     for (const r of pool.filter((r) => pool.length <= 12 || label(r.resourceId)))
-      console.log(`    ${label(r.resourceId) ? "+" : " "} ${r.resourceId}  ${r.title.slice(0, 60)}`)
+      console.log(`    ${label(r.resourceId) ? "+" : " "} ${r.resourceId}  ${r.label.slice(0, 60)}`)
     return
   }
   const chunks = Number.isFinite(batch)
@@ -188,14 +186,13 @@ if (cardFile) {
     await ask(`${card.id} case`, pool, "", c, (id) => c.need.some((x) => id.endsWith(`:${x}`)))
 }
 const cased = new Set<string>()
-for (const s of cardFile ? [] : all("select id, card, head, next from story order by id")) {
+for (const s of cardFile ? [] : all("select id, card, head, next, pack from story order by id")) {
   const card = cards.get(s["card"] as string)
   if (!card) continue
   const nodes = all("select json from node where story = ? order by id", s["id"] as number).map((r) => json<Node>(r)!)
   if (!nodes.length) continue
   const rows: Rows = {
-    defaultPack: packs.find((p) => p.id === mark?.pack),
-    packs,
+    pack: packs.find((p) => p.id === s["pack"]),
     local: json<Local>(db.query("select json from local where card = ?").get(card.id) as Row | null),
   }
   const session = makeSession({

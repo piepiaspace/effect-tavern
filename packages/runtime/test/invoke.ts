@@ -42,27 +42,32 @@ assert.throws(
 )
 assert.throws(() => decodeCard({ ...card, lore: [{ ...card.lore[0], invoke: "manual" }] }), /no longer supported/)
 let rows: Rows = {
-  packs: [
-    {
-      id: "p",
-      name: "P",
-      entries: [
-        { id: "always", title: "常驻规范", summary: "每轮驻留的叙事底线", text: "ALWAYS BODY", activation: "always" },
-        {
-          id: "manual",
-          title: "手动小剧场",
-          summary: "仅玩家通过菜单调用",
-          text: "MANUAL BODY",
-          access: { model: false, player: true },
-          residency: "turn",
-          sections: [{ id: "s1", title: "子节", text: "MANUAL SECTION" }],
-        },
-        { id: "auto", text: "AUTO BODY" },
-        { id: "permanent", text: "PERMANENT BODY", residency: "permanent" },
-      ],
-    },
-  ],
-  local: { id: "local", name: "Local", card: "test", mounts: ["p"] },
+  pack: {
+    id: "p",
+    name: "P",
+    entries: [
+      {
+        id: "always",
+        title: "常驻规范",
+        tag: "perspective",
+        summary: "每轮驻留的叙事底线",
+        text: "ALWAYS BODY",
+        activation: "always",
+      },
+      {
+        id: "manual",
+        title: "手动小剧场",
+        tag: "perspective",
+        summary: "仅玩家通过菜单调用",
+        text: "MANUAL BODY",
+        access: { model: false, player: true },
+        residency: "turn",
+        sections: [{ id: "s1", title: "子节", text: "MANUAL SECTION" }],
+      },
+      { id: "auto", text: "AUTO BODY" },
+      { id: "permanent", text: "PERMANENT BODY", residency: "permanent" },
+    ],
+  },
 }
 const model = fake((o) =>
   readStage(o).phase === "lookup" &&
@@ -92,25 +97,25 @@ await Effect.runPromise(
     assert.deepEqual(
       S.node(g.id).playerCatalog.map((e) => [e.resourceId, e.title, e.summary]),
       [
-        ["card:guide", "GUIDE ONE", "GUIDE TWO"],
+        ["card:guide", "", undefined],
         ["pack:p/manual", "手动小剧场", "仅玩家通过菜单调用"],
-        ["pack:p/auto", "auto", "AUTO BODY"],
-        ["pack:p/permanent", "permanent", "PERMANENT BODY"],
+        ["pack:p/auto", "", undefined],
+        ["pack:p/permanent", "", undefined],
       ],
     )
     for (const id of ["card:secret", "card:locked", "pack:p/always", "missing"]) {
-      assert.equal((yield* Effect.exit(go(S.act(g.id, { text: "", invoke: [id] }))))._tag, "Failure")
+      assert.equal((yield* Effect.exit(go(S.act(g.id, { text: "read", invoke: [id] }))))._tag, "Failure")
       assert.equal(calls.length, 0)
     }
     const t = yield* go(
       S.act(g.id, {
-        text: "",
+        text: "read",
         invoke: ["card:guide", "pack:p/manual", "pack:p/auto", "pack:p/permanent"],
       }),
     )
     assert.deepEqual(
       calls.map((c) => c.phase),
-      ["narrate", "record"],
+      ["lookup", "narrate", "record"],
     )
     assert.ok(text("narrate").includes("GUIDE TWO") && !text("narrate").includes("LOCKED GUIDE"))
     assert.ok(text("narrate").includes("MANUAL BODY") && text("narrate").includes("ALWAYS BODY"))
@@ -118,13 +123,22 @@ await Effect.runPromise(
     assert.ok(!S.node(t.id).playerCatalog.some((e) => e.resourceId === "card:p/auto"))
     assert.ok(!text("narrate").includes("COLLIDING SECRET"))
     assert.equal(narratorHistory([g.turn, t]).filter((m) => m.role === "user").length, 1)
+    const tagged = rows.pack!
+    const withTags = calls.map((c) => c.msgs)
+    rows = { ...rows, pack: { ...tagged, entries: tagged.entries!.map(({ tag: _tag, ...entry }) => entry) } }
+    yield* go(S.act(g.id, t.input))
+    assert.deepEqual(
+      calls.map((c) => c.msgs),
+      withTags,
+    )
+    rows = { ...rows, pack: tagged }
     const next = yield* go(S.act(t.id, { text: "continue" }))
     assert.ok(!text("narrate").includes("GUIDE ONE") && !text("narrate").includes("MANUAL BODY"))
     assert.ok(text("narrate").includes("AUTO BODY") && text("lookup").includes("AUTO BODY"))
-    const pack = rows.packs![0]
+    const pack = rows.pack!
     rows = {
       ...rows,
-      packs: [{ ...pack, entries: pack.entries!.map((e) => (e.id === "manual" ? { ...e, residency: "window" } : e)) }],
+      pack: { ...pack, entries: pack.entries!.map((e) => (e.id === "manual" ? { ...e, residency: "window" } : e)) },
     }
     const drill = yield* go(S.act(g.id, { text: "", note: "请参考子节。", invoke: ["pack:p/manual"] }))
     assert.deepEqual(
@@ -137,24 +151,20 @@ await Effect.runPromise(
     assert.ok(!text("narrate").includes("AUTO BODY"))
     assert.ok(text("narrate").includes("PERMANENT BODY"))
     const frozen = structuredClone(t.deliveries)
-    const mounted = rows.packs![0]
+    const mounted = rows.pack!
     rows = {
       ...rows,
-      packs: [
-        {
-          ...mounted,
-          entries: mounted.entries!.map((e) =>
-            e.id === "always" ? { ...e, access: { model: true, player: true } } : e,
-          ),
-        },
-      ],
+      pack: {
+        ...mounted,
+        entries: mounted.entries!.map((e) => (e.id === "always" ? { ...e, access: { model: true, player: true } } : e)),
+      },
     }
-    const pinned = yield* go(S.act(g.id, { text: "", invoke: ["pack:p/always"] }))
+    const pinned = yield* go(S.act(g.id, { text: "read", invoke: ["pack:p/always"] }))
     assert.deepEqual(pinned.deliveries, [])
     assert.deepEqual(S.timelineNode(pinned.id).invocations, [
       { resourceId: "pack:p/always", title: "常驻规范", source: "pack" },
     ])
-    rows = { ...rows, packs: [{ ...mounted, entries: mounted.entries!.map((e) => ({ ...e, enabled: false })) }] }
+    rows = { ...rows, pack: { ...mounted, entries: mounted.entries!.map((e) => ({ ...e, enabled: false })) } }
     const disabled = yield* go(S.act(t.id, { text: "continue" }))
     assert.deepEqual(disabled.deliveries, [])
     for (const phase of ["lookup", "narrate"])
@@ -185,7 +195,12 @@ await Effect.runPromise(
     assert.ok(text("narrate").includes("GUIDE TWO")) // card changes cannot rewrite frozen deliveries
     // Chip-only editing is a real turn: check and record run, not the greeting edit shortcut.
     const active = makeSession({ card: { ...full, lore: card.lore }, rows: () => ({}), model: () => model })
-    const a = yield* go(active.act(null, { text: "", invoke: ["card:guide"] }))
+    for (const text of ["", "   "]) {
+      const rejected = yield* Effect.exit(go(active.act(null, { text, invoke: ["card:guide"] })))
+      assert.equal(rejected._tag, "Failure")
+      assert.equal(calls.length, 0)
+    }
+    const a = yield* go(active.act(null, { text: "read", invoke: ["card:guide"] }))
     yield* go(active.edit(a.id, { text: "Edited chip-only turn" }))
     assert.deepEqual(
       calls.map((c) => c.phase),
