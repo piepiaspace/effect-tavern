@@ -4,11 +4,11 @@
 // card.
 import { uniqueHatName } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Format, Snippet } from "@effect-tavern/runtime/src/fragment.ts"
-import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
+import { DEFAULT_SWITCH_SENTENCES, type SwitchSentenceKey, type Layer } from "@effect-tavern/runtime/src/layer.ts"
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import type { Entry } from "@effect-tavern/runtime/src/polish.ts"
 import type { ProductPatch } from "@effect-tavern/runtime/src/product.ts"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Modal, Name, newId, Switch, ToList, type Pane, dialogHandle } from "./controls.tsx"
@@ -33,9 +33,11 @@ import { PromptsTab } from "./prompts-tab.tsx"
 import { type Key, t } from "./i18n.ts"
 import { deletePack, pendingPackWrite, putPack, refreshActiveCard, saveFile } from "./wire.ts"
 
-type PackTab = "prompts" | "lexicon" | "products" | "inputs"
+import { SWITCHES, type SwitchKey } from "./switches.ts"
+import { packNavigation, takePackTarget, type PackTab } from "./settings-navigation.ts"
 const PACK_TABS: [PackTab, Key][] = [
   ["prompts", "prompts.tab"],
+  ["switches", "writing.switches"],
   ["lexicon", "packs.lexicon"],
   ["products", "packs.tabProducts"],
   ["inputs", "writing.tabInputs"],
@@ -47,6 +49,26 @@ export const Packs = (props: Pane) => {
   const known = read(cards)
   const pack = () => list().find((p) => p.id === props.picked) ?? list()[0]
   const [tab, setTab] = createSignal<PackTab>("prompts")
+  let detail!: HTMLElement
+  createEffect(
+    () => [packNavigation(), pack()?.id] as const,
+    ([, id]) => {
+      const target = takePackTarget(id)
+      if (!target) return
+      setTab(target.tab)
+      const item = target.itemId
+      if (item) {
+        const ready = target.tab === "prompts" ? pendingPackWrite().catch(() => {}) : Promise.resolve()
+        void ready.then(() =>
+          requestAnimationFrame(() => {
+            if (detail.isConnected && pack()?.id === id && tab() === target.tab) {
+              detail.querySelector<HTMLElement>(`[data-pack-item="${CSS.escape(item)}"]`)?.focus()
+            }
+          }),
+        )
+      }
+    },
+  )
   const [promptReload, setPromptReload] = createSignal(0)
   let fileInput!: HTMLInputElement
 
@@ -165,7 +187,7 @@ export const Packs = (props: Pane) => {
           <Show when={importError()}>{(m) => <span class="tag warn">{m()}</span>}</Show>
         </div>
       </aside>
-      <section class="detail-card pack-detail-card" aria-label={t("settings.packs")}>
+      <section ref={(el) => (detail = el)} class="detail-card pack-detail-card" aria-label={t("settings.packs")}>
         <Show when={pack()} fallback={<div class="empty">{t("packs.noPacks")}</div>}>
           {(p) => {
             const holes = () => packHoles(p())
@@ -271,6 +293,9 @@ export const Packs = (props: Pane) => {
                       />
                     )}
                   </Show>
+                  <Show when={tab() === "switches"}>
+                    <SwitchesTab pack={p()} onSave={save} />
+                  </Show>
                   <Show when={tab() === "lexicon"}>
                     <LexiconTab pack={p()} onSave={save} />
                   </Show>
@@ -287,6 +312,77 @@ export const Packs = (props: Pane) => {
         </Show>
       </section>
     </>
+  )
+}
+
+const SwitchesTab = (props: { pack: Pack; onSave: Save }) => {
+  const setDefault = (key: SwitchKey, choice?: string | boolean) =>
+    void props.onSave((p) => ({ ...p, switches: { ...p.switches, [key]: choice } }))
+
+  const saveSentence = (key: SwitchSentenceKey, text: string) =>
+    void props.onSave((p) => {
+      const sentences = { ...p.switchSentences }
+      if (text.trim()) sentences[key] = text
+      else delete sentences[key]
+      return { ...p, switchSentences: sentences }
+    })
+
+  return (
+    <section class="sw-grid pack-switches scroller" role="tabpanel" aria-label={t("writing.switches")}>
+      <For each={SWITCHES}>
+        {(group) => (
+          <fieldset class="sw-card">
+            <legend>{t(group.label)}</legend>
+            <div class="sw-pills" role="group" aria-label={t("writing.packDefault")}>
+              <button
+                type="button"
+                aria-pressed={props.pack.switches?.[group.key] === undefined ? "true" : "false"}
+                onClick={() => setDefault(group.key)}
+              >
+                {t("writing.inherit")}
+              </button>
+              <For each={group.values}>
+                {([value, label]) => (
+                  <button
+                    type="button"
+                    aria-pressed={props.pack.switches?.[group.key] === value ? "true" : "false"}
+                    onClick={() => setDefault(group.key, value)}
+                  >
+                    {t(label)}
+                  </button>
+                )}
+              </For>
+            </div>
+            <For each={group.values}>
+              {([value, label]) => {
+                const key = `${group.key}.${value}` as SwitchSentenceKey
+                return (
+                  <div class="pack-sentence">
+                    <label for={`pack-sentence-${key}`}>{t(label)}</label>
+                    <Show when={props.pack.switchSentences?.[key]}>
+                      <button type="button" class="btn sm ghost" onClick={() => saveSentence(key, "")}>
+                        {t("packs.resetSentence")}
+                      </button>
+                    </Show>
+                    <textarea
+                      id={`pack-sentence-${key}`}
+                      data-pack-item={key}
+                      rows={2}
+                      value={props.pack.switchSentences?.[key] ?? ""}
+                      placeholder={DEFAULT_SWITCH_SENTENCES[key]}
+                      onChange={(e) => {
+                        if (!e.currentTarget.value.trim()) e.currentTarget.value = ""
+                        saveSentence(key, e.currentTarget.value)
+                      }}
+                    />
+                  </div>
+                )
+              }}
+            </For>
+          </fieldset>
+        )}
+      </For>
+    </section>
   )
 }
 
@@ -592,6 +688,7 @@ const ProductsTab = (props: { pack: Layer; all: readonly Layer[]; onSave: Save }
                       <button
                         type="button"
                         class="edit-product d-name"
+                        data-pack-item={p().id}
                         aria-label={t("packs.editTheater", { name: p().label ?? p().id })}
                         onClick={() => openEdit(p())}
                       >

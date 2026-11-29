@@ -1,47 +1,27 @@
-// The Writing page (docs/packs-brief.md §九 §7): the per-card writing workbench over the reader, laid out as a
-// full-stage two-column page (`.stage-card`, matching `card.tsx`). Left column: header, `dropped` warning strip, pack
-// mounting chips (`local.mounts`) with `管理 →` pinned to the block header's right, proper-noun inputs (`layer.names`
-// + `layer.holes`), and the per-card supplement (`extra` tail entry in `local.entries`). Right column: the 4
-// narration switches (`local.switches` + compiled `layer.switches.sentences` + `taken` grey-out) and a unified two-column
-// grid of products.
-import type { Writing } from "@effect-tavern/runtime/src/fragment.ts"
-import type { Local, Resolved } from "@effect-tavern/runtime/src/layer.ts"
-import { unfilled } from "@effect-tavern/runtime/src/names.ts"
-import { composer } from "@effect-tavern/runtime/src/product.ts"
-import { createSignal, For, Show } from "solid-js"
-import { autosize } from "./autosize.ts"
-import { read } from "./bridge.ts"
-import { CheckpointControl } from "./checkpoint-control.tsx"
-import { blurField, Modal, newId, Switch, dialogHandle } from "./controls.tsx"
-import { Back, Next, Stack, Plus, StarFill } from "./icons.tsx"
 import {
-  cardNameKeys,
-  orderedPacks,
-  editedProduct,
-  type ProductEditDraft,
-  productKind,
-  toggleMount,
-  withoutProductPatch,
-  withoutProductText,
-  withPackName,
-  withProductPatch,
-} from "./pack.ts"
-import { KindPick, TriggerPick, leaveArea, leaveInput } from "./layer-tabs.tsx"
-import { extraOf, withExtra } from "./requirements.ts"
+  standaloneProducts,
+  type Local,
+  type LocalAssembly,
+  type LocalProductRef,
+  type Resolved,
+} from "@effect-tavern/runtime/src/layer.ts"
+import { sourceKindFrom, type SourceRef } from "@effect-tavern/runtime/src/trace.ts"
+import { composer, kindOf, type Product } from "@effect-tavern/runtime/src/product.ts"
+import { createSignal, For, Show } from "solid-js"
+import { read } from "./bridge.ts"
+import { blurField, Modal, Switch, dialogHandle } from "./controls.tsx"
+import { Back, Next, Stack, Plus, StarFill } from "./icons.tsx"
+import { cardNameKeys, orderedPacks, toggleMount, withPackName } from "./pack.ts"
+import { leaveInput } from "./layer-tabs.tsx"
 import { openSettings } from "./settings-navigation.ts"
-import { close } from "./pages.ts"
+import { close, openPreviewEditor } from "./pages.ts"
 import { activeOf, tabs, registry, card, cardTitle, isFreeChat, packs } from "./store.ts"
-import { kindOf } from "./record.ts"
-import { moot, pressing, sentence, SWITCHES, takenBy, type SwitchKey } from "./switches.ts"
-import { previewFromPlay } from "./prompt-tree-state.ts"
-import { pendingLocalWrite, putLocal, refreshActiveCard } from "./wire.ts"
+import { moot, pressing, SWITCHES, type SwitchKey } from "./switches.ts"
+import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
+import { pendingLocalWrite, putLocalAssembly, refreshActiveCard } from "./wire.ts"
 import { type Key, t } from "./i18n.ts"
 
-const putLocalAndRefresh = async (cardId: string, edit: (l: Local) => Local) => {
-  if (!cardId) return
-  await putLocal(cardId, edit)
-  await refreshActiveCard()
-}
+type EditAssembly = (edit: (row: Local) => LocalAssembly) => Promise<void>
 
 /** A refused row's sentence, by the lock that refused it (layer.ts `dropped`). */
 const DROPPED: Record<Resolved["dropped"][number]["kind"], Key> = {
@@ -54,7 +34,19 @@ export const WritingPage = () => {
   const view = read(card)
   const allPacks = read(packs)
   const cardId = () => view()?.id ?? ""
-  const [previewError, setPreviewError] = createSignal("")
+  const [writeError, setWriteError] = createSignal("")
+  const reportError = (error: unknown) => setWriteError(error instanceof Error ? error.message : String(error))
+  const save: EditAssembly = async (edit) => {
+    const id = cardId()
+    if (!id) return
+    setWriteError("")
+    try {
+      await putLocalAssembly(id, edit)
+      await refreshActiveCard()
+    } catch (error) {
+      reportError(error)
+    }
+  }
   const preview = async () => {
     const origin = activeOf(registry.get(tabs))
     const id = cardId()
@@ -62,7 +54,7 @@ export const WritingPage = () => {
     try {
       await pendingLocalWrite()
     } catch (error) {
-      setPreviewError(error instanceof Error ? error.message : String(error))
+      reportError(error)
       return
     }
     if (id && activeOf(registry.get(tabs)) === origin) previewFromPlay({ cardId: id })
@@ -74,6 +66,7 @@ export const WritingPage = () => {
 
   const fromLabel = (from: string): string => {
     if (from === "card") return title() || t("side.cardDefault")
+    if (from === "harness") return t("writing.builtIn")
     if (from === "local") return t("packs.local")
     return allPacks().find((p) => p.id === from)?.name ?? from
   }
@@ -81,27 +74,34 @@ export const WritingPage = () => {
   const mountedIds = () => loc()?.mounts ?? []
   const chips = () => orderedPacks(allPacks(), mountedIds())
   const nameKeys = () => cardNameKeys(layer()?.holes, layer()?.names)
-  const extra = () => extraOf(loc())
+  const hasAssembly = () =>
+    loc()?.mounts?.length ||
+    loc()?.products?.length ||
+    Object.keys(loc()?.switches ?? {}).length ||
+    Object.keys(loc()?.names ?? {}).length
   const dropped = () => layer()?.dropped ?? []
   return (
     <div class="inspect wpage">
       <article class="wsheet" aria-label={t("writing.title")}>
-        {/* Left column: header, warnings, pack mounts, proper nouns, per-card extra requirement */}
-        <section class="wcol wleft" aria-label={t("writing.title")}>
-          <header class="whead">
-            <button
-              type="button"
-              class="icon"
-              aria-label={t("common.backToStory")}
-              onClick={() => (blurField(), close())}
-            >
-              <Back />
-            </button>
-            <h1>{freeChat() ? t("writing.freeChatTitle") : t("writing.title")}</h1>
-            <Show when={freeChat()} fallback={<Show when={title()}>{(c) => <span class="tag clip">{c()}</span>}</Show>}>
-              <span class="tag">{t("writing.freeChatScope")}</span>
+        <header class="whead">
+          <button
+            type="button"
+            class="icon"
+            aria-label={t("common.backToStory")}
+            onClick={() => (blurField(), close())}
+          >
+            <Back />
+          </button>
+          <h1>{freeChat() ? t("writing.freeChatTitle") : t("writing.title")}</h1>
+          <Show when={freeChat()} fallback={<Show when={title()}>{(c) => <span class="tag clip">{c()}</span>}</Show>}>
+            <span class="tag">{t("writing.freeChatScope")}</span>
+          </Show>
+          <div class="whead-actions">
+            <Show when={hasAssembly()}>
+              <button class="btn sm ghost" type="button" onClick={() => void save(() => ({}))}>
+                {t("writing.resetAssembly")}
+              </button>
             </Show>
-            <CheckpointControl kind="local" id={cardId()} watch={loc()} small={false} />
             <button
               type="button"
               class="icon"
@@ -112,507 +112,378 @@ export const WritingPage = () => {
             >
               <Stack aria-hidden="true" />
             </button>
-          </header>
+          </div>
+        </header>
 
-          <Show when={previewError()}>
-            {(message) => (
-              <p class="warn" role="alert">
-                {message()}
-              </p>
-            )}
-          </Show>
+        <Show when={writeError()}>
+          {(message) => (
+            <p class="warn" role="alert">
+              {message()}
+            </p>
+          )}
+        </Show>
 
-          <Show when={dropped().length > 0}>
-            <div class="dropped-strip">
-              <For each={dropped()} keyed={false}>
-                {(d) => <span class="tag warn">{t(DROPPED[d().kind], { from: fromLabel(d().from), id: d().id })}</span>}
+        <Show when={dropped().length > 0}>
+          <div class="dropped-strip">
+            <For each={dropped()} keyed={false}>
+              {(d) => <span class="tag warn">{t(DROPPED[d().kind], { from: fromLabel(d().from), id: d().id })}</span>}
+            </For>
+          </div>
+        </Show>
+
+        {/* 1. 写作包挂载 (`local.mounts`) */}
+        <div class="wcard">
+          <div class="block-title">
+            <h3>{t("settings.packs")}</h3>
+            <div class="right">
+              <button type="button" class="btn sm ghost" onClick={() => (blurField(), openSettings("packs"))}>
+                <span>{t("packs.manage")}</span> <Next />
+              </button>
+            </div>
+          </div>
+          <Show when={chips().length > 0} fallback={<p class="none">{t("packs.noUserPacks")}</p>}>
+            <div class="pack-chips">
+              <For each={chips()} keyed={(p) => p.id}>
+                {(p) => {
+                  const mounted = () => mountedIds().includes(p().id)
+                  const isDefault = () => !!p().default
+                  return (
+                    <button
+                      type="button"
+                      class="pack-chip"
+                      data-default={isDefault() ? "true" : undefined}
+                      aria-pressed={mounted() ? "true" : "false"}
+                      title={
+                        isDefault()
+                          ? mounted()
+                            ? t("packs.defaultMountedHint")
+                            : t("packs.defaultActiveHint")
+                          : undefined
+                      }
+                      disabled={!cardId()}
+                      onClick={() => {
+                        const pid = p().id
+                        void save((l) => toggleMount(l, pid))
+                      }}
+                    >
+                      <Show when={isDefault()}>
+                        <StarFill class="pack-chip-mark" aria-hidden="true" />
+                      </Show>
+                      <span>{p().name}</span>
+                      <Show when={isDefault() && !mounted()}>
+                        <span class="pack-chip-note">{t("packs.defaultChip")}</span>
+                      </Show>
+                    </button>
+                  )
+                }}
               </For>
             </div>
           </Show>
+        </div>
 
-          {/* 1. 写作包挂载 (`local.mounts`) */}
+        {/* 2. 本卡代称 (`layer.names` + `layer.holes`) */}
+        <Show when={nameKeys().length > 0}>
           <div class="wcard">
             <div class="block-title">
-              <h3>{t("settings.packs")}</h3>
-              <div class="right">
-                <button type="button" class="btn sm ghost" onClick={() => (blurField(), openSettings("packs"))}>
-                  <span>{t("packs.manage")}</span> <Next />
-                </button>
-              </div>
+              <h3>{t("packs.names")}</h3>
             </div>
-            <Show when={chips().length > 0} fallback={<p class="none">{t("packs.noUserPacks")}</p>}>
-              <div class="pack-chips">
-                <For each={chips()} keyed={(p) => p.id}>
-                  {(p) => {
-                    const mounted = () => mountedIds().includes(p().id)
-                    const isDefault = () => !!p().default
-                    return (
-                      <button
-                        type="button"
-                        class="pack-chip"
-                        data-default={isDefault() ? "true" : undefined}
-                        aria-pressed={mounted() ? "true" : "false"}
-                        title={
-                          isDefault()
-                            ? mounted()
-                              ? t("packs.defaultMountedHint")
-                              : t("packs.defaultActiveHint")
-                            : undefined
-                        }
-                        disabled={!cardId()}
-                        onClick={() => {
-                          const cid = cardId()
-                          const pid = p().id
-                          void putLocalAndRefresh(cid, (l) => toggleMount(l, pid))
-                        }}
-                      >
-                        <Show when={isDefault()}>
-                          <StarFill class="pack-chip-mark" aria-hidden="true" />
-                        </Show>
-                        <span>{p().name}</span>
-                        <Show when={isDefault() && !mounted()}>
-                          <span class="pack-chip-note">{t("packs.defaultChip")}</span>
-                        </Show>
-                      </button>
-                    )
-                  }}
-                </For>
-              </div>
-            </Show>
-          </div>
-
-          {/* 2. 本卡代称 (`layer.names` + `layer.holes`) */}
-          <Show when={nameKeys().length > 0}>
-            <div class="wcard">
-              <div class="block-title">
-                <h3>{t("packs.names")}</h3>
-              </div>
-              <div class="name-chips">
-                <For each={nameKeys()} keyed={(k) => k}>
-                  {(k) => (
-                    <label class="name-chip" data-unfilled={layer()?.holes.includes(k()) ? "true" : "false"}>
-                      <span class="hole-key mono">{`{{${k()}}}`}</span>
-                      <input
-                        enterkeyhint="done"
-                        value={loc()?.names?.[k()] ?? layer()?.names[k()] ?? ""}
-                        placeholder={t("packs.unfilled")}
-                        aria-label={k()}
-                        disabled={!cardId()}
-                        onChange={(e) => {
-                          const cid = cardId()
-                          const key = k()
-                          const val = e.currentTarget.value
-                          void putLocalAndRefresh(cid, (l) => withPackName(l, key, val))
-                        }}
-                        onKeyDown={leaveInput}
-                      />
-                    </label>
-                  )}
-                </For>
-              </div>
-            </div>
-          </Show>
-
-          {/* 3. 本卡补充 (`extra` entry in `local.entries`) */}
-          <div class="wcard grow">
-            <div class="block-title">
-              <h3>{t("switches.cardExtra")}</h3>
-              <div class="right">
-                <span class="tag mono">{t("common.chars", { n: extra().length })}</span>
-              </div>
-            </div>
-            <div class="field-well grow">
-              <textarea
-                aria-label={t("switches.cardExtra")}
-                placeholder={t("writing.extraPlaceholder")}
-                disabled={!cardId()}
-                value={extra()}
-                onChange={(e) => {
-                  const cid = cardId()
-                  const text = e.currentTarget.value
-                  void putLocalAndRefresh(cid, (l) => withExtra(l, text))
-                }}
-                onKeyDown={leaveArea}
-              />
+            <div class="name-chips">
+              <For each={nameKeys()} keyed={(k) => k}>
+                {(k) => (
+                  <label class="name-chip" data-unfilled={layer()?.holes.includes(k()) ? "true" : "false"}>
+                    <span class="hole-key mono">{`{{${k()}}}`}</span>
+                    <input
+                      enterkeyhint="done"
+                      value={loc()?.names?.[k()] ?? layer()?.names[k()] ?? ""}
+                      placeholder={t("packs.unfilled")}
+                      aria-label={k()}
+                      disabled={!cardId()}
+                      onChange={(e) => {
+                        const key = k()
+                        const val = e.currentTarget.value
+                        void save((l) => withPackName(l, key, val))
+                      }}
+                      onKeyDown={leaveInput}
+                    />
+                  </label>
+                )}
+              </For>
             </div>
           </div>
-        </section>
+        </Show>
 
-        {/* Right column: narration switches and per-turn record products */}
-        <section class="wcol wright" aria-label={t("writing.switches")}>
-          <SwitchesAndProducts fromLabel={fromLabel} />
-        </section>
+        <SwitchesAndProducts fromLabel={fromLabel} save={save} />
       </article>
     </div>
   )
 }
 
-const SwitchesAndProducts = (props: { fromLabel: (from: string) => string }) => {
+type Detail = {
+  title: string
+  text: string
+  rawText?: string
+  from: string
+  path: string
+  info?: string
+  productId?: string
+}
+
+function productInfo(product: Product) {
+  const kind = kindOf(product)
+  if (kind === "world") return t("writing.kindWorld")
+  if (kind === "context") return t("writing.kindContext")
+  if (composer(product)) return t("writing.kindComposer")
+  return [t("writing.kindTheater"), product.trigger === "demand" ? t("packs.onDemand") : t("packs.everyTurn")].join(
+    " · ",
+  )
+}
+
+const SwitchesAndProducts = (props: { fromLabel: (from: string) => string; save: EditAssembly }) => {
   const view = read(card)
   const allPacks = read(packs)
   const cardId = () => view()?.id ?? ""
-  const loc = () => view()?.local
   const layer = () => view()?.layer
-  const localSw = () => loc()?.switches
-  const effSw = () => layer()?.switches.value
-  const sentences = () => layer()?.switches.sentences
-
-  const writeSwitches = (f: (w: Writing) => Writing) => {
-    const cid = cardId()
-    if (!cid) return
-    void putLocalAndRefresh(cid, (l) => {
-      const next = Object.fromEntries(Object.entries(f(l.switches ?? {})).filter(([, v]) => v !== undefined)) as Writing
-      const { switches: _, ...rest } = l
-      return Object.keys(next).length ? { ...rest, switches: next } : rest
-    })
-  }
-  const [povDraft, setPovDraft] = createSignal<string | null>(null)
-  const setSwitch = (key: SwitchKey, value: string | boolean) => {
-    if (key === "pov") setPovDraft(null)
-    writeSwitches((x) => ({ ...x, ...(key === "pov" && { povText: undefined }), [key]: pressing(key, x, value) }))
-  }
-  const isCustomPov = () => (localSw()?.pov ?? effSw()?.pov) === "custom"
-  const savedPov = () => localSw()?.povText ?? effSw()?.povText ?? ""
-  const pov = () => povDraft() ?? savedPov()
-  const toggleCustomPov = () => {
-    setPovDraft(null)
-    const next = !isCustomPov() ? "custom" : localSw()?.pov === "custom" ? undefined : "second"
-    writeSwitches((x) => ({ ...x, pov: next, povText: undefined }))
-  }
-  const commitPovText = (text: string) => {
-    const cid = cardId()
-    if (!cid) return
-    void putLocalAndRefresh(cid, (l) => {
-      const next = Object.fromEntries(
-        Object.entries({
-          ...l.switches,
-          pov: "custom" as const,
-          povText: text.trim() ? text : undefined,
-        }).filter(([, v]) => v !== undefined),
-      ) as Writing
-      return { ...l, switches: next }
-    }).finally(() => {
-      if (povDraft() === text) setPovDraft(null)
-    })
-  }
-  const resetSwitches = () => {
-    setPovDraft(null)
-    writeSwitches(({ pov: _p, povText: _pt, echo: _e, agency: _a, verbosity: _v, ...rest }) => rest)
-  }
-
-  const activeSentence = (key: SwitchKey) => {
-    const val = effSw()?.[key]
-    if (key === "pov") return layer()?.switches.effectivePovLine ?? ""
-    return val !== undefined ? sentence(key, val, sentences()) : ""
-  }
-
+  const choices = () => layer()?.switches.value
+  const setSwitch = (key: SwitchKey, value: string | boolean) =>
+    props.save((row) => ({
+      ...row,
+      switches: { ...row.switches, [key]: pressing(key, row.switches, value) },
+    }))
   const products = () => layer()?.products ?? []
-  const lit = () => products().filter((p) => p.on).length
+  const writeRef = (id: string, ref?: LocalProductRef) =>
+    props.save((row) => ({
+      ...row,
+      products: [...(row.products ?? []).filter((p) => p.id !== id), ...(ref ? [ref] : [])],
+    }))
+  const lockedProduct = (id: string) => view()?.cardProducts?.includes(id)
+  const currentRef = (id: string) => view()?.local.products?.find((p) => p.id === id)
+  const pinned = (id: string, from: string) => !lockedProduct(id) && currentRef(id)?.fromPack === from
+  const groups = () =>
+    allPacks()
+      .map((pack) => ({ pack, options: [...standaloneProducts(pack).values()] }))
+      .filter((group) => group.options.length)
 
-  const flipProduct = (prod: { id: string; on: boolean }) => {
-    const cid = cardId()
-    if (!cid) return
-    void putLocalAndRefresh(cid, (l) => {
-      const next = withProductPatch(l.products, { id: prod.id, on: !prod.on })
-      return { ...l, products: next }
-    })
+  const [detail, setDetail] = createSignal<Detail | null>(null)
+  const details = dialogHandle()
+  const picker = dialogHandle()
+  const inspect = (value: Detail) => {
+    setDetail(value)
+    void details.open()
   }
-
-  const [editingProd, setEditingProd] = createSignal<ProductEditDraft | null>(null)
-  const prodDlg = dialogHandle()
-
-  const openNewTheater = () => {
-    setEditingProd({
-      id: newId("th"),
-      isNew: true,
-      kind: "theater",
-      label: "",
-      text: "",
-      trigger: "demand",
-    })
-    void prodDlg.open()
+  const sourceLabel = (from: string) => {
+    const name = props.fromLabel(from)
+    if (from === "harness") return name
+    return from === "card" ? t("writing.fromCard", { name }) : t("writing.fromPack", { name })
   }
-  // the stored name the edit dialog's title says, kept through its close (the draft goes null as the dialog leaves)
-  let editName = ""
-  const openEditProduct = (p: {
-    id: string
-    role?: "world" | "chronicle" | "theater"
-    surface?: "theater" | "composer"
-    label?: string
-    text?: string
-    trigger?: "demand" | "turn"
-  }) => {
-    const own = loc()?.products?.find((x) => x.id === p.id)
-    const kind = productKind(p)
-    editName = own?.label ?? p.label ?? p.id
-    setEditingProd({
-      id: p.id,
-      isNew: false,
+  const destination = () => {
+    const item = detail()
+    if (!item) return
+    const kind = sourceKindFrom(item.from)
+    const source: SourceRef = {
       kind,
-      label: own?.label ?? p.label ?? p.id,
-      text: own?.text ?? p.text ?? "",
-      trigger: own?.trigger ?? p.trigger ?? "turn",
-    })
-    void prodDlg.open()
-  }
-  const shownProduct = (id: string) =>
-    products().find((p) => p.id === id) as
-      | {
-          id: string
-          from: string
-          role?: "world" | "chronicle" | "theater"
-          surface?: "theater" | "composer"
-          label?: string
-          text?: string
-          trigger?: "demand" | "turn"
-        }
-      | undefined
-  const mountedIds = () => loc()?.mounts ?? []
-  // a product declared solely on this card's local row: no card product and no active pack (default or mounted) declares it
-  const isLocalOnly = (id: string) =>
-    shownProduct(id)?.from === "local" &&
-    !(view()?.cardProducts ?? []).includes(id) &&
-    !allPacks().some((p) => (p.default || mountedIds().includes(p.id)) && p.products?.some((x) => x.id === id))
-  const canTrigger = (d: ProductEditDraft) => {
-    if (d.isNew || isLocalOnly(d.id)) return d.kind === "theater"
-    const p = shownProduct(d.id)
-    return p ? p.role === "theater" && !composer(p) : d.kind === "theater"
-  }
-  const saveProduct = () => {
-    const d = editingProd()
-    const cid = cardId()
-    if (!d || !cid) return
-    const shown = d.isNew ? undefined : shownProduct(d.id)
-    const localOwn = !d.isNew && isLocalOnly(d.id)
-    const item = editedProduct(shown, d, localOwn, canTrigger(d))
-    if (item) {
-      void putLocalAndRefresh(cid, (l) => ({ ...l, products: withProductPatch(l.products, item) }))
+      from: item.from,
+      path: item.path,
+      ...(kind === "pack" && { packId: item.from }),
     }
-    prodDlg.close()
+    return sourceDestination(source, {
+      cardId: cardId(),
+      isFreeChatCard: isFreeChat(view()),
+      hasPack: (id) => allPacks().some((pack) => pack.id === id),
+    }).target
   }
-  /** 删除 a product the player made here (its whole patch); 恢复默认 elsewhere (label, text and trigger go, `on` stays). */
-  const removeProductPatch = () => {
-    const d = editingProd()
-    const cid = cardId()
-    if (!d || !cid) return
-    const drop = isLocalOnly(d.id) ? withoutProductPatch : withoutProductText
-    void putLocalAndRefresh(cid, (l) => {
-      const next = drop(l.products, d.id)
-      const { products: _, ...rest } = l
-      return next.length ? { ...rest, products: next } : rest
-    })
-    prodDlg.close()
-  }
-  const hasLocalPatch = (id: string) =>
-    loc()?.products?.some(
-      (x) => x.id === id && (x.text !== undefined || x.label !== undefined || x.trigger !== undefined),
-    ) ?? false
-
-  const prodKindLabel = (p: ReturnType<typeof products>[number]): string => {
-    const k = kindOf(p)
-    if (k === "world") return t("writing.kindWorld")
-    if (k === "context") return t("writing.kindContext")
-    return composer(p) ? t("writing.kindComposer") : t("writing.kindTheater")
-  }
-
-  const ProductCard = (cprops: { item: ReturnType<typeof products>[number] }) => {
-    const p = () => cprops.item
-    const textOf = () => (p() as { text?: string }).text
-    const missing = () => unfilled(textOf() ?? "", layer()?.names ?? {})
-    return (
-      <div class="tile prod-item">
-        <div class="prod-top">
-          <button
-            type="button"
-            class={{ "edit-product": true, pname: true, pid: !p().label }}
-            aria-label={t("packs.editTheater", { name: p().label ?? p().id })}
-            onClick={() =>
-              openEditProduct({
-                id: p().id,
-                role: p().role,
-                surface: p().surface,
-                label: p().label,
-                text: textOf(),
-                trigger: p().trigger,
-              })
-            }
-          >
-            {p().label ?? p().id}
-          </button>
-          <For each={missing()}>{(m) => <span class="tag warn mono">{`{{${m}}}`}</span>}</For>
-          <span class="tag">{prodKindLabel(p())}</span>
-          <span class="tag clip">{props.fromLabel(p().from)}</span>
-          <Show when={p().role === "theater" && !composer(p())}>
-            <span class="tag">{p().trigger === "demand" ? t("packs.onDemand") : t("packs.everyTurn")}</span>
-          </Show>
-
-          <Switch on={!!p().on} label={p().label ?? p().id} onFlip={() => flipProduct({ id: p().id, on: !!p().on })} />
-        </div>
-        <span class="prod-preview">{textOf() ?? t("writing.cardPrompt")}</span>
-      </div>
-    )
+  const jump = () => {
+    const dest = destination()
+    details.close()
+    if (dest?.kind === "pack") openSettings("packs", dest.packId, dest.location)
+    if (dest?.kind === "workshop") void openPreviewEditor(dest.cardId, "manuscript", dest.tab)
   }
 
   return (
     <>
-      <div class="wsec">
-        <div class="block-title">
-          <h3>{t("writing.switches")}</h3>
-          <Show when={SWITCHES.some((s) => localSw()?.[s.key] !== undefined) || localSw()?.povText !== undefined}>
-            <div class="right">
-              <button type="button" class="btn sm ghost" onClick={resetSwitches}>
-                {t("writing.allFollowCard")}
-              </button>
-            </div>
-          </Show>
-        </div>
+      <section class="wsec">
+        <h3>{t("writing.switches")}</h3>
         <div class="sw-grid">
-          <For each={SWITCHES} keyed={(s) => s.key}>
+          <For each={SWITCHES}>
             {(s) => {
-              const taken = () => takenBy(s().key, layer())
-              const disabled = () => !cardId() || moot(s().key, effSw()) || taken() !== null
+              const line = () => layer()?.switches.active[s.key]
               return (
-                <fieldset class="sw-card" disabled={disabled()}>
-                  <legend>
-                    {t(s().label)}
-                    <Show
-                      when={taken()}
-                      fallback={
-                        <Show when={s().key === "pov"}>
-                          <button
-                            type="button"
-                            class="sw-custom-toggle"
-                            aria-pressed={isCustomPov() ? "true" : "false"}
-                            disabled={disabled()}
-                            onClick={toggleCustomPov}
-                          >
-                            {t("switches.povCustom")}
-                          </button>
-                        </Show>
-                      }
-                    >
-                      {(who) => <span class="tag clip">{t("writing.takenBy", { from: props.fromLabel(who()) })}</span>}
-                    </Show>
-                  </legend>
-                  <div class="sw-pills" data-count={s().values.length}>
-                    <For each={s().values} keyed={(v) => String(v[0])}>
-                      {(v) => (
+                <fieldset class="sw-card" disabled={moot(s.key, choices())}>
+                  <legend>{t(s.label)}</legend>
+                  <div class="sw-pills" data-count={s.values.length}>
+                    <For each={s.values}>
+                      {([value, label]) => (
                         <button
                           type="button"
-                          aria-pressed={(localSw()?.[s().key] ?? effSw()?.[s().key]) === v()[0] ? "true" : "false"}
-                          disabled={disabled()}
-                          onClick={() => setSwitch(s().key, v()[0])}
+                          aria-pressed={choices()?.[s.key] === value ? "true" : "false"}
+                          onClick={() => void setSwitch(s.key, value)}
                         >
-                          {t(v()[1])}
+                          {t(label)}
                         </button>
                       )}
                     </For>
                   </div>
-                  <Show
-                    when={s().key === "pov" && isCustomPov()}
-                    fallback={<p class="sw-sentence">{activeSentence(s().key)}</p>}
-                  >
-                    <textarea
-                      ref={autosize(pov)}
-                      class="sw-custom-input"
-                      rows={2}
-                      aria-label={t("switches.povCustom")}
-                      placeholder={t("switches.povCustomPlaceholder")}
-                      disabled={disabled()}
-                      value={pov()}
-                      onInput={(e) => {
-                        const text = e.currentTarget.value
-                        setPovDraft(text === savedPov() ? null : text)
-                      }}
-                      onChange={(e) => commitPovText(e.currentTarget.value)}
-                      onKeyDown={leaveArea}
-                    />
+                  <Show when={line()}>
+                    {(l) => (
+                      <button type="button" class="sw-sentence" onClick={() => inspect({ title: t(s.label), ...l() })}>
+                        <span>{l().text}</span>
+                        <span class="tag">{props.fromLabel(l().from)}</span>
+                      </button>
+                    )}
                   </Show>
                 </fieldset>
               )
             }}
           </For>
         </div>
-      </div>
-
-      <div class="wsec grow">
+      </section>
+      <section class="wsec">
         <div class="block-title">
           <h3>{t("writing.outputs")}</h3>
           <div class="right">
             <span class="tag mono">
-              {lit()} / {products().length}
+              {products().filter((p) => p.on).length} / {products().length}
             </span>
-            <button type="button" class="btn sm" disabled={!cardId()} onClick={openNewTheater}>
-              <Plus /> <span>{t("packs.addTheater")}</span>
+            <button type="button" class="btn sm" onClick={() => void picker.open()}>
+              <Plus />
+              {t("packs.addTheater")}
             </button>
           </div>
         </div>
-        <div class="prod-body">
-          <div class="prod-grid">
-            <For each={products()} keyed={(p) => p.id}>
-              {(p) => <ProductCard item={p()} />}
-            </For>
-          </div>
+        <div class="prod-grid">
+          <For each={products()} keyed={(p) => p.id}>
+            {(p) => (
+              <div class="tile prod-item">
+                <button
+                  type="button"
+                  class="edit-product"
+                  onClick={() =>
+                    inspect({
+                      title: p().label ?? p().id,
+                      text: p().text,
+                      info: productInfo(p()),
+                      from: p().from,
+                      path: "products." + p().id,
+                      productId: p().id,
+                    })
+                  }
+                >
+                  <strong>{p().label ?? p().id}</strong>
+                  <span class="prod-tags">
+                    <span class="tag">{productInfo(p())}</span>
+                    <span class="tag">{props.fromLabel(p().from)}</span>
+                  </span>
+                  <span class="prod-preview">{p().text}</span>
+                </button>
+                <Switch
+                  label={p().label ?? p().id}
+                  on={!!p().on}
+                  onFlip={() =>
+                    void writeRef(p().id, {
+                      id: p().id,
+                      on: !p().on,
+                      ...(pinned(p().id, p().from) && { fromPack: p().from }),
+                    })
+                  }
+                />
+              </div>
+            )}
+          </For>
         </div>
-      </div>
-
-      <Modal
-        title={editingProd()?.isNew ? t("packs.addTheater") : t("packs.editTheater", { name: editName })}
-        controller={prodDlg}
-        onClose={() => setEditingProd(null)}
-      >
-        <Show when={editingProd()}>
+      </section>
+      <Modal title={detail()?.title ?? t("packs.prompt")} controller={details}>
+        <Show when={detail()}>
           {(d) => (
             <>
               <div class="modal-body">
-                <label class="mfield">
-                  <span>{t("writing.name")}</span>
-                  <input
-                    class="field"
-                    value={d().label}
-                    onInput={(e) => setEditingProd({ ...d(), label: e.currentTarget.value })}
-                  />
-                </label>
-                <Show when={d().isNew || isLocalOnly(d().id)}>
-                  <KindPick value={d().kind} onPick={(kind) => setEditingProd({ ...d(), kind })} />
+                <div class="prod-tags">
+                  <span class="tag">{sourceLabel(d().from)}</span>
+                  <Show when={d().info}>{(info) => <span class="tag">{info()}</span>}</Show>
+                </div>
+                <p class="writing-body">{d().text}</p>
+                <Show when={d().rawText && d().text !== d().rawText}>
+                  <details>
+                    <summary>{t("writing.rawTemplate")}</summary>
+                    <p class="writing-body">{d().rawText}</p>
+                  </details>
                 </Show>
-                <Show when={canTrigger(d())}>
-                  <TriggerPick value={d().trigger} onPick={(trigger) => setEditingProd({ ...d(), trigger })} />
-                </Show>
-                <label class="mfield">
-                  <span>{t("packs.prompt")}</span>
-                  <div class="field-well">
-                    <textarea
-                      rows="6"
-                      placeholder={t("writing.cardPrompt")}
-                      value={d().text}
-                      onInput={(e) => setEditingProd({ ...d(), text: e.currentTarget.value })}
-                    />
-                  </div>
-                </label>
               </div>
               <div class="modal-foot">
-                <Show when={!d().isNew && hasLocalPatch(d().id)}>
-                  <button type="button" class="btn sm ghost danger" onClick={removeProductPatch}>
-                    {isLocalOnly(d().id) ? t("common.delete") : t("packs.restoreDefault")}
+                <Show when={d().productId && pinned(d().productId!, d().from)}>
+                  <button
+                    type="button"
+                    class="btn sm ghost"
+                    onClick={() => {
+                      void writeRef(d().productId!)
+                      details.close()
+                    }}
+                  >
+                    {t("writing.removeRef")}
                   </button>
-                  <span class="spacer" />
                 </Show>
-                <button type="button" class="btn sm ghost" onClick={() => prodDlg.close()}>
-                  {t("common.cancel")}
-                </button>
-                <button
-                  type="button"
-                  class="btn sm primary"
-                  disabled={d().isNew && !d().text.trim()}
-                  onClick={saveProduct}
-                >
-                  {t("common.save")}
+                <Show when={destination()}>
+                  {(dest) => (
+                    <button type="button" class="btn sm" onClick={jump}>
+                      {dest().kind === "pack" ? t("writing.editPack") : t("writing.editCard")}
+                    </button>
+                  )}
+                </Show>
+                <button type="button" class="btn sm ghost" onClick={() => details.close()}>
+                  {t("common.close")}
                 </button>
               </div>
             </>
           )}
         </Show>
+      </Modal>
+      <Modal title={t("packs.addTheater")} controller={picker}>
+        <div class="modal-body">
+          <For each={groups()} keyed={(group) => group.pack.id} fallback={<p>{t("writing.noProducts")}</p>}>
+            {(group) => (
+              <section>
+                <h3>{group().pack.name}</h3>
+                <For each={group().options} keyed={(p) => p.id}>
+                  {(p) => {
+                    const locked = () => lockedProduct(p().id)
+                    const selected = () => pinned(p().id, group().pack.id)
+                    const lower = () => products().find((x) => x.id === p().id)
+                    const inherited = () => !selected() && lower()?.from === group().pack.id
+                    const hint = () => {
+                      if (locked()) return t("writing.cardDefines")
+                      if (selected()) return t("writing.removeRef")
+                      if (inherited()) return t("writing.alreadyActive")
+                      const existing = lower()
+                      return existing && t("writing.replaceFrom", { from: props.fromLabel(existing.from) })
+                    }
+                    return (
+                      <button
+                        class="writing-pick"
+                        type="button"
+                        disabled={locked() || inherited()}
+                        aria-pressed={selected() ? "true" : "false"}
+                        onClick={() =>
+                          void writeRef(
+                            p().id,
+                            selected() ? undefined : { id: p().id, fromPack: group().pack.id, on: true },
+                          )
+                        }
+                      >
+                        <strong>{p().label ?? p().id}</strong>
+                        <span class="tag">{productInfo(p())}</span>
+                        <span class="prod-preview">{p().text}</span>
+                        <Show when={hint()}>{(h) => <small>{h()}</small>}</Show>
+                      </button>
+                    )
+                  }}
+                </For>
+              </section>
+            )}
+          </For>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn sm" onClick={() => picker.close()}>
+            {t("common.close")}
+          </button>
+        </div>
       </Modal>
     </>
   )

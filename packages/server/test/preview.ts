@@ -181,13 +181,8 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
       name: "文风包",
       entries: [{ activation: "always", id: "pack-note", text: "PACK-FRAGMENT-TEXT" }],
     })
-    lib.locals.write({
-      id: "local",
-      name: lifeOfPi.id,
-      card: lifeOfPi.id,
-      persona: "p-hero",
-      mounts: ["tone-pack"],
-    })
+    lib.locals.write(lifeOfPi.id, { persona: "p-hero" })
+    lib.locals.assembly(lifeOfPi.id, { mounts: ["tone-pack"] })
     const withSavedHat = (await (await postPreview({ cardId: lifeOfPi.id })).json()) as PreviewNarrateResult
     assert.equal(withSavedHat.connection.routingSource, "default")
     assert.equal(withSavedHat.connection.hatId, "saved-hat")

@@ -173,13 +173,21 @@ export const toReader = (): void => {
 /** The tab on a card by id, `page` over whatever it was on: the tab keeps its story (Escape takes it back), the
  *  sidebar's workspace follows the card, and the card's view is read by id when it is not the one held (or `reread`
  *  says the held one will not do). */
-const onCard = (id: string, page: "card" | "manuscript", reread: () => boolean): Promise<void> => {
+const onCard = (
+  id: string,
+  page: "card" | "manuscript",
+  reread: () => boolean,
+  workshopTab?: WorkshopTab,
+): Promise<void> => {
   if (tab().card !== id) edit({ card: id })
   const target = tab()
   return navigate(async (valid) => {
     await reading.activate(target.story)
     if (valid() && (registry.get(card)?.id !== id || reread())) await wire.fetchCardOf(id, valid)
-    if (valid() && tab() === target) open(page) // never reopen over a page chosen while the card loaded
+    if (valid() && tab() === target) {
+      if (workshopTab) workshopTarget = { id, tab: workshopTab }
+      open(page)
+    }
   })
 }
 /** A card's page, by id: the open story's card as the view holds it, another read by id (no story of it needed).
@@ -189,12 +197,26 @@ const onCard = (id: string, page: "card" | "manuscript", reread: () => boolean):
 export const showCard = (id: string): Promise<void> => onCard(id, "card", () => registry.get(log).nodes.size > 0)
 /** A card open in the workshop (workshop.tsx), by id: its manuscript over whatever the tab was on, so its Back
  *  returns there (the workshop's list, a story, the card's page). */
-export const editCard = (id: string): Promise<void> => onCard(id, "manuscript", () => false)
+export const editCard = (id: string, initialTab: WorkshopTab = "card"): Promise<void> =>
+  onCard(id, "manuscript", () => false, initialTab)
+
+export type WorkshopTab = "card" | "prompts"
+let workshopTarget: { id: string; tab: WorkshopTab } | undefined
+export const takeWorkshopTarget = (id: string): WorkshopTab => {
+  const target = workshopTarget
+  workshopTarget = undefined
+  return target?.id === id ? target.tab : "card"
+}
 
 /** A preview can show a sample or another card. Its editor opens on that card; Back restores the preview's tab. */
-export const openPreviewEditor = (id: string, page: "manuscript" | "writing"): Promise<void> => {
+export const openPreviewEditor = (
+  id: string,
+  page: "manuscript" | "writing",
+  workshopTab: WorkshopTab = "card",
+): Promise<void> => {
   const origin = tab()
   if (origin.card === id) {
+    if (page === "manuscript") workshopTarget = { id, tab: workshopTab }
     openSource(page)
     return Promise.resolve()
   }
@@ -202,6 +224,7 @@ export const openPreviewEditor = (id: string, page: "manuscript" | "writing"): P
     const current = () => valid() && tab() === origin
     await wire.fetchCardOf(id, current)
     if (current()) {
+      if (page === "manuscript") workshopTarget = { id, tab: workshopTab }
       edit({
         card: id,
         page,

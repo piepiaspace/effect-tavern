@@ -34,7 +34,7 @@ import { RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
 import { channelOf, fields, lineOf, versions, whens } from "./record.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { activeOf, card, cards, isFreeChat, log, path, registry, tabs, type Id } from "./store.ts"
+import { packs, activeOf, card, cards, isFreeChat, log, path, registry, tabs, type Id } from "./store.ts"
 import { close, editCard, open } from "./pages.ts"
 import { t } from "./i18n.ts"
 import { failureText } from "./failure.ts"
@@ -347,6 +347,7 @@ const Step = (props: {
                       return sourceDestination(source, {
                         cardId: curCard,
                         isFreeChatCard: isFreeChat(curCard, registry.get(cards)),
+                        hasPack: (id) => registry.get(packs).some((p) => p.id === id),
                         hasStory: true,
                         hasNode: (nodeId) => registry.get(log).nodes.has(nodeId),
                       })
@@ -356,25 +357,23 @@ const Step = (props: {
                       const dest = sourceDestination(source, {
                         cardId: curCard,
                         isFreeChatCard: isFreeChat(curCard, registry.get(cards)),
+                        hasPack: (id) => registry.get(packs).some((p) => p.id === id),
                         hasStory: true,
                         hasNode: (nodeId) => registry.get(log).nodes.has(nodeId),
                       })
                       if (!dest.ok || !dest.target) return
                       switch (dest.target.kind) {
                         case "workshop":
-                          void editCard(dest.target.cardId)
+                          void editCard(dest.target.cardId, dest.target.tab)
                           break
                         case "pack":
-                          openSettings("packs", dest.target.packId)
+                          openSettings("packs", dest.target.packId, dest.target.location)
                           break
                         case "hat":
                           openSettings("templates", dest.target.hatId)
                           break
                         case "persona":
                           openSettings("personas", dest.target.personaId)
-                          break
-                        case "writing":
-                          open("writing")
                           break
                         case "inspect":
                           open({ inspect: dest.target.nodeId })

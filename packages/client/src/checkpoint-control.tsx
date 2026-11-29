@@ -4,7 +4,6 @@ import { createEffect, createSignal, Show } from "solid-js"
 import { blurField } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Anchor, Pin, Restore } from "./icons.tsx"
-import { packs, personas, registry } from "./store.ts"
 import {
   fetchCheckpoint,
   mutateCheckpoint,
@@ -22,7 +21,7 @@ export interface CheckpointSession {
   reload(): Promise<void>
 }
 
-type RowKind = "local" | "pack" | "persona"
+type RowKind = "pack" | "persona"
 type CheckpointControlProps = {
   id: string
   watch: unknown
@@ -58,23 +57,7 @@ const formatTime = (timestamp: number): string => {
   return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${time}`
 }
 
-const formatConflict = (conflict: CheckpointConflict): string => {
-  if (conflict.reason === "hat-name-taken") {
-    return t("checkpoint.conflictHatName", { name: conflict.name })
-  }
-  const parts: string[] = []
-  if (conflict.missingPacks.length > 0) {
-    const allPacks = registry.get(packs)
-    const names = conflict.missingPacks.map((id) => allPacks.find((p) => p.id === id)?.name ?? id)
-    parts.push(t("checkpoint.missingPacks", { names: names.join(t("checkpoint.listSep")) }))
-  }
-  if (conflict.missingPersona) {
-    const pid = conflict.missingPersona
-    const name = registry.get(personas).find((p) => p.id === pid)?.name ?? pid
-    parts.push(t("checkpoint.missingPersona", { name }))
-  }
-  return t("checkpoint.conflictMissingRefs", { items: parts.join(t("checkpoint.andSep")) })
-}
+const formatConflict = (conflict: CheckpointConflict) => t("checkpoint.conflictHatName", { name: conflict.name })
 
 export const CheckpointControl = (props: CheckpointControlProps) => {
   const pop = createPopoverController()

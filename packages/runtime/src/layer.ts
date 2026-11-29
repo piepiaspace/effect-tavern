@@ -2,18 +2,42 @@
 import { entryFields, fixedPosition, checkContextPolicies } from "./lore.ts"
 import { Schema } from "effect"
 import { hasCardPersona, normalizeLore, type CardPersona, type Card } from "./card.ts"
-import { Format, Fragment, Snippet, Writing, head, type Slotted } from "./fragment.ts"
+import { Format, Fragment, Snippet, LocalSwitches, Writing, head, type Slotted } from "./fragment.ts"
 import type { State } from "./cond.ts"
 import { expand, nameOk, Names, unfilled } from "./names.ts"
 import { Entry as LexiconEntry } from "./polish.ts"
 import { ProductPatch, validate, type Catalog, type Product } from "./product.ts"
 import { sourceKindFrom, type OmittedItem, type SourceRef } from "./trace.ts"
 
+export const DEFAULT_SWITCH_SENTENCES = {
+  "pov.first": "用第一人称「我」写玩家。",
+  "pov.second": "用第二人称「你」写玩家。",
+  "pov.third": "用玩家角色的名字、以第三人称写玩家。",
+  "pov.none": "故事中没有固定的玩家角色，根据本轮输入自然推进叙事。",
+  "echo.true": "开头可先用一句转述玩家本轮的言行，再写对方的反应。",
+  "echo.false": "不要转述或扩写玩家本轮已输入的话，直接从对方或周遭的反应写起。",
+  "agency.strict": "只承接玩家已给出的言行，不要替玩家扩写未说出口的话、未声明的动作或下一步决定。",
+  "agency.free": "可以替玩家续写言行与决定，像合写一部小说那样推进。",
+  "verbosity.concise": "每轮篇幅简短，一两段，点到即止。",
+  "verbosity.medium": "每轮三四段，写到对方的反应落定为止。",
+  "verbosity.detailed": "每轮篇幅从容，把动作、神态与周遭风物写足。",
+}
+export type SwitchSentenceKey = keyof typeof DEFAULT_SWITCH_SENTENCES
+export const SWITCH_SENTENCE_KEYS = Object.keys(DEFAULT_SWITCH_SENTENCES) as SwitchSentenceKey[]
+const field = Schema.optionalKey(Schema.String)
+export const SwitchSentences = Schema.Struct(
+  Object.fromEntries(SWITCH_SENTENCE_KEYS.map((k) => [k, field])) as Record<SwitchSentenceKey, typeof field>,
+)
+export type SwitchSentences = typeof SwitchSentences.Type
+export type CompiledSwitchLine = { text: string; rawText: string; from: From; path: string }
+type SwitchKey = keyof typeof LocalSwitches.Type
+
 export const PackEntry = Schema.Struct({ ...entryFields, text: Schema.String })
 export type PackEntry = typeof PackEntry.Type
 export const Layer = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
+  switchSentences: Schema.optionalKey(SwitchSentences),
   switches: Schema.optionalKey(Writing), // merged by key in rank order
   products: Schema.optionalKey(Schema.Array(ProductPatch)), // a new id whole (`locked`), an id below patched by label, text, on and trigger
   entries: Schema.optionalKey(Schema.Array(PackEntry)), // indexed as `<row>/<entry>`: one layer, no Cond
@@ -23,12 +47,25 @@ export const Layer = Schema.Struct({
   names: Schema.optionalKey(Names),
 })
 export type Layer = typeof Layer.Type
-/** This player on this card: one row a card. `persona` is the pick a new story takes (a persona's id, null: none, absent:
- *  the install's default, server library.ts `personaFor`); a story's own pick is its row's. */
+export const LocalProductRef = Schema.Struct({
+  id: Schema.String,
+  fromPack: Schema.optionalKey(Schema.String),
+  on: Schema.Boolean,
+})
+export type LocalProductRef = typeof LocalProductRef.Type
+export const LocalAssembly = Schema.Struct({
+  mounts: Schema.optionalKey(Schema.Array(Schema.String)),
+  names: Schema.optionalKey(Names),
+  switches: Schema.optionalKey(LocalSwitches),
+  products: Schema.optionalKey(Schema.Array(LocalProductRef)),
+})
+export type LocalAssembly = typeof LocalAssembly.Type
+/** Per-card assembly and shelf metadata. A missing persona follows the default; null selects none. */
 export const Local = Schema.Struct({
-  ...Layer.fields,
+  id: Schema.String,
+  name: Schema.String,
   card: Schema.String,
-  mounts: Schema.optionalKey(Schema.Array(Schema.String)), // the packs on this card, in mount order
+  ...LocalAssembly.fields,
   persona: Schema.optionalKey(Schema.NullOr(Schema.String)),
   tags: Schema.optionalKey(Schema.Array(Schema.String)), // the player's filing words (#133); the harness never reads, generates or translates them
 })
@@ -37,26 +74,40 @@ export type Local = typeof Local.Type
 /** A row as a player may store it: single-layer prompt entries; a product without Cond, recall or initial value,
  *  never world state (role theater or chronicle, shape text or list, fold latest or append). */
 const decodeEntry = Schema.decodeUnknownSync(PackEntry)
-export const locked = <R extends Layer>(r: R): R => ({
-  ...r,
-  ...(r.entries && { entries: r.entries.map((e) => decodeEntry(e)) }),
-  ...(r.products && {
-    products: r.products.map(({ id, label, text, on, trigger, role, shape, fold, feed, surface }) => ({
-      id,
-      ...(label !== undefined && { label }),
-      ...(text !== undefined && { text }),
-      ...(on !== undefined && { on }),
-      ...(trigger !== undefined && { trigger }),
-      ...((role === "theater" || role === "chronicle") && { role }),
-      ...((shape?.kind === "text" || shape?.kind === "list") && {
-        shape: { kind: shape.kind, ...(shape.max !== undefined && { max: shape.max }) },
-      }),
-      ...((fold === "latest" || fold === "append") && { fold }),
-      ...(feed !== undefined && { feed }),
-      ...(surface !== undefined && { surface }),
-    })),
+const lockProduct = ({
+  id,
+  label,
+  text,
+  on,
+  trigger,
+  role,
+  shape,
+  fold,
+  feed,
+  surface,
+}: ProductPatch): ProductPatch => ({
+  id,
+  ...(label !== undefined && { label }),
+  ...(text !== undefined && { text }),
+  ...(on !== undefined && { on }),
+  ...(trigger !== undefined && { trigger }),
+  ...((role === "theater" || role === "chronicle") && { role }),
+  ...((shape?.kind === "text" || shape?.kind === "list") && {
+    shape: { kind: shape.kind, ...(shape.max !== undefined && { max: shape.max }) },
   }),
+  ...((fold === "latest" || fold === "append") && { fold }),
+  ...(feed !== undefined && { feed }),
+  ...(surface !== undefined && { surface }),
 })
+export const locked = ({ switchSentences, ...row }: Layer): Layer => {
+  const sentences = Object.fromEntries(Object.entries(switchSentences ?? {}).filter(([, text]) => text.trim()))
+  return {
+    ...row,
+    ...(Object.keys(sentences).length > 0 && { switchSentences: sentences }),
+    ...(row.entries && { entries: row.entries.map((e) => decodeEntry(e)) }),
+    ...(row.products && { products: row.products.map(lockProduct) }),
+  }
+}
 const decodeRow = Schema.decodeUnknownSync(Layer)
 const decodeLocalRow = Schema.decodeUnknownSync(Local)
 /** The boundary's decoders: every stored row goes through the lock as it comes in. */
@@ -67,25 +118,20 @@ export const decodeLayer = (u: unknown): Layer => {
   checkEntries(u)
   return locked(decodeRow(u))
 }
-export const decodeLocal = (u: unknown): Local => {
-  checkEntries(u)
-  return locked(decodeLocalRow(u))
-}
+export const decodeLocal = decodeLocalRow
 
-// The sentence each writing switch value compiles to, by id `switch.<key>.<value>`; a client shows it as the value's
-// title (`Resolved.switches.sentences`).
-export const SWITCH_SENTENCES: Readonly<Record<string, string>> = {
-  "switch.pov.first": "用第一人称「我」写玩家。",
-  "switch.pov.second": "用第二人称「你」写玩家。",
-  "switch.pov.third": "用玩家角色的名字、以第三人称写玩家。",
-  "switch.pov.none": "故事中没有固定的玩家角色，根据本轮输入自然推进叙事。",
-  "switch.echo.true": "开头可先用一句转述玩家本轮的言行，再写对方的反应。",
-  "switch.echo.false": "不要转述或扩写玩家本轮已输入的话，直接从对方或周遭的反应写起。",
-  "switch.agency.strict": "只承接玩家已给出的言行，不要替玩家扩写未说出口的话、未声明的动作或下一步决定。",
-  "switch.agency.free": "可以替玩家续写言行与决定，像合写一部小说那样推进。",
-  "switch.verbosity.concise": "每轮篇幅简短，一两段，点到即止。",
-  "switch.verbosity.medium": "每轮三四段，写到对方的反应落定为止。",
-  "switch.verbosity.detailed": "每轮篇幅从容，把动作、神态与周遭风物写足。",
+/** A pickable pack declaration must be valid without a lower-ranked product. */
+export function standaloneProducts(pack: Layer): Map<string, Product> {
+  const products = new Map<string, Product>()
+  for (const patch of pack.products ?? []) {
+    if (!patch.text?.trim()) continue
+    try {
+      products.set(patch.id, validate({ role: "theater", shape: { kind: "text" }, ...lockProduct(patch) }))
+    } catch {
+      // A patch that needs another pack is only usable when that pack is mounted.
+    }
+  }
+  return products
 }
 
 // ───────── resolve ─────────
@@ -96,12 +142,13 @@ export interface Rows {
   // An inherited library persona yields as a whole to the card.
   persona?: { id?: string; name: string; text: string; yields?: boolean } | null | undefined
 }
-export type From = string // "card" | "local" | a pack's id
+export type From = string // "card" | "local" | "harness" | a pack's id
 export type Item<T> = T & { from: From; compiled?: true; persona?: CardPersona }
 export interface Resolved {
   standing: Slotted[] // fixed entry bodies shared by every stage
   frame: Item<Fragment>[] // effective persona and compiled writing switches
   tail: Item<Fragment>[]
+  cardProducts: string[]
   products: Item<Product>[]
   entries: Item<PackEntry>[] // the lookup index's player-layer entries
   lexicon: Item<LexiconEntry>[] // keyed by pattern, the highest rank's copy standing (enabled: false switches off a lower rank's)
@@ -111,21 +158,13 @@ export interface Resolved {
   holes: string[] // the holes nothing fills yet, in order of first appearance
   switches: {
     value: Writing
-    sentences: Readonly<Record<string, string>> // by id, `switch.<key>.<value>`
+    sentences: Readonly<Record<SwitchSentenceKey, CompiledSwitchLine>>
+    active: Partial<Record<SwitchKey, CompiledSwitchLine>>
     effectivePovLine?: string
-    taken: { pov: From | null; verbosity: From | null } // who holds the slot; the frame item says whether it is compiled
   }
   // what the locks refused, nothing throws: a client words it by `kind` (one per lock), `why` is the CLI's and the tests'
   dropped: { from: From; kind: "name" | "product" | "entry"; id: string; why: string }[]
 }
-
-const line = (k: string, v: string | boolean) => SWITCH_SENTENCES[`switch.${k}.${String(v)}`]
-const compile = (w: Writing) => ({
-  pov: w.povText?.trim() || (w.pov && line("pov", w.pov)),
-  echo: w.pov !== "none" && w.echo !== undefined && line("echo", w.echo),
-  agency: w.pov !== "none" && w.agency && line("agency", w.agency),
-  verbosity: w.verbosity && line("verbosity", w.verbosity),
-})
 
 /** Independent checks see the same effective persona and card-owned standing text as the narrator. */
 export const checkBackground = (layer: Resolved, state: State = {}): Slotted[] => [
@@ -153,46 +192,29 @@ function authorRows(card: Card, rows: Rows) {
   // The player's rows in author order, each locked again: a row is only as good as what wrote it. A default pack the card
   // mounts stands at its mount rank alone.
   const base = def && !mounts.includes(def.id) ? { from: def.id, row: locked(def) } : undefined
-  const mine: { from: From; row: Layer }[] = [
-    ...mounts.flatMap((id) => {
-      const p = rows.packs?.find((x) => x.id === id) ?? (def?.id === id ? def : undefined)
-      return p ? [{ from: p.id, row: locked(p) }] : []
-    }),
-    ...(local ? [{ from: "local", row: locked(local) }] : []),
-  ]
+  const mine = mounts.flatMap((id) => {
+    const pack = rows.packs?.find((p) => p.id === id) ?? (def?.id === id ? def : undefined)
+    return pack ? [{ from: pack.id, row: locked(pack) }] : []
+  })
   const cardRow: Partial<Layer> = {
-    ...(card.pov !== undefined && {
-      switches: {
-        pov: card.pov,
-        ...(card.povText?.trim() && { povText: card.povText.trim() }),
-      },
-    }),
+    ...(card.pov && { switches: { pov: card.pov } }),
+    ...(card.pov && card.povText?.trim() && { switchSentences: { [`pov.${card.pov}`]: card.povText } }),
     ...(card.names && { names: card.names }),
     ...(card.lexicon && { lexicon: card.lexicon }),
   }
   const up: { from: From; row: Partial<Layer> }[] = [...(base ? [base] : []), { from: "card", row: cardRow }, ...mine]
+  if (local)
+    up.push({
+      from: "local",
+      row: { ...(local.switches && { switches: local.switches }), ...(local.names && { names: local.names }) },
+    })
   return { base, mine, up }
 }
 function mergeSwitches(up: readonly { from: From; row: Partial<Layer> }[]) {
-  let value: Writing = {}
-  const owners: Partial<Record<keyof ReturnType<typeof compile>, From>> = {}
-  for (const { from, row } of up) {
-    const w = row.switches
-    if (!w) continue
-    if (w.pov !== undefined) {
-      const { povText: _, ...rest } = value
-      value = rest
-    }
-    value = { ...value, ...w }
-    if (w.pov !== undefined || w.povText !== undefined) owners.pov = from
-    if (w.echo !== undefined) owners.echo = from
-    if (w.agency !== undefined) owners.agency = from
-    if (w.verbosity !== undefined) owners.verbosity = from
-  }
-  return { value, owners }
+  return up.reduce<Writing>((value, { row }) => ({ ...value, ...row.switches }), {})
 }
 export function effectivePov(card: Card, rows: Rows) {
-  return mergeSwitches(authorRows(card, rows).up).value.pov
+  return mergeSwitches(authorRows(card, rows).up).pov
 }
 
 /** The one place a layer is merged, with full source & omission traces for Prompt Tree. */
@@ -224,7 +246,7 @@ export const resolveWithTrace = (
   }
   const down = [...up].reverse() // the highest rank first: a menu, the polish hints
 
-  const { value, owners } = mergeSwitches(up)
+  const value = mergeSwitches(up)
 
   // ───────── names ─────────
   const worn = rows.persona
@@ -264,14 +286,23 @@ export const resolveWithTrace = (
   const names: Names = Object.fromEntries(pairs)
 
   const zoneTracked: { item: Item<Fragment>; source: SourceRef }[] = []
-  const sentences = compile(value)
+  const sentences = {} as Record<SwitchSentenceKey, CompiledSwitchLine>
+  for (const key of SWITCH_SENTENCE_KEYS) {
+    const owner = down.find(({ row }) => row.switchSentences?.[key]?.trim())
+    const from = owner?.from ?? "harness"
+    const rawText = owner?.row.switchSentences?.[key] ?? DEFAULT_SWITCH_SENTENCES[key]
+    const path = from === "card" ? "povText" : (from === "harness" ? "harness." : "switchSentences.") + key
+    sentences[key] = { from, rawText, path, text: expand(rawText, names) }
+  }
+  const active: Partial<Record<SwitchKey, CompiledSwitchLine>> = {}
   for (const id of ["pov", "echo", "agency", "verbosity"] as const) {
-    const text = sentences[id]
-    const from = owners[id]
-    if (!text || !from) continue
+    const choice = value[id]
+    if (choice === undefined || (value.pov === "none" && (id === "agency" || id === "echo"))) continue
+    const line = sentences[`${id}.${choice}` as SwitchSentenceKey]
+    active[id] = line
     zoneTracked.push({
-      item: { id, text, from, compiled: true },
-      source: sourceOf(from, "switches." + id, { label: id, rawText: text }),
+      item: { id, text: line.rawText, from: line.from, compiled: true },
+      source: sourceOf(line.from, line.path, { label: id, rawText: line.rawText }),
     })
   }
   const profile = persona?.text ?? ""
@@ -319,17 +350,18 @@ export const resolveWithTrace = (
   }
   /** A toggle on an id nobody below declares says nothing about this card (a pack's `people` on a card without it). */
   const toggleOnly = (p: { id: string }) => Object.keys(p).every((k) => k === "id" || k === "on" || k === "trigger")
-  /** A player row's entry: over a card-declared id, label, text, on and trigger alone (the structure is the card's);
-   *  over a player-declared id, a whole declaration replaces the structure (already `locked`), a partial patch updates
-   *  label/text/on/trigger; a new id declared whole as `locked` let it, by default a narrate 小剧场, dropped without text.
-   *  The author of the question that stands is `from`: a toggle or a label changes nothing the card wrote (`shown` strips
-   *  a card's text by it). */
+  // A successfully resolved card declaration locks the definition, including its trigger.
+  // Pack patches retain the author of the question until they supply new wording.
   const cardIds = new Set<string>()
   const whole = (p: ProductPatch) => p.text !== undefined && p.shape !== undefined && p.role !== undefined
   const patched = (from: From, p: ProductPatch) => {
     const was = stock.get(p.id)
     if (was) {
-      if (!cardIds.has(p.id) && whole(p)) {
+      if (cardIds.has(p.id)) {
+        if (p.on !== undefined) stock.set(p.id, { ...was, on: p.on })
+        return
+      }
+      if (whole(p)) {
         tryStock({ ...p, from }, from)
         return
       }
@@ -368,7 +400,7 @@ export const resolveWithTrace = (
       })
     } else
       try {
-        stock.set(p.id, validate({ ...was, ...p, from: "card" }))
+        stock.set(p.id, validate({ ...was, ...p, from: p.text === undefined ? was.from : "card" }))
         cardIds.add(p.id)
       } catch (e) {
         omitted.push({
@@ -381,6 +413,23 @@ export const resolveWithTrace = (
       }
   }
   for (const { from, row } of mine) for (const p of row.products ?? []) patched(from, p)
+  const picks = new Map<string, Map<string, Product>>()
+  for (const ref of new Map(rows.local?.products?.map((ref) => [ref.id, ref])).values()) {
+    const lower = stock.get(ref.id)
+    if (ref.fromPack === undefined) {
+      if (lower) stock.set(ref.id, { ...lower, on: ref.on })
+    } else if (cardIds.has(ref.id)) {
+      refuse("local", ref.id, "card already defines this product")
+    } else {
+      const pack =
+        rows.packs?.find((p) => p.id === ref.fromPack) ??
+        (rows.defaultPack?.id === ref.fromPack ? rows.defaultPack : undefined)
+      if (!pack) continue
+      if (!picks.has(pack.id)) picks.set(pack.id, standaloneProducts(pack))
+      const product = picks.get(pack.id)?.get(ref.id)
+      if (product) stock.set(ref.id, { ...product, from: ref.fromPack, on: ref.on })
+    }
+  }
   const raw = [...stock.values()]
   const asked = raw.map((p) => ({ ...p, text: expand(p.text, names) }))
 
@@ -526,7 +575,6 @@ export const resolveWithTrace = (
     ...raw.map((p) => p.text),
     ...allSnippets.flatMap((s) => [s.text, s.after ?? ""]),
   ]
-  const compiledPov = frameEntries.find(({ item }) => item.id === "pov" && item.compiled)
   const standing: Slotted[] = []
   const tailEntries: typeof frameEntries = []
   for (const { from } of up) {
@@ -563,6 +611,7 @@ export const resolveWithTrace = (
       frame: frameEntries.map((x) => x.item),
       tail: tailEntries.map((x) => x.item),
       products: asked,
+      cardProducts: [...cardIds],
       entries,
       lexicon: menu(
         (r) => r.lexicon,
@@ -577,9 +626,9 @@ export const resolveWithTrace = (
       holes: unfilled(out.join("\n"), names).filter((k) => k !== "user" || value.pov !== "none"),
       switches: {
         value,
-        sentences: SWITCH_SENTENCES,
-        ...(compiledPov && { effectivePovLine: compiledPov.item.text }),
-        taken: { pov: compiledPov?.item.from ?? null, verbosity: owners.verbosity ?? null },
+        sentences,
+        active,
+        ...(active.pov && { effectivePovLine: active.pov.text }),
       },
       dropped,
     },
@@ -598,19 +647,13 @@ export const resolve = (card: Card, rows: Rows): Resolved => resolveWithTrace(ca
 /** The effective catalogs in force for `card` and `rows` (first round: the card's own). */
 export const catalogsOf = (card: Card, _rows: Rows = {}): readonly Catalog[] => card.catalogs ?? []
 
-/** A resolved layer as it leaves the server: a card's item goes without its text, a card's lexicon entry goes whole (the
- *  pattern is the text, and a ban is a prompt, to a player too). */
-export const shown = (r: Resolved) => {
-  const bare = <T extends { from: From; text?: string; persona?: CardPersona }>(x: T) => {
-    if (x.from !== "card") return x
-    const { text: _, persona, ...rest } = x
-    return persona ? { ...rest, persona: { name: persona.name } } : rest
-  }
-  const { standing: _, ...rest } = r
+/** Standing context is assembled server-side; previews expose authored product and switch text. */
+export const shown = (resolved: Resolved) => {
+  const { standing: _standing, cardProducts: _cardProducts, frame, ...view } = resolved
   return {
-    ...rest,
-    frame: r.frame.map(bare),
-    tail: r.tail.map(bare),
-    products: r.products.map(bare),
+    ...view,
+    frame: frame.map((item) =>
+      item.from === "card" && item.persona ? { ...item, persona: { name: item.persona.name } } : item,
+    ),
   }
 }

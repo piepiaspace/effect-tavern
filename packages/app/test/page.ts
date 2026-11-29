@@ -296,6 +296,20 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   assert.equal(tavernHost.insetsHandled, schemeOrigin === "https://mygo.localhost")
   const whole = (await (await api("/cards/wuxia/whole")).json()) as { rev: string }
   assert.match(whole.rev, /^[0-9a-f]{40}$/)
+  // The page's SQLite bridge sees the same independent shelf and assembly writes as the server.
+  const localPath = "/cards/wuxia/local"
+  const putLocal = async (suffix: string, body: object) => {
+    const response = await api(localPath + suffix, { method: "PUT", body: JSON.stringify(body) })
+    assert.equal(response.status, 200)
+    return response.json()
+  }
+  await putLocal("", { persona: null, tags: ["收藏"] })
+  const assembled = await putLocal("/assembly", { switches: { pov: "first" } })
+  assert.deepEqual(assembled.switches, { pov: "first" })
+  await putLocal("/assembly", {})
+  const shelf = await putLocal("", assembled)
+  assert.deepEqual([shelf.persona, shelf.tags, shelf.switches], [null, ["收藏"], undefined])
+  await putLocal("", {})
   // A second editor saves after the first editor fetched its standing.
   const path = "/checkpoints/persona/race"
   const putPersona = (name: string) =>

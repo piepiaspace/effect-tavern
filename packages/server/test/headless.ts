@@ -56,8 +56,8 @@ try {
   assert.equal((await http(remote, "/", "POST", invalid)).status, 400)
   assert.throws(() => lib.packs.put({ id: "p", name: 42 }))
   assert.equal((await http(remote, "/packs/p", "PUT", { name: 42 })).status, 400)
-  assert.throws(() => lib.locals.write({ id: "local", name: card.id, card: card.id, mounts: 42 }))
-  assert.equal((await http(remote, `/cards/${card.id}/local`, "PUT", { mounts: 42 })).status, 400)
+  assert.throws(() => lib.locals.assembly(card.id, { mounts: 42 }))
+  assert.equal((await http(remote, `/cards/${card.id}/local/assembly`, "PUT", { mounts: 42 })).status, 400)
 
   const greeting = { kind: "greet" }
   const localEvents = await collect(lib.submit(direct, greeting))

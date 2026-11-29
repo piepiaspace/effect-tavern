@@ -22,7 +22,7 @@ import {
   onDownload,
   nameStory,
   pickStoryPersona,
-  putLocal,
+  putLocalMetadata,
   refreshActiveCard,
 } from "./wire.ts"
 import { t } from "./i18n.ts"
@@ -118,7 +118,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     } else {
       // Begin reuses an empty story of this card, so give that story the new card pick too.
       const fresh = s && nodes().nodes.size === 0
-      await putLocal(c, ({ persona: _p, ...rest }) => (id === undefined ? rest : { ...rest, persona: id }))
+      await putLocalMetadata(c, ({ persona: _p, ...rest }) => (id === undefined ? rest : { ...rest, persona: id }))
       if (fresh) await writeStory(s)
     }
     await refreshActiveCard()
@@ -159,13 +159,13 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     const cur = allTags()
     const next = renameTag(cur, from, to)
     for (const c of Object.keys(cur))
-      if (cur[c]?.includes(from)) void putLocal(c, (l) => withTags(l, () => next?.[c] ?? []))
+      if (cur[c]?.includes(from)) void putLocalMetadata(c, (l) => withTags(l, () => next?.[c] ?? []))
   }
   const applyDropTag = (word: string) => {
     const cur = allTags()
     const next = dropTag(cur, word)
     for (const c of Object.keys(cur))
-      if (cur[c]?.includes(word)) void putLocal(c, (l) => withTags(l, () => next?.[c] ?? []))
+      if (cur[c]?.includes(word)) void putLocalMetadata(c, (l) => withTags(l, () => next?.[c] ?? []))
   }
   // in the app the player picks where the file goes, and may back out of the picker: the dialog then stays, on the
   // story it was opened for, to pick the other format or try again

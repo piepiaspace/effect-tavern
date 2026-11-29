@@ -60,7 +60,9 @@ import { Hat, hatToolProblem, normalizeHatDelivery, uniqueHatName } from "@effec
 import {
   effectivePov,
   decodeLayer,
-  decodeLocal,
+  LocalAssembly,
+  standaloneProducts,
+  Local as LocalSchema,
   type Layer,
   type Local,
   type Rows,
@@ -100,7 +102,6 @@ import {
   checkpointPersona,
   CheckpointRefused,
   decideCheckpoint,
-  restoreLayerDelta,
 } from "./checkpoint.ts"
 import { deriveStanding, type CheckpointKind, type CheckpointMutation } from "@effect-tavern/runtime/src/storage.ts"
 import type { Origin } from "@effect-tavern/runtime/src/library.ts"
@@ -379,7 +380,7 @@ export const library = ({
   const readCheckpoint = (kind: CheckpointKind, id: string) => {
     const saved = data.checkpoints.read(kind, id)
     if (!saved) {
-      if (kind === "card" || kind === "local") throw new Refused("no-card", `no editable ${kind} for card ${id}`, 404)
+      if (kind === "card") throw new Refused("no-card", `no editable ${kind} for card ${id}`, 404)
       throw new CheckpointRefused({ code: "no-checkpoint" })
     }
     const object = checkpointObject(checkpointValue(kind, saved.value))
@@ -408,38 +409,61 @@ export const library = ({
         break
       }
       case "pack":
-        data.packs.put(decodeLayer(value))
+        putPack(decodeLayer(value))
         break
       case "persona":
         data.personas.put(checkpointPersona(value))
         break
-      case "local": {
-        const local = restoreLayerDelta(value as Record<string, unknown>, { kind: "local", card: id })
-        if (!local) {
-          data.locals.del(id)
-          break
-        }
-        const packs = new Set(data.packs.list().map((p) => p.id))
-        const missingPacks = [...new Set(local.mounts)].filter((pack) => !packs.has(pack))
-        const missingPersona =
-          local.persona != null && !data.personas.list().some((p) => p.id === local.persona) ? local.persona : null
-        if (missingPacks.length || missingPersona !== null)
-          throw new CheckpointRefused({
-            code: "checkpoint-conflict",
-            conflict: { reason: "missing-references", missingPacks, missingPersona },
-          })
-        data.locals.put(local)
-        break
-      }
     }
   }
-  /** Every card's local row through `edit`; written only where it changed. */
-  const pruneLocals = (edit: (l: Local) => Local) => {
+  const editableLocal = (card: string): Local => {
+    if (!cards.has(card)) throw new Refused("no-card", `no card ${card}`, 404)
+    return localOf(card)
+  }
+  const decodeAssembly = Schema.decodeUnknownSync(LocalAssembly)
+  const decodeShelf = Schema.decodeUnknownSync(
+    Schema.Struct({ tags: LocalSchema.fields.tags, persona: LocalSchema.fields.persona }),
+  )
+  const validPacks = () => new Map(data.packs.list().map((pack) => [pack.id, standaloneProducts(pack)]))
+  const cleanAssembly = (a: LocalAssembly, valid: ReturnType<typeof validPacks>): LocalAssembly => {
+    const mounts = [...new Set(a.mounts)].filter((p) => valid.has(p))
+    const products = [...new Map(a.products?.map((ref) => [ref.id, ref])).values()].filter(
+      (ref) => ref.fromPack === undefined || valid.get(ref.fromPack)?.has(ref.id),
+    )
+    const { user: _, ...names } = a.names ?? {}
+    return {
+      ...(mounts.length && { mounts }),
+      ...(products.length && { products }),
+      ...(Object.keys(names).length && { names }),
+      ...(Object.keys(a.switches ?? {}).length && { switches: a.switches }),
+    }
+  }
+  const storeLocal = (card: string, assembly: LocalAssembly, meta: Pick<Local, "tags" | "persona">) => {
+    const value = {
+      ...assembly,
+      ...(meta.tags?.length && { tags: meta.tags }),
+      ...(meta.persona !== undefined && { persona: meta.persona }),
+    }
+    const row: Local = { id: "local", name: card, card, ...value }
+    if (Object.keys(value).length) data.locals.put(row)
+    else data.locals.del(card)
+    return row
+  }
+  const prunePackReferences = () => {
+    const valid = validPacks()
     for (const l of data.locals.list()) {
-      const next = edit(l)
-      if (next !== l) data.locals.put(next)
+      const assembly = cleanAssembly(l, valid)
+      if (l.mounts?.length !== assembly.mounts?.length || l.products?.length !== assembly.products?.length)
+        storeLocal(l.card, assembly, l)
     }
   }
+  const putPack = (p: Layer, mark?: unknown) =>
+    data.transaction(() => {
+      data.packs.put(p)
+      if (mark === true) data.packs.mark(p.id)
+      else if (mark === false && data.packs.default() === p.id) data.packs.mark(null)
+      prunePackReferences()
+    })
   const row = (id: Id) => data.stories.get(id)
   const exists = (id: Id) => row(id) !== undefined
   /** A story's session and its turn, opened on its first request on the story's card, the same ones after. */
@@ -556,7 +580,7 @@ export const library = ({
     exists,
     /** The card a story is of. */
     cardOf: (id: Id): string | undefined => row(id)?.card,
-    /** The player on a card, whole; written whole, in force from the next request. Never a missing row to the wire. */
+    /** Shelf preferences and writing assembly share a row. Each write replaces its own fields. */
     locals: {
       read: localOf,
       /** Every card on the shelf with its row, each as `read` answers it: two statements whatever the shelf holds
@@ -567,11 +591,19 @@ export const library = ({
           cards.list().map((c) => [c.id, rows.get(c.id) ?? { id: "local", name: c.id, card: c.id }]),
         )
       },
-      write: (value: unknown) => {
-        const l = decodeLocal(value)
-        cards.get(l.card)
-        data.locals.put(l)
-      },
+      write: (card: string, value: unknown) =>
+        data.transaction(() => {
+          return storeLocal(card, decodeAssembly(editableLocal(card)), decodeShelf(value))
+        }),
+      assembly: (card: string, value: unknown) =>
+        data.transaction(() => {
+          const current = editableLocal(card)
+          return storeLocal(
+            card,
+            cleanAssembly(decodeAssembly(value, { onExcessProperty: "error" }), validPacks()),
+            current,
+          )
+        }),
     },
     calls: (id: Id) => data.calls(id),
     stories: {
@@ -688,20 +720,14 @@ export const library = ({
         const r = decodeLayer(rest)
         if (["card", "local", "base", "harness"].includes(r.id)) throw new Error(`${r.id}: a reserved id`)
         if (r.id.includes("/")) throw new Error(`${r.id}: a pack id has no / (it prefixes the pack's entry ids)`)
-        data.packs.put(r)
-        if (mark === true) data.packs.mark(r.id)
-        else if (mark === false && data.packs.default() === r.id) data.packs.mark(null)
+        putPack(r, mark)
       },
       /** Gone from the table, from the install's default, and off every card it was mounted on. */
-      del: (id: string) => {
-        data.packs.del(id)
-        pruneLocals((l) => {
-          if (!l.mounts?.includes(id)) return l
-          const { mounts, ...rest } = l
-          const kept = mounts.filter((x) => x !== id)
-          return kept.length ? { ...rest, mounts: kept } : rest
-        })
-      },
+      del: (id: string) =>
+        data.transaction(() => {
+          data.packs.del(id)
+          prunePackReferences()
+        }),
     },
     /** The vault as the wire lists it: never a value (that is `value`, one key on request). A provider naming a deleted secret has no key. */
     secrets: {
@@ -1018,15 +1044,13 @@ export const library = ({
       },
       /** Gone from the table, from the install's default, and from every story and card pick it was on: the card's own
        *  persona is back in force there, or the default on a card that follows it. */
-      del: (id: string) => {
-        data.personas.del(id)
-        data.stories.dropPersona(id)
-        pruneLocals((l) => {
-          if (l.persona !== id) return l
-          const { persona: _, ...rest } = l
-          return rest
-        })
-      },
+      del: (id: string) =>
+        data.transaction(() => {
+          data.personas.del(id)
+          data.stories.dropPersona(id)
+          for (const row of data.locals.list())
+            if (row.persona === id) storeLocal(row.card, decodeAssembly(row), { tags: row.tags })
+        }),
     },
   }
 }

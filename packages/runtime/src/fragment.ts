@@ -57,14 +57,15 @@ export const Format = Schema.Struct({
   after: Schema.optionalKey(Schema.String),
 })
 export type Format = typeof Format.Type
-// Each writing switch compiles to its own sentence under the row that supplied it.
-// Free narration suppresses echo and agency. A new perspective replaces the previous row's custom wording.
-export const Writing = Schema.Struct({
-  pov: Schema.optionalKey(Schema.Literals(["first", "second", "third", "none", "custom"])), // the player in the prose: 我, 你, by name, absent, or custom
-  povText: Schema.optionalKey(Schema.String), // authored wording for the perspective
+// Per-card choices select sentences supplied by the writing packs, card or harness.
+export const LocalSwitches = Schema.Struct({
+  pov: Schema.optionalKey(Schema.Literals(["first", "second", "third", "none"])), // the player in the prose: 我, 你, by name, or absent
   echo: Schema.optionalKey(Schema.Boolean), // restate the player's line before the reaction (转述), or start from the reaction
   agency: Schema.optionalKey(Schema.Literals(["strict", "free"])), // only what the player gave, or the narrator may continue them (co-writing)
   verbosity: Schema.optionalKey(Schema.Literals(["concise", "medium", "detailed"])),
+})
+export const Writing = Schema.Struct({
+  ...LocalSwitches.fields,
   // not head text: the polish stage after check (polish.ts), off only when false; no lexicon, nothing to polish
   polish: Schema.optionalKey(Schema.Boolean),
 })

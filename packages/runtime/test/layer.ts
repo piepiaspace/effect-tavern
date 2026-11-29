@@ -17,7 +17,8 @@ import {
 } from "../src/fragment.ts"
 import { prose as proseOf } from "../src/journal.ts"
 import {
-  SWITCH_SENTENCES,
+  DEFAULT_SWITCH_SENTENCES,
+  standaloneProducts,
   checkBackground,
   decodeLayer,
   decodeLocal,
@@ -31,6 +32,7 @@ import {
 } from "../src/layer.ts"
 import { kindOf, type ProductPatch } from "../src/product.ts"
 import { cardView, makeSession, type Event } from "../src/session.ts"
+import { createStarterPack } from "../src/starter-pack.ts"
 import { worldBlock } from "../src/request.ts"
 import { chat, loadCard } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
@@ -77,7 +79,7 @@ function here(r: Partial<Local> = {}): Local {
   // nothing to draw on an empty layer: no product, no quick input, no fragment of the harness's own
   const R = resolve(chat, {})
   assert.deepEqual([R.dropped, R.holes, R.names], [[], [], {}])
-  assert.deepEqual([R.switches.value, R.switches.taken], [{}, { pov: null, verbosity: null }])
+  assert.deepEqual([R.switches.value, R.switches.active], [{}, {}])
   assert.deepEqual([R.products.filter((p) => p.from !== "card"), R.snippets, R.format, R.tail], [[], [], [], []])
 }
 
@@ -131,8 +133,6 @@ const packs = [packB, packA]
     local: here({
       mounts: ["A", "B"],
       names: { d: "L" },
-      snippets: [{ name: "q", text: "L" }],
-      format: [{ label: "k", text: "L" }],
     }),
   })
   assert.ok(R.dropped.some((d) => d.kind === "name" && d.id === "user" && d.from === "card"))
@@ -141,14 +141,14 @@ const packs = [packB, packA]
   assert.deepEqual(
     R.snippets.slice(0, 2).map((s) => [s.name, s.text, s.from]),
     [
-      ["q", "L", "local"],
+      ["q", "B", "B"],
       ["only", "ONLY", "base"],
     ],
   )
   assert.equal(R.snippets.at(-1)!.from, "base")
   assert.deepEqual(
     R.format.slice(0, 1).map((f) => [f.text, f.from]),
-    [["L", "local"]],
+    [["B", "B"]],
   )
   // lexicon is keyed by pattern like snippets by name: higher rank wins whole, carrying hint/max/enabled
   assert.deepEqual(
@@ -181,6 +181,7 @@ const packs = [packB, packA]
         }),
         row("B", {
           lexicon: [
+            { pattern: "off-me", enabled: false },
             { pattern: "p", hint: "B" }, // replaces A's max: 3 with zero tolerance
             { pattern: "off-by-pack", hint: "RE-ON" }, // re-enables A's disabled pattern
           ],
@@ -188,12 +189,11 @@ const packs = [packB, packA]
       ],
       local: here({
         mounts: ["A", "B"],
-        lexicon: [{ pattern: "off-me", enabled: false }],
       }),
     },
   )
   assert.deepEqual(lexMerged.lexicon, [
-    { pattern: "off-me", enabled: false, from: "local" },
+    { pattern: "off-me", enabled: false, from: "B" },
     { pattern: "p", hint: "B", from: "B" },
     { pattern: "off-by-pack", hint: "RE-ON", from: "B" },
     { pattern: "card-only", hint: "C", from: "card" },
@@ -209,89 +209,26 @@ const packs = [packB, packA]
     decodeLayer({ id: "d", name: "D", lexicon: [{ pattern: "像", hint: "h", max: 3, enabled: false }] }).lexicon,
     [{ pattern: "像", hint: "h", max: 3, enabled: false }],
   )
-  assert.deepEqual(
-    decodeLocal({ id: "l", name: "L", card: "c", lexicon: [{ pattern: "指节*白", enabled: false }] }).lexicon,
-    [{ pattern: "指节*白", enabled: false }],
-  )
+  assert.deepEqual(decodeLocal({ id: "l", name: "L", card: "c", lexicon: [{ pattern: "指节*白", enabled: false }] }), {
+    id: "l",
+    name: "L",
+    card: "c",
+  })
   assert.throws(() => decodeLayer({ id: "d", name: "D", lexicon: [{ pattern: "像", max: -1 }] }))
 }
 
-// ───────── The switches: compiled, yielding; merged by key down the ranks; `taken` ─────────
+// Switch choices and authored sentences resolve independently in rank order.
 {
-  const line = (id: string) => resolve(chat, {}).switches.sentences[id]
-  const sw = { pov: "second", echo: false, agency: "strict", verbosity: "concise" } as const
-  const R = resolve(chat, {
-    defaultPack: row("base", { switches: sw, entries: [{ activation: "always" as const, id: "language", text: "L" }] }),
-  })
-  // Each sentence has its own frame and source.
-  assert.deepEqual(
-    R.frame.filter((f) => f.compiled).map((f) => [f.id, f.compiled, f.from]),
-    [
-      ["pov", true, "base"],
-      ["echo", true, "base"],
-      ["agency", true, "base"],
-      ["verbosity", true, "base"],
-    ],
-  )
-  assert.deepEqual(
-    R.frame.filter((f) => f.compiled).map((f) => f.text),
-    Object.entries(sw).map(([k, v]) => line(`switch.${k}.${v}`)),
-  )
-  assert.equal(R.switches.effectivePovLine, line("switch.pov.second"))
-  assert.deepEqual(R.switches.taken, { pov: "base", verbosity: "base" })
-  assert.deepEqual(R.switches.value, sw)
-  assert.equal(R.switches.sentences["switch.pov.none"], line("switch.pov.none"))
-  // no player in the fiction: echo and agency drop with it
-  assert.equal(
-    resolve(chat, { defaultPack: row("base", { switches: { pov: "none", echo: true, agency: "free" } }) }).frame[0]
-      .text,
-    line("switch.pov.none"),
-  )
-  // first-person and custom pov: custom text composes with echo and agency without locking the slot
-  assert.equal(
-    resolve(chat, { defaultPack: row("base", { switches: { pov: "first" } }) }).frame[0].text,
-    line("switch.pov.first"),
-  )
-  assert.equal(
-    resolve(chat, {
-      defaultPack: row("base", { switches: { pov: "custom", povText: "以半文言旁白叙述。", echo: false } }),
-    })
-      .frame.filter((f) => f.compiled)
-      .map((f) => f.text)
-      .join(""),
-    "以半文言旁白叙述。" + line("switch.echo.false"),
-  )
-  const second = row("base", { switches: { pov: "second" } })
-  const blank = resolve(chat, { defaultPack: second, local: here({ switches: { pov: "custom" } }) })
-  assert.equal(blank.switches.taken.pov, null)
-  assert.ok(!blank.frame.some((f) => f.id === "pov"))
-  const emptyOverride = here({ switches: { pov: "custom" } })
-  const inheritedCustom = resolve(chat, {
-    defaultPack: row("base", { switches: { pov: "custom", povText: "Inherited" } }),
-    local: emptyOverride,
-  })
-  assert.equal(inheritedCustom.switches.value.povText, undefined)
-  assert.equal(inheritedCustom.switches.taken.pov, null)
-  const customHole = resolveWithTrace(chat, {
+  const second = row("base", { switches: { pov: "second" }, switchSentences: { "pov.first": "I am {{char}}." } })
+  const R = resolveWithTrace(card, {
     defaultPack: second,
-    local: here({ switches: { pov: "custom", povText: "{{absent}}", echo: false, agency: "strict" } }),
+    local: here({ names: { char: "Alex" }, switches: { pov: "first", echo: false } }),
   })
-  assert.deepEqual(
-    customHole.resolved.frame.filter((f) => f.compiled).map((f) => f.text),
-    ["{{absent}}", line("switch.echo.false"), line("switch.agency.strict")],
-  )
-  assert.equal(customHole.resolved.switches.effectivePovLine, "{{absent}}")
-  assert.deepEqual(customHole.omitted, [])
-  // A later row wins only the switches it sets.
-  const merged = resolve(chat, {
-    defaultPack: row("base", { switches: { pov: "second", agency: "strict" } }),
-    local: here({ switches: { pov: "third" } }),
-  })
-  assert.deepEqual(
-    merged.frame.filter((f) => f.compiled).map((f) => f.text),
-    [line("switch.pov.third"), line("switch.agency.strict")],
-  )
-  assert.deepEqual([merged.frame[0].from, merged.switches.value.agency], ["local", "strict"])
+  assert.equal(R.resolved.switches.effectivePovLine, "I am Alex.")
+  assert.equal(R.sources.frame[0].from, "base")
+  assert.equal(R.sources.frame[0].path, "switchSentences.pov.first")
+  assert.equal(R.resolved.switches.active.echo?.from, "harness")
+  assert.deepEqual(decodeLayer({ id: "p", name: "P", switchSentences: { "pov.first": "  " } }), { id: "p", name: "P" })
   const free = { ...card, pov: "none" as const, persona: { text: "Default identity" } }
   assert.equal(resolve(free, { defaultPack: second }).switches.value.pov, "none")
   assert.equal(resolve(free, { local: here({ switches: { pov: "first" } }) }).switches.value.pov, "first")
@@ -325,7 +262,7 @@ const packs = [packB, packA]
 
   const stock = stockProducts
   const pk = row("base", { products: stock })
-  // A player row's partial patch on a pack product below it: label, text, on and trigger alone; structure stays.
+  // A local toggle carries no authored fields, even if an older caller supplies them.
   const P = (r: Rows, id: string) => resolve(chat, r).products.find((p) => p.id === id)
   for (const id of ["notes", "options", "inner"]) {
     const was = P({ defaultPack: pk }, id)!
@@ -340,7 +277,7 @@ const packs = [packB, packA]
     )!
     assert.deepEqual(
       [got.label, got.text, got.on, got.from, got.role, got.shape, got.fold, got.feed, got.surface],
-      ["X", "NEW", true, "local", was.role, was.shape, was.fold, was.feed, was.surface],
+      [was.label, was.text, true, "base", was.role, was.shape, was.fold, was.feed, was.surface],
     )
   }
   // Over a player-declared product (defaultPack), a mounted pack's valid whole declaration replaces its structure
@@ -375,7 +312,7 @@ const packs = [packB, packA]
     [onOff.on, onOff.trigger, onOff.label, onOff.from, onOff.text],
     [false, "turn", "P", "base", P({ defaultPack: pk }, "inner")!.text],
   )
-  // so a card's product toggled on the local row is still the card's, and `shown` still strips its text
+  // Toggling a card product preserves its authorship and visible wording.
   const cardsOwn = {
     ...chat,
     products: [{ role: "world" as const, id: "scene", text: "CARD-Q", shape: { kind: "text" as const } }],
@@ -383,9 +320,8 @@ const packs = [packB, packA]
   const toggledCard = shown(
     resolve(cardsOwn, { local: here({ products: [{ id: "scene", on: false }] }) }),
   ).products.find((p) => p.id === "scene")!
-  assert.deepEqual([toggledCard.from, toggledCard.on, "text" in toggledCard], ["card", false, false])
-  // a card's whole world product: a pack rewords it, its table, fold and when stay — even if a later row sends a whole
-  // declaration over the already-reworded id
+  assert.deepEqual([toggledCard.from, toggledCard.on, "text" in toggledCard], ["card", false, true])
+  // An explicit pick and a mounted declaration cannot replace a card-owned world product.
   const people = {
     role: "world" as const,
     id: "people",
@@ -399,12 +335,12 @@ const packs = [packB, packA]
     packs: [row("p", { products: [{ id: "people", text: "MINE", role: "theater", shape: { kind: "text" } }] })],
     local: here({
       mounts: ["p"],
-      products: [{ id: "people", text: "LOCAL", role: "theater", shape: { kind: "text" } }],
+      products: [{ id: "people", fromPack: "p", on: false }],
     }),
   }).products.at(-1)!
   assert.deepEqual(
     [onTable.text, onTable.role, onTable.shape, onTable.fold, onTable.when, onTable.from],
-    ["LOCAL", "world", people.shape, undefined, people.when, "local"],
+    ["Who.", "world", people.shape, undefined, people.when, "card"],
   )
   // the default pack's whole product with `on: false` (e.g. starter `notes`) must NOT turn off a card's own whole
   // product of the same id that omits `on`; a toggle-only patch in defaultPack still holds where the card is silent
@@ -443,7 +379,10 @@ const packs = [packB, packA]
   )
   // A new id: theater, text, on by default, its Cond stripped. Without text it is dropped, into the ledger.
   const town = P(
-    { local: here({ products: [{ id: "town", label: "T", text: "gossip", when: { all: [] } }] }) },
+    {
+      packs: [row("p", { products: [{ id: "town", label: "T", text: "gossip" }] })],
+      local: here({ products: [{ id: "town", fromPack: "p", on: true }] }),
+    },
     "town",
   )!
   assert.deepEqual(town, {
@@ -453,7 +392,7 @@ const packs = [packB, packA]
     text: "gossip",
     shape: { kind: "text" },
     on: true,
-    from: "local",
+    from: "p",
   })
   assert.equal(kindOf(town), "theater")
   const blank = resolve(chat, {
@@ -517,12 +456,16 @@ const packs = [packB, packA]
   // a composer list is a theater list, never demanded; a player's that is not one is refused, the session opens
   assert.equal(P({ defaultPack: pk }, "options")!.surface, "composer")
   const composerText = resolve(chat, {
-    local: here({ products: [{ id: "c", text: "C", surface: "composer" }] }),
+    defaultPack: row("p", { products: [{ id: "c", text: "C", surface: "composer" }] }),
   })
   assert.deepEqual(composerText.dropped, [
-    { from: "local", kind: "product", id: "c", why: "c: a composer product is a theater list" },
+    { from: "p", kind: "product", id: "c", why: "c: a composer product is a theater list" },
   ])
-  const demanded = resolve(chat, { defaultPack: pk, local: here({ products: [{ id: "options", trigger: "demand" }] }) })
+  const demanded = resolve(chat, {
+    defaultPack: pk,
+    packs: [row("p", { products: [{ id: "options", trigger: "demand" }] })],
+    local: here({ mounts: ["p"] }),
+  })
   assert.deepEqual(
     [demanded.products.find((p) => p.id === "options")!.trigger, demanded.dropped.map((d) => d.id)],
     [undefined, ["options"]],
@@ -604,7 +547,7 @@ const packs = [packB, packA]
       },
       cardText,
     )!.text,
-    "PACK",
+    "CARD-TEXT",
   )
 }
 
@@ -613,14 +556,13 @@ const packs = [packB, packA]
   const R = resolve(chat, {
     defaultPack: row("base", { entries: [{ id: "x", text: "OVER." }] }),
     packs: [row("p", { entries: [{ id: "x", text: "P." }] }), row("q", { entries: [{ id: "x", text: "Q." }] })],
-    local: here({ mounts: ["p"], entries: [{ id: "x", text: "L." }] }),
+    local: here({ mounts: ["p"] }),
   })
   assert.deepEqual(
     R.entries.map((e) => [e.id, e.text, e.from]),
     [
       ["base/x", "OVER.", "base"],
       ["p/x", "P.", "p"],
-      ["local/x", "L.", "local"],
     ],
   )
 }
@@ -837,12 +779,11 @@ const packs = [packB, packA]
       name: "local",
       card: card.id,
       names: { sec: "节", place: "山" },
-      entries: [{ activation: "always" as const, id: "setting", text: "S" }],
     },
     persona: { name: "阿青", text: "P" },
   })
   assert.deepEqual(named.holes, [])
-  // a card's product keeps its wording with the hole in it; a player row's rewording takes the product over
+  // A card product keeps its wording and its hole even under a mounted pack.
   const asked: Card = {
     ...chat,
     products: [{ id: "q", text: "Q {{x}}", shape: { kind: "text" }, role: "theater" }] as Card["products"],
@@ -850,9 +791,10 @@ const packs = [packB, packA]
   const q = resolve(asked, {}).products.find((p) => p.id === "q")!
   assert.deepEqual(q.text, "Q {{x}}")
   const reworded = resolve(asked, {
-    local: { id: "local", name: "local", card: chat.id, products: [{ id: "q", text: "Q {{z}}" }] },
+    packs: [row("p", { products: [{ id: "q", text: "Q {{z}}" }] })],
+    local: here({ mounts: ["p"] }),
   })
-  assert.deepEqual(reworded.products.find((p) => p.id === "q")!.text, "Q {{z}}")
+  assert.deepEqual(reworded.products.find((p) => p.id === "q")!.text, "Q {{x}}")
   // An ensemble card can run a theater with an unbound character name.
   const ensemble = resolve(
     { ...chat, greetings: [], lore: [] },
@@ -888,21 +830,22 @@ const packs = [packB, packA]
         entries: [{ activation: "always" as const, id: "mine", text: "MINE" }],
         products: stockProducts.filter((p) => p.id === "notes"),
       }),
-      local: here({ lexicon: [{ pattern: "LOCAL-OFF", enabled: false }] }),
+      packs: [row("mine", { lexicon: [{ pattern: "LOCAL-OFF", enabled: false }] })],
+      local: here({ mounts: ["mine"] }),
     }),
   )
   const wire = JSON.stringify(R)
-  assert.ok(!/SECRET/.test(wire), wire)
+  assert.ok(wire.includes("PRODUCT-SECRET") && wire.includes("TAIL-SECRET") && !wire.includes('"text":"SECRET"'), wire)
   assert.equal(R.products.find((p) => p.id === "scene")!.from, "card")
   assert.ok("text" in R.products.find((p) => p.id === "notes")!) // a pack's question is the player's to read
   assert.ok(wire.includes("MINE"))
   assert.deepEqual(R.lexicon, [
-    { pattern: "LOCAL-OFF", enabled: false, from: "local" },
+    { pattern: "LOCAL-OFF", enabled: false, from: "mine" },
     { pattern: "LEXICON-SHOWN", max: 3, from: "card" },
   ])
   // cardView carries it, with the card's own projection beside it
   const v = cardView(c, {})
-  assert.ok(!/SECRET/.test(JSON.stringify(v)))
+  assert.ok(JSON.stringify(v).includes("PRODUCT-SECRET"))
 }
 
 // ───────── A session: rows read per request ─────────
@@ -940,15 +883,17 @@ for (const povText of ["", "{{missing}}"]) {
   const S = makeSession({
     card: chat,
     rows: () => ({
-      defaultPack: row("base", { switches: { pov: "second", echo: false } }),
-      local: here({ switches: { pov: "custom", povText } }),
+      defaultPack: row("base", {
+        switches: { pov: "second", echo: false },
+        switchSentences: { "pov.second": povText },
+      }),
     }),
     model,
   })
   const messages = texts(asked(await collect(S.act(null, { text: "one" })), "narrate")).join("\n")
   const say = resolve(chat, {}).switches.sentences
-  assert.ok(messages.includes(say["switch.echo.false"]))
-  assert.ok(!messages.includes(say["switch.pov.second"]))
+  assert.ok(messages.includes(say["echo.false"].text))
+  assert.equal(messages.includes(DEFAULT_SWITCH_SENTENCES["pov.second"]), !povText)
   assert.equal(messages.includes("{{missing}}"), Boolean(povText))
 }
 
@@ -1093,8 +1038,8 @@ for (const povText of ["", "{{missing}}"]) {
   // local overrides "hello" over pack and card; distinct pattern "world" from pack still stands after it
   const es = await collect(
     session({
-      packs: [slop],
-      local: here({ mounts: ["slop"], lexicon: [{ pattern: "hello", hint: "MINE-HINT" }] }),
+      packs: [slop, row("mine", { lexicon: [{ pattern: "hello", hint: "MINE-HINT" }] })],
+      local: here({ mounts: ["slop", "mine"] }),
     }).act(null, { text: "x" }),
   )
   const polish = texts(asked(es, "polish")).join("\n")
@@ -1103,18 +1048,27 @@ for (const povText of ["", "{{missing}}"]) {
   // local enabled: false switches off the mounted pack's and card's pattern: no polish call
   const muted = await collect(
     session({
-      packs: [row("slop", { lexicon: [{ pattern: "hello", hint: "PACK-HINT" }] })],
-      local: here({ mounts: ["slop"], lexicon: [{ pattern: "hello", enabled: false }] }),
+      packs: [
+        row("slop", { lexicon: [{ pattern: "hello", hint: "PACK-HINT" }] }),
+        row("mine", { lexicon: [{ pattern: "hello", enabled: false }] }),
+      ],
+      local: here({ mounts: ["slop", "mine"] }),
     }).act(null, { text: "x" }),
   )
   assert.equal(asked(muted, "polish"), undefined)
   // density ceiling in session: prose has 20 "hello" in 240 chars (~83/1000) -> max: 100 skips polish, max: 50 triggers it
   const underCap = await collect(
-    session({ local: here({ lexicon: [{ pattern: "hello", hint: "CAP-HINT", max: 100 }] }) }).act(null, { text: "x" }),
+    session({
+      packs: [row("cap", { lexicon: [{ pattern: "hello", hint: "CAP-HINT", max: 100 }] })],
+      local: here({ mounts: ["cap"] }),
+    }).act(null, { text: "x" }),
   )
   assert.equal(asked(underCap, "polish"), undefined)
   const overCap = await collect(
-    session({ local: here({ lexicon: [{ pattern: "hello", hint: "CAP-HINT", max: 50 }] }) }).act(null, { text: "x" }),
+    session({
+      packs: [row("cap", { lexicon: [{ pattern: "hello", hint: "CAP-HINT", max: 50 }] })],
+      local: here({ mounts: ["cap"] }),
+    }).act(null, { text: "x" }),
   )
   assert.ok(texts(asked(overCap, "polish")).join("\n").includes("CAP-HINT"))
   const off = await collect(
@@ -1157,7 +1111,8 @@ for (const povText of ["", "{{missing}}"]) {
   assert.ok(recordAsks(await collect(S.act(n2.id, { text: "c" })), "town: "))
   // a patch on the default pack's record product rewords its question where record asks it
   rows.defaultPack = row("base", { products: stockProducts })
-  rows.local = here({ products: [{ id: "notes", text: "MY-NOTES", on: true }] })
+  rows.packs = [row("mine", { products: [{ id: "notes", text: "MY-NOTES", on: true }] })]
+  rows.local = here({ mounts: ["mine"] })
   assert.ok(
     texts(asked(await collect(S.act(n2.id, { text: "d" })), "record"))
       .join("\n")
@@ -1273,22 +1228,19 @@ for (const povText of ["", "{{missing}}"]) {
   const card: Card = { ...chat, pov: "none", povText: "全知第三人称，镜头自由切换。" }
   const r1 = resolve(card, { local: here({ card: card.id }) })
   assert.equal(r1.switches.value.pov, "none")
-  assert.equal(r1.switches.value.povText, "全知第三人称，镜头自由切换。")
   assert.equal(r1.switches.effectivePovLine, "全知第三人称，镜头自由切换。")
   assert.match(r1.frame.find((f) => f.id === "pov")?.text ?? "", /全知第三人称，镜头自由切换。/)
 
   const r2 = resolve(card, { local: here({ card: card.id, switches: { pov: "first" } }) })
   assert.equal(r2.switches.value.pov, "first")
-  assert.equal(r2.switches.value.povText, undefined)
-  assert.equal(r2.switches.effectivePovLine, SWITCH_SENTENCES["switch.pov.first"])
-  assert.equal(r2.frame.find((f) => f.id === "pov")?.text, SWITCH_SENTENCES["switch.pov.first"])
+  assert.equal(r2.switches.effectivePovLine, DEFAULT_SWITCH_SENTENCES["pov.first"])
+  assert.equal(r2.frame.find((f) => f.id === "pov")?.text, DEFAULT_SWITCH_SENTENCES["pov.first"])
 
   // An orphan card.povText without card.pov must not graft onto a default pack's pov
   const orphan: Card = { ...chat, pov: undefined, povText: "不应生效的孤儿视角。" }
   const r3 = resolve(orphan, { defaultPack: row("def", { switches: { pov: "second" } }) })
   assert.equal(r3.switches.value.pov, "second")
-  assert.equal(r3.switches.value.povText, undefined)
-  assert.equal(r3.switches.effectivePovLine, SWITCH_SENTENCES["switch.pov.second"])
+  assert.equal(r3.switches.effectivePovLine, DEFAULT_SWITCH_SENTENCES["pov.second"])
 
   const mixed = resolveWithTrace(
     { ...chat, pov: "second", povText: "{{char}}看着{{user}}。", names: { char: "阿青" } },
@@ -1299,16 +1251,79 @@ for (const povText of ["", "{{missing}}"]) {
     },
   )
   assert.equal(mixed.resolved.switches.effectivePovLine, "阿青看着{{user}}。")
-  assert.equal(mixed.resolved.switches.taken.pov, "card")
+  assert.equal(mixed.resolved.switches.active.pov?.from, "card")
   assert.deepEqual(
     mixed.sources.frame.map((f) => f.from),
-    ["card", "local", "voice"],
+    ["card", "harness", "harness"],
   )
   assert.deepEqual(
     shown(mixed.resolved).frame.map((f) => "text" in f),
-    [false, true, true],
+    [true, true, true],
   )
   assert.deepEqual(mixed.omitted, [])
+}
+
+// Two packs share an ID. Only independent declarations from the named pack qualify for a pick.
+{
+  const selected = row("A", {
+    products: [
+      { id: "inner", on: true },
+      { id: "inner", text: "draft" },
+      { id: "inner", text: "Aside for {{char}}", trigger: "demand" },
+      { id: "inner", text: "invalid", surface: "composer" },
+    ],
+  })
+  const lower = row("B", { products: [{ id: "inner", text: "B's version", on: false }] })
+  const ref = { id: "inner", fromPack: "A", on: true }
+  const local = here({ mounts: ["B"], names: { char: "Alice" }, products: [{ id: "inner", on: false }, ref] })
+  const actual = (packs: Layer[], card: Card = chat, mine: Local = local) => resolve(card, { packs, local: mine })
+  const item = (res: ReturnType<typeof actual>) =>
+    res.products.filter((p) => p.id === "inner").map((p) => [p.from, p.text, p.on, p.trigger])
+  assert.deepEqual([...standaloneProducts(selected).keys()], ["inner"])
+  assert.deepEqual(item(actual([selected, lower])), [["A", "Aside for Alice", true, "demand"]])
+  for (const packs of [[lower], [row("A", { products: [{ id: "inner", on: true }] }), lower]]) {
+    assert.deepEqual(item(actual(packs)), [["B", "B's version", false, undefined]])
+  }
+  const card: Card = {
+    ...chat,
+    products: [
+      { id: "inner", role: "theater", shape: { kind: "text" }, text: "Card body", trigger: "demand", on: false },
+    ],
+  }
+  const blocked = actual([selected], card)
+  assert.deepEqual(blocked.cardProducts, ["inner"])
+  assert.deepEqual(item(blocked), [["card", "Card body", false, "demand"]])
+  assert.deepEqual(
+    blocked.dropped.map((x) => x.why),
+    ["card already defines this product"],
+  )
+  assert.equal(resolveWithTrace(card, { packs: [selected], local }).omitted[0]?.category, "product")
+  assert.deepEqual(item(actual([selected], card, here({ products: [ref, { id: "inner", on: true }] }))), [
+    ["card", "Card body", true, "demand"],
+  ])
+}
+
+// Switching away from the card's perspective and back restores its words and free-narration rules.
+{
+  const card = await loadCard("yandao")
+  const starter = createStarterPack()
+  const rows = { defaultPack: starter, persona: { name: "Reader", text: "Profile" } }
+  assert.deepEqual(starter.switchSentences, DEFAULT_SWITCH_SENTENCES)
+  for (const pov of [undefined, "first", "none"] as const) {
+    const { resolved, sources } = resolveWithTrace(card, {
+      ...rows,
+      local: here({ switches: { ...(pov && { pov }), echo: true, agency: "free" } }),
+    })
+    const source = sources.frame.find((s) => s.label === "pov")
+    if (pov === "first") {
+      assert.deepEqual([source?.kind, source?.packId, source?.path], ["pack", starter.id, "switchSentences.pov.first"])
+    } else {
+      assert.deepEqual([source?.kind, source?.cardId, source?.path], ["card", card.id, "povText"])
+      assert.equal(resolved.switches.effectivePovLine, card.povText)
+      assert.equal(resolved.holes.includes("user"), false)
+      assert.ok(resolved.frame.every((f) => !f.persona && f.id !== "echo" && f.id !== "agency"))
+    }
+  }
 }
 
 console.log("layer ok")

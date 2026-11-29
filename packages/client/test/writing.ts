@@ -1,6 +1,6 @@
 // The Writing page's and pack workbench's pure parts: the switch table against the sentences it compiles to, the
-// lexicon file format, and the per-card supplement, prompt projection, and proper-noun holes over `Layer` and `Local`.
-import { resolve, type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
+// lexicon file format, prompt projection, and proper-noun holes over `Layer` and `Local`.
+import { resolve, SWITCH_SENTENCE_KEYS, type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
 import assert from "node:assert/strict"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf } from "../src/inserts.ts"
 import { cleanLex, mergeLexicon, parseLexicon, serializeLexicon } from "../src/lexicon.ts"
@@ -22,12 +22,11 @@ import {
   type PromptItem,
   type ReferenceEntry,
   withoutProductPatch,
-  withoutProductText,
   withPackName,
   withProductPatch,
 } from "../src/pack.ts"
-import { extraOf, withExtra } from "../src/requirements.ts"
-import { chosen, moot, pressing, sentence, SWITCHES, takenBy, writingLine } from "../src/switches.ts"
+import type { Writing } from "@effect-tavern/runtime/src/fragment.ts"
+import { chosen, moot, pressing, SWITCHES, writingLine } from "../src/switches.ts"
 
 // every value the table offers compiles to a sentence the resolved layer carries, and only those values do
 const blank = {
@@ -39,73 +38,27 @@ const blank = {
   rules: { fields: [], actions: [] },
 }
 const sentences = resolve(blank, {}).switches.sentences
-for (const s of SWITCHES)
-  for (const [v] of s.values) assert.ok(sentence(s.key, v, sentences), `${s.key}=${String(v)} has a sentence`)
-assert.equal(sentence("pov", "unknown", sentences), "")
-assert.equal(sentence("pov", "first", sentences), sentences["switch.pov.first"])
-assert.equal(sentence("pov", "first", undefined), "")
-
-// takenBy: null when compiled, `From` when taken over by free text
-assert.equal(
-  takenBy("pov", {
-    frame: [{ id: "pov", text: "x", from: "starter", compiled: true }],
-    tail: [],
-    switches: { taken: { pov: "starter", verbosity: null } },
-  }),
-  null,
+assert.deepEqual(
+  SWITCHES.flatMap((s) => s.values.map(([v]) => s.key + "." + v)),
+  [...SWITCH_SENTENCE_KEYS],
 )
-assert.equal(
-  takenBy("pov", {
-    frame: [{ id: "pov", from: "card" }],
-    tail: [],
-    switches: { taken: { pov: "card", verbosity: null } },
-  }),
-  "card",
-)
-assert.equal(
-  takenBy("echo", {
-    frame: [{ id: "pov", text: "free", from: "pack-1" }],
-    tail: [],
-    switches: { taken: { pov: "pack-1", verbosity: null } },
-  }),
-  "pack-1",
-)
+for (const key of SWITCH_SENTENCE_KEYS) assert.ok(sentences[key].text, key)
 
 // the chips: what is set, by name; nothing set reads 跟随卡片; echo and agency are moot with no player in the fiction
 assert.deepEqual(chosen(undefined), ["跟随卡片"])
 assert.deepEqual(chosen({ pov: "third", echo: false, verbosity: "concise" }), ["第三人称", "直接反应", "简短"])
 assert.deepEqual(chosen({ pov: "first", echo: true }), ["第一人称", "转述言行"])
-assert.deepEqual(chosen({ pov: "custom", povText: "半文言旁白。", echo: false }), ["自定义", "直接反应"])
 assert.deepEqual(chosen({ pov: "none", echo: true, agency: "free" }), ["自由叙事"])
-assert.deepEqual(chosen({ polish: false }, true), ["跟随卡片", "本卡补充"])
 assert.ok(moot("echo", { pov: "none" }) && !moot("echo", { pov: "third" }) && !moot("pov", { pov: "none" }))
 // the writing row: the first switch in force, the slot free text holds left out, 跟随卡片 when nothing is chosen
 {
   const loc = (p: Partial<Local> = {}): Local => ({ id: "local", name: "", card: "wuxia", ...p })
-  const local = loc()
-  const view = (taken: string | null, value: Parameters<typeof chosen>[0]) => ({
-    id: "wuxia",
-    local,
-    layer: {
-      frame: taken ? [{ id: "pov", from: taken }] : [{ id: "pov", from: "starter", compiled: true as const }],
-      tail: [],
-      switches: { value: value ?? {}, taken: { pov: taken, verbosity: null } },
-    },
-  })
+  const view = (value: Writing) => ({ id: "wuxia", layer: { switches: { value } } })
   const sw = { pov: "third", verbosity: "concise" } as const
-  assert.equal(writingLine(view(null, sw), {}, "wuxia"), "第三人称")
-  assert.equal(writingLine(view("card", sw), {}, "wuxia"), "简短") // the card's free text holds pov
-  assert.equal(writingLine(view("card", { pov: "third" }), {}, "wuxia"), "跟随卡片")
+  assert.equal(writingLine(view(sw), {}, "wuxia"), "第三人称")
   assert.equal(writingLine(undefined, {}, "wuxia"), "跟随卡片")
-  assert.equal(writingLine(undefined, { wuxia: loc({ switches: { echo: true } }) }, "wuxia"), "转述言行") // no view: the row
-  assert.equal(
-    writingLine(view(null, sw), { other: loc({ card: "other", switches: { echo: true } }) }, "other"),
-    "转述言行",
-  ) // another card's view
-  assert.equal(
-    writingLine(undefined, { wuxia: loc({ entries: [{ id: "extra", text: "补充" }] }) }, "wuxia"),
-    "跟随卡片",
-  )
+  assert.equal(writingLine(undefined, { wuxia: loc({ switches: { echo: true } }) }, "wuxia"), "转述言行")
+  assert.equal(writingLine(view(sw), { other: loc({ card: "other", switches: { echo: true } }) }, "other"), "转述言行")
 }
 // a press on the set value unsets it, on another sets it
 assert.equal(pressing("pov", { pov: "second" }, "second"), undefined)
@@ -171,39 +124,6 @@ assert.deepEqual(mergeLexicon([{ pattern: "a", hint: "mine" }], [{ pattern: "a",
   { pattern: "b" },
 ])
 
-// the per-card supplement: one always-on tail entry under `extra` in `local.entries`; cleared, it leaves
-const l0: Local = {
-  id: "local",
-  name: "local",
-  card: "wuxia",
-  entries: [{ id: "style", text: "S", activation: "always" }],
-}
-const l1 = withExtra(l0, "  多写风物  ")
-assert.deepEqual(l1.entries, [
-  { id: "style", text: "S", activation: "always" },
-  {
-    id: "extra",
-    text: "多写风物",
-    at: "tail",
-    activation: "always",
-    access: { model: true, player: false },
-    residency: "window",
-  },
-])
-assert.equal(extraOf(l1), "多写风物")
-assert.equal(extraOf(undefined), "")
-assert.deepEqual(withExtra(l1, "改").entries!.at(-1), {
-  id: "extra",
-  text: "改",
-  at: "tail",
-  activation: "always",
-  access: { model: true, player: false },
-  residency: "window",
-})
-assert.deepEqual(withExtra(l1, " ").entries, [{ id: "style", text: "S", activation: "always" }])
-const bareLocal: Local = { id: "local", name: "local", card: "yandao" }
-assert.equal(withExtra(withExtra(bareLocal, "x"), "").entries, undefined)
-
 // the quick inputs: a key or a snippet round-trips through the editor's draft
 assert.deepEqual(formatOf(draftOfFormat({ label: "「」", text: "「", after: "」" })), {
   label: "「」",
@@ -267,6 +187,7 @@ assert.deepEqual(
   orderedPacks([pkA, pkB, pkC], ["c", "a"]).map((p) => p.id),
   ["c", "a", "b"],
 )
+const bareLocal: Local = { id: "local", name: "local", card: "yandao" }
 const mounted1 = toggleMount(bareLocal, "b")
 assert.deepEqual(mounted1.mounts, ["b"])
 assert.equal(toggleMount(mounted1, "b").mounts, undefined)
@@ -280,9 +201,6 @@ const ths = withProductPatch([{ id: "inner", on: true }], {
 })
 assert.deepEqual(ths, [{ id: "inner", label: "人物心声", text: "写{{char}}心声", on: true, trigger: "demand" }])
 assert.deepEqual(withoutProductPatch(ths, "inner"), [])
-// 恢复默认 keeps the toggle; a patch left with only its id goes
-assert.deepEqual(withoutProductText(ths, "inner"), [{ id: "inner", on: true }])
-assert.deepEqual(withoutProductText([{ id: "inner", label: "x", trigger: "demand" }], "inner"), [])
 // the dialog's save: only what changed; a label or trigger alone is a patch; a card item shows no text, so typed text goes; a new
 // 小剧场 needs text and starts off
 const shownInner = { id: "inner", label: "人物心声", text: "What the character thought" }

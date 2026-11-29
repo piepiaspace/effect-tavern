@@ -13,53 +13,35 @@ Effect Tavern 彻底取消了预设这一概念，将传统预设混装的五类
 | --- | --- | --- |
 | 消息拼装顺序、阶段隔离与角色标记 | Harness 代码（`packages/runtime/src/request.ts`） | 协议不变量——保证各阶段工具契约与 KV 缓存断点不被篡改。 |
 | 模型续写握手壳与 `assistant` 预填（Prefill / JB） | **帽子 `Hat`**（`/hats`，由阶段路由佩戴：`Routing.hat`、`Routing.stageHats`） | 取决于模型家族与端点能力（如当前 Claude 不支持末尾 `assistant` 预填），绝不该污染卡片或文风包。 |
-| 人称、防抢话（防 `bleedthrough`）、篇幅与文风滤镜 | **玩家层 `Layer` / `Pack` 与写作开关 `switches`** | 属于玩家个人审美；当卡片自带显式 `pov`（如无主角卡 `yandao.yaml`）时自动让位。 |
+| 人称、防抢话（防 `bleedthrough`）、篇幅与文风滤镜 | **玩家层 `Layer` / `Pack` 与写作开关 `switches`** | 包提供默认档位和文案，卡片可选择自身的视角。 |
 | `<thinking>` 思维链、`<status>` 状态栏与选项输出指令 | **卡片 `products` / `rules`** + 按需开启的独立阶段 | 状态结算与边栏小剧场由独立阶段与强类型 Schema 承担，不再靠叙事提示词硬抠格式。 |
 | 接口地址、模型 ID、思考预算与最大输出长度 | **模型连接 `Connection`**（`/providers`）、阶段路由与 **`DecisionModel`**（`/decision`） | 基础设施与密钥只留在本机库，绝不随卡片或写作包外流；底座亦不硬编码任何采样参数（`temperature`、`topP` 等）。 |
 
-## 1. 统一 `Layer` 五级合并序
+## 1. 写作设置的生效顺序
 
-从全局默认写作包、卡片自身、挂载的写作包到单卡本地设置与当前人设，所有参与者均表示为同一种 `Layer` 结构（`packages/runtime/src/layer.ts`），由纯函数 `resolve` 按唯一顺序一次合并：
+标星的默认写作包提供初始设置，随后依次应用卡片、按 `local.mounts` 顺序挂载的包，以及玩家在本卡的选择。显式挂载默认包会把它移到对应的挂载位置。新库会将可编辑的基础写作包设为默认包。
 
-```text
-defaultPack（标星全局默认写作包，除非本卡显式挂载）
-  → card（当前卡片投影）
-    → mounted packs（按 local.mounts 挂载顺序）
-      → local（玩家在该卡上的本地设置）
-        → persona（正文填入 persona 槽，名字填入 names.user）
-```
+单卡写作页展示生效的提示词正文和来源。玩家可以切换叙事档位、填写代称、挂载包和启停产物，也可以从未挂载的包中单独选一个产物。两个包有同名产物时，选择器会显示即将被替换的来源。卡片自有产物保留其定义和触发时机。删除单抽的原件后，下层同名产物按其自身的启停状态恢复。
 
-- **中性底座 + 可编辑基础包：** 底座代码本身不预置任何默认片段、产物、快捷输入或禁词；全新库首次打开时会自动放入一份普通的第一方**基础写作包**（`starter-pack.ts`）作为 `defaultPack`，玩家可自由修改、取消默认或删除。
-- **同 `id` 后者胜出：** 对片段（`fragments`）、产物（`products`）、快捷片段（`snippets`）、格式键（`format`）与代称（`names`）一致生效。
-- **槽位相处模式（`Fragment.mode`）：**
-  - `"override"`（包与本地行默认）：覆盖低等级同名槽位；
-  - `"yield"`（默认包片段显式落盘的模式）：若低等级已填入该槽位则主动让位；
-  - `"both"`：保留双方内容并按等级序拼接。
-- **全局默认 `persona` 继承与三态 `local.persona`：** `/personas` 库允许标记一份全实例默认人设。单卡上的 `local.persona` 为三态（`undefined` = 跟随全局默认，`null` = 显式不挂人设，`<id>` = 指定覆盖）。参与者视角卡片以让位模式（`yield`）继承全局默认人设——保留卡片自带的 `persona` 槽位文本，同时兜底提供最低优先级的 `names.user`；作者视角卡片（`input: "note"` 且无 `persona`）绝不继承；正文为空的人设仅提供 `names.user` 代称而不清空 `persona` 槽位。
-- **未填 `{{key}}` 占位洞规则（`names.ts`）：** 卡片原文中未填满的 `{{key}}` 占位符按字面透传，不锁定开局或回合；而玩家行、写作包或帽子条目若引用未填满的占位洞，则该条不进请求，记入追踪的 `omitted`（原因 `unfilled_hole`），而非 `Resolved.dropped`。
-- **零抛错安全锁（`locked`）：** 玩家行与写作包在入库解码时自动剥离 `when` 条件与自定义 `role`，且不得篡改卡片声明产物的 `shape` 或 `role`（对于其他玩家写作包声明的产物，上层给出合法完整声明时允许覆盖其结构）；不合法条目归入 `Resolved.dropped` 供界面提示，绝不因挂载第三方包而炸毁会话。
+重置本卡装配会清空这些写作选择，保留书架标签和人设选择。显式选定的人设优先。跟随默认时，先取卡片自带人设，再取库的默认人设。未填的 `{{key}}` 代称在正文中保留原样。
 
-## 2. 框架槽位与写作开关（`switches`）
+## 2. 叙事开关
 
-标准框架槽位（`SLOTS`）共七个：`persona`、`pov`、`voice`、`style`、`setting`、`language`、`verbosity`。
+在「设置 → 写作包 → 叙事开关」中，可为包设置默认档位，并分别编辑 11 句文案。每个档位的文案独立继承。卡片也可用 `povText` 为自身声明的视角提供文案。写作页会显示当前生效句子的实际来源。
 
-玩家日常无需手改提示词文本，直接拨动有界的**写作开关**（`Writing`）即可编译出对应槽位语句：
-
-| 开关 | 可选值 | 作用 |
+| 开关 | 档位 | 作用 |
 | --- | --- | --- |
-| `pov` | `"first"` \| `"second"` \| `"third"` \| `"none"` \| `"custom"` | 玩家在正文中的人称（“我”、“你”、人设名字、无玩家角色，或 `povText` 中玩家自写的一句） |
-| `echo` | `boolean` | 是否先转述玩家的动作台词再写反应 |
-| `agency` | `"strict"` \| `"free"` | 严格禁止抢话（防 `bleedthrough`）或允许顺着续写 |
-| `verbosity` | `"concise"` \| `"medium"` \| `"detailed"` | 编译进入 `verbosity` 篇幅槽位 |
-| `polish` | `boolean` | 启停 `check` 之后的套话润色阶段（`polish`） |
-
-`pov`、`echo`、`agency` 合并编译为一条 `pov` 槽位文本，并对卡片自带的显式 `pov` 槽位自动**让位**（例如大世界卡 `yandao.yaml` 自行定义了无主角视角，即整组接管）。
+| `pov` | `first`、`second`、`third`、`none` | 叙述时如何称呼玩家角色。自由叙事（`none`）会静默人设、转述与代演。 |
+| `echo` | `true`、`false` | 是否先转述玩家的言行再写对方的反应。 |
+| `agency` | `strict`、`free` | 是否允许叙述者续写玩家的言行或决定。 |
+| `verbosity` | `concise`、`medium`、`detailed` | 每轮的叙事篇幅。 |
+| `polish` | `true`、`false` | 包级设置，控制校对后的润色阶段。 |
 
 ## 3. 写作包（`Pack` / Enhancer）
 
 写作包（库表 `/packs`，对应社区常说的 *text LoRA*）是可复用的 `Layer`（可标星一份作为全局默认 `defaultPack`，也可按卡挂载到 `local.mounts`），可包含：
 
-- **头区或尾区片段**：`at: "head"` 填框架槽位，`at: "tail"` 追加在 `narrate` 末尾；
+- **开关文案**（`switchSentences`）按档位提供对应的提示词，留空时继承下层文案。
 - **写作开关（`switches`）**：提供默认的人称、转述、抢话边界、篇幅与润色偏好；
 - **产物与产物补丁**：完整声明 `chronicle` / `composer` / `theater` 产物，或调整已有产物的名称与开关；新增带提示词的 ID 默认创建一个由 `record` 生成的文本小剧场；
 - **提示词词条（`entries` / `PackEntry`）**：以 `<包id>/<词条id>` 编入检索索引，支持可选 `title` / `summary`（未填时对按需/手动词条自动取正文首句作目录线索）、`enabled` 启停开关、`ContextPolicy` 以及最多 8 个按需分节（`sections`）；启用且模型可读的常驻词条（`activation: "always"`）正文归位 `<standing_context>`，其未读分节从首轮起即可在 `lookup` 按需读取；

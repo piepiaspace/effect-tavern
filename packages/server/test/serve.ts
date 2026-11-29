@@ -121,10 +121,6 @@ const lib = library({
 
   const free = l.cards.ensureFreeChat()
   assert.equal((await endpoint("card", free.id)).status, 404)
-  const local = (card: string, fields: object) => l.locals.write({ id: "local", name: card, card, ...fields })
-  local(free.id, { tags: ["temporary"] })
-  await apply("local", free.id, "revert")
-  assert.equal(data.locals.get(free.id), undefined)
   l.packs.put({ id: "p", name: "First", default: true })
   l.personas.put({ id: "who", name: "Old", text: "First", default: true })
   l.packs.put({ id: "p", name: "Second", default: false })
@@ -135,22 +131,26 @@ const lib = library({
   assert.equal(data.personas.fallback(), null)
   assert.equal(data.packs.list().find((p) => p.id === "p")?.name, "First")
   assert.deepEqual(data.personas.list(), [{ id: "who", name: "Old", text: "First" }])
-  local(id, { mounts: ["p"], persona: "who" })
-  const pinned = await apply("local", id, "pin")
-  l.cards.install({ ...original, title: "Update" }, { via: "link" }, { replace: true })
-  assert.equal((await get("card", id)).standing.status, "clean")
-  assert.deepEqual(await get("local", id), pinned)
-  l.packs.del("p")
-  l.personas.del("who")
-  const pruned = data.locals.get(id)
-  const missing = await endpoint("local", id, mutation("revert", await get("local", id)))
-  assert.equal(missing.status, 409)
-  assert.deepEqual((await missing.json()).conflict, {
-    reason: "missing-references",
-    missingPacks: ["p"],
-    missingPersona: "who",
-  })
-  assert.deepEqual(data.locals.get(id), pruned)
+  const pick = { id: "inner", fromPack: "p", on: true }
+  l.packs.put({ id: "p", name: "Second", products: [{ id: "inner", text: "P" }] })
+  l.packs.put({ id: "b", name: "B", products: [{ id: "inner", text: "B", on: false }] })
+  l.locals.write(id, { persona: null, tags: ["shelf"] })
+  const old = l.locals.assembly(id, { mounts: ["b"], products: [pick] })
+  assert.equal(l.view(id).layer.products.find((p) => p.id === "inner")?.text, "P")
+  await apply("pack", "p", "revert")
+  assert.equal(l.locals.read(id).products, undefined)
+  assert.equal(l.view(id).layer.products.find((p) => p.id === "inner")?.on, false)
+  assert.equal(l.locals.assembly(id, { mounts: old.mounts, products: old.products }).products, undefined)
+  l.locals.assembly(id, {})
+  l.locals.write(id, old)
+  assert.deepEqual(l.locals.read(id), { card: id, name: id, id: "local", tags: ["shelf"], persona: null })
+  for (const remove of ["edit", "delete"]) {
+    l.packs.put({ id: "p", name: "P", products: [{ id: "inner", text: "P" }] })
+    l.locals.assembly(id, { mounts: ["p"], products: [pick] })
+    if (remove === "edit") l.packs.put({ id: "p", name: "P", products: [{ id: "inner", on: true }] })
+    else l.packs.del("p")
+    assert.equal(l.locals.read(id).products, undefined)
+  }
   l.hats.put({ id: "h", name: "First" })
   const initial = await get("hat", "h")
   assert.equal(initial.standing.updatedAt, null)
@@ -178,7 +178,7 @@ const lib = library({
   assert.equal(stalePin.status, 409)
   assert.equal((await stalePin.json()).code, "checkpoint-changed")
   l.cards.remove(id)
-  assert.equal((await endpoint("local", id)).status, 404)
+  assert.ok((await endpoint("local", id)).status >= 400)
   data.close()
 }
 
@@ -223,14 +223,17 @@ const sse = (text: string) =>
     )
 
     assert.ok(JSON.stringify(about).includes("CARD-BAN")) // a card's lexicon entry goes whole: a ban is a prompt, to a player too
-    // what the card page reads: the player's row, its mounts by name, the one merge, a card's items without their text
+    // The card page receives resolved product bodies, including the card's own.
     assert.deepEqual([about["local"], about["mounts"]], [{ id: "local", name: chat.id, card: chat.id }, []])
     const merged = about["layer"] as {
-      frame: { from: string; text?: string }[]
+      products: { id: string; from: string; text: string }[]
       entries: { from: string; text: string }[]
     }
     assert.ok(merged.entries.some((f) => f.from === "starter" && f.text))
-    assert.ok(merged.frame.some((f) => f.from === "card") && merged.frame.every((f) => f.from !== "card" || !f.text))
+    assert.equal(
+      merged.products.find((p) => p.from === "card" && p.id === "scene")?.text,
+      chat.products?.find((p) => p.id === "scene")?.text,
+    )
 
     // the local row: read whole, replaced whole, its card the URL's; the card follows at once, a bad body is a 400
     const local = (v?: unknown, card = chat.id) =>
@@ -239,26 +242,28 @@ const sse = (text: string) =>
     // every card's row in one answer, keyed by card: what the per-card read answers, a card with no row on its default
     const locals = async () => (await (await fetch(`${base}/locals`)).json()) as Record<string, unknown>
     assert.deepEqual(await locals(), { [chat.id]: { id: "local", name: chat.id, card: chat.id } })
-    const put = await local({ card: "elsewhere", snippets: [{ name: "Q", text: "q" }], switches: { pov: "third" } })
+    const assembly = (value: object) =>
+      fetch(`${base}/cards/${chat.id}/local/assembly`, { method: "PUT", body: JSON.stringify(value) })
+    await local({ persona: null, tags: ["shelf"] })
+    const put = await assembly({ switches: { pov: "third" } })
     assert.deepEqual(await put.json(), {
       id: "local",
       name: chat.id,
       card: chat.id,
-      snippets: [{ name: "Q", text: "q" }],
       switches: { pov: "third" },
+      tags: ["shelf"],
+      persona: null,
     })
-    assert.equal(
-      ((await (await fetch(`${base}/card`)).json()) as { layer: { snippets: { name: string }[] } }).layer.snippets[0]
-        .name,
-      "Q",
-    )
+    assert.equal((await assembly({ switches: { pov: "custom" } })).status, 400)
+    assert.equal((await assembly({ entries: [] })).status, 400)
+    await assembly({})
     const shelved = ((await (await fetch(`${base}/cards`)).json()) as { id: string }[]).map((c) => c.id)
     const batch = await locals()
     assert.deepEqual(Object.keys(batch), shelved)
     for (const id of shelved) assert.deepEqual(batch[id], await (await local(undefined, id)).json())
-    assert.deepEqual((batch[chat.id] as { snippets: unknown }).snippets, [{ name: "Q", text: "q" }])
+    assert.deepEqual((batch[chat.id] as { tags: string[] }).tags, ["shelf"])
     assert.equal((await fetch(`${base}/locals`, { method: "PUT", body: "{}" })).status, 404) // read-only: rows are written a card at a time
-    assert.equal((await local({ snippets: "no" })).status, 400)
+    assert.equal((await local({ tags: "no" })).status, 400)
     assert.equal((await local(undefined, "none")).status, 404)
     assert.equal((await local({}, "none")).status, 404)
     assert.equal((await local({})).status, 200)
@@ -619,7 +624,8 @@ const sse = (text: string) =>
         ["kit", undefined],
       ],
     ) // the install's default marked
-    await local({ persona: "monk", mounts: ["kit"] })
+    await local({ persona: "monk" })
+    await assembly({ mounts: ["kit"] })
     assert.deepEqual(((await (await local()).json()) as { mounts: unknown }).mounts, ["kit"])
     assert.deepEqual(((await (await fetch(`${base}/cards/${chat.id}`)).json()) as { mounts: unknown }).mounts, [
       { id: "kit", name: "文风" },
@@ -635,15 +641,15 @@ const sse = (text: string) =>
     assert.deepEqual(await marked(await pack()), [])
     assert.deepEqual(await marked(await pack({ ...player.defaultPack, default: true }, "starter")), ["starter"])
     // 代称: the local row keeps the player's table, a bad value is refused at the boundary, /cards/<id> reads it back
-    assert.equal((await local({ names: { char: "两\n行" } })).status, 400)
-    await local({ names: { char: "依瑞丝" } })
+    assert.equal((await assembly({ names: { char: "两\n行" } })).status, 400)
+    await assembly({ names: { char: "依瑞丝" } })
     assert.deepEqual(((await (await local()).json()) as { names: unknown }).names, { char: "依瑞丝" })
     const view = (await (await fetch(`${base}/cards/${chat.id}`)).json()) as {
       layer: { names: unknown; holes: unknown }
     }
     assert.deepEqual(view.layer.names, { char: "依瑞丝" })
     assert.deepEqual(view.layer.holes, [])
-    await local({})
+    await assembly({})
   } finally {
     await server.stop(true)
   }
@@ -937,7 +943,7 @@ const sse = (text: string) =>
     // /locals with several cards on the shelf: one row a card, a card without a row on its default, and a card
     // removed gone from the answer with it
     const rowsOf = async () => (await (await direct(new Request("http://tavern/locals"))).json()) as object
-    lib.locals.write({ id: "local", name: "big", card: "big", tags: ["kept"] })
+    lib.locals.write("big", { tags: ["kept"] })
     assert.deepEqual(await rowsOf(), {
       big: { id: "local", name: "big", card: "big", tags: ["kept"] },
       [chat.id]: lib.locals.read(chat.id),

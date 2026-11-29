@@ -6,20 +6,21 @@ import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { batch, run } from "./sqlite-batch.ts"
 import { gcSteps } from "./sqlite-queries.ts"
 
+type HistoricalKind = CheckpointKind | "local"
 interface AssetRow {
   id: string
   name: string | null
   json: string | null
   origin: string | null
 }
-function assets(kind: CheckpointKind) {
+function assets(kind: HistoricalKind) {
   if (kind === "local")
     return "select c.id, null as name, l.json, null as origin from card c left join local l on l.card = c.id"
   if (kind === "card")
     return "select id, null as name, json, origin from card where coalesce(json_extract(origin, '$.via'), 'file') != 'builtin'"
   return `select id, name, json, null as origin from ${kind}`
 }
-function assetValue(kind: CheckpointKind, row: AssetRow) {
+function assetValue(kind: HistoricalKind, row: AssetRow) {
   const raw = row.json === null ? undefined : JSON.parse(row.json)
   if (kind === "local") return raw
   if (kind === "persona") return { id: row.id, name: row.name, text: raw }
@@ -28,7 +29,7 @@ function assetValue(kind: CheckpointKind, row: AssetRow) {
 }
 
 export function anchorSteps(
-  kind: CheckpointKind,
+  kind: HistoricalKind,
   id: string,
   obj: ReturnType<typeof checkpointObject>,
   edited = false,
@@ -54,6 +55,19 @@ export function anchorSteps(
 }
 const anchorTable = `create table checkpoint(kind text not null, entity_id text not null, hash text not null references blob(hash) on delete restrict,
   origin_edited integer not null, updated_at integer, primary key(kind,entity_id))`
+// v10-v13 accepted authoring fields on local rows and the custom POV on packs.
+export function historicalCheckpoint(kind: HistoricalKind, raw: Record<string, unknown> | undefined) {
+  if (kind === "local")
+    return Object.fromEntries(
+      Object.entries(raw ?? {}).filter(
+        ([key, value]) =>
+          !["id", "name", "card"].includes(key) &&
+          (value === null || typeof value !== "object" || Object.keys(value).length > 0),
+      ),
+    )
+  if (kind === "pack") return raw
+  return checkpointValue(kind, raw)
+}
 export function migrateCheckpoints(db: Database) {
   db.exec(`create table blob(hash text primary key, encoding text not null, body text not null, byte_len integer not null, created_at integer not null);
     ${anchorTable}; create index checkpoint_hash on checkpoint(hash);
@@ -63,7 +77,7 @@ export function migrateCheckpoints(db: Database) {
     for (const row of db.query<AssetRow, []>(assets(kind)).all()) {
       const raw = assetValue(kind, row)
       // Preserve legacy fragments and persona names until their own migrations upgrade both copies.
-      const obj = checkpointObject(kind === "pack" || kind === "persona" ? raw : checkpointValue(kind, raw))
+      const obj = checkpointObject(kind === "persona" ? raw : historicalCheckpoint(kind, raw))
       for (const step of anchorSteps(kind, row.id, obj, !!(row.origin && JSON.parse(row.origin).edited)))
         db.query(step.sql).run(...(step.params ?? []))
     }

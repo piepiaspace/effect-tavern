@@ -50,7 +50,7 @@ export interface CardView {
   catalogs?: Card["catalogs"]
   media?: Card["media"]
   views?: readonly CompiledView[]
-  cardProducts?: readonly string[] // ids of products declared by the card itself (never their text)
+  cardProducts?: readonly string[] // ids whose definitions were successfully locked by the card
   rules: Rules
   local: Local
   mounts: readonly { id: string; name: string }[]

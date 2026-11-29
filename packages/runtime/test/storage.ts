@@ -1,6 +1,6 @@
 // The storage identity of an asset follows its JSON projection on every host.
 import assert from "node:assert/strict"
-import { canonicalJson, hashUtf8, EMPTY_OVERLAY_HASH, deriveStanding } from "../src/storage.ts"
+import { canonicalJson, hashUtf8, deriveStanding } from "../src/storage.ts"
 import type { Persona } from "../src/library.ts"
 const persona: Persona = { id: "p", name: "P", text: "😀" }
 assert.equal(canonicalJson(persona), '{"id":"p","name":"P","text":"😀"}')
@@ -13,7 +13,7 @@ assert.equal(canonicalJson(asset), canonicalJson(JSON.parse(JSON.stringify(asset
 assert.throws(() => canonicalJson(undefined), TypeError)
 assert.throws(() => hashUtf8("\ud800"), /surrogate/)
 assert.doesNotThrow(() => hashUtf8(canonicalJson("\ud800")))
-const anchor = { hash: EMPTY_OVERLAY_HASH, updatedAt: null }
+const anchor = { hash: hashUtf8("{}"), updatedAt: null }
 assert.deepEqual(deriveStanding(hashUtf8("{}"), anchor), { status: "clean", ...anchor })
 const workingHash = hashUtf8(canonicalJson(asset))
 assert.deepEqual(deriveStanding(workingHash, anchor), {

@@ -85,6 +85,7 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
         name: "Pack A",
 
         entries: [
+          { activation: "always" as const, id: "disabled-frag", enabled: false, text: "Off local fragment" },
           { id: "world-note", text: "Pack note for {{user}}." },
           { id: "missing", text: "{{unnamed}}" },
           { activation: "always" as const, id: "setting", text: "Pack override setting" },
@@ -98,7 +99,6 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
       name: "Local",
       card: "trace-card",
       mounts: ["pack-a"],
-      entries: [{ activation: "always" as const, id: "disabled-frag", enabled: false, text: "Off local fragment" }],
     },
     persona: { id: "p-1", name: " Alex ", text: "A sailor with {{char}}.", yields: false },
   }
@@ -1240,6 +1240,7 @@ console.log("preview: ok")
               { id: "silence", title: "留白张力", text: "沉默三拍后再接台词。" },
             ],
           },
+          { id: "extra", text: "End at dusk.", activation: "always", at: "tail" },
           {
             id: "cinema",
             title: "潜台词调度",
@@ -1255,7 +1256,6 @@ console.log("preview: ok")
       name: "Local",
       card: card.id,
       mounts: ["craft"],
-      entries: [{ id: "extra", text: "End at dusk.", activation: "always", at: "tail" }],
     },
   }
   const res = previewNarrate({
@@ -1266,7 +1266,7 @@ console.log("preview: ok")
     input: { text: "Talk." },
     assumedReads: ["pack:craft/outline#pacing", "pack:craft/cinema#prop"],
   })
-  for (const id of ["card:setting", "pack:local/extra"]) {
+  for (const id of ["card:setting", "pack:craft/extra"]) {
     const tail = res.resources.find((r) => r.resourceId === id)!
     assert.equal(tail.residencyStatus, "resident_permanent", id)
   }

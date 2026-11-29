@@ -26,6 +26,7 @@ import {
   tabs,
 } from "./store.ts"
 import { open } from "./pages.ts"
+import type { PackTarget } from "./settings-navigation.ts"
 import { t } from "./i18n.ts"
 
 export interface PromptTreeMemory {
@@ -199,18 +200,17 @@ export const buildPreviewRequest = (mem: PromptTreeMemory): PreviewRequest => {
 }
 
 export type SourceTarget =
-  | { kind: "workshop"; cardId: string }
-  | { kind: "pack"; packId?: string }
+  | { kind: "workshop"; cardId: string; tab: "card" | "prompts" }
+  | { kind: "pack"; packId: string; location: PackTarget }
   | { kind: "hat"; hatId?: string }
   | { kind: "persona"; personaId?: string }
-  | { kind: "writing" }
   | { kind: "inspect"; nodeId: number }
   | { kind: "timeline" }
 
 export interface SourceDestination {
   ok: boolean
   target?: SourceTarget
-  reason?: "builtIn" | "runtime" | "story"
+  reason?: "builtIn" | "runtime" | "story" | "cardProductReadonly"
 }
 
 /** Deleting a saved Hat also releases its explicit preview selection on any open tab. */
@@ -225,6 +225,7 @@ export const sourceDestination = (
   source: SourceRef,
   ctx: {
     cardId?: string | null
+    hasPack?: (packId: string) => boolean
     hasNode?: (nodeId: number) => boolean
     hasStory?: boolean
     isFreeChatCard?: boolean
@@ -239,19 +240,34 @@ export const sourceDestination = (
   switch (source.kind) {
     case "card": {
       const cid = source.cardId ?? ctx.cardId ?? undefined
-      if (!cid || ctx.isFreeChatCard || isFreeChat(cid)) {
-        return { ok: false, reason: "builtIn" }
-      }
-      return { ok: true, target: { kind: "workshop", cardId: cid } }
+      const path = source.path ?? ""
+      if (path.startsWith("products.")) return { ok: false, reason: "cardProductReadonly" }
+      if (!cid || ctx.isFreeChatCard || isFreeChat(cid)) return { ok: false, reason: "builtIn" }
+      const tab = /^(lore|fiction)\./.test(path) ? "prompts" : "card"
+      return { ok: true, target: { kind: "workshop", cardId: cid, tab } }
     }
-    case "pack":
-      return { ok: true, target: { kind: "pack", packId: source.packId } }
+    case "pack": {
+      const id = source.packId ?? source.from
+      if (!id || (ctx.hasPack && !ctx.hasPack(id))) return { ok: false }
+      const path = source.path ?? ""
+      let location: PackTarget = { tab: "prompts" }
+      if (path.startsWith("entries.")) {
+        const suffix = source.sectionId ? `.sections.${source.sectionId}` : ""
+        const entry = path.slice("entries.".length)
+        location.itemId = suffix && entry.endsWith(suffix) ? entry.slice(0, -suffix.length) : entry
+      } else if (path.startsWith("switchSentences.")) {
+        location = { tab: "switches", itemId: path.slice("switchSentences.".length) }
+      } else if (path.startsWith("products.")) {
+        location = { tab: "products", itemId: path.slice("products.".length) }
+      } else if (path.startsWith("lexicon.")) location = { tab: "lexicon" }
+      return { ok: true, target: { kind: "pack", packId: id, location } }
+    }
     case "hat":
       return { ok: true, target: { kind: "hat", hatId: source.hatId } }
     case "persona":
       return { ok: true, target: { kind: "persona", personaId: source.personaId } }
     case "local":
-      return { ok: true, target: { kind: "writing" } }
+      return { ok: false, reason: "runtime" }
     case "story": {
       if (source.nodeId !== undefined && ctx.hasNode?.(source.nodeId)) {
         return { ok: true, target: { kind: "inspect", nodeId: source.nodeId } }

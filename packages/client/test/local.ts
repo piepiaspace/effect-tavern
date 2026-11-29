@@ -2,62 +2,58 @@
 import assert from "node:assert/strict"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { locals, packs, registry } from "../src/store.ts"
-import { putLocal, putPack } from "../src/wire.ts"
-import { withExtra } from "../src/requirements.ts"
+import { putLocalMetadata, putLocalAssembly, putPack } from "../src/wire.ts"
 
 const initial: Local = {
   id: "local",
   name: "local",
   card: "wuxia",
-  entries: [
-    {
-      id: "extra",
-      text: "old",
-      at: "tail",
-      activation: "always",
-      access: { model: true, player: false },
-      residency: "window",
-    },
-  ],
+  names: { ally: "old" },
+  persona: null,
+  tags: ["shelf"],
 }
 registry.set(locals, { wuxia: initial })
-const requests: { body: Local; reply: (response: Response) => void }[] = []
+const requests: {
+  body: Partial<Layer> & Pick<Local, "mounts" | "persona" | "tags">
+  reply: (response: Response) => void
+}[] = []
 let notify: (() => void) | undefined
 const requested = () =>
   new Promise<void>((resolve) => {
     notify = resolve
   })
-globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+globalThis.fetch = (async (url: unknown, init: RequestInit) => {
+  if (String(url).endsWith("/locals")) return Response.json(registry.get(locals))
   assert.equal(typeof init.body, "string")
-  const body = JSON.parse(init.body as string) as Local
+  const body = JSON.parse(init.body as string) as (typeof requests)[number]["body"]
   const response = new Promise<Response>((reply) => requests.push({ body, reply }))
   notify?.()
   return response
 }) as typeof fetch
 
 let sent = requested()
-const text = putLocal("wuxia", (l) => withExtra(l, "new"))
-const mounted = putLocal("wuxia", (l) => ({ ...l, mounts: ["starter"] }))
+const names = putLocalAssembly("wuxia", (l) => ({ ...l, names: { ally: "new" } }))
+const mounted = putLocalAssembly("wuxia", (l) => ({ ...l, mounts: ["starter"] }))
 await sent
 assert.equal(requests.length, 1)
 assert.equal(registry.get(locals).wuxia, initial)
 sent = requested()
-requests[0].reply(Response.json(requests[0].body))
-await text
+requests[0].reply(Response.json({ ...initial, ...requests[0].body }))
+await names
 await sent
-assert.equal(requests[1].body.entries![0].text, "new")
-assert.deepEqual(requests[1].body.mounts, ["starter"])
-requests[1].reply(Response.json(requests[1].body))
+assert.equal(requests[1].body.names?.ally, "new")
+assert.deepEqual(requests[1].body, { mounts: ["starter"], names: { ally: "new" } })
+requests[1].reply(Response.json({ ...initial, ...requests[1].body }))
 await mounted
 
 // A rejected write stays rejected, but does not block the next edit or enter its unacknowledged fields.
 const saved = registry.get(locals).wuxia
 sent = requested()
 const failed = assert.rejects(
-  putLocal("wuxia", (l) => ({ ...l, switches: { pov: "third" } })),
+  putLocalAssembly("wuxia", (l) => ({ ...l, switches: { pov: "third" } })),
   /offline/,
 )
-const following = putLocal("wuxia", (l) => ({ ...l, persona: "me" }))
+const following = putLocalMetadata("wuxia", (l) => ({ ...l, persona: "me" }))
 await sent
 sent = requested()
 requests[2].reply(Response.json({ error: "offline" }, { status: 500 }))
@@ -65,8 +61,8 @@ await failed
 await sent
 assert.equal(registry.get(locals).wuxia, saved)
 assert.equal(requests[3].body.switches, undefined)
-assert.equal(requests[3].body.entries![0].text, "new")
-requests[3].reply(Response.json(requests[3].body))
+assert.deepEqual(requests[3].body, { persona: "me", tags: ["shelf"] })
+requests[3].reply(Response.json({ ...saved, ...requests[3].body }))
 await following
 assert.equal(registry.get(locals).wuxia?.persona, "me")
 

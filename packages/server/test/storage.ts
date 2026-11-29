@@ -1,17 +1,17 @@
 // Executable contracts for #238. Run with bun packages/server/test/storage.ts.
 import assert from "node:assert/strict"
-import { canonicalJson, CheckpointMutation, EMPTY_OVERLAY_HASH, hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
+import { CheckpointMutation, hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
 import { requestDetailed, type Common, type Ask } from "@effect-tavern/runtime/src/request.ts"
 import { stripTraceRawText } from "@effect-tavern/runtime/src/preview.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import { decideCheckpoint, layerDelta, restoreLayerDelta } from "../src/checkpoint.ts"
+import { decideCheckpoint } from "../src/checkpoint.ts"
 import { dehydrateCall, hydrateCall } from "../src/stored-call.ts"
 import { open } from "../src/data.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { Call } from "../src/turn.ts"
 
 const working = { hash: hashUtf8('{"name":"draft"}'), originEdited: true }
-const anchor = { hash: EMPTY_OVERLAY_HASH, updatedAt: null, originEdited: false }
+const anchor = { hash: hashUtf8("{}"), updatedAt: null, originEdited: false }
 const state = { working, anchor, rev: "v2" }
 const revert = CheckpointMutation.make({
   action: "revert",
@@ -44,33 +44,8 @@ assert.deepEqual(decideCheckpoint({ ...pinned, working: anchor }, { ...clean, ex
   hash: working.hash,
   originEdited: true,
 })
-const conflict = { reason: "missing-references", missingPacks: ["first"], missingPersona: null } as const
+const conflict = { reason: "hat-name-taken", name: "First", takenByHatId: "first" } as const
 assert.deepEqual(decideCheckpoint(state, revert, 6, conflict), { code: "checkpoint-conflict", conflict })
-
-const local = { id: "local", name: "c", card: "c", tags: [], switches: {}, mounts: [] }
-const localOwner = { kind: "local", card: "c" } as const
-for (const row of [undefined, local, { ...local, switches: {} }]) {
-  const delta = layerDelta(row)
-  assert.equal(hashUtf8(canonicalJson(delta)), EMPTY_OVERLAY_HASH)
-  assert.equal(restoreLayerDelta(delta, localOwner), undefined)
-}
-const picked = { ...local, persona: null, switches: { polish: false }, names: { user: "" } }
-const delta = layerDelta(picked)
-assert.deepEqual(delta, { persona: null, switches: { polish: false }, names: { user: "" } })
-assert.deepEqual(layerDelta(restoreLayerDelta(delta, localOwner)), delta)
-// The decoder locks player fields, and JSON drops undefined switch values before an empty collection is tested.
-const editable = {
-  ...picked,
-  switches: { polish: undefined },
-  entries: [{ activation: "always" as const, id: "voice", text: "quiet", role: "user" as const }],
-}
-const writableDelta = layerDelta(editable)
-assert.deepEqual(writableDelta, {
-  persona: null,
-  names: { user: "" },
-  entries: [{ activation: "always" as const, id: "voice", text: "quiet" }],
-})
-assert.deepEqual(layerDelta(restoreLayerDelta(writableDelta, localOwner)), writableDelta)
 
 const recordCall: Call = {
   kind: "call",

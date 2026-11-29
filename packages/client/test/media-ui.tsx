@@ -23,7 +23,7 @@ import { flip, locale, t } from "../src/i18n.ts"
 import { boot, showCard, toReader } from "../src/pages.ts"
 import { openSettings } from "../src/settings-navigation.ts"
 import { apply, dismiss, log, openStreams, packs, page, path, registry, working } from "../src/store.ts"
-import { fetchPacks, pendingPackWrite, putPack, putLocal, refreshActiveCard } from "../src/wire.ts"
+import { fetchPacks, pendingPackWrite, putPack, putLocalAssembly, refreshActiveCard } from "../src/wire.ts"
 import { turn } from "../src/turn.ts"
 import { timelineNode } from "./fixtures.ts"
 import { installMediaTransport, mediaControl, postResult, waitForMedia } from "./media-transport.ts"
@@ -1135,7 +1135,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   const packId = "stationery"
   const cardId = "sketch_ferry"
   const mount = async (on: boolean) => {
-    await putLocal(cardId, (l) => ({ ...l, mounts: on ? [packId] : [] }))
+    await putLocalAssembly(cardId, (l) => ({ ...l, mounts: on ? [packId] : [] }))
     await refreshActiveCard()
     await quiet()
   }

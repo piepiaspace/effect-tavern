@@ -101,8 +101,11 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     savedModels = next.models
     return Response.json([next])
   }
-  if (init?.method === "PUT" && url.includes("/cards/fixture/local")) {
-    return Response.json(JSON.parse(typeof init.body === "string" ? init.body : "{}"))
+  if (init?.method === "PUT" && url.endsWith("/cards/fixture/local")) {
+    return Response.json({
+      ...registry.get(locals).fixture,
+      ...JSON.parse(typeof init.body === "string" ? init.body : "{}"),
+    })
   }
   if (url.endsWith("/cards/fixture")) return Response.json(registry.get(card))
   if (url.endsWith("/routing")) return Response.json({})

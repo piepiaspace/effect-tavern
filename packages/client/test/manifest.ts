@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
+import { resolve as resolveLayer } from "@effect-tavern/runtime/src/layer.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { parseCard } from "@effect-tavern/runtime/support/author.ts"
 import { full } from "../../runtime/test/cards/index.ts"
@@ -38,7 +39,10 @@ const view = (over: Partial<CardView>): CardView => ({
     format: [],
     names: {},
     holes: [],
-    switches: { value: {}, sentences: {}, taken: { pov: null, verbosity: null } },
+    switches: resolveLayer(
+      { id: "t", fiction: [], greetings: [], guard: [], lore: [], rules: { fields: [], actions: [] } },
+      {},
+    ).switches,
     dropped: [],
   },
   ...over,

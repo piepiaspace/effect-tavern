@@ -18,9 +18,22 @@ const offDetail = closable({
 })
 import.meta.hot?.dispose(offDetail) // a hot reload registers the new module's own
 export const pickedAtom = Atom.make<Partial<Record<Section, string>>>({}).pipe(Atom.keepAlive)
+export type PackTab = "prompts" | "switches" | "products" | "inputs" | "lexicon"
+export type PackTarget = { tab: PackTab; itemId?: string }
+let pendingPackTarget: (PackTarget & { id: string }) | undefined
+const [packNavigation, bumpPackNavigation] = createSignal(0)
+export { packNavigation }
+export const takePackTarget = (id?: string) => {
+  if (!pendingPackTarget || pendingPackTarget.id !== id) return
+  const target = pendingPackTarget
+  pendingPackTarget = undefined
+  return target
+}
 /** The settings layer on a section, 模型服务 when none is named: a missing model opens it on 默认模型 (the draft's
  *  error, the card page); Back or Escape returns to the page that opened it. Optional `id` pre-selects a record. */
-export const openSettings = (at: Section = "providers", id?: string) => {
+export const openSettings = (at: Section = "providers", id?: string, target?: PackTarget) => {
+  pendingPackTarget = at === "packs" && id && target ? { ...target, id } : undefined
+  if (pendingPackTarget) bumpPackNavigation((n) => n + 1)
   setPane(id ? "detail" : "list")
   registry.set(section, at)
   if (id) registry.update(pickedAtom, (p) => ({ ...p, [at]: id }))

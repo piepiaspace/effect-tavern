@@ -22,7 +22,7 @@ import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/pr
 import type { Card, State } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
-import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
+import type { Layer, Local, LocalAssembly } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
@@ -251,19 +251,35 @@ export const deletePersona = async (id: string): Promise<void> => {
 }
 export const pendingLocalWrite = () => pendingAssetWrite("local")
 /** Apply each edit to the last acknowledged local row for `cardId`, including edits queued in the same blur/click sequence. */
-export const putLocal = (cardId: string, edit: (l: Local) => Local): Promise<void> =>
+type LocalMetadata = Pick<Local, "tags" | "persona">
+const writeLocal = (
+  cardId: string,
+  endpoint: "" | "/assembly",
+  bodyOf: (row: Local) => LocalAssembly | LocalMetadata,
+): Promise<void> =>
   writes.local.run(cardId, async () => {
-    const cur = registry.get(locals)[cardId] ??
+    const current = registry.get(locals)[cardId] ??
       (registry.get(card)?.id === cardId ? registry.get(card)?.local : undefined) ?? {
         id: "local",
         name: cardId,
         card: cardId,
       }
     const saved = await got<Local>(
-      call(`${base}/cards/${encodeURIComponent(cardId)}/local`, { method: "PUT", body: JSON.stringify(edit(cur)) }),
+      call(`${base}/cards/${encodeURIComponent(cardId)}/local${endpoint}`, json("PUT", bodyOf(current))),
     )
     registry.update(locals, (m) => ({ ...m, [cardId]: saved }))
     registry.update(card, (v) => (v?.id === cardId ? { ...v, local: saved } : v))
+  })
+
+export const putLocalMetadata = (id: string, edit: (row: Local) => LocalMetadata) =>
+  writeLocal(id, "", (row) => {
+    const { persona, tags } = edit(row)
+    return { persona, tags }
+  })
+export const putLocalAssembly = (id: string, edit: (row: Local) => LocalAssembly) =>
+  writeLocal(id, "/assembly", (row) => {
+    const { mounts, switches, products, names } = edit(row)
+    return { mounts, switches, products, names }
   })
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
@@ -432,11 +448,18 @@ export const deleteHat = async (id: string): Promise<void> => {
 export const fetchPacks = async (): Promise<void> => registry.set(packs, await got(call(`${base}/packs`)))
 export const pendingPackWrite = () => pendingAssetWrite("pack")
 /** Apply each edit to the last acknowledged row for `id` (the `packs` atom; a row it lacks starts bare), serially, as
- *  `putLocal` does: two edits in one blur/click sequence never overwrite each other. */
+ *  local edits do: two edits in one blur/click sequence never overwrite each other. */
 export const putPack = (id: string, edit: (p: Layer) => Layer): Promise<void> =>
   writes.pack.run(id, async () => {
-    const { id: _, ...body } = edit(registry.get(packs).find((p) => p.id === id) ?? { id, name: id })
+    const current = registry.get(packs).find((p) => p.id === id) ?? { id, name: id }
+    const { id: _, ...body } = edit(current)
     registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, json("PUT", body))))
+    if (
+      body.products !== current.products &&
+      Object.values(registry.get(locals)).some((l) => l.products?.some((r) => r.fromPack === id))
+    ) {
+      await fetchLocals() // the saved pack may have lost a referenced declaration
+    }
   })
 export const deletePack = async (id: string): Promise<void> => {
   registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, { method: "DELETE" })))
@@ -450,11 +473,8 @@ export async function reloadAsset(kind: CheckpointKind, id: string): Promise<voi
     case "card":
       await fetchCards()
       break
-    case "local":
-      await fetchLocal(id)
-      break
     case "pack":
-      await fetchPacks()
+      await Promise.all([fetchPacks(), fetchLocals()])
       break
     case "persona":
       await fetchPersonas()

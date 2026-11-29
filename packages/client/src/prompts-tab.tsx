@@ -516,7 +516,12 @@ export const PromptsTab = (props: PromptsTabProps) => {
                   return (
                     <div class="prompt-item" data-disabled={item().enabled ? "false" : "true"}>
                       <div class="prompt-row-wrap">
-                        <button type="button" class="prompt-row" onClick={() => openEditor(item().id)}>
+                        <button
+                          type="button"
+                          class="prompt-row"
+                          data-pack-item={item().from?.kind === "entry" ? item().from?.raw.id : undefined}
+                          onClick={() => openEditor(item().id)}
+                        >
                           <span class="prompt-row-text">
                             <span
                               class={{

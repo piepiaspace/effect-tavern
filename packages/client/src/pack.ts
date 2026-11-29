@@ -1,7 +1,4 @@
-// Pure helpers for `Layer` and `Local` rows (Settings → 写作包 and the Writing page):
-// - `packHoles` and `withPackName` for proper-noun defaults on any row (`Layer` or `Local`);
-// - `cardNameKeys`, `orderedPacks`, `toggleMount`, `withProductPatch`, `withoutProductPatch` for the Writing page;
-// - `serializePack` for exporting a pack as a JSON file (an import is the server's decode of that file).
+// Writing pack assets and the single-card assembly shown in Settings and Writing.
 import type { LoreEntry } from "@effect-tavern/runtime/src/card.ts"
 import { policy } from "@effect-tavern/runtime/src/context.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
@@ -112,6 +109,7 @@ export const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<
 export const packHoles = (p: Partial<Layer>): string[] => {
   const entries = p.entries ?? []
   const text = [
+    ...Object.values(p.switchSentences ?? {}),
     ...entries.flatMap((x) => [
       x.title ?? "",
       x.summary ?? "",
@@ -126,7 +124,7 @@ export const packHoles = (p: Partial<Layer>): string[] => {
   return found.filter((key) => key !== "user")
 }
 
-export const withPackName = <R extends Layer>(p: R, key: string, value: string): R => {
+export const withPackName = <R extends { names?: Layer["names"] }>(p: R, key: string, value: string): R => {
   const v = value.trim()
   const { [key]: _, ...rest } = p.names ?? {}
   const next = v ? { ...rest, [key]: v } : rest
@@ -168,17 +166,7 @@ export const withProductPatch = (list: readonly ProductPatch[] | undefined, item
 export const withoutProductPatch = (list: readonly ProductPatch[] | undefined, id: string): ProductPatch[] =>
   (list ?? []).filter((p) => p.id !== id)
 
-/** 恢复默认 on a player's row: the patch for `id` loses its label, text and trigger and keeps its `on`; left with only its id, it goes. */
-export const withoutProductText = (list: readonly ProductPatch[] | undefined, id: string): ProductPatch[] =>
-  (list ?? []).flatMap((p) => {
-    if (p.id !== id) return [p]
-    const { label: _l, text: _t, trigger: _tr, ...rest } = p
-    return Object.keys(rest).length > 1 ? [rest] : []
-  })
-
-/** What the Writing page's product dialog saves: only a label, text or trigger that is non-empty and not what is shown
- *  (a card's item shows no text, so any typed text goes); no `shown` is a new 小剧场, which needs text and starts off;
- *  nothing changed is undefined. */
+/** The pack editor saves changed label, text and trigger fields. A new product needs text and starts off. */
 export const productEdit = (
   shown: { id: string; label?: string; text?: string; trigger?: "demand" | "turn" } | undefined,
   id: string,

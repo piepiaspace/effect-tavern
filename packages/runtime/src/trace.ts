@@ -188,6 +188,6 @@ export interface WireErrorInfo {
 
 export const sourceKindFrom = (from: string, opts?: { persona?: boolean }): SourceKind => {
   if (opts?.persona) return "persona"
-  if (from === "card" || from === "local") return from
+  if (from === "card" || from === "local" || from === "harness") return from
   return "pack"
 }

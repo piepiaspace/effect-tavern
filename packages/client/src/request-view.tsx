@@ -39,6 +39,8 @@ import {
   sourceLabel,
   type SourceDestination,
 } from "./prompt-tree-state.ts"
+import { read } from "./bridge.ts"
+import { cardTitle, cards } from "./store.ts"
 import { t } from "./i18n.ts"
 
 const fmt = (n: number) => n.toLocaleString("en-US")
@@ -86,8 +88,6 @@ const destLabel = (dest: SourceDestination): string => {
       return t("promptTree.jumpHat")
     case "persona":
       return t("promptTree.jumpPersona")
-    case "writing":
-      return t("promptTree.jumpWriting")
     case "inspect":
       return t("promptTree.jumpInspector")
     case "timeline":
@@ -154,6 +154,7 @@ export const SourceDetailCard = (props: {
   destination?: SourceDestination
   onJump?: (source: SourceRef) => void
 }) => {
+  const shelf = read(cards)
   const [showRaw, setShowRaw] = createSignal(false)
   const hasRawDiff = () =>
     props.source.rawText !== undefined && props.excerpt !== undefined && props.source.rawText !== props.excerpt
@@ -209,6 +210,11 @@ export const SourceDetailCard = (props: {
           </button>
         </Show>
       </div>
+      <Show when={props.destination?.reason === "cardProductReadonly" && props.source.cardId}>
+        {(id) => (
+          <span>{t("writing.fromCard", { name: cardTitle(shelf().find((c) => c.id === id()) ?? id(), shelf()) })}</span>
+        )}
+      </Show>
       <Show when={props.source.whenDetails?.length}>
         <div class="rv-cond-list">
           <For each={props.source.whenDetails} keyed={false}>

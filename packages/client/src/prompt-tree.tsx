@@ -38,6 +38,7 @@ import {
   hats,
   isFreeChat,
   log,
+  packs,
   stories,
   tabs,
 } from "./store.ts"
@@ -80,6 +81,7 @@ const residencyLabel = (s: ResourceEntryView["residencyStatus"]): string => {
 export const PromptTreePage = () => {
   const strip = read(tabs)
   const shelf = read(cards)
+  const packList = read(packs)
   const lib = read(stories)
   const activeLog = read(log)
 
@@ -316,6 +318,7 @@ export const PromptTreePage = () => {
     const cid = m.cardId
     return sourceDestination(source, {
       cardId: cid,
+      hasPack: (id) => packList().some((p) => p.id === id),
       isFreeChatCard: isFreeChat(cid, shelf()),
       hasStory: m.mode === "story" && m.storyId !== undefined,
       hasNode: (nodeId) => storyNodes().some((n) => n.id === nodeId),
@@ -329,10 +332,10 @@ export const PromptTreePage = () => {
     switch (dest.target.kind) {
       case "workshop":
         if (m.candidateCard) update({ candidateCard: undefined })
-        void openPreviewEditor(dest.target.cardId, "manuscript")
+        void openPreviewEditor(dest.target.cardId, "manuscript", dest.target.tab)
         break
       case "pack":
-        openSettings("packs", dest.target.packId)
+        openSettings("packs", dest.target.packId, dest.target.location)
         break
       case "hat":
         if (m.candidateHat) update({ candidateHat: undefined })
@@ -340,9 +343,6 @@ export const PromptTreePage = () => {
         break
       case "persona":
         openSettings("personas", dest.target.personaId)
-        break
-      case "writing":
-        if (m.cardId) void openPreviewEditor(m.cardId, "writing")
         break
       case "inspect":
       case "timeline":

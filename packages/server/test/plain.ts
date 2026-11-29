@@ -73,10 +73,13 @@ try {
     story = (await api("/stories", "POST", { card: card.id })).current
     const transcript: { who: string; texts: string[] }[] = []
     for (const input of ["你好", "再见", "继续"]) {
-      if (input === "继续")
-        await api(`/cards/${card.id}/local`, "PUT", {
+      if (input === "继续") {
+        await api("/packs/language", "PUT", {
+          name: "language",
           entries: [{ activation: "always" as const, id: "language", title: "language", text: "请用中文。" }],
         })
+        await api(`/cards/${card.id}/local/assembly`, "PUT", { mounts: ["language"] })
+      }
       requests.length = 0
       const events = await api("/", "POST", { kind: "act", input: { text: input } })
       assert.equal(requests.length, 1, format + " " + events)
@@ -105,7 +108,7 @@ try {
 
   // Reload each saved row through the host. Fresh stories isolate the effective head from prior turns.
   const { card } = await api("/cards/new", "POST", {})
-  const local = `/cards/${card.id}/local`
+  const local = `/cards/${card.id}/local/assembly`
   const head = async () => {
     story = (await api("/stories", "POST", { card: card.id })).current
     requests.length = 0

@@ -1,11 +1,4 @@
-/* ───────── Writing: the per-card writing workbench over the reader (writing.tsx, docs/packs-brief.md §九 §7) ─────────
-   The page is the whole stage card, matching card.css (.manifest / .cardsheet). On a stage of 52rem or more, two
-   columns fill the stage's height without scrolling the page: left (the header, the pack mounting block with 管理 →
-   pinned to its right, the proper-noun defaults, and the per-card extra requirement filling the rest of the column);
-   right (the four narration switches with their compiled sentence and the per-turn record products scrolling inside
-   their share). On a narrower stage the columns stack and the page scrolls. Also holds the shared styles for the
-   6-tab pack editor in settings (packs.tsx). The strip that keeps the status bar clear over the scrolling page is
-   card.css's (`.manifest::before, .wpage::before`). */
+/* Single scrolling sheet for the card assembly, plus shared pack-editor controls. */
 .wpage {
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -29,6 +22,8 @@
 }
 .wsheet {
   box-sizing: border-box;
+  width: min(100%, 64rem);
+  margin-inline: auto;
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -38,13 +33,6 @@
 }
 .wsheet > * {
   min-height: 0;
-}
-.wcol {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
 }
 .whead {
   flex: none;
@@ -92,14 +80,6 @@
   border-radius: var(--radius-card);
   background: var(--surface-2);
   box-shadow: inset 0 0 0 var(--hairline) var(--line);
-}
-.wcard.grow {
-  flex: 1;
-  overflow: hidden;
-}
-.wcard.grow .field-well {
-  height: 7.5rem;
-  overflow: hidden;
 }
 /* on the per-card writing page, let name chips stretch across the card width instead of hugging the bottom-left */
 .wcard .name-chip {
@@ -279,8 +259,7 @@
   font-size: var(--text-footnote);
 }
 
-/* the switches: a card per switch, its name over a row of pills and its compiled sentence below; a moot or taken one
-   is a disabled fieldset, dimmed with its buttons */
+/* Each switch has separate controls for its value and its read-only sentence preview. */
 .sw-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -300,7 +279,7 @@
   opacity: 0.5;
 }
 /* a legend is drawn on its fieldset's top edge, outside the padding; floated, it is an ordinary first row inside
-   the card (the pills clear it), with the "taken by" tag at its far end */
+   the card (the pills clear it) */
 .sw-card legend {
   float: left;
   width: 100%;
@@ -324,57 +303,6 @@
 .sw-card .sw-pills[data-count="4"] {
   grid-auto-flow: row;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.sw-custom-toggle {
-  height: 22px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--alpha-1);
-  color: var(--ink-2);
-  font-size: var(--text-caption);
-  font-weight: 550;
-  white-space: nowrap;
-  transition:
-    background var(--dur-2) var(--ease),
-    color var(--dur-2) var(--ease),
-    scale var(--dur-1) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .sw-custom-toggle:hover:not(:disabled) {
-    background: var(--alpha-2);
-    color: var(--ink);
-  }
-}
-.sw-custom-toggle:active:not(:disabled) {
-  background: var(--alpha-2);
-  color: var(--ink);
-  scale: 0.97;
-}
-.sw-custom-toggle[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-ink);
-}
-.sw-custom-input {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 3.25rem;
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--alpha-1);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-field);
-  line-height: 1.45;
-  resize: none;
-  outline: none;
-  field-sizing: content;
-  transition: box-shadow var(--dur-2) var(--ease);
-}
-.sw-custom-input:focus {
-  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
 }
 .sw-card .sw-pills button {
   height: 32px;
@@ -413,22 +341,6 @@
 }
 
 /* product cards in a two-column grid (`.prod-kind` stays for packs.tsx) */
-.prod-body {
-  flex: 1;
-  min-height: 0;
-  margin: 0;
-  padding: var(--space-1) var(--space-half) var(--space-2);
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
-@media (hover: hover) and (pointer: fine) {
-  .prod-body:hover {
-    scrollbar-color: var(--alpha-2) transparent;
-  }
-}
 .prod-kind {
   margin: 0;
   font-size: var(--text-footnote);
@@ -442,43 +354,33 @@
   gap: var(--space-2);
 }
 .prod-item {
-  box-sizing: border-box;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-1);
-  min-height: 52px;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-card);
-}
-.prod-item:not(.tile) {
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-}
-.prod-top {
-  display: flex;
-  align-items: center;
+  align-items: start;
   gap: var(--space-2);
+  padding: var(--space-3);
   min-width: 0;
 }
-.prod-item .pname {
+.prod-item .edit-product {
   flex: 1;
   min-width: 0;
-  font-weight: 550;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: grid;
+  gap: var(--space-2);
+  text-align: start;
+  overflow-wrap: anywhere;
 }
-.prod-item .pid {
-  font-family: var(--font-mono);
-  color: var(--ink-2);
+.prod-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
 }
 .prod-preview {
-  font-size: var(--text-caption);
   color: var(--ink-3);
-  white-space: nowrap;
+  font-size: var(--text-caption);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .tag.warn {
   background: var(--warn-soft);
@@ -1013,55 +915,60 @@
   }
 }
 
-/* full-stage two-column layout on stages >= 52rem (matching card.css), where the screen has the height for columns
-   that share it out: a phone on its side keeps the stacked page that scrolls (card.css has the measure) */
-@media (width >= 72rem), (height > 40rem) {
-  @container stage (width >= 52rem) {
-    .wpage {
-      overflow: hidden;
-    }
-    .wsheet {
-      flex: 1;
-      height: 100%;
-      min-height: 0;
-      grid-template-columns: minmax(18rem, 24rem) minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr);
-      gap: var(--space-5);
-      column-gap: var(--space-6);
-      padding: calc(var(--space-6) + var(--safe-top)) max(var(--space-6), var(--safe-right))
-        calc(var(--space-6) + var(--safe-bottom)) max(var(--space-6), var(--safe-left));
-    }
-    .wcol {
-      height: 100%;
-      gap: var(--space-4);
-      overflow: hidden;
-    }
-    .wcard .name-chip {
-      flex: 0 0 auto;
-    }
-    .wcard .name-chip input {
-      flex: none;
-      width: 6.5rem;
-    }
-    .sw-card .sw-pills {
-      display: flex;
-      flex-wrap: wrap;
-    }
-    .sw-card .sw-pills button {
-      height: 28px;
-      padding: 0 var(--space-3);
-    }
-    .sw-card .sw-sentence {
-      min-height: 2lh; /* keep the two-column grid rows aligned across picks */
-    }
-    .wcard.grow .field-well {
-      flex: 1;
-      height: auto;
-      min-height: 0;
-    }
-    .sw-grid,
-    .prod-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+.writing-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.whead-actions {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.writing-pick {
+  width: 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-1) var(--space-2);
+  text-align: start;
+  padding: var(--space-3);
+  border-bottom: var(--hairline) solid var(--line);
+}
+.writing-pick .prod-preview,
+.writing-pick small {
+  grid-column: 1 / -1;
+}
+.writing-pick .prod-preview {
+  -webkit-line-clamp: 1;
+}
+.writing-pick[aria-pressed="true"] {
+  background: var(--alpha-2);
+}
+.sw-card .sw-sentence {
+  display: grid;
+  gap: var(--space-1);
+  text-align: start;
+  width: 100%;
+  overflow-wrap: anywhere;
+  padding: var(--space-2);
+  border-radius: var(--radius);
+}
+.sw-sentence .tag {
+  justify-self: start;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sw-sentence:hover,
+  .writing-pick:hover:not(:disabled) {
+    background: var(--alpha-1);
+  }
+  .prod-item .edit-product:hover strong {
+    color: var(--primary);
+  }
+}
+@container stage (width >= 40rem) {
+  .sw-grid,
+  .prod-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

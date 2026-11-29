@@ -343,9 +343,10 @@ export type Facets = ReturnType<typeof facets>
 
 /** What a client draws a card by (server GET /card, GET /cards/<id>): read off the Card and the player's rows alone, so
  *  the card page opens before any story of the card exists. Not the card: fragment bodies, guard lines and lore stay on
- *  the server (a ban is a prompt, to a player too). `layer` is the one merge (layer.ts), a card's items without their text:
+ *  the server (a ban is a prompt, to a player too). `layer` is the one merge (layer.ts), including visible product and switch wording:
  *  a client merges nothing. */
 export const cardView = (card: Card, rows: Rows = {}) => {
+  const resolved = resolve(card, rows)
   const f = facets(card) // once: the shelf row's facets and the head size are the same reading
   const catalogs = catalogsOf(card, rows)
   return {
@@ -371,8 +372,8 @@ export const cardView = (card: Card, rows: Rows = {}) => {
     catalogs: catalogs.length ? catalogs : card.catalogs, // attachments by id as declared: a gallery draws them, a reader resolves a node's id
     ...(card.views?.length && { views: compileCardViews(card.views) }),
     ...(card.media !== undefined && { media: card.media }),
-    ...(card.products?.length && { cardProducts: card.products.map((p) => p.id) }),
-    layer: shown(resolve(card, rows)),
+    ...(resolved.cardProducts.length && { cardProducts: resolved.cardProducts }),
+    layer: shown(resolved),
   }
 }
 

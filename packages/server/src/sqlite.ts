@@ -40,6 +40,7 @@ export { STORY_ROW } from "./sqlite-queries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { migrateStructuredPersona, migrateUnifiedEntries, type LegacyFragment } from "./sqlite-entries.ts"
+import { migrateWritingStand } from "./sqlite-writing.ts"
 import { checkpointStore, migrateCheckpoints, upgradeCheckpointDates, anchorSteps } from "./sqlite-checkpoints.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 export { traced } from "./sqlite-calls.ts"
@@ -149,19 +150,17 @@ const fromPlayer = (p: OldPlayer): { overlay: Asked; locals: Local[] } => {
     ...set("format", p.format),
   })
   const cards = new Set([p.forCard, p.persona, p.packs, p.names, p.tags].flatMap((m) => Object.keys(m ?? {})))
-  const locals = [...cards].map((card) =>
-    locked({
-      id: "local",
-      name: card,
-      card,
-      ...set("fragments", moded(p.forCard?.[card], p.defaults?.forCard)),
-      ...set("products", toggles),
-      ...set("names", p.names?.[card]),
-      ...set("mounts", p.packs?.[card]),
-      ...set("persona", p.persona?.[card]),
-      ...set("tags", p.tags?.[card]),
-    }),
-  )
+  const locals = [...cards].map((card) => ({
+    id: "local",
+    name: card,
+    card,
+    ...set("fragments", moded(p.forCard?.[card], p.defaults?.forCard)),
+    ...set("products", toggles),
+    ...set("names", p.names?.[card]),
+    ...set("mounts", p.packs?.[card]),
+    ...set("persona", p.persona?.[card]),
+    ...set("tags", p.tags?.[card]),
+  }))
   return { overlay, locals }
 }
 /** A row folded into the overlay: each list the overlay's first, the row's copy standing on a shared key (it was the higher
@@ -173,6 +172,7 @@ const foldIn = (o: Asked, r: Asked): Asked => {
   const products = new Map<string, ProductPatch>()
   for (const p of [...(o.products ?? []), ...(r.products ?? [])]) products.set(p.id, { ...products.get(p.id), ...p })
   const switches = { ...o.switches, ...r.switches }
+  const switchSentences = { ...o.switchSentences, ...r.switchSentences }
   const names = { ...o.names, ...r.names }
   return {
     ...set(
@@ -180,6 +180,7 @@ const foldIn = (o: Asked, r: Asked): Asked => {
       list(o.fragments, r.fragments, (x) => x.id),
     ),
     ...(Object.keys(switches).length && { switches }),
+    ...(Object.keys(switchSentences).length && { switchSentences }),
     ...set(
       "asks",
       list(o.asks, r.asks, (x) => x.id),
@@ -306,6 +307,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   upgradeCheckpointDates,
   migrateUnifiedEntries,
   migrateStructuredPersona,
+  migrateWritingStand,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
@@ -456,8 +458,10 @@ export const openSqlite = (file: string, onClose?: () => void) => {
   }
   let closed = false
   const q = (sql: string) => db.query(sql)
+  let writing = false
   const tx = <A>(f: () => A): A => {
-    db.exec("begin")
+    db.exec("begin immediate")
+    writing = true
     try {
       const a = f()
       db.exec("commit")
@@ -465,6 +469,19 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     } catch (e) {
       db.exec("rollback")
       throw e
+    } finally {
+      writing = false
+    }
+  }
+  const writeSteps = (steps: Step[]) => {
+    if (!writing) {
+      batch(db, steps)
+      return
+    }
+    // A bridge batch opens its own transaction. Inside an outer write, use its existing connection instead.
+    for (const step of steps) {
+      if (step.mode === "exec") db.exec(step.sql)
+      else q(step.sql).run(...(step.params ?? []))
     }
   }
   /** A table of named records: the json column holds the record without its id and name, the row's own columns. Listed
@@ -479,18 +496,18 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     del: (id: string) => void q(`delete from ${table} where id = ?`).run(id),
   })
   const checkpoints = checkpointStore(db)
-  const gc = (pages?: number) => void batch(db, gcSteps(pages))
+  const gc = (pages?: number) => writeSteps(gcSteps(pages))
   const removeAsset = (kind: "card" | "hat" | "pack" | "persona", id: string, related: Step[] = []) => {
-    batch(db, [
+    writeSteps([
       ...related,
       run(`delete from ${kind} where id=?`, id),
-      run("delete from checkpoint where entity_id=? and (kind=? or (?='card' and kind='local'))", id, kind, kind),
+      run("delete from checkpoint where entity_id=? and kind=?", id, kind),
     ])
     gc()
   }
   const putNamed = (kind: "hat" | "pack" | "persona", id: string, name: string, json: string, value: unknown) => {
     if (q(`update ${kind} set name=?,json=? where id=?`).run(name, json, id).changes) return
-    batch(db, [
+    writeSteps([
       run(`insert into ${kind}(id,name,json) values(?,?,?)`, id, name, json),
       ...anchorSteps(kind, id, checkpointObject(checkpointValue(kind, value))),
     ])
@@ -505,6 +522,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
   })
   return {
     checkpoints,
+    transaction: tx,
     gc,
     /** The file open: the one asked for, or this process's own when another process holds that one. */
     file,
@@ -593,11 +611,10 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           return
         }
         const steps = [write]
-        if (origin.via !== "builtin")
+        if (origin.via !== "builtin") {
           steps.push(...anchorSteps("card", card.id, checkpointObject(card), !!origin.edited))
-        if (!q("select 1 from card where id=?").get(card.id))
-          steps.push(...anchorSteps("local", card.id, checkpointObject({})))
-        else if (origin.via !== "builtin") steps.push(...gcSteps())
+          if (q("select 1 from card where id=?").get(card.id)) steps.push(...gcSteps())
+        }
         batch(db, steps)
       },
       /** One card's json column, parsed (decoded by the caller); none when the table has no such id. */

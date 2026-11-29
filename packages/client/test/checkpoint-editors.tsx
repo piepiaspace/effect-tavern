@@ -5,7 +5,9 @@ import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
 import { CardPage } from "../src/card.tsx"
 import { flip, locale, t } from "../src/i18n.ts"
-import { newCard } from "../src/pages.ts"
+import { close, newCard } from "../src/pages.ts"
+import { PromptTreePage } from "../src/prompt-tree.tsx"
+import { openPromptTree } from "../src/prompt-tree-state.ts"
 import { Settings } from "../src/settings.tsx"
 import { openSettings } from "../src/settings-navigation.ts"
 import { cards, packs, page, registry } from "../src/store.ts"
@@ -57,6 +59,9 @@ render(
       <Show when={at() === "manuscript"}>
         <ManuscriptPage />
       </Show>
+      <Show when={at() === "prompt-tree"}>
+        <PromptTreePage />
+      </Show>
       <Show when={at() === "card"}>
         <CardPage />
       </Show>
@@ -103,6 +108,40 @@ async function editPrompts() {
     const rows: (typeof pack)[] = await (await network("/api/packs")).json()
     return rows.find((p) => p.id === pack.id)!
   }
+  openSettings("packs", pack.id, { tab: "switches", itemId: "pov.first" })
+  await quiet()
+  const sentence = el<HTMLTextAreaElement>('[data-pack-item="pov.first"]')
+  check(
+    document.activeElement === sentence && document.querySelectorAll(".pack-sentence textarea").length === 11,
+    "switch deep link opens the matching template among all eleven",
+  )
+  check(sentence.value === "" && !!sentence.placeholder, "an inherited template shows the factory sentence")
+  const group = sentence.closest("fieldset")!
+  const choice = [...group.querySelectorAll<HTMLButtonElement>(".sw-pills button")]
+  choice[1].click()
+  change(sentence, "只由 {{narrator}} 讲述。")
+  sentence.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  check(
+    (await stored()).switches?.pov === "first" && (await stored()).switchSentences?.["pov.first"] === sentence.value,
+    "pack level and sentence persist independently",
+  )
+  check(
+    choice[1].getAttribute("aria-pressed") === "true" && !!document.querySelector('.name-chip [aria-label="narrator"]'),
+    "the selected level and saved template hole appear",
+  )
+  choice[0].click()
+  await quiet()
+  check(
+    (await stored()).switches?.pov === undefined && (await stored()).switchSentences?.["pov.first"] === sentence.value,
+    "inherit the level while retaining the sentence",
+  )
+  await click(t("packs.resetSentence"))
+  check(
+    !(await stored()).switchSentences?.["pov.first"] && sentence.value === "",
+    "reset restores the factory placeholder",
+  )
+  await click(t("prompts.tab"))
   await click(t("prompts.add"))
   const title = el<HTMLInputElement>(".prompt-title-input")
   const body = el<HTMLTextAreaElement>(".prompt-editor-textarea")
@@ -417,6 +456,33 @@ const run = async () => {
       rowToggle().getAttribute("aria-checked") === String(initialEnabled),
     "retrying a failed revert back to A persists A instead of silently reverting to B",
   )
+
+  // Follow the compiled sentence from the live preview into its pack and back to the same card preview.
+  await put("packs/voice", {
+    name: "Voice",
+    switches: { pov: "third" },
+    switchSentences: { "pov.third": "Trace this voice." },
+  })
+  await put(`cards/${id}/local/assembly`, { mounts: ["voice"] })
+  await fetchPacks()
+  close()
+  openPromptTree({ cardId: id, mode: "sandbox" })
+  const span = () =>
+    [...document.querySelectorAll<HTMLButtonElement>(".rv-span-row")].find((b) =>
+      b.textContent.includes("Trace this voice."),
+    )
+  check(await until(span), "Prompt Tree renders the mounted pack's switch sentence")
+  span()!.click()
+  await quiet()
+  await click(t("promptTree.jumpPack"))
+  const activeTemplate = () => document.activeElement?.getAttribute("data-pack-item") === "pov.third"
+  check(
+    (await until(activeTemplate)) &&
+      el<HTMLTextAreaElement>('[data-pack-item="pov.third"]').value === "Trace this voice.",
+    "Prompt Tree opens and focuses the actual pack sentence",
+  )
+  close()
+  check(await until(span), "Back restores the same card preview")
 
   const diagnostics = defects(bridge.end().diagnostics)
   check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)

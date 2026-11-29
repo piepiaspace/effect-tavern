@@ -6,7 +6,7 @@
 // Both tabs share one `desk` (debounced autosave with `rev` optimistic locking and `CheckpointControl`), so switching
 // tabs or leaving via Back / Play / Preview always flushes cleanly without overwriting unseen changes.
 import type { Card, CardPov } from "@effect-tavern/runtime/src/card.ts"
-import { SWITCH_SENTENCES } from "@effect-tavern/runtime/src/layer.ts"
+import { DEFAULT_SWITCH_SENTENCES } from "@effect-tavern/runtime/src/layer.ts"
 import type { JSX } from "@solidjs/web"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
@@ -21,7 +21,7 @@ import { Back, Export, Import, Plus, Stack, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { added, cardHoles, cardOf, manuscriptOf, same, withCardName, type Manuscript } from "./manuscript.ts"
-import { close, editCard, guardClose, newCard, showCard } from "./pages.ts"
+import { close, editCard, guardClose, newCard, showCard, takeWorkshopTarget, type WorkshopTab } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { activeOf, cards, characterCards, focus, registry, tabs } from "./store.ts"
@@ -138,7 +138,6 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, busy: (on: boo
   }
 }
 type Desk = ReturnType<typeof desk>
-type WorkshopTab = "card" | "prompts"
 
 const WORKSHOP_TABS: readonly WorkshopTab[] = ["card", "prompts"]
 const tabLabel = (k: WorkshopTab) => (k === "card" ? t("workshop.tabCard") : t("prompts.tab"))
@@ -331,7 +330,7 @@ export const ManuscriptPage = () => {
       if (id === null) return
       const owner: PageDesk = { id }
       active = owner
-      setTab("card")
+      setTab(takeWorkshopTarget(id))
       void wholeCard(id).then(
         (whole) => install(owner, whole),
         () => {
@@ -431,7 +430,7 @@ export const ManuscriptPage = () => {
   })
   const defaultPovText = () => {
     const p = manuscript().pov
-    return p ? (SWITCH_SENTENCES[`switch.pov.${p}`] ?? "") : ""
+    return p ? (DEFAULT_SWITCH_SENTENCES[`pov.${p}`] ?? "") : ""
   }
   const povPromptValue = () => povDraft() ?? (manuscript().povText || defaultPovText())
   const otherNames = () => cardHoles(manuscript(), here()?.card ?? undefined)

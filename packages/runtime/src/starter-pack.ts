@@ -1,6 +1,6 @@
 // The first-party writing pack (#239): what a new library mounts as its default, an ordinary pack the player may edit,
 // rename or delete. Its words are a player's, never the harness's: the harness ships no product, quick input or fragment.
-import type { Layer } from "./layer.ts"
+import { DEFAULT_SWITCH_SENTENCES, type Layer } from "./layer.ts"
 
 /** The lexicon: a dozen stock phrases of Chinese web fiction for the polish stage (src/polish.ts). */
 const lexicon = [
@@ -23,6 +23,7 @@ export const createStarterPack = (id = "starter"): Layer => ({
   name: "基础写作包",
   // the player is 你, the narrator restates their line before the reaction and writes nothing they did not give
   // (without the last, Haiku wrote the player's answer to the confession for them, docs/provider-reading.md §10)
+  switchSentences: { ...DEFAULT_SWITCH_SENTENCES },
   switches: { pov: "second", echo: true, agency: "strict" },
   entries: [{ id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" }],
   products: [

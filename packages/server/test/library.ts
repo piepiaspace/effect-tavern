@@ -48,7 +48,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   const b = solo.stories.create(chat.id)
   assert.throws(() => solo.stories.create("nowhere"), /no card nowhere/)
   const sessions = [solo.session(a), solo.session(b)]
-  solo.locals.write({ ...solo.locals.read(chat.id), names: { char: "写入" } })
+  solo.locals.assembly(chat.id, { names: { char: "写入" } })
   assert.deepEqual(
     sessions.map((s) => s.layer.names["char"]),
     ["写入", "写入"],
@@ -211,7 +211,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
     [lib.view(chat.id, r).layer.names.user, lib.view(chat.id, p).layer.names.user, lib.view(chat.id).layer.names.user],
     ["行脚僧", undefined, undefined],
   )
-  lib.locals.write({ ...lib.locals.read(chat.id), persona: "monk" })
+  lib.locals.write(chat.id, { persona: "monk" })
   assert.equal(lib.view(chat.id).layer.names.user, "行脚僧")
   const s = lib.stories.create(chat.id)
   assert.deepEqual(
@@ -261,12 +261,12 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   lib.stories.follow(worn) // back on what the card gives: inherited again
   assert.equal(slot(worn).from, "card")
   // an explicit pick stands over the default on any card, an explicit none on a card that would inherit
-  lib.locals.write({ ...lib.locals.read(note.id), persona: "nun" })
+  lib.locals.write(note.id, { persona: "nun" })
   assert.equal(persona(lib.stories.create(note.id)), "nun")
-  lib.locals.write({ ...lib.locals.read(plain.id), persona: null })
+  lib.locals.write(plain.id, { persona: null })
   assert.equal(lib.locals.read(plain.id).persona, null)
   assert.deepEqual([persona(lib.stories.create(plain.id)), lib.view(plain.id).persona], [null, null])
-  lib.locals.write({ id: "local", name: plain.id, card: plain.id }) // absent again: the default
+  lib.locals.write(plain.id, {}) // absent again: the default
   // the mark moves; the running story keeps its persona
   lib.personas.put({ id: "nun", name: "尼", text: "你是山中的尼姑。", default: true })
   assert.deepEqual([marked(), persona(first), persona(lib.stories.create(plain.id))], [["nun"], "monk", "nun"])
@@ -293,7 +293,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
     ["other", "monk"],
     ["third", "nun"],
   ] as const)
-    lib.locals.write({ ...lib.locals.read(card), persona })
+    lib.locals.write(card, { persona })
   const [a, b] = [lib.stories.create(chat.id), lib.stories.create(chat.id)]
   lib.stories.persona(b, "nun")
   lib.stories.persona(a, null)
@@ -317,8 +317,8 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   // shows the mounted pack's quick inputs before the defaults, and an open session reads the row on its next request.
   lib.packs.put({ id: "k", name: "K", snippets: [{ name: "kq", text: "Q" }] })
   lib.packs.put({ id: "l", name: "L" })
-  lib.locals.write({ ...lib.locals.read(chat.id), mounts: ["l", "k", "gone"] })
-  lib.locals.write({ ...lib.locals.read("other"), mounts: ["k"] })
+  lib.locals.assembly(chat.id, { mounts: ["l", "k", "gone"] })
+  lib.locals.assembly("other", { mounts: ["k"] })
   const quick = (ss: readonly { name: string }[]) => ss.some((x) => x.name === "kq")
   assert.equal(quick(lib.view(chat.id).layer.snippets), true)
   assert.equal(quick(lib.session(a).layer.snippets), true)
@@ -326,7 +326,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
     { id: "l", name: "L" },
     { id: "k", name: "K" },
   ]) // by name, in mount order, a missing id skipped
-  assert.deepEqual(lib.view(chat.id).local.mounts, ["l", "k", "gone"]) // the row as it stands
+  assert.deepEqual(lib.view(chat.id).local.mounts, ["l", "k"]) // the row as it stands
   // Its 小剧场 too, and they name the block in an export; the session reads the row like the view.
   lib.packs.put({ id: "k", name: "K", products: [{ id: "town", label: "T", text: "gossip", on: false }] })
   const town = (ps: readonly { id: string; label?: string | undefined }[]) => ps.find((x) => x.id === "town")?.label
@@ -334,7 +334,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   assert.equal(town(lib.session(a).layer.products), "T")
   assert.equal(town(lib.stories.export(a)!.products), "T")
   lib.packs.del("k")
-  assert.deepEqual([lib.locals.read(chat.id).mounts, lib.locals.read("other").mounts], [["l", "gone"], undefined])
+  assert.deepEqual([lib.locals.read(chat.id).mounts, lib.locals.read("other").mounts], [["l"], undefined])
   assert.equal(town(lib.view(chat.id).layer.products), undefined)
   assert.equal(quick(lib.view(chat.id).layer.snippets), false)
   assert.equal(quick(lib.session(a).layer.snippets), false)

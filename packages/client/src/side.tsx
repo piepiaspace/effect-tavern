@@ -82,7 +82,7 @@ import {
 } from "./store.ts"
 import { writingLine } from "./switches.ts"
 import { cycle, pick } from "./theme.ts"
-import { cardFile, fetchStories, onDownload, putLocal, searchStories } from "./wire.ts"
+import { cardFile, fetchStories, onDownload, putLocalMetadata, searchStories } from "./wire.ts"
 import { flip as flipLocale, t } from "./i18n.ts"
 
 /** What the theme key is called on each pick: its name says the state it is in, as the language key's does. */
@@ -171,7 +171,7 @@ export const Sidebar = (props: {
   const offered = createMemo(() => spare(allTags(), at() ?? "", tq()), { equals: sameStrings })
   const tagsOf = (f: (ws: readonly string[]) => readonly string[]) => {
     const c = at()
-    if (c !== null) void putLocal(c, (l) => withTags(l, f))
+    if (c !== null) void putLocalMetadata(c, (l) => withTags(l, f))
   }
   const attach = (w: string) => tagsOf((ws) => [...ws, w])
   let tagBox: HTMLInputElement | undefined

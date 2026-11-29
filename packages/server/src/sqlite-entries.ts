@@ -5,8 +5,8 @@ import { staticLore, type Card, type LoreEntry } from "@effect-tavern/runtime/sr
 import { isConstrainedFiction, type Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { PackEntry } from "@effect-tavern/runtime/src/layer.ts"
 import { facets } from "@effect-tavern/runtime/src/session.ts"
-import { checkpointObject, checkpointValue } from "./checkpoint.ts"
-import { anchorSteps } from "./sqlite-checkpoints.ts"
+import { checkpointObject } from "./checkpoint.ts"
+import { anchorSteps, historicalCheckpoint } from "./sqlite-checkpoints.ts"
 import { gcSteps } from "./sqlite-queries.ts"
 
 export type LegacyFragment = Fragment & { mode?: string }
@@ -105,7 +105,7 @@ function migrateAssets(db: Database, convert: (kind: Kind, raw: Record<string, u
   for (const a of anchors) {
     const raw = JSON.parse(a.body)
     const value = convert(a.kind, raw)
-    const obj = checkpointObject(checkpointValue(a.kind, value))
+    const obj = checkpointObject(historicalCheckpoint(a.kind, value as Record<string, unknown>))
     for (const step of anchorSteps(a.kind, a.entity_id, obj, !!a.origin_edited, a.updated_at))
       db.query(step.sql).run(...(step.params ?? []))
   }

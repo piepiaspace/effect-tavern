@@ -1,9 +1,5 @@
-// The writing switches as the client draws them (the Writing page, the session's summary chips): each switch is a key
-// of `Writing`, the values named in the language of the sentences they compile to (layer.ts SWITCH_SENTENCES, read
-// through the resolved layer's `switches.sentences`, shown on the switch card). A value not set leaves the card's or
-// lower rank's text in force, and pressing the set one again unsets it. Pure data and helpers, so a test and the side panel read them without the page.
 import type { Writing } from "@effect-tavern/runtime/src/fragment.ts"
-import type { From, Local } from "@effect-tavern/runtime/src/layer.ts"
+import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import { type Key, t } from "./i18n.ts"
 
 export type SwitchKey = "pov" | "echo" | "agency" | "verbosity"
@@ -49,74 +45,26 @@ export const SWITCHES: Switch[] = [
     ],
   },
 ]
-/** The sentence a value compiles to, from the resolved layer's `switches.sentences`. */
-export const sentence = (
-  key: SwitchKey,
-  value: string | boolean,
-  sentences: Readonly<Record<string, string>> | undefined,
-): string => sentences?.[`switch.${key}.${String(value)}`] ?? ""
-/** Legacy free-text POV slots take over all three player-facing switches. */
-const slotOfSwitch = (key: SwitchKey): "pov" | "verbosity" => (key === "verbosity" ? "verbosity" : "pov")
-/** Who took over the switch's slot with free text (card or a fragment that is not `compiled: true`), or null when the
- *  switches remain in control. */
-export const takenBy = (
-  key: SwitchKey,
-  layer:
-    | {
-        frame: readonly { id: string; compiled?: boolean; [k: string]: unknown }[]
-        tail: readonly { id: string; compiled?: boolean; [k: string]: unknown }[]
-        switches: { taken: { pov: From | null; verbosity: From | null } }
-      }
-    | undefined,
-): From | null => {
-  if (!layer) return null
-  const slot = slotOfSwitch(key)
-  const who = layer.switches.taken[slot]
-  if (!who) return null
-  const compiled = [...layer.frame, ...layer.tail].some((f) => f.id === slot && f.compiled)
-  return compiled ? null : who
-}
 /** Whether a switch is moot: with no player in the fiction (`pov: none`), echo and agency drop (layer.ts `compile`). */
 export const moot = (key: SwitchKey, w: Writing | undefined): boolean =>
   (key === "echo" || key === "agency") && w?.pov === "none"
 /** The value a press leaves: pressing the set value unsets it. */
 export const pressing = (key: SwitchKey, w: Writing | undefined, v: string | boolean): string | boolean | undefined =>
   v === w?.[key] ? undefined : v
-/** The switches in force, by name (moot ones left out); none set, "跟随卡片". `extra` adds the chip for a per-card
- *  supplement in force, named as the Writing page names it. */
-export const chosen = (w: Writing | undefined, extra = false): string[] => {
-  const on = SWITCHES.filter((s) => !moot(s.key, w)).flatMap((s) => {
-    if (s.key === "pov" && w?.pov === "custom") return [t("switches.povCustom")]
-    return s.values.filter(([v]) => w?.[s.key] === v).map(([, l]) => t(l))
-  })
-  const chips = on.length ? on : [t("switches.followCard")]
-  return extra ? [...chips, t("switches.cardExtra")] : chips
+export const chosen = (w: Writing | undefined): string[] => {
+  const choices: string[] = []
+  for (const s of SWITCHES) {
+    const selected = s.values.find(([value]) => value === w?.[s.key])
+    if (selected && !moot(s.key, w)) choices.push(t(selected[1]))
+  }
+  return choices.length ? choices : [t("switches.followCard")]
 }
-/** The writing row in words: the first switch in force on the card (`chosen`, "跟随卡片" when none), its values left
- *  out where free text holds their slot (the card's, or a fragment: it compiles no switch); the local row from the card's
- *  view when it is this card's, else from the install's rows. */
+
 export const writingLine = (
-  view:
-    | {
-        id: string
-        local: Local
-        layer: NonNullable<Parameters<typeof takenBy>[1]> & { switches: { value: Writing } }
-      }
-    | null
-    | undefined,
+  view: { id: string; layer: { switches: { value: Writing } } } | null | undefined,
   locals: Readonly<Record<string, Local>>,
   card: string | null,
-): string => {
-  const v = card && view?.id === card ? view : undefined
-  const loc = v?.local ?? (card ? locals[card] : undefined)
-  let sw = v ? v.layer.switches.value : loc?.switches
-  if (v && sw) {
-    const { pov, povText, echo, agency, verbosity, ...rest } = sw
-    sw = {
-      ...rest,
-      ...(takenBy("pov", v.layer) === null && { pov, povText, echo, agency }),
-      ...(takenBy("verbosity", v.layer) === null && { verbosity }),
-    }
-  }
-  return chosen(sw, !!loc?.entries?.some((e) => e.text.trim()))[0] ?? t("switches.followCard")
+) => {
+  const fallback = card ? locals[card]?.switches : undefined
+  return chosen(view && view.id === card ? view.layer.switches.value : fallback)[0]
 }

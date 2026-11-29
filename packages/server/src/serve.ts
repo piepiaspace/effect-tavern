@@ -103,18 +103,16 @@
 //                 player's row on the card; `mounts`, its packs as {id, name}; `persona`, the persona the view wears (the
 //                 story's on /card, else library.ts `personaFor`) or null; `layer`, the one merge (layer.ts
 //                 `Resolved`: frame, tail, products, entries, lexicon, snippets, format, names, holes, switches,
-//                 dropped, each item with its `from`), a card's item without its `text`, a card's lexicon entry not at all.
+//                 dropped, each item with its `from`), with resolved frame and product bodies. Standing entries stay compact.
 //                 A client merges nothing.
-//                 The card's fragment bodies, guard lines and lore leave the server two ways only, both the owner's
-//                 asking: the export, and the workshop's read (`whole`).
 //                 GET /cards/<id>/whole is {card, rev}: the card whole, as the workshop edits it, and its revision
 //                 (404 when there is none). PUT {card, rev?} writes the card whole over it through the gate
 //                 (shelf.ts `save`) and answers {card, cards, rev}, its row, the shelf and the new revision; 400 {code:
 //                 "card-invalid"} with every error line, 409 {code: "card-changed"} when `rev` is not the card's
 //                 revision any more, and either way the card on the shelf stands. There is no copy kept beside the
 //                 card: what is saved is the card, in force from the next request.
-//                 GET /cards/<id>/local is that row alone, PUT /cards/<id>/local writes it whole (decoded as `Local`,
-//                 its card the URL's; in force from the next request; 404 when there is no such card, a bad body a 400).
+//                 GET /cards/<id>/local returns the whole row. PUT updates tags/persona. PUT to /local/assembly
+//                 replaces mounts/switches/products/names; {} resets the assembly. Both return the new row.
 //   GET  /locals  every card on the shelf with the player's row on it, {<card id>: Local}, each row what GET
 //                 /cards/<id>/local answers (a card with no row yet has the default one): what a client reads once
 //                 when it opens, in place of a request a card.
@@ -487,14 +485,14 @@ export const handle = (
         return { card: lib.cards.save(id, value, rev), cards: lib.cards.list(), rev: lib.cards.whole(id).rev }
       })
     }
-    const localAt = /^\/cards\/([^/]+)\/local$/.exec(url)
-    if (localAt && (method === "GET" || method === "PUT")) {
+    const localAt = /^\/cards\/([^/]+)\/local(\/assembly)?$/.exec(url)
+    if (localAt && ((method === "GET" && !localAt[2]) || method === "PUT")) {
       const card = decodeURIComponent(localAt[1])
       if (!lib.cards.has(card)) return json(404, { error: `no card ${card}` })
       return reply(async () => {
         if (method === "PUT") {
-          const raw = (await read((u) => u)) as object
-          lib.locals.write({ ...raw, id: "local", name: card, card })
+          const raw = await read((u) => u)
+          return localAt[2] ? lib.locals.assembly(card, raw) : lib.locals.write(card, raw)
         }
         return lib.locals.read(card)
       })

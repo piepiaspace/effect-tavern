@@ -34,10 +34,7 @@ export function hashUtf8(s: string): ObjectId {
   return hashBytes(utf8ToBytes(s))
 }
 
-export const EMPTY_OVERLAY_JSON = "{}"
-export const EMPTY_OVERLAY_HASH: ObjectId = hashUtf8(EMPTY_OVERLAY_JSON)
-
-export const CheckpointKind = Schema.Literals(["hat", "pack", "card", "persona", "local"])
+export const CheckpointKind = Schema.Literals(["hat", "pack", "card", "persona"])
 export type CheckpointKind = typeof CheckpointKind.Type
 
 export const CheckpointStanding = Schema.Union([
@@ -71,16 +68,9 @@ export const CheckpointMutation = Schema.Struct({
 })
 export type CheckpointMutation = typeof CheckpointMutation.Type
 
-export const CheckpointConflict = Schema.Union([
-  Schema.Struct({
-    reason: Schema.Literal("hat-name-taken"),
-    name: Schema.String,
-    takenByHatId: Schema.String,
-  }),
-  Schema.Struct({
-    reason: Schema.Literal("missing-references"),
-    missingPacks: Schema.Array(Schema.String),
-    missingPersona: Schema.NullOr(Schema.String),
-  }),
-])
+export const CheckpointConflict = Schema.Struct({
+  reason: Schema.Literal("hat-name-taken"),
+  name: Schema.String,
+  takenByHatId: Schema.String,
+})
 export type CheckpointConflict = typeof CheckpointConflict.Type

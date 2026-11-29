@@ -77,12 +77,41 @@ assert.deepEqual(sourceDestination({ kind: "runtime" }), {
 })
 assert.deepEqual(sourceDestination({ kind: "card", cardId: "life-of-pi" }), {
   ok: true,
-  target: { kind: "workshop", cardId: "life-of-pi" },
+  target: { kind: "workshop", cardId: "life-of-pi", tab: "card" },
 })
 assert.deepEqual(sourceDestination({ kind: "card", cardId: FREE_CHAT_ID }, { isFreeChatCard: true }), {
   ok: false,
   reason: "builtIn",
 })
+for (const [path, tab, itemId] of [
+  ["entries.intro", "prompts", "intro"],
+  ["entries.my.intro.sections.dawn", "prompts", "my.intro"],
+  ["switchSentences.echo.false", "switches", "echo.false"],
+  ["products.inner", "products", "inner"],
+  ["lexicon.grin", "lexicon", undefined],
+] as const) {
+  assert.deepEqual(sourceDestination({ kind: "pack", packId: "style", path, sectionId: "dawn" }), {
+    ok: true,
+    target: { kind: "pack", packId: "style", location: { tab, ...(itemId && { itemId }) } },
+  })
+}
+assert.equal(sourceDestination({ kind: "pack", packId: "gone" }, { hasPack: () => false }).ok, false)
+assert.deepEqual(sourceDestination({ kind: "card", path: "products.inner", cardId: "island" }), {
+  ok: false,
+  reason: "cardProductReadonly",
+})
+for (const [path, tab] of [
+  ["povText", "card"],
+  ["persona.text", "card"],
+  ["lore.city", "prompts"],
+  ["fiction.world", "prompts"],
+]) {
+  assert.deepEqual(sourceDestination({ kind: "card", cardId: "island", path }), {
+    ok: true,
+    target: { kind: "workshop", cardId: "island", tab },
+  })
+}
+assert.equal(sourceDestination({ kind: "local", path: "switches.pov" }).ok, false)
 assert.deepEqual(sourceDestination({ kind: "hat", hatId: "hat-1" }), {
   ok: true,
   target: { kind: "hat", hatId: "hat-1" },
