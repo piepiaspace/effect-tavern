@@ -46,13 +46,11 @@ export const Packs = (props: Pane) => {
   const known = read(cards)
   const pack = () => list().find((p) => p.id === props.picked) ?? list()[0]
   const [tab, setTab] = createSignal<PackTab>("prompts")
-  const [notice, setNotice] = createSignal<{ id: string; text: string; error?: boolean }>({ id: "", text: "" })
-  createEffect(
-    () => pack()?.id,
-    (id) => {
-      setNotice((last) => (last.id === id ? last : { id: "", text: "" }))
-    },
-  )
+  const packId = createMemo(() => pack()?.id)
+  const [notice, setNotice] = createSignal<{ id: string; text: string; error?: boolean }>(() => ({
+    id: packId() ?? "",
+    text: "",
+  }))
   let detail!: HTMLElement
   createEffect(
     () => [packNavigation(), pack()?.id] as const,

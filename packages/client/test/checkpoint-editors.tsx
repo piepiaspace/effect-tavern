@@ -253,6 +253,11 @@ async function transferItems() {
     document.querySelector(".pack-detail-card [role=status]")?.textContent.includes(moved.products[1].id),
     "new result slot is visible",
   )
+  if (!el(".pack-foot").getClientRects().length) await click(t("controls.backToList"))
+  check(
+    agent.snapshot().some((e) => !e.offPage && e.label === t("writing.import")),
+    "import action is reachable from the pack list",
+  )
   const file = el<HTMLInputElement>(".pack-foot input[type=file]")
   const upload = (body: string) => {
     const transfer = new DataTransfer()
