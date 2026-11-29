@@ -1,0 +1,133 @@
+import { Schema, SchemaIssue } from "effect"
+import { decodeLayer, entryProblem, Layer, PackPaletteError } from "@effect-tavern/runtime/src/layer.ts"
+import { AssetValidationError } from "@effect-tavern/runtime/src/lore.ts"
+import {
+  packSections,
+  PackTransferError,
+  selectPackItems,
+  type PackItems,
+  type RenamedItem,
+} from "@effect-tavern/runtime/src/pack-assets.ts"
+import type { Data } from "./data.ts"
+import { MissingPack } from "./sqlite-pack-edits.ts"
+
+const ids = Schema.optionalKey(Schema.Array(Schema.String))
+const selection = Schema.Struct({ entries: ids, products: ids, lexicon: ids, snippets: ids, format: ids })
+const Transfer = Schema.Union([
+  Schema.Struct({ action: Schema.Literals(["copy", "move"]), source: Schema.String, target: Schema.String, selection }),
+  Schema.Struct({
+    action: Schema.Literal("import"),
+    file: Schema.Unknown,
+    target: Schema.NullOr(Schema.String),
+    name: Schema.String,
+  }),
+])
+
+export function transferPack(data: Data, raw: unknown) {
+  try {
+    return applyTransfer(data, raw)
+  } catch (error) {
+    if (error instanceof MissingPack) throw new PackTransferError("missing-pack", error.message)
+    if (error instanceof AssetValidationError)
+      throw new PackTransferError(
+        error.reason,
+        error.message,
+        packSections.find((s) => s === error.field),
+        error.index,
+      )
+    if (Schema.isSchemaError(error)) throw new PackTransferError("invalid-request", error.message)
+    throw error
+  }
+}
+
+/** Report the first incoming entry that would exceed a group's limit. Destination entries precede the selection. */
+function checkedPack(value: Layer, before = 0): Layer {
+  try {
+    return decodeLayer(value)
+  } catch (error) {
+    if (error instanceof PackPaletteError)
+      throw new PackTransferError(
+        error.code === "pack-palette-full" ? "palette-full" : "invalid-item",
+        error.message,
+        "entries",
+        error.index - before,
+      )
+    throw error
+  }
+}
+
+function importPack(body: unknown): Layer {
+  try {
+    return checkedPack(Schema.decodeUnknownSync(Layer)(body, { onExcessProperty: "error" }))
+  } catch (error) {
+    if (!Schema.isSchemaError(error)) throw error
+    const path = SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues[0]?.path
+    const section = packSections.find((s) => s === path?.[0])
+    const index = path?.[1]
+    throw new PackTransferError(
+      section ? "invalid-item" : "invalid-file",
+      error.message,
+      section,
+      typeof index === "number" ? index : undefined,
+    )
+  }
+}
+
+function applyTransfer(data: Data, raw: unknown) {
+  const op = Schema.decodeUnknownSync(Transfer)(raw, { onExcessProperty: "error" })
+  if (op.action !== "import" && op.source === op.target)
+    throw new PackTransferError("same-pack", "Choose a different destination pack")
+  if (op.action === "import" && op.target === null && !op.name.trim())
+    throw new PackTransferError("invalid-request", "A new pack needs a name")
+  const touched = op.action === "import" ? (op.target === null ? [] : [op.target]) : [op.target, op.source]
+  return data.packs.edit(touched, op.target === null, ([target, origin], nameFor) => {
+    let incoming: PackItems
+    let source: Layer | undefined
+    let names: Layer["names"]
+    let destination: Layer
+    if (op.action === "import") {
+      if (!op.file || typeof op.file !== "object" || Array.isArray(op.file))
+        throw new PackTransferError("invalid-file", "Expected a pack object")
+      const body = { ...op.file, id: crypto.randomUUID(), name: op.name }
+      const imported = importPack(body)
+      for (const [index, entry] of (imported.entries ?? []).entries()) {
+        const problem = entryProblem(entry)
+        if (problem) throw new PackTransferError("invalid-item", `entries[${index}]: ${problem}`, "entries", index)
+      }
+      incoming = imported
+      names = imported.names
+      destination = op.target === null ? { id: imported.id, name: nameFor(op.name.trim()) } : target
+    } else {
+      source = origin
+      destination = target
+      incoming = selectPackItems(source, op.selection)
+    }
+    const renamed: RenamedItem[] = []
+    const added = { ...destination }
+    const remaining = { ...source }
+    for (const section of packSections) {
+      const items = incoming[section]
+      if (!items?.length) continue
+      const current = destination[section] ?? []
+      const used = new Set(current.map((item) => item.id))
+      const ids = new Set(items.map((item) => item.id))
+      const append = items.map((item) => {
+        if (!used.has(item.id)) return item
+        let id: string
+        do {
+          id = crypto.randomUUID()
+        } while (used.has(id) || ids.has(id))
+        used.add(id)
+        renamed.push({ section, before: item.id, after: id })
+        return { ...item, id }
+      })
+      Object.assign(added, { [section]: [...current, ...append] })
+      if (op.action === "move")
+        Object.assign(remaining, { [section]: source![section]!.filter((item) => !ids.has(item.id)) })
+    }
+    if (names) Object.assign(added, { names: { ...names, ...destination.names } })
+    const write = [checkedPack(added, destination.entries?.length)]
+    if (op.action === "move") write.push(decodeLayer(remaining))
+    return { write, result: { id: destination.id, renamed } }
+  })
+}

@@ -10,6 +10,7 @@ import type { Entry } from "@effect-tavern/runtime/src/polish.ts"
 import type { Product } from "@effect-tavern/runtime/src/product.ts"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
+import { PackImport, PackTransfer, slotNotice } from "./pack-transfer.tsx"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Modal, Name, newId, Switch, ToList, type Pane, dialogHandle } from "./controls.tsx"
 import { Clue, Close, Export, Import, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
@@ -45,6 +46,11 @@ export const Packs = (props: Pane) => {
   const known = read(cards)
   const pack = () => list().find((p) => p.id === props.picked) ?? list()[0]
   const [tab, setTab] = createSignal<PackTab>("prompts")
+  const packId = createMemo(() => pack()?.id)
+  const [notice, setNotice] = createSignal<{ id: string; text: string; error?: boolean }>(() => ({
+    id: packId() ?? "",
+    text: "",
+  }))
   let detail!: HTMLElement
   createEffect(
     () => [packNavigation(), pack()?.id] as const,
@@ -66,7 +72,6 @@ export const Packs = (props: Pane) => {
     },
   )
   const [promptReload, setPromptReload] = createSignal(0)
-  let fileInput!: HTMLInputElement
 
   /** Shelf cards that explicitly select this pack for new stories. */
   const cardsByPack = createMemo(() => {
@@ -101,32 +106,16 @@ export const Packs = (props: Pane) => {
     await savePack(id, () => ({ ...starter, name: uniqueAssetName(list(), starter.name) }))
     props.onPick(id)
   }
-  const [importError, setImportError] = createSignal("")
-  const onImportFile = async (f: File) => {
-    let body: unknown
-    try {
-      body = JSON.parse(await f.text())
-    } catch {
-      return setImportError(t("packs.invalidFile"))
-    }
-    const { id: _, ...rest } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>
-    const id = newId("pack")
-    try {
-      await savePack(id, () => ({ id, ...rest }) as Layer)
-      setImportError("")
-      props.onPick(id)
-    } catch (e) {
-      setImportError(e instanceof Error ? e.message : t("packs.invalidFile"))
-    }
-  }
   const exportPack = async (id: string) => {
     blurField()
-    await pendingPackWrite().catch(() => {})
-    const latest = list().find((x) => x.id === id)
-    if (!latest) return
-    void saveFile(new Blob([serializePack(latest)], { type: "application/json" }), `${latest.name}.pack.json`).catch(
-      () => setImportError(t("packs.exportFailed")),
-    )
+    try {
+      await pendingPackWrite()
+      const latest = list().find((x) => x.id === id)
+      if (latest)
+        await saveFile(new Blob([serializePack(latest)], { type: "application/json" }), `${latest.name}.pack.json`)
+    } catch {
+      setNotice({ id, text: t("packs.exportFailed"), error: true })
+    }
   }
 
   return (
@@ -162,26 +151,13 @@ export const Packs = (props: Pane) => {
           >
             <Package />
           </button>
-          <button
-            type="button"
-            class="icon boxed"
-            aria-label={t("writing.import")}
-            onClick={() => (blurField(), fileInput.click())}
-          >
-            <Import />
-          </button>
-          <input
-            type="file"
-            accept=".json,application/json"
-            hidden
-            ref={(el) => (fileInput = el)}
-            onChange={(e) => {
-              const f = e.currentTarget.files?.[0]
-              e.currentTarget.value = ""
-              if (f) void onImportFile(f)
+          <PackImport
+            packs={list()}
+            onImported={(id, renamed) => {
+              props.onPick(id)
+              setNotice({ id, text: slotNotice(renamed) })
             }}
           />
-          <Show when={importError()}>{(m) => <span class="tag warn">{m()}</span>}</Show>
         </div>
       </aside>
       <section ref={(el) => (detail = el)} class="detail-card pack-detail-card" aria-label={t("settings.packs")}>
@@ -219,16 +195,22 @@ export const Packs = (props: Pane) => {
                     class="btn sm ghost"
                     onClick={async () => {
                       blurField()
+                      const id = p().id
                       try {
-                        const copy = await forkPack(p().id)
+                        const copy = await forkPack(id)
                         props.onPick(copy.id)
                       } catch {
-                        setImportError(t("writing.forkFailed"))
+                        setNotice({ id, text: t("writing.forkFailed"), error: true })
                       }
                     }}
                   >
                     {t("packs.fork")}
                   </button>
+                  <PackTransfer
+                    packs={list()}
+                    pack={p()}
+                    onTransferred={(id, renamed) => setNotice({ id, text: slotNotice(renamed) })}
+                  />
                   <CheckpointControl
                     kind="pack"
                     id={p().id}
@@ -267,6 +249,13 @@ export const Packs = (props: Pane) => {
                   </button>
                 </header>
 
+                <Show when={notice().id === p().id && notice().text}>
+                  {(message) => (
+                    <p class={notice().error ? "tag warn" : "tag wrap"} role={notice().error ? "alert" : "status"}>
+                      {message()}
+                    </p>
+                  )}
+                </Show>
                 <Show when={holes().length > 0}>
                   <div class="wmount">
                     <div class="wmount-row">

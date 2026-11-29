@@ -55,6 +55,7 @@ import {
   type Trace,
 } from "@effect-tavern/provider"
 import { author } from "./author.ts"
+import { transferPack } from "./pack-transfer.ts"
 import { hasCardPersona, personaLabel, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
@@ -682,6 +683,7 @@ export const library = ({
       },
     },
     packs: {
+      transfer: (body: unknown) => transferPack(data, body),
       /** By name, the install's default marked. */
       list: (): (Layer & { default?: true })[] => {
         const mark = data.packs.default()

@@ -195,9 +195,15 @@ export const Switch = (props: { on: boolean; label: string; onFlip: () => void; 
   </Toggle>
 )
 /** A box ticked beside its words, which name it: one of a set taken or left (a Switch turns a setting on or off). */
-export const Tick = (props: { on: boolean; onFlip: () => void; class?: string; children: JSX.Element }) => (
+export const Tick = (props: {
+  label?: string
+  on: boolean
+  onFlip: () => void
+  class?: string
+  children: JSX.Element
+}) => (
   <label class={props.class}>
-    <Checkbox class="checkbox" checked={props.on} onCheckedChange={() => props.onFlip()}>
+    <Checkbox class="checkbox" aria-label={props.label} checked={props.on} onCheckedChange={() => props.onFlip()}>
       <CheckboxIndicator class="mark">
         <Check aria-hidden="true" />
       </CheckboxIndicator>

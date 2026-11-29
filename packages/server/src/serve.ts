@@ -150,6 +150,7 @@ import { backup, cardDisposition, disposition, markdown } from "./export.ts"
 import { PreviewError, Routing, type Library, type PublicEvent } from "./library.ts"
 import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { Refused } from "./shelf.ts"
+import { PackTransferError } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { CheckpointRefused } from "./checkpoint.ts"
 import { CheckpointKind, CheckpointMutation } from "@effect-tavern/runtime/src/storage.ts"
 import { Busy } from "./turn.ts"
@@ -276,6 +277,10 @@ export const handle = (
     /** The path and query as the routes match them. */
     const url = at.pathname + at.search
     const bad = (e: unknown, status = 400) => {
+      if (e instanceof PackTransferError) {
+        const { code, reason, section, index } = e
+        return json(reason === "missing-pack" ? 404 : 400, { error: e.message, code, reason, section, index })
+      }
       if (e instanceof CheckpointRefused)
         return json(e.detail.code === "no-checkpoint" ? 404 : 409, { error: e.message, ...e.detail })
       const code =
@@ -392,6 +397,8 @@ export const handle = (
         return lib.hats.list()
       })
     }
+    if (method === "POST" && url === "/pack-transfers")
+      return reply(async () => lib.packs.transfer(await read((value) => value)))
     if (method === "GET" && url === "/packs") return json(200, lib.packs.list())
     const forkAt = /^\/packs\/([^/]+)\/fork$/.exec(url)
     if (method === "POST" && forkAt)

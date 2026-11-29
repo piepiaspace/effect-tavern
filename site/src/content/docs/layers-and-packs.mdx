@@ -33,6 +33,12 @@ The outputs panel lists the chronicles and theater products supplied by the card
 
 A pack stores prompt entries, complete chronicle or theater products, polish patterns, quick-input snippets, format keys and name bindings. Each asset has a stable ID. Card entries precede pack entries at the same position. When a card and pack declare the same product ID, the card supplies the whole product. Name bindings resolve from the card, the selected pack and finally the card’s local names. The active persona supplies `{{user}}`.
 
+## Transferring items between packs
+
+Open the source pack in Settings → Writing packs and choose **Manage items**. Select individual items or check a section name to select the whole section. Choose a destination and copy or move the selection. An incoming item whose ID already exists in that section gets a fresh ID. The editor shows the new result slot for each affected product.
+
+Export a selection to save those items as a pack JSON file with literal `{{key}}` placeholders. Whole-pack exports include name bindings. When importing either file, choose a new pack or merge it into an existing one.
+
 ## Hats (`/hats`), Connections & Decision Pre-Check
 
 Different model families respond best to different continuation framing—without that framing belonging in a card or style pack. A **`Hat`** is a named protocol shell the stage routing wears, not a model entry: `Routing.hat` is the main hat for every hat stage, and `Routing.stageHats.<stage>` overrides it per stage (a hat id, or `null` for bare). Switching a stage's model keeps its hat. It has five slots:

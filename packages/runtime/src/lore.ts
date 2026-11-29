@@ -64,10 +64,21 @@ export interface Entry<S, C> extends ContextPolicy {
 export const sectionTitle = (parent: string, section: string) => [parent, section].filter(Boolean).join(" › ")
 export const key = (d: Disclosure) => `${d.id}#${d.layer}`
 /** Asset IDs are unique within their owning collection. */
+export class AssetValidationError extends Error {
+  constructor(
+    readonly field: string,
+    readonly index: number,
+    readonly reason: "invalid-item" | "duplicate-id",
+    detail: string,
+  ) {
+    super(`${field}[${index}]: ${detail}`)
+  }
+}
 export function checkAssetIds(field: string, rows?: readonly { id: string }[]) {
   const used = new Set<string>()
   for (const [index, row] of (rows ?? []).entries()) {
-    if (!row.id.trim() || used.has(row.id)) throw new Error(`${field}[${index}]: empty or duplicate id '${row.id}'`)
+    if (!row.id.trim()) throw new AssetValidationError(field, index, "invalid-item", "empty id")
+    if (used.has(row.id)) throw new AssetValidationError(field, index, "duplicate-id", `duplicate id '${row.id}'`)
     used.add(row.id)
   }
 }

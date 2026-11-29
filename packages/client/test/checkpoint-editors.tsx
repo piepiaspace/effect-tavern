@@ -1,8 +1,8 @@
 // Real editors and the HTTP/SQLite library. The second editor uses the same HTTP endpoints.
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
+import { createAgent } from "@ui-sdk/solid/agent"
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
-import { createAgent } from "@ui-sdk/solid/agent"
 import { read } from "../src/bridge.ts"
 import { CardPage } from "../src/card.tsx"
 import { flip, locale, t } from "../src/i18n.ts"
@@ -231,8 +231,99 @@ async function editPrompts() {
   check(!document.querySelector(".prompt-row") && !(await stored()).entries?.length, "reverting reloads the empty pack")
 }
 
+async function transferItems() {
+  const products = [{ id: "slot", label: "Aside", text: "Scene", role: "theater", shape: { kind: "text" } }]
+  await put("packs/transfer-source", {
+    name: "Source",
+    products,
+    entries: [{ id: "rain", title: "Rain", text: "{{city}}" }],
+  })
+  await put("packs/transfer-target", { name: "Target", products })
+  await fetchPacks()
+  openSettings("packs", "transfer-source")
+  await quiet()
+  const agent = createAgent()
+  const dialog = () => el<HTMLElement>("[role=dialog]")
+  const opened = await agent.act({ steps: [{ ref: t("packs.transfer"), action: "press" }] })
+  check(opened.ok, "the agent opens item management")
+  await quiet()
+  const movedItems = await agent.act({
+    steps: [
+      {
+        ref: t("packs.itemLabel", { section: t("prompts.tab"), n: 1, title: "Rain" }),
+        action: "setChecked",
+        args: [true],
+      },
+      { ref: t("packs.selectSection", { section: t("packs.tabProducts") }), action: "setChecked", args: [true] },
+      { ref: t("packs.destination"), action: "setValue", args: ["Target"] },
+      { ref: t("packs.moveItems"), action: "press" },
+    ],
+  })
+  check(movedItems.ok, "agent moves the selected entries: " + movedItems.error?.message)
+  await quiet()
+  const latest = () => registry.get(packs)
+  const moved = latest().find((p) => p.id === "transfer-target")
+  check(moved?.entries?.[0]?.text === "{{city}}", "moving keeps raw name holes")
+  check(moved?.products?.length === 2 && moved.products[1].id !== "slot", "collision creates a second product slot")
+  check(!latest().find((p) => p.id === "transfer-source")?.entries?.length, "the source lost its selected entry")
+  check(
+    document.querySelector(".pack-detail-card [role=status]")?.textContent.includes(moved.products[1].id),
+    "new result slot is visible",
+  )
+  if (!el(".pack-foot").getClientRects().length) await click(t("controls.backToList"))
+  check(
+    agent.snapshot().some((e) => !e.offPage && e.label === t("writing.import")),
+    "import action is reachable from the pack list",
+  )
+  const file = el<HTMLInputElement>(".pack-foot input[type=file]")
+  const upload = (body: string) => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([body], "Extract.pack.json", { type: "application/json" }))
+    file.files = transfer.files
+    file.dispatchEvent(new Event("change", { bubbles: true }))
+  }
+  upload("{")
+  check(
+    await until(() => document.querySelector(".pack-foot [role=alert]")?.textContent === t("packs.invalidFile")),
+    "invalid JSON has a localized error",
+  )
+  upload(
+    JSON.stringify({
+      entries: [
+        { id: "x", text: "valid" },
+        { id: "bad", text: "" },
+      ],
+    }),
+  )
+  check(await until(() => document.querySelector("[role=dialog] .select")), "import asks for the destination")
+  const submitImport = async () => {
+    await quiet()
+    const pressed = await agent.act({ steps: [{ ref: t("packs.confirmImport"), action: "press" }] })
+    check(pressed.ok, "import submits through the agent: " + pressed.error?.message)
+  }
+  await submitImport()
+  check(
+    await until(
+      () =>
+        dialog().querySelector("[role=alert]")?.textContent ===
+        t("packs.invalidItem", { section: t("prompts.tab"), n: 2 }),
+    ),
+    "the invalid item is identified in the current language",
+  )
+  await click(t("common.close"))
+  upload(JSON.stringify({ entries: moved.entries }))
+  check(await until(() => document.querySelector("[role=dialog] .select")), "reopening clears the old error")
+  await submitImport()
+  check(
+    await until(() => latest().some((p) => p.name === "Extract" && p.entries?.[0]?.id === "rain")),
+    "partial import creates a new pack",
+  )
+  await quiet()
+}
+
 const run = async () => {
   await editPrompts()
+  await transferItems()
   await put("personas/first", { name: "First", text: "" })
   await put("personas/writer", { name: "Writer", text: "original", default: false })
   await fetchPersonas()
