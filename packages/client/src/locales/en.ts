@@ -673,7 +673,7 @@ const en: Dict = {
   prompts: {
     standTag: "Palette group",
     noPaletteGroup: "Outside the palette",
-    paletteFull: "This writing stand group is full. Disabled entries count toward its limit.",
+    paletteFull: "{name} (full)",
     perspective: "Narrative perspective",
     echo: "Opening transition",
     agency: "Player agency",

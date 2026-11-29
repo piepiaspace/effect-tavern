@@ -669,7 +669,7 @@ const zh = {
   prompts: {
     standTag: "调色盘分组",
     noPaletteGroup: "不加入调色盘",
-    paletteFull: "这组提示词已满，已关闭的条目也计入上限。",
+    paletteFull: "{name}（已满）",
     perspective: "叙事视角",
     echo: "开头衔接",
     agency: "代写边界",
