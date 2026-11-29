@@ -3,6 +3,7 @@
 // Base vector generated via Rikyū (QuiverAI), decomposed into Anatomy sub-assemblies and rigged to HomeMechanism.
 import type { HomeFigure } from "../home-figure.tsx"
 import type { SoundProfile } from "../home-sound.ts"
+import { t } from "../i18n.ts"
 
 const CX = 501
 const CY = 515
@@ -336,7 +337,7 @@ export const noirVinylCosmos: HomeFigure = {
       readout: (s) => {
         const rpm = (33.3 + Math.min(12, Math.abs(s.vel) * 0.04)).toFixed(1)
         const deg = (((s.theta * 0.85) % 360) + 360) % 360
-        return `${rpm} RPM · ${deg.toFixed(1).padStart(5, "0")}°`
+        return t("home.vinylReadout", { rpm, angle: deg.toFixed(1).padStart(5, "0") })
       },
     }
   },

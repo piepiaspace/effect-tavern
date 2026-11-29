@@ -3,6 +3,7 @@
 // Base vector generated via Rikyū (QuiverAI), decomposed into Anatomy sub-assemblies and rigged to HomeMechanism.
 import type { HomeFigure } from "../home-figure.tsx"
 import type { SoundProfile } from "../home-sound.ts"
+import { t } from "../i18n.ts"
 
 const CX = 512
 const CY = 480
@@ -205,7 +206,7 @@ export const noirArchEclipse: HomeFigure = {
       },
       readout: (s) => {
         const cov = Math.max(0, Math.min(100, Math.round(92 - Math.hypot(s.px, s.py) * 34)))
-        return `ECLIPSE ${cov}% · ${(1 + s.iris * 0.35).toFixed(2)}×`
+        return t("home.eclipseReadout", { coverage: cov, scale: (1 + s.iris * 0.35).toFixed(2) })
       },
     }
   },

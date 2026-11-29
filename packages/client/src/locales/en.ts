@@ -144,6 +144,10 @@ const en: Dict = {
     backToList: "Back to the list",
   },
   home: {
+    eclipseReadout: "ECLIPSE {coverage}% · {scale}×",
+    tiltReadout: "TILT {angle}° · {scale}×",
+    reelReadout: "REEL {angle}° · {scale}×",
+    vinylReadout: "{rpm} RPM · {angle}°",
     freeChat: "Free chat",
     nextFigure: "Next figure",
     pauseMotion: "Pause animation",

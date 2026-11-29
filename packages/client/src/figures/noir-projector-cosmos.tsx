@@ -3,6 +3,7 @@
 // Base vector generated via Rikyū (QuiverAI), decomposed into Anatomy sub-assemblies and rigged to HomeMechanism.
 import type { HomeFigure } from "../home-figure.tsx"
 import type { SoundProfile } from "../home-sound.ts"
+import { t } from "../i18n.ts"
 
 const CX = 512
 const CY = 512
@@ -246,7 +247,7 @@ export const noirProjectorCosmos: HomeFigure = {
       },
       readout: (s) => {
         const deg = (((Math.round(s.theta) % 360) + 360) % 360).toString().padStart(3, "0")
-        return `REEL ${deg}° · ${(1 + s.iris * 0.4).toFixed(2)}×`
+        return t("home.reelReadout", { angle: deg, scale: (1 + s.iris * 0.4).toFixed(2) })
       },
     }
   },

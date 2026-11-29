@@ -3,6 +3,7 @@
 // Base vector generated via Rikyū (QuiverAI), decomposed into Anatomy sub-assemblies and rigged to HomeMechanism.
 import type { HomeFigure } from "../home-figure.tsx"
 import type { SoundProfile } from "../home-sound.ts"
+import { t } from "../i18n.ts"
 
 const CX = 512
 const CY = 490
@@ -209,8 +210,10 @@ export const noirCelestialMobile: HomeFigure = {
       },
       readout: (s) => {
         const tilt = (Math.sin(((s.theta * Math.PI) / 180) * 0.7) * 3.0 + s.px * 5.2).toFixed(1)
-        const sign = Number(tilt) >= 0 ? "+" : ""
-        return `TILT ${sign}${tilt}° · ${(1 + s.iris * 0.3).toFixed(2)}×`
+        return t("home.tiltReadout", {
+          angle: tilt.startsWith("-") ? tilt : `+${tilt}`,
+          scale: (1 + s.iris * 0.3).toFixed(2),
+        })
       },
     }
   },

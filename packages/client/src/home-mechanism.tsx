@@ -6,7 +6,7 @@ import { HairlineFrame, type DirtyCheck, type FigureRig, type HomeFigure, type S
 import { DEFAULT_SOUND_PROFILE, type MechanicalSound } from "./home-sound.ts"
 import { active } from "./host.ts"
 import { Pause, Play, SoundOff, SoundOn } from "./icons.tsx"
-import { t } from "./i18n.ts"
+import { locale, t } from "./i18n.ts"
 
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
@@ -143,6 +143,11 @@ export const HomeMechanism = (props: {
   let bindFigure: ((fig: HomeFigure | null) => void) | undefined
 
   const shouldRun = () => !phys.paused && phys.watched && !document.hidden
+  const updateReadout = () => {
+    if (readoutEl) readoutEl.textContent = activeRig?.readout?.(phys) ?? defaultReadout(phys)
+  }
+  createEffect(locale, updateReadout)
+
   const syncAudio = () => {
     if (shouldRun()) props.sound.resume()
     else props.sound.suspend()
@@ -189,7 +194,8 @@ export const HomeMechanism = (props: {
     (p) => {
       phys.paused = p
       syncAudio()
-      if (!p) wake?.()
+      if (p) updateReadout()
+      else wake?.()
     },
   )
 
@@ -228,8 +234,6 @@ export const HomeMechanism = (props: {
       activeRig?.apply(phys, dirty)
     }
 
-    const formatReadout = () => (activeRig?.readout ? activeRig.readout(phys) : defaultReadout(phys))
-
     bindFigure = (fig: HomeFigure | null) => {
       dirtyCache.clear()
       if (!fig) {
@@ -239,7 +243,7 @@ export const HomeMechanism = (props: {
       const svg = frameEl?.querySelector<SVGSVGElement>("svg.home-emblem")
       activeRig = svg && reticleSvg ? fig.createRig(svg, reticleSvg) : null
       applyStage()
-      if (readoutEl) readoutEl.textContent = formatReadout()
+      updateReadout()
     }
 
     const stopLoop = () => {
@@ -312,9 +316,9 @@ export const HomeMechanism = (props: {
 
       applyStage()
 
-      if (readoutEl && now - lastReadout > 120) {
+      if (now - lastReadout > 120) {
         lastReadout = now
-        readoutEl.textContent = formatReadout()
+        updateReadout()
       }
 
       raf = requestAnimationFrame(step)

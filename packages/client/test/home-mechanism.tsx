@@ -7,10 +7,11 @@
 // A page over home is not exercised here: App.tsx unmounts Home under it, which ends the loop in its cleanup.
 // Not shown: a real lock screen or app switch on a phone (the host's signal and `visibilitychange` are trusted).
 import { standIn } from "./stand-in-host.ts"
+import { createSignal } from "solid-js"
 import { render } from "@solidjs/web"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { dialogHandle, Modal } from "../src/controls.tsx"
-import { DEFAULT_FIGURE } from "../src/figures/index.ts"
+import { DEFAULT_FIGURE, loadFigure } from "../src/figures/index.ts"
 import { HomeMechanism } from "../src/home-mechanism.tsx"
 import type { MechanicalSound } from "../src/home-sound.ts"
 import { flip, locale } from "../src/i18n.ts"
@@ -40,11 +41,12 @@ const sound: MechanicalSound = {
 const steps: number[] = [] // figures turned to by a sideways stroke
 const warmth: number[] = [] // where the pointer warms the sound, -1 (left) to 1 (right)
 const layer = dialogHandle()
+const [figure, setFigure] = createSignal(DEFAULT_FIGURE)
 render(
   () => (
     <div class="home-page">
       <HomeMechanism
-        figure={DEFAULT_FIGURE}
+        figure={figure()}
         index={0}
         total={2}
         dir="none"
@@ -131,6 +133,24 @@ const run = async () => {
   document.querySelector<HTMLButtonElement>(".home-mech-index")?.click()
   await quiet()
   check(steps.join() === "1", `tapping the telemetry index pill steps cleanly: ${steps.join()}`)
+
+  // With motion paused, switching languages must update each label without advancing its measurements.
+  document.querySelector<HTMLButtonElement>('[aria-label="暂停动效"]')?.click()
+  await quiet()
+  for (const [index, chinese, english] of [
+    [0, "转/分", "RPM"],
+    [1, "倾角", "TILT"],
+    [2, "遮挡率", "ECLIPSE"],
+    [3, "卷盘", "REEL"],
+  ] as const) {
+    setFigure(await loadFigure(index))
+    check(await until(() => readout().includes(chinese)), `figure ${index} shows its Chinese readout`)
+    const translated = readout().replace(chinese, english)
+    flip()
+    check(await until(() => readout() === translated), `figure ${index} switches to English while paused`)
+    flip()
+    await quiet()
+  }
 
   const diagnostics = defects(bridge.end().diagnostics)
   check(diagnostics.length === 0, `unexpected Solid diagnostics: ${JSON.stringify(diagnostics)}`)

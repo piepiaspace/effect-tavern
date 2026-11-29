@@ -143,6 +143,10 @@ const zh = {
     backToList: "返回列表",
   },
   home: {
+    eclipseReadout: "遮挡率 {coverage}% · {scale}×",
+    tiltReadout: "倾角 {angle}° · {scale}×",
+    reelReadout: "卷盘 {angle}° · {scale}×",
+    vinylReadout: "{rpm} 转/分 · {angle}°",
     freeChat: "自由对话",
     nextFigure: "下一个模型",
     pauseMotion: "暂停动效",
