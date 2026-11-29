@@ -431,6 +431,9 @@ const sse = (text: string) =>
     const monk = { id: "monk", name: "行脚僧", text: "你是路过的行脚僧。", default: true } // the first: the default
     assert.deepEqual(await (await persona("monk", { name: monk.name, text: monk.text })).json(), [monk])
     assert.equal((await persona("monk", { name: 1 })).status, 400)
+    for (const name of ["a\nb", "{{user}}"]) assert.equal((await persona("bad", { name, text: "" })).status, 400)
+    assert.equal((await persona("empty", { name: "", text: "" })).status, 200)
+    await persona("empty")
     assert.deepEqual(await (await fetch(`${base}/personas`)).json(), [monk])
     await local({ persona: "monk" })
     const opened = (await (

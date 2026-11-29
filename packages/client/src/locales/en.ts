@@ -804,7 +804,6 @@ const en: Dict = {
     missingHoles: "Missing placeholders: {holes}",
     reasonWhenFalse: "Condition false",
     reasonDisabled: "Disabled",
-    reasonUnfilledHole: "Unfilled hole",
     reasonEmptyText: "Empty text",
     reasonEmptySlot: "Empty slot",
     reasonFolded: "Folded into summary",

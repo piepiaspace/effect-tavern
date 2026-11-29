@@ -35,8 +35,7 @@ import { activeLore, loreLayers } from "./card.ts"
 // terminal or unsettled parent, a settlement or passage already running or overtaken, an id not invocable here) is a
 // `Rejected`. An action the session refuses before any stream starts (an unknown product, a field outside its range) is
 // thrown from the call itself.
-// Names (names.ts): no action waits for a name. A hole the card's own text leaves open goes out as the literal `{{key}}`
-// (an opening, a guard line, the fiction); only a player's entry with one stays out, and `demand` on such a product refuses.
+// Named input is stored at submission. Siblings reuse the original input unless the player supplies new text.
 import { timelineNode, turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
 import {
   catalogBlock,
@@ -94,7 +93,7 @@ import { compileCardViews } from "./view-template.ts"
 import { residency, viewMount } from "./view-shell.ts"
 import { displayedImages, viewBindings } from "./view-bindings.ts"
 import { nodeCondition, projectNodeMedia } from "./media.ts"
-import { lines, expand, unfilled } from "./names.ts"
+import { lines, expand, expandInput } from "./names.ts"
 import { marked, scan, splice } from "./polish.ts"
 import { prepareHat, prepareNarrate, stripTraceRawText } from "./preview.ts"
 import { request, worldBlock, type Ask, type DetailedRequest, type Told } from "./request.ts"
@@ -331,7 +330,7 @@ export const facets = (card: Card) => ({
   openings: card.greetings.length > 1,
   tokens: tokens(
     [
-      card.persona ?? "",
+      ...[card.persona?.name, card.persona?.text].filter(Boolean),
       card.povText ?? "",
       ...card.fiction.map((f) => f.text ?? ""),
       ...activeLore(card)
@@ -435,7 +434,7 @@ export const makeSession = ({
   const L = () => currentResolved().I
   const fresh = () => void (now = undefined)
   /** The card's own text with the names in force: a hole nothing fills stays as written (names.ts). */
-  const named = (text: string) => expand(text, layer().names, "card")!
+  const named = (text: string) => expand(text, layer().names)
   const held = Log.hold<Turn>(store)
   for (const t of held.log.nodes.values())
     if (!t.settlementStatus || !t.changes || !t.deliveries || !t.opportunities)
@@ -720,7 +719,7 @@ export const makeSession = ({
       pre,
       context,
       picks: withCatalogs(picks, catalogs(), context),
-      theaters: products().filter((p) => p.role === "theater" && p.on && p.trigger !== "demand" && !p.unasked),
+      theaters: products().filter((p) => p.role === "theater" && p.on && p.trigger !== "demand"),
       questions: schema ? { schema, lines: rpg.questions(pre, names, context) } : undefined,
     }
   }
@@ -774,7 +773,7 @@ export const makeSession = ({
   const turn = (
     emit: Emit,
     parent: number | null,
-    input: Input,
+    submitted: Input,
     from: "lookup" | "narrate" | "check",
     base?: Turn,
     stop?: Stop,
@@ -782,11 +781,12 @@ export const makeSession = ({
     transition?: Partial<Pick<Turn, "boundary" | "passage" | "end" | "products" | "changes">>,
   ): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
+      fresh()
+      const input = base ? submitted : expandInput(submitted, layer().names)
       // no line and no note: nothing to run the narrator from (an act of nothing, or a sibling of an opening; an edit
       // of the prose alone starts at check and needs none)
       if (from !== "check" && !input.text && !input.note && !input.invoke?.length)
         return yield* new Rejected({ message: base ? `node ${base.id}: nothing to rerun` : "empty input" })
-      fresh()
       const path = chain(parent)
       if (parent !== null && turnOf(parent).end === "over")
         return yield* new Rejected({ message: "terminal node cannot accept children" })
@@ -802,7 +802,7 @@ export const makeSession = ({
       const viewPath = seed ? passageView(path, { ...seed, boundary: transition?.boundary ?? base?.boundary }) : path
       const here = derived.at(viewPath)
       // the guard lines expanded, an unnamed hole as written: what the director and check read, and check's enum
-      const guard = lines(card.guard, layer().names, "card")
+      const guard = lines(card.guard, layer().names)
       // a root's opening settles first, as the fold does (derived.ts `settleFresh`); its events reach this turn's gate
       const opening = start ?? base?.opening
       const { tx, o, fold } = (seed ? derived.at(path) : here).open(
@@ -1444,16 +1444,7 @@ export const makeSession = ({
             changes: digest.changes,
           }
           if (p.note?.trim())
-            yield* turn(
-              emit,
-              nodeId,
-              { text: "", note: named(p.note) },
-              "lookup",
-              undefined,
-              undefined,
-              p.do,
-              transition,
-            )
+            yield* turn(emit, nodeId, { text: "", note: p.note }, "lookup", undefined, undefined, p.do, transition)
           else yield* emit({ kind: "change", ...greet(p, nodeId, transition) })
         }
         const done = held.commit(
@@ -1587,7 +1578,7 @@ export const makeSession = ({
       const opening = [...(g.do ?? []), ...(a.opening ?? [])]
       fresh()
       // text and note count when they say something (lint `empty-greeting` reads them the same way)
-      const note = [g.note?.trim() && named(g.note), a.note?.trim() && a.note].filter(Boolean).join("\n\n")
+      const note = [g.note?.trim() && g.note, a.note?.trim() && a.note].filter(Boolean).join("\n\n")
       if (g.text?.trim() && !note)
         return Stream.succeed<Event>({ kind: "change", ...greet({ ...g, ...(opening.length && { do: opening }) }) })
       return emitting((emit) =>
@@ -1704,7 +1695,8 @@ export const makeSession = ({
     /** A rewrite may carry a word to the narrator ("plainer"): it joins the input's note, this sibling's only. */
     reword: (nodeId: number, note?: string, stop?: Stop): Events => {
       const i = turnOf(nodeId).input
-      const joined = [i.note, note].filter(Boolean).join("\n")
+      fresh()
+      const joined = [i.note, note && named(note)].filter(Boolean).join("\n")
       return sibling(nodeId, "narrate", joined ? { input: { ...i, note: joined } } : undefined, stop)
     },
     /** The player rewrites the prose, or their own line under it, or both: a sibling carrying the new text, with check
@@ -1727,7 +1719,7 @@ export const makeSession = ({
         )
       return sibling(nodeId, "check", {
         ...(patch.text !== undefined && { reply: [{ type: "text", text: patch.text }] }),
-        ...(patch.input && { input: patch.input }),
+        ...(patch.input && { input: expandInput(patch.input, layer().names) }),
       })
     },
     /** The player sets fields on a node (a status bar's +/-): effects appended to the node's `adjust`, validated against
@@ -1761,13 +1753,6 @@ export const makeSession = ({
       const p = products().find((x) => x.id === productId)
       if (!p) throw new Error(`${productId}: not a product of this card`)
       if (p.role !== "theater") throw new Error("demand is only available for theater products")
-      // a player's product that does not fill is unasked, its raw text kept (names.ts): the refusal names the hole
-      if (p.unasked)
-        throw new Error(
-          `${productId}: unfilled ${unfilled(p.text, layer().names)
-            .map((k) => `{{${k}}}`)
-            .join(", ")}`,
-        )
       return emitting((emit) =>
         Effect.gen(function* () {
           const up = chain(t.parent)

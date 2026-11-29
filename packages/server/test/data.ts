@@ -50,13 +50,16 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     ]
     const existing = { id: "voice", text: "existing entry" }
     const expected = [existing, { ...migratedEntry("voice-2", "old tail"), title: "Voice", at: "tail", enabled: false }]
-    old.query("update pack set json=? where id='plain'").run(JSON.stringify({ entries: [existing], fragments }))
+    old
+      .query("update pack set json=? where id='plain'")
+      .run(JSON.stringify({ entries: [existing], fragments, names: { user: "Pack name", town: "港口" } }))
     old.query("update local set json=? where card='free'").run(
       JSON.stringify({
         id: "local",
         name: "free",
         card: "free",
         tags: ["mine"],
+        names: { user: "Local name" },
         entries: [existing],
         fragments,
       }),
@@ -72,6 +75,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
         ...blank,
         title: "Old",
         summary: "山中旧事".repeat(32),
+        names: { user: "罗伊", char: "牧师" },
         input: "note",
         frame: [
           { id: "persona", text: "courier" },
@@ -118,12 +122,14 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const restoredCard = lib.cards.get("old")
     assert.deepEqual(
       [restoredCard.pov, restoredCard.persona, restoredCard.fiction],
-      ["none", "courier", [{ id: "pov", text: "wide angle" }, conditional, dialogue]],
+      ["none", { name: "罗伊", text: "courier" }, [{ id: "pov", text: "wide angle" }, conditional, dialogue]],
     )
     assert.deepEqual(restoredCard.lore, [
       { id: "setting", text: "old shrine" },
       migratedEntry("setting-2", "salt road"),
     ])
+    assert.deepEqual(pack.names, { town: "港口" })
+    assert.deepEqual(restoredCard.names, { char: "牧师" })
     assert.deepEqual(pack.entries, expected)
     const targets: [CheckpointKind, string, unknown][] = [
       ["card", "old", restoredCard],
@@ -178,7 +184,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 12)
+    assert.equal(db.query("pragma user_version").values()[0][0], 13)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
       db.query("select origin_edited from checkpoint where kind='card' and entity_id='old'").values()[0][0],
@@ -1043,7 +1049,6 @@ data.close()
       { pattern: "新词" },
     ],
     snippets: s.snippets!.map((x) => (x.name === "继续" ? { name: "继续", text: "接着写。", note: true } : x)),
-    names: { user: "阿青" },
   })
   custom.close()
   rmSync(dir, { recursive: true, force: true })

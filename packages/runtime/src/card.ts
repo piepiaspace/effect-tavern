@@ -13,7 +13,7 @@ import { Effect, Random, Schema } from "effect"
 import { fieldMeta } from "./field-meta.ts"
 import { Cond, holds, expandState, type State as Paths } from "./cond.ts"
 import { Fragment } from "./fragment.ts"
-import { expand, Names } from "./names.ts"
+import { expand, Name, Names } from "./names.ts"
 import { Media } from "./media.ts"
 import { Entry } from "./polish.ts"
 import { ViewShell } from "./view-shell.ts"
@@ -248,7 +248,7 @@ export const makeCard = (r: Rules) => {
       .filter((q) => !q.when || holds(q.when, fieldContext(context, s)))
       .map((q) => {
         if (!names) return q
-        const named = (t: string) => expand(t, names, "card")!
+        const named = (t: string) => expand(t, names)
         return { ...q, text: named(q.text), options: q.options.map((o) => ({ ...o, text: named(o.text) })) }
       })
   const readoutSchema = (s: State, names?: Names, context: Paths = s) => {
@@ -362,6 +362,11 @@ export const shownGreeting = ({ note, ...g }: Greeting) => ({ ...g, text: g.text
 export type ShownGreeting = ReturnType<typeof shownGreeting>
 export const CardPov = Schema.Literals(["first", "second", "third", "none"])
 export type CardPov = typeof CardPov.Type
+export const CardPersona = Schema.Struct({ name: Schema.optionalKey(Name), text: Schema.optionalKey(Schema.String) })
+export type CardPersona = typeof CardPersona.Type
+export const hasCardPersona = (card: { persona?: CardPersona }) =>
+  Boolean(card.persona?.name?.trim() || card.persona?.text?.trim())
+
 export const Card = Schema.Struct({
   id: Schema.String,
   title: Schema.optionalKey(Schema.String), // shown in the client's header; the id when absent. Never reaches the model
@@ -370,7 +375,7 @@ export const Card = Schema.Struct({
   creator: Schema.optionalKey(Schema.String), // who wrote it, in their own words: the card is theirs. Never reaches the model
   version: Schema.optionalKey(Schema.String), // the author's; a changed card under a running log is the client's call to notice
   source: Schema.optionalKey(Schema.String), // what the author made it from: a URL, a file, "hand". How it reached this install is the shelf row's `origin`
-  persona: Schema.optionalKey(Schema.String),
+  persona: Schema.optionalKey(CardPersona),
   pov: Schema.optionalKey(CardPov),
   povText: Schema.optionalKey(Schema.String),
   fiction: Schema.Array(Fragment), // a character, a cast or a world; variants carry `when`

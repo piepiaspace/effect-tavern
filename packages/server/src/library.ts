@@ -2,12 +2,8 @@
 // data.ts on the card its row names (`story.card`, read off the shelf when the session opens), with the player's
 // rows the library stores (runtime layer.ts; the install's default pack under the card), and the turn in flight beside it (turn.ts): a
 // turn is the story's, it runs to its end whoever listens, one at a time per story and with no lock across stories.
-// A persona is the player's, a sibling of the card, not a step of a story: a story's row names the one in force on it
-// (`story.persona`, none: the card's own), and the library hands it to `resolve` on every
-// request (the card's default overridden by the slot rules, nothing else in the card touched), so an edit of the
-// persona is in force from the next request and a change of pick is one head rewrite, no new story. A pick on one story
-// leaves the card's other stories alone. A new story starts on the card's persona (`personaFor`: `local.persona`, or
-// the install's default where the card leaves it open and has no player character of its own), copied at creation.
+// Each story snapshots its card's choice at creation. A following story uses the card persona or its snapshotted
+// library default. A picked story uses that library persona, and an explicit null pick disables both.
 // Deleting a persona drops it from every story, every card pick and the default mark (no silent fallback). The
 // library holds no "open story": each request names its own (serve.ts reads `x-tavern-story`) and `session(id)` opens
 // that story's session on first use and keeps it, so two clients on two stories never move each other. What every story shares is
@@ -52,7 +48,7 @@ import {
   type Trace,
 } from "@effect-tavern/provider"
 import { author } from "./author.ts"
-import { type Card } from "@effect-tavern/runtime/src/card.ts"
+import { hasCardPersona, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery, uniqueHatName } from "@effect-tavern/runtime/src/fragment.ts"
 import {
@@ -346,16 +342,15 @@ export const library = ({
     const p = data.personas.list().find((x) => x.id === pid)
     return p && { ...p, yields }
   }
-  /** THE persona a card is on with no story: what a new story copies, and what the card's view wears. The card's pick
-   *  (`local.persona`) when it makes one (an id, or null: none), else the install's default, inherited: it `yields`
-   *  (layer.ts: a `persona` slot the card writes stays, the default's name fills `user` where nothing else does). An
-   *  card in free narration inherits nothing: a persona there is only
-   *  ever the player's explicit pick. */
+  /** New stories copy the card's explicit pick, or snapshot the default persona. */
   const personaFor = (card: Card, pick: string | null | undefined): { id: string | null; yields: boolean } =>
     pick !== undefined
       ? { id: pick, yields: false }
       : {
-          id: effectivePov(card, rowsOf(card.id, undefined)) === "none" ? null : data.personas.fallback(),
+          id:
+            hasCardPersona(card) || effectivePov(card, rowsOf(card.id, undefined)) === "none"
+              ? null
+              : data.personas.fallback(),
           yields: true,
         }
   const listHats = (): Hat[] => data.hats.list().map(normalizeHatDelivery)
@@ -587,14 +582,13 @@ export const library = ({
       title: (id: Id, title: string | null) => data.stories.title(id, title?.trim() || null),
       /** Starred: the left card and the manager put it first. */
       star: (id: Id, starred: boolean) => data.stories.star(id, starred),
-      /** On this story alone (none: the card's own persona), in force from its next request. */
+      /** On this story alone (null: explicit none), in force from its next request. */
       persona: (id: Id, persona: string | null) => data.stories.persona(id, persona),
-      /** Back on the persona its card is on (`personaFor`), as a new story would take it: an empty story the card's
-       *  page is about to begin follows the card's pick. */
+      /** Reset this story to the card persona or current library default. */
       follow: (id: Id) => {
         const r = row(id)
         if (!r) throw new Error(`no story ${id}`)
-        const p = personaFor(cards.get(r.card), data.locals.get(r.card)?.persona)
+        const p = personaFor(cards.get(r.card), undefined)
         data.stories.persona(id, p.id, p.yields)
       },
       /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the
@@ -657,8 +651,10 @@ export const library = ({
         origin,
         local,
         mounts,
-        persona: on.yields && rest.layer.switches.value.pov === "none" ? null : (picked?.id ?? null),
-        follows: rest.layer.switches.value.pov === "none" ? null : data.personas.fallback(),
+        persona:
+          rest.layer.switches.value.pov === "none" || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
+        personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
+        follows: hasCardPersona(c) || rest.layer.switches.value.pov === "none" ? null : data.personas.fallback(),
       }
     },
     hats: {

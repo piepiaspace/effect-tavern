@@ -203,6 +203,7 @@ export interface Slotted extends Msg {
   label?: string
   compiled?: boolean
   persona?: boolean
+  personaName?: string
   hatStage?: "narrate" | "review"
   hatSlot?: HatNarrateSlot
   hatIndex?: number
@@ -212,6 +213,7 @@ export type HeadInput = Fragment & {
   source?: SourceRef
   compiled?: boolean
   persona?: boolean
+  personaName?: string
 }
 
 export interface HeadOmitted {
@@ -236,17 +238,18 @@ export const evaluateHead = (
       omitted.push({ fragment: f, reason: "when_false", when: f.when })
       continue
     }
-    if (!f.text) {
+    if (!f.text && !f.personaName) {
       omitted.push({ fragment: f, reason: f.text === undefined ? "empty_slot" : "empty_text" })
       continue
     }
-    const text = expandState(f.text, state)
+    const text = expandState(f.text ?? "", state)
     const entry: Slotted = {
       id: f.id,
       role: f.role ?? "system",
       text,
       ...(f.label !== undefined && { label: f.label }),
       ...(f.compiled !== undefined && { compiled: f.compiled }),
+      ...(f.personaName !== undefined && { personaName: f.personaName }),
       ...(f.persona !== undefined && { persona: f.persona }),
       ...(f.source !== undefined && {
         source: {

@@ -330,11 +330,18 @@ assert.deepEqual(
   ],
 )
 
+assert.ok(lint({ ...base, persona: {} }).some((d) => d.rule === "empty-persona"))
+assert.deepEqual(
+  lint({ ...base, persona: { name: "张三", text: "" } }).filter((d) => d.path.startsWith("persona")),
+  [],
+)
+assert.ok(lint({ ...base, names: { user: "张三" } }).some((d) => d.path === "names.user" && d.level === "error"))
+
 // unfilled-name: a hole the card gives no default, wherever its text is; `user` needs none.
 const holed: Card = {
   ...base,
   names: { char: "依瑞丝" },
-  persona: "{{char}} 与 {{user}}，{{a}}",
+  persona: { text: "{{char}} 与 {{user}}，{{a}}" },
   fiction: [{ id: "f", text: "{{b}}" }],
   greetings: [{ text: "{{c}}" }],
   lore: [
@@ -351,7 +358,7 @@ const holed: Card = {
   rules: { ...base.rules, readouts: [{ id: "q", text: "{{h}}", options: [{ id: "o", text: "{{i}}", do: [] }] }] },
 }
 assert.deepEqual(said(holed, "unfilled-name"), [
-  "warn persona: {{a}} has no default in the card's names",
+  "warn persona.text: {{a}} has no default in the card's names",
   "warn fiction.f.text: {{b}} has no default in the card's names",
   "warn lore.l.layers[0]: {{d}} has no default in the card's names",
   "warn lore.l.sections.map.title: {{dock}} has no default in the card's names",
@@ -367,21 +374,23 @@ assert.deepEqual(
     {
       ...base,
       names: { x: "X" },
-      persona: "{{x}} {{setvar::hp::1}} {{random::a,b}}",
+      persona: { text: "{{x}} {{setvar::hp::1}} {{random::a,b}}" },
       products: [{ id: "town", text: "{{ 1x }}" }],
     },
     "unsupported-macro",
   ),
   [
-    "error persona: {{setvar::hp::1}} is not a name: only a plain {{key}} is filled",
-    "error persona: {{random::a,b}} is not a name: only a plain {{key}} is filled",
+    "error persona.text: {{setvar::hp::1}} is not a name: only a plain {{key}} is filled",
+    "error persona.text: {{random::a,b}} is not a name: only a plain {{key}} is filled",
     "error products.town.text: {{ 1x }} is not a name: only a plain {{key}} is filled",
   ],
 )
 
 // inline-product: an output format asked in the text.
-assert.deepEqual(of({ ...base, persona: "每次回复末尾附上状态栏，并给出三个选项。" }), ["error inline-product persona"])
-assert.match(lint({ ...base, persona: "在回复的末尾列出选项。" })[0].hint!, /product/)
+assert.deepEqual(of({ ...base, persona: { text: "每次回复末尾附上状态栏，并给出三个选项。" } }), [
+  "error inline-product persona.text",
+])
+assert.match(lint({ ...base, persona: { text: "在回复的末尾列出选项。" } })[0].hint!, /product/)
 
 // empty-greeting: a greeting is text, a note, or both; with neither there is no node 0
 assert.deepEqual(of({ ...base, greetings: [{ text: "开场。" }, { note: "由叙事者开场。" }, { do: [] }] }), [

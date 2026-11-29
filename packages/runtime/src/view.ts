@@ -92,15 +92,16 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   })
   const context = scope(s, world)
   const events = [...opened.events, ...(o.events ?? [])]
-  const fiction = fill(card.fiction, R.names, "card")
+  const fiction = fill(card.fiction, R.names)
   const layers = [...R.frame, ...R.tail]
-  const frag = (zone: string, f: Fragment) => {
+  const frag = (zone: string, f: Fragment & { personaName?: string }) => {
     const on = head([f], { state: context })
     const name = `[${zone}] ${f.id}${f.label ? ` ${f.label}` : ""}${f.when ? ` when ${cond(f.when, labels(card.rules))}` : ""}${"from" in f ? ` (from ${String(f.from)})` : ""}`
-    if (!f.text) return { tokens: 0, text: `${name}  (slot, empty)` }
+    if (!f.text && !f.personaName) return { tokens: 0, text: `${name}  (slot, empty)` }
     if (!on.length) return { tokens: 0, text: `${name}  (off)` }
-    const t = tokens(on[0].text)
-    return { tokens: t, text: `${name}  ~${t}\n${indent(on[0].text)}` }
+    const body = [on[0].personaName?.trim(), on[0].text].filter(Boolean).join("\n")
+    const t = tokens(body)
+    return { tokens: t, text: `${name}  ~${t}\n${indent(body)}` }
   }
   const standing = R.standing
   const frags = [
@@ -214,7 +215,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       ? {
           stage,
           ledger: [],
-          rules: lines(card.guard, R.names, "card"),
+          rules: lines(card.guard, R.names),
           open: offered.map((d) => ({ id: d.id, text: d.text })),
           events,
         }

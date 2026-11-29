@@ -1,21 +1,10 @@
-// Names (GLOSSARY): a dictionary of proper nouns behind `{{key}}` holes, one plain pass of replacement, not a template
-// language. `user` and `char` are conventional keys, no special case here: no key has a fallback value, `user` included.
-// A value is one line with no `{{`, so a value holding a template does not exist by definition, and the single pass rules
-// out recursion besides. The session expands per entry before a request is assembled (docs/packs-brief.md §八); history
-// and the player's input are never expanded.
-//
-// THE RULE for a hole nothing fills (#170), stated here and nowhere else (`expand`): the card's own text keeps it as the
-// literal `{{key}}` and goes out, so nothing of the card's is dropped or refused for it (the player sees the literal and
-// may name it); a player's text (a pack, the local row, a hat) with one does not go out. Every caller says
-// whose text it expands.
+import type { Input } from "./journal.ts"
 import { Schema } from "effect"
 
 /** A value's lock: one line, no `{{`. The schema holds it at a boundary, layer.ts again over whatever a row holds. */
 export const nameOk = (v: string) => !/[\r\n]|\{\{/.test(v)
-export const Names = Schema.Record(
-  Schema.String,
-  Schema.String.check(Schema.makeFilter((v) => nameOk(v) || "a name is one line with no {{")),
-)
+export const Name = Schema.String.check(Schema.makeFilter((v) => nameOk(v) || "a name is one line with no {{"))
+export const Names = Schema.Record(Schema.String, Name)
 export type Names = typeof Names.Type
 
 export const HOLE = /\{\{\s*([A-Za-z_]\w*)\s*\}\}/g
@@ -32,27 +21,15 @@ export const keepHoles = (names: Names, keys: readonly string[]): Names =>
 /** Only the given holes filled, every other left as written. */
 export const fillHoles = (text: string, values: Readonly<Record<string, string>>): string =>
   text.replace(HOLE, (hole, k: string) => (Object.hasOwn(values, k) ? values[k] : hole))
-/** Who wrote a text: `"card"` for the card's own; anything else (a row's `From`, `"hat"`) is a player's. */
-export type Author = string
-/** The text with every known name filled. A hole nothing fills stays as written in the card's text; in a player's the
- *  whole text is undefined: that entry does not go out. */
-export const expand = (text: string, names: Names, from: Author): string | undefined =>
-  from !== "card" && unfilled(text, names).length
-    ? undefined
-    : text.replace(HOLE, (hole, k: string) => (Object.hasOwn(names, k) ? names[k] : hole))
-/** Items expanded by their own `from`, or the one given (an item with neither is a player's); one that does not fill is
- *  dropped, one with no text passes as it is. */
-export const fill = <T extends { readonly text?: string; readonly from?: Author }>(
-  items: readonly T[],
-  names: Names,
-  from?: Author,
-): T[] =>
-  items.flatMap((x) => {
-    if (!x.text) return [x]
-    const text = expand(x.text, names, from ?? x.from ?? "")
-    return text === undefined ? [] : [{ ...x, text }]
-  })
+/** Expand known names once and preserve unknown holes as authored. */
+export const expand = fillHoles
+export const fill = <T extends { readonly text?: string }>(items: readonly T[], names: Names): T[] =>
+  items.map((item) => (item.text ? { ...item, text: expand(item.text, names) } : item))
+export const lines = (texts: readonly string[], names: Names): string[] => texts.map((text) => expand(text, names))
 
-/** Whole lines (guards, for example) expanded; a player's line that does not fill disappears. */
-export const lines = (texts: readonly string[], names: Names, from: Author): string[] =>
-  texts.flatMap((text) => expand(text, names, from) ?? [])
+/** Apply the current names to newly submitted input before it becomes history. */
+export const expandInput = (input: Input, names: Names): Input => ({
+  ...input,
+  text: expand(input.text, names),
+  ...(input.note !== undefined && { note: expand(input.note, names) }),
+})

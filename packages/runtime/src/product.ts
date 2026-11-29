@@ -355,8 +355,8 @@ export const validate = <P extends Partial<Product> & { id: string }>(p: P): P &
 }
 
 /** The automatic products record asks at this state; demand products have their own explicit invocation. */
-export const askedAt = (products: readonly (Product & { unasked?: boolean })[], state: State) =>
-  products.filter((p) => p.on && p.trigger !== "demand" && !p.unasked && (!p.when || holds(p.when, state)))
+export const askedAt = (products: readonly Product[], state: State) =>
+  products.filter((p) => p.on && p.trigger !== "demand" && (!p.when || holds(p.when, state)))
 export const productAsks = (products: readonly Product[], state: State, catalogs?: readonly Catalog[]): string[] =>
   products.map((p) => {
     const base = `${p.id}: ${expandState(p.text, state)}`

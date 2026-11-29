@@ -196,6 +196,7 @@ type Piece = {
   text: string
   kind: SpanKind
   source: SourceRef
+  personaName?: string
   element?: "item" | "entry" | "persona"
   title?: string | undefined
 }
@@ -210,14 +211,25 @@ const block = (
   w.raw(`<${name}${o.attrs ? ` ${o.attrs}` : ""}>\n${o.note ? `${o.note}\n` : ""}`)
   pieces.forEach((p, i) => {
     if (i) w.raw(o.sep ?? "\n\n")
+    if (p.element === "persona") {
+      w.raw('<persona role="player_character">\n')
+      if (name !== "world") w.raw(NOTE.persona + "\n")
+      if (p.personaName) {
+        w.raw("<name>")
+        w.push(p.personaName.trim(), "persona", { ...p.source, path: "persona.name", rawText: p.personaName })
+        w.raw("</name>\n")
+      }
+      if (p.text) {
+        w.raw("<profile>")
+        w.push(p.text, "persona", { ...p.source, path: "persona.text" })
+        w.raw("</profile>\n")
+      }
+      w.raw("</persona>")
+      return
+    }
     if (p.element) {
       const attrs = p.title ? ` title="${attribute(p.title)}"` : ""
-      const opening =
-        p.element === "persona"
-          ? `<persona role="player_character">\n${NOTE.persona}`
-          : p.element === "entry"
-            ? entryOpening({ title: p.title ?? "", text: p.text })
-            : `<item${attrs}>`
+      const opening = p.element === "entry" ? entryOpening({ title: p.title ?? "", text: p.text }) : `<item${attrs}>`
       w.raw(`${opening}\n`)
     }
     w.push(p.text, p.kind, p.source)
@@ -236,7 +248,7 @@ export const worldBlock = (world: readonly Slotted[]) => {
       text: m.text,
       kind: "fragment",
       source: { kind: "card" },
-      ...(m.persona && { element: "persona" as const }),
+      ...(m.persona && { element: "persona" as const, personaName: m.personaName }),
     })),
     { note: NOTE.world },
   )
@@ -265,7 +277,8 @@ const standingBlock = (items: readonly Slotted[], c: Common, note: string) => {
       text: m.text,
       kind: m.source?.entryId ? "context" : frameSpanKind(m),
       source: slottedSource(m, c),
-      element: m.id === "persona" ? "persona" : "item",
+      element: m.persona ? "persona" : "item",
+      personaName: m.personaName,
       title: itemTitle(m),
     })),
     { note },
@@ -567,7 +580,7 @@ const deliveryTool = (hat: Hat, wraps: boolean, omitted: OmittedItem[]): ToolDra
         category: "hat",
         id: `tool.${field}`,
         label: hat.name,
-        reason: "unfilled_hole",
+        reason: "invalid",
         missingHoles: ["context"],
         detail: "{{context}} is filled only when the hat wraps the story context into its delivery tool",
         preview: own,

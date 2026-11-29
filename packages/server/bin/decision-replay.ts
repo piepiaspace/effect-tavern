@@ -83,7 +83,14 @@ const layerOf = (card: Card, persona: string | null, yields: boolean): Resolved 
     defaultPack: packs.find((p) => p.id === mark?.pack),
     packs,
     local: json<Local>(db.query("select json from local where card = ?").get(card.id) as Row | null),
-    persona: persona === null || !personas.has(persona) ? undefined : { ...personas.get(persona)!, yields },
+    persona:
+      persona === null
+        ? yields
+          ? undefined
+          : null
+        : !personas.has(persona)
+          ? undefined
+          : { ...personas.get(persona)!, yields },
   })
 /** The compact <world> used by the independent Decision check. */
 const worldText = (layer: Resolved): string => worldBlock(checkBackground(layer))
@@ -173,7 +180,7 @@ const controlled = new Set<string>()
 for (const x of nodes) {
   const card = cards.get(x.card)
   const layer = card && layerOf(card, x.persona, x.yields)
-  const guard = card && layer ? lines(card.guard, layer.names, "card") : []
+  const guard = card && layer ? lines(card.guard, layer.names) : []
   const world = card && layer ? worldText(layer) : ""
   // the label: a guard line the node recorded as broken; a generic question has none
   const expect = guard.length ? (x.n.violated ?? []).length > 0 : undefined

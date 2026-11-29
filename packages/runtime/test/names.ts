@@ -1,7 +1,4 @@
-// 代称 (docs/packs-brief.md §八): the pure functions, the value's lock, the merge order, every expansion point on a session
-// over a scripted model (a player row's entry with an unfilled hole skipped, its neighbour sent), the card's own open
-// hole going out as written (#170), the demand refusal, history untouched, and the holes a client is told of. The two
-// lint rules are in test/lint.ts, the wire in server test/serve.ts.
+// Names across authored content, model requests and persisted player input.
 import { fake, type Message } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -13,17 +10,12 @@ import { chat, loadCard, plain } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
 // ───────── The pure functions ─────────
-assert.equal(
-  expand("{{char}} 与 {{ user }}，{{char}}", { char: "依瑞丝", user: "阿青" }, "pk"),
-  "依瑞丝 与 阿青，依瑞丝",
-)
-// one hole without a value: a player's whole text stays home; the card's goes out, the hole as written
-assert.equal(expand("{{char}} {{x}}", { char: "依瑞丝" }, "pk"), undefined)
-assert.equal(expand("{{char}} {{ x }}", { char: "依瑞丝" }, "card"), "依瑞丝 {{ x }}")
-assert.equal(expand("no holes", {}, "local"), "no holes")
-assert.equal(expand("{{constructor}}", {}, "local"), undefined) // own keys only
-assert.equal(expand("{{constructor}}", {}, "card"), "{{constructor}}")
-assert.equal(expand("{{a}}", { a: "$& {{b}}", b: "x" }, "card"), "$& {{b}}") // one pass, a value is taken literally
+assert.equal(expand("{{char}} 与 {{ user }}，{{char}}", { char: "依瑞丝", user: "阿青" }), "依瑞丝 与 阿青，依瑞丝")
+assert.equal(expand("{{char}} {{x}}", { char: "依瑞丝" }), "依瑞丝 {{x}}")
+assert.equal(expand("{{char}} {{ x }}", { char: "依瑞丝" }), "依瑞丝 {{ x }}")
+assert.equal(expand("no holes", {}), "no holes")
+assert.equal(expand("{{constructor}}", {}), "{{constructor}}") // own keys only
+assert.equal(expand("{{a}}", { a: "$& {{b}}", b: "x" }), "$& {{b}}") // one pass, a value is taken literally
 assert.deepEqual(holes("{{b}} {{a}} {{ b }} {{setvar::x::1}} {{1x}}"), ["b", "a"])
 
 // ───────── The value's lock, at every layer's boundary ─────────
@@ -38,7 +30,7 @@ for (const bad of ["两\n行", "两\r行", "含 {{x}} 洞", "{{"]) {
 
 const persona = { name: "阿青", text: "P {{user}}" }
 
-// ───────── A session: every point, a player row's unfilled neighbour skipped ─────────
+// ───────── A session: known and unknown names at each entry point ─────────
 const card: Card = {
   ...chat,
   names: { char: "依瑞丝" },
@@ -94,6 +86,7 @@ let rows = player
 const picks: string[][] = []
 const canned = {
   blk: "DEMANDED",
+  gone: "GONE",
   q: "Q",
   notes: "N",
   kept: "K",
@@ -172,21 +165,22 @@ for (const s of [
   "G 依瑞丝", // the stored opening, as history
 ])
   assert.ok(has(narrate, s), s)
-// the unfilled ones are gone, none of them dragging its neighbour or leaving a dangling instruction
-assert.ok(!narrate.some((m) => /-NO|\{\{missing/.test(m)))
-assert.ok(has(narrate, "{{char}} typed")) // the player's line goes as typed
+// Unknown names survive in both hat and pack messages.
+assert.ok(has(narrate, "TAIL-NO {{missing}}"))
+assert.ok(has(narrate, "HAT-NO {{missing}}"))
+assert.ok(has(narrate, "依瑞丝 typed"))
 
 // Lookup no longer enumerates the catalog (including unavailable/unexpanded entries).
 assert.ok(!doc(first, "lookup").some((m) => m.includes("Index:")))
 
-// the record asks: expanded; the pack's unfilled theater not asked and not on the node; review wears its hat expanded
+// Both theater products run and the review hat sees the same names.
 const record = doc(first, "record")
 assert.ok(has(record, "kept: ASK 依瑞丝"))
 assert.ok(has(record, "REVIEW 依瑞丝"))
 const n1 = nodeOf(first)
 assert.equal(n1.turn.products.kept, "K")
-assert.equal("gone" in n1.turn.products, false)
-assert.equal(n1.turn.input.text, "{{char}} typed")
+assert.equal(n1.turn.products.gone, "GONE")
+assert.equal(n1.turn.input.text, "依瑞丝 typed")
 assert.deepEqual(
   n1.delivered.map((d) => d.text),
   ["LORE 依瑞丝.\n\nDEEP 依瑞丝.", "SECTION 依瑞丝.", "ENTRY 贝克兰德."],
@@ -196,13 +190,13 @@ assert.deepEqual(
 picks.push(["held"])
 const second = await collect(S.act(n1.id, { text: "again" }))
 const history = doc(second, "narrate")
-assert.ok(has(history, "{{char}} typed"))
+assert.ok(has(history, "依瑞丝 typed"))
 assert.ok(has(history, "said {{char}}"))
 assert.ok(has(history, "HELD 玩家给的."))
 const n2 = nodeOf(second)
 
-// A demand: refused by name when the question has a hole unfilled; asked expanded otherwise
-assert.throws(() => S.demand(n2.id, "gone"), /gone: unfilled \{\{missing\}\}/)
+// On-demand theater receives unresolved names literally.
+assert.ok(has(doc(await collect(S.demand(n2.id, "gone")), "record"), "TOWN-NO {{missing}}"))
 const asked = await collect(S.demand(n2.id, "blk"))
 assert.ok(has(doc(asked, "record"), "blk: BLOCK 依瑞丝"))
 assert.equal(nodeOf(asked).turn.products.blk, "DEMANDED")
@@ -219,6 +213,27 @@ assert.ok(nodeOf(await collect(S.act(n2.id, { text: "on" }))))
 rows = player
 const third = await collect(S.act(n2.id, { text: "on" }))
 assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
+
+// Stored input is a snapshot. Editing or adding a note expands only newly authored material.
+{
+  const s = session()
+  rows = { ...player, persona: { name: "甲", text: "" } }
+  const opening = nodeOf(await collect(s.begin({ note: "开始 {{user}}" })))
+  assert.equal(opening.turn.input.note, "开始 甲")
+  const first = nodeOf(await collect(s.act(opening.id, { text: "{{user}} {{later}}", note: "附言 {{user}}" })))
+  rows = { ...player, persona: { name: "乙", text: "" }, local: { ...local, names: { later: "新词" } } }
+  assert.deepEqual(nodeOf(await collect(s.swipe(first.id))).turn.input, { text: "甲 {{later}}", note: "附言 甲" })
+  assert.deepEqual(nodeOf(await collect(s.reword(first.id, "改为 {{user}}"))).turn.input, {
+    text: "甲 {{later}}",
+    note: "附言 甲\n改为 乙",
+  })
+  assert.deepEqual(
+    nodeOf(await collect(s.edit(first.id, { input: { text: "{{user}}", note: "{{later}}" } }))).turn.input,
+    { text: "乙", note: "新词" },
+  )
+  assert.equal(s.node(first.id).turn.input.text, "甲 {{later}}")
+  rows = player
+}
 
 // ───────── The card's own open hole goes out as written: nothing of the card's is dropped or refused (#170) ─────────
 {
@@ -268,14 +283,13 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
   const bare = at(hello)
   assert.deepEqual([bare.layer.holes, bare.layer.names.user], [["user"], undefined])
   assert.deepEqual(nodeOf(await collect(bare.begin({}))).turn.reply, [{ type: "text", text: "早安，{{user}}" }])
-  // a persona, or a local name, fills it
+  // only the effective persona can supply this name
   const worn = at(hello, { ...plain, persona: { name: "林默", text: "P" } })
   assert.deepEqual(worn.greet(worn.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，林默" }])
   const local = at(hello, { ...plain, local: { id: "local", name: "local", card: chat.id, names: { user: "阿青" } } })
-  assert.deepEqual(local.greet(local.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，阿青" }])
+  assert.deepEqual(local.greet(local.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，{{user}}" }])
 
-  // a player's row keeps the silent drop: a pack entry and a global theater holding `{{char}}` on a card that names
-  // no `char` (an ensemble card) stay out, and the turn runs
+  // A nameless ensemble card keeps the pack's unresolved character name.
   const yandao = await loadCard("yandao")
   const kit: Layer = { id: "k", name: "K", entries: [{ id: "e", text: "{{char}} 的往事。" }] }
   const Y = makeSession({
@@ -288,8 +302,8 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
     }),
     model: () => scripted,
   })
-  assert.deepEqual([Y.layer.holes, Y.layer.entries], [["char"], []])
-  assert.equal(Y.layer.products.find((p) => p.id === "aside")!.unasked, true)
+  assert.deepEqual([Y.layer.holes, Y.layer.entries[0].text], [["char"], "{{char}} 的往事。"])
+  assert.equal(Y.layer.products.find((p) => p.id === "aside")!.text, "{{char}} 的旁白")
   const ran = await collect(Y.begin({ note: "开始" }))
   assert.ok(nodeOf(ran))
   assert.ok(!doc(ran, "narrate").some((m) => m.includes("{{char}}")))

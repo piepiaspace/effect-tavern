@@ -28,7 +28,7 @@ import { readStage } from "../support/script.ts"
 
 const frame: Slotted[] = [
   { label: "language", id: "language", role: "system", text: "Write in Chinese." },
-  { label: "persona", id: "persona", persona: true, role: "system", text: "你是新来到小镇的牧师。" },
+  { label: "persona", id: "persona", persona: true, personaName: "张三", role: "system", text: "" },
   { label: "setting", id: "setting", role: "system", text: "边境小镇。" },
   { id: "pov", compiled: true, role: "system", text: "用第二人称写玩家。" },
 ]
@@ -50,7 +50,7 @@ const open = [
 const world = [frame[1], frame[2]]
 const worldBlock = [
   `<world>\n${NOTE.world}`,
-  `<persona role="player_character">\n${NOTE.persona}\n你是新来到小镇的牧师。\n</persona>\n`,
+  `<persona role="player_character">\n<name>张三</name>\n</persona>\n`,
   "边境小镇。\n</world>",
 ].join("\n")
 assert.equal(renderWorld(world), worldBlock)
@@ -59,7 +59,7 @@ const standing = (note: string) =>
   [
     `<standing_context>\n${note}`,
     '<item title="language">\nWrite in Chinese.\n</item>\n',
-    `<persona role="player_character">\n${NOTE.persona}\n你是新来到小镇的牧师。\n</persona>\n`,
+    `<persona role="player_character">\n${NOTE.persona}\n<name>张三</name>\n</persona>\n`,
     '<item title="setting">\n边境小镇。\n</item>\n</standing_context>',
   ].join("\n")
 const offHead = [STAGE_ROLE, standing(NOTE.reference)]
@@ -758,7 +758,7 @@ for (const s of stages)
     return tr.spans.map((sp) => text(rich.messages[tr.index]).slice(sp.start, sp.end))
   }
   assert.deepEqual(slice("summary"), ["Summary: N1"])
-  assert.deepEqual(slice("standing_context"), ["Write in Chinese.", "你是新来到小镇的牧师。", "边境小镇。"])
+  assert.deepEqual(slice("standing_context"), ["Write in Chinese.", "张三", "边境小镇。"])
   assert.deepEqual(slice("writing_switches"), ["用第二人称写玩家。"])
   assert.deepEqual(slice("correction"), [CORRECTION, "rule"])
   assert.deepEqual(
@@ -887,7 +887,7 @@ assert.deepEqual(read("polish").targets, [["hit-1", "指节发白。"]])
     assert.equal(holed.tool?.description, "Deliver the complete scene narration.")
     assert.deepEqual(
       holed.omitted.map((o) => [o.id, o.reason, o.missingHoles]),
-      [["tool.description", "unfilled_hole", ["context"]]],
+      [["tool.description", "invalid", ["context"]]],
     )
     // the hat's own wording, `{{tool}}` filled; a blank field is the default; the default name
     const own = requestDetailed(c0, bareAsk, {

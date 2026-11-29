@@ -11,7 +11,8 @@ version: "1.0"
 source: mvu
 names:
   char: 理
-persona: 你是新来到小镇的牧师。
+persona:
+  text: 你是新来到小镇的牧师。
 fiction:
   - id: ri
     label: 青空理

@@ -1,17 +1,15 @@
 // Only the operations the terminal uses, written once against a Wire (wire.ts): the library this command opened, called
 // in-process, or a running tavern over the network (reach.ts picks). The same requests, the same refusals either way.
 // No retry policy or independent client package.
-import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import type { ActiveContextView, TimelineNode, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import type { Library, PublicEvent } from "./library.ts"
 import type { Attach } from "@effect-tavern/runtime/src/projection.ts"
-import type { CardRow, CardView, DepotRow, DepotView, Listing } from "@effect-tavern/runtime/src/library.ts"
+import type { CardRow, CardView, DepotRow, DepotView, Listing, Persona } from "@effect-tavern/runtime/src/library.ts"
 import type { Wire } from "./wire.ts"
 export { Unreachable } from "./wire.ts"
 
-const named = (l: Local, user: string): Local => ({ ...l, names: { ...l.names, user } })
 export type CliEvent = PublicEvent | Attach
 type Emit = (event: CliEvent) => void
 export interface CliHost {
@@ -34,8 +32,8 @@ export interface CliHost {
   }
   list(): Promise<Listing["stories"]>
   create(card: string): Promise<number>
-  /** The player's own name on a card (`local.names.user`): what fills `{{user}}` where no persona does. */
-  name(card: string, user: string): Promise<void>
+  /** Wear a library persona with this name on a single story. */
+  wearName(story: number, user: string): Promise<void>
   drop(id: number): Promise<void>
   export(id: number, format: "md" | "json"): Promise<string>
   timeline(id: number): Promise<{ head: number | null; nodes: readonly TimelineNode[] }>
@@ -129,9 +127,12 @@ export const host = (wire: Wire): CliHost => {
     },
     list: async () => (await json<Listing>("/stories")).stories,
     create: async (card) => (await json<Listing>("/stories", "POST", { card })).current!,
-    name: async (card, user) => {
-      const at = `/cards/${encodeURIComponent(card)}/local`
-      await request(at, "PUT", named(await json<Local>(at), user))
+    wearName: async (story, name) => {
+      const personas = await json<Persona[]>("/personas")
+      const existing = personas.find((p) => p.name === name && p.text === "")
+      const id = existing?.id ?? crypto.randomUUID()
+      if (!existing) await request(`/personas/${id}`, "PUT", { name, text: "", default: false })
+      await request(`/stories/${story}`, "PUT", { persona: id })
     },
     drop: async (id) => {
       await request(`/stories/${id}`, "DELETE")

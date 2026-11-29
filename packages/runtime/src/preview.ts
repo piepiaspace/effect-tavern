@@ -24,7 +24,6 @@ import { gateOf, makeDerived } from "./derived.ts"
 import {
   evaluateHead,
   hatToolName,
-  hatWraps,
   type Hat,
   type HatEntry,
   type HatNarrateSlot,
@@ -36,7 +35,7 @@ import { narratorHistory, policyFor, type Policy } from "./history.ts"
 import { type Input, type Turn as TurnOf } from "./journal.ts"
 import { resolveWithTrace, type ResolvedTrace, type Rows } from "./layer.ts"
 import { hook, makeLore, namedLore, type Disclosure } from "./lore.ts"
-import { expand, fill, keepHoles, unfilled, type Names } from "./names.ts"
+import { expand, expandInput, fill, keepHoles, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
@@ -414,13 +413,11 @@ const enrichSourceWhen = (
 }
 
 /** A handshake's arguments with every hole in its JSON string values filled (never by substitution into the JSON
- *  text, so a name with a quote or a newline stays a string); text that is not JSON is filled as text. Undefined when a
- *  hole nothing fills: the entry does not go out. */
-const expandToolInput = (raw: string, names: Names): string | undefined => {
-  if (unfilled(raw, names).length) return undefined
+ *  text, so a name with a quote or a newline stays a string); text that is not JSON is filled as text.  */
+const expandToolInput = (raw: string, names: Names): string => {
   const deep = (v: unknown): unknown =>
     typeof v === "string"
-      ? expand(v, names, "hat")
+      ? expand(v, names)
       : Array.isArray(v)
         ? v.map(deep)
         : v !== null && typeof v === "object"
@@ -429,7 +426,7 @@ const expandToolInput = (raw: string, names: Names): string | undefined => {
   try {
     return JSON.stringify(deep(JSON.parse(raw)))
   } catch {
-    return expand(raw, names, "hat")
+    return expand(raw, names)
   }
 }
 
@@ -454,26 +451,8 @@ export const prepareHat = (
   const toolField = (field: "description" | "param") => {
     const raw = worn.tool?.[field]
     if (!toolName || raw === undefined || !raw.trim()) return undefined
-    const scope = field === "description" && hatWraps(worn) ? keepHoles(names, ["context"]) : names
-    const text = expand(raw, scope, "hat")
-    if (text === undefined)
-      omitted.push({
-        category: "hat",
-        id: `tool.${field}`,
-        label: worn.name,
-        reason: "unfilled_hole",
-        missingHoles: unfilled(raw, scope),
-        preview: raw,
-        source: {
-          kind: "hat",
-          hatId: worn.id,
-          hatName: worn.name,
-          path: `tool.${field}`,
-          label: `tool.${field}`,
-          rawText: raw,
-        },
-      })
-    return text
+    const scope = field === "description" ? keepHoles(names, ["context"]) : names
+    return expand(raw, scope)
   }
   const description = toolField("description")
   const param = toolField("param")
@@ -515,27 +494,9 @@ export const prepareHat = (
           })
         return
       }
-      const expandedText = expand(m.text, names, "hat")
-      const expandedReasoning = hasReasoning ? expand(m.reasoning!, names, "hat") : undefined
+      const expandedText = expand(m.text, names)
+      const expandedReasoning = hasReasoning ? expand(m.reasoning!, names) : undefined
       const expandedInput = m.role === "tool" && m.toolInput ? expandToolInput(m.toolInput, names) : undefined
-      if (
-        expandedText === undefined ||
-        (hasReasoning && expandedReasoning === undefined) ||
-        (m.role === "tool" && m.toolInput && expandedInput === undefined)
-      ) {
-        if (stage === "narrate") {
-          omitted.push({
-            category: "hat",
-            id: `${stage}.${slot}[${i}]`,
-            label: worn.name,
-            reason: "unfilled_hole",
-            missingHoles: unfilled(rawPreview, names),
-            preview: rawPreview,
-            source: { ...src, rawText: rawPreview },
-          })
-        }
-        return
-      }
       if (m.role === "tool") {
         kept.push({
           ...m,
@@ -676,7 +637,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
       ...(f.text !== undefined && { rawText: f.text }),
     } satisfies SourceRef,
   }))
-  const fictionInputs: HeadInput[] = fill(rawFiction, R.names, "card")
+  const fictionInputs: HeadInput[] = fill(rawFiction, R.names)
 
   const evalFrame = evaluateHead(frameInputs, { state })
   const evalTail = evaluateHead(tailInputs, { state })
@@ -725,18 +686,18 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     if (d.source === "pack") {
       const source = RT.sources.entries[id]
       const raw = source?.rawText
-      return raw && raw !== d.text && expand(raw, R.names, source.from ?? "local") === d.text ? raw : undefined
+      return raw && raw !== d.text && expand(raw, R.names) === d.text ? raw : undefined
     }
     const [entryId, section] = id.split("#")
     const entry = lore.get(entryId)
     if (!entry) return undefined
     if (section) {
       const raw = entry.sections?.find((s) => s.id === section)?.text
-      return raw && raw !== d.text && expand(raw, R.names, "card") === d.text ? raw : undefined
+      return raw && raw !== d.text && expand(raw, R.names) === d.text ? raw : undefined
     }
     let offset = 0
     for (const [i, raw] of entry.layers.entries()) {
-      const expanded = expand(raw, R.names, "card")!
+      const expanded = expand(raw, R.names)
       if (!d.text.startsWith(expanded, offset)) return undefined
       offset += expanded.length
       if (offset === d.text.length) {
@@ -869,9 +830,9 @@ const staticGreetingTurn = (
 ): { turn?: TurnOf<Beat>; opening?: (typeof card.greetings)[number]["do"]; note?: string } => {
   const g = card.greetings[greetingIndex]
   if (!g) return {}
-  const note = g.note?.trim() ? (expand(g.note, names, "card") ?? "") : ""
+  const note = g.note?.trim() ? expand(g.note, names) : ""
   if (g.text?.trim() && !note) {
-    const text = expand(g.text, names, "card") ?? g.text
+    const text = expand(g.text, names)
     const turn: TurnOf<Beat> = {
       id: 0,
       parent: null,
@@ -968,7 +929,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     }
   }
 
-  const rawInput: Input = opts.input ?? { text: "" }
+  const rawInput = expandInput(opts.input ?? { text: "" }, R.names)
   const input: Input = greetingNote
     ? { ...rawInput, note: [greetingNote, rawInput.note?.trim() && rawInput.note].filter(Boolean).join("\n\n") }
     : rawInput
@@ -1340,7 +1301,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       ...(!constantOffer && { offerGate: { path: `lore.${e.id}.offer`, ...offerEv } }),
       layers: e.layers.map((raw, idx) => ({
         layer: idx + 1,
-        text: expand(raw, R.names, "card") ?? raw,
+        text: expand(raw, R.names),
         unlocked: idx + 1 <= depth,
       })),
       source: { kind: "card", cardId, entryId: e.id, resourceId: rid, path: `lore.${e.id}` },

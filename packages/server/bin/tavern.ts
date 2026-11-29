@@ -431,7 +431,7 @@ const tree = (world: World, ending: Ending) => {
       ),
       note: Flag.String("note").pipe(Flag.withDescription("a note to the narrator for the opening"), Flag.optional),
       user: Flag.String("user").pipe(
-        Flag.withDescription("the player's name on this card ({{user}}), kept for its later stories"),
+        Flag.withDescription("the player character's name on this story ({{user}})"),
         Flag.optional,
       ),
     },

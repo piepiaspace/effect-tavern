@@ -99,7 +99,7 @@ const awkward = [
 export const verbatim: Card = {
   ...full,
   id: "verbatim",
-  persona: awkward[0],
+  persona: { text: awkward[0] },
   fiction: [
     ...awkward.map((text, i) => ({ id: `awkward-${i}`, text })),
     { id: "long-cjk", text: "山川异域，风月同天。".repeat(20_000) }, // one line of 200 K characters

@@ -206,10 +206,10 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   assert.equal(seen.at(-1)!.includes("你是路过的行脚僧。"), false)
   await run(lib.turn(r).start(act("who")))
   assert.equal(seen.at(-1)!.includes("你是路过的行脚僧。"), true)
-  // its name is `user`: the story's own pick on the story's view, with no story the install's default (the first persona made)
+  // its name is `user`: the story’s pick names the player, while the card has its own nameless identity
   assert.deepEqual(
     [lib.view(chat.id, r).layer.names.user, lib.view(chat.id, p).layer.names.user, lib.view(chat.id).layer.names.user],
-    ["行脚僧", undefined, "行脚僧"],
+    ["行脚僧", undefined, undefined],
   )
   lib.locals.write({ ...lib.locals.read(chat.id), persona: "monk" })
   assert.equal(lib.view(chat.id).layer.names.user, "行脚僧")
@@ -227,7 +227,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
 
 // The install's default persona (#170): the first persona made takes the mark; a new story on a card that leaves the pick
 // open takes it, copied; an explicit none and an author-mode card do not; on a card with its own frame persona the
-// default yields (the card's text stays, the default's name fills `user`) and an explicit pick overrides; a change of
+// default yields as a whole and an explicit pick overrides; a change of
 // default leaves a running story alone; deleting the default clears the mark and moves it to nobody.
 {
   const { persona: _persona, ...withoutPersona } = chat
@@ -244,18 +244,18 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   const first = lib.stories.create(plain.id)
   assert.deepEqual(
     [persona(first), persona(lib.stories.create(note.id)), persona(lib.stories.create(chat.id))],
-    ["monk", null, "monk"],
+    ["monk", null, null],
   )
   assert.deepEqual(
     [lib.view(plain.id).persona, lib.view(note.id).persona, lib.view(chat.id).persona],
-    ["monk", null, "monk"],
+    ["monk", null, null],
   )
   assert.deepEqual([lib.view(plain.id).follows, lib.view(note.id).follows], ["monk", null])
   assert.equal(lib.view(plain.id).layer.names.user, "行脚僧")
-  // inherited, the default yields to the card's own persona slot and still names `user`; picked, it overrides
+  // following takes the card's whole persona, while an explicit pick replaces it
   const slot = (id: number) => lib.session(id).layer.frame.find((f) => f.id === "persona")!
   const worn = lib.stories.create(chat.id)
-  assert.deepEqual([slot(worn).from, lib.session(worn).layer.names.user], ["card", "行脚僧"])
+  assert.deepEqual([slot(worn).from, lib.session(worn).layer.names.user], ["card", undefined])
   lib.stories.persona(worn, "monk")
   assert.deepEqual([slot(worn).from, slot(worn).text], ["local", "你是路过的行脚僧。"])
   lib.stories.follow(worn) // back on what the card gives: inherited again
@@ -296,7 +296,15 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
     lib.locals.write({ ...lib.locals.read(card), persona })
   const [a, b] = [lib.stories.create(chat.id), lib.stories.create(chat.id)]
   lib.stories.persona(b, "nun")
+  lib.stories.persona(a, null)
+  assert.equal(lib.view(chat.id, a).personaChoice, "none")
+  lib.stories.follow(a)
+  assert.equal(lib.view(chat.id, a).personaChoice, "follow")
+  assert.equal(lib.session(a).layer.frame.find((f) => f.persona)?.from, "card")
+  lib.stories.persona(a, "monk")
   lib.personas.del("monk")
+  assert.equal(lib.view(chat.id, a).personaChoice, "follow")
+  assert.equal(lib.session(a).layer.frame.find((f) => f.persona)?.from, "card")
   const picks = () => [chat.id, "other", "third"].map((c) => lib.locals.read(c).persona)
   assert.deepEqual([lib.personas.list(), picks()], [[], [undefined, undefined, "nun"]])
   assert.deepEqual(

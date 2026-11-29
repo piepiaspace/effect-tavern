@@ -277,7 +277,8 @@ const EMPTY: Manuscript = {
   summary: "",
   pov: undefined,
   povText: "",
-  persona: "",
+  personaName: "",
+  personaText: "",
   names: {},
   openings: [],
   prompts: [],
@@ -433,8 +434,7 @@ export const ManuscriptPage = () => {
     return p ? (SWITCH_SENTENCES[`switch.pov.${p}`] ?? "") : ""
   }
   const povPromptValue = () => povDraft() ?? (manuscript().povText || defaultPovText())
-  const otherNames = () =>
-    cardHoles(manuscript(), here()?.card ?? undefined).filter((k) => manuscript().pov === "none" || k !== "user")
+  const otherNames = () => cardHoles(manuscript(), here()?.card ?? undefined)
   const notice = () => {
     const s = standing()
     return unsaved(s) ? s : null
@@ -638,22 +638,22 @@ export const ManuscriptPage = () => {
                     <span class="hole-key mono">{"{{user}}"}</span>
                     <input
                       enterkeyhint="done"
-                      value={manuscript().names.user ?? ""}
+                      value={manuscript().personaName}
                       placeholder={t("packs.defaultValue")}
                       aria-label="user"
-                      onInput={(e) => write((m) => withCardName(m, "user", e.currentTarget.value))}
+                      onInput={(e) => write((m) => ({ ...m, personaName: e.currentTarget.value }))}
                       onKeyDown={leaveInput}
                     />
                   </label>
                 </div>
                 <div class="field-well workshop-persona-well">
                   <textarea
-                    ref={autosize(() => manuscript().persona)}
+                    ref={autosize(() => manuscript().personaText)}
                     rows={3}
                     aria-label={t("workshop.defaultPersona")}
                     placeholder={t("workshop.personaPlaceholder")}
-                    value={manuscript().persona}
-                    onInput={(e) => write((m) => ({ ...m, persona: e.currentTarget.value }))}
+                    value={manuscript().personaText}
+                    onInput={(e) => write((m) => ({ ...m, personaText: e.currentTarget.value }))}
                     onKeyDown={leaveArea}
                   />
                 </div>

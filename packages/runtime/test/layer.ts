@@ -31,7 +31,8 @@ import {
 } from "../src/layer.ts"
 import { kindOf, type ProductPatch } from "../src/product.ts"
 import { cardView, makeSession, type Event } from "../src/session.ts"
-import { chat } from "./cards/index.ts"
+import { worldBlock } from "../src/request.ts"
+import { chat, loadCard } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
 const collect = (s: Stream.Stream<Event, unknown>) =>
@@ -134,7 +135,8 @@ const packs = [packB, packA]
       format: [{ label: "k", text: "L" }],
     }),
   })
-  assert.deepEqual(R.names, { user: "C", a: "C", b: "A", c: "B", d: "L", e: "OVER" }) // the default pack under the card
+  assert.ok(R.dropped.some((d) => d.kind === "name" && d.id === "user" && d.from === "card"))
+  assert.deepEqual(R.names, { a: "C", b: "A", c: "B", d: "L", e: "OVER" }) // the default pack under the card
   // a menu by name: the highest rank's copy, the highest first, the default pack's last
   assert.deepEqual(
     R.snippets.slice(0, 2).map((s) => [s.name, s.text, s.from]),
@@ -276,11 +278,10 @@ const packs = [packB, packA]
   })
   assert.deepEqual(
     customHole.resolved.frame.filter((f) => f.compiled).map((f) => f.text),
-    [line("switch.echo.false"), line("switch.agency.strict")],
+    ["{{absent}}", line("switch.echo.false"), line("switch.agency.strict")],
   )
-  assert.equal(customHole.resolved.switches.effectivePovLine, undefined)
-  const hole = customHole.omitted.find((o) => o.reason === "unfilled_hole")
-  assert.deepEqual([hole?.category, hole?.preview, hole?.missingHoles], ["switch", "{{absent}}", ["absent"]])
+  assert.equal(customHole.resolved.switches.effectivePovLine, "{{absent}}")
+  assert.deepEqual(customHole.omitted, [])
   // A later row wins only the switches it sets.
   const merged = resolve(chat, {
     defaultPack: row("base", { switches: { pov: "second", agency: "strict" } }),
@@ -291,7 +292,7 @@ const packs = [packB, packA]
     [line("switch.pov.third"), line("switch.agency.strict")],
   )
   assert.deepEqual([merged.frame[0].from, merged.switches.value.agency], ["local", "strict"])
-  const free = { ...card, pov: "none" as const, persona: "Default identity" }
+  const free = { ...card, pov: "none" as const, persona: { text: "Default identity" } }
   assert.equal(resolve(free, { defaultPack: second }).switches.value.pov, "none")
   assert.equal(resolve(free, { local: here({ switches: { pov: "first" } }) }).switches.value.pov, "first")
   assert.equal(
@@ -300,7 +301,7 @@ const packs = [packB, packA]
   )
   assert.equal(
     resolve(free, { persona: { name: "Player", text: "Selected" } }).frame.find((f) => f.persona)?.text,
-    "Selected",
+    undefined,
   )
 }
 // Player entries cannot carry story gates, including through a caller that supplies already typed rows.
@@ -680,7 +681,7 @@ const packs = [packB, packA]
   assert.equal(T.omitted.filter((o) => o.category === "entry" && o.reason === "invalid").length, 8)
 
   // Hole expansion across title, summary, text, section.title, section.text:
-  // all filled -> all expanded; any unfilled -> whole entry omitted with all missingHoles, and Resolved.holes lists them.
+  // Missing keys in any field remain visible and are indexed in Resolved.holes.
   const unfilledTrace = resolveWithTrace(
     { ...chat, lore: [] },
     {
@@ -717,11 +718,39 @@ const packs = [packB, packA]
       text: "总纲：林默。",
       sections: [{ id: "s1", title: "林默 特写", text: "细节：林默。" }],
     },
+    {
+      id: "p/partial",
+      from: "p",
+      title: "{{h_title}} 标题",
+      summary: "林默 与 {{h_sum}}",
+      text: "正文 {{h_body}}",
+      sections: [{ id: "s1", title: "{{h_stitle}}", text: "{{h_stext}}" }],
+    },
   ])
-  const om = unfilledTrace.omitted.find((o) => o.category === "entry" && o.id === "p/partial")!
-  assert.equal(om.reason, "unfilled_hole")
-  assert.deepEqual(om.missingHoles, ["h_title", "h_sum", "h_body", "h_stitle", "h_stext"])
+  assert.deepEqual(unfilledTrace.omitted, [])
   assert.deepEqual(unfilledTrace.resolved.holes, ["h_title", "h_sum", "h_body", "h_stitle", "h_stext"])
+}
+
+// A card identity and a library identity never supply each other's missing field.
+{
+  const ri = await loadCard("ri")
+  const inherited = { name: "张三", text: "剑客", yields: true }
+  for (const [card, pick, name, profile] of [
+    [ri, inherited, undefined, ri.persona!.text],
+    [ri, { name: "张三", text: "" }, "张三", undefined],
+    [{ ...ri, persona: { name: "罗伊" } }, { name: "", text: "剑客" }, undefined, "剑客"],
+    [ri, { name: "", text: "" }, undefined, undefined],
+    [ri, null, undefined, undefined],
+    [{ ...ri, pov: "none" }, inherited, undefined, undefined],
+    [{ ...ri, pov: "none" }, { name: "张三", text: "剑客" }, undefined, undefined],
+  ] as const) {
+    const r = resolve(card, { persona: pick })
+    const world = worldBlock(checkBackground(r))
+    assert.equal(r.names.user, name)
+    assert.equal(world.match(/<name>(.*?)<\/name>/s)?.[1], name)
+    assert.equal(world.match(/<profile>(.*?)<\/profile>/s)?.[1], profile)
+    assert.equal(world.includes('<persona role="player_character">'), Boolean(name || profile))
+  }
 }
 
 // ───────── The holes, four ways ─────────
@@ -750,28 +779,30 @@ const packs = [packB, packA]
     }),
   }
   const R = resolve({ ...chat, lore: [] }, rows)
-  // a fragment, an entry, a quick input: filled, or not there
   assert.deepEqual(
     R.standing.map((f) => f.text),
-    ["F 贝克兰德"],
+    ["F 贝克兰德", "F-NO {{missing}}"],
   )
   assert.deepEqual(
     R.tail.map((f) => f.text),
-    ["T 贝克兰德"],
+    ["T 贝克兰德", "T-NO {{missing}}"],
   )
   assert.deepEqual(
     R.entries.filter((e) => !e.activation).map((e) => e.text),
-    ["E 贝克兰德."],
+    ["E 贝克兰德.", "E-NO {{missing}}."],
   )
   assert.deepEqual(
     R.snippets.filter((s) => /good|bad/.test(s.name)).map((s) => [s.name, s.text, s.after]),
-    [["good", "S 贝克兰德", "贝克兰德"]],
+    [
+      ["good", "S 贝克兰德", "贝克兰德"],
+      ["bad", "S-NO {{missing}}", undefined],
+      ["badafter", "S", "{{after}}"],
+    ],
   )
-  // a product: filled, or marked and keeping its raw text so a refusal can name the hole
   const by = (id: string) => R.products.find((p) => p.id === id)!
-  assert.deepEqual([by("good").text, by("good").unasked], ["Q 贝克兰德", undefined])
-  assert.deepEqual([by("bad").text, by("bad").unasked], ["Q-NO {{missing}}", true])
-  // `holes`: what nothing fills, in order of appearance, the same list whether or not the entry was dropped
+  assert.deepEqual(by("good").text, "Q 贝克兰德")
+  assert.deepEqual(by("bad").text, "Q-NO {{missing}}")
+  // Unbound names are listed once in order of appearance.
   assert.deepEqual(R.holes, ["missing", "after"])
 }
 
@@ -815,18 +846,18 @@ const packs = [packB, packA]
     products: [{ id: "q", text: "Q {{x}}", shape: { kind: "text" }, role: "theater" }] as Card["products"],
   }
   const q = resolve(asked, {}).products.find((p) => p.id === "q")!
-  assert.deepEqual([q.text, q.unasked], ["Q {{x}}", undefined])
+  assert.deepEqual(q.text, "Q {{x}}")
   const reworded = resolve(asked, {
     local: { id: "local", name: "local", card: chat.id, products: [{ id: "q", text: "Q {{z}}" }] },
   })
-  assert.deepEqual(reworded.products.find((p) => p.id === "q")!.unasked, true)
-  // a nameless card under a global theater holding {{char}}: the theater stays out, the card runs (packs-brief §八)
+  assert.deepEqual(reworded.products.find((p) => p.id === "q")!.text, "Q {{z}}")
+  // An ensemble card can run a theater with an unbound character name.
   const ensemble = resolve(
     { ...chat, greetings: [], lore: [] },
     { defaultPack: row("base", { products: [{ id: "aside", text: "{{char}} 的旁白" }] }) },
   )
   assert.deepEqual(ensemble.holes, ["char"])
-  assert.equal(ensemble.products.find((p) => p.id === "aside")!.unasked, true)
+  assert.equal(ensemble.products.find((p) => p.id === "aside")!.text, "{{char}} 的旁白")
 }
 
 // Mounting the default pack moves it to that rank, once.
@@ -916,7 +947,7 @@ for (const povText of ["", "{{missing}}"]) {
   const say = resolve(chat, {}).switches.sentences
   assert.ok(messages.includes(say["switch.echo.false"]))
   assert.ok(!messages.includes(say["switch.pov.second"]))
-  assert.ok(!messages.includes("{{missing}}"))
+  assert.equal(messages.includes("{{missing}}"), Boolean(povText))
 }
 
 // Decision receives the resolved identity plus just the card-owned standing body.
@@ -924,7 +955,7 @@ for (const povText of ["", "{{missing}}"]) {
   const rows = resolve(
     {
       ...card,
-      persona: "Identity {{fields.rank}}",
+      persona: { text: "Identity {{fields.rank}}" },
       lore: [
         ...card.lore,
         { id: "off", text: "disabled", enabled: false, activation: "always" },

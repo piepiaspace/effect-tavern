@@ -26,9 +26,9 @@
 //                 POST /stories {card} makes a new one of that card (400 when there is none), on the card's
 //                 persona (library.ts `personaFor`), and answers it as `current`, PUT /stories/<id> answers that one (404
 //                 when there is none), with a body {title?: string | null, starred?: boolean, persona?: string | null}
-//                 (or {follow: true}: back on the persona its card is on, as a new story takes it)
-//                 names, stars or picks its persona instead (this story's alone; blank title = null, null persona = the
-//                 card's own; `updated` untouched), DELETE /stories/<id> removes it, DELETE /stories with
+//                 (or {follow: true}: use the card persona, or snapshot the library default)
+//                 names, stars or picks its persona instead (this story's alone; blank title = null, null persona = explicitly none;
+//                 `updated` untouched), DELETE /stories/<id> removes it, DELETE /stories with
 //                 {ids: number[]} removes those among them in one go. Every one answers the listing.
 //                 The server opens nothing: the client adopts `current`, sends it from then on, re-reads /nodes, and
 //                 the trace starts over. GET /stories/search?q=… is the manager's search: the stories whose head's
@@ -142,6 +142,7 @@ import { ProxySetting } from "@effect-tavern/provider/src/proxy.ts"
 import { DecisionConfig, Provider, Secret } from "@effect-tavern/provider"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
 import { Hat } from "@effect-tavern/runtime/src/fragment.ts"
+import { Name as PersonaName } from "@effect-tavern/runtime/src/names.ts"
 import { Effect, Fiber, Schema, Stream, Struct } from "effect"
 import { extname, join, resolve, sep } from "node:path"
 import { version } from "./cli/config.ts"
@@ -183,7 +184,7 @@ const body = async (request: Request, limit = 1 << 20): Promise<string> => {
 }
 // The body besides Action and the player's rows, decoded here like them.
 const PersonaBody = Schema.decodeUnknownSync(
-  Schema.Struct({ name: Schema.String, text: Schema.String, default: Schema.optionalKey(Schema.Boolean) }),
+  Schema.Struct({ name: PersonaName, text: Schema.String, default: Schema.optionalKey(Schema.Boolean) }),
 )
 const HatBody = Schema.decodeUnknownSync(Hat.mapFields(Struct.omit(["id"])))
 const ProviderBody = Schema.decodeUnknownSync(Provider.mapFields(Struct.omit(["id"])))

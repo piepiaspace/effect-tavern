@@ -49,8 +49,6 @@ const omittedReasonLabel = (r: OmittedReason): string => {
       return t("promptTree.reasonWhenFalse")
     case "disabled":
       return t("promptTree.reasonDisabled")
-    case "unfilled_hole":
-      return t("promptTree.reasonUnfilledHole")
     case "empty_text":
       return t("promptTree.reasonEmptyText")
     case "empty_slot":

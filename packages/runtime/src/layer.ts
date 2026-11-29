@@ -1,7 +1,7 @@
 // Resolve the authored rows in a single order: default pack, card, mounted packs, local.
 import { entryFields, fixedPosition, checkContextPolicies } from "./lore.ts"
 import { Schema } from "effect"
-import { normalizeLore, type Card } from "./card.ts"
+import { hasCardPersona, normalizeLore, type Card } from "./card.ts"
 import { Format, Fragment, Snippet, Writing, head, type Slotted } from "./fragment.ts"
 import type { State } from "./cond.ts"
 import { expand, nameOk, Names, unfilled } from "./names.ts"
@@ -93,17 +93,16 @@ export interface Rows {
   defaultPack?: Layer | undefined // the install's default pack: below the card (unless mounted here)
   packs?: readonly Layer[] | undefined // the library; `local.mounts` says which stand here, and in what order
   local?: Local | undefined
-  // `yields`: worn by inheritance (the install's default), not picked: its text leaves a `persona` slot the card writes
-  // alone and its name is the lowest `user`, under the card's and the player's own
+  // An inherited library persona yields as a whole to the card.
   persona?: { id?: string; name: string; text: string; yields?: boolean } | null | undefined
 }
 export type From = string // "card" | "local" | a pack's id
-export type Item<T> = T & { from: From; compiled?: true; persona?: true; unasked?: true }
+export type Item<T> = T & { from: From; compiled?: true; persona?: true; personaName?: string }
 export interface Resolved {
   standing: Slotted[] // fixed entry bodies shared by every stage
   frame: Item<Fragment>[] // effective persona and compiled writing switches
   tail: Item<Fragment>[]
-  products: Item<Product>[] // `on` decided; the question filled, or a player's `unasked` with its raw text when it does not fill
+  products: Item<Product>[]
   entries: Item<PackEntry>[] // the lookup index's player-layer entries
   lexicon: Item<LexiconEntry>[] // keyed by pattern, the highest rank's copy standing (enabled: false switches off a lower rank's)
   snippets: Item<Snippet>[]
@@ -228,25 +227,40 @@ export const resolveWithTrace = (
   const { value, owners } = mergeSwitches(up)
 
   // ───────── names ─────────
+  const worn = rows.persona
+  const useCard = (!worn || worn.yields) && hasCardPersona(card)
+  const persona = value.pov === "none" || worn === null ? undefined : useCard ? card.persona : worn
+  const personaFrom = useCard ? "card" : "local"
   const pairs: [string, string][] = []
-  const name = (from: From, k: string, v: string) => {
-    if (nameOk(v)) pairs.push([k, v])
-    else {
-      const why = "a name is one line with no {{"
-      dropped.push({ from, kind: "name", id: k, why })
-      omitted.push({
-        category: "name",
-        id: k,
-        reason: "invalid",
-        detail: why,
-        preview: v,
-        source: sourceOf(from, `names.${k}`, { label: k, rawText: v }),
-      })
+  const rejectName = (from: From, key: string, raw: string, why: string, path: string) => {
+    dropped.push({ from, kind: "name", id: key, why })
+    omitted.push({
+      category: "name",
+      id: key,
+      reason: "invalid",
+      detail: why,
+      preview: raw,
+      source: sourceOf(from, path, { label: key, rawText: raw }),
+    })
+  }
+  for (const { from, row } of up) {
+    for (const [key, raw] of Object.entries(row.names ?? {})) {
+      if (key !== "user" && nameOk(raw)) pairs.push([key, raw])
+      else
+        rejectName(
+          from,
+          key,
+          raw,
+          key === "user" ? "user is supplied by persona.name" : "a name is one line with no {{",
+          `names.${key}`,
+        )
     }
   }
-  if (rows.persona?.yields && value.pov !== "none") name("local", "user", rows.persona.name)
-  for (const { from, row } of up) for (const [k, v] of Object.entries(row.names ?? {})) name(from, k, v)
-  if (rows.persona && !rows.persona.yields) name("local", "user", rows.persona.name)
+  const rawName = persona?.name
+  if (rawName?.trim()) {
+    if (nameOk(rawName)) pairs.push(["user", rawName.trim()])
+    else rejectName(personaFrom, "user", rawName, "a name is one line with no {{", "persona.name")
+  }
   const names: Names = Object.fromEntries(pairs)
 
   const zoneTracked: { item: Item<Fragment>; source: SourceRef }[] = []
@@ -260,38 +274,30 @@ export const resolveWithTrace = (
       source: sourceOf(from, "switches." + id, { label: id, rawText: text }),
     })
   }
-  const worn = rows.persona
-  const useCard = (!worn || worn.yields) && value.pov !== "none" && !!card.persona?.trim() && worn !== null
-  const persona = useCard ? card.persona : worn && (!worn.yields || value.pov !== "none") ? worn.text : undefined
-  if (persona?.trim()) {
-    const from = useCard ? "card" : "local"
+  const profile = persona?.text ?? ""
+  if (names.user || profile.trim()) {
     zoneTracked.push({
-      item: { id: "persona", label: "persona", text: persona, from, persona: true },
-      source: sourceOf(from, "persona", {
-        rawText: persona,
-        ...(useCard ? {} : { personaId, personaName: worn?.name }),
+      item: {
+        id: "persona",
+        label: "persona",
+        text: profile,
+        from: personaFrom,
+        persona: true,
+        ...(names.user && { personaName: rawName }),
+      },
+      source: sourceOf(personaFrom, "persona.text", {
+        rawText: profile,
+        ...(useCard ? {} : { personaId, personaName: rawName }),
       }),
     })
   }
   const zone = zoneTracked.map((z) => z.item)
-  const frameEntries = zoneTracked.flatMap((entry) => {
-    const x = entry.item
-    if (!x.text) return [entry]
-    const text = expand(x.text, names, x.from)
-    if (text === undefined) {
-      omitted.push({
-        category: x.compiled ? "switch" : "frame",
-        id: x.id,
-        ...(x.label && { label: x.label }),
-        reason: "unfilled_hole",
-        missingHoles: unfilled(x.text, names),
-        preview: x.text,
-        source: entry.source,
-      })
-      return []
-    }
-    return [{ item: { ...x, text }, source: entry.source }]
-  })
+  const frameEntries = zoneTracked
+    .map(({ item, source }) => {
+      const text = expand(item.text ?? "", names)
+      return { item: { ...item, text: item.persona ? text.trim() : text }, source }
+    })
+    .filter(({ item }) => !item.persona || item.personaName || item.text)
   // ───────── products: a player row's whole or patched by rank, the card's over the default pack's ─────────
   const stock = new Map<string, Item<Product>>()
   const refuse = (from: From, id: string, why: string, label?: string) => {
@@ -377,10 +383,7 @@ export const resolveWithTrace = (
   }
   for (const { from, row } of mine) for (const p of row.products ?? []) patched(from, p)
   const raw = [...stock.values()]
-  const asked = raw.map((p) => {
-    const text = expand(p.text, names, p.from)
-    return text === undefined ? { ...p, unasked: true as const } : { ...p, text }
-  })
+  const asked = raw.map((p) => ({ ...p, text: expand(p.text, names) }))
 
   // ───────── entries, the quick inputs, the format keys, the lexicon ─────────
   // `/` joins row and entry, `#` joins entry and section: an entry id holding either is refused; sections mirror card
@@ -474,50 +477,19 @@ export const resolveWithTrace = (
       ]
     }),
   )
-  const entries = declared.flatMap((e) => {
-    const title = e.title === undefined ? undefined : expand(e.title, names, e.from)
-    const summary = e.summary === undefined ? undefined : expand(e.summary, names, e.from)
-    const text = expand(e.text, names, e.from)
-    const sections = e.sections?.map((s) => ({
-      id: s.id,
-      title: s.title === undefined ? undefined : expand(s.title, names, e.from),
-      text: expand(s.text, names, e.from),
-    }))
-    const ok =
-      (e.title === undefined || title !== undefined) &&
-      (e.summary === undefined || summary !== undefined) &&
-      text !== undefined &&
-      (sections ?? []).every(
-        (s, i) => (e.sections![i].title === undefined || s.title !== undefined) && s.text !== undefined,
-      )
-    if (ok)
-      return [
-        {
-          ...e,
-          ...(title !== undefined && { title }),
-          ...(summary !== undefined && { summary }),
-          text: text,
-          ...(sections !== undefined && {
-            sections: sections.map((s) => ({
-              id: s.id,
-              ...(s.title !== undefined && { title: s.title }),
-              text: s.text!,
-            })),
-          }),
-        },
-      ]
-    const label = e.title?.trim()
-    omitted.push({
-      category: "entry",
-      id: e.id,
-      ...(label && { label }),
-      reason: "unfilled_hole",
-      missingHoles: unfilled(entryTexts(e).join("\n"), names),
-      preview: e.text,
-      source: entrySources[e.id],
-    })
-    return []
-  })
+  const entries = declared.map((e) => ({
+    ...e,
+    ...(e.title !== undefined && { title: expand(e.title, names) }),
+    ...(e.summary !== undefined && { summary: expand(e.summary, names) }),
+    text: expand(e.text, names),
+    ...(e.sections && {
+      sections: e.sections.map((s) => ({
+        ...s,
+        ...(s.title !== undefined && { title: expand(s.title, names) }),
+        text: expand(s.text, names),
+      })),
+    }),
+  }))
   /** Keyed, the highest rank first and its copy standing: what a menu shows. */
   const menu = <T>(pick: (r: Partial<Layer>) => readonly T[] | undefined, key: (x: T) => string) => {
     const m = new Map<string, Item<T>>()
@@ -528,12 +500,11 @@ export const resolveWithTrace = (
     (r) => r.snippets,
     (s) => s.name,
   )
-  const quick = allSnippets.flatMap((s) => {
-    const text = expand(s.text, names, s.from)
-    const after = s.after === undefined ? undefined : expand(s.after, names, s.from)
-    if (text === undefined || (s.after !== undefined && after === undefined)) return []
-    return [{ ...s, text, ...(after !== undefined && { after }) }]
-  })
+  const quick = allSnippets.map((s) => ({
+    ...s,
+    text: expand(s.text, names),
+    ...(s.after !== undefined && { after: expand(s.after, names) }),
+  }))
 
   // every text that goes out, or that a client fills and sends: what a player may be asked to name
   const out = [
@@ -580,8 +551,7 @@ export const resolveWithTrace = (
           rawText: e.layers[0],
         })
         if (e.enabled === false) omitted.push({ category: "entry", id: e.id, reason: "disabled", source })
-        if (e.position)
-          place(e.position, e.id, expand(e.layers[0], names, from)!, e.title && expand(e.title, names, from), source)
+        if (e.position) place(e.position, e.id, expand(e.layers[0], names), e.title && expand(e.title, names), source)
       }
     } else {
       for (const e of entries.filter((e) => e.from === from))
@@ -605,7 +575,7 @@ export const resolveWithTrace = (
         (f) => f.label,
       ),
       names,
-      holes: unfilled(out.join("\n"), names),
+      holes: unfilled(out.join("\n"), names).filter((k) => k !== "user" || value.pov !== "none"),
       switches: {
         value,
         sentences: SWITCH_SENTENCES,

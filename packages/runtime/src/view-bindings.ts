@@ -45,7 +45,7 @@ function productImages(
 }
 
 function expandConst(value: ConstValue, names: Names): ConstValue {
-  if (typeof value === "string") return expand(value, names, "card")!
+  if (typeof value === "string") return expand(value, names)
   if (Array.isArray(value)) return value.map((v) => expandConst(v, names))
   if (typeof value === "object")
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, expandConst(v, names)]))

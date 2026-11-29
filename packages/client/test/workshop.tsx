@@ -235,8 +235,8 @@ const run = async () => {
     last().title === "雨夜" &&
       last().pov === "first" &&
       last().povText === undefined &&
-      last().persona === "落魄书生" &&
-      last().names?.user === "沈青",
+      last().persona?.text === "落魄书生" &&
+      last().persona?.name === "沈青",
     `Tab 1 fields saved: ${JSON.stringify(last())}`,
   )
   check(flat(document.querySelector(".workshop-standing")?.textContent) === "已保存", "the page says it is saved")

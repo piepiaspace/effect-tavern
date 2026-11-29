@@ -100,7 +100,7 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
       mounts: ["pack-a"],
       entries: [{ activation: "always" as const, id: "disabled-frag", enabled: false, text: "Off local fragment" }],
     },
-    persona: { id: "p-1", name: "Alex", text: "A quiet sailor.", yields: false },
+    persona: { id: "p-1", name: " Alex ", text: "A sailor with {{char}}.", yields: false },
   }
 
   const hat: Hat = {
@@ -127,11 +127,7 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
     assumedReads: ["card:missing", "card:harbor#dock", "pack:pack-a/world-note"],
   })
 
-  assert.ok(
-    res.omitted.some(
-      (o) => o.id === "pack-a/extra-tail" && o.reason === "unfilled_hole" && o.missingHoles?.includes("missingHole"),
-    ),
-  )
+  assert.ok(res.messages.some((m) => JSON.stringify(m.content).includes("Pack tail with {{missingHole}}")))
   assert.ok(res.omitted.some((o) => o.id === "disabled-frag" && o.reason === "disabled"))
 
   assert.equal(res.wireError?.code, "prefill_disallowed")
@@ -144,9 +140,7 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
     res.upstream.lookup.rejectedReads.map((r) => r.resourceId),
     ["card:missing"],
   )
-  assert.ok(
-    res.omitted.some((o) => o.category === "entry" && o.id === "pack-a/missing" && o.reason === "unfilled_hole"),
-  )
+  assert.ok(!res.omitted.some((o) => o.category === "entry" && o.id === "pack-a/missing"))
   const spans = res.traces.flatMap((t) => t.spans)
   assert.equal(
     spans.find((s) => s.source.resourceId === "pack:pack-a/world-note")?.source.rawText,
@@ -177,17 +171,24 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
     assert.ok(typeof content === "string")
     return content.slice(span.start, span.end)
   }
+  assert.deepEqual(
+    spans.filter((s) => s.kind === "persona").map((s) => [s.source.path, excerpt(s), s.source.rawText]),
+    [
+      ["persona.name", "Alex", " Alex "],
+      ["persona.text", "A sailor with Marin.", "A sailor with {{char}}."],
+    ],
+  )
   const fiction = spans.find((s) => s.kind === "fiction" && s.source.fragmentId === "fic-on")!
   assert.equal(excerpt(fiction), "The bell rings for Alex.")
   assert.equal(fiction.source.whenResult, true)
   assert.equal(fiction.source.whenDetails?.[0]?.actual, 3)
-  const head = spans.find((s) => s.kind === "hat" && s.source.hatSlot === "head")!
+  const head = spans.find((s) => s.kind === "hat" && s.source.hatSlot === "head" && s.source.hatIndex === 1)!
   assert.equal(head.source.hatIndex, 1)
   assert.equal(excerpt(head), "Hello Marin & Alex")
 
   // Hat omitted records track exact original indices
   assert.ok(res.omitted.some((o) => o.category === "hat" && o.source.hatIndex === 0 && o.reason === "empty_text"))
-  assert.ok(res.omitted.some((o) => o.category === "hat" && o.source.hatIndex === 2 && o.reason === "unfilled_hole"))
+  assert.ok(res.messages.some((m) => JSON.stringify(m.content).includes("Unfilled {{nobody}}")))
 
   // Fiction when=false and disabled recorded cleanly with condition actuals
   const ficOff = res.omitted.find((o) => o.category === "fiction" && o.id === "fic-off")
@@ -262,7 +263,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     id: `parity-${format}`,
     title: "Parity",
 
-    persona: "Sailor of {{char}}",
+    persona: { name: "Reader", text: "Sailor of {{char}}" },
     fiction: [{ id: "f1", text: "Waves hit the hull." }],
     greetings: [{ text: "The mast creaks for {{user}}." }],
     lore: [
@@ -286,7 +287,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     ],
     guard: [],
     rules: { fields: [], actions: [] },
-    names: { char: "Pi", user: "Reader" },
+    names: { char: "Pi" },
   }
   const hat: Hat = {
     id: "h-parity",
@@ -870,7 +871,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     id: "shell-preview-card",
     title: "Shell Preview",
 
-    persona: "Companion of {{char}}.",
+    persona: { name: "Leo", text: "Companion of {{char}}." },
     fiction: [{ id: "f1", text: "Starlight falls." }],
     greetings: [{ text: "Welcome {{user}}." }],
     lore: [{ activation: "always" as const, id: "setting", text: "Observatory dome." }],
@@ -885,7 +886,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
       },
     ],
     rules: { fields: [], actions: [] },
-    names: { char: "Astra", user: "Leo" },
+    names: { char: "Astra" },
   }
   const rows: Rows = {}
   const shellHat: Hat = {
@@ -988,10 +989,8 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     mode: "sandbox",
     input: { text: "Look." },
   })
-  assert.ok(
-    omittedHandshake.omitted.some((item) => item.reason === "unfilled_hole" && item.source?.hatId === shellHat.id),
-  )
-  assert.ok(!omittedHandshake.diagnostics.some((d) => d.code === "hat_needs_tools"))
+  assert.ok(!omittedHandshake.omitted.some((item) => item.source?.hatId === shellHat.id))
+  assert.ok(omittedHandshake.diagnostics.some((d) => d.code === "hat_needs_tools"))
 
   // Reasoning-only assistant tail triggers `prefill_disallowed` when `prefill === false`; tool-result tail does NOT
   const reasoningTailPreview = previewNarrate({
@@ -1046,7 +1045,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
 console.log("preview: ok")
 
 // A tool handshake's arguments: holes fill inside JSON string values (a name with a quote or a newline stays a string),
-// and an argument hole nothing fills keeps the whole handshake out, as text and reasoning do.
+// and unknown names remain in their original fields.
 {
   const tool = (toolInput: string): Hat => ({
     id: "h",
@@ -1063,10 +1062,10 @@ console.log("preview: ok")
   assert.equal(filled.sources.head[0]?.rawText, "ok")
   assert.equal(prepareHat(tool("not json {{char}}"), names).hat.narrate?.head?.[0]?.role, "tool")
   const holed = prepareHat(tool('{"who":"{{missing}}"}'), names)
-  assert.deepEqual(holed.hat.narrate?.head, [])
-  assert.equal(holed.omitted[0]?.reason, "unfilled_hole")
-  assert.deepEqual(holed.omitted[0]?.missingHoles, ["missing"])
-  assert.equal(holed.omitted[0]?.preview, 'Ask {{char}}.\n{"who":"{{missing}}"}\nok')
+  const entry = holed.hat.narrate?.head?.[0]
+  assert.ok(entry?.role === "tool")
+  assert.equal(entry.toolInput, '{"who":"{{missing}}"}')
+  assert.deepEqual(holed.omitted, [])
 }
 
 // The delivery tool (#221) and the hat's wrap (#220) through preview: `{{tool}}` in the hat's texts, the meta, the
@@ -1083,13 +1082,13 @@ console.log("preview: ok")
     rules: { fields: [], actions: [] },
     names: { char: "Lin" },
   }
-  // under text delivery `{{tool}}` fills from nothing: the entry does not go out (names.ts #170)
+  // Text delivery treats {{tool}} as an ordinary name.
   const textHat: Hat = { id: "th", name: "TH", narrate: { tail: [{ role: "user", text: "Use {{tool}}." }] } }
   const tp = prepareHat(textHat, { tool: "a Names value" })
   assert.equal(tp.hat.narrate?.tail?.[0]?.text, "Use a Names value.") // nothing of the harness's here: an ordinary name
   const tq = prepareHat(textHat, {})
-  assert.deepEqual(tq.hat.narrate?.tail, [])
-  assert.deepEqual(tq.omitted[0]?.missingHoles, ["tool"])
+  assert.equal(tq.hat.narrate?.tail?.[0].text, "Use {{tool}}.")
+  assert.deepEqual(tq.omitted, [])
   // under tool delivery the harness fills it, over a Names key of the same spelling; descriptions expand names
   const toolHat: Hat = {
     id: "wh",
@@ -1106,9 +1105,7 @@ console.log("preview: ok")
   assert.equal(pp.hat.narrate?.lead?.[0]?.text, "Shell for actual_content.")
   assert.equal(pp.hat.tool?.param, "Lin's whole reply.")
   // outside wrap `{{context}}` is a hole nothing fills: the hat's description does not go out, and is listed
-  assert.equal(pp.hat.tool?.description, undefined)
-  assert.equal(pp.omitted[0]?.id, "tool.description")
-  assert.deepEqual(pp.omitted[0]?.missingHoles, ["context"])
+  assert.equal(pp.hat.tool?.description, "For Lin: {{context}}")
   const unwrapped = previewNarrate({
     card,
     rows: {},
@@ -1124,7 +1121,7 @@ console.log("preview: ok")
     ["actual_content", "Deliver the complete scene narration.", "Lin's whole reply."],
   )
   assert.equal(unwrapped.connection.tool?.sources.param.kind, "hat")
-  assert.ok(unwrapped.omitted.some((o) => o.id === "tool.description" && o.reason === "unfilled_hole"))
+  assert.ok(unwrapped.omitted.some((o) => o.id === "tool.description" && o.reason === "invalid"))
   assert.ok(
     (unwrapped.messages[unwrapped.traces.find((t) => t.subzone === "lead")!.index].content as string).includes(
       "by calling the actual_content tool",

@@ -25,12 +25,9 @@ const { config, secret, fetch } = decisionService(db)
 const model = compileDecision(config, secret, { fetch })
 
 const card = await readCard(join(import.meta.dir, "../../../samples/life-of-pi/life-of-pi.yaml"))
-const named = (text: string) => expand(text, { user: "你", ...card.names }, "card")!
-const world = worldBlock(
-  checkBackground(
-    resolve(card, { local: { id: "local", name: "local", card: card.id, names: { user: "你", ...card.names } } }),
-  ),
-)
+const layer = resolve(card, {})
+const named = (text: string) => expand(text, layer.names)
+const world = worldBlock(checkBackground(layer))
 const layers = card.lore.find((l) => l.id === "timeline")!.layers!.map(named)
 
 /** The record stage's rule of evidence for readouts (request.ts `RECORD_READOUT`), in the card's language. */

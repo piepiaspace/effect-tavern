@@ -39,7 +39,7 @@ import { STORY_ROW, gcSteps } from "./sqlite-queries.ts"
 export { STORY_ROW } from "./sqlite-queries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
-import { migrateUnifiedEntries, type LegacyFragment } from "./sqlite-entries.ts"
+import { migrateStructuredPersona, migrateUnifiedEntries, type LegacyFragment } from "./sqlite-entries.ts"
 import { checkpointStore, migrateCheckpoints, upgradeCheckpointDates, anchorSteps } from "./sqlite-checkpoints.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 export { traced } from "./sqlite-calls.ts"
@@ -212,7 +212,7 @@ const known = <T>(n: T): T => {
 }
 /** A player's input as the node keeps it: the line, and a note to the narrator when one went with it. */
 /** One story's row for the client: the player's name for it or none, whether it is starred, its persona (an id, or
- *  none: the card's own), the turns on the head's
+ *  null if explicitly none or following the card), the turns on the head's
  *  line and the input of the last of them (what the manager previews), the time. */
 /** A search hit on a story: the earliest turn on the head's line whose player line, note or prose holds the query
  *  (`turn` 0 is the greeting's prose), a snippet of that field around the first match, and how many nodes hit. */
@@ -305,6 +305,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migrateCheckpoints,
   upgradeCheckpointDates,
   migrateUnifiedEntries,
+  migrateStructuredPersona,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
@@ -666,12 +667,12 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       title: (id: Id, title: string | null) => void q("update story set title = ? where id = ?").run(title, id),
       /** Starred or not; `updated` untouched like a rename. The client puts the starred first. */
       star: (id: Id, starred: boolean) => void q("update story set starred = ? where id = ?").run(starred ? 1 : 0, id),
-      /** The persona in force on this story alone (none: the card's own); `updated` untouched like a rename. */
+      /** Write this story’s pick or follow snapshot; `updated` untouched like a rename. */
       persona: (id: Id, persona: string | null, yields = false) =>
         void q("update story set persona = ?, yields = ? where id = ?").run(persona, yields ? 1 : 0, id),
       /** Every story naming `persona` back on its card's own: a deleted persona leaves no stale id behind. */
       dropPersona: (persona: string) =>
-        void q("update story set persona = null, yields = 0 where persona = ?").run(persona),
+        void q("update story set persona = null, yields = 1 where persona = ?").run(persona),
       /** A new story, on `persona` from its first request (the card's default pick, copied: after this it is the story's own). */
       create: (card: string, persona: string | null = null, yields = false): Id =>
         Number(

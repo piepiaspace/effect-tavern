@@ -41,7 +41,8 @@ export interface Manuscript {
   summary: string
   pov: CardPov | undefined
   povText: string
-  persona: string
+  personaName: string
+  personaText: string
   names: Readonly<Record<string, string>>
   openings: readonly Opening[]
   prompts: readonly PromptItem[]
@@ -136,7 +137,8 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   summary: card.summary ?? "",
   pov: card.pov,
   povText: card.povText ?? "",
-  persona: card.persona ?? "",
+  personaName: card.persona?.name ?? "",
+  personaText: card.persona?.text ?? "",
   names: card.names ? { ...card.names } : {},
   openings: card.greetings.map((g) => ({ key: key(), text: g.text ?? "", note: g.note, from: g })),
   prompts: cardPromptsOf(card),
@@ -146,7 +148,7 @@ export const manuscriptOf = (card: Card): Manuscript => ({
 export const cardHoles = (m: Manuscript, card?: Card): string[] => {
   const text = [
     m.povText,
-    m.persona,
+    m.personaText,
     ...m.openings.flatMap((o) => [o.text, o.note ?? ""]),
     ...m.prompts.flatMap((p) => [
       p.title,
@@ -165,7 +167,7 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
   ].join("\n")
   const found = holes(text)
   for (const k of Object.keys(m.names)) if (!found.includes(k)) found.push(k)
-  return found
+  return found.filter((k) => k !== "user")
 }
 
 export const withCardName = (m: Manuscript, nameKey: string, value: string): Manuscript => {
@@ -297,7 +299,10 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
   next = put(next, "summary", word(m.summary, card.summary))
   next = put(next, "pov", m.pov)
   next = put(next, "povText", m.pov === undefined ? undefined : word(m.povText, card.povText))
-  next = put(next, "persona", word(m.persona, card.persona))
+  const name = word(m.personaName, card.persona?.name)
+  const text = word(m.personaText, card.persona?.text)
+  if (name !== card.persona?.name || text !== card.persona?.text)
+    next = put(next, "persona", name || text ? { ...(name && { name }), ...(text && { text }) } : undefined)
   const sameNames = (() => {
     const ka = Object.keys(m.names)
     const kb = Object.keys(card.names ?? {})

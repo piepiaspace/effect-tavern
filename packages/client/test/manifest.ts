@@ -26,6 +26,7 @@ const view = (over: Partial<CardView>): CardView => ({
   local: { id: "local", name: "local", card: "t" },
   mounts: [],
   persona: null,
+  personaChoice: "follow" as const,
   follows: null,
   layer: {
     frame: [],
@@ -135,6 +136,7 @@ const ferryView: CardView = {
   origin: { via: "file" },
   mounts: [],
   persona: null,
+  personaChoice: "follow" as const,
   follows: null,
 }
 assert.equal(galleryReadsEvent(ferryView), false)

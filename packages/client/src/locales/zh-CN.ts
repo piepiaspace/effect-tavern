@@ -794,7 +794,6 @@ const zh = {
     missingHoles: "缺少代称：{holes}",
     reasonWhenFalse: "条件未满足",
     reasonDisabled: "已停用",
-    reasonUnfilledHole: "缺词丢弃",
     reasonEmptyText: "空文本",
     reasonEmptySlot: "空槽位",
     reasonFolded: "已折叠进摘要",

@@ -58,7 +58,8 @@ for (const name of cardNames) {
     summary: "",
     pov: undefined,
     povText: "",
-    persona: "",
+    personaName: "",
+    personaText: "",
     names: {},
     openings: [],
     prompts: [],
@@ -94,8 +95,9 @@ for (const name of cardNames) {
     summary: "",
     pov: "second",
     povText: " 以近身跟拍的第二人称镜头叙述。 ",
-    persona: " 初来乍到的客商 ",
-    names: { user: " 阿客 ", char: " 裴青舟 " },
+    personaName: " 阿客 ",
+    personaText: " 初来乍到的客商 ",
+    names: { char: " 裴青舟 " },
     openings: [{ ...m.openings[0], text: "{{char}}推开了门。" }],
     prompts: [newStanding, newAuto],
   }
@@ -105,8 +107,8 @@ for (const name of cardNames) {
     title: "雨夜",
     pov: "second",
     povText: "以近身跟拍的第二人称镜头叙述。",
-    persona: "初来乍到的客商",
-    names: { user: "阿客", char: "裴青舟" },
+    persona: { name: "阿客", text: "初来乍到的客商" },
+    names: { char: "裴青舟" },
     fiction: [],
     greetings: [{ text: "{{char}}推开了门。" }],
     lore: [
@@ -129,7 +131,7 @@ for (const name of cardNames) {
       },
     ],
   })
-  assert.deepEqual(cardHoles(manuscriptOf(card)), ["char", "user"])
+  assert.deepEqual(cardHoles(manuscriptOf(card)), ["char"])
   assert.deepEqual(withCardName(manuscriptOf(card), "user", "").names, { char: "裴青舟" })
   assert.deepEqual(errors(card), [])
   assert.ok(same(cardOf(blank, typed), card))
@@ -393,7 +395,7 @@ for (const name of cardNames) {
     products: [{ id: "note", role: "world", label: "记录", text: "记下{{item}}的去向" }],
   }
   const found = cardHoles(manuscriptOf(cardWithMacros), cardWithMacros)
-  for (const key of ["town", "guide", "user", "oath", "lord", "envoy", "host", "guest", "item"]) {
+  for (const key of ["town", "guide", "oath", "lord", "envoy", "host", "guest", "item"]) {
     assert.ok(found.includes(key), `expected ${key} in ${found.join(",")}`)
   }
 }

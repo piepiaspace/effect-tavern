@@ -114,7 +114,6 @@ export interface MessageTrace {
 export type OmittedReason =
   | "when_false"
   | "disabled"
-  | "unfilled_hole"
   | "empty_text"
   | "empty_slot"
   | "folded"

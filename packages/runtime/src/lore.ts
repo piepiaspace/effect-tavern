@@ -129,13 +129,13 @@ export const namedLore = <
 ): T[] =>
   entries.map((e) => ({
     ...e,
-    layers: e.layers.map((text) => expand(text, names, "card")!),
-    ...(e.title && { title: expand(e.title, names, "card") }),
-    ...(e.summary && { summary: expand(e.summary, names, "card") }),
+    layers: e.layers.map((text) => expand(text, names)),
+    ...(e.title && { title: expand(e.title, names) }),
+    ...(e.summary && { summary: expand(e.summary, names) }),
     ...(e.sections && {
-      sections: fill(e.sections, names, "card").map((s) => ({
+      sections: fill(e.sections, names).map((s) => ({
         ...s,
-        ...(s.title && { title: expand(s.title, names, "card") }),
+        ...(s.title && { title: expand(s.title, names) }),
       })),
     }),
   }))

@@ -11,7 +11,6 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { whenActive as watched } from "./host.ts"
-import { fillKnown } from "./pack.ts"
 import {
   card,
   clear,
@@ -190,13 +189,10 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
     /** The player's line (and note) as a new turn under head; revising, beside the revised one under the same parent. */
     act: (): void => {
       const submitted = registry.get(composition)
-      const rawText = submitted.text.trim()
-      const rawNote = submitted.note.trim()
+      const text = submitted.text.trim()
+      const note = submitted.note.trim()
       const selected = submitted.invocations.map((i) => i.resourceId)
       registry.set(composition, emptyDraft())
-      const dict = registry.get(card)?.layer?.names
-      const text = fillKnown(rawText, dict)
-      const note = fillKnown(rawNote, dict)
       if (registry.get(revising)) {
         const { n, input } = revised(text, note, selected)
         return start(n.parent, input, { kind: "act", parent: n.parent, input }, "", submitted)
@@ -233,10 +229,9 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
       const rawText = submitted.text.trim()
       const rawNote = submitted.note.trim()
       registry.set(composition, emptyDraft())
-      const dict = registry.get(card)?.layer?.names
       const { n, input } = revised(
-        fillKnown(rawText, dict),
-        fillKnown(rawNote, dict),
+        rawText,
+        rawNote,
         submitted.invocations.map((i) => i.resourceId),
       )
       start(n.parent, input, { kind: "edit", node: n.id, input }, prose(n), submitted)

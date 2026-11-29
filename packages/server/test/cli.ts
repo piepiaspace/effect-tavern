@@ -211,7 +211,7 @@ try {
   })
   assert.match(await here("story", "show", String(story)), /Story .*head root/)
   // the template leaves `{{user}}` to the player: unnamed, the turn goes through with the literal (names.ts); `--user`
-  // names them on the card, kept (the card's resolved names, read from the server below)
+  // selects a persona on this story (read from the server below)
   const turn = async (...flags: string[]) =>
     (await ok("play", String(story), ...flags, "--input", "hello", "--model", "fake", "--jsonl"))
       .trim()
@@ -232,7 +232,9 @@ try {
   const url = await announced(server)
   assert.match(url, /\/api$/)
   assert.equal((await fetch(url.replace(/\/api$/, "/"))).status, 404)
-  const named = (await (await fetch(`${url}/cards/cli`)).json()) as { layer: { names: { user?: string } } }
+  const named = (await (await fetch(`${url}/card`, { headers: { "x-tavern-story": String(story) } })).json()) as {
+    layer: { names: { user?: string } }
+  }
   assert.equal(named.layer.names.user, "阿青")
   // Two processes on one directory: serve holds the library and says its address beside the lock; a command finds it
   // there, says it went through it, and its writes are the server's.

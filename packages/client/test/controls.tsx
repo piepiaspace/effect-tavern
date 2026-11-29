@@ -1130,6 +1130,7 @@ const run = async () => {
     origin: { via: "file" },
     mounts: [],
     persona: null,
+    personaChoice: "follow" as const,
     follows: null,
   })
   flush()

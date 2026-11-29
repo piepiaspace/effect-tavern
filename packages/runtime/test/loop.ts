@@ -238,7 +238,7 @@ const program = Effect.gen(function* () {
   assert.deepEqual(prompts("narrate").at(-1)!.slice(0, 2), prompts("narrate").at(-2)!.slice(0, 2))
   const [standing, fiction] = prompts("narrate").at(-1)!.map(msgText)
   assert.ok(standing.startsWith("<standing_context>"))
-  assert.ok(standing.includes(full.persona!))
+  assert.ok(standing.includes(full.persona!.text!))
   assert.ok(standing.includes(full.lore.find((e) => e.id === "setting")!.text!))
   assert.ok(standing.includes(player.defaultPack!.entries![0].text))
   assert.equal(

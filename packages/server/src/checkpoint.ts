@@ -10,6 +10,7 @@ import {
 } from "@effect-tavern/runtime/src/storage.ts"
 import { Hat, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
 import { Schema } from "effect"
+import { Name as PersonaName } from "@effect-tavern/runtime/src/names.ts"
 import { decodeLayer, decodeLocal, locked, type Local } from "@effect-tavern/runtime/src/layer.ts"
 
 interface Version {
@@ -72,7 +73,7 @@ export function restoreLayerDelta(delta: ReturnType<typeof layerDelta>, owner: {
 
 const decodeHat = Schema.decodeUnknownSync(Hat)
 export const checkpointPersona = Schema.decodeUnknownSync(
-  Schema.Struct({ id: Schema.String, name: Schema.String, text: Schema.String }),
+  Schema.Struct({ id: Schema.String, name: PersonaName, text: Schema.String }),
 )
 // The same JSON projection seeds old libraries, anchors new assets, and measures edits.
 export function checkpointValue(kind: CheckpointKind, value: unknown) {

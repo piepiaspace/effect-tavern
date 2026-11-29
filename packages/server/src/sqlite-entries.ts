@@ -1,5 +1,6 @@
-// v11 → v12. Only this upgrade reads the removed authoring shapes.
+// Authoring schema upgrades for working rows and immutable checkpoint revisions.
 import type { Database } from "bun:sqlite"
+import { nameOk } from "@effect-tavern/runtime/src/names.ts"
 import { staticLore, type Card, type LoreEntry } from "@effect-tavern/runtime/src/card.ts"
 import { isConstrainedFiction, type Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { PackEntry } from "@effect-tavern/runtime/src/layer.ts"
@@ -47,7 +48,9 @@ function transformLayer(row: { fragments?: LegacyFragment[]; entries?: PackEntry
   return entries.length ? { ...rest, entries } : rest
 }
 
-function transformCard(row: Card & { input?: string; frame?: LegacyFragment[] }) {
+type LegacyCard = Omit<Card, "persona"> & { persona?: string; input?: string; frame?: LegacyFragment[] }
+
+function transformCard(row: LegacyCard) {
   const { input, frame = [], ...card } = row
   if (input === "note" && !card.pov) card.pov = "none"
   const entries: LoreEntry[] = []
@@ -68,7 +71,12 @@ function transformCard(row: Card & { input?: string; frame?: LegacyFragment[] })
   return { ...card, lore: appendPrompts(lore, entries) }
 }
 
-export function migrateUnifiedEntries(db: Database) {
+/** Working rows and their pinned revisions go through the same conversion independently. */
+function migrateAssets(
+  db: Database,
+  convert: (kind: Kind, raw: Record<string, unknown>) => unknown,
+  refreshFacets: boolean,
+) {
   for (const kind of ["card", "pack", "local"] as const) {
     const key = kind === "local" ? "card" : "id"
     for (const row of db
@@ -77,14 +85,14 @@ export function migrateUnifiedEntries(db: Database) {
       )
       .all()) {
       const raw = JSON.parse(row.json)
-      if (kind === "card") {
-        const card = transformCard(raw)
+      const value = convert(kind, raw)
+      if (kind === "card" && refreshFacets) {
         db.query("update card set json=?, facets=? where id=?").run(
-          JSON.stringify(card),
-          row.facets ? JSON.stringify(facets(card)) : null,
+          JSON.stringify(value),
+          row.facets ? JSON.stringify(facets(value as Card)) : null,
           row.id,
         )
-      } else db.query(`update ${kind} set json=? where ${key}=?`).run(JSON.stringify(transformLayer(raw)), row.id)
+      } else db.query(`update ${kind} set json=? where ${key}=?`).run(JSON.stringify(value), row.id)
     }
   }
   const anchors = db
@@ -94,10 +102,33 @@ export function migrateUnifiedEntries(db: Database) {
     .all()
   for (const a of anchors) {
     const raw = JSON.parse(a.body)
-    const value = a.kind === "card" ? transformCard(raw) : transformLayer(raw)
+    const value = convert(a.kind, raw)
     const obj = checkpointObject(checkpointValue(a.kind, value))
     for (const step of anchorSteps(a.kind, a.entity_id, obj, !!a.origin_edited, a.updated_at))
       db.query(step.sql).run(...(step.params ?? []))
   }
   for (const step of gcSteps()) db.exec(step.sql)
+}
+
+export function migrateUnifiedEntries(db: Database) {
+  migrateAssets(db, (kind, raw) => (kind === "card" ? transformCard(raw as LegacyCard) : transformLayer(raw)), false)
+}
+
+export function migrateStructuredPersona(db: Database) {
+  migrateAssets(
+    db,
+    (kind, raw) => {
+      const { names, ...row } = raw
+      const { user, ...otherNames } = (names ?? {}) as Record<string, string>
+      if (Object.keys(otherNames).length) row.names = otherNames
+      if (kind === "card") {
+        const text = typeof row.persona === "string" ? row.persona.trim() : ""
+        const name = typeof user === "string" && nameOk(user) ? user.trim() : ""
+        if (text || name) row.persona = { ...(name && { name }), ...(text && { text }) }
+        else delete row.persona
+      }
+      return row
+    },
+    true,
+  )
 }

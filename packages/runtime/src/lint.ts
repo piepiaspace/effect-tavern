@@ -10,7 +10,7 @@ import { unlocks, unlockPath, whenPaths } from "./paths.ts"
 import { fieldMeta } from "./field-meta.ts"
 import type { Card, Effect_, Field } from "./card.ts"
 import { type Cond, holds, reads, namespaceOf, stateNamespaces, STATE_HOLE } from "./cond.ts"
-import { loreLayers, normalizeLore } from "./card.ts"
+import { hasCardPersona, loreLayers, normalizeLore } from "./card.ts"
 import { hook } from "./lore.ts"
 import { mediaAspectError, mediaBaseUrlError, mediaFileError, mediaFocusError } from "./media.ts"
 import { colsAt, type Product, type Shape } from "./product.ts"
@@ -198,7 +198,7 @@ const openings = (card: Card) => [
   ...(card.passages ?? []).map((g, i) => ({ ...g, path: `passages[${i}]` })),
 ]
 const texts = (card: Card): [string, string][] => [
-  ...(card.persona ? [["persona", card.persona] as [string, string]] : []),
+  ...(card.persona?.text ? [["persona.text", card.persona.text] as [string, string]] : []),
   ...(card.povText ? [["povText", card.povText] as [string, string]] : []),
   ...card.fiction.flatMap((f): [string, string][] => (f.text ? [[`fiction.${f.id}.text`, f.text]] : [])),
   ...loreTexts(card),
@@ -266,6 +266,28 @@ const named = (card: Card): [string, string][] => [
 const HOOK = 40 // ponytail: characters; a hook is the player's own words for the thing, one short sentence
 
 const rules: Rule[] = [
+  (card) =>
+    card.persona && !hasCardPersona(card)
+      ? [
+          {
+            rule: "empty-persona",
+            level: "error",
+            path: "persona",
+            message: "give the player character a name or a profile",
+          },
+        ]
+      : [],
+  (card) =>
+    card.names && Object.hasOwn(card.names, "user")
+      ? [
+          {
+            rule: "reserved-name",
+            level: "error",
+            path: "names.user",
+            message: "move the player character's name to persona.name",
+          },
+        ]
+      : [],
   (card) =>
     effects(card).flatMap(([path, e]): Diagnostic[] => {
       if (!("world" in e)) return []
@@ -407,7 +429,6 @@ const rules: Rule[] = [
           b.label,
         ]),
       ),
-      ["persona", card.persona],
       ["povText", card.povText],
       ...card.fiction.map((f): [string, string] => [`fiction.${f.id}.text`, f.text ?? ""]),
       ...openings(card).flatMap((g): [string, string | undefined][] => [
@@ -488,8 +509,7 @@ const rules: Rule[] = [
         message: `${f.path} is a reserved state namespace`,
       })),
   // A hole with no default: it goes out as the literal `{{key}}` (names.ts) until a pack or the player names it, so a typo
-  // (`{{chr}}`) reaches the model as written. A warn, since leaving one to the player may be the card's design. `user` is exempt: it is the player's to name (a persona or
-  // a local name), and a warning would push an author to invent a stand-in word.
+  // (`{{chr}}`) reaches the model as written. A warn, since leaving one to the player may be the card's design. The effective persona supplies `user`.
   (card) =>
     named(card).flatMap(([path, t]) =>
       unfilled(t, { user: "", ...card.names }).map((k) => ({

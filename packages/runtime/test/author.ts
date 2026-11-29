@@ -28,7 +28,7 @@ try {
   }
   assert.equal((await run("init", "chat")).exitCode, 0)
   const original = readFileSync(join(dir, "chat.yaml"), "utf8")
-  assert.ok(decodeCard(Bun.YAML.parse(original)).persona?.trim())
+  assert.ok(decodeCard(Bun.YAML.parse(original)).persona?.text?.trim())
   assert.equal((await run("init", "book", "--template", "novel")).exitCode, 0)
   const novel = decodeCard(Bun.YAML.parse(readFileSync(join(dir, "book.yaml"), "utf8")))
   assert.equal(novel.pov, "none")
@@ -328,7 +328,7 @@ for (const placements of [
 assert.equal(applySort(base, source, [{ paragraphs: [0], to: "lore.voice.text" }]).lore[0].text, source[0])
 const emptyEverywhere = {
   ...candidate,
-  persona: " ",
+  persona: { text: " " },
   fiction: [{ id: "new", text: "" }],
   greetings: [{ text: "" }],
   guard: [""],
@@ -338,7 +338,7 @@ const emptyEverywhere = {
 }
 assert.equal(
   checkCard(Bun.YAML.stringify(emptyEverywhere)).diagnostics.filter((d) => d.rule === "empty-text").length,
-  10,
+  9,
 )
 // Every binding family and every newly created rubric stays on the mechanical side.
 const layered = {

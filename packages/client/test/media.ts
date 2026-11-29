@@ -61,6 +61,7 @@ if (process.env.MEDIA_REACTIVE_SUBTEST === "1") {
     origin: { via: "file" as const },
     mounts: [],
     persona: null,
+    personaChoice: "follow" as const,
     follows: null,
   }
   const storyRow = (id: number, cardId: string) => ({
@@ -411,6 +412,7 @@ const makeFullView = (over: Partial<CardView> = {}): CardView => {
     origin: { via: "file" },
     mounts: [],
     persona: null,
+    personaChoice: "follow" as const,
     follows: null,
     ...over,
   }

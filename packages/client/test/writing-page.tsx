@@ -109,6 +109,7 @@ const refresh = (row: Local) => {
     origin: { via: "workshop" },
     mounts: [pack],
     persona: null,
+    personaChoice: "follow" as const,
     follows: null,
   })
 }

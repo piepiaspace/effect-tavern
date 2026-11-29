@@ -7,7 +7,8 @@ version: "1.0"
 source: hand
 names:
   char: 同行者
-persona: 你是一名路过此地的旅人。
+persona:
+  text: 你是一名路过此地的旅人。
 fiction:
   - id: companion
     label: 同行者
