@@ -4,7 +4,7 @@ import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { Toggle } from "@ui-sdk/solid/toggle"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, createStore, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
 import { Back, Caret, Next, Stack, StarFill } from "./icons.tsx"
@@ -45,6 +45,28 @@ export const WritingPage = () => {
   const selectedName = () => writingLine(view()?.pack, list())
   const groups = createMemo(() => palette(selected()?.entries ?? []))
   const [error, setError] = createSignal("")
+  const [pending, setPending] = createStore<Record<string, { on: boolean; sequence: number }>>({})
+  let sequence = 0
+  const entryKey = (entry: PackEntry) => JSON.stringify([selected()?.id, entry.id])
+  const enabled = (entry: PackEntry) => pending[entryKey(entry)]?.on ?? entry.enabled !== false
+  const flipEntry = async (entry: PackEntry, on: boolean) => {
+    const source = selected()!.id
+    const key = entryKey(entry)
+    const order = ++sequence
+    setPending((draft) => {
+      draft[key] = { on, sequence: order }
+    })
+    setError("")
+    try {
+      await toggleAsset("packs", source, "entries", entry.id, on)
+    } catch {
+      setError(t("writing.saveFailed"))
+    } finally {
+      setPending((draft) => {
+        if (draft[key]?.sequence === order) delete draft[key]
+      })
+    }
+  }
   const [busy, setBusy] = createSignal(false)
   const save = async (write: () => Promise<unknown>) => {
     if (busy()) return
@@ -52,7 +74,6 @@ export const WritingPage = () => {
     setError("")
     try {
       await write()
-      await refreshActiveCard()
     } catch {
       setError(t("writing.saveFailed"))
     } finally {
@@ -73,8 +94,8 @@ export const WritingPage = () => {
     picker.close()
     const s = story()
     const id = item.id
-    if (s === undefined) void save(() => pickLocalPack(cid()!, id, reuseStory()))
-    else if (id !== undefined) void save(() => pickStoryPack(s, id))
+    if (s === undefined) void save(() => pickLocalPack(cid()!, id, reuseStory()).then(refreshActiveCard))
+    else if (id !== undefined) void save(() => pickStoryPack(s, id).then(refreshActiveCard))
   }
   const preview = async () => {
     const id = cid()
@@ -201,34 +222,32 @@ export const WritingPage = () => {
                         <For each={group().items} keyed={(entry) => entry.id}>
                           {(entry, index) => (
                             <Toggle
-                              pressed={entry().enabled !== false}
+                              pressed={enabled(entry())}
                               disabled={busy()}
                               aria-label={[
                                 paletteLabel(group().tag),
                                 index() + 1,
                                 entry().title || t("prompts.untitled"),
                               ].join(" · ")}
-                              onPressedChange={(on) => {
-                                const pack = selected()!.id
-                                const id = entry().id
-                                void save(() => toggleAsset("packs", pack, "entries", id, on))
-                              }}
+                              onPressedChange={(on) => void flipEntry(entry(), on)}
                             >
                               {entry().title || t("prompts.untitled")}
                             </Toggle>
                           )}
                         </For>
                       </div>
-                      <For each={group().items.filter((e) => e.enabled !== false)} keyed={(e) => e.id}>
-                        {(e) => (
-                          <p class="sw-sentence">
-                            {expand(
-                              [e().text, ...(e().sections ?? []).map((s) => s.text)].filter(Boolean).join("\n\n"),
-                              view()?.layer.names,
-                            )}
-                          </p>
-                        )}
-                      </For>
+                      <div class="sw-preview">
+                        <For each={group().items.filter(enabled)} keyed={(e) => e.id}>
+                          {(e) => (
+                            <p class="sw-sentence">
+                              {expand(
+                                [e().text, ...(e().sections ?? []).map((s) => s.text)].filter(Boolean).join("\n\n"),
+                                view()?.layer.names,
+                              )}
+                            </p>
+                          )}
+                        </For>
+                      </div>
                     </fieldset>
                   )}
                 </For>

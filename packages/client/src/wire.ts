@@ -472,8 +472,21 @@ export const toggleAsset = async (
   id: string,
   enabled: boolean,
 ) => {
-  await got(call(`${base}/${owner}/${enc(source)}/toggle`, json("PUT", { kind, id, enabled })))
-  await (owner === "packs" ? fetchPacks() : fetchCards())
+  const write = () => call(`${base}/${owner}/${enc(source)}/toggle`, json("PUT", { kind, id, enabled }))
+  if (owner === "packs") {
+    await writes.pack.run(source, async () => {
+      const { pack } = await got<{ pack: Layer }>(write())
+      registry.update(packs, (list) => list.map((p) => (p.id === source ? { ...pack, default: p.default } : p)))
+    })
+  } else {
+    await got(write())
+    await fetchCards()
+  }
+  if (owner === "packs" && kind === "entries") {
+    // An entry can change recall, tail wording and name holes. Published nodes are independent of it.
+    const tab = activeOf(registry.get(tabs))
+    if (registry.get(card)?.pack === source) await fetchTabCard(tab, () => activeOf(registry.get(tabs)) === tab)
+  } else await refreshActiveCard()
 }
 export const deletePack = async (id: string): Promise<void> => {
   registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, { method: "DELETE" })))
