@@ -22,6 +22,7 @@ const requests: { path: string; method: string; body?: string; status: number }[
 let failRead = ""
 let failPut = ""
 let holdPut: { path: string; release: Promise<void> } | undefined
+let holdGet: { path: string; release: Promise<void> } | undefined
 globalThis.fetch = tracked(async (input, init) => {
   const path = new URL(input instanceof Request ? input.url : input, location.href).pathname
   const method = init?.method ?? "GET"
@@ -37,6 +38,11 @@ globalThis.fetch = tracked(async (input, init) => {
   if (method === "PUT" && holdPut?.path === path) {
     const { release } = holdPut
     holdPut = undefined
+    await release
+  }
+  if (method === "GET" && holdGet?.path === path) {
+    const { release } = holdGet
+    holdGet = undefined
     await release
   }
   return response
@@ -382,6 +388,36 @@ const run = async () => {
     await until(() => at() === "card" && document.querySelector("h1")?.textContent === "Baseline"),
     "the play page shows the restored title",
   )
+
+  // Regression (#278): toggling A -> B -> A while B's post-PUT refreshActiveCard() is still in flight
+  // and A's PUT fails must still retry A against the live props.pack (B), not skip against lagging basePack (A).
+  openSettings("packs", "starter")
+  await quiet()
+  const rowToggle = () => el<HTMLButtonElement>('.prompt-row-switch [role="switch"]')
+  const starterStored = async () =>
+    ((await (await network("/api/packs")).json()) as { id: string; entries?: { enabled?: boolean }[] }[]).find(
+      (p) => p.id === "starter",
+    )
+  const initialEnabled = (await starterStored())?.entries?.[0]?.enabled !== false
+  const refreshHold = Promise.withResolvers<void>()
+  holdGet = { path: "/api/cards/" + id, release: refreshHold.promise }
+  rowToggle().click()
+  check(await until(() => !holdGet), "write1 PUT succeeded and entered refreshActiveCard")
+  failPut = "/api/packs/starter"
+  rowToggle().click()
+  check(
+    await until(() => document.querySelector('[role="alert"]')),
+    "failed revert back to A shows save error while write1 refresh is still pending",
+  )
+  await click(t("common.retry"))
+  refreshHold.resolve()
+  await quiet()
+  check(
+    ((await starterStored())?.entries?.[0]?.enabled !== false) === initialEnabled &&
+      rowToggle().getAttribute("aria-checked") === String(initialEnabled),
+    "retrying a failed revert back to A persists A instead of silently reverting to B",
+  )
+
   const diagnostics = defects(bridge.end().diagnostics)
   check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
