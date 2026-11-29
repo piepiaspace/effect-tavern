@@ -43,6 +43,7 @@ import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import type { CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
 import { card, page, registry, type CardView, type StoryRow } from "../src/store.ts"
 import { flip, locale, t } from "../src/i18n.ts"
+import { verifyWritingControls } from "./writing-controls.tsx"
 import { timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until, defects } from "./settle.ts"
 import "../src/app.css"
@@ -1411,6 +1412,11 @@ const run = async () => {
 
   disposeCp()
   cpHost.remove()
+
+  const stand = document.createElement("div")
+  document.body.append(stand)
+  await verifyWritingControls(agent, stand)
+  stand.remove()
 
   const diagnostics = defects(bridge.end().diagnostics)
   check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)

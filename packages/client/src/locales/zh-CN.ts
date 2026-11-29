@@ -29,6 +29,7 @@ const zh = {
     goProviders: "设置服务商",
   },
   card: {
+    startFailed: "未能开始故事。",
     begin: "开始",
     card: "卡片",
     facetActions: "检定",
@@ -564,6 +565,14 @@ const zh = {
     untitled: "未命名卡片",
   },
   writing: {
+    packChoices: "可选写作包",
+    pickPack: "选择写作包",
+    fromPack: "来自写作包《{name}》",
+    readAsset: "查看 {name}",
+    toggleAsset: "启停 {name}",
+    loadFailed: "无法读取书架卡。",
+    saveFailed: "未能保存写作设置。",
+    forkFailed: "未能复制写作包。",
     noPack: "不用写作包",
     useDefault: "使用当前默认包",
     followPack: "跟随全局默认",
@@ -620,6 +629,7 @@ const zh = {
     noLexiconMatch: "没有匹配的禁词",
   },
   packs: {
+    exportFailed: "未能导出写作包。",
     fork: "复制写作包",
     transfer: "管理条目",
     destination: "目标写作包",

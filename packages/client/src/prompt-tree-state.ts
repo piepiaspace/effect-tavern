@@ -11,7 +11,7 @@ import type {
   WrapTrace,
 } from "@effect-tavern/runtime/src/trace.ts"
 import type { PreviewDiagnostic, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
-import { begun, type PreviewRequest } from "./wire.ts"
+import { onCardPage, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
 import {
   activeOf,
@@ -154,7 +154,7 @@ export const previewFromPlay = (target: { cardId: string } | { nodeId: number })
     if (story) openPromptTree({ cardId: story.card, storyId: story.id, nodeId: target.nodeId, play: true })
     return
   }
-  const own = story?.card === target.cardId && !begun(tab) ? story : undefined
+  const own = story?.card === target.cardId && !onCardPage(tab) ? story : undefined
   openPromptTree({ cardId: target.cardId, storyId: own?.id, nodeId: own ? registry.get(log).head : null, play: true })
 }
 

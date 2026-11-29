@@ -26,6 +26,7 @@ import type { Data } from "./data.ts"
 export class Refused extends Error {
   constructor(
     readonly code:
+      | "cannot-reuse-story"
       | "no-card"
       | "card-exists"
       | "card-invalid"
@@ -81,6 +82,22 @@ export const shelf = (
     return row(card.id)!
   }
   return {
+    edit: (id: string, change: (card: Card) => unknown) => {
+      for (;;) {
+        const saved = data.cards.snapshot(id)
+        if (!saved) throw noCard(id)
+        const origin: Origin = saved.origin ? JSON.parse(saved.origin) : { via: "file" }
+        if (origin.via === "builtin") throw new Refused("card-invalid", `error schema id: ${id} is reserved`)
+        const card = decodeCard({ ...JSON.parse(saved.json), id })
+        const next = change(card)
+        if (next === card) return
+        const checked = checkedCard(next)
+        if (data.cards.replace(id, saved, checked, facets(checked), { ...origin, edited: true })) {
+          changed(id)
+          return
+        }
+      }
+    },
     /** Every card of the install as a row, by title. */
     list: (): CardRow[] => data.cards.list(),
     /** One card whole; `no-card` when it is not here. */
@@ -142,7 +159,7 @@ export const shelf = (
      *  elsewhere keeps where it came from and is marked `edited`; one that began here is the workshop's. A save that
      *  changes nothing writes nothing: the origin stands and no open session is moved. With `was`, the revision the
      *  caller read, a card that has changed since is `card-changed` and stands. */
-    save: (id: string, value: unknown, was?: string, edited = false): CardRow => {
+    save: (id: string, value: unknown, was?: string): CardRow => {
       const had = row(id)
       if (!had) throw noCard(id)
       if (had.origin.via === "builtin") throw new Refused("card-invalid", `error schema id: ${id} is reserved`)
@@ -151,7 +168,7 @@ export const shelf = (
       const card = checkedCard(value)
       if (card.id !== id) throw new Refused("card-invalid", `error schema id: the card is ${card.id}, not ${id}`)
       if (JSON.stringify(card) === JSON.stringify(get(id))) return had
-      return put(card, had.origin.via === "workshop" && !edited ? had.origin : { ...had.origin, edited: true }, false)
+      return put(card, had.origin.via === "workshop" ? had.origin : { ...had.origin, edited: true }, false)
     },
   }
 }

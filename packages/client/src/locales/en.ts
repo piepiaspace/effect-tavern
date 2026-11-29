@@ -30,6 +30,7 @@ const en: Dict = {
     goProviders: "Set up provider",
   },
   card: {
+    startFailed: "Could not begin the story.",
     begin: "Begin",
     card: "Card",
     facetActions: "checks",
@@ -568,6 +569,14 @@ const en: Dict = {
     untitled: "Untitled card",
   },
   writing: {
+    packChoices: "Writing pack options",
+    pickPack: "Choose writing pack",
+    fromPack: "From pack “{name}”",
+    readAsset: "View {name}",
+    toggleAsset: "Toggle {name}",
+    loadFailed: "Could not load the shelf card.",
+    saveFailed: "Could not save writing settings.",
+    forkFailed: "Could not duplicate the writing pack.",
     noPack: "No writing pack",
     useDefault: "Use current default",
     followPack: "Follow global default",
@@ -624,6 +633,7 @@ const en: Dict = {
     noLexiconMatch: "No banned phrase matches",
   },
   packs: {
+    exportFailed: "Could not export the writing pack.",
     fork: "Duplicate pack",
     transfer: "Manage items",
     destination: "Destination pack",

@@ -742,7 +742,7 @@
   padding: var(--space-3);
   border-bottom: var(--hairline) solid var(--line);
 }
-.writing-pick[aria-pressed="true"] {
+.writing-pick[aria-selected="true"] {
   background: var(--alpha-2);
 }
 .writing-stand {

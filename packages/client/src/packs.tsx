@@ -26,7 +26,7 @@ import {
   serializePack,
   withPackName,
 } from "./pack.ts"
-import { cards, cardTitle, locals, packs, type Pack } from "./store.ts"
+import { cards, cardTitle, isFreeChat, locals, packs, type Pack } from "./store.ts"
 import { KindPick, leaveInput, TriggerPick, type Save } from "./layer-tabs.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { type Key, t } from "./i18n.ts"
@@ -79,6 +79,7 @@ export const Packs = (props: Pane) => {
   const cardsByPack = createMemo(() => {
     const by = new Map<string, string[]>()
     for (const [cid, loc] of Object.entries(allLocals())) {
+      if (isFreeChat(cid, known())) continue
       const title = cardTitle(known().find((x) => x.id === cid) ?? cid, known())
       if (loc.pack) by.set(loc.pack, [...(by.get(loc.pack) ?? []), title])
     }

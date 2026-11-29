@@ -139,8 +139,10 @@ export const cardNameKeys = (
 ): string[] =>
   [...new Set([...(unfilledHoles ?? []), ...Object.keys(mergedNames ?? {})])].filter((key) => key !== "user").sort()
 
-export const writingLine = (id: string | null | undefined, packs: readonly Layer[]) =>
-  packs.find((pack) => pack.id === id)?.name ?? t("writing.noPack")
+export const writingLine = (id: string | null | undefined, packs: readonly Layer[]) => {
+  const pack = packs.find((p) => p.id === id)
+  return pack ? pack.name || t("prompts.untitled") : t("writing.noPack")
+}
 
 export interface ProductEditDraft {
   id: string

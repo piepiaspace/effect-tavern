@@ -1,18 +1,21 @@
 import { loreLayers, type Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { Button } from "@ui-sdk/solid/button"
+import { Input } from "@ui-sdk/solid/input"
+import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal, Switch } from "./controls.tsx"
 import { Back, Stack } from "./icons.tsx"
 import { t } from "./i18n.ts"
 import { leaveInput } from "./layer-tabs.tsx"
-import { cardNameKeys, withPackName } from "./pack.ts"
+import { cardNameKeys, withPackName, writingLine } from "./pack.ts"
 import { close, openPreviewEditor } from "./pages.ts"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { activeOf, card, cardTitle, isFreeChat, packs, stories, tabs } from "./store.ts"
+import { activeOf, card, cardTitle, isFreeChat, log, packs, stories, tabs } from "./store.ts"
 import {
-  begun,
+  onCardPage,
   forkPack,
   pendingLocalWrite,
   pickLocalPack,
@@ -80,15 +83,15 @@ export const WritingPage = () => {
   const list = read(packs)
   const current = () => activeOf(tabs())
   const cid = () => view()?.id
-  const story = () => {
-    const tab = current()
-    return !begun(tab) ? stories()?.stories.find((row) => row.id === tab.story && row.card === cid())?.id : undefined
-  }
+  const ownStory = () => stories()?.stories.find((row) => row.id === current().story && row.card === cid())?.id
+  const story = () => (onCardPage(current()) ? undefined : ownStory())
+  const reuseStory = () => (onCardPage(current()) && log().nodes.size === 0 ? ownStory() : undefined)
+  const canChoose = () => story() !== undefined || !isFreeChat(view())
   const selected = () => list().find((p) => p.id === view()?.pack)
+  const selectedName = () => writingLine(view()?.pack, list())
   const [shelf, setShelf] = createSignal<Card | null>(null)
   const [error, setError] = createSignal("")
   const [busy, setBusy] = createSignal(false)
-  const report = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
   let load = 0
   const loadCard = async (id: string | undefined) => {
     const ticket = ++load
@@ -97,33 +100,30 @@ export const WritingPage = () => {
     if (ticket === load && id === cid()) setShelf(data.card)
   }
   createEffect(cid, (id) => {
-    void loadCard(id).catch(report)
+    void loadCard(id).catch(() => setError(t("writing.loadFailed")))
   })
-  const save = async (write: () => Promise<unknown>) => {
+  const save = async (write: () => Promise<unknown>, failure = t("writing.saveFailed")) => {
     if (busy()) return
     setBusy(true)
     setError("")
     try {
       await write()
       await refreshActiveCard()
-    } catch (e) {
-      report(e)
+    } catch {
+      setError(failure)
     } finally {
       setBusy(false)
     }
   }
   const choose = (id: string | null | undefined) => {
     const s = story()
-    return save(() =>
-      s === undefined
-        ? pickLocalPack(cid()!, id)
-        : pickStoryPack(s, id === undefined ? (list().find((p) => p.default)?.id ?? null) : id),
-    )
+    return save(() => (s === undefined ? pickLocalPack(cid()!, id, reuseStory()) : pickStoryPack(s, id)))
   }
+  const optionKey = (value: string | null | undefined) => JSON.stringify(value) ?? "default"
   const options = createMemo(() => [
     { value: undefined, title: story() === undefined ? t("writing.followPack") : t("writing.useDefault") },
     { value: null, title: t("writing.noPack") },
-    ...list().map((p) => ({ value: p.id, title: p.name })),
+    ...list().map((p) => ({ value: p.id, title: p.name || t("prompts.untitled") })),
   ])
   const choice = () => (story() === undefined ? view()?.local.pack : view()?.pack)
   const picker = dialogHandle()
@@ -133,14 +133,24 @@ export const WritingPage = () => {
     const raw = shelf()?.id === cid() ? shelf() : null
     const p = selected()
     const cardRows = raw
-      ? assetsOf(raw).map((a) => ({ ...a, card: true, source: raw.id, owner: cardTitle(view()) }))
+      ? assetsOf(raw).map((a) => ({
+          ...a,
+          card: true,
+          source: raw.id,
+          owner: t("writing.fromCard", { name: cardTitle(view()) }),
+        }))
       : []
     const cardProducts = new Set(raw?.products?.map((item) => item.id))
     const knownProducts = raw || isFreeChat(view())
     const packRows = p
       ? assetsOf(p)
           .filter((a) => a.kind !== "products" || (knownProducts && !cardProducts.has(a.id)))
-          .map((a) => ({ ...a, card: false, source: p.id, owner: p.name }))
+          .map((a) => ({
+            ...a,
+            card: false,
+            source: p.id,
+            owner: t("writing.fromPack", { name: p.name || t("prompts.untitled") }),
+          }))
       : []
     return [...cardRows, ...packRows]
   })
@@ -165,33 +175,34 @@ export const WritingPage = () => {
       await toggleAsset(row.card ? "cards" : "packs", row.source, row.kind, row.id, !row.enabled)
       if (row.card) await loadCard(row.source)
     })
+  const preview = async () => {
+    const id = cid()
+    blurField()
+    try {
+      await pendingLocalWrite()
+      if (id && id === cid()) previewFromPlay({ cardId: id })
+    } catch {
+      setError(t("writing.saveFailed"))
+    }
+  }
   const names = () => cardNameKeys(view()?.layer.holes, view()?.layer.names)
   return (
     <div class="inspect wpage">
       <article class="wsheet writing-stand" aria-label={t("writing.title")}>
         <header class="whead">
-          <button type="button" class="icon" aria-label={t("common.backToStory")} onClick={close}>
+          <Button type="button" class="icon" aria-label={t("common.backToStory")} onClick={close}>
             <Back />
-          </button>
+          </Button>
           <h1>{isFreeChat(view()) ? t("writing.freeChatTitle") : t("writing.title")}</h1>
           <span class="tag clip">{cardTitle(view())}</span>
-          <button
+          <Button
             type="button"
             class="icon whead-actions"
             aria-label={t("promptTree.preview")}
-            onClick={async () => {
-              const id = cid()
-              blurField()
-              try {
-                await pendingLocalWrite()
-                if (id && id === cid()) previewFromPlay({ cardId: id })
-              } catch (e) {
-                report(e)
-              }
-            }}
+            onClick={() => void preview()}
           >
             <Stack />
-          </button>
+          </Button>
         </header>
         <Show when={error()}>
           {(message) => (
@@ -203,27 +214,40 @@ export const WritingPage = () => {
         <div class="wstrip">
           <div class="wstrip-items">
             <span class="wstrip-label">{t("settings.packs")}</span>
-            <button type="button" class="btn sm" disabled={busy()} onClick={() => void picker.open()}>
-              {selected()?.name ?? t("writing.noPack")}
-            </button>
-            <Show when={selected()}>
-              {(p) => (
-                <button
-                  type="button"
-                  class="btn sm ghost"
-                  disabled={busy()}
-                  onClick={() => {
-                    const s = story()
-                    void save(() => forkPack(p().id, s === undefined ? { card: cid()! } : { story: s }))
-                  }}
-                >
-                  {story() === undefined ? t("writing.forkCard") : t("writing.forkStory")}
-                </button>
-              )}
+            <Show when={canChoose()} fallback={<span>{selectedName()}</span>}>
+              <Button
+                type="button"
+                class="btn sm"
+                aria-label={t("writing.pickPack")}
+                disabled={busy()}
+                onClick={() => void picker.open()}
+              >
+                {selectedName()}
+              </Button>
+              <Show when={selected()}>
+                {(p) => (
+                  <Button
+                    type="button"
+                    class="btn sm ghost"
+                    disabled={busy()}
+                    onClick={() => {
+                      blurField()
+                      const s = story()
+                      void save(
+                        () =>
+                          forkPack(p().id, s === undefined ? { card: cid()!, reuseStory: reuseStory() } : { story: s }),
+                        t("writing.forkFailed"),
+                      )
+                    }}
+                  >
+                    {story() === undefined ? t("writing.forkCard") : t("writing.forkStory")}
+                  </Button>
+                )}
+              </Show>
             </Show>
-            <button type="button" class="btn sm ghost" onClick={() => openSettings("packs", selected()?.id)}>
+            <Button type="button" class="btn sm ghost" onClick={() => openSettings("packs", selected()?.id)}>
               {t("packs.manage")}
-            </button>
+            </Button>
           </div>
           <Show when={names().length}>
             <div class="name-chips">
@@ -231,16 +255,17 @@ export const WritingPage = () => {
                 {(key) => (
                   <label class="name-chip">
                     <span class="hole-key mono">{`{{${key()}}}`}</span>
-                    <input
+                    <Input
                       value={view()?.local.names?.[key()] ?? view()?.layer.names[key()] ?? ""}
                       placeholder={t("packs.unfilled")}
                       aria-label={key()}
                       onKeyDown={leaveInput}
                       onChange={(e) => {
+                        const name = key()
                         const value = e.currentTarget.value
-                        void putLocalNames(cid()!, (row) => withPackName(row, key(), value))
+                        void putLocalNames(cid()!, (row) => withPackName(row, name, value))
                           .then(refreshActiveCard)
-                          .catch(report)
+                          .catch(() => setError(t("writing.saveFailed")))
                       }}
                     />
                   </label>
@@ -253,28 +278,33 @@ export const WritingPage = () => {
           {(group) => (
             <section class="wstrip" aria-label={group().title}>
               <h2>{group().title}</h2>
-              <For each={group().items} keyed={(a) => JSON.stringify([a.source, a.kind, a.id])}>
-                {(row) => (
-                  <div class="pack-row">
-                    <button
-                      type="button"
-                      class="edit-product d-name"
-                      onClick={() => {
-                        setDetail(row())
-                        void details.open()
-                      }}
-                    >
-                      {row().title || t("prompts.untitled")}
-                    </button>
-                    <span class="tag">{row().owner}</span>
-                    <Switch
-                      label={row().title || t("prompts.untitled")}
-                      on={row().enabled}
-                      disabled={busy()}
-                      onFlip={() => void flip(row())}
-                    />
-                  </div>
-                )}
+              <For each={group().items} keyed={(a) => JSON.stringify([a.card, a.source, a.kind, a.id])}>
+                {(row, i) => {
+                  const name = () =>
+                    `${row().owner} · ${group().title} ${i() + 1} · ${row().title || t("prompts.untitled")}`
+                  return (
+                    <div class="pack-row">
+                      <Button
+                        type="button"
+                        class="edit-product d-name"
+                        aria-label={t("writing.readAsset", { name: name() })}
+                        onClick={() => {
+                          setDetail(row())
+                          void details.open()
+                        }}
+                      >
+                        {row().title || t("prompts.untitled")}
+                      </Button>
+                      <span class="tag">{row().owner}</span>
+                      <Switch
+                        label={t("writing.toggleAsset", { name: name() })}
+                        on={row().enabled}
+                        disabled={busy()}
+                        onFlip={() => void flip(row())}
+                      />
+                    </div>
+                  )
+                }}
               </For>
             </section>
           )}
@@ -282,22 +312,28 @@ export const WritingPage = () => {
       </article>
       <Modal controller={picker} title={t("settings.packs")}>
         <div class="modal-body">
-          <For each={options()} keyed={(option) => JSON.stringify([typeof option.value, option.value])}>
-            {(option) => (
-              <button
-                type="button"
-                class="writing-pick"
-                aria-pressed={option().value === choice() ? "true" : "false"}
-                disabled={busy()}
-                onClick={() => {
-                  picker.close()
-                  void choose(option().value)
-                }}
-              >
-                {option().title}
-              </button>
-            )}
-          </For>
+          <Listbox
+            aria-label={t("writing.packChoices")}
+            activation="manual"
+            loop
+            deselectable
+            value={optionKey(choice())}
+            onValueChange={(value) => {
+              const option = options().find((o) => optionKey(o.value) === (value ?? optionKey(choice())))
+              if (option) {
+                picker.close()
+                void choose(option.value)
+              }
+            }}
+          >
+            <For each={options()} keyed={(option) => optionKey(option.value)}>
+              {(option) => (
+                <ListboxItem class="writing-pick" value={optionKey(option().value)}>
+                  {option().title}
+                </ListboxItem>
+              )}
+            </For>
+          </Listbox>
         </div>
       </Modal>
       <Modal controller={details} title={detail()?.title || t("prompts.untitled")}>
@@ -310,13 +346,10 @@ export const WritingPage = () => {
               </div>
               <div class="modal-foot">
                 <Show when={!row().card || row().kind === "entries" || row().kind === "fiction"}>
-                  <button type="button" class="btn sm" onClick={() => jump(row())}>
+                  <Button type="button" class="btn sm" onClick={() => jump(row())}>
                     {t("promptTree.jumpEditor")}
-                  </button>
+                  </Button>
                 </Show>
-                <button type="button" class="btn sm ghost" onClick={() => details.close()}>
-                  {t("common.close")}
-                </button>
               </div>
             </>
           )}

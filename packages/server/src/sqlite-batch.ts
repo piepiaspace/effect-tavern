@@ -4,12 +4,18 @@ import type { Database } from "bun:sqlite"
 type Param = string | number | null
 export interface Step {
   sql: string
+  required?: string
   params?: Param[]
   mode: "run" | "exec" | "rows"
 }
 export const run = (sql: string, ...params: Param[]): Step => ({ mode: "run", sql, params })
 
 export const rows = (sql: string, ...params: Param[]): Step => ({ mode: "rows", sql, params })
+
+export const requireRow = (message: string, sql: string, ...params: Param[]): Step => ({
+  ...rows(sql, ...params),
+  required: message,
+})
 
 export type BatchDatabase = Database | { batch(steps: Step[]): unknown[] }
 
@@ -22,6 +28,7 @@ export function batch(db: BatchDatabase, steps: Step[]): unknown[] {
         const q = db.query(step.sql)
         if (step.mode === "run") return q.run(...(step.params ?? []))
         const rows = q.values(...(step.params ?? []))
+        if (step.required && !rows.length) throw new Error(step.required)
         return { columns: q.columnNames, rows }
       }),
     )

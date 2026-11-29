@@ -1,6 +1,7 @@
 import type { Listing } from "@effect-tavern/runtime/src/library.ts"
 export type { Listing } from "@effect-tavern/runtime/src/library.ts"
 import { host, runHostSave, saveFile } from "./host.ts"
+import { t } from "./i18n.ts"
 import { responseError, responseValue } from "./response.ts"
 import type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 import { readCache } from "./read-cache.ts"
@@ -168,16 +169,12 @@ export const refreshActiveCard = async (): Promise<void> => {
   )
     await fetchNodes()
 }
-/** The card's page over a story in progress: it is about the story Begin makes, on the card's default persona and not
- *  the open story's (#170). Read once the tab's story is in the slots. */
-export const begun = (t: Tab): boolean =>
-  (t.page === "card" || t.under.includes("card")) && registry.get(log).nodes.size > 0
-/** A tab's card view: its story's own (the story's persona in force), or the card by id (one browsed on the tab, or
- *  `begun`). The one place that decides, for a refresh and for a tab switched back to. */
+/** The card page and its tools edit preferences for the next opening, even when Begin reuses a zero-node story. */
+export const onCardPage = (t: Tab): boolean => t.page === "card" || t.under.includes("card")
 export const fetchTabCard = async (t: Tab, valid: () => boolean): Promise<void> => {
   if (t.card === null) return
   const own = registry.get(stories)?.stories.find((s) => s.id === t.story)?.card === t.card
-  await (own && !begun(t) ? fetchCard(valid) : fetchCardOf(t.card, valid))
+  await (own && !onCardPage(t) ? fetchCard(valid) : fetchCardOf(t.card, valid))
 }
 export const fetchLocal = async (cardId: string): Promise<Local> => {
   const l = await got<Local>(call(`${base}/cards/${encodeURIComponent(cardId)}/local`))
@@ -273,11 +270,17 @@ export const putLocalMetadata = (id: string, edit: (row: Local) => LocalMetadata
     const { persona, tags } = edit(row)
     return { persona, tags }
   })
-export const pickLocalPack = (card: string, pack?: string | null) => writeLocal(card, "/pack", () => ({ pack }))
+export const pickLocalPack = async (card: string, pack?: string | null, reuseStory?: number) => {
+  await writeLocal(card, "/pack", () => ({ pack, reuseStory }))
+  if (reuseStory !== undefined) await fetchStories()
+}
 export const putLocalNames = (card: string, edit: (row: Local) => Local) =>
   writeLocal(card, "/names", (row) => ({ names: edit(row).names ?? {} }))
-export const pickStoryPack = async (id: number, pack: string | null) =>
-  keep(await got(call(`${base}/stories/${id}`, json("PUT", { pack }))))
+/** At Begin a reused empty story takes the same current card preference as a newly created story. */
+export const useCardPack = async (id: number) =>
+  keep(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))
+export const pickStoryPack = async (id: number, pack?: string | null) =>
+  keep(await got(call(`${base}/stories/${id}`, json("PUT", pack === undefined ? { followPack: true } : { pack }))))
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
@@ -459,12 +462,17 @@ export const putPack = (id: string, edit: (p: Layer) => Layer): Promise<void> =>
     const { id: _, ...body } = edit(current)
     registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, json("PUT", body))))
   })
-export const forkPack = async (id: string, target: { story?: number; card?: string }): Promise<Layer> => {
+export const forkPack = async (
+  id: string,
+  target: { story?: number; card?: string; reuseStory?: number },
+): Promise<Layer> => {
   await pendingPackWrite()
-  const pack = await got<Layer>(call(`${base}/packs/${enc(id)}/fork`, json("POST", target)))
+  const pack = await got<Layer>(
+    call(`${base}/packs/${enc(id)}/fork`, json("POST", { ...target, fallbackName: t("packs.newPack") })),
+  )
   await Promise.all([
     fetchPacks(),
-    target.story !== undefined && fetchStories(),
+    (target.story !== undefined || target.reuseStory !== undefined) && fetchStories(),
     target.card && fetchLocal(target.card),
   ])
   return pack

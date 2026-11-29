@@ -46,7 +46,7 @@ export const lookupQuestions = (o: {
 }): {
   state: string
   questions: Record<string, Question>
-  asked: { resourceId: string; title: string; summary?: string }[]
+  asked: { resourceId: string; label: string }[]
 } => {
   const asked = askedOf(o.units)
   return {
@@ -57,18 +57,18 @@ export const lookupQuestions = (o: {
       .filter(Boolean)
       .join("\n\n"),
     questions: Object.fromEntries(
-      asked.map((u, i) => [`u${i}`, { type: "boolean", instructions: `${LOOKUP_ASK}${unitLabel(u)}` }]),
+      asked.map((u, i) => [`u${i}`, { type: "boolean", instructions: `${LOOKUP_ASK}${u.label}` }]),
     ),
     asked,
   }
 }
-const unitLabel = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
+const unitLabel = (u: Unit) => [u.title, u.summary].filter(Boolean).join(" — ") || u.excerpt || ""
 // an unread entry's face (with optional front-matter summary), or the unread sections of a face the request holds
-const askedOf = (units: readonly Unit[]): { resourceId: string; title: string; summary?: string }[] =>
+const askedOf = (units: readonly Unit[]) =>
   units.flatMap((u) =>
     u.resident
-      ? (u.sections ?? []).map((s) => ({ resourceId: s.resourceId, title: sectionTitle(u.title, s.title) }))
-      : [{ resourceId: u.resourceId, title: u.title, ...(u.summary ? { summary: u.summary } : {}) }],
+      ? (u.sections ?? []).map((s) => ({ resourceId: s.resourceId, label: sectionTitle(u.title, unitLabel(s)) }))
+      : [{ resourceId: u.resourceId, label: unitLabel(u) }],
   )
 /** The answers read back per unit (`asked` order) and what to read: over `LOOKUP`, highest first, at most `TOP` ids;
  *  the lines to be read are marked. `ids` is undefined when an answer has no probability: the pass does not settle
@@ -78,7 +78,7 @@ export const lookupSelect = (
   units: readonly Unit[],
 ): { lines: Line[]; ids?: string[] } => {
   const asked = askedOf(units)
-  const lines: Line[] = asked.map((u, i) => ({ label: unitLabel(u), p: p(answers[`u${i}`]) }))
+  const lines: Line[] = asked.map((u, i) => ({ label: u.label, p: p(answers[`u${i}`]) }))
   if (lines.some((l) => l.p === null)) return { lines }
   const picked = asked
     .map((_, i) => i)

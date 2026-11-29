@@ -19,7 +19,7 @@ const scalar = (raw: string) => {
   return value as string | number | boolean
 }
 const help =
-  "/greet [index], /act text, /note text, /pin resource-id, /set field=value, /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop, /quit"
+  "/greet [index], /act text, /note text, /pin resource-id text, /set field=value, /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop, /quit"
 
 export const play = async (
   host: CliHost,
@@ -109,8 +109,11 @@ export const play = async (
         return send({ kind: "act", input: { text: rest } })
       case "/note":
         return send({ kind: "act", input: { text: "", note: rest } })
-      case "/pin":
-        return send({ kind: "act", input: { text: "", invoke: [rest] } })
+      case "/pin": {
+        const start = rest.search(/\s/u)
+        const id = start < 0 ? rest : rest.slice(0, start)
+        return send({ kind: "act", input: { text: start < 0 ? "" : rest.slice(start).trimStart(), invoke: [id] } })
+      }
       case "/set": {
         const split = rest.indexOf("=")
         if (split < 1) throw new Error("use /set field=value (strings may be JSON quoted)")

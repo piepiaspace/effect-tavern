@@ -174,8 +174,8 @@ const NEVER = (c: Cond) => "any" in c && c.any.length === 0 // `{ any: [] }`: th
 
 // ───────── prose: the lexicon matcher (polish.ts) over the card's own text ─────────
 /** An entry's text: its layers, then its sections. */
-const loreTexts = (card: Card): [string, string][] =>
-  card.lore.flatMap((e) => [
+const loreTexts = (entries: Card["lore"]): [string, string][] =>
+  entries.flatMap((e) => [
     ...(e.title !== undefined ? [[`lore.${e.id}.title`, e.title] as [string, string]] : []),
     ...(e.summary !== undefined ? [[`lore.${e.id}.summary`, e.summary] as [string, string]] : []),
     ...(e.text !== undefined && (e.text.trim() || !e.sections?.length)
@@ -199,7 +199,7 @@ const openings = (card: Card) => [
 const texts = (card: Card): [string, string][] => [
   ...(card.persona?.text ? [["persona.text", card.persona.text] as [string, string]] : []),
   ...card.fiction.flatMap((f): [string, string][] => (f.text ? [[`fiction.${f.id}.text`, f.text]] : [])),
-  ...loreTexts(card),
+  ...loreTexts(card.lore.filter((e) => e.enabled !== false)),
   ...openings(card).flatMap((g): [string, string][] => [
     ...(g.text ? [[`${g.path}.text`, g.text] as [string, string]] : []),
     ...(g.note ? [[`${g.path}.note`, g.note] as [string, string]] : []),
@@ -432,7 +432,7 @@ const rules: Rule[] = [
         [`${g.path}.note`, g.note],
       ]),
       ...card.guard.map((t, i): [string, string] => [`guard[${i}]`, t]),
-      ...loreTexts(card),
+      ...loreTexts(card.lore),
       ...card.rules.actions.flatMap((a): [string, string][] => [
         [`rules.actions.${a.id}.text`, a.text],
         ...(a.roll && typeof a.roll === "object" && "judge" in a.roll

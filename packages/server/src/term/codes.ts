@@ -38,6 +38,7 @@ const SERVER: Record<ServerCode, true> = {
   "no-card": true,
   "card-exists": true,
   "card-invalid": true,
+  "cannot-reuse-story": true,
   "card-changed": true,
   "no-depot": true,
   "depot-unreadable": true,
