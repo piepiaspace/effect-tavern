@@ -36,6 +36,7 @@ assert.deepEqual(await responseValue(new Response('{"ok":true}')), { ok: true })
 for (const [code, key] of [
   ["pack-palette-full", "packs.paletteFull"],
   ["pack-palette-tag", "packs.paletteInvalid"],
+  ["pack-palette-active", "packs.paletteActive"],
 ] as const) {
   const failure = await responseError(Response.json({ error: "Invalid pack", code }, { status: 400 }))
   assert.equal(failure.code, code)

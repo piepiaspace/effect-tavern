@@ -653,6 +653,7 @@ const zh = {
     noPacks: "尚未创建写作包",
     confirmDelete: "删除写作包「{name}」？",
     deletePack: "删除写作包",
+    paletteActive: "同一调色盘分组只能同时启用一条提示词。",
     paletteFull: "这组提示词已满，已关闭的条目也计入上限。",
     paletteInvalid: "请选择写作台已有的分组。",
     invalidFile: "不是有效的写作包文件",

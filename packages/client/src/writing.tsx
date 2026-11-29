@@ -1,10 +1,10 @@
-import { PALETTE_TAGS, type PackEntry } from "@effect-tavern/runtime/src/layer.ts"
+import { PALETTE_TAGS, type PackEntry, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
-import { Toggle } from "@ui-sdk/solid/toggle"
-import { createMemo, createSignal, createStore, For, Show } from "solid-js"
+import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
+import { createEffect, createMemo, createSignal, createStore, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
 import { Back, Caret, Next, Stack, StarFill } from "./icons.tsx"
@@ -32,6 +32,72 @@ function palette(entries: readonly PackEntry[]) {
   )
 }
 
+function PaletteRail(props: {
+  tag: PaletteTag
+  items: readonly PackEntry[]
+  activeId: string | null
+  disabled: boolean
+  onSelect: (id: string | null) => void
+}) {
+  let railEl: HTMLDivElement | undefined
+  let indEl: HTMLSpanElement | undefined
+  const measure = (id: string | null, animate: boolean) => {
+    const rail = railEl
+    const ind = indEl
+    if (!rail || !ind) return
+    const active = id ? rail.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(id)}"]`) : null
+    if (!active) {
+      delete ind.dataset.visible
+      ind.dataset.motion = "none"
+      return
+    }
+    ind.dataset.motion = animate ? "slide" : "none"
+    ind.style.left = `${active.offsetLeft}px`
+    ind.style.top = `${active.offsetTop}px`
+    ind.style.width = `${active.offsetWidth}px`
+    ind.style.height = `${active.offsetHeight}px`
+    ind.dataset.visible = "true"
+  }
+  onSettled(() => {
+    const rail = railEl
+    if (!rail) return
+    const observer = new ResizeObserver(() => measure(props.activeId, false))
+    observer.observe(rail)
+    measure(props.activeId, false)
+    return () => observer.disconnect()
+  })
+  createEffect(
+    () => [props.activeId, props.items.map((item) => item.id).join("\0")] as const,
+    ([id], prev) => {
+      measure(id, prev !== undefined && prev[0] !== null && id !== null)
+    },
+  )
+  return (
+    <ToggleGroup
+      class="sw-rail"
+      ref={railEl}
+      aria-label={paletteLabel(props.tag)}
+      disabled={props.disabled}
+      value={props.activeId ? [props.activeId] : []}
+      onValueChange={(next) => props.onSelect(next[0] ?? null)}
+    >
+      <span class="sw-rail-ind" ref={indEl} aria-hidden="true" />
+      <For each={props.items} keyed={(entry) => entry.id}>
+        {(entry, index) => (
+          <Toggle
+            class="sw-rail-item"
+            value={entry().id}
+            data-entry-id={entry().id}
+            aria-label={[paletteLabel(props.tag), index() + 1, entry().title || t("prompts.untitled")].join(" · ")}
+          >
+            {entry().title || t("prompts.untitled")}
+          </Toggle>
+        )}
+      </For>
+    </ToggleGroup>
+  )
+}
+
 export const WritingPage = () => {
   const view = read(card)
   const list = read(packs)
@@ -45,20 +111,30 @@ export const WritingPage = () => {
   const selectedName = () => writingLine(view()?.pack, list())
   const groups = createMemo(() => palette(selected()?.entries ?? []))
   const [error, setError] = createSignal("")
-  const [pending, setPending] = createStore<Record<string, { on: boolean; sequence: number }>>({})
+  const [pending, setPending] = createStore<Record<string, { id: string | null; sequence: number }>>({})
   let sequence = 0
-  const entryKey = (entry: PackEntry) => JSON.stringify([selected()?.id, entry.id])
-  const enabled = (entry: PackEntry) => pending[entryKey(entry)]?.on ?? entry.enabled !== false
-  const flipEntry = async (entry: PackEntry, on: boolean) => {
+  const groupKey = (tag: PaletteTag) => JSON.stringify([selected()?.id, tag])
+  const activeId = (group: { tag: PaletteTag; items: readonly PackEntry[] }): string | null => {
+    const key = groupKey(group.tag)
+    if (key in pending) return pending[key].id
+    return group.items.find((entry) => entry.enabled !== false)?.id ?? null
+  }
+  const entryText = (entry: PackEntry) =>
+    expand([entry.text, ...(entry.sections ?? []).map((s) => s.text)].filter(Boolean).join("\n\n"), view()?.layer.names)
+  const selectInGroup = async (group: { tag: PaletteTag; items: readonly PackEntry[] }, nextId: string | null) => {
+    const prevId = activeId(group)
+    if (nextId === prevId) return
+    const targetId = nextId ?? prevId
+    if (!targetId) return
     const source = selected()!.id
-    const key = entryKey(entry)
+    const key = groupKey(group.tag)
     const order = ++sequence
     setPending((draft) => {
-      draft[key] = { on, sequence: order }
+      draft[key] = { id: nextId, sequence: order }
     })
     setError("")
     try {
-      await toggleAsset("packs", source, "entries", entry.id, on)
+      await toggleAsset("packs", source, "entries", targetId, nextId !== null)
     } catch {
       setError(t("writing.saveFailed"))
     } finally {
@@ -67,6 +143,8 @@ export const WritingPage = () => {
       })
     }
   }
+  const entryDetails = dialogHandle()
+  const [detail, setDetail] = createSignal<{ tag: PaletteTag; entry: PackEntry } | null>(null)
   const [busy, setBusy] = createSignal(false)
   const save = async (write: () => Promise<unknown>) => {
     if (busy()) return
@@ -216,39 +294,46 @@ export const WritingPage = () => {
               <div class="sw-grid">
                 <For each={groups()} keyed={(group) => group.tag}>
                   {(group) => (
-                    <fieldset class="sw-card">
-                      <legend>{paletteLabel(group().tag)}</legend>
-                      <div class="sw-pills">
-                        <For each={group().items} keyed={(entry) => entry.id}>
-                          {(entry, index) => (
-                            <Toggle
-                              pressed={enabled(entry())}
-                              disabled={busy()}
-                              aria-label={[
-                                paletteLabel(group().tag),
-                                index() + 1,
-                                entry().title || t("prompts.untitled"),
-                              ].join(" · ")}
-                              onPressedChange={(on) => void flipEntry(entry(), on)}
-                            >
-                              {entry().title || t("prompts.untitled")}
-                            </Toggle>
-                          )}
-                        </For>
+                    <section class="sw-card" aria-label={paletteLabel(group().tag)}>
+                      <div class="sw-head">
+                        <h4 class="sw-title">{paletteLabel(group().tag)}</h4>
+                        <PaletteRail
+                          tag={group().tag}
+                          items={group().items}
+                          activeId={activeId(group())}
+                          disabled={busy()}
+                          onSelect={(id) => void selectInGroup(group(), id)}
+                        />
                       </div>
                       <div class="sw-preview">
-                        <For each={group().items.filter(enabled)} keyed={(e) => e.id}>
-                          {(e) => (
-                            <p class="sw-sentence">
-                              {expand(
-                                [e().text, ...(e().sections ?? []).map((s) => s.text)].filter(Boolean).join("\n\n"),
-                                view()?.layer.names,
-                              )}
-                            </p>
-                          )}
-                        </For>
+                        <Show when={activeId(group())}>
+                          {(id) => {
+                            const entry = () => group().items.find((item) => item.id === id())
+                            return (
+                              <Show when={entry()?.id}>
+                                <Button
+                                  type="button"
+                                  class="sw-preview-btn"
+                                  aria-label={t("writing.readAsset", {
+                                    name: [paletteLabel(group().tag), entry()!.title || t("prompts.untitled")].join(
+                                      " · ",
+                                    ),
+                                  })}
+                                  onClick={() => {
+                                    const currentEntry = entry()
+                                    if (!currentEntry) return
+                                    setDetail({ tag: group().tag, entry: currentEntry })
+                                    void entryDetails.open()
+                                  }}
+                                >
+                                  <span class="sw-sentence">{entryText(entry()!)}</span>
+                                </Button>
+                              </Show>
+                            )
+                          }}
+                        </Show>
                       </div>
-                    </fieldset>
+                    </section>
                   )}
                 </For>
               </div>
@@ -271,6 +356,39 @@ export const WritingPage = () => {
           }
         />
       </article>
+      <Modal
+        controller={entryDetails}
+        title={detail() ? detail()!.entry.title || t("prompts.untitled") : t("writing.palette")}
+      >
+        <Show when={detail()}>
+          {(item) => (
+            <>
+              <div class="modal-body">
+                <div class="prod-tags">
+                  <span class="tag">{paletteLabel(item().tag)}</span>
+                  <span class="tag">{t("writing.fromPack", { name: selectedName() })}</span>
+                </div>
+                <p class="writing-body">{entryText(item().entry)}</p>
+              </div>
+              <Show when={selected()}>
+                {(pack) => (
+                  <div class="modal-foot">
+                    <Button
+                      class="btn sm"
+                      onClick={() => {
+                        entryDetails.close()
+                        openSettings("packs", pack().id, { tab: "prompts", itemId: item().entry.id })
+                      }}
+                    >
+                      {t("promptTree.jumpEditor")}
+                    </Button>
+                  </div>
+                )}
+              </Show>
+            </>
+          )}
+        </Show>
+      </Modal>
       <Modal controller={picker} title={t("settings.packs")}>
         <div class="modal-body">
           <Listbox

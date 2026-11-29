@@ -151,12 +151,21 @@ const lib = library({
   assert.equal(l.cards.list().find((c) => c.id === id)?.origin.edited, true)
   assert.notEqual(l.session(story), session)
 
-  // A fifth disabled perspective or an unknown tag is rejected before a new pack is stored.
-  for (const [tag, code] of [
-    ["perspective", "pack-palette-full"],
-    ["custom", "pack-palette-tag"],
-  ]) {
-    const entries = Array.from({ length: 5 }, (_, n) => ({ id: String(n), tag, enabled: false, text: "Text" }))
+  // A fifth disabled perspective, an unknown tag, or two active entries in one palette group is rejected before storage.
+  for (const [entries, code] of [
+    [
+      Array.from({ length: 5 }, (_, n) => ({ id: String(n), tag: "perspective", enabled: false, text: "Text" })),
+      "pack-palette-full",
+    ],
+    [[{ id: "0", tag: "custom", enabled: false, text: "Text" }], "pack-palette-tag"],
+    [
+      [
+        { id: "0", tag: "perspective", text: "First" },
+        { id: "1", tag: "perspective", text: "Second" },
+      ],
+      "pack-palette-active",
+    ],
+  ] as const) {
     const response = await wire(
       new Request("http://localhost/packs/rejected", {
         method: "PUT",
@@ -167,6 +176,47 @@ const lib = library({
     assert.equal((await response.json()).code, code)
     assert.equal(data.packs.get("rejected"), undefined)
   }
+  // Enabling a tagged entry atomically turns off siblings with the same tag; disabling it leaves the group at zero.
+  l.packs.put({
+    id: "exclusive",
+    name: "Exclusive",
+    entries: [
+      { id: "p1", tag: "perspective", text: "First" },
+      { id: "p2", tag: "perspective", text: "Second", enabled: false },
+      { id: "e1", tag: "echo", text: "Echo" },
+    ],
+  })
+  const switched = await wire(
+    new Request("http://localhost/packs/exclusive/toggle", {
+      method: "PUT",
+      body: JSON.stringify({ kind: "entries", id: "p2", enabled: true }),
+    }),
+  )
+  assert.equal(switched.status, 200)
+  assert.deepEqual(
+    data.packs.get("exclusive")?.entries?.map((e) => [e.id, e.enabled !== false]),
+    [
+      ["p1", false],
+      ["p2", true],
+      ["e1", true],
+    ],
+  )
+  const cleared = await wire(
+    new Request("http://localhost/packs/exclusive/toggle", {
+      method: "PUT",
+      body: JSON.stringify({ kind: "entries", id: "p2", enabled: false }),
+    }),
+  )
+  assert.equal(cleared.status, 200)
+  assert.deepEqual(
+    data.packs.get("exclusive")?.entries?.map((e) => [e.id, e.enabled !== false]),
+    [
+      ["p1", false],
+      ["p2", false],
+      ["e1", true],
+    ],
+  )
+  l.packs.del("exclusive")
   const free = l.cards.ensureFreeChat()
   assert.equal((await endpoint("card", free.id)).status, 404)
   l.packs.put({ id: "p", name: "First", default: true })

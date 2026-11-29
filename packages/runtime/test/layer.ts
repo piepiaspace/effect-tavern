@@ -122,6 +122,21 @@ const packA = row("A", {
     () => decodeLayer({ ...starter, entries: [{ id: "x", text: "X", tag: "custom" }] }),
     (error) => error instanceof PackPaletteError && error.code === "pack-palette-tag" && error.index === 0,
   )
+  assert.throws(
+    () =>
+      decodeLayer({
+        ...starter,
+        entries: [
+          { id: "a", text: "A", tag: "perspective" },
+          { id: "b", text: "B", tag: "perspective" },
+        ],
+      }),
+    (error) =>
+      error instanceof PackPaletteError &&
+      error.code === "pack-palette-active" &&
+      error.index === 1 &&
+      error.tag === "perspective",
+  )
   const yandao = await loadCard("yandao")
   const notes = resolve(yandao, { pack: starter }).products.filter((p) => p.id === "notes")
   assert.equal(notes.length, 1)

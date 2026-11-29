@@ -419,15 +419,28 @@ export const library = ({
     const key = kind === "card" && change.kind === "entries" ? "lore" : change.kind
     const update = <O extends Card | Layer>(owner: O) => {
       const source: Partial<
-        Record<typeof key, readonly { id: string; role?: string; on?: boolean; enabled?: boolean }[]>
+        Record<typeof key, readonly { id: string; role?: string; tag?: string; on?: boolean; enabled?: boolean }[]>
       > = owner
       const items = source[key]
       const target = items?.find((item) => item.id === change.id)
       if (!target || !items) throw new Error(`no ${key} item ${change.id}`)
       if (key === "products" && target.role === "world") throw new Error("world products are always enabled")
       const flag = key === "products" ? "on" : "enabled"
-      if ((target[flag] ?? true) === change.enabled) return owner
-      return { ...owner, [key]: items.map((item) => (item === target ? { ...item, [flag]: change.enabled } : item)) }
+      const exclusiveTag = kind === "pack" && key === "entries" && change.enabled ? target.tag : undefined
+      let dirty = false
+      const next = items.map((item) => {
+        if (item === target) {
+          if ((item[flag] ?? true) === change.enabled) return item
+          dirty = true
+          return { ...item, [flag]: change.enabled }
+        }
+        if (exclusiveTag && item.tag === exclusiveTag && item.enabled !== false) {
+          dirty = true
+          return { ...item, enabled: false }
+        }
+        return item
+      })
+      return dirty ? { ...owner, [key]: next } : owner
     }
     if (kind === "card") {
       cards.edit(id, update)

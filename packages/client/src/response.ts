@@ -28,6 +28,7 @@ export const responseError = async (response: Response): Promise<Error & { code?
     }
     if (body.code === "pack-palette-full") error.message = t("packs.paletteFull")
     if (body.code === "pack-palette-tag") error.message = t("packs.paletteInvalid")
+    if (body.code === "pack-palette-active") error.message = t("packs.paletteActive")
   }
   return error
 }

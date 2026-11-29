@@ -166,3 +166,41 @@ export function migrateStarterTags(db: Database) {
     for (const step of gcSteps()) db.exec(step.sql)
   }
 }
+
+// v16 → v17: at most one enabled entry per palette tag in a pack (keep the first enabled entry per tag).
+export function migrateExclusivePalette(db: Database) {
+  const dedupe = (json: string) => {
+    const pack = JSON.parse(json) as { entries?: Asset[] }
+    if (!Array.isArray(pack.entries)) return undefined
+    const active = new Set<string>()
+    let changed = false
+    for (const entry of pack.entries) {
+      if (typeof entry.tag !== "string" || entry.enabled === false) continue
+      if (active.has(entry.tag)) {
+        entry.enabled = false
+        changed = true
+      } else {
+        active.add(entry.tag)
+      }
+    }
+    return changed ? pack : undefined
+  }
+  for (const row of db.query<{ id: string; json: string }, []>("select id,json from pack").all()) {
+    const fixed = dedupe(row.json)
+    if (fixed) db.query("update pack set json=? where id=?").run(JSON.stringify(fixed), row.id)
+  }
+  const anchors = db
+    .query<{ entity_id: string; body: string; updated_at: number | null; origin_edited: number }, []>(
+      "select c.entity_id,b.body,c.updated_at,c.origin_edited from checkpoint c join blob b on b.hash=c.hash where c.kind='pack'",
+    )
+    .all()
+  let touched = false
+  for (const a of anchors) {
+    const fixed = dedupe(a.body)
+    if (!fixed) continue
+    touched = true
+    for (const step of anchorSteps("pack", a.entity_id, checkpointObject(fixed), !!a.origin_edited, a.updated_at))
+      db.query(step.sql).run(...(step.params ?? []))
+  }
+  if (touched) for (const step of gcSteps()) db.exec(step.sql)
+}

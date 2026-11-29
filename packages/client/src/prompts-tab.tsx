@@ -305,7 +305,13 @@ export const PromptsTab = (props: PromptsTabProps) => {
   const updateItem = (id: string, fn: (draft: PromptItem) => void, mode: "immediate" | "debounced" = "immediate") => {
     setItems((list) => {
       const target = list.find((x) => x.id === id)
-      if (target) fn(target)
+      if (!target) return
+      fn(target)
+      if (props.source === "pack" && target.enabled && target.tag) {
+        for (const other of list) {
+          if (other.id !== target.id && other.tag === target.tag && other.enabled) other.enabled = false
+        }
+      }
     })
     if (mode === "immediate") flushSave()
     else scheduleSave()

@@ -193,7 +193,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 16)
+    assert.equal(db.query("pragma user_version").values()[0][0], 17)
     assert.equal(db.query("select count(*) from checkpoint where kind='local'").values()[0][0], 0)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
@@ -572,7 +572,8 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     assert.equal(changed.filter((e) => e.tag === "perspective").length, 4)
     assert.equal(changed.find((e) => e.id === "verbosity.medium")?.tag, "perspective")
     assert.equal(changed.find((e) => e.id === "echo.false")?.tag, "echo")
-    assert.equal(changed.find((e) => e.id === "echo.false")?.enabled, true)
+    assert.equal(changed.find((e) => e.id === "echo.false")?.enabled, false)
+    assert.equal(changed.find((e) => e.id === "pov.second")?.enabled, false)
     const restored = library({ data: upgraded }).checkpoints
     const { standing } = restored.get("pack", "starter")
     assert.equal(standing.status, "drifted")

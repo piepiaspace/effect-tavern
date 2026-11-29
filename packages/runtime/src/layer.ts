@@ -62,14 +62,16 @@ export const entryProblem = (e: PackEntry): string | undefined => {
 
 export class PackPaletteError extends Error {
   constructor(
-    readonly code: "pack-palette-tag" | "pack-palette-full",
+    readonly code: "pack-palette-tag" | "pack-palette-full" | "pack-palette-active",
     readonly index: number,
     readonly tag?: PaletteTag,
   ) {
     super(
-      tag !== undefined
-        ? `entries[${index}]: ${tag} allows at most ${PALETTE_LIMIT[tag]} entries`
-        : `entries[${index}]: unknown palette tag`,
+      code === "pack-palette-active" && tag !== undefined
+        ? `entries[${index}]: ${tag} allows at most 1 enabled entry`
+        : tag !== undefined
+          ? `entries[${index}]: ${tag} allows at most ${PALETTE_LIMIT[tag]} entries`
+          : `entries[${index}]: unknown palette tag`,
     )
   }
 }
@@ -78,6 +80,7 @@ const isPaletteTag = Schema.is(paletteTag)
 function checkPalette(entries: unknown) {
   if (!Array.isArray(entries)) return
   const counts = new Map<PaletteTag, number>()
+  const active = new Set<PaletteTag>()
   for (const [index, entry] of entries.entries()) {
     const tag: unknown = entry?.tag
     if (tag === undefined) continue
@@ -85,6 +88,10 @@ function checkPalette(entries: unknown) {
     const count = (counts.get(tag) ?? 0) + 1
     if (count > PALETTE_LIMIT[tag]) throw new PackPaletteError("pack-palette-full", index, tag)
     counts.set(tag, count)
+    if (entry?.enabled !== false) {
+      if (active.has(tag)) throw new PackPaletteError("pack-palette-active", index, tag)
+      active.add(tag)
+    }
   }
 }
 

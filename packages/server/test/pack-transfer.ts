@@ -37,7 +37,12 @@ try {
     assert.equal(data.packs.get("a")![section]?.length, 0)
     assert.equal(data.packs.get(imported.id)![section]?.length, source[section].length * 2)
   }
-  assert.equal(data.packs.get(imported.id)?.entries?.filter((entry) => entry.tag === "echo").length, 2)
+  const echoEntries = data.packs.get(imported.id)?.entries?.filter((entry) => entry.tag === "echo") ?? []
+  assert.equal(echoEntries.length, 2)
+  assert.deepEqual(
+    echoEntries.map((entry) => entry.enabled !== false),
+    [true, false],
+  )
   transferPack(data, { action: "copy", source: imported.id, target: "a", selection: { lexicon: ["x"] } })
   assert.deepEqual(data.packs.get("a")!.lexicon, source.lexicon)
   const saved = data.packs.list()

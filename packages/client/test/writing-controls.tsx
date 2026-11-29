@@ -144,8 +144,16 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       }
       library = library.map((p) => {
         if (p.id !== shared.id) return p
-        if (body.kind === "entries")
-          return { ...p, entries: p.entries?.map((e) => (e.id === body.id ? { ...e, enabled: body.enabled } : e)) }
+        if (body.kind === "entries") {
+          const target = p.entries?.find((e) => e.id === body.id)
+          const tag = body.enabled ? target?.tag : undefined
+          return {
+            ...p,
+            entries: p.entries?.map((e) =>
+              e.id === body.id ? { ...e, enabled: body.enabled } : tag && e.tag === tag ? { ...e, enabled: false } : e,
+            ),
+          }
+        }
         return {
           ...p,
           products: p.products?.map((product) => (product.id === body.id ? { ...product, on: body.enabled } : product)),
@@ -196,11 +204,11 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     await act(t("writing.packChoices"), "setValue", label)
   }
   const last = () => writes.at(-1)!
-  const groups = () => Array.from(host.querySelectorAll("fieldset"))
+  const groups = () => Array.from(host.querySelectorAll(".sw-card"))
   const groupTexts = () =>
     groups().map((group) => [...group.querySelectorAll(".sw-sentence")].map((n) => n.textContent).join("/"))
   const flip = async (name: string) => {
-    const pill = Array.from(host.querySelectorAll<HTMLButtonElement>("fieldset button")).find(
+    const pill = Array.from(host.querySelectorAll<HTMLButtonElement>(".sw-rail button")).find(
       (b) => b.textContent === name,
     )
     check(pill, "palette entry " + name)
@@ -240,12 +248,12 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     }
     check(
       groups()
-        .map((g) => g.querySelector("legend")?.textContent)
+        .map((g) => g.querySelector(".sw-title")?.textContent)
         .join("/") === "叙事视角/开头衔接/代写边界/单轮篇幅",
       "palette groups have a fixed order independent of the file",
     )
     check(
-      groups()[0].querySelector(".sw-pills")?.textContent === "SlowQuick",
+      groups()[0].querySelector(".sw-rail")?.textContent === "SlowQuick",
       "interleaved entries keep their order within a tag",
     )
     check(
@@ -261,9 +269,9 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       "Shadowed notes.",
     ])
       check(!page.textContent.includes(forbidden), "hidden writing content leaked: " + forbidden)
-    const quick = groups()[0].querySelector<HTMLButtonElement>("button:last-child")!
+    const quick = groups()[0].querySelector<HTMLButtonElement>(".sw-rail button:last-child")!
     const quickLabel = quick.getAttribute("aria-label")!
-    const slowLabel = groups()[0].querySelector("button")!.getAttribute("aria-label")!
+    const slowLabel = groups()[0].querySelector(".sw-rail button")!.getAttribute("aria-label")!
     const positions = () =>
       groups()
         .map((g) => g.getBoundingClientRect().top)
@@ -279,13 +287,13 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       const rapid = await agent.act({
         steps: [
           { ref: quickLabel, action: "setPressed", args: [true] },
-          { ref: slowLabel, action: "setPressed", args: [false] },
           { ref: slowLabel, action: "setPressed", args: [true] },
+          { ref: quickLabel, action: "setPressed", args: [true] },
         ],
       })
       flush()
-      check(rapid.ok && groupTexts()[0] === "First 渡口./Second.", "rapid clicks update the preview before a reply")
-      check(!host.querySelector(".sw-pills button:disabled"), "other palette controls stay available")
+      check(rapid.ok && groupTexts()[0] === "Second.", "rapid exclusive switches update the preview before a reply")
+      check(!host.querySelector(".sw-rail button:disabled"), "other palette controls stay available")
       check(before === positions(), "changing the preview keeps every group in place")
     } finally {
       held.resolve(true)
@@ -301,26 +309,34 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       writes
         .slice(-3)
         .map((w) => [w.body.id, w.body.enabled].join(":"))
-        .join("/") === "two:true/one:false/one:true",
-      "all three presses persist in order",
+        .join("/") === "two:true/one:true/two:true",
+      "all three exclusive switches persist in order",
     )
     const failed = Promise.withResolvers<boolean>()
     nextEntryWrite = failed.promise
     try {
       const result = await agent.act({ steps: [{ ref: quickLabel, action: "setPressed", args: [false] }] })
-      check(result.ok && groupTexts()[0] === "First 渡口.", "the pending edit has immediate feedback")
+      check(result.ok && groupTexts()[0] === "", "the pending clear has immediate feedback")
     } finally {
       failed.resolve(false)
       await quiet()
     }
     check(
-      groupTexts()[0] === "First 渡口./Second." && host.querySelector('[role="alert"]'),
+      groupTexts()[0] === "Second." && host.querySelector('[role="alert"]'),
       "a failed edit restores the confirmed switch and preview",
     )
-    await flip("Slow")
     await flip("Quick")
-    check(groupTexts().join("|") === "|Use sound.|Ask first.|Brief.", "all pills in a group can be off independently")
+    check(groupTexts().join("|") === "|Use sound.|Ask first.|Brief.", "clicking the active tab clears the group")
     await flip("Slow")
+    const previewBtn = groups()[0].querySelector<HTMLButtonElement>(".sw-preview-btn")!
+    check(previewBtn, "active palette entry exposes a preview button")
+    await act(previewBtn.getAttribute("aria-label")!, "press")
+    check(
+      document.querySelector(".writing-body")?.textContent === "First 渡口." &&
+        document.querySelector("[role=dialog]")?.textContent.includes(t("promptTree.jumpEditor")),
+      "clicking the palette preview opens the full wording and editor link",
+    )
+    await act("Slow", "setOpen", false)
     const alias = host.querySelector<HTMLInputElement>('input[aria-label="place"]')!
     check(alias, "binding is available")
     alias.focus()

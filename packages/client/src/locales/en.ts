@@ -657,6 +657,7 @@ const en: Dict = {
     noPacks: "No writing packs",
     confirmDelete: 'Delete pack "{name}"?',
     deletePack: "Delete pack",
+    paletteActive: "Only one prompt in each palette group can be active at a time.",
     paletteFull: "This writing stand group is full. Disabled entries count toward its limit.",
     paletteInvalid: "Choose a group from the writing stand.",
     invalidFile: "Not a valid pack file",

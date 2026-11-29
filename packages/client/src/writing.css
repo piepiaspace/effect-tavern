@@ -819,83 +819,126 @@
 }
 .sw-card {
   min-width: 0;
-  margin: 0;
-  padding: var(--space-3);
-  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-card);
   background: var(--surface-2);
   box-shadow: inset 0 0 0 var(--hairline) var(--line);
-  transition: opacity var(--dur-3) var(--ease);
 }
-/* a legend is drawn on its fieldset's top edge, outside the padding; floated, it is an ordinary first row inside
-   the card (the pills clear it) */
-.sw-card legend {
-  float: left;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: 0;
-  font-size: var(--text-footnote);
-  font-weight: 600;
-  color: var(--ink-3);
-}
-
-.sw-card .sw-pills {
-  clear: both;
+.sw-head {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
-  padding-top: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
 }
-.sw-card .sw-pills button {
-  height: 32px;
-  padding: 0 var(--space-2);
+.sw-title {
+  flex: none;
+  font-size: var(--text-footnote);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.sw-rail {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  max-width: 100%;
+  gap: var(--space-half);
+  padding: var(--space-half);
   border-radius: var(--radius-pill);
   background: var(--alpha-1);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sw-rail-ind {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  box-shadow: var(--shadow-1);
+  opacity: 0;
+  transition:
+    left var(--dur-2) var(--ease),
+    top var(--dur-2) var(--ease),
+    width var(--dur-2) var(--ease),
+    height var(--dur-2) var(--ease),
+    opacity var(--dur-1) var(--ease);
+}
+.sw-rail-ind[data-visible="true"] {
+  opacity: 1;
+}
+.sw-rail-ind[data-motion="none"] {
+  transition: opacity var(--dur-1) var(--ease);
+}
+.sw-rail-item {
+  position: relative;
+  height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  background: transparent;
   color: var(--ink-2);
   max-width: 100%;
   font-size: var(--text-footnote);
+  font-weight: 550;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition:
-    background var(--dur-2) var(--ease),
-    color var(--dur-2) var(--ease);
+  transition: color var(--dur-1) var(--ease);
 }
 @media (hover: hover) and (pointer: fine) {
-  .sw-card .sw-pills button:hover:not(:disabled) {
-    background: var(--alpha-2);
+  .sw-rail-item:hover:not(:disabled) {
+    color: var(--ink);
+  }
+  .sw-preview-btn:hover {
     color: var(--ink);
   }
 }
-.sw-card .sw-pills button:active:not(:disabled) {
-  background: var(--alpha-2);
+.sw-rail-item:active:not(:disabled) {
   color: var(--ink);
-  scale: 0.97;
 }
-.sw-card .sw-pills button[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-ink);
+.sw-rail-item[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 600;
 }
-
+.sw-rail-item:disabled,
+.sw-rail-item[aria-disabled="true"] {
+  opacity: 0.5;
+}
 .sw-preview {
-  margin-block-start: var(--space-2);
+  min-width: 0;
+  block-size: 2lh;
   font-size: var(--text-caption);
   color: var(--ink-3);
-  line-height: 1.45;
-  block-size: 3lh;
-  overflow-y: auto;
+  line-height: 1.5;
+  overflow: hidden;
+}
+.sw-preview-btn {
+  display: block;
+  width: 100%;
+  max-height: 100%;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: start;
+  transition: color var(--dur-1) var(--ease);
 }
 .wpage .sw-sentence {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   margin: 0;
   font: inherit;
-  white-space: pre-line;
   overflow-wrap: anywhere;
-}
-.sw-sentence + .sw-sentence {
-  margin-block-start: var(--space-1);
 }
 .prod-tags {
   display: flex;
@@ -1089,9 +1132,19 @@
   -webkit-box-orient: vertical;
   font-size: var(--text-caption);
 }
+@container stage (width < 32rem) {
+  .sw-rail {
+    width: 100%;
+  }
+  .sw-rail-item {
+    flex: 1 1 auto;
+    height: 32px;
+    padding-inline: var(--space-2);
+  }
+}
 @container stage (width >= 40rem) {
   .sw-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
   }
 }
 @container stage (width >= 44rem) {

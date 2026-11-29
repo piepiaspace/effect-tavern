@@ -111,15 +111,30 @@ function applyTransfer(data: Data, raw: unknown) {
       const current = destination[section] ?? []
       const used = new Set(current.map((item) => item.id))
       const ids = new Set(items.map((item) => item.id))
+      const activeTags =
+        section === "entries"
+          ? new Set(
+              (destination.entries ?? [])
+                .filter((entry) => entry.tag !== undefined && entry.enabled !== false)
+                .map((entry) => entry.tag!),
+            )
+          : undefined
       const append = items.map((item) => {
-        if (!used.has(item.id)) return item
-        let id: string
-        do {
-          id = crypto.randomUUID()
-        } while (used.has(id) || ids.has(id))
-        used.add(id)
-        renamed.push({ section, before: item.id, after: id })
-        return { ...item, id }
+        let next = item
+        if (used.has(next.id)) {
+          let id: string
+          do {
+            id = crypto.randomUUID()
+          } while (used.has(id) || ids.has(id))
+          used.add(id)
+          renamed.push({ section, before: item.id, after: id })
+          next = { ...next, id }
+        }
+        if (activeTags && "tag" in next && next.tag !== undefined && next.enabled !== false) {
+          if (activeTags.has(next.tag)) next = { ...next, enabled: false }
+          else activeTags.add(next.tag)
+        }
+        return next
       })
       Object.assign(added, { [section]: [...current, ...append] })
       if (op.action === "move")
