@@ -275,8 +275,9 @@ async function transferItems() {
   )
   check(await until(() => document.querySelector("[role=dialog] .select")), "import asks for the destination")
   const submitImport = async () => {
+    await quiet()
     const pressed = await agent.act({ steps: [{ ref: t("packs.confirmImport"), action: "press" }] })
-    check(pressed.ok, "import submits through the agent")
+    check(pressed.ok, "import submits through the agent: " + pressed.error?.message)
   }
   await submitImport()
   check(
