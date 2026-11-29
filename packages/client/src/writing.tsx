@@ -7,7 +7,7 @@ import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createEffect, createMemo, createSignal, createStore, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
-import { Back, Caret, Next, Stack, StarFill } from "./icons.tsx"
+import { Back, Caret, Check, Next, Stack, StarFill } from "./icons.tsx"
 import { t } from "./i18n.ts"
 import { leaveInput } from "./layer-tabs.tsx"
 import { cardNameKeys, paletteLabel, withPackName, writingLine } from "./pack.ts"
@@ -390,8 +390,9 @@ export const WritingPage = () => {
         </Show>
       </Modal>
       <Modal controller={picker} title={t("settings.packs")}>
-        <div class="modal-body">
+        <div class="modal-body writing-picker-body">
           <Listbox
+            class="writing-picks"
             aria-label={t("writing.packChoices")}
             activation="manual"
             loop
@@ -406,11 +407,14 @@ export const WritingPage = () => {
                     <Show when={option().star}>
                       <StarFill class="pack-chip-mark" aria-hidden="true" />
                     </Show>
-                    {option().title}
+                    <span class="clip">{option().title}</span>
                   </span>
-                  <Show when={option().star}>
-                    <span class="tag">{t("common.default")}</span>
-                  </Show>
+                  <span class="writing-pick-end">
+                    <Show when={option().star}>
+                      <span class="tag">{t("common.default")}</span>
+                    </Show>
+                    <Check class="writing-pick-check" aria-hidden="true" />
+                  </span>
                   <Show when={option().id === undefined}>
                     <small>{writingLine(list().find((p) => p.default)?.id, list())}</small>
                   </Show>

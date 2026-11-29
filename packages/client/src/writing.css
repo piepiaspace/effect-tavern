@@ -732,18 +732,61 @@
   align-items: center;
   gap: var(--space-1);
 }
+.writing-picker-body {
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+.writing-picks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
 .writing-pick {
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
+  min-height: var(--control-lg);
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-1) var(--space-2);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-half) var(--space-3);
   text-align: start;
-  padding: var(--space-3);
-  border-bottom: var(--hairline) solid var(--line);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  color: var(--ink-2);
+  font-size: var(--text-body);
+  cursor: default;
+  outline: none;
+  transition:
+    background var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease);
+}
+.writing-pick[data-highlighted] {
+  background: var(--ghost-hover);
+  color: var(--ink);
+}
+.writing-pick:active {
+  background: var(--alpha-2);
 }
 .writing-pick[aria-selected="true"] {
-  background: var(--alpha-2);
+  background: var(--alpha-1);
+  color: var(--ink);
+  font-weight: 600;
+}
+.writing-pick-end {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.writing-pick-check {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--ink);
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease);
+}
+.writing-pick[aria-selected="true"] .writing-pick-check {
+  opacity: 1;
 }
 .wleft {
   min-width: 0;
@@ -810,6 +853,8 @@
 }
 .writing-pick small {
   grid-column: 1 / -1;
+  font-size: var(--text-caption);
+  font-weight: 400;
   color: var(--ink-3);
 }
 .sw-grid {
@@ -947,8 +992,14 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .pack-badge:hover:not(:disabled),
-  .writing-pick:hover,
   .wfilter-pill:hover {
+    background: var(--alpha-2);
+  }
+  .writing-pick:hover {
+    background: var(--ghost-hover);
+    color: var(--ink);
+  }
+  .writing-pick[aria-selected="true"]:hover {
     background: var(--alpha-2);
   }
   .wprod-row .edit-product:hover .wprod-title {
