@@ -880,17 +880,22 @@
   color: var(--primary-ink);
 }
 
-.wpage .sw-sentence {
-  margin: var(--space-2) 0 0;
+.sw-preview {
+  margin-block-start: var(--space-2);
   font-size: var(--text-caption);
   color: var(--ink-3);
   line-height: 1.45;
+  block-size: 3lh;
+  overflow-y: auto;
+}
+.wpage .sw-sentence {
+  margin: 0;
+  font: inherit;
   white-space: pre-line;
   overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
+}
+.sw-sentence + .sw-sentence {
+  margin-block-start: var(--space-1);
 }
 .prod-tags {
   display: flex;

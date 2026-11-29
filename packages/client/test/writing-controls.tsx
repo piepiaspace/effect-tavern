@@ -112,6 +112,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
 
   const writes: { path: string; body: Record<string, unknown> }[] = []
   const reads: string[] = []
+  let nextEntryWrite: Promise<boolean> | undefined
   globalThis.fetch = tracked(async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input, location.href).pathname.replace(/^.*?\/api/, "")
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : {}
@@ -136,6 +137,11 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       return Response.json({ ok: true })
     }
     if (path === "/packs/starter/toggle") {
+      if (nextEntryWrite && body.kind === "entries") {
+        const reply = nextEntryWrite
+        nextEntryWrite = undefined
+        if (!(await reply)) return new Response(null, { status: 503 })
+      }
       library = library.map((p) => {
         if (p.id !== shared.id) return p
         if (body.kind === "entries")
@@ -145,7 +151,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
           products: p.products?.map((product) => (product.id === body.id ? { ...product, on: body.enabled } : product)),
         }
       })
-      return Response.json({ ok: true })
+      return Response.json({ ok: true, pack: library.find((p) => p.id === "starter") })
     }
     if (path === "/cards/blank") return Response.json(view(false))
     if (path === "/nodes") return Response.json({ head: null, nodes: [] })
@@ -255,10 +261,61 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       "Shadowed notes.",
     ])
       check(!page.textContent.includes(forbidden), "hidden writing content leaked: " + forbidden)
-    await flip("Quick")
+    const quick = groups()[0].querySelector<HTMLButtonElement>("button:last-child")!
+    const quickLabel = quick.getAttribute("aria-label")!
+    const slowLabel = groups()[0].querySelector("button")!.getAttribute("aria-label")!
+    const positions = () =>
+      groups()
+        .map((g) => g.getBoundingClientRect().top)
+        .join("/")
+    const before = positions()
+    const held = Promise.withResolvers<boolean>()
+    nextEntryWrite = held.promise
+    const readStart = reads.length
+    const outputChanges: MutationRecord[] = []
+    const observer = new MutationObserver((changes) => outputChanges.push(...changes))
+    observer.observe(host.querySelector(".woutputs")!, { attributes: true, childList: true, subtree: true })
+    try {
+      const rapid = await agent.act({
+        steps: [
+          { ref: quickLabel, action: "setPressed", args: [true] },
+          { ref: slowLabel, action: "setPressed", args: [false] },
+          { ref: slowLabel, action: "setPressed", args: [true] },
+        ],
+      })
+      flush()
+      check(rapid.ok && groupTexts()[0] === "First 渡口./Second.", "rapid clicks update the preview before a reply")
+      check(!host.querySelector(".sw-pills button:disabled"), "other palette controls stay available")
+      check(before === positions(), "changing the preview keeps every group in place")
+    } finally {
+      held.resolve(true)
+      await quiet()
+      observer.disconnect()
+    }
+    check(outputChanges.length === 0, "a palette edit leaves the output DOM untouched")
     check(
-      last().path === "/packs/starter/toggle" && last().body.id === "two" && groupTexts()[0] === "First 渡口./Second.",
-      "two pills can both be on",
+      reads.slice(readStart).every((path) => path === "/cards/blank"),
+      "only the card projection is refreshed",
+    )
+    check(
+      writes
+        .slice(-3)
+        .map((w) => [w.body.id, w.body.enabled].join(":"))
+        .join("/") === "two:true/one:false/one:true",
+      "all three presses persist in order",
+    )
+    const failed = Promise.withResolvers<boolean>()
+    nextEntryWrite = failed.promise
+    try {
+      const result = await agent.act({ steps: [{ ref: quickLabel, action: "setPressed", args: [false] }] })
+      check(result.ok && groupTexts()[0] === "First 渡口.", "the pending edit has immediate feedback")
+    } finally {
+      failed.resolve(false)
+      await quiet()
+    }
+    check(
+      groupTexts()[0] === "First 渡口./Second." && host.querySelector('[role="alert"]'),
+      "a failed edit restores the confirmed switch and preview",
     )
     await flip("Slow")
     await flip("Quick")

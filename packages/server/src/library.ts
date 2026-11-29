@@ -429,13 +429,14 @@ export const library = ({
       if ((target[flag] ?? true) === change.enabled) return owner
       return { ...owner, [key]: items.map((item) => (item === target ? { ...item, [flag]: change.enabled } : item)) }
     }
-    if (kind === "card") cards.edit(id, update)
-    else
-      data.packs.edit([id], false, ([pack]) => {
-        const changed = update(pack)
-        return { write: changed === pack ? [] : [changed], result: undefined }
-      })
-    return { ok: true }
+    if (kind === "card") {
+      cards.edit(id, update)
+      return { ok: true }
+    }
+    return data.packs.edit([id], false, ([pack]) => {
+      const changed = update(pack)
+      return { write: changed === pack ? [] : [changed], result: { ok: true, pack: changed } }
+    })
   }
   const row = (id: Id) => data.stories.get(id)
   const exists = (id: Id) => row(id) !== undefined

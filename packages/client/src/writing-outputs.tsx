@@ -10,7 +10,7 @@ import {
   CarouselPrevious,
   CarouselViewport,
 } from "@ui-sdk/solid/carousel"
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import { createMemo, createProjection, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { dialogHandle, Modal, Switch } from "./controls.tsx"
 import { Next, Prev } from "./icons.tsx"
@@ -35,10 +35,14 @@ export function OutputsSection(props: {
 }) {
   const view = read(card)
   const list = read(packs)
-  const products = () => view()?.layer.products.filter((p) => p.role !== "world") ?? []
-  const active = createMemo(() => products().filter((p) => p.on))
+  const products = createProjection(
+    () => view()?.layer.products.filter((p) => p.role !== "world") ?? [],
+    [] as Output[],
+    { key: "id" },
+  )
+  const activeCount = createMemo(() => products.reduce((count, p) => count + Number(p.on), 0))
   const [onlyActive, setOnlyActive] = createSignal(false)
-  const filtered = createMemo(() => (onlyActive() ? active() : products()))
+  const filtered = () => (onlyActive() ? products.filter((p) => p.on) : products)
   const [page, setPage] = createSignal(1)
   const [available, setAvailable] = createSignal<number | null>(null)
   let region!: HTMLElement
@@ -78,10 +82,10 @@ export function OutputsSection(props: {
         <div class="woutputs-title">
           <h3>{t("packs.tabProducts")}</h3>
           <span class="tag mono">
-            {active().length} / {products().length}
+            {activeCount()} / {products.length}
           </span>
         </div>
-        <Show when={products().length}>
+        <Show when={products.length}>
           <div class="woutputs-filter" role="group" aria-label={t("packs.tabProducts")}>
             <For each={[false, true]}>
               {(enabled) => (
