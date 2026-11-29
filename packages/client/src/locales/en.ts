@@ -634,6 +634,8 @@ const en: Dict = {
     chooseItems: "Select at least one item.",
     selectionChanged: "The selected pack or item no longer exists.",
     differentDestination: "Choose a different destination pack.",
+    selectSection: "Select all {section}",
+    confirmImport: "Import into the destination pack",
     itemLabel: "{section} {n} · {title}",
     newSlots: "New product result slots: {slots}",
     newPack: "New pack",

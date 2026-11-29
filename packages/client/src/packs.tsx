@@ -46,10 +46,12 @@ export const Packs = (props: Pane) => {
   const known = read(cards)
   const pack = () => list().find((p) => p.id === props.picked) ?? list()[0]
   const [tab, setTab] = createSignal<PackTab>("prompts")
-  const [notice, setNotice] = createSignal({ id: "", text: "" })
+  const [notice, setNotice] = createSignal<{ id: string; text: string; error?: boolean }>({ id: "", text: "" })
   createEffect(
     () => pack()?.id,
-    (id) => setNotice((last) => (last.id === id ? last : { id: "", text: "" })),
+    (id) => {
+      setNotice((last) => (last.id === id ? last : { id: "", text: "" }))
+    },
   )
   let detail!: HTMLElement
   createEffect(
@@ -105,15 +107,16 @@ export const Packs = (props: Pane) => {
     await savePack(id, () => ({ ...starter, name: uniqueAssetName(list(), starter.name) }))
     props.onPick(id)
   }
-  const [importError, setImportError] = createSignal("")
   const exportPack = async (id: string) => {
     blurField()
-    await pendingPackWrite().catch(() => {})
-    const latest = list().find((x) => x.id === id)
-    if (!latest) return
-    void saveFile(new Blob([serializePack(latest)], { type: "application/json" }), `${latest.name}.pack.json`).catch(
-      (e: unknown) => setImportError(e instanceof Error ? e.message : String(e)),
-    )
+    try {
+      await pendingPackWrite()
+      const latest = list().find((x) => x.id === id)
+      if (latest)
+        await saveFile(new Blob([serializePack(latest)], { type: "application/json" }), `${latest.name}.pack.json`)
+    } catch {
+      setNotice({ id, text: t("packs.exportFailed"), error: true })
+    }
   }
 
   return (
@@ -192,11 +195,13 @@ export const Packs = (props: Pane) => {
                     type="button"
                     class="btn sm ghost"
                     onClick={async () => {
+                      blurField()
+                      const id = p().id
                       try {
-                        const copy = await forkPack(p().id, {})
+                        const copy = await forkPack(id, {})
                         props.onPick(copy.id)
-                      } catch (e) {
-                        setImportError(e instanceof Error ? e.message : String(e))
+                      } catch {
+                        setNotice({ id, text: t("writing.forkFailed"), error: true })
                       }
                     }}
                   >
@@ -246,12 +251,9 @@ export const Packs = (props: Pane) => {
                 </header>
 
                 <Show when={notice().id === p().id && notice().text}>
-                  {(message) => <p role="status">{message()}</p>}
-                </Show>
-                <Show when={importError()}>
-                  {(m) => (
-                    <p class="tag wrap" role="status">
-                      {m()}
+                  {(message) => (
+                    <p class={notice().error ? "tag warn" : "tag wrap"} role={notice().error ? "alert" : "status"}>
+                      {message()}
                     </p>
                   )}
                 </Show>

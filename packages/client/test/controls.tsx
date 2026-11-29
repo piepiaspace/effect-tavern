@@ -552,7 +552,7 @@ const run = async () => {
   const rowLabel = t("packs.itemLabel", { section: t("prompts.tab"), n: 1, title: t("prompts.untitled") })
   const batch = await agent.act({
     steps: [
-      { ref: t("prompts.tab"), action: "setChecked", args: [true] },
+      { ref: t("packs.selectSection", { section: t("prompts.tab") }), action: "setChecked", args: [true] },
       { ref: rowLabel, action: "setChecked", args: [false] },
       { ref: t("packs.destination"), action: "setValue", args: ["Next"] },
     ],

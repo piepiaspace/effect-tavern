@@ -69,7 +69,9 @@ export const PackImport = (props: {
     try {
       const body: unknown = JSON.parse(await f.text())
       const name =
-        body && typeof body === "object" && "name" in body && typeof body.name === "string" && body.name.trim()
+        body !== null && typeof body === "object" && "name" in body && typeof body.name === "string"
+          ? body.name.trim()
+          : ""
       setFile({ body, name: name || f.name.replace(/(?:\.pack)?\.json$/i, "").trim() || t("packs.newPack") })
       setTarget("")
       setError("")
@@ -139,7 +141,7 @@ export const PackImport = (props: {
           </Show>
         </div>
         <div class="modal-foot">
-          <Button class="btn" onClick={apply}>
+          <Button class="btn" aria-label={t("packs.confirmImport")} onClick={apply}>
             {t("writing.import")}
           </Button>
         </div>
@@ -216,6 +218,7 @@ export const PackTransfer = (props: {
                   <fieldset class="transfer-section">
                     <legend>
                       <Tick
+                        label={t("packs.selectSection", { section: t(sectionNames[section]) })}
                         on={ids().length === rows().length}
                         onFlip={() => pick(ids().length === rows().length ? [] : rows().map((r) => r.id))}
                       >

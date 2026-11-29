@@ -630,6 +630,8 @@ const zh = {
     chooseItems: "请至少选择一项。",
     selectionChanged: "所选写作包或条目已不存在。",
     differentDestination: "请选择其他目标写作包。",
+    selectSection: "全选{section}",
+    confirmImport: "导入到目标写作包",
     itemLabel: "{section} {n} · {title}",
     newSlots: "产物使用新的结果槽位：{slots}",
     newPack: "新写作包",

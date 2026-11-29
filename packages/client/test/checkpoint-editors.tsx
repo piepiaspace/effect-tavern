@@ -237,7 +237,7 @@ async function transferItems() {
         action: "setChecked",
         args: [true],
       },
-      { ref: t("packs.tabProducts"), action: "setChecked", args: [true] },
+      { ref: t("packs.selectSection", { section: t("packs.tabProducts") }), action: "setChecked", args: [true] },
       { ref: t("packs.destination"), action: "setValue", args: ["Target"] },
       { ref: t("packs.moveItems"), action: "press" },
     ],
@@ -275,10 +275,7 @@ async function transferItems() {
   )
   check(await until(() => document.querySelector("[role=dialog] .select")), "import asks for the destination")
   const submitImport = async () => {
-    const buttons = agent
-      .snapshot()
-      .filter((e) => e.label === t("writing.import") && e.actions.includes("press") && !e.offPage)
-    const pressed = await agent.act({ steps: [{ ref: buttons.at(-1)!.ref, action: "press" }] })
+    const pressed = await agent.act({ steps: [{ ref: t("packs.confirmImport"), action: "press" }] })
     check(pressed.ok, "import submits through the agent")
   }
   await submitImport()
