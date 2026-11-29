@@ -1,4 +1,4 @@
-import { PackImport, PackTransfer } from "../src/pack-transfer.tsx"
+import { ItemTransferActions, PackImport } from "../src/pack-transfer.tsx"
 // The agent's reading of the shared controls (#181): the real components on a page with no server, driven through
 // @ui-sdk's bridge instead of clicks. test/ui.ts builds this, serves it to headless Chrome and takes the result the
 // page posts back; opened by hand, the result is `fixture.result` in the console.
@@ -540,7 +540,7 @@ const run = async () => {
     () => (
       <>
         <PackImport packs={options} onImported={() => {}} />
-        <PackTransfer pack={source} packs={options} onTransferred={() => {}} />
+        <ItemTransferActions pack={source} packs={options} section="entries" itemId="one" />
       </>
     ),
     bench,
@@ -549,18 +549,17 @@ const run = async () => {
     agent.snapshot().some((e) => e.label === t("writing.import") && e.actions.includes("press")),
     "import is reachable",
   )
-  const manage = await agent.act({ steps: [{ ref: t("packs.transfer"), action: "press" }] })
+  check(
+    agent.snapshot().some((e) => e.label === t("packs.exportItem") && e.actions.includes("press")),
+    "item export is reachable",
+  )
+  const copyPop = await agent.act({ steps: [{ ref: t("packs.copyToPack"), action: "press" }] })
   await quiet()
-  check(manage.ok, "opens the item manager")
-  const rowLabel = t("packs.itemLabel", { section: t("prompts.tab"), n: 1, title: t("prompts.untitled") })
-  const batch = await agent.act({
-    steps: [
-      { ref: t("packs.selectSection", { section: t("prompts.tab") }), action: "setChecked", args: [true] },
-      { ref: rowLabel, action: "setChecked", args: [false] },
-      { ref: t("packs.destination"), action: "setValue", args: ["Next"] },
-    ],
-  })
-  check(batch.ok, `transfer items: ${batch.error?.message}`)
+  check(copyPop.ok, "opens the copy-to-pack popover")
+  check(
+    document.querySelector('.pack-transfer-pop [role="option"]')?.textContent === "Next",
+    "destination packs appear in the popover list",
+  )
   endTransfer()
   bench.remove()
   await quiet()

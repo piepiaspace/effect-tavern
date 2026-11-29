@@ -1,15 +1,16 @@
 import { Button } from "@ui-sdk/solid/button"
+import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
+import { createPopoverController, Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createSignal, For, Show } from "solid-js"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import {
   PackTransferError,
-  packSections,
   selectPackItems,
   type PackSection,
-  type PackSelection,
   type RenamedItem,
 } from "@effect-tavern/runtime/src/pack-assets.ts"
-import { blurField, dialogHandle, Menu, Modal, Tick } from "./controls.tsx"
+import { blurField, dialogHandle, Menu, Modal } from "./controls.tsx"
+import { Change, Copy, Export } from "./icons.tsx"
 import { t, type Key } from "./i18n.ts"
 import { pendingPackWrite, saveFile, transferPackItems } from "./wire.ts"
 
@@ -152,138 +153,160 @@ export const PackImport = (props: {
   )
 }
 
-export const PackTransfer = (props: {
+export const ItemTransferActions = (props: {
   pack: Layer
   packs: readonly Layer[]
-  onTransferred: (id: string, renamed: readonly RenamedItem[]) => void
+  section: PackSection
+  itemId: string
+  itemName?: string
+  beforeTransfer?: () => void
+  onCopied?: (targetId: string, renamed: readonly RenamedItem[]) => void
+  onMoved?: (targetId: string, renamed: readonly RenamedItem[]) => void
+  onError?: (message: string) => void
 }) => {
-  const modal = dialogHandle()
-  const [selection, setSelection] = createSignal<PackSelection>({})
-  const [target, setTarget] = createSignal("")
+  const copyPop = createPopoverController()
+  const movePop = createPopoverController()
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal("")
-  const options = () =>
-    props.packs
-      .filter((p) => p.id !== props.pack.id)
-      .map((p) => ({ value: p.id, label: p.name || t("prompts.untitled") }))
-  const selected = () => Object.values(selection()).some((ids) => ids.length)
-  const show = async () => {
-    blurField()
-    setSelection({})
-    setTarget(options()[0]?.value ?? "")
-    setError("")
-    try {
-      await pendingPackWrite()
-    } catch (e) {
-      setError(failure(e))
-    }
-    void modal.open()
-  }
-  const apply = async (action: "copy" | "move" | "export") => {
+  const targets = () => props.packs.filter((p) => p.id !== props.pack.id)
+
+  const exportItem = async () => {
     if (busy()) return
+    blurField()
     setBusy(true)
     setError("")
-    const source = props.pack.id
     try {
+      props.beforeTransfer?.()
       await pendingPackWrite()
-      if (action === "export") {
-        const contents = selectPackItems(props.pack, selection())
-        await saveFile(
-          new Blob([JSON.stringify(contents, null, 2) + "\n"], { type: "application/json" }),
-          props.pack.name + ".items.pack.json",
-        )
-      } else {
-        const result = await transferPackItems({ action, source, target: target(), selection: selection() })
-        props.onTransferred(source, result.renamed)
-      }
-      modal.close()
+      const contents = selectPackItems(props.pack, { [props.section]: [props.itemId] })
+      const base = (props.itemName?.trim() || props.pack.name || "item").replace(/[/\\:*?"<>|]+/g, "-")
+      await saveFile(
+        new Blob([JSON.stringify(contents, null, 2) + "\n"], { type: "application/json" }),
+        `${base}.pack.json`,
+      )
     } catch (e) {
-      setError(failure(e))
+      const msg = failure(e)
+      setError(msg)
+      props.onError?.(msg)
     } finally {
       setBusy(false)
     }
   }
+
+  const transfer = async (action: "copy" | "move", targetId: string) => {
+    if (busy()) return
+    blurField()
+    setBusy(true)
+    setError("")
+    try {
+      props.beforeTransfer?.()
+      await pendingPackWrite()
+      const result = await transferPackItems({
+        action,
+        source: props.pack.id,
+        target: targetId,
+        selection: { [props.section]: [props.itemId] },
+      })
+      if (action === "copy") {
+        copyPop.close()
+        props.onCopied?.(targetId, result.renamed)
+      } else {
+        movePop.close()
+        props.onMoved?.(targetId, result.renamed)
+      }
+    } catch (e) {
+      const msg = failure(e)
+      setError(msg)
+      props.onError?.(msg)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <>
-      <Button class="btn sm ghost" onClick={show}>
-        {t("packs.transfer")}
+      <Button
+        type="button"
+        class="icon sm"
+        disabled={busy()}
+        aria-label={t("packs.exportItem")}
+        title={t("packs.exportItem")}
+        onClick={() => void exportItem()}
+      >
+        <Export aria-hidden="true" />
       </Button>
-      <Modal controller={modal} title={t("packs.transfer")}>
-        <div class="modal-body">
-          <For each={packSections}>
-            {(section) => {
-              const rows = () => props.pack[section] ?? []
-              const ids = () => selection()[section] ?? []
-              const pick = (items: readonly string[]) => setSelection((prev) => ({ ...prev, [section]: items }))
-              return (
-                <Show when={rows().length}>
-                  <fieldset class="transfer-section">
-                    <legend>
-                      <Tick
-                        label={t("packs.selectSection", { section: t(sectionNames[section]) })}
-                        on={ids().length === rows().length}
-                        onFlip={() => pick(ids().length === rows().length ? [] : rows().map((r) => r.id))}
-                      >
-                        {t(sectionNames[section])}
-                      </Tick>
-                    </legend>
-                    <For each={rows()} keyed={(r) => r.id}>
-                      {(row, index) => {
-                        const title = () => {
-                          const r = row()
-                          return (
-                            ("pattern" in r
-                              ? r.pattern
-                              : "name" in r
-                                ? r.name
-                                : "label" in r
-                                  ? r.label
-                                  : "title" in r
-                                    ? r.title
-                                    : "") || t("prompts.untitled")
-                          )
-                        }
-                        return (
-                          <Tick
-                            label={t("packs.itemLabel", {
-                              section: t(sectionNames[section]),
-                              n: index() + 1,
-                              title: title(),
-                            })}
-                            on={ids().includes(row().id)}
-                            onFlip={() =>
-                              pick(
-                                ids().includes(row().id) ? ids().filter((id) => id !== row().id) : [...ids(), row().id],
-                              )
-                            }
-                          >
-                            {title()}
-                          </Tick>
-                        )
-                      }}
-                    </For>
-                  </fieldset>
-                </Show>
-              )
-            }}
-          </For>
-          <Menu value={target()} label={t("packs.destination")} options={options()} onPick={setTarget} />
-          <Show when={error()}>
-            <p role="alert">{error()}</p>
-          </Show>
-        </div>
-        <div class="modal-foot">
-          <Button class="btn" disabled={busy() || !selected()} onClick={() => apply("export")}>
-            {t("common.export")}
-          </Button>
-          <Button class="btn" disabled={busy() || !selected() || !target()} onClick={() => apply("copy")}>
-            {t("common.copy")}
-          </Button>
-          <Button class="btn" disabled={busy() || !selected() || !target()} onClick={() => apply("move")}>
-            {t("packs.moveItems")}
-          </Button>
-        </div>
-      </Modal>
+      <Show when={targets().length > 0}>
+        <Popover controller={copyPop} onOpenChange={(open) => open && setError("")}>
+          <PopoverTrigger
+            class="icon sm"
+            disabled={busy()}
+            aria-label={t("packs.copyToPack")}
+            title={t("packs.copyToPack")}
+          >
+            <Copy aria-hidden="true" />
+          </PopoverTrigger>
+          <PopoverContent class="pack-transfer-pop" align="end" sideOffset={6} collisionPadding={12}>
+            <PopoverTitle class="pack-transfer-pop-title">{t("packs.copyToPack")}</PopoverTitle>
+            <Listbox
+              class="writing-picks"
+              aria-label={t("packs.destination")}
+              activation="manual"
+              loop
+              onValueChange={(id) => id && void transfer("copy", id)}
+            >
+              <For each={targets()} keyed={(p) => p.id}>
+                {(p) => (
+                  <ListboxItem class="writing-pick" value={p().id}>
+                    <span class="clip">{p().name || t("prompts.untitled")}</span>
+                  </ListboxItem>
+                )}
+              </For>
+            </Listbox>
+            <Show when={error()}>
+              {(msg) => (
+                <p class="pack-transfer-error" role="alert">
+                  {msg()}
+                </p>
+              )}
+            </Show>
+          </PopoverContent>
+        </Popover>
+        <Popover controller={movePop} onOpenChange={(open) => open && setError("")}>
+          <PopoverTrigger
+            class="icon sm"
+            disabled={busy()}
+            aria-label={t("packs.moveToPack")}
+            title={t("packs.moveToPack")}
+          >
+            <Change aria-hidden="true" />
+          </PopoverTrigger>
+          <PopoverContent class="pack-transfer-pop" align="end" sideOffset={6} collisionPadding={12}>
+            <PopoverTitle class="pack-transfer-pop-title">{t("packs.moveToPack")}</PopoverTitle>
+            <Listbox
+              class="writing-picks"
+              aria-label={t("packs.destination")}
+              activation="manual"
+              loop
+              onValueChange={(id) => id && void transfer("move", id)}
+            >
+              <For each={targets()} keyed={(p) => p.id}>
+                {(p) => (
+                  <ListboxItem class="writing-pick" value={p().id}>
+                    <span class="clip">{p().name || t("prompts.untitled")}</span>
+                  </ListboxItem>
+                )}
+              </For>
+            </Listbox>
+            <Show when={error()}>
+              {(msg) => (
+                <p class="pack-transfer-error" role="alert">
+                  {msg()}
+                </p>
+              )}
+            </Show>
+          </PopoverContent>
+        </Popover>
+      </Show>
     </>
   )
 }

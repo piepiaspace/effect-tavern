@@ -10,7 +10,7 @@ import type { Entry } from "@effect-tavern/runtime/src/polish.ts"
 import type { Product } from "@effect-tavern/runtime/src/product.ts"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { PackImport, PackTransfer, slotNotice } from "./pack-transfer.tsx"
+import { ItemTransferActions, PackImport, slotNotice } from "./pack-transfer.tsx"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Modal, Name, newId, Switch, ToList, type Pane, dialogHandle } from "./controls.tsx"
 import { Clue, Close, Export, Import, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
@@ -206,11 +206,6 @@ export const Packs = (props: Pane) => {
                   >
                     {t("packs.fork")}
                   </button>
-                  <PackTransfer
-                    packs={list()}
-                    pack={p()}
-                    onTransferred={(id, renamed) => setNotice({ id, text: slotNotice(renamed) })}
-                  />
                   <CheckpointControl
                     kind="pack"
                     id={p().id}
@@ -289,8 +284,10 @@ export const Packs = (props: Pane) => {
                       <PromptsTab
                         source="pack"
                         pack={p()}
+                        packs={list()}
                         reload={promptReload()}
                         onSave={(edit) => savePack(id, edit)}
+                        onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
                       />
                     )}
                   </Show>
@@ -298,10 +295,20 @@ export const Packs = (props: Pane) => {
                     <LexiconTab pack={p()} onSave={save} />
                   </Show>
                   <Show when={tab() === "products"}>
-                    <ProductsTab pack={p()} onSave={save} />
+                    <ProductsTab
+                      pack={p()}
+                      packs={list()}
+                      onSave={save}
+                      onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
+                    />
                   </Show>
                   <Show when={tab() === "inputs"}>
-                    <InputsTab pack={p()} onSave={save} />
+                    <InputsTab
+                      pack={p()}
+                      packs={list()}
+                      onSave={save}
+                      onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
+                    />
                   </Show>
                 </div>
               </>
@@ -514,7 +521,15 @@ const LexiconTab = (props: { pack: Layer; onSave: Save }) => {
 }
 
 // ───────── 4. 记录与小剧场 (`Layer.products`) ─────────
-const ProductsTab = (props: { pack: Layer; onSave: Save }) => {
+const ProductsTab = (props: {
+  pack: Layer
+  packs: readonly Layer[]
+  onSave: Save
+  onTransferred: (
+    id: string,
+    renamed: readonly import("@effect-tavern/runtime/src/pack-assets.ts").RenamedItem[],
+  ) => void
+}) => {
   const products = () => props.pack.products ?? []
   const [editing, setEditing] = createSignal<ProductEditDraft | null>(null)
   const dlg = dialogHandle()
@@ -672,6 +687,18 @@ const ProductsTab = (props: { pack: Layer; onSave: Save }) => {
                   <button type="button" class="btn sm ghost danger" onClick={remove}>
                     {t("common.delete")}
                   </button>
+                  <ItemTransferActions
+                    pack={props.pack}
+                    packs={props.packs}
+                    section="products"
+                    itemId={d().id}
+                    itemName={d().label}
+                    onCopied={(_, renamed) => props.onTransferred(props.pack.id, renamed)}
+                    onMoved={(_, renamed) => {
+                      dlg.close()
+                      props.onTransferred(props.pack.id, renamed)
+                    }}
+                  />
                   <span class="spacer" />
                 </Show>
                 <button type="button" class="btn sm ghost" onClick={() => dlg.close()}>
@@ -702,7 +729,15 @@ interface InputEditing {
   isNew: boolean
   draft: InsertDraft
 }
-const InputsTab = (props: { pack: Layer; onSave: Save }) => {
+const InputsTab = (props: {
+  pack: Layer
+  packs: readonly Layer[]
+  onSave: Save
+  onTransferred: (
+    id: string,
+    renamed: readonly import("@effect-tavern/runtime/src/pack-assets.ts").RenamedItem[],
+  ) => void
+}) => {
   const keys = () => props.pack.format ?? []
   const snips = () => props.pack.snippets ?? []
   const setKeys = (edit: (list: readonly Format[]) => readonly Format[]) =>
@@ -903,6 +938,18 @@ const InputsTab = (props: { pack: Layer; onSave: Save }) => {
                   <button type="button" class="btn sm ghost danger" onClick={remove}>
                     {t("common.delete")}
                   </button>
+                  <ItemTransferActions
+                    pack={props.pack}
+                    packs={props.packs}
+                    section={e().snippet ? "snippets" : "format"}
+                    itemId={e().draft.id}
+                    itemName={e().draft.label}
+                    onCopied={(_, renamed) => props.onTransferred(props.pack.id, renamed)}
+                    onMoved={(_, renamed) => {
+                      dlg.close()
+                      props.onTransferred(props.pack.id, renamed)
+                    }}
+                  />
                 </Show>
                 <span class="spacer" />
                 <button type="button" class="btn sm ghost" onClick={() => dlg.close()}>

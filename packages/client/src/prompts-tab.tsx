@@ -23,6 +23,8 @@ import { t } from "./i18n.ts"
 import { Close, Clue, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
 import { isConstrainedFiction as isConstrainedFragment } from "@effect-tavern/runtime/src/fragment.ts"
+import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
+import { ItemTransferActions } from "./pack-transfer.tsx"
 import {
   layerOf,
   MAX_ENTRY_SECTIONS,
@@ -44,8 +46,10 @@ export type PromptsTabProps =
   | {
       source: "pack"
       pack: Pack
+      packs?: readonly Pack[]
       reload: number
       onSave: Save
+      onTransferred?: (id: string, renamed: readonly RenamedItem[]) => void
     }
   | {
       source: "card"
@@ -800,6 +804,32 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           </Show>
                         </PopoverContent>
                       </Popover>
+                    </Show>
+
+                    <Show when={props.source === "pack" && item().from?.kind === "entry" && !isEmptyPrompt(item())}>
+                      <ItemTransferActions
+                        pack={(props as Extract<PromptsTabProps, { source: "pack" }>).pack}
+                        packs={(props as Extract<PromptsTabProps, { source: "pack" }>).packs ?? []}
+                        section="entries"
+                        itemId={
+                          item().from!.kind === "entry"
+                            ? (item().from as { kind: "entry"; raw: { id: string } }).raw.id
+                            : item().id
+                        }
+                        itemName={displayTitle()}
+                        beforeTransfer={flushSave}
+                        onCopied={(_, renamed) => {
+                          if (props.source === "pack") props.onTransferred?.(props.pack.id, renamed)
+                        }}
+                        onMoved={(_, renamed) => {
+                          clearTimer()
+                          setEditingId(null)
+                          setActiveSecId(null)
+                          setActiveLayerIdx(0)
+                          editor.close()
+                          if (props.source === "pack") props.onTransferred?.(props.pack.id, renamed)
+                        }}
+                      />
                     </Show>
 
                     <button

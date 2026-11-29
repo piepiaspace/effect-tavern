@@ -244,22 +244,28 @@ async function transferItems() {
   await quiet()
   const agent = createAgent()
   const dialog = () => el<HTMLElement>("[role=dialog]")
-  const opened = await agent.act({ steps: [{ ref: t("packs.transfer"), action: "press" }] })
-  check(opened.ok, "the agent opens item management")
+  // Move the prompt entry from inside its editor modal via the standalone move-to-pack icon.
+  el<HTMLButtonElement>('[data-pack-item="rain"]').click()
   await quiet()
-  const movedItems = await agent.act({
+  const movedPrompt = await agent.act({
     steps: [
-      {
-        ref: t("packs.itemLabel", { section: t("prompts.tab"), n: 1, title: "Rain" }),
-        action: "setChecked",
-        args: [true],
-      },
-      { ref: t("packs.selectSection", { section: t("packs.tabProducts") }), action: "setChecked", args: [true] },
+      { ref: t("packs.moveToPack"), action: "press" },
       { ref: t("packs.destination"), action: "setValue", args: ["Target"] },
-      { ref: t("packs.moveItems"), action: "press" },
     ],
   })
-  check(movedItems.ok, "agent moves the selected entries: " + movedItems.error?.message)
+  check(movedPrompt.ok, "agent moves the prompt entry: " + movedPrompt.error?.message)
+  await quiet()
+  // Switch to the products tab and move the colliding product from inside its edit modal.
+  await click(t("packs.tabProducts"))
+  el<HTMLButtonElement>('[data-pack-item="slot"]').click()
+  await quiet()
+  const movedProduct = await agent.act({
+    steps: [
+      { ref: t("packs.moveToPack"), action: "press" },
+      { ref: t("packs.destination"), action: "setValue", args: ["Target"] },
+    ],
+  })
+  check(movedProduct.ok, "agent moves the colliding product: " + movedProduct.error?.message)
   await quiet()
   const latest = () => registry.get(packs)
   const moved = latest().find((p) => p.id === "transfer-target")
