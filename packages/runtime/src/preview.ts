@@ -24,6 +24,7 @@ import { gateOf, makeDerived } from "./derived.ts"
 import {
   evaluateHead,
   hatToolName,
+  staged,
   type Hat,
   type HatEntry,
   type HatNarrateSlot,
@@ -659,8 +660,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   }))
   const fictionInputs: HeadInput[] = fill(rawFiction, R.names)
 
-  const evalFrame = evaluateHead(frameInputs, { state })
-  const evalTail = evaluateHead(tailInputs, { state })
+  const at = staged({ frame: frameInputs, standing: R.standing, tail: tailInputs }, state)
   const evalFiction = evaluateHead(fictionInputs, { state })
 
   const enrichKept = (items: Slotted[]): Slotted[] =>
@@ -694,8 +694,8 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
 
   const prepHat = hat ? prepareHat(hat, R.names) : undefined
 
-  const keptFrame = enrichKept(evalFrame.kept)
-  const keptTail = enrichKept(evalTail.kept)
+  const keptFrame = enrichKept(at.frame)
+  const keptTail = enrichKept(at.tail)
   const keptFiction = enrichKept(evalFiction.kept)
 
   // Only attach a template when it reproduces the frozen delivery. A resident snapshot may predate an editor change.
@@ -756,7 +756,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   }
   const common: Common = {
     cardId,
-    frame: [...keptFrame, ...R.standing.filter(useLive)],
+    frame: keptFrame.filter(useLive),
     tail: keptTail.filter(useLive),
     input: o.input,
   }
@@ -809,8 +809,8 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     omitted: [
       ...RT.omitted,
       ...(o.extraOmitted ?? []),
-      ...omittedFromHead("frame", evalFrame.omitted),
-      ...omittedFromHead("tail", evalTail.omitted),
+      ...omittedFromHead("frame", at.omitted.frame),
+      ...omittedFromHead("tail", at.omitted.tail),
       ...omittedFromHead("fiction", evalFiction.omitted),
       ...(prepHat?.omitted ?? []),
       ...detailed.omitted,

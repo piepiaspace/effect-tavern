@@ -2,7 +2,7 @@
 import { entryFields, fixedPosition, checkContextPolicies, checkAssetIds, AssetValidationError } from "./lore.ts"
 import { Schema } from "effect"
 import { hasCardPersona, normalizeLore, type CardPersona, type Card } from "./card.ts"
-import { Format, Fragment, Snippet, head, type Slotted } from "./fragment.ts"
+import { Format, Fragment, Snippet, head, standingAt, type Slotted } from "./fragment.ts"
 import type { State } from "./cond.ts"
 import { expand, nameOk, Names, unfilled } from "./names.ts"
 import { Entry as LexiconEntry } from "./polish.ts"
@@ -161,7 +161,10 @@ export const checkBackground = (layer: Resolved, state: State = {}): Slotted[] =
     layer.frame.filter((f) => f.persona),
     { state },
   ),
-  ...layer.standing.filter((m) => m.source?.kind === "card"),
+  ...standingAt(
+    layer.standing.filter((m) => m.source?.kind === "card"),
+    state,
+  ),
 ]
 
 export interface ResolvedTrace {

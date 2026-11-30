@@ -10,6 +10,8 @@ import {
   hatToolProblem,
   hatWraps,
   normalizeHatDelivery,
+  staged,
+  standingAt,
 } from "../src/fragment.ts"
 
 import {
@@ -430,6 +432,45 @@ const texts = (msgs: readonly Message[] | undefined) =>
     checkBackground(rows, { fields: { rank: 3 } }).map((m) => m.text),
     ["Identity 3", "CARD", "Town"],
   )
+}
+// A state hole is filled wherever its entry sits: the head as the tail, the card's as the pack's, in the one recipe
+// the session, the preview and `card view` share. The wording as written stays on the source.
+{
+  const trace = resolveWithTrace(
+    {
+      ...card,
+      lore: [
+        { id: "h", text: "card head {{fields.rank}}", activation: "always" },
+        { id: "t", text: "card tail {{fields.rank}}", activation: "always", at: "tail" },
+      ],
+    },
+    {
+      pack: row("p", {
+        entries: [
+          { id: "ph", text: "pack head {{fields.rank}}", activation: "always" },
+          { id: "pt", text: "pack tail {{fields.rank}}", activation: "always", at: "tail" },
+        ],
+      }),
+    },
+  )
+  const at = staged(trace.resolved, { fields: { rank: 3 } })
+  assert.ok(at.frame[0].persona) // the persona first, then the standing entries
+  assert.deepEqual(
+    at.frame.slice(1).map((m) => m.text),
+    ["card head 3", "pack head 3"],
+  )
+  assert.deepEqual(
+    at.tail.map((m) => m.text),
+    ["card tail 3", "pack tail 3"],
+  )
+  assert.deepEqual(
+    at.frame.slice(1).map((m) => m.source?.rawText),
+    ["card head {{fields.rank}}", "pack head {{fields.rank}}"],
+  )
+  assert.equal(standingAt(trace.resolved.standing, { fields: { rank: 3 } })[0].text, "card head 3")
+  // a path the state does not have refuses in the head as it does in the tail and the persona
+  assert.throws(() => standingAt(trace.resolved.standing, { fields: {} }), /unknown state path fields\.rank/)
+  assert.throws(() => staged({ ...trace.resolved, standing: [] }, { fields: {} }), /unknown state path fields\.rank/)
 }
 // A disabled entry and all its sections leave the layer before name resolution.
 {
