@@ -15,7 +15,7 @@
     "keyAlias": "upload",
     "adaptiveIcon": {
       "foreground": "icon/foreground.png",
-      "background": "#D65E32"
+      "background": "#F1602F"
     }
   },
   "macos": {
