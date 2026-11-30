@@ -19,7 +19,7 @@ import "../src/app.css"
 const post = globalThis.fetch
 const failures: string[] = []
 const card: Card = {
-  id: "island",
+  id: "__none__", // a card can have the same ID as the old empty menu option
   fiction: [
     { id: "gate", text: "Gate opened", when: { path: "score", op: "gte", value: 4 } },
     { id: "crossing", label: "Crossing", text: "First step only", when: { path: "score", is: 1 } },
@@ -385,8 +385,8 @@ async function run() {
     await quiet()
 
     // Tool-delivery Hat surfaces the `narrative` delivery badge, the localized `deliver_needs_tools` diagnostic and the prefill conflict.
-    selectTab(1)
     patchPromptTreeMemory(1, { hatId: toolHat.id })
+    selectTab(1)
     flush()
     await quiet()
     if (root.querySelector(".pt-absent")?.textContent !== t("settings.slotReview"))
@@ -460,11 +460,11 @@ async function run() {
     if (!root.querySelector(".pane.node")?.textContent?.includes(t("promptTree.sampleCardSelect")))
       throw Error("The Hat editor's preview offers no sample card")
     // a sample the author applies is the card facet on the same template, and the page is the card's
-    patchPromptTreeMemory(4, { cardId: card.id })
-    selectTab(1)
-    flush()
-    selectTab(4)
-    flush()
+    root.querySelector<HTMLButtonElement>(`button[aria-label="${t("promptTree.sampleCardSelect")}"]`)!.click()
+    const sample = () =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((el) => el.textContent?.trim() === "Island")
+    if (!(await until(sample))) throw Error("Sample card missing from menu")
+    sample()!.click()
     await quiet()
     if (sent()?.facet !== "card" || sent()?.hatId !== structuredHat.id || sent()?.cardId !== card.id)
       throw Error(`A sample card was not sent with its template: ${JSON.stringify(sent())}`)
