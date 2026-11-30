@@ -21,7 +21,7 @@ import { Slider, SliderControl, SliderThumb, SliderTrack } from "@ui-sdk/solid/s
 import { App } from "../src/App.tsx"
 import { openManager } from "../src/dialogs.tsx"
 import { openLayers, stepBack } from "../src/back.ts"
-import { flip, locale, t } from "../src/i18n.ts"
+import { t } from "../src/i18n.ts"
 import { open as openPage, openStory } from "../src/pages.ts"
 import { cards, card, layer, log, page, providers, registry, routing, stories, tabs } from "../src/store.ts"
 import type { StoryRow } from "../src/store.ts"
@@ -32,7 +32,6 @@ import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
-if (locale() !== "zh-CN") flip()
 
 const CARD = "fixture"
 const provider: Provider = {

@@ -13,7 +13,7 @@ import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { mountBack } from "../src/back.ts"
-import { flip, locale, t } from "../src/i18n.ts"
+import { t } from "../src/i18n.ts"
 import { Shell } from "../src/shell.tsx"
 import {
   activeOf,
@@ -39,7 +39,6 @@ import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
-if (locale() !== "zh-CN") flip()
 
 const CARD = "long-card"
 const CARD_TITLE = "雾港旧事：一张名字很长很长的角色卡"

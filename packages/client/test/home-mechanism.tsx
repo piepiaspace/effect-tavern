@@ -14,13 +14,12 @@ import { dialogHandle, Modal } from "../src/controls.tsx"
 import { DEFAULT_FIGURE, loadFigure } from "../src/figures/index.ts"
 import { HomeMechanism } from "../src/home-mechanism.tsx"
 import type { MechanicalSound } from "../src/home-sound.ts"
-import { flip, locale } from "../src/i18n.ts"
+import { flip } from "../src/i18n.ts"
 import { quiet, until, defects } from "./settle.ts"
 import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
-if (locale() !== "zh-CN") flip()
 
 // the sound, as calls: the mechanism suspends and resumes it, and asks it for ticks
 const calls: string[] = []

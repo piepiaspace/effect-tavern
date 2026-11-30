@@ -23,7 +23,6 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { App, chunks } from "../src/App.tsx"
 import { openManager, openPicker } from "../src/dialogs.tsx"
-import { flip, locale } from "../src/i18n.ts"
 import { Close, Plus } from "../src/icons.tsx"
 import { Failed } from "../src/readings.tsx"
 import { close as closePage, open as openPage, openStory } from "../src/pages.ts"
@@ -35,7 +34,6 @@ import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin({ attribution: { fallbackFlashes: false } })
-if (locale() !== "zh-CN") flip()
 
 const coarse = matchMedia("(pointer: coarse)").matches
 const CARD = "fixture"

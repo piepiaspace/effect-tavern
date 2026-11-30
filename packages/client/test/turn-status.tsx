@@ -4,14 +4,13 @@ import { render } from "@solidjs/web"
 import { createSignal, flush, Show } from "solid-js"
 import { Draft } from "../src/App.tsx"
 import { read } from "../src/bridge.ts"
-import { flip, locale, t } from "../src/i18n.ts"
+import { t } from "../src/i18n.ts"
 import { apply, clear, draft, error, lost, registry, stage } from "../src/store.ts"
 import { leadKind, settleKind, TurnStatus, type TurnStatusKind } from "../src/turn-status.tsx"
 import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
-if (locale() !== "zh-CN") flip()
 
 const failures: string[] = []
 const check = (ok: boolean, why: string) => {

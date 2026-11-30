@@ -19,7 +19,7 @@ import { render } from "@solidjs/web"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { App } from "../src/App.tsx"
-import { flip, locale, t } from "../src/i18n.ts"
+import { t } from "../src/i18n.ts"
 import { boot, showCard, toReader } from "../src/pages.ts"
 import { openSettings } from "../src/settings-navigation.ts"
 import { apply, dismiss, log, openStreams, packs, page, path, registry, stories, working } from "../src/store.ts"
@@ -62,7 +62,6 @@ const modelControl = async (body: {
 
 const bridge = installDiagnosticsBridge()
 bridge.begin({ attribution: { fallbackFlashes: false } })
-if (locale() !== "zh-CN") flip()
 
 const savedRaw = sessionStorage.getItem(STATE_KEY)
 const saved: { phase: "reloaded"; failures: string[] } | null = savedRaw ? JSON.parse(savedRaw) : null

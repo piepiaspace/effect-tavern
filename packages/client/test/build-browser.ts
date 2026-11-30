@@ -36,8 +36,15 @@ const css = (
   )
 ).join("\n")
 const js = (await readFile(join(outDir, "fixture.js"), "utf8")).replaceAll("</script", "<\\/script")
+// A fixture runs in the source locale whatever language the machine's browser speaks (its assertions are the Chinese
+// words): the pick is the device's (src/i18n.ts reads localStorage before the browser's language), made here before
+// the fixture's script loads. The dev gallery is for a person and keeps the browser's.
+const locale =
+  process.argv[2] === "test/gallery-dev.tsx"
+    ? ""
+    : `<script>try{localStorage.setItem("locale","zh-CN")}catch{}</script>`
 await writeFile(
   join(outDir, "index.html"),
-  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><div id="root"></div><script>${js}</script>`,
+  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><div id="root"></div>${locale}<script>${js}</script>`,
 )
 console.log(join(outDir, "index.html"))

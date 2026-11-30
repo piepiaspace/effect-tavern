@@ -18,14 +18,12 @@ import {
   error,
   dismiss,
 } from "../src/store.ts"
-import { locale, flip } from "../src/i18n.ts"
 import { timelineNode, token } from "./fixtures.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
-if (locale() !== "zh-CN") flip()
 const n = {
   ...timelineNode(1, null, "正文", ""),
   input: { text: "", invoke: ["pack:p/guide"] },
