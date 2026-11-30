@@ -991,7 +991,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         directions.push({
           text: line,
           kind: "turn",
-          source: { kind: "runtime", label: "input.note", rawText: c.input.note },
+          source: { kind: "runtime", label: "input.note" }, // a harness line: no raw wording of its own
         })
       const recalled = a.told
         .filter((d) => d.text.trim())

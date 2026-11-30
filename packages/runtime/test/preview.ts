@@ -4,7 +4,8 @@ import assert from "node:assert/strict"
 import { Effect, Stream } from "effect"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import { fake, type FakeCall } from "@effect-tavern/provider/src/fake.ts"
-import type { Card } from "../src/card.ts"
+import type { Beat, Card } from "../src/card.ts"
+import type { Turn as TurnOf } from "../src/journal.ts"
 import type { Hat } from "../src/fragment.ts"
 import type { Rows } from "../src/layer.ts"
 import { prepareHat, previewNarrate, type PreviewNarrateResult } from "../src/preview.ts"
@@ -220,6 +221,7 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
       rows,
       connection: { format: "openai-compatible", prefill: true, reasoningBack: true },
       facet: "card",
+      input: { text: "Ask." },
       assumedReads: ["card:player-only"],
     }),
   )
@@ -241,6 +243,7 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
       rows: {},
       facet: "card",
       connection: res.connection,
+      input: { text: "Ask." },
       assumedReads: ["card:missing", ...ids],
     }),
   )
@@ -479,6 +482,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
       rows: {},
       connection: { format: "openai-compatible", prefill: true, reasoningBack: true },
       facet: "card",
+      input: { text: "Ask." },
       assumedReads: ["card:archive"],
     }),
   ).resources.find((r) => r.resourceId === "card:archive")!.residentRevision!
@@ -1400,3 +1404,173 @@ console.log("preview: ok")
   assert.equal(secSpan.source.rawText, "切镜聚焦 {{char}} 的手指细节。")
 }
 console.log("preview wrap: ok")
+
+const plainOf = (m: Message | undefined): string =>
+  !m
+    ? ""
+    : typeof m.content === "string"
+      ? m.content
+      : m.content.map((p) => ("text" in p && typeof p.text === "string" ? p.text : "")).join("\n")
+
+// #219 §3: lookup runs only on a turn with input (session.ts `hasInput`), and is not applicable where nothing could be read
+{
+  const card: Card = {
+    id: "gate-card",
+    title: "Gate",
+    fiction: [],
+    greetings: [{ text: "Hello." }],
+    lore: [{ id: "map", layers: ["The map."], unlock: { all: [] }, offer: { all: [] } }],
+    guard: [],
+    rules: { fields: [], actions: [] },
+  }
+  const connection = { format: "openai-compatible", prefill: true, reasoningBack: true } as const
+  const turn: TurnOf<Beat> = {
+    id: 0,
+    parent: null,
+    input: { text: "" },
+    read: [],
+    deliveries: [],
+    opportunities: [],
+    beats: [],
+    answers: {},
+    end: "end",
+    brief: { must: [], may: [] },
+    reply: [{ type: "text", text: "Hello." }],
+    fired: [],
+    violated: [],
+    products: {},
+    changes: [],
+    settlementStatus: "committed",
+    settlementVersion: 0,
+  }
+  const facets = (input: { text: string } | undefined) => [
+    as(
+      "card",
+      previewNarrate({ card, rows: {}, connection, facet: "card", input, assumedReads: ["card:map", "card:nope"] }),
+    ),
+    as(
+      "story",
+      previewNarrate({
+        card,
+        rows: {},
+        connection,
+        facet: "story",
+        storyId: 1,
+        nodeId: 0,
+        branchHead: 0,
+        storyPath: [turn],
+        input,
+        assumedReads: ["card:map", "card:nope"],
+      }),
+    ),
+  ]
+  for (const res of facets(undefined)) {
+    assert.equal(res.upstream.lookup.status, "skipped_in_preview", res.facet)
+    assert.deepEqual(res.upstream.lookup.assumedReads, [], res.facet)
+    assert.deepEqual(res.upstream.lookup.rejectedReads, [], res.facet)
+    assert.ok(!res.diagnostics.some((d) => d.code === "invalid_read"), res.facet)
+    const map = res.resources.find((r) => r.resourceId === "card:map")!
+    assert.equal(map.simulatedRead, false, res.facet)
+    assert.notEqual(map.residencyStatus, "delivered_this_turn", res.facet)
+  }
+  for (const res of facets({ text: "Read the map." })) {
+    assert.equal(res.upstream.lookup.status, "simulated_assumed", res.facet)
+    assert.deepEqual(res.upstream.lookup.assumedReads, ["card:map"], res.facet)
+    assert.deepEqual(
+      res.upstream.lookup.rejectedReads.map((r) => r.resourceId),
+      ["card:nope"],
+      res.facet,
+    )
+    assert.equal(res.resources.find((r) => r.resourceId === "card:map")!.residencyStatus, "delivered_this_turn")
+  }
+
+  // Nothing to read: no lore, no pack entries, no recalled product
+  const empty = as(
+    "card",
+    previewNarrate({ card: { ...card, lore: [] }, rows: {}, connection, facet: "card", input: { text: "Hi." } }),
+  )
+  assert.equal(empty.upstream.lookup.status, "not_applicable")
+  // An entry the model can never read (player-only access) leaves nothing either
+  const playerOnly = as(
+    "card",
+    previewNarrate({
+      card: { ...card, lore: [{ ...card.lore[0], access: { model: false, player: true } }] },
+      rows: {},
+      connection,
+      facet: "card",
+      input: { text: "Hi." },
+    }),
+  )
+  assert.equal(playerOnly.upstream.lookup.status, "not_applicable")
+  // A locked entry is still readable some day: lookup applies
+  const locked = as(
+    "card",
+    previewNarrate({
+      card: {
+        ...card,
+        rules: { fields: [{ path: "hp", type: "int", initial: 0 }], actions: [] },
+        lore: [{ ...card.lore[0], unlock: { all: [{ path: "hp", op: "gte", value: 99 }] } }],
+      },
+      rows: {},
+      connection,
+      facet: "card",
+    }),
+  )
+  assert.equal(locked.upstream.lookup.status, "skipped_in_preview")
+  assert.deepEqual(locked.upstream.lookup.readableIds, [])
+
+  // The "Player note:" line is a harness line: no raw template beside it
+  const noted = previewNarrate({
+    card,
+    rows: {},
+    connection,
+    facet: "card",
+    input: { text: "Hi.", note: "Keep it short." },
+  })
+  const noteSpan = noted.traces
+    .flatMap((t) => t.spans.map((s) => ({ s, text: plainOf(noted.messages[t.index]).slice(s.start, s.end) })))
+    .find(({ text }) => text === "Player note: Keep it short.")!
+  assert.equal(noteSpan.s.source.label, "input.note")
+  assert.equal(noteSpan.s.source.rawText, undefined)
+
+  // Turns before the last passage boundary: one row, the request's history starts at the boundary
+  const pathOf = (cut: boolean) =>
+    [0, 1, 2, 3].map((id): TurnOf<Beat> => ({
+      ...turn,
+      id,
+      parent: id ? id - 1 : null,
+      input: { text: id ? `Line ${id}` : "" },
+      reply: [{ type: "text", text: `Prose ${id}.` }],
+      ...(cut && id === 2 && { boundary: true }),
+    }))
+  const story = (storyPath: readonly TurnOf<Beat>[]) =>
+    as(
+      "story",
+      previewNarrate({
+        card,
+        rows: {},
+        connection,
+        facet: "story",
+        storyId: 1,
+        nodeId: storyPath.at(-1)!.id,
+        branchHead: storyPath.at(-1)!.id,
+        storyPath,
+      }),
+    )
+  const crossed = story(pathOf(true))
+  const earlier = crossed.omitted.filter((o) => o.reason === "earlier_passage")
+  assert.deepEqual(earlier, [
+    {
+      category: "turn",
+      id: "turns-0-1",
+      label: "#0–#1",
+      reason: "earlier_passage",
+      detail: "2 turns before the passage boundary at #2",
+      source: { kind: "story", label: "#0–#1" },
+    },
+  ])
+  assert.ok(!crossed.messages.some((m) => plainOf(m).includes("Prose 1.")))
+  assert.ok(crossed.messages.some((m) => plainOf(m).includes("Prose 2.")))
+  assert.ok(!story(pathOf(false)).omitted.some((o) => o.reason === "earlier_passage"))
+}
+console.log("preview §3 alignment: ok")
