@@ -1,0 +1,84 @@
+---
+title: 制卡流程
+description: 卡片结构、先机制后文字的制作流程、常见错误，以及旧卡重制。
+sidebar:
+  order: 5
+  label: 制卡流程
+  group:
+    label: 制卡
+---
+
+卡片是一份 YAML 或 JSON 文件，不需要模板脚本或正则。条件、数值和触发后的效果都写成数据，由代码执行。
+
+可以从[最小模板](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/starter.yaml)开始，也可以运行 `tavern card init my-card`。完整字段见[结构参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/schema.md)。
+
+## 先机制，后文字
+
+<Steps>
+  <Step title="搭好机制">
+    正文先用一句话占位。先确定玩家是否扮演角色，再写字段、动作、读数、设定和产物。运行 `tavern card check`，直到没有错误；再用 `tavern card test` 固定关键行为，这一步不消耗 Token。
+  </Step>
+  <Step title="再写文字">
+    机制确定后，再写设定、人物、开场和各层秘密。用 `tavern card view` 查看模型实际读到的内容，重点检查状态变化前后的差别。
+  </Step>
+  <Step title="放上书架">
+    运行 `tavern card install`，然后实际玩几轮。
+  </Step>
+</Steps>
+
+各命令的用法见 [CLI](/zh/reference/)。
+
+## 内容放在哪里
+
+| 内容 | 字段 |
+| --- | --- |
+| 玩家身份 | `hasPlayerCharacter`、`persona` |
+| 世界前提、视角和文风 | `lore`，设为 `activation: always` |
+| 人物，以及随状态变化的描写 | `fiction` |
+| 开场 | `greetings` |
+| 数值、动作、掷骰和剧情判断 | `rules` |
+| 逐步揭示的设定和背景资料 | `lore` |
+| 世界状态、记忆和小剧场 | `products` |
+| 章节切换、时间循环和结局 | `passages` |
+| 写完后检查的禁令和套话 | `guard`、`lexicon` |
+| 图片、音频，以及正文里的面板 | `catalogs`、`media`、`views` |
+
+## 三个关键机制
+
+**字段分段。** 在数值字段里用 `bands` 给各段命名，条件和视图就能共用这些名字，不必到处重复阈值。
+
+**设定的层与节。** `layers` 是逐步揭开的真相：`unlock` 决定已经解锁到哪一层，只增不减；`offer` 决定本轮能否揭示下一层。`sections` 是按需查阅的背景资料。给每个条目和每一节写清标题，条目还可以加摘要，方便检索时判断该读什么。
+
+**过场。** `passages` 在每轮记录完成后检查，执行第一条符合条件的过场。`digest` 会总结上一幕，并从新的一幕开始计算历史；字段、已解锁的设定和世界状态都会保留。`end: true` 表示故事到此结束。
+
+## 常见错误
+
+<Aside type="caution" title="写完机制后检查这四点">
+  1. **读数选项要写看得见的行为。** “收下信物”比“产生好感”更容易判断。
+  2. **分段只写当下，不预设走向。** 如果一段描写已经决定了结果，对应的读数就失去了意义。
+  3. **一次性读数要有“已提起，未回应”选项。** 否则角色刚开口，模型就可能判成拒绝。
+  4. **初始值取所有开场的共同起点。** 各路线的差别写进开场的 `do`。人物设定放进 `fiction`，因为常驻 `lore` 还会交给其他阶段。
+</Aside>
+
+## 使用工坊
+
+工坊既有网页编辑器，也有命令行工具：
+
+- `compile` 根据你的意图生成规则，不改已有文字。
+- `sort` 把草稿按原文段落放进卡片，不改写句子。
+- `review` 检查前后是否一致，只提出问题，不修改卡片。
+
+## 重制 SillyTavern 旧卡
+
+先用 `tavern card unroll` 展开 V2 或 V3 卡片，再按下表整理：
+
+| 旧卡内容 | 新位置 |
+| --- | --- |
+| `description`、`personality`、`mes_example` | `fiction`；随状态变化的部分拆成分段 |
+| `scenario` | 世界前提放进常驻 `lore`，当前场景放进 `fiction` |
+| `first_mes`、`alternate_greetings` | `greetings`；路线差异写进 `do` |
+| 世界书 | 放进 `lore`：常驻条目设为 `activation: always`，其余按需检索或逐步揭示 |
+| 深度插入、作者注释 | 文风放进常驻 `lore`，禁令放进 `guard`，套话放进 `lexicon`，状态变化放进 `fiction` 分段 |
+| 状态栏、MVU、正则脚本 | 数值放进 `rules`，表格和小剧场放进 `products`，界面用[视图](/zh/cards/views/)重做 |
+| `{{user}}`、`{{char}}` | 保留；`{{char}}` 的名字写进 `names`，`{{user}}` 取自玩家人设 |
+| `{{setvar}}`、`{{roll}}` | 改成字段、条件、效果和动作掷骰 |

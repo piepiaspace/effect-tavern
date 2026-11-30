@@ -1,0 +1,88 @@
+---
+title: Views & Media
+description: Add status bars, panels and option buttons to the story, plus image and audio catalogs.
+sidebar:
+  order: 6
+---
+
+A view (`ViewShell`) is an HTML and CSS template shown below the prose. Use one for a status bar, panel or option buttons. Views run no scripts and are never sent to a model.
+
+See the [view reference](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md) for all the rules, or start from the [example card](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml).
+
+## An example
+
+This view shows how warm the stove is, and switches to a warning color when the fire goes out:
+
+```yaml
+views:
+  - id: warmth
+    label: 炉温
+    css: |
+      .gauge { height: 6px; border-radius: 3px; background: var(--alpha-2); overflow: hidden; }
+      .fill { display: block; height: 100%; width: calc(var(--ratio, 0) * 100%); background: var(--ok); }
+      [data-band="out"] .fill { background: var(--danger); }
+    html: |
+      <div class="gauge" role="meter" aria-label="炉温" data-var-ratio="meta.warmth.ratio" data-attr-band="meta.warmth.band">
+        <span class="fill"></span>
+      </div>
+      <p><span data-text="meta.warmth.bandLabel"></span> (<span data-text="fields.warmth"></span> / <span data-text="meta.warmth.max"></span>)</p>
+```
+
+## Which turns show it
+
+- `latest` appears only on the newest turn and can read world state. It is the default when the view takes over no products.
+- `turn` appears on every turn with a matching product and reads only that turn's data. It is the default when the view takes over a product.
+
+Use `consumes` to take over a theater product, so the view replaces its default display. A product taken over by a `latest` view does not appear on past turns. To keep it there, use a `turn` view.
+
+## What it can read
+
+Each directive reads one path. Expressions and macros are not supported.
+
+| Path | Content | Limit |
+| --- | --- | --- |
+| `fields.*` | Raw field values | None |
+| `meta.*` | A field's label, range, ratio and band | None |
+| `world.*`, `derived.*` | World state and aggregates | `latest` only |
+| `theater.*` | This turn's side scenes | None |
+| `value` | The value of the product taken over | Only when there is exactly one |
+| `consts.*`, `names.*`, `media.*` | Fixed content, names and images | None |
+
+## Common directives
+
+| Directive | Use |
+| --- | --- |
+| `data-text` | Show text |
+| `data-if`, `data-unless` | Show content conditionally |
+| `data-each` with `data-as` | Repeat content for each item in a list |
+| `data-attr-*`, `data-var-*` | Pass data to CSS for colors or proportions |
+| `data-media` | Show an image from a catalog |
+| `data-fill` | Make a button that fills the input box without sending |
+
+For colors that work in light and dark themes, use interface variables such as `--ink`, `--line` and `--primary`, or `light-dark()`.
+
+## Check and preview
+
+```sh
+tavern card check my-card.yaml
+tavern card view my-card.yaml --views --scenario scenario.yaml --html views.html
+```
+
+`check` gives the line and column of each view error. `view` plays a test scenario and writes a preview page with light and dark themes, without calling a model.
+
+<Aside type="caution" title="What views cannot do">
+  Views cannot run scripts, use inline styles, load external styles or fonts, change state, or play sound. Images must come from a catalog. Tabs and folded sections in a `latest` view reset when it moves to a new turn.
+</Aside>
+
+## Images and audio
+
+List the files in `catalogs`, then use `media` to say where they go:
+
+| Setting | Use |
+| --- | --- |
+| `portraits` | Show the first portrait whose condition holds |
+| `illustrations` | Place images after particular paragraphs |
+| `gallery` | Show a gallery on the card's page |
+| `bgm` | Record a track for each turn; the client cannot play it yet |
+
+Catalogs used by `media` need an https `baseUrl` and relative file paths.

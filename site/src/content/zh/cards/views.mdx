@@ -1,0 +1,88 @@
+---
+title: 视图与媒体
+description: 在正文里加入状态栏、面板和选项按钮，并为卡片添加图片与音频目录。
+sidebar:
+  order: 6
+---
+
+视图（`ViewShell`）是显示在正文下方的 HTML 和 CSS 模板，适合做状态栏、面板和选项按钮。它不运行脚本，也不会交给模型。
+
+完整规则见[视图参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md)，也可以直接参考[示例卡](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml)。
+
+## 一个例子
+
+下面的视图会显示炉温，并在炉火熄灭时换成警示色：
+
+```yaml
+views:
+  - id: warmth
+    label: 炉温
+    css: |
+      .gauge { height: 6px; border-radius: 3px; background: var(--alpha-2); overflow: hidden; }
+      .fill { display: block; height: 100%; width: calc(var(--ratio, 0) * 100%); background: var(--ok); }
+      [data-band="out"] .fill { background: var(--danger); }
+    html: |
+      <div class="gauge" role="meter" aria-label="炉温" data-var-ratio="meta.warmth.ratio" data-attr-band="meta.warmth.band">
+        <span class="fill"></span>
+      </div>
+      <p><span data-text="meta.warmth.bandLabel"></span> (<span data-text="fields.warmth"></span> / <span data-text="meta.warmth.max"></span>)</p>
+```
+
+## 显示在哪一轮
+
+- `latest`：只显示在最新一轮，可以读取世界状态。没有接管产物时，默认使用这种方式。
+- `turn`：显示在每个有对应产物的回合，只读取那一轮的数据。接管了产物时，默认使用这种方式。
+
+`consumes` 用来接管小剧场产物，让视图代替默认界面。由 `latest` 视图接管的产物，不会在历史回合显示；需要保留时，请改用 `turn` 视图。
+
+## 可以读取什么
+
+每个指令读取一条路径，不支持表达式或宏。
+
+| 路径 | 内容 | 限制 |
+| --- | --- | --- |
+| `fields.*` | 字段原值 | 无 |
+| `meta.*` | 字段的名称、范围、比例和分段 | 无 |
+| `world.*`、`derived.*` | 世界状态和汇总值 | 仅 `latest` |
+| `theater.*` | 本轮小剧场 | 无 |
+| `value` | 被接管产物的值 | 只接管一个产物时可用 |
+| `consts.*`、`names.*`、`media.*` | 固定内容、代称和图片 | 无 |
+
+## 常用指令
+
+| 指令 | 用途 |
+| --- | --- |
+| `data-text` | 显示文字 |
+| `data-if`、`data-unless` | 按条件显示 |
+| `data-each` 配合 `data-as` | 重复显示列表项 |
+| `data-attr-*`、`data-var-*` | 把数据交给 CSS，用来换色或绘制比例 |
+| `data-media` | 显示目录中的图片 |
+| `data-fill` | 点击按钮，把文字填入输入框，但不发送 |
+
+颜色优先使用 `--ink`、`--line`、`--primary` 等界面变量，或使用 `light-dark()`，以便适配深浅主题。
+
+## 检查与预览
+
+```sh
+tavern card check my-card.yaml
+tavern card view my-card.yaml --views --scenario scenario.yaml --html views.html
+```
+
+`check` 会指出视图出错的行和列。`view` 会用测试场景生成预览页，可以切换深浅主题，不会调用模型。
+
+<Aside type="caution" title="视图的限制">
+  视图不能运行脚本、使用行内样式、加载外部样式或字体，也不能修改状态或播放声音。图片要通过目录添加。切换到新一轮时，`latest` 视图中的页签和折叠状态会重置。
+</Aside>
+
+## 图片与音频
+
+先在 `catalogs` 中列出文件，再用 `media` 指定用途：
+
+| 设置 | 用途 |
+| --- | --- |
+| `portraits` | 显示第一张符合条件的立绘 |
+| `illustrations` | 在指定段落后插图 |
+| `gallery` | 在卡片页展示画廊 |
+| `bgm` | 为每轮记录一首曲目；客户端暂时不能播放 |
+
+`media` 使用的目录，需要提供 https 的 `baseUrl` 和相对文件路径。

@@ -1,6 +1,6 @@
 ---
 title: Effect Tavern Docs
-description: 基于 Effect v4 的声明式卡片、多阶段回合管线与确定性状态结算系统。
+description: 用声明式卡片和确定性规则，运行 AI 角色扮演与交互叙事。
 mode: custom
 sidebar:
   hidden: true
@@ -11,51 +11,51 @@ sidebar:
   kicker="技术文档 · EFFECT V4"
   headlineTop="声明式卡片，"
   headlineBottom="确定性世界。"
-  subtitle="从零设计的 AI 角色扮演与交互叙事全栈系统——代码掌控循环、掷骰与状态结算，LLM 只在类型严密的阶段接缝上叙事。"
-  primaryLabel="阅读文档简介"
-  primaryHref="/zh/introduction/"
+  subtitle="AI 角色扮演与交互叙事系统。代码掌管流程、掷骰和状态，模型负责判断、叙事和提取。"
+  primaryLabel="开始使用"
+  primaryHref="/zh/start/"
   secondaryLabel="核心概念"
-  secondaryHref="/zh/concepts/"
+  secondaryHref="/zh/start/concepts/"
   exploreHeading="文档导览"
-  exploreSub="直接进入系统架构、卡片创作工坊、CLI 宿主或客户端壳层。"
+  exploreSub="从安装，到写出自己的卡片。"
   cards={[
     {
-      title: "核心概念",
-      description: "八阶段回合管线、不可变日志树、统一 WorldState 三类产物分责与缓存前缀纪律。",
-      icon: "timeline",
-      href: "/zh/concepts/",
-    },
-    {
-      title: "卡片创作与工坊",
-      description: "“两顶帽子”制卡流程、声明式规则、世界书与旧卡重制工坊工具。",
-      icon: "story-card",
-      href: "/zh/card-authoring/",
-    },
-    {
-      title: "CLI 与无头宿主",
-      description: "用一个命令 tavern 完成零 Token 回归测试、终端游玩、编译与 SSE 宿主部署。",
-      icon: "template",
-      href: "/zh/cli/",
-    },
-    {
-      title: "玩家层、写作包与帽子",
-      description: "告别传统大杂烩预设，通过五级 Layer 优先级、写作包与协议壳按需定制。",
-      icon: "layers",
-      href: "/zh/layers-and-packs/",
-    },
-    {
-      title: "桌面与手机应用",
-      description: "了解本地书架存储位置、原生 Go 薄宿主以及跨平台桌面与移动端打包。",
+      title: "安装与运行",
+      description: "安装应用或命令行，开始第一局。",
       icon: "package",
-      href: "/zh/app/",
+      href: "/zh/start/",
     },
     {
-      title: "Web 客户端与交互架构",
-      description: "三层空间画布壳层、无跳变流式阅读器、回合检查器与 @ui-sdk 跨平台控件。",
+      title: "核心概念",
+      description: "了解一轮故事怎样运行。",
+      icon: "timeline",
+      href: "/zh/start/concepts/",
+    },
+    {
+      title: "写作包",
+      description: "选择文风，整理自己的提示词。",
+      icon: "layers",
+      href: "/zh/play/",
+    },
+    {
+      title: "制卡流程",
+      description: "先搭机制，再写故事。",
+      icon: "story-card",
+      href: "/zh/cards/",
+    },
+    {
+      title: "CLI",
+      description: "在终端里制卡、游玩和管理。",
+      icon: "template",
+      href: "/zh/reference/",
+    },
+    {
+      title: "Web 客户端",
+      description: "阅读器、时间轴与检查器。",
       icon: "shell",
-      href: "/zh/client/",
+      href: "/zh/dev/client/",
     },
   ]}
   quickStartHeading="快速上手"
-  quickStartSub="需要 Bun >= 1.4.5。一键启动全栈开发环境，或用 MODEL=fake 零 Token 在终端运行测试卡。"
+  quickStartSub="macOS 和 Linux 可以使用 Homebrew。其他系统见「安装与运行」。"
 />

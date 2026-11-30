@@ -1,0 +1,114 @@
+---
+title: CLI
+description: 启动和维护酒馆，制作卡片，管理书架和故事，在终端里游玩。
+sidebar:
+  order: 7
+  label: CLI
+  group:
+    label: 参考
+---
+
+所有功能都在 `tavern` 一个命令里。下面列出常用命令，完整选项可以用 `tavern <命令> --help` 查看。安装方法见[安装与运行](/zh/start/)。
+
+从源码运行时，在仓库根目录把 `tavern` 换成 `bun run tavern`。
+
+## 启动与维护
+
+| 命令 | 作用 |
+| --- | --- |
+| `tavern start` | 启动服务并打开网页；`--no-open` 不打开网页，`--headless` 只提供 API，`--port` 更换端口 |
+| `tavern status` | 查看是否正在运行、地址、数据位置和版本 |
+| `tavern stop` | 停止当前故事库的服务 |
+| `tavern update` | 查看并安装新版本；`--check` 只查看 |
+| `tavern doctor` | 检查常见问题，并给出下一步 |
+
+终端默认显示每次模型请求和回复。`--log turn` 每轮只显示一行，`--log quiet` 只显示错误。失败的请求也会写入数据目录下的 `log/turns.jsonl`。
+
+## 制作卡片
+
+前五个命令只处理本地文件，不调用模型。后三个会调用你为制卡设置的模型。
+
+| 命令 | 作用 |
+| --- | --- |
+| `tavern card init <id>` | 新建卡片；用 `--template rp` 或 `--template novel` 选择模板 |
+| `tavern card check <卡片>` | 检查格式、规则和视图 |
+| `tavern card view <卡片>` | 查看某个阶段实际读到的内容；加 `--views` 可以预览视图 |
+| `tavern card test <卡片> [场景]` | 用预设回复测试；不指定场景时，会试跑一轮 |
+| `tavern card unroll <旧卡>` | 展开 SillyTavern 的 PNG 或 JSON 卡片 |
+| `tavern card compile <卡片>` | 用 `--select` 指定相关内容，再用 `--intent` 描述需求，生成规则 |
+| `tavern card sort <卡片> <草稿>` | 按段落把草稿放进卡片 |
+| `tavern card review <卡片>` | 检查前后是否一致 |
+
+`view` 可以用 `--stage` 选择阶段，用 `--state` 修改字段值，用 `--hat` 加载帽子文件。`compile` 和 `sort` 可以用 `-o` 把结果写入新文件。
+
+测试场景是一份 YAML 文件：
+
+```yaml
+seed: 42
+greeting: 0
+steps:
+  - text: 向前走
+    replies:
+      narrate: ["你走到了门口。"]
+      record:
+        - notes: 已到门口
+    expect:
+      end: end
+      products: { notes: 已到门口 }
+```
+
+## 书架与卡库
+
+书架存放已安装的卡片，卡库是可选的卡片来源。
+
+| 命令 | 作用 |
+| --- | --- |
+| `tavern card install <文件或链接>` | 把卡片放上书架 |
+| `tavern card list` | 列出书架上的卡片 |
+| `tavern card export <id> -o <文件>` | 导出卡片 |
+| `tavern card remove <id>` | 移除卡片；这张卡还有故事时不能移除 |
+| `tavern depot add <目录或链接>` | 添加卡库 |
+| `tavern depot list` | 列出已添加的卡库 |
+| `tavern depot show <卡库>` | 查看卡库里的卡片 |
+| `tavern depot pull <卡库> <卡片>` | 把卡片放上书架；更新时加 `--replace` |
+| `tavern depot remove <卡库>` | 移除卡库，保留已添加的卡片 |
+
+## 管理故事
+
+| 命令 | 作用 |
+| --- | --- |
+| `tavern story list` | 列出故事 |
+| `tavern story new <卡片>` | 新建故事 |
+| `tavern story show <id>` | 查看时间轴和正文 |
+| `tavern story export <id> --format md` | 导出为 Markdown；也可以选择 `json` |
+| `tavern story remove <id>` | 删除故事 |
+
+## 在终端里游玩
+
+用卡片 ID 开始新故事，或用故事 ID 继续：
+
+```sh
+tavern play my-card --greeting 0
+tavern play 1
+```
+
+加上 `--model fake` 可以不消耗 Token 试玩。`--input` 执行一条输入后退出，`--jsonl` 输出事件流。
+
+| 游玩时输入 | 作用 |
+| --- | --- |
+| `/greet [序号]` | 选择开场 |
+| `/act <文字>`、`/note <文字>` | 发送行动或场外指示 |
+| `/pin <条目> <文字>` | 发送文字，并在本轮使用指定条目 |
+| `/set <字段=值>` | 修改字段 |
+| `/swipe [节点]`、`/reword [指示]` | 重新开始这一轮，或只重写正文 |
+| `/checkout <节点\|root>` | 切换分支，或回到起点 |
+| `/tree`、`/context`、`/detail [节点]`、`/inspect [节点]` | 查看故事树、当前状态、回合详情或模型调用 |
+| `/attach`、`/stop`、`/quit` | 重新连接进行中的回合、停止生成或退出 |
+
+## 选择故事库
+
+数据目录依次取自 `--data` 和 `TAVERN_DATA`。都没有设置时，安装版使用 `~/.tavern`。根目录的 `bun run tavern` 默认使用开发库 `.dev`。
+
+如果已有服务在使用这个故事库，命令会自动连接它。要连接另一台机器，请使用 `--server <地址>` 或 `TAVERN_SERVER`。
+
+大多数命令都可以加 `--json` 输出 JSON。常见退出码：`0` 成功，`1` 失败，`2` 命令有误，`3` 无法连接故事库；`tavern status` 用 `3` 表示服务没有运行。

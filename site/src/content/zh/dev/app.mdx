@@ -1,0 +1,35 @@
+---
+title: 应用宿主
+description: 桌面和手机应用的运行方式、Go 宿主的职责，以及构建与测试。
+sidebar:
+  order: 11
+---
+
+应用位于 `packages/app`。客户端和服务端都在系统 WebView 中运行，WebView 做不到的事由 Go 宿主完成。宿主基于 [MyGo](https://github.com/egoist/mygo) 构建。
+
+安装包和数据位置见[安装与运行](/zh/start/)。
+
+## Go 宿主的职责
+
+| 职责 | 原因 |
+| --- | --- |
+| 读写 SQLite | 服务端需要同步访问存储，WebView 没有内置 SQLite |
+| 打开系统保存窗口 | WebView 没有可用的下载位置 |
+| 写入剪贴板 | WebView 可能拒绝异步写入，也不能把密钥标记为机密内容 |
+| 保存并应用外观 | 打开第一个窗口前，就要确定深色或浅色 |
+| 重新加载页面 | 手机系统可能在后台结束 WebView 进程 |
+| 访问外部服务 | 避免 CORS 限制，并支持流式响应 |
+
+客户端统一通过 `packages/client/src/host.ts` 使用其中的下载和剪贴板等功能。在浏览器中运行时，则使用浏览器自带的功能。
+
+## 构建与测试
+
+```sh
+cd packages/app
+bun run verify
+go tool mygo build -platform linux/amd64
+```
+
+`verify` 会运行 Go 测试，并在只有浏览器接口的环境中测试服务端代码。打版本标签时，`release.yml` 会构建并发布所有安装包；手动运行时只构建，不发布。
+
+iOS 已有配置，但发布流程还不会构建 iOS 版。

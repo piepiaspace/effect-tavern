@@ -4,6 +4,8 @@ import { readdir, readFile } from "node:fs/promises"
 
 const root = new URL("../", import.meta.url)
 const read = (path: string) => readFile(new URL(path, root), "utf8")
+const pages = async (dir: string) =>
+  (await readdir(new URL(dir, root), { recursive: true })).filter((f) => f.endsWith(".mdx")).sort()
 
 // `docs:check` runs the same site commands as the deploy workflow's build step, in the same order.
 {
@@ -47,7 +49,7 @@ const read = (path: string) => readFile(new URL(path, root), "utf8")
   }
   const dir = "site/src/content/zh/"
   const wrong: string[] = []
-  for (const file of (await readdir(new URL(dir, root))).filter((f) => f.endsWith(".mdx"))) {
+  for (const file of await pages(dir)) {
     let fenced = false
     for (const [n, line] of (await read(dir + file)).split("\n").entries()) {
       if (/^\s*```/.test(line)) fenced = !fenced
@@ -65,6 +67,30 @@ const read = (path: string) => readFile(new URL(path, root), "utf8")
     }
   }
   assert.deepEqual(wrong, [], "bold that does not pair as written")
+}
+
+// English and Chinese are one site in two languages: the same pages, in the same order, with the same heading levels.
+// Every listed page has its own order, and a group's index names itself and its group, or the sidebar says "Overview".
+{
+  const outline = async (dir: string) => {
+    const out: Record<string, { order: string | undefined; headings: string[] }> = {}
+    for (const file of await pages(dir)) {
+      const text = await read(dir + file)
+      const [, front = "", body = ""] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text) ?? []
+      const order = /^  order: (\d+)$/m.exec(front)?.[1]
+      if (file !== "index.mdx") assert.ok(order, `${dir}${file}: sidebar.order`)
+      if (file.endsWith("/index.mdx")) {
+        assert.match(front, /^  label: \S/m, `${dir}${file}: sidebar.label`)
+        assert.match(front, /^  group:\n    label: \S/m, `${dir}${file}: sidebar.group.label`)
+      }
+      const prose = body.replace(/^\s*```[\s\S]*?^\s*```/gm, "")
+      out[file] = { order, headings: prose.match(/^#{2,6}(?= )/gm) ?? [] }
+    }
+    const orders = Object.values(out).flatMap((p) => p.order ?? [])
+    assert.equal(new Set(orders).size, orders.length, `${dir}: two pages share a sidebar.order`)
+    return out
+  }
+  assert.deepEqual(await outline("site/src/content/zh/"), await outline("site/src/content/docs/"))
 }
 
 console.log("docs: ok")

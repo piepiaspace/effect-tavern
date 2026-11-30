@@ -39,7 +39,10 @@ const prevNext = await getPrevNext(currentSlug, {
   sidebarTree: sidebar === false ? [] : sidebar,
   overrides: { prev: entry.data.prev, next: entry.data.next },
 });
-const breadcrumbs = await getBreadcrumbs(currentSlug, { collection: entry.collection });
+// The language is the header's switch, not a step on the way to a page.
+const breadcrumbs = (
+  await getBreadcrumbs(currentSlug, { collection: entry.collection, root: { label: "首页", href: "/zh/" } })
+).filter((item) => item.label !== "简体中文");
 const editUrl = await getEditUrl(entry);
 const lastUpdated = entry.data.lastUpdated ??
   await getLastUpdated(entry);
