@@ -1,7 +1,7 @@
 // Reusable interactive mechanical stage for Home: hosts any HomeFigure inside the shared HairlineFrame, driving
 // spring-damped kinematics, adaptive 24fps/60fps rAF scheduling, pointer parallax, Web Audio clockwork soundscape,
 // telemetry readout, and WCAG 2.2.2 motion/sound controls. Zero figure-specific geometry lives here.
-// Two tiers, chosen once by the pointer (`hovers`). Idle is every device's: the wheel turns, the iris breathes, the
+// Two tiers, chosen once by the pointer (viewport.ts `hovers`). Idle is every device's: the wheel turns, the iris breathes, the
 // vernier and the dial sway, the readout counts, and the sound plays its scene. Under a mouse the mechanism also
 // answers: parallax, hover, the composer's keystrokes and focus, and what those do to the sound. A touch screen gets
 // the idle tier and nothing else; no input is bound there, so there is nothing for a finger to collide with.
@@ -11,13 +11,10 @@ import { DEFAULT_SOUND_PROFILE, type MechanicalSound } from "./home-sound.ts"
 import { active } from "./host.ts"
 import { Pause, Play, SoundOff, SoundOn } from "./icons.tsx"
 import { locale, t } from "./i18n.ts"
+import { hovers } from "./viewport.ts"
 
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-
-/** A mouse that hovers is the pointer: the mechanism answers it. Without one (a phone, a tablet) it only idles. */
-const hovers = () =>
-  typeof window !== "undefined" && !!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches
 
 const DEFAULT_IDLE_SPEED = 5.4 // deg/s calm meditative cadence
 const IDLE_INTERVAL_MS = 1000 / 24 // 24fps cinema cadence while idling (~60% less work than 60fps)
