@@ -349,7 +349,8 @@ assert.equal(f.state, "closed")
 
 // A phone's own speaker (a touch screen without hover): the bus cuts under what it carries, two poles of high-pass;
 // where a mouse is, no scene and no bus has one
-const highpasses = (ctx: FakeContext) => ctx.filters.filter((x) => x.type === "highpass").length
+const cuts = (ctx: FakeContext) => ctx.filters.filter((x) => x.type === "highpass")
+const highpasses = (ctx: FakeContext) => cuts(ctx).length
 assert.equal(highpasses(f), 0, "no small-speaker cut on a desktop's bus")
 ;(target as any).matchMedia = (query: string) => ({ matches: query === "(hover: none) and (pointer: coarse)" })
 const phone = createMechanicalSound()
@@ -358,6 +359,9 @@ await tick()
 const p = made.at(-1)!
 assert.notEqual(p, f, "a context of its own")
 assert.equal(highpasses(p), 2, "a phone's bus cuts what its speaker cannot play")
+// Q is in dB here: -3.01 is Butterworth's 0.7071, and 0.7071 itself would lift what is just over the cut
+for (const { Q } of cuts(p))
+  assert.ok(Math.abs(Q.value + 3.0103) < 1e-3, `each pole is flat over its cut: Q ${Q.value}`)
 phone.dispose()
 await tick()
 

@@ -321,7 +321,7 @@ export const createMechanicalSound = (initial: SoundProfile = DEFAULT_SOUND_PROF
           const hp = ctx.createBiquadFilter()
           hp.type = "highpass"
           hp.frequency.value = SMALL_SPEAKER.highpassHz
-          hp.Q.value = Math.SQRT1_2
+          hp.Q.value = 20 * Math.log10(Math.SQRT1_2) // dB on a Web Audio high-pass: flat, no bump over the cut
           chain.connect(hp)
           chain = hp
         }
