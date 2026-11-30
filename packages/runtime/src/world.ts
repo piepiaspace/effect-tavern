@@ -179,7 +179,13 @@ export function worldEffects(products: readonly Product[], catalogs: readonly Ca
   let world = base
   const changes: DomainChange[] = []
   const replay = (entries: readonly DomainChange[]) => {
-    world = applyChanges(world, entries, (c) => {
+    // A card edit can drop a product its stories wrote. Nothing reads it any more, so its entries stay in the journal
+    // and out of the world (they count again if it comes back): one of them must not keep the whole story from opening.
+    const kept = entries.filter((c) => {
+      const id = "product" in c ? c.product : c.collection
+      return products.some((p) => p.id === id && p.role === "world")
+    })
+    world = applyChanges(world, kept, (c) => {
       // A journal entry already passed selection. Validate its payload against the declaration,
       // independently of the current candidate set or the table's rebased capacity.
       if (c.kind === "replace") worldChange(products, catalogs, { world: c.product, replace: c.value })

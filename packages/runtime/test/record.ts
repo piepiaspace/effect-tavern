@@ -239,6 +239,25 @@ for (const mode of ["skip", "cancel", "adjust", "ancestor"]) {
   assert.equal(held.log.nodes.size, 0)
 }
 assert.deepEqual(worldOn([scene, people], []), initialWorld([scene, people]))
+// a product the card dropped: what a story wrote to it is left out, the rest replays, and it counts again if it is back;
+// so for one that is no longer a world product
+{
+  const wrote = [
+    {
+      changes: [
+        { kind: "insert_entity" as const, collection: "people", entityId: "e1", data: {} },
+        { kind: "patch_entity" as const, collection: "people", entityId: "e1", patch: {}, prev: {} },
+        { kind: "remove_entity" as const, collection: "people", entityId: "e1", prev: {} },
+        { kind: "replace" as const, product: "gone", value: "x" },
+        { kind: "patch_record" as const, product: "gone", patch: {}, prev: {} },
+      ],
+    },
+  ]
+  assert.deepEqual(worldOn([scene], wrote), initialWorld([scene]))
+  assert.deepEqual(worldOn([scene, { ...people, role: "chronicle" }], wrote), initialWorld([scene]))
+  const back = { id: "gone", text: "", shape: { kind: "text" as const }, role: "world" as const }
+  assert.equal(worldOn([back], [{ changes: [{ kind: "replace", product: "gone", value: "x" }] }])["gone"], "x")
+}
 console.log("record transactions ok")
 
 // The unified read tree has one phase boundary: record facts become visible on the following turn.
