@@ -85,6 +85,7 @@ export type MessageSubzone =
   | "correction"
   | "tail"
   | "hat-tail"
+  | "continuation" // the partial assistant reply on a length continuation
   | "wrap" // under a hat's wrap: the `narrate.wrap` user message, last, when the hat's lead and tail hold no user message
 
 export interface MessageTrace {
