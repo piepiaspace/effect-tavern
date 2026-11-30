@@ -1,12 +1,13 @@
-// Prompt Tree: design-time read-only request assembly preview (sandbox & story branch modes).
+// Prompt Tree: a read-only cut of the narrate request, made on what the page that opened it owns (prompt-tree-state.ts
+// `PromptTreeOwner`): the template alone, a card at an opening, or a story's node for the player's eyes.
 // Outline-first, calm 2-column layout: left shows ordered narrate messages, cache breakpoints, role rewrites,
 // prefill conflicts, and clickable source attribution (with collapsed omitted & resources sections);
-// right holds restrained sandbox controls (opening, fields including hidden, player input) or story branch node picker.
+// right holds the cut's controls as the result's facet offers them (sample card, opening, fields, story node, input).
 import type { PreviewNarrateResult, ResourceEntryView } from "@effect-tavern/runtime/src/preview.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { OmittedReason, SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import { hatEntryActive, hatWraps } from "@effect-tavern/runtime/src/fragment.ts"
+import { hatEntryActive } from "@effect-tavern/runtime/src/fragment.ts"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { Menu, Stepper, Switch, Tick, WrapMark } from "./controls.tsx"
@@ -24,11 +25,10 @@ import {
   scrubPlayPreview,
   setPromptTreeMemory,
   sourceDestination,
-  sourceLabel,
   type PromptTreeMemory,
 } from "./prompt-tree-state.ts"
 import { RequestView, SourceDetailCard, wrappedExpandKey } from "./request-view.tsx"
-import { openSettings } from "./settings-navigation.ts"
+import { openSettings, pickedAtom } from "./settings-navigation.ts"
 import {
   activeOf,
   cards,
@@ -78,12 +78,17 @@ const residencyLabel = (s: ResourceEntryView["residencyStatus"]): string => {
   }
 }
 
+/** The sample menu's "none": the template alone. */
+const NO_SAMPLE = "__none__"
+
 export const PromptTreePage = () => {
   const strip = read(tabs)
   const shelf = read(cards)
   const packList = read(packs)
   const lib = read(stories)
   const activeLog = read(log)
+  const hatList = read(hats)
+  const picked = read(pickedAtom)
 
   const tab = createMemo(() => activeOf(strip()))
   const tabId = () => tab().id
@@ -93,17 +98,16 @@ export const PromptTreePage = () => {
     revision()
     const existing = getPromptTreeMemory(tabId())
     if (existing) return existing
-    const fallbackCard = tab().card ?? characterCards(shelf())[0]?.id ?? FREE_CHAT_ID
+    // A page restored with no memory: its owner is read off the page under it
     const origin = tab().under.at(-1)
-    if (origin === "settings" || origin === "manuscript") return defaultMemory(fallbackCard)
-    const storyId = lib()?.stories.find((s) => s.id === tab().story && s.card === fallbackCard)?.id
-    return {
-      ...defaultMemory(fallbackCard),
-      mode: "story",
-      play: true,
-      storyId,
-      nodeId: storyId === undefined ? null : undefined,
+    if (origin === "settings") {
+      const hatId = picked().templates
+      return { ...defaultMemory("hat", null), ...(hatId !== undefined && { hatId }) }
     }
+    const fallbackCard = tab().card ?? characterCards(shelf())[0]?.id ?? FREE_CHAT_ID
+    if (origin === "manuscript") return defaultMemory("card", fallbackCard)
+    const storyId = lib()?.stories.find((s) => s.id === tab().story && s.card === fallbackCard)?.id
+    return { ...defaultMemory("play", fallbackCard), mode: storyId === undefined ? "sandbox" : "story", storyId }
   })
   const [pane, setPane] = createSignal<"outline" | "controls">("outline")
   const [cacheRevision, cacheChanged] = createSignal(0)
@@ -186,12 +190,13 @@ export const PromptTreePage = () => {
     () => {
       const m = mem()
       const body = buildPreviewRequest(m)
-      // Keep the outline mounted across edits within the same tab, audience, card, mode, and story
-      // (including branch node, greeting, fields, events, and input). Switching tab, audience, card,
-      // mode, or story clears the outline so unrelated or author-only data never lingers.
+      // Keep the outline mounted across edits within the same tab, owner, template, card, mode, and story
+      // (including branch node, greeting, fields, events, and input). Switching any of those clears the outline so
+      // unrelated or author-only data never lingers.
       const context = JSON.stringify({
         tab: tabId(),
-        play: m.play,
+        owner: m.owner,
+        hat: m.hatId,
         card: m.cardId,
         mode: m.mode,
         story: m.storyId,
@@ -206,8 +211,8 @@ export const PromptTreePage = () => {
     cacheRevision()
     return previewCache.get(key) ?? (lastShown?.context === context ? lastShown.value : null)
   })
-  // Entered from play (the session card): a condition that reads a hidden field is not shown, and an entry it left out is not listed.
-  const play = createMemo(() => !!mem().play)
+  // Entered from play: a condition that reads a hidden field is not shown, and an entry it left out is not listed.
+  const play = createMemo(() => mem().owner === "play")
   const selectedKey = createMemo(() => mem().selectedKey)
   const expandedMessages = createMemo(() => mem().expandedMessages, {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
@@ -217,9 +222,24 @@ export const PromptTreePage = () => {
     const r = result()
     return !r || !play() ? r : scrubPlayPreview(r)
   })
-  const sandboxControls = createMemo(() => {
+  /** The cut's card, as the result says; before one lands, the card the request names. */
+  const carded = createMemo(() => {
     const r = result()
-    return r?.mode === "sandbox" && r.card.id === mem().cardId ? r.sandbox : undefined
+    return r ? r.facet !== "hat" : mem().cardId !== null
+  })
+  /** What a card adds to the shown cut: absent for the template alone. */
+  const shownCard = createMemo(() => {
+    const r = shown()
+    return r && r.facet !== "hat" ? r : undefined
+  })
+  const resultStory = () => {
+    const r = result()
+    return r?.facet === "story" ? r.story : undefined
+  }
+  /** The card at an opening, for its author: play offers no opening controls. */
+  const opening = createMemo(() => {
+    const r = result()
+    return r?.facet === "card" && r.card.id === mem().cardId && !play() ? r : undefined
   })
 
   const omitted = createMemo(() => omittedRows(shown()?.omitted ?? []))
@@ -307,10 +327,17 @@ export const PromptTreePage = () => {
 
   const currentCardTitle = () => {
     const r = result()
-    if (r?.card.title) return isFreeChat(r.card.id, shelf()) ? t("home.freeChat") : r.card.title
-    const cid = mem().cardId
+    if (r && r.facet !== "hat" && r.card.title)
+      return isFreeChat(r.card.id, shelf()) ? t("home.freeChat") : r.card.title
+    const cid = r?.facet === "hat" ? null : mem().cardId
     if (!cid) return ""
     return cardTitle(shelf().find((c) => c.id === cid) ?? cid, shelf())
+  }
+  /** The Hat editor's subject: the template it opened on, or the routed one it wears. */
+  const hatTitle = () => {
+    const m = mem()
+    if (m.owner !== "hat") return ""
+    return hatList().find((h) => h.id === m.hatId)?.name ?? result()?.connection.hatName ?? ""
   }
 
   const resolveDest = (source: SourceRef) => {
@@ -331,14 +358,12 @@ export const PromptTreePage = () => {
     const m = mem()
     switch (dest.target.kind) {
       case "workshop":
-        if (m.candidateCard) update({ candidateCard: undefined })
         void openPreviewEditor(dest.target.cardId, "manuscript", dest.target.tab)
         break
       case "pack":
         openSettings("packs", dest.target.packId, dest.target.location)
         break
       case "hat":
-        if (m.candidateHat) update({ candidateHat: undefined })
         openSettings("templates", dest.target.hatId)
         break
       case "persona":
@@ -359,7 +384,7 @@ export const PromptTreePage = () => {
       if (!list.length) return
       const activeId = tab().story
       const picked = list.find((s) => s.id === activeId)?.id ?? list[0].id
-      update({ mode: "story", storyId: picked, nodeId: undefined, candidateCard: undefined })
+      update({ mode: "story", storyId: picked, nodeId: undefined })
     } else {
       update({ mode: "sandbox" })
     }
@@ -407,8 +432,8 @@ export const PromptTreePage = () => {
   const toggleExpandAll = () => {
     update({ expandedMessages: allExpanded() ? [] : expandKeys() })
   }
-  /** The hat worn wraps (#220): the server's word, else the unsaved candidate's own fields. */
-  const wraps = () => !!(shown()?.connection.wrap ?? hatWraps(mem().candidateHat))
+  /** The hat worn wraps (#220). */
+  const wraps = () => !!shown()?.connection.wrap
 
   const displayedMessages = () => {
     const r = result()
@@ -434,14 +459,29 @@ export const PromptTreePage = () => {
   }
 
   const modifiedFieldCount = () => {
-    return sandboxControls()?.fields.filter((f) => f.value !== f.initial).length ?? 0
+    return opening()?.fields.filter((f) => f.value !== f.initial).length ?? 0
   }
 
   const sampleCards = createMemo(() => characterCards(shelf()))
-  const hatList = read(hats)
+  /** The Hat editor applies a card as a sample, or none: the template alone. */
+  const pickSample = (value: string) => {
+    const cardId = value === NO_SAMPLE ? null : value
+    if (cardId === mem().cardId) return
+    update({
+      cardId,
+      mode: "sandbox",
+      storyId: undefined,
+      nodeId: undefined,
+      fields: {},
+      events: [],
+      greetingIndex: undefined,
+      assumedReads: [],
+      inputInvoke: [],
+    })
+  }
   /** The worn hat leads review stages too; this preview is narrate's request, so that slot is marked absent. */
   const reviewHeld = (hatId: string | undefined) => {
-    const h = mem().candidateHat ?? hatList().find((x) => x.id === hatId)
+    const h = hatList().find((x) => x.id === hatId)
     return (h?.review?.head ?? []).some(hatEntryActive)
   }
 
@@ -463,19 +503,19 @@ export const PromptTreePage = () => {
         </button>
         <div class="pt-title-wrap">
           <h1>{t("promptTree.title")}</h1>
-          <Show when={currentCardTitle()}>
+          <Show when={hatTitle()}>
+            <span class="pt-card-chip">{hatTitle()}</span>
+          </Show>
+          <Show when={carded() && currentCardTitle()}>
             <span class="pt-card-chip">{currentCardTitle()}</span>
-          </Show>
-          <Show when={mem().sampleCard}>
-            <span class="pill soft">{t("promptTree.sampleCard")}</span>
-          </Show>
-          <Show when={mem().candidateCard || mem().candidateHat}>
-            <span class="pill warn">{t("promptTree.unsavedDraft")}</span>
+            <Show when={mem().owner === "hat"}>
+              <span class="pill soft">{t("promptTree.sampleCard")}</span>
+            </Show>
           </Show>
         </div>
 
         <div class="pt-header-end">
-          <Show when={!mem().play}>
+          <Show when={carded() && !play()}>
             <div class="seg pt-mode" role="tablist" aria-label={t("promptTree.mode")}>
               <button
                 type="button"
@@ -489,7 +529,7 @@ export const PromptTreePage = () => {
                 type="button"
                 role="tab"
                 aria-selected={mem().mode === "story" ? "true" : "false"}
-                disabled={!cardStories().length || !!mem().candidateCard}
+                disabled={!cardStories().length}
                 title={!cardStories().length ? t("promptTree.noStoriesForCard") : undefined}
                 onClick={() => switchMode("story")}
               >
@@ -589,21 +629,21 @@ export const PromptTreePage = () => {
                       {t("settings.slotReview")}
                     </span>
                   </Show>
-                  <Show when={(r().connection.deliver ?? mem().candidateHat?.deliver) === "tool"}>
+                  <Show when={r().connection.deliver === "tool"}>
                     <span class="pill soft pt-deliver-chip">
                       {t("promptTree.deliverTool")}
                       {" · "}
-                      {(r().connection.toolChoice ?? mem().candidateHat?.toolChoice) === "force"
-                        ? t("settings.hatToolForce")
-                        : t("settings.hatToolAuto")}
+                      {r().connection.toolChoice === "force" ? t("settings.hatToolForce") : t("settings.hatToolAuto")}
                     </span>
                   </Show>
-                  <Show when={r().mode === "sandbox"}>
-                    <span class="pt-meta-item muted">
-                      {r().upstream.lookup.status === "simulated_assumed"
-                        ? t("promptTree.upstreamSimulated", { n: r().upstream.lookup.assumedReads.length })
-                        : t("promptTree.upstreamSkipped")}
-                    </span>
+                  <Show when={shownCard()}>
+                    {(c) => (
+                      <span class="pt-meta-item muted">
+                        {c().upstream.lookup.status === "simulated_assumed"
+                          ? t("promptTree.upstreamSimulated", { n: c().upstream.lookup.assumedReads.length })
+                          : t("promptTree.upstreamSkipped")}
+                      </span>
+                    )}
                   </Show>
                   <span class="pt-meta-item muted pt-updating" role={loading() ? "status" : undefined}>
                     {t("promptTree.updating")}
@@ -651,7 +691,7 @@ export const PromptTreePage = () => {
                   tool={r().connection.tool}
                   wrap={r().wrap}
                   wireError={r().wireError}
-                  deliver={r().connection.deliver ?? mem().candidateHat?.deliver}
+                  deliver={r().connection.deliver}
                   selectedKey={selectedKey()}
                   onSelectKey={(k) => update({ selectedKey: k })}
                   expandedMessages={expandedMessages()}
@@ -685,7 +725,8 @@ export const PromptTreePage = () => {
                             const key = () => row().key
                             const open = () => selectedOmitted() === key()
                             const detail = () => {
-                              const story = r().story
+                              const cut = r()
+                              const story = cut.facet === "story" ? cut.story : undefined
                               if (story && item().reason === "outside_window")
                                 return t("promptTree.turnsOutsideWindow", { n: story.foldStart })
                               if (story?.summaryRange && item().reason === "folded")
@@ -715,13 +756,6 @@ export const PromptTreePage = () => {
                                 <Show when={open()}>
                                   <div class="pt-omitted-detail">
                                     <Show when={detail()}>{(text) => <p class="pt-omitted-by">{text()}</p>}</Show>
-                                    <Show when={item().by}>
-                                      {(by) => (
-                                        <p class="pt-omitted-by">
-                                          {t("promptTree.overriddenBy", { name: sourceLabel(by()) })}
-                                        </p>
-                                      )}
-                                    </Show>
                                     <Show when={item().missingHoles?.length ? item().missingHoles : undefined}>
                                       {(holes) => (
                                         <p class="pt-omitted-by mono">
@@ -746,142 +780,151 @@ export const PromptTreePage = () => {
                   </div>
                 </details>
 
-                {/* Secondary section 2: Resources & simulated reads (collapsed by default) */}
-                <details
-                  class="pt-fold"
-                  open={mem().showResources || undefined}
-                  onToggle={(e) => {
-                    if (e.currentTarget.open !== mem().showResources) update({ showResources: e.currentTarget.open })
-                  }}
-                >
-                  <summary>
-                    <Next class="pt-chev" aria-hidden="true" />
-                    <span>{t("promptTree.resourcesTitle")}</span>
-                    <span class="pt-count mono">{r().resources.length}</span>
-                    <Show when={mem().assumedReads.length > 0}>
-                      <span class="pill ok">{t("promptTree.simulatedCount", { n: mem().assumedReads.length })}</span>
-                    </Show>
-                  </summary>
-                  <div class="pt-fold-body">
-                    <Show
-                      when={r().resources.length > 0}
-                      fallback={<p class="pt-empty">{t("promptTree.resourcesEmpty")}</p>}
+                {/* Secondary section 2: Resources & simulated reads (collapsed by default): a card's alone */}
+                <Show when={shownCard()}>
+                  {(c) => (
+                    <details
+                      class="pt-fold"
+                      open={mem().showResources || undefined}
+                      onToggle={(e) => {
+                        if (e.currentTarget.open !== mem().showResources)
+                          update({ showResources: e.currentTarget.open })
+                      }}
                     >
-                      <div class="pt-res-list">
-                        <For each={r().resources} keyed={(res) => res.resourceId}>
-                          {(res) => (
-                            <div class="pt-res-card">
-                              <div class="pt-res-head">
-                                <span class="pt-res-title">{res().title || t("prompts.untitled")}</span>
-                                <span class="pill mono">{residencyLabel(res().residencyStatus)}</span>
-                                <Show when={res().access.model}>
-                                  <span class="pill soft">{t("promptTree.accessModel")}</span>
-                                </Show>
-                                <Show when={res().access.player}>
-                                  <span class="pill soft">{t("promptTree.accessPlayer")}</span>
-                                </Show>
-                                <Show when={res().totalLayers > 1}>
-                                  <span class="pill mono">
-                                    {t("promptTree.layerRatio", {
-                                      unlocked: res().unlockedLayer,
-                                      total: res().totalLayers,
-                                    })}
-                                  </span>
-                                </Show>
-                              </div>
-                              <div class="pt-res-actions">
-                                <Show when={res().modelSelectable || mem().assumedReads.includes(res().resourceId)}>
-                                  <Tick
-                                    class="pt-check"
-                                    on={mem().assumedReads.includes(res().resourceId)}
-                                    onFlip={() => toggleAssumedRead(res().resourceId)}
-                                  >
-                                    <span>{t("promptTree.simulateModelRead")}</span>
-                                  </Tick>
-                                </Show>
-                                <Show when={res().playerSelectable || mem().inputInvoke.includes(res().resourceId)}>
-                                  <Tick
-                                    class="pt-check"
-                                    on={mem().inputInvoke.includes(res().resourceId)}
-                                    onFlip={() => toggleInvoke(res().resourceId)}
-                                  >
-                                    <span>{t("promptTree.simulatePlayerInvoke")}</span>
-                                  </Tick>
-                                </Show>
-                              </div>
-                              <Show when={res().sections.length > 0}>
-                                <div class="pt-res-sections">
-                                  <For each={res().sections} keyed={(s) => s.resourceId}>
-                                    {(sec) => (
-                                      <Show when={sec().inCatalog || mem().assumedReads.includes(sec().resourceId)}>
-                                        <Tick
-                                          class="pt-check sm"
-                                          on={mem().assumedReads.includes(sec().resourceId)}
-                                          onFlip={() => toggleAssumedRead(sec().resourceId)}
-                                        >
-                                          <span>{sec().title || t("prompts.untitled")}</span>
-                                          <Show when={sec().resident}>
-                                            <span class="pill mono">{t("promptTree.resWindow")}</span>
+                      <summary>
+                        <Next class="pt-chev" aria-hidden="true" />
+                        <span>{t("promptTree.resourcesTitle")}</span>
+                        <span class="pt-count mono">{c().resources.length}</span>
+                        <Show when={mem().assumedReads.length > 0}>
+                          <span class="pill ok">
+                            {t("promptTree.simulatedCount", { n: mem().assumedReads.length })}
+                          </span>
+                        </Show>
+                      </summary>
+                      <div class="pt-fold-body">
+                        <Show
+                          when={c().resources.length > 0}
+                          fallback={<p class="pt-empty">{t("promptTree.resourcesEmpty")}</p>}
+                        >
+                          <div class="pt-res-list">
+                            <For each={c().resources} keyed={(res) => res.resourceId}>
+                              {(res) => (
+                                <div class="pt-res-card">
+                                  <div class="pt-res-head">
+                                    <span class="pt-res-title">{res().title || t("prompts.untitled")}</span>
+                                    <span class="pill mono">{residencyLabel(res().residencyStatus)}</span>
+                                    <Show when={res().access.model}>
+                                      <span class="pill soft">{t("promptTree.accessModel")}</span>
+                                    </Show>
+                                    <Show when={res().access.player}>
+                                      <span class="pill soft">{t("promptTree.accessPlayer")}</span>
+                                    </Show>
+                                    <Show when={res().totalLayers > 1}>
+                                      <span class="pill mono">
+                                        {t("promptTree.layerRatio", {
+                                          unlocked: res().unlockedLayer,
+                                          total: res().totalLayers,
+                                        })}
+                                      </span>
+                                    </Show>
+                                  </div>
+                                  <div class="pt-res-actions">
+                                    <Show when={res().modelSelectable || mem().assumedReads.includes(res().resourceId)}>
+                                      <Tick
+                                        class="pt-check"
+                                        on={mem().assumedReads.includes(res().resourceId)}
+                                        onFlip={() => toggleAssumedRead(res().resourceId)}
+                                      >
+                                        <span>{t("promptTree.simulateModelRead")}</span>
+                                      </Tick>
+                                    </Show>
+                                    <Show when={res().playerSelectable || mem().inputInvoke.includes(res().resourceId)}>
+                                      <Tick
+                                        class="pt-check"
+                                        on={mem().inputInvoke.includes(res().resourceId)}
+                                        onFlip={() => toggleInvoke(res().resourceId)}
+                                      >
+                                        <span>{t("promptTree.simulatePlayerInvoke")}</span>
+                                      </Tick>
+                                    </Show>
+                                  </div>
+                                  <Show when={res().sections.length > 0}>
+                                    <div class="pt-res-sections">
+                                      <For each={res().sections} keyed={(s) => s.resourceId}>
+                                        {(sec) => (
+                                          <Show when={sec().inCatalog || mem().assumedReads.includes(sec().resourceId)}>
+                                            <Tick
+                                              class="pt-check sm"
+                                              on={mem().assumedReads.includes(sec().resourceId)}
+                                              onFlip={() => toggleAssumedRead(sec().resourceId)}
+                                            >
+                                              <span>{sec().title || t("prompts.untitled")}</span>
+                                              <Show when={sec().resident}>
+                                                <span class="pill mono">{t("promptTree.resWindow")}</span>
+                                              </Show>
+                                            </Tick>
                                           </Show>
-                                        </Tick>
-                                      </Show>
-                                    )}
-                                  </For>
+                                        )}
+                                      </For>
+                                    </div>
+                                  </Show>
                                 </div>
-                              </Show>
-                            </div>
-                          )}
-                        </For>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
                       </div>
-                    </Show>
-                  </div>
-                </details>
+                    </details>
+                  )}
+                </Show>
 
                 {/* Secondary section 3: Sandbox events (collapsed by default, supports custom readout events) */}
-                <Show when={r().mode === "sandbox"}>
-                  <details class="pt-fold" open={eventsOpen()} onToggle={(e) => setEventsOpen(e.currentTarget.open)}>
-                    <summary>
-                      <Next class="pt-chev" aria-hidden="true" />
-                      <span>{t("promptTree.events")}</span>
-                      <Show when={mem().events.length > 0}>
-                        <span class="pt-count mono">{mem().events.length}</span>
-                      </Show>
-                    </summary>
-                    <div class="pt-fold-body pt-events">
-                      <For each={r().sandbox.eventOptions} keyed={false}>
-                        {(ev) => (
-                          <Tick class="pt-check sm" on={mem().events.includes(ev())} onFlip={() => toggleEvent(ev())}>
-                            <span class="mono">{ev()}</span>
-                          </Tick>
-                        )}
-                      </For>
-                      <For each={mem().events.filter((ev) => !r().sandbox.eventOptions.includes(ev))} keyed={false}>
-                        {(ev) => (
-                          <Tick class="pt-check sm" on onFlip={() => toggleEvent(ev())}>
-                            <span class="mono">{ev()}</span>
-                          </Tick>
-                        )}
-                      </For>
-                      <input
-                        type="text"
-                        class="pt-input"
-                        aria-label={t("promptTree.events")}
-                        placeholder={t("promptTree.eventPlaceholder")}
-                        autocapitalize="none"
-                        autocorrect="off"
-                        spellcheck="false"
-                        enterkeyhint="done"
-                        value={eventDraft()}
-                        onInput={(e) => setEventDraft(e.currentTarget.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" && !e.isComposing) {
-                            e.preventDefault()
-                            addCustomEvent()
-                          }
-                        }}
-                      />
-                    </div>
-                  </details>
+                <Show when={opening()}>
+                  {(o) => (
+                    <details class="pt-fold" open={eventsOpen()} onToggle={(e) => setEventsOpen(e.currentTarget.open)}>
+                      <summary>
+                        <Next class="pt-chev" aria-hidden="true" />
+                        <span>{t("promptTree.events")}</span>
+                        <Show when={mem().events.length > 0}>
+                          <span class="pt-count mono">{mem().events.length}</span>
+                        </Show>
+                      </summary>
+                      <div class="pt-fold-body pt-events">
+                        <For each={o().opening.eventOptions} keyed={false}>
+                          {(ev) => (
+                            <Tick class="pt-check sm" on={mem().events.includes(ev())} onFlip={() => toggleEvent(ev())}>
+                              <span class="mono">{ev()}</span>
+                            </Tick>
+                          )}
+                        </For>
+                        <For each={mem().events.filter((ev) => !o().opening.eventOptions.includes(ev))} keyed={false}>
+                          {(ev) => (
+                            <Tick class="pt-check sm" on onFlip={() => toggleEvent(ev())}>
+                              <span class="mono">{ev()}</span>
+                            </Tick>
+                          )}
+                        </For>
+                        <input
+                          type="text"
+                          class="pt-input"
+                          aria-label={t("promptTree.events")}
+                          placeholder={t("promptTree.eventPlaceholder")}
+                          autocapitalize="none"
+                          autocorrect="off"
+                          spellcheck="false"
+                          enterkeyhint="done"
+                          value={eventDraft()}
+                          onInput={(e) => setEventDraft(e.currentTarget.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.isComposing) {
+                              e.preventDefault()
+                              addCustomEvent()
+                            }
+                          }}
+                        />
+                      </div>
+                    </details>
+                  )}
                 </Show>
               </>
             )}
@@ -889,34 +932,26 @@ export const PromptTreePage = () => {
         </section>
 
         <aside class="pane node" aria-label={t("promptTree.paneControls")}>
-          {/* Sample card selector when opened from Settings → Templates with no active card */}
-          <Show when={mem().sampleCard && sampleCards().length > 1}>
+          {/* The Hat editor's sample card: none (the template alone) unless the author applies one */}
+          <Show when={mem().owner === "hat" && sampleCards().length > 0}>
             <div class="pt-group">
               <span class="pt-label">{t("promptTree.sampleCardSelect")}</span>
               <Menu
                 fit
                 small
                 label={t("promptTree.sampleCardSelect")}
-                value={mem().cardId ?? undefined}
-                options={sampleCards().map((c) => ({ value: c.id, label: c.title }))}
-                onPick={(id) =>
-                  update({
-                    cardId: id,
-                    mode: "sandbox",
-                    storyId: undefined,
-                    nodeId: undefined,
-                    fields: {},
-                    greetingIndex: undefined,
-                    assumedReads: [],
-                    inputInvoke: [],
-                  })
-                }
+                value={mem().cardId ?? NO_SAMPLE}
+                options={[
+                  { value: NO_SAMPLE, label: t("promptTree.sampleCardNone") },
+                  ...sampleCards().map((c) => ({ value: c.id, label: c.title })),
+                ]}
+                onPick={pickSample}
               />
             </div>
           </Show>
 
           <Show
-            when={mem().mode === "sandbox"}
+            when={mem().cardId === null || (mem().mode === "sandbox" && !play())}
             fallback={
               /* Story branch mode controls */
               <>
@@ -934,12 +969,12 @@ export const PromptTreePage = () => {
                       }))}
                       onPick={(v) => {
                         const sid = Number(v)
-                        if (Number.isFinite(sid)) update({ storyId: sid, nodeId: undefined })
+                        if (Number.isFinite(sid)) update({ mode: "story", storyId: sid, nodeId: undefined })
                       }}
                     />
                   </div>
                 </Show>
-                <Show when={result()?.story}>
+                <Show when={resultStory()}>
                   {(st) => (
                     <div class="pt-story-status">
                       <span class="pill mono">{t("promptTree.turnCount", { n: st().turnCount })}</span>
@@ -961,45 +996,47 @@ export const PromptTreePage = () => {
                   )}
                 </Show>
 
-                <div class="pt-group">
-                  <div class="pt-group-head">
-                    <span class="pt-label">{t("promptTree.branchNode")}</span>
+                <Show when={mem().storyId !== undefined}>
+                  <div class="pt-group">
+                    <div class="pt-group-head">
+                      <span class="pt-label">{t("promptTree.branchNode")}</span>
+                    </div>
+                    <div class="pt-node-list scroller">
+                      <button
+                        type="button"
+                        class="pt-node-row"
+                        aria-current={mem().nodeId === null ? "true" : undefined}
+                        onClick={() => update({ nodeId: null })}
+                      >
+                        <span class="mono">—</span>
+                        <span class="pt-node-snip">{t("promptTree.beforeFirstTurn")}</span>
+                      </button>
+                      <For each={storyNodes()} keyed={(n) => n.id}>
+                        {(n) => {
+                          const effectiveNodeId = () =>
+                            mem().nodeId !== undefined ? mem().nodeId : (resultStory()?.nodeId ?? storyHead())
+                          const active = () => effectiveNodeId() === n().id
+                          const snippet = () =>
+                            (n().prose || n().input.text || "").replace(/\s+/g, " ").trim().slice(0, 60)
+                          return (
+                            <button
+                              type="button"
+                              class="pt-node-row"
+                              aria-current={active() ? "true" : undefined}
+                              onClick={() => update({ nodeId: n().id })}
+                            >
+                              <span class="mono">#{n().id}</span>
+                              <span class="pt-node-snip">{snippet() || t("promptTree.emptyTurn")}</span>
+                              <Show when={storyHead() === n().id}>
+                                <span class="pill ok">{t("promptTree.head")}</span>
+                              </Show>
+                            </button>
+                          )
+                        }}
+                      </For>
+                    </div>
                   </div>
-                  <div class="pt-node-list scroller">
-                    <button
-                      type="button"
-                      class="pt-node-row"
-                      aria-current={mem().nodeId === null ? "true" : undefined}
-                      onClick={() => update({ nodeId: null })}
-                    >
-                      <span class="mono">—</span>
-                      <span class="pt-node-snip">{t("promptTree.beforeFirstTurn")}</span>
-                    </button>
-                    <For each={storyNodes()} keyed={(n) => n.id}>
-                      {(n) => {
-                        const effectiveNodeId = () =>
-                          mem().nodeId !== undefined ? mem().nodeId : (result()?.story?.nodeId ?? storyHead())
-                        const active = () => effectiveNodeId() === n().id
-                        const snippet = () =>
-                          (n().prose || n().input.text || "").replace(/\s+/g, " ").trim().slice(0, 60)
-                        return (
-                          <button
-                            type="button"
-                            class="pt-node-row"
-                            aria-current={active() ? "true" : undefined}
-                            onClick={() => update({ nodeId: n().id })}
-                          >
-                            <span class="mono">#{n().id}</span>
-                            <span class="pt-node-snip">{snippet() || t("promptTree.emptyTurn")}</span>
-                            <Show when={storyHead() === n().id}>
-                              <span class="pill ok">{t("promptTree.head")}</span>
-                            </Show>
-                          </button>
-                        )
-                      }}
-                    </For>
-                  </div>
-                </div>
+                </Show>
 
                 <div class="pt-group">
                   <label class="pt-label" for="pt-story-input">
@@ -1018,8 +1055,8 @@ export const PromptTreePage = () => {
               </>
             }
           >
-            {/* Sandbox mode controls */}
-            <Show when={sandboxControls()?.greetings.length}>
+            {/* The template alone, or a card at an opening: its opening controls when the result offers them */}
+            <Show when={opening()?.opening.greetings.length}>
               <div class="pt-group">
                 <span class="pt-label">{t("card.opening")}</span>
                 <Menu
@@ -1027,13 +1064,13 @@ export const PromptTreePage = () => {
                   small
                   label={t("card.opening")}
                   value={
-                    sandboxControls()?.greetingIndex === null
+                    opening()?.opening.greetingIndex === null
                       ? "__none__"
-                      : String(sandboxControls()?.greetingIndex ?? 0)
+                      : String(opening()?.opening.greetingIndex ?? 0)
                   }
                   options={[
                     { value: "__none__", label: t("card.noOpening") },
-                    ...(sandboxControls()?.greetings ?? []).map((g) => ({
+                    ...(opening()?.opening.greetings ?? []).map((g) => ({
                       value: String(g.index),
                       label: `${g.index + 1}. ${g.label}`,
                     })),
@@ -1043,7 +1080,7 @@ export const PromptTreePage = () => {
               </div>
             </Show>
 
-            <Show when={sandboxControls()?.fields.length}>
+            <Show when={opening()?.fields.length}>
               <div class="pt-group">
                 <div class="pt-group-head">
                   <span class="pt-label">{t("promptTree.fields")}</span>
@@ -1059,7 +1096,7 @@ export const PromptTreePage = () => {
                   </button>
                 </div>
                 <div class="pt-fields">
-                  <For each={sandboxControls()?.fields ?? []} keyed={(f) => f.path}>
+                  <For each={opening()?.fields ?? []} keyed={(f) => f.path}>
                     {(f) => {
                       const localVal = () =>
                         Object.hasOwn(mem().fields, f().path) ? mem().fields[f().path] : f().value

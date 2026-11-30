@@ -546,7 +546,7 @@ const run = async () => {
   await put(`cards/${id}/local/pack`, { pack: "voice" })
   await fetchPacks()
   close()
-  openPromptTree({ cardId: id, mode: "sandbox" })
+  openPromptTree({ owner: "card", cardId: id })
   const span = () =>
     [...document.querySelectorAll<HTMLButtonElement>(".rv-span-row")].find((b) =>
       b.textContent.includes("Trace this voice."),

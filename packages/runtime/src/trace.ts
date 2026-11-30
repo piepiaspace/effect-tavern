@@ -128,7 +128,6 @@ export interface OmittedItem {
   detail?: string
   missingHoles?: readonly string[]
   source: SourceRef
-  by?: SourceRef
   preview?: string
 }
 

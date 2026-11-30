@@ -105,23 +105,28 @@ export const fetchNodes = async (): Promise<void> => {
 export const fetchStoryNodes = (storyId: number, signal?: AbortSignal): Promise<L.Snapshot<Node>> =>
   got<L.Snapshot<Node>>(fetch(`${base}/nodes`, { headers: { "x-tavern-story": String(storyId) }, signal }))
 
-export interface PreviewRequest {
-  mode?: "sandbox" | "story"
-  cardId?: string
-  candidateCard?: Card
-  storyId?: number
-  nodeId?: number | null
-  hatId?: string | null
-  candidateHat?: Hat
-  input?: Input
-  greetingIndex?: number | null
-  fields?: State
-  events?: readonly string[]
+/** What the director and the lookup are assumed to have done: a preview runs neither. */
+type PreviewAssumed = {
   assumedReads?: readonly string[]
   assumedMust?: readonly string[]
   assumedMay?: readonly string[]
   assumedTone?: string
 }
+
+/** The body of `POST /preview`: one of three nesting facets, the template alone, a card at an opening, or a story's
+ *  node (`nodeId` absent: the story's head; null: before its first turn). */
+export type PreviewRequest = { hatId?: string | null; candidateHat?: Hat; input?: Input } & (
+  | { facet: "hat" }
+  | ({
+      facet: "card"
+      cardId?: string
+      candidateCard?: Card
+      greetingIndex?: number | null
+      fields?: State
+      events?: readonly string[]
+    } & PreviewAssumed)
+  | ({ facet: "story"; storyId: number; nodeId?: number | null } & PreviewAssumed)
+)
 
 /** Read-only Prompt Tree Stage 1 (`narrate`) preview: zero LLM calls, zero DB writes. */
 export const fetchPreview = (body: PreviewRequest, signal?: AbortSignal): Promise<PreviewNarrateResult> =>

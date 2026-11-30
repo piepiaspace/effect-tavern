@@ -128,7 +128,10 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
             class="btn ghost"
             disabled={lib()?.current == null}
             onClick={() =>
-              leave(() => openPromptTree({ cardId: at(), storyId: lib()?.current ?? undefined, play: true }))
+              leave(() => {
+                const cardId = at()
+                if (cardId) openPromptTree({ owner: "play", cardId, storyId: lib()?.current ?? undefined })
+              })
             }
           >
             <Stack aria-hidden="true" />
