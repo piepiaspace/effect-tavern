@@ -1,9 +1,12 @@
 // Editorial brand lockup (Arch Aperture V2-B + Effect Tavern wordmark + Curl-Noise Ink Smoke Canvas).
 // Arch & wordmark inherit `currentColor` (softened letterpress ink), doorway light spill reads `--brand`,
 // and the trailing editorial comma breathes into a high-DPI curl-noise ink plume with pointer wind deflection.
+// The wind is a mouse's (viewport.ts `hovers`): without one the plume only drifts, as home's mechanism only idles, and
+// hears no pointer at all.
 import { createEffect, onSettled } from "solid-js"
 import { active } from "./host.ts"
 import { theme } from "./theme.ts"
+import { hovers } from "./viewport.ts"
 
 const CSS_W = 160
 const CSS_H = 112
@@ -242,6 +245,7 @@ const InkPlumeCanvas = () => {
     draw()
 
     const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return
       const rect = el.getBoundingClientRect()
       const x = e.clientX - rect.left
       const y = e.clientY - rect.top
@@ -256,8 +260,11 @@ const InkPlumeCanvas = () => {
       mouse.active = false
     }
 
-    window.addEventListener("pointermove", onMove, { passive: true })
-    document.documentElement.addEventListener("pointerleave", onLeave)
+    const windy = hovers()
+    if (windy) {
+      window.addEventListener("pointermove", onMove, { passive: true })
+      document.documentElement.addEventListener("pointerleave", onLeave)
+    }
     window.addEventListener("resize", resize)
 
     const io =
@@ -281,8 +288,10 @@ const InkPlumeCanvas = () => {
       onStateChange = undefined
       stop()
       io?.disconnect()
-      window.removeEventListener("pointermove", onMove)
-      document.documentElement.removeEventListener("pointerleave", onLeave)
+      if (windy) {
+        window.removeEventListener("pointermove", onMove)
+        document.documentElement.removeEventListener("pointerleave", onLeave)
+      }
       window.removeEventListener("resize", resize)
     }
   })

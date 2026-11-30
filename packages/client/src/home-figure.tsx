@@ -1,9 +1,11 @@
 // Shared contract and Hairline drafting frame primitive for interactive Home figures.
 // Every figure (projector-rosette-*, cinema-astrolabe-*, etc.) plugs into HomeMechanism through this interface:
 // - HomeMechanism owns physics, adaptive rAF scheduling, pointer parallax, Web Audio coupling, telemetry, and controls.
+// - Each figure owns only its inline SVG artwork, optional figure-specific blueprint overlays, and its lightweight rig.
+// - A rig draws from StageState alone. Without a mouse the mechanism only idles, and the state's pointer and composer
+//   fields (vel, px, py, hovered, focused, hasPointer) stay at rest: a rig needs no case of its own for a touch screen.
 import type { JSX } from "@solidjs/web"
 import type { SoundProfile } from "./home-sound.ts"
-// - Each figure owns only its inline SVG artwork, optional figure-specific blueprint overlays, and its lightweight rig.
 
 export interface StageState {
   /** Primary continuous drive angle in degrees. */

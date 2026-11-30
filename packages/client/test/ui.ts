@@ -463,13 +463,20 @@ const fixtures: FixtureEntry[] = [
     (s) => `the system's back steps out of layers, pages, a settings detail and an edit, in ${s.length} pushed entries`,
   ],
   ["test/swipe.tsx", () => "a swipe steps back, opens the drawer and leaves a workspace, and yields where it should"],
-  // the composer takes the focus on entry only where a mouse is (home.tsx `finePointer`), which headless Chrome has
+  // the composer takes the focus on entry only where a mouse is (viewport.ts `hovers`), which headless Chrome has
   // only when told
   ["test/home.tsx", (s) => `home free-chat flow and visibility rules pass, in ${s.length} requests`, [FINE]],
   ["test/workshop.tsx", (s) => `a card is made, written and saved through the workshop, in ${s.length} requests`],
+  // the mechanism answers a mouse and only idles on a touch screen (viewport.ts `hovers`): once on each
   [
     "test/home-mechanism.tsx",
-    (s) => `home's mechanism stops its frames and sound while covered or inactive, in ${s.length} sound calls`,
+    (s) => `under a mouse home's mechanism answers and stops while covered or inactive, in ${s.length} sound calls`,
+    [FINE],
+  ],
+  [
+    "test/home-mechanism.tsx",
+    (s) => `on a touch screen home's mechanism only idles and stops the same way, in ${s.length} sound calls`,
+    [COARSE],
   ],
   [
     "test/touch.tsx",

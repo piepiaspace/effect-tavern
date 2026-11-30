@@ -18,9 +18,7 @@ import { open, showCard, startFreeChat } from "./pages.ts"
 import { cards, characterCards, homeDrafts, homeSending, setHomeDraft, tabs } from "./store.ts"
 import { theme } from "./theme.ts"
 import { t } from "./i18n.ts"
-
-const finePointer = () =>
-  typeof window !== "undefined" && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches
+import { hovers } from "./viewport.ts"
 
 export const BrandGlyph = () => (
   <svg class="brand-glyph" viewBox="0 0 975.238 1024" aria-hidden="true">
@@ -78,7 +76,7 @@ export const Home = () => {
   createEffect(
     () => tabId(),
     () => {
-      if (!finePointer()) return
+      if (!hovers()) return
       queueMicrotask(() => {
         if (!box || box.disabled) return
         if (document.querySelector(":popover-open, dialog[open], .drawer")) return

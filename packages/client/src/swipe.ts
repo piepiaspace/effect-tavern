@@ -20,9 +20,8 @@
 // something under it has already taken (`preventDefault`, as @ui-sdk's slider control does: the SDK hands a part no
 // event that is already prevented, so the surface never hears it), a press on a field or a
 // control that drags (input, textarea, select, contenteditable, a slider, a separator), a press on something that takes sideways strokes for itself and says so with `data-swipe="own"`
-// (home's mechanism, whose stroke turns its figures: without this one stroke there turned the figure and opened the
-// drawer), a press inside something that scrolls sideways and still has room toward its start (the stroke is
-// that scroller's), a text selection that is not collapsed (at the press or at the release), the browser taking the
+// (the writing outputs' carousel, whose stroke turns its pages), a press inside something that scrolls sideways and
+// still has room toward its start (the stroke is that scroller's), a text selection that is not collapsed (at the press or at the release), the browser taking the
 // pointer (`pointercancel`, which bindDrag reports as cancelled), and in a plain browser a press within 24px of the
 // screen's left edge, where the browser's own back gesture lives (the app's host has none there: `host()`).
 //

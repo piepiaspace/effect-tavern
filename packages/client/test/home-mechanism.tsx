@@ -4,6 +4,8 @@
 // starts both again; so does the window going inactive and coming back (the app's host, stood in for: a script cannot
 // make a plain page's window inactive, and headless Chrome's `document.hasFocus()` is not to be relied on). A frame is
 // seen in the readout, which a running mechanism rewrites several times a second.
+// Run once on each pointer (test/ui.ts): under a mouse the composer's keystrokes kick the wheel and its focus opens the
+// iris; on a touch screen the mechanism only idles, and neither reaches it.
 // A page over home is not exercised here: App.tsx unmounts Home under it, which ends the loop in its cleanup.
 // Not shown: a real lock screen or app switch on a phone (the host's signal and `visibilitychange` are trusted).
 import { standIn } from "./stand-in-host.ts"
@@ -29,9 +31,8 @@ const sound: MechanicalSound = {
   setEnabled: (on) => void calls.push(`enabled ${on}`),
   setProfile: () => {},
   setEnergy: () => {},
-  step: () => void calls.push("step"),
   setWarmth: (x) => void warmth.push(x),
-  iris: () => {},
+  iris: (opening) => void irises.push(opening),
   detent: () => {},
   suspend: () => void calls.push("suspend"),
   resume: () => void calls.push("resume"),
@@ -39,6 +40,10 @@ const sound: MechanicalSound = {
 }
 const steps: number[] = [] // figures turned to by a sideways stroke
 const warmth: number[] = [] // where the pointer warms the sound, -1 (left) to 1 (right)
+const irises: boolean[] = [] // the iris opening (true) and closing, as the sound hears it
+const mouse = matchMedia("(hover: hover) and (pointer: fine)").matches
+const [pulse, setPulse] = createSignal(0)
+const [focused, setFocused] = createSignal(false)
 const layer = dialogHandle()
 const [figure, setFigure] = createSignal(DEFAULT_FIGURE)
 render(
@@ -50,8 +55,8 @@ render(
         total={2}
         dir="none"
         onStep={(d) => void steps.push(d)}
-        pulse={0}
-        focused={false}
+        pulse={pulse()}
+        focused={focused()}
         dark={false}
         sound={sound}
       />
@@ -99,6 +104,24 @@ const run = async () => {
   standIn.active = true
   check(await sounds("resume"), `active again, the sound is up: ${calls.join(", ")}`)
   check(await moving(), "and the frames start again")
+  await quiet()
+
+  // the composer, typed in and focused: under a mouse the wheel speeds up (the turntable's readout leaves 33.3) and
+  // the iris opens; on a touch screen the mechanism idles on, and the readout only counts its angle
+  const rpm = () => Number.parseFloat(readout())
+  check(rpm() === 33.3, `at rest the turntable reads 33.3: ${readout()}`)
+  irises.length = 0
+  setPulse((n) => n + 1)
+  setFocused(true)
+  if (mouse) {
+    check(await until(() => rpm() > 33.3), `under a mouse a keystroke speeds the wheel: ${readout()}`)
+    check(await until(() => irises.join() === "true"), `and the composer's focus opens the iris: ${irises.join()}`)
+  } else {
+    check(!(await until(() => rpm() !== 33.3, 600)), `on a touch screen a keystroke leaves the wheel be: ${readout()}`)
+    check(irises.length === 0, `and the composer's focus opens no iris: ${irises.join()}`)
+    check(await moving(), "while it idles on")
+  }
+  setFocused(false)
   await quiet()
 
   // a finger on the stage: touch presses and horizontal strokes leave the mechanism completely passive so they never

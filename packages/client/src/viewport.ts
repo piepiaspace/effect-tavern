@@ -11,6 +11,11 @@ const touch = typeof window === "undefined" ? undefined : window.matchMedia("(po
 const [coarse, setCoarse] = createSignal(touch?.matches ?? false)
 touch?.addEventListener("change", (event) => setCoarse(event.matches))
 export { coarse }
+// A mouse is the pointer: it hovers, and it is fine. Home answers one (the mechanism's parallax and hover, the ink
+// plume's wind, the composer taking the focus on entry) and only idles under a finger. Asked when a page mounts, not
+// followed: a pointer that changes under a mounted page is taken up the next time it mounts.
+export const hovers = () =>
+  typeof window !== "undefined" && window.matchMedia("(hover: hover) and (pointer: fine)").matches
 /** Where a dialog that opens on a field (a search) puts the focus: the field, except under a finger, where the
  *  keyboard it raises would cover what just opened before the player asked to type; there the dialog itself takes the
  *  focus, so keys and a screen reader still start inside it, and a tap on the field opens the keyboard. */

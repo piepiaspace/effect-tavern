@@ -70,7 +70,6 @@
   display: grid;
   place-items: center;
   user-select: none;
-  touch-action: pan-y;
 }
 /* Directional figure-switch reveal (opt-in under no-preference) */
 @media (prefers-reduced-motion: no-preference) {
@@ -109,7 +108,7 @@
     translate: 0 0;
   }
 }
-/* Flank figure switcher buttons: whisper-faint at rest, reveal crisply on hover/focus; hidden on touch phones where swipe takes over */
+/* Flank figure switcher buttons: whisper-faint at rest, reveal crisply on hover/focus */
 .home-nav {
   position: absolute;
   top: 40%;
@@ -171,7 +170,7 @@
 .home-nav:active {
   scale: 0.94;
 }
-/* On touch devices keep the flank step buttons subtly visible and 44px-reachable since stage swipe is disabled */
+/* On a touch screen the flank step buttons stay subtly visible and 44px-reachable: the stage takes no stroke there */
 @media (hover: none), (pointer: coarse) {
   .home-nav {
     width: 44px;
