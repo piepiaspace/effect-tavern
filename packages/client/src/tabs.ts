@@ -93,6 +93,11 @@ export const navigate = (work: (current: () => boolean) => Promise<void>): Promi
       if (current()) await work(current)
     }))
 }
+/** Whether no navigation has begun since this call: what waits on one (`reached`, pages.ts) asks it at the end. */
+export const unmoved = (): (() => boolean) => {
+  const mine = navigation
+  return () => navigation === mine
+}
 /** `list` with `id` active: the tab left (when it is still on the strip) keeps its scroll; then the way in. */
 const go = (list: readonly Tab[], id: number): Promise<void> => {
   const s = now()

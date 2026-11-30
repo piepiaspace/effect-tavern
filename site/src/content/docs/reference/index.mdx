@@ -1,0 +1,114 @@
+---
+title: CLI
+description: Run and maintain the tavern, make cards, manage your shelf and stories, and play in a terminal.
+sidebar:
+  order: 7
+  label: CLI
+  group:
+    label: Reference
+---
+
+Everything runs through one command, `tavern`. This page lists the common commands. Run `tavern <command> --help` for every option. For installation, see [Install & Run](/start/).
+
+When running from source, replace `tavern` with `bun run tavern` at the repository root.
+
+## Run and maintain
+
+| Command | What it does |
+| --- | --- |
+| `tavern start` | Starts the server and opens the page. `--no-open` leaves the page closed, `--headless` serves only the API, and `--port` changes the port |
+| `tavern status` | Shows whether it is running, its address, data location and version |
+| `tavern stop` | Stops the server for the current library |
+| `tavern update` | Shows and installs a new version. `--check` only looks |
+| `tavern doctor` | Checks for common problems and suggests next steps |
+
+By default, the terminal shows every model request and reply. `--log turn` shows one line per turn, and `--log quiet` shows only errors. Failed requests are also saved to `log/turns.jsonl` in the data directory.
+
+## Make cards
+
+The first five commands work on local files and call no models. The last three use the model you chose for card authoring.
+
+| Command | What it does |
+| --- | --- |
+| `tavern card init <id>` | Creates a card. Choose a template with `--template rp` or `--template novel` |
+| `tavern card check <card>` | Checks the format, rules and views |
+| `tavern card view <card>` | Shows exactly what a stage reads. Add `--views` to preview views |
+| `tavern card test <card> [scenario]` | Tests with scripted replies. Without a scenario, it tries one turn |
+| `tavern card unroll <legacy-card>` | Unrolls a SillyTavern PNG or JSON card |
+| `tavern card compile <card>` | Writes rules. Use `--select` for the relevant content and `--intent` to say what you want |
+| `tavern card sort <card> <draft>` | Places a draft into the card, paragraph by paragraph |
+| `tavern card review <card>` | Checks the card for inconsistencies |
+
+With `view`, use `--stage` to choose a stage, `--state` to change field values, and `--hat` to load a hat file. With `compile` and `sort`, use `-o` to write the result to a new file.
+
+A test scenario is a YAML file:
+
+```yaml
+seed: 42
+greeting: 0
+steps:
+  - text: 向前走
+    replies:
+      narrate: ["你走到了门口。"]
+      record:
+        - notes: 已到门口
+    expect:
+      end: end
+      products: { notes: 已到门口 }
+```
+
+## Shelf and card libraries
+
+The shelf holds your installed cards. Card libraries are optional places to get more.
+
+| Command | What it does |
+| --- | --- |
+| `tavern card install <file-or-link>` | Puts a card on the shelf |
+| `tavern card list` | Lists the cards on the shelf |
+| `tavern card export <id> -o <file>` | Exports a card |
+| `tavern card remove <id>` | Removes a card, unless it still has stories |
+| `tavern depot add <directory-or-link>` | Adds a card library |
+| `tavern depot list` | Lists your card libraries |
+| `tavern depot show <library>` | Shows a library's cards |
+| `tavern depot pull <library> <card>` | Puts a card on the shelf. Add `--replace` to update it |
+| `tavern depot remove <library>` | Removes a library but keeps the cards you took from it |
+
+## Manage stories
+
+| Command | What it does |
+| --- | --- |
+| `tavern story list` | Lists stories |
+| `tavern story new <card>` | Starts a story |
+| `tavern story show <id>` | Shows its timeline and prose |
+| `tavern story export <id> --format md` | Exports Markdown, or `json` |
+| `tavern story remove <id>` | Deletes a story |
+
+## Play in a terminal
+
+Use a card ID to start a new story, or a story ID to continue one:
+
+```sh
+tavern play my-card --greeting 0
+tavern play 1
+```
+
+Add `--model fake` to try it without spending tokens. `--input` runs one line and exits. `--jsonl` prints a stream of events.
+
+| While playing | What it does |
+| --- | --- |
+| `/greet [index]` | Chooses an opening |
+| `/act <text>`, `/note <text>` | Sends an action or a direction to the narrator |
+| `/pin <entry> <text>` | Sends the text and uses that entry for the turn |
+| `/set <field=value>` | Changes a field |
+| `/swipe [node]`, `/reword [note]` | Redoes the whole turn, or only its prose |
+| `/checkout <node\|root>` | Switches branches, or returns to the start |
+| `/tree`, `/context`, `/detail [node]`, `/inspect [node]` | Shows the story tree, current state, turn details or model calls |
+| `/attach`, `/stop`, `/quit` | Reconnects to a running turn, stops generation or exits |
+
+## Choose a library
+
+The data directory comes from `--data`, then `TAVERN_DATA`. If neither is set, an installed copy uses `~/.tavern`. `bun run tavern` at the repository root uses the development library, `.dev`.
+
+If a server is already using that library, the command connects to it automatically. To connect to another machine, use `--server <url>` or `TAVERN_SERVER`.
+
+Most commands accept `--json` for JSON output. Common exit codes are `0` for success, `1` for failure, `2` for an invalid command and `3` when the library cannot be reached. For `tavern status`, `3` means the server is not running.

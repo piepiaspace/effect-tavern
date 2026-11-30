@@ -1,0 +1,45 @@
+---
+title: Web Client
+description: How the client is laid out, with its reader, inspection tools, and interface foundations.
+sidebar:
+  order: 10
+---
+
+The web client lives in `packages/client` and uses Solid 2.0 and `@ui-sdk`. It shares the same API as the CLI.
+
+## Layout
+
+On wide screens, the interface has three layers:
+
+| Layer | Content | Main files |
+| --- | --- | --- |
+| Ground | Tabs, global settings, and the card and story sidebar | `shell.tsx`, `side.tsx`, `tabs.ts` |
+| Stage | The reader, with other pages opening over it | `App.tsx`, `pages.ts` |
+| Overlays | Dialogs, pickers and record panels | `dialogs.tsx`, `readings.tsx` |
+
+The reader stays mounted, so opening another page never interrupts a turn in progress. Below `72rem`, the stage fills the screen and the sidebar becomes a drawer.
+
+## Reading and input
+
+A new turn moves to the top of the screen, with space reserved below so the page does not jump as the prose arrives. Scrolling up stops the page from following new text.
+
+Suggested options, snippets and punctuation keys only fill in text. They never send it. Type `/` or click `+` to choose a snippet or available entry. Enter key handling also accounts for CJK input methods.
+
+## Timeline and Inspector
+
+The **Timeline** shows every branch of a story. You can switch to any node or delete a branch.
+
+The **Inspector** lists a turn step by step on the left: input, model calls, tool steps and the final record. The right side shows the selected step in detail. Model calls also include their request and JSON. Below `64rem`, the two sides become tabs.
+
+## Card Workshop
+
+The Workshop has two tabs: one for the card's details, player identity and openings, and one for prompts. Edits save automatically to the card on the shelf, with no separate draft. Anything the Workshop does not show is left unchanged.
+
+## State, controls and styles
+
+- Components run once when mounted. Shared state connects through `atom.ts` and `bridge.ts`.
+- Pickers, menus, dialogs and gestures use `@ui-sdk` first, for consistent focus, keyboard and touch behavior.
+- The CSS layers are `ui-sdk`, `tokens`, `components`, `card` and `user`. Later layers take priority.
+- System features such as downloads and the clipboard go through `host.ts`, with separate implementations for the app and browser.
+
+`vp run verify:ui` operates the interface in a browser and checks Solid's diagnostics. `test/imports.ts` keeps server code out of the browser bundle.

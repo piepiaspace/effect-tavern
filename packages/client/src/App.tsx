@@ -90,7 +90,7 @@ import {
 import { turn } from "./turn.ts"
 import { leadKind, settleKind, TurnStatus } from "./turn-status.tsx"
 import { mountBack } from "./back.ts"
-import { close, onKey } from "./pages.ts"
+import { close, onKey, pageCode } from "./pages.ts"
 import { scroll } from "./tabs.ts"
 import { t } from "./i18n.ts"
 
@@ -114,6 +114,18 @@ export const chunks: Partial<Record<string, { preload: () => Promise<unknown> }>
   writing: WritingPage,
 }
 const landed = new Set<string>()
+/** A page's code on its way, nothing when it is here. One that fails is LazyPage's to show: this only ends the wait
+ *  (and is never an unhandled rejection). */
+const loading = (p: Page): Promise<void> | undefined => {
+  const kind = typeof p === "object" ? "inspect" : p
+  const chunk = chunks[kind]
+  if (!chunk || landed.has(kind)) return undefined
+  return chunk.preload().then(
+    () => void landed.add(kind),
+    () => {},
+  )
+}
+pageCode.ready = async () => loading(registry.get(page))
 /** The page the stage draws: the one asked for, once its code is here (#226). The first entry to a lazily loaded page
  *  loads its chunk before the page changes, so what was on screen (home, or the page under it) stays until the new one
  *  can be drawn whole, instead of an empty stage under the fallback for a frame. A chunk that fails is the page's own
@@ -125,15 +137,8 @@ const drawnPage = (asked: () => Page) => {
     const p = asked()
     const start = first
     first = false
-    const kind = typeof p === "object" ? "inspect" : p
-    const chunk = chunks[kind]
-    if (!chunk || landed.has(kind)) return p
-    // a chunk that fails is LazyPage's to show; here it only ends the wait (and is never an unhandled rejection)
-    const load = chunk.preload().then(
-      () => void landed.add(kind),
-      () => {},
-    )
-    return start ? p : load.then(() => p)
+    const load = loading(p)
+    return !load || start ? p : load.then(() => p)
   })
 }
 

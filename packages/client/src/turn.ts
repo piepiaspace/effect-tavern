@@ -201,7 +201,7 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
       start(registry.get(log).head, input, { kind: "act", input }, "", submitted) // under head: the server knows where that is
     },
     /** The story starts from an opening (none on the card: an empty line, the player's first words start it). The
-     *  caller (the card page's Begin) then closes onto the reader: this module sits under pages.ts and moves no page. */
+     *  caller (pages.ts `begin`) goes to the reader once it is there: this module sits under pages.ts and moves no page. */
     greet: (index?: number): void => {
       registry.set(composition, emptyDraft()) // the old story's invoke and error do not carry into a new one
       registry.set(error, null)

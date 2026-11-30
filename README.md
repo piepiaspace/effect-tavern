@@ -82,7 +82,7 @@ brew install piepiaspace/tavern/tavern
 docker run -d -p 127.0.0.1:7777:7777 -v tavern:/data ghcr.io/piepiaspace/effect-tavern
 ```
 
-Then `tavern start`. Updating, locations and uninstalling: [CLI docs](https://tavern.piepia.space/cli/).
+Then `tavern start`. Updating, locations and uninstalling: [Install & Run](https://tavern.piepia.space/start/).
 
 The program ships with no cards. A new install's shelf is empty: open **Settings → Cards** to import one card (drop or pick a `.yaml` / `.json` file, or paste the card's own `https` link), or to add a card library by its `https` address and install cards from it.
 

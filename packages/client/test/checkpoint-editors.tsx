@@ -495,7 +495,7 @@ const run = async () => {
     "recovery reads the restored manuscript once without resubmitting the draft or the revert",
   )
   check(
-    !document.querySelector(".workshop-block") &&
+    !document.querySelector('[aria-labelledby="workshop-openings"] .workshop-block') &&
       !document.querySelector(".workshop-notice") &&
       title().value === "Baseline" &&
       trigger.dataset.status === "clean" &&

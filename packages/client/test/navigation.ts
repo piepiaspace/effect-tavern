@@ -1,6 +1,16 @@
 // Delay real wire reads across page/tab entry points; stale completions must not claim another destination.
 import assert from "node:assert/strict"
-import { close, newStory, open, openPreviewEditor, openStory, openStoryPage, showCard, toHome } from "../src/pages.ts"
+import {
+  begin,
+  close,
+  open,
+  openPreviewEditor,
+  openStory,
+  openStoryPage,
+  reached,
+  showCard,
+  toHome,
+} from "../src/pages.ts"
 import { activeOf, card, log, page, registry, stories, tabs, type CardView, type StoryRow } from "../src/store.ts"
 import { add, select } from "../src/tabs.ts"
 import { fetchCardOf } from "../src/wire.ts"
@@ -19,18 +29,33 @@ const hold = (path: string) => {
   gates.set(path, { started, wait })
   return { seen, release }
 }
+const asked: string[] = [] // every request, as "METHOD path"
+const greeted: number[] = [] // the story each opening was sent to
+const empty = new Set<number>() // the stories with nothing in them yet
+let greetings: unknown[] = []
+let refuse = false // the next opening fails
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   const path = String(url)
+  asked.push(`${init?.method ?? "GET"} ${path}`)
   if (path === "/api/turn") return new Response(null, { status: 204 })
   const story = Number(new Headers(init?.headers).get("x-tavern-story"))
+  if (path === "/api") greeted.push(story)
   const gate = gates.get(path)
   if (gate) {
     gates.delete(path)
     gate.started()
     await gate.wait
   }
-  if (path.startsWith("/api/cards/")) return Response.json({ id: path.split("/").at(-1) })
-  if (path === "/api/card") return Response.json({ id: `c${story}` })
+  if (path === "/api") {
+    if (refuse) return Response.json({ error: "no opening" }, { status: 500 })
+    const change = { kind: "change", node: { id: 30, parent: null, turn: {} }, head: 30 }
+    return new Response(`data: ${JSON.stringify(change)}\n\nevent: end\ndata: {}\n\n`, {
+      headers: { "content-type": "text/event-stream" },
+    })
+  }
+  if (path.startsWith("/api/cards/")) return Response.json({ id: path.split("/").at(-1), greetings })
+  if (path === "/api/card") return Response.json({ id: `c${story}`, greetings })
+  if (path === "/api/nodes" && empty.has(story)) return Response.json({ nodes: [], head: null })
   if (path === "/api/nodes") return Response.json({ nodes: [{ id: story, parent: null, turn: {} }], head: story })
   if (path === "/api/stories" && init?.method === "POST") return Response.json({ current: 3, stories: rows })
   if (path === "/api/stories") return Response.json({ current: story || null, stories: rows })
@@ -133,13 +158,77 @@ assert.deepEqual(
   [1, 1, "browse", "browse"],
 )
 
-// Begin's caller gets false if creation completed after leaving, so it cannot greet the newly active story.
+// Begin after leaving while its story was being made greets nothing, and the tab the player is on stays as it is.
+greetings = [{ text: "开场" }]
+empty.add(3)
 gate = hold("/api/stories")
-const creating = newStory("c3")
+const creating = begin("c3", 0, null)
 await gate.seen
 const leaving = add()
 gate.release()
-assert.equal(await creating, false)
-await leaving
-assert.deepEqual([at().story, registry.get(stories)?.current], [null, null])
+await Promise.all([creating, leaving])
+assert.deepEqual([at().story, registry.get(stories)?.current, greeted], [null, null, []])
+
+// Begin moves the page once: the card's page stays until the opening is there, then the reader, its card read once.
+const seenPages: string[] = []
+const watch = registry.subscribe(page, (p) => void seenPages.push(JSON.stringify(p)))
+const fromStory = async () => {
+  await openStory(1)
+  await showCard("c3")
+  registry.get(page)
+  seenPages.length = asked.length = greeted.length = 0
+}
+await fromStory()
+gate = hold("/api")
+let beginning = begin("c3", 0, null)
+await gate.seen
+assert.deepEqual([at().page, at().story, registry.get(log).nodes.size, seenPages], ["card", 3, 0, []])
+gate.release()
+await beginning
+assert.deepEqual([at().page, at().story, at().under, registry.get(log).head], ["reader", 3, [], 30])
+assert.deepEqual([seenPages, greeted], [['"reader"'], [3]])
+assert.equal(asked.filter((r) => r.startsWith("GET /api/card")).length, 1)
+
+// An opening that fails rejects and leaves the card's page; another try is in the story already made.
+await fromStory()
+refuse = true
+await assert.rejects(begin("c3", 0, null))
+assert.deepEqual([at().page, at().story, seenPages], ["card", 3, []])
+refuse = false
+await begin("c3", 0, 3)
+assert.deepEqual([at().page, at().story, seenPages, greeted], ["reader", 3, ['"reader"'], [3, 3]])
+assert.equal(asked.filter((r) => r === "POST /api/stories").length, 1)
+await openStory(1)
+
+// Whoever goes elsewhere while the opening is on its way stays there: another page, another card's page, another story.
+for (const [go, expected] of [
+  [async () => open("writing"), ["writing", 3, "c3"]],
+  [() => showCard("other"), ["card", 3, "other"]],
+  [() => openStory(2), ["reader", 2, "c2"]],
+] as const) {
+  await fromStory()
+  gate = hold("/api")
+  beginning = begin("c3", 0, null)
+  await gate.seen
+  await go()
+  gate.release()
+  await beginning
+  assert.deepEqual([at().page, at().story, at().card], expected)
+}
+
+// A card with no opening sends nothing: the reader at once, on its empty line.
+greetings = []
+await fromStory()
+await begin("c3", 0, null)
+assert.deepEqual([at().page, at().story, seenPages, greeted], ["reader", 3, ['"reader"'], []])
+watch()
+
+// What covers the stage is lifted by the navigation that landed, and by no other.
+gate = hold("/api/stories/2")
+const passed = reached(() => openStory(2))
+await gate.seen
+const latest = reached(() => openStory(1))
+gate.release()
+assert.deepEqual([await passed, await latest, at().story], [false, true, 1])
+await assert.rejects(reached(() => Promise.reject(new Error("read failed"))))
 console.log("navigation ok")

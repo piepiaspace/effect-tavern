@@ -24,12 +24,11 @@ import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { openSettings } from "./settings-navigation.ts"
 import {
   backOf,
+  begin as beginStory,
   cardTabReq,
   clearCardTab,
   close,
   editCard,
-  newStory,
-  open,
   openCard,
   openGallery,
   peekCardTab,
@@ -38,8 +37,7 @@ import {
 } from "./pages.ts"
 import { activeOf, card, isFreeChat, log, path, routing, stories, tabs, working } from "./store.ts"
 import type { CardView } from "./store.ts"
-import { turn } from "./turn.ts"
-import { cardFile, fetchContext, fetchDetail, onDownload, useCardPack } from "./wire.ts"
+import { cardFile, fetchContext, fetchDetail, onDownload } from "./wire.ts"
 import { t } from "./i18n.ts"
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 })
@@ -97,7 +95,8 @@ export const CardPage = () => {
   const [at, setAt] = createSignal(() => (id(), 0))
   const [oq, setOq] = createSignal(() => (id(), ""))
   const [searching, setSearching] = createSignal(false)
-  const [starting, setStarting] = createSignal(false)
+  // Begin on its way, and which Begin it was: the story it makes does not change the key's words under the hand
+  const [starting, setStarting] = createSignal<{ fresh: boolean } | null>(null)
   const [startFailed, setStartFailed] = createSignal(() => (id(), false))
   const [showAll, setShowAll] = createSignal(() => (id(), false))
   const [peeked, setPeeked] = createSignal<ReadonlySet<string>>(() => (id(), emptyPeeked))
@@ -205,6 +204,7 @@ export const CardPage = () => {
     const cur = l?.stories.find((s) => s.id === l.current)
     return !inStory() && cur?.card === view()?.id ? cur : undefined
   }
+  const isFresh = () => starting()?.fresh ?? !!fresh()
   const openings = () => view()?.greetings ?? []
   const opening = () => openings()[at()]
   const listed = createMemo(() => {
@@ -217,21 +217,15 @@ export const CardPage = () => {
   })
   const begin = async () => {
     if (starting()) return
-    setStarting(true)
-    setStartFailed(false)
-    const tab = activeOf(strip())
     const story = fresh()
+    setStarting({ fresh: !!story })
+    setStartFailed(false)
     try {
-      if (story) {
-        if (!isFreeChat(view())) await useCardPack(story.id)
-        if (activeOf(strip()) !== tab) return
-      } else if (!(await newStory(view()!.id))) return
-      turn.greet(at())
-      open("reader")
+      await beginStory(view()!.id, at(), story?.id ?? null)
     } catch {
       setStartFailed(true)
     } finally {
-      setStarting(false)
+      setStarting(null)
     }
   }
   /** The list column's keys: ↑ ↓ move the selection across the listed openings (Home / End to the ends), the prose follows. */
@@ -534,11 +528,11 @@ export const CardPage = () => {
                   </Show>
                   <Button
                     type="button"
-                    class={{ begin: true, primary: !!fresh() }}
-                    disabled={busy() || starting()}
+                    class={{ begin: true, primary: isFresh() }}
+                    disabled={busy() || !!starting()}
                     onClick={() => void begin()}
                   >
-                    {fresh() ? t("card.begin") : t("side.newStory")}
+                    {isFresh() ? t("card.begin") : t("side.newStory")}
                     <Change />
                   </Button>
                 </footer>

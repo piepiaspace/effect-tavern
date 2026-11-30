@@ -1,0 +1,58 @@
+---
+title: 开发环境
+description: 从源码运行、检查改动，并使用仓库里的示例卡。
+sidebar:
+  order: 9
+  label: 开发环境
+  group:
+    label: 开发
+---
+
+需要 Bun `>= 1.4.5` 和 Vite+（`vp`）。
+
+## 启动
+
+```sh
+vp install
+MODEL=fake bun --bun vp run dev
+```
+
+这会同时启动网页和 API，数据保存在 `.dev/tavern.db`。`MODEL=fake` 使用测试模型，不消耗 Token；去掉它，就会使用你配置的模型。
+
+新故事库没有卡片，先安装一张示例卡：
+
+```sh
+bun run tavern card install packages/runtime/test/cards/wuxia.yaml
+```
+
+## 示例卡
+
+| 卡片 | 适合用来看 |
+| --- | --- |
+| `banxing` | 没有规则的纯聊天 |
+| `ri` | 状态分段和多个开场 |
+| `wuxia` | 动作掷骰、分层设定和世界状态 |
+| `yandao` | 没有玩家角色的世界模拟 |
+| `life-of-pi` | 过场、时间循环和结局 |
+
+前四张在 `packages/runtime/test/cards/`，最后一张在 `samples/life-of-pi/`。
+
+## 检查改动
+
+```sh
+vp check
+vp run verify
+cd packages/client && vp run verify:ui
+```
+
+`vp check` 检查代码格式和类型，`vp run verify` 运行全部测试，`verify:ui` 在浏览器中检查界面。
+
+## 编辑文档
+
+```sh
+bun run docs:dev
+bun run docs:check
+bun test/docs.ts
+```
+
+中英文页面使用相同的文件名、顺序和标题层级，修改时要一起更新。`test/docs.ts` 会检查这些结构是否一致。

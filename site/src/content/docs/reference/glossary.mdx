@@ -1,0 +1,73 @@
+---
+title: Glossary
+description: Core names used in code and cards, and how legacy tavern concepts map to them.
+sidebar:
+  order: 8
+---
+
+Code and cards share these names. This page gives a one-line definition of the common ones. See [GLOSSARY.md](https://github.com/piepiaspace/effect-tavern/blob/main/GLOSSARY.md) in the repository for full definitions.
+
+## Story and narration
+
+| Name | Meaning |
+| --- | --- |
+| `participant mode` / `author mode` | The player plays a character, or directs from outside the story |
+| `persona` | The player character's identity, with an optional name and profile |
+| `thought` | Something a character thinks but does not say. The reader knows it, but other characters do not |
+| `note` | A direction to the narrator for this turn only |
+| `dramatic irony` | The gap between what the reader knows and what a character knows |
+| `metagaming` | A character using information they should not have |
+| `bleedthrough` | The narrator speaking, acting or deciding for the player |
+| `slop` | Stock phrases a model keeps repeating |
+
+## Cards and rules
+
+| Name | Meaning |
+| --- | --- |
+| `Card` | The single card format for every kind of story |
+| `Fragment` / `Band` | A piece of `fiction`, called a band when a condition switches it with state |
+| `Field` / `Cond` | A value, and a condition that tests state |
+| `Action` / `Beat` | A mechanical move before the prose, and the record of its result |
+| `Readout` | A multiple-choice question after the prose that decides whether the story changed the state |
+| `Lore` / `Section` | Setting that is always on, searchable or revealed in layers, and background material to look up when needed |
+| `Product` | World state or memory extracted from the story, or side scenes for the player only |
+| `Catalog` / `ViewShell` | A list of attachments, and a view shown in the story |
+| `Guard` / `Lexicon` | Prohibitions to check after writing, and stock phrases to rewrite |
+| `Passage` / `Boundary` | A transition after recording, and the start of a new act |
+
+## Turns and the story tree
+
+| Name | Meaning |
+| --- | --- |
+| `Turn` / `Stage` | One complete turn, and one step within it |
+| `Log` / `Node` / `head` | The story tree, one turn on it, and your current node |
+| `swipe` / `reword` / `edit` | Three ways to redo a turn, described under [The log tree](/start/concepts/#the-log-tree) |
+| `Derived` | Results computed along the story's path and never stored separately |
+| `WorldState` / `DomainChange` | The current state, and changes to the world state |
+| `Fold` | How products combine along a path, or how older history is compressed |
+| `Head` / `Tail` | The prompt zones before and after the history |
+
+## Settings and connections
+
+| Name | Meaning |
+| --- | --- |
+| `Layer` / `Pack` | A reusable writing pack. Each story uses one, or none |
+| `Local` | A card's local tags and names, plus the default persona and pack for its new stories |
+| `Names` | The names that replace `{{key}}` |
+| `Connection` | Settings for a language model endpoint |
+| `DecisionModel` | A model that only scores yes-or-no questions, used for pre-checks |
+| `Hat` | Message formatting for a particular model, called a prompt template in the interface |
+
+## Coming from a legacy tavern
+
+| Legacy concept | Use here | Why |
+| --- | --- | --- |
+| Preset | Writing pack, hat and model connection | Style, model formatting and endpoint settings can change independently |
+| Character card | `Card` | It also suits ensemble casts, tabletop games and world simulations |
+| Depth injection, Author's Note | Head, tail and `note` | The history stays stable, which makes cache hits more likely |
+| Worldbook and keyword triggers | `Lore` and `lookup` | They use story state and content search instead of keyword matches |
+| Status bars, MVU and regex scripts | Rules, `record` and views | Prose, state and interface are handled separately |
+| `[OOC: ...]` | `note` | Directions do not stay in the story's history |
+| Long lists of "do not" prompts | `Guard` and `Lexicon` | Checks happen after writing and stay out of the narration prompt |
+| `{{setvar}}`, `{{roll}}` | Fields, conditions, effects and actions | They can be checked, tested and replayed |
+| `swipes` and branch files | The log tree | You can branch from any turn, and the state follows |

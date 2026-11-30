@@ -13,7 +13,7 @@ import { Manager } from "./manager.tsx"
 import { dropTag, renameTag, tagCounts, tagsOfLocals, withTags } from "./query.ts"
 import { Sheet } from "./readings.tsx"
 import { openSettings } from "./settings-navigation.ts"
-import { deleteStories, deleteStory, openStory } from "./pages.ts"
+import { deleteStories, deleteStory, openStory, reached } from "./pages.ts"
 import { activeOf, card, focus, locals, log, personas, stories, tabs, type StoryRow } from "./store.ts"
 import { canPickPersona, openOn, personaDisplayName } from "./stories.ts"
 import {
@@ -140,11 +140,11 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     else if (rows.length) void deleteStories(rows.map((s) => s.id))
   }
   // the export: the two formats of #75 as links the browser downloads, the server naming the file by the title
-  // the manager: this card's stories; a card opens its story and closes both the sheet and the phone's drawer
-  const openFromManager = (s: StoryRow) => {
+  // the manager: this card's stories; a card opens its story and closes the sheet, then the phone's drawer under it
+  // once the story can be drawn (as the sidebar's own picks, side.tsx `leaveFor`)
+  const openFromManager = async (s: StoryRow) => {
     manager.close()
-    props.onLeave?.()
-    if (s.id !== lib()?.current) void openStory(s.id)
+    if (await reached(() => (s.id !== lib()?.current ? openStory(s.id) : undefined))) props.onLeave?.()
   }
   // the tag manager: one fixed order (most cards, then the word); a click on a word edits it in place, Enter renames it
   // on every card, Escape or a blur keeps it; × drops it from every card (no confirm: one PUT, the word can be retyped)

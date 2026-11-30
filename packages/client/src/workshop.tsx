@@ -17,7 +17,7 @@ import { ask, blurField, dialogHandle, Modal, Switch } from "./controls.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Plus, Stack, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
-import { leaveArea, leaveInput } from "./layer-tabs.tsx"
+import { leaveInput } from "./layer-tabs.tsx"
 import { added, cardHoles, cardOf, manuscriptOf, same, withCardName, type Manuscript } from "./manuscript.ts"
 import { close, editCard, guardClose, newCard, showCard, takeWorkshopTarget, type WorkshopTab } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
@@ -238,15 +238,18 @@ const Part = (props: { id: string; title: string; add?: string; onAdd?: () => vo
   </section>
 )
 
-/** One opening row: its preview cut to two lines, opening it in the editor; its remove beside it. */
-const Row = (props: { text: string; empty: string; onOpen: () => void; onRemove: () => void }) => (
+/** A long text as a row: its preview cut to two lines, opening it full size in its editor; a remove beside it where
+ *  the row is one of a list. `label` names a row that stands for one fixed text. */
+const Row = (props: { text: string; empty: string; label?: string; onOpen: () => void; onRemove?: () => void }) => (
   <li class="workshop-block">
-    <button type="button" class="workshop-open" onClick={() => props.onOpen()}>
+    <button type="button" class="workshop-open" aria-label={props.label} onClick={() => props.onOpen()}>
       <span class={{ gist: true, empty: !props.text.trim() }}>{props.text.trim() || props.empty}</span>
     </button>
-    <button type="button" class="icon sm" aria-label={t("common.delete")} onClick={() => props.onRemove()}>
-      <Trash />
-    </button>
+    <Show when={props.onRemove}>
+      <button type="button" class="icon sm" aria-label={t("common.delete")} onClick={() => props.onRemove?.()}>
+        <Trash />
+      </button>
+    </Show>
   </li>
 )
 
@@ -357,7 +360,8 @@ export const ManuscriptPage = () => {
     if (text.trim()) ask(t("workshop.confirmRemove"), run)
     else run()
   }
-  // the opening editor modal
+  // the two full-size editors, the persona's text and an opening: both write as they are typed in
+  const personaEditor = dialogHandle()
   const editor = dialogHandle()
   const [editingKey, setEditingKey] = createSignal<number | null>(null)
   const openOpening = (key: number) => {
@@ -592,20 +596,17 @@ export const ManuscriptPage = () => {
                     onKeyDown={leaveInput}
                   />
                 </label>
-                <label class="workshop-persona-field">
-                  <span>{t("settings.personaText")}</span>
-                  <span class="field-well workshop-persona-well">
-                    <textarea
-                      ref={autosize(() => manuscript().personaText)}
-                      rows={3}
-                      aria-label={t("settings.personaText")}
-                      placeholder={t("workshop.personaPlaceholder")}
-                      value={manuscript().personaText}
-                      onInput={(e) => write((m) => ({ ...m, personaText: e.currentTarget.value }))}
-                      onKeyDown={leaveArea}
-                    />
-                  </span>
-                </label>
+                <span class="workshop-persona-label" aria-hidden="true">
+                  {t("settings.personaText")}
+                </span>
+                <ul>
+                  <Row
+                    label={t("settings.personaText")}
+                    text={manuscript().personaText}
+                    empty={t("workshop.personaPlaceholder")}
+                    onOpen={() => void personaEditor.open()}
+                  />
+                </ul>
               </Part>
             </Show>
 
@@ -664,6 +665,15 @@ export const ManuscriptPage = () => {
           </Show>
         </TabsPanel>
       </Show>
+      <Modal title={t("settings.personaText")} full controller={personaEditor}>
+        <textarea
+          class="well-full"
+          aria-label={t("settings.personaText")}
+          placeholder={t("workshop.personaPlaceholder")}
+          value={manuscript().personaText}
+          onInput={(e) => write((m) => ({ ...m, personaText: e.currentTarget.value }))}
+        />
+      </Modal>
       <Modal title={t("workshop.openings")} full controller={editor} onClose={() => setEditingKey(null)}>
         <Show when={editingOpening()}>
           {(o) => (
