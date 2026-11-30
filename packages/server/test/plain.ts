@@ -130,7 +130,7 @@ try {
   // A pre-game preview and its dynamic opening read the same selected pack at turn zero.
   const whole = await api(`/cards/${card.id}/whole`, "GET")
   await api("/cards?replace=1", "POST", { ...whole.card, greetings: [{ note: "写开场" }] })
-  const preview = await api("/preview", "POST", { cardId: card.id, greetingIndex: 0 })
+  const preview = await api("/preview", "POST", { facet: "card", cardId: card.id, greetingIndex: 0 })
   assert.ok(JSON.stringify(preview.messages).includes("Pack style"))
   story = (await api("/stories", "POST", { card: card.id })).current
   requests.length = 0

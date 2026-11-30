@@ -1,5 +1,5 @@
 // Verification for Prompt Tree assembly: spans, omitted items, shared path parity with `makeSession`,
-// wire/prefill conversion, multi-state resource lifecycle, and sandbox/story simulations.
+// wire/prefill conversion, multi-state resource lifecycle, and card/story facet simulations.
 import assert from "node:assert/strict"
 import { Effect, Stream } from "effect"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
@@ -7,10 +7,16 @@ import { fake, type FakeCall } from "@effect-tavern/provider/src/fake.ts"
 import type { Card } from "../src/card.ts"
 import type { Hat } from "../src/fragment.ts"
 import type { Rows } from "../src/layer.ts"
-import { prepareHat, previewNarrate } from "../src/preview.ts"
+import { prepareHat, previewNarrate, type PreviewNarrateResult } from "../src/preview.ts"
 import { makeSession, type Event } from "../src/session.ts"
 import { policyFor } from "../src/history.ts"
 import * as Log from "../src/log.ts"
+
+// A result at the facet its input named.
+const as = <F extends PreviewNarrateResult["facet"]>(facet: F, res: PreviewNarrateResult) => {
+  assert.equal(res.facet, facet)
+  return res as Extract<PreviewNarrateResult, { facet: F }>
+}
 
 // The SDK wraps user/assistant strings in text parts. Compare the transmitted part types and cache options too.
 const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[]) => {
@@ -103,15 +109,18 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
   }
 
   // Test Anthropic with prefill=false: detects wireError AND preserves full messages + wired roles
-  const res = previewNarrate({
-    card,
-    rows,
-    hat,
-    connection: { format: "anthropic", prefill: false, reasoningBack: false, ttl: "1h", modelId: "claude-test" },
-    mode: "sandbox",
-    input: { text: "Look around" },
-    assumedReads: ["card:missing", "card:harbor#dock", "pack:pack-a/world-note"],
-  })
+  const res = as(
+    "card",
+    previewNarrate({
+      card,
+      rows,
+      hat,
+      connection: { format: "anthropic", prefill: false, reasoningBack: false, ttl: "1h", modelId: "claude-test" },
+      facet: "card",
+      input: { text: "Look around" },
+      assumedReads: ["card:missing", "card:harbor#dock", "pack:pack-a/world-note"],
+    }),
+  )
 
   assert.ok(res.messages.some((m) => JSON.stringify(m.content).includes("Pack tail with {{missingHole}}")))
   assert.ok(res.omitted.some((o) => o.id === "disabled-frag" && o.reason === "disabled"))
@@ -193,24 +202,27 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
   assert.equal(harborView.sections[0]?.deliveredThisTurn, true)
 
   // Verify trying to model-read a player-only or non-existent entry records rejectedRead
-  const badRead = previewNarrate({
-    card: {
-      ...card,
-      lore: [
-        {
-          id: "player-only",
-          layers: ["Only player can pick."],
-          unlock: { all: [] },
-          offer: { all: [] },
-          access: { model: false, player: true },
-        },
-      ],
-    },
-    rows,
-    connection: { format: "openai-compatible", prefill: true, reasoningBack: true },
-    mode: "sandbox",
-    assumedReads: ["card:player-only"],
-  })
+  const badRead = as(
+    "card",
+    previewNarrate({
+      card: {
+        ...card,
+        lore: [
+          {
+            id: "player-only",
+            layers: ["Only player can pick."],
+            unlock: { all: [] },
+            offer: { all: [] },
+            access: { model: false, player: true },
+          },
+        ],
+      },
+      rows,
+      connection: { format: "openai-compatible", prefill: true, reasoningBack: true },
+      facet: "card",
+      assumedReads: ["card:player-only"],
+    }),
+  )
   assert.equal(badRead.upstream.lookup.rejectedReads.length, 1)
   assert.ok(badRead.diagnostics.some((d) => d.code === "invalid_read"))
 
@@ -222,13 +234,16 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
     offer: { any: [] },
   }))
   const ids = entries.map((e) => `card:${e.id}`)
-  const multiple = previewNarrate({
-    card: { ...card, lore: entries },
-    rows: {},
-    mode: "sandbox",
-    connection: res.connection,
-    assumedReads: ["card:missing", ...ids],
-  })
+  const multiple = as(
+    "card",
+    previewNarrate({
+      card: { ...card, lore: entries },
+      rows: {},
+      facet: "card",
+      connection: res.connection,
+      assumedReads: ["card:missing", ...ids],
+    }),
+  )
   assert.deepEqual(multiple.upstream.lookup.assumedReads, ids)
   assert.deepEqual(
     multiple.upstream.lookup.rejectedReads.map((r) => r.resourceId),
@@ -330,22 +345,27 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
 
   // Preview right after greet (matching turn 1 inputs & no lookup read)!
   const greetNode = Log.chain(s.log, 0)
-  const previewTurn1 = previewNarrate({
-    card,
-    rows,
-    hat,
-    connection: {
-      format,
-      prefill: format !== "anthropic",
-      reasoningBack: format !== "anthropic",
-      ttl: format === "anthropic" ? "1h" : undefined,
-      contextTokens: 128000,
-    },
-    mode: "story",
-    storyPath: greetNode,
-    nodeId: 0,
-    input: { text: "Check the deck", invoke: ["card:player-badge"] },
-  })
+  const previewTurn1 = as(
+    "story",
+    previewNarrate({
+      card,
+      rows,
+      hat,
+      connection: {
+        format,
+        prefill: format !== "anthropic",
+        reasoningBack: format !== "anthropic",
+        ttl: format === "anthropic" ? "1h" : undefined,
+        contextTokens: 128000,
+      },
+      facet: "story",
+      storyId: 1,
+      branchHead: null,
+      storyPath: greetNode,
+      nodeId: 0,
+      input: { text: "Check the deck", invoke: ["card:player-badge"] },
+    }),
+  )
   assert.equal(callEvents.length, 1)
   assert.equal(sdkCaptured.length, 1)
   const [call] = callEvents
@@ -365,44 +385,54 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   )
 
   // Now check Turn 2 with unread secret-map + section and simulated reading ONLY secret-map face
-  const turn2PreviewBefore = previewNarrate({
-    card,
-    rows,
-    hat,
-    connection: {
-      format,
-      prefill: format !== "anthropic",
-      reasoningBack: format !== "anthropic",
-      ttl: format === "anthropic" ? "1h" : undefined,
-      contextTokens: 128000,
-    },
-    mode: "story",
-    storyPath: Log.chain(s.log, s.log.head),
-    nodeId: s.log.head,
-    input: { text: "Read the compass" },
-  })
+  const turn2PreviewBefore = as(
+    "story",
+    previewNarrate({
+      card,
+      rows,
+      hat,
+      connection: {
+        format,
+        prefill: format !== "anthropic",
+        reasoningBack: format !== "anthropic",
+        ttl: format === "anthropic" ? "1h" : undefined,
+        contextTokens: 128000,
+      },
+      facet: "story",
+      storyId: 1,
+      branchHead: null,
+      storyPath: Log.chain(s.log, s.log.head),
+      nodeId: s.log.head,
+      input: { text: "Read the compass" },
+    }),
+  )
   const secretEntry = turn2PreviewBefore.resources.find((r) => r.resourceId === "card:secret-map")!
   assert.equal(secretEntry.inCatalog, true)
   assert.equal(secretEntry.access.model, true)
   assert.equal(secretEntry.access.player, false)
 
-  const turn2ReadFace = previewNarrate({
-    card,
-    rows,
-    hat,
-    connection: {
-      format,
-      prefill: format !== "anthropic",
-      reasoningBack: format !== "anthropic",
-      ttl: format === "anthropic" ? "1h" : undefined,
-      contextTokens: 128000,
-    },
-    mode: "story",
-    storyPath: Log.chain(s.log, s.log.head),
-    nodeId: s.log.head,
-    input: { text: "Read the map" },
-    assumedReads: ["card:secret-map"],
-  })
+  const turn2ReadFace = as(
+    "story",
+    previewNarrate({
+      card,
+      rows,
+      hat,
+      connection: {
+        format,
+        prefill: format !== "anthropic",
+        reasoningBack: format !== "anthropic",
+        ttl: format === "anthropic" ? "1h" : undefined,
+        contextTokens: 128000,
+      },
+      facet: "story",
+      storyId: 1,
+      branchHead: null,
+      storyPath: Log.chain(s.log, s.log.head),
+      nodeId: s.log.head,
+      input: { text: "Read the map" },
+      assumedReads: ["card:secret-map"],
+    }),
+  )
   const secEntryAfter = turn2ReadFace.resources.find((r) => r.resourceId === "card:secret-map")!
   assert.equal(secEntryAfter.residencyStatus, "delivered_this_turn")
   assert.equal(secEntryAfter.inCatalog, false)
@@ -442,13 +472,16 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   })
   await Effect.runPromise(Stream.runDrain(s.begin({ greeting: 0 })))
   // Simulate a prior turn that already froze `card:archive` and produced reasoning parts!
-  const archRev = previewNarrate({
-    card,
-    rows: {},
-    connection: { format: "openai-compatible", prefill: true, reasoningBack: true },
-    mode: "sandbox",
-    assumedReads: ["card:archive"],
-  }).resources.find((r) => r.resourceId === "card:archive")!.residentRevision!
+  const archRev = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {},
+      connection: { format: "openai-compatible", prefill: true, reasoningBack: true },
+      facet: "card",
+      assumedReads: ["card:archive"],
+    }),
+  ).resources.find((r) => r.resourceId === "card:archive")!.residentRevision!
 
   const [nextLog, written] = Log.add(s.log, {
     parent: 0,
@@ -480,15 +513,20 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     settlementStatus: "committed",
     settlementVersion: 0,
   })
-  const pv = previewNarrate({
-    card,
-    rows: {},
-    connection: { format: "gemini", prefill: true, reasoningBack: true },
-    mode: "story",
-    storyPath: Log.chain(nextLog, written.node!.id),
-    nodeId: written.node!.id,
-    input: { text: "Next question" },
-  })
+  const pv = as(
+    "story",
+    previewNarrate({
+      card,
+      rows: {},
+      connection: { format: "gemini", prefill: true, reasoningBack: true },
+      facet: "story",
+      storyId: 1,
+      branchHead: null,
+      storyPath: Log.chain(nextLog, written.node!.id),
+      nodeId: written.node!.id,
+      input: { text: "Next question" },
+    }),
+  )
   const resumed = makeSession({
     card,
     rows: () => ({}),
@@ -533,15 +571,18 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     guard: [],
     rules: { fields: [], actions: [] },
   }
-  const pv = previewNarrate({
-    card,
-    rows: {},
-    connection: { prefill: true, reasoningBack: true, routingSource: "none" },
-    mode: "sandbox",
-    greetingIndex: null,
-    events: ["alarm"],
-    input: { text: "literal {{player}}", note: "literal {{playerNote}}" },
-  })
+  const pv = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {},
+      connection: { prefill: true, reasoningBack: true, routingSource: "none" },
+      facet: "card",
+      greetingIndex: null,
+      events: ["alarm"],
+      input: { text: "literal {{player}}", note: "literal {{playerNote}}" },
+    }),
+  )
   // No format configured -> wire() is not applied and wiredRole stays undefined
   assert.equal(pv.connection.format, undefined)
   assert.equal(pv.wiredMessages, undefined)
@@ -617,15 +658,18 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
 
   // Preview on short-circuited `any` marks 2nd detail as `skipped: true`, does not leak opening `alarm` into Outcome,
   // respects explicit `assumedMay: []`, and sanitizes out-of-range/unknown fields.
-  const scPreview = previewNarrate({
-    card: scCard,
-    rows: {},
-    connection: { prefill: true, reasoningBack: true, routingSource: "none" },
-    mode: "sandbox",
-    greetingIndex: 0,
-    fields: { depth: 999, typo: 42 },
-    assumedMay: [],
-  })
+  const scPreview = as(
+    "card",
+    previewNarrate({
+      card: scCard,
+      rows: {},
+      connection: { prefill: true, reasoningBack: true, routingSource: "none" },
+      facet: "card",
+      greetingIndex: 0,
+      fields: { depth: 999, typo: 42 },
+      assumedMay: [],
+    }),
+  )
   const scSpan = scPreview.traces.flatMap((t) => t.spans).find((sp) => sp.source.fragmentId === "sc-frag")
   assert.ok(scSpan)
   assert.equal(scSpan.source.whenDetails?.[0]?.passed, true)
@@ -636,8 +680,12 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   assert.deepEqual(scPreview.upstream.direct.may, [])
   assert.ok(!JSON.stringify(scPreview.messages).includes("MAY reveal:"))
   // Field sanitization: `depth` clamped to max 5, undeclared `typo` dropped
-  assert.equal(scPreview.sandbox.state["depth"], 5)
-  assert.equal("typo" in scPreview.sandbox.state, false)
+  assert.equal(scPreview.fields.find((f) => f.path === "depth")?.value, 5)
+  assert.deepEqual(
+    scPreview.fields.map((f) => f.path),
+    ["phase", "depth"],
+  )
+  assert.ok(!JSON.stringify(scPreview.messages).includes("typo"))
 
   // The opening state determines this call's automatic deliveries.
   const openingCard: Card = {
@@ -653,88 +701,104 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
       },
     ],
   }
-  const opening = previewNarrate({ card: openingCard, rows: {}, mode: "sandbox", connection: scPreview.connection })
-  assert.equal(opening.sandbox.greetings[0]?.noteOnly, true)
-  const depth = opening.sandbox.fields.find((f) => f.path === "depth")!
+  const opening = as(
+    "card",
+    previewNarrate({ card: openingCard, rows: {}, facet: "card", connection: scPreview.connection }),
+  )
+  assert.equal(opening.opening.greetings[0]?.noteOnly, true)
+  const depth = opening.fields.find((f) => f.path === "depth")!
   assert.deepEqual([depth.value, depth.initial], [2, 2])
-  const trial = previewNarrate({
-    card: {
-      ...openingCard,
-      rules: {
-        ...openingCard.rules,
-        actions: [
-          {
-            id: "strike",
-            text: "Strike",
-            roll: 0.5,
-            do: [{ event: "unused" }],
-            hit: [{ event: "hit:{depth}" }],
-            miss: [{ event: "miss" }],
-          },
-        ],
-        readouts: [{ id: "look", text: "Look", options: [{ id: "yes", text: "Yes", do: [{ event: "seen" }] }] }],
+  const trial = as(
+    "card",
+    previewNarrate({
+      card: {
+        ...openingCard,
+        rules: {
+          ...openingCard.rules,
+          actions: [
+            {
+              id: "strike",
+              text: "Strike",
+              roll: 0.5,
+              do: [{ event: "unused" }],
+              hit: [{ event: "hit:{depth}" }],
+              miss: [{ event: "miss" }],
+            },
+          ],
+          readouts: [{ id: "look", text: "Look", options: [{ id: "yes", text: "Yes", do: [{ event: "seen" }] }] }],
+        },
+        lore: [{ ...openingCard.lore[0], offer: { not: { event: "night" } } }],
       },
-      lore: [{ ...openingCard.lore[0], offer: { not: { event: "night" } } }],
-    },
-    rows: {},
-    mode: "sandbox",
-    connection: scPreview.connection,
-    input: { text: "trial", note: "aside" },
-  })
-  assert.deepEqual(trial.sandbox.eventOptions, ["hit:2", "miss", "seen", "night"])
+      rows: {},
+      facet: "card",
+      connection: scPreview.connection,
+      input: { text: "trial", note: "aside" },
+    }),
+  )
+  assert.deepEqual(trial.opening.eventOptions, ["hit:2", "miss", "seen", "night"])
   assert.ok(trial.messages.some((m) => typeof m.content === "string" && m.content.includes("Begin.\n\naside")))
   const session = makeSession({ card: openingCard, rows: () => ({}), model: () => fake(() => ({ text: "ok" })) })
   const openingCalls = await Effect.runPromise(Stream.runCollect(session.begin({ greeting: 0 })))
   const narrator = Array.from(openingCalls).find((e) => e.kind === "call" && e.phase === "narrate")
   assert.ok(narrator?.kind === "call")
   assert.deepEqual(opening.messages, narrator.msgs)
-  assert.equal(opening.sandbox.state.depth, 2)
+  assert.equal(opening.fields.find((f) => f.path === "depth")?.value, 2)
 
   // 7b. Superseded resident lore entry: resident at layer 1, now unlocked to layer 2 -> inCatalog && modelSelectable
-  const supersededPv = previewNarrate({
-    card: scCard,
-    rows: {},
-    connection: { prefill: true, reasoningBack: true, routingSource: "none" },
-    mode: "story",
-    storyPath: [
-      {
-        id: 1,
-        parent: null,
-        input: { text: "Turn 1 {{literal}}" },
-        read: [{ id: "archive", layer: 1 }],
-        deliveries: [
-          {
-            resourceId: "card:archive",
-            source: "card",
-            title: "Archive layer 1.",
-            text: "Archive layer 1.",
-            revision: "layer:1",
-            residency: "window",
-          },
-        ],
-        opportunities: [],
-        beats: [],
-        answers: {},
-        end: "over",
-        passageStatus: "failed",
-        brief: { must: [], may: [] },
-        reply: [{ type: "text", text: "Reply 1." }],
-        fired: [],
-        violated: [],
-        products: {},
-        changes: [],
-        settlementStatus: "committed",
-        settlementVersion: 0,
-      },
-    ],
-    nodeId: 1,
-    fields: { depth: 2 },
-    input: { text: "Turn 2" },
-  })
+  // the story facet takes no field overrides: the path's own beat sets the depth that unlocks layer 2
+  const descendCard: Card = {
+    ...scCard,
+    rules: { ...scCard.rules, actions: [{ id: "descend", text: "Descend", do: [{ path: "depth", set: 2 }] }] },
+  }
+  const supersededPv = as(
+    "story",
+    previewNarrate({
+      card: descendCard,
+      rows: {},
+      connection: { prefill: true, reasoningBack: true, routingSource: "none" },
+      facet: "story",
+      storyId: 1,
+      branchHead: null,
+      storyPath: [
+        {
+          id: 1,
+          parent: null,
+          input: { text: "Turn 1 {{literal}}" },
+          read: [{ id: "archive", layer: 1 }],
+          deliveries: [
+            {
+              resourceId: "card:archive",
+              source: "card",
+              title: "Archive layer 1.",
+              text: "Archive layer 1.",
+              revision: "layer:1",
+              residency: "window",
+            },
+          ],
+          opportunities: [],
+          beats: [{ next: "descend", seed: 0 }],
+          answers: {},
+          end: "over",
+          passageStatus: "failed",
+          brief: { must: [], may: [] },
+          reply: [{ type: "text", text: "Reply 1." }],
+          fired: [],
+          violated: [],
+          products: {},
+          changes: [],
+          settlementStatus: "committed",
+          settlementVersion: 0,
+        },
+      ],
+      nodeId: 1,
+      input: { text: "Turn 2" },
+    }),
+  )
   assert.ok(supersededPv.diagnostics.some((d) => d.code === "terminal_node"))
   assert.ok(supersededPv.diagnostics.some((d) => d.code === "passage_pending"))
   assert.ok(!supersededPv.diagnostics.some((d) => d.code === "unfilled_holes"))
   const secRes = supersededPv.resources.find((r) => r.resourceId === "card:archive")!
+  assert.equal(supersededPv.fields.find((f) => f.path === "depth")?.value, 2)
   assert.equal(secRes.unlockedLayer, 2)
   assert.equal(secRes.residencyStatus, "resident_in_window")
   assert.equal(secRes.inCatalog, true)
@@ -762,15 +826,18 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
       tail: [{ role: "user", text: "HAT-TAIL-USER" }],
     },
   }
-  const pv = previewNarrate({
-    card,
-    rows: {},
-    hat: toolHat,
-    connection: { format: "gemini", prefill: false, tools: true, reasoningBack: true },
-    mode: "sandbox",
-    greetingIndex: 0,
-    input: { text: "Look around." },
-  })
+  const pv = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {},
+      hat: toolHat,
+      connection: { format: "gemini", prefill: false, tools: true, reasoningBack: true },
+      facet: "card",
+      greetingIndex: 0,
+      input: { text: "Look around." },
+    }),
+  )
   assert.equal(pv.connection.deliver, "tool")
   assert.equal(pv.connection.tools, true)
   assert.equal(pv.wireError, undefined)
@@ -806,14 +873,17 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   await Effect.runPromise(Stream.runDrain(s.act(0, { text: "Look around." })))
 
   // `deliver_needs_tools` error when connection.tools === false
-  const noTools = previewNarrate({
-    card,
-    rows: {},
-    hat: toolHat,
-    connection: { format: "openai-compatible", prefill: true, tools: false, reasoningBack: true },
-    mode: "sandbox",
-    input: { text: "Look around." },
-  })
+  const noTools = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {},
+      hat: toolHat,
+      connection: { format: "openai-compatible", prefill: true, tools: false, reasoningBack: true },
+      facet: "card",
+      input: { text: "Look around." },
+    }),
+  )
   const needsToolsDiag = noTools.diagnostics.find((d) => d.code === "deliver_needs_tools")
   assert.ok(needsToolsDiag)
   assert.equal(needsToolsDiag.level, "error")
@@ -824,27 +894,33 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     ...toolHat,
     narrate: { tail: [{ role: "assistant", text: "Start here:" }] },
   }
-  const toolPrefill = previewNarrate({
-    card,
-    rows: {},
-    hat: prefillToolHat,
-    connection: { format: "openai-compatible", prefill: true, tools: true, reasoningBack: true },
-    mode: "sandbox",
-    input: { text: "Look around." },
-  })
+  const toolPrefill = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {},
+      hat: prefillToolHat,
+      connection: { format: "openai-compatible", prefill: true, tools: true, reasoningBack: true },
+      facet: "card",
+      input: { text: "Look around." },
+    }),
+  )
   assert.equal(toolPrefill.wireError?.code, "prefill_disallowed")
   assert.equal(toolPrefill.wireError?.format, "openai-compatible")
   assert.equal(toolPrefill.wireError?.source?.hatSlot, "tail")
 
   // Unconfigured format (`routingSource: "none"`) still surfaces the `prefill_disallowed` error for deliver: "tool"
-  const unroutedPrefill = previewNarrate({
-    card,
-    rows: {},
-    hat: prefillToolHat,
-    connection: { prefill: true, tools: true, reasoningBack: true, routingSource: "none" },
-    mode: "sandbox",
-    input: { text: "Look around." },
-  })
+  const unroutedPrefill = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {},
+      hat: prefillToolHat,
+      connection: { prefill: true, tools: true, reasoningBack: true, routingSource: "none" },
+      facet: "card",
+      input: { text: "Look around." },
+    }),
+  )
   assert.equal(unroutedPrefill.wireError?.code, "prefill_disallowed")
   assert.equal(unroutedPrefill.wireError?.format, undefined)
   assert.equal(unroutedPrefill.wireError?.source?.hatSlot, "tail")
@@ -852,14 +928,17 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   // No trial input after an opening: the input keeps its place after the history, so a connection without prefill (or
   // tool delivery) reports no conflict; the hat's tail alone makes one.
   for (const hat of [undefined, { ...toolHat, narrate: {} }]) {
-    const blank = previewNarrate({
-      card,
-      rows: {},
-      hat,
-      connection: { format: "gemini", prefill: false, tools: true, reasoningBack: true },
-      mode: "sandbox",
-      greetingIndex: 0,
-    })
+    const blank = as(
+      "card",
+      previewNarrate({
+        card,
+        rows: {},
+        hat,
+        connection: { format: "gemini", prefill: false, tools: true, reasoningBack: true },
+        facet: "card",
+        greetingIndex: 0,
+      }),
+    )
     const at = blank.traces.findIndex((t) => t.subzone === "input")
     assert.equal(blank.traces[at - 1]?.zone, "history")
     assert.equal(blank.traces[at - 1]?.role, "assistant")
@@ -915,15 +994,18 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   }
 
   for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
-    const pv = previewNarrate({
-      card,
-      rows,
-      hat: shellHat,
-      connection: { format, prefill: false, tools: true, reasoningBack: true, ttl: "5m" },
-      mode: "sandbox",
-      greetingIndex: 0,
-      input: { text: "Open the shutter.", note: "Slowly." },
-    })
+    const pv = as(
+      "card",
+      previewNarrate({
+        card,
+        rows,
+        hat: shellHat,
+        connection: { format, prefill: false, tools: true, reasoningBack: true, ttl: "5m" },
+        facet: "card",
+        greetingIndex: 0,
+        input: { text: "Open the shutter.", note: "Slowly." },
+      }),
+    )
     assert.equal(pv.wireError, undefined)
     assert.ok(!pv.diagnostics.some((d) => d.code === "hat_needs_tools"))
 
@@ -973,59 +1055,71 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   }
 
   // `hat_needs_tools` diagnostic surfaces when `connection.tools === false` and Hat has a `role: "tool"` handshake
-  const noTools = previewNarrate({
-    card,
-    rows,
-    hat: shellHat,
-    connection: { format: "openai-compatible", prefill: true, tools: false, reasoningBack: true },
-    mode: "sandbox",
-    input: { text: "Look." },
-  })
+  const noTools = as(
+    "card",
+    previewNarrate({
+      card,
+      rows,
+      hat: shellHat,
+      connection: { format: "openai-compatible", prefill: true, tools: false, reasoningBack: true },
+      facet: "card",
+      input: { text: "Look." },
+    }),
+  )
   const hatToolsDiag = noTools.diagnostics.find((d) => d.code === "hat_needs_tools")
   assert.ok(hatToolsDiag)
   assert.equal(hatToolsDiag.level, "error")
   assert.equal(hatToolsDiag.source?.hatId, shellHat.id)
   assert.equal(hatToolsDiag.source?.hatSlot, "head")
 
-  const omittedHandshake = previewNarrate({
-    card,
-    rows,
-    hat: { ...shellHat, narrate: { head: [{ role: "tool", toolName: "ack", text: "{{missing}}" }] } },
-    connection: { format: "openai-compatible", prefill: true, tools: false, reasoningBack: true },
-    mode: "sandbox",
-    input: { text: "Look." },
-  })
+  const omittedHandshake = as(
+    "card",
+    previewNarrate({
+      card,
+      rows,
+      hat: { ...shellHat, narrate: { head: [{ role: "tool", toolName: "ack", text: "{{missing}}" }] } },
+      connection: { format: "openai-compatible", prefill: true, tools: false, reasoningBack: true },
+      facet: "card",
+      input: { text: "Look." },
+    }),
+  )
   assert.ok(!omittedHandshake.omitted.some((item) => item.source?.hatId === shellHat.id))
   assert.ok(omittedHandshake.diagnostics.some((d) => d.code === "hat_needs_tools"))
 
   // Reasoning-only assistant tail triggers `prefill_disallowed` when `prefill === false`; tool-result tail does NOT
-  const reasoningTailPreview = previewNarrate({
-    card,
-    rows: {},
-    hat: {
-      id: "r-tail",
-      name: "Reasoning Tail",
-      narrate: { tail: [{ role: "assistant", text: "", reasoning: "Begin thinking..." }] },
-    },
-    connection: { format: "openai-compatible", prefill: false, tools: true, reasoningBack: true },
-    mode: "sandbox",
-    input: { text: "Look." },
-  })
+  const reasoningTailPreview = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {},
+      hat: {
+        id: "r-tail",
+        name: "Reasoning Tail",
+        narrate: { tail: [{ role: "assistant", text: "", reasoning: "Begin thinking..." }] },
+      },
+      connection: { format: "openai-compatible", prefill: false, tools: true, reasoningBack: true },
+      facet: "card",
+      input: { text: "Look." },
+    }),
+  )
   assert.equal(reasoningTailPreview.wireError?.code, "prefill_disallowed")
   assert.equal(reasoningTailPreview.wireError?.source?.hatSlot, "tail")
   // anthropic never sends written reasoning: the reasoning-only tail is left out (no prefill, no `content: []`) and said so
-  const anthropicTail = previewNarrate({
-    card,
-    rows: {},
-    hat: {
-      id: "r-tail",
-      name: "Reasoning Tail",
-      narrate: { tail: [{ role: "assistant", text: "", reasoning: "Begin thinking..." }] },
-    },
-    connection: { format: "anthropic", prefill: false, tools: true, reasoningBack: true },
-    mode: "sandbox",
-    input: { text: "Look." },
-  })
+  const anthropicTail = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {},
+      hat: {
+        id: "r-tail",
+        name: "Reasoning Tail",
+        narrate: { tail: [{ role: "assistant", text: "", reasoning: "Begin thinking..." }] },
+      },
+      connection: { format: "anthropic", prefill: false, tools: true, reasoningBack: true },
+      facet: "card",
+      input: { text: "Look." },
+    }),
+  )
   assert.equal(anthropicTail.wireError, undefined)
   const unsigned = anthropicTail.diagnostics.find((d) => d.code === "reasoning_unsigned")
   assert.equal(unsigned?.source?.hatSlot, "tail")
@@ -1034,18 +1128,21 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   assert.equal(anthropicTail.traces.at(-1)?.wiredRole, undefined)
   assert.equal(anthropicTail.traces.at(-2)?.wiredRole, anthropicTail.wiredMessages?.at(-1)?.role)
 
-  const toolTailPreview = previewNarrate({
-    card,
-    rows: {},
-    hat: {
-      id: "t-tail",
-      name: "Tool Tail",
-      narrate: { tail: [{ role: "tool", toolName: "ready_check", text: "ok" }] },
-    },
-    connection: { format: "anthropic", prefill: false, tools: true, reasoningBack: true },
-    mode: "sandbox",
-    input: { text: "Look." },
-  })
+  const toolTailPreview = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {},
+      hat: {
+        id: "t-tail",
+        name: "Tool Tail",
+        narrate: { tail: [{ role: "tool", toolName: "ready_check", text: "ok" }] },
+      },
+      connection: { format: "anthropic", prefill: false, tools: true, reasoningBack: true },
+      facet: "card",
+      input: { text: "Look." },
+    }),
+  )
   assert.equal(toolTailPreview.wireError, undefined)
 }
 console.log("preview: ok")
@@ -1112,14 +1209,17 @@ console.log("preview: ok")
   assert.equal(pp.hat.tool?.param, "Lin's whole reply.")
   // outside wrap `{{context}}` is a hole nothing fills: the hat's description does not go out, and is listed
   assert.equal(pp.hat.tool?.description, "For Lin: {{context}}")
-  const unwrapped = previewNarrate({
-    card,
-    rows: {},
-    hat: toolHat,
-    connection: { format: "anthropic", prefill: false, tools: true, reasoningBack: true },
-    mode: "sandbox",
-    input: { text: "Look." },
-  })
+  const unwrapped = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {},
+      hat: toolHat,
+      connection: { format: "anthropic", prefill: false, tools: true, reasoningBack: true },
+      facet: "card",
+      input: { text: "Look." },
+    }),
+  )
   assert.equal(unwrapped.connection.wrap, undefined)
   assert.equal(unwrapped.wrap, undefined)
   assert.deepEqual(
@@ -1138,15 +1238,18 @@ console.log("preview: ok")
 
   // wrap: the lead stays, the fallback user message ends the shell, the rest is in the description
   const wrapHat: Hat = { ...toolHat, wrap: true }
-  const pv = previewNarrate({
-    card,
-    rows: {},
-    hat: wrapHat,
-    connection: { format: "anthropic", prefill: false, tools: true, reasoningBack: true, ttl: "1h" },
-    mode: "sandbox",
-    greetingIndex: 0,
-    input: { text: "Look." },
-  })
+  const pv = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {},
+      hat: wrapHat,
+      connection: { format: "anthropic", prefill: false, tools: true, reasoningBack: true, ttl: "1h" },
+      facet: "card",
+      greetingIndex: 0,
+      input: { text: "Look." },
+    }),
+  )
   assert.equal(pv.connection.wrap, true)
   assert.equal(pv.connection.toolChoice, "force")
   assert.deepEqual(
@@ -1256,14 +1359,17 @@ console.log("preview: ok")
       ],
     },
   }
-  const res = previewNarrate({
-    card,
-    rows,
-    connection: { format: "openai-compatible", prefill: true, reasoningBack: true },
-    mode: "sandbox",
-    input: { text: "Talk." },
-    assumedReads: ["pack:craft/outline#pacing", "pack:craft/cinema#prop"],
-  })
+  const res = as(
+    "card",
+    previewNarrate({
+      card,
+      rows,
+      connection: { format: "openai-compatible", prefill: true, reasoningBack: true },
+      facet: "card",
+      input: { text: "Talk." },
+      assumedReads: ["pack:craft/outline#pacing", "pack:craft/cinema#prop"],
+    }),
+  )
   for (const id of ["card:setting", "pack:craft/extra"]) {
     const tail = res.resources.find((r) => r.resourceId === id)!
     assert.equal(tail.residencyStatus, "resident_permanent", id)

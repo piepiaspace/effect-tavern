@@ -1123,7 +1123,7 @@ export const makeSession = ({
             [...prep.messages, { role: "assistant", content: r.text }],
             delivery,
             prep,
-            undefined,
+            { trace: stripTraceRawText(prep.traces) },
             r.parts,
           ) // resume with the partial as prefix
           return [...r.parts, ...r2.parts]
