@@ -890,8 +890,8 @@ export const library = ({
         branchHead = log.head
       }
 
-      let card: Card
-      let effectiveCardId: string
+      let card: Card | undefined
+      let effectiveCardId: string | undefined
       if (req.candidateCard !== undefined) {
         const { card: checked, diagnostics } = validateCard(req.candidateCard)
         const errors = diagnostics.filter((d) => d.level === "error")
@@ -909,16 +909,16 @@ export const library = ({
       } else if (req.cardId !== undefined) {
         effectiveCardId = req.cardId
         card = readCard(req.cardId)
-      } else {
-        effectiveCardId = FREE_CHAT_ID
-        card = FREE_CHAT_CARD
       }
 
-      const on = storyRow
-        ? { id: storyRow.persona, yields: storyRow.yields }
-        : personaFor(card, data.locals.get(effectiveCardId)?.persona)
-      const personaPick = personaOf(on.id, on.yields)
-      const rows = rowsOf(effectiveCardId, personaPick, storyRow?.pack)
+      // No card named: a template's own preview. The pack, the persona and the local rows are a card's, so none is read.
+      let rows: Rows = {}
+      if (card && effectiveCardId !== undefined) {
+        const on = storyRow
+          ? { id: storyRow.persona, yields: storyRow.yields }
+          : personaFor(card, data.locals.get(effectiveCardId)?.persona)
+        rows = rowsOf(effectiveCardId, personaOf(on.id, on.yields), storyRow?.pack)
+      }
       const packNames = rows.pack ? { [rows.pack.id]: rows.pack.name } : {}
 
       const r = pinned ? {} : routing()
@@ -928,6 +928,9 @@ export const library = ({
       if (pair) {
         try {
           entry = routedEntry(pair)
+          // what a send would refuse (disabled, no endpoint, no key, a bad URL): the entry still says its format and
+          // capabilities, and the refusal is a diagnostic
+          connection(entry.p, entry.m, secretOf(entry.p))
         } catch (error) {
           if (!(error instanceof ConnectionError)) throw error
           routeError = error
@@ -955,12 +958,12 @@ export const library = ({
         wornHat = routedHatId !== undefined ? hat(routedHatId) : undefined
       }
 
-      let connection: PreviewConnectionMeta
+      let meta: PreviewConnectionMeta
       if (entry) {
         const { p, m } = entry
         const format = m.format ?? p.defaultFormat
         const caps = capabilities({ format, capabilities: m.capabilities })
-        connection = {
+        meta = {
           format,
           prefill: caps.prefill,
           tools: caps.tools,
@@ -975,7 +978,7 @@ export const library = ({
           routingSource: r.stages?.narrate ? "stage" : "default",
         }
       } else if (envModel) {
-        connection = {
+        meta = {
           format: envModel.format,
           prefill: envModel.prefill,
           tools: envModel.tools ?? true,
@@ -985,7 +988,7 @@ export const library = ({
           routingSource: "env",
         }
       } else {
-        connection = {
+        meta = {
           prefill: true,
           tools: true,
           deliver: wornHat?.deliver ?? "text",
@@ -994,12 +997,12 @@ export const library = ({
         }
       }
       const preview = previewNarrate({
-        card,
-        cardId: effectiveCardId,
+        ...(card && { card, cardId: effectiveCardId }),
         rows,
         packNames,
+        policy: policy(), // the one the next turn and GET /nodes fold by
         ...(wornHat && { hat: wornHat }),
-        connection: wornHat ? { ...connection, hatId: wornHat.id, hatName: wornHat.name } : connection,
+        connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
         mode,
         ...(mode === "story" && {
           storyId: req.storyId,

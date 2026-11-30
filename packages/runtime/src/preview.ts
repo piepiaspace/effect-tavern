@@ -136,12 +136,15 @@ export interface PreviewDiagnostic {
 }
 
 export interface PreviewNarrateInput {
-  card: Card
+  /** Absent: a template's own preview. Nothing of a card's is assembled, and the caller passes no rows of a card. */
+  card?: Card
   cardId?: string
   rows: Rows
   packNames?: Readonly<Record<string, string>>
   hat?: Hat
   connection: Omit<PreviewConnectionMeta, "toolChoice" | "tool" | "wrap">
+  /** The fold policy the story's next turn runs under; absent, it is read off the connection's context window. */
+  policy?: Policy
   mode: "sandbox" | "story"
   storyId?: number
   nodeId?: number | null
@@ -159,7 +162,8 @@ export interface PreviewNarrateInput {
 
 export interface PreviewNarrateResult {
   mode: "sandbox" | "story"
-  card: { id: string; title: string }
+  /** Absent: the preview named no card. */
+  card?: { id: string; title: string }
   connection: PreviewConnectionMeta
   messages: readonly Message[]
   /** Absent: the wire rewrote nothing, the SDK gets `messages` as they are. */
@@ -786,9 +790,6 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   }
 }
 
-const summarizePolicy = (contextTokens?: number, foldThreshold?: number): Policy =>
-  policyFor(contextTokens, foldThreshold)
-
 /** An action may emit different tokens on each roll. Evaluate each effect sequence as the rules engine would. */
 const eventOptions = (card: Card, rpg: ReturnType<typeof makeCard>, state: State): string[] => {
   const events = new Set<string>()
@@ -847,8 +848,20 @@ const staticGreetingTurn = (
   return { opening: g.do, note: note || undefined }
 }
 
+/** What a preview that names no card assembles on: the hat, the trial input and the harness's own lines are all it has. */
+const NO_CARD: Card = {
+  id: "",
+  title: "",
+  fiction: [],
+  greetings: [],
+  rules: { fields: [], actions: [] },
+  lore: [],
+  guard: [],
+}
+
 export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult => {
-  const { card, rows, hat, connection } = opts
+  const { rows, hat, connection } = opts
+  const card = opts.card ?? NO_CARD
   const cardId = opts.cardId ?? card.id
   const packNames = opts.packNames ?? (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
   const RT = resolveWithTrace(card, rows, { cardId })
@@ -857,7 +870,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const rpg = makeCard(card.rules)
   const cardLore = activeLore(card).map((e) => ({ ...e, source: "card" as const, ...gateOf(e.id, e.offer) }))
   const L = makeLore<Paths, readonly string[]>(namedLore(cardLore, R.names))
-  const policy = summarizePolicy(connection.contextTokens, connection.foldThreshold)
+  const policy = opts.policy ?? policyFor(connection.contextTokens, connection.foldThreshold)
   const derived = makeDerived({
     catalogs: card.catalogs ?? [],
     rpg,
@@ -1143,7 +1156,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const messageHoles = unfilled([assembledText, greetingNote].join("\n"), R.names)
   if (messageHoles.length) {
     diagnostics.push({
-      level: "warn",
+      // with no card nothing was there to fill them: the holes are the template's, open as written
+      level: opts.card ? "warn" : "info",
       code: "unfilled_holes",
       message: `Unfilled name holes: ${messageHoles.map((h) => `{{${h}}}`).join(", ")}`,
       holes: messageHoles,
@@ -1377,7 +1391,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   return {
     mode: opts.mode,
-    card: { id: cardId, title: card.title ?? cardId },
+    ...(opts.card && { card: { id: cardId, title: card.title ?? cardId } }),
     connection: effectiveConnection,
     messages: prepped.messages,
     ...((prepped.wiredMessages.length !== prepped.messages.length ||

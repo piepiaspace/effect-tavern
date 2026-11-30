@@ -87,11 +87,15 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     assert.equal(fictionSlice(p3, "seam-mid"), lifeOfPi.fiction.find((f) => f.id === "seam-mid")!.text)
     assert.equal(lib.stories.list().length, 0)
 
-    // Empty {} preview (no cardId, no candidateCard) falls back to FREE_CHAT_CARD without persisting to shelf
+    // No card named (#277): a template's own preview, with no card in the answer and none put on the shelf
     const emptyPreview = await postPreview({})
     assert.equal(emptyPreview.status, 200)
     const emptyBody = (await emptyPreview.json()) as PreviewNarrateResult
-    assert.equal(emptyBody.card.id, FREE_CHAT_ID)
+    assert.equal(emptyBody.card, undefined)
+    assert.deepEqual(
+      emptyBody.traces.map((t) => t.subzone),
+      ["input"],
+    )
     assert.equal(lib.cards.has(FREE_CHAT_ID), false)
     assert.equal((await postPreview({ cardId: FREE_CHAT_ID })).status, 200)
     assert.equal(lib.cards.has(FREE_CHAT_ID), false)
@@ -185,12 +189,51 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     lib.locals.pack(lifeOfPi.id, "tone-pack")
     const withSavedHat = (await (await postPreview({ cardId: lifeOfPi.id })).json()) as PreviewNarrateResult
     assert.equal(withSavedHat.connection.routingSource, "default")
+    // what a send would refuse is said, and the format and capabilities still show
+    assert.deepEqual(
+      withSavedHat.diagnostics.filter((d) => d.code === "connection_unavailable").map((d) => [d.level, d.message]),
+      [["warn", 'provider "Anthropic Preview": disabled']],
+    )
+    assert.equal(withSavedHat.connection.format, "anthropic")
     assert.equal(withSavedHat.connection.hatId, "saved-hat")
     assert.ok(JSON.stringify(withSavedHat.messages).includes("SAVED-HAT-TAIL"))
     const personaSpan = withSavedHat.traces.flatMap((t) => t.spans).find((s) => s.kind === "persona")
     assert.equal(personaSpan?.source.personaId, "p-hero")
     const packSpan = withSavedHat.traces.flatMap((t) => t.spans).find((s) => s.source.packId === "tone-pack")
     assert.equal(packSpan?.source.packName, "文风包")
+
+    // No card named (#277): the routed hat or the one asked for, and nothing of a card's — no default pack, no default
+    // persona, no local rows — though the install has all three. The template's open holes are said, not warned of.
+    const basePack = { id: "base-pack", name: "底包", entries: [{ activation: "always", id: "base", text: "DEFAULT-PACK" }] }
+    lib.packs.put({ ...basePack, default: true })
+    lib.hats.put({
+      id: "holed-hat",
+      name: "Holed Hat",
+      narrate: {
+        lead: [{ role: "system", text: "HOLED-LEAD for {{user}}" }],
+        head: [{ role: "system", text: "HOLED-HEAD" }],
+        turn: [{ role: "user", text: "HOLED-TURN" }],
+        tail: [{ role: "user", text: "HOLED-TAIL" }],
+      },
+    })
+    const template = (await (await postPreview({ hatId: "holed-hat", input: { text: "hi" } })).json()) as PreviewNarrateResult
+    assert.equal(template.card, undefined)
+    assert.equal(template.connection.hatId, "holed-hat")
+    assert.deepEqual(
+      template.traces.map((t) => t.subzone),
+      ["hat-lead", "hat-head", "hat-turn", "input", "hat-tail"],
+    )
+    assert.ok(template.traces.every((t) => t.spans.every((s) => s.source.kind === "hat" || s.source.kind === "runtime")))
+    assert.equal(JSON.stringify(template.messages).includes("DEFAULT-PACK"), false)
+    assert.equal(JSON.stringify(template.messages).includes("林远"), false)
+    assert.ok(JSON.stringify(template.messages).includes("HOLED-LEAD for {{user}}"))
+    assert.deepEqual(
+      template.diagnostics.filter((d) => d.code === "unfilled_holes").map((d) => [d.level, d.holes]),
+      [["info", ["user"]]],
+    )
+    assert.deepEqual([template.sandbox.greetings, template.sandbox.fields, template.resources], [[], [], []])
+    assert.equal((await ((await postPreview({})).json() as Promise<PreviewNarrateResult>)).connection.hatId, "saved-hat")
+    lib.packs.put({ ...basePack, default: false })
 
     const forcedNoHat = (await (await postPreview({ cardId: lifeOfPi.id, hatId: null })).json()) as PreviewNarrateResult
     assert.equal(forcedNoHat.connection.hatId, undefined)
