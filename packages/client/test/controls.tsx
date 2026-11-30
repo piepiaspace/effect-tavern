@@ -42,7 +42,7 @@ import { ViewBlock } from "../src/view-shell.tsx"
 import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import type { CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
 import { card, page, registry, type CardView, type StoryRow } from "../src/store.ts"
-import { flip, locale, t } from "../src/i18n.ts"
+import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { PromptsTab } from "../src/prompts-tab.tsx"
 import { verifyWritingControls } from "./writing-controls.tsx"
@@ -52,7 +52,6 @@ import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
-if (locale() !== "zh-CN") flip()
 const post = globalThis.fetch
 const requests: string[] = [] // the bodies the client posts
 const compatProvider: Provider = {

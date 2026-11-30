@@ -5,7 +5,7 @@ import { render } from "@solidjs/web"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
 import { CardPage } from "../src/card.tsx"
-import { flip, locale, t } from "../src/i18n.ts"
+import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { close, newCard } from "../src/pages.ts"
 import { PromptTreePage } from "../src/prompt-tree.tsx"
@@ -20,7 +20,6 @@ import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
-if (locale() !== "zh-CN") flip()
 const network = globalThis.fetch
 const requests: { path: string; method: string; body?: string; status: number }[] = []
 let failRead = ""

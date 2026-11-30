@@ -9,7 +9,6 @@ import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
 import { ImportCardDialog } from "../src/cards.tsx"
 import { Confirm } from "../src/controls.tsx"
-import { flip, locale } from "../src/i18n.ts"
 import { close, onKey, open } from "../src/pages.ts"
 import { page, type ShelfCard } from "../src/store.ts"
 import { ManuscriptPage, Workshop } from "../src/workshop.tsx"
@@ -18,7 +17,6 @@ import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
-if (locale() !== "zh-CN") flip()
 addEventListener("keydown", onKey)
 
 // ── the server's side, as far as these pages ask ──

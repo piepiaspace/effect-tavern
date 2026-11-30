@@ -5,7 +5,7 @@ import { For, createSignal } from "solid-js"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { App } from "../src/App.tsx"
-import { flip, locale, t } from "../src/i18n.ts"
+import { t } from "../src/i18n.ts"
 import { boot, open, showCard } from "../src/pages.ts"
 import { ViewBlock } from "../src/view-shell.tsx"
 import { MediaFrame } from "../src/lightbox.tsx"
@@ -122,7 +122,6 @@ async function modelControl(body: Record<string, unknown>) {
 }
 
 async function run() {
-  if (locale() !== "zh-CN") flip()
   touch()
   const agent = createAgent({ allow: () => true })
   const yaml = await rawFetch("/__fixture/ferry.yaml").then((r) => r.text())

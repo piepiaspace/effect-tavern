@@ -333,9 +333,11 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
   let panelEl: HTMLElement | undefined
   let lastFocusedSeq = 0
+  // The entry asked for is looked up in the list alone. The list is empty until `ready` lets the effect above fill it,
+  // so this one need not read `ready` too: reading both ran it twice for the one write (once on the still-empty list).
   createEffect(
     () => {
-      if (props.source !== "pack" || !ready()) return null
+      if (props.source !== "pack") return null
       const req = props.focusItem
       if (!req || req.seq === lastFocusedSeq) return null
       const hit = items.find((x) => x.from?.kind === "entry" && x.from.raw.id === req.id)

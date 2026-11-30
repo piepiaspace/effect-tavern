@@ -2,11 +2,9 @@
 import { render } from "@solidjs/web"
 import { Settings } from "../src/settings.tsx"
 import { openSettings } from "../src/settings-navigation.ts"
-import { flip, locale } from "../src/i18n.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-if (locale() !== "zh-CN") flip()
 const post = globalThis.fetch
 const writes: unknown[] = []
 let fail = false

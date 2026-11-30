@@ -3,7 +3,7 @@
 import { render } from "@solidjs/web"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import { flip, locale } from "../src/i18n.ts"
+import { flip } from "../src/i18n.ts"
 import { parseHatFile, serializeHat } from "../src/connections.ts"
 import { Settings } from "../src/settings.tsx"
 import { openSettings, pickedAtom } from "../src/settings-navigation.ts"
@@ -15,7 +15,6 @@ import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
-if (locale() !== "zh-CN") flip()
 
 const provider: Provider = {
   id: "p",

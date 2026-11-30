@@ -11,7 +11,7 @@ import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
 import { Cards } from "../src/cards.tsx"
 import { Home } from "../src/home.tsx"
-import { flip, locale, t } from "../src/i18n.ts"
+import { t } from "../src/i18n.ts"
 import { Shell } from "../src/shell.tsx"
 import {
   activeOf,
@@ -33,7 +33,6 @@ import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
-if (locale() !== "zh-CN") flip()
 
 const post = globalThis.fetch
 const requests: string[] = []

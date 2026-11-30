@@ -27,7 +27,7 @@ import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { App } from "../src/App.tsx"
 import { closable, stepBack } from "../src/back.ts"
 import { ask, dialogHandle, Modal, Prompt } from "../src/controls.tsx"
-import { flip, locale, t } from "../src/i18n.ts"
+import { t } from "../src/i18n.ts"
 import { leaveArea } from "../src/layer-tabs.tsx"
 import { close as closePage, open as openPage } from "../src/pages.ts"
 import { openSettings, pane, setPane } from "../src/settings-navigation.ts"
@@ -50,7 +50,6 @@ import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
-if (locale() !== "zh-CN") flip()
 
 const CARD = "fixture"
 const provider: Provider = {
