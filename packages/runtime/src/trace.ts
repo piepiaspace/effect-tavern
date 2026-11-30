@@ -116,6 +116,7 @@ export type OmittedReason =
   | "empty_slot"
   | "folded"
   | "outside_window"
+  | "earlier_passage" // a turn before the last passage boundary: the request's history starts at the boundary
   | "invalid"
   | "not_wrapped" // under a hat's wrap: part of a message the text form cannot carry (hand-written hat reasoning)
 
@@ -127,6 +128,7 @@ export interface OmittedItem {
   label?: string
   reason: OmittedReason
   detail?: string
+  earlierPassage?: { turns: number; boundary: number }
   missingHoles?: readonly string[]
   source: SourceRef
   preview?: string

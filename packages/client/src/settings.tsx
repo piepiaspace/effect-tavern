@@ -625,23 +625,26 @@ const Templates = (props: Pane) => {
   let mounted = true
   let queued: Hat | undefined
   let saving = Promise.resolve(true)
-  // A blur immediately followed by Preview shares one write. A later edit waits its turn.
+  // A blur immediately followed by Preview shares one write. A later edit waits its turn (wire.ts queues the writes, and
+  // queues them at once: a preview read after this page is gone waits for the write this page left behind).
   const save = (next: Hat): Promise<boolean> => {
     if (queued === next) return saving
     queued = next
-    saving = saving.then(async () => {
-      try {
-        await putHat(next)
-        setDraft((current) => (current === next ? null : current))
-        setFailure(null)
-        return true
-      } catch (error) {
-        setFailure({ id: next.id, message: error instanceof Error ? error.message : String(error) })
-        return false
-      } finally {
+    saving = putHat(next)
+      .then(
+        () => {
+          setDraft((current) => (current === next ? null : current))
+          setFailure(null)
+          return true
+        },
+        (error: unknown) => {
+          setFailure({ id: next.id, message: error instanceof Error ? error.message : String(error) })
+          return false
+        },
+      )
+      .finally(() => {
         if (queued === next) queued = undefined
-      }
-    })
+      })
     return saving
   }
   onSettled(() => () => {

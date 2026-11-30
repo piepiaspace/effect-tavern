@@ -199,11 +199,20 @@ export const Tick = (props: {
   label?: string
   on: boolean
   onFlip: () => void
+  /** Kept as it is and out of reach; `title` says why. */
+  disabled?: boolean
+  title?: string
   class?: string
   children: JSX.Element
 }) => (
-  <label class={props.class}>
-    <Checkbox class="checkbox" aria-label={props.label} checked={props.on} onCheckedChange={() => props.onFlip()}>
+  <label class={props.class} title={props.title}>
+    <Checkbox
+      class="checkbox"
+      aria-label={props.label}
+      checked={props.on}
+      disabled={props.disabled}
+      onCheckedChange={() => props.onFlip()}
+    >
       <CheckboxIndicator class="mark">
         <Check aria-hidden="true" />
       </CheckboxIndicator>

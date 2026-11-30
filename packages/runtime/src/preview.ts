@@ -14,6 +14,7 @@ import {
   freeze,
   latest,
   loreResource,
+  resourcesAt,
   policy as policyDefaults,
   sectionResources,
   uniqueDeliveries,
@@ -32,13 +33,14 @@ import {
   type Msg,
   type Slotted,
 } from "./fragment.ts"
-import { narratorHistory, policyFor, type Policy } from "./history.ts"
+import { boundaryIndex, narratorHistory, policyFor, type Policy } from "./history.ts"
 import { type Input, type Turn as TurnOf } from "./journal.ts"
-import { resolveWithTrace, type ResolvedTrace, type Rows } from "./layer.ts"
-import { makeLore, namedLore, type Disclosure } from "./lore.ts"
+import { resolveWithTrace, type PackEntry, type ResolvedTrace, type Rows } from "./layer.ts"
+import { makeLore, namedLore, type Disclosure, type Lore } from "./lore.ts"
 import { expand, expandInput, fill, keepHoles, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
+import { feedsChronicle, type Product } from "./product.ts"
 import { requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
 import {
   type ConditionDetail,
@@ -211,7 +213,8 @@ export interface PreviewCardPart {
   resources: readonly ResourceEntryView[]
   upstream: {
     lookup: {
-      status: "skipped_in_preview" | "simulated_assumed"
+      /** `not_applicable`: nothing on the card or its layers could ever be read (`lookupReachable`). */
+      status: "skipped_in_preview" | "simulated_assumed" | "not_applicable"
       complete: boolean
       catalogCount: number
       readableIds: readonly string[]
@@ -879,6 +882,33 @@ const staticGreetingTurn = (
   return { opening: g.do, note: note || undefined }
 }
 
+/** Whether lookup could ever read anything here: the catalog's own materials (context.ts `resourcesAt`) with every
+ *  lore layer taken as unlocked — active card lore and the layers' pack entries — leave something `contextLookup` can
+ *  read, or an enabled product recalls rows into memory that no feed already holds. */
+const lookupReachable = (
+  L: Lore<Paths, readonly string[]>,
+  packs: readonly PackEntry[],
+  products: readonly Product[],
+  state: Parameters<typeof resourcesAt>[0]["state"],
+): boolean => {
+  if (products.some((p) => p.on && p.recall !== undefined && !(p.feed && !feedsChronicle(p)))) return true
+  const resources = resourcesAt({
+    lore: L,
+    state,
+    seen: L.entries.map((e) => ({ id: e.id, layer: e.layers.length })),
+    packs,
+    products: [],
+  })
+  // A player-only face can enter the request by invocation, opening its sections to lookup.
+  const invoked = resources.filter((r) => r.access.player && !r.access.model && !r.position)
+  return (
+    contextLookup(
+      resources,
+      invoked.map((r) => freeze(r)),
+    ).readable().length > 0
+  )
+}
+
 /** What a preview that names no card assembles on: the hat, the trial input and the harness's own lines are all it has. */
 const NO_CARD: Card = {
   id: "",
@@ -1006,15 +1036,27 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   if (story && basePath.at(-1)?.end === "over")
     diagnostics.push({ level: "warn", code: "terminal_node", message: "Terminal node cannot accept children." })
 
+  // One row for the turns before the last passage boundary: the request's history starts at the boundary
+  const boundary = story ? boundaryIndex(basePath) : 0
+  const earlier = basePath.slice(0, boundary)
+  const firstEarlier = earlier[0]
+  const lastEarlier = earlier.at(-1)
+  if (firstEarlier && lastEarlier) {
+    const label = firstEarlier === lastEarlier ? `#${firstEarlier.id}` : `#${firstEarlier.id}–#${lastEarlier.id}`
+    extraOmitted.push({
+      category: "turn",
+      id: `turns-${firstEarlier.id}-${lastEarlier.id}`,
+      label,
+      reason: "earlier_passage",
+      earlierPassage: { turns: earlier.length, boundary: basePath[boundary].id },
+      source: { kind: "story", label },
+    })
+  }
+
   const foldStart = story ? here.fold() : 0
   const sum = story ? here.summary() : undefined
   if (story && foldStart > 0) {
-    const epochTurns = basePath.slice(
-      Math.max(
-        0,
-        basePath.findLastIndex((t) => t.boundary === true),
-      ),
-    )
+    const epochTurns = basePath.slice(boundary)
     // One row for the folded run: it grows with the story, the rows a turn each would too; a turn is read on the Timeline.
     const foldedTurns = epochTurns.slice(0, foldStart)
     const first = foldedTurns[0]
@@ -1070,9 +1112,11 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const lookupCtx = contextLookup(resources, preInjected)
   const catalogBefore = lookupCtx.catalog(input.text || input.note || "")
   const readableBefore = lookupCtx.readable().map((r) => r.resourceId)
+  // as session.ts: lookup runs only on a turn with input; with none, an assumed read is neither delivered nor rejected
+  const hasInput = !!(input.text || input.note)
   const assumedReads: string[] = []
   const rejectedReads: { resourceId: string; message: string }[] = []
-  for (const resourceId of new Set(assumed.assumedReads)) {
+  for (const resourceId of new Set(hasInput ? assumed.assumedReads : [])) {
     const result = lookupCtx.read([resourceId])
     if (result.ok) assumedReads.push(resourceId)
     else {
@@ -1431,7 +1475,11 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     resources: resourceViews,
     upstream: {
       lookup: {
-        status: assumedReads.length ? "simulated_assumed" : "skipped_in_preview",
+        status: !lookupReachable(L, R.entries, R.products, s1Context)
+          ? "not_applicable"
+          : assumedReads.length
+            ? "simulated_assumed"
+            : "skipped_in_preview",
         complete: catalogBefore.complete,
         catalogCount: catalogBefore.complete
           ? catalogBefore.units.length

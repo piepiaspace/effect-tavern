@@ -20,6 +20,9 @@ import {
   defaultMemory,
   diagnosticText,
   getPromptTreeMemory,
+  lookupRuns,
+  modifiedFields,
+  moveCut,
   omittedRows,
   reusePreviewOutline,
   scrubPlayPreview,
@@ -62,6 +65,8 @@ const omittedReasonLabel = (r: OmittedReason): string => {
       return t("promptTree.reasonInvalid")
     case "not_wrapped":
       return t("promptTree.reasonNotWrapped")
+    case "earlier_passage":
+      return t("promptTree.reasonEarlierPassage")
   }
 }
 
@@ -76,6 +81,15 @@ const residencyLabel = (s: ResourceEntryView["residencyStatus"]): string => {
     case "delivered_this_turn":
       return t("promptTree.resThisTurn")
   }
+}
+
+/** One number per log the page has seen: a cut on the open story is asked again whenever its log moves. */
+const logStamps = new WeakMap<object, number>()
+let logCount = 0
+const stampOf = (l: object): number => {
+  let n = logStamps.get(l)
+  if (n === undefined) logStamps.set(l, (n = ++logCount))
+  return n
 }
 
 export const PromptTreePage = () => {
@@ -181,6 +195,16 @@ export const PromptTreePage = () => {
     },
   )
 
+  // The open story moves under the page (a turn committed in the background, a record settling): its log, which the node
+  // list already reads, is part of the request's key, so a cut that follows the head shows the new head and one on a
+  // node a settlement amended is asked again.
+  const liveLog = createMemo(() => {
+    const m = mem()
+    return m.mode === "story" && m.storyId !== undefined && m.storyId === lib()?.current
+      ? stampOf(activeLog())
+      : undefined
+  })
+
   // Fetch preview whenever the preview request parameters change.
   // Layout and selection edits leave the request key unchanged.
   const requestEntry = createMemo(
@@ -198,7 +222,7 @@ export const PromptTreePage = () => {
         mode: m.mode,
         story: m.storyId,
       })
-      return { body, context, key: JSON.stringify([context, body]) }
+      return { body, context, key: JSON.stringify([context, body, liveLog()]) }
     },
     { equals: (a, b) => a.key === b.key },
   )
@@ -374,6 +398,9 @@ export const PromptTreePage = () => {
     }
   }
 
+  /** A move of the cut: the trial picks named against where it was go with it (prompt-tree-state.ts `moveCut`). */
+  const move = (patch: Partial<PromptTreeMemory>) => update(moveCut(mem(), patch))
+
   const switchMode = (nextMode: "sandbox" | "story") => {
     if (nextMode === mem().mode) return
     if (nextMode === "story") {
@@ -381,9 +408,9 @@ export const PromptTreePage = () => {
       if (!list.length) return
       const activeId = tab().story
       const picked = list.find((s) => s.id === activeId)?.id ?? list[0].id
-      update({ mode: "story", storyId: picked, nodeId: undefined })
+      move({ mode: "story", storyId: picked, nodeId: undefined })
     } else {
-      update({ mode: "sandbox" })
+      move({ mode: "sandbox" })
     }
   }
 
@@ -455,15 +482,15 @@ export const PromptTreePage = () => {
     return parts.join(" / ") || c.routingSource || ""
   }
 
-  const modifiedFieldCount = () => {
-    return opening()?.fields.filter((f) => f.value !== f.initial).length ?? 0
-  }
+  const modifiedFieldCount = () => modifiedFields(mem().fields, opening()?.fields ?? [])
+  /** Simulated reads apply on a turn with input; without one their ticks wait, kept as they are. */
+  const readsApply = createMemo(() => lookupRuns(mem(), result()))
 
   const sampleCards = createMemo(() => characterCards(shelf()))
   /** The Hat editor applies a card as a sample, or none: the template alone. */
   const pickSample = (cardId: string | null) => {
     if (cardId === mem().cardId) return
-    update({
+    move({
       cardId,
       mode: "sandbox",
       storyId: undefined,
@@ -471,8 +498,6 @@ export const PromptTreePage = () => {
       fields: {},
       events: [],
       greetingIndex: undefined,
-      assumedReads: [],
-      inputInvoke: [],
     })
   }
   /** The worn hat leads review stages too; this preview is narrate's request, so that slot is marked absent. */
@@ -480,6 +505,34 @@ export const PromptTreePage = () => {
     const h = hatList().find((x) => x.id === hatId)
     return (h?.review?.head ?? []).some(hatEntryActive)
   }
+
+  /** The trial turn's input: its line, and the note to the narrator any turn can carry, at an opening or a story's node
+   *  alike (a note the page did not show would still be sent). */
+  const TrialInput = (props: { id: string; label: string }) => (
+    <div class="pt-group">
+      <label class="pt-label" for={props.id}>
+        {props.label}
+      </label>
+      <textarea
+        id={props.id}
+        class="pt-textarea"
+        rows="2"
+        enterkeyhint="enter"
+        placeholder={t("promptTree.inputPlaceholder")}
+        value={mem().inputText}
+        onInput={(e) => update({ inputText: e.currentTarget.value }, "text")}
+      />
+      <input
+        type="text"
+        class="pt-input"
+        aria-label={t("promptTree.playerNote")}
+        placeholder={t("promptTree.notePlaceholder")}
+        enterkeyhint="done"
+        value={mem().inputNote}
+        onInput={(e) => update({ inputNote: e.currentTarget.value }, "text")}
+      />
+    </div>
+  )
 
   const [selectedOmitted, setSelectedOmitted] = createSignal<string | null>(null)
   const [eventDraft, setEventDraft] = createSignal("")
@@ -632,7 +685,7 @@ export const PromptTreePage = () => {
                       {r().connection.toolChoice === "force" ? t("settings.hatToolForce") : t("settings.hatToolAuto")}
                     </span>
                   </Show>
-                  <Show when={shownCard()}>
+                  <Show when={shownCard()?.upstream.lookup.status !== "not_applicable" && shownCard()}>
                     {(c) => (
                       <span class="pt-meta-item muted">
                         {c().upstream.lookup.status === "simulated_assumed"
@@ -721,6 +774,12 @@ export const PromptTreePage = () => {
                             const key = () => row().key
                             const open = () => selectedOmitted() === key()
                             const detail = () => {
+                              const earlier = item().earlierPassage
+                              if (earlier)
+                                return t("promptTree.turnsBeforePassage", {
+                                  n: earlier.turns,
+                                  boundary: earlier.boundary,
+                                })
                               const cut = r()
                               const story = cut.facet === "story" ? cut.story : undefined
                               if (story && item().reason === "outside_window")
@@ -829,6 +888,8 @@ export const PromptTreePage = () => {
                                       <Tick
                                         class="pt-check"
                                         on={mem().assumedReads.includes(res().resourceId)}
+                                        disabled={!readsApply()}
+                                        title={readsApply() ? undefined : t("promptTree.simulateNeedsInput")}
                                         onFlip={() => toggleAssumedRead(res().resourceId)}
                                       >
                                         <span>{t("promptTree.simulateModelRead")}</span>
@@ -852,6 +913,8 @@ export const PromptTreePage = () => {
                                             <Tick
                                               class="pt-check sm"
                                               on={mem().assumedReads.includes(sec().resourceId)}
+                                              disabled={!readsApply()}
+                                              title={readsApply() ? undefined : t("promptTree.simulateNeedsInput")}
                                               onFlip={() => toggleAssumedRead(sec().resourceId)}
                                             >
                                               <span>{sec().title || t("prompts.untitled")}</span>
@@ -965,7 +1028,7 @@ export const PromptTreePage = () => {
                       }))}
                       onPick={(v) => {
                         const sid = Number(v)
-                        if (Number.isFinite(sid)) update({ mode: "story", storyId: sid, nodeId: undefined })
+                        if (Number.isFinite(sid)) move({ mode: "story", storyId: sid, nodeId: undefined })
                       }}
                     />
                   </div>
@@ -1002,7 +1065,7 @@ export const PromptTreePage = () => {
                         type="button"
                         class="pt-node-row"
                         aria-current={mem().nodeId === null ? "true" : undefined}
-                        onClick={() => update({ nodeId: null })}
+                        onClick={() => move({ nodeId: null })}
                       >
                         <span class="mono">—</span>
                         <span class="pt-node-snip">{t("promptTree.beforeFirstTurn")}</span>
@@ -1034,20 +1097,7 @@ export const PromptTreePage = () => {
                   </div>
                 </Show>
 
-                <div class="pt-group">
-                  <label class="pt-label" for="pt-story-input">
-                    {t("promptTree.nextInput")}
-                  </label>
-                  <textarea
-                    id="pt-story-input"
-                    class="pt-textarea"
-                    rows="2"
-                    enterkeyhint="enter"
-                    placeholder={t("promptTree.inputPlaceholder")}
-                    value={mem().inputText}
-                    onInput={(e) => update({ inputText: e.currentTarget.value }, "text")}
-                  />
-                </div>
+                <TrialInput id="pt-story-input" label={t("promptTree.nextInput")} />
               </>
             }
           >
@@ -1175,29 +1225,7 @@ export const PromptTreePage = () => {
               </div>
             </Show>
 
-            <div class="pt-group">
-              <label class="pt-label" for="pt-sandbox-input">
-                {t("promptTree.playerInput")}
-              </label>
-              <textarea
-                id="pt-sandbox-input"
-                class="pt-textarea"
-                rows="2"
-                enterkeyhint="enter"
-                placeholder={t("promptTree.inputPlaceholder")}
-                value={mem().inputText}
-                onInput={(e) => update({ inputText: e.currentTarget.value }, "text")}
-              />
-              <input
-                type="text"
-                class="pt-input"
-                aria-label={t("promptTree.playerNote")}
-                placeholder={t("promptTree.notePlaceholder")}
-                enterkeyhint="done"
-                value={mem().inputNote}
-                onInput={(e) => update({ inputNote: e.currentTarget.value }, "text")}
-              />
-            </div>
+            <TrialInput id="pt-sandbox-input" label={t("promptTree.playerInput")} />
           </Show>
         </aside>
       </div>

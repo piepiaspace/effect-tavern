@@ -128,9 +128,13 @@ export type PreviewRequest = { hatId?: string | null; candidateHat?: Hat; input?
   | ({ facet: "story"; storyId: number; nodeId?: number | null } & PreviewAssumed)
 )
 
-/** Read-only Prompt Tree Stage 1 (`narrate`) preview: zero LLM calls, zero DB writes. */
-export const fetchPreview = (body: PreviewRequest, signal?: AbortSignal): Promise<PreviewNarrateResult> =>
-  got<PreviewNarrateResult>(call(`${base}/preview`, { ...json("POST", body), signal }))
+/** Read-only Prompt Tree Stage 1 (`narrate`) preview: zero LLM calls, zero DB writes. It reads the sum of every asset
+ *  and the routing, so it is sent once the writes already on their way have landed: an editor left with Back saves as
+ *  it goes, and the preview it returns to must not read what was there before. */
+export const fetchPreview = async (body: PreviewRequest, signal?: AbortSignal): Promise<PreviewNarrateResult> => {
+  await writesLanded()
+  return got<PreviewNarrateResult>(call(`${base}/preview`, { ...json("POST", body), signal }))
+}
 let cardRead = 0 // a newer card read supersedes an older refresh, even on the same tab
 export const fetchCard = async (current: () => boolean = () => true): Promise<void> => {
   const request = ++cardRead
@@ -235,7 +239,14 @@ function serialWrites() {
     },
   }
 }
-const writes = { local: serialWrites(), pack: serialWrites(), persona: serialWrites() }
+const writes = {
+  card: serialWrites(),
+  local: serialWrites(),
+  pack: serialWrites(),
+  persona: serialWrites(),
+  hat: serialWrites(),
+  story: serialWrites(),
+}
 type RowKind = keyof typeof writes
 export const pendingAssetWrite = (kind: RowKind, id?: string) => writes[kind].pending(id)
 export const settleAssetWrites = (kind: RowKind) => writes[kind].settle()
@@ -284,8 +295,8 @@ export const putLocalNames = (card: string, edit: (row: Local) => Local) =>
 /** At Begin a reused empty story takes the same current card preference as a newly created story. */
 export const useCardPack = async (id: number) =>
   keep(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))
-export const pickStoryPack = async (id: number, pack: string | null) =>
-  keep(await got(call(`${base}/stories/${id}`, json("PUT", { pack }))))
+export const pickStoryPack = (id: number, pack: string | null): Promise<void> =>
+  writes.story.run(String(id), async () => keep(await got(call(`${base}/stories/${id}`, json("PUT", { pack })))))
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
@@ -444,8 +455,11 @@ export const putRouting = (edit: (r: Routing) => Routing): Promise<void> =>
       registry.set(routing, await got(call(`${base}/routing`, json("PUT", next))))
     }))
 export const fetchHats = async (): Promise<void> => registry.set(hats, await got(call(`${base}/hats`)))
-export const putHat = async ({ id, ...body }: Hat): Promise<void> =>
-  registry.set(hats, await got(call(`${base}/hats/${enc(id)}`, json("PUT", body))))
+export const putHat = ({ id, ...body }: Hat): Promise<void> =>
+  writes.hat.run(id, async () => registry.set(hats, await got(call(`${base}/hats/${enc(id)}`, json("PUT", body)))))
+/** Every write still on its way, each settled (a refused one stands refused; the read after it reads what is there). */
+const writesLanded = (): Promise<unknown> =>
+  Promise.all([...Object.values(writes).map((w) => w.settle()), routingWrite.catch(() => {})])
 export const deleteHat = async (id: string): Promise<void> => {
   registry.set(hats, await got(call(`${base}/hats/${enc(id)}`, { method: "DELETE" })))
   await fetchRouting() // any routing slot naming it is cleared with it
@@ -491,7 +505,7 @@ export const toggleAsset = async (
       registry.update(packs, (list) => list.map((p) => (p.id === source ? { ...pack, default: p.default } : p)))
     })
   } else {
-    await got(write())
+    await writes.card.run(source, () => got<void>(write()))
     await fetchCards()
   }
   if (owner === "packs" && kind === "entries") {
@@ -508,7 +522,9 @@ export const deletePack = async (id: string): Promise<void> => {
 export async function reloadAsset(kind: CheckpointKind, id: string): Promise<void> {
   switch (kind) {
     case "hat":
-      return fetchHats()
+      await fetchHats()
+      writes.hat.reloaded(id)
+      return
     case "card":
       await fetchCards()
       break

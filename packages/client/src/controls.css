@@ -328,6 +328,10 @@
   background: var(--primary);
   color: var(--primary-ink);
 }
+.checkbox:disabled,
+.checkbox[data-disabled] {
+  opacity: 0.4;
+}
 .checkbox .mark {
   display: contents;
 }

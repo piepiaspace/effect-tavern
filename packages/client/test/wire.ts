@@ -1,6 +1,17 @@
 import assert from "node:assert/strict"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
-import { attach, listen, send } from "../src/wire.ts"
+import {
+  attach,
+  fetchPreview,
+  listen,
+  pickStoryPack,
+  putHat,
+  putPack,
+  putPersona,
+  putRouting,
+  send,
+  toggleAsset,
+} from "../src/wire.ts"
 import { clear, dismiss, error, openStreams, registry, stage, stories, type Wire } from "../src/store.ts"
 
 const encoder = new TextEncoder()
@@ -363,6 +374,71 @@ const sample =
   for (let i = 0; i < 10; i++) await Promise.resolve()
   assert.deepEqual([lostHeard, got.map((e) => e.kind)], [[], ["stage"]])
   assert.equal(registry.get(openStreams), 0)
+}
+
+// A preview waits for the writes already on their way (an editor left with Back saves as it goes, #219): a template,
+// a persona, a pack, the routing and a story's pack each held open; the preview is sent once every one has answered,
+// a refused one included
+{
+  const held = new Map<string, { resolve: (r: Response) => void }>()
+  const order: string[] = []
+  nextStream = (url, init) => {
+    const path = `${init?.method ?? "GET"} ${url}`
+    order.push(path)
+    if (url === "/api/preview") return Response.json({ facet: "hat" })
+    const gate = Promise.withResolvers<Response>()
+    held.set(path, gate)
+    return gate.promise
+  }
+  const writes = [
+    putHat({ id: "h", name: "Hat" }),
+    putPersona("p", (p) => p),
+    putPack("k", (p) => p),
+    putRouting((r) => r),
+    pickStoryPack(1, null),
+  ].map((w) => w.catch(() => {}))
+  const preview = fetchPreview({ facet: "hat" })
+  let sent = false
+  void preview.then(() => (sent = true))
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+  assert.equal(order.includes("POST /api/preview"), false)
+  assert.equal(held.size, 5)
+  const answer: Record<string, unknown> = { "PUT /api/stories/1": { current: 1, stories: [] } }
+  for (const [path, gate] of held) {
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    assert.equal(order.includes("POST /api/preview"), false, `the preview went out before ${path} answered`)
+    if (path === "PUT /api/hats/h") gate.resolve(Response.json({ error: "refused" }, { status: 500 }))
+    else gate.resolve(Response.json(answer[path] ?? []))
+  }
+  await Promise.all(writes)
+  assert.deepEqual(await preview, { facet: "hat" })
+  assert.ok(sent)
+  assert.equal(order.at(-1), "POST /api/preview")
+  nextStream = undefined
+}
+
+// Return from Writing while a card output switch is still saving.
+{
+  const held = Promise.withResolvers<Response>()
+  const started = Promise.withResolvers<void>()
+  const order: string[] = []
+  nextStream = (url) => {
+    if (url.endsWith("/toggle")) {
+      started.resolve()
+      return held.promise
+    }
+    if (url === "/api/preview") order.push("preview")
+    return Response.json([])
+  }
+  const write = toggleAsset("cards", "island", "products", "notes", false)
+  await started.promise
+  const read = fetchPreview({ facet: "card", cardId: "island" })
+  await Bun.sleep(0)
+  order.push("saved")
+  held.resolve(Response.json({ ok: true }))
+  await Promise.all([read, write])
+  assert.deepEqual(order, ["saved", "preview"])
+  nextStream = undefined
 }
 
 console.log("wire ok")
