@@ -134,6 +134,9 @@ Canonical naming primitives (ubiquitous language) for Effect Tavern. Developers,
 - **`Fault`** — A failed call or operation, with its source and the facts available there. Local refusals carry a known code, upstream failures carry the original provider or transport error, and internal failures carry diagnostics for the operator.
 - **`Logbook`** — The running server’s account of a story’s turns and individual model requests. It shows exchanges as they happen and keeps turn summaries and failed attempts for later inspection. Players see the word 日志 / log.
   - _Contrast:_ Not the turn's `Ledger` (the delta summary under a turn's prose pill), nor `Log` (the tree), `journal`, `record` or the Inspector's `trace`.
+- **`Prompt Tree`** — A read-only cut through the next `narrate` request: the messages as assembled and as the vendor receives them, where each span came from, and what was left out. It makes no model call, writes nothing, and holds no data of its own: the page that opens it owns what the cut is made on. It shows what is transmitted and does not judge or reshape what an author assembled.
+  - **`facet`** — What a cut is made on. The three nest, each adding to the one before: `hat` (a template alone, opened from the Hat editor), `card` (plus a card, its rows and an opening, opened from the Workshop), `story` (plus one node of a story, opened from play).
+  - _Contrast:_ Not the Inspector, which shows what a call that already ran sent.
 
 ---
 
