@@ -48,6 +48,18 @@ export const LANE = { share: 0.8, rem: 36 }
  *  browsers); the same stack the CSS paints with, so the measure is the browser's own. */
 const fontOf = (s: CSSStyleDeclaration) => `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`
 const pad = (s: CSSStyleDeclaration) => parseFloat(s.paddingLeft) + parseFloat(s.paddingRight)
+/** A kind of bubble's font and padding, read once for a batch of fits. A padding read lays its bubble out, even in a
+ *  section `content-visibility` skips: one read a bubble laid out the whole story on opening it. */
+const kinds = new Map<string, { font: string; pad: number }>()
+const kindOf = (bubble: HTMLElement) => {
+  let k = kinds.get(bubble.className)
+  if (!k) {
+    const s = getComputedStyle(bubble)
+    if (!kinds.size) queueMicrotask(() => kinds.clear())
+    kinds.set(bubble.className, (k = { font: fontOf(s), pad: pad(s) }))
+  }
+  return k
+}
 /** Each of the block's pieces (the line's bubble, the note under it) to its own tightest wrap: the bubble hugs its
  *  own words whatever the note's width, and the block is as wide as the wider of them. */
 const fit = (block: HTMLElement) => {
@@ -58,17 +70,16 @@ const fit = (block: HTMLElement) => {
       bubble.style.width = ""
       continue
     }
-    const s = getComputedStyle(bubble)
-    const inner = available - pad(s)
+    const { font, pad } = kindOf(bubble)
+    const inner = available - pad
     if (inner <= 0) continue
-    const font = fontOf(s)
     let t = texts.get(bubble)
     if (!t || t.font !== font) {
       t = { font, prepared: prepare(bubble.textContent ?? "", font, { whiteSpace: "pre-wrap" }) }
       texts.set(bubble, t)
     }
     const { prepared } = t
-    const w = tight((width) => measureLineStats(prepared, width), inner) + pad(s)
+    const w = tight((width) => measureLineStats(prepared, width), inner) + pad
     bubble.style.width = `${Math.min(available, w)}px`
   }
 }

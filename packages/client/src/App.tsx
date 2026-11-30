@@ -236,10 +236,13 @@ const syncLift = () => {
   const lift = Math.max(0, Math.round(sb - bt))
   s.style.setProperty("--lift", `${lift}px`)
   s.parentElement?.style.setProperty("--lift", `${lift}px`)
-  for (const a of s.querySelectorAll<HTMLElement>("main > section > .actions")) {
-    const r = a.getBoundingClientRect()
-    a.toggleAttribute("data-covered", lift > 0 && r.bottom > bt - 6 && r.top < sb)
+  // the section's box first: reading a row inside one far from the viewport lays out what `content-visibility` skips
+  const reached = (el: Element) => {
+    const r = el.getBoundingClientRect()
+    return r.bottom > bt - 6 && r.top < sb
   }
+  for (const a of s.querySelectorAll<HTMLElement>("main > section > .actions"))
+    a.toggleAttribute("data-covered", lift > 0 && reached(a.parentElement!) && reached(a))
 }
 /** Clamps `--foot` when the whole story down to its last action row already fits in `.scroll` with at least 12px to
  *  spare, so the 40px reserve for a two-row composer never causes a ghost scroll on a single-screen opening. */
@@ -642,7 +645,8 @@ const Section = (props: { node: Node; n: number; last: boolean; view: ReturnType
       ),
   })
   const siblings = () => vs().list
-  const told = createMemo(() => apart(siblings().map((s) => plain(prose(s)))))
+  // lazy: only the open versions list reads it, and a parse of every turn's prose would hold up a story's opening
+  const told = createMemo(() => apart(siblings().map((s) => plain(prose(s)))), { lazy: true })
   const versionsPop = createPopoverController()
   const at = () => vs().index
   // the version's whole follow-up comes back: the server moves head to its newest leaf; the turn's top stays put when
