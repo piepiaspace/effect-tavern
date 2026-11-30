@@ -810,6 +810,7 @@ const zh = {
     reasonOutsideWindow: "已移出历史窗口",
     turnsOutsideWindow: "{n} 轮已移出历史窗口，本次请求没有这段历史的摘要。",
     turnsSummarized: "这 {n} 轮已计入 #{from}–#{to} 的摘要。",
+    turnsBeforePassage: "这 {n} 轮在 #{boundary} 的篇章分界之前。",
     reasonInvalid: "无效条目",
     toolZone: "交付工具",
     toolName: "名称",

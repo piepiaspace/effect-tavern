@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { close } from "../src/pages.ts"
 import { previewNarrate, type PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import type { SourceRef, Span } from "@effect-tavern/runtime/src/trace.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -201,6 +202,11 @@ assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "card",
   openPromptTree({ owner: "card", cardId: "life-of-pi" })
   assert.deepEqual(activeOf(registry.get(tabs)).under, ["home", "prompt-tree", "manuscript"])
   assert.equal(getPromptTreeMemory(11)!.cardId, "life-of-pi")
+  close() // the second card's editor
+  close() // the first template's preview
+  assert.equal(registry.get(page), "prompt-tree")
+  assert.equal(getPromptTreeMemory(11)!.hatId, "hat-1")
+  assert.equal(getPromptTreeMemory(11)!.inputText, "Hello")
   clearPromptTreeMemory(11)
   registry.set(tabs, strip)
 }

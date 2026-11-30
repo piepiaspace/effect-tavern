@@ -820,6 +820,7 @@ const en: Dict = {
     reasonOutsideWindow: "Outside history window",
     turnsOutsideWindow: "{n|turn has|turns have} left the history window without a summary.",
     turnsSummarized: "The summary for #{from}–#{to} covers {n|turn|turns}.",
+    turnsBeforePassage: "{n|turn precedes|turns precede} the passage boundary at #{boundary}.",
     reasonInvalid: "Invalid",
     toolZone: "Delivery tool",
     toolName: "Name",

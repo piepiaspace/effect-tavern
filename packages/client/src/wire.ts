@@ -240,6 +240,7 @@ function serialWrites() {
   }
 }
 const writes = {
+  card: serialWrites(),
   local: serialWrites(),
   pack: serialWrites(),
   persona: serialWrites(),
@@ -504,7 +505,7 @@ export const toggleAsset = async (
       registry.update(packs, (list) => list.map((p) => (p.id === source ? { ...pack, default: p.default } : p)))
     })
   } else {
-    await got(write())
+    await writes.card.run(source, () => got<void>(write()))
     await fetchCards()
   }
   if (owner === "packs" && kind === "entries") {

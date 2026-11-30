@@ -774,6 +774,12 @@ export const PromptTreePage = () => {
                             const key = () => row().key
                             const open = () => selectedOmitted() === key()
                             const detail = () => {
+                              const earlier = item().earlierPassage
+                              if (earlier)
+                                return t("promptTree.turnsBeforePassage", {
+                                  n: earlier.turns,
+                                  boundary: earlier.boundary,
+                                })
                               const cut = r()
                               const story = cut.facet === "story" ? cut.story : undefined
                               if (story && item().reason === "outside_window")

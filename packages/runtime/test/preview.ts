@@ -1502,6 +1502,32 @@ const plainOf = (m: Message | undefined): string =>
     }),
   )
   assert.equal(playerOnly.upstream.lookup.status, "not_applicable")
+  const sectionCard = {
+    ...card,
+    lore: [
+      {
+        ...card.lore[0],
+        access: { model: false, player: true },
+        sections: [{ id: "dock", text: "Harbor" }],
+      },
+    ],
+  }
+  const sectionPreview = (invoke: string[]) =>
+    as(
+      "card",
+      previewNarrate({
+        card: sectionCard,
+        rows: {},
+        connection,
+        facet: "card",
+        input: { text: "Read", invoke },
+        assumedReads: invoke.length ? ["card:map#dock"] : [],
+      }),
+    )
+  assert.equal(sectionPreview([]).upstream.lookup.status, "skipped_in_preview")
+  const invoked = sectionPreview(["card:map"])
+  assert.deepEqual(invoked.upstream.lookup.assumedReads, ["card:map#dock"])
+  assert.equal(invoked.upstream.lookup.status, "simulated_assumed")
   // A locked entry is still readable some day: lookup applies
   const locked = as(
     "card",
@@ -1565,7 +1591,7 @@ const plainOf = (m: Message | undefined): string =>
       id: "turns-0-1",
       label: "#0–#1",
       reason: "earlier_passage",
-      detail: "2 turns before the passage boundary at #2",
+      earlierPassage: { turns: 2, boundary: 2 },
       source: { kind: "story", label: "#0–#1" },
     },
   ])

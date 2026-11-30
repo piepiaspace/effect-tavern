@@ -890,18 +890,24 @@ const lookupReachable = (
   packs: readonly PackEntry[],
   products: readonly Product[],
   state: Parameters<typeof resourcesAt>[0]["state"],
-): boolean =>
-  products.some((p) => p.on && p.recall !== undefined && !(p.feed && !feedsChronicle(p))) ||
-  contextLookup(
-    resourcesAt({
-      lore: L,
-      state,
-      seen: L.entries.flatMap((e) => e.layers.map((_, i) => ({ id: e.id, layer: i + 1 }))),
-      packs,
-      products: [],
-    }),
-    [],
-  ).readable().length > 0
+): boolean => {
+  if (products.some((p) => p.on && p.recall !== undefined && !(p.feed && !feedsChronicle(p)))) return true
+  const resources = resourcesAt({
+    lore: L,
+    state,
+    seen: L.entries.map((e) => ({ id: e.id, layer: e.layers.length })),
+    packs,
+    products: [],
+  })
+  // A player-only face can enter the request by invocation, opening its sections to lookup.
+  const invoked = resources.filter((r) => r.access.player && !r.access.model && !r.position)
+  return (
+    contextLookup(
+      resources,
+      invoked.map((r) => freeze(r)),
+    ).readable().length > 0
+  )
+}
 
 /** What a preview that names no card assembles on: the hat, the trial input and the harness's own lines are all it has. */
 const NO_CARD: Card = {
@@ -1042,7 +1048,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       id: `turns-${firstEarlier.id}-${lastEarlier.id}`,
       label,
       reason: "earlier_passage",
-      detail: `${earlier.length} turns before the passage boundary at #${basePath[boundary].id}`,
+      earlierPassage: { turns: earlier.length, boundary: basePath[boundary].id },
       source: { kind: "story", label },
     })
   }

@@ -10,6 +10,7 @@ import {
   putPersona,
   putRouting,
   send,
+  toggleAsset,
 } from "../src/wire.ts"
 import { clear, dismiss, error, openStreams, registry, stage, stories, type Wire } from "../src/store.ts"
 
@@ -413,6 +414,30 @@ const sample =
   assert.deepEqual(await preview, { facet: "hat" })
   assert.ok(sent)
   assert.equal(order.at(-1), "POST /api/preview")
+  nextStream = undefined
+}
+
+// Return from Writing while a card output switch is still saving.
+{
+  const held = Promise.withResolvers<Response>()
+  const started = Promise.withResolvers<void>()
+  const order: string[] = []
+  nextStream = (url) => {
+    if (url.endsWith("/toggle")) {
+      started.resolve()
+      return held.promise
+    }
+    if (url === "/api/preview") order.push("preview")
+    return Response.json([])
+  }
+  const write = toggleAsset("cards", "island", "products", "notes", false)
+  await started.promise
+  const read = fetchPreview({ facet: "card", cardId: "island" })
+  await Bun.sleep(0)
+  order.push("saved")
+  held.resolve(Response.json({ ok: true }))
+  await Promise.all([read, write])
+  assert.deepEqual(order, ["saved", "preview"])
   nextStream = undefined
 }
 

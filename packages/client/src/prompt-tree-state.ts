@@ -12,7 +12,7 @@ import type {
 import type { PreviewDiagnostic, PreviewFieldView, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import { onCardPage, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
-import { activeOf, isFreeChat, registry, stories, tabs } from "./store.ts"
+import { activeOf, isFreeChat, registry, stories, tabs, type Tab } from "./store.ts"
 import { open, trade } from "./pages.ts"
 import type { PackTarget } from "./settings-navigation.ts"
 import { t } from "./i18n.ts"
@@ -60,18 +60,31 @@ export const defaultMemory = (owner: PromptTreeOwner, cardId: string | null): Pr
   showResources: false,
 })
 
-const memories = new Map<number, PromptTreeMemory>()
+// Each preview on a tab's Back stack keeps its own trial. An editor reads the nearest preview below it.
+const memories = new Map<number, PromptTreeMemory[]>()
+const isPreview = (page: Tab["under"][number] | undefined) =>
+  page === "prompt-tree" || (typeof page === "object" && "page" in page && page.page === "prompt-tree")
+const coveredPreviews = (tab: Tab) => tab.under.filter(isPreview).length
+const memoryIndex = (id: number) => {
+  const tab = registry.get(tabs).list.find((t) => t.id === id)
+  if (!tab) return 0
+  return Math.max(0, coveredPreviews(tab) - (tab.page === "prompt-tree" ? 0 : 1))
+}
 
-export const getPromptTreeMemory = (tabId: number): PromptTreeMemory | undefined => memories.get(tabId)
+export const getPromptTreeMemory = (tabId: number): PromptTreeMemory | undefined =>
+  memories.get(tabId)?.[memoryIndex(tabId)]
 
-export const setPromptTreeMemory = (tabId: number, mem: PromptTreeMemory): void => {
-  memories.set(tabId, mem)
+export const setPromptTreeMemory = (tabId: number, mem: PromptTreeMemory, index = memoryIndex(tabId)): void => {
+  const stack = memories.get(tabId) ?? []
+  stack[index] = mem
+  stack.length = index + 1
+  memories.set(tabId, stack)
 }
 
 export const patchPromptTreeMemory = (tabId: number, patch: Partial<PromptTreeMemory>): PromptTreeMemory => {
-  const cur = memories.get(tabId) ?? defaultMemory("hat", null)
+  const cur = getPromptTreeMemory(tabId) ?? defaultMemory("hat", null)
   const next: PromptTreeMemory = { ...cur, ...patch }
-  memories.set(tabId, next)
+  setPromptTreeMemory(tabId, next)
   return next
 }
 
@@ -115,11 +128,10 @@ const sameSubject = (mem: PromptTreeMemory, opts: OpenPromptTreeOptions): boolea
  *  link jumped to from it) the open goes back to that page as it was left, not a second one over it. */
 export const openPromptTree = (opts: OpenPromptTreeOptions): void => {
   const tab = activeOf(registry.get(tabs))
-  const existing = memories.get(tab.id)
+  const existing = getPromptTreeMemory(tab.id)
   const resumed = existing && sameContext(existing, opts) ? existing : undefined
   const under = tab.under.at(-1)
-  const covered =
-    under === "prompt-tree" || (typeof under === "object" && "page" in under && under.page === "prompt-tree")
+  const covered = isPreview(under)
   let next: PromptTreeMemory
   switch (opts.owner) {
     case "hat":
@@ -138,10 +150,10 @@ export const openPromptTree = (opts: OpenPromptTreeOptions): void => {
       break
   }
   if (covered && existing && sameSubject(existing, opts)) {
-    memories.set(tab.id, resumed ? next : existing)
+    setPromptTreeMemory(tab.id, resumed ? next : existing)
     return trade()
   }
-  memories.set(tab.id, next)
+  setPromptTreeMemory(tab.id, next, coveredPreviews(tab))
   open("prompt-tree")
 }
 
@@ -236,9 +248,10 @@ export interface SourceDestination {
 
 /** Deleting a saved Hat also releases its explicit preview selection on any open tab. */
 export const forgetPreviewHat = (id: string): void => {
-  for (const [tab, mem] of memories) {
-    if (mem.hatId === id) patchPromptTreeMemory(tab, { hatId: undefined })
-  }
+  for (const stack of memories.values())
+    stack.forEach((mem, i) => {
+      if (mem.hatId === id) stack[i] = { ...mem, hatId: undefined }
+    })
 }
 
 /** Only the first dot separates the field. Entry, section and product IDs can themselves contain dots. */

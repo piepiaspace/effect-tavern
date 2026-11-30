@@ -128,6 +128,7 @@ export interface OmittedItem {
   label?: string
   reason: OmittedReason
   detail?: string
+  earlierPassage?: { turns: number; boundary: number }
   missingHoles?: readonly string[]
   source: SourceRef
   preview?: string
