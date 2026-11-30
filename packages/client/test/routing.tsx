@@ -7,9 +7,9 @@ import { flip } from "../src/i18n.ts"
 import { parseHatFile, serializeHat } from "../src/connections.ts"
 import { Settings } from "../src/settings.tsx"
 import { openSettings, pickedAtom } from "../src/settings-navigation.ts"
-import { activeOf, hats, page, providers, registry, routing, tabs, type Routing } from "../src/store.ts"
+import { activeOf, cards, hats, page, providers, registry, routing, tabs, type Routing } from "../src/store.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
+import { buildPreviewRequest, getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { quiet, tracked, until, defects } from "./settle.ts"
 import "../src/app.css"
 
@@ -710,12 +710,26 @@ const run = async () => {
     "failure keeps the text and shows its reason",
   )
   hatResponse = Promise.resolve(Response.json([hatWrites[0]]))
+  // the tab is on a card and the shelf has cards: the template's preview still names none (#277)
+  const strip = registry.get(tabs)
+  registry.set(tabs, {
+    ...strip,
+    list: strip.list.map((t) => (t.id === strip.active ? { ...t, card: "life-of-pi" } : t)),
+  })
+  registry.set(cards, [{ id: "life-of-pi", title: "Life of Pi", origin: { via: "file" } }])
   preview.click()
   await quiet()
   const previewState = getPromptTreeMemory(activeOf(registry.get(tabs)).id)
   check(
-    registry.get(page) === "prompt-tree" && previewState?.hatId === "hat-gemini" && !previewState.candidateHat,
+    registry.get(page) === "prompt-tree" &&
+      previewState?.owner === "hat" &&
+      previewState.hatId === "hat-gemini" &&
+      previewState.cardId === null,
     "retry opens the saved Hat",
+  )
+  check(
+    previewState && JSON.stringify(buildPreviewRequest(previewState)) === '{"facet":"hat","hatId":"hat-gemini"}',
+    `the Hat entrance sends the template alone: ${previewState && JSON.stringify(buildPreviewRequest(previewState))}`,
   )
   check(
     hatWrites.length === 2 && hatWrites[1]?.narrate?.head?.[0]?.text === field.value,

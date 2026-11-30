@@ -741,7 +741,7 @@ const Templates = (props: Pane) => {
     if (draft() === h && !(await save(h))) return
     if (!mounted || activeOf(registry.get(tabs)) !== origin || hat()?.id !== h.id) return
     const editing = draft()
-    if (!editing || editing.id !== h.id || editing === h) openPromptTree({ hatId: h.id, mode: "sandbox" })
+    if (!editing || editing.id !== h.id || editing === h) openPromptTree({ owner: "hat", hatId: h.id })
   }
   const create = async () => {
     commitPending()

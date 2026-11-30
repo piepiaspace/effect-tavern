@@ -74,7 +74,7 @@ import { tokens } from "./tokens.ts"
 import { Effect_, makeCard, shownGreeting, type Beat, type Card, type Greeting, type State } from "./card.ts"
 import { holds, expandState, type State as Paths } from "./cond.ts"
 import { gateOf, makeDerived, type Node } from "./derived.ts"
-import { head as headOf, type Hat } from "./fragment.ts"
+import { staged, type Hat } from "./fragment.ts"
 import { policyFor, type Policy } from "./history.ts"
 import { textOf as proseOf, type Brief, type Input, type Turn as TurnOf } from "./journal.ts"
 import * as Log from "./log.ts"
@@ -490,14 +490,16 @@ export const makeSession = ({
   /** A stage's document: the frame at this state, the input, then the stage's own ask. */
   const ask = (state: Paths, input: Input, a: Ask) => {
     const M = modelFor(a.stage)
-    const { frame, tail, standing, names: N } = layer()
+    const resolved = layer()
+    const { frame, tail } = staged(resolved, state)
+    const N = resolved.names
     const worn = M.hat === undefined ? undefined : hat?.(M.hat)
     const prepHat = worn ? prepareHat(worn, N) : undefined
     return request(
       {
         hasPlayerCharacter: card.hasPlayerCharacter,
-        frame: [...headOf(frame, { state }), ...standing],
-        tail: headOf(tail, { state }),
+        frame,
+        tail,
         input,
       },
       a,
@@ -1114,8 +1116,9 @@ export const makeSession = ({
             packNames: packNames(),
           })
           const delivery = narrativeDelivery(worn, prep)
+          const trace = stripTraceRawText(prep.traces)
           const r = yield* write(prep.messages, delivery, prep, {
-            trace: stripTraceRawText(prep.traces),
+            trace,
             wireError: prep.wireError,
           })
           if (r.finishReason !== "length" || !M.prefill || delivery) return r.parts
@@ -1123,7 +1126,21 @@ export const makeSession = ({
             [...prep.messages, { role: "assistant", content: r.text }],
             delivery,
             prep,
-            undefined,
+            {
+              trace: [
+                ...trace,
+                {
+                  index: prep.messages.length,
+                  zone: "tail",
+                  subzone: "continuation",
+                  role: "assistant",
+                  wiredRole: "assistant",
+                  contentKind: "text",
+                  chars: r.text.length,
+                  spans: [],
+                },
+              ],
+            },
             r.parts,
           ) // resume with the partial as prefix
           return [...r.parts, ...r2.parts]

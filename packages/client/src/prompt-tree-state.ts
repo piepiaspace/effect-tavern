@@ -1,6 +1,5 @@
 // Pure state, per-tab return memory, and source navigation helpers for Prompt Tree.
-import type { Card, State } from "@effect-tavern/runtime/src/card.ts"
-import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
+import type { State } from "@effect-tavern/runtime/src/card.ts"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import type {
   DeliveryToolTrace,
@@ -13,28 +12,21 @@ import type {
 import type { PreviewDiagnostic, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import { onCardPage, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
-import {
-  activeOf,
-  cards,
-  characterCards,
-  focus,
-  FREE_CHAT_ID,
-  isFreeChat,
-  log,
-  registry,
-  stories,
-  tabs,
-} from "./store.ts"
+import { activeOf, isFreeChat, registry, stories, tabs } from "./store.ts"
 import { open } from "./pages.ts"
 import type { PackTarget } from "./settings-navigation.ts"
 import { t } from "./i18n.ts"
 
+/** Who the cut is made for, and so what it is made on: the Hat editor (the template alone, a card only when the author
+ *  applies one as a sample), the Workshop (a card at an opening), or play (a story's node, for the player's eyes). */
+export type PromptTreeOwner = "hat" | "card" | "play"
+
 export interface PromptTreeMemory {
+  owner: PromptTreeOwner
+  /** Null: the template alone, no card's materials. */
   cardId: string | null
-  sampleCard?: boolean
+  /** With a card: at an opening (`sandbox`) or at a story's node (`story`, once `storyId` names one). */
   mode: "sandbox" | "story"
-  /** Entered from play (the session card): story mode only, no sandbox, hidden fields' conditions not shown. */
-  play?: boolean
   greetingIndex?: number | null
   fields: Record<string, unknown>
   events: string[]
@@ -43,9 +35,8 @@ export interface PromptTreeMemory {
   inputInvoke: string[]
   assumedReads: string[]
   storyId?: number
+  /** Absent: the story's head. Null: before its first turn. */
   nodeId?: number | null
-  candidateCard?: Card
-  candidateHat?: Hat
   hatId?: string
   selectedKey: string | null
   expandedMessages: number[]
@@ -53,7 +44,8 @@ export interface PromptTreeMemory {
   showResources: boolean
 }
 
-export const defaultMemory = (cardId: string | null): PromptTreeMemory => ({
+export const defaultMemory = (owner: PromptTreeOwner, cardId: string | null): PromptTreeMemory => ({
+  owner,
   cardId,
   mode: "sandbox",
   fields: {},
@@ -77,7 +69,7 @@ export const setPromptTreeMemory = (tabId: number, mem: PromptTreeMemory): void 
 }
 
 export const patchPromptTreeMemory = (tabId: number, patch: Partial<PromptTreeMemory>): PromptTreeMemory => {
-  const cur = memories.get(tabId) ?? defaultMemory(null)
+  const cur = memories.get(tabId) ?? defaultMemory("hat", null)
   const next: PromptTreeMemory = { ...cur, ...patch }
   memories.set(tabId, next)
   return next
@@ -87,78 +79,66 @@ export const clearPromptTreeMemory = (tabId: number): void => {
   memories.delete(tabId)
 }
 
-export interface OpenPromptTreeOptions {
-  hatId?: string
-  cardId?: string | null
-  candidateCard?: Card
-  candidateHat?: Hat
-  mode?: "sandbox" | "story"
-  storyId?: number
-  nodeId?: number | null
-  /** The session card's entry: opens `storyId` in story mode and offers no sandbox. */
-  play?: boolean
+export type OpenPromptTreeOptions =
+  | { owner: "hat"; hatId: string }
+  | { owner: "card"; cardId: string }
+  /** No `storyId`: the card at its default opening. No `nodeId`: the story's head. */
+  | { owner: "play"; cardId: string; storyId?: number; nodeId?: number | null }
+
+/** Whether a tab's memory was left by the same owner on the same subject: only then does an open resume it. */
+const sameContext = (mem: PromptTreeMemory, opts: OpenPromptTreeOptions): boolean => {
+  if (mem.owner !== opts.owner) return false
+  switch (opts.owner) {
+    case "hat":
+      return mem.hatId === opts.hatId
+    case "card":
+      return mem.cardId === opts.cardId
+    case "play":
+      return mem.cardId === opts.cardId && mem.storyId === opts.storyId
+  }
 }
 
-/** Opens the Prompt Tree page on the active tab, preserving return memory for the same card when appropriate,
- *  and falling back to a sample card when opened from Settings → Templates with no active card. */
-export const openPromptTree = (opts: OpenPromptTreeOptions = {}): void => {
-  if (opts.play && opts.storyId === undefined && !(opts.cardId && opts.nodeId === null)) return
+/** Opens the Prompt Tree page on the active tab for the owner that names it. The tab's memory carries over only within
+ *  the same owner's context; any other open starts clean. */
+export const openPromptTree = (opts: OpenPromptTreeOptions): void => {
   const tab = activeOf(registry.get(tabs))
-  const shelf = registry.get(cards)
   const existing = memories.get(tab.id)
-
-  let cardId = opts.cardId ?? tab.card ?? registry.get(focus) ?? null
-  let sampleCard = false
-  if (!cardId) {
-    const sample = characterCards(shelf)[0]
-    cardId = sample?.id ?? FREE_CHAT_ID
-    sampleCard = true
-  }
-
-  const sameCard = existing && existing.cardId === cardId
-  const sameContext =
-    sameCard &&
-    !!existing.play === !!opts.play &&
-    (opts.play ? opts.storyId === existing.storyId : opts.storyId === undefined || opts.storyId === existing.storyId)
-  const base = sameContext ? existing : defaultMemory(cardId)
-
-  const lib = registry.get(stories)
-  const activeStory = lib?.stories.find((s) => s.id === tab.story && s.card === cardId)
-  const mode: "sandbox" | "story" = opts.play
-    ? "story"
-    : opts.candidateCard || opts.candidateHat
-      ? "sandbox"
-      : (opts.mode ?? base.mode)
-
-  const next: PromptTreeMemory = {
-    ...base,
-    cardId,
-    sampleCard,
-    mode,
-    play: !!opts.play,
-    candidateCard: opts.candidateCard,
-    candidateHat: opts.candidateHat,
-    hatId: opts.candidateHat?.id ?? opts.hatId,
-    storyId: opts.play ? opts.storyId : (opts.storyId ?? base.storyId ?? activeStory?.id),
-    nodeId: opts.nodeId !== undefined ? opts.nodeId : base.nodeId,
+  const resumed = existing && sameContext(existing, opts) ? existing : undefined
+  let next: PromptTreeMemory
+  switch (opts.owner) {
+    case "hat":
+      next = resumed ?? { ...defaultMemory("hat", null), hatId: opts.hatId }
+      break
+    case "card":
+      next = resumed ?? defaultMemory("card", opts.cardId)
+      break
+    case "play":
+      next = {
+        ...(resumed ?? defaultMemory("play", opts.cardId)),
+        mode: opts.storyId === undefined ? "sandbox" : "story",
+        storyId: opts.storyId,
+        nodeId: opts.nodeId,
+      }
+      break
   }
   memories.set(tab.id, next)
   open("prompt-tree")
 }
 
-/** From Writing preview the open story's head, or the card before its first turn. Node tools name their branch. */
+/** From Writing preview the open story's head, or the card at its default opening. Node tools name their branch. */
 export const previewFromPlay = (target: { cardId: string } | { nodeId: number }): void => {
   const tab = activeOf(registry.get(tabs))
   const story = registry.get(stories)?.stories.find((s) => s.id === tab.story)
   if ("nodeId" in target) {
-    if (story) openPromptTree({ cardId: story.card, storyId: story.id, nodeId: target.nodeId, play: true })
+    if (story) openPromptTree({ owner: "play", cardId: story.card, storyId: story.id, nodeId: target.nodeId })
     return
   }
   const own = story?.card === target.cardId && !onCardPage(tab) ? story : undefined
-  openPromptTree({ cardId: target.cardId, storyId: own?.id, nodeId: own ? registry.get(log).head : null, play: true })
+  openPromptTree({ owner: "play", cardId: target.cardId, storyId: own?.id })
 }
 
-/** Pure builder for POST /api/preview payload from PromptTreeMemory. */
+/** Pure builder for POST /api/preview payload from PromptTreeMemory: no card is the hat facet, a story picked is the
+ *  story facet, else the card facet. */
 export const buildPreviewRequest = (mem: PromptTreeMemory): PreviewRequest => {
   const hasInput = mem.inputText.length > 0 || mem.inputNote.length > 0 || mem.inputInvoke.length > 0
   const input = hasInput
@@ -168,16 +148,17 @@ export const buildPreviewRequest = (mem: PromptTreeMemory): PreviewRequest => {
         ...(mem.inputInvoke.length ? { invoke: mem.inputInvoke } : {}),
       }
     : undefined
+  const common = { ...(mem.hatId !== undefined && { hatId: mem.hatId }), ...(input && { input }) }
+  if (mem.cardId === null) return { facet: "hat", ...common }
 
-  const hat = mem.candidateHat ? { candidateHat: mem.candidateHat } : { hatId: mem.hatId }
-  if (mem.mode === "story" && (mem.play || mem.storyId !== undefined)) {
+  const assumed = mem.assumedReads.length ? { assumedReads: mem.assumedReads } : {}
+  if (mem.mode === "story" && mem.storyId !== undefined) {
     return {
-      mode: "story",
-      ...(mem.storyId !== undefined ? { storyId: mem.storyId } : { cardId: mem.cardId ?? undefined }),
-      ...(mem.nodeId !== undefined ? { nodeId: mem.nodeId } : {}),
-      ...hat,
-      ...(input ? { input } : {}),
-      ...(mem.assumedReads.length ? { assumedReads: mem.assumedReads } : {}),
+      facet: "story",
+      storyId: mem.storyId,
+      ...(mem.nodeId !== undefined && { nodeId: mem.nodeId }),
+      ...common,
+      ...assumed,
     }
   }
 
@@ -185,17 +166,14 @@ export const buildPreviewRequest = (mem: PromptTreeMemory): PreviewRequest => {
   for (const [k, v] of Object.entries(mem.fields)) {
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") fields[k] = v
   }
-
   return {
-    mode: "sandbox",
-    ...(mem.cardId ? { cardId: mem.cardId } : {}),
-    ...(mem.candidateCard ? { candidateCard: mem.candidateCard } : {}),
-    ...hat,
-    ...(mem.greetingIndex !== undefined ? { greetingIndex: mem.greetingIndex } : {}),
-    ...(Object.keys(fields).length ? { fields } : {}),
-    ...(mem.events.length ? { events: mem.events } : {}),
-    ...(input ? { input } : {}),
-    ...(mem.assumedReads.length ? { assumedReads: mem.assumedReads } : {}),
+    facet: "card",
+    cardId: mem.cardId,
+    ...(mem.greetingIndex !== undefined && { greetingIndex: mem.greetingIndex }),
+    ...(Object.keys(fields).length && { fields }),
+    ...(mem.events.length && { events: mem.events }),
+    ...common,
+    ...assumed,
   }
 }
 
@@ -210,7 +188,7 @@ export type SourceTarget =
 export interface SourceDestination {
   ok: boolean
   target?: SourceTarget
-  reason?: "builtIn" | "runtime" | "story" | "cardProductReadonly"
+  reason?: "builtIn" | "runtime" | "story"
 }
 
 /** Deleting a saved Hat also releases its explicit preview selection on any open tab. */
@@ -260,7 +238,6 @@ export const sourceDestination = (
     case "card": {
       const cid = source.cardId ?? ctx.cardId ?? undefined
       const path = source.path ?? ""
-      if (path.startsWith("products.")) return { ok: false, reason: "cardProductReadonly" }
       if (!cid || ctx.isFreeChatCard || isFreeChat(cid)) return { ok: false, reason: "builtIn" }
       const tab = /^(lore|fiction)\./.test(path) ? "prompts" : "card"
       return { ok: true, target: { kind: "workshop", cardId: cid, tab } }
@@ -428,9 +405,11 @@ export const reusePreviewOutline = (
       }
     : next
 
-/** Filter author-only hidden-field conditions and locked resources for play-entry previews while preserving unchanged references. */
+/** Filter author-only hidden-field conditions and locked resources for play-entry previews while preserving unchanged
+ *  references. The template alone has neither, and passes through. */
 export const scrubPlayPreview = (r: PreviewNarrateResult): PreviewNarrateResult => {
-  const hidden = new Set(r.sandbox.fields.filter((f) => f.hidden).map((f) => f.path.replace(/^fields\./, "")))
+  if (r.facet === "hat") return r
+  const hidden = new Set(r.fields.filter((f) => f.hidden).map((f) => f.path.replace(/^fields\./, "")))
   const secret = (s: SourceRef | undefined) =>
     hidden.size > 0 && !!s?.whenDetails?.some((d) => hidden.has(d.path.replace(/^fields\./, "")))
   const scrub = <S extends SourceRef | undefined>(s: S): S => {
@@ -459,26 +438,8 @@ export const scrubPlayPreview = (r: PreviewNarrateResult): PreviewNarrateResult 
   }
   const traces = scrubTraces(r.traces)
   const wrapTraces = r.wrap && scrubTraces(r.wrap.traces)
-
-  let omitted = r.omitted
-  if (hidden.size > 0) {
-    let omittedChanged = false
-    const nextOmitted: OmittedItem[] = []
-    for (const o of r.omitted) {
-      if (secret(o.source)) {
-        omittedChanged = true
-        continue
-      }
-      const by = scrub(o.by)
-      if (by !== o.by) {
-        omittedChanged = true
-        nextOmitted.push({ ...o, by })
-      } else {
-        nextOmitted.push(o)
-      }
-    }
-    if (omittedChanged) omitted = nextOmitted
-  }
+  const omitted =
+    hidden.size > 0 && r.omitted.some((o) => secret(o.source)) ? r.omitted.filter((o) => !secret(o.source)) : r.omitted
 
   return {
     ...r,

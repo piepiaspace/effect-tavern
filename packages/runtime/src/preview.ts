@@ -1,5 +1,5 @@
 import { activeLore } from "./card.ts"
-// Shared `narrate` request preparation and design-time Prompt Tree preview (sandbox & story branch).
+// Shared `narrate` request preparation and design-time Prompt Tree preview (facets: hat, card, story).
 // Both `session.ts` (real play) and `previewNarrate` assemble the narrate document through `prepareNarrate`,
 // guaranteeing identical head (<standing_context>, <fiction>), hat, history, turn and tail output.
 import { signedOnly, wire, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
@@ -24,6 +24,7 @@ import { gateOf, makeDerived } from "./derived.ts"
 import {
   evaluateHead,
   hatToolName,
+  staged,
   type Hat,
   type HatEntry,
   type HatNarrateSlot,
@@ -135,31 +136,49 @@ export interface PreviewDiagnostic {
   source?: SourceRef
 }
 
-export interface PreviewNarrateInput {
-  card: Card
-  cardId?: string
-  rows: Rows
-  packNames?: Readonly<Record<string, string>>
-  hat?: Hat
-  connection: Omit<PreviewConnectionMeta, "toolChoice" | "tool" | "wrap">
-  mode: "sandbox" | "story"
-  storyId?: number
-  nodeId?: number | null
-  storyPath?: readonly TurnOf<Beat>[]
-  branchHead?: number | null
-  input?: Input
-  greetingIndex?: number | null
-  fields?: State
-  events?: readonly string[]
+/** What the director and the lookup are assumed to have done: a preview runs neither. */
+interface Assumed {
   assumedReads?: readonly string[]
   assumedMust?: readonly string[]
   assumedMay?: readonly string[]
   assumedTone?: string
 }
 
-export interface PreviewNarrateResult {
-  mode: "sandbox" | "story"
-  card: { id: string; title: string }
+/** One of three nesting facets, each adding materials to the one before: the hat alone, a card at an opening, a
+ *  story's node. */
+export type PreviewNarrateInput = {
+  hat?: Hat
+  connection: Omit<PreviewConnectionMeta, "toolChoice" | "tool" | "wrap">
+  /** The fold policy the story's next turn runs under; absent, it is read off the connection's context window. */
+  policy?: Policy
+  input?: Input
+} & (
+  | { facet: "hat" }
+  | ({
+      facet: "card"
+      card: Card
+      cardId?: string
+      rows: Rows
+      packNames?: Readonly<Record<string, string>>
+      greetingIndex?: number | null
+      fields?: State
+      events?: readonly string[]
+    } & Assumed)
+  | ({
+      facet: "story"
+      card: Card
+      cardId?: string
+      rows: Rows
+      packNames?: Readonly<Record<string, string>>
+      storyId: number
+      nodeId: number | null
+      storyPath: readonly TurnOf<Beat>[]
+      branchHead: number | null
+    } & Assumed)
+)
+
+/** The cut every facet shares: the narrate request as assembled and as wired, what was left out, what a send would trip on. */
+export interface PreviewCut {
   connection: PreviewConnectionMeta
   messages: readonly Message[]
   /** Absent: the wire rewrote nothing, the SDK gets `messages` as they are. */
@@ -170,8 +189,26 @@ export interface PreviewNarrateResult {
   /** Under the hat's wrap: the wrapped messages as they would have been sent, their traces and their sections in
    *  `connection.tool.description` (trace.ts `WrapTrace`). */
   wrap?: WrapTrace & { messages: readonly Message[] }
-  resources: readonly ResourceEntryView[]
   diagnostics: readonly PreviewDiagnostic[]
+}
+
+export interface PreviewFieldView {
+  path: string
+  label: string
+  type: Field["type"]
+  hidden: boolean
+  start: boolean
+  min?: number
+  max?: number
+  options?: readonly string[]
+  value: unknown
+  initial: unknown
+}
+
+/** What a card adds to the cut, at an opening or at a story's node. */
+export interface PreviewCardPart {
+  card: { id: string; title: string }
+  resources: readonly ResourceEntryView[]
   upstream: {
     lookup: {
       status: "skipped_in_preview" | "simulated_assumed"
@@ -195,35 +232,35 @@ export interface PreviewNarrateResult {
       tone?: string
     }
   }
-  sandbox: {
-    eventOptions: readonly string[]
-    greetings: readonly { index: number; label: string; noteOnly: boolean }[]
-    greetingIndex: number | null
-    fields: readonly {
-      path: string
-      label: string
-      type: Field["type"]
-      hidden: boolean
-      start: boolean
-      min?: number
-      max?: number
-      options?: readonly string[]
-      value: unknown
-      initial: unknown
-    }[]
-    state: State
-  }
-  story?: {
-    storyId?: number
-    nodeId: number | null
-    branchHead: number | null
-    turnCount: number
-    foldStart: number
-    summarized: boolean
-    summaryRange?: { from: number; to: number }
-    settlementPending: boolean
-  }
+  /** The state the request read, per declared field. */
+  fields: readonly PreviewFieldView[]
 }
+
+export type PreviewNarrateResult = PreviewCut &
+  (
+    | { facet: "hat" }
+    | (PreviewCardPart & {
+        facet: "card"
+        opening: {
+          greetings: readonly { index: number; label: string; noteOnly: boolean }[]
+          greetingIndex: number | null
+          eventOptions: readonly string[]
+        }
+      })
+    | (PreviewCardPart & {
+        facet: "story"
+        story: {
+          storyId: number
+          nodeId: number | null
+          branchHead: number | null
+          turnCount: number
+          foldStart: number
+          summarized: boolean
+          summaryRange?: { from: number; to: number }
+          settlementPending: boolean
+        }
+      })
+  )
 
 export interface PrepareNarrateInput {
   card: Card
@@ -623,8 +660,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   }))
   const fictionInputs: HeadInput[] = fill(rawFiction, R.names)
 
-  const evalFrame = evaluateHead(frameInputs, { state })
-  const evalTail = evaluateHead(tailInputs, { state })
+  const at = staged({ frame: frameInputs, standing: R.standing, tail: tailInputs }, state)
   const evalFiction = evaluateHead(fictionInputs, { state })
 
   const enrichKept = (items: Slotted[]): Slotted[] =>
@@ -658,8 +694,8 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
 
   const prepHat = hat ? prepareHat(hat, R.names) : undefined
 
-  const keptFrame = enrichKept(evalFrame.kept)
-  const keptTail = enrichKept(evalTail.kept)
+  const keptFrame = enrichKept(at.frame)
+  const keptTail = enrichKept(at.tail)
   const keptFiction = enrichKept(evalFiction.kept)
 
   // Only attach a template when it reproduces the frozen delivery. A resident snapshot may predate an editor change.
@@ -708,7 +744,6 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     told: o.told.map((d) => ({
       title: d.title,
       text: d.text,
-      source: d.source,
       sourceRef: sourceForDelivery(cardId, d, o.packNames, rawDelivery(d)),
     })),
     known: o.known,
@@ -721,7 +756,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   }
   const common: Common = {
     cardId,
-    frame: [...keptFrame, ...R.standing.filter(useLive)],
+    frame: keptFrame.filter(useLive),
     tail: keptTail.filter(useLive),
     input: o.input,
   }
@@ -774,8 +809,8 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     omitted: [
       ...RT.omitted,
       ...(o.extraOmitted ?? []),
-      ...omittedFromHead("frame", evalFrame.omitted),
-      ...omittedFromHead("tail", evalTail.omitted),
+      ...omittedFromHead("frame", at.omitted.frame),
+      ...omittedFromHead("tail", at.omitted.tail),
       ...omittedFromHead("fiction", evalFiction.omitted),
       ...(prepHat?.omitted ?? []),
       ...detailed.omitted,
@@ -785,9 +820,6 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     ...(detailed.wrap && { wrap: detailed.wrap }),
   }
 }
-
-const summarizePolicy = (contextTokens?: number, foldThreshold?: number): Policy =>
-  policyFor(contextTokens, foldThreshold)
 
 /** An action may emit different tokens on each roll. Evaluate each effect sequence as the rules engine would. */
 const eventOptions = (card: Card, rpg: ReturnType<typeof makeCard>, state: State): string[] => {
@@ -847,17 +879,35 @@ const staticGreetingTurn = (
   return { opening: g.do, note: note || undefined }
 }
 
+/** What a preview that names no card assembles on: the hat, the trial input and the harness's own lines are all it has. */
+const NO_CARD: Card = {
+  id: "",
+  title: "",
+  fiction: [],
+  greetings: [],
+  rules: { fields: [], actions: [] },
+  lore: [],
+  guard: [],
+}
+
 export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult => {
-  const { card, rows, hat, connection } = opts
-  const cardId = opts.cardId ?? card.id
-  const packNames = opts.packNames ?? (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
+  const { hat, connection } = opts
+  // the hat facet assembles on NO_CARD with no rows; the card facet at an opening; the story facet at a story's node
+  const carded = opts.facet === "hat" ? undefined : opts
+  const opening = opts.facet === "card" ? opts : undefined
+  const story = opts.facet === "story" ? opts : undefined
+  const assumed: Assumed = carded ?? {}
+  const card = carded?.card ?? NO_CARD
+  const rows: Rows = carded?.rows ?? {}
+  const cardId = carded?.cardId ?? card.id
+  const packNames = carded?.packNames ?? (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
   const RT = resolveWithTrace(card, rows, { cardId })
   const R = RT.resolved
   const by = labels(card.rules)
   const rpg = makeCard(card.rules)
   const cardLore = activeLore(card).map((e) => ({ ...e, source: "card" as const, ...gateOf(e.id, e.offer) }))
   const L = makeLore<Paths, readonly string[]>(namedLore(cardLore, R.names))
-  const policy = summarizePolicy(connection.contextTokens, connection.foldThreshold)
+  const policy = opts.policy ?? policyFor(connection.contextTokens, connection.foldThreshold)
   const derived = makeDerived({
     catalogs: card.catalogs ?? [],
     rpg,
@@ -886,20 +936,19 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     label: shownGreeting(g).text.split("\n")[0]?.slice(0, 60) || `Opening ${index + 1}`,
     noteOnly: !!g.note?.trim(),
   }))
-  const greetingIndex =
-    opts.mode === "sandbox"
-      ? opts.greetingIndex === null
-        ? null
-        : card.greetings[opts.greetingIndex ?? 0]
-          ? (opts.greetingIndex ?? 0)
-          : null
-      : null
+  const greetingIndex = !opening
+    ? null
+    : opening.greetingIndex === null
+      ? null
+      : card.greetings[opening.greetingIndex ?? 0]
+        ? (opening.greetingIndex ?? 0)
+        : null
 
   let basePath: readonly TurnOf<Beat>[] = []
   let openingEffects: (typeof card.greetings)[number]["do"] | undefined
   let greetingNote: string | undefined
-  if (opts.mode === "story") {
-    basePath = opts.storyPath ?? []
+  if (story) {
+    basePath = story.storyPath
   } else if (greetingIndex !== null) {
     const sgt = staticGreetingTurn(card, R.names, greetingIndex)
     if (sgt.turn) basePath = [sgt.turn]
@@ -938,28 +987,28 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     }
     return next
   }
-  const overriddenState: State = sanitizeFields(opened.s, opts.fields)
-  const actionEvents = opts.events ?? []
+  const overriddenState: State = sanitizeFields(opened.s, opening?.fields)
+  const actionEvents = opening?.events ?? []
   const turnEvents = [...opened.events, ...actionEvents]
   const gateEvents = [...turnEvents, ...here.post]
   const s1Context = here.context(overriddenState, tx.world)
 
-  // Story mode: a pending settlement and a missing summary are facts on `story`; what refuses the next turn is a diagnostic
+  // Story facet: a pending settlement and a missing summary are facts on `story`; what refuses the next turn is a diagnostic
   const settlementPending =
-    opts.mode === "story" && basePath.some((t) => t.settlementStatus === "pending" || t.settlementStatus === "failed")
+    !!story && basePath.some((t) => t.settlementStatus === "pending" || t.settlementStatus === "failed")
 
-  if (opts.mode === "story" && basePath.some((t) => t.passageStatus === "pending" || t.passageStatus === "failed"))
+  if (story && basePath.some((t) => t.passageStatus === "pending" || t.passageStatus === "failed"))
     diagnostics.push({
       level: "warn",
       code: "passage_pending",
       message: "Parent passage must be completed before continuing.",
     })
-  if (opts.mode === "story" && basePath.at(-1)?.end === "over")
+  if (story && basePath.at(-1)?.end === "over")
     diagnostics.push({ level: "warn", code: "terminal_node", message: "Terminal node cannot accept children." })
 
-  const foldStart = opts.mode === "story" ? here.fold() : 0
-  const sum = opts.mode === "story" ? here.summary() : undefined
-  if (opts.mode === "story" && foldStart > 0) {
+  const foldStart = story ? here.fold() : 0
+  const sum = story ? here.summary() : undefined
+  if (story && foldStart > 0) {
     const epochTurns = basePath.slice(
       Math.max(
         0,
@@ -988,7 +1037,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   // Resources + residency + simulation (session.ts exact delivery semantics)
   const seenOnPath = basePath.flatMap((t) => t.deliveries)
   const resources: Resource[] = here.resources(overriddenState, tx.world)
-  const resident = opts.mode === "story" ? here.resident() : []
+  const resident = story ? here.resident() : []
   const currentRes = fedResources(resources, R.products).map((r) => freeze(r))
 
   // 1. Player invocations (check access.player cleanly without mutating story)
@@ -1023,7 +1072,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const readableBefore = lookupCtx.readable().map((r) => r.resourceId)
   const assumedReads: string[] = []
   const rejectedReads: { resourceId: string; message: string }[] = []
-  for (const resourceId of new Set(opts.assumedReads)) {
+  for (const resourceId of new Set(assumed.assumedReads)) {
     const result = lookupCtx.read([resourceId])
     if (result.ok) assumedReads.push(resourceId)
     else {
@@ -1037,9 +1086,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   // 4. Gate + disclosures + open windows
   const gate = here.gate({ state: overriddenState, world: tx.world, events: turnEvents, before: preDisclosures })
   const open = gate.open.map((d) => ({ ...d, text: L.text(d) }))
-  const mustIds = opts.assumedMust !== undefined ? opts.assumedMust : []
+  const mustIds = assumed.assumedMust !== undefined ? assumed.assumedMust : []
   const mayIds =
-    opts.assumedMay !== undefined ? opts.assumedMay : open.map((d) => d.id).filter((id) => !mustIds.includes(id))
+    assumed.assumedMay !== undefined ? assumed.assumedMay : open.map((d) => d.id).filter((id) => !mustIds.includes(id))
 
   const revealed = [...gate.disclosures, ...open.filter((d) => mustIds.includes(d.id) || mayIds.includes(d.id))]
   for (const id of new Set(revealed.map((d) => d.id))) {
@@ -1069,14 +1118,14 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       ttl: connection.ttl,
     },
     state: s1Context,
-    history: opts.mode === "story" ? here.history() : narratorHistory(basePath),
+    history: story ? here.history() : narratorHistory(basePath),
     summarized: sum !== undefined,
     told: latest([...resident, ...deliveries]),
     outcome: actionEvents,
     current: fed.current,
     must: open.filter((d) => mustIds.includes(d.id)),
     may: open.filter((d) => mayIds.includes(d.id)),
-    tone: opts.assumedTone,
+    tone: assumed.assumedTone,
     input,
     events: gateEvents,
     packNames,
@@ -1143,7 +1192,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const messageHoles = unfilled([assembledText, greetingNote].join("\n"), R.names)
   if (messageHoles.length) {
     diagnostics.push({
-      level: "warn",
+      // with no card nothing was there to fill them: the holes are the template's, open as written
+      level: carded ? "warn" : "info",
       code: "unfilled_holes",
       message: `Unfilled name holes: ${messageHoles.map((h) => `{{${h}}}`).join(", ")}`,
       holes: messageHoles,
@@ -1362,22 +1412,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     })
   }
 
-  const sandboxFields = card.rules.fields.map((f) => ({
-    path: f.path,
-    label: f.label ?? f.path,
-    type: f.type,
-    hidden: !!f.hidden,
-    start: !!f.start,
-    ...(f.min !== undefined && { min: f.min }),
-    ...(f.max !== undefined && { max: f.max }),
-    ...(f.options !== undefined && { options: f.options }),
-    value: lookup({ fields: overriddenState }, f.path),
-    initial: lookup({ fields: opened.s }, f.path),
-  }))
-
-  return {
-    mode: opts.mode,
-    card: { id: cardId, title: card.title ?? cardId },
+  const cut: PreviewCut = {
     connection: effectiveConnection,
     messages: prepped.messages,
     ...((prepped.wiredMessages.length !== prepped.messages.length ||
@@ -1387,8 +1422,13 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     ...(prepped.wrap && {
       wrap: { ...prepped.wrap, traces: shownOnce(prepped.wrap.traces, prepped.wrap.messages, []).traces },
     }),
-    resources: resourceViews,
     diagnostics,
+  }
+  if (!carded) return { ...cut, facet: "hat" }
+
+  const part: PreviewCardPart = {
+    card: { id: cardId, title: card.title ?? cardId },
+    resources: resourceViews,
     upstream: {
       lookup: {
         status: assumedReads.length ? "simulated_assumed" : "skipped_in_preview",
@@ -1411,28 +1451,47 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         open: open.map((d) => ({ id: d.id, text: d.text, layer: d.layer })),
         must: mustIds,
         may: mayIds,
-        ...(opts.assumedTone && { tone: opts.assumedTone }),
+        ...(assumed.assumedTone && { tone: assumed.assumedTone }),
       },
     },
-    sandbox: {
-      eventOptions: opts.mode === "sandbox" ? eventOptions(card, rpg, overriddenState) : [],
-      greetings: greetingsMeta,
-      greetingIndex,
-      fields: sandboxFields,
-      state: overriddenState,
-    },
-    ...(opts.mode === "story" && {
+    fields: card.rules.fields.map((f) => ({
+      path: f.path,
+      label: f.label ?? f.path,
+      type: f.type,
+      hidden: !!f.hidden,
+      start: !!f.start,
+      ...(f.min !== undefined && { min: f.min }),
+      ...(f.max !== undefined && { max: f.max }),
+      ...(f.options !== undefined && { options: f.options }),
+      value: lookup({ fields: overriddenState }, f.path),
+      initial: lookup({ fields: opened.s }, f.path),
+    })),
+  }
+  if (story)
+    return {
+      ...cut,
+      ...part,
+      facet: "story",
       story: {
-        ...(opts.storyId !== undefined && { storyId: opts.storyId }),
-        nodeId: opts.nodeId ?? basePath.at(-1)?.id ?? null,
-        branchHead: opts.branchHead ?? null,
+        storyId: story.storyId,
+        nodeId: story.nodeId ?? basePath.at(-1)?.id ?? null,
+        branchHead: story.branchHead,
         turnCount: basePath.length,
         foldStart,
         summarized: sum !== undefined,
         ...(sum && { summaryRange: { from: sum.from, to: sum.to } }),
         settlementPending,
       },
-    }),
+    }
+  return {
+    ...cut,
+    ...part,
+    facet: "card",
+    opening: {
+      greetings: greetingsMeta,
+      greetingIndex,
+      eventOptions: eventOptions(card, rpg, overriddenState),
+    },
   }
 }
 

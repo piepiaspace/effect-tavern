@@ -499,7 +499,7 @@ export const ManuscriptPage = () => {
             class="btn"
             aria-label={t("promptTree.preview")}
             disabled={!here()?.desk}
-            onClick={() => void leave((cardId) => openPromptTree({ cardId, mode: "sandbox" }))}
+            onClick={() => void leave((cardId) => openPromptTree({ owner: "card", cardId }))}
           >
             <Stack aria-hidden="true" />
             <span class="workshop-preview-label">{t("promptTree.preview")}</span>

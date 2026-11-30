@@ -145,24 +145,41 @@ const PreviewInputSchema = Schema.Struct({
   invoke: Schema.optional(Schema.Array(Schema.String)),
 })
 
-export const PreviewRequest = Schema.Struct({
-  mode: Schema.optional(Schema.Literals(["sandbox", "story"])),
-  cardId: Schema.optional(Schema.String),
-  candidateCard: Schema.optional(Schema.Unknown),
-  storyId: Schema.optional(Schema.Int),
-  nodeId: Schema.optional(Schema.NullOr(Schema.Int)),
+const PreviewHead = {
   hatId: Schema.optional(Schema.NullOr(Schema.String)),
   candidateHat: Schema.optional(Schema.Unknown),
   input: Schema.optional(PreviewInputSchema),
-  greetingIndex: Schema.optional(Schema.NullOr(Schema.Int)),
-  fields: Schema.optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean]))),
-  events: Schema.optional(Schema.Array(Schema.String)),
+}
+const PreviewAssumed = {
   assumedReads: Schema.optional(Schema.Array(Schema.String)),
   assumedMust: Schema.optional(Schema.Array(Schema.String)),
   assumedMay: Schema.optional(Schema.Array(Schema.String)),
   assumedTone: Schema.optional(Schema.String),
-})
+}
+/** The facet a preview cuts: the hat alone; a card at an opening (`cardId` or `candidateCard`); a story's node (`nodeId`
+ *  absent: the story's head; null: before its first turn). */
+export const PreviewRequest = Schema.Union([
+  Schema.Struct({ ...PreviewHead, facet: Schema.Literal("hat") }),
+  Schema.Struct({
+    ...PreviewHead,
+    ...PreviewAssumed,
+    facet: Schema.Literal("card"),
+    cardId: Schema.optional(Schema.String),
+    candidateCard: Schema.optional(Schema.Unknown),
+    greetingIndex: Schema.optional(Schema.NullOr(Schema.Int)),
+    fields: Schema.optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean]))),
+    events: Schema.optional(Schema.Array(Schema.String)),
+  }),
+  Schema.Struct({
+    ...PreviewHead,
+    ...PreviewAssumed,
+    facet: Schema.Literal("story"),
+    storyId: Schema.Int,
+    nodeId: Schema.optional(Schema.NullOr(Schema.Int)),
+  }),
+])
 export type PreviewRequest = typeof PreviewRequest.Type
+type Assumed = Pick<Extract<PreviewRequest, { facet: "card" }>, keyof typeof PreviewAssumed>
 const decodePreviewRequest = Schema.decodeUnknownSync(PreviewRequest)
 const decodeHat = Schema.decodeUnknownSync(Hat)
 
@@ -853,10 +870,10 @@ export const library = ({
         { via: "link", url: url.trim() },
         { replace },
       ),
-    /** Read-only Stage 1 (`narrate`) Prompt Tree preview in sandbox or story branch mode, with zero DB writes or LLM calls. */
+    /** Read-only Stage 1 (`narrate`) Prompt Tree preview of one facet (hat, card or story), with zero DB writes or LLM
+     *  calls. */
     preview: (raw: unknown): PreviewNarrateResult => {
       const req = decodePreviewRequest(raw)
-      const mode: "sandbox" | "story" = req.mode ?? (req.storyId !== undefined ? "story" : "sandbox")
 
       const readCard = (id: string): Card => {
         if (cards.has(id)) return cards.get(id)
@@ -864,15 +881,51 @@ export const library = ({
         throw new PreviewError(404, `no card ${id}`, "no-card")
       }
 
-      let storyRow: ReturnType<typeof row>
-      let storyPath: readonly Logged[] | undefined
-      let branchHead: number | null | undefined
-      let targetNodeId: number | null | undefined
+      const assumed = (a: Assumed) => ({
+        ...(a.assumedReads !== undefined && { assumedReads: a.assumedReads }),
+        ...(a.assumedMust !== undefined && { assumedMust: a.assumedMust }),
+        ...(a.assumedMay !== undefined && { assumedMay: a.assumedMay }),
+        ...(a.assumedTone !== undefined && { assumedTone: a.assumedTone }),
+      })
+      const packNamesOf = (rows: Rows) => (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
 
-      if (mode === "story" && req.storyId === undefined && (req.nodeId !== null || !req.cardId))
-        throw new PreviewError(400, "an existing story or a card before its first turn is required")
-      if (mode === "story" && req.storyId !== undefined) {
-        storyRow = row(req.storyId)
+      // A card facet: an unsaved candidate or a card on the shelf, at an opening, its persona the card's own.
+      const atCard = (req: Extract<PreviewRequest, { facet: "card" }>) => {
+        let card: Card
+        let cardId: string
+        if (req.candidateCard !== undefined) {
+          const { card: checked, diagnostics } = validateCard(req.candidateCard)
+          const errors = diagnostics.filter((d) => d.level === "error")
+          if (!checked || errors.length)
+            throw new PreviewError(
+              400,
+              errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n") || "invalid candidate card",
+              "invalid-candidate",
+            )
+          card = checked
+          cardId = req.cardId ?? card.id
+        } else if (req.cardId !== undefined) {
+          cardId = req.cardId
+          card = readCard(cardId)
+        } else throw new PreviewError(400, "a card facet names a cardId or a candidateCard")
+        const on = personaFor(card, data.locals.get(cardId)?.persona)
+        const rows = rowsOf(cardId, personaOf(on.id, on.yields))
+        return {
+          facet: "card" as const,
+          card,
+          cardId,
+          rows,
+          packNames: packNamesOf(rows),
+          ...(req.greetingIndex !== undefined && { greetingIndex: req.greetingIndex }),
+          ...(req.fields !== undefined && { fields: req.fields }),
+          ...(req.events !== undefined && { events: req.events }),
+          ...assumed(req),
+        }
+      }
+
+      // A story facet: the story's card, persona and pack as the story holds them, and its path to the node.
+      const atStory = (req: Extract<PreviewRequest, { facet: "story" }>) => {
+        const storyRow = row(req.storyId)
         if (!storyRow) throw new PreviewError(404, `no story ${req.storyId}`)
         const cached = sessions.get(req.storyId)
         const log = cached && !cached.stale ? cached.session.log : Log.of(data.store<Logged>(req.storyId).read())
@@ -883,43 +936,25 @@ export const library = ({
                 "unsupported story format (requires transactions and delivery snapshots); export or migrate it before opening",
               )
         }
-        targetNodeId = req.nodeId === undefined ? log.head : req.nodeId
-        if (targetNodeId !== null && !log.nodes.has(targetNodeId))
-          throw new PreviewError(404, `no node ${targetNodeId}`)
-        storyPath = targetNodeId === null ? [] : Log.chain(log, targetNodeId)
-        branchHead = log.head
+        const nodeId = req.nodeId === undefined ? log.head : req.nodeId
+        if (nodeId !== null && !log.nodes.has(nodeId)) throw new PreviewError(404, `no node ${nodeId}`)
+        const cardId = storyRow.card
+        const rows = rowsOf(cardId, personaOf(storyRow.persona, storyRow.yields), storyRow.pack)
+        return {
+          facet: "story" as const,
+          card: readCard(cardId),
+          cardId,
+          rows,
+          packNames: packNamesOf(rows),
+          storyId: req.storyId,
+          nodeId,
+          storyPath: nodeId === null ? [] : Log.chain(log, nodeId),
+          branchHead: log.head,
+          ...assumed(req),
+        }
       }
 
-      let card: Card
-      let effectiveCardId: string
-      if (req.candidateCard !== undefined) {
-        const { card: checked, diagnostics } = validateCard(req.candidateCard)
-        const errors = diagnostics.filter((d) => d.level === "error")
-        if (!checked || errors.length)
-          throw new PreviewError(
-            400,
-            errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n") || "invalid candidate card",
-            "invalid-candidate",
-          )
-        card = checked
-        effectiveCardId = req.cardId ?? card.id
-      } else if (storyRow) {
-        effectiveCardId = storyRow.card
-        card = readCard(effectiveCardId)
-      } else if (req.cardId !== undefined) {
-        effectiveCardId = req.cardId
-        card = readCard(req.cardId)
-      } else {
-        effectiveCardId = FREE_CHAT_ID
-        card = FREE_CHAT_CARD
-      }
-
-      const on = storyRow
-        ? { id: storyRow.persona, yields: storyRow.yields }
-        : personaFor(card, data.locals.get(effectiveCardId)?.persona)
-      const personaPick = personaOf(on.id, on.yields)
-      const rows = rowsOf(effectiveCardId, personaPick, storyRow?.pack)
-      const packNames = rows.pack ? { [rows.pack.id]: rows.pack.name } : {}
+      const at = req.facet === "hat" ? { facet: "hat" as const } : req.facet === "card" ? atCard(req) : atStory(req)
 
       const r = pinned ? {} : routing()
       const pair = r.stages?.narrate ?? r.default
@@ -928,6 +963,9 @@ export const library = ({
       if (pair) {
         try {
           entry = routedEntry(pair)
+          // what a send would refuse (disabled, no endpoint, no key, a bad URL): the entry still says its format and
+          // capabilities, and the refusal is a diagnostic
+          connection(entry.p, entry.m, secretOf(entry.p))
         } catch (error) {
           if (!(error instanceof ConnectionError)) throw error
           routeError = error
@@ -955,12 +993,12 @@ export const library = ({
         wornHat = routedHatId !== undefined ? hat(routedHatId) : undefined
       }
 
-      let connection: PreviewConnectionMeta
+      let meta: PreviewConnectionMeta
       if (entry) {
         const { p, m } = entry
         const format = m.format ?? p.defaultFormat
         const caps = capabilities({ format, capabilities: m.capabilities })
-        connection = {
+        meta = {
           format,
           prefill: caps.prefill,
           tools: caps.tools,
@@ -975,7 +1013,7 @@ export const library = ({
           routingSource: r.stages?.narrate ? "stage" : "default",
         }
       } else if (envModel) {
-        connection = {
+        meta = {
           format: envModel.format,
           prefill: envModel.prefill,
           tools: envModel.tools ?? true,
@@ -985,7 +1023,7 @@ export const library = ({
           routingSource: "env",
         }
       } else {
-        connection = {
+        meta = {
           prefill: true,
           tools: true,
           deliver: wornHat?.deliver ?? "text",
@@ -994,27 +1032,11 @@ export const library = ({
         }
       }
       const preview = previewNarrate({
-        card,
-        cardId: effectiveCardId,
-        rows,
-        packNames,
+        ...at,
+        policy: policy(), // the one the next turn and GET /nodes fold by
         ...(wornHat && { hat: wornHat }),
-        connection: wornHat ? { ...connection, hatId: wornHat.id, hatName: wornHat.name } : connection,
-        mode,
-        ...(mode === "story" && {
-          storyId: req.storyId,
-          nodeId: targetNodeId,
-          storyPath,
-          branchHead,
-        }),
+        connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
         ...(req.input !== undefined && { input: req.input }),
-        ...(req.greetingIndex !== undefined && { greetingIndex: req.greetingIndex }),
-        ...(req.fields !== undefined && { fields: req.fields }),
-        ...(req.events !== undefined && { events: req.events }),
-        ...(req.assumedReads !== undefined && { assumedReads: req.assumedReads }),
-        ...(req.assumedMust !== undefined && { assumedMust: req.assumedMust }),
-        ...(req.assumedMay !== undefined && { assumedMay: req.assumedMay }),
-        ...(req.assumedTone !== undefined && { assumedTone: req.assumedTone }),
       })
       if (!routeError) return preview
       return {

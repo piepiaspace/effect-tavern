@@ -9,7 +9,7 @@ import { unlocks, unlockPath, whenPaths, conditionChildren } from "./paths.ts"
 import type { Message } from "@effect-tavern/provider"
 import { drawn, makeCard, type Card, type State } from "./card.ts"
 import { holds, lookup, reads, type Cond } from "./cond.ts"
-import { head, type HeadInput, type Hat } from "./fragment.ts"
+import { head, staged, standingAt, type HeadInput, type Hat } from "./fragment.ts"
 import { catalogsOf, resolve, type Rows } from "./layer.ts"
 import { makeLore, namedLore } from "./lore.ts"
 import { lines, fill } from "./names.ts"
@@ -103,7 +103,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     const t = tokens(body)
     return { tokens: t, text: `${name}  ~${t}\n${indent(body)}` }
   }
-  const standing = R.standing
+  const at = staged(R, context)
+  const standing = standingAt(R.standing, context)
   const frags = [
     ...(stage === "narrate" ? layers : R.frame.filter((f) => (f.role ?? "system") === "system")).map((f) =>
       frag(f.at === "tail" ? "tail" : "frame", f),
@@ -249,9 +250,9 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const worn = o.hat && prepareHat(o.hat, R.names)
   const detailed = requestDetailed(
     {
-      frame: [...head(R.frame, { state: context }), ...standing],
+      frame: at.frame,
       hasPlayerCharacter: card.hasPlayerCharacter,
-      tail: head(R.tail, { state: context }),
+      tail: at.tail,
       input: { text: "" },
     },
     ask,

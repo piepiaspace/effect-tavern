@@ -73,7 +73,6 @@ export type MessageZone = "head" | "history" | "input" | "turn" | "tail"
 export type MessageSubzone =
   | "hat-lead"
   | "lead"
-  | "frame" // a raw card role message in the narrator head
   | "standing_context" // `<standing_context>`: resolved head fragments and standing pack entries
   | "fiction"
   | "hat-head"
@@ -86,6 +85,7 @@ export type MessageSubzone =
   | "correction"
   | "tail"
   | "hat-tail"
+  | "continuation" // the partial assistant reply on a length continuation
   | "wrap" // under a hat's wrap: the `narrate.wrap` user message, last, when the hat's lead and tail hold no user message
 
 export interface MessageTrace {
@@ -119,7 +119,7 @@ export type OmittedReason =
   | "invalid"
   | "not_wrapped" // under a hat's wrap: part of a message the text form cannot carry (hand-written hat reasoning)
 
-export type OmittedCategory = "frame" | "tail" | "fiction" | "hat" | "persona" | "turn" | "name" | "product" | "entry"
+export type OmittedCategory = "frame" | "tail" | "fiction" | "hat" | "turn" | "name" | "entry"
 
 export interface OmittedItem {
   category: OmittedCategory
@@ -129,7 +129,6 @@ export interface OmittedItem {
   detail?: string
   missingHoles?: readonly string[]
   source: SourceRef
-  by?: SourceRef
   preview?: string
 }
 

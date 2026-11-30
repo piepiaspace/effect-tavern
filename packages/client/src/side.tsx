@@ -709,7 +709,12 @@ export const Sidebar = (props: {
                 class="tile row"
                 disabled={playStory() === undefined}
                 aria-current={latest(pg) === "prompt-tree" ? "page" : undefined}
-                onClick={() => void leaveFor(() => openPromptTree({ cardId: at(), storyId: playStory(), play: true }))}
+                onClick={() =>
+                  void leaveFor(() => {
+                    const cardId = at()
+                    if (cardId) openPromptTree({ owner: "play", cardId, storyId: playStory() })
+                  })
+                }
               >
                 <span class="lbl">
                   <Stack aria-hidden="true" />

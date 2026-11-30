@@ -27,6 +27,14 @@ const sse = (text: string) =>
       }
     })
 
+// A result at the facet its request named.
+const as = <F extends PreviewNarrateResult["facet"]>(facet: F, res: PreviewNarrateResult) => {
+  assert.equal(res.facet, facet)
+  return res as Extract<PreviewNarrateResult, { facet: F }>
+}
+const valueOf = (res: { fields: readonly { path: string; value: unknown }[] }, path: string) =>
+  res.fields.find((f) => f.path === path)?.value
+
 const fictionIds = (res: PreviewNarrateResult) =>
   res.traces.flatMap((t) => t.spans.filter((s) => s.kind === "fiction").map((s) => s.source.fragmentId))
 
@@ -62,12 +70,12 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
   try {
     // Works with no x-tavern-story header and even with a stale story header
     const r2 = await postPreview(
-      { cardId: lifeOfPi.id, greetingIndex: 0, fields: { 裂隙: 2 } },
+      { facet: "card", cardId: lifeOfPi.id, greetingIndex: 0, fields: { 裂隙: 2 } },
       { "x-tavern-story": "99999" },
     )
     assert.equal(r2.status, 200)
     const p2 = (await r2.json()) as PreviewNarrateResult
-    assert.equal(p2.mode, "sandbox")
+    assert.equal(p2.facet, "card")
     assert.equal(p2.connection.routingSource, "none")
     assert.equal(p2.connection.format, undefined)
     assert.equal(p2.connection.prefill, true)
@@ -78,7 +86,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     assert.ok(p2.omitted.some((o) => o.category === "fiction" && o.id === "seam-mid" && o.reason === "when_false"))
     assert.equal(fictionSlice(p2, "seam-calm"), lifeOfPi.fiction.find((f) => f.id === "seam-calm")!.text)
 
-    const r3 = await postPreview({ cardId: lifeOfPi.id, greetingIndex: 0, fields: { 裂隙: 3 } })
+    const r3 = await postPreview({ facet: "card", cardId: lifeOfPi.id, greetingIndex: 0, fields: { 裂隙: 3 } })
     assert.equal(r3.status, 200)
     const p3 = (await r3.json()) as PreviewNarrateResult
     assert.ok(fictionIds(p3).includes("seam-mid"))
@@ -87,13 +95,17 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     assert.equal(fictionSlice(p3, "seam-mid"), lifeOfPi.fiction.find((f) => f.id === "seam-mid")!.text)
     assert.equal(lib.stories.list().length, 0)
 
-    // Empty {} preview (no cardId, no candidateCard) falls back to FREE_CHAT_CARD without persisting to shelf
-    const emptyPreview = await postPreview({})
+    // The hat facet (#277): a template's own preview, with no card in the answer and none put on the shelf
+    const emptyPreview = await postPreview({ facet: "hat" })
     assert.equal(emptyPreview.status, 200)
-    const emptyBody = (await emptyPreview.json()) as PreviewNarrateResult
-    assert.equal(emptyBody.card.id, FREE_CHAT_ID)
+    const emptyBody = as("hat", (await emptyPreview.json()) as PreviewNarrateResult)
+    assert.equal("card" in emptyBody, false)
+    assert.deepEqual(
+      emptyBody.traces.map((t) => t.subzone),
+      ["input"],
+    )
     assert.equal(lib.cards.has(FREE_CHAT_ID), false)
-    assert.equal((await postPreview({ cardId: FREE_CHAT_ID })).status, 200)
+    assert.equal((await postPreview({ facet: "card", cardId: FREE_CHAT_ID })).status, 200)
     assert.equal(lib.cards.has(FREE_CHAT_ID), false)
 
     // Scenario 2: candidateCard reflects unsaved edits without touching shelf rev or GET /cards/:id
@@ -107,7 +119,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
       lore: [...beforeWhole.card.lore, { activation: "always", id: "style", text: "UNSAVED-FRAME-MARKER" }],
       fiction: [...beforeWhole.card.fiction, { id: "unsaved-fic", label: "Unsaved", text: "UNSAVED-FICTION-MARKER" }],
     }
-    const candRes = await postPreview({ cardId: lifeOfPi.id, candidateCard })
+    const candRes = await postPreview({ facet: "card", cardId: lifeOfPi.id, candidateCard })
     assert.equal(candRes.status, 200)
     const candBody = (await candRes.json()) as PreviewNarrateResult
     const serializedMessages = JSON.stringify(candBody.messages)
@@ -137,6 +149,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     lib.routing.write({ stages: { narrate: { provider: "anthropic-nosecret", model: "claude-test" } } })
 
     const hatRes = await postPreview({
+      facet: "card",
       cardId: lifeOfPi.id,
       candidateHat: {
         id: "unsaved-hat",
@@ -183,8 +196,16 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     })
     lib.locals.write(lifeOfPi.id, { persona: "p-hero" })
     lib.locals.pack(lifeOfPi.id, "tone-pack")
-    const withSavedHat = (await (await postPreview({ cardId: lifeOfPi.id })).json()) as PreviewNarrateResult
+    const withSavedHat = (await (
+      await postPreview({ facet: "card", cardId: lifeOfPi.id })
+    ).json()) as PreviewNarrateResult
     assert.equal(withSavedHat.connection.routingSource, "default")
+    // what a send would refuse is said, and the format and capabilities still show
+    assert.deepEqual(
+      withSavedHat.diagnostics.filter((d) => d.code === "connection_unavailable").map((d) => [d.level, d.message]),
+      [["warn", 'provider "Anthropic Preview": disabled']],
+    )
+    assert.equal(withSavedHat.connection.format, "anthropic")
     assert.equal(withSavedHat.connection.hatId, "saved-hat")
     assert.ok(JSON.stringify(withSavedHat.messages).includes("SAVED-HAT-TAIL"))
     const personaSpan = withSavedHat.traces.flatMap((t) => t.spans).find((s) => s.kind === "persona")
@@ -192,20 +213,72 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     const packSpan = withSavedHat.traces.flatMap((t) => t.spans).find((s) => s.source.packId === "tone-pack")
     assert.equal(packSpan?.source.packName, "文风包")
 
-    const forcedNoHat = (await (await postPreview({ cardId: lifeOfPi.id, hatId: null })).json()) as PreviewNarrateResult
+    // The hat facet (#277): the routed hat or the one asked for, and nothing of a card's — no default pack, no default
+    // persona, no local rows — though the install has all three. The template's open holes are said, not warned of.
+    const basePack = {
+      id: "base-pack",
+      name: "底包",
+      entries: [{ activation: "always", id: "base", text: "DEFAULT-PACK" }],
+    }
+    lib.packs.put({ ...basePack, default: true })
+    lib.hats.put({
+      id: "holed-hat",
+      name: "Holed Hat",
+      narrate: {
+        lead: [{ role: "system", text: "HOLED-LEAD for {{user}}" }],
+        head: [{ role: "system", text: "HOLED-HEAD" }],
+        turn: [{ role: "user", text: "HOLED-TURN" }],
+        tail: [{ role: "user", text: "HOLED-TAIL" }],
+      },
+    })
+    const template = as(
+      "hat",
+      (await (
+        await postPreview({ facet: "hat", hatId: "holed-hat", input: { text: "hi" } })
+      ).json()) as PreviewNarrateResult,
+    )
+    assert.equal("card" in template, false)
+    assert.equal(template.connection.hatId, "holed-hat")
+    assert.deepEqual(
+      template.traces.map((t) => t.subzone),
+      ["hat-lead", "hat-head", "hat-turn", "input", "hat-tail"],
+    )
+    assert.ok(
+      template.traces.every((t) => t.spans.every((s) => s.source.kind === "hat" || s.source.kind === "runtime")),
+    )
+    assert.equal(JSON.stringify(template.messages).includes("DEFAULT-PACK"), false)
+    assert.equal(JSON.stringify(template.messages).includes("林远"), false)
+    assert.ok(JSON.stringify(template.messages).includes("HOLED-LEAD for {{user}}"))
+    assert.deepEqual(
+      template.diagnostics.filter((d) => d.code === "unfilled_holes").map((d) => [d.level, d.holes]),
+      [["info", ["user"]]],
+    )
+    assert.deepEqual(
+      ["card", "resources", "upstream", "fields", "opening", "story"].filter((k) => k in template),
+      [],
+    )
+    assert.equal(
+      (await ((await postPreview({ facet: "hat" })).json() as Promise<PreviewNarrateResult>)).connection.hatId,
+      "saved-hat",
+    )
+    lib.packs.put({ ...basePack, default: false })
+
+    const forcedNoHat = (await (
+      await postPreview({ facet: "card", cardId: lifeOfPi.id, hatId: null })
+    ).json()) as PreviewNarrateResult
     assert.equal(forcedNoHat.connection.hatId, undefined)
     assert.equal(JSON.stringify(forcedNoHat.messages).includes("SAVED-HAT-TAIL"), false)
 
-    const firstTurn = await postPreview({ mode: "story", cardId: lifeOfPi.id, nodeId: null })
+    // A card before its first turn, no story made: the card facet with no greeting
+    const firstTurn = await postPreview({ facet: "card", cardId: lifeOfPi.id, greetingIndex: null })
     assert.equal(firstTurn.status, 200)
-    const first = (await firstTurn.json()) as PreviewNarrateResult
-    assert.equal(first.mode, "story")
-    assert.equal(first.story?.nodeId, null)
+    const first = as("card", (await firstTurn.json()) as PreviewNarrateResult)
+    assert.equal(first.opening.greetingIndex, null)
     assert.equal(first.card.id, lifeOfPi.id)
     assert.equal(lib.stories.list().length, 0)
-    assert.equal((await postPreview({ mode: "story", cardId: lifeOfPi.id, nodeId: 1 })).status, 400)
+    assert.equal((await postPreview({ facet: "story", cardId: lifeOfPi.id, nodeId: 1 })).status, 400)
     lib.routing.write({ default: { provider: "anthropic-nosecret", model: "removed" } })
-    const stale = await postPreview({ cardId: lifeOfPi.id })
+    const stale = await postPreview({ facet: "card", cardId: lifeOfPi.id })
     assert.equal(stale.status, 200)
     const body = (await stale.json()) as PreviewNarrateResult
     assert.ok(body.messages.length)
@@ -213,20 +286,23 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
 
     // Clean 400 and 404 error mappings
     assert.equal((await postPreview("{")).status, 400)
-    assert.equal((await postPreview({ mode: "story" })).status, 400)
-    assert.equal((await postPreview({ mode: "invalid" })).status, 400)
-    const badCardRes = await postPreview({ candidateCard: { id: "bad" } })
+    assert.equal((await postPreview({})).status, 400)
+    assert.equal((await postPreview({ cardId: lifeOfPi.id })).status, 400)
+    assert.equal((await postPreview({ facet: "story" })).status, 400)
+    assert.equal((await postPreview({ facet: "card" })).status, 400)
+    assert.equal((await postPreview({ facet: "invalid" })).status, 400)
+    const badCardRes = await postPreview({ facet: "card", candidateCard: { id: "bad" } })
     assert.equal(badCardRes.status, 400)
     assert.equal(((await badCardRes.json()) as { code?: string }).code, "invalid-candidate")
-    const emptyGuardRes = await postPreview({ candidateCard: { ...lifeOfPi, guard: [""] } })
+    const emptyGuardRes = await postPreview({ facet: "card", candidateCard: { ...lifeOfPi, guard: [""] } })
     assert.equal(emptyGuardRes.status, 400)
     assert.equal(((await emptyGuardRes.json()) as { code?: string }).code, "invalid-candidate")
-    const badHatRes = await postPreview({ candidateHat: { id: "bad", name: 123 } })
+    const badHatRes = await postPreview({ facet: "hat", candidateHat: { id: "bad", name: 123 } })
     assert.equal(badHatRes.status, 400)
     assert.equal(((await badHatRes.json()) as { code?: string }).code, "invalid-candidate")
-    assert.equal((await postPreview({ cardId: "nonexistent-card" })).status, 404)
-    assert.equal((await postPreview({ storyId: 99999 })).status, 404)
-    assert.equal((await postPreview({ cardId: lifeOfPi.id, hatId: "nonexistent-hat" })).status, 404)
+    assert.equal((await postPreview({ facet: "card", cardId: "nonexistent-card" })).status, 404)
+    assert.equal((await postPreview({ facet: "story", storyId: 99999 })).status, 404)
+    assert.equal((await postPreview({ facet: "card", cardId: lifeOfPi.id, hatId: "nonexistent-hat" })).status, 404)
     assert.equal((await fetch(`${base}/preview`)).status, 404)
   } finally {
     await server.stop(true)
@@ -295,47 +371,59 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     const branchASwipe = await act({ kind: "swipe", node: branchA.id })
     await act({ kind: "setField", node: branchASwipe.id, effects: [{ path: "bond", set: 2 }] })
 
-    const prevA = (await (
-      await fetch(`${base}/preview`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ storyId, nodeId: branchA.id, input: { text: "Next on A" } }),
-      })
-    ).json()) as PreviewNarrateResult
-    const prevASwipe = (await (
-      await fetch(`${base}/preview`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ storyId, nodeId: branchASwipe.id, input: { text: "Next on A swipe" } }),
-      })
-    ).json()) as PreviewNarrateResult
-    const prevB = (await (
-      await fetch(`${base}/preview`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ storyId, nodeId: branchB.id, input: { text: "Next on B" } }),
-      })
-    ).json()) as PreviewNarrateResult
+    const prevA = as(
+      "story",
+      (await (
+        await fetch(`${base}/preview`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ facet: "story", storyId, nodeId: branchA.id, input: { text: "Next on A" } }),
+        })
+      ).json()) as PreviewNarrateResult,
+    )
+    const prevASwipe = as(
+      "story",
+      (await (
+        await fetch(`${base}/preview`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            facet: "story",
+            storyId,
+            nodeId: branchASwipe.id,
+            input: { text: "Next on A swipe" },
+          }),
+        })
+      ).json()) as PreviewNarrateResult,
+    )
+    const prevB = as(
+      "story",
+      (await (
+        await fetch(`${base}/preview`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ facet: "story", storyId, nodeId: branchB.id, input: { text: "Next on B" } }),
+        })
+      ).json()) as PreviewNarrateResult,
+    )
 
-    assert.equal(prevA.mode, "story")
-    assert.equal(prevA.story?.storyId, storyId)
-    assert.equal(prevA.story?.nodeId, branchA.id)
-    assert.equal(prevA.sandbox.state.bond, 3)
+    assert.equal(prevA.story.storyId, storyId)
+    assert.equal(prevA.story.nodeId, branchA.id)
+    assert.equal(valueOf(prevA, "bond"), 3)
     assert.ok(fictionIds(prevA).includes("pei-cool"))
     assert.ok(!fictionIds(prevA).includes("pei-warm"))
     const histA = JSON.stringify(prevA.messages)
     assert.ok(histA.includes("Branch A move") && histA.includes("Reply A #1"))
     assert.ok(!histA.includes("Branch B move") && !histA.includes("Reply A #3"))
 
-    assert.equal(prevASwipe.story?.nodeId, branchASwipe.id)
-    assert.equal(prevASwipe.sandbox.state.bond, 2)
+    assert.equal(prevASwipe.story.nodeId, branchASwipe.id)
+    assert.equal(valueOf(prevASwipe, "bond"), 2)
     const histASwipe = JSON.stringify(prevASwipe.messages)
     assert.ok(histASwipe.includes("Reply A #3"))
     assert.ok(!histASwipe.includes("Reply A #1") && !histASwipe.includes("Branch B move"))
 
-    assert.equal(prevB.mode, "story")
-    assert.equal(prevB.story?.nodeId, branchB.id)
-    assert.equal(prevB.sandbox.state.bond, 9)
+    assert.equal(prevB.story.nodeId, branchB.id)
+    assert.equal(valueOf(prevB, "bond"), 9)
     assert.ok(fictionIds(prevB).includes("pei-warm"))
     assert.ok(!fictionIds(prevB).includes("pei-cool"))
     const histB = JSON.stringify(prevB.messages)
@@ -343,21 +431,24 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     assert.ok(!histB.includes("Branch A move") && !histB.includes("Reply A #1"))
 
     // Root nodeId: null & nonexistent nodeId -> 404
-    const prevRoot = (await (
-      await fetch(`${base}/preview`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ storyId, nodeId: null }),
-      })
-    ).json()) as PreviewNarrateResult
-    assert.equal(prevRoot.story?.nodeId, null)
-    assert.equal(prevRoot.story?.turnCount, 0)
+    const prevRoot = as(
+      "story",
+      (await (
+        await fetch(`${base}/preview`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ facet: "story", storyId, nodeId: null }),
+        })
+      ).json()) as PreviewNarrateResult,
+    )
+    assert.equal(prevRoot.story.nodeId, null)
+    assert.equal(prevRoot.story.turnCount, 0)
     assert.equal(
       (
         await fetch(`${base}/preview`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ storyId, nodeId: 99999 }),
+          body: JSON.stringify({ facet: "story", storyId, nodeId: 99999 }),
         })
       ).status,
       404,
@@ -387,7 +478,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
       await fetch(`${base}/preview`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ storyId, nodeId: branchA.id, input: { text: "Check updated hat" } }),
+        body: JSON.stringify({ facet: "story", storyId, nodeId: branchA.id, input: { text: "Check updated hat" } }),
       })
     ).json()) as PreviewNarrateResult
     const updatedMsgs = JSON.stringify(prevAfterHatEdit.messages)
@@ -425,9 +516,9 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
   })
   data.hats.put({ id: "routing-only", name: "Routing Hat" })
   envLibrary.routing.write({ hat: "routing-only" })
-  assert.equal(envLibrary.preview({}).connection.hatId, undefined)
+  assert.equal(envLibrary.preview({ facet: "hat" }).connection.hatId, undefined)
   envLibrary.routing.write({ default: { provider: "missing", model: "missing" } })
-  const stale = envLibrary.preview({})
+  const stale = envLibrary.preview({ facet: "hat" })
   assert.equal(stale.connection.routingSource, "none")
   assert.ok(stale.messages.length)
   assert.ok(
@@ -440,6 +531,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
+        facet: "card",
         cardId: lifeOfPi.id,
         greetingIndex: 0,
         candidateHat: {
@@ -465,6 +557,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
+        facet: "card",
         cardId: lifeOfPi.id,
         greetingIndex: 0,
         candidateHat: {
@@ -517,7 +610,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     const res = await fetch(`${base}/preview`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cardId: lifeOfPi.id, greetingIndex: 0 }),
+      body: JSON.stringify({ facet: "card", cardId: lifeOfPi.id, greetingIndex: 0 }),
     })
     assert.equal(res.status, 200)
     const body = (await res.json()) as PreviewNarrateResult
@@ -569,7 +662,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     const shellPrevRes = await fetch(`${base}/preview`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cardId: lifeOfPi.id, greetingIndex: 0, hatId: "h-shell" }),
+      body: JSON.stringify({ facet: "card", cardId: lifeOfPi.id, greetingIndex: 0, hatId: "h-shell" }),
     })
     assert.equal(shellPrevRes.status, 200)
     const shellPrev = (await shellPrevRes.json()) as PreviewNarrateResult
@@ -585,6 +678,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
+        facet: "card",
         cardId: lifeOfPi.id,
         greetingIndex: 0,
         candidateHat: {
@@ -646,7 +740,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
       await fetch(`${base}/preview`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cardId: lifeOfPi.id, greetingIndex: 0, hatId: "h-wrap" }),
+        body: JSON.stringify({ facet: "card", cardId: lifeOfPi.id, greetingIndex: 0, hatId: "h-wrap" }),
       })
     ).json()) as PreviewNarrateResult
     assert.equal(wrapPrev.connection.wrap, true)
@@ -662,7 +756,12 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     const candWrap = await fetch(`${base}/preview`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cardId: lifeOfPi.id, greetingIndex: 0, candidateHat: { id: "unsaved-wrap", ...wrapHat } }),
+      body: JSON.stringify({
+        facet: "card",
+        cardId: lifeOfPi.id,
+        greetingIndex: 0,
+        candidateHat: { id: "unsaved-wrap", ...wrapHat },
+      }),
     })
     assert.equal(candWrap.status, 200)
     assert.equal(((await candWrap.json()) as PreviewNarrateResult).connection.wrap, true)
@@ -670,6 +769,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
+        facet: "card",
         cardId: lifeOfPi.id,
         candidateHat: { id: "unsaved-bad", ...wrapHat, tool: { name: "9lives" } },
       }),

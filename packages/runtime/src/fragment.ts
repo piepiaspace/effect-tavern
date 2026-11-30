@@ -233,6 +233,31 @@ export const evaluateHead = (
   return { kept, omitted }
 }
 
+/** Standing entries at a state: a state hole is filled wherever its entry sits, the head as the tail; the wording as
+ *  written stays on the source. */
+export const standingAt = (standing: readonly Slotted[], state: State): Slotted[] =>
+  standing.map((m) => {
+    const text = expandState(m.text, state)
+    if (text === m.text) return m
+    return { ...m, text, ...(m.source && { source: { ...m.source, rawText: m.source.rawText ?? m.text } }) }
+  })
+
+/** What a stage's request takes of the resolved layers at a state, the one recipe the session, the preview and
+ *  `card view` share: the frame is the persona then the standing entries, the tail the tail entries. `enabled` and
+ *  `when` only filter; what they left out is `omitted`. */
+export const staged = (
+  layers: { frame: readonly HeadInput[]; standing: readonly Slotted[]; tail: readonly HeadInput[] },
+  state: State,
+): { frame: Slotted[]; tail: Slotted[]; omitted: { frame: HeadOmitted[]; tail: HeadOmitted[] } } => {
+  const frame = evaluateHead(layers.frame, { state })
+  const tail = evaluateHead(layers.tail, { state })
+  return {
+    frame: [...frame.kept, ...standingAt(layers.standing, state)],
+    tail: tail.kept,
+    omitted: { frame: frame.omitted, tail: tail.omitted },
+  }
+}
+
 /** Head messages: `enabled`/options and `when` evaluated, in zone then document order. Order is the author's; a
  * `when` flip costs one cache miss on a rare event, not a reordering of the document. */
 export const head = (

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { previewNarrate } from "@effect-tavern/runtime/src/preview.ts"
+import { previewNarrate, type PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import type { SourceRef, Span } from "@effect-tavern/runtime/src/trace.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import {
@@ -22,49 +22,93 @@ import {
 } from "../src/prompt-tree-state.ts"
 import { activeOf, cards, FREE_CHAT_ID, page, registry, stories, tabs, type StoryRow } from "../src/store.ts"
 
-// 1. Sample card fallback when opened from Settings → Templates with no active card
-registry.set(cards, [{ id: "life-of-pi", title: "Life of Pi", origin: { via: "file" } }])
+// The Hat editor's preview is the template alone, though the tab has a card and the shelf has cards (#277)
+registry.set(cards, [
+  { id: "life-of-pi", title: "Life of Pi", origin: { via: "file" } },
+  { id: "island", title: "Island", origin: { via: "file" } },
+])
 registry.set(tabs, {
-  list: [{ id: 10, story: null, card: null, page: "settings", under: ["home"] }],
+  list: [{ id: 10, story: null, card: "life-of-pi", page: "settings", under: ["home"] }],
   active: 10,
 })
 
 const draftHat: Hat = { id: "hat-1", name: "Test Hat", narrate: { head: [{ role: "system", text: "Hi" }] } }
-openPromptTree({ candidateHat: draftHat })
+const toolCandidate: Hat = { ...draftHat, deliver: "tool" }
+openPromptTree({ owner: "hat", hatId: draftHat.id })
 assert.equal(registry.get(page), "prompt-tree")
 assert.deepEqual(activeOf(registry.get(tabs)).under, ["home", "settings"])
 const mem = getPromptTreeMemory(10)!
-assert.equal(mem.cardId, "life-of-pi")
-assert.equal(mem.sampleCard, true)
-assert.equal(mem.candidateHat?.id, "hat-1")
+assert.equal(mem.owner, "hat")
+assert.equal(mem.cardId, null)
+assert.deepEqual(buildPreviewRequest(mem), { facet: "hat", hatId: "hat-1" })
+patchPromptTreeMemory(10, { inputText: "Look at the sea" })
+assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), {
+  facet: "hat",
+  hatId: "hat-1",
+  input: { text: "Look at the sea" },
+})
 
-// 2. Return memory preserved when patching fields & selectedKey, and built cleanly into PreviewRequest
+// A sample card the author applies makes the card facet on the same hat, and survives re-previewing that hat
 patchPromptTreeMemory(10, {
+  cardId: "life-of-pi",
   fields: { "world.seam": 3 },
-  inputText: "Look at the sea",
   assumedReads: ["card:tiger"],
   selectedKey: "msg:0:span:1",
 })
-const req = buildPreviewRequest(getPromptTreeMemory(10)!)
-assert.equal(req.mode, "sandbox")
-assert.equal(req.cardId, "life-of-pi")
-assert.deepEqual(req.fields, { "world.seam": 3 })
-assert.deepEqual(req.input, { text: "Look at the sea" })
-assert.deepEqual(req.assumedReads, ["card:tiger"])
-assert.equal(req.candidateHat?.id, "hat-1")
+assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), {
+  facet: "card",
+  cardId: "life-of-pi",
+  fields: { "world.seam": 3 },
+  hatId: "hat-1",
+  input: { text: "Look at the sea" },
+  assumedReads: ["card:tiger"],
+})
+openPromptTree({ owner: "hat", hatId: draftHat.id })
+const resumed = getPromptTreeMemory(10)!
+assert.equal(resumed.cardId, "life-of-pi")
+assert.deepEqual(resumed.fields, { "world.seam": 3 })
+assert.equal(resumed.inputText, "Look at the sea")
+assert.equal(resumed.selectedKey, "msg:0:span:1")
+// with a story picked the sample is cut at the story's node, the template still worn
+assert.deepEqual(buildPreviewRequest(patchPromptTreeMemory(10, { mode: "story", storyId: 1 })), {
+  facet: "story",
+  storyId: 1,
+  hatId: "hat-1",
+  input: { text: "Look at the sea" },
+  assumedReads: ["card:tiger"],
+})
+// no sample is the template alone again
+assert.equal(buildPreviewRequest(patchPromptTreeMemory(10, { cardId: null })).facet, "hat")
+patchPromptTreeMemory(10, { cardId: "life-of-pi", mode: "sandbox", storyId: undefined })
+// another template starts clean
+openPromptTree({ owner: "hat", hatId: "hat-2" })
+assert.equal(getPromptTreeMemory(10)!.cardId, null)
+assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
+assert.equal(getPromptTreeMemory(10)!.inputText, "")
+assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "hat", hatId: "hat-2" })
 
-// Settings selects its saved Hat even when it differs from the route's Hat.
-openPromptTree({ hatId: draftHat.id, mode: "sandbox" })
-const savedHatRequest = buildPreviewRequest(getPromptTreeMemory(10)!)
-assert.equal(savedHatRequest.hatId, draftHat.id)
-assert.equal(savedHatRequest.candidateHat, undefined)
-
-// Candidate Hat with `deliver: "tool"` carries `deliver` into PreviewRequest and triggers `deliver_needs_tools` when `tools: false`
-const toolCandidate: Hat = { ...draftHat, deliver: "tool" }
-openPromptTree({ candidateHat: toolCandidate })
-const toolReq = buildPreviewRequest(getPromptTreeMemory(10)!)
-assert.equal(toolReq.candidateHat?.deliver, "tool")
-openPromptTree({ hatId: draftHat.id, mode: "sandbox" })
+// The Workshop's state stays the Workshop's: its fields reach no Hat preview, and a Hat preview none of its own
+openPromptTree({ owner: "card", cardId: "life-of-pi" })
+assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "card", cardId: "life-of-pi" })
+patchPromptTreeMemory(10, { fields: { "world.seam": 5 }, events: ["试探:对质"], greetingIndex: null })
+openPromptTree({ owner: "card", cardId: "life-of-pi" })
+assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), {
+  facet: "card",
+  cardId: "life-of-pi",
+  greetingIndex: null,
+  fields: { "world.seam": 5 },
+  events: ["试探:对质"],
+})
+openPromptTree({ owner: "hat", hatId: draftHat.id })
+assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
+assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "hat", hatId: "hat-1" })
+patchPromptTreeMemory(10, { cardId: "island", fields: { "world.seam": 1 } })
+openPromptTree({ owner: "card", cardId: "island" })
+assert.equal(getPromptTreeMemory(10)!.owner, "card")
+assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
+assert.equal(getPromptTreeMemory(10)!.hatId, undefined)
+openPromptTree({ owner: "card", cardId: "life-of-pi" })
+assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "card", cardId: "life-of-pi" })
 
 // 4. Source destination mapping & disabled reasons
 assert.deepEqual(sourceDestination({ kind: "harness", builtIn: true }), {
@@ -97,10 +141,6 @@ for (const [path, tab, itemId] of [
   })
 }
 assert.equal(sourceDestination({ kind: "pack", packId: "gone" }, { hasPack: () => false }).ok, false)
-assert.deepEqual(sourceDestination({ kind: "card", path: "products.inner", cardId: "island" }), {
-  ok: false,
-  reason: "cardProductReadonly",
-})
 for (const [path, tab] of [
   ["persona.text", "card"],
   ["lore.city", "prompts"],
@@ -126,54 +166,45 @@ const sample = "你好🌊Hello"
 assert.equal(sliceSpanText(sample, { start: 2, end: 4 }), "🌊")
 assert.equal(sliceSpanText(sample, { start: -2, end: 2 }), "你好")
 
-// 6. Clearing candidateCard / candidateHat drops stale candidate from subsequent preview request
-patchPromptTreeMemory(10, { candidateHat: undefined, events: ["试探:对质"] })
-const reqAfterClear = buildPreviewRequest(getPromptTreeMemory(10)!)
-assert.equal(reqAfterClear.candidateHat, undefined)
-assert.equal(reqAfterClear.hatId, draftHat.id)
-assert.deepEqual(reqAfterClear.events, ["试探:对质"])
-assert.equal(buildPreviewRequest(patchPromptTreeMemory(10, { mode: "story", storyId: 1 })).hatId, draftHat.id)
-openPromptTree()
-assert.equal(buildPreviewRequest(getPromptTreeMemory(10)!).hatId, undefined)
-
-// 7. The session card's entry is story mode on the story it names, even over a remembered sandbox; an author entry drops it
-patchPromptTreeMemory(10, { mode: "sandbox" })
-openPromptTree({ storyId: 7, play: true })
-assert.equal(getPromptTreeMemory(10)!.mode, "story")
-assert.equal(getPromptTreeMemory(10)!.storyId, 7)
-assert.equal(getPromptTreeMemory(10)!.play, true)
-assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
-patchPromptTreeMemory(10, { nodeId: 95, assumedReads: ["card:tiger"] })
-openPromptTree({ storyId: 8, play: true })
-assert.equal(getPromptTreeMemory(10)!.nodeId, undefined)
-assert.deepEqual(getPromptTreeMemory(10)!.assumedReads, [])
-const before = structuredClone(getPromptTreeMemory(10))
-openPromptTree({ play: true })
-assert.deepEqual(getPromptTreeMemory(10), before)
-openPromptTree({ candidateHat: draftHat })
-assert.equal(getPromptTreeMemory(10)!.play, false)
-assert.equal(getPromptTreeMemory(10)!.mode, "sandbox")
-
-// Writing on a card before play uses the read-only root of that card with the player visibility rules.
-previewFromPlay({ cardId: "life-of-pi" })
-let play = getPromptTreeMemory(10)!
-assert.equal(play.play, true)
-assert.deepEqual(buildPreviewRequest(play), { mode: "story", cardId: "life-of-pi", nodeId: null, hatId: undefined })
-registry.set(tabs, { active: 10, list: [{ ...activeOf(registry.get(tabs)), story: 7 }] })
+// Play opens on the story it names, at its head unless a node is named; its memory is the same card and story's alone
+registry.set(tabs, {
+  active: 10,
+  list: [{ ...activeOf(registry.get(tabs)), page: "writing", under: ["reader"], story: 7 }],
+})
 registry.set(stories, { current: 7, stories: [{ id: 7, card: "life-of-pi" } as StoryRow] })
+openPromptTree({ owner: "play", cardId: "life-of-pi", storyId: 7 })
+assert.equal(getPromptTreeMemory(10)!.owner, "play")
+assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
+assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "story", storyId: 7 })
+patchPromptTreeMemory(10, { assumedReads: ["card:tiger"] })
+openPromptTree({ owner: "play", cardId: "life-of-pi", storyId: 8 })
+assert.deepEqual(getPromptTreeMemory(10)!.assumedReads, [])
+// the Timeline names an older node; the side panel afterwards opens on the head
 previewFromPlay({ nodeId: 42 })
-play = getPromptTreeMemory(10)!
-assert.equal(play.play, true)
-assert.deepEqual(buildPreviewRequest(play), { mode: "story", storyId: 7, nodeId: 42, hatId: undefined })
+assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "story", storyId: 7, nodeId: 42 })
+patchPromptTreeMemory(10, { inputText: "Row on" })
+openPromptTree({ owner: "play", cardId: "life-of-pi", storyId: 7 })
+assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), {
+  facet: "story",
+  storyId: 7,
+  input: { text: "Row on" },
+})
+// Writing previews the open story's head by naming no node
+previewFromPlay({ nodeId: 3 })
+previewFromPlay({ cardId: "life-of-pi" })
+assert.equal(getPromptTreeMemory(10)!.nodeId, undefined)
+assert.equal(buildPreviewRequest(getPromptTreeMemory(10)!).facet, "story")
+// a card with no open story is its default opening, for the player's eyes
 previewFromPlay({ cardId: "another-card" })
-assert.equal(getPromptTreeMemory(10)!.storyId, undefined)
+assert.equal(getPromptTreeMemory(10)!.owner, "play")
+assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "card", cardId: "another-card" })
 
 // Returning to a preview after deleting its Hat uses the route's current Hat on every affected tab.
-patchPromptTreeMemory(10, { candidateHat: undefined, hatId: draftHat.id })
+patchPromptTreeMemory(10, { hatId: draftHat.id })
 patchPromptTreeMemory(11, { hatId: draftHat.id })
 patchPromptTreeMemory(12, { hatId: "other" })
 forgetPreviewHat(draftHat.id)
-assert.equal(buildPreviewRequest(getPromptTreeMemory(10)!).hatId, undefined)
+assert.equal("hatId" in buildPreviewRequest(getPromptTreeMemory(10)!), false)
 assert.equal(getPromptTreeMemory(11)!.hatId, undefined)
 assert.equal(getPromptTreeMemory(12)!.hatId, "other")
 clearPromptTreeMemory(11)
@@ -188,7 +219,7 @@ const afterKeys = spanRows([gated, { ...fixed, start: 5, end: 9 }, fixed]).map((
 assert.deepEqual(beforeKeys, afterKeys.slice(1))
 assert.notEqual(beforeKeys[0], beforeKeys[1])
 const preview = previewNarrate({
-  mode: "sandbox",
+  facet: "card",
   card: {
     id: "sandbox",
     fiction: [],
@@ -200,7 +231,11 @@ const preview = previewNarrate({
   connection: { prefill: false, reasoningBack: false },
   rows: {},
 })
-const outline = { ...preview, traces: [{ ...preview.traces[0], spans: [fixed, gated] }] }
+const asCard = (r: PreviewNarrateResult) => {
+  if (r.facet !== "card") throw Error(`expected the card facet, got ${r.facet}`)
+  return r
+}
+const outline = { ...asCard(preview), traces: [{ ...preview.traces[0], spans: [fixed, gated] }] }
 assert.equal(snippetOf("  abc  \n ", 3), "abc")
 assert.equal(snippetOf("  abc  \n d", 3), "ab…")
 assert.equal(snippetOf("a\u00a0\n b"), "a b")
@@ -215,12 +250,7 @@ const secretSpan: Span = {
 }
 const withHidden = {
   ...outline,
-  sandbox: {
-    ...outline.sandbox,
-    fields: [
-      { path: "secret", label: "secret", type: "int" as const, initial: 0, value: 1, hidden: true, start: false },
-    ],
-  },
+  fields: [{ path: "secret", label: "secret", type: "int" as const, initial: 0, value: 1, hidden: true, start: false }],
   traces: [{ ...outline.traces[0], spans: [fixed, secretSpan] }],
 }
 const scrubbed = scrubPlayPreview(withHidden)
@@ -266,13 +296,10 @@ const publicOmitted = {
 }
 const scrubbedExplicit = scrubPlayPreview({
   ...outline,
-  sandbox: {
-    ...outline.sandbox,
-    fields: [
-      { path: "裂隙", label: "裂隙", type: "int" as const, initial: 0, value: 1, hidden: true, start: false },
-      { path: "公开", label: "公开", type: "int" as const, initial: 0, value: 0, hidden: false, start: false },
-    ],
-  },
+  fields: [
+    { path: "裂隙", label: "裂隙", type: "int" as const, initial: 0, value: 1, hidden: true, start: false },
+    { path: "公开", label: "公开", type: "int" as const, initial: 0, value: 0, hidden: false, start: false },
+  ],
   traces: [{ ...outline.traces[0], spans: [fixed, explicitFieldSpan] }],
   omitted: [explicitOmitted, publicOmitted],
 })
@@ -283,7 +310,7 @@ assert.equal(scrubbedExplicit.traces[0].spans[1].source.whenDetails, undefined)
 assert.deepEqual(scrubbedExplicit.omitted, [publicOmitted])
 
 const toolDiagPreview = previewNarrate({
-  mode: "sandbox",
+  facet: "card",
   card: {
     id: "sandbox",
     fiction: [],
@@ -347,7 +374,7 @@ const structuredHat: Hat = {
   },
 }
 const structuredPreview = previewNarrate({
-  mode: "sandbox",
+  facet: "card",
   card: {
     id: "sandbox",
     fiction: [],
@@ -403,7 +430,7 @@ const sandboxCard = {
   lore: [],
 }
 const toolOnly = previewNarrate({
-  mode: "sandbox",
+  facet: "card",
   card: sandboxCard,
   hat: { id: "hat-tool", name: "Tool", deliver: "tool", toolChoice: "auto", tool: { name: "actual_content" } },
   connection: { prefill: false, reasoningBack: false, tools: true },
@@ -438,7 +465,7 @@ const wrapping: Hat = {
   },
 }
 const wrapped = previewNarrate({
-  mode: "sandbox",
+  facet: "card",
   card: sandboxCard,
   hat: wrapping,
   connection: { prefill: false, reasoningBack: false, tools: true },
@@ -484,9 +511,14 @@ const hiddenWhen = {
   whenDetails: [{ expr: "secret", path: "fields.secret", passed: true }],
 } as unknown as SourceRef
 const scrubbedWrap = scrubPlayPreview({
-  ...wrapped,
-  sandbox: { ...wrapped.sandbox, fields: [{ path: "fields.secret", hidden: true } as never] },
+  ...asCard(wrapped),
+  fields: [{ path: "fields.secret", hidden: true } as never],
   wrap: { ...wrap, traces: [{ ...wrap.traces[0], source: hiddenWhen }] },
 })
 assert.equal(scrubbedWrap.wrap?.traces[0]?.source?.whenText, undefined)
+// the template alone has no card's fields or resources, and passes through as it came
+const hatOnly = previewNarrate({ facet: "hat", hat: draftHat, connection: { prefill: false, reasoningBack: false } })
+assert.equal(hatOnly.facet, "hat")
+assert.equal("card" in hatOnly, false)
+assert.equal(scrubPlayPreview(hatOnly), hatOnly)
 console.log("prompt-tree ok")

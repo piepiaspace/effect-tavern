@@ -1,4 +1,5 @@
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { previewNarrate } from "@effect-tavern/runtime/src/preview.ts"
 import { render } from "@solidjs/web"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
@@ -8,7 +9,7 @@ import { t } from "../src/i18n.ts"
 import { patchPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { SourceDetailCard } from "../src/request-view.tsx"
 import { pickedAtom, section } from "../src/settings-navigation.ts"
-import { page, registry, stories, tabs, type Tab } from "../src/store.ts"
+import { cards, hats, page, registry, stories, tabs, type Tab } from "../src/store.ts"
 import { quiet, tracked, until, defects } from "./settle.ts"
 
 import "../src/app.css"
@@ -29,7 +30,29 @@ const card: Card = {
 }
 const author: Tab = { id: 1, page: "prompt-tree", story: null, card: card.id, under: [] }
 const player: Tab = { ...author, id: 2, story: 3 }
-const selectTab = (active: number) => registry.set(tabs, { active, list: [author, player] })
+const hatEditor: Tab = { ...author, id: 4, under: ["settings"] }
+const selectTab = (active: number) => registry.set(tabs, { active, list: [author, player, hatEditor] })
+const toolHat: Hat = {
+  id: "h-tool",
+  name: "Tool Hat",
+  deliver: "tool",
+  toolChoice: "force",
+  narrate: {
+    head: [{ role: "system", text: "Use narrative tool" }],
+    tail: [{ role: "assistant", text: "Prefill line" }],
+  },
+  review: { head: [{ role: "system", text: "Review lead" }] },
+}
+const structuredHat: Hat = {
+  id: "h-structured",
+  name: "Structured Hat",
+  narrate: {
+    lead: [{ role: "system", text: "Top lead line" }],
+    head: [{ role: "tool", toolName: "read_file", toolInput: '{"path":"world.md"}', text: "World ready" }],
+    turn: [{ role: "system", text: "Turn lead line" }],
+  },
+}
+const hatsById = new Map([toolHat, structuredHat].map((h) => [h.id, h]))
 const options = { card, rows: {}, connection: { prefill: false, reasoningBack: false } }
 const storyPath = Array.from({ length: 4 }, (_, i) => ({
   id: i + 1,
@@ -53,11 +76,14 @@ const storyPath = Array.from({ length: 4 }, (_, i) => ({
 const storyFor = (nodeId?: number | null) =>
   previewNarrate({
     ...options,
-    mode: "story",
+    facet: "story",
     storyId: 3,
+    nodeId: nodeId ?? null,
+    branchHead: 4,
     connection: { ...options.connection, contextTokens: 32 },
     storyPath: nodeId === null ? [] : nodeId === undefined ? storyPath : storyPath.slice(0, nodeId),
   })
+const requests: { facet: string; hatId?: string; cardId?: string }[] = []
 const steps: number[] = []
 let hold: Promise<void> | undefined
 let nodeAborts = 0
@@ -71,24 +97,24 @@ globalThis.fetch = tracked(async (input, init) => {
   }
   if (typeof init?.body !== "string") throw Error("Expected preview request")
   const req = JSON.parse(init.body)
+  requests.push(req)
   if (req.fields?.score !== undefined) steps.push(req.fields.score)
   await hold
+  const hat = hatsById.get(req.hatId)
+  const connection = {
+    ...options.connection,
+    ...(hat ? { tools: false } : {}),
+    ...(hat?.deliver === "tool" ? { deliver: "tool" as const } : {}),
+    // the server names the template it wore (library.ts)
+    ...(hat && { hatId: hat.id, hatName: hat.name }),
+  }
   const preview =
-    req.mode === "story"
+    req.facet === "story"
       ? storyFor(req.nodeId)
-      : previewNarrate({
-          ...options,
-          mode: "sandbox",
-          fields: req.fields,
-          ...(req.candidateHat && { hat: req.candidateHat }),
-          connection: {
-            ...options.connection,
-            ...(req.candidateHat ? { tools: false } : {}),
-            ...(req.candidateHat?.deliver === "tool" ? { deliver: "tool" as const } : {}),
-          },
-        })
-  // A preview response can omit the choice while the unsaved candidate still specifies it.
-  return Response.json({ ...preview, connection: { ...preview.connection, toolChoice: undefined } })
+      : req.facet === "hat"
+        ? previewNarrate({ facet: "hat", hat, connection })
+        : previewNarrate({ ...options, facet: "card", fields: req.fields, hat, connection })
+  return Response.json(preview)
 })
 
 async function run() {
@@ -97,8 +123,10 @@ async function run() {
   try {
     selectTab(1)
     registry.set(stories, { current: 3, stories: [] })
-    patchPromptTreeMemory(1, { cardId: card.id, mode: "sandbox" })
-    patchPromptTreeMemory(2, { cardId: card.id, storyId: 3, mode: "story", play: true })
+    registry.set(hats, [toolHat, structuredHat])
+    registry.set(cards, [{ id: card.id, title: "Island", origin: { via: "file" } }])
+    patchPromptTreeMemory(1, { owner: "card", cardId: card.id, mode: "sandbox" })
+    patchPromptTreeMemory(2, { owner: "play", cardId: card.id, storyId: 3, mode: "story" })
     flush()
     const root = document.getElementById("root")!
     const dispose = render(() => <PromptTreePage />, root)
@@ -242,7 +270,7 @@ async function run() {
     // Typing or selecting spans while fetching an inactive story's nodes must not abort the in-flight node fetch.
     const nodesGate = Promise.withResolvers<void>()
     holdNodes = nodesGate.promise
-    patchPromptTreeMemory(2, { storyId: 9, mode: "story", play: true })
+    patchPromptTreeMemory(2, { storyId: 9, mode: "story" })
     selectTab(1)
     flush()
     selectTab(2)
@@ -261,19 +289,7 @@ async function run() {
 
     // Tool-delivery Hat surfaces the `narrative` delivery badge, the localized `deliver_needs_tools` diagnostic and the prefill conflict.
     selectTab(1)
-    patchPromptTreeMemory(1, {
-      candidateHat: {
-        id: "h-tool",
-        name: "Tool Hat",
-        deliver: "tool",
-        toolChoice: "force",
-        narrate: {
-          head: [{ role: "system", text: "Use narrative tool" }],
-          tail: [{ role: "assistant", text: "Prefill line" }],
-        },
-        review: { head: [{ role: "system", text: "Review lead" }] },
-      },
-    })
+    patchPromptTreeMemory(1, { hatId: toolHat.id })
     flush()
     await quiet()
     if (root.querySelector(".pt-absent")?.textContent !== t("settings.slotReview"))
@@ -293,17 +309,7 @@ async function run() {
     // Structured Hat handshake (`role: "tool"`), slots (`lead`, `turn`), and jump back to Settings → 提示词模板
     selectTab(2)
     flush()
-    patchPromptTreeMemory(1, {
-      candidateHat: {
-        id: "h-structured",
-        name: "Structured Hat",
-        narrate: {
-          lead: [{ role: "system", text: "Top lead line" }],
-          head: [{ role: "tool", toolName: "read_file", toolInput: '{"path":"world.md"}', text: "World ready" }],
-          turn: [{ role: "system", text: "Turn lead line" }],
-        },
-      },
-    })
+    patchPromptTreeMemory(1, { hatId: structuredHat.id })
     selectTab(1)
     flush()
     await quiet()
@@ -332,18 +338,63 @@ async function run() {
     )
       throw Error("Jumping from Hat slot source did not open Settings → 提示词模板 on h-structured")
     selectTab(1)
-    registry.set(tabs, { active: 1, list: [author, player] })
-    patchPromptTreeMemory(1, { candidateHat: undefined, selectedKey: null })
+    patchPromptTreeMemory(1, { hatId: undefined, selectedKey: null })
     flush()
     await quiet()
+
+    // The Hat editor's preview is the template alone (#277): no card is sent though the tab has one, and the page
+    // names the template and offers no card's controls
+    patchPromptTreeMemory(4, { owner: "hat", cardId: null, hatId: structuredHat.id })
+    selectTab(4)
+    flush()
+    await quiet()
+    const sent = () => requests.at(-1)
+    if (sent()?.facet !== "hat" || sent()?.hatId !== structuredHat.id || sent()?.cardId !== undefined)
+      throw Error(`The Hat editor's preview sent a card: ${JSON.stringify(sent())}`)
+    if (!root.querySelector(".pt-title-wrap")?.textContent?.includes(structuredHat.name))
+      throw Error("The Hat editor's preview does not name its template")
+    if (root.querySelector(".pt-title-wrap")?.textContent?.includes("Island"))
+      throw Error("The Hat editor's preview names a card it was not given")
+    if (root.querySelector(".pt-mode, .pt-events, .pt-fields, #pt-story-input, .pt-title-wrap .pill"))
+      throw Error("The template alone showed a card's controls")
+    if (root.textContent?.includes(t("promptTree.resourcesTitle")) || root.textContent?.includes("Locked vault"))
+      throw Error("The template alone showed a card's resources")
+    if (!root.querySelector("#pt-sandbox-input")) throw Error("The template alone lost its player input")
+    if (!root.querySelector(".pane.node")?.textContent?.includes(t("promptTree.sampleCardSelect")))
+      throw Error("The Hat editor's preview offers no sample card")
+    // a sample the author applies is the card facet on the same template, and the page is the card's
+    patchPromptTreeMemory(4, { cardId: card.id })
+    selectTab(1)
+    flush()
+    selectTab(4)
+    flush()
+    await quiet()
+    if (sent()?.facet !== "card" || sent()?.hatId !== structuredHat.id || sent()?.cardId !== card.id)
+      throw Error(`A sample card was not sent with its template: ${JSON.stringify(sent())}`)
+    if (!root.querySelector(".pt-mode") || !root.querySelector(".pt-events"))
+      throw Error("A sample card lacks the card's opening controls or story switch")
+    if (!root.querySelector(".pt-title-wrap")?.textContent?.includes(t("promptTree.sampleCard")))
+      throw Error("A sample card is not marked as one")
+    patchPromptTreeMemory(4, { cardId: null })
+    selectTab(1)
+    flush()
 
     // A page restored from disk has its tab address but no per-tab preview memory.
     registry.set(tabs, { active: 3, list: [{ ...author, id: 3, under: ["writing"] }] })
     flush()
     await quiet()
-    if (root.querySelector(".pt-mode, #pt-sandbox-input") || root.textContent?.includes("Locked vault"))
+    if (root.querySelector(".pt-mode, #pt-sandbox-input, .pt-events") || root.textContent?.includes("Locked vault"))
       throw Error("Restored storyless Writing preview showed author controls or resources")
-    if (!root.querySelector("#pt-story-input")) throw Error("Restored Writing preview lost its story controls")
+    if (sent()?.facet !== "card" || sent()?.cardId !== card.id)
+      throw Error(`Restored storyless Writing preview is not the card's default opening: ${JSON.stringify(sent())}`)
+    if (!root.querySelector("#pt-story-input")) throw Error("Restored Writing preview lost its input")
+    // restored over Settings it is the template picked there, with no card
+    registry.set(tabs, { active: 5, list: [{ ...author, id: 5, under: ["settings"] }] })
+    flush()
+    await quiet()
+    if (sent()?.facet !== "hat" || sent()?.hatId !== structuredHat.id)
+      throw Error(`Restored Hat preview is not the picked template alone: ${JSON.stringify(sent())}`)
+    if (root.querySelector(".pt-mode, .pt-events")) throw Error("Restored Hat preview showed a card's controls")
     dispose()
 
     const [raw, setRaw] = createSignal<string | undefined>("{{char}}")

@@ -127,8 +127,10 @@
 //                 `replace`. Nothing is fetched except on these two requests.
 //   POST /author/(compile|sort|review)  the workshop's three model operations (author.ts), each answering a candidate
 //                 or diagnostics; nothing is installed here.
-//   POST /preview  read-only Prompt Tree Stage 1 (`narrate`) request preview in sandbox or story branch mode;
-//                 supports unsaved candidateCard / candidateHat, zero LLM calls and zero persistence writes.
+//   POST /preview  read-only Prompt Tree Stage 1 (`narrate`) request preview of the facet the body names: `hat` (the
+//                 hat alone, no card), `card` (+ a card at an opening: cardId or candidateCard, greeting, fields,
+//                 events) or `story` (+ a story's node: storyId, nodeId); candidateHat on any, zero LLM calls and zero
+//                 persistence writes.
 //   GET  /card    the same for the story's own card.
 // Calls never travel on SSE; the selected trace carries them whole, request and result bodies included.
 //   GET  /host    who answers: {version, scripted, page, pid}, the program's version, whether every stage runs on the
