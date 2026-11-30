@@ -290,7 +290,10 @@ export const RequestView = (props: RequestViewProps) => {
   })
 
   // the wrapped messages as the description carries them: each section's body, by its trace's index
-  const wrapped = createMemo(() => (props.wrap && props.tool ? wrappedTexts(props.tool.description, props.wrap) : []))
+  // (a refetch brings a new tool object with the same words: the same sections are the same answer)
+  const wrapped = createMemo(() => (props.wrap && props.tool ? wrappedTexts(props.tool.description, props.wrap) : []), {
+    equals: (a, b) => a.length === b.length && a.every((w, i) => w.trace === b[i].trace && w.text === b[i].text),
+  })
   const wrappedText = createMemo(() => new Map(wrapped().map((w) => [w.trace.index, w.text])))
   const tool = createMemo(() => props.tool && toolParts(props.tool, props.wrap))
 

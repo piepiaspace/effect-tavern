@@ -8,9 +8,13 @@ import {
   diagnosticText,
   toolParts,
   wrappedTexts,
+  defaultMemory,
   forgetPreviewHat,
   getPromptTreeMemory,
+  lookupRuns,
   messageText,
+  modifiedFields,
+  moveCut,
   openPromptTree,
   patchPromptTreeMemory,
   previewFromPlay,
@@ -109,6 +113,97 @@ assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
 assert.equal(getPromptTreeMemory(10)!.hatId, undefined)
 openPromptTree({ owner: "card", cardId: "life-of-pi" })
 assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "card", cardId: "life-of-pi" })
+
+// A move of the cut drops the trial picks named against where it was (#219): another story, mode or sample card, or
+// before the story's first turn. A step to another node, or any other edit, keeps them.
+{
+  const picked = {
+    ...defaultMemory("card", "island"),
+    mode: "story" as const,
+    storyId: 1,
+    nodeId: 4,
+    assumedReads: ["card:vault"],
+    inputInvoke: ["card:map"],
+    inputNote: "Slow down",
+  }
+  const cleared = { assumedReads: [], inputInvoke: [] }
+  assert.deepEqual(moveCut(picked, { mode: "story", storyId: 2, nodeId: undefined }), {
+    mode: "story",
+    storyId: 2,
+    nodeId: undefined,
+    ...cleared,
+  })
+  assert.deepEqual(moveCut(picked, { mode: "sandbox" }), { mode: "sandbox", ...cleared })
+  assert.deepEqual(moveCut(picked, { cardId: "life-of-pi" }), { cardId: "life-of-pi", ...cleared })
+  assert.deepEqual(moveCut(picked, { nodeId: null }), { nodeId: null, ...cleared })
+  assert.deepEqual(moveCut(picked, { nodeId: 2 }), { nodeId: 2 })
+  assert.deepEqual(moveCut({ ...picked, nodeId: null }, { nodeId: null }), { nodeId: null })
+  assert.deepEqual(moveCut(picked, { mode: "story", storyId: 1 }), { mode: "story", storyId: 1 })
+  assert.deepEqual(moveCut(picked, { inputText: "Go" }), { inputText: "Go" })
+  // the note is the input's at any node: it is sent in story mode, where the page shows it too
+  assert.deepEqual(buildPreviewRequest(picked).input, { text: "", note: "Slow down", invoke: ["card:map"] })
+}
+
+// Reset reads the page's own fields: on once one is set off its opening value, off once none is
+{
+  const views = [
+    { path: "score", initial: 0 },
+    { path: "mood", initial: "calm" },
+  ]
+  assert.equal(modifiedFields({}, views), 0)
+  assert.equal(modifiedFields({ score: 2 }, views), 1)
+  assert.equal(modifiedFields({ score: 0, mood: "calm" }, views), 0)
+  assert.equal(modifiedFields({ score: 1, mood: "tense", gone: 3 }, views), 2)
+}
+
+// Simulated reads apply on a turn with input, a note opening's note counting as one
+{
+  const none = { inputText: "", inputNote: "" }
+  assert.equal(lookupRuns(none, null), false)
+  assert.equal(lookupRuns({ ...none, inputText: "Look" }, null), true)
+  assert.equal(lookupRuns({ ...none, inputNote: "Slow" }, null), true)
+  const opening = (greetingIndex: number | null) =>
+    ({
+      facet: "card",
+      opening: {
+        greetingIndex,
+        eventOptions: [],
+        greetings: [
+          { index: 0, label: "Dock", noteOnly: false },
+          { index: 1, label: "Storm", noteOnly: true },
+        ],
+      },
+    }) as unknown as PreviewNarrateResult
+  assert.equal(lookupRuns(none, opening(0)), false)
+  assert.equal(lookupRuns(none, opening(1)), true)
+  assert.equal(lookupRuns(none, opening(null)), false)
+}
+
+// No second Prompt Tree on the stack (#219): an entrance over a Prompt Tree on the same subject goes back to it as it
+// was left; the page it came from stays under it, so a jump back from the preview finds it again
+{
+  const strip = registry.get(tabs)
+  registry.set(tabs, {
+    list: [{ id: 11, story: null, card: "island", page: "manuscript", under: ["home", "prompt-tree"] }],
+    active: 11,
+  })
+  patchPromptTreeMemory(11, { ...defaultMemory("hat", "island"), hatId: "hat-1", inputText: "Hello" })
+  openPromptTree({ owner: "card", cardId: "island" })
+  assert.equal(registry.get(page), "prompt-tree")
+  assert.deepEqual(activeOf(registry.get(tabs)).under, ["home", "manuscript"])
+  assert.equal(getPromptTreeMemory(11)!.owner, "hat")
+  assert.equal(getPromptTreeMemory(11)!.inputText, "Hello")
+  // another card's entrance over it is a Prompt Tree of its own
+  registry.set(tabs, {
+    list: [{ id: 11, story: null, card: "life-of-pi", page: "manuscript", under: ["home", "prompt-tree"] }],
+    active: 11,
+  })
+  openPromptTree({ owner: "card", cardId: "life-of-pi" })
+  assert.deepEqual(activeOf(registry.get(tabs)).under, ["home", "prompt-tree", "manuscript"])
+  assert.equal(getPromptTreeMemory(11)!.cardId, "life-of-pi")
+  clearPromptTreeMemory(11)
+  registry.set(tabs, strip)
+}
 
 // 4. Source destination mapping & disabled reasons
 assert.deepEqual(sourceDestination({ kind: "harness", builtIn: true }), {

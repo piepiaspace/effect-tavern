@@ -88,15 +88,25 @@ export const open = (p: Page): void => {
   edit({ page: p, under: at === "reader" ? under : [...under, at] })
   void loads[kindOf(p)]?.()
 }
-/** A source link back into the page the preview covers reuses that entry in the tab's history. */
+/** A source link back into the page the preview covers reuses that entry in the tab's history: the two trade places. */
 export const openSource = (p: "manuscript" | "writing" | "settings" | "timeline" | { inspect: number }): void => {
   const { page, under } = tab()
   const previous = under.at(-1)
   const same =
     previous === p ||
     (typeof p === "object" && typeof previous === "object" && "inspect" in previous && previous.inspect === p.inspect)
-  if (page === "prompt-tree" && same) close()
+  if (page === "prompt-tree" && same) trade()
   else open(p)
+}
+/** To the page directly under this one, this one put under it: a preview and the editor it covers lead to each other,
+ *  so a step between the two returns to the page already there and keeps the one left, never a second copy of either.
+ *  A preview over another story or card (`PromptReturn`) is closed back to: the page over it was on that other
+ *  address, which a plain entry does not hold. */
+export const trade = (): void => {
+  const { page: at, under } = tab()
+  const to = under.at(-1)
+  if (to === undefined || to === "home" || (typeof to === "object" && "story" in to)) return close()
+  edit({ page: to, under: [...under.slice(0, -1), at] })
 }
 /** Back to the page this one covered, the reader when none. Back onto home resets the active tab to home and the
  *  sidebar to the shelf (`toHome`). */

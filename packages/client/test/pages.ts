@@ -14,6 +14,7 @@ import {
   land,
   newCard,
   open,
+  openPreviewEditor,
   openSource,
   openStory,
   startFreeChat,
@@ -36,6 +37,7 @@ import {
   tabs,
 } from "../src/store.ts"
 import { add } from "../src/tabs.ts"
+import { getPromptTreeMemory, openPromptTree, patchPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { fetchCard, fetchCardOf, fetchNodes } from "../src/wire.ts"
 
 const node = (id: number, parent: number | null) => timelineNode(id, parent, "", "")
@@ -130,15 +132,66 @@ assert.equal(at(), "reader")
 close()
 assert.equal(at(), "reader") // nothing under the reader
 
-// Jumping to the preview's own editor unwinds it; a different inspector node still gets its own return point.
+// Jumping to the preview's own editor returns to that page and keeps the preview under it (#219): the two trade
+// places, neither stacked twice nor dropped; a different inspector node still gets its own return point.
 for (const source of ["settings", "writing", "timeline", "manuscript", { inspect: 1 }] as const) {
   open(source)
   open("prompt-tree")
   openSource(source)
   assert.deepEqual(at(), source)
+  assert.deepEqual(activeOf(registry.get(tabs)).under, ["prompt-tree"])
+  close()
+  assert.equal(at(), "prompt-tree")
   close()
   assert.equal(at(), "reader")
 }
+// and back again: the Workshop's preview over the Prompt Tree it was jumped to from returns to it as it was left, the
+// Workshop under it once more, however many times the author goes between the two
+registry.set(card, { id: "first" } as never)
+open("manuscript")
+openPromptTree({ owner: "card", cardId: "first" })
+const previewTab = () => activeOf(registry.get(tabs))
+patchPromptTreeMemory(previewTab().id, { inputText: "Row on" })
+for (let i = 0; i < 2; i++) {
+  void openPreviewEditor("first", "manuscript")
+  assert.equal(at(), "manuscript")
+  assert.deepEqual(previewTab().under, ["prompt-tree"])
+  openPromptTree({ owner: "card", cardId: "first" })
+  assert.equal(at(), "prompt-tree")
+  assert.deepEqual(previewTab().under, ["manuscript"])
+  assert.equal(getPromptTreeMemory(previewTab().id)?.inputText, "Row on")
+}
+close()
+assert.equal(at(), "manuscript")
+close()
+assert.equal(at(), "reader")
+// a Prompt Tree opened from Settings, jumped to the Workshop: the Workshop's preview goes back to it, and its Back
+// to Settings
+open("settings")
+openPromptTree({ owner: "hat", hatId: "h" })
+patchPromptTreeMemory(previewTab().id, { cardId: "first" })
+void openPreviewEditor("first", "manuscript")
+assert.deepEqual([at(), previewTab().under], ["manuscript", ["settings", "prompt-tree"]])
+openPromptTree({ owner: "card", cardId: "first" })
+assert.deepEqual([at(), previewTab().under], ["prompt-tree", ["settings", "manuscript"]])
+assert.equal(getPromptTreeMemory(previewTab().id)?.owner, "hat")
+close()
+close()
+assert.equal(at(), "settings")
+close()
+assert.equal(at(), "reader")
+// the preview had applied another card than its tab's: the Workshop on that card was opened over its address, and the
+// Workshop's preview closes back to it there
+open("settings")
+openPromptTree({ owner: "hat", hatId: "h" })
+patchPromptTreeMemory(previewTab().id, { cardId: "second" })
+await openPreviewEditor("second", "manuscript")
+assert.deepEqual([at(), previewTab().card], ["manuscript", "second"])
+openPromptTree({ owner: "card", cardId: "second" })
+assert.deepEqual([at(), previewTab().card, previewTab().under], ["prompt-tree", "first", ["settings"]])
+close()
+close()
+assert.equal(at(), "reader")
 open({ inspect: 1 })
 open("prompt-tree")
 openSource({ inspect: 2 })

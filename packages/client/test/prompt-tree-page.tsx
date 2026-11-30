@@ -9,7 +9,9 @@ import { t } from "../src/i18n.ts"
 import { patchPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { SourceDetailCard } from "../src/request-view.tsx"
 import { pickedAtom, section } from "../src/settings-navigation.ts"
-import { cards, hats, page, registry, stories, tabs, type Tab } from "../src/store.ts"
+import { cards, hats, log, page, registry, stories, tabs, type Tab } from "../src/store.ts"
+import * as L from "@effect-tavern/runtime/src/log.ts"
+import { timelineNode } from "./fixtures.ts"
 import { quiet, tracked, until, defects } from "./settle.ts"
 
 import "../src/app.css"
@@ -26,7 +28,10 @@ const card: Card = {
   greetings: [],
   guard: [],
   rules: { fields: [{ path: "score", type: "int", initial: 0, min: 0, max: 10 }], actions: [] },
-  lore: [{ id: "vault", title: "Locked vault", layers: ["Locked vault"], unlock: { any: [] }, offer: { all: [] } }],
+  lore: [
+    { id: "vault", title: "Locked vault", layers: ["Locked vault"], unlock: { any: [] }, offer: { all: [] } },
+    { id: "lamp", title: "Lamp", layers: ["Lamp oil"], access: { model: true, player: false } },
+  ],
 }
 const author: Tab = { id: 1, page: "prompt-tree", story: null, card: card.id, under: [] }
 const player: Tab = { ...author, id: 2, story: 3 }
@@ -88,6 +93,7 @@ const steps: number[] = []
 let hold: Promise<void> | undefined
 let nodeAborts = 0
 let holdNodes: Promise<void> | undefined
+let lookupStatus: string | undefined
 globalThis.fetch = tracked(async (input, init) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   if (url.endsWith("/stories/9/nodes")) {
@@ -114,6 +120,7 @@ globalThis.fetch = tracked(async (input, init) => {
       : req.facet === "hat"
         ? previewNarrate({ facet: "hat", hat, connection })
         : previewNarrate({ ...options, facet: "card", fields: req.fields, hat, connection })
+  if (lookupStatus && preview.facet !== "hat") preview.upstream.lookup.status = lookupStatus as never
   return Response.json(preview)
 })
 
@@ -198,6 +205,7 @@ async function run() {
     const last = Promise.withResolvers<void>()
     hold = first.promise
     increment()
+    if (reset.disabled) throw Error("Reset waited for the server's echo of a field the page changed")
     if (!(await until(() => steps.length))) throw Error("Stepper did not request the first value")
     for (let i = 0; i < 3; i++) {
       increment()
@@ -223,8 +231,48 @@ async function run() {
     )
       throw Error("Showing reset moved the field or player input")
     reset.click()
+    flush()
+    if (!reset.disabled) throw Error("Reset stayed on after the page's fields were taken back")
     if (!(await until(() => reset.disabled && step.value === "0")) || top(step) !== fieldTop || top(input) !== inputTop)
       throw Error("Resetting the fields moved the controls")
+
+    // Simulated reads wait for a trial input (#219): with none their ticks are out of reach, their state kept; a typed
+    // line (or a note) puts them back in reach
+    const readTicks = () => [...root.querySelectorAll<HTMLElement>(".pt-res-card .checkbox")]
+    const reachable = () => readTicks().filter((c) => !c.matches(":disabled, [data-disabled]")).length
+    const modelRead = root.querySelector<HTMLElement>(".pt-res-actions .checkbox")
+    if (!modelRead) throw Error("Missing a simulate-model-read tick")
+    if (!modelRead.matches(":disabled, [data-disabled]") || !modelRead.closest("label")?.title)
+      throw Error("A model-read tick is in reach with no trial input, or says nothing of why not")
+    const note = controls.querySelector<HTMLInputElement>(
+      `#pt-sandbox-input ~ input[aria-label="${t("promptTree.playerNote")}"]`,
+    )!
+    note.value = "Slow"
+    note.dispatchEvent(new Event("input", { bubbles: true }))
+    flush()
+    if (modelRead.matches(":disabled, [data-disabled]") || modelRead.closest("label")?.title)
+      throw Error("A note did not put the model-read tick in reach")
+    note.value = ""
+    note.dispatchEvent(new Event("input", { bubbles: true }))
+    flush()
+    if (reachable()) throw Error("Clearing the input left a model-read tick in reach")
+    await quiet()
+
+    // a card nothing could look up says nothing of lookup
+    const upstream = () =>
+      [...root.querySelectorAll(".pt-meta-item")].some((e) => e.textContent === t("promptTree.upstreamSkipped"))
+    if (!upstream()) throw Error("Missing the lookup note on a card lookup can read")
+    lookupStatus = "not_applicable"
+    input.value = "Look"
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+    flush()
+    if (!(await until(() => !upstream()))) throw Error("A card nothing could look up still shows a lookup note")
+    await quiet()
+    lookupStatus = undefined
+    input.value = ""
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+    flush()
+    await quiet()
     if (narrow) paneSwitch.querySelector("button")!.click()
     flush()
 
@@ -266,6 +314,55 @@ async function run() {
     flush()
     if (root.querySelector(".rv-msg") !== headMsg || root.querySelector(".pt-conn") !== connBtn)
       throw Error("Cold branch switch remounted unchanged head message or connection pill")
+
+    // The open story moves underneath (#219): a turn committed in the background or a record settled asks the cut again,
+    // on the node it stands on, or at the head it follows
+    const storyAsks = () => requests.filter((r) => r.facet === "story") as { nodeId?: number | null }[]
+    const timeline = [1, 2, 3, 4].map((id) => timelineNode(id, id === 1 ? null : id - 1, `Day ${id}.`))
+    let asked = storyAsks().length
+    registry.set(log, L.of({ nodes: timeline.slice(0, 3), head: 3 }))
+    flush()
+    if (!(await until(() => storyAsks().length === asked + 1)) || storyAsks().at(-1)?.nodeId !== null)
+      throw Error(`A committed turn did not re-ask the node the cut stands on: ${JSON.stringify(storyAsks().at(-1))}`)
+    await quiet()
+    patchPromptTreeMemory(2, { nodeId: undefined })
+    selectTab(1)
+    flush()
+    selectTab(2)
+    flush()
+    await quiet()
+    asked = storyAsks().length
+    registry.set(log, L.of({ nodes: timeline, head: 4 }))
+    flush()
+    if (!(await until(() => storyAsks().length === asked + 1)) || storyAsks().at(-1)?.nodeId !== undefined)
+      throw Error(`A new head was not asked for: ${JSON.stringify(storyAsks().at(-1))}`)
+    await quiet()
+    // a record settling on a node the cut stands on
+    if (narrow) paneSwitch.querySelectorAll("button")[1].click()
+    flush()
+    const nodeRow = [...controls.querySelectorAll<HTMLButtonElement>(".pt-node-row")].find((r) =>
+      r.textContent?.includes("#2"),
+    )!
+    nodeRow.click()
+    flush()
+    await quiet()
+    // the note goes with the input at a story's node too, where the page shows it
+    const storyNote = controls.querySelector<HTMLInputElement>(
+      `#pt-story-input ~ input[aria-label="${t("promptTree.playerNote")}"]`,
+    )
+    if (!storyNote) throw Error("Story mode offers no note")
+    if (narrow) paneSwitch.querySelector("button")!.click()
+    flush()
+    asked = storyAsks().length
+    registry.set(
+      log,
+      L.of({ nodes: timeline.map((n) => (n.id === 2 ? { ...n, prose: "Day 2, settled." } : n)), head: 4 }),
+    )
+    flush()
+    if (!(await until(() => storyAsks().length === asked + 1)) || storyAsks().at(-1)?.nodeId !== 2)
+      throw Error(`A settlement did not re-ask the node the cut stands on: ${JSON.stringify(storyAsks().at(-1))}`)
+    await quiet()
+    patchPromptTreeMemory(2, { nodeId: undefined })
 
     // Typing or selecting spans while fetching an inactive story's nodes must not abort the in-flight node fetch.
     const nodesGate = Promise.withResolvers<void>()

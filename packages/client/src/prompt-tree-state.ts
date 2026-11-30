@@ -9,11 +9,11 @@ import type {
   Span,
   WrapTrace,
 } from "@effect-tavern/runtime/src/trace.ts"
-import type { PreviewDiagnostic, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
+import type { PreviewDiagnostic, PreviewFieldView, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import { onCardPage, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
 import { activeOf, isFreeChat, registry, stories, tabs } from "./store.ts"
-import { open } from "./pages.ts"
+import { open, trade } from "./pages.ts"
 import type { PackTarget } from "./settings-navigation.ts"
 import { t } from "./i18n.ts"
 
@@ -98,12 +98,28 @@ const sameContext = (mem: PromptTreeMemory, opts: OpenPromptTreeOptions): boolea
   }
 }
 
+/** Whether a tab's memory cuts what this open names, whoever opened it: the same template, card or story. */
+const sameSubject = (mem: PromptTreeMemory, opts: OpenPromptTreeOptions): boolean => {
+  switch (opts.owner) {
+    case "hat":
+      return mem.hatId === opts.hatId
+    case "card":
+      return mem.cardId === opts.cardId
+    case "play":
+      return sameContext(mem, opts)
+  }
+}
+
 /** Opens the Prompt Tree page on the active tab for the owner that names it. The tab's memory carries over only within
- *  the same owner's context; any other open starts clean. */
+ *  the same owner's context; any other open starts clean. Over a Prompt Tree on the same subject (an editor a source
+ *  link jumped to from it) the open goes back to that page as it was left, not a second one over it. */
 export const openPromptTree = (opts: OpenPromptTreeOptions): void => {
   const tab = activeOf(registry.get(tabs))
   const existing = memories.get(tab.id)
   const resumed = existing && sameContext(existing, opts) ? existing : undefined
+  const under = tab.under.at(-1)
+  const covered =
+    under === "prompt-tree" || (typeof under === "object" && "page" in under && under.page === "prompt-tree")
   let next: PromptTreeMemory
   switch (opts.owner) {
     case "hat":
@@ -120,6 +136,10 @@ export const openPromptTree = (opts: OpenPromptTreeOptions): void => {
         nodeId: opts.nodeId,
       }
       break
+  }
+  if (covered && existing && sameSubject(existing, opts)) {
+    memories.set(tab.id, resumed ? next : existing)
+    return trade()
   }
   memories.set(tab.id, next)
   open("prompt-tree")
@@ -176,6 +196,29 @@ export const buildPreviewRequest = (mem: PromptTreeMemory): PreviewRequest => {
     ...assumed,
   }
 }
+
+/** A move of the cut to another sample card, mode or story, or back before the story's first turn, drops the trial picks
+ *  named against where it was: a resource read or invoked there may be gone, or locked again. Any other patch passes. */
+export const moveCut = (mem: PromptTreeMemory, patch: Partial<PromptTreeMemory>): Partial<PromptTreeMemory> => {
+  const moved =
+    ("cardId" in patch && patch.cardId !== mem.cardId) ||
+    ("mode" in patch && patch.mode !== mem.mode) ||
+    ("storyId" in patch && patch.storyId !== mem.storyId) ||
+    (patch.nodeId === null && mem.nodeId !== null)
+  return moved ? { ...patch, assumedReads: [], inputInvoke: [] } : patch
+}
+
+/** The fields the page set off their opening value: what Reset takes back. */
+export const modifiedFields = (
+  fields: PromptTreeMemory["fields"],
+  views: readonly Pick<PreviewFieldView, "path" | "initial">[],
+): number => views.filter((f) => Object.hasOwn(fields, f.path) && fields[f.path] !== f.initial).length
+
+/** Whether an assumed read takes effect: lookup runs on a turn with input (text or note), and a note opening's note is
+ *  merged into it (preview.ts). */
+export const lookupRuns = (mem: Pick<PromptTreeMemory, "inputText" | "inputNote">, r: PreviewNarrateResult | null) =>
+  !!(mem.inputText || mem.inputNote) ||
+  (r?.facet === "card" && !!r.opening.greetings.find((g) => g.index === r.opening.greetingIndex)?.noteOnly)
 
 export type SourceTarget =
   | { kind: "workshop"; cardId: string; tab: "card" | "prompts" }
