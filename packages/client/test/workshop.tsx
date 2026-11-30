@@ -205,30 +205,38 @@ const run = async () => {
   await quiet()
   check(words().includes("盐道") && key("新建卡片"), `the list shows the shelf and New: ${words()}`)
 
-  // New card opens on Tab 1 (卡面与开场) with POV pills, persona field, and openings
+  // New card opens on Tab 1 (卡面与开场) with the player character, the persona's name and row, and openings
   await press("新建卡片")
   check(requests.includes("POST /cards/new") && held.has("card-0001"), `New makes a card: ${requests.join(", ")}`)
   check(fields("卡片名")[0]?.value === "未命名卡片", `the new card is open: ${fields("卡片名")[0]?.value}`)
   check(key("卡面与开场") && key("提示词"), "dual-tab bar renders 卡面与开场 and 提示词")
-  check(fields("角色设定").length === 1, "persona textarea shows when the card has a player character")
+  check(key("角色设定"), "the persona's row shows when the card has a player character")
 
   const role = () => document.querySelector<HTMLElement>('[aria-label="有固定玩家角色"]')!
   role().click()
   await settled()
-  check(
-    last().hasPlayerCharacter === false && fields("角色设定").length === 0,
-    "no fixed character hides the persona fields",
-  )
+  check(last().hasPlayerCharacter === false && !key("角色设定"), "no fixed character hides the persona fields")
   role().click()
   await quiet()
   await type("角色名", "沈青")
-  await type("角色设定", "落魄书生")
+  // a long text is written full size, saved as it is typed, and shows as two lines on the page
+  const persona = "落魄书生，寄居在城南的旧书铺里。\n".repeat(60).trim()
+  await press("角色设定")
+  await type("角色设定", persona)
+  await settled()
+  check(last().persona?.text === persona, "the persona's text is saved with its editor still open")
+  const tall = fields("角色设定")[0]?.clientHeight ?? 0
+  check(tall > innerHeight / 2, `its editor takes most of the screen: ${tall} of ${innerHeight}`)
+  await press("关闭")
+  const row = key("角色设定")
+  const high = row?.clientHeight ?? 0
+  check(row?.innerText.includes("落魄书生") && high > 0 && high < 100, `its row stays two lines: ${high}px`)
   await type("卡片名", "雨夜")
   await settled()
   check(
     last().title === "雨夜" &&
       last().hasPlayerCharacter !== false &&
-      last().persona?.text === "落魄书生" &&
+      last().persona?.text === persona &&
       last().persona?.name === "沈青",
     `Tab 1 fields saved: ${JSON.stringify(last())}`,
   )
