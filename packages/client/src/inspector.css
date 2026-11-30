@@ -1,8 +1,10 @@
-/* ───────── Inspect: a tool page over the reader (docs/inspector-prototype.html, on the tokens) ─────────
-   Two cards on the canvas, like the reader's desktop: the pipeline and the node. The page never scrolls; each card
-   does, with the reader's thin hover-only bar and the fade at both ends. A step opens into a well (surface-0, inset)
-   whose one scroller fills what the card has left, so a long head never pushes the pipeline apart. Dense: UI at
-   footnote size, numbers tabular and mono, status green / red on dots and pills, nothing else colored. */
+/* ───────── Inspect: a tool page over the reader, on the tokens ─────────
+   Two cards on the canvas, like the reader's desktop: the turn as a chain, and the picked line's detail. The page
+   never scrolls; each card does. The chain is lines, not boxes: one line high each, a hairline under a parent's glyph
+   for what it holds, so the whole turn reads at once and nothing that opens moves it. Dense: UI at footnote size,
+   numbers tabular and mono, status red / amber, nothing else colored. The top bar, the panes and their phone switch,
+   the pills and the section heads are the Timeline's and the prompt tree's too; what is this page's own sits under
+   .trace. */
 .inspect {
   position: fixed;
   inset: 0;
@@ -16,10 +18,6 @@
   line-height: var(--leading-body);
   font-variant-numeric: tabular-nums;
 }
-/* a row's number slots gain the cache slot when any call of the turn read or wrote the cache */
-.inspect.cache {
-  --inspect-metrics: 3.25rem 4.5rem 4.5rem 4.5rem;
-}
 .inspect .dim,
 .inspect .meta {
   color: var(--ink-3);
@@ -28,8 +26,6 @@
 .inspect .metrics,
 .inspect .pill,
 .inspect .role,
-.inspect .pid,
-.inspect .hid,
 .inspect .kv,
 .inspect .rows th {
   font-family: var(--font-mono);
@@ -172,7 +168,7 @@
   gap: var(--space-3);
 }
 .inspect .pane,
-.inspect .wscroll {
+.inspect .dscroll {
   scrollbar-width: thin;
   scrollbar-gutter: stable; /* the bar comes and goes with overflow; its width must not */
   scrollbar-color: transparent transparent;
@@ -181,7 +177,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .inspect .pane:hover,
-  .inspect .wscroll:hover {
+  .inspect .dscroll:hover {
     scrollbar-color: var(--alpha-2) transparent;
   }
 }
@@ -243,301 +239,6 @@
   font-size: var(--text-field);
 }
 
-/* the spine: one line down the left, a knot per top-level step or tray, colored by status */
-.inspect .spine {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-left: var(--space-4);
-}
-.inspect .knot:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  left: -13px;
-  top: 15px;
-  bottom: -28px; /* across the spine's gap into the next knot's dot, which paints over it */
-  width: 1.5px;
-  background: var(--alpha-2);
-}
-.inspect .knot {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-/* the open path grows, from the spine down to the well's scroller; everything else keeps its size */
-.inspect .pane > .spine,
-.inspect .knot:has(.step[open]),
-.inspect .tray:has(.step[open]),
-.inspect .step[open],
-.inspect .step[open]::details-content,
-.inspect .step[open] .body,
-.inspect .step[open] .well {
-  flex: 1 1 auto;
-}
-.inspect .knot::before {
-  content: "";
-  position: absolute;
-  left: -16px;
-  top: 15px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--surface-1);
-  box-shadow: 0 0 0 2px var(--ok);
-  z-index: 1;
-}
-.inspect .knot.bad::before {
-  background: var(--danger);
-  box-shadow: 0 0 0 2px var(--danger);
-}
-/* a draft's tray: the discarded one steps back */
-.inspect .tray {
-  padding: var(--space-2);
-  border-radius: var(--radius-card);
-  background: var(--alpha-1);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.inspect .tray.discarded {
-  background: transparent;
-}
-/* inside a tray a row's text sits where it would outside: the tray's padding comes off the row's own */
-.inspect .tray .thead,
-.inspect .tray .step > summary {
-  padding-inline: calc(var(--space-3) - var(--space-2));
-  border-radius: calc(var(--radius-card) - var(--space-2)); /* concentric with the tray */
-}
-.inspect .tray .thead {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--space-3);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  color: var(--ink-2);
-}
-.inspect .tray .tl {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-.inspect .tray.discarded .thead {
-  color: var(--ink-3);
-}
-.inspect .tray.discarded .step:not([open]) {
-  opacity: 0.8;
-}
-
-/* a step: flush when closed, raised when open, its head sticky at the card's top */
-.inspect .step,
-.inspect .step::details-content {
-  display: flex;
-  flex-direction: column;
-}
-.inspect .step {
-  border-radius: var(--radius);
-  background: var(--surface-1);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-}
-.inspect .step[open] {
-  background: var(--surface-2);
-  box-shadow: var(--shadow-2);
-  z-index: 2;
-}
-.inspect .step > summary {
-  list-style: none;
-  cursor: default;
-  padding: var(--space-2) var(--space-3);
-  display: grid;
-  grid-template-columns: var(--inspect-stage) minmax(0, 1fr);
-  align-items: center;
-  column-gap: var(--space-3);
-  row-gap: var(--space-half);
-  border-radius: var(--radius);
-  user-select: none;
-  -webkit-user-select: none;
-}
-.inspect .step > summary::-webkit-details-marker {
-  display: none;
-}
-@media (hover: hover) and (pointer: fine) {
-  .inspect .step:not([open]) > summary:hover {
-    background: var(--ghost-hover);
-  }
-}
-.inspect .step:not([open]) > summary:active {
-  background: var(--ghost-active);
-}
-.inspect .step[open] > summary {
-  position: sticky;
-  top: calc(-1 * var(--fade));
-  z-index: 3;
-  background: var(--surface-2);
-  border-radius: var(--radius) var(--radius) 0 0;
-  box-shadow: 0 var(--hairline) 0 var(--line);
-}
-.inspect .step.flat > summary {
-  cursor: default;
-}
-.inspect .step.flat .chev {
-  visibility: hidden;
-}
-.inspect .stage {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--text-body);
-  font-weight: 600;
-  white-space: nowrap;
-}
-/* a call sent under a template's wrap (#220): its mark after the stage's name */
-.inspect .nm .wrap-mark {
-  margin-inline-start: var(--space-1);
-  vertical-align: -2px;
-}
-.inspect .ord {
-  margin-inline-start: var(--space-1);
-  color: var(--ink-3);
-  font-weight: 400;
-}
-.inspect .chev {
-  width: 11px;
-  height: 11px;
-  color: var(--ink-3);
-  transition: transform var(--dur-2) var(--ease);
-}
-.inspect details[open] > summary .chev {
-  transform: rotate(90deg);
-}
-.inspect .hits {
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-pill);
-  background: var(--ink);
-  color: var(--surface-1);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-}
-.inspect .digest {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  color: var(--ink-2);
-  overflow: hidden;
-}
-.inspect .dtext,
-.inspect .dprose {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.inspect .dprose {
-  color: var(--ink-3);
-}
-/* the number slots: fixed widths, so separate rows (and a tray's) line up; each number right-aligned, its glyph left */
-.inspect .metrics {
-  grid-column: 2;
-  justify-self: end;
-  display: grid;
-  grid-template-columns: var(--inspect-metrics);
-  column-gap: var(--space-2);
-  font-size: var(--text-caption);
-  color: var(--ink-3);
-  white-space: nowrap;
-}
-.inspect .mt {
-  display: flex;
-  justify-content: end;
-  gap: var(--space-half);
-}
-.inspect .mt:first-child {
-  justify-content: end;
-  color: var(--ink-2);
-  font-weight: 500;
-}
-.inspect .mt i {
-  font-style: normal;
-  opacity: 0.7;
-}
-
-/* the body: the well */
-.inspect .body {
-  padding: var(--space-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.inspect .well {
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius);
-  background: var(--surface-0);
-  box-shadow:
-    inset 0 1px 3px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.5)),
-    inset 0 0 0 var(--hairline) var(--line);
-  overflow: clip; /* not a scroll container: its minimum stays its content's, so the scroller's floor holds */
-}
-.inspect .wbar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-half);
-  padding: var(--space-1);
-  background: var(--alpha-1);
-  box-shadow: 0 var(--hairline) 0 var(--line);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.inspect .wbar button {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
-  color: var(--ink-2);
-  font-size: var(--text-caption);
-  white-space: nowrap;
-}
-@media (hover: hover) and (pointer: fine) {
-  .inspect .wbar button:hover {
-    background: var(--ghost-hover);
-    color: var(--ink);
-  }
-}
-.inspect .wbar button:active {
-  background: var(--ghost-active);
-  color: var(--ink);
-}
-.inspect .wbar button[aria-selected="true"] {
-  background: var(--surface-2);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: var(--shadow-1);
-}
-.inspect .wbar .copy {
-  margin-inline-start: auto;
-}
-/* the one scroller, in the one open step, fills the card to its bottom (a panel: switching steps never moves the rows).
-   contain: size reports only its 8lh floor upward, so every layer above keeps min-height: auto and the floors sum:
-   past the card the card scrolls, otherwise it never does. The fade at its ends. */
-.inspect .wscroll {
-  box-sizing: border-box;
-  flex: 1 1 auto;
-  contain: size;
-  min-height: 8lh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: var(--fade) var(--space-3);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
 .inspect .msg {
   padding-left: var(--space-2);
   border-left: 2px solid var(--alpha-3);
@@ -614,54 +315,12 @@
   gap: var(--space-1);
   line-height: 1.6;
 }
-.inspect .rewrite .was {
-  color: var(--ink-3);
-  text-decoration: line-through;
-}
 .inspect .rewrite svg {
   flex: none;
   width: 12px;
   height: 12px;
   color: var(--ink-3);
   align-self: center;
-}
-.inspect .sline {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--space-3);
-  min-height: 22px;
-}
-.inspect .sline .metrics {
-  grid-column: auto;
-}
-.inspect .ops,
-.inspect .op {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  overflow: hidden;
-  white-space: nowrap;
-}
-.inspect .ops {
-  gap: var(--space-3);
-}
-.inspect .op svg {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ink-3);
-}
-.inspect .op .q {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.inspect .op .n {
-  flex: none;
-  font-family: var(--font-mono);
-  color: var(--ink-3);
 }
 .inspect .pline {
   display: grid;
@@ -716,94 +375,19 @@
   overflow-wrap: anywhere;
 }
 
-/* the node card */
-.inspect .inwell {
-  padding: var(--space-3);
-  border-radius: var(--radius);
-  background: var(--surface-0);
-  box-shadow:
-    inset 0 1px 3px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.5)),
-    inset 0 0 0 var(--hairline) var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.inspect .line,
-.inspect .val {
-  margin: 0;
-  font-size: var(--text-body);
-  line-height: 1.55;
-}
 .inspect .pills {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
 }
-.inspect .hook {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border-radius: var(--radius);
-  background: var(--alpha-1);
-  line-height: 1.5;
-}
-.inspect .hooks {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.inspect .hook.armed {
-  background: var(--surface-2);
-  box-shadow:
-    var(--shadow-1),
-    inset 0 0 0 1px var(--ink);
-}
-.inspect .hb {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-half);
-}
-.inspect .hid {
-  font-size: var(--text-caption);
-  color: var(--ink-3);
-}
-.inspect .hook .icon {
-  width: 26px;
-  height: 26px;
-  color: var(--ink-3);
-  border-radius: var(--radius-sm);
-}
-@media (hover: hover) and (pointer: fine) {
-  .inspect .hook .icon:hover {
-    background: var(--ghost-hover);
-    color: var(--ink);
-  }
-}
-.inspect .hook .icon[aria-pressed="true"] {
-  color: var(--ink);
-}
-.inspect .hook .icon svg {
-  width: 15px;
-  height: 15px;
+.inspect .val {
+  margin: 0;
+  font-size: var(--text-body);
+  line-height: 1.55;
 }
 .inspect .record {
   font-size: var(--text-footnote);
   gap: var(--space-3);
-}
-.inspect .prod {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.inspect .prod + .prod {
-  margin-top: var(--space-half);
-}
-.inspect .pid {
-  font-size: var(--text-caption);
-  color: var(--ink-3);
 }
 .inspect .items {
   margin: 0;
@@ -812,11 +396,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-half);
-}
-.inspect .prod .kv {
-  padding: var(--space-2);
-  border-radius: var(--radius);
-  background: var(--alpha-1);
 }
 .inspect .rows {
   width: 100%;
@@ -861,12 +440,6 @@
   .inspect[data-pane] .pane.pipeline {
     display: flex;
   }
-  .inspect .step > summary {
-    grid-template-columns: var(--inspect-stage) minmax(0, 1fr) auto;
-  }
-  .inspect .metrics {
-    grid-column: auto;
-  }
 }
 /* the canvas's colour waits for the shell's canvas (72rem). A tablet between the two widths keeps the page's surface
    for its ground, the one colour an app's host paints behind the system bars (#226), and a hairline closes each card
@@ -881,5 +454,440 @@
     box-shadow:
       var(--shadow-1),
       inset 0 0 0 var(--hairline) var(--line);
+  }
+}
+
+/* the totals' slot: an element of its own, no box */
+.trace .sumbox {
+  display: contents;
+}
+
+/* ── the chain ── */
+.trace .metrics {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-3);
+  color: var(--ink-3);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+.trace .mt:empty {
+  display: none;
+}
+.trace .mt i {
+  font-style: normal;
+  opacity: 0.7;
+}
+.trace .mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+}
+.trace .pane.pipeline {
+  padding: var(--space-4) var(--space-3);
+  mask-image: none;
+}
+.trace .pane.pipeline > .dim {
+  margin: 0;
+  padding-inline: var(--space-2);
+}
+.trace .chain [data-slot="tree-item"] {
+  outline: none;
+}
+.trace .ln {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding-inline: var(--space-2);
+  border-radius: var(--radius);
+  color: var(--ink-2);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.trace .ln > svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--ink-3);
+}
+@media (hover: hover) and (pointer: fine) {
+  .trace .ln:hover {
+    background: var(--ghost-hover);
+  }
+}
+.trace .ln:active {
+  background: var(--ghost-active);
+}
+.trace .ln[data-selected] {
+  background: var(--fill);
+  color: var(--ink);
+}
+.trace [data-slot="tree-item"]:focus-visible > .ln {
+  box-shadow: inset 0 0 0 1.5px var(--ring);
+}
+.trace .nm {
+  flex: none;
+  max-width: 60%;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace .ln[data-level="1"] .nm {
+  color: var(--ink);
+  font-weight: 600;
+}
+/* a step is all name: what it did takes the line */
+.trace .ln.step .nm {
+  flex: 1;
+  max-width: none;
+  min-width: 0;
+}
+.trace .ln.step .sum {
+  display: none;
+}
+.trace .ord {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+.trace .tw {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--control-sm);
+  height: 100%;
+  margin-inline: calc(-1 * var(--space-2));
+  color: var(--ink-3);
+}
+.trace .tw svg {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--dur-2) var(--ease);
+}
+.trace .tw[data-expanded] svg {
+  transform: rotate(90deg);
+}
+.trace .hits {
+  flex: none;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  color: var(--surface-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+}
+.trace .sum {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow: hidden;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.trace .what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace .under {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-half);
+  color: var(--warn);
+  font-size: var(--text-caption);
+}
+.trace .under svg {
+  width: 12px;
+  height: 12px;
+}
+.trace .ops,
+.trace .op {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow: hidden;
+}
+.trace .ops {
+  gap: var(--space-3);
+}
+.trace .op b {
+  flex: none;
+  font-weight: 500;
+}
+.trace .op svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--ink-3);
+}
+/* time and what came out, in two columns whatever the level: the numbers read down the chain */
+.trace .cost {
+  flex: none;
+  display: grid;
+  grid-template-columns: 3rem 3.25rem;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-caption);
+  text-align: end;
+}
+.trace .ln.bad,
+.trace .ln.bad > svg {
+  color: var(--danger);
+}
+.trace .off {
+  opacity: 0.6;
+}
+.trace .kids {
+  margin-inline-start: calc(var(--space-2) + var(--icon-sm) / 2);
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--hairline) solid var(--line-strong);
+}
+
+/* ── the detail: one surface, a head and tabs that stay, one scroller ── */
+.trace .pane.node {
+  padding: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  mask-image: none;
+}
+.trace .detail {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.trace .dhead,
+.trace .dtabs {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: max(var(--space-4), var(--safe-left)) max(var(--space-4), var(--safe-right));
+}
+.trace .dhead {
+  min-height: 48px;
+}
+.trace .dhead > svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--ink-3);
+}
+.trace .dhead h2 {
+  min-width: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow: hidden;
+  font-size: var(--text-heading);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.trace .dhead .metrics,
+.trace .dhead .btn {
+  margin-inline-start: auto;
+}
+.trace .model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trace .dtabs {
+  justify-content: space-between;
+  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
+}
+.trace .dtabs [data-slot="tabs-list"] {
+  display: flex;
+  gap: var(--space-4);
+}
+.trace .dtabs [role="tab"] {
+  height: 36px;
+  border-radius: 0;
+  color: var(--ink-3);
+}
+.trace .dtabs [role="tab"][aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -1.5px 0 var(--ink);
+}
+.trace .dtabs .icon svg {
+  width: 15px;
+  height: 15px;
+}
+.trace .dscroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--fade) max(var(--space-4), var(--safe-right)) calc(var(--fade) + var(--safe-bottom))
+    max(var(--space-4), var(--safe-left));
+}
+.trace .dbody:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  outline: none;
+}
+.trace .part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.trace .part h3 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.trace .part h3 > svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--ink-3);
+}
+.trace .part h3 .from {
+  margin-inline-start: auto;
+}
+.trace .part .in {
+  min-width: 0;
+  padding-inline-start: calc(var(--icon-sm) + var(--space-2));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.trace .from {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink-3);
+  font-size: var(--text-caption);
+  font-weight: 400;
+}
+.trace .from svg {
+  width: 13px;
+  height: 13px;
+}
+.trace .write + .write {
+  margin-top: var(--space-2);
+}
+.trace .verb {
+  margin: 0 0 var(--space-1);
+}
+.trace .diff {
+  margin: 0;
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  font-size: var(--text-body);
+  line-height: 1.55;
+}
+.trace .diff dt {
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+}
+.trace .diff dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.trace .diff dd svg {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-inline: var(--space-1);
+  vertical-align: -1px;
+  color: var(--ink-3);
+}
+.trace del {
+  color: var(--ink-3);
+}
+.trace .soft {
+  color: var(--ink-2);
+}
+.trace pre {
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  line-height: 1.6;
+}
+/* a call's answer, under what it was given */
+.trace pre.back {
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--hairline) solid var(--line-strong);
+}
+.trace .fault,
+.trace pre.fault {
+  margin: 0;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+/* the phone: one pane at a time. The search is the chain's, on a row of its own under the bar */
+.trace .panes {
+  flex: none;
+}
+@media (width < 64rem) {
+  .trace .top {
+    height: auto;
+    min-height: calc(var(--topbar) + var(--safe-top));
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .trace .search {
+    order: 1;
+    flex: 1 0 100%;
+    box-sizing: border-box;
+    height: 36px;
+    margin-bottom: var(--space-1);
+  }
+  .trace .search input {
+    flex: 1;
+    min-width: 0;
+  }
+  .trace[data-pane="node"] .search {
+    display: none;
+  }
+  .trace .pane.pipeline {
+    padding: var(--space-2) max(var(--space-2), var(--safe-right)) calc(var(--space-4) + var(--safe-bottom))
+      max(var(--space-2), var(--safe-left));
+  }
+  .trace .dhead {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: var(--space-2);
+  }
+}
+/* a finger's line, and a finger's fold key */
+@media (pointer: coarse) {
+  .trace .ln {
+    height: 42px;
+  }
+  .trace .tw {
+    width: 36px;
+  }
+}
+@media (min-width: 64rem) {
+  .trace .panes {
+    display: none;
+  }
+  .trace .cols {
+    grid-template-columns: minmax(22rem, 5fr) minmax(0, 7fr);
+  }
+  .trace .dhead,
+  .trace .dtabs,
+  .trace .dscroll {
+    padding-inline: var(--space-5);
   }
 }

@@ -8,8 +8,22 @@ import {
   defaultView,
   digest,
   firstSentence,
-  groups,
-  isTray,
+  above,
+  allHits,
+  asAsked,
+  busy,
+  chain,
+  flat,
+  labelOf,
+  landing,
+  lineHits,
+  reasoning,
+  recorded,
+  recovered,
+  said,
+  unfolded,
+  writes,
+  type Line,
   ordinals,
   precheck,
   regions,
@@ -56,10 +70,28 @@ assert.deepEqual(shape(rewrite), [
   ["check", "ok", 2],
   ["record", "ok"],
 ])
+const outline = (lines: readonly Line[]): unknown[] => lines.map((l) => (l.kids ? [l.id, outline(l.kids)] : l.id))
+const none = { landed: false, untold: false }
+const drafted = chain(rewrite, { landed: true, untold: true })
+assert.deepEqual(outline(drafted), [
+  "input",
+  "call:0",
+  "call:1",
+  "call:2",
+  ["draft:1", ["call:3", "call:4"]],
+  ["draft:2", ["call:5", "call:6"]],
+  ["record:7", ["call:7"]],
+  "untold",
+])
 assert.deepEqual(
-  groups(rewrite).map((g) => (isTray(g) ? [g.draft, g.rows.map((r) => r.phase), g.failed] : g.phase)),
-  ["lookup", "decide", "direct", [1, ["narrate", "check"], true], [2, ["narrate", "check"], false], "record"],
+  drafted.flatMap((l) => (l.of.kind === "draft" ? [l.of.failed] : [])),
+  [true, false],
 )
+// it opens on the record, the kept draft unfolded and the discarded one folded; a line's branches, outermost first
+assert.equal(landing(drafted), "record:7")
+assert.deepEqual(unfolded(drafted), ["draft:2", "record:7"])
+assert.deepEqual(above(drafted, "call:4"), ["draft:1"])
+assert.deepEqual(above(drafted, "input"), [])
 // a stop mid-prose: the narrate is where the player halted, check never ran, record did; one draft, no tray
 const stopped = rows([call("lookup"), call("narrate"), call("record")], { end: "stopped" })
 assert.deepEqual(shape(stopped), [
@@ -67,7 +99,54 @@ assert.deepEqual(shape(stopped), [
   ["narrate", "stopped"],
   ["record", "ok"],
 ])
-assert.ok(groups(stopped).every((g) => !isTray(g)))
+assert.ok(chain(stopped, none).every((l) => l.of.kind !== "draft"))
+// without a record it opens on the prose; with no calls kept, on what the node keeps, else on the input
+assert.equal(landing(chain(rows([call("lookup"), call("narrate")], { end: "stopped" }), none)), "call:1")
+assert.deepEqual(outline(chain([], { landed: true, untold: false })), ["input", "record"])
+assert.equal(landing(chain([], none)), "input")
+// one run of record calls is one line: the settlement first, then the theaters as they started, whatever ended first;
+// a passage's digest is a run of its own, and only the last run is what the node keeps
+{
+  const at = (c: Call, at: number, product?: string): Call => ({ ...c, at, ...(product && { product }) })
+  const rs = rows(
+    [
+      call("record"),
+      call("narrate"),
+      at(call("record"), 12, "options"),
+      at(call("record"), 11, "inner"),
+      at(call("record"), 10),
+    ],
+    { end: "end" },
+  )
+  const lines = chain(rs, { landed: true, untold: false })
+  assert.deepEqual(outline(lines), [
+    "input",
+    ["record:0", ["call:0"]],
+    "call:1",
+    ["record:2", ["call:4", "call:3", "call:2"]],
+  ])
+  assert.deepEqual(
+    lines.flatMap((l) => (l.of.kind === "record" ? [l.of.landed] : [])),
+    [false, true],
+  )
+}
+// calls side by side count once; a gap counts as nothing; one call without its start makes it the sum
+assert.equal(
+  busy([
+    { ...call("record", 10), at: 0 },
+    { ...call("record", 4), at: 3 },
+    { ...call("record", 5), at: 8 },
+  ]),
+  13,
+)
+assert.equal(
+  busy([
+    { ...call("record", 10), at: 100 },
+    { ...call("narrate", 4), at: 0 },
+  ]),
+  14,
+)
+assert.equal(busy([{ ...call("record", 10), at: 0 }, call("record", 4)]), 14)
 
 const bp = { anthropic: { cacheControl: { type: "ephemeral" } } }
 const sys = (content: string, mark = false) =>
@@ -152,8 +231,8 @@ const facts: Facts = {
   beats: [{ next: "talk" }, { next: "steal", chance: 0.65 }],
   checks: [{ action: "steal", chance: 0.65, roll: 0.32, hit: true }],
   must: ["a", "b"],
-  shapeOf: () => undefined,
-  label: (id) => ({ mood: "心情" })[id] ?? id,
+  product: (id) =>
+    id === "mood" ? { id, label: "心情", shape: { kind: "text" }, role: "world", from: "card" } : undefined,
   fields: (a) => (a["affinity"] ? ["好感度"] : []),
 }
 const row = (c: Partial<Call>, end: "end" | "stopped" = "end") =>
@@ -348,4 +427,111 @@ assert.deepEqual(stepOps(step([]) as never, facts), [])
     ["record", "failed"],
   ])
   assert.deepEqual(digest(rows([failed], { end: "end" })[0], 0, facts).pills, [{ word: "failed", tone: "bad" }])
+}
+
+// a step's thinking and text come from its response; a refused call a finished stage got past is counted, not red
+{
+  const thought = {
+    ...step(ops),
+    response: [
+      {
+        role: "assistant",
+        content: [
+          { type: "reasoning", text: "先改心情。" },
+          { type: "text", text: "好了。" },
+        ],
+      },
+    ],
+  }
+  const silent = step([], 1)
+  const out = { status: "completed", value: {}, trace: [thought, silent] }
+  const done = row({ phase: "record", out })
+  assert.equal(reasoning(thought as never), "先改心情。")
+  assert.equal(said(thought as never), "好了。")
+  assert.equal(recovered(done), 1)
+  assert.equal(recovered(row({ phase: "record", out: { ...out, status: "failed" } })), 0)
+  // a step that did and said nothing is no line; the query is found in what a step's detail shows, and summed above it
+  const lines = chain([done], none)
+  assert.deepEqual(outline(lines), ["input", ["record:0", [["call:0", ["call:0:0"]]]]])
+  const leaf = flat(lines).find((l) => l.id === "call:0:0")!
+  assert.equal(lineHits(leaf, "心情"), 1)
+  assert.equal(lineHits(leaf, "invalid_change"), 1)
+  assert.equal(allHits(lines[1], "心情"), 1)
+  assert.equal(allHits(lines[1], ""), 0)
+}
+// a settlement's result, only once it finished; a theater's is its own shape
+assert.deepEqual(recorded(record)!.products, { notes: "x", empty: "" })
+assert.equal(recorded(row({ phase: "record", out: { status: "budget_exhausted", trace: [] } })), undefined)
+assert.equal(recorded(inner), undefined)
+// a product is what the call asked for, even after its declaration changed or went
+{
+  const asked = { id: "gone", label: "旧名", shape: { kind: "text" }, role: "theater", from: "pack-1" } as const
+  const then = asAsked([row({ phase: "record", product: "gone", asks: [asked] })], facts)
+  assert.equal(labelOf(then, "gone"), "旧名")
+  assert.equal(labelOf(then, "mood"), "心情")
+  assert.equal(labelOf(facts, "gone"), "gone")
+}
+// what each change wrote over what was there
+{
+  const people = {
+    id: "people",
+    shape: {
+      kind: "table",
+      columns: [
+        { key: "name", type: "text" },
+        { key: "mood", type: "text" },
+      ],
+    },
+    role: "world",
+    from: "card",
+  } as const
+  assert.deepEqual(
+    writes(
+      [
+        { kind: "replace", product: "line", value: "b", prev: "a" },
+        { kind: "replace", product: "scene", value: { light: 4, door: "open" }, prev: { light: 7, fog: true } },
+        {
+          kind: "patch_record",
+          product: "scene",
+          patch: { at: { hour: 2 }, light: 4 },
+          prev: { at: { hour: 1, day: 3 }, light: 4 },
+        },
+        { kind: "insert_entity", collection: "people", entityId: "e1", data: { name: "阿列" } },
+        {
+          kind: "patch_entity",
+          collection: "people",
+          entityId: "e1",
+          patch: { mood: "calm" },
+          prev: { name: "阿列", mood: "wary" },
+        },
+        { kind: "patch_entity", collection: "other", entityId: "e2", patch: { x: 1 }, prev: {} },
+        { kind: "remove_entity", collection: "people", entityId: "e1", prev: { name: "阿列" } },
+      ],
+      (id) => (id === "people" ? people : undefined),
+    ),
+    [
+      { product: "line", verb: "replace", whole: { was: "a", now: "b" } },
+      {
+        product: "scene",
+        verb: "replace",
+        deltas: [
+          { key: "light", was: 7, now: 4 },
+          { key: "door", now: "open" },
+          { key: "fog", was: true },
+        ],
+      },
+      {
+        product: "scene",
+        verb: "patch",
+        deltas: [
+          { key: "at.hour", was: 1, now: 2 },
+          { key: "light", now: 4 },
+        ],
+      },
+      { product: "people", verb: "insert", deltas: [{ key: "name", now: "阿列" }] },
+      { product: "people", verb: "patch", entity: "阿列", deltas: [{ key: "mood", was: "wary", now: "calm" }] },
+      { product: "other", verb: "patch", entity: "e2", deltas: [{ key: "x", now: 1 }] },
+      { product: "people", verb: "remove", deltas: [{ key: "name", was: "阿列" }] },
+    ],
+  )
 }

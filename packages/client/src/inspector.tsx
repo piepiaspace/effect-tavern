@@ -1,38 +1,99 @@
+import { dynamic } from "@solidjs/web"
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
+import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/solid/tree"
+import type { JSX } from "@solidjs/web"
+import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import { AsyncView } from "./async-view.tsx"
 import { fetchDetail, fetchTrace, fetchContext } from "./wire.ts"
 import { HI, LO, LOOKUP } from "@effect-tavern/runtime/src/decision.ts"
-import { createEffect, createMemo, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  Errored,
+  For,
+  Loading,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js"
 import { read } from "./bridge.ts"
 import { copyText } from "./host.ts"
-import { Back, Change, Check, Clue, Copy, Next, Prev, Read } from "./icons.tsx"
 import {
+  Back,
+  Card,
+  Change,
+  Chat,
+  Check,
+  Close,
+  Clue,
+  Copy,
+  Die,
+  Edit,
+  EyeOff,
+  Insert,
+  Lightning,
+  List,
+  Model,
+  Next,
+  Package,
+  Play,
+  Plus,
+  Prev,
+  Read,
+  Record as RecordIcon,
+  Reword,
+  Stack,
+  Status,
+  Trash,
+  Warning,
+  Write as Feather,
+} from "./icons.tsx"
+import {
+  above,
+  allHits,
+  asAsked,
+  busy,
+  byProduct,
   cached,
+  chain,
   defaultView,
   digest,
-  groups,
-  isTray,
+  flat,
+  labelOf,
+  landing,
+  lineHits,
   nativeTrace,
-  ordinals,
   pattern,
   polishPairs,
   precheck,
-  rowHits,
+  reasoning,
+  recorded,
+  recovered,
   rows,
+  said,
+  shownResult,
+  shownValue,
   stepOps,
   totals,
+  unfolded,
+  writes,
   type Call,
   type Facts,
+  type Line,
   type Op,
   type Pill,
   type Row,
-  type Tray,
+  type Write,
 } from "./inspect.ts"
 import { KeyValues, Reading, Shaped } from "./readings.tsx"
-import { WrapMark } from "./controls.tsx"
+import { Segment, WrapMark } from "./controls.tsx"
 import { RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
-import { channelOf, fields, lineOf, versions, whens } from "./record.ts"
+import { channelOf, fields, lineOf, versions, whens, type Element } from "./record.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { packs, activeOf, card, cards, isFreeChat, log, path, registry, tabs, type Id } from "./store.ts"
 import { close, editCard, open } from "./pages.ts"
@@ -43,14 +104,14 @@ import { failureText } from "./failure.ts"
 const CHANNEL = { act: "act", note: "note", both: "act + note", invoke: "invoke", greeting: "greeting" } as const
 
 // ───────── The Inspect page: one turn from the harness's view ─────────
-// A full page over the reader (the reader stays mounted, so a turn in flight keeps streaming under it), two cards on
-// the canvas. Left, the pipeline: only the calls that ran, one row each in one grid of fixed slots (stage, what the
-// stage decided, time, ↑, ↓, cache), so the numbers line up down the page and through a draft's tray. One row at a
-// time opens into a well with three views: its result, its prompt (the request with the cache breakpoints as
-// hairlines), the stored call as JSON. Right, the node: the input, the untold hooks, the state against the parent, the
-// products by their declared shape. Without `inspect` on the server no call carries a request body: the rows keep
-// their heads and numbers, open to their results (the brief stays closed), and no prompt view. Opens on the path's
-// last node; prev / next walk the path, `[` `]` too, Escape goes back (pages.ts). src/inspect.ts projects; this draws.
+// A full page over the reader (the reader stays mounted, so a turn in flight keeps streaming under it). Left, the turn
+// as a chain (inspect.ts `chain`): one line each for the input, every call that ran, a tool stage's steps under their
+// call, what the turn recorded and the hooks left, a hairline per level and nothing taller than a line. Right, the
+// picked line's detail: what came of it, and a call's request and stored JSON behind tabs. Content only ever opens
+// there, so no line moves as it is read. The record line draws what the node keeps, the calls under it what each
+// answered, so a failed attempt shows beside what landed, and a turn whose calls are gone still shows its record. On a
+// phone the two are one tab each: a tap on a line opens its detail, and the chain keeps its place behind it. Opens on
+// the path's last node; prev / next walk the path, `[` `]` too, Escape goes back (pages.ts).
 const fmt = (n: number) => n.toLocaleString("en-US")
 const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}s`
 
@@ -149,117 +210,608 @@ const Pills = (props: { pills: readonly Pill[] }) => {
 // a record operation's word, the Record's own (readings.tsx); a tool this page does not know keeps its name
 const verb = (v: string) =>
   v === "insert" || v === "patch" || v === "remove" || v === "replace" ? t(`readings.${v}`) : v
-const is = <K extends Op["kind"]>(o: Op, k: K) => (o.kind === k ? (o as Extract<Op, { kind: K }>) : undefined)
-/** The result of a tool stage: one line per step, what it did on the left, its own time and tokens on the right. */
-const Steps = (props: { call: Call; facts: Facts; cache: boolean }) => (
-  <Show when={nativeTrace(props.call.out)}>
-    {(trace) => (
-      <For each={trace().steps.filter((s) => stepOps(s, props.facts).length)} keyed={(s) => s.index}>
-        {(step) => (
-          <div class="sline">
-            <span class="ops">
-              <For each={stepOps(step(), props.facts)} keyed={false}>
-                {(op) => (
-                  <span class="op">
-                    <Switch>
-                      <Match when={is(op(), "search")}>
-                        {(o) => (
-                          <>
-                            <Clue aria-hidden="true" />
-                            <span class="q">{o().query}</span>
-                            <Show when={o().n !== undefined}>
-                              <span class="n">→ {o().n}</span>
-                            </Show>
-                          </>
-                        )}
-                      </Match>
-                      <Match when={is(op(), "read")}>
-                        {(o) => (
-                          <>
-                            <Read aria-hidden="true" />
-                            <Pills pills={o().titles.map((text) => ({ text }))} />
-                          </>
-                        )}
-                      </Match>
-                      <Match when={is(op(), "op")}>
-                        {(o) => (
-                          <Show
-                            when={o().verb !== "read"}
-                            fallback={
-                              <>
-                                <Read aria-hidden="true" />
-                                <span class="pill">{o().target}</span>
-                              </>
-                            }
-                          >
-                            <span class="n">{verb(o().verb)}</span>
-                            <Show when={o().target}>
-                              <span class="pill">{o().target}</span>
-                            </Show>
-                          </Show>
-                        )}
-                      </Match>
-                      <Match when={is(op(), "wrote")}>
-                        {(o) => <Pills pills={o().names.map((text) => ({ text }))} />}
-                      </Match>
-                    </Switch>
-                    <Show when={op().error}>{(e) => <span class="pill bad">{e()}</span>}</Show>
-                  </span>
-                )}
-              </For>
-            </span>
-            <Metrics ms={step().ms} usage={step().usage} cache={props.cache} />
-          </div>
-        )}
-      </For>
-    )}
-  </Show>
+const is = <T extends { kind: string }, K extends T["kind"]>(o: T, k: K) =>
+  o.kind === k ? (o as Extract<T, { kind: K }>) : undefined
+
+type Glyph = typeof Check
+const VERB: Record<string, Glyph> = { insert: Plus, remove: Trash, patch: Edit, replace: Edit, read: Read }
+const STAGE = {
+  lookup: Clue,
+  decide: Die,
+  direct: List,
+  narrate: Feather,
+  check: Check,
+  polish: Reword,
+  record: Edit,
+} as const
+const opGlyph = (o: Op): Glyph =>
+  o.error !== undefined
+    ? Warning
+    : o.kind === "search"
+      ? Clue
+      : o.kind === "read"
+        ? Read
+        : o.kind === "wrote"
+          ? Check
+          : (VERB[o.verb] ?? Change)
+const productGlyph = (f: Facts, id: string): Glyph => {
+  const p = f.product(id)
+  return p?.role === "theater" ? (p.surface === "composer" ? Insert : Play) : p?.role === "world" ? Edit : RecordIcon
+}
+const glyphOf = (line: Line, facts: Facts): Glyph => {
+  const of = line.of
+  switch (of.kind) {
+    case "input":
+      return Chat
+    case "untold":
+      return EyeOff
+    case "draft":
+      return Stack
+    case "record":
+      return RecordIcon
+    case "step": {
+      const ops = stepOps(of.step, facts)
+      return ops.some((o) => o.error !== undefined) ? Warning : ops[0] ? opGlyph(ops[0]) : Model
+    }
+    case "call": {
+      const c = of.row.call
+      if (c.via === "decision") return Status
+      if (c.phase === "check" && of.row.status === "failed") return Close
+      return c.product ? productGlyph(facts, c.product) : STAGE[c.phase]
+    }
+  }
+}
+const Icon = (props: { of: Glyph }) => {
+  const Shown = dynamic(() => props.of)
+  return <Shown aria-hidden="true" />
+}
+
+const factsFor = (line: Line, facts: Facts): Facts =>
+  line.of.kind === "call" || line.of.kind === "step"
+    ? asAsked([line.of.row], facts)
+    : line.of.kind === "record"
+      ? asAsked(line.of.rows, facts)
+      : facts
+/** Red: the line failed itself. The count: failures under it that did not fail it. */
+const trouble = (line: Line): { bad: boolean; under: number } => {
+  const of = line.of
+  if (of.kind === "call") return { bad: of.row.status === "failed", under: recovered(of.row) }
+  if (of.kind === "step") return { bad: of.step.calls.some((c) => !c.result.ok), under: 0 }
+  if (of.kind !== "record") return { bad: false, under: 0 }
+  const bad = of.rows.findLast((r) => !r.call.product)?.status === "failed"
+  return { bad, under: bad ? 0 : of.rows.filter((r) => r.status === "failed").length }
+}
+const spent = (line: Line): { ms?: number; usage?: Call["usage"] } => {
+  const of = line.of
+  if (of.kind === "call") return { ms: of.row.call.ms, usage: of.row.call.usage }
+  if (of.kind === "step") return { ms: of.step.ms, usage: of.step.usage }
+  if ((of.kind === "draft" || of.kind === "record") && of.rows.length) return { ms: busy(of.rows.map((r) => r.call)) }
+  return {}
+}
+
+/** What a step did, one item a tool call: the line's glyph is the first one's, the others bring their own. */
+const Ops = (props: { ops: readonly Op[] }) => (
+  <span class="ops">
+    <For each={props.ops} keyed={false}>
+      {(op, i) => (
+        <span class="op">
+          <Show when={i > 0}>
+            <Icon of={opGlyph(op())} />
+          </Show>
+          <Switch>
+            <Match when={is(op(), "search")}>
+              {(o) => (
+                <>
+                  <span class="what">{o().query}</span>
+                  <Show when={o().n !== undefined}>
+                    <span class="mono">→ {o().n}</span>
+                  </Show>
+                </>
+              )}
+            </Match>
+            <Match when={is(op(), "read")}>{(o) => <span class="what">{o().titles.join("，")}</span>}</Match>
+            <Match when={is(op(), "op")}>
+              {(o) => (
+                <>
+                  <Show when={o().verb !== "read"}>
+                    <b>{verb(o().verb)}</b>
+                  </Show>
+                  <span class="what">{o().target}</span>
+                </>
+              )}
+            </Match>
+            <Match when={is(op(), "wrote")}>{(o) => <span class="what">{o().names.join("，")}</span>}</Match>
+          </Switch>
+          <Show when={op().error}>{(e) => <span class="mono">{e()}</span>}</Show>
+        </span>
+      )}
+    </For>
+  </span>
 )
 
-/** One call: the head in the row's slots, opening to its result, its prompt or the stored call. */
-const Step = (props: {
-  row: Row
+/** A line's name: the stage by its phase id, a product by its shown name; a step is what it did. */
+const Name = (props: { line: Line; facts: Facts }) => (
+  <Switch>
+    <Match when={props.line.of.kind === "input"}>{t("inspector.input")}</Match>
+    <Match when={props.line.of.kind === "untold"}>{t("inspector.untold")}</Match>
+    <Match when={props.line.of.kind === "record"}>record</Match>
+    <Match when={is(props.line.of, "draft")}>
+      {(of) => (
+        <>
+          {t("common.draft")} {of().draft}
+        </>
+      )}
+    </Match>
+    <Match when={is(props.line.of, "call")}>
+      {(of) => (
+        <>
+          <Show
+            when={of().row.call.product}
+            fallback={of().row.phase === "record" ? t("inspector.settle") : of().row.phase}
+          >
+            {labelOf(props.facts, of().row.call.product!)}
+          </Show>
+          <Show when={of().ord}>{(n) => <span class="ord">{n()}</span>}</Show>
+          <Show when={of().row.call.wrap}>
+            <WrapMark />
+          </Show>
+        </>
+      )}
+    </Match>
+    <Match when={is(props.line.of, "step")}>
+      {(of) => {
+        const ops = createMemo(() => stepOps(of().step, props.facts))
+        return (
+          <Show when={ops().length} fallback={t("inspector.reasoning")}>
+            <Ops ops={ops()} />
+          </Show>
+        )
+      }}
+    </Match>
+  </Switch>
+)
+
+interface Shown {
   facts: Facts
-  nth: number
-  ord: number | undefined
-  dev: boolean
+  q: string
+  input: string
+  untold: number
+}
+/** The rest of a line: what its stage decided, in what room is left. */
+const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
+  const head = createMemo(() => {
+    const of = props.line.of
+    return of.kind === "call" ? digest(of.row, of.nth, props.facts) : undefined
+  })
+  return (
+    <span class="sum">
+      <Show when={trouble(props.line).under}>
+        {(n) => (
+          <span class="under" title={t("inspector.failed")}>
+            <Warning aria-hidden="true" />
+            {n()}
+          </span>
+        )}
+      </Show>
+      <Switch>
+        <Match when={props.line.of.kind === "input"}>
+          <span class="what">{props.shown.input}</span>
+        </Match>
+        <Match when={props.line.of.kind === "untold"}>{props.shown.untold}</Match>
+        <Match when={is(props.line.of, "draft")?.failed}>{t("inspector.discarded")}</Match>
+        <Match when={head()}>
+          {(h) => (
+            <>
+              <Pills pills={h().pills} />
+              <Show when={h().note}>{(n) => <span class="what">{n()}</span>}</Show>
+              <Show when={h().line}>{(l) => <span class="what">{l()}</span>}</Show>
+            </>
+          )}
+        </Match>
+      </Switch>
+    </span>
+  )
+}
+
+const Lines = (props: { lines: readonly Line[]; shown: Shown }) => (
+  <For each={props.lines} keyed={(l) => l.id}>
+    {(line) => {
+      const facts = createMemo(() => factsFor(line(), props.shown.facts))
+      const hits = createMemo(() => allHits(line(), props.shown.q))
+      const cost = createMemo(() => spent(line()))
+      return (
+        <TreeItem value={line().id}>
+          <TreeItemLabel
+            class={{
+              ln: true,
+              step: line().of.kind === "step",
+              bad: trouble(line()).bad,
+              off: !!is(line().of, "draft")?.failed,
+            }}
+          >
+            <Icon of={glyphOf(line(), facts())} />
+            <span class="nm">
+              <Name line={line()} facts={facts()} />
+            </span>
+            <Show when={line().kids}>
+              <TreeItemIndicator class="tw">
+                <Next aria-hidden="true" />
+              </TreeItemIndicator>
+            </Show>
+            <Show when={hits()}>{(h) => <span class="hits">{h()}</span>}</Show>
+            <Summary line={line()} facts={facts()} shown={props.shown} />
+            <span class="cost">
+              <span>{cost().ms === undefined ? "" : secs(cost().ms!)}</span>
+              <span>{cost().usage ? `↓${fmt(cost().usage!.output)}` : ""}</span>
+            </span>
+          </TreeItemLabel>
+          <Show when={line().kids}>
+            {(kids) => (
+              <TreeGroup class={{ kids: true, off: !!is(line().of, "draft")?.failed }}>
+                <Lines lines={kids()} shown={props.shown} />
+              </TreeGroup>
+            )}
+          </Show>
+        </TreeItem>
+      )
+    }}
+  </For>
+)
+
+// ───────── The detail ─────────
+
+/** Whose product it is: the card's, or a pack's by its name. */
+const From = (props: { of: string | undefined }) => {
+  const all = read(packs)
+  return (
+    <Show when={props.of}>
+      {(from) => (
+        <span class="from">
+          <Show
+            when={from() === "card"}
+            fallback={
+              <>
+                <Package aria-hidden="true" />
+                {all().find((p) => p.id === from())?.name ?? from()}
+              </>
+            }
+          >
+            <Card aria-hidden="true" />
+            {t("card.card")}
+          </Show>
+        </span>
+      )}
+    </Show>
+  )
+}
+const Part = (props: { icon: Glyph; title: JSX.Element; from?: string; children?: JSX.Element }) => (
+  <section class="part">
+    <h3>
+      <Icon of={props.icon} />
+      <span>{props.title}</span>
+      <From of={props.from} />
+    </h3>
+    <div class="in">{props.children}</div>
+  </section>
+)
+
+/** The changes by the product they wrote, in the order it was first touched. */
+const Writes = (props: { of: readonly Write[]; facts: Facts }) => (
+  <For each={byProduct(props.of)} keyed={(g) => g.id}>
+    {(group) => (
+      <Part
+        icon={VERB[group().writes.length === 1 ? group().writes[0].verb : "patch"]}
+        title={labelOf(props.facts, group().id)}
+        from={props.facts.product(group().id)?.from}
+      >
+        <For each={group().writes} keyed={false}>
+          {(w) => (
+            <div class="write">
+              <Show when={group().writes.length > 1 || w().entity}>
+                <p class="verb">
+                  <span class="pill">{verb(w().verb)}</span> {w().entity}
+                </p>
+              </Show>
+              <Show when={w().deltas}>
+                {(ds) => (
+                  <dl class="diff">
+                    <For each={ds()} keyed={(d) => d.key}>
+                      {(d) => (
+                        <>
+                          <dt>{d().key}</dt>
+                          <dd>
+                            <Show when={d().was !== undefined}>
+                              <del>{shownValue(d().was)}</del>
+                            </Show>
+                            <Show when={d().was !== undefined && d().now !== undefined}>
+                              <Change aria-hidden="true" />
+                            </Show>
+                            <Show when={d().now !== undefined}>{shownValue(d().now)}</Show>
+                          </dd>
+                        </>
+                      )}
+                    </For>
+                  </dl>
+                )}
+              </Show>
+              <Show when={w().whole}>
+                {(v) => (
+                  <>
+                    <Show when={typeof v().was === "string" && v().was !== v().now}>
+                      <p class="val">
+                        <del>{v().was as string}</del>
+                      </p>
+                    </Show>
+                    <Show
+                      when={props.facts.product(w().product)?.shape}
+                      fallback={<p class="val">{shownValue(v().now)}</p>}
+                    >
+                      {(shape) => <Shaped shape={shape()} value={v().now} />}
+                    </Show>
+                  </>
+                )}
+              </Show>
+            </div>
+          )}
+        </For>
+      </Part>
+    )}
+  </For>
+)
+const Products = (props: { of: Readonly<Record<string, unknown>>; facts: Facts }) => (
+  <For each={Object.entries(props.of).filter(([, v]) => v !== undefined && v !== "")} keyed={([id]) => id}>
+    {(e) => (
+      <Part
+        icon={productGlyph(props.facts, e()[0])}
+        title={labelOf(props.facts, e()[0])}
+        from={props.facts.product(e()[0])?.from}
+      >
+        <Show when={props.facts.product(e()[0])?.shape} fallback={<p class="val">{shownValue(e()[1])}</p>}>
+          {(shape) => <Shaped shape={shape()} value={e()[1]} />}
+        </Show>
+      </Part>
+    )}
+  </For>
+)
+/** The readouts' answers: each question's id and the option taken. */
+const Answers = (props: { of: Readonly<Record<string, string>> }) => (
+  <Show when={Object.keys(props.of).length}>
+    <Part icon={Status} title={t("inspector.readouts")}>
+      <KeyValues of={props.of} />
+    </Part>
+  </Show>
+)
+const Fault = (props: { call: Call }) => (
+  <Show when={props.call.fault}>{(f) => <p class="fault">{failureText(f())}</p>}</Show>
+)
+
+/** What one call answered. */
+const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
+  const c = () => props.row.call
+  const value = () => {
+    const { product, out } = c()
+    return product && out && typeof out === "object"
+      ? { [product]: (out as Record<string, unknown>)[product] }
+      : undefined
+  }
+  const readItems = () =>
+    (nativeTrace(c().out)?.steps ?? []).flatMap((s) =>
+      s.calls.flatMap((k) =>
+        k.name === "read_context" && k.result.ok && Array.isArray(k.result.value)
+          ? (k.result.value as { resourceId?: string; title?: string; text?: string }[]).filter((r) => r.text)
+          : [],
+      ),
+    )
+  return (
+    <>
+      <Show when={c().via !== "decision"}>
+        <Fault call={c()} />
+      </Show>
+      <Switch>
+        <Match when={recorded(props.row)}>
+          {(r) => (
+            <>
+              <Writes of={writes(r().changes, props.facts.product)} facts={props.facts} />
+              <Answers of={r().answers} />
+              <Products of={r().products} facts={props.facts} />
+            </>
+          )}
+        </Match>
+        <Match when={nativeTrace(c().out)}>
+          {(trace) => (
+            <>
+              <Show when={trace().status !== "completed"}>
+                <p class="fault">
+                  <Pills pills={digest(props.row, props.nth, props.facts).pills.filter((p) => p.tone)} />{" "}
+                  {trace().reason}
+                </p>
+              </Show>
+              <For each={readItems()} keyed={false}>
+                {(r) => (
+                  <Part icon={Read} title={r().title ?? r().resourceId ?? ""}>
+                    <p class="ptext">{r().text}</p>
+                  </Part>
+                )}
+              </For>
+            </>
+          )}
+        </Match>
+        <Match when={c().via === "decision"}>
+          <div>
+            <For each={precheck(c().out, props.row.phase).lines} keyed={false}>
+              {(l) => (
+                <div class={{ pline: true, read: !!l().read }}>
+                  <span class="lb">{l().label}</span>
+                  {/* lookup has one threshold: both ticks on it */}
+                  <span
+                    class="bar"
+                    style={
+                      props.row.phase === "lookup"
+                        ? { "--bar-p": l().p ?? 0, "--bar-lo": LOOKUP, "--bar-hi": LOOKUP }
+                        : { "--bar-p": l().p ?? 0, "--bar-lo": LO, "--bar-hi": HI }
+                    }
+                    data-none={l().p === null || undefined}
+                  />
+                  <span class="pv">{l().p === null ? "" : l().p!.toFixed(2)}</span>
+                </div>
+              )}
+            </For>
+            <Show when={precheck(c().out, props.row.phase).error}>{(e) => <KeyValues of={{ error: e() }} />}</Show>
+          </div>
+        </Match>
+        <Match when={typeof c().out === "string"}>
+          <p class="ptext">
+            <Marked text={c().out as string} q={props.q} />
+          </p>
+        </Match>
+        <Match when={props.row.phase === "polish" && c().out}>
+          <For each={polishPairs(c())} keyed={false}>
+            {(p) => (
+              <div class="rewrite">
+                <Show when={p().before}>
+                  {(b) => (
+                    <>
+                      <del>
+                        <Marked text={b()} q={props.q} />
+                      </del>
+                      <Change aria-hidden="true" />
+                    </>
+                  )}
+                </Show>
+                <span>
+                  <Marked text={p().after} q={props.q} />
+                </span>
+              </div>
+            )}
+          </For>
+        </Match>
+        <Match when={value()}>{(v) => <Products of={v()} facts={props.facts} />}</Match>
+        <Match when={c().out}>{(out) => <KeyValues of={out()} />}</Match>
+      </Switch>
+    </>
+  )
+}
+
+/** One step of a tool stage: only what it added, the thinking, the text and each call with its answer. */
+const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]; facts: Facts; q: string }) => (
+  <>
+    <Show when={reasoning(props.step)}>
+      {(text) => (
+        <Part icon={Model} title={t("inspector.reasoning")}>
+          <p class="ptext soft">
+            <Marked text={text()} q={props.q} />
+          </p>
+        </Part>
+      )}
+    </Show>
+    <Show when={said(props.step)}>
+      {(text) => (
+        <p class="ptext">
+          <Marked text={text()} q={props.q} />
+        </p>
+      )}
+    </Show>
+    <For each={props.step.calls} keyed={(c) => c.toolCallId}>
+      {(c) => (
+        <Part icon={c().result.ok ? (VERB[/^[a-z]+/.exec(c().name)?.[0] ?? ""] ?? Change) : Warning} title={c().name}>
+          <pre>
+            <Marked text={shownValue(c().input)} q={props.q} />
+          </pre>
+          <Show when={shownResult(c())}>
+            {(text) => (
+              <pre class={{ back: true, fault: !c().result.ok }}>
+                <Marked text={text()} q={props.q} />
+              </pre>
+            )}
+          </Show>
+        </Part>
+      )}
+    </For>
+  </>
+)
+
+const whereOf = (source: SourceRef) => {
+  const id = registry.get(card)?.id ?? activeOf(registry.get(tabs)).card
+  return sourceDestination(source, {
+    cardId: id,
+    isFreeChatCard: isFreeChat(id, registry.get(cards)),
+    hasPack: (pack) => registry.get(packs).some((p) => p.id === pack),
+    hasStory: true,
+    hasNode: (node) => registry.get(log).nodes.has(node),
+  })
+}
+const jump = (source: SourceRef) => {
+  const dest = whereOf(source)
+  if (!dest.ok || !dest.target) return
+  switch (dest.target.kind) {
+    case "workshop":
+      void editCard(dest.target.cardId, dest.target.tab)
+      break
+    case "pack":
+      openSettings("packs", dest.target.packId, dest.target.location)
+      break
+    case "hat":
+      openSettings("templates", dest.target.hatId)
+      break
+    case "persona":
+      openSettings("personas", dest.target.personaId)
+      break
+    case "inspect":
+      open({ inspect: dest.target.nodeId })
+      break
+    case "timeline":
+      open("timeline")
+      break
+  }
+}
+
+type View = "result" | "prompt" | "json"
+type Full = Node & Awaited<ReturnType<typeof fetchDetail>>
+/** The picked line in full. Made anew for each line, so a view, a scroll or an open message never carries over. */
+const Detail = (props: {
+  line: Line
+  node: Full
+  changes: readonly Element[]
+  hooks: Awaited<ReturnType<typeof fetchContext>>["playerCatalog"]
+  facts: Facts
   cache: boolean
   q: string
-  open: boolean
-  onToggle: () => void
 }) => {
-  const c = () => props.row.call
-  const shaped = () => {
-    const { product, out } = c()
-    if (!product || !out || typeof out !== "object") return
-    const value = (out as Record<string, unknown>)[product]
-    const shape = props.facts.shapeOf(product)
-    if (value !== undefined && shape) return { value, shape }
+  const of = () => props.line.of
+  const facts = createMemo(() => factsFor(props.line, props.facts))
+  const call = () => {
+    const x = of()
+    return x.kind === "call" ? x.row.call : undefined
   }
-  const head = createMemo(() => digest(props.row, props.nth, props.facts))
-  const hits = createMemo(() => rowHits(props.row, props.q))
-  // the brief is the one answer that stays closed without `inspect`
-  const opens = () => (props.dev && c().msgs.length > 0) || props.row.phase !== "direct"
-  // the reader's pick of a view holds only under the query it was made with: a new query reopens the well where its
-  // marks are (the prompt when the request has them)
-  const [pick, setPick] = createSignal<{ q: string; view: "result" | "prompt" | "json" }>()
-  const view = () => {
+  const raw = () => {
+    const x = of()
+    return x.kind === "call" ? x.row.call : x.kind === "step" ? x.step : undefined
+  }
+  const views = createMemo((): View[] => [
+    "result",
+    ...(call()?.msgs.length ? (["prompt"] as const) : []),
+    ...(raw() ? (["json"] as const) : []),
+  ])
+  // the reader's pick of a view holds only under the query it was made with: a new query opens where its marks are
+  const [pick, setPick] = createSignal<{ q: string; view: View }>()
+  const view = (): View => {
     const p = pick()
-    return p && p.q === props.q ? p.view : defaultView(props.row, props.q)
+    if (p && p.q === props.q) return p.view
+    const x = of()
+    return x.kind === "call" ? defaultView(x.row, props.q) : "result"
   }
-  // a query (or a view, or the step opening under one) brings the well's first mark to its middle, by the well's own
-  // scrollTop so the pane stays put
-  let well: HTMLDivElement | undefined
+  // a query (or a view under one) brings the first mark to the middle, by the scroller's own scrollTop
+  let scroller: HTMLDivElement | undefined
   createEffect(
-    () => [props.q, view(), props.open] as const,
-    ([q, , open]) => {
-      if (!q || !open) return // a closed step has no geometry; it scrolls when it opens under the query
+    () => [props.q, view()] as const,
+    ([q]) => {
+      if (!q) return
       const id = requestAnimationFrame(() => {
-        const m = well?.querySelector("mark")
-        if (!well || !m) return
-        const w = well.getBoundingClientRect()
+        const m = scroller?.querySelector("mark")
+        if (!scroller || !m) return
+        const w = scroller.getBoundingClientRect()
         const r = m.getBoundingClientRect()
-        well.scrollTop += r.top - w.top - (well.clientHeight - r.height) / 2
+        scroller.scrollTop += r.top - w.top - (scroller.clientHeight - r.height) / 2
       })
       return () => cancelAnimationFrame(id)
     },
@@ -267,198 +819,166 @@ const Step = (props: {
   const [copied, setCopied] = createSignal(false)
   const copy = () => {
     // through the app's host where there is one; "copied" only when the text got to a clipboard
-    void copyText(JSON.stringify(c(), null, 2)).then((ok) => {
+    void copyText(JSON.stringify(raw(), null, 2)).then((ok) => {
       if (!ok) return
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     })
   }
-  const Tab = (p: { v: "result" | "prompt" | "json"; children: string }) => (
-    <button
-      role="tab"
-      aria-selected={view() === p.v ? "true" : "false"}
-      onClick={() => setPick({ q: props.q, view: p.v })}
-    >
-      {p.children}
-    </button>
-  )
+  const answers = () => {
+    const x = of()
+    return x.kind === "record" ? (x.rows.flatMap((r) => recorded(r) ?? []).at(-1)?.answers ?? {}) : {}
+  }
+  const bare = () =>
+    !props.changes.length &&
+    !props.node.changes.length &&
+    !Object.keys(props.node.products).length &&
+    !Object.keys(answers()).length
   return (
-    <details
-      class={{ step: true, flat: !opens(), bad: props.row.status !== "ok" }}
-      open={(opens() && props.open) || undefined}
-    >
-      {/* Solid owns the attribute: the browser's own toggle never runs, the page's one open step is the state */}
-      <summary
-        onClick={(e) => {
-          e.preventDefault()
-          if (opens()) props.onToggle()
-        }}
-      >
-        <span class="stage">
-          <Next class="chev" aria-hidden="true" />
-          <span class="nm">
-            {props.row.phase}
-            <Show when={c().product}>{(id) => ` · ${props.facts.label(id())}`}</Show>
-            <Show when={props.ord}>{(n) => <span class="ord">{n()}</span>}</Show>
-            <Show when={c().wrap}>
-              <WrapMark />
-            </Show>
+    <Tabs class="detail" value={view()} onValueChange={(v) => v && setPick({ q: props.q, view: v })}>
+      <header class="dhead">
+        <Icon of={glyphOf(props.line, facts())} />
+        <h2>
+          <Name line={props.line} facts={facts()} />
+        </h2>
+        <Show when={is(of(), "input")}>
+          <span class="meta">{CHANNEL[channelOf(props.node)]}</span>
+          <button type="button" class="btn sm" onClick={() => previewFromPlay({ nodeId: props.node.id })}>
+            {t("promptTree.afterNode")}
+          </button>
+        </Show>
+        <Show when={call()?.mode === "demand"}>
+          <span class="from">
+            <Lightning aria-hidden="true" />
+            {t("packs.onDemand")}
           </span>
-          <Show when={hits()}>{(h) => <span class="hits">{h()}</span>}</Show>
-        </span>
-        <span class="digest">
-          <Pills pills={head().pills} />
-          <Show when={head().note}>{(n) => <span class="dtext">{n()}</span>}</Show>
-          <Show when={head().line}>{(l) => <span class="dprose">{l()}</span>}</Show>
-          <Show when={c().fault}>{(f) => <span class="dtext">{failureText(f())}</span>}</Show>
-          <Show when={c().model}>{(m) => <span class="dtext">{m()}</span>}</Show>
-        </span>
-        <Metrics ms={c().ms} usage={c().usage} cache={props.cache} />
-      </summary>
-      <Show when={opens()}>
-        <div class="body">
-          <div class="well">
-            <div class="wbar" role="tablist">
-              <Tab v="result">{t("inspector.result")}</Tab>
-              <Show when={c().msgs.length > 0}>
-                <Tab v="prompt">{t("inspector.prompt")}</Tab>
-              </Show>
-              <Tab v="json">{t("inspector.json")}</Tab>
-              <button class="copy" aria-label={t("inspector.copyJson")} onClick={copy}>
-                <Show when={copied()} fallback={<Copy />}>
-                  <Check />
-                </Show>
-              </button>
-            </div>
-            <div class="wscroll" ref={(el) => (well = el)}>
-              <Switch>
-                <Match when={view() === "prompt"}>
-                  <RequestView
-                    compact
-                    messages={c().msgs}
-                    traces={c().trace}
-                    tool={c().tool}
-                    wrap={c().wrap}
-                    wireError={c().wireError}
-                    deliver={c().deliver}
-                    q={props.q}
-                    resolveDestination={(source: SourceRef) => {
-                      const curCard = registry.get(card)?.id ?? activeOf(registry.get(tabs)).card
-                      return sourceDestination(source, {
-                        cardId: curCard,
-                        isFreeChatCard: isFreeChat(curCard, registry.get(cards)),
-                        hasPack: (id) => registry.get(packs).some((p) => p.id === id),
-                        hasStory: true,
-                        hasNode: (nodeId) => registry.get(log).nodes.has(nodeId),
-                      })
-                    }}
-                    onJump={(source: SourceRef) => {
-                      const curCard = registry.get(card)?.id ?? activeOf(registry.get(tabs)).card
-                      const dest = sourceDestination(source, {
-                        cardId: curCard,
-                        isFreeChatCard: isFreeChat(curCard, registry.get(cards)),
-                        hasPack: (id) => registry.get(packs).some((p) => p.id === id),
-                        hasStory: true,
-                        hasNode: (nodeId) => registry.get(log).nodes.has(nodeId),
-                      })
-                      if (!dest.ok || !dest.target) return
-                      switch (dest.target.kind) {
-                        case "workshop":
-                          void editCard(dest.target.cardId, dest.target.tab)
-                          break
-                        case "pack":
-                          openSettings("packs", dest.target.packId, dest.target.location)
-                          break
-                        case "hat":
-                          openSettings("templates", dest.target.hatId)
-                          break
-                        case "persona":
-                          openSettings("personas", dest.target.personaId)
-                          break
-                        case "inspect":
-                          open({ inspect: dest.target.nodeId })
-                          break
-                        case "timeline":
-                          open("timeline")
-                          break
-                      }
-                    }}
-                  />
-                </Match>
-                <Match when={view() === "json"}>
-                  <pre>{JSON.stringify(c(), null, 2)}</pre>
-                </Match>
-                <Match when={nativeTrace(c().out)}>
-                  <Steps call={c()} facts={props.facts} cache={props.cache} />
-                </Match>
-                <Match when={c().via === "decision"}>
-                  <For each={precheck(c().out, props.row.phase).lines} keyed={false}>
-                    {(l) => (
-                      <div class={{ pline: true, read: !!l().read }}>
-                        <span class="lb">{l().label}</span>
-                        {/* lookup has one threshold: both ticks on it */}
-                        <span
-                          class="bar"
-                          style={
-                            props.row.phase === "lookup"
-                              ? { "--bar-p": l().p ?? 0, "--bar-lo": LOOKUP, "--bar-hi": LOOKUP }
-                              : { "--bar-p": l().p ?? 0, "--bar-lo": LO, "--bar-hi": HI }
-                          }
-                          data-none={l().p === null || undefined}
-                        />
-                        <span class="pv">{l().p === null ? "" : l().p!.toFixed(2)}</span>
-                      </div>
-                    )}
-                  </For>
-                  <Show when={precheck(c().out, props.row.phase).error}>
-                    {(e) => <KeyValues of={{ error: e() }} />}
-                  </Show>
-                </Match>
-                <Match when={typeof c().out === "string"}>
-                  <p class="ptext">
-                    <Marked text={c().out as string} q={props.q} />
-                  </p>
-                </Match>
-                <Match when={props.row.phase === "polish"}>
-                  <For each={polishPairs(c())} keyed={false}>
-                    {(x) => (
-                      <div class="rewrite">
-                        <Show when={x().before}>
-                          {(b) => (
-                            <>
-                              <span class="was">
-                                <Marked text={b()} q={props.q} />
-                              </span>
-                              <Change aria-hidden="true" />
-                            </>
-                          )}
-                        </Show>
-                        <span>
-                          <Marked text={x().after} q={props.q} />
-                        </span>
-                      </div>
-                    )}
-                  </For>
-                </Match>
-                <Match when={c().out === undefined && c().fault}>
-                  {(fault) => <p class="ptext">{failureText(fault())}</p>}
-                </Match>
-                <Match when={shaped()}>{(result) => <Shaped shape={result().shape} value={result().value} />}</Match>
-                <Match when={true}>
-                  <KeyValues of={(c().out ?? {}) as Record<string, unknown>} />
-                </Match>
-              </Switch>
-            </div>
-          </div>
+        </Show>
+        <Show when={call()?.product}>{(id) => <From of={facts().product(id())?.from} />}</Show>
+        <Show when={call()?.model}>{(m) => <span class="meta model">{m()}</span>}</Show>
+        <Show when={spent(props.line).ms !== undefined}>
+          <Metrics ms={spent(props.line).ms} usage={spent(props.line).usage} cache={props.cache} />
+        </Show>
+      </header>
+      <Show when={views().length > 1}>
+        <div class="dtabs">
+          <TabsList aria-label={t("common.view")}>
+            <For each={views()} keyed={(v) => v}>
+              {(v) => <TabsTab value={v()}>{t(`inspector.${v()}`)}</TabsTab>}
+            </For>
+          </TabsList>
+          <button type="button" class="icon" aria-label={t("inspector.copyJson")} onClick={copy}>
+            <Show when={copied()} fallback={<Copy />}>
+              <Check />
+            </Show>
+          </button>
         </div>
       </Show>
-    </details>
+      <div class="dscroll" ref={(el) => (scroller = el)}>
+        <TabsPanel value="result" class="dbody">
+          <Switch>
+            <Match when={is(of(), "input")}>
+              <p class="ptext">{lineOf(props.node)}</p>
+              <Show when={(props.node.input.text && props.node.input.note) || props.node.input.invoke?.length}>
+                <div class="pills">
+                  <Show when={props.node.input.text && props.node.input.note}>
+                    <span class="pill">note: {props.node.input.note}</span>
+                  </Show>
+                  <For each={props.node.invocations} keyed={(i) => i.resourceId}>
+                    {(item) => <span class="pill">{item().title || t("prompts.untitled")}</span>}
+                  </For>
+                </div>
+              </Show>
+            </Match>
+            <Match when={is(of(), "untold")}>
+              <For each={props.hooks} keyed={(r) => r.resourceId}>
+                {(r) => (
+                  <Part icon={EyeOff} title={r().title || t("prompts.untitled")}>
+                    <p class="val">{r().summary}</p>
+                  </Part>
+                )}
+              </For>
+            </Match>
+            <Match when={is(of(), "record")?.landed}>
+              <For each={is(of(), "record")?.rows.filter((r) => r.status === "failed") ?? []} keyed={false}>
+                {(r) => <Fault call={r().call} />}
+              </For>
+              <Show when={props.changes.length || props.node.events.length}>
+                <Part icon={Status} title={t("inspector.state")}>
+                  <Show when={props.node.events.length}>
+                    <div class="pills">
+                      <For each={props.node.events}>{(e) => <span class="pill">{e}</span>}</For>
+                    </div>
+                  </Show>
+                  <div class="record">
+                    <For each={props.changes} keyed={false}>
+                      {(el) => <Reading el={el()} />}
+                    </For>
+                  </div>
+                </Part>
+              </Show>
+              <Writes of={writes(props.node.changes, facts().product)} facts={facts()} />
+              <Answers of={answers()} />
+              <Products of={props.node.products} facts={facts()} />
+              <Show when={bare()}>
+                <p class="dim">{t("readings.none")}</p>
+              </Show>
+            </Match>
+            <Match when={is(of(), "record") ?? is(of(), "draft")}>
+              {(x) => (
+                <For each={x().rows} keyed={false}>
+                  {(r, i) => (
+                    <Show
+                      when={x().kind === "draft"}
+                      fallback={<Answer row={r()} nth={i} facts={facts()} q={props.q} />}
+                    >
+                      <Part icon={STAGE[r().phase]} title={r().phase}>
+                        <Answer row={r()} nth={i} facts={facts()} q={props.q} />
+                      </Part>
+                    </Show>
+                  )}
+                </For>
+              )}
+            </Match>
+            <Match when={is(of(), "call")}>
+              {(x) => <Answer row={x().row} nth={x().nth} facts={facts()} q={props.q} />}
+            </Match>
+            <Match when={is(of(), "step")}>{(x) => <StepDetail step={x().step} facts={facts()} q={props.q} />}</Match>
+          </Switch>
+        </TabsPanel>
+        <Show when={call()?.msgs.length ? call() : undefined}>
+          {(c) => (
+            <TabsPanel value="prompt" class="dbody">
+              <Show when={view() === "prompt"}>
+                <RequestView
+                  compact
+                  messages={c().msgs}
+                  traces={c().trace}
+                  tool={c().tool}
+                  wrap={c().wrap}
+                  wireError={c().wireError}
+                  deliver={c().deliver}
+                  q={props.q}
+                  resolveDestination={whereOf}
+                  onJump={jump}
+                />
+              </Show>
+            </TabsPanel>
+          )}
+        </Show>
+        <Show when={raw()}>
+          <TabsPanel value="json" class="dbody">
+            <Show when={view() === "json"}>
+              <pre>{JSON.stringify(raw(), null, 2)}</pre>
+            </Show>
+          </TabsPanel>
+        </Show>
+      </div>
+    </Tabs>
   )
 }
 
-const InspectBody = (props: { id: Id }) => {
+const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
   const all = read(log)
-  const line = read(path)
   const view = read(card)
   const trace = createMemo(() => {
     all()
@@ -473,67 +993,23 @@ const InspectBody = (props: { id: Id }) => {
     view()
     return fetchContext(props.id)
   })
-  const node = createMemo(() => {
+  const node = createMemo((): Full | undefined => {
     const n = all().nodes.get(props.id)
     return n ? { ...n, ...detail() } : undefined
   })
-  const at = () => line().findIndex((x) => x.id === props.id) // -1: a sibling off the reading line
-  const vs = createMemo(() => (node() ? versions(all(), node()!) : { list: [], index: -1, varied: false }))
-  const go = (d: number) => {
-    const x = line()[at() + d]
-    if (x) open({ inspect: x.id })
-  }
-  const mine = () => trace()
-  // the server's gate: without `inspect` no call carries a request body
-  const dev = createMemo(() => trace().some((c) => c.msgs.length > 0))
-  const [pane, setPane] = createSignal<"pipeline" | "node">("pipeline")
-  const [q, setQ] = createSignal("")
-  const trows = createMemo(() => (node() ? rows(mine(), node()!) : []))
-  const grouped = createMemo(() => groups(trows()))
-  const sums = createMemo(() => totals(mine()))
-  const ords = createMemo(() => ordinals(trows()))
-  const cache = createMemo(() => cached(mine()))
-  const nth = (r: Row) =>
-    trows()
-      .slice(0, trows().indexOf(r))
-      .filter((x) => x.phase === r.phase).length
-  const lastNarrate = () => trows().findLast((r) => r.phase === "narrate")
-  // the one open step, by its index in trows(): the reader's pick holds on the node it was made on; elsewhere the
-  // last narrate is open. undefined: every step closed
-  const [picked, setPicked] = createSignal<{ id: Id; index: number | undefined }>()
-  const openAt = (): number | undefined => {
-    const p = picked()
-    if (p && p.id === props.id) return p.index
-    const l = lastNarrate()
-    return l && trows().indexOf(l)
-  }
-  const toggle = (i: number) => setPicked({ id: props.id, index: openAt() === i ? undefined : i })
-  // a query (or a node under one) keeps the open step when it has hits, else opens the first step that has
-  createEffect(
-    () => [q(), props.id] as const,
-    ([q]) => {
-      if (!q) return
-      untrack(() => {
-        const hits = trows().map((r) => rowHits(r, q))
-        const at = openAt()
-        const first = hits.findIndex((h) => h > 0)
-        if ((at === undefined || !hits[at]) && first >= 0) setPicked({ id: props.id, index: first })
-      })
-    },
-  )
-  // the node's readings, drawn by the Record's own elements; only the fields here (checks and clues sit in the pipeline)
+  const cache = createMemo(() => cached(trace()))
+  // the node's readings, drawn by the Record's own elements; only the fields (checks and clues are in the chain)
   const changes = createMemo(() => {
     const r = view()?.rules
-    const x = node()
-    return r && x ? fields(r, x, whens(view())) : []
+    const n = node()
+    return r && n ? fields(r, n, whens(view())) : []
   })
   const products = createMemo(() => new Map(view()?.layer?.products.map((p) => [p.id, p])))
   const facts = createMemo((): Facts => ({
     beats: node()?.beats ?? [],
     checks: node()?.checks ?? [],
     must: node()?.brief.must ?? [],
-    label: (id) => products().get(id)?.label ?? id,
-    shapeOf: (id) => products().get(id)?.shape,
+    product: (id) => products().get(id),
     fields: (answers) => {
       const r = view()?.rules
       const paths = Object.entries(answers).flatMap(
@@ -546,19 +1022,135 @@ const InspectBody = (props: { id: Id }) => {
       return [...new Set(paths)].map((p) => r?.fields.find((f) => f.path === p)?.label ?? p)
     },
   }))
-  const One = (p: { row: Row }) => (
-    <Step
-      row={p.row}
-      facts={facts()}
-      nth={nth(p.row)}
-      ord={ords()[trows().indexOf(p.row)]}
-      dev={dev()}
-      cache={cache()}
-      q={q()}
-      open={trows().indexOf(p.row) === openAt()}
-      onToggle={() => toggle(trows().indexOf(p.row))}
-    />
+  const lines = createMemo(() => {
+    const n = node()
+    return n
+      ? chain(rows(trace(), n), {
+          landed: !!(changes().length || n.events.length || n.changes.length || Object.keys(n.products).length),
+          untold: context().playerCatalog.length > 0,
+        })
+      : []
+  })
+  // the picked line and the open branches hold on the node they were made on; another node starts from its own
+  const [picked, setPicked] = createSignal<{ node: Id; line: string }>()
+  const [unfold, setUnfold] = createSignal<{ node: Id; open: string[] }>()
+  const opened = () => {
+    const u = unfold()
+    return u && u.node === props.id ? u.open : unfolded(lines())
+  }
+  const current = createMemo(() => {
+    const p = picked()
+    const found = p && p.node === props.id ? flat(lines()).find((l) => l.id === p.line) : undefined
+    return found ?? flat(lines()).find((l) => l.id === landing(lines()))
+  })
+  const currentId = createMemo(() => current()?.id)
+  const choose = (id: string) => setPicked({ node: props.id, line: id })
+  // a query (or a node under one) keeps the picked line when it has marks, else picks the first that has
+  createEffect(
+    () => [props.q, props.id] as const,
+    ([q]) => {
+      if (!q) return
+      untrack(() => {
+        const now = current()
+        if (now && lineHits(now, q)) return
+        const first = flat(lines()).find((l) => lineHits(l, q))
+        if (!first) return
+        choose(first.id)
+        setUnfold({ node: props.id, open: [...new Set([...opened(), ...above(lines(), first.id)])] })
+      })
+    },
   )
+  // an element, not a bare <Show>: that is a value its parent reads, outside this boundary, and the page broke on it
+  return (
+    <div class="cols">
+      <Show when={node()} fallback={<p class="dim">{t("inspector.noSuchNode")}</p>}>
+        {(n) => (
+          <>
+            <section class="pane pipeline" aria-label={t("inspector.pipeline")}>
+              {/* arrow keys read along the chain; a press or Enter is what opens the detail's tab on a phone */}
+              <Tree
+                class="chain"
+                aria-label={t("inspector.pipeline")}
+                activation="automatic"
+                expandOnPress={false}
+                value={currentId() ?? null}
+                onValueChange={(id) => id && choose(id)}
+                expanded={opened()}
+                onExpandedChange={(open) => setUnfold({ node: props.id, open })}
+                onAction={(id) => {
+                  if (!opened().includes(id)) setUnfold({ node: props.id, open: [...opened(), id] })
+                  props.onOpen()
+                }}
+              >
+                <Lines
+                  lines={lines()}
+                  shown={{ facts: facts(), q: props.q, input: lineOf(n()), untold: context().playerCatalog.length }}
+                />
+              </Tree>
+              <Show when={!trace().length}>
+                <p class="dim">{t("inspector.noCalls")}</p>
+              </Show>
+            </section>
+            <section class="pane node" aria-label={t("inspector.detail")} data-selectable>
+              <Show when={currentId() && `${props.id}/${currentId()}`} keyed>
+                <Show when={current()}>
+                  {(l) => (
+                    <Detail
+                      line={l()}
+                      node={n()}
+                      changes={changes()}
+                      hooks={context().playerCatalog}
+                      facts={facts()}
+                      cache={cache()}
+                      q={props.q}
+                    />
+                  )}
+                </Show>
+              </Show>
+            </section>
+          </>
+        )}
+      </Show>
+    </div>
+  )
+}
+
+/** The turn's totals in the head; nothing while they load, or when no calls are kept. */
+const Sums = (props: { id: Id }) => {
+  const all = read(log)
+  const trace = createMemo(() => {
+    all()
+    return fetchTrace(props.id)
+  })
+  const sums = createMemo(() => totals(trace()))
+  return (
+    <span class="sumbox">
+      <Show when={sums().calls}>
+        <span class="sums">
+          <Metrics ms={sums().ms} usage={sums()} cache={cached(trace())} />
+        </span>
+      </Show>
+    </span>
+  )
+}
+
+// The head is outside what loads: the way back, the node stepper and the phone's tabs are there at once, and a ui-sdk
+// control that measures itself is never bound in a tree the page does not hold yet.
+export const Inspect = (props: { id: Id }) => {
+  const all = read(log)
+  const line = read(path)
+  const view = read(card)
+  const [pane, setPane] = createSignal<"pipeline" | "node">("pipeline") // the phone's tab; "node" is the detail
+  const [q, setQ] = createSignal("")
+  const at = () => line().findIndex((n) => n.id === props.id) // -1: a sibling off the reading line
+  const vs = createMemo(() => {
+    const n = all().nodes.get(props.id)
+    return n ? versions(all(), n) : { list: [], index: -1, varied: false }
+  })
+  const go = (d: number) => {
+    const n = line()[at() + d]
+    if (n) open({ inspect: n.id })
+  }
   onSettled(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return
@@ -573,7 +1165,7 @@ const InspectBody = (props: { id: Id }) => {
     return () => removeEventListener("keydown", onKey)
   })
   return (
-    <div class={{ inspect: true, cache: cache() }} data-pane={pane()}>
+    <div class="inspect trace" data-pane={pane()}>
       <header class="top">
         <button class="icon" aria-label={t("common.backToStory")} onClick={close}>
           <Back />
@@ -601,159 +1193,40 @@ const InspectBody = (props: { id: Id }) => {
           </button>
         </span>
         <span class="spacer" />
-        <Show when={sums().calls}>
-          <span class="sums">
-            <Metrics ms={sums().ms} usage={sums()} cache={cache()} />
-          </span>
-        </Show>
-        <span class="seg" role="tablist" aria-label={t("common.view")}>
-          <button
-            role="tab"
-            aria-selected={pane() === "pipeline" ? "true" : "false"}
-            onClick={() => setPane("pipeline")}
-          >
-            {t("inspector.pipeline")}
-          </button>
-          <button role="tab" aria-selected={pane() === "node" ? "true" : "false"} onClick={() => setPane("node")}>
-            {t("common.node")}
-            <Show when={context().playerCatalog.length}>{(n) => <span class="v">{n()}</span>}</Show>
-          </button>
+        <label class="search">
+          <Clue aria-hidden="true" />
+          <input
+            type="search"
+            enterkeyhint="search"
+            aria-label={t("inspector.searchLabel")}
+            placeholder={t("inspector.searchPlaceholder")}
+            autocomplete="off"
+            value={q()}
+            onInput={(e) => !e.isComposing && setQ(e.currentTarget.value.trim())}
+            onCompositionEnd={(e) => setQ(e.currentTarget.value.trim())}
+          />
+        </label>
+        <Errored fallback={null}>
+          <Loading fallback={null}>
+            <Sums id={props.id} />
+          </Loading>
+        </Errored>
+        <span class="panes">
+          <Segment
+            small
+            label={t("common.view")}
+            value={pane()}
+            options={[
+              { value: "pipeline", label: t("inspector.pipeline") },
+              { value: "node", label: t("inspector.detail") },
+            ]}
+            onPick={setPane}
+          />
         </span>
       </header>
-      <Show when={node()} fallback={<p class="dim">{t("inspector.noSuchNode")}</p>}>
-        {(x) => (
-          <div class="cols">
-            <section class="pane pipeline" aria-label={t("inspector.pipeline")} data-selectable>
-              <div class="sechead">
-                <span class="lbl">{t("inspector.pipeline")}</span>
-                <Show when={dev()}>
-                  <label class="search">
-                    <Clue aria-hidden="true" />
-                    <input
-                      type="search"
-                      enterkeyhint="search"
-                      aria-label={t("inspector.searchLabel")}
-                      placeholder={t("inspector.searchPlaceholder")}
-                      autocomplete="off"
-                      value={q()}
-                      onInput={(e) => !e.isComposing && setQ(e.currentTarget.value.trim())}
-                      onCompositionEnd={(e) => setQ(e.currentTarget.value.trim())}
-                    />
-                  </label>
-                </Show>
-              </div>
-              <Show when={mine().length} fallback={<p class="dim">{t("inspector.noCalls")}</p>}>
-                <div class="spine">
-                  <For each={grouped()} keyed={false}>
-                    {(g) => (
-                      <Show
-                        when={isTray(g()) ? (g() as Tray) : undefined}
-                        fallback={
-                          <div class={{ knot: true, bad: (g() as Row).status !== "ok" }}>
-                            <One row={g() as Row} />
-                          </div>
-                        }
-                      >
-                        {(tray) => (
-                          <div class={{ knot: true, tray: true, bad: tray().failed, discarded: tray().failed }}>
-                            <div class="thead">
-                              <span class="tl">
-                                {t("common.draft")} {tray().draft}
-                                <Show when={tray().failed}>
-                                  <span class="pill">{t("inspector.discarded")}</span>
-                                </Show>
-                              </span>
-                              <span class="metrics">
-                                <span class="mt">{secs(tray().rows.reduce((n, r) => n + r.call.ms, 0))}</span>
-                              </span>
-                            </div>
-                            <For each={tray().rows} keyed={false}>
-                              {(r) => <One row={r()} />}
-                            </For>
-                          </div>
-                        )}
-                      </Show>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </section>
-            <aside class="pane node" aria-label={t("common.node")} data-selectable>
-              <div class="sechead">
-                <span class="lbl">{t("inspector.input")}</span>
-                <span class="meta">{CHANNEL[channelOf(x())]}</span>
-                <button type="button" class="btn sm" onClick={() => previewFromPlay({ nodeId: x().id })}>
-                  {t("promptTree.afterNode")}
-                </button>
-              </div>
-              <div class="inwell">
-                <p class="line">{lineOf(x())}</p>
-                <Show when={(x().input.text && x().input.note) || x().input.invoke?.length}>
-                  <div class="pills">
-                    <Show when={x().input.text && x().input.note}>
-                      <span class="pill">note: {x().input.note}</span>
-                    </Show>
-                    <For each={x().invocations} keyed={(i) => i.resourceId}>
-                      {(item) => <span class="pill">{item().title || t("prompts.untitled")}</span>}
-                    </For>
-                  </div>
-                </Show>
-              </div>
-              <div class="sechead">
-                <span class="lbl">{t("inspector.untold")}</span>
-              </div>
-              <Show when={context().playerCatalog.length} fallback={<p class="dim">{t("inspector.nothingLeft")}</p>}>
-                <div class="hooks">
-                  <For each={context().playerCatalog} keyed={(r) => r.resourceId}>
-                    {(r) => (
-                      <div class="hook">
-                        <span class="hb">
-                          <span class="hid">{r().title || t("prompts.untitled")}</span>
-                          <span class="ht">{r().summary}</span>
-                        </span>
-                      </div>
-                    )}
-                  </For>
-                </div>
-              </Show>
-              <div class="sechead">
-                <span class="lbl">{t("inspector.state")}</span>
-                <Show when={x().events.length}>
-                  <span class="meta">{x().events.join(", ")}</span>
-                </Show>
-              </div>
-              <Show when={changes().length} fallback={<p class="dim">{t("inspector.noFieldChanged")}</p>}>
-                <div class="record">
-                  <For each={changes()} keyed={false}>
-                    {(el) => <Reading el={el()} />}
-                  </For>
-                </div>
-              </Show>
-              <div class="sechead">
-                <span class="lbl">{t("inspector.products")}</span>
-              </div>
-              <For each={Object.entries(x().products)} keyed={([k]) => k}>
-                {(e) => (
-                  <div class="prod">
-                    <span class="pid" title={e()[0]}>
-                      {facts().label(e()[0])}
-                    </span>
-                    <Show when={facts().shapeOf(e()[0])} fallback={<KeyValues of={{ [e()[0]]: e()[1] }} />}>
-                      {(sh) => <Shaped shape={sh()} value={e()[1]} />}
-                    </Show>
-                  </div>
-                )}
-              </For>
-            </aside>
-          </div>
-        )}
-      </Show>
+      <AsyncView>
+        <InspectBody id={props.id} q={q()} onOpen={() => setPane("node")} />
+      </AsyncView>
     </div>
   )
 }
-
-export const Inspect = (props: { id: Id }) => (
-  <AsyncView>
-    <InspectBody id={props.id} />
-  </AsyncView>
-)

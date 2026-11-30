@@ -442,6 +442,16 @@ const fixtures: FixtureEntry[] = [
   ["test/routing.tsx", (s) => `per-stage routing includes author, in ${s.length} writes`],
   ["test/cards.tsx", (s) => `the shelf and a card library work through the page, in ${s.length} requests`],
   ["test/timeline.tsx", () => "the selected node title and actions clear its details"],
+  [
+    "test/inspector.tsx",
+    () => "the Inspector opens on the turn's record beside its chain, and no line moves as it is read",
+    ["--window-size=1280,800", FINE],
+  ],
+  [
+    "test/inspector.tsx",
+    () => "on a phone the Inspector is two tabs: a line opens its detail, and the chain keeps its place",
+    ["--window-size=390,844", COARSE],
+  ],
   ["test/prompt-tree-page.tsx", () => "preview refresh preserves focus, player visibility and source excerpts"],
   ["test/turn-status.tsx", () => "turn status renders every stage orb and label with zero diagnostics"],
   [

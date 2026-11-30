@@ -1416,7 +1416,7 @@
   [data-slot="swipe"][data-enabled]
     :is(
       .md pre,
-      .inspect .wbar,
+      .inspect .dtabs,
       .timeline .pane.graph,
       input,
       textarea,
@@ -1426,7 +1426,7 @@
   [data-slot="swipe"][data-enabled]
     :is(
       .md pre,
-      .inspect .wbar,
+      .inspect .dtabs,
       .timeline .pane.graph,
       input,
       textarea,

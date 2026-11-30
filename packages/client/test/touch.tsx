@@ -163,7 +163,7 @@ const run = async () => {
   await quiet()
   const pane = document.querySelector(".inspect .pane.node")
   check(selectable(pane), shown("the node pane", pane))
-  const meta = document.querySelector(".inspect .pane.node .sechead .meta")
+  const meta = document.querySelector(".inspect .pane.node .dhead .meta")
   check(selectable(meta), shown("the input's channel", meta))
   // a key inside a pane stays a key: Chrome draws a button unselectable on its own, and the rule keeps it so
   for (const el of document.querySelectorAll(".inspect [data-selectable] button"))

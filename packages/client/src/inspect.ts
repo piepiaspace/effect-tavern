@@ -1,14 +1,16 @@
 import type { StageStep, StageEvent, StageBudget } from "@effect-tavern/provider/src/stage.ts"
-// The Inspect projection (docs/inspector-prototype.html is the page's shape): one turn's calls as the pipeline that
-// ran, a request as its cache regions, a turn's totals. `rows` names each call's place: a check followed by a narrate
-// failed into the second draft, the last narrate of a stopped turn is where the player halted. Stages without a call
-// take no row (the card declares no actions, nothing to look up, the prose was stopped before check). `groups` folds a two-draft turn's narrate + check pairs into trays, so the first draft reads
-// as one discarded thing. `regions` splits a request at its cache breakpoints: the head (byte-stable), the folded
-// summary, recent history, this turn's input; a request without breakpoints is all input. Token counts are per call
-// (what the provider reports); a region's size is its characters.
-import type { Shape } from "@effect-tavern/runtime/src/product.ts"
+// The Inspect projection: one turn as a chain of lines (`chain`), each naming what the detail beside it draws. `rows`
+// names each call's place: a check followed by a narrate failed into the second draft, the last narrate of a stopped
+// turn is where the player halted. A stage without a call takes no line. `chain` folds a two-draft turn's narrate and
+// check pairs, and one run of record calls (the settlement first, then the theaters in the order they started), each
+// into one line over its calls; a tool stage's steps are lines under their call. The last record line is what the node
+// keeps, so it stands without calls too (they go past the story's last 200 nodes). `writes` reads a settlement's changes
+// as what they wrote over what was there. `regions` splits a request at its cache breakpoints: the head (byte-stable),
+// the folded summary, recent history, this turn's input; a request without breakpoints is all input. Token counts are
+// per call (what the provider reports); a region's size is its characters.
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
-import type { Event, Phase } from "@effect-tavern/runtime/src/session.ts"
+import type { Asked, Event, Phase } from "@effect-tavern/runtime/src/session.ts"
+import type { DomainChange } from "@effect-tavern/runtime/src/world.ts"
 
 export type Call = Extract<Event, { kind: "call" }>
 export type Message = Call["msgs"][number]
@@ -45,28 +47,92 @@ export const rows = (calls: readonly Call[], turn: Pick<Turn<unknown>, "end">): 
   })
 }
 
-/** A tray: one draft's narrate and check, when the turn had more than one draft. */
-export interface Tray {
-  draft: number
-  rows: Row[]
-  failed: boolean // check failed (or the prose was stopped): the draft was discarded
+/** What a line stands for, and the detail draws. */
+export type Subject =
+  | { kind: "input" }
+  | { kind: "untold" }
+  | { kind: "draft"; draft: number; rows: Row[]; failed: boolean } // failed: the draft was discarded
+  | { kind: "record"; rows: Row[]; landed: boolean } // landed: its detail is what the node keeps
+  | { kind: "call"; row: Row; nth: number; ord?: number } // nth: its place among the calls of its stage
+  | { kind: "step"; row: Row; step: StageStep }
+export interface Line {
+  id: string // stable as calls are filed: their place in the trace
+  of: Subject
+  kids?: Line[]
 }
-export type Group = Row | Tray
-export const isTray = (g: Group): g is Tray => "rows" in g
-export const groups = (rs: readonly Row[]): Group[] => {
-  const out: Group[] = []
-  for (const r of rs) {
-    if (r.draft === undefined) {
-      out.push(r)
-      continue
+/** The turn's lines in order. `landed`: the node keeps something; `untold`: hooks are left. */
+export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolean }): Line[] => {
+  const ords = ordinals(rs)
+  const call = (row: Row): Line => {
+    const i = rs.indexOf(row)
+    const id = `call:${i}`
+    const steps = nativeTrace(row.call.out)?.steps.filter((s) => s.calls.length || reasoning(s) || said(s)) ?? []
+    return {
+      id,
+      of: {
+        kind: "call",
+        row,
+        nth: rs.slice(0, i).filter((x) => x.phase === row.phase).length,
+        ...(ords[i] !== undefined && row.draft === undefined && { ord: ords[i] }), // a draft's line has its number
+      },
+      ...(steps.length && {
+        kids: steps.map((step): Line => ({ id: `${id}:${step.index}`, of: { kind: "step", row, step } })),
+      }),
     }
-    const last = out.at(-1)
-    if (last && isTray(last) && last.draft === r.draft) {
-      last.rows.push(r)
-      last.failed ||= r.status !== "ok"
-    } else out.push({ draft: r.draft, rows: [r], failed: r.status !== "ok" })
   }
+  const out: Line[] = [{ id: "input", of: { kind: "input" } }]
+  for (const row of rs) {
+    const last = out.at(-1)!.of
+    if (row.phase === "record") {
+      if (last.kind === "record") last.rows.push(row)
+      else out.push({ id: `record:${rs.indexOf(row)}`, of: { kind: "record", rows: [row], landed: false } })
+    } else if (row.draft === undefined) out.push(call(row))
+    else if (last.kind === "draft" && last.draft === row.draft) {
+      last.rows.push(row)
+      last.failed ||= row.status !== "ok"
+    } else
+      out.push({
+        id: `draft:${row.draft}`,
+        of: { kind: "draft", draft: row.draft, rows: [row], failed: row.status !== "ok" },
+      })
+  }
+  const end = out.at(-1)!.of
+  if (end.kind === "record") end.landed = true
+  else if (has.landed) out.push({ id: "record", of: { kind: "record", rows: [], landed: true } })
+  for (const line of out) {
+    if (line.of.kind === "record")
+      line.of.rows.sort(
+        (a, b) => Number(!!a.call.product) - Number(!!b.call.product) || (a.call.at ?? 0) - (b.call.at ?? 0),
+      )
+    if ((line.of.kind === "record" || line.of.kind === "draft") && line.of.rows.length)
+      line.kids = line.of.rows.map(call)
+  }
+  if (has.untold) out.push({ id: "untold", of: { kind: "untold" } })
   return out
+}
+/** Every line, parents before their children. */
+export const flat = (lines: readonly Line[]): Line[] => lines.flatMap((l) => [l, ...flat(l.kids ?? [])])
+/** The line a turn opens on: what it recorded, else its last prose, else the player's input. */
+export const landing = (lines: readonly Line[]): string =>
+  (
+    lines.findLast((l) => l.of.kind === "record") ??
+    flat(lines).findLast((l) => l.of.kind === "call" && l.of.row.phase === "narrate")
+  )?.id ?? "input"
+/** The branches open at first: all but a discarded draft and lookup's steps. */
+export const unfolded = (lines: readonly Line[]): string[] =>
+  lines.flatMap((l) =>
+    !l.kids || (l.of.kind === "draft" && l.of.failed) || (l.of.kind === "call" && l.of.row.phase === "lookup")
+      ? []
+      : [l.id, ...unfolded(l.kids)],
+  )
+/** The branches over a line, outermost first. */
+export const above = (lines: readonly Line[], id: string): string[] => {
+  for (const l of lines) {
+    if (l.kids?.some((k) => k.id === id)) return [l.id]
+    const under = l.kids ? above(l.kids, id) : []
+    if (under.length) return [l.id, ...under]
+  }
+  return []
 }
 
 const toolOutputText = (output: unknown): string => {
@@ -147,6 +213,18 @@ export interface Totals {
   cacheWrite: number
   ms: number
 }
+/** The time calls took together: those that ran side by side (the settlement and the theaters) count once. Their sum
+ *  when one of them does not say when it started. */
+export const busy = (calls: readonly Call[]): number => {
+  if (calls.some((c) => c.at === undefined)) return calls.reduce((n, c) => n + c.ms, 0)
+  let ms = 0
+  let end = -Infinity
+  for (const c of [...calls].sort((a, b) => a.at! - b.at!)) {
+    ms += Math.max(0, c.at! + c.ms - Math.max(c.at!, end))
+    end = Math.max(end, c.at! + c.ms)
+  }
+  return ms
+}
 /** One turn's totals. */
 export const totals = (calls: readonly Call[]): Totals => {
   const t: Totals = { calls: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, ms: 0 }
@@ -156,8 +234,8 @@ export const totals = (calls: readonly Call[]): Totals => {
     t.output += c.usage.output
     t.cacheRead += c.usage.cacheRead
     t.cacheWrite += c.usage.cacheWrite
-    t.ms += c.ms
   }
+  t.ms = busy(calls)
   return t
 }
 
@@ -165,9 +243,25 @@ export const totals = (calls: readonly Call[]): Totals => {
  *  story context is there, #220). */
 export const requestHits = (r: Row, q: string): number =>
   r.call.msgs.reduce((n, m) => n + count(textOf(m), q), 0) + (r.call.tool ? count(r.call.tool.description, q) : 0)
-/** A row's matches of the query: its request's messages and its answer when that is prose (marked in the well too). */
+/** A row's matches of the query: its request's messages and its answer when that is prose (marked in the detail too). */
 export const rowHits = (r: Row, q: string): number =>
   requestHits(r, q) + (typeof r.call.out === "string" ? count(r.call.out, q) : 0)
+/** What a step's detail shows of a value: a text as it is, the rest as JSON. */
+export const shownValue = (v: unknown): string => (typeof v === "string" ? v : (JSON.stringify(v, null, 2) ?? ""))
+/** A line's own matches, those its detail marks. */
+export const lineHits = (l: Line, q: string): number => {
+  if (!q) return 0
+  if (l.of.kind === "call") return rowHits(l.of.row, q)
+  if (l.of.kind !== "step") return 0
+  const { step } = l.of
+  return [reasoning(step), said(step), ...step.calls.flatMap((c) => [shownValue(c.input), shownResult(c)])].reduce(
+    (n, text) => n + count(text, q),
+    0,
+  )
+}
+/** A line's matches and those of the lines under it. */
+export const allHits = (l: Line, q: string): number =>
+  (l.kids ?? []).reduce((n, k) => n + allHits(k, q), lineHits(l, q))
 /** The view an opened row lands on: the request when the query hits there, otherwise the result. */
 export const defaultView = (r: Row, q: string): "result" | "prompt" =>
   q && requestHits(r, q) > 0 ? "prompt" : "result"
@@ -201,6 +295,109 @@ export const nativeTrace = (
   }
   return { ...value, steps: [...steps.values()] }
 }
+
+/** A tool call's result as its step shows it: the refusal in full, a write's bare acknowledgement as nothing. */
+export const shownResult = (c: StageStep["calls"][number]): string => {
+  if (!c.result.ok) return `${c.result.code}\n${c.result.message}`
+  const v = c.result.value as { changed?: unknown } | undefined
+  return v?.changed === true ? "" : shownValue(c.result.value)
+}
+const partsOf = (step: StageStep, type: "reasoning" | "text"): string =>
+  (step.response ?? [])
+    .filter((m) => m.role === "assistant")
+    .flatMap((m) =>
+      typeof m.content === "string"
+        ? type === "text"
+          ? [m.content]
+          : []
+        : m.content.flatMap((p) => (p.type === type ? [partText(p)] : [])),
+    )
+    .join("\n\n")
+    .trim()
+/** What the model thought in a step, when the provider sent it back. */
+export const reasoning = (step: StageStep): string => partsOf(step, "reasoning")
+/** What the model wrote in a step beside its tool calls. */
+export const said = (step: StageStep): string => partsOf(step, "text")
+/** The refused tool calls a finished stage got past; a stage that failed is red itself. */
+export const recovered = (r: Row): number =>
+  r.status === "ok"
+    ? (nativeTrace(r.call.out)?.steps.reduce((n, s) => n + s.calls.filter((c) => !c.result.ok).length, 0) ?? 0)
+    : 0
+
+/** What a settlement returned; nothing from one that did not finish. */
+export interface Recorded {
+  changes: readonly DomainChange[]
+  products: Readonly<Record<string, unknown>>
+  answers: Readonly<Record<string, string>>
+}
+export const recorded = (r: Row): Recorded | undefined => {
+  if (r.phase !== "record" || r.call.product || nativeTrace(r.call.out)?.status !== "completed") return undefined
+  const v = (r.call.out as { value?: Partial<Recorded> }).value ?? {}
+  return { changes: v.changes ?? [], products: v.products ?? {}, answers: v.answers ?? {} }
+}
+
+/** One value a change moved: both sides of a rewrite, `now` alone for a new one, `was` alone for a removed one. */
+export interface Delta {
+  key: string
+  was?: unknown
+  now?: unknown
+}
+export interface Write {
+  product: string
+  verb: "insert" | "patch" | "remove" | "replace"
+  entity?: string // the row a patch is of: its first column's value, else its id
+  deltas?: Delta[]
+  whole?: { was?: unknown; now: unknown } // a replaced value that is no record, drawn by its shape
+}
+const isRow = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+/** The keys of `next` over `prev`, a nested record by its own keys. */
+const deltas = (prev: Record<string, unknown>, next: Record<string, unknown>, under = ""): Delta[] =>
+  Object.entries(next).flatMap(([k, now]) => {
+    const was = prev[k]
+    if (isRow(was) && isRow(now)) return deltas(was, now, `${under}${k}.`)
+    return [{ key: under + k, ...(was !== undefined && !same(was, now) && { was }), now }]
+  })
+export const writes = (changes: readonly DomainChange[], product: Facts["product"]): Write[] =>
+  changes.map((c): Write => {
+    switch (c.kind) {
+      case "replace": {
+        if (!isRow(c.value)) return { product: c.product, verb: "replace", whole: { was: c.prev, now: c.value } }
+        const prev = isRow(c.prev) ? c.prev : {}
+        const value = c.value
+        const gone = Object.keys(prev).filter((k) => !(k in value))
+        return {
+          product: c.product,
+          verb: "replace",
+          deltas: [...deltas(prev, value), ...gone.map((key) => ({ key, was: prev[key] }))],
+        }
+      }
+      case "patch_record":
+        return { product: c.product, verb: "patch", deltas: deltas(c.prev, c.patch) }
+      case "insert_entity":
+        return { product: c.collection, verb: "insert", deltas: deltas({}, c.data) }
+      case "patch_entity": {
+        const shape = product(c.collection)?.shape
+        const first = shape?.kind === "table" ? c.prev[shape.columns[0]?.key ?? ""] : undefined
+        return {
+          product: c.collection,
+          verb: "patch",
+          entity: first === undefined ? c.entityId : shownValue(first),
+          deltas: deltas(c.prev, c.patch),
+        }
+      }
+      case "remove_entity":
+        return {
+          product: c.collection,
+          verb: "remove",
+          deltas: Object.entries(c.prev).map(([key, was]) => ({ key, was })),
+        }
+    }
+  })
+
+/** Writes by the product they are of, in the order it was first touched. */
+export const byProduct = (ws: readonly Write[]): { id: string; writes: Write[] }[] =>
+  [...new Set(ws.map((w) => w.product))].map((id) => ({ id, writes: ws.filter((w) => w.product === id) }))
 
 // ───────── A row's head and its opened result, as data (inspector.tsx draws) ─────────
 
@@ -237,16 +434,23 @@ export interface Digest {
   note?: string // grey, after the pills
   line?: string // the prose's first sentence, ellipsed by its column
 }
-/** What a head reads besides the call: the node's beats and checks, the brief's must, a product's shown name. */
+/** What a head reads besides the call: the node's beats and checks, the brief's must, a product as declared. */
 export interface Facts {
   beats: readonly { next: string; chance?: number }[]
   checks: readonly { action: string; chance: number; roll: number; hit: boolean }[]
   must: readonly string[]
-  label: (product: string) => string
-  shapeOf: (product: string) => Shape | undefined
+  product: (id: string) => Asked | undefined
   /** The labels of the fields the chosen readout options write (a readout's answer moves fields, not products). */
   fields: (answers: Readonly<Record<string, string>>) => string[]
 }
+
+/** A product's shown name. */
+export const labelOf = (f: Pick<Facts, "product">, id: string): string => f.product(id)?.label ?? id
+/** The facts as the calls saw them: a product as the last of them that asked for it declared it, else as it is now. */
+export const asAsked = (rs: readonly Row[], f: Facts): Facts => ({
+  ...f,
+  product: (id) => rs.flatMap((r) => r.call.asks ?? []).findLast((p) => p.id === id) ?? f.product(id),
+})
 
 /** The entry titles a lookup read (a resident revision is not read again, and carries no title). */
 export const readTitles = (calls: readonly StageStep["calls"][number][]): string[] => [
@@ -259,7 +463,7 @@ export const readTitles = (calls: readonly StageStep["calls"][number][]): string
   ),
 ]
 /** The products a record wrote: the world products its changes touched and the scene products it finished with. */
-const written = (value: unknown, f: Pick<Facts, "label" | "fields">): string[] => {
+const written = (value: unknown, f: Pick<Facts, "product" | "fields">): string[] => {
   const v = (value ?? {}) as {
     changes?: { product?: string; collection?: string }[]
     products?: Record<string, unknown>
@@ -271,8 +475,8 @@ const written = (value: unknown, f: Pick<Facts, "label" | "fields">): string[] =
       ...(v.changes ?? [])
         .flatMap((c) => [c.product ?? c.collection ?? ""])
         .filter(Boolean)
-        .map(f.label),
-      ...Object.entries(v.products ?? {}).flatMap(([k, x]) => (x === undefined || x === "" ? [] : [f.label(k)])),
+        .map((id) => labelOf(f, id)),
+      ...Object.entries(v.products ?? {}).flatMap(([k, x]) => (x === undefined || x === "" ? [] : [labelOf(f, k)])),
     ]),
   ]
 }
@@ -408,7 +612,7 @@ export type Op =
   | { kind: "read"; titles: string[]; error?: string }
   | { kind: "op"; verb: string; target: string; error?: string }
   | { kind: "wrote"; names: string[]; error?: string }
-export const stepOps = (step: StageStep, f: Pick<Facts, "label" | "fields">): Op[] =>
+export const stepOps = (step: StageStep, f: Pick<Facts, "product" | "fields">): Op[] =>
   step.calls.flatMap((c): Op[] => {
     const error = c.result.ok ? undefined : c.result.code
     const e = error === undefined ? {} : { error }
@@ -430,6 +634,6 @@ export const stepOps = (step: StageStep, f: Pick<Facts, "label" | "fields">): Op
     }
     const m = /^(read|replace|patch|insert|remove)_(.+)$/.exec(c.name)
     return [
-      m ? { kind: "op", verb: m[1], target: f.label(m[2]), ...e } : { kind: "op", verb: c.name, target: "", ...e },
+      m ? { kind: "op", verb: m[1], target: labelOf(f, m[2]), ...e } : { kind: "op", verb: c.name, target: "", ...e },
     ]
   })

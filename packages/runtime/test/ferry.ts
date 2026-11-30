@@ -266,6 +266,17 @@ assert.deepEqual(checkValue(ferry).diagnostics, [])
       .sort(),
     ["inner", "main", "options"],
   )
+  // every call says when it started, and a record call what it asked for, as declared then
+  assert.ok(calls.every((c) => typeof c.at === "number"))
+  const asked = (product?: string) => calls.find((c) => c.phase === "record" && c.product === product)!
+  assert.ok(asked().asks!.some((p) => p.id === "church" && p.role === "world" && p.from === "card"))
+  assert.ok(asked().asks!.every((p) => p.role !== "theater" && !("text" in p)))
+  assert.equal(asked().mode, undefined)
+  assert.deepEqual(
+    asked("inner").asks!.map((p) => p.id),
+    ["inner"],
+  )
+  assert.equal(asked("inner").mode, "auto")
   assert.ok(!JSON.stringify(calls.find((c) => c.phase === "narrate")!.msgs).includes("没有说出口的真实想法"))
   const first = S.timelineNode(lastNode(events).id)
   assert.equal(first.latestContext?.fields.好感度, 18)

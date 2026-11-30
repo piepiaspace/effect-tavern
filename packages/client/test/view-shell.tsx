@@ -494,22 +494,23 @@ async function run() {
     require(await until(() => !!registry.get(error) && !registry.get(working)), "failed Demand finishes")
     require(registry.get(demanded) === 1, "failed Demand keeps its node for the error")
     open({ inspect: 1 })
-    const steps = () => [...document.querySelectorAll<HTMLDetailsElement>(".inspect .step")]
+    const steps = () => [...document.querySelectorAll<HTMLElement>(".inspect .ln")]
     const named = (name: string) => steps().filter((el) => el.querySelector(".nm")?.textContent?.trim() === name)
-    require(await until(() => named("record · 理的心声2").length === 1), "Inspector numbers the second inner call")
-    const choices = named("record · 行动建议1")[0]
-    require(choices?.querySelector(".digest .pill")?.textContent?.trim() === "2", "Inspector shows the list count")
-    choices.querySelector("summary")!.click()
+    require(await until(() => named("理的心声2").length === 1), "Inspector numbers the second inner call")
+    const choices = named("行动建议1")[0]
+    require(choices?.querySelector(".sum .pill")?.textContent?.trim() === "2", "Inspector shows the list count")
+    choices.click()
     require(await until(
-      () => choices.querySelector(".items li")?.textContent === "递上热茶",
+      () => document.querySelector(".inspect .dscroll .items li")?.textContent === "递上热茶",
     ), "Inspector renders list items by shape")
-    const failed = named("record · 行动建议2")[0]
-    failed.querySelector("summary")!.click()
+    const failed = named("行动建议2")[0]
+    failed.click()
     require(await until(
-      () => failed.querySelector(".wscroll")?.textContent?.includes("choices unavailable") === true,
+      () => document.querySelector(".inspect .dscroll")?.textContent?.includes("choices unavailable") === true,
     ), "Inspector shows a product failure in Result")
-    require([...document.querySelectorAll(".inspect .prod .pid")].some(
-      (el) => el.textContent === "理的心声",
+    named("record")[0].click()
+    require(await until(() =>
+      [...document.querySelectorAll(".inspect .part h3 > span")].some((el) => el.textContent === "理的心声"),
     ), "Inspector labels node products")
 
     await postResult({ failures: defects(diagnostics.end().diagnostics).map((d) => d.message) })

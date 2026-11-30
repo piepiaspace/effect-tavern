@@ -72,6 +72,13 @@ for (const c of calls(ok.events)) {
   assert.equal(c.model, "mock-model-id")
 }
 
+// a product asked for says so and what it asked, though its call fails
+const asked = await run(undefined, true)
+assert.deepEqual(
+  calls(asked.events).map((c) => [c.mode, c.asks?.map((p) => p.id), typeof c.at, !!c.fault]),
+  [["demand", ["inner"], "number", true]],
+)
+
 // the output ceiling every stage sends is the model entry's own, and none when the entry names none: a thinking model's
 // reasoning counts as output, so a harness default would starve it (decide/check/polish once sent 1024/4096)
 for (const ceiling of [3000, undefined]) {

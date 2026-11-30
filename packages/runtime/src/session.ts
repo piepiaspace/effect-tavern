@@ -145,7 +145,10 @@ export type Event =
       out: unknown
       usage: Usage
       ms: number
+      at?: number // when it started, epoch ms (absent, like `asks` and `mode`, on calls stored before them)
       product?: string // the theater product this call generates
+      asks?: readonly Asked[] // record: the products the call asked for, as they were declared then
+      mode?: TheaterMode // theater: what ran it
       via?: "decision"
       model?: string
       fault?: Fault
@@ -159,6 +162,9 @@ export type Event =
       wrap?: WrapTrace
     }
   | ({ kind: "change" } & Change) // the log moved: a node landed or was amended, nodes dropped, and where head is now
+/** A product as a call asked for it: what its answer is called, how it is drawn, and whose it is (layer.ts `From`). */
+export type Asked = Pick<Product, "id" | "label" | "shape" | "role" | "surface"> & { from: string }
+export type TheaterMode = "auto" | "demand" | "interval"
 /** An action the story's state refuses now; the message is the reason, shown as the turn's error. */
 export class Rejected extends Schema.TaggedError<Rejected>()("Rejected", { message: Schema.String }) {}
 /** What an action's stream can fail with. */
@@ -190,6 +196,7 @@ const failedCall = (
     msgs,
     out: meta?.out ?? errMeta?.partial,
     usage: meta?.usage ?? errMeta?.usage ?? NO_USAGE,
+    at: t0,
     ms: Date.now() - t0,
     ...(model && { model }),
     ...(meta?.trace && { trace: meta.trace }),
@@ -201,6 +208,8 @@ const failedCall = (
   } satisfies Event
 }
 
+/** What a record call reports of what it asked. */
+type AskMeta = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode">
 /** What a narrate call under tool delivery reports beside its messages: the tool as sent, and the wrap when it wrapped. */
 type DeliveryMeta = Partial<Pick<Extract<Event, { kind: "call" }>, "deliver" | "tool" | "wrap">>
 
@@ -446,6 +455,18 @@ export const makeSession = ({
 
   const views = compileCardViews(card.views)
   const products = () => layer().products
+  /** The products of a record call as they are declared now, for its report. */
+  const askedOf = (picks: readonly Pick<Product, "id">[]): Asked[] =>
+    products()
+      .filter((p) => picks.some((x) => x.id === p.id))
+      .map(({ id, label, shape, role, surface, from }) => ({
+        id,
+        ...(label !== undefined && { label }),
+        shape,
+        role,
+        ...(surface !== undefined && { surface }),
+        from,
+      }))
   // ───────── Derived facts along a path (src/derived.ts) ─────────
   const derived = makeDerived({
     catalogs: catalogs(),
@@ -494,7 +515,7 @@ export const makeSession = ({
     phase: Phase,
     schema: S,
     msgs: Message[],
-    product?: string,
+    about?: AskMeta,
   ) =>
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
@@ -507,14 +528,15 @@ export const makeSession = ({
         name: phase,
         effort: M.effort,
         maxOutputTokens: M.maxOutputTokens,
-      }).pipe(Effect.tapError((e) => emit({ ...failedCall(phase, msgs, model, t0, e), ...(product && { product }) })))
+      }).pipe(Effect.tapError((e) => emit({ ...failedCall(phase, msgs, model, t0, e), ...about })))
       yield* emit({
         kind: "call",
         phase,
         msgs,
-        ...(product && { product }),
+        ...about,
         out: r.value,
         usage: r.usage,
+        at: t0,
         ms: Date.now() - t0,
         ...(model && { model }),
       })
@@ -567,6 +589,7 @@ export const makeSession = ({
           ...(v?.delivered && { delivered: v.delivered }),
         },
         usage: "ok" in r ? r.ok.usage : NO_USAGE,
+        at: t0,
         ms: Date.now() - t0,
         ...(model && { model }),
         ...("fault" in r && r.fault && { fault: r.fault }),
@@ -575,7 +598,7 @@ export const makeSession = ({
     })
 
   /** Both native stages report the full SDK tool trace, including cancellation. */
-  const native = (emit: Emit, phase: "lookup" | "record", msgs: Message[], options: StageOptions) =>
+  const native = (emit: Emit, phase: "lookup" | "record", msgs: Message[], options: StageOptions, about?: AskMeta) =>
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const started = Date.now()
@@ -590,8 +613,10 @@ export const makeSession = ({
             kind: "call",
             phase,
             msgs,
+            ...about,
             out: { ...out, budget: options.budget },
             usage,
+            at: started,
             ms: Date.now() - started,
             ...(model && { model }),
             ...(fault && { fault }),
@@ -656,13 +681,19 @@ export const makeSession = ({
         { catalogs: catalogs(), state: context },
       )
       const msgs = sceneRequest(picks, context, path, scene, true, qs, interval)
-      const result = yield* native(emit, "record", msgs, {
-        tools: tx.tools,
-        completion: { tool: "finish_record" },
-        // no per-step cap: reasoning counts as output, and the total already bounds a runaway
-        budget: { maxSteps: 8, maxTotalOutputTokens: 16384, timeoutMs: 120000 },
-        call: { name: "record" },
-      })
+      const result = yield* native(
+        emit,
+        "record",
+        msgs,
+        {
+          tools: tx.tools,
+          completion: { tool: "finish_record" },
+          // no per-step cap: reasoning counts as output, and the total already bounds a runaway
+          budget: { maxSteps: 8, maxTotalOutputTokens: 16384, timeoutMs: 120000 },
+          call: { name: "record" },
+        },
+        { asks: askedOf(picks) },
+      )
       if (result.status !== "completed")
         return yield* Effect.fail(
           new ModelError({ message: `record budget exhausted: ${result.reason}`, cause: result }),
@@ -724,7 +755,7 @@ export const makeSession = ({
     product: Product,
     scene: Pick<Turn, "input" | "reply" | "deliveries">,
     { view, context }: Pick<ReturnType<typeof sceneContext>, "view" | "context">,
-    mode: "auto" | "demand" | "interval",
+    mode: TheaterMode,
   ) =>
     Effect.gen(function* () {
       if (mode === "auto" && product.when && !holds(product.when, context)) return {}
@@ -732,14 +763,17 @@ export const makeSession = ({
       if (!p) return {}
       const msgs = sceneRequest([p], context, view, scene, false, undefined, mode === "interval")
       const schema = Schema.Struct({ [p.id]: shapeSchema(p.shape) as Schema.Codec<unknown> })
-      const out = yield* obj(emit, "record", schema, msgs, p.id)
+      const out = yield* obj(emit, "record", schema, msgs, { product: p.id, asks: askedOf([p]), mode })
       return { [p.id]: cap(p.shape, out[p.id]) }
     }).pipe(
       Effect.catchDefect((cause) => {
         const error = modelError(cause)
-        return emit({ ...failedCall("record", [], undefined, Date.now(), error), product: product.id }).pipe(
-          Effect.andThen(Effect.fail(error)),
-        )
+        return emit({
+          ...failedCall("record", [], undefined, Date.now(), error),
+          product: product.id,
+          asks: askedOf([product]),
+          mode,
+        }).pipe(Effect.andThen(Effect.fail(error)))
       }),
     )
   const saveProducts = (emit: Emit, nodeId: number, got: Turn["products"]) => {
@@ -1042,6 +1076,7 @@ export const makeSession = ({
             msgs,
             out: r.text,
             usage: r.usage,
+            at: t0,
             ms: Date.now() - t0,
             ...(model && { model }),
             ...(meta?.trace && { trace: meta.trace }),
