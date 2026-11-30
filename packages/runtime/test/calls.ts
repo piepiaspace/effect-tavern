@@ -277,6 +277,34 @@ for (const [phase, demand] of [
     assert.equal(S.log.nodes.get(1)?.end, "stopped")
   }
 
+  // A length continuation sends the previous partial reply as its final assistant message.
+  {
+    let first = true
+    const model = {
+      ...fake(() => {
+        const cut = first
+        first = false
+        return { text: cut ? "Partial reply" : " continued.", cut }
+      }),
+      prefill: true,
+    }
+    const session = makeSession({
+      card: chat,
+      rows: () => productsOff,
+      model: (phase) => (phase === "narrate" ? model : scripted()),
+    })
+    const root = session.greet({ text: "Opening." }).node!
+    const { events, exit } = await collectEvents(session.act(root.id, { text: "Speak." }))
+    assert.ok(Exit.isSuccess(exit))
+    const narrations = calls(events).filter((c) => c.phase === "narrate")
+    assert.equal(narrations.length, 2)
+    const resumed = narrations[1]
+    assert.deepEqual(resumed.msgs.at(-1), { role: "assistant", content: "Partial reply" })
+    assert.equal(resumed.trace?.length, resumed.msgs.length)
+    assert.equal(resumed.trace?.at(-1)?.index, resumed.msgs.length - 1)
+    assert.equal(resumed.trace?.at(-1)?.wiredRole, "assistant")
+  }
+
   // 3. Hat.deliver === "tool" fast-fails (`M.tools === false` and trailing assistant prefill) & skips `length` continuation
   {
     let upstreamCalls = 0

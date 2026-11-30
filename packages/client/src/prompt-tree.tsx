@@ -83,9 +83,6 @@ const residencyLabel = (s: ResourceEntryView["residencyStatus"]): string => {
   }
 }
 
-/** The sample menu's "none": the template alone. */
-const NO_SAMPLE = "__none__"
-
 /** One number per log the page has seen: a cut on the open story is asked again whenever its log moves. */
 const logStamps = new WeakMap<object, number>()
 let logCount = 0
@@ -491,8 +488,7 @@ export const PromptTreePage = () => {
 
   const sampleCards = createMemo(() => characterCards(shelf()))
   /** The Hat editor applies a card as a sample, or none: the template alone. */
-  const pickSample = (value: string) => {
-    const cardId = value === NO_SAMPLE ? null : value
+  const pickSample = (cardId: string | null) => {
     if (cardId === mem().cardId) return
     move({
       cardId,
@@ -997,12 +993,12 @@ export const PromptTreePage = () => {
                 fit
                 small
                 label={t("promptTree.sampleCardSelect")}
-                value={mem().cardId ?? NO_SAMPLE}
+                value={JSON.stringify(mem().cardId)}
                 options={[
-                  { value: NO_SAMPLE, label: t("promptTree.sampleCardNone") },
-                  ...sampleCards().map((c) => ({ value: c.id, label: c.title })),
+                  { value: "null", label: t("promptTree.sampleCardNone") },
+                  ...sampleCards().map((c) => ({ value: JSON.stringify(c.id), label: c.title })),
                 ]}
-                onPick={pickSample}
+                onPick={(value) => pickSample(JSON.parse(value))}
               />
             </div>
           </Show>

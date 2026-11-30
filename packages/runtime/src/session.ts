@@ -1116,8 +1116,9 @@ export const makeSession = ({
             packNames: packNames(),
           })
           const delivery = narrativeDelivery(worn, prep)
+          const trace = stripTraceRawText(prep.traces)
           const r = yield* write(prep.messages, delivery, prep, {
-            trace: stripTraceRawText(prep.traces),
+            trace,
             wireError: prep.wireError,
           })
           if (r.finishReason !== "length" || !M.prefill || delivery) return r.parts
@@ -1125,7 +1126,21 @@ export const makeSession = ({
             [...prep.messages, { role: "assistant", content: r.text }],
             delivery,
             prep,
-            { trace: stripTraceRawText(prep.traces) },
+            {
+              trace: [
+                ...trace,
+                {
+                  index: prep.messages.length,
+                  zone: "tail",
+                  subzone: "continuation",
+                  role: "assistant",
+                  wiredRole: "assistant",
+                  contentKind: "text",
+                  chars: r.text.length,
+                  spans: [],
+                },
+              ],
+            },
             r.parts,
           ) // resume with the partial as prefix
           return [...r.parts, ...r2.parts]
