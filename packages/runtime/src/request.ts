@@ -957,13 +957,14 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       const inText = inputText(c.input)
       const inSrc: SourceRef = {
         kind: "runtime",
-        label: c.input.text.trim() ? "input.text" : "input.note",
+        label: !c.input.text.trim() && c.input.note?.trim() ? "input.note" : "input.text",
         rawText: inText,
       }
-      if (inText.trim())
-        pushMsg("input", "input", usr(inText), [{ start: 0, end: inText.length, kind: "input", source: inSrc }], {
-          source: inSrc,
-        })
+      // Always here, between the history and this turn's directions. The session refuses an empty input before it
+      // assembles, so only a design-time preview holds it empty; after it, only the hat's tail can end in an assistant.
+      pushMsg("input", "input", usr(inText), [{ start: 0, end: inText.length, kind: "input", source: inSrc }], {
+        source: inSrc,
+      })
 
       // 4. This turn's reference and directions: one system message after the input, the boundary comment first
       const state: Piece[] = []

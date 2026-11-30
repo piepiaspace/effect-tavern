@@ -774,7 +774,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   assert.equal(pv.connection.deliver, "tool")
   assert.equal(pv.connection.tools, true)
   assert.equal(pv.wireError, undefined)
-  assert.ok(!pv.diagnostics.some((d) => d.code === "deliver_needs_tools" || d.code === "prefill_disallowed"))
+  assert.ok(!pv.diagnostics.some((d) => d.code === "deliver_needs_tools"))
   const leadTrace = pv.traces[0]
   assert.equal(leadTrace.zone, "head")
   assert.equal(leadTrace.subzone, "lead")
@@ -835,9 +835,8 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   assert.equal(toolPrefill.wireError?.code, "prefill_disallowed")
   assert.equal(toolPrefill.wireError?.format, "openai-compatible")
   assert.equal(toolPrefill.wireError?.source?.hatSlot, "tail")
-  assert.ok(toolPrefill.diagnostics.some((d) => d.code === "prefill_disallowed" && d.level === "error"))
 
-  // Unconfigured format (`routingSource: "none"`) still surfaces `prefill_disallowed` diagnostic for deliver: "tool"
+  // Unconfigured format (`routingSource: "none"`) still surfaces the `prefill_disallowed` error for deliver: "tool"
   const unroutedPrefill = previewNarrate({
     card,
     rows: {},
@@ -846,8 +845,29 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     mode: "sandbox",
     input: { text: "Look around." },
   })
-  assert.equal(unroutedPrefill.wireError, undefined)
-  assert.ok(unroutedPrefill.diagnostics.some((d) => d.code === "prefill_disallowed" && d.level === "error"))
+  assert.equal(unroutedPrefill.wireError?.code, "prefill_disallowed")
+  assert.equal(unroutedPrefill.wireError?.format, undefined)
+  assert.equal(unroutedPrefill.wireError?.source?.hatSlot, "tail")
+
+  // No trial input after an opening: the input keeps its place after the history, so a connection without prefill (or
+  // tool delivery) reports no conflict; the hat's tail alone makes one.
+  for (const hat of [undefined, { ...toolHat, narrate: {} }]) {
+    const blank = previewNarrate({
+      card,
+      rows: {},
+      hat,
+      connection: { format: "gemini", prefill: false, tools: true, reasoningBack: true },
+      mode: "sandbox",
+      greetingIndex: 0,
+    })
+    const at = blank.traces.findIndex((t) => t.subzone === "input")
+    assert.equal(blank.traces[at - 1]?.zone, "history")
+    assert.equal(blank.traces[at - 1]?.role, "assistant")
+    assert.deepEqual([blank.traces[at]?.role, blank.traces[at]?.chars], ["user", 0])
+    assert.equal(blank.traces[at]?.source?.label, "input.text")
+    assert.equal(blank.wireError, undefined)
+    assert.deepEqual(blank.diagnostics, [])
+  }
 }
 
 // 8. Protocol-shell Hat: all 4 narrate slots, paired tool handshakes, assistant reasoning,

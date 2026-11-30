@@ -259,7 +259,7 @@ async function run() {
     holdNodes = undefined
     await quiet()
 
-    // Tool-delivery Hat surfaces the `narrative` delivery badge and localized `deliver_needs_tools` + `prefill_disallowed` diagnostics.
+    // Tool-delivery Hat surfaces the `narrative` delivery badge, the localized `deliver_needs_tools` diagnostic and the prefill conflict.
     selectTab(1)
     patchPromptTreeMemory(1, {
       candidateHat: {
@@ -285,8 +285,10 @@ async function run() {
       throw Error("Missing narrative tool delivery badge in Prompt Tree")
     if (!root.querySelector(".pt-diags")?.textContent?.includes(t("promptTree.diagDeliverNeedsTools")))
       throw Error("Missing localized deliver_needs_tools diagnostic in Prompt Tree")
-    if (!root.querySelector(".pt-diags")?.textContent?.includes(t("promptTree.diagDeliverNoPrefill")))
-      throw Error("Missing localized diagDeliverNoPrefill diagnostic in Prompt Tree")
+    if (!root.querySelector(".rv-wire-err")?.textContent?.includes(t("promptTree.diagDeliverNoPrefill")))
+      throw Error("Missing localized prefill conflict in the request view")
+    if (root.querySelector(".pt-diags")?.textContent?.includes(t("promptTree.diagDeliverNoPrefill")))
+      throw Error("A prefill conflict is said once, by the request view")
 
     // Structured Hat handshake (`role: "tool"`), slots (`lead`, `turn`), and jump back to Settings → 提示词模板
     selectTab(2)

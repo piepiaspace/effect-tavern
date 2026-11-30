@@ -475,7 +475,7 @@ for (const w of inner)
   for (const sp of w.trace.spans) assert.equal(sliceSpanText(w.text, sp).length, Math.max(0, sp.end - sp.start))
 
 // a diagnostic with no words of ours shows the runtime's message
-assert.equal(diagnosticText({ level: "warn", code: "layer_dropped", message: "raw" }, false), "raw")
+assert.equal(diagnosticText({ level: "warn", code: "layer_dropped", message: "raw" }), "raw")
 
 // entered from play: the wrapped traces lose a hidden field's condition as the outer ones do
 const hiddenWhen = {

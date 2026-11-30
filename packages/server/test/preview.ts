@@ -479,7 +479,6 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     const toolPrefillBody = (await toolPrefillRes.json()) as PreviewNarrateResult
     assert.equal(toolPrefillBody.connection.deliver, "tool")
     assert.equal(toolPrefillBody.wireError?.code, "prefill_disallowed")
-    assert.ok(toolPrefillBody.diagnostics.some((d) => d.code === "prefill_disallowed" && d.level === "error"))
   } finally {
     await server.stop(true)
   }

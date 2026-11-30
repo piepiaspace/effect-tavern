@@ -121,9 +121,6 @@ export interface PreviewDiagnostic {
   code:
     | "passage_pending"
     | "terminal_node"
-    | "settlement_pending"
-    | "folded_without_summary"
-    | "prefill_disallowed"
     | "deliver_needs_tools"
     | "hat_needs_tools"
     | "reasoning_unsigned"
@@ -739,21 +736,26 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   const toolPrefill = hat?.deliver === "tool" && detailed.messages.at(-1)?.role === "assistant"
   const toolPrefillMessage =
     "request ends in an assistant message, and hat deliver: tool cannot end in an assistant prefill: end the hat's tail in a user or system message"
-  if (w.format) {
+  const prefillError = (message: string): WireErrorInfo => {
+    const messageIndex = Math.max(0, detailed.messages.length - 1)
+    const lastTrace = detailed.traces[messageIndex]
+    const source = lastTrace?.spans[0]?.source ?? lastTrace?.source
+    return {
+      code: "prefill_disallowed",
+      message,
+      messageIndex,
+      ...(w.format && { format: w.format }),
+      ...(source && { source: traceSource(source) }),
+    }
+  }
+  if (!w.format) {
+    if (toolPrefill) wireError = prefillError(toolPrefillMessage)
+  } else {
     try {
       wiredMessages = wire(w.format, detailed.messages, toolPrefill ? false : w.prefill)
     } catch (err) {
       wiredMessages = wire(w.format, detailed.messages, true)
-      const messageIndex = Math.max(0, detailed.messages.length - 1)
-      const lastTrace = detailed.traces[messageIndex]
-      const source = lastTrace?.spans[0]?.source ?? lastTrace?.source
-      wireError = {
-        code: "prefill_disallowed",
-        message: toolPrefill ? toolPrefillMessage : err instanceof Error ? err.message : String(err),
-        messageIndex,
-        format: w.format,
-        ...(source && { source: traceSource(source) }),
-      }
+      wireError = prefillError(toolPrefill ? toolPrefillMessage : err instanceof Error ? err.message : String(err))
     }
     // wire() leaves out a message anthropic would get empty (signedOnly): it has no wired role, the rest keep their order
     let j = 0
@@ -942,17 +944,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const gateEvents = [...turnEvents, ...here.post]
   const s1Context = here.context(overriddenState, tx.world)
 
-  // Story mode diagnostics (settlement / branch / folded summary)
+  // Story mode: a pending settlement and a missing summary are facts on `story`; what refuses the next turn is a diagnostic
   const settlementPending =
     opts.mode === "story" && basePath.some((t) => t.settlementStatus === "pending" || t.settlementStatus === "failed")
-  if (settlementPending) {
-    diagnostics.push({
-      level: "warn",
-      code: "settlement_pending",
-      message:
-        "Branch contains turn(s) whose settlement is pending or failed; predicted state reflects committed records.",
-    })
-  }
 
   if (opts.mode === "story" && basePath.some((t) => t.passageStatus === "pending" || t.passageStatus === "failed"))
     diagnostics.push({
@@ -987,13 +981,6 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
           ? `${foldedTurns.length} turns folded into summary (${sum.from}–${sum.to})`
           : `${foldedTurns.length} turns slid out of history window without summary`,
         source: { kind: "story", label },
-      })
-    }
-    if (!sum) {
-      diagnostics.push({
-        level: "warn",
-        code: "folded_without_summary",
-        message: "Earlier turns slid out of the token budget window without an active chronicle summary.",
       })
     }
   }
@@ -1136,26 +1123,6 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
           "anthropic takes reasoning back only with its own signature: written or unsigned reasoning is not sent",
         ...(src && { source: traceSource(src) }),
       })
-  }
-
-  if (prepped.wireError) {
-    diagnostics.push({
-      level: "error",
-      code: "prefill_disallowed",
-      message: prepped.wireError.message,
-      source: prepped.wireError.source,
-    })
-  } else if (effectiveDeliver === "tool" && prepped.messages.at(-1)?.role === "assistant") {
-    const messageIndex = prepped.messages.length - 1
-    const lastTrace = prepped.traces[messageIndex]
-    const source = lastTrace?.spans[0]?.source ?? lastTrace?.source
-    diagnostics.push({
-      level: "error",
-      code: "prefill_disallowed",
-      message:
-        "request ends in an assistant message, and hat deliver: tool cannot end in an assistant prefill: end the hat's tail in a user or system message",
-      ...(source && { source: traceSource(source) }),
-    })
   }
 
   const docs = [

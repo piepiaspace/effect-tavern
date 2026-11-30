@@ -638,9 +638,7 @@ export const PromptTreePage = () => {
                       {(d) => (
                         <div class={{ "pt-alert": true, [d().level]: true }}>
                           <Warning aria-hidden="true" />
-                          <span>
-                            {diagnosticText(d(), (r().connection.deliver ?? mem().candidateHat?.deliver) === "tool")}
-                          </span>
+                          <span>{diagnosticText(d())}</span>
                         </div>
                       )}
                     </For>

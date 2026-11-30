@@ -400,7 +400,7 @@ export const toolParts = (
 }
 
 /** A preview diagnostic in words, read where it is drawn; one with no words of ours shows the runtime's message. */
-export const diagnosticText = (d: PreviewDiagnostic, deliverTool: boolean): string => {
+export const diagnosticText = (d: PreviewDiagnostic): string => {
   switch (d.code) {
     case "deliver_needs_tools":
       return t("promptTree.diagDeliverNeedsTools")
@@ -408,8 +408,6 @@ export const diagnosticText = (d: PreviewDiagnostic, deliverTool: boolean): stri
       return t("promptTree.diagHatNeedsTools")
     case "reasoning_unsigned":
       return t("promptTree.diagReasoningUnsigned")
-    case "prefill_disallowed":
-      return deliverTool ? t("promptTree.diagDeliverNoPrefill") : t("promptTree.diagPrefillDisallowed")
     default:
       return d.message
   }

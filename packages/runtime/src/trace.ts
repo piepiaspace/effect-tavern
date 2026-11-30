@@ -170,6 +170,7 @@ export interface WireErrorInfo {
   code: "prefill_disallowed"
   message: string
   messageIndex: number
-  format: Format
+  /** Absent: no connection is routed, and the hat's tool delivery refuses the prefill on any. */
+  format?: Format
   source?: SourceRef
 }
