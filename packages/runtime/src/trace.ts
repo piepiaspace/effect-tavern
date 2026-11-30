@@ -73,7 +73,6 @@ export type MessageZone = "head" | "history" | "input" | "turn" | "tail"
 export type MessageSubzone =
   | "hat-lead"
   | "lead"
-  | "frame" // a raw card role message in the narrator head
   | "standing_context" // `<standing_context>`: resolved head fragments and standing pack entries
   | "fiction"
   | "hat-head"
@@ -119,7 +118,7 @@ export type OmittedReason =
   | "invalid"
   | "not_wrapped" // under a hat's wrap: part of a message the text form cannot carry (hand-written hat reasoning)
 
-export type OmittedCategory = "frame" | "tail" | "fiction" | "hat" | "persona" | "turn" | "name" | "product" | "entry"
+export type OmittedCategory = "frame" | "tail" | "fiction" | "hat" | "turn" | "name" | "entry"
 
 export interface OmittedItem {
   category: OmittedCategory

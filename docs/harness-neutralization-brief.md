@@ -140,8 +140,8 @@
     ...其他非写作类卡内 frame 槽位（若有）...
     </world>
 
-  system (subzone: fiction — 若卡片 fiction 为纯 system，可保持独立 <fiction> 块，或紧接 <world> 之后；
-          若 frame / fiction 中穿插了卡片声明的 user/assistant 消息，仍按原位独立拆条):
+  system (subzone: fiction — 按卡内顺序：每段连续的 system 片段为一条 <fiction>，
+          卡片声明的 user/assistant 消息按原位独立成条，不前移也不后置):
     <fiction>
     <!-- Narrative premise, characters, and active scene canon. -->
     ...
@@ -153,7 +153,7 @@
     ...language / pov / verbosity / style / 写作包 head 片段（按现有顺序以空行分隔）...
     </writing_guidelines>
 
-  (hat-head: Hat.narrate.head，system 在前、非 system 握手在后)  ──► [Cache Breakpoint 1: head]
+  (hat-head: Hat.narrate.head，按帽子内顺序原样发送)  ──► [Cache Breakpoint 1: head]
 
 [Zone: history — 原生对话流]
   system (subzone: summary，仅有折叠摘要时):
@@ -202,7 +202,7 @@
     </aside_blocks>
 
 [Zone: tail]
-  system (subzone: tail — 写作包/本地 tail 片段统一归仓，仅非空时出现；若含非 system 消息仍按条发送):
+  system (subzone: tail — 写作包/本地 tail 片段统一归仓，仅非空时出现):
     <writing_tail>
     <!-- Per-turn writing reminders; apply to the prose without quoting them. -->
     ...

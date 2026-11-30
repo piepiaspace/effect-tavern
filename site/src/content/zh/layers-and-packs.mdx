@@ -44,7 +44,7 @@ Effect Tavern 彻底取消了预设这一概念，将传统预设混装的五类
 不同模型家族往往需要不同的续写握手外壳，这类适配既不属于卡片设定，也不属于文风包。**`Hat`**（`/hats`）专门承载这层协议壳，由阶段路由佩戴而非挂在模型条目上：`Routing.hat` 是所有可戴帽阶段的主帽，`Routing.stageHats.<阶段>` 逐阶段覆盖（帽子 ID，或 `null` 表示不戴）；切换阶段模型不会丢帽。共五个槽位：
 
 - **`narrate.lead`**：`narrate` 请求最前，位于底座阶段说明与 `<standing_context>` 之前；
-- **`narrate.head`**：系统消息接在 `<standing_context>` 与 `<fiction>` 之后，握手消息排在全部头区系统消息之后，位于头区缓存断点与历史转录稿之前；
+- **`narrate.head`**：接在 `<standing_context>` 与卡片 fiction 之后，按帽子内的顺序发送，位于头区缓存断点与历史转录稿之前；
 - **`narrate.turn`**：历史之后、本回合玩家输入之前；
 - **`narrate.tail`**：落在 `narrate` 请求最末尾（若连接声明 `prefill: false`，如当前 Claude 模型，则拒绝以 `assistant` 消息收尾）；
 - **`review.head`**：供读取正文的阶段（`check`、`polish`、`record`）佩戴，接在 `<standing_context>` 之后；

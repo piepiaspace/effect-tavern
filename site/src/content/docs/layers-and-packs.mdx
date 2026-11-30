@@ -44,7 +44,7 @@ Both single-item and whole-pack exports save standard pack JSON with literal `{{
 Different model families respond best to different continuation framing—without that framing belonging in a card or style pack. A **`Hat`** is a named protocol shell the stage routing wears, not a model entry: `Routing.hat` is the main hat for every hat stage, and `Routing.stageHats.<stage>` overrides it per stage (a hat id, or `null` for bare). Switching a stage's model keeps its hat. It has five slots:
 
 - **`narrate.lead`**: First in the `narrate` request, before harness stage framing and `<standing_context>`.
-- **`narrate.head`**: System messages after `<standing_context>` and `<fiction>`, handshake messages after every head system message (right before the head cache breakpoint and `transcript`).
+- **`narrate.head`**: After `<standing_context>` and the card's fiction, in the hat's own order (right before the head cache breakpoint and `transcript`).
 - **`narrate.turn`**: Just before this turn's player input, after the history.
 - **`narrate.tail`**: At the very end of the `narrate` request (rejected at the wire if it ends with an `assistant` prefill on a connection where `prefill: false`, such as current Claude models).
 - **`review.head`**: Worn by prose-reading stages (`check`, `polish`, `record`), after `<standing_context>`.
