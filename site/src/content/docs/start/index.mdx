@@ -1,0 +1,92 @@
+---
+title: Install & Run
+description: Install the app or the command, start your first story, and find your data.
+sidebar:
+  order: 1
+  label: Install & Run
+  group:
+    label: Start
+---
+
+There are two ways to run Effect Tavern. The app needs no terminal. The `tavern` command starts a server on your machine and opens the same interface in a browser. Each keeps its own library, and the two are not shared.
+
+## The app
+
+Download an installer from the [latest release](https://github.com/piepiaspace/effect-tavern/releases/latest):
+
+| System | Installer |
+| --- | --- |
+| macOS 14.5 or later | `.dmg` |
+| Windows x64 and arm64 | `-setup-*.exe` |
+| Linux amd64 and arm64 | `.deb` or `.tar.gz` |
+| Android arm64 | `.apk` |
+
+The macOS installer is ad hoc signed and the Windows installer is unsigned. There is no iOS installer yet.
+
+## The command
+
+<Tabs>
+  <TabItem label="Android (Termux), Linux, macOS">
+    ```sh
+    curl -fsSL https://github.com/piepiaspace/effect-tavern/releases/latest/download/install.sh | sh
+    ```
+  </TabItem>
+  <TabItem label="Windows">
+    ```powershell
+    irm https://github.com/piepiaspace/effect-tavern/releases/latest/download/install.ps1 | iex
+    ```
+  </TabItem>
+  <TabItem label="Homebrew">
+    ```sh
+    brew install piepiaspace/tavern/tavern
+    ```
+  </TabItem>
+  <TabItem label="Docker">
+    ```sh
+    docker run -d -p 127.0.0.1:7777:7777 -v tavern:/data ghcr.io/piepiaspace/effect-tavern
+    ```
+  </TabItem>
+</Tabs>
+
+Then start it:
+
+```sh
+tavern start
+```
+
+The page opens once the server is ready. A Docker container starts the server itself, so go straight to `http://127.0.0.1:7777`.
+
+To update, run `tavern update`. For Homebrew, use `brew upgrade tavern`. For Docker, pull the new image and recreate the container.
+
+## Your first story
+
+<Steps>
+  <Step title="Connect a model">
+    Enter an endpoint and key under **Settings → Providers**, then choose a model under **Default model**.
+  </Step>
+  <Step title="Add a card">
+    The program ships with no cards, so a new shelf is empty. Under **Settings → Cards**, import a `.yaml` or `.json` file, paste a card's own https link, or add a card library.
+  </Step>
+  <Step title="Start the story">
+    Open the card's page and choose an opening. To change the prose style first, see [Writing Packs](/play/).
+  </Step>
+</Steps>
+
+## Where your data lives
+
+The library is one file, `tavern.db`:
+
+| How you run it | Location |
+| --- | --- |
+| Command | `~/.tavern`, or wherever `TAVERN_DATA` points |
+| Docker | `/data` inside the container |
+| App on macOS | A folder named after the app in `~/Library/Application Support` |
+| App on Windows | A folder named after the app in `%AppData%` |
+| App on Linux | A folder named after the app in `$XDG_CONFIG_HOME` (`~/.config` by default) |
+| App on Android | The app's private storage |
+
+## If something goes wrong
+
+Start with `tavern doctor`. It checks the device, data, port and network, and gives a next step for each. The [CLI page](/reference/) covers the other commands.
+
+To uninstall a script install, run `rm "$(command -v tavern)"`. For Homebrew, run `brew uninstall tavern`. Both leave the library in place.

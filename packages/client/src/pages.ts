@@ -4,8 +4,8 @@
 // from the Timeline back to the Timeline), the reader when nothing is under it; each page's load list runs on open. A
 // fresh start lands on home (a home tab: no story, no card; a card entered from it is pushed over home, and Back there
 // lets the card go; a story opened from it takes the tab over); a reload comes back on the tab it left. Landing on a
-// story (a story opened, made or deleted) decides card or reader once: an empty log lands on the card
-// page, and no story at all lands on the first card's page over home. The sidebar's shelf and workspace (#117) go through here
+// story just opened decides card or reader once (a story begun from a card's page goes to the reader once its opening
+// is there, `begin`): an empty log lands on the card page, and no story at all lands on the first card's page over home. The sidebar's shelf and workspace (#117) go through here
 // too: `browse` is a card picked on the shelf, `showCard` a card's page by id (no story of it yet), `toReader` the way
 // back from any page, which also puts the open story's card back in the view. Landing reads the story's card (stories of every card
 // share one listing) and picks up a turn in flight there. One Escape rule for every page, mounted once by the App. The
@@ -23,6 +23,7 @@ import {
   characterCards,
   clearHomeDraft,
   composition,
+  error,
   focus,
   freeChatCard,
   homeDrafts,
@@ -38,7 +39,7 @@ import {
   type Tab,
   tabs,
 } from "./store.ts"
-import { edit, forget, home, load, navigate, patchTab, remembered, select, shed } from "./tabs.ts"
+import { edit, forget, home, load, navigate, patchTab, remembered, select, shed, unmoved } from "./tabs.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
 import type { Listing } from "./wire.ts"
@@ -52,6 +53,20 @@ const loads: Partial<Record<Kind, () => unknown>> = {
   workshop: wire.fetchCards,
 }
 const tab = () => activeOf(registry.get(tabs)) // the page stack is the active tab's (tabs.ts)
+
+/** The pages' code, as the App hands it: ready once the page asked for can be drawn. Nothing to wait for without the
+ *  App (tests). */
+export const pageCode = { ready: async (): Promise<void> => {} }
+/** `go`, waited for until the page it leads to can be drawn: what covers the stage (the phone's drawer) stays until
+ *  then, so the page being left is never shown on the way. False when another navigation took its place: the cover is
+ *  that one's to lift. A `go` that fails rejects. */
+export const reached = async (go: () => unknown): Promise<boolean> => {
+  const going = go()
+  const mine = unmoved()
+  await going
+  await pageCode.ready()
+  return mine()
+}
 
 export type CardTab = "opening" | "gallery"
 let pendingCardTab: { card: string; tab: CardTab } | null = null
@@ -361,14 +376,13 @@ export const boot = async (): Promise<void> => {
   const resumed = kept && reloaded() ? kept : null
   await (resumed ? load(resumed) : home(kept))
 }
-/** A story made: the client is on the story the listing names, as just opened (reading.ts: the old story out of the
- *  slots, this one in). */
-const landHere = async (listing: Listing, valid: () => boolean): Promise<void> => {
-  registry.set(stories, listing)
-  await reading.activate(listing.current)
-  if (valid()) await arrive(valid)
-}
-export const land = (listing: Listing): Promise<void> => navigate((valid) => landHere(listing, valid))
+/** On the story a listing names, as just opened (reading.ts: the old story out of the slots, this one in). */
+export const land = (listing: Listing): Promise<void> =>
+  navigate(async (valid) => {
+    registry.set(stories, listing)
+    await reading.activate(listing.current)
+    if (valid()) await arrive(valid)
+  })
 /** A delete answered: nothing lands. A tab on a deleted story stays, on its card's page with no story (home under
  *  it); when that is the active tab, the slots empty under it. Every other tab, the active one included, stays where
  *  it is. */
@@ -408,19 +422,60 @@ export const openStoryPage = async (id: number, page: "timeline" | { inspect: nu
     })
   })
 }
-/** False means the player left while creation was pending: its caller must not greet another story. */
-export const newStory = async (card: string): Promise<boolean> => {
-  let landed = false
+/** A new story of `card` in the slots and the active tab, the page left as it is: `begin` moves it once. Null when
+ *  the player left meanwhile: the caller must not greet the story they are on now. */
+const newStory = async (card: string): Promise<number | null> => {
+  const made: { id: number | null } = { id: null }
   await navigate(async (valid) => {
     const listing = await wire.newStory(card)
     if (!valid()) {
       await wire.fetchStories()
       return
     }
-    await landHere(listing, valid)
-    landed = valid()
+    registry.set(stories, listing)
+    await reading.activate(listing.current)
+    if (!valid()) return
+    edit({ story: listing.current, card, under: [] })
+    made.id = listing.current
   })
-  return landed
+  return made.id
+}
+/** The opening sent to `story`: true once its node is on the timeline, false when another story took the slots.
+ *  Rejects when the turn failed. A lost stream ends in one of these too (turn.ts `reconnect`). Not awaited inside
+ *  `navigate`: the player can go elsewhere meanwhile. */
+const opened = async (story: number): Promise<boolean> => {
+  const { promise, resolve, reject } = Promise.withResolvers<boolean>()
+  const look = () => {
+    if (registry.get(stories)?.current !== story) resolve(false)
+    else if (registry.get(log).nodes.size) resolve(true)
+    else if (registry.get(error)) reject(new Error("the opening did not land"))
+  }
+  const offs = [registry.subscribe(stories, look), registry.subscribe(log, look), registry.subscribe(error, look)]
+  look()
+  try {
+    return await promise
+  } finally {
+    for (const off of offs) off()
+  }
+}
+/** Begin on the card's page, one move: the story (`empty`, the open one of this card with nothing in it, else a new
+ *  one), its opening, and the reader once the opening is there (at once on a card with none). Until then the card's
+ *  page stays; a failure rejects and leaves the player on it, on the story made, so another try makes no second one.
+ *  A player who went elsewhere meanwhile stays there. */
+export const begin = async (cardId: string, opening: number, empty: number | null): Promise<void> => {
+  const origin = tab()
+  if (empty !== null && !isFreeChat(cardId)) {
+    await wire.useCardPack(empty)
+    if (tab() !== origin) return
+  }
+  const story = empty ?? (await newStory(cardId))
+  if (story === null) return
+  turn.greet(opening)
+  if (registry.get(card)?.greetings.length && !(await opened(story))) return
+  const now = tab()
+  if (now.id !== origin.id || now.story !== story || now.page !== "card" || now.card !== cardId) return
+  if (empty === null) edit({ page: "reader", under: [] }) // its card's view came with the story
+  else toReader() // the page's view was the card's by id: the story's own is read
 }
 /** A card off the shelf, together with its stories and any tabs that were on it. */
 export const removeCard = async (id: string, beforeShed?: () => void): Promise<void> => {

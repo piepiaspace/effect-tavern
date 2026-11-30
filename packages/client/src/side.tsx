@@ -39,7 +39,7 @@ import {
 } from "./icons.tsx"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { browse, editCard, open, openStory, requestCardTab, showCard, toHome } from "./pages.ts"
+import { browse, editCard, open, openStory, reached, requestCardTab, showCard, toHome } from "./pages.ts"
 import {
   admits,
   facetCounts,
@@ -140,7 +140,11 @@ export const Sidebar = (props: {
   const shelf = read(cards)
   const lib = read(stories)
   const at = read(focus)
-  const which = read(layer)
+  const depth = read(layer)
+  // the layer under the hand when a pick leaves the drawer: the pick moves the tab's card, and the track must not slide
+  // under a drawer on its way out (which unmounts this)
+  const [kept, setKept] = createSignal<"shelf" | "workspace" | null>(null)
+  const which = () => kept() ?? depth()
   const pg = read(page)
   const rows = () => lib()?.stories ?? []
   const card = createMemo(() => shelf().find((c) => c.id === at()))
@@ -187,9 +191,28 @@ export const Sidebar = (props: {
     tagBox?.focus()
   }
   const tagPop = () => (props.inDrawer ? "tags-drawer" : "tags-side") // the drawer and the desktop sidebar may both be mounted
-  const leaveFor = (go: () => void) => {
-    props.onLeave?.()
-    go()
+  let leaves = 0
+  onSettled(() => () => void leaves++) // a drawer closed by hand meanwhile: its pick must not close the next one
+  /** A way out of the sidebar. The phone's drawer covers the whole stage, so it stays until the page it leads to can be
+   *  drawn (pages.ts `reached`) and what is under it never shows on the way; it stays open too when `go` fails. A
+   *  desktop's peek covers nothing that matters: it folds at once. */
+  const leaveFor = async (go: () => unknown): Promise<void> => {
+    if (!props.inDrawer) {
+      props.onLeave?.()
+      await go()
+      return
+    }
+    const mine = ++leaves
+    setKept(which())
+    let there = false
+    try {
+      there = await reached(go)
+    } finally {
+      if (mine === leaves) {
+        if (there) props.onLeave?.()
+        else setKept(null)
+      }
+    }
   }
   /** A sheet opened from the sidebar (persona picker, tag manager, story manager): keep the phone's drawer open under
    *  it so the sheet rises over the workspace instead of flashing the reader behind it; still fold a desktop peek. */
@@ -304,27 +327,20 @@ export const Sidebar = (props: {
     return () => clearInterval(id)
   })
   const toShelf = () => void toHome()
-  const pickCard = (id: string) => {
-    props.onLeave?.()
-    void browse(id)
-  }
-  const pickStory = (s: StoryRow) => {
-    props.onLeave?.()
-    if (s.id !== lib()?.current || pg() !== "reader") void openStory(s.id)
-  }
+  const pickCard = (id: string) => void leaveFor(() => browse(id))
+  const pickStory = (s: StoryRow) =>
+    void leaveFor(() => (s.id !== lib()?.current || pg() !== "reader" ? openStory(s.id) : undefined))
   const toCard = () => {
     const id = at()
     if (id === null) return
     requestCardTab("opening", id)
-    props.onLeave?.()
-    void showCard(id)
+    void leaveFor(() => showCard(id))
   }
   /** The card's head: the card open in the workshop. */
   const toEditor = () => {
     const id = at()
     if (id === null) return
-    props.onLeave?.()
-    void editCard(id)
+    void leaveFor(() => editCard(id))
   }
   return (
     <div class="sidebar" data-layer={which()}>
@@ -680,7 +696,7 @@ export const Sidebar = (props: {
                 class="tile row"
                 disabled={at() === null}
                 aria-label={freeChat() ? t("writing.freeChatTitle") : undefined}
-                onClick={() => leaveFor(() => open("writing"))}
+                onClick={() => void leaveFor(() => open("writing"))}
               >
                 <span class="lbl">
                   <Write aria-hidden="true" />
@@ -694,7 +710,7 @@ export const Sidebar = (props: {
                 disabled={playStory() === undefined}
                 aria-current={latest(pg) === "prompt-tree" ? "page" : undefined}
                 onClick={() =>
-                  leaveFor(() => {
+                  void leaveFor(() => {
                     const cardId = at()
                     if (cardId) openPromptTree({ owner: "play", cardId, storyId: playStory() })
                   })
@@ -765,7 +781,7 @@ export const Sidebar = (props: {
               class="new-story"
               aria-current={!freeChat() && latest(pg) === "card" ? "page" : undefined}
               disabled={at() === null}
-              onClick={() => (freeChat() ? leaveFor(toShelf) : toCard())}
+              onClick={() => (freeChat() ? (props.onLeave?.(), toShelf()) : toCard())}
             >
               <Plus aria-hidden="true" />
               <span>{freeChat() ? t("side.newChat") : t("side.newStory")}</span>

@@ -1,0 +1,47 @@
+---
+title: Models & Hats
+description: Connect language models, pre-check with a decision model, and set up hats for different models.
+sidebar:
+  order: 4
+---
+
+Model connections, the decision model and hats are settings on your own install. They are not part of a card or writing pack.
+
+## Model connections
+
+A `Connection` stores settings such as the endpoint, model and output limit, along with the reasoning effort. Different stages can use different models. Effect Tavern sends no sampling parameters such as `temperature` or `top_p`, so the provider's defaults apply.
+
+## The decision model
+
+A `DecisionModel` scores yes-or-no questions and writes no text. It is optional and supports Google, OpenAI and TypeSafe. Once it is set up, turn on **Pre-check** under **Default model** to use it in two stages:
+
+- `lookup`: when the catalog is small enough, it picks this turn's entries directly.
+- `check`: when every result is clearly fine, it passes the prose directly.
+
+If the catalog is too large, a result is unclear or the call fails, that stage's language model takes over. The decision model never triggers a rewrite itself.
+
+## Hats
+
+Some models need a particular message format to continue a story well. A `Hat` handles that difference, and appears in the interface as a **prompt template**. Set one main hat, then choose another or none for individual stages. Changing models keeps your choice of hat.
+
+| Slot | Position |
+| --- | --- |
+| `narrate.lead` | At the very start of the narration request |
+| `narrate.head` | After the setting and before the history |
+| `narrate.turn` | After the history and before the player's input |
+| `narrate.tail` | At the very end of the narration request |
+| `review.head` | After the shared setting in `check`, `polish` and `record` |
+
+`lookup`, `decide` and `direct` never use a hat. A slot can hold role messages or a tool handshake. If the connection does not support prefill, the narration request cannot end with an `assistant` message.
+
+## Deliver prose through a tool
+
+By default, the model writes the prose directly. Set a hat's `deliver` to `"tool"` to have the model deliver it through a tool call. The connection must support native tool calls, and the request cannot end with an `assistant` prefill.
+
+- `toolChoice` defaults to `"auto"`, which suits reasoning models that refuse forced tool calls. It can also be `"force"`.
+- `tool` changes the tool's name and descriptions.
+- `wrap` moves the story context into the tool's description and leaves only the hat's opening and closing messages. If neither includes a user message, one is added automatically.
+
+<Aside type="caution" title="Tool wrap turns off the prefix cache">
+  With `wrap` on, the narration request has no cache breakpoints. Use it only when a model needs it.
+</Aside>

@@ -7,7 +7,6 @@
 import { Aside } from "./components/ui/aside";
 import Disclosure from "./components/Disclosure.astro";
 import DocsLanding from "./components/DocsLanding.astro";
-import Render from "./components/Render.astro";
 import TurnSpine from "./components/TurnSpine.astro";
 import { Card } from "./components/ui/card";
 import { CardGrid } from "./components/ui/card-grid";
@@ -22,7 +21,6 @@ export const components = {
   Disclosure,
   DocsLanding,
   PackageManagers,
-  Render,
   Step,
   Steps,
   TabItem,

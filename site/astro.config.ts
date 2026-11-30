@@ -19,6 +19,8 @@ const nimbusConfig = defineNimbusConfig({
     discovery: false,
   },
   sidebar: {
+    // Each group's index.mdx is its first page, listed under its own `sidebar.label`.
+    indexDisplay: "overview-leaf",
     items: [
       { label: "English", autogenerate: { collection: "docs" } },
       { label: "简体中文", autogenerate: { collection: "zh" } },

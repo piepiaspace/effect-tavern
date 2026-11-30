@@ -1,0 +1,35 @@
+---
+title: App Host
+description: How the desktop and phone app runs, what its Go host does, and how to build and test it.
+sidebar:
+  order: 11
+---
+
+The app lives in `packages/app`. Its client and server both run inside the system's web view. A Go host, built on [MyGo](https://github.com/egoist/mygo), handles what the web view cannot.
+
+For installers and data locations, see [Install & Run](/start/).
+
+## What the Go host does
+
+| Job | Why |
+| --- | --- |
+| Reads and writes SQLite | The server needs synchronous storage, and a web view has no built-in SQLite |
+| Opens the system's save dialog | A web view has nowhere to download files |
+| Writes to the clipboard | A web view may refuse delayed writes and cannot mark keys as confidential |
+| Saves and applies the appearance | Light or dark must be decided before the first window opens |
+| Reloads the page | A phone may end the web view's process in the background |
+| Connects to outside services | This avoids CORS limits and supports streamed responses |
+
+The client uses host features such as downloads and the clipboard through `packages/client/src/host.ts`. In a browser, it uses the browser's own features instead.
+
+## Build and test
+
+```sh
+cd packages/app
+bun run verify
+go tool mygo build -platform linux/amd64
+```
+
+`verify` runs the Go tests, then tests the server code with only browser APIs available. On a version tag, `release.yml` builds and publishes every installer. A manual run only builds them.
+
+iOS is configured, but the release workflow does not build it yet.

@@ -2,7 +2,8 @@
 // window, the phone's layout. Its three actions are taken twice: by the agent bridge's `swipe` (what an agent asks
 // for) and by a hand, strokes of pointer events dispatched on the page, where the recognizer itself is under test:
 // over a page on the reader a stroke to the right is one back; on the reader, with nothing to step out of, it opens
-// the drawer; in the drawer on a card's workspace it goes to the shelf, and on the shelf it does nothing. Then each
+// the drawer; in the drawer on a card's workspace it goes to the shelf, and on the shelf it does nothing; a card picked on that
+// shelf keeps the drawer over the stage until its story can be drawn. Then each
 // way a stroke yields: too short and slow, leftward, mostly down, a mouse, a press already taken, a second finger (and
 // the first finger's stroke going on through it), a real @ui-sdk slider (whose own drag still moves it) and a disabled
 // one, a sheet open over the page (the surface asks for no pointer and the click after the stroke lands), a press on a
@@ -86,6 +87,7 @@ registry.set(log, L.of(nodes) as never)
 registry.set(routing, { default: { provider: "p", model: "m-main" } })
 registry.set(tabs, { list: [{ id: 1, story: 10, card: CARD, page: "reader", under: [] }], active: 1 })
 
+let storyGate: { seen: () => void; wait: Promise<void> } | undefined // what the next story's opening waits for
 const post = globalThis.fetch
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
@@ -95,6 +97,10 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   if (method === "GET" && path === "/routing") return Response.json(registry.get(routing))
   if (method === "GET" && path === "/providers") return Response.json([provider])
   if (method === "GET" && path === "/nodes") return Response.json(nodes)
+  if (method === "PUT" && path === "/stories/10" && storyGate) {
+    storyGate.seen()
+    await storyGate.wait
+  }
   if (path.startsWith("/stories")) return Response.json({ current: 10, stories: [storyRow] })
   if (method === "GET" && path === "/turn") return new Response(null, { status: 204 })
   return Response.json([])
@@ -216,6 +222,25 @@ const run = async () => {
   await swipe()
   await quiet()
   check(registry.get(tabs) === tab && drawer(), "on the shelf an agent's swipe does nothing")
+  // a card picked there: the drawer covers home, still on the shelf, until its story can be drawn, then leaves
+  const asked = Promise.withResolvers<void>()
+  const { promise, resolve: release } = Promise.withResolvers<void>()
+  storyGate = { seen: asked.resolve, wait: promise }
+  drawer()!.querySelector<HTMLButtonElement>(".shelf-item")!.click()
+  await asked.promise
+  check(!(await until(() => !drawer(), 600)), "the drawer does not leave before its story is here") // past its way out
+  const shown = () => drawer()?.querySelector(".sidebar")?.getAttribute("data-layer")
+  check(at() === '"home"' && shown() === "shelf", `the drawer stays over home meanwhile: ${at()}, ${shown()}`)
+  const layers = new Set<string | null | undefined>()
+  const sidebar = drawer()!.querySelector(".sidebar")!
+  const slides = new MutationObserver(() => layers.add(sidebar.getAttribute("data-layer")))
+  slides.observe(sidebar, { attributeFilter: ["data-layer"] })
+  release()
+  storyGate = undefined
+  check(await until(() => at() === '"reader"' && !drawer()), `then the reader, the drawer gone: ${at()}`)
+  await quiet()
+  slides.disconnect()
+  check(layers.size === 0, `the shelf does not slide on the way out: ${JSON.stringify([...layers])}`)
   await toReader()
   // (1) over a page: one back
   check(await onCard(), "the card's page opens over the reader")

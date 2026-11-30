@@ -52,6 +52,7 @@
 }
 
 /* ── the phone's strip: the reader's head, inside the stage card ── */
+/* on the page's own surface, with no rule under it: nothing scrolls behind it, and the prose fades out on its own */
 /* three columns, the outer two equal: the name sits on the screen's centre line whatever keys flank it */
 .strip {
   box-sizing: border-box;
@@ -65,10 +66,6 @@
   min-width: 0;
   font-size: var(--text-body);
   line-height: var(--leading-body);
-  background: color-mix(in oklab, var(--surface-1) 82%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  backdrop-filter: blur(16px) saturate(160%);
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
   user-select: none;
   -webkit-user-select: none;
 }

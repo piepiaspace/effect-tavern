@@ -1,0 +1,72 @@
+---
+title: Core Concepts
+description: The nine-stage turn, the player's place, the log tree, world state, and prompt zones.
+sidebar:
+  order: 2
+---
+
+Effect Tavern keeps narration, settlement and memory separate. Models judge, write and extract. Code runs the turn, rolls the dice and owns the state.
+
+## The turn
+
+Each player input passes through nine stages in order. `settle` and `gate` are pure code, and the other seven can call a model.
+
+<TurnSpine lang="en" />
+
+Most stages run only when needed. A pure chat card usually needs just `narrate` and `record`.
+
+<Disclosure title="When each stage runs and what it does" meta="9 stages">
+
+| Stage | Runs when | What it does |
+| --- | --- | --- |
+| `lookup` | There is lore, a pack entry or memory to search | Finds the material this turn needs |
+| `decide` | There is player input and the card declares actions | Picks an action from the input and estimates its odds if needed |
+| `settle` | An action was chosen | Rolls the dice and applies the effects |
+| `gate` | The card declares `lore` | Works out which lore is unlocked and what may be revealed this turn |
+| `direct` | The director is on and there is lore to reveal this turn | Separates what must be told from what may be, and sets the scene's tone |
+| `narrate` | Every turn | Writes the story |
+| `check` | There are prohibitions or required reveals | Checks the prose and triggers at most one rewrite |
+| `polish` | An enabled banned phrase matches | Rewrites only the matching sentences outside dialogue |
+| `record` | Every turn | Answers readouts, extracts products and updates the world state |
+
+</Disclosure>
+
+`narrate` never sees raw field values. When state should affect the prose, conditional `fiction` bands describe it. `record` updates values and tables after the prose is written, so nothing is scraped from the story with regex.
+
+## The player's place
+
+One-on-one chats, ensemble casts, tabletop games and world simulations all use the same `Card`. Its `hasPlayerCharacter` setting decides where the player stands:
+
+- By default, the player plays a character in the story. `persona` says who that is, and can come from the card or the player's own personas.
+- When it is `false`, the player directs from outside the story, the model writes every character, and personas are not used.
+
+Each turn's main input joins the history. You can also attach a `note` that directs the narrator for that turn only.
+
+## The log tree
+
+Every turn is a node in a tree, and `head` marks where you are. Switching branches never copies the story. There are three ways to redo a turn:
+
+- `swipe` starts at `lookup`, with new retrieval, dice and prose.
+- `reword` keeps the retrieval and dice, and rewrites from `narrate`.
+- `edit` changes the input or prose, then checks and records it again.
+
+Nodes store only inputs, random seeds, model output and changes. The current state is computed along the path from the root to `head`, so it always matches the branch you are on.
+
+## State and products
+
+Conditions can read fields, world state and lore progress. Every product is one of three kinds:
+
+| Kind | Use | Sent to models? |
+| --- | --- | --- |
+| `world` | World state that changes, such as a scene, people or a bag | As the card declares |
+| `chronicle` | Memory that builds up along the story, such as notes | As the card declares |
+| `theater` | Side scenes and options for the player only | Never |
+
+## Prompts have a head and a tail
+
+- The **head** holds fairly stable setting and writing instructions, before the history.
+- The **tail** holds this turn's retrieved material, state and direction, after the player's input.
+
+Nothing is inserted into the middle of the history by depth. Past turns stay stable, which makes prefix cache hits more likely. As a story grows, older notes are compressed over fixed intervals instead of rewriting one summary every few turns.
+
+Coming from a legacy tavern? See the [concept map in the glossary](/reference/glossary/).

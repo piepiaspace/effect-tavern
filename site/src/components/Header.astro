@@ -65,11 +65,9 @@ const langSwitchHref = withBase(
   import.meta.env.BASE_URL,
 );
 const langSwitchLabel = isZh ? "EN" : "中文";
-const introHref = withBase(isZh ? "/zh/introduction/" : "/introduction/", import.meta.env.BASE_URL);
-const conceptsHref = withBase(isZh ? "/zh/concepts/" : "/concepts/", import.meta.env.BASE_URL);
+const docsHref = withBase(isZh ? "/zh/start/" : "/start/", import.meta.env.BASE_URL);
 const isHome = currentSlug === "/" || currentSlug === "/zh";
-const isConcepts = bareSlug === "/concepts";
-const isDocs = !isHome && !isConcepts;
+const isDocs = !isHome;
 ---
 
 <header class="sticky top-0 z-30 bg-background/85 backdrop-blur-md">
@@ -88,7 +86,7 @@ const isDocs = !isHome && !isConcepts;
       <slot name="brand">
         <a href={homeHref} class="flex shrink-0 items-center gap-2.5 text-foreground no-underline transition-opacity hover:opacity-75">
           <Logo class="h-5 w-5 shrink-0" />
-          <span class="text-sm font-semibold tracking-tight">{config.title}</span>
+          <span class="text-sm font-semibold tracking-tight">Effect Tavern</span>
           <span class="hidden sm:inline-flex items-center rounded-full border border-border bg-card px-2 py-0.5 font-mono text-[0.625rem] font-medium tracking-[0.12em] uppercase text-muted-foreground">
             Docs
           </span>
@@ -107,7 +105,7 @@ const isDocs = !isHome && !isConcepts;
           {isZh ? "首页" : "Home"}
         </a>
         <a
-          href={introHref}
+          href={docsHref}
           aria-current={isDocs ? "page" : undefined}
           class:list={[
             "px-3 py-1 rounded-full text-[0.8125rem] font-medium no-underline transition-colors shrink-0",
@@ -115,16 +113,6 @@ const isDocs = !isHome && !isConcepts;
           ]}
         >
           {isZh ? "文档" : "Docs"}
-        </a>
-        <a
-          href={conceptsHref}
-          aria-current={isConcepts ? "page" : undefined}
-          class:list={[
-            "px-3 py-1 rounded-full text-[0.8125rem] font-medium no-underline transition-colors shrink-0",
-            isConcepts ? "text-foreground bg-accent" : "text-muted-foreground hover:text-foreground hover:bg-accent/70",
-          ]}
-        >
-          {isZh ? "核心概念" : "Concepts"}
         </a>
       </nav>
     </div>

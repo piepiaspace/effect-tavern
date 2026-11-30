@@ -1,0 +1,37 @@
+---
+title: Writing Packs
+description: Choose a pack for a story, adjust the prose style, and move items between packs.
+sidebar:
+  order: 3
+  label: Writing Packs
+  group:
+    label: Play
+---
+
+A writing pack holds prompts, chronicle and theater products, banned phrases, snippets, format keys and name bindings. Each story uses one pack, or none.
+
+## Choose a pack
+
+Click the pack's name at the top of the writing stand to change it. The star marks the global default. Before a story starts, you can also choose **Follow global default** on the card's page. Once started, a story remembers its pack, so changing the default later does not affect it.
+
+## Adjust the style
+
+The writing stand's palette has four groups: narrative perspective, opening transition, player agency and turn length. Each group can have one active prompt. Click the active one again to turn the whole group off. Click the preview line to read the full text and jump to it in the pack.
+
+To add your own prompt to the palette, open **Settings → Writing packs → Prompts** and choose a **Palette group** for it. Each group has limited room, and disabled prompts still take up space.
+
+<Aside type="note" title="Edits affect every story that uses the pack">
+  Changes apply from the next turn. To adjust a single story, duplicate the pack and switch that story to the copy.
+</Aside>
+
+## Packs and cards
+
+Content from the card and the pack works together. In the same position, card entries come first. If both define a product with the same ID, the card's version is used.
+
+Names come from the card, then the pack, then the names you set for that card, with later ones taking priority. `{{user}}` always uses the active persona's name.
+
+## Organize and share
+
+Open a prompt, product, format key or snippet under **Settings → Writing packs** to export it, or to copy or move it to another pack. If its ID is already taken, the incoming item gets a new one. If the target palette group already has an active prompt, the incoming prompt starts disabled. Banned phrases are imported and exported as a whole list.
+
+Single items and whole packs both export as JSON. When importing, create a new pack or merge into an existing one.

@@ -1,0 +1,58 @@
+---
+title: Development Setup
+description: Run from source, check your changes, and use the example cards in the repository.
+sidebar:
+  order: 9
+  label: Development Setup
+  group:
+    label: Development
+---
+
+You need Bun `>= 1.4.5` and Vite+ (`vp`).
+
+## Start
+
+```sh
+vp install
+MODEL=fake bun --bun vp run dev
+```
+
+This starts the page and API together, with data in `.dev/tavern.db`. `MODEL=fake` uses a test model and spends no tokens. Leave it out to use the models you have set up.
+
+A new library has no cards, so install an example first:
+
+```sh
+bun run tavern card install packages/runtime/test/cards/wuxia.yaml
+```
+
+## Example cards
+
+| Card | What to look at |
+| --- | --- |
+| `banxing` | Pure chat with no rules |
+| `ri` | State bands and several openings |
+| `wuxia` | Action rolls, layered lore and world state |
+| `yandao` | A world simulation without a player character |
+| `life-of-pi` | Passages, a time loop and an ending |
+
+The first four are in `packages/runtime/test/cards/` and the last is in `samples/life-of-pi/`.
+
+## Check your changes
+
+```sh
+vp check
+vp run verify
+cd packages/client && vp run verify:ui
+```
+
+`vp check` checks formatting and types, `vp run verify` runs the full test suite, and `verify:ui` checks the interface in a browser.
+
+## Edit the docs
+
+```sh
+bun run docs:dev
+bun run docs:check
+bun test/docs.ts
+```
+
+The English and Chinese pages share file names, order and heading levels, so update them together. `test/docs.ts` checks that their structure matches.
