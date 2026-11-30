@@ -5,6 +5,8 @@
 // 3. Unified warm room master bus: Dry/Wet procedural 1.65s room ConvolverNode → gentle Lowpass → analog WaveShaper →
 //    safety DynamicsCompressor. Mouse/typing input only applies slew-limited modulation (`setEnergy`, `setWarmth`),
 //    never interrupting rhythm or causing harsh transients. Zero external assets; 0% CPU when muted, paused, or hidden.
+// A phone's speaker carries little of the low end these scenes sit in: there the bus drops what the speaker cannot
+// play and makes up the level into the compressor (`SMALL_SPEAKER`).
 
 export type SoundEngine = "gears" | "aperture" | "projector" | "eclipse" | "chime" | "vinyl"
 
@@ -31,7 +33,14 @@ export const DEFAULT_SOUND_PROFILE: SoundProfile = {
 const MIN_GAIN = 0.0001
 const NOISE_SEC = 4
 const ROOM_IR_SEC = 1.65
-const MASTER_GAIN = { desktop: 0.68, small: 0.84 } as const
+const MASTER_GAIN = 0.68
+/** A touch screen without hover is taken for a phone or tablet playing through its own speaker. Measured on the bus,
+ *  the scenes run at about -20 to -30 dBFS with most of it under 500 Hz: what such a speaker can play of them (300 Hz
+ *  and up) sat at -31 to -49, silence at any ordinary volume. There the bus cuts under `highpassHz` (24 dB/oct, so the
+ *  hum, rumble and bass stop eating the compressor's headroom) and lifts what is left by `makeup` into the compressor,
+ *  which levels the scenes against each other: -18 to -36 in that band. The two numbers are to tune by ear on the
+ *  devices. */
+const SMALL_SPEAKER = { highpassHz: 260, makeup: 5 } as const
 
 const smallSpeaker = () =>
   typeof window !== "undefined" && !!window.matchMedia?.("(hover: none) and (pointer: coarse)").matches
@@ -148,15 +157,13 @@ export interface MechanicalSound {
   setEnergy(energy: number): void
   /** Smoothly modulate acoustic warmth from pointer position [-1, 1] without spawning voices. */
   setWarmth(x: number): void
-  /** Optional subtle pulse accent (kept for compatibility; rhythm is governed by steady lookahead). */
-  step(energy?: number): void
   /** Soft modulation breath when hover/focus opens or closes. */
   iris(opening: boolean): void
   /** Subtle tactile accent on hover, click, or scene engagement. */
   detent(kind: "hover" | "click" | "engage"): void
   /** Suspend audio when page is hidden, paused or covered; a gesture does not bring it back until `resume`. */
   suspend(): void
-  /** Resume audio if user has sound enabled; one the system stopped meanwhile comes back on the next gesture. */
+  /** Resume audio if user has sound enabled; one that cannot start outside a gesture comes back on the next one. */
   resume(): void
   /** Dispose AudioContext on unmount. */
   dispose(): void
@@ -190,9 +197,28 @@ export const createMechanicalSound = (initial: SoundProfile = DEFAULT_SOUND_PROF
   const claim = () => {
     if (wanted() || ctx) session(wanted() ? "playback" : "ambient")
   }
+  // The sound brought up when it is wanted: the context running, the master faded in, the scene's bed started. Every
+  // way back comes through here (the toggle, the page's own `resume`, a gesture), because the page's own `suspend`
+  // stops the bed and fades the master out: a context that is only resumed after one runs silent.
+  const wake = () => {
+    const c = ctx
+    if (!c || !wanted() || c.state === "closed" || document.hidden) return
+    const boot = () => {
+      if (!wanted() || ctx !== c) return
+      fadeMaster(c, true)
+      startBed(c)
+    }
+    if (c.state === "running") boot()
+    else
+      void c
+        .resume()
+        .then(boot)
+        .catch(() => {})
+  }
+  // The system can stop the context on its own (iOS: the lock screen, a call, another app taking the audio session),
+  // and a resume outside a gesture is refused there: the next touch or key anywhere on the page asks again.
   const heal = () => {
-    if (wanted() && ctx && ctx.state !== "running" && ctx.state !== "closed" && !document.hidden)
-      void ctx.resume().catch(() => {})
+    if (ctx && ctx.state !== "running") wake()
   }
   const GESTURES = ["pointerup", "touchend", "click", "keydown"] as const
   let listening = false
@@ -209,8 +235,6 @@ export const createMechanicalSound = (initial: SoundProfile = DEFAULT_SOUND_PROF
   let warmthX = 0
   let dampedEnergy = 0
   let lastClick = -Infinity
-
-  const targetMasterGain = () => (small ? MASTER_GAIN.small : MASTER_GAIN.desktop)
 
   const masterCutoff = (c: AudioContext) =>
     clampFreq(c, Math.max(1200, profile.filter.baseHz + warmthX * profile.filter.rangeHz + dampedEnergy * 600))
@@ -290,6 +314,21 @@ export const createMechanicalSound = (initial: SoundProfile = DEFAULT_SOUND_PROF
         shaper.oversample = "2x"
         chain.connect(shaper)
         chain = shaper
+      }
+
+      if (small) {
+        for (let pole = 0; pole < 2; pole++) {
+          const hp = ctx.createBiquadFilter()
+          hp.type = "highpass"
+          hp.frequency.value = SMALL_SPEAKER.highpassHz
+          hp.Q.value = Math.SQRT1_2
+          chain.connect(hp)
+          chain = hp
+        }
+        const makeup = ctx.createGain()
+        makeup.gain.value = SMALL_SPEAKER.makeup
+        chain.connect(makeup)
+        chain = makeup
       }
 
       if (typeof ctx.createDynamicsCompressor === "function") {
@@ -867,7 +906,7 @@ export const createMechanicalSound = (initial: SoundProfile = DEFAULT_SOUND_PROF
   const fadeMaster = (c: AudioContext, audible: boolean) => {
     if (!masterGain) return
     const now = safeTime(c.currentTime)
-    masterGain.gain.setTargetAtTime(audible ? targetMasterGain() : MIN_GAIN, now, audible ? 0.12 : 0.05)
+    masterGain.gain.setTargetAtTime(audible ? MASTER_GAIN : MIN_GAIN, now, audible ? 0.12 : 0.05)
   }
 
   const api: MechanicalSound = {
@@ -886,17 +925,7 @@ export const createMechanicalSound = (initial: SoundProfile = DEFAULT_SOUND_PROF
           if (c.state === "running") void c.suspend().catch(() => {})
           return
         }
-        const boot = () => {
-          if (!wanted() || ctx !== c) return
-          fadeMaster(c, true)
-          startBed(c)
-        }
-        if (c.state === "running") boot()
-        else
-          void c
-            .resume()
-            .then(boot)
-            .catch(() => {})
+        wake()
       } else {
         stopBed(false)
         if (ctx) {
@@ -920,12 +949,6 @@ export const createMechanicalSound = (initial: SoundProfile = DEFAULT_SOUND_PROF
     },
     setWarmth: (x: number) => {
       warmthX = clamp(x, -1, 1)
-      const c = ready()
-      if (c) applyMasterMod(c, true)
-    },
-    step: (energy = 0) => {
-      // Smoothly fold any external step energy into the steady-state modulator (never interrupts rhythm)
-      dampedEnergy = clamp(Math.max(dampedEnergy * 0.85, energy), 0, 1)
       const c = ready()
       if (c) applyMasterMod(c, true)
     },
@@ -964,19 +987,7 @@ export const createMechanicalSound = (initial: SoundProfile = DEFAULT_SOUND_PROF
     resume: () => {
       held = false
       claim()
-      if (on && ctx && !document.hidden) {
-        const boot = () => {
-          if (!wanted() || !ctx) return
-          fadeMaster(ctx, true)
-          startBed(ctx)
-        }
-        if (ctx.state === "running") boot()
-        else if (ctx.state !== "closed")
-          void ctx
-            .resume()
-            .then(boot)
-            .catch(() => {})
-      }
+      wake()
     },
     dispose: () => {
       on = false

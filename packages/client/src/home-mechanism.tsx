@@ -1,6 +1,10 @@
 // Reusable interactive mechanical stage for Home: hosts any HomeFigure inside the shared HairlineFrame, driving
 // spring-damped kinematics, adaptive 24fps/60fps rAF scheduling, pointer parallax, Web Audio clockwork soundscape,
 // telemetry readout, and WCAG 2.2.2 motion/sound controls. Zero figure-specific geometry lives here.
+// Two tiers, chosen once by the pointer (`hovers`). Idle is every device's: the wheel turns, the iris breathes, the
+// vernier and the dial sway, the readout counts, and the sound plays its scene. Under a mouse the mechanism also
+// answers: parallax, hover, the composer's keystrokes and focus, and what those do to the sound. A touch screen gets
+// the idle tier and nothing else; no input is bound there, so there is nothing for a finger to collide with.
 import { createEffect, createMemo, createSignal, onSettled, Show, untrack } from "solid-js"
 import { HairlineFrame, type DirtyCheck, type FigureRig, type HomeFigure, type StageState } from "./home-figure.tsx"
 import { DEFAULT_SOUND_PROFILE, type MechanicalSound } from "./home-sound.ts"
@@ -11,9 +15,14 @@ import { locale, t } from "./i18n.ts"
 const reducedMotion = () =>
   typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
 
+/** A mouse that hovers is the pointer: the mechanism answers it. Without one (a phone, a tablet) it only idles. */
+const hovers = () =>
+  typeof window !== "undefined" && !!window.matchMedia?.("(hover: hover) and (pointer: fine)").matches
+
 const DEFAULT_IDLE_SPEED = 5.4 // deg/s calm meditative cadence
 const IDLE_INTERVAL_MS = 1000 / 24 // 24fps cinema cadence while idling (~60% less work than 60fps)
-const TOUCH_INTERVAL_MS = 1000 / 30 // 30fps cap on coarse-pointer mobile devices
+// The idle tier's frame gate on a touch screen. It rounds up to whole display frames: about 20 drawn a second at 60 Hz.
+const TOUCH_INTERVAL_MS = 1000 / 30
 
 const defaultReadout = (s: StageState) => {
   const normAngle = (((s.theta % 360) + 360) % 360).toFixed(1).padStart(5, "0")
@@ -31,15 +40,16 @@ export const HomeMechanism = (props: {
   dir: "next" | "prev" | "none"
   /** Step to the previous or next figure (e.g. from the telemetry index pill). */
   onStep: (delta: -1 | 1) => void
-  /** Incremented on each keystroke in the home composer to nudge the mechanism forward. */
+  /** Incremented on each keystroke in the home composer to nudge the mechanism forward (under a mouse). */
   pulse: number
-  /** True while the home composer has focus (gently opens the aperture/iris). */
+  /** True while the home composer has focus (gently opens the aperture/iris, under a mouse). */
   focused: boolean
   /** Dark theme flag for emblem blend-mode inversion. */
   dark: boolean
   /** Shared musical clockwork Web Audio engine owned by Home. */
   sound: MechanicalSound
 }) => {
+  const answers = hovers()
   const [paused, setPaused] = createSignal(reducedMotion())
   const [soundOn, setSoundOn] = createSignal(false)
   // Covered: a modal layer is open over the page (a sheet, a dialog, the phone's drawer), which @ui-sdk shows by making
@@ -96,8 +106,8 @@ export const HomeMechanism = (props: {
   }
 
   const clamp1 = (v: number) => Math.max(-1, Math.min(1, v))
-  /** Desktop mouse parallax: aims the vernier and the dial, moves the figure's glints, warms the sound, and shifts
-   *  the page's sheen. Touch pointers leave the mechanism passive so swipes never collide with navigation. */
+  /** Mouse parallax: aims the vernier and the dial, moves the figure's glints, warms the sound, and shifts the
+   *  page's sheen. */
   let pageEl: HTMLElement | null = null
   const page = () => (pageEl ??= rootEl?.closest<HTMLElement>(".home-page") ?? null)
   let lastClientX: number | null = null
@@ -173,26 +183,28 @@ export const HomeMechanism = (props: {
     },
   )
 
-  createEffect(
-    () => props.pulse,
-    (cur, prev) => {
-      if (prev !== undefined && cur > prev && !phys.paused) {
-        phys.vel = Math.min(phys.vel + 18, 65)
-        wake?.()
-      }
-    },
-  )
+  if (answers) {
+    createEffect(
+      () => props.pulse,
+      (cur, prev) => {
+        if (prev !== undefined && cur > prev && !phys.paused) {
+          phys.vel = Math.min(phys.vel + 18, 65)
+          wake?.()
+        }
+      },
+    )
 
-  createEffect(
-    () => props.focused,
-    (f, prev) => {
-      phys.focused = f
-      if (prev !== undefined && f !== prev) {
-        if (shouldRun()) props.sound.iris(f)
-        wake?.()
-      }
-    },
-  )
+    createEffect(
+      () => props.focused,
+      (f, prev) => {
+        phys.focused = f
+        if (prev !== undefined && f !== prev) {
+          if (shouldRun()) props.sound.iris(f)
+          wake?.()
+        }
+      },
+    )
+  }
 
   createEffect(
     () => paused(),
@@ -221,14 +233,13 @@ export const HomeMechanism = (props: {
     let lastDraw = 0
     let lastReadout = 0
     const page = rootEl?.closest<HTMLElement>(".home-page") ?? null
-    const fine = typeof window !== "undefined" && window.matchMedia?.("(hover: hover) and (pointer: fine)").matches
 
     const applyStage = () => {
       const fig = activeFigure
       if (vernierArc && fig && dirty("vernier", phys.vernier, 0.05)) {
         vernierArc.setAttribute("transform", `rotate(${phys.vernier.toFixed(2)} ${fig.frame.cx} ${fig.frame.cy})`)
       }
-      if (fine && (dirty("px", phys.px, 0.002) || dirty("py", phys.py, 0.002))) {
+      if (answers && (dirty("px", phys.px, 0.002) || dirty("py", phys.py, 0.002))) {
         if (frameEl) {
           frameEl.style.transform = `perspective(720px) translate3d(${(phys.px * 11).toFixed(2)}px, ${(phys.py * 9).toFixed(2)}px, 0) rotateY(${(phys.px * 7.5).toFixed(2)}deg) rotateX(${(-phys.py * 6).toFixed(2)}deg)`
         }
@@ -288,7 +299,7 @@ export const HomeMechanism = (props: {
         Math.abs(phys.targetPy - phys.py) > 0.008 ||
         Math.abs(vernierDiff) > 0.25 ||
         Math.abs(dialTarget - phys.dial) > 0.12
-      const minInterval = !fine ? TOUCH_INTERVAL_MS : interacting ? 0 : IDLE_INTERVAL_MS
+      const minInterval = !answers ? TOUCH_INTERVAL_MS : interacting ? 0 : IDLE_INTERVAL_MS
       if (minInterval > 0 && now - lastDraw < minInterval) {
         raf = requestAnimationFrame(step)
         return
@@ -333,7 +344,7 @@ export const HomeMechanism = (props: {
       if (e.pointerType === "mouse") aim(e, page, 0.44)
     }
     const onLeave = unaim
-    if (page && fine) {
+    if (page && answers) {
       page.addEventListener("pointermove", onMove, { passive: true })
       page.addEventListener("pointerleave", onLeave, { passive: true })
     }
@@ -358,7 +369,7 @@ export const HomeMechanism = (props: {
       activeRig = null
       layers.disconnect()
       mq?.removeEventListener?.("change", onMq)
-      if (page && fine) {
+      if (page && answers) {
         page.removeEventListener("pointermove", onMove)
         page.removeEventListener("pointerleave", onLeave)
       }
@@ -376,6 +387,12 @@ export const HomeMechanism = (props: {
     setPaused((v) => !v)
   }
 
+  const hover = (over: boolean) => (e: PointerEvent) => {
+    if (e.pointerType !== "mouse") return
+    phys.hovered = over
+    if (shouldRun()) props.sound.iris(over)
+  }
+
   const counterText = () => `${String(props.index + 1).padStart(2, "0")}/${String(props.total).padStart(2, "0")}`
 
   return (
@@ -384,16 +401,8 @@ export const HomeMechanism = (props: {
       class="home-mech"
       data-paused={paused() ? "true" : "false"}
       data-shape={props.figure?.shape ?? "tall"}
-      onPointerEnter={(e) => {
-        if (e.pointerType !== "mouse") return
-        phys.hovered = true
-        if (shouldRun()) props.sound.iris(true)
-      }}
-      onPointerLeave={(e) => {
-        if (e.pointerType !== "mouse") return
-        phys.hovered = false
-        if (shouldRun()) props.sound.iris(false)
-      }}
+      onPointerEnter={answers ? hover(true) : undefined}
+      onPointerLeave={answers ? hover(false) : undefined}
     >
       <Show when={props.figure} keyed fallback={<div class="home-mech-stage" />}>
         {(fig) => (

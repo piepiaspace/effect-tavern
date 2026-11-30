@@ -241,7 +241,9 @@ const InkPlumeCanvas = () => {
     for (let i = 0; i < PARTICLE_COUNT; i++) particles.push(spawn(Math.random()))
     draw()
 
+    // the wind is a mouse's: under a finger the plume only drifts, as home's mechanism only idles (home-mechanism.tsx)
     const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return
       const rect = el.getBoundingClientRect()
       const x = e.clientX - rect.left
       const y = e.clientY - rect.top

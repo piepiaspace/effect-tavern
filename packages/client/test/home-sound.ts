@@ -1,7 +1,9 @@
 // The home page's sound (src/home-sound.ts) over a stand-in AudioContext: a context the system stopped on its own (iOS
 // leaves it `interrupted` after a call, `suspended` after the lock screen) is asked to resume by the next touch or key
 // anywhere on the page, and comes back; one the page suspended itself (paused, covered, hidden) or the player muted
-// stays as it is under any gesture, and a gesture does nothing once the sound is disposed.
+// stays as it is under any gesture, and a gesture does nothing once the sound is disposed. A sound the page held and
+// let go where the context may not start by itself comes back whole on the next gesture: the context and its bed.
+// On a touch screen without hover (a phone's own speaker) the bus cuts what such a speaker cannot play.
 // Also verifies the mechanical synthesis paths (shared white-noise buffer, escapement tick/tock, aperture blade glides,
 // vernier/pawl/engage detents, profile switching, pointer warmth filter, and safe Web Audio parameter bounds).
 // Not shown: that WebKit then really plays (a resume refused outside a gesture, granted inside one); only that the
@@ -56,6 +58,7 @@ class FakeContext {
   currentTime = 0
   destination = {}
   resumes = 0
+  refuses = false // a resume is refused, as WebKit's is outside a gesture
   buffers: { channels: number; length: number; sampleRate: number; duration: number; data: Float32Array }[] = []
   filters: { type: string; freqLog: ParamLog[]; Q: { value: number } }[] = []
   compressors = 0
@@ -151,6 +154,7 @@ class FakeContext {
   }
   resume() {
     this.resumes++
+    if (this.refuses) return Promise.reject(new Error("NotAllowedError"))
     this.state = "running"
     return Promise.resolve()
   }
@@ -222,6 +226,20 @@ sound.resume()
 await tick()
 assert.equal(c.state, "running", "and comes back when the page resumes it")
 assert.equal(audioSession.type, "playback")
+
+// the page holds it (which stops the scene's bed) and lets go where the context may not start by itself: it stays
+// down, and the next gesture brings back the context and the bed with it, not a context running silent
+sound.suspend()
+await tick()
+c.refuses = true
+sound.resume()
+await tick()
+assert.equal(c.state, "suspended", "refused outside a gesture, it stays down")
+c.refuses = false
+const bedsBefore = bursts
+await gesture()
+assert.equal(c.state, "running", "the next gesture brings the context back")
+assert.ok(bursts > bedsBefore, "and starts the scene's bed again")
 
 // a hidden page asks nothing: the gesture that wakes it again is after it is shown
 c.state = "interrupted"
@@ -328,5 +346,19 @@ assert.ok(notes > n0 || bursts > b0, "click detent emits tactile voice")
 fresh.dispose()
 await tick()
 assert.equal(f.state, "closed")
+
+// A phone's own speaker (a touch screen without hover): the bus cuts under what it carries, two poles of high-pass;
+// where a mouse is, no scene and no bus has one
+const highpasses = (ctx: FakeContext) => ctx.filters.filter((x) => x.type === "highpass").length
+assert.equal(highpasses(f), 0, "no small-speaker cut on a desktop's bus")
+;(target as any).matchMedia = (query: string) => ({ matches: query === "(hover: none) and (pointer: coarse)" })
+const phone = createMechanicalSound()
+phone.setEnabled(true)
+await tick()
+const p = made.at(-1)!
+assert.notEqual(p, f, "a context of its own")
+assert.equal(highpasses(p), 2, "a phone's bus cuts what its speaker cannot play")
+phone.dispose()
+await tick()
 
 console.log("home-sound: lifecycle guarantees and steady-state 6-scene soundscape checks passed")

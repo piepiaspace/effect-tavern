@@ -467,9 +467,16 @@ const fixtures: FixtureEntry[] = [
   // only when told
   ["test/home.tsx", (s) => `home free-chat flow and visibility rules pass, in ${s.length} requests`, [FINE]],
   ["test/workshop.tsx", (s) => `a card is made, written and saved through the workshop, in ${s.length} requests`],
+  // the mechanism answers a mouse and only idles on a touch screen (home-mechanism.tsx `hovers`): once on each
   [
     "test/home-mechanism.tsx",
-    (s) => `home's mechanism stops its frames and sound while covered or inactive, in ${s.length} sound calls`,
+    (s) => `under a mouse home's mechanism answers and stops while covered or inactive, in ${s.length} sound calls`,
+    [FINE],
+  ],
+  [
+    "test/home-mechanism.tsx",
+    (s) => `on a touch screen home's mechanism only idles and stops the same way, in ${s.length} sound calls`,
+    [COARSE],
   ],
   [
     "test/touch.tsx",
