@@ -166,24 +166,40 @@ assert.equal(
   text(plain[0]),
   `<standing_context>\n<item title="language">\nWrite in Chinese.\n</item>\n</standing_context>`,
 )
-// Fiction keeps its authored runs. System runs form the prefix before the raw role messages.
-const mixed = request(c({ text: "x" }), {
-  ...asks.narrate,
-  fiction: [
-    { role: "system", text: "F1" },
-    { role: "system", text: "F2" },
-    { role: "user", text: "U" },
-    { role: "system", text: "F3" },
-  ],
-} as Ask)
+// The head goes out in authored order: each run of system fiction one <fiction>, each example in place, the hat's head
+// after the card's fiction in the hat's order; nothing is hoisted by role.
+const authoredFiction: Msg[] = [
+  { role: "system", text: "F1" },
+  { role: "system", text: "F2" },
+  { role: "user", text: "U-EX" },
+  { role: "assistant", text: "A-EX" },
+  { role: "system", text: "F3" },
+]
+const authoredHat: Hat = {
+  id: "h",
+  name: "H",
+  narrate: {
+    head: [
+      { role: "user", text: "HEAD-U" },
+      { role: "system", text: "HEAD-SYS" },
+    ],
+  },
+}
+const authored = request(c({ text: "x" }), { ...asks.narrate, fiction: authoredFiction } as Ask, { hat: authoredHat })
+const authoredHead = [
+  ["system", standing()],
+  ["system", fictionBlock("F1", "F2")],
+  ["user", "U-EX"],
+  ["assistant", "A-EX"],
+  ["system", fictionBlock("F3")],
+  ["user", "HEAD-U"],
+  ["system", "HEAD-SYS"],
+]
 assert.deepEqual(
-  mixed.slice(1, 4).map((m) => [m.role, text(m)]),
-  [
-    ["system", fictionBlock("F1", "F2")],
-    ["system", fictionBlock("F3")],
-    ["user", "U"],
-  ],
+  authored.slice(0, authoredHead.length).map((m) => [m.role, text(m)]),
+  authoredHead,
 )
+assert.equal(marks(authored)[0], authoredHead.length - 1)
 for (const s of stages) {
   assert.equal(/A: swordsman/.test(doc(line[s])), s === "narrate", s)
   assert.equal(/PROSE#1/.test(doc(line[s])), s === "narrate", s)
@@ -411,12 +427,12 @@ const hat: Hat = {
 }
 const worn = (s: Ask["stage"]) =>
   request({ ...c(drawn), tail: [{ role: "system", text: "PLAYER-TAIL" }] }, asks[s], { hat })
-// narrate: frame, fiction, the hat's system, its handshake, history, the line, directives, the player's tail, the hat's tail
+// narrate: frame, fiction, the hat's head in its order, history, the line, directives, the player's tail, the hat's tail
 const n = worn("narrate")
 assert.deepEqual(n.map(text), [
   ...narrateHead,
-  "HAT-SYS",
   "HS-U",
+  "HAT-SYS",
   "HS-A",
   "hello",
   "PROSE#1",
@@ -435,43 +451,24 @@ for (const s of stages) assert.equal(/HAT-SYS|HS-|TAIL-/.test(doc(worn(s))), s =
 // lookup, decide, direct wear nothing, and no stage but narrate reads a tail fragment
 for (const s of ["lookup", "decide", "direct"] as const) assert.deepEqual(worn(s), line[s], s)
 for (const s of ["check", "polish", "record"] as const) assert.ok(!doc(worn(s)).includes("PLAYER-TAIL"), s)
-// Card role examples stay literal. System context, fiction and the hat's system role stay in the wire prefix.
-{
-  const common = {
-    ...c(drawn),
-    frame: [...frame, { role: "user", text: "FRAME-U" }, { role: "assistant", text: "FRAME-A" }],
-    tail: [{ role: "assistant", text: "TAIL EXAMPLE" }],
-  } satisfies Common
-  const wireHat: Hat = {
-    id: "h",
-    name: "H",
-    narrate: {
-      head: [
-        { role: "user", text: "HANDSHAKE" },
-        { role: "system", text: "HAT CONTEXT" },
-      ],
-    },
-  }
-  const built = request(common, asks.narrate, { hat: wireHat })
-  for (const format of ["anthropic", "gemini"] as const) {
-    const ms = wire(format, built, true)
-    assert.deepEqual(
-      ms.slice(0, 6).map((m) => [m.role, text(m)]),
-      [
-        ...[...narrateHead, "HAT CONTEXT"].map((body) => ["system", body]),
-        ["user", "FRAME-U"],
-        ["assistant", "FRAME-A"],
-        ["user", "HANDSHAKE"],
-      ],
-    )
-    assert.equal(marks(ms)[0], 5)
-    assert.equal(text(ms.at(-1)!), "TAIL EXAMPLE")
-    assert.equal(ms.at(-1)!.role, "assistant")
-  }
-  for (const stage of stages.filter((s) => s !== "narrate")) {
-    assert.doesNotMatch(doc(request(common, asks[stage])), /FRAME-U|FRAME-A|TAIL EXAMPLE/)
-  }
+// The authored head on the wire: wire() relabels the mid-head system messages the vendor refuses as user and moves
+// nothing (anthropic refuses one only after an assistant turn, gemini after any non-system message).
+for (const [format, relabelled] of [
+  ["anthropic", [4]], // <fiction>F3 after A-EX
+  ["gemini", [4, 6]], // and HEAD-SYS after HEAD-U
+] as const) {
+  const ms = wire(format, authored, true)
+  assert.deepEqual(ms.map(text), authored.map(text), format)
+  assert.deepEqual(marks(ms), marks(authored), format)
+  assert.deepEqual(
+    ms.slice(0, authoredHead.length).flatMap((m, i) => (m.role === authored[i].role ? [] : [[i, m.role]])),
+    relabelled.map((i) => [i, "user"]),
+    format,
+  )
 }
+// Off-stage passes read neither the card's fiction nor narrate's hat head.
+for (const stage of stages.filter((s) => s !== "narrate"))
+  assert.doesNotMatch(doc(request(c(drawn), asks[stage], { hat: authoredHat })), /HEAD-U|HEAD-SYS|A: swordsman/)
 // a hat's empty message (a row left blank in the settings editor) never reaches the document, in any slot or stage
 const blank = { role: "system", text: "  " } as const
 const padded: Hat = {
@@ -562,7 +559,7 @@ for (const s of stages)
     ttl: "1h",
   })
 
-  // 1. `narrate.lead` is AT THE VERY TOP of headDrafts in exact declared order, before `frame`, `fiction`
+  // 1. `narrate.lead` is AT THE VERY TOP of the head in exact declared order, before `standing_context`, `fiction`
   assert.deepEqual(
     detailed.traces.slice(0, 4).map((t) => [t.zone, t.subzone, t.role]),
     [
@@ -609,11 +606,11 @@ for (const s of stages)
     ["standing_context", "fiction"],
   )
 
-  // 2. `narrate.head` places system first, then non-system + tool handshake; last head message carries `head` breakpoint
+  // 2. `narrate.head` keeps the hat's order, tool handshake included; last head message carries `head` breakpoint
   const hatHeadTraces = detailed.traces.filter((t) => t.subzone === "hat-head")
   assert.deepEqual(
     hatHeadTraces.map((t) => t.role),
-    ["system", "user", "assistant", "tool"],
+    ["user", "system", "assistant", "tool"],
   )
   const lastHeadTrace = hatHeadTraces.at(-1)!
   assert.deepEqual(lastHeadTrace.breakpoint, { zone: "head", ttl: "1h" })
@@ -691,7 +688,6 @@ for (const s of stages)
       tail: [
         { role: "system", text: "TAIL-1" },
         { role: "system", text: "TAIL-2" },
-        { role: "user", text: "TAIL-U" },
       ],
     },
     {
@@ -743,10 +739,7 @@ for (const s of stages)
   assert.deepEqual(slice("correction"), [CORRECTION, "rule"])
   assert.deepEqual(
     rich.traces.filter((t) => t.subzone === "tail").map((t) => [t.role, text(rich.messages[t.index])]),
-    [
-      ["system", `<writing_tail>\n<item>\nTAIL-1\n</item>\n\n<item>\nTAIL-2\n</item>\n</writing_tail>`],
-      ["user", "TAIL-U"],
-    ],
+    [["system", `<writing_tail>\n<item>\nTAIL-1\n</item>\n\n<item>\nTAIL-2\n</item>\n</writing_tail>`]],
   )
   // the turn message right after the player's line (Anthropic takes a mid-conversation system message only there)
   assert.equal(rich.traces[at("turn").index - 1].subzone, "input")

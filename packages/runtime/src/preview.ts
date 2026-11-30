@@ -708,7 +708,6 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     told: o.told.map((d) => ({
       title: d.title,
       text: d.text,
-      source: d.source,
       sourceRef: sourceForDelivery(cardId, d, o.packNames, rawDelivery(d)),
     })),
     known: o.known,

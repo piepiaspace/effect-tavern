@@ -1,16 +1,28 @@
 // The document each stage reads, assembled in one place: every wrapper, label and line of harness wording lives here,
 // so one module owns what a model reads (fragment.ts evaluates the slots, history.ts the views, layer.ts the split).
 // Two skeletons, one function, one tag vocabulary: story material inside named tags, instructions apart from it.
-// Narrate opens with the hat's lead and delivery instruction, the standing context,
-// fiction, then the hat's head. The transcript starts with its fold as <story_summary>, followed by the hat's turn and the
-// player's line as the user message; one system message opening with the boundary comment, holding
-// `<recalled_context>` (lookup's deliveries, title and text), `<turn_state>` (Known, Outcome, Current) and
-// `<stage_directions>` (MUST / MAY reveal, Tone, Player note): Anthropic takes a mid-conversation system message only
-// directly after a user message (verified live), the one placement all three formats accept. Then `<correction>` on a
-// rewrite, the player's tail fragments (a system run as one
-// `<writing_tail>`), the hat's tail. A container with nothing in it is never sent. Cache breakpoints: the head's last
-// message (the connection's TTL), the summary, the last history message; everything before this turn's input is a
-// cached read next turn.
+// Narrate goes out in five zones whose order is hardcoded here, never configured:
+//   head     the hat's narrate.lead; the DELIVER line under tool delivery; `<standing_context>`; the card's fiction;
+//            the hat's narrate.head. Cache breakpoint on its last message (the connection's TTL).
+//   history  the fold as `<story_summary>` (a breakpoint), then the transcript (a breakpoint on its last message).
+//   input    the hat's narrate.turn, then the player's line (the note when there is no line) as the user message.
+//   turn     one system message: the boundary comment, `<recalled_context>` (lookup's deliveries, title and text),
+//            `<turn_state>` (Known, Outcome, Current), `<stage_directions>` (MUST / MAY reveal, Tone, Player note);
+//            then `<correction>` on a rewrite. It sits directly after the user message, the one place Anthropic takes
+//            a mid-conversation system message (verified live).
+//   tail     the player's tail fragments as one `<writing_tail>`, then the hat's narrate.tail.
+// Inside a zone every source keeps its authored order and nothing moves by role: `<standing_context>` holds the persona,
+// then the card's entries, then the pack's (the tail the card's, then the pack's); the fiction goes in card order, each
+// run of consecutive system fragments one `<fiction>` message and each user/assistant fragment its own message in
+// place; a hat's slot goes in the hat's order, tool handshakes included. `when` and `enabled` only filter (fragment.ts),
+// never move. A container with nothing in it is never sent. Everything before this turn's input is a cached read next
+// turn. Roles go out as written: the provider's `wire()` alone relabels a system message a vendor refuses as user, its
+// content and position untouched.
+// Under a hat's delivery tool (#221) and its wrap (#220): the narrate document is built exactly as above, then
+// `wrapNarrate` partitions it by subzone. The hat's lead and tail stay `messages[]`; every other message goes, in
+// document order and as it would have been sent, into the delivery tool's description as role-marked text sections
+// (`<message role="…">`), placed at its `{{context}}` hole or after its own wording. No message carries a cache
+// breakpoint then: the tool definition precedes everything in every vendor's cache order and changes each turn.
 // The off-stage passes classify or extract (#167): `STAGE_ROLE` and a read-only `<standing_context>` as the cached head (check,
 // polish and record wear the hat's review.head after it; lookup, decide and direct wear nothing), one system message of
 // reference in tags (`<story_summary>`, `<ledger>`, `<recalled_context>`, `<rules>`, `<state>`, `<hints>`;
@@ -21,11 +33,6 @@
 // the input for stages that classify the player's line.
 // Spans: each slot, entry and line of wording is pushed where it lands, so a span slices back to its source's text;
 // tags and comments are written raw.
-// Under a hat's delivery tool (#221) and its wrap (#220): the narrate document is built exactly as above, then
-// `wrapNarrate` partitions it by subzone. The hat's lead and tail stay `messages[]`; every other message goes, in
-// document order and as it would have been sent, into the delivery tool's description as role-marked text sections
-// (`<message role="…">`), placed at its `{{context}}` hole or after its own wording. No message carries a cache
-// breakpoint then: the tool definition precedes everything in every vendor's cache order and changes each turn.
 import { breakpoint, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
 import {
   NARRATIVE_PARAM_DESCRIPTION,
@@ -41,7 +48,7 @@ import {
   type Msg,
   type Slotted,
 } from "./fragment.ts"
-import type { DeliverySnapshot, Source, Unit } from "./context.ts"
+import type { DeliverySnapshot, Unit } from "./context.ts"
 import type { Input } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
@@ -148,7 +155,7 @@ export type Ask =
       fiction: readonly Slotted[]
       history: readonly Msg[]
       summarized: boolean // history[0] is the fold
-      told: readonly { title: string; text: string; source?: Source; sourceRef?: SourceRef }[] // recalled snapshots, each rendered as <entry> with its title when distinct from the body
+      told: readonly { title: string; text: string; sourceRef?: SourceRef }[] // recalled snapshots, each rendered as <entry> with its title when distinct from the body
       known?: string // digest at the opening of a new passage
       outcome: readonly string[]
       current?: string
@@ -257,7 +264,7 @@ const lookupEntry = (s: Extract<Ask, { stage: "lookup" }>["context"][number]) =>
       ? [`Sections (read_context): ${s.sections.map((x) => `${x.resourceId} ${x.title}`).join(" | ")}`]
       : []),
   ].join("\n")
-const itemTitle = (m: Slotted) => m.label?.trim() || (m.persona ? m.id : undefined)
+const itemTitle = (m: Slotted) => m.label?.trim() || undefined
 const standingBlock = (items: readonly Slotted[], c: Common, note?: string) => {
   const w = writer()
   block(
@@ -265,7 +272,7 @@ const standingBlock = (items: readonly Slotted[], c: Common, note?: string) => {
     "standing_context",
     items.map((m): Piece => ({
       text: m.text,
-      kind: m.source?.entryId ? "context" : frameSpanKind(m),
+      kind: m.source?.entryId ? "context" : "fragment",
       source: slottedSource(m, c),
       element: "item",
       persona: m.persona,
@@ -343,8 +350,6 @@ const slottedSource = (m: Slotted, c: Common, defaultKind: SourceRef["kind"] = "
     ...(defaultKind === "card" && c.cardId && { cardId: c.cardId }),
     rawText: m.text,
   }
-
-const frameSpanKind = (m: Slotted): SpanKind => (m.id === "persona" && m.persona ? "persona" : "fragment")
 
 const summarizeParts = (parts: readonly unknown[]) => {
   let textCount = 0
@@ -717,7 +722,7 @@ const wrapNarrate = (
 
 export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedRequest => {
   const omitted: OmittedItem[] = []
-  const standing = c.frame.filter((m) => m.role === "system")
+  const standing = c.frame
   const offstage = (review: boolean): Message[] => {
     const messages: Message[] = [sys(STAGE_ROLE)]
     if (standing.length) messages.push(sys(standingBlock(standing, c, NOTE.reference).text()))
@@ -822,31 +827,25 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         )
       }
 
-      // 1. Head zone: hat-lead, lead, frame (system + non-system), fiction, hat-head, then breakpoint on last head msg
-      const headDrafts: {
+      // 1. Head: one queue, emitted as pushed (the order is the header's); the breakpoint on its last message
+      const head: {
         subzone: MessageSubzone
         msg: Message
         spans: Span[]
         source?: SourceRef
         wholeMessage?: boolean
       }[] = []
-      const roleMessages: typeof headDrafts = []
       const pushHead = (
         subzone: MessageSubzone,
         role: "system" | "user" | "assistant",
         text: string,
         spans: Span[],
         source?: SourceRef,
-      ) => {
-        const queue = role === "system" ? headDrafts : roleMessages
-        queue.push({ subzone, msg: { role, content: text }, spans, source })
-      }
+      ) => head.push({ subzone, msg: { role, content: text }, spans, source })
       const pushHeadHat = (subzone: MessageSubzone, item: CompiledHatMessage) => {
         const isText = typeof item.msg.content === "string"
         const text = isText ? (item.msg.content as string) : ""
-        // The author controls the explicit protocol lead, including any role or tool pairs.
-        const queue = subzone === "hat-lead" || item.msg.role === "system" ? headDrafts : roleMessages
-        queue.push({
+        head.push({
           subzone,
           msg: item.msg,
           spans: isText && text.length ? [{ start: 0, end: text.length, kind: "hat", source: item.source }] : [],
@@ -868,10 +867,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       if (standing.length) {
         const fw = standingBlock(standing, c)
         pushHead("standing_context", "system", fw.text(), fw.spans)
-      }
-      for (const m of c.frame.filter((m) => m.role !== "system")) {
-        const source = slottedSource(m, c)
-        pushHead("frame", m.role, m.text, [{ start: 0, end: m.text.length, kind: frameSpanKind(m), source }], source)
       }
       let run: Slotted[] = []
       const flushFiction = () => {
@@ -904,9 +899,8 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       for (const item of hatHead) {
         for (const hm of item.messages) pushHeadHat("hat-head", hm)
       }
-      const ordered = [...headDrafts, ...roleMessages]
-      ordered.forEach((d, i) => {
-        const isLast = i === ordered.length - 1 && !wraps
+      head.forEach((d, i) => {
+        const isLast = i === head.length - 1 && !wraps
         const msg = isLast ? breakpoint(d.msg, w.ttl) : d.msg
         pushMsg("head", d.subzone, msg, d.spans, {
           source: d.source,
@@ -1033,7 +1027,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         )
       }
 
-      // 5. Correction, Blocks
+      // 5. Correction: on a rewrite, after the turn message
       if (a.correction) {
         const cw = writer()
         block(
@@ -1048,36 +1042,22 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         pushMsg("turn", "correction", sys(cw.text()), cw.spans)
       }
 
-      // 6. Tail: a system run as one `<writing_tail>`, a user/assistant fragment its own message, in place; the hat's tail
-      let tailRun: Slotted[] = []
-      const tailSource = (m: Msg): SourceRef => m.source ?? { kind: "local", label: "tail", rawText: m.text }
-      const flushTail = () => {
-        if (!tailRun.length) return
+      // 6. Tail: the player's tail fragments as one `<writing_tail>`, then the hat's tail
+      if (c.tail?.length) {
         const tw = writer()
         block(
           tw,
           "writing_tail",
-          tailRun.map((m) => ({
+          c.tail.map((m) => ({
             text: m.text,
             element: "item",
             title: itemTitle(m),
             kind: "tail",
-            source: tailSource(m),
+            source: m.source ?? { kind: "local", label: "tail", rawText: m.text },
           })),
         )
         pushMsg("tail", "tail", sys(tw.text()), tw.spans)
-        tailRun = []
       }
-      for (const m of c.tail ?? []) {
-        if (m.role === "system") {
-          tailRun.push(m)
-          continue
-        }
-        flushTail()
-        const source = tailSource(m)
-        pushMsg("tail", "tail", toP(w)(m), [{ start: 0, end: m.text.length, kind: "tail", source }], { source })
-      }
-      flushTail()
       for (const item of compileHatSlot(w.hat?.narrate?.tail, w.hatSources?.tail, w, "narrate", "tail", omitted)) {
         for (const hm of item.messages) pushHatMsg("tail", "hat-tail", hm)
       }
