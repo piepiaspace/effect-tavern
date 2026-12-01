@@ -23,7 +23,7 @@ import { t } from "../src/i18n.ts"
 import { boot, showCard, toReader } from "../src/pages.ts"
 import { openSettings } from "../src/settings-navigation.ts"
 import { apply, dismiss, log, openStreams, packs, page, path, registry, stories, working } from "../src/store.ts"
-import { fetchPacks, pendingPackWrite, putPack, pickStoryPack, refreshActiveCard } from "../src/wire.ts"
+import { fetchNodes, fetchPacks, pendingPackWrite, putPack, pickStoryPack, refreshActiveCard } from "../src/wire.ts"
 import { turn } from "../src/turn.ts"
 import { timelineNode } from "./fixtures.ts"
 import { installMediaTransport, mediaControl, postResult, waitForMedia } from "./media-transport.ts"
@@ -1044,7 +1044,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
     await until(() => document.querySelector("#node-2 [data-view=gauge]")),
     "dismissing the draft restores the head's HUD",
   )
-  await refreshActiveCard()
+  await fetchNodes()
   check(
     await until(() => registry.get(log).head === 0 && !document.getElementById("node-1")),
     "reloaded the opening after the scripted turn",

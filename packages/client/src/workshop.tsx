@@ -414,7 +414,9 @@ export const ManuscriptPage = () => {
       install(owner, whole)
     },
   })
-  const otherNames = () => cardHoles(manuscript(), here()?.card ?? undefined)
+  const otherNames = createMemo(() => cardHoles(manuscript(), here()?.card ?? undefined), {
+    equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
+  })
   const notice = () => {
     const s = standing()
     return unsaved(s) ? s : null

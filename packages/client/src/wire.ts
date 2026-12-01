@@ -135,11 +135,52 @@ export const fetchPreview = async (body: PreviewRequest, signal?: AbortSignal): 
   await writesLanded()
   return got<PreviewNarrateResult>(call(`${base}/preview`, { ...json("POST", body), signal }))
 }
+/** Preserve unchanged `CompiledView` and `catalogs` references across card refreshes so mounted `ViewShell`s
+ *  (`sameViews` uses `===`) and `Prose` illustration memos do not rebuild Shadow DOM or re-stringify unchanged data. */
+export const reuseUnchangedCardParts = (prev: CardView | null, next: CardView): CardView => {
+  if (!prev || prev.id !== next.id) return next
+  let views = next.views
+  if (prev.views?.length && next.views?.length) {
+    const byId = new Map(prev.views.map((v) => [v.id, v]))
+    const merged = next.views.map((v) => {
+      const old = byId.get(v.id)
+      return old && JSON.stringify(old) === JSON.stringify(v) ? old : v
+    })
+    views = merged.length === prev.views.length && merged.every((v, i) => v === prev.views![i]) ? prev.views : merged
+  }
+  const catalogs =
+    prev.catalogs && next.catalogs && JSON.stringify(prev.catalogs) === JSON.stringify(next.catalogs)
+      ? prev.catalogs
+      : next.catalogs
+  if (views === next.views && catalogs === next.catalogs) return next
+  return { ...next, ...(views !== undefined && { views }), ...(catalogs !== undefined && { catalogs }) }
+}
+
+/** The subset of `CardView` that feeds server `session.ts` `toTimeline()` node projection. */
+const timelineProjectionKey = (v: CardView): string =>
+  JSON.stringify([
+    v.views ?? null,
+    v.media ?? null,
+    v.catalogs ?? null,
+    v.rules,
+    v.layer.names,
+    v.layer.products,
+    (v.layer.entries ?? []).map((e) => [e.id, e.title ?? ""]),
+  ])
+
+/** Whether a card refresh can change `GET /nodes` output for the active story. */
+export const timelineNeedsRefresh = (before: CardView | null, after: CardView | null): boolean => {
+  if (!before || !after || before.id !== after.id) return Boolean(before?.views?.length || after?.views?.length)
+  if (!before.views?.length && !after.views?.length) return false
+  return timelineProjectionKey(before) !== timelineProjectionKey(after)
+}
+
 let cardRead = 0 // a newer card read supersedes an older refresh, even on the same tab
 export const fetchCard = async (current: () => boolean = () => true): Promise<void> => {
   const request = ++cardRead
-  const view = await got<CardView>(call(`${base}/card`))
+  const raw = await got<CardView>(call(`${base}/card`))
   if (request === cardRead && current()) {
+    const view = reuseUnchangedCardParts(registry.get(card), raw)
     registry.set(card, view)
     registry.update(locals, (m) => ({ ...m, [view.id]: view.local }))
   }
@@ -147,8 +188,9 @@ export const fetchCard = async (current: () => boolean = () => true): Promise<vo
 /** A card's page by id, no story needed: where an empty library lands. */
 export const fetchCardOf = async (id: string, current: () => boolean = () => true): Promise<void> => {
   const request = ++cardRead
-  const view = await got<CardView>(call(`${base}/cards/${encodeURIComponent(id)}`))
+  const raw = await got<CardView>(call(`${base}/cards/${encodeURIComponent(id)}`))
   if (request === cardRead && current()) {
+    const view = reuseUnchangedCardParts(registry.get(card), raw)
     registry.set(card, view)
     registry.update(locals, (m) => ({ ...m, [view.id]: view.local }))
   }
@@ -168,14 +210,9 @@ export const fetchPersonas = async (): Promise<void> => registry.set(personas, a
  *  snippets, format keys. A tab switched meanwhile keeps the read from landing on the wrong card. */
 export const refreshActiveCard = async (): Promise<void> => {
   const cur = activeOf(registry.get(tabs))
-  const before = registry.get(card)?.views
+  const before = registry.get(card)
   await fetchTabCard(cur, () => activeOf(registry.get(tabs)) === cur)
-  if (
-    activeOf(registry.get(tabs)) === cur &&
-    cur.story !== null &&
-    // Names, product shapes and catalogs can change the projected images even with identical templates.
-    (before?.length || registry.get(card)?.views?.length)
-  )
+  if (activeOf(registry.get(tabs)) === cur && cur.story !== null && timelineNeedsRefresh(before, registry.get(card)))
     await fetchNodes()
 }
 /** The card page and its tools edit preferences for the next opening, even when Begin reuses a zero-node story. */

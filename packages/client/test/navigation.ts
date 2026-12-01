@@ -13,7 +13,7 @@ import {
 } from "../src/pages.ts"
 import { activeOf, card, log, page, registry, stories, tabs, type CardView, type StoryRow } from "../src/store.ts"
 import { add, select } from "../src/tabs.ts"
-import { fetchCardOf } from "../src/wire.ts"
+import { fetchCardOf, reuseUnchangedCardParts, timelineNeedsRefresh } from "../src/wire.ts"
 
 const rows = [1, 2, 3].map((id) => ({ id, card: `c${id}`, busy: null }) as StoryRow)
 const gates = new Map<string, { started: () => void; wait: Promise<void> }>()
@@ -231,4 +231,48 @@ const latest = reached(() => openStory(1))
 gate.release()
 assert.deepEqual([await passed, await latest, at().story], [false, true, 1])
 await assert.rejects(reached(() => Promise.reject(new Error("read failed"))))
+// Card refresh keeps identical CompiledView and catalogs references, and only requests /nodes when projection inputs change.
+{
+  const mk = (over: Record<string, unknown> = {}) =>
+    ({
+      id: "c1",
+      title: "Card",
+      hasPlayerCharacter: true,
+      views: [
+        { id: "v1", css: "", tree: [] },
+        { id: "v2", css: ".a{}", tree: [] },
+      ],
+      media: { gallery: ["p"] },
+      catalogs: { p: { items: [{ id: "a", url: "u" }] } },
+      rules: { fields: [], actions: [] },
+      layer: { names: { char: "A" }, products: [], entries: [{ id: "e1", title: "T1" }] },
+      ...over,
+    }) as unknown as CardView
+  const a = mk()
+  const sameContent = mk({ title: "Renamed", hasPlayerCharacter: false })
+  const merged = reuseUnchangedCardParts(a, sameContent)
+  assert.equal(merged.views, a.views)
+  assert.equal(merged.catalogs, a.catalogs)
+  assert.equal(timelineNeedsRefresh(a, merged), false)
+
+  const oneViewChanged = mk({
+    views: [
+      { id: "v1", css: "", tree: [] },
+      { id: "v2", css: ".b{}", tree: [] },
+    ],
+  })
+  const partial = reuseUnchangedCardParts(a, oneViewChanged)
+  assert.equal(partial.views?.[0], a.views?.[0])
+  assert.notEqual(partial.views?.[1], a.views?.[1])
+  assert.equal(timelineNeedsRefresh(a, partial), true)
+
+  assert.equal(
+    timelineNeedsRefresh(
+      a,
+      mk({ layer: { names: { char: "A", user: "B" }, products: [], entries: [{ id: "e1", title: "T1" }] } }),
+    ),
+    true,
+  )
+  assert.equal(timelineNeedsRefresh(mk({ views: [] }), mk({ views: [], title: "X" })), false)
+}
 console.log("navigation ok")
