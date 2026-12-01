@@ -288,19 +288,22 @@ export const resolveWithTrace = (
       const from = pack.id
       const label = e.title?.trim()
       if (e.enabled === false) {
-        omitted.push({
-          category: "entry",
-          id: e.id,
-          ...(label && { label }),
-          reason: "disabled",
-          preview: e.text,
-          source: sourceOf("pack", from, `entries.${e.id}`, {
-            label,
-            entryId: `${from}/${e.id}`,
-            resourceId: `pack:${from}/${e.id}`,
-            rawText: e.text,
-          }),
-        })
+        // Unselected mutually-exclusive palette options are not omitted entries.
+        if (e.tag === undefined) {
+          omitted.push({
+            category: "entry",
+            id: e.id,
+            ...(label && { label }),
+            reason: "disabled",
+            preview: e.text,
+            source: sourceOf("pack", from, `entries.${e.id}`, {
+              label,
+              entryId: `${from}/${e.id}`,
+              resourceId: `pack:${from}/${e.id}`,
+              rawText: e.text,
+            }),
+          })
+        }
         return []
       }
       const why = entryProblem(e)

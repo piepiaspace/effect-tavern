@@ -236,26 +236,19 @@ async function run() {
     if (!(await until(() => reset.disabled && step.value === "0")) || top(step) !== fieldTop || top(input) !== inputTop)
       throw Error("Resetting the fields moved the controls")
 
-    // Simulated reads wait for a trial input (#219): with none their ticks are out of reach, their state kept; a typed
-    // line (or a note) puts them back in reach
-    const readTicks = () => [...root.querySelectorAll<HTMLElement>(".pt-res-card .checkbox")]
-    const reachable = () => readTicks().filter((c) => !c.matches(":disabled, [data-disabled]")).length
+    // Simulated model-read ticks are immediately reachable even before typing trial input, and toggling stays stable
     const modelRead = root.querySelector<HTMLElement>(".pt-res-actions .checkbox")
     if (!modelRead) throw Error("Missing a simulate-model-read tick")
-    if (!modelRead.matches(":disabled, [data-disabled]") || !modelRead.closest("label")?.title)
-      throw Error("A model-read tick is in reach with no trial input, or says nothing of why not")
-    const note = controls.querySelector<HTMLInputElement>(
-      `#pt-sandbox-input ~ input[aria-label="${t("promptTree.playerNote")}"]`,
-    )!
-    note.value = "Slow"
-    note.dispatchEvent(new Event("input", { bubbles: true }))
+    if (modelRead.matches(":disabled, [data-disabled]"))
+      throw Error("A model-read tick should be reachable without requiring trial input")
+    modelRead.click()
     flush()
-    if (modelRead.matches(":disabled, [data-disabled]") || modelRead.closest("label")?.title)
-      throw Error("A note did not put the model-read tick in reach")
-    note.value = ""
-    note.dispatchEvent(new Event("input", { bubbles: true }))
+    if (!(await until(() => modelRead.hasAttribute("data-checked"))))
+      throw Error("Clicking model-read tick did not check it")
+    modelRead.click()
     flush()
-    if (reachable()) throw Error("Clearing the input left a model-read tick in reach")
+    if (!(await until(() => !modelRead.hasAttribute("data-checked"))))
+      throw Error("Clicking model-read tick again did not uncheck it")
     await quiet()
 
     // a card nothing could look up says nothing of lookup

@@ -20,7 +20,6 @@ import {
   defaultMemory,
   diagnosticText,
   getPromptTreeMemory,
-  lookupRuns,
   modifiedFields,
   moveCut,
   omittedRows,
@@ -253,6 +252,27 @@ export const PromptTreePage = () => {
     const r = shown()
     return r && r.facet !== "hat" ? r : undefined
   })
+  const simulatableResources = createMemo(
+    () => {
+      const c = shownCard()
+      if (!c) return []
+      const reads = mem().assumedReads
+      const invokes = mem().inputInvoke
+      return c.resources.filter(
+        (res) =>
+          res.activation !== "always" ||
+          res.modelSelectable ||
+          res.playerSelectable ||
+          res.simulatedRead ||
+          res.playerInvoked ||
+          res.totalLayers > 1 ||
+          res.sections.some((s) => s.inCatalog || reads.includes(s.resourceId)) ||
+          reads.includes(res.resourceId) ||
+          invokes.includes(res.resourceId),
+      )
+    },
+    { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
+  )
   const resultStory = () => {
     const r = result()
     return r?.facet === "story" ? r.story : undefined
@@ -425,14 +445,54 @@ export const PromptTreePage = () => {
     update({ events: cur.includes(ev) ? cur.filter((x) => x !== ev) : [...cur, ev] })
   }
 
-  const toggleAssumedRead = (resourceId: string) => {
-    const cur = mem().assumedReads
-    update({ assumedReads: cur.includes(resourceId) ? cur.filter((x) => x !== resourceId) : [...cur, resourceId] })
+  let mainPane: HTMLElement | undefined
+  let pendingAnchor: { rid: string; top: number; scrollTop: number } | null = null
+  const anchorResource = (parentRid: string) => {
+    if (!mainPane) return
+    const el = mainPane.querySelector<HTMLElement>(`.pt-res-card[data-rid="${CSS.escape(parentRid)}"]`)
+    if (el) pendingAnchor = { rid: parentRid, top: el.getBoundingClientRect().top, scrollTop: mainPane.scrollTop }
+  }
+  createEffect(
+    () => shown(),
+    () => {
+      const a = pendingAnchor
+      if (!a || !mainPane) return
+      pendingAnchor = null
+      if (Math.abs(mainPane.scrollTop - a.scrollTop) > 2) return
+      const el = mainPane.querySelector<HTMLElement>(`.pt-res-card[data-rid="${CSS.escape(a.rid)}"]`)
+      if (el) mainPane.scrollTop += el.getBoundingClientRect().top - a.top
+    },
+  )
+
+  const parentOf = (resourceId: string) => {
+    const hash = resourceId.indexOf("#")
+    return hash >= 0 ? resourceId.slice(0, hash) : resourceId
   }
 
-  const toggleInvoke = (resourceId: string) => {
+  const toggleAssumedRead = (resourceId: string) => {
+    const parentRid = parentOf(resourceId)
+    anchorResource(parentRid)
+    const cur = mem().assumedReads
+    const adding = !cur.includes(resourceId)
+    const assumedReads = adding ? [...cur, resourceId] : cur.filter((x) => x !== resourceId)
+    // Switching a parent entry to simulated model read clears its player invoke cleanly (no stale double-delivery).
+    const inputInvoke =
+      adding && resourceId === parentRid ? mem().inputInvoke.filter((x) => x !== resourceId) : mem().inputInvoke
+    update({ assumedReads, inputInvoke })
+  }
+
+  const toggleInvoke = (resourceId: string, modelReadable: boolean) => {
+    anchorResource(resourceId)
     const cur = mem().inputInvoke
-    update({ inputInvoke: cur.includes(resourceId) ? cur.filter((x) => x !== resourceId) : [...cur, resourceId] })
+    const adding = !cur.includes(resourceId)
+    const inputInvoke = adding ? [...cur, resourceId] : cur.filter((x) => x !== resourceId)
+    // Switching to player invoke clears the parent's model-read tick; turning it off on a player-only entry drops its sections too.
+    const assumedReads = adding
+      ? mem().assumedReads.filter((x) => x !== resourceId)
+      : !modelReadable
+        ? mem().assumedReads.filter((x) => !x.startsWith(`${resourceId}#`))
+        : mem().assumedReads
+    update({ inputInvoke, assumedReads })
   }
 
   const toggleExpandMsg = (idx: number) => {
@@ -483,8 +543,6 @@ export const PromptTreePage = () => {
   }
 
   const modifiedFieldCount = () => modifiedFields(mem().fields, opening()?.fields ?? [])
-  /** Simulated reads apply on a turn with input; without one their ticks wait, kept as they are. */
-  const readsApply = createMemo(() => lookupRuns(mem(), result()))
 
   const sampleCards = createMemo(() => characterCards(shelf()))
   /** The Hat editor applies a card as a sample, or none: the template alone. */
@@ -639,7 +697,12 @@ export const PromptTreePage = () => {
       </header>
 
       <div class="cols">
-        <section class="pane pipeline pt-main" aria-label={t("promptTree.paneOutline")} data-selectable>
+        <section
+          class="pane pipeline pt-main"
+          ref={(el) => (mainPane = el)}
+          aria-label={t("promptTree.paneOutline")}
+          data-selectable
+        >
           <Show when={loading() && !shown() && !errMsg()}>
             <span class="pt-meta-item muted" role="status">
               {t("promptTree.updating")}
@@ -835,106 +898,125 @@ export const PromptTreePage = () => {
                   </div>
                 </details>
 
-                {/* Secondary section 2: Resources & simulated reads (collapsed by default): a card's alone */}
-                <Show when={shownCard()}>
-                  {(c) => (
-                    <details
-                      class="pt-fold"
-                      open={mem().showResources || undefined}
-                      onToggle={(e) => {
-                        if (e.currentTarget.open !== mem().showResources)
-                          update({ showResources: e.currentTarget.open })
-                      }}
-                    >
-                      <summary>
-                        <Next class="pt-chev" aria-hidden="true" />
-                        <span>{t("promptTree.resourcesTitle")}</span>
-                        <span class="pt-count mono">{c().resources.length}</span>
-                        <Show when={mem().assumedReads.length > 0}>
-                          <span class="pill ok">
-                            {t("promptTree.simulatedCount", { n: mem().assumedReads.length })}
-                          </span>
-                        </Show>
-                      </summary>
-                      <div class="pt-fold-body">
-                        <Show
-                          when={c().resources.length > 0}
-                          fallback={<p class="pt-empty">{t("promptTree.resourcesEmpty")}</p>}
-                        >
-                          <div class="pt-res-list">
-                            <For each={c().resources} keyed={(res) => res.resourceId}>
-                              {(res) => (
-                                <div class="pt-res-card">
-                                  <div class="pt-res-head">
-                                    <span class="pt-res-title">{res().title || t("prompts.untitled")}</span>
-                                    <span class="pill mono">{residencyLabel(res().residencyStatus)}</span>
+                {/* Secondary section 2: On-demand & manual entries (collapsed by default): hides plain 1-layer always entries */}
+                <Show when={simulatableResources().length > 0}>
+                  <details
+                    class="pt-fold"
+                    open={mem().showResources || undefined}
+                    onToggle={(e) => {
+                      if (e.currentTarget.open !== mem().showResources) update({ showResources: e.currentTarget.open })
+                    }}
+                  >
+                    <summary>
+                      <Next class="pt-chev" aria-hidden="true" />
+                      <span>{t("promptTree.resourcesTitle")}</span>
+                      <span class="pt-count mono">{simulatableResources().length}</span>
+                      <Show when={mem().assumedReads.length > 0}>
+                        <span class="pill ok">{t("promptTree.simulatedCount", { n: mem().assumedReads.length })}</span>
+                      </Show>
+                    </summary>
+                    <div class="pt-fold-body">
+                      <div class="pt-res-list">
+                        <For each={simulatableResources()} keyed={(res) => res.resourceId}>
+                          {(res) => {
+                            const delivered = () =>
+                              res().residencyStatus === "delivered_this_turn" ||
+                              res().residencyStatus === "resident_in_window" ||
+                              res().residencyStatus === "resident_permanent"
+                            const lockedPermanent = () =>
+                              res().residencyStatus === "resident_permanent" &&
+                              !res().simulatedRead &&
+                              !res().playerInvoked
+                            return (
+                              <div class="pt-res-card" data-rid={res().resourceId}>
+                                <div class="pt-res-head">
+                                  <span class="pt-res-title">{res().title || t("prompts.untitled")}</span>
+                                  <span class={{ pill: true, mono: true, ok: delivered() }}>
+                                    {residencyLabel(res().residencyStatus)}
+                                  </span>
+                                  <Show when={res().totalLayers > 1}>
+                                    <span class="pill mono">
+                                      {t("promptTree.layerRatio", {
+                                        unlocked: res().unlockedLayer,
+                                        total: res().totalLayers,
+                                      })}
+                                    </span>
+                                  </Show>
+                                  <span class="pt-res-access">
                                     <Show when={res().access.model}>
                                       <span class="pill soft">{t("promptTree.accessModel")}</span>
                                     </Show>
                                     <Show when={res().access.player}>
                                       <span class="pill soft">{t("promptTree.accessPlayer")}</span>
                                     </Show>
-                                    <Show when={res().totalLayers > 1}>
-                                      <span class="pill mono">
-                                        {t("promptTree.layerRatio", {
-                                          unlocked: res().unlockedLayer,
-                                          total: res().totalLayers,
-                                        })}
-                                      </span>
-                                    </Show>
-                                  </div>
+                                  </span>
+                                </div>
+                                <Show
+                                  when={
+                                    (!lockedPermanent() && res().access.model) ||
+                                    res().access.player ||
+                                    mem().assumedReads.includes(res().resourceId) ||
+                                    mem().inputInvoke.includes(res().resourceId)
+                                  }
+                                >
                                   <div class="pt-res-actions">
-                                    <Show when={res().modelSelectable || mem().assumedReads.includes(res().resourceId)}>
+                                    <Show
+                                      when={
+                                        (!lockedPermanent() && res().access.model) ||
+                                        mem().assumedReads.includes(res().resourceId)
+                                      }
+                                    >
                                       <Tick
                                         class="pt-check"
                                         on={mem().assumedReads.includes(res().resourceId)}
-                                        disabled={!readsApply()}
-                                        title={readsApply() ? undefined : t("promptTree.simulateNeedsInput")}
                                         onFlip={() => toggleAssumedRead(res().resourceId)}
                                       >
                                         <span>{t("promptTree.simulateModelRead")}</span>
                                       </Tick>
                                     </Show>
-                                    <Show when={res().playerSelectable || mem().inputInvoke.includes(res().resourceId)}>
+                                    <Show when={res().access.player || mem().inputInvoke.includes(res().resourceId)}>
                                       <Tick
                                         class="pt-check"
                                         on={mem().inputInvoke.includes(res().resourceId)}
-                                        onFlip={() => toggleInvoke(res().resourceId)}
+                                        onFlip={() => toggleInvoke(res().resourceId, res().access.model)}
                                       >
                                         <span>{t("promptTree.simulatePlayerInvoke")}</span>
                                       </Tick>
                                     </Show>
                                   </div>
-                                  <Show when={res().sections.length > 0}>
-                                    <div class="pt-res-sections">
-                                      <For each={res().sections} keyed={(s) => s.resourceId}>
-                                        {(sec) => (
-                                          <Show when={sec().inCatalog || mem().assumedReads.includes(sec().resourceId)}>
-                                            <Tick
-                                              class="pt-check sm"
-                                              on={mem().assumedReads.includes(sec().resourceId)}
-                                              disabled={!readsApply()}
-                                              title={readsApply() ? undefined : t("promptTree.simulateNeedsInput")}
-                                              onFlip={() => toggleAssumedRead(sec().resourceId)}
-                                            >
-                                              <span>{sec().title || t("prompts.untitled")}</span>
-                                              <Show when={sec().resident}>
-                                                <span class="pill mono">{t("promptTree.resWindow")}</span>
-                                              </Show>
-                                            </Tick>
-                                          </Show>
-                                        )}
-                                      </For>
-                                    </div>
-                                  </Show>
-                                </div>
-                              )}
-                            </For>
-                          </div>
-                        </Show>
+                                </Show>
+                                <Show when={res().sections.length > 0}>
+                                  <div class="pt-res-sections">
+                                    <For each={res().sections} keyed={(s) => s.resourceId}>
+                                      {(sec) => {
+                                        const canRead = () =>
+                                          res().access.model ||
+                                          sec().inCatalog ||
+                                          mem().assumedReads.includes(sec().resourceId)
+                                        return (
+                                          <Tick
+                                            class="pt-check sm"
+                                            on={mem().assumedReads.includes(sec().resourceId)}
+                                            disabled={!canRead()}
+                                            onFlip={() => toggleAssumedRead(sec().resourceId)}
+                                          >
+                                            <span>{sec().title || t("prompts.untitled")}</span>
+                                            <Show when={sec().resident}>
+                                              <span class="pill mono">{t("promptTree.resWindow")}</span>
+                                            </Show>
+                                          </Tick>
+                                        )
+                                      }}
+                                    </For>
+                                  </div>
+                                </Show>
+                              </div>
+                            )
+                          }}
+                        </For>
                       </div>
-                    </details>
-                  )}
+                    </div>
+                  </details>
                 </Show>
 
                 {/* Secondary section 3: Sandbox events (collapsed by default, supports custom readout events) */}

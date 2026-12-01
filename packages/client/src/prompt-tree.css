@@ -718,7 +718,7 @@
   color: var(--ink-2);
 }
 .pt-res-card {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-3);
   border-radius: var(--radius);
   background: var(--surface-2);
   box-shadow: inset 0 0 0 var(--hairline) var(--line);
@@ -732,34 +732,71 @@
   flex-wrap: wrap;
   gap: var(--space-1);
 }
-.pt-res-title {
-  font-weight: 500;
-  font-size: var(--text-footnote);
+.pt-res-access {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
 }
-.pt-res-actions,
-.pt-res-sections {
+.pt-res-title {
+  font-weight: 600;
+  font-size: var(--text-footnote);
+  color: var(--ink);
+}
+.pt-res-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+.pt-res-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--line);
 }
 .pt-check {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  min-height: var(--control-sm);
+  padding: var(--space-half) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
   font-size: var(--text-footnote);
   color: var(--ink-2);
-  cursor: default;
+  cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
   transition:
+    background var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease),
     color var(--dur-2) var(--ease),
     scale var(--dur-1) var(--ease);
 }
-.pt-check:active {
+.pt-check:has([data-checked]) {
+  background: var(--alpha-1);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+  color: var(--ink);
+}
+.pt-check:has(:disabled, [data-disabled]) {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pt-check:not(:has(:disabled, [data-disabled])):hover {
+    background: var(--ghost-hover);
+    color: var(--ink);
+  }
+}
+.pt-check:not(:has(:disabled, [data-disabled])):active {
   color: var(--ink);
   scale: 0.98;
 }
 .pt-check.sm {
+  min-height: 24px;
+  padding: 2px var(--space-2);
   font-size: var(--text-caption);
 }
 

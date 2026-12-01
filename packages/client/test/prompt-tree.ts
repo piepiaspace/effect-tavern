@@ -163,6 +163,7 @@ assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "card",
   assert.equal(lookupRuns(none, null), false)
   assert.equal(lookupRuns({ ...none, inputText: "Look" }, null), true)
   assert.equal(lookupRuns({ ...none, inputNote: "Slow" }, null), true)
+  assert.equal(lookupRuns({ ...none, inputInvoke: ["pack:p/skill"] }, null), true)
   const opening = (greetingIndex: number | null) =>
     ({
       facet: "card",

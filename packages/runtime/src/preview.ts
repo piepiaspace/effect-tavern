@@ -1107,16 +1107,14 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   )
   const preDisclosures: Disclosure[] = initial.flatMap((r) => r.disclosures)
 
-  // 3. Simulated model lookup reads via contextLookup.read() (never bypassing access.model!)
+  // 3. Simulated model lookup reads via contextLookup.read() (never bypassing access.model or parent-face rules)
   const preInjected = latest([...resident, ...currentRes, ...deliveries])
   const lookupCtx = contextLookup(resources, preInjected)
   const catalogBefore = lookupCtx.catalog(input.text || input.note || "")
   const readableBefore = lookupCtx.readable().map((r) => r.resourceId)
-  // as session.ts: lookup runs only on a turn with input; with none, an assumed read is neither delivered nor rejected
-  const hasInput = !!(input.text || input.note)
   const assumedReads: string[] = []
   const rejectedReads: { resourceId: string; message: string }[] = []
-  for (const resourceId of new Set(hasInput ? assumed.assumedReads : [])) {
+  for (const resourceId of new Set(assumed.assumedReads ?? [])) {
     const result = lookupCtx.read([resourceId])
     if (result.ok) assumedReads.push(resourceId)
     else {

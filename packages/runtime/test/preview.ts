@@ -1464,16 +1464,8 @@ const plainOf = (m: Message | undefined): string =>
       }),
     ),
   ]
-  for (const res of facets(undefined)) {
-    assert.equal(res.upstream.lookup.status, "skipped_in_preview", res.facet)
-    assert.deepEqual(res.upstream.lookup.assumedReads, [], res.facet)
-    assert.deepEqual(res.upstream.lookup.rejectedReads, [], res.facet)
-    assert.ok(!res.diagnostics.some((d) => d.code === "invalid_read"), res.facet)
-    const map = res.resources.find((r) => r.resourceId === "card:map")!
-    assert.equal(map.simulatedRead, false, res.facet)
-    assert.notEqual(map.residencyStatus, "delivered_this_turn", res.facet)
-  }
-  for (const res of facets({ text: "Read the map." })) {
+  // Explicit simulated reads apply in preview even before typing trial input (and still validate access & existence).
+  for (const res of [...facets(undefined), ...facets({ text: "Read the map." })]) {
     assert.equal(res.upstream.lookup.status, "simulated_assumed", res.facet)
     assert.deepEqual(res.upstream.lookup.assumedReads, ["card:map"], res.facet)
     assert.deepEqual(
@@ -1483,6 +1475,42 @@ const plainOf = (m: Message | undefined): string =>
     )
     assert.equal(res.resources.find((r) => r.resourceId === "card:map")!.residencyStatus, "delivered_this_turn")
   }
+  // Skill-style entry: player invoke with empty text delivers the parent face and lets lookup drill into its section.
+  const skillRes = as(
+    "story",
+    previewNarrate({
+      card: { ...card, lore: [] },
+      rows: {
+        pack: {
+          id: "p",
+          name: "Pack",
+          entries: [
+            {
+              id: "skill",
+              title: "测试",
+              text: "测试正文",
+              activation: "on_demand",
+              access: { model: true, player: true },
+              sections: [{ id: "sec1", title: "测试字段1", text: "子节正文" }],
+            },
+          ],
+        },
+      },
+      connection,
+      facet: "story",
+      storyId: 1,
+      nodeId: 0,
+      branchHead: 0,
+      storyPath: [turn],
+      input: { text: "", invoke: ["pack:p/skill"] },
+      assumedReads: ["pack:p/skill#sec1"],
+    }),
+  )
+  assert.deepEqual(skillRes.upstream.lookup.assumedReads, ["pack:p/skill#sec1"])
+  const skillEntry = skillRes.resources.find((r) => r.resourceId === "pack:p/skill")!
+  assert.equal(skillEntry.playerInvoked, true)
+  assert.equal(skillEntry.residencyStatus, "delivered_this_turn")
+  assert.equal(skillEntry.sections[0]?.deliveredThisTurn, true)
 
   // Nothing to read: no lore, no pack entries, no recalled product
   const empty = as(
@@ -1598,5 +1626,38 @@ const plainOf = (m: Message | undefined): string =>
   assert.ok(!crossed.messages.some((m) => plainOf(m).includes("Prose 1.")))
   assert.ok(crossed.messages.some((m) => plainOf(m).includes("Prose 2.")))
   assert.ok(!story(pathOf(false)).omitted.some((o) => o.reason === "earlier_passage"))
+}
+// Unselected mutually-exclusive palette entries are excluded from `omitted`, while standalone disabled pack entries stay.
+{
+  const card: Card = {
+    id: "palette-omit-card",
+    title: "Palette Test",
+    fiction: [],
+    greetings: [{ text: "Hi." }],
+    rules: { fields: [], actions: [] },
+    lore: [],
+    guard: [],
+  }
+  const res = as(
+    "card",
+    previewNarrate({
+      card,
+      rows: {
+        pack: {
+          id: "p1",
+          name: "Pack",
+          entries: [
+            { id: "pov-1", title: "第一人称", text: "第一人称叙事。", tag: "perspective", enabled: false },
+            { id: "pov-2", title: "第二人称", text: "第二人称叙事。", tag: "perspective", enabled: true },
+            { id: "solo-off", title: "手动关闭条目", text: "不会进入。", enabled: false },
+          ],
+        },
+      },
+      connection: { format: "openai-compatible", prefill: true, reasoningBack: true },
+      facet: "card",
+    }),
+  )
+  assert.ok(!res.omitted.some((o) => o.id === "pov-1"))
+  assert.ok(res.omitted.some((o) => o.category === "entry" && o.id === "solo-off" && o.reason === "disabled"))
 }
 console.log("preview §3 alignment: ok")

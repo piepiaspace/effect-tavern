@@ -877,7 +877,7 @@ export const makeSession = ({
         )
         looked.push(...added.flatMap((r) => r.disclosures))
       }
-      const hasInput = !!(input.text || input.note)
+      const hasInput = !!(input.text || input.note || input.invoke?.length)
       const lookup = contextLookup(resources, latest([...resident, ...current, ...deliveries]))
       if (!reused && hasInput) {
         // One catalog view per turn (#168), two exclusive readers: a complete one goes to the decision model when there

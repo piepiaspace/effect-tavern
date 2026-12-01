@@ -226,10 +226,12 @@ export const modifiedFields = (
   views: readonly Pick<PreviewFieldView, "path" | "initial">[],
 ): number => views.filter((f) => Object.hasOwn(fields, f.path) && fields[f.path] !== f.initial).length
 
-/** Whether an assumed read takes effect: lookup runs on a turn with input (text or note), and a note opening's note is
- *  merged into it (preview.ts). */
-export const lookupRuns = (mem: Pick<PromptTreeMemory, "inputText" | "inputNote">, r: PreviewNarrateResult | null) =>
-  !!(mem.inputText || mem.inputNote) ||
+/** Whether lookup runs on a real turn: any turn with input (text, note, or player invoke), or a note-only opening. */
+export const lookupRuns = (
+  mem: Pick<PromptTreeMemory, "inputText" | "inputNote"> & { inputInvoke?: readonly string[] },
+  r: PreviewNarrateResult | null,
+) =>
+  !!(mem.inputText || mem.inputNote || mem.inputInvoke?.length) ||
   (r?.facet === "card" && !!r.opening.greetings.find((g) => g.index === r.opening.greetingIndex)?.noteOnly)
 
 export type SourceTarget =
