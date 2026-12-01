@@ -12,7 +12,7 @@ export const responseError = async (response: Response): Promise<Error & { code?
   }
   const error: Error & { code?: string } = new Error(
     body && typeof body === "object" && "message" in body && typeof body.message === "string"
-      ? body.message
+      ? body.message || `HTTP ${response.status}`
       : text.trim() || `HTTP ${response.status}`,
   )
   if (body && typeof body === "object" && "code" in body && typeof body.code === "string") {

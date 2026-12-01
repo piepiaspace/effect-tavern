@@ -10,6 +10,7 @@ import {
   SecretId,
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
+import { readInput } from "./request-input.ts"
 import { diagnose, publicFailure } from "./failure.ts"
 import { InvalidRequest } from "./errors.ts"
 // The wire adapter at the session's seam: one process, a session per story, no logic of its own. A request names its
@@ -282,10 +283,9 @@ export interface HandleOptions {
 
 function parseBody<A>(text: string, decode: (value: unknown) => A): A {
   try {
-    return decode(JSON.parse(text))
+    return readInput(decode, JSON.parse(text))
   } catch (e) {
-    if (e instanceof SyntaxError || Schema.isSchemaError(e))
-      throw new InvalidRequest({ message: "Invalid request body", cause: e })
+    if (e instanceof SyntaxError) throw new InvalidRequest({ message: "Invalid request body", cause: e })
     throw e
   }
 }
@@ -300,16 +300,16 @@ function readNode(raw: string) {
   if (!Schema.is(NodeId)(n)) throw new InvalidRequest({ message: "Invalid node ID" })
   return n
 }
-const bad = (e: unknown, status = 400) => {
-  const diagnosis = diagnose(e, status)
-  if (diagnosis.facts.code === "internal") console.error(diagnosis.facts.stack ?? diagnosis.facts.message)
-  return json(diagnosis.httpStatus, publicFailure(diagnosis))
-}
-
 export const handle = (
   lib: Library,
   { dirs = false, scripted = false, page = false, keepaliveMs = KEEPALIVE_MS }: HandleOptions = {},
 ): Wire => {
+  const bad = (e: unknown, status = 400) => {
+    const diagnosis = diagnose(e, status)
+    if (diagnosis.facts.code === "internal") lib.reportDefect(diagnosis.facts.stack ?? diagnosis.facts.message)
+    return json(diagnosis.httpStatus, publicFailure(diagnosis))
+  }
+
   const route = async (request: Request): Promise<Response> => {
     const method = request.method
     const at = new URL(request.url)
@@ -547,7 +547,7 @@ export const handle = (
     const wholeAt = /^\/cards\/([^/]+)\/whole$/.exec(url)
     if (wholeAt && (method === "GET" || method === "PUT")) {
       const id = routeId(CardId, wholeAt[1])
-      if (!lib.cards.has(id)) return json(404, { code: "not-found", message: `no card ${id}` })
+      if (!lib.cards.has(id)) return json(404, { code: "no-card", message: `no card ${id}` })
       if (method === "GET") return reply(() => lib.cards.whole(id))
       return reply(async () => {
         const { card: value, rev } = await card(WholeBody)
@@ -557,7 +557,7 @@ export const handle = (
     const localAt = /^\/cards\/([^/]+)\/local(?:\/(pack|names))?$/.exec(url)
     if (localAt && ((method === "GET" && !localAt[2]) || method === "PUT")) {
       const card = routeId(CardId, localAt[1])
-      if (method === "GET" && !lib.cards.has(card)) return json(404, { code: "not-found", message: `no card ${card}` })
+      if (method === "GET" && !lib.cards.has(card)) return json(404, { code: "no-card", message: `no card ${card}` })
       return reply(async () => {
         if (method === "PUT") {
           try {

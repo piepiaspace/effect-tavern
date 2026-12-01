@@ -249,7 +249,7 @@ export const usage = (u: LanguageModelUsage): Usage => ({
   cacheWrite: u.inputTokenDetails.cacheWriteTokens ?? 0,
 })
 
-export class ModelError extends Schema.TaggedError<ModelError>()("ModelError", {
+export class ModelError extends Schema.TaggedError<ModelError>()("tavern/ModelError", {
   message: Schema.String,
   cause: Schema.Defect({ excludeCause: true }),
   fault: Schema.optional(Fault),

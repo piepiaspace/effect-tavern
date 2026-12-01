@@ -69,7 +69,7 @@ const answered = async (response: Response) => {
     if (typeof body.message === "string")
       return new Answered({
         status: response.status,
-        message: body.message,
+        message: body.message || `HTTP ${response.status}`,
         code: typeof body.code === "string" ? body.code : undefined,
       })
   } catch {}

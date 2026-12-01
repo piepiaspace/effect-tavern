@@ -1,4 +1,5 @@
 import { HatId, ModelId, NodeId, ProductId, ProviderId } from "./ids.ts"
+import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { activeLore, loreLayers } from "./card.ts"
 // A session: one card, the player's rows (layer.ts), one connection, one log tree. Its interface is the crossing protocol the
@@ -168,7 +169,7 @@ export type Event =
 export type Asked = Pick<Product, "id" | "label" | "shape" | "role" | "surface"> & { from: string }
 export type TheaterMode = "auto" | "demand" | "interval"
 /** An action the story's state refuses now; the message is the reason, shown as the turn's error. */
-export class Rejected extends Schema.TaggedError<Rejected>()("Rejected", { message: Schema.String }) {}
+export { Rejected } from "./rejected.ts"
 /** What an action's stream can fail with. */
 export type TurnError = ModelError | Rejected | ConnectionError | NoModel
 export type Events = Stream.Stream<Event, TurnError>
@@ -1307,7 +1308,7 @@ export const makeSession = ({
           (p) =>
             theater(emit, p, node, snapshot, "auto").pipe(
               Effect.flatMap((got) => (Object.keys(got).length ? saveProducts(emit, node.id, got) : Effect.void)),
-              Effect.catchTag("ModelError", () => Effect.void),
+              Effect.catchTag("tavern/ModelError", () => Effect.void),
             ),
           { concurrency: 4, discard: true },
         ).pipe(Effect.raceFirst(Deferred.await(cancel)))
@@ -1491,7 +1492,7 @@ export const makeSession = ({
             asked.filter((q) => q.role === "theater"),
             (q) =>
               theater(emit, q, digestScene, { view: path, context: here.context() }, "interval").pipe(
-                Effect.catchTag("ModelError", () => Effect.succeed({})),
+                Effect.catchTag("tavern/ModelError", () => Effect.succeed({})),
               ),
             { concurrency: 4 },
           )
@@ -1656,7 +1657,7 @@ export const makeSession = ({
       const t = turnOf(nodeId)
       const passage = t.passageStatus === "pending" || t.passageStatus === "failed"
       if (!passage && t.settlementStatus !== "pending" && t.settlementStatus !== "failed")
-        throw new Error("settlement is already closed")
+        throw new Rejected({ message: "settlement is already closed" })
       const patch = passage
         ? { passageStatus: "skipped" as const }
         : {
@@ -1681,6 +1682,7 @@ export const makeSession = ({
       return derived.at(chain(nodeId)).lookup().units()
     },
     activeContext: (nodeId: NodeId | null): ActiveContextView => {
+      if (nodeId !== null && !held.log.nodes.has(nodeId)) throw new Rejected({ message: "no node " + nodeId })
       fresh()
       const here = derived.at(chain(nodeId))
       const state = here.context()
@@ -1794,9 +1796,15 @@ export const makeSession = ({
     setField: (nodeId: NodeId, effects: readonly (typeof Effect_.Type)[]): Change => {
       fresh()
       const t = turnOf(nodeId)
-      if (effects.some((e) => "event" in e)) throw new Error("setField cannot emit events")
+      if (effects.some((e) => "event" in e)) throw new Rejected({ message: "setField cannot emit events" })
       const current = derived.at(chain(nodeId)).context()
-      rpg.apply(current.fields, effects, worldEffects(products(), catalogs(), current.world, true).write)
+      const world = worldEffects(products(), catalogs(), current.world, true)
+      try {
+        rpg.apply(current.fields, effects, world.write)
+      } catch (cause) {
+        if (Schema.isSchemaError(cause)) throw new Rejected({ message: cause.message })
+        throw cause
+      }
       const adjust = [...(t.adjust ?? []), ...effects]
       const amended = Log.amend(held.log, nodeId, { adjust, settlementVersion: t.settlementVersion + 1 })
       const next = amended[0]
@@ -1872,26 +1880,33 @@ export const decodeAction = Schema.decodeUnknownSync(Action)
 /** One action, one stream, whatever its kind: the synchronous ones become a single `node` event. */
 export const perform = (s: Session, a: Action, stop?: Stop): Events =>
   Stream.suspend(() => {
-    switch (a.kind) {
-      case "act":
-        return s.act(a.parent === undefined ? s.log.head : a.parent, a.input, stop)
-      case "greet":
-        return s.begin(a, stop)
-      case "checkout":
-        return Stream.succeed<Event>({ kind: "change", ...s.checkout(a.node) })
-      case "retryRecord":
-        return s.retryRecord(a.node)
-      case "skipRecord":
-        return Stream.succeed<Event>({ kind: "change", ...s.skipRecord(a.node) })
-      case "swipe":
-        return s.swipe(a.node, stop)
-      case "reword":
-        return s.reword(a.node, a.note, stop)
-      case "edit":
-        return s.edit(a.node, a)
-      case "setField":
-        return Stream.succeed<Event>({ kind: "change", ...s.setField(a.node, a.effects) })
-      case "demand":
-        return s.demand(a.node, a.product)
+    const node = "node" in a ? a.node : a.kind === "act" ? a.parent : undefined
+    if (node != null && !s.log.nodes.has(node)) return Stream.fail(new Rejected({ message: "no node " + node }))
+    try {
+      switch (a.kind) {
+        case "act":
+          return s.act(a.parent === undefined ? s.log.head : a.parent, a.input, stop)
+        case "greet":
+          return s.begin(a, stop)
+        case "checkout":
+          return Stream.succeed<Event>({ kind: "change", ...s.checkout(a.node) })
+        case "retryRecord":
+          return s.retryRecord(a.node)
+        case "skipRecord":
+          return Stream.succeed<Event>({ kind: "change", ...s.skipRecord(a.node) })
+        case "swipe":
+          return s.swipe(a.node, stop)
+        case "reword":
+          return s.reword(a.node, a.note, stop)
+        case "edit":
+          return s.edit(a.node, a)
+        case "setField":
+          return Stream.succeed<Event>({ kind: "change", ...s.setField(a.node, a.effects) })
+        case "demand":
+          return s.demand(a.node, a.product)
+      }
+    } catch (cause) {
+      if (cause instanceof Rejected) return Stream.fail(cause)
+      throw cause
     }
   })

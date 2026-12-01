@@ -32,7 +32,7 @@ export const cardPaths = (card: Card): Set<string> => {
   visit(card, "")
   return paths
 }
-export const selectedText = (card: Card, path: string): string => {
+export const selectedText = (card: Card, path: string): string | undefined => {
   const f = card.fiction.find((f) => path === `fiction.${f.id}`)
   if (f && f.text !== undefined) return f.text
   for (const e of card.lore) {
@@ -44,5 +44,4 @@ export const selectedText = (card: Card, path: string): string => {
     const gr = card.greetings[Number(g[1])]
     return gr.text ?? gr.note ?? ""
   }
-  throw new Error(`invalid selection ${path}`)
 }

@@ -932,7 +932,7 @@ const msgs: Message[] = [{ role: "user", content: "Begin the scene." }]
   const badWhole = await Effect.runPromiseExit(text(counting, msgs, badOpts))
   assert.ok(Exit.isFailure(badWhole))
   const badWholeErr = Cause.squash(badWhole.cause) as ModelError
-  assert.equal(badWholeErr._tag, "ModelError")
+  assert.equal(badWholeErr._tag, "tavern/ModelError")
   assert.match(badWholeErr.message, /"scene narration" is not one every model accepts/)
   const badStream = await Effect.runPromiseExit(streamed(counting, msgs, badOpts))
   assert.ok(Exit.isFailure(badStream))

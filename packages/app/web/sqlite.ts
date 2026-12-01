@@ -2,6 +2,8 @@
 // Go (db.go): one synchronous XMLHttpRequest per call, so data.ts stays synchronous. Android's web view gives the host
 // no request body, and MyGo's own patch leaves synchronous requests alone, so the body goes ahead through its bridge
 // (putBody, as that patch does) and the request names it in X-MyGo-Body.
+import { InvalidRequest } from "../../server/src/errors.ts"
+
 type Param = string | number | bigint | null | boolean
 const android = (globalThis as { mygoAndroid?: { putBody(id: string, base64: string): void } }).mygoAndroid
 
@@ -28,9 +30,13 @@ const call = (body: Step | { mode: "batch"; steps: Step[] }): any => {
   } else x.send(text)
   if (x.status !== 200) {
     let error = x.responseText || `/__db ${x.status}`
+    let code: unknown
     try {
-      error = JSON.parse(x.responseText).error ?? error
+      const failure = JSON.parse(x.responseText)
+      error = failure.error ?? error
+      code = failure.code
     } catch {}
+    if (code === "required-row") throw new InvalidRequest({ message: error })
     throw new Error(error)
   }
   return JSON.parse(x.responseText)

@@ -15,6 +15,8 @@ assert.equal(
   "upstream unavailable",
 )
 assert.equal((await responseError(new Response("", { status: 503 }))).message, "HTTP 503")
+const hidden = await responseError(Response.json({ code: "internal", message: "" }, { status: 500 }))
+assert.deepEqual([hidden.code, hidden.message], ["internal", "HTTP 500"])
 const transfer = await responseError(
   new Response(
     JSON.stringify({

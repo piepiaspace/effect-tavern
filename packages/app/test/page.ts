@@ -146,6 +146,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   const answer = (body: string): [number, string] => {
     type Step = { sql: string; mode: string; required?: string; params?: never[] }
     const c = JSON.parse(body) as Step & { steps: Step[] }
+    class RequiredRow extends Error {}
     const execute = (step: Step) => {
       if (step.mode === "exec") {
         db.exec(step.sql)
@@ -155,7 +156,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       const params = step.params ?? []
       if (step.mode === "rows") {
         const rows = q.values(...params)
-        if (step.required && !rows.length) throw new Error(step.required)
+        if (step.required && !rows.length) throw new RequiredRow(step.required)
         return { columns: q.columnNames, rows }
       }
       const r = q.run(...params)
@@ -167,7 +168,13 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
         c.mode === "batch" ? { results: db.transaction(() => c.steps.map(execute)).immediate() } : execute(c)
       return [200, JSON.stringify(result)]
     } catch (e) {
-      return [422, JSON.stringify({ error: e instanceof Error ? e.message : String(e) })]
+      return [
+        422,
+        JSON.stringify({
+          error: e instanceof Error ? e.message : String(e),
+          code: e instanceof RequiredRow ? "required-row" : undefined,
+        }),
+      ]
     }
   }
   class XMLHttpRequest {

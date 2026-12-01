@@ -1017,7 +1017,7 @@ a.chip:active {
   display: grid;
   place-items: center;
 }
-.send:active:not(:disabled) {
+.send:active:not(:disabled):not([data-springing]) {
   scale: 0.94;
 }
 .send:disabled {

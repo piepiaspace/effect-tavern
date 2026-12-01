@@ -132,7 +132,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     if (badFiction || badLore)
       return Response.json(
         {
-          error: `error unsupported-macro ${badFiction ? `fiction.${badFiction.id}.text` : `lore.${badLore!.id}.text`}: {{setvar}} is not supported`,
+          message: `error unsupported-macro ${badFiction ? `fiction.${badFiction.id}.text` : `lore.${badLore!.id}.text`}: {{setvar}} is not supported`,
           code: "card-invalid",
         },
         { status: 400 },

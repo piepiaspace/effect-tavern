@@ -82,11 +82,20 @@ func param(v any) any {
 	return f
 }
 
+type requiredRow string
+
+func (e requiredRow) Error() string { return string(e) }
+
 func serveDB(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	fail := func(status int, err error) {
 		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		body := map[string]string{"error": err.Error()}
+		var missing requiredRow
+		if errors.As(err, &missing) {
+			body["code"] = "required-row"
+		}
+		json.NewEncoder(w).Encode(body)
 	}
 	var c dbCall
 	dec := json.NewDecoder(r.Body)
@@ -189,7 +198,7 @@ func dbSingle(ctx context.Context, c dbStep) (any, error) {
 			return nil, err
 		}
 		if c.Required != "" && len(out) == 0 {
-			return nil, errors.New(c.Required)
+			return nil, requiredRow(c.Required)
 		}
 		return map[string]any{"columns": cols, "rows": out}, nil
 	default:
