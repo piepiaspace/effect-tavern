@@ -438,6 +438,8 @@ const msgs: Message[] = [{ role: "user", content: "Begin the scene." }]
     for (let i = 0; i < withPreceding.length; i += 2) out += decode(withPreceding.slice(i, i + 2))
     assert.equal(out, "RIGHT_PROSE")
   }
+  // One escape in a nested string: the string goes on after it
+  assert.equal(narrativeDecoder()('{"meta":{"note":"a\\nb"},"text":"RIGHT_PROSE"}'), "RIGHT_PROSE")
 
   // Truncated / unclosed JSON (player stop or MAX_TOKENS mid-sentence and mid-escape)
   assert.equal(
