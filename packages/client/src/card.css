@@ -1,26 +1,22 @@
 /* ───────── Card: the new-story page over the reader (design/new-story-and-tags.md §3, on the tokens) ─────────
    The page is the stage card. On a stage of 52rem or more, columns on its whole height: the name, the introduction,
-   the chips and the prompt's size; with two openings or more (`.many`) their list; then the opening in a well at the
-   reader's measure and size, its size and the one action under it. The regions part by surface and space, no rules.
-   The page never scrolls there: the introduction, the list and the well each scroll inside their share of the stage's
-   height. On a narrower stage the regions stack, the well keeps a bounded height, the page scrolls, and the openings
-   are a stepper with a sheet. Nothing on the page wraps but the two proses. */
+   the chips and the prompt's size; with two openings or more (`.many`) their list; then the opening in a rounded well
+   at the reader's measure and size, its size and the one action under it. The page never scrolls there: the
+   introduction, the list and the well each scroll inside their share of the stage's height.
+   On a narrower stage the header (`.about`) stays pinned at top and the action bar (`.foot`) stays pinned at bottom;
+   the opening prose or gallery fills the remaining height between them on the bare surface (no card box or dividers),
+   scrolling behind soft edge fades. */
 .manifest {
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   font-size: var(--text-body);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--space-3)), transparent);
 }
-/* no bar holds the top of this page or of the Writing page (writing.css), so where the page lies under the status bar
-   (an iPhone) its text would scroll up behind the clock: a strip of the page's surface, as tall as the safe area,
-   stays there. It takes no room (the sheet's top padding counts the safe area already), and it has no height where
-   the host keeps the page clear of the system bars (Android) or the canvas does (shell.css, from 72rem) */
-.manifest::before,
+/* no bar holds the top of the Writing page (writing.css), so where the page lies under the status bar (an iPhone) its
+   text would scroll up behind the clock: a strip of the page's surface, as tall as the safe area, stays there. */
 .wpage::before {
   content: "";
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 3;
   flex: none;
   height: var(--safe-top);
   margin-bottom: calc(-1 * var(--safe-top));
@@ -28,10 +24,11 @@
 }
 .cardsheet {
   box-sizing: border-box;
-  flex: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   padding: calc(var(--space-4) + var(--safe-top)) max(var(--space-4), var(--safe-right))
     calc(var(--space-4) + var(--safe-bottom)) max(var(--space-4), var(--safe-left));
 }
@@ -44,103 +41,14 @@
   gap: var(--space-3);
 }
 .manifest .about {
-  gap: var(--space-4);
+  flex: none;
+  gap: var(--space-3);
 }
 .manifest .about > * {
   flex: none;
 }
 .manifest .openings-wrap {
   display: none;
-}
-/* the columns share out the stage's height, so they need a stage with height to share: a phone on its side is wide
-   enough for them (844 to 956 by 390 to 440) and far too short, and there the page clipped everything below its
-   first screen, New story included. Under 40rem of height (the columns' own floor measures 566 to 613px on the test
-   cards; the shortest tablet on its side is 600 to 768) the page stays the stacked one that scrolls. The canvas
-   (72rem) is left as it was at any height */
-@media (width >= 72rem), (height > 40rem) {
-  @container stage (width >= 52rem) {
-    .manifest {
-      overflow: hidden;
-      mask-image: none;
-    }
-    /* two columns: the name, the introduction and the chips, and under them the openings' list, on the left; the
-     opening on the right. The list's own column waits for a stage wide enough to give the prose its measure beside
-     it (the 84rem block): 18 + 16 + 3 of chrome plus 42 + 3 of prose */
-    .cardsheet {
-      flex: 1;
-      grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
-      column-gap: var(--space-6);
-      row-gap: var(--space-5);
-      padding: calc(var(--space-6) + var(--safe-top)) max(var(--space-6), var(--safe-right))
-        calc(var(--space-6) + var(--safe-bottom)) max(var(--space-6), var(--safe-left));
-    }
-    .manifest .about {
-      grid-area: 1 / 1 / -1 / 2;
-    }
-    .cardsheet.many .about {
-      grid-row-end: 2; /* the list takes the rest of the column; the introduction keeps its ceiling */
-    }
-    .manifest .openings-wrap {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-2);
-      min-height: 0;
-      grid-area: 2 / 1;
-      padding-top: var(--space-4);
-      border-top: var(--hairline) solid var(--line);
-    }
-    .manifest .opening,
-    .manifest .gallery {
-      grid-area: 1 / 2 / -1 / 3;
-    }
-    .manifest .gallery {
-      min-height: 0;
-    }
-    .manifest .siblings {
-      display: none; /* the list is the picker */
-    }
-    .cardsheet:not(.many) .about .intro {
-      flex: 0 1 auto; /* the column's height is the stage's: the introduction gives way, the chips stay in view */
-      max-height: none;
-    }
-    .manifest .opening .well {
-      flex: 1;
-      height: auto;
-      min-height: 0;
-    }
-    .manifest .opening .wscroll {
-      padding-inline: var(--space-6);
-    }
-    .manifest .foot {
-      flex-wrap: nowrap;
-    }
-  }
-  /* a stage wide enough for the list's own column and the prose at its measure beside it */
-  @container stage (width >= 84rem) {
-    .cardsheet.many {
-      grid-template-columns: minmax(14rem, 18rem) minmax(14rem, 17rem) minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr);
-    }
-    .cardsheet.many .about {
-      grid-area: 1 / 1 / -1 / 2;
-    }
-    .cardsheet.many .about .intro {
-      flex: 0 1 auto;
-      max-height: none;
-    }
-    .cardsheet.many .openings-wrap {
-      grid-area: 1 / 2 / -1 / 3;
-      padding-top: 0;
-      border-top: 0;
-      padding-left: var(--space-5);
-      border-left: var(--hairline) solid var(--line);
-    }
-    .cardsheet.many .opening,
-    .cardsheet.many .gallery {
-      grid-area: 1 / 3 / -1 / 4;
-    }
-  }
 }
 .manifest .title {
   display: flex;
@@ -179,13 +87,16 @@
   width: var(--icon-sm);
   height: var(--icon-sm);
 }
-/* the introduction: prose, so it wraps, and past its height it scrolls; its height is its text's */
+/* the introduction: prose, so it wraps; capped on mobile so a long summary never crushes the opening below */
 .manifest .intro {
   contain: none;
   min-height: 0;
-  max-height: 11rem;
+  max-height: 6rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
   padding: 0;
-  mask-image: none;
 }
 .manifest .intro p {
   margin: 0;
@@ -196,8 +107,7 @@
 /* the chips wrap: one per mechanism the card has, and the column may be narrow */
 .manifest .chips {
   margin: 0;
-  padding: var(--space-4) 0 0;
-  border-top: var(--hairline) solid var(--line);
+  padding: 0;
   list-style: none;
   display: flex;
   flex-wrap: wrap;
@@ -420,21 +330,34 @@
   font-weight: 400;
   color: var(--ink-3);
 }
-/* the opening: the reader's measure (shell.css `main`) plus the well's own inline padding, centred in its column */
+/* the opening: on mobile it fills the remaining height between the pinned header and footer with no bounded card box,
+   scrolling behind soft edge fades; on desktop (>= 52rem) it sits in a rounded well filling its column */
 .manifest .opening {
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  max-width: calc(clamp(var(--measure), 65cqi, var(--measure-max)) + 2 * var(--space-6));
-  justify-self: center;
+  gap: var(--space-2);
 }
 .manifest .opening .well {
-  height: 16.5rem;
-  border-radius: var(--radius-card);
-  background: var(--alpha-1);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 .manifest .opening .wscroll {
+  box-sizing: border-box;
   flex: 1;
-  padding: var(--fade) var(--space-5);
+  min-height: 0;
+  width: 100%;
+  max-width: var(--measure);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: var(--space-3) 0 var(--fade);
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--space-3), #000 calc(100% - var(--fade)), transparent);
   /* the opening as the reader draws it (prose.tsx): blocks in the turn's rhythm; reader.css styles them here too */
   display: flex;
   flex-direction: column;
@@ -446,7 +369,7 @@
 .manifest .well.empty {
   align-items: center;
   justify-content: center;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-6) var(--space-4);
   text-align: center;
   color: var(--ink-3);
 }
@@ -459,7 +382,7 @@
   display: flex;
   flex-wrap: wrap; /* a phone with a stepper: the action takes the next line, still at the right */
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
 }
 .manifest .count {
   display: inline-flex;
@@ -508,20 +431,15 @@
 .manifest .card-tabs {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-2);
-  padding-top: var(--space-2);
-}
-.manifest .card-tabs .gallery-badge {
-  color: var(--ink-2);
-  font-size: var(--text-footnote);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  padding-top: var(--space-1);
 }
 .manifest .gallery {
+  flex: 1;
+  min-height: 0;
   width: 100%;
   min-width: 0;
+  gap: var(--space-2);
 }
 .manifest .gallery-head {
   flex: none;
@@ -559,24 +477,22 @@
   -webkit-user-select: none;
 }
 .manifest .gallery-scroll {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  overflow: visible;
-  scrollbar-gutter: auto;
-}
-@media (width >= 72rem), (height > 40rem) {
-  @container stage (width >= 52rem) {
-    .manifest .gallery-scroll {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
-      overflow-x: hidden;
-      overscroll-behavior: contain;
-      scrollbar-gutter: stable;
-      padding-right: var(--space-1);
-    }
-  }
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: var(--space-2) 0 var(--space-3);
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--space-2),
+    #000 calc(100% - var(--space-3)),
+    transparent
+  );
 }
 .manifest .gallery-group {
   display: flex;
@@ -618,4 +534,155 @@
   opacity: 0;
   user-select: none;
   -webkit-user-select: none;
+}
+/* a very short landscape phone cannot spare vertical room for a pinned header + pinned footer: let the whole sheet scroll */
+@media (height <= 32rem) and (width < 72rem) {
+  .manifest {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .cardsheet {
+    flex: 1 0 auto;
+    min-height: auto;
+  }
+  .manifest .intro {
+    max-height: none;
+    overflow: visible;
+  }
+  .manifest .opening,
+  .manifest .opening .well,
+  .manifest .gallery {
+    flex: none;
+    overflow: visible;
+  }
+  .manifest .opening .wscroll,
+  .manifest .gallery-scroll {
+    overflow: visible;
+    padding: 0;
+    mask-image: none;
+  }
+}
+/* the columns share out the stage's height, so they need a stage with height to share: a phone on its side is wide
+   enough for them (844 to 956 by 390 to 440) and far too short, and there the page clipped everything below its
+   first screen, New story included. Under 40rem of height (the columns' own floor measures 566 to 613px on the test
+   cards; the shortest tablet on its side is 600 to 768) the page stays the stacked one that scrolls. The canvas
+   (72rem) is left as it was at any height */
+@media (width >= 72rem), (height > 40rem) {
+  @container stage (width >= 52rem) {
+    .manifest {
+      overflow: hidden;
+    }
+    /* two columns: the name, the introduction and the chips, and under them the openings' list, on the left; the
+     opening on the right. The list's own column waits for a stage wide enough to give the prose its measure beside
+     it (the 84rem block): 18 + 16 + 3 of chrome plus 42 + 3 of prose */
+    .cardsheet {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+      column-gap: var(--space-6);
+      row-gap: var(--space-5);
+      padding: calc(var(--space-6) + var(--safe-top)) max(var(--space-6), var(--safe-right))
+        calc(var(--space-6) + var(--safe-bottom)) max(var(--space-6), var(--safe-left));
+    }
+    .manifest .about {
+      gap: var(--space-4);
+      grid-area: 1 / 1 / -1 / 2;
+    }
+    .cardsheet.many .about {
+      grid-row-end: 2; /* the list takes the rest of the column; the introduction keeps its ceiling */
+    }
+    .manifest .intro + .chips {
+      padding-top: var(--space-4);
+      border-top: var(--hairline) solid var(--line);
+    }
+    .cardsheet.many .about .intro {
+      max-height: 11rem;
+    }
+    .cardsheet:not(.many) .about .intro {
+      flex: 0 1 auto; /* the column's height is the stage's: the introduction gives way, the chips stay in view */
+      max-height: none;
+    }
+    .manifest .openings-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      min-height: 0;
+      grid-area: 2 / 1;
+      padding-top: var(--space-4);
+      border-top: var(--hairline) solid var(--line);
+    }
+    .manifest .opening,
+    .manifest .gallery {
+      grid-area: 1 / 2 / -1 / 3;
+    }
+    .manifest .opening {
+      flex: initial;
+      max-width: calc(clamp(var(--measure), 65cqi, var(--measure-max)) + 2 * var(--space-6));
+      justify-self: center;
+      gap: var(--space-3);
+    }
+    .manifest .opening .well {
+      border-radius: var(--radius-card);
+      background: var(--alpha-1);
+      box-shadow: inset 0 0 0 var(--hairline) var(--line);
+    }
+    .manifest .well.empty {
+      padding: var(--space-4) var(--space-5);
+    }
+    .manifest .opening .wscroll {
+      max-width: none;
+      padding: var(--fade) var(--space-6);
+      scrollbar-gutter: stable;
+      mask-image: linear-gradient(to bottom, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+    }
+    .manifest .foot {
+      flex-wrap: nowrap;
+      gap: var(--space-3);
+    }
+    .manifest .siblings {
+      display: none; /* the list is the picker */
+    }
+    .manifest .gallery {
+      flex: initial;
+      gap: var(--space-3);
+    }
+    .manifest .gallery-scroll {
+      scrollbar-gutter: stable;
+      padding: 0 var(--space-1) 0 0;
+      mask-image: none;
+    }
+  }
+  /* a stage wide enough for the list's own column and the prose at its measure beside it */
+  @container stage (width >= 84rem) {
+    .cardsheet.many {
+      grid-template-columns: minmax(14rem, 18rem) minmax(14rem, 17rem) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+    }
+    .cardsheet.many .about {
+      grid-area: 1 / 1 / -1 / 2;
+    }
+    .cardsheet.many .about .intro {
+      flex: 0 1 auto;
+      max-height: none;
+    }
+    .cardsheet.many .openings-wrap {
+      grid-area: 1 / 2 / -1 / 3;
+      padding-top: 0;
+      border-top: 0;
+      padding-left: var(--space-5);
+      border-left: var(--hairline) solid var(--line);
+    }
+    .cardsheet.many .opening,
+    .cardsheet.many .gallery {
+      grid-area: 1 / 3 / -1 / 4;
+    }
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .manifest .about .intro:hover,
+  .manifest .opening .wscroll:hover {
+    scrollbar-color: var(--alpha-2) transparent;
+  }
 }

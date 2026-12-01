@@ -361,9 +361,6 @@ export const CardPage = () => {
                     ]}
                     onPick={setTab}
                   />
-                  <span class="gallery-badge mono">
-                    {gallery().unlockedCount} / {gallery().totalCount}
-                  </span>
                 </div>
               </Show>
             </section>

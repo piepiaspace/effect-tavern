@@ -300,17 +300,17 @@ const runPhaseOne = async (isDesktop: boolean) => {
   check(await until(() => registry.get(page) === "card"), "shelf click on 渡口 opens static CardPage")
   await quiet()
 
-  check(
-    document.querySelector(".card-tabs .gallery-badge")?.textContent?.trim() === "2 / 6",
-    `static CardPage badge is 2 / 6 (got ${document.querySelector(".card-tabs .gallery-badge")?.textContent})`,
-  )
-
   await mediaControl({ clear: "requests" })
   const switchToGallery = await agent.act({
     steps: [{ ref: t("common.view"), action: "setValue", args: [t("card.gallery")] }],
   })
   check(switchToGallery.ok, `Segment switches to Gallery: ${switchToGallery.error?.message}`)
   await quiet()
+
+  check(
+    document.querySelector(".gallery-head .gallery-count")?.textContent?.trim() === "2 / 6",
+    `static CardPage gallery count is 2 / 6 (got ${document.querySelector(".gallery-head .gallery-count")?.textContent})`,
+  )
 
   const unconditional = [
     ["crossings", "misty_pier", "渡口薄雾"],
@@ -703,15 +703,15 @@ const runPhaseOne = async (isDesktop: boolean) => {
     "browsing 渡口速写 opens its CardPage over running ferry story",
   )
   await quiet()
-  check(
-    document.querySelector(".card-tabs .gallery-badge")?.textContent?.trim() === "1 / 2",
-    `other-card shelf browse isolates gallery from background ferry story (got ${document.querySelector(".card-tabs .gallery-badge")?.textContent})`,
-  )
   const switchSketchGallery = await agent.act({
     steps: [{ ref: t("common.view"), action: "setValue", args: [t("card.gallery")] }],
   })
   check(switchSketchGallery.ok, "switch 渡口速写 to Gallery")
   await quiet()
+  check(
+    document.querySelector(".gallery-head .gallery-count")?.textContent?.trim() === "1 / 2",
+    `other-card shelf browse isolates gallery from background ferry story (got ${document.querySelector(".gallery-head .gallery-count")?.textContent})`,
+  )
   check(
     galleryTile("crossings", "misty_pier")?.dataset.state === "masked",
     "other-card misty_pier (潮位 >= 2) stays masked despite background ferry story having 潮位=2",
