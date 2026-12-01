@@ -1,32 +1,33 @@
-# 设置变更生命周期、资产热装配与投影窄切片 · SDD 与深模块设计契约
+# 设置变更生命周期、资产值化装配与投影隔离 · SDD 与深模块设计契约
 
-2026-12-01，基于主干 `683011c`。承接 [#282 单局写作包与资产直存](pack-assembly-sdd-brief.md)、[#273 写作台](writing-stand-sdd-brief.md) 与 [#275 人设](persona-sdd-brief.md)，作为统一治理设置交互闪烁、长对话卡顿与跨端桥接放大问题的直接实施与验收契约。
+2026-12-01，基于主干 `85b55b0`。承接 [#282 单局写作包与资产直存](pack-assembly-sdd-brief.md)、[#273 写作台](writing-stand-sdd-brief.md) 与 [#275 人设](persona-sdd-brief.md)，作为统一治理设置交互闪烁、在途回合并发撕裂、长对话卡顿与跨端桥接放大问题的直接实施与验收契约。
 
-**核心定论：坚守 #282「条目开关直接存在资产本身、绝不叠覆盖层」与「客户端零合并（A client merges nothing）」两大不变量，零 SQLite 表结构迁移（`user_version` 保持 `v17`）；通过把五个浅层透传接缝改造为深模块，将一次设置开关的端到端代价从「全页锁屏 4 次重绘 + 销毁 Session 重读全量历史节点 + 10～24 次同步 SQL + $O(N)$ 轮阅读器重算」收敛为「第 0 帧局部乐观响应 + 零 Session 销毁 + 1～3 次合并 SQL + $O(0)$ 无关历史轮次重算」。**
+**核心定论：坚守 #282「条目开关直接存在资产本身、绝不叠覆盖层」、「入架卡片一律过完整创作门禁（`validateCard`）」与「客户端零合并（A client merges nothing）」三大不变量，零 SQLite 表结构迁移（`user_version` 保持 `v17`）；通过把五个泄漏内部细节的浅层接缝改造为深模块，将一次设置开关的端到端代价从「全页锁屏 4 次重绘 + 销毁 Session 重读全量历史节点 + 10～24 次同步 SQL + $O(N)$ 轮阅读器重算」收敛为「第 0 帧局部乐观响应 + 纯值回合隔离与有界常驻 Session + 1～3 次合并桥接调用 + $O(0)$ 无关历史轮次重算」。**
 
 ---
 
 ## 0. 根因诊断：五个浅模块与泄漏接缝（Shallow Modules & Leaky Seams）
 
-在 `#282` 将开关收归 `Pack` 与 `Card` 资产直存后，前端一个轻量开关背后是真实的提示词重装配乃至书架卡原稿（`Card`）修改。当前性能劣化并非源于「资产直存」这一领域模型本身，而是源于以下五个**接口过浅、内部职责外泄**的模块边界：
+在 `#282` 将开关收归 `Pack` 与 `Card` 资产直存后，前端一个轻量开关背后是真实的提示词重装配乃至书架卡原稿（`Card`）修改。当前性能劣化与并发隐患并非源于「资产直存」本身，而是源于以下五个**接口过浅、内部职责外泄或共享可变闭包**的模块边界：
 
-| 浅层接缝 | 现状病灶（Information Leakage & Pass-Through） | 放大效应（长历史 / `packages/app`） |
+| 浅层接缝 | 现状病灶（Information Leakage & Mutable State） | 放大效应（长历史 / 在途回合 / `packages/app`） |
 | --- | --- | --- |
-| **1. `Shelf` ↔ `Session` 接缝**<br/>（`shelf.ts`、`library.ts`、`session.ts`） | `Shelf` 无内存编译态缓存：每次 `PUT /cards/<id>/toggle` 拨布尔位都重跑全套创作门禁 `validateCard`（~12ms 同步 CPU）并触发 `changed(card) → sessions.delete(storyId)`；`makeSession` 对 `rows()` 动态求值，却把 `card` 在构造期冻死，迫使卡片任何修改都销毁 `Session`。 | 销毁 `Session` 连带丢弃与卡片文案无关的内存 `held.log`（`Log<Turn>`）与 `Derived` 状态折叠缓存；下次请求必须执行 `SELECT json FROM node` 全量重读并解析整局几百轮节点。 |
-| **2. `Library.view` ↔ `Data` 接缝**<br/>（`library.ts`、`sqlite.ts`） | 单次 `GET /card` 碎裂为 **8～10 次独立 SQL 查询**（同一 `story` 查 3 次、`local` 查 2 次、`card` 查 2 次、`pack` 查 1 次、`persona` 全表扫 1 次），且每次请求重跑 `facets(card)` 全卡 token 估算与 `compileCardViews`（HTML + `css-tree` 解析）；`PUT /stories/<id>` 改单行元数据却对全库所有故事跑递归 CTE `WITH RECURSIVE line`。 | `packages/app` 的 `web/sqlite.ts` 在 UI 主线程通过同步 `XHR POST /__db` 逐条过桥，10+ 次同步往返直接卡死 CSS 过渡与 `press.ts` 弹簧物理循环。 |
-| **3. `Timeline` 投影判定接缝**<br/>（`session.ts` ↔ `client/src/wire.ts`） | 服务端 `toTimeline()` 决定历史节点投影，客户端 `wire.ts` 却手写 `timelineProjectionKey(CardView)` 反向猜测服务端依赖：既把整组 `layer.products`（含 `on / text / label / trigger`）塞进哈希导致有 `views` 的卡拨一下 `事件摘要` 就全量拉 `GET /nodes`，又漏掉了无 `views` 但有 `media / heading / invocations` 的卡。 | 误触发 `GET /nodes` 时，服务端遍历整棵故事树重投影并下发全部历史正文，前端替换 `log` 唤醒所有轮次。 |
-| **4. 舞台同步接缝**<br/>（`wire.ts` ↔ 各设置/工坊组件） | 缺少统一的舞台可见性同步模块：8 个 UI 文件各自手写 `.then(refreshActiveCard)`。用户在 `Settings` 或 `Workshop`（每 400ms 自动保存 `PUT /cards/<id>/whole`）操作时，后台持续高频拉取 `GET /card` + `GET /nodes` 冲刷被完全遮盖的 `<Reader covered>`。 | 工坊打字或设置页连点开关时，主线程在用户看不见的后台反复执行全卡解码、节点重读与整树 DOM 协调。 |
-| **5. 控件乐观态与阅读器订阅接缝**<br/>（`writing.tsx`、`App.tsx`、`readings.tsx`、`prose.tsx`） | ① `WritingPage` 右栏 `OutputsSection` 无乐观状态且共用全页 `busy()` 锁，一次点击拆成「全页置灰 → `packs` 重排调色盘 DOM → `card` 半透明翻转 → 撤除置灰」**4 次串行重绘**；② 整块 `CardView` 直接灌入常驻 `<Reader>` 的全部 $N$ 个 `<Section>`，`Prose` 甚至对比所有产物的 `p.on`，拨动 `chronicle` 开关也击穿全历史轮次。 | 哪怕只有 0～1 个节点，写作台整页也会肉眼可见地闪烁重绘；到 100～200 轮对话时，单次开关触发数百个无关响应式作用域空跑。 |
+| **1. `Session` 装配与 `Shelf` 缓存接缝**<br/>（`session.ts`、`derived.ts`、`shelf.ts`、`library.ts`） | ① `Session` 用单个可变闭包变量 `let now` 缓存当次解析结果，任何并发读请求（`GET /nodes`、`GET /context`）调 `fresh()` 都会在流式回合的 `await` 间隙篡改 `layer()` 与 `products()`，导致 `narrate` 与 `record` 前后撕裂；② `makeSession` 将 `card` 与 `makeDerived`（按值捕获 `lore / heading / catalogs`）冻死在构造期，迫使 `changed(card)` 直接 `sessions.delete(storyId)`；③ `Shelf` 无内存预编译缓存，`PUT /cards/<id>/toggle` 不返回 `CardRow` 迫使前端尾随重拉 `GET /cards`。 | 销毁 `Session` 连带丢弃内存 `held.log`（`Log<Turn>`）与 `Derived` 结算缓存；下次请求必须执行 `SELECT json FROM node` 全量重读几百轮历史，且包修改会撕裂在途流式回合。 |
+| **2. `Library.view` ↔ `Data` 过桥接缝**<br/>（`serve.ts`、`library.ts`、`sqlite.ts`） | 单次 `GET /card` 碎裂为 **9～10 次独立 SQL 查询**（路由前置 `exists` + `cardOf` 查 `story` 2 次，`lib.view` 再查 `story` 1 次、`local` 2 次、`card` 2 次、`pack` 1 次、`persona` 全表扫 1 次），且每次重跑 `facets(card)` 全卡分词与 `compileCardViews`（HTML + `css-tree` 解析）；非空 `PUT /stories/<id>` 改单行元数据却对全库所有故事跑递归 CTE `WITH RECURSIVE line`。 | `packages/app` 的 `web/sqlite.ts` 在 UI 主线程通过同步 `XHR POST /__db` 逐条过桥，10 次同步往返直接卡死 CSS 过渡与 `press.ts` 弹簧物理循环。 |
+| **3. `Timeline` 投影判定接缝**<br/>（`session.ts` ↔ `client/src/wire.ts`） | 服务端 `toTimeline()` 决定历史节点投影，客户端 `wire.ts` 却手写 `timelineProjectionKey(CardView)` 反向猜测服务端输入：既把整组 `layer.products`（含 `on / text / label`）塞进哈希导致有 `views` 的卡拨一下 `事件摘要` 就拉 `GET /nodes`，又漏掉了折叠规则输入（`actions / readouts / world.initial / lore`）以及无 `views` 卡上的 `media / heading / invocations`。 | 误触发 `GET /nodes` 时，服务端遍历整棵故事树重投影并下发全部历史正文；漏触发时工坊改了动作或读数规则却不刷新节点状态。 |
+| **4. 舞台同步接缝**<br/>（`wire.ts` ↔ 各设置/工坊组件） | 缺少统一的舞台可见性同步模块：8 个 UI 文件各自手写 `.then(refreshActiveCard)`。用户在 `Settings` 或 `Manuscript`（每 400ms 自动保存 `PUT /cards/<id>/whole`）操作时，后台持续拉取 `GET /card` + `GET /nodes` 冲刷被完全遮盖的 `<Reader covered>`。 | 工坊打字或设置页连点开关时，主线程在用户看不见的后台反复执行全卡解码、节点重读与整树 DOM 协调。 |
+| **5. 控件乐观态与阅读器订阅接缝**<br/>（`writing.tsx`、`store.ts`、`readings.tsx`、`prose.tsx`） | ① `WritingPage` 右栏 `OutputsSection` 无乐观状态且共用全页 `busy()` 锁，一次点击拆成「全页置灰 → `packs` 重排调色盘 DOM → `card` 半透明翻转 → 撤除置灰」**4 次串行重绘**；② `Theater / Demand / RecordBody` 直读根 `card` atom（浏览其他卡面时甚至跨卡误读他卡数据），`prose.tsx` 用无条件急切 `createMemo` 遍历全部产物的 `p.on`，拨动 `chronicle` 开关也击穿全历史轮次。 | 哪怕只有 0～1 个节点，写作台整页也会肉眼可见地闪烁重绘；到 100～200 轮对话时，单次开关触发数百个无关响应式作用域空跑。 |
 
 ```mermaid
 flowchart LR
-  subgraph Before["现状：浅层透传与级联失效"]
+  subgraph Before["现状：共享可变闭包、浅层透传与级联失效"]
     C0["点击开关"] --> B1["setBusy(true) 全页置灰"]
-    B1 --> W1["PUT /toggle (全卡 validate + 删 Session)"]
+    B1 --> W1["PUT /toggle (删 Session 或撕裂在途回合)"]
     W1 --> R1["GET /cards (重拉整架)"]
-    R1 --> R2["GET /card (8~10 次同步 SQL + 重算 token/CSS)"]
-    R2 --> R3["GET /nodes (冷启动重读全量 node 表)"]
-    R3 --> F1["CardView 扇出唤醒 N 轮隐藏 Reader + setBusy(false)"]
+    R1 --> R2["GET /card (9~10 次同步 SQL + 重算 token/CSS)"]
+    R1 -.-> R3["GET /nodes (客户端误判签名 → 重读全量 node 表)"]
+    R2 --> R3
+    R3 --> F1["card atom 扇出唤醒 N 轮隐藏 Reader + setBusy(false)"]
   end
 ```
 
@@ -34,176 +35,203 @@ flowchart LR
 
 ## 一、总体深模块架构与接缝划分（Deep Modules & Seams）
 
-按 `codebase-design` 原则，我们将上述散落在十几个调用点的胶水逻辑下沉并收拢为 **五个高杠杆深模块**，每个模块对外只暴露最小确定性接口（Interface = 类型签名 + 顺序/并发不变量 + 性能预算）：
+按 `codebase-design` 原则，我们将散落在十几个调用点的胶水逻辑与隐式可变状态收拢为 **五个边界锐利的深模块**：
 
 ```mermaid
 flowchart TB
   UI["交互控件层 (WritingPage / Packs / Workshop / StoryDialogs)<br/>局部乐观状态 · 零全页 busy 锁 · 零手写 refreshActiveCard"]
-  Sync["模块 4 · StageSync (client/src/stage-sync.ts)<br/>按活跃页面分级：后台标脏 · 在途合并 · 显露对齐"]
-  Sig["模块 3 · Projection Signature (runtime/src/projection.ts)<br/>单一事实源：timelineSignature & mechanicsSignature"]
-  Store["模块 5 · ReaderCardSlices (client/src/store.ts)<br/>窄切片 + 语义 equals：切断无关字段向 N 轮 Section 扇出"]
-  ShelfMod["模块 1 · PreparedShelf & FastToggle (server/src/shelf.ts)<br/>内存常驻 PreparedCard · 布尔开关免 validateCard 直写"]
-  SessMod["模块 2 · LiveSession & ViewQuery (runtime/session.ts + server/sqlite.ts)<br/>Card/Rows 对称热切换 · Log 永驻 · 单次 JOIN 组装 CardView"]
+  Sync["模块 4 · StageSync (client/src/stage-sync.ts)<br/>穷举 Record<PageKind, Tier> · 后台标脏 · 在途合并 · 显露对齐"]
+  Key["模块 3 · Subtractive timelineKey (runtime/src/session.ts)<br/>减法摘要（仅剔除经证明无关字段） · 客户端仅做 === 比较"]
+  Proj["模块 5 · storyCard Projection (client/src/store.ts)<br/>挂于 atom.ts 根下 · 基于 storyView · 单一 key 函数递归对账"]
+  Asm["模块 1 · Bounded Session & Immutable Assembly (runtime + shelf.ts)<br/>空闲 Session LRU · PreparedCard 跟随存活局 · 纯值 Assembly + TurnMemoCore"]
+  Batch["模块 2 · Batched ViewQuery (server/sqlite.ts + library.ts + serve.ts)<br/>收拢路由前置双查 · 1 次 batch() 拉候选行 + TS 裁决 · 单行 Story 响应"]
 
   UI -->|"串行写资产 (writes.*)"| Sync
-  Sync -->|"notifyChanged(kind, id)"| ShelfMod
-  Sync -->|"仅在 Tier 1/2 显露时拉取"| SessMod
-  Sig -.->|"同源签名契约"| Sync
-  Sig -.->|"同源签名契约"| SessMod
-  SessMod -->|"更新 card atom"| Store
-  Store -->|"O(0) 无关轮次唤醒"| Reader["常驻 <Reader covered>"]
+  Sync -->|"仅在 Tier 1/2 显露时拉取"| Batch
+  Asm -->|"喂给 Session 与 cardView"| Batch
+  Key -.->|"嵌入 CardView.timelineKey"| Sync
+  Batch -->|"更新 card atom"| Proj
+  Proj -->|"O(0) 无关轮次唤醒"| Reader["常驻 <Reader covered>"]
 ```
 
 ---
 
 ## 二、Schema 与各深模块接口契约
 
-### 2.1 模块 1 · 编译态书架缓存 `PreparedCard` 与布尔开关快路径（`runtime/src/session.ts`、`server/src/shelf.ts`）
+### 2.1 模块 1 · 有界 `Session` / `PreparedCard`、纯值 `Assembly` 与二分 `Derived`（`runtime/src/session.ts`、`derived.ts`、`server/src/shelf.ts`、`library.ts`）
 
-#### Schema 契约
-在 [`packages/runtime/src/session.ts`](../packages/runtime/src/session.ts) 定义不可变的单卡预编译制品 `PreparedCard`，将所有**仅依赖 `Card` 本身、与玩家层 `Rows` 无关**的重计算收口为按卡片修订号 `rev` 唯一派生的纯值：
+#### 1. `PreparedCard` 与「`Session` 先定界、`PreparedCard` 跟随」的双层有界缓存
+在 [`packages/runtime/src/session.ts`](../packages/runtime/src/session.ts) 定义不可变单卡预编译制品 `PreparedCard`，收口所有**仅依赖 `Card` 本身、与玩家层 `Rows` 无关**的重计算：
 
 ```ts
 // packages/runtime/src/session.ts
 export interface PreparedCard {
   readonly card: Card
-  readonly meta: CardMeta                    // 含 facets(card) 与 tokens.head 估算，每版卡片仅算一次
+  readonly bytes: number                     // 直接取入库/读库 JSON 字符串长度（零额外序列化）
+  readonly meta: CardMeta                    // 含 facets(card) 与 tokens.head，每版仅算一次
   readonly greetings: readonly ShownGreeting[]
   readonly fiction: readonly ShownFiction[]
   readonly views: readonly CompiledView[]    // compileCardViews(card.views)，HTML/CSS AST 每版仅编译一次
   readonly rpg: Rpg                          // makeCard(card.rules)，每版仅编译一次
   readonly activeLore: readonly LoreEntry[]  // activeLore(card)，每版仅提取一次
-  readonly mechanicsKey: string              // canonicalJson({ rules, worldProducts, catalogs }) 摘要
+  readonly cardMechanicsKey: string          // canonical({ rules, worldProducts, cardCatalogs })
 }
 
-export const prepareCard = (card: Card, previous?: PreparedCard): PreparedCard
+export const prepareCard = (card: Card, bytes: number, previous?: PreparedCard): PreparedCard
 ```
 
-- **增量复用不变量**：`prepareCard(next, prev)` 在 `prev` 存在时，若 `next.views` 与 `prev.card.views` 结构一致则直接复用 `prev.views` 引用；若 `next.rules` 一致则直接复用 `prev.rpg`。
-- **`cardView(prepared: Card | PreparedCard, rows?: Rows)`**：直接读取 `prepared.meta`、`prepared.views`、`prepared.greetings`、`prepared.fiction`，**彻底消除每次 `GET /card` 重复运行 `tokens()` 分词估算与 `compileCardViews()` 解析**。
+- **坚守完整门禁不变量**：[`shelf.ts`](../packages/server/src/shelf.ts) 的所有写入口（含 `edit` / `toggle` / `save` / `install` / `restore`）**一律经过 `checkedCard`（`validateCard`）**——因为门禁规则（如 [`lint.ts`](../packages/runtime/src/lint.ts) 对 `enabled !== false` 词条的 `inline-product` 扫描）依赖开关状态，绝不开免校验后门，确保架上任意卡片始终满足 `install(text(id))` 往返等价。
+- **双层有界 LRU（防止取消改卡驱逐后内存单调增长）**：
+  1. **空闲 `Session` 数量 LRU**：去掉改卡删 `Session` 后，为避免长期运行的进程内 `sessions` 只增不减，[`library.ts`](../packages/server/src/library.ts) 对**空闲态 `Session`**（`turn.busy === null && !turn.pendingFailure`）按最近访问维护固定容量上限（如 12 个故事，利用 `Map` 插入序原地更新；在途生成或带 `pendingFailure` 的故事绝不淘汰）。被淘汰冷故事下次打开时按现状冷启动重读节点。
+  2. **`PreparedCard` 跟随存活 `Session` + 有界最近浏览缓存**：`Shelf` 常驻保留当前存活 `Session` 所属卡片的 `PreparedCard`，并对无存活 `Session` 的最近浏览卡片维护有界字节上限（`bytes` 直接取 SQLite 读出的 `saved.json.length`，鉴于单卡上限 `CARD_BYTES = 32 MB`，非活跃浏览池上限设为 `64 MB`）。
+- **对称返回 `CardRow`**：`PUT /cards/<id>/toggle` 返回 `{ ok: true, card: CardRow }`（与 `PUT /packs/<id>/toggle` 返回 `{ ok: true, pack: Layer }` 对称），客户端原地替换 `cards` 对应行，**彻底废除尾随的 `GET /cards` 全架重拉**。
 
-#### `Shelf` 深模块接口与快路径（[`packages/server/src/shelf.ts`](../packages/server/src/shelf.ts)）
-1. **内存常驻表**：`Shelf` 内部维护 `Map<string, { rev: string; row: CardRow; prepared: PreparedCard }>`，按需加载并在 `install / save / toggle / restore / remove` 时原子同步。`shelf.prepared(id): PreparedCard` 命中内存时为 **0 SQL、0 JSON 解析**。
-2. **已验卡布尔开关快路径 `shelf.toggle(id, change)`**：
-   - 架上卡片在入库（`install` / `save`）时已通过完整 `validateCard` 门禁。
-   - 对 `lore[i].enabled`、`fiction[i].enabled`、`lexicon[i].enabled` 或非 `world` `products[i].on` 执行布尔翻转时，**不触碰 `rules / greetings / guard / views / world` 结构**，无需重跑 `validateCard`（规则编译、初始世界推演与全量 Lint）；仅基于新 `Card` 调用 `prepareCard(next, prev)`（仅当固定位置 `lore` 启停变化时重算 `facets.tokens`），通过原乐观条件 `WHERE id=? AND json=? AND origin IS ?` 一步落盘并标 `origin.edited: true`。
-   - **对齐返回值 Schema**：`PUT /cards/<id>/toggle` 返回 `{ ok: true, card: CardRow }`（与 `PUT /packs/<id>/toggle` 返回 `{ ok: true, pack: Layer }` 对称），客户端直接用返回的 `CardRow` 原地更新 `cards` 列表对应项，**彻底废除尾随的 `GET /cards` 全架重拉请求**。
-
----
-
-### 2.2 模块 2 · 对称热装配 `Session` 与单次 JOIN 组装查询（`runtime/src/session.ts`、`server/src/library.ts`、`server/src/sqlite.ts`）
-
-#### `Session` 接口深化：`Card` 与 `Rows` 对称动态读取，历史 `Log` 永不因改卡卸载
-修改 [`packages/runtime/src/session.ts`](../packages/runtime/src/session.ts) 的 `makeSession` 入口，使 `card` 与 `rows` 具备完全对称的动态读取语义：
+#### 2. 核心基石：`Assembly` 显式不可变值与 `Derived`「缓存核 / 装配视图」二分
+彻底删除 [`session.ts`](../packages/runtime/src/session.ts) 中的可变闭包 `let now` 与 `fresh()`，用**纯值传参**根治并发读写对在途流式回合的撕裂：
 
 ```ts
-export const makeSession = ({
-  card: cardInput, // Card | (() => Card | PreparedCard)
-  rows,            // () => Rows
-  ...
-}) => { ... }
+// packages/runtime/src/session.ts
+export interface Assembly {
+  readonly prepared: PreparedCard
+  readonly rows: Rows
+  readonly trace: ResolvedTrace
+  readonly resolved: Resolved
+  readonly lore: Lore<Paths, readonly string[]>
+  readonly packNames: Readonly<Record<string, string>>
+  readonly catalogs: readonly Catalog[]
+  readonly mechanicsKey: string   // combine(prepared.cardMechanicsKey, packCatalogs)
+  readonly timelineKey: string    // 见 §2.3：减法投影摘要
+}
+
+export const assemble = (prepared: PreparedCard, rows: Rows): Assembly
+```
+
+同时将 [`packages/runtime/src/derived.ts`](../packages/runtime/src/derived.ts) 的 `makeDerived` 拆分为**跨装配复用的缓存核**与**绑定单次 `Assembly` 的轻量视图**：
+
+```ts
+// packages/runtime/src/derived.ts
+/** 故事生命周期常驻：仅持有与单次提示词文案无关的纯计算缓存 */
+export interface TurnMemoCore {
+  readonly costs: WeakMap<Turn, number>
+  readonly summaries: ReturnType<typeof makeSummaries<Beat>>
+  settledFor(mechanicsKey: string, rpg: Rpg, worldProducts: readonly Product[], catalogs: readonly Catalog[]): MechanicsCache
+}
+
+export const makeTurnMemoCore = (): TurnMemoCore
+export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () => Policy): Derived
 ```
 
 **核心不变量**：
-1. **`held.log` 生命周期与故事绑定，与卡片编辑解耦**：
-   - [`library.ts`](../packages/server/src/library.ts) 删除 `changed(card)` 中的 `sessions.delete(id)` 与 `cached.stale` 标记（仅保留 `removing(card)` 在删卡/删故事时中断在途回合并移除 `Session`）。
-   - 无论用户在「写作台」拨动卡片产物开关，还是在「制卡工坊」每 400ms 自动保存卡稿，内存中已加载的 `held.log`（哪怕有 500 轮历史节点）**永远留在内存，零 `SELECT json FROM node` 重读**。
-2. **回合级快照隔离（Turn Snapshot Isolation）**：
-   - `fresh()` 在每次同步读取入口（`timeline`、`detail`、`activeContext`、`context`、`readable`、`node`、`snapshot`）或回合动作入口（`act`、`begin`、`swipe`、`reword`、`edit`、`setField`、`demand`、`retryRecord`）绑定当次执行上下文 `now = { prepared, RT, R, I, packNames, catalogs }`。
-   - **正在流式运行的回合全程持有其启动那一刻绑定的 `now` 快照直至 `record` 落库**，后台并发改卡或改包既不会撕裂在途回合，也不会在回合结束后销毁 `Session`。
-   - 修复初始化双查：移除 `makeSession` 构造期急切调用的 `catalogs()`，改为由 `derived` 惰性读取当前 `now.catalogs`，消灭新建 `Session` 后首次调用 `timeline()` 重复读取两遍数据库的缺陷。
-3. **`Derived` 折叠缓存按 `mechanicsKey` 增量保活**：
-   - `Session` 内部按 `prepared.mechanicsKey` 缓存 `makeDerived` 实例。
-   - 当改卡未改变 `mechanicsKey`（即未改 `rules`、`world` 产物结构与 `catalogs`——涵盖了 **100% 的写作台开关、词条启停、角色设定润色、开场白编辑、禁词增删**）时，`Derived` 内部的 `settledFrom`（`WeakMap<Turn, ...>`）、`costs`（`WeakMap<Turn, number>`）与 `summaries` 区间压缩缓存**跨版本 100% 命中**。
-   - 仅当工坊修改了 `rules` / `world` 产物 / `catalogs` 导致 `mechanicsKey` 变化时，在内存原 `held.log` 之上重建 `Derived` 工厂，依然零 SQL 读表。
-
-#### 单次 SQL 组装查询与单行故事元数据更新（[`packages/server/src/sqlite.ts`](../packages/server/src/sqlite.ts)）
-1. **合并 `GET /card` 与 `GET /cards/<id>` 的离散查询**：
-   - 在 `data` 层提供单条联合查询 `data.viewContext({ cardId, storyId? })`，通过一条 `SELECT`（`LEFT JOIN story / local / pack_default / pack / persona_default / persona`）一次性取出组装 `CardView` 所需的全部行数据；卡片本体直接取 `shelf.prepared(cardId)`（冷启动未命中时同批读出）。
-   - **性能硬指标**：在 `PreparedCard` 已命中内存的常态下，无论是否携带人设与写作包，`GET /card` 与 `GET /cards/<id>` 严格只执行 **1 次 SQL 查询**（在 `packages/app` 中即 **1 次 `/__db` 同步桥接往返**，相比现状 8～10 次下降 85%+）。
-2. **精准化 `PUT /stories/<id>` 元数据写响应**：
-   - 非空请求体的 `PUT /stories/<id>`（修改 `pack`、`persona`、`follow`、`title`、`starred`、`useCardPack`）仅更新目标故事行，并通过 `data.stories.list(undefined, id)` 仅读取该单局的 `StoryRow`（只走该局一条 `head` 链，绝不扫描库内其他故事）。
-   - 接口返回 `{ story: StoryRow }`（空请求体 `PUT /stories/<id>` 切换当前故事仍返回完整 `Listing` 以保持 `openStory` 契约不变）；客户端 `wire.ts` 收到 `{ story }` 后在 `stories` atom 中按 `id` 原地替换该单行，保持其余故事行对象引用恒定。
+1. **流式回合结构性隔离**：`turn()` / `sibling()` / `begin()` / `demand()` 在启动入口调用一次 `assemble(getCard(), getRows())` 得到不可变 `Assembly`，并将其作为显式参数贯穿 `lookup → decide → direct → narrate → check → polish → record` 全阶段。回合流式等待期间，任何并发的 `GET /nodes`、`PUT /packs/<id>/toggle` 或工坊 `PUT /cards/<id>/whole` 只会构造新的 `Assembly` 实例，**结构上保证零并发撕裂**。
+2. **`Session` 瘦身为纯粹的故事状态容器**：`Session` 仅保留故事生命周期状态——`held`（`Log<Turn>`）、`seeds`、`TurnMemoCore` 以及在途结算协调表（`afterScene / transitions / attempts`）。[`library.ts`](../packages/server/src/library.ts) 删除 `changed(card)` 中的 `sessions.delete(id)` 与 `cached.stale` 状态机（仅保留 `removing(card)` 删卡时中断并清理）。
+3. **跨改卡 100% 命中结算缓存且零陈旧闭包**：`derivedFor(core, assembly, policy)` 每次从当次 `assembly` 读取最新的 `activeLore`、`heading`、`products`、`entries` 与 `L`（无任何陈旧值捕获），而底层的 `settledFrom`（`WeakMap<Turn, ...>`）与 `aggregatesByWorld` 通过 `core.settledFor(assembly.mechanicsKey, ...)` 共享。只要未改 `rules / world / catalogs`，改设定、改标题、开关词条或衍生产物均 **100% 复用历史结算结果且零 SQL 读 `node` 表**。
 
 ---
 
-### 2.3 模块 3 · 同源投影签名 `timelineSignature`（`packages/runtime/src/projection.ts`）
+### 2.2 模块 2 · 单次 `batch()` 候选读取与单行故事写响应（`server/src/sqlite.ts`、`library.ts`、`serve.ts`）
 
-消除客户端 `wire.ts` 对服务端 `toTimeline()` 实现细节的猜测，在 [`packages/runtime/src/projection.ts`](../packages/runtime/src/projection.ts) 紧邻 `timelineNode()` 处定义并导出精确签名函数：
+不在 SQL 中复制第三套 `packFor / personaFor` 优先级分支逻辑（避免与 `library.ts` 及 `sqlite-pack-edits.ts` 漂移），而是利用 [`sqlite-batch.ts`](../packages/server/src/sqlite-batch.ts) 在**单次 `/__db` 过桥**内用外键子查询捞取候选行，交由 TypeScript 统一裁决：
+
+1. **收拢路由前置双查 + 单次 `batch()` 读取视图上下文**：
+   - 在 [`serve.ts`](../packages/server/src/serve.ts) 中为 `GET /card` 提供直达入口 `lib.storyView(storyId)`（内部无故事直接抛 404），消除路由层预先执行的 `lib.exists(asked)` + `lib.cardOf(story)` 两次额外 SQL。
+   - 在 `data.viewRows({ cardId?, storyId?, includeCardJson: boolean })` 中通过单次 `batch(db, steps)` 一次性取回：
+     - `story` 行（若传了 `storyId`）及对应 `local` 行、`card.origin`（仅当 `Shelf` 未命中 `PreparedCard` 时同批读取 `card.json`，避免热路径搬运数 MB JSON）；
+     - 两个全局默认指针（`pack_default`、`persona_default`）；
+     - 外键子查询捞出的候选 `pack` 行（`WHERE id IN (story.pack, local.$.pack, default_pack)`，至多 2～3 行）与候选 `persona` 行（`WHERE id IN (story.persona, local.$.persona, default_persona)`，至多 2～3 行）。
+   - 随后在 `library.ts` 中完全复用现有的 TypeScript `personaFor`、`storyPersona` 与 `rowsOf` 规则组装 `CardView`。**热态 `GET /card` 与 `GET /cards/<id>` 严格只发生 1 次 `/__db` 桥接往返**（相比现状 9～10 次下降约 90%）。
+2. **单行精准返回 `PUT /stories/<id>` 元数据更新**：
+   - 非空请求体的 `PUT /stories/<id>`（修改 `pack / persona / follow / title / starred / useCardPack`）仅更新目标行并调用 `data.stories.list(undefined, id)` 读取该单局 `StoryRow`（仅走该局一条 `head` 链，不扫其他故事），返回 `{ story: StoryRow }`；客户端在 `stories` atom 中按 `id` 原地替换该单行（空请求体 `PUT /stories/<id>` 仍返回完整 `Listing`）。
+
+---
+
+### 2.3 模块 3 · 服务端减法签发不透明 `timelineKey`（`packages/runtime/src/session.ts`、`library.ts`）
+
+彻底移除客户端 [`wire.ts`](../packages/client/src/wire.ts) 的 `timelineProjectionKey` 猜测逻辑，在紧邻 `toTimeline()` 处由服务端基于**减法原则**（Subtractive Hashing）生成不透明字符串 `timelineKey` 并随 `CardView` 下发：
 
 ```ts
-// packages/runtime/src/projection.ts
-export interface TimelineProjectionSurface {
-  readonly id: string
-  readonly heading?: string
-  readonly views?: readonly CompiledView[]
-  readonly media?: Media
-  readonly catalogs?: readonly Catalog[]
-  readonly rules: Pick<Rules, "fields" | "derived">
-  readonly layer: {
-    readonly names: Names
-    readonly products: readonly Pick<Product, "id" | "role" | "shape">[]
-    readonly entries?: readonly Pick<PackEntry, "id" | "title">[]
-  }
+// packages/runtime/src/library.ts
+export interface CardView extends ... {
+  readonly timelineKey: string
 }
-
-export const timelineSignature = (surface: TimelineProjectionSurface): string
 ```
 
-- **Schema 驱动裁剪**：`products` 严格只投影 `{ id, role, shape }`，**显式排除 `on`、`text`、`label`、`trigger`、`surface`、`fold`、`feed`、`recall`、`from`、`rawText`**。
-- **双向完备性**：
-  1. 开关任何衍生产物（`on`）、修改产物提示词或名称（`text / label`）、切换调色盘词条、增删禁词或快捷输入，即使在带 `ViewShell` 或插图的复杂卡（如《渡口》）上，`timelineSignature` **恒等不变，零 `GET /nodes` 请求**；
-  2. 修改代称 `names`、`catalogs`、`media`、`heading` 或被调用的包词条 `title` 时，即使该卡**没有声明 `views`**，也能准确识别签名变化并在回到阅读面时刷新 `/nodes`（修复原 `wire.ts` `!views?.length` 早退漏刷的缺陷）。
+- **为什么必须用减法而非加法清单**：
+  加法清单一旦漏列某个现有或未来新增字段，后果是时间线静默陈旧；减法对 `Assembly` 的有效输入（`card` + `resolved` + 原始包词条标题表）整体做规范化摘要，**仅显式剥离经 §5 等价单测证明绝不影响 `timeline()` 输出的纯提示词字段**——漏剥离最多多拉一次 `/nodes`，任何未来新增的卡片或规则字段（以及 `lore` 的 `enabled / unlock / offer` 等状态条件输入）默认留在哈希中，天然具备单向安全保证。
+- **经证明可剥离的纯提示词字段（Denylist）**：
+  1. 卡片纯提示词块：`card.title / summary / creator / version / source`、`card.persona`、`card.fiction`、`card.greetings`、`card.passages`、`card.director`、`card.guard`、`card.lore` 的正文与分层文本（保留 `id / enabled / unlock / offer`）；
+  2. 装配层纯提示词块：`resolved.frame`、`resolved.tail`、`resolved.lexicon`、`resolved.snippets`、`resolved.format`、`resolved.dropped`、`resolved.holes`；
+  3. 产物与包词条的非投影字段：全部 `role === "chronicle"` 产物；其余产物的 `on / text / label / trigger / surface / fold / feed / recall / from / rawText`；
+  4. **顺手修复历史包词条 chip 标题并剥离调色盘开关**：将 `toTimeline()` 中的 `packTitle` 改为从原始 `rows.pack?.entries`（按 `resolved.names` 展开 `title`）查表而非从仅含启用项的 `resolved.entries` 查表——既修复「关闭某包词条后历史轮次已调用该词条的 chip 标题退化为空串」的缺陷，又使包词条的 `enabled / text / summary / sections` 对 `timeline()` 彻底无影响并一并剥离。
+- **客户端零知识契约**：客户端只比较 `prevView.timelineKey !== nextView.timelineKey`。拨动任何衍生产物开关、切换任何调色盘词条、改提示词正文或标签、改禁词或快捷短语时，`timelineKey` **恒等不变，零 `GET /nodes` 请求**。
 
 ---
 
 ### 2.4 模块 4 · 舞台分级同步器 `StageSync`（`packages/client/src/stage-sync.ts`、`wire.ts`、`pages.ts`）
 
-将所有分散在 UI 组件里的 `.then(refreshActiveCard)` 收归单一客户端深模块 `StageSync`，按当前活跃页对投影数据的真实消费关系划分为三级：
+将分散在 8 个 UI 文件中的手写刷新收归单一模块 `StageSync`，并用穷举字典约束所有 `Page` 的可见性分级（新增页面未声明分级直接编译报错）：
 
-| 页面分级 | 包含的 `Page` | 消费的活跃投影 | 资产变更时的同步策略 |
-| --- | --- | --- | --- |
-| **Tier 0 · 覆盖工作台** | `"home"`、`"settings"`、`"workshop"`、`"manuscript"`、`"prompt-tree"` | **不消费**活跃局的 `card`（`CardView`）与 `log`（`Timeline`）<br/>*（注：Prompt Tree 自走 `POST /preview` 并等待 `writesLanded()`）* | **零网络请求、零后台刷新**：仅标记 `staleCard = true`；工坊每 400ms 自动保存或设置页连点开关期间，底层 `<Reader>` 完全休眠。 |
-| **Tier 1 · 卡面与写作台** | `"card"`、`"writing"` | 仅消费 `card`（`CardView`），**不渲染**历史轮次 `log` | **尾随合并刷新 `CardView`、延迟 `Timeline`**：串行写队列（`writes.*`）排空或单次写入落定后合并拉取 1 次 `fetchTabCard`；若 `timelineSignature` 变化，仅标记 `staleNodes = true`，**不发 `GET /nodes`**。 |
-| **Tier 2 · 现场阅读面** | `"reader"`、`"timeline"`、`"status"`、`{ inspect: Id }` | 同时消费 `card` 与 `log` | 合并拉取 1 次 `fetchTabCard`；仅当 `cur.story !== null` 且 `timelineSignature` 确实变化（或 `staleNodes` 为真）时拉取 1 次 `fetchNodes()`。 |
+```ts
+// packages/client/src/stage-sync.ts
+export type PageKind = Exclude<Page, { inspect: Id }> | "inspect"
+export type StageTier = 0 | 1 | 2
 
-**显露对齐不变量（Reconcile on Reveal）**：
-- 在 [`pages.ts`](../packages/client/src/pages.ts) 页面栈发生切换（`open`、`close`、`trade`、`toReader`、标签切换 `select`）进入 Tier 1 或 Tier 2 时，调用 `stageSync.reveal()`：
-  - 若 `staleCard` 为真，执行一次 `fetchTabCard`（同时对比更新前的基准签名，必要时置 `staleNodes = true`）；
-  - 若目标页属于 Tier 2 且 `staleNodes` 为真，执行一次 `fetchNodes()` 并清空脏位。
-- **在途合并（In-Flight Coalescing）**：玩家在 `WritingPage` 快速连点 3 个衍生产物开关时，3 个 `PUT` 在 `writes.pack` / `writes.card` 中保序串行提交；`StageSync` 检测到同一写队列仍有后续任务排队时，自动跳过中间态的 `fetchTabCard`，只在最后一次写入完成时发起 **1 次** `GET /card`。
+export const PAGE_TIER: Record<PageKind, StageTier> = {
+  home: 0,
+  settings: 0,
+  workshop: 0,
+  manuscript: 0,
+  "prompt-tree": 0, // 自走 POST /preview 并等待 writesLanded()
+  card: 1,
+  writing: 1,
+  reader: 2,
+  timeline: 2,
+  status: 2,
+  inspect: 2,
+}
+```
+
+| 分级 | 消费的活跃投影 | 资产变更时的同步与合并策略 |
+| --- | --- | --- |
+| **Tier 0 · 覆盖工作台** | 不消费活跃局 `card` 与 `log` | **零网络请求、零后台刷新**：仅置 `staleCard = true`；工坊每 400ms 自动保存或设置页连点开关期间，底层 `<Reader covered>` 完全休眠。 |
+| **Tier 1 · 卡面与写作台** | 仅消费 `card`，不渲染历史轮次 `log` | **尾随合并拉取 `CardView`、延迟 `Timeline`**：写队列排空后拉取 1 次 `fetchTabCard`；若 `timelineKey` 变化，仅置 `staleNodes = true`，**不发 `GET /nodes`**。 |
+| **Tier 2 · 现场阅读面** | 同时消费 `card` 与 `log` | 尾随合并拉取 1 次 `fetchTabCard`；仅当 `cur.story !== null` 且 `timelineKey` 变化（或 `staleNodes` 为真）时拉取 1 次 `fetchNodes()`。 |
+
+- **显露对齐（Reconcile on Reveal）**：[`pages.ts`](../packages/client/src/pages.ts) 页面栈切换或标签切换进入 Tier 1/2 时调用 `stageSync.reveal()`，按需补齐 1 次 `fetchTabCard` 与（仅 Tier 2 且 `staleNodes` 时）1 次 `fetchNodes()`。
+- **连点在途合并（In-Flight Coalescing）**：快速连点 $K$ 次开关时，`writes.pack` / `writes.card` 串行提交；若队列仍有后续写入排队，`StageSync` 自动跳过中间态的 `fetchTabCard`，仅在最后一次写入落定时发 **1 次** `GET /card`。
 
 ---
 
-### 2.5 模块 5 · 零锁屏乐观控件与 `<Reader>` 窄切片订阅（`packages/client`）
+### 2.5 模块 5 · 零锁屏乐观控件与 `store.ts` 顶层 `storyCard` 键控投影（`packages/client`）
 
-#### 1. `WritingPage` 与 `OutputsSection`：统一单条目乐观状态，废除全页 `busy()` 锁屏
-在 [`packages/client/src/writing.tsx`](../packages/client/src/writing.tsx) 与 [`writing-outputs.tsx`](../packages/client/src/writing-outputs.tsx) 中彻底移除全页共用的 `busy` 信号与 `save()` 包装器，让调色盘、衍生产物、选包三处交互遵循完全统一的乐观协议：
+#### 1. `WritingPage` 与 `OutputsSection`：单条目乐观状态，废除全页 `busy()` 锁屏
+在 [`writing.tsx`](../packages/client/src/writing.tsx) 与 [`writing-outputs.tsx`](../packages/client/src/writing-outputs.tsx) 移除全页共用的 `busy` 信号与 `save()` 包装器：
+- **单条目乐观表 `pendingOutputs: Record<string, { on: boolean; seq: number }>`**：点击第 0 帧同步翻转目标 `Switch`、`wprod-row[data-off]` 与 `{activeCount()}` 计数；**其余调色盘胶囊、选包器与其他开关一律不置灰、不禁用**；串行写入并刷新 `card` 后清除匹配 `seq`，失败则回滚该键并展示页头 `role="alert"` 错误。
+- **截断左栏无效几何重测**：`WritingPage` 的 `groups` 与 `names` 增加语义 `equals`；`PaletteRail` 的滑块测量 effect 仅订阅 `activeId` 与词条 `id` 序列，修改产物或禁词时左栏 4 组滑块 **0 次 DOM 几何重测**。
+- **`locals` 幂等守卫**：`wire.ts` 更新 `locals` atom 时若 `sameLocal(prev[id], view.local)` 为真直接返回原字典引用，避免无变更读卡冲刷侧边栏。
 
-- **衍生产物乐观表 `pendingOutputs: Record<string, { on: boolean; seq: number }>`**：
-  - 点击任一产物 `Switch` 的第 0 帧同步写入 `pendingOutputs[p.id] = { on: !effectiveOn(p), seq: ++order }`；
-  - `Switch` 状态、`wprod-row[data-off]`、标题栏 `{activeCount()} / {products.length}` 计数以及「已启用」筛选列表在 **点击当帧（0ms）立即更新到位**；
-  - **其余调色盘胶囊、写作包选择器与其他产物开关一律不置灰、不禁用**；
-  - 请求经 `toggleAsset` 串行落定且 `StageSync` 刷新 `card` 后（同一批次内）清除匹配的 `seq`；若请求失败，回滚该键并展示页头 `role="alert"` 错误提示。
-- **修补 `WritingPage` 内部无效重跑**：
-  - `groups` memo 增加语义 `equals`（仅当分组标签集合或组内词条 `id / title / enabled / text / sections` 变化时才产出新数组）；
-  - `PaletteRail` 将测量依赖收敛到 `createMemo(() => `${props.activeId ?? ""}\0${props.items.map((i) => i.id).join("\0")}`)`，确保修改 `packs` 中的 `products / lexicon / snippets` 时，左栏 4 组调色盘滑块 **0 次 `ResizeObserver` / `offsetWidth` 几何重测**；
-  - `names` 收敛为带数组相等比较的 `createMemo`。
+#### 2. `store.ts` 顶层 `storyCard` 键控 `createProjection` + 消费端收敛
+既然 [`atom.ts`](../packages/client/src/atom.ts) 所有派生状态均挂在同一个页面生命周期的独立 Solid `root` 下且客户端为纯 CSR，直接在 [`store.ts`](../packages/client/src/store.ts) 同一 `root` 下导出面向活跃故事的单一键控投影 Store `storyCard`（无需 `<Reader>` Context 样板，无需手工切 7 个 atom，也无需额外 `productsById` 字典）：
 
-#### 2. `<Reader>` 窄切片订阅 `readerSlices`：切断 `CardView` 整对象向 $N$ 轮历史节点的扇出
-在 [`packages/client/src/store.ts`](../packages/client/src/store.ts)（或独立切片模块）建立面向阅读器的细粒度派生窄信号，替代向 `<Section>` 透传完整 `CardView` 及在子组件内直接 `read(card)`：
+```ts
+// packages/client/src/store.ts (under atom.ts root)
+export const storyCard = runWithRoot(() =>
+  createProjection<{ current: CardView | null }>(
+    () => {
+      const c = card()
+      return { current: activeStoryMatchesCard(c?.id) ? c : null }
+    },
+    null,
+    { key: (x: { id?: string; path?: string }) => x?.id ?? x?.path },
+  ),
+)
+```
 
-| 窄切片 Atom | 投影内容与语义 `equals` | 订阅方 | 拨动 `事件摘要` / `程序残留` / `调色盘` 时的重跑次数 |
-| --- | --- | --- | --- |
-| `readerViews` | `storyView()?.views ?? emptyViews`（`sameViews` 引用相等） | `Section`（`eligibleNodeViews`、`claimedNodeProducts`） | **0 次** |
-| `readerHeading` | `storyView()?.heading`（`===` 字符串相等） | `RecordSheet`（全历史轮次） | **0 次** |
-| `readerTheaterDefs` | `role === "theater" && !composer` 的 `{ id, label, shape }[]`（**不含 `on` 与 `text`**） | `Theater`（已生成小剧场展示，全历史轮次） | **0 次**（即使开关 `人物心声` 也为 **0 次**） |
-| `readerDemandDefs` | `role === "theater" && !composer && on !== false` 的 `{ id, label, shape }[]` + `media/catalogs` | `Demand`（按需小剧场菜单） | 拨 `chronicle` / `composer` / `调色盘` 时 **0 次** |
-| `readerComposerIds` | `role === "theater" && composer` 的 `id[]`（**不含 `on`**） | 末轮 `Options` 建议词条 | **0 次** |
-| `readerIllustrationDefs` | 仅限被 `media.illustrations` 绑定的产物 `{ id, role, on }[]` + `catalogs` | `Prose`（段落插图定位，全历史轮次） | 非插图产物变动时 **0 次**（彻底修复 `prose.tsx` 全产物 `p.on` 误击穿） |
-| `readerViewEnv` | `{ names, fields, viewProductShapes }`（结构相等） | `ViewBlock`（Shadow DOM 绑定） | 代称与字段/视图产物形状未变时 **0 次** |
-
-同时在 [`wire.ts`](../packages/client/src/wire.ts) 的 `fetchCard` / `fetchCardOf` 中，对 `locals` 更新增加值相等守卫（`sameLocal(prev[id], view.local)` 为真时直接返回原字典 `prev`），杜绝每次读卡无条件浅拷贝 `locals` 唤醒侧边栏与标签统计。
+- **一举三得的深模块特性**：
+  1. **修复跨卡误读与浏览冲刷**：以 `activeStoryMatchesCard` 过滤后的视图作为唯一数据源，`<Reader>`、`Section`、`Prose`、`Theater`、`Demand`、`RecordBody` 与 `ViewBlock` 统一读取 `storyCard.current`（替代原组件内直调 `read(card)`），彻底修复浏览其他书架卡页时隐藏 `<Reader>` 误读他卡 `products / rules / media` 并全量重算的缺陷；
+  2. **单一递归 `key` 覆盖全树**：`@solidjs/signals` 的 `reconcileState` 将同一个 `(x) => x?.id ?? x?.path` 逐层下传至所有嵌套数组（自动覆盖 `layer.products`、`views`、`catalogs`、`catalog.items` 与 `rules.fields`），并用 `{ current }` 非空根对象包装安全承载 `CardView ↔ null` 切换；
+  3. **消费端零多余订阅与样式表热更新**：
+     - 删除 [`prose.tsx`](../packages/client/src/prose.tsx) 中无条件急切求值的 `products` 与 `catalogs` 两个 `createMemo`；改为在 `if (!ills?.length) return undefined` 守卫**之后**直接 `storyCard.current?.layer.products.find((p) => p.id === ill.productId)`（`.find` 仅追踪前序元素的 `.id` 与命中项的 `.on`，拨动其他产物 `on` 时重算次数严格为 **0**；无插图轮次对产物表 **0 订阅**）；
+     - 在 [`view-shell.tsx`](../packages/client/src/view-shell.tsx) 的 `viewSheet(view)` 中先读取 `const css = view.css ?? ""` 再比对缓存（防止同 `id` 视图复用 Store Proxy 引用时命中旧 `WeakMap` 样式表，同时实现工坊修改 CSS 时不断开 Shadow DOM 的原地热替换）。
 
 ---
 
@@ -211,33 +239,50 @@ export const timelineSignature = (surface: TimelineProjectionSurface): string
 
 | 指标 | 优化前现状 | 本方案落地后 |
 | --- | --- | --- |
-| **点击首帧视觉反馈** | 开关停在原位，左右两栏全部按钮与滑块瞬间置灰半透明，经历 4 次串行提交才恢复 | **第 0 帧开关与计数立即到位**，其余控件零置灰、零闪烁 |
+| **点击首帧视觉反馈** | 开关停在原位，左右两栏全部控件瞬间置灰半透明，经历 4 次串行提交才恢复 | **第 0 帧开关与计数立即到位**，其余控件零置灰、零闪烁 |
+| **流式生成中途改包 / 改卡** | 并发 `fresh()` 重置 `now` 撕裂在途回合，或回合后销毁 `Session` | **在途回合全程持有开局不可变 `Assembly`**，零撕裂、零 `Session` 销毁 |
 | **调色盘滑块几何重测（`PaletteRail`）** | 每次开关产物触发 4 组滑块强制读取 DOM 宽高重写样式 | **0 次** |
-| **100 轮隐藏 `<Reader>` 响应式重跑** | 100 个 `<Section>` + `<Prose>` + `<Theater>` + `<Demand>` + `<RecordSheet>` 全部唤醒 | 开关 `事件摘要` / `程序残留` / `行动选项` / `调色盘` 时 **0 个历史轮次唤醒** |
+| **100 轮隐藏 `<Reader>` 响应式重跑** | 100 个 `<Section>` + `<Prose>` + `<Theater>` + `<Demand>` + `<RecordSheet>` 全部唤醒 | 拨动 `事件摘要` / `程序残留` / `行动选项` / `调色盘` 时 **0 个历史轮次唤醒** |
 | **工坊编辑期间后台请求（每 400ms 保存）** | 每次自动保存触发 `PUT /whole` + 删 Session + `GET /card` + `GET /nodes`（全表读 `node`） | 仅 `PUT /whole`（内存保活 `held.log`），**0 次后台 `GET /card`、0 次 `GET /nodes`**；退出工坊时合并对齐 1 次 |
-| **开关包产物时 `packages/app` 同步 `/__db` 次数** | `PUT`（2 次）+ `GET /card`（8～10 次）+ 潜在 `GET /nodes`（11 次）= **10～23 次** | `PUT`（2 次）+ 尾随合并 `GET /card`（1 次）= **3 次**（连点 $K$ 次为 $2K + 1$ 次） |
-| **开关卡片产物时服务端与 `/__db` 开销** | 跑全量 `validateCard`（~12ms）+ 销毁 `Session` + `GET /cards` + `GET /card` + 冷启动重读全表 `node`（**22+ 次**） | 快路径翻转布尔位（<0.5ms）+ **0 Session 销毁、0 `GET /cards`、0 `node` 重读**，共 **3 次** `/__db` |
+| **开关包产物 / 调色盘时 `/__db` 次数** | `PUT`（2 次）+ `GET /card`（9～10 次）+ 潜在 `GET /nodes`（11 次）= **11～23 次** | `PUT`（2 次）+ 尾随合并 `GET /card`（1 次 `batch`）= **3 次**（连点 $K$ 次为 $2K + 1$ 次，切回阅读器 **0 次** `/nodes`） |
+| **开关卡片产物时请求与 `/__db` 次数** | `PUT`（完整门禁 + 删 Session）+ `GET /cards` + `GET /card` + 冷启动重读全表 `node`（**23+ 次**） | `PUT`（保留完整门禁，返回 `CardRow`）+ `GET /card`（1 次 `batch`），**0 `GET /cards`、0 Session 销毁、0 `node` 重读**，共 **3 次** `/__db` |
 
 ---
 
-## 四、测试与可观测验收契约（Interface-Level Verification）
+## 四、三阶段实施顺序（PR Split）
 
-严格遵循「接口即测试面（The interface is the test surface）」与 `@solidjs/diagnostics` 证据闭环，不写脆弱的内部实现断言，全部在模块接缝上设立机器可检预算：
+按风险与收益解耦，拆分为三个独立可合入、每步全绿的 PR：
+
+1. **PR 1 · 前端无闪烁生命周期与服务端减法 `timelineKey`**：
+   - 服务端在 `CardView` 上签发减法 `timelineKey`（删除 `wire.ts` 的 `timelineProjectionKey`）并修复 `packTitle` 原始词条查表，`PUT /cards/<id>/toggle` 返回 `{ ok: true, card: CardRow }`；
+   - 客户端落地 `StageSync`（`Record<PageKind, Tier>`、后台标脏、连点尾随合并、显露对齐）、`WritingPage` 单条目乐观无锁开关、`store.ts` 顶层 `storyCard` 键控 `createProjection`、`prose.tsx` 惰性 `.find` 点查与 `view-shell.tsx` 样式表响应式比对。
+   - *阶段收益*：几乎零服务端核心改动风险，立刻消除日常开关闪烁、浏览他卡串台、多余请求与 $O(N)$ 阅读器空跑。
+2. **PR 2 · 运行时纯值 `Assembly`、二分 `Derived` 与双层有界 `Session` / `PreparedCard`**：
+   - 落地空闲 `Session` 数量 LRU、`PreparedCard` 存活跟随 + 浏览字节 LRU、不可变 `Assembly` 值传参、`TurnMemoCore` + `derivedFor` 二分，移除 `session.ts` 的 `let now` 与 `library.ts` 的改卡删 `Session` / `stale` 状态机。
+   - *阶段收益*：彻底根治流式回合并发撕裂与改卡重读全量历史节点表，消除每次 `GET /card` 的重复分词与视图 CSS 编译，同时严格封顶长期运行内存。
+3. **PR 3 · 跨端 `batch()` 视图查询、单行故事响应与桥接硬预算**：
+   - 收拢 `serve.ts` 路由前置双查，落地 `data.viewRows` 单次 `batch()` 外键子查询拉候选行 + TS 裁决、`PUT /stories/<id>` 单行 `StoryRow` 返回，以及 `packages/app` 同步桥接次数硬断言。
+
+---
+
+## 五、测试与可观测验收契约（Interface-Level Verification）
+
+全部在模块接缝上设立基于计数与等价性的机器可检预算，不写脆弱的内部实现断言：
 
 1. **运行时与服务端接缝（`packages/runtime/test/`、`packages/server/test/`）**：
-   - **`PreparedCard` & `Session` 热装配契约**：在已有多层分支与状态折叠的故事 `Session` 上，连续执行卡片产物 `toggle`、词条 `toggle` 与工坊 `save`（改设定正文 vs 改 `rules`）：
-     - 断言下一轮请求与 `timeline()` / `activeContext()` 立即反映新卡片内容；
-     - 断言在途流式回合（`narrate` 阻塞中）不受并发 `save` 干扰，按开局快照完整落库，回合结束后无需重开 `Session` 即自动切入新卡；
-     - 断言 `node` 表读取次数在改卡前后为 **0 次增量**。
-   - **`timelineSignature` 同源完备性契约**：遍历翻转 `Product` 的 `on / text / label / trigger / surface / fold / feed / recall`，断言 `timelineSignature` 恒等且 `session.timeline()` 深相等；修改 `names`、`catalogs`、`heading` 或被调用词条 `title`（含无 `views` 卡片），断言 `timelineSignature` 变化。
+   - **`Assembly` 流式并发隔离与有界常驻 `Session` 契约**：
+     - 在 `narrate` 挂起的流式回合中途并发执行包产物 `toggle`、工坊 `save`（改 `lore / heading` vs 改 `rules`）以及并发 `GET /nodes`，断言在途回合的 `record` 严格按开局 `Assembly` 快照落库（零前后撕裂）；
+     - 断言回合结束后无需重开 `Session`，下一轮请求与 `timeline() / activeContext()` 立即反映新卡/新包，且全程 `node` 表增量读取次数为 **0**；
+     - 断言连续打开超过上限的空闲故事会按 LRU 淘汰最久未用的空闲 `Session`（连带释放其非活跃 `PreparedCard`），而处于 `busy` 或 `pendingFailure` 的 `Session` 绝不被淘汰；
+     - 断言启用含违规内联格式词条（如 `inline-product`）的 `PUT /cards/<id>/toggle` 仍被 `validateCard` 拦截返回 `card-invalid`。
+   - **减法 `timelineKey` 剔除完备性证明单测**：对 §2.3 剥离清单中的每一项（`Product` 的 `on / text / label / trigger / surface / fold / feed / recall`、`chronicle` 产物增删、包词条 `enabled / text`、卡片 `fiction / greetings / guard / director / lore` 正文），逐项翻转并同时断言 `CardView.timelineKey` 恒等 **且** `session.timeline()` 深相等；修改 `rules.actions / readouts`、`world` 产物 `initial`、`lore` 的 `enabled / unlock`、`names`、`catalogs`、`heading` 或被调用包词条 `title`（含无 `views` 卡片），断言 `timelineKey` 变化。
 2. **跨端 SQLite 桥接预算（`packages/app/test/page.ts`）**：
-   - 新增 `bridgeRequests` 硬预算断言：
-     - 热态 `GET /api/card`（挂载写作包与人设）：`bridgeRequests === 1`；
-     - `PUT /api/cards/<id>/toggle`：`bridgeRequests === 2`，返回更新后的 `CardRow`，且紧随其后的 `GET /api/nodes` 命中常驻 `Session`（零 `SELECT json FROM node`）。
-     - `PUT /api/stories/<id>`（切换 `pack` 或 `persona`）：不扫描其他故事的节点链。
+   - 热态 `GET /api/card`（挂载写作包与人设）：`bridgeRequests === 1`；
+   - `PUT /api/cards/<id>/toggle`：`bridgeRequests === 2`，返回更新后的 `CardRow`，紧随其后的 `GET /api/nodes` 命中常驻 `Session`（零 `SELECT json FROM node`）；
+   - 非空 `PUT /api/stories/<id>`（切换 `pack` 或 `persona`）：返回单行 `{ story }` 且不扫描其他故事的节点链。
 3. **前端响应式预算与 UI 回归（`packages/client/test/` + `@solidjs/diagnostics`）**：
-   - **`writing-controls.tsx` 乐观无锁断言**：在 `WritingPage` 挂起网络响应时拨动衍生产物开关，断言当帧 `aria-checked` 与 `{activeCount}` 立即翻转、页面内不存在任何 `:disabled` 的调色盘或开关控件、左栏 `.wleft` DOM 零变更（`MutationObserver` 记录为空），失败响应精确回滚并弹出错误提示，快速连点 3 次仅在尾随态触发 1 次 `/card` 读取。
-   - **`@solidjs/diagnostics` 归因预算**：挂载完整 `<App />`（含 50 轮带小剧场与状态变更的历史节点）并打开 `WritingPage` / `Settings` / `ManuscriptPage`：
-     - 在 `WritingPage` 开关 `chronicle` 与 `composer` 产物时，断言 `<Reader>` 子树下 `Section / Prose / Theater / Demand / RecordSheet` 重跑次数为 **0**，且零框架诊断告警（`expectNoDiagnostics`）；
-     - 在 `ManuscriptPage` 保存卡稿或 `Settings` 编辑写作包期间，断言 `/api/card` 与 `/api/nodes` 请求数为 **0**，执行 `close()` 返回阅读器时恰好对齐 **1 次**。
+   - **`writing-controls.tsx` 乐观无锁断言**：挂起网络响应时拨动衍生产物开关，断言当帧 `aria-checked` 与 `{activeCount}` 立即翻转、页面内无任何 `:disabled` 调色盘或开关控件、左栏 `.wleft` DOM 零变更，失败响应精确回滚并展示错误，连点 3 次仅在尾随态触发 1 次 `/card` 读取。
+   - **`@solidjs/diagnostics` 归因预算**：挂载完整 `<App />`（含 50 轮历史节点）打开 `WritingPage / Settings / ManuscriptPage` 及浏览其他书架卡页：
+     - 在 `WritingPage` 拨动 `chronicle`、`composer` 与调色盘开关，或切换到另一张书架卡详情页时，断言 `<Reader>` 子树下 `Section / Prose / Theater / Demand / RecordSheet` 重跑次数为 **0**，且零框架诊断告警（`expectNoDiagnostics`）；
+     - 在 `ManuscriptPage` 保存卡稿（含修改 `ViewShell` 的 `css`）或 `Settings` 编辑写作包期间，断言后台 `/api/card` 与 `/api/nodes` 请求数为 **0**，执行 `close()` 返回阅读器时恰好对齐 **1 次** 且新样式表即时生效。
    - 全仓 `vp check`、`vp run verify`、`packages/client` `vp run verify:ui` 与 `packages/app` `bun run verify` 全绿。
