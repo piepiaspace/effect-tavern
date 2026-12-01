@@ -83,6 +83,10 @@ export const en: Table = {
     why: "MODEL=fake is set, but that tavern's turns would spend tokens.",
     next: "Run again without MODEL=fake, or restart that tavern with MODEL=fake.",
   }),
+  "not-found": () => ({
+    what: "The requested item could not be found",
+    next: "Check that the item still exists and try again.",
+  }),
   "no-card": () => ({
     what: "There is no such card",
     next: "See the installed cards in Settings, under Cards. To resume an old story, import its card again with the same ID.",

@@ -1,5 +1,7 @@
 // The terminal surface: display widths, the two screens, and failures in plain words. Golden blocks at a phone's 48
 // columns and at 100 for local errors, plus whole raw bodies for upstream errors.
+import { Answered } from "../src/errors.ts"
+import { factsOf } from "../src/failure.ts"
 import { ConnectionError } from "@effect-tavern/provider"
 import assert from "node:assert/strict"
 import { once } from "node:events"
@@ -23,6 +25,11 @@ import {
   type Lang,
 } from "../src/term/index.ts"
 import { Busy } from "../src/turn.ts"
+
+for (const code of ["provider-no-key", "url-invalid", "upstream"]) {
+  const facts = factsOf(new Answered({ code, message: "remote failure", status: 502 }))
+  assert.equal(facts.code, code)
+}
 
 // widths: CJK is two cells, escapes none; wrap breaks between words and wide characters, keeps a 「name」 whole
 assert.equal(width("故事3 ✓✗"), 8)

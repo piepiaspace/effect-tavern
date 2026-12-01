@@ -1,3 +1,4 @@
+import { readInput } from "./request-input.ts"
 import { InvalidRequest } from "./errors.ts"
 // The turn in flight on one story, owned by the story (library.ts keeps one beside each session), never by a response.
 // `start` runs an action to its end whether anyone listens or not and answers its events as a stream; a response is
@@ -24,7 +25,7 @@ import {
   type Phase,
   type Session,
 } from "@effect-tavern/runtime/src/session.ts"
-import { Cause, Deferred, Effect, Fiber, Queue, Stream, Schema } from "effect"
+import { Cause, Deferred, Effect, Fiber, Queue, Stream } from "effect"
 
 /** What a subscriber reads: the session's events, and the failure as a last element (the wire's `error` event). */
 export type Out = Event | { kind: "error"; phase: Phase; at: number; cause: Cause.Cause<unknown> }
@@ -130,13 +131,7 @@ export const makeTurn = (s: Session, observe: (action: Action, events: Events) =
     },
     /** Decodes and submits an action; a busy turn accepts only its pending record skip. */
     start: (raw: unknown): Stream.Stream<Out> => {
-      let a: Action
-      try {
-        a = decodeAction(raw)
-      } catch (e) {
-        if (Schema.isSchemaError(e)) throw new InvalidRequest({ message: "Invalid turn action", cause: e })
-        throw e
-      }
+      const a = readInput(decodeAction, raw, "Invalid turn action")
       if (run) {
         if (a.kind === "skipRecord") return Stream.make(skip(a.node))
         throw new Busy()

@@ -1,3 +1,4 @@
+import { readInput } from "./request-input.ts"
 import { mask, ModelError } from "@effect-tavern/provider"
 import { diagnose, publicFailure } from "./failure.ts"
 import { InvalidRequest } from "./errors.ts"
@@ -172,14 +173,6 @@ export const PreviewRequest = Schema.Union([
 ])
 export type PreviewRequest = typeof PreviewRequest.Type
 type Assumed = Pick<Extract<PreviewRequest, { facet: "card" }>, keyof typeof PreviewAssumed>
-function readInput<A>(decode: (input: unknown) => A, input: unknown) {
-  try {
-    return decode(input)
-  } catch (e) {
-    if (Schema.isSchemaError(e)) throw new InvalidRequest({ message: "Invalid request body", cause: e })
-    throw e
-  }
-}
 const decodePreviewRequest = Schema.decodeUnknownSync(PreviewRequest)
 const decodeHat = Schema.decodeUnknownSync(Hat)
 
@@ -536,6 +529,7 @@ export const library = ({
       }),
     )
   return {
+    reportDefect: logbook.defect,
     /** The model a stage runs on and the fold policy, as every session reads them on its next request. */
     model,
     /** The install's default model as the routing has it, "provider / model" (the narrate stage's when no default is

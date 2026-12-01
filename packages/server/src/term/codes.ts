@@ -13,6 +13,7 @@ export const ServerCode = Schema.Literals([
   "host-silent",
   "host-not-scripted",
   "no-card",
+  "not-found",
   "card-exists",
   "card-invalid",
   "cannot-reuse-story",

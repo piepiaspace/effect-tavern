@@ -27,7 +27,7 @@ func TestDBBatch(t *testing.T) {
 		t.Fatal(body)
 	}
 	call(`{"mode":"batch","steps":[{"mode":"run","sql":"delete from probe where n=13"},{"mode":"run","sql":"insert into probe values(12)"}]}`, 422)
-	if failures := call(`{"mode":"batch","steps":[{"mode":"run","sql":"delete from probe where n=12"},{"mode":"rows","sql":"select 1 from probe where n=12","required":"stale asset"}]}`, 422); !strings.Contains(failures, "stale asset") {
+	if failures := call(`{"mode":"batch","steps":[{"mode":"run","sql":"delete from probe where n=12"},{"mode":"rows","sql":"select 1 from probe where n=12","required":"stale asset"}]}`, 422); !strings.Contains(failures, "stale asset") || !strings.Contains(failures, `"code":"required-row"`) {
 		t.Fatal(failures)
 	}
 	if body := call(`{"mode":"rows","sql":"select n from probe order by n"}`, 200); !strings.Contains(body, `[[12],[13]]`) {

@@ -1,6 +1,6 @@
 import { Cause } from "effect"
 import { ModelError, StageError } from "@effect-tavern/provider"
-import { mask, readFault } from "@effect-tavern/provider/src/fault.ts"
+import { isFaultCode, mask, readFault } from "@effect-tavern/provider/src/fault.ts"
 import { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { UrlError } from "@effect-tavern/provider/src/url.ts"
 import { Rejected } from "@effect-tavern/runtime/src/session.ts"
@@ -38,7 +38,7 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
   const message = mask(error.message)
   const rejected: Facts = { code: "rejected", message }
   switch (error._tag) {
-    case "ModelError":
+    case "tavern/ModelError":
     case "tavern/StageError": {
       const facts = readFault(error)
       return { facts, httpStatus: facts.code === "internal" ? 500 : 502 }
@@ -75,7 +75,7 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
       return { facts: rejected, httpStatus: routeStatus, publicCode: "missing-pack" }
     case "tavern/AssetValidationError":
     case "tavern/InvalidRequest":
-    case "Rejected":
+    case "tavern/Rejected":
       return { facts: rejected, httpStatus: routeStatus }
     case "tavern/LibraryHeld":
     case "tavern/HostSilent":
@@ -91,7 +91,11 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
       return { facts: { code: error.code, message, host: error.url, errno: systemCode(error.cause) }, httpStatus: 502 }
     case "tavern/Answered":
       return {
-        facts: { code: isServerCode(error.code) ? error.code : "rejected", message, status: error.status },
+        facts: {
+          code: isServerCode(error.code) || isFaultCode(error.code) ? error.code : "rejected",
+          message,
+          status: error.status,
+        },
         publicCode: error.code,
         httpStatus: error.status,
       }

@@ -1,5 +1,6 @@
 // Branch-local world state and record transactions. The journal stores validated commands;
 // staging is private to one attempt and no tool can write the journal or rule fields.
+import { Rejected } from "./rejected.ts"
 import { Schema } from "effect"
 import { stageTool, type StageTool, type ToolResult } from "@effect-tavern/provider/src/stage-tool.ts"
 import {
@@ -126,21 +127,22 @@ export function worldChange(
   strict = false,
 ): DomainChange | undefined {
   const p = products.find((p) => p.id === e.world && p.role === "world")
-  if (!p) throw new Error(e.world + ": unknown world product")
+  if (!p) throw new Rejected({ message: e.world + ": unknown world product" })
   const shape = resolveShape(p.shape, catalogs)!
   const limit = (s: Shape, value: unknown) => {
-    if (!withinLimit(s, value)) throw new Error(e.world + ": exceeds declared limit")
+    if (!withinLimit(s, value)) throw new Rejected({ message: e.world + ": exceeds declared limit" })
   }
   const prev = world?.[p.id]
   if ("replace" in e) {
-    if (shape.kind === "table") throw new Error(p.id + ": replace needs a text, list or record")
+    if (shape.kind === "table") throw new Rejected({ message: p.id + ": replace needs a text, list or record" })
     decode(shapeSchema(shape), e.replace)
     limit(shape, e.replace)
     return { kind: "replace", product: p.id, value: e.replace, prev }
   }
-  if ("patch" in e && !Object.keys(e.patch).length) throw new Error(p.id + ": empty patch")
+  if ("patch" in e && !Object.keys(e.patch).length) throw new Rejected({ message: p.id + ": empty patch" })
   if (e.entityId === undefined) {
-    if (shape.kind !== "record" || !("patch" in e)) throw new Error(p.id + ": patch requires a record or an entityId")
+    if (shape.kind !== "record" || !("patch" in e))
+      throw new Rejected({ message: p.id + ": patch requires a record or an entityId" })
     decode(shapeSchema(shape, true), e.patch)
     const before = (prev ?? {}) as Row
     limit(shape, mergeRecord(shape, before, e.patch))
@@ -148,8 +150,8 @@ export function worldChange(
   }
   const entityId = e.entityId
   if (!entityId.trim() || ["__proto__", "constructor", "prototype"].includes(entityId))
-    throw new Error(p.id + ": invalid entity ID")
-  if (shape.kind !== "table") throw new Error(p.id + ": entity operations require a table")
+    throw new Rejected({ message: p.id + ": invalid entity ID" })
+  if (shape.kind !== "table") throw new Rejected({ message: p.id + ": entity operations require a table" })
   const rows = (prev ?? {}) as Record<string, Row>
   const exists = Object.hasOwn(rows, entityId)
   if ("put" in e || "patch" in e) {
@@ -162,11 +164,11 @@ export function worldChange(
   if ("put" in e) {
     if (exists) return { kind: "patch_entity", collection: p.id, entityId, patch: e.put, prev: rows[entityId] }
     if (world && shape.max !== undefined && Object.keys(rows).length >= shape.max)
-      throw new Error(p.id + ": collection is full")
+      throw new Rejected({ message: p.id + ": collection is full" })
     return { kind: "insert_entity", collection: p.id, entityId, data: e.put }
   }
   if (!exists) {
-    if (strict) throw new Error(entityId + ": entity does not exist")
+    if (strict) throw new Rejected({ message: entityId + ": entity does not exist" })
     return undefined
   }
   return "patch" in e
