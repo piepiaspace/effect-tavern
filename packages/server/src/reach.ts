@@ -15,22 +15,11 @@ import { handle } from "./serve.ts"
 import { over, Unreachable } from "./wire.ts"
 
 /** The library's live owner holds it but has said no address: still starting, or a version that never does. */
-export class HostSilent extends Error {
-  readonly code = "host-silent"
-  constructor(
-    readonly pid: number,
-    readonly file: string,
-  ) {
-    super(`${file} is open in process ${pid}, which has not said where it listens`)
-  }
-}
+import { HostSilent } from "./errors.ts"
+export { HostSilent } from "./errors.ts"
 /** MODEL=fake, and the tavern reached runs a real model: refused before any request could spend a token. */
-export class HostNotScripted extends Error {
-  readonly code = "host-not-scripted"
-  constructor(readonly url: string) {
-    super(`MODEL=fake, but the tavern at ${url} runs a real model`)
-  }
-}
+import { HostNotScripted } from "./errors.ts"
+export { HostNotScripted } from "./errors.ts"
 
 /** What GET /api/host answers. */
 export interface HostFacts {
@@ -61,8 +50,8 @@ const remote = async (url: string, c: Pick<Config, "fake" | "data">, owner?: num
   const r = await api(new Request("http://tavern/host"))
   // an older tavern has no /host: not scripted, as far as anyone can tell
   const about = r.ok ? ((await r.json()) as HostFacts) : await r.body?.cancel()
-  if (owner !== undefined && about?.pid !== owner) throw new HostSilent(owner, libraryFile(c.data))
-  if (c.fake && !about?.scripted) throw new HostNotScripted(url)
+  if (owner !== undefined && about?.pid !== owner) throw new HostSilent({ pid: owner, file: libraryFile(c.data) })
+  if (c.fake && !about?.scripted) throw new HostNotScripted({ url })
   return host(api)
 }
 
@@ -101,7 +90,7 @@ export const reach = async (
           // someone took the library between the look and the open: they are its owner now
           if ((e as { code?: unknown }).code !== "library-held" || Date.now() > until) throw e
         }
-      } else if (Date.now() > until) throw new HostSilent(pid, libraryFile(c.data))
+      } else if (Date.now() > until) throw new HostSilent({ pid, file: libraryFile(c.data) })
     }
     await sleep(100)
   }

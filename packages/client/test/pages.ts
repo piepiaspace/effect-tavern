@@ -371,7 +371,7 @@ assert.deepEqual([at(), isHome(activeOf(registry.get(tabs)))], ["home", true])
 // Failed creation restores the submitted draft to the originating home tab.
 const prevFetch = globalThis.fetch
 const failTabId = activeOf(registry.get(tabs)).id
-;(globalThis as any).fetch = async () => Response.json({ error: "network down" }, { status: 500 })
+;(globalThis as any).fetch = async () => Response.json({ message: "network down" }, { status: 500 })
 await assert.rejects(startFreeChat("断网保留", failTabId), /network down/)
 assert.equal(registry.get(homeDrafts)[failTabId], "断网保留")
 ;(globalThis as any).fetch = prevFetch
@@ -389,7 +389,7 @@ assert.equal(escaping({ defaultPrevented: false, target: null }, false), "close"
 // Failed reads reject before replacing the last good view or tree.
 const saved = [registry.get(card), registry.get(log)]
 for (const status of [404, 409, 500]) {
-  ;(globalThis as any).fetch = async () => Response.json({ error: "read failed" }, { status })
+  ;(globalThis as any).fetch = async () => Response.json({ message: "read failed" }, { status })
   for (const read of [fetchCard, () => fetchCardOf("missing"), fetchNodes]) await assert.rejects(read(), /read failed/)
   assert.deepEqual(registry.get(card), saved[0])
   assert.deepEqual(registry.get(log), saved[1])

@@ -60,19 +60,18 @@ export const entryProblem = (e: PackEntry): string | undefined => {
   return undefined
 }
 
-export class PackPaletteError extends Error {
-  constructor(
-    readonly code: "pack-palette-tag" | "pack-palette-full" | "pack-palette-active",
-    readonly index: number,
-    readonly tag?: PaletteTag,
-  ) {
-    super(
-      code === "pack-palette-active" && tag !== undefined
-        ? `entries[${index}]: ${tag} allows at most 1 enabled entry`
-        : tag !== undefined
-          ? `entries[${index}]: ${tag} allows at most ${PALETTE_LIMIT[tag]} entries`
-          : `entries[${index}]: unknown palette tag`,
-    )
+export class PackPaletteError extends Schema.TaggedError<PackPaletteError>()("tavern/PackPaletteError", {
+  code: Schema.Literals(["pack-palette-tag", "pack-palette-full", "pack-palette-active"]),
+  index: Schema.Number,
+  tag: Schema.optional(paletteTag),
+}) {
+  override get message() {
+    const { code, index, tag } = this
+    return code === "pack-palette-active" && tag !== undefined
+      ? `entries[${index}]: ${tag} allows at most 1 enabled entry`
+      : tag !== undefined
+        ? `entries[${index}]: ${tag} allows at most ${PALETTE_LIMIT[tag]} entries`
+        : `entries[${index}]: unknown palette tag`
   }
 }
 
@@ -84,12 +83,12 @@ function checkPalette(entries: unknown) {
   for (const [index, entry] of entries.entries()) {
     const tag: unknown = entry?.tag
     if (tag === undefined) continue
-    if (!isPaletteTag(tag)) throw new PackPaletteError("pack-palette-tag", index)
+    if (!isPaletteTag(tag)) throw new PackPaletteError({ code: "pack-palette-tag", index })
     const count = (counts.get(tag) ?? 0) + 1
-    if (count > PALETTE_LIMIT[tag]) throw new PackPaletteError("pack-palette-full", index, tag)
+    if (count > PALETTE_LIMIT[tag]) throw new PackPaletteError({ code: "pack-palette-full", index, tag })
     counts.set(tag, count)
     if (entry?.enabled !== false) {
-      if (active.has(tag)) throw new PackPaletteError("pack-palette-active", index, tag)
+      if (active.has(tag)) throw new PackPaletteError({ code: "pack-palette-active", index, tag })
       active.add(tag)
     }
   }
@@ -118,12 +117,12 @@ export const decodeLayer = (value: unknown): Layer => {
         throw new Error("unsupported writing pack product")
       validate(p)
     } catch (error) {
-      throw new AssetValidationError(
-        "products",
+      throw new AssetValidationError({
+        field: "products",
         index,
-        "invalid-item",
-        error instanceof Error ? error.message : String(error),
-      )
+        reason: "invalid-item",
+        detail: error instanceof Error ? error.message : String(error),
+      })
     }
   }
   return row

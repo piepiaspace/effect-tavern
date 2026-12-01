@@ -408,7 +408,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     body: JSON.stringify({ ...verbatim, id: "halved", fiction: [{ id: "f", text: "雨\ud800停了。" }] }),
   })
   assert.equal(halved.status, 400)
-  assert.match(((await halved.json()) as { error: string }).error, /^error broken-text fiction\[0\]\.text: /m)
+  assert.match(((await halved.json()) as { message: string }).message, /^error broken-text fiction\[0\]\.text: /m)
 
   // HTTPS card link import streams multi-chunk response through @mygo-plugins/fetch + remote.ts getReader() loop.
   const proxy = "socks5://proxy.example:1080"

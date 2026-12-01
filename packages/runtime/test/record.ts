@@ -555,7 +555,10 @@ console.log("catalog picks ok")
         return defaultAnswer(doc)
       }),
   })
-  assert.throws(() => T.begin({ greeting: 0, opening: [scenePatch("forged")] }), /player sets at the start/)
+  await assert.rejects(
+    Effect.runPromise(Stream.runDrain(T.begin({ greeting: 0, opening: [scenePatch("forged")] }))),
+    /player sets at the start/,
+  )
   const n = T.node((await Effect.runPromise(outcome(T.begin({ greeting: 0 })))).id)
   assert.ok(prompts.get("narrate")?.includes("OPEN_FIXTURE_DOOR"))
   for (const stage of ["narrate", "record"]) assert.ok(prompts.get(stage)?.includes("place: AFTER_BEAT"), stage)

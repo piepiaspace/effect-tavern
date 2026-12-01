@@ -6,15 +6,8 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 export type Wire = (request: Request) => Promise<Response>
 
 /** Nothing answers at the tavern's address: nothing reached the library (exit 3). */
-export class Unreachable extends Error {
-  readonly code = "host-unreachable"
-  constructor(
-    readonly url: string,
-    cause: unknown,
-  ) {
-    super(`nothing answers at ${url} (${cause instanceof Error ? cause.message : String(cause)})`, { cause })
-  }
-}
+import { Unreachable } from "./errors.ts"
+export { Unreachable } from "./errors.ts"
 
 const loopback = (host: string) => host === "localhost" || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host)
 
@@ -39,7 +32,7 @@ export const over = (url: string): Wire => {
       } as RequestInit)
     } catch (e) {
       if (request.signal.aborted) throw e
-      throw new Unreachable(url, e)
+      throw new Unreachable({ url, cause: e })
     }
   }
 }

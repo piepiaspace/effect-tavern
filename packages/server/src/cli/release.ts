@@ -41,7 +41,11 @@ export const parseRelease = (text: string, where: string): Latest => {
   const [first = "", ...rest] = text.replace(/^﻿/, "").split(/\r?\n/)
   const tag = first.trim()
   if (!/^v?\d+\.\d+/.test(tag))
-    throw new Failed("release-unreachable", `release.txt at ${where} does not begin with a version`, { host: where })
+    throw new Failed({
+      code: "release-unreachable",
+      message: `release.txt at ${where} does not begin with a version`,
+      host: where,
+    })
   return { tag, notes: rest.map((l) => l.trimEnd()).filter((l) => l.trim() !== "") }
 }
 
@@ -82,14 +86,18 @@ export const https = (mirror?: string): Release => {
       try {
         response = await fetch(url, { signal: AbortSignal.timeout(20_000) })
       } catch (e) {
-        throw new Failed("release-unreachable", `${url}: ${(e as Error).message}`, {
+        throw new Failed({
+          code: "release-unreachable",
+          message: `${url}: ${(e as Error).message}`,
           host: hostOf(url),
           ...(errno(e) && { errno: errno(e) }),
         })
       }
       if (!response.ok) {
         await response.body?.cancel()
-        throw new Failed("release-unreachable", `${url}: HTTP ${response.status}`, {
+        throw new Failed({
+          code: "release-unreachable",
+          message: `${url}: HTTP ${response.status}`,
           host: hostOf(url),
           status: response.status,
         })
@@ -112,7 +120,9 @@ export const https = (mirror?: string): Release => {
         const response = await fetch(url, { signal: ctl.signal })
         if (!response.ok || !response.body) {
           await response.body?.cancel()
-          throw new Failed("download-failed", `${url}: HTTP ${response.status}`, {
+          throw new Failed({
+            code: "download-failed",
+            message: `${url}: HTTP ${response.status}`,
             host: hostOf(url),
             status: response.status,
           })
@@ -121,7 +131,9 @@ export const https = (mirror?: string): Release => {
         await save(response.body, to, Number.isFinite(length) && length > 0 ? length : undefined, beat)
       } catch (e) {
         if (e instanceof Failed) throw e
-        throw new Failed("download-failed", `${url}: ${(e as Error).message}`, {
+        throw new Failed({
+          code: "download-failed",
+          message: `${url}: ${(e as Error).message}`,
           host: hostOf(url),
           ...(errno(e) && { errno: errno(e) }),
         })
@@ -140,7 +152,9 @@ export const directory = (dir: string): Release => ({
     try {
       text = await Bun.file(join(dir, "release.txt")).text()
     } catch (e) {
-      throw new Failed("release-unreachable", `${dir}/release.txt: ${(e as Error).message}`, {
+      throw new Failed({
+        code: "release-unreachable",
+        message: `${dir}/release.txt: ${(e as Error).message}`,
         host: dir,
         ...(errno(e) && { errno: errno(e) }),
       })
@@ -153,7 +167,9 @@ export const directory = (dir: string): Release => ({
       const file = Bun.file(from)
       await save(file.stream(), to, file.size, onBytes)
     } catch (e) {
-      throw new Failed("download-failed", `${from}: ${(e as Error).message}`, {
+      throw new Failed({
+        code: "download-failed",
+        message: `${from}: ${(e as Error).message}`,
         host: dir,
         ...(errno(e) && { errno: errno(e) }),
       })

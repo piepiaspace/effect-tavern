@@ -1,3 +1,4 @@
+import { Schema } from "effect"
 // Provider URL rules, taken from Deckled's packages/protocol/src/provider-url.ts and cut to three formats.
 // The user gives a prefix. A bare origin gets the format's default path; anything deeper is used exactly.
 // A pasted operation path (".../v1/messages", ".../models/x:streamGenerateContent") is stripped back to its prefix.
@@ -9,24 +10,22 @@ export interface Endpoint {
 }
 
 /** Why a URL is refused, for a client to word (`message` stays for the CLI and logs). */
-export type UrlCode =
-  | "url-empty"
-  | "url-invalid"
-  | "url-scheme"
-  | "url-credentials"
-  | "url-fragment"
-  | "url-query"
-  | "url-operation"
-  | "url-origin"
-export class UrlError extends Error {
-  constructor(
-    readonly code: UrlCode,
-    message: string,
-    options?: ErrorOptions,
-  ) {
-    super(message, options)
-  }
-}
+export const UrlCode = Schema.Literals([
+  "url-empty",
+  "url-invalid",
+  "url-scheme",
+  "url-credentials",
+  "url-fragment",
+  "url-query",
+  "url-operation",
+  "url-origin",
+])
+export type UrlCode = typeof UrlCode.Type
+export class UrlError extends Schema.TaggedError<UrlError>()("tavern/UrlError", {
+  code: UrlCode,
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect({ excludeCause: true })),
+}) {}
 
 const RULES: Record<Format, { defaultPath: string; operationPath: string }> = {
   anthropic: { defaultPath: "/v1", operationPath: "/messages" },
@@ -51,27 +50,28 @@ const operationPrefix = (format: Format, pathname: string): { prefix: string; st
 
 export const normalize = (format: Format, input: string, requested: Resolution | "infer" = "infer"): Endpoint => {
   const trimmed = input.trim()
-  if (!trimmed) throw new UrlError("url-empty", "A provider URL is required.")
+  if (!trimmed) throw new UrlError({ code: "url-empty", message: "A provider URL is required." })
   let url: URL
   try {
     url = new URL(trimmed)
   } catch (cause) {
-    throw new UrlError("url-invalid", "A provider URL must be a valid absolute URL.", { cause })
+    throw new UrlError({ code: "url-invalid", message: "A provider URL must be a valid absolute URL.", cause })
   }
   if (url.protocol !== "http:" && url.protocol !== "https:")
-    throw new UrlError("url-scheme", "A provider URL must use http or https.")
-  if (url.username || url.password) throw new UrlError("url-credentials", "A provider URL cannot contain credentials.")
-  if (url.hash) throw new UrlError("url-fragment", "A provider URL cannot contain a fragment.")
+    throw new UrlError({ code: "url-scheme", message: "A provider URL must use http or https." })
+  if (url.username || url.password)
+    throw new UrlError({ code: "url-credentials", message: "A provider URL cannot contain credentials." })
+  if (url.hash) throw new UrlError({ code: "url-fragment", message: "A provider URL cannot contain a fragment." })
   const pathname = url.pathname.replace(/\/+$/, "")
   const op = operationPrefix(format, pathname)
   if (url.search && !(format === "gemini" && op?.streamQuery && url.search === "?alt=sse"))
-    throw new UrlError("url-query", "A provider URL cannot contain a query string.")
+    throw new UrlError({ code: "url-query", message: "A provider URL cannot contain a query string." })
   if (op && requested === "format-default")
-    throw new UrlError("url-operation", "A complete operation endpoint must use exact-prefix.")
+    throw new UrlError({ code: "url-operation", message: "A complete operation endpoint must use exact-prefix." })
   const prefix = (op?.prefix ?? pathname).replace(/\/+$/, "")
   const resolution = requested === "infer" ? (op || prefix ? "exact-prefix" : "format-default") : requested
   if (resolution === "format-default" && prefix)
-    throw new UrlError("url-origin", "format-default requires a bare provider origin.")
+    throw new UrlError({ code: "url-origin", message: "format-default requires a bare provider origin." })
   return { url: `${url.origin}${prefix}`, resolution }
 }
 

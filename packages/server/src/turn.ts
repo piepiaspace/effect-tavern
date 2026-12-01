@@ -1,3 +1,4 @@
+import { InvalidRequest } from "./errors.ts"
 // The turn in flight on one story, owned by the story (library.ts keeps one beside each session), never by a response.
 // `start` runs an action to its end whether anyone listens or not and answers its events as a stream; a response is
 // only a subscriber, and closing it stops nothing. `stop` is the player's: before the first character of prose the
@@ -23,7 +24,7 @@ import {
   type Phase,
   type Session,
 } from "@effect-tavern/runtime/src/session.ts"
-import { Cause, Deferred, Effect, Fiber, Queue, Stream } from "effect"
+import { Cause, Deferred, Effect, Fiber, Queue, Stream, Schema } from "effect"
 
 /** What a subscriber reads: the session's events, and the failure as a last element (the wire's `error` event). */
 export type Out = Event | { kind: "error"; phase: Phase; at: number; cause: Cause.Cause<unknown> }
@@ -76,12 +77,8 @@ interface Run {
   subs: Set<Queue.Queue<Out, Cause.Done>>
 }
 
-export class Busy extends Error {
-  readonly code = "busy"
-  constructor() {
-    super("story is busy: a turn is in flight")
-  }
-}
+import { Busy } from "./errors.ts"
+export { Busy } from "./errors.ts"
 
 export const makeTurn = (s: Session, observe: (action: Action, events: Events) => Events) => {
   let run: Run | undefined
@@ -117,7 +114,7 @@ export const makeTurn = (s: Session, observe: (action: Action, events: Events) =
   const skip = (node: Id): Event => {
     const r = run
     if (!r || r.node !== node || (r.phase !== "record" && s.log.nodes.get(node)?.passageStatus !== "pending"))
-      throw new Error("this settlement is not the active record attempt")
+      throw new InvalidRequest({ message: "this settlement is not the active record attempt" })
     const change = s.skipRecord(node, (c) => {
       for (const q of r.subs) Queue.offerUnsafe(q, { kind: "change", ...c })
     })
@@ -133,7 +130,13 @@ export const makeTurn = (s: Session, observe: (action: Action, events: Events) =
     },
     /** Decodes and submits an action; a busy turn accepts only its pending record skip. */
     start: (raw: unknown): Stream.Stream<Out> => {
-      const a = decodeAction(raw)
+      let a: Action
+      try {
+        a = decodeAction(raw)
+      } catch (e) {
+        if (Schema.isSchemaError(e)) throw new InvalidRequest({ message: "Invalid turn action", cause: e })
+        throw e
+      }
       if (run) {
         if (a.kind === "skipRecord") return Stream.make(skip(a.node))
         throw new Busy()
@@ -173,6 +176,7 @@ export const makeTurn = (s: Session, observe: (action: Action, events: Events) =
     skip,
     drop: (node: Id) => {
       if (run) throw new Busy()
+      if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
       return s.drop(node)
     },
     /** "withdrawn" before the first character (nothing is saved, the story is free at once), "halted" after it (the

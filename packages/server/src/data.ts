@@ -8,18 +8,8 @@ export { fold, LibraryNewer, STORY_ROW, traced, type Data, type Hit, type Person
 
 /** A library another live process holds (its pid in the lock): what `open` refuses with, by a code the terminal words
  *  (term/explain.ts). */
-export class LibraryHeld extends Error {
-  readonly code = "library-held"
-  constructor(
-    readonly file: string,
-    readonly pid: number,
-  ) {
-    super(
-      `${file} is open in process ${pid}, a running tavern: pass --server <its address> to use it, ` +
-        `or --data <another directory>`,
-    )
-  }
-}
+import { LibraryHeld } from "./errors.ts"
+export { LibraryHeld } from "./errors.ts"
 /** This process's locks, by lock file: how many opens hold each, and what lets it go. The last `close` releases it and
  *  takes its process listeners off, so a process that opens a library per command (tests, `run()` called again and
  *  again) leaves nothing locked behind it. */
@@ -60,7 +50,7 @@ const lock = (file: string, isolateOnBusy: boolean): { file: string; unlock: () 
       return { file, unlock: () => unlock(path) }
     }
     if (alive(pid)) {
-      if (!isolateOnBusy) throw new LibraryHeld(file, pid)
+      if (!isolateOnBusy) throw new LibraryHeld({ file, pid })
       const own = join(dirname(file), String(process.pid), basename(file))
       console.error(`${file} is open in process ${pid}: this one opens its own library, ${own}`)
       mkdirSync(dirname(own), { recursive: true })

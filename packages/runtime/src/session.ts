@@ -1,3 +1,4 @@
+import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { activeLore, loreLayers } from "./card.ts"
 // A session: one card, the player's rows (layer.ts), one connection, one log tree. Its interface is the crossing protocol the
 // client speaks: player actions in (each returns the stream of events it causes, ending with the node), node
@@ -168,7 +169,7 @@ export type TheaterMode = "auto" | "demand" | "interval"
 /** An action the story's state refuses now; the message is the reason, shown as the turn's error. */
 export class Rejected extends Schema.TaggedError<Rejected>()("Rejected", { message: Schema.String }) {}
 /** What an action's stream can fail with. */
-export type TurnError = ModelError | Rejected
+export type TurnError = ModelError | Rejected | ConnectionError | NoModel
 export type Events = Stream.Stream<Event, TurnError>
 export type Change = Log.Change<Node> & { invalidated?: readonly number[] }
 /** A stop signal: completes when the player halts the prose (a Deferred's await on the wire). Only narrate listens. */
@@ -488,8 +489,16 @@ export const makeSession = ({
 
   // ───────── The document each stage reads (src/request.ts) ─────────
   /** A stage's document: the frame at this state, the input, then the stage's own ask. */
-  const ask = (state: Paths, input: Input, a: Ask) => {
-    const M = modelFor(a.stage)
+  const configured = <A>(read: () => A) =>
+    Effect.try({
+      try: read,
+      catch: (cause) => {
+        if (cause instanceof NoModel || cause instanceof ConnectionError) return cause
+        throw cause
+      },
+    })
+  const resolveModel = (phase: Phase, observe: OnExchange) => configured(() => modelFor(phase, observe))
+  const ask = (state: Paths, input: Input, a: Ask) => (M: Model) => {
     const resolved = layer()
     const { frame, tail } = staged(resolved, state)
     const N = resolved.names
@@ -516,13 +525,14 @@ export const makeSession = ({
     emit: Emit,
     phase: Phase,
     schema: S,
-    msgs: Message[],
+    messages: (model: Model) => Message[],
     about?: AskMeta,
   ) =>
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const t0 = Date.now()
-      const M = modelFor(phase, emit.observe(phase))
+      const M = yield* resolveModel(phase, emit.observe(phase))
+      const msgs = messages(M)
       // effort and the output ceiling are the bound model entry's own: the harness names neither (an unset one sends
       // nothing), since a thinking model's reasoning counts against any ceiling the harness would pick
       const model = nameOf(M.model)
@@ -557,15 +567,10 @@ export const makeSession = ({
     read: (answers: Readonly<Record<string, unknown>>) => { lines: Line[]; value?: V; delivered?: string[] },
   ) =>
     Effect.gen(function* () {
-      let M: DecisionModel | undefined
-      let error: string | undefined
-      let fault: Fault | undefined
-      try {
-        M = decisionFor?.(emit.observe(phase))
-      } catch (e) {
-        error = e instanceof Error ? e.message : String(e)
-        fault = readFault(e)
-      }
+      const config = yield* Effect.result(configured(() => decisionFor?.(emit.observe(phase))))
+      const M = config._tag === "Success" ? config.success : undefined
+      const error = config._tag === "Failure" ? config.failure.message : undefined
+      const fault = config._tag === "Failure" ? readFault(config.failure) : undefined
       if (!M && error === undefined) return undefined
       yield* emit({ kind: "stage", phase })
       const t0 = Date.now()
@@ -600,13 +605,20 @@ export const makeSession = ({
     })
 
   /** Both native stages report the full SDK tool trace, including cancellation. */
-  const native = (emit: Emit, phase: "lookup" | "record", msgs: Message[], options: StageOptions, about?: AskMeta) =>
+  const native = (
+    emit: Emit,
+    phase: "lookup" | "record",
+    messages: (model: Model) => Message[],
+    options: StageOptions,
+    about?: AskMeta,
+  ) =>
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const started = Date.now()
       const events: StageEvent[] = []
       let reported = false
-      const M = modelFor(phase, emit.observe(phase))
+      const M = yield* resolveModel(phase, emit.observe(phase))
+      const msgs = messages(M)
       const model = nameOf(M.model)
       const report = (out: object, usage: Usage, fault?: Fault) =>
         Effect.gen(function* () {
@@ -997,7 +1009,7 @@ export const makeSession = ({
       const transcript = seed ? derived.at(path) : here
       const sum = transcript.summary()
       // No output cap by default: the model's own limit (128k on Haiku) is the ceiling. A cap is connection config.
-      const M = modelFor("narrate", emit.observe("narrate"))
+      const M = yield* resolveModel("narrate", emit.observe("narrate"))
       const opts = { name: "narrate", maxOutputTokens: M.maxOutputTokens, effort: M.effort }
       // A stopped stream ends after the current pull without the `finish` part: the text so far is the reply, usage unknown.
       let cut = false
@@ -1617,11 +1629,15 @@ export const makeSession = ({
     ): Events => {
       const i = a.greeting ?? 0
       const g = card.greetings[i] ?? (!card.greetings.length && a.note ? {} : undefined)
-      if (!g) throw new Error(`no greeting ${i}`)
+      if (!g) return Stream.fail(new Rejected({ message: `no greeting ${i}` }))
       for (const e of a.opening ?? []) {
         const f = "path" in e ? card.rules.fields.find((f) => f.path === e.path) : undefined
         if (!f?.start || f.hidden)
-          throw new Error(`${"path" in e ? e.path : JSON.stringify(e)}: not a field the player sets at the start`)
+          return Stream.fail(
+            new Rejected({
+              message: `${"path" in e ? e.path : JSON.stringify(e)}: not a field the player sets at the start`,
+            }),
+          )
       }
       const opening = [...(g.do ?? []), ...(a.opening ?? [])]
       fresh()
@@ -1798,10 +1814,11 @@ export const makeSession = ({
       fresh()
       const t = turnOf(nodeId)
       if (t.settlementStatus === "pending" || t.settlementStatus === "failed")
-        throw new Error("finish or skip settlement before requesting theater")
+        return Stream.fail(new Rejected({ message: "finish or skip settlement before requesting theater" }))
       const p = products().find((x) => x.id === productId)
-      if (!p) throw new Error(`${productId}: not a product of this card`)
-      if (p.role !== "theater") throw new Error("demand is only available for theater products")
+      if (!p) return Stream.fail(new Rejected({ message: `${productId}: not a product of this card` }))
+      if (p.role !== "theater")
+        return Stream.fail(new Rejected({ message: "demand is only available for theater products" }))
       return emitting((emit) =>
         Effect.gen(function* () {
           const up = chain(t.parent)

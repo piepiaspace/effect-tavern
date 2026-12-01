@@ -72,12 +72,13 @@ const progress = (screen: Screen, label: string) => {
 export const update = async (c: Config, world: World, asked: Asked): Promise<0 | 2> => {
   const w = words[c.lang]
   const self = world.self ?? thisProgram(world.env)
-  if (!self.compiled) throw new Failed("update-from-source", "run from source")
+  if (!self.compiled) throw new Failed({ code: "update-from-source", message: "run from source" })
   if (self.channel !== "script")
-    throw new Failed("update-by-channel", `installed by ${self.channel}`, { channel: self.channel })
+    throw new Failed({ code: "update-by-channel", message: `installed by ${self.channel}`, channel: self.channel })
   const platform = `${self.platform}-${self.arch}`
   const asset = c.asset ?? self.asset
-  if (!asset) throw new Failed("unsupported-device", `a build with no release asset on ${platform}`, { platform })
+  if (!asset)
+    throw new Failed({ code: "unsupported-device", message: `a build with no release asset on ${platform}`, platform })
   const release = world.release ?? releaseAt(c.mirror, world.cwd)
   const screen = screenOf(world)
   const n = cells(screen)
@@ -122,7 +123,7 @@ export const update = async (c: Config, world: World, asked: Asked): Promise<0 |
   }
   if (!asked.yes) {
     const person = world.terminal?.in && world.terminal.err && world.ask
-    if (!person) throw new Failed("update-needs-yes", "no terminal to ask, and no --yes")
+    if (!person) throw new Failed({ code: "update-needs-yes", message: "no terminal to ask, and no --yes" })
     screen.write(w.ask(target))
     const answer = ((await person()) ?? "n").trim().toLowerCase()
     if (!["", "y", "yes", "是"].includes(answer)) {
@@ -138,7 +139,7 @@ export const update = async (c: Config, world: World, asked: Asked): Promise<0 |
   const need = needFor(statSync(file).size)
   const free = (world.device ?? noDevice).free(dir)
   if (free !== undefined && free < need)
-    throw new Failed("no-space", `need ${need} bytes in ${dir}, ${free} free`, { need, free, file: dir })
+    throw new Failed({ code: "no-space", message: `need ${need} bytes in ${dir}, ${free} free`, need, free, file: dir })
 
   // the same extension as the file it replaces: Windows runs only an .exe
   const part = join(dir, `.tavern-update-${process.pid}${extname(file)}`)
@@ -154,7 +155,9 @@ export const update = async (c: Config, world: World, asked: Asked): Promise<0 |
     try {
       await unpack(gz, part)
     } catch (e) {
-      throw new Failed("download-failed", `${asset}.gz does not unpack: ${(e as Error).message}`, {
+      throw new Failed({
+        code: "download-failed",
+        message: `${asset}.gz does not unpack: ${(e as Error).message}`,
         ...(errno(e) && { errno: errno(e) }),
       })
     }
@@ -171,7 +174,9 @@ export const update = async (c: Config, world: World, asked: Asked): Promise<0 |
       reason = String(error)
     }
     if (reason)
-      throw new Failed("update-bad-binary", `the new file answered ${JSON.stringify(answered)}`, {
+      throw new Failed({
+        code: "update-bad-binary",
+        message: `the new file answered ${JSON.stringify(answered)}`,
         latest: target,
         answered: answered || reason,
       })
@@ -188,7 +193,9 @@ export const update = async (c: Config, world: World, asked: Asked): Promise<0 |
       renameSync(part, file)
     } catch (e) {
       if (movedAside && !existsSync(file)) renameSync(`${file}.old`, file)
-      throw new Failed("update-not-replaced", `rename over ${file}: ${(e as Error).message}`, {
+      throw new Failed({
+        code: "update-not-replaced",
+        message: `rename over ${file}: ${(e as Error).message}`,
         file: dir,
         ...(errno(e) && { errno: errno(e) }),
       })

@@ -320,7 +320,7 @@ const sample =
   // the server's own error event, and a refusal it answered: errors as ever
   h = await run(async () => new Response(encoder.encode('event: error\ndata: {"message":"model said no"}\n\n')))
   assert.deepEqual([h.lost, h.got.map((e) => e.kind)], [[], ["error", "streamEnd"]])
-  h = await run(async () => Response.json({ error: "busy", code: "busy" }, { status: 409 }))
+  h = await run(async () => Response.json({ message: "busy", code: "busy" }, { status: 409 }))
   assert.deepEqual(h.lost, [])
   assert.equal(h.got[0]?.kind === "error" && h.got[0].code, "busy")
   // bytes the decoder cannot read: an error, not a lost connection
@@ -407,7 +407,7 @@ const sample =
   for (const [path, gate] of held) {
     for (let i = 0; i < 5; i++) await Promise.resolve()
     assert.equal(order.includes("POST /api/preview"), false, `the preview went out before ${path} answered`)
-    if (path === "PUT /api/hats/h") gate.resolve(Response.json({ error: "refused" }, { status: 500 }))
+    if (path === "PUT /api/hats/h") gate.resolve(Response.json({ message: "refused" }, { status: 500 }))
     else gate.resolve(Response.json(answer[path] ?? []))
   }
   await Promise.all(writes)

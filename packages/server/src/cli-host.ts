@@ -57,25 +57,22 @@ export const readEvents = async (response: Response, emit: Emit): Promise<void> 
 
 /** A refusal the tavern answered with: its own sentence and code. In-process and over the network alike, since both
  *  are the same handler's answer. */
-export class Answered extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly code?: string,
-  ) {
-    super(message)
-  }
-}
+import { Answered } from "./errors.ts"
+export { Answered } from "./errors.ts"
 /** The tavern's own `{error, code}`; anything else (a proxy's page, an older server's text) is its status alone, never
  *  the raw body. */
 const answered = async (response: Response) => {
   const text = await response.text()
   try {
-    const body = JSON.parse(text) as { error?: unknown; code?: unknown }
-    if (typeof body.error === "string")
-      return new Answered(response.status, body.error, typeof body.code === "string" ? body.code : undefined)
+    const body = JSON.parse(text) as { message?: unknown; code?: unknown }
+    if (typeof body.message === "string")
+      return new Answered({
+        status: response.status,
+        message: body.message,
+        code: typeof body.code === "string" ? body.code : undefined,
+      })
   } catch {}
-  return new Answered(response.status, `HTTP ${response.status}`)
+  return new Answered({ status: response.status, message: `HTTP ${response.status}` })
 }
 
 /** The terminal's operations over a tavern's API (serve.ts `handle`, or `over` its address + /api). `close` is the

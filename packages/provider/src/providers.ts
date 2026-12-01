@@ -6,7 +6,7 @@
 import { Schema } from "effect"
 import { ProxySetting } from "./proxy.ts"
 import type { Connection } from "./connection.ts"
-import { normalize, UrlError, type Format, type UrlCode } from "./url.ts"
+import { normalize, UrlError, type Format, UrlCode } from "./url.ts"
 
 const Format = Schema.Literals(["anthropic", "openai-compatible", "gemini"])
 const Endpoint = Schema.Struct({ url: Schema.String, exactPrefix: Schema.optionalKey(Schema.Boolean) })
@@ -81,26 +81,27 @@ export const secretView = ({ value, ...s }: Secret): SecretView => ({ ...s, hint
 
 /** Why a model has no connection, for a client to word (`message` stays for the CLI and logs): a URL refused keeps
  *  url.ts's code. */
-export type ConnectionCode =
-  | "provider-missing"
-  | "provider-disabled"
-  | "provider-no-model"
-  | "provider-no-endpoint"
-  | "provider-no-key"
-  | UrlCode
-export class ConnectionError extends Error {
-  constructor(
-    readonly code: ConnectionCode,
-    message: string,
-  ) {
-    super(message)
-  }
-}
+export const ConnectionCode = Schema.Union([
+  Schema.Literals([
+    "provider-missing",
+    "provider-disabled",
+    "provider-no-model",
+    "provider-no-endpoint",
+    "provider-no-key",
+  ]),
+  UrlCode,
+])
+export type ConnectionCode = typeof ConnectionCode.Type
+export class ConnectionError extends Schema.TaggedError<ConnectionError>()("tavern/ConnectionError", {
+  code: ConnectionCode,
+  message: Schema.String,
+}) {}
 
 /** One model of one provider as a Connection: the model's format or the provider's default, that format's endpoint,
  *  the key. What is missing fails here, naming the provider; nothing falls back. */
 export const connection = (p: Provider, m: ModelEntry, s: Secret | undefined): Connection => {
-  const fail = (code: ConnectionCode, why: string) => new ConnectionError(code, `provider "${p.name}": ${why}`)
+  const fail = (code: ConnectionCode, why: string) =>
+    new ConnectionError({ code, message: `provider "${p.name}": ${why}` })
   if (!p.enabled) throw fail("provider-disabled", "disabled")
   const format = m.format ?? p.defaultFormat
   const ep = p.endpoints[format]
@@ -131,4 +132,11 @@ export const connection = (p: Provider, m: ModelEntry, s: Secret | undefined): C
 export interface ListedModel {
   id: string
   format?: Format
+}
+
+export class NoModel extends Schema.TaggedError<NoModel>()("tavern/NoModel", {}) {
+  readonly code = "no-model" as const
+  override get message() {
+    return "no model: pick a default model in settings"
+  }
 }

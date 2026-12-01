@@ -109,7 +109,10 @@ assert.equal(soFar.body, "some text\n\nand more")
 const internal = readFault(new Error("invariant failed"))
 assert.equal(internal.code, "internal")
 assert.match(internal.stack!, /invariant failed/)
-assert.equal(readFault(new ConnectionError("provider-no-key", "missing key")).code, "provider-no-key")
+assert.equal(
+  readFault(new ConnectionError({ code: "provider-no-key", message: "missing key" })).code,
+  "provider-no-key",
+)
 assert.ok(!mask("Bearer relay-secret sk-test-0123456789abcdef").includes("relay-secret"))
 // a dropped connection names its errno once, whether or not the message already opens with it
 for (const [message, shown] of [

@@ -24,7 +24,7 @@ import {
   type DeliverTool,
   type ResolvedDeliverTool,
 } from "./deliver.ts"
-import type { Fault } from "./fault.ts"
+import { Fault } from "./fault.ts"
 import type { Format } from "./url.ts"
 
 export type Message = ModelMessage
@@ -234,12 +234,13 @@ export const settings = (format: Format, o: CallOptions, modelId?: string) => ({
   ) as never,
 })
 
-export interface Usage {
-  input: number
-  output: number
-  cacheRead: number
-  cacheWrite: number
-}
+export const Usage = Schema.Struct({
+  input: Schema.mutableKey(Schema.Number),
+  output: Schema.mutableKey(Schema.Number),
+  cacheRead: Schema.mutableKey(Schema.Number),
+  cacheWrite: Schema.mutableKey(Schema.Number),
+})
+export type Usage = typeof Usage.Type
 const ZERO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 export const usage = (u: LanguageModelUsage): Usage => ({
   input: u.inputTokens ?? 0,
@@ -250,13 +251,9 @@ export const usage = (u: LanguageModelUsage): Usage => ({
 
 export class ModelError extends Schema.TaggedError<ModelError>()("ModelError", {
   message: Schema.String,
-  cause: Schema.Unknown,
-  fault: Schema.optional(
-    Schema.declare((v): v is Fault => typeof v === "object" && v !== null && "code" in v && "message" in v),
-  ),
-  usage: Schema.optional(
-    Schema.declare((v): v is Usage => typeof v === "object" && v !== null && "input" in v && "output" in v),
-  ),
+  cause: Schema.Defect({ excludeCause: true }),
+  fault: Schema.optional(Fault),
+  usage: Schema.optional(Usage),
   partial: Schema.optional(Schema.String),
 }) {}
 // tryPromise wraps the rejection in an UnknownError; the ai-sdk error underneath carries the provider's message.

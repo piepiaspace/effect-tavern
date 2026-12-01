@@ -1,0 +1,142 @@
+import { Cause } from "effect"
+import { ModelError, StageError } from "@effect-tavern/provider"
+import { mask, readFault } from "@effect-tavern/provider/src/fault.ts"
+import { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
+import { UrlError } from "@effect-tavern/provider/src/url.ts"
+import { Rejected } from "@effect-tavern/runtime/src/session.ts"
+import { PackPaletteError } from "@effect-tavern/runtime/src/layer.ts"
+import { PackTransferError } from "@effect-tavern/runtime/src/pack-assets.ts"
+import { AssetValidationError } from "@effect-tavern/runtime/src/lore.ts"
+import { IncompleteStream } from "@effect-tavern/runtime/src/sse.ts"
+import * as Host from "./errors.ts"
+import { isServerCode, type Facts } from "./term/codes.ts"
+
+const domains = [
+  ModelError,
+  StageError,
+  ConnectionError,
+  NoModel,
+  UrlError,
+  Rejected,
+  PackPaletteError,
+  PackTransferError,
+  AssetValidationError,
+  IncompleteStream,
+  ...Object.values(Host),
+]
+type Domain = InstanceType<(typeof domains)[number]>
+const isDomain = (e: unknown): e is Domain => domains.some((C) => e instanceof C)
+
+interface Diagnosis {
+  facts: Facts
+  httpStatus: number
+  publicCode?: string
+  detail?: object
+}
+
+function domain(error: Domain, routeStatus: number): Diagnosis {
+  const message = mask(error.message)
+  const rejected: Facts = { code: "rejected", message }
+  switch (error._tag) {
+    case "ModelError":
+    case "tavern/StageError": {
+      const facts = readFault(error)
+      return { facts, httpStatus: facts.code === "internal" ? 500 : 502 }
+    }
+    case "tavern/NoModel":
+    case "tavern/ConnectionError":
+    case "tavern/UrlError":
+      return { facts: { code: error.code, message }, httpStatus: 400 }
+    case "tavern/Busy":
+      return { facts: { code: error.code, message }, httpStatus: 409 }
+    case "tavern/Refused":
+      return { facts: { code: error.code, message }, httpStatus: error.status ?? routeStatus }
+    case "tavern/PackTransferError": {
+      const { reason, section, index } = error
+      return {
+        facts: rejected,
+        publicCode: error.code,
+        httpStatus: reason === "missing-pack" ? 404 : 400,
+        detail: { reason, section, index },
+      }
+    }
+    case "tavern/CheckpointRefused":
+      return {
+        facts: rejected,
+        publicCode: error.detail.code,
+        httpStatus: error.detail.code === "no-checkpoint" ? 404 : 409,
+        detail: error.detail,
+      }
+    case "tavern/PreviewError":
+      return { facts: rejected, publicCode: error.code, httpStatus: error.status }
+    case "tavern/PackPaletteError":
+      return { facts: rejected, publicCode: error.code, httpStatus: 400 }
+    case "tavern/MissingPack":
+      return { facts: rejected, httpStatus: routeStatus, publicCode: "missing-pack" }
+    case "tavern/AssetValidationError":
+    case "tavern/InvalidRequest":
+    case "Rejected":
+      return { facts: rejected, httpStatus: routeStatus }
+    case "tavern/LibraryHeld":
+    case "tavern/HostSilent":
+      return { facts: { code: error.code, message, pid: error.pid, file: error.file }, httpStatus: 409 }
+    case "tavern/LibraryNewer":
+      return {
+        facts: { code: error.code, message, version: error.version, supported: error.supported },
+        httpStatus: 409,
+      }
+    case "tavern/HostNotScripted":
+      return { facts: { code: error.code, message, host: error.url }, httpStatus: 409 }
+    case "tavern/Unreachable":
+      return { facts: { code: error.code, message, host: error.url, errno: systemCode(error.cause) }, httpStatus: 502 }
+    case "tavern/Answered":
+      return {
+        facts: { code: isServerCode(error.code) ? error.code : "rejected", message, status: error.status },
+        publicCode: error.code,
+        httpStatus: error.status,
+      }
+    case "tavern/Failed":
+      return { facts: error, httpStatus: routeStatus }
+    case "tavern/IncompleteStream":
+      return { facts: { code: "upstream", message }, httpStatus: 502 }
+  }
+}
+
+const systemCode = (e: unknown) =>
+  typeof e === "object" && e !== null && "code" in e && typeof e.code === "string" ? e.code : undefined
+
+export const diagnose = (cause: unknown, routeStatus = 400): Diagnosis => {
+  const e = Cause.isCause(cause) ? Cause.squash(cause) : cause
+  if (isDomain(e)) return domain(e, routeStatus)
+  if (e instanceof Error && "code" in e) {
+    if (e.code === "EADDRINUSE") {
+      const port =
+        "port" in e && typeof e.port === "number"
+          ? e.port
+          : Number(/\bport (\d+)/i.exec(e.message)?.[1] ?? /:(\d+)\s*$/.exec(e.message)?.[1] ?? NaN)
+      return {
+        facts: {
+          code: "port-in-use",
+          message: e.message,
+          errno: e.code,
+          ...(Number.isFinite(port) && { port }),
+          ...("address" in e && typeof e.address === "string" && { host: e.address }),
+        },
+        httpStatus: 409,
+      }
+    }
+    if (e.code === "ENOENT" && "path" in e && typeof e.path === "string")
+      return { facts: { code: "no-file", message: e.message, errno: e.code, file: e.path }, httpStatus: 404 }
+  }
+  const facts = readFault(e)
+  return { facts, httpStatus: facts.code === "internal" ? 500 : 502 }
+}
+
+/** Only these fields leave the host. Internal details stay in the server diagnostics. */
+export const publicFailure = ({ facts, publicCode, detail }: Diagnosis) => ({
+  code: publicCode ?? facts.code,
+  message: facts.code === "internal" ? "" : facts.message,
+  ...(facts.code === "upstream" && { status: facts.status, body: facts.body, requestId: facts.requestId }),
+  ...detail,
+})
+export const factsOf = (cause: unknown) => diagnose(cause).facts

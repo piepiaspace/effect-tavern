@@ -11,8 +11,8 @@ export const responseError = async (response: Response): Promise<Error & { code?
     /* A proxy can return plain text instead of the server envelope. */
   }
   const error: Error & { code?: string } = new Error(
-    body && typeof body === "object" && "error" in body && typeof body.error === "string"
-      ? body.error
+    body && typeof body === "object" && "message" in body && typeof body.message === "string"
+      ? body.message
       : text.trim() || `HTTP ${response.status}`,
   )
   if (body && typeof body === "object" && "code" in body && typeof body.code === "string") {
@@ -24,7 +24,7 @@ export const responseError = async (response: Response): Promise<Error & { code?
         "index" in body && typeof body.index === "number" && Number.isSafeInteger(body.index) && body.index >= 0
           ? body.index
           : undefined
-      if (reason) return new PackTransferError(reason, error.message, section, index)
+      if (reason) return new PackTransferError({ reason, message: error.message, section, index })
     }
     if (body.code === "pack-palette-full") error.message = t("packs.paletteFull")
     if (body.code === "pack-palette-tag") error.message = t("packs.paletteInvalid")

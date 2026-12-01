@@ -22,7 +22,7 @@ export const readHttps = async (
     patience = { answer: ANSWER, whole: WHOLE },
   }: { fetch?: Fetch; code?: Refused["code"]; patience?: { answer: number; whole: number } } = {},
 ): Promise<string> => {
-  const refuse = (what: string) => new Refused(code, what, 502)
+  const refuse = (what: string) => new Refused({ code, message: what, status: 502 })
   let url: URL
   try {
     url = new URL(address)

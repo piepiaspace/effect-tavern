@@ -42,12 +42,7 @@ export function decideCheckpoint(
   return { action: "revert", hash: anchor.hash, originEdited: anchor.originEdited } as const
 }
 
-type Decision = ReturnType<typeof decideCheckpoint>
-export class CheckpointRefused extends Error {
-  constructor(readonly detail: Extract<Decision, { code: string }> | { code: "no-checkpoint" }) {
-    super(detail.code)
-  }
-}
+export { CheckpointRefused } from "./errors.ts"
 
 const decodeHat = Schema.decodeUnknownSync(Hat)
 export const checkpointPersona = Schema.decodeUnknownSync(

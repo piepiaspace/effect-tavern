@@ -10,7 +10,7 @@ import type { PlayerCatalogItem } from "./projection.ts"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex } from "@noble/hashes/utils.js"
 import { Schema } from "effect"
-import { stageTool } from "@effect-tavern/provider/src/stage.ts"
+import { stageTool } from "@effect-tavern/provider/src/stage-tool.ts"
 import { fixedPosition, sectionTitle, type Disclosure, type ContextPolicy } from "./lore.ts"
 
 export type Source = "card" | "pack" | "memory"

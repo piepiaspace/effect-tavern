@@ -17,7 +17,7 @@ const first = { id: "local", name: "first", card: "first", tags: ["kept"] }
   const path = String(url)
   asked.push(`${init?.method ?? "GET"} ${path}`)
   if (path === "/api/turn") return new Response(null, { status: 204 })
-  if (path === "/api/missing.yaml") return Response.json({ error: "no card missing" }, { status: 404 })
+  if (path === "/api/missing.yaml") return Response.json({ message: "no card missing" }, { status: 404 })
   if (path === "/api/cards/first/export.yaml")
     return new Response("id: first\n", {
       headers: { "content-disposition": "attachment; filename*=UTF-8''%E4%B8%80.yaml" },

@@ -27,15 +27,15 @@ export function transferPack(data: Data, raw: unknown) {
   try {
     return applyTransfer(data, raw)
   } catch (error) {
-    if (error instanceof MissingPack) throw new PackTransferError("missing-pack", error.message)
+    if (error instanceof MissingPack) throw new PackTransferError({ reason: "missing-pack", message: error.message })
     if (error instanceof AssetValidationError)
-      throw new PackTransferError(
-        error.reason,
-        error.message,
-        packSections.find((s) => s === error.field),
-        error.index,
-      )
-    if (Schema.isSchemaError(error)) throw new PackTransferError("invalid-request", error.message)
+      throw new PackTransferError({
+        reason: error.reason,
+        message: error.message,
+        section: packSections.find((s) => s === error.field),
+        index: error.index,
+      })
+    if (Schema.isSchemaError(error)) throw new PackTransferError({ reason: "invalid-request", message: error.message })
     throw error
   }
 }
@@ -46,12 +46,12 @@ function checkedPack(value: Layer, before = 0): Layer {
     return decodeLayer(value)
   } catch (error) {
     if (error instanceof PackPaletteError)
-      throw new PackTransferError(
-        error.code === "pack-palette-full" ? "palette-full" : "invalid-item",
-        error.message,
-        "entries",
-        error.index - before,
-      )
+      throw new PackTransferError({
+        reason: error.code === "pack-palette-full" ? "palette-full" : "invalid-item",
+        message: error.message,
+        section: "entries",
+        index: error.index - before,
+      })
     throw error
   }
 }
@@ -64,21 +64,21 @@ function importPack(body: unknown): Layer {
     const path = SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues[0]?.path
     const section = packSections.find((s) => s === path?.[0])
     const index = path?.[1]
-    throw new PackTransferError(
-      section ? "invalid-item" : "invalid-file",
-      error.message,
+    throw new PackTransferError({
+      reason: section ? "invalid-item" : "invalid-file",
+      message: error.message,
       section,
-      typeof index === "number" ? index : undefined,
-    )
+      index: typeof index === "number" ? index : undefined,
+    })
   }
 }
 
 function applyTransfer(data: Data, raw: unknown) {
   const op = Schema.decodeUnknownSync(Transfer)(raw, { onExcessProperty: "error" })
   if (op.action !== "import" && op.source === op.target)
-    throw new PackTransferError("same-pack", "Choose a different destination pack")
+    throw new PackTransferError({ reason: "same-pack", message: "Choose a different destination pack" })
   if (op.action === "import" && op.target === null && !op.name.trim())
-    throw new PackTransferError("invalid-request", "A new pack needs a name")
+    throw new PackTransferError({ reason: "invalid-request", message: "A new pack needs a name" })
   const touched = op.action === "import" ? (op.target === null ? [] : [op.target]) : [op.target, op.source]
   return data.packs.edit(touched, op.target === null, ([target, origin], nameFor) => {
     let incoming: PackItems
@@ -87,12 +87,18 @@ function applyTransfer(data: Data, raw: unknown) {
     let destination: Layer
     if (op.action === "import") {
       if (!op.file || typeof op.file !== "object" || Array.isArray(op.file))
-        throw new PackTransferError("invalid-file", "Expected a pack object")
+        throw new PackTransferError({ reason: "invalid-file", message: "Expected a pack object" })
       const body = { ...op.file, id: crypto.randomUUID(), name: op.name }
       const imported = importPack(body)
       for (const [index, entry] of (imported.entries ?? []).entries()) {
         const problem = entryProblem(entry)
-        if (problem) throw new PackTransferError("invalid-item", `entries[${index}]: ${problem}`, "entries", index)
+        if (problem)
+          throw new PackTransferError({
+            reason: "invalid-item",
+            message: `entries[${index}]: ${problem}`,
+            section: "entries",
+            index,
+          })
       }
       incoming = imported
       names = imported.names

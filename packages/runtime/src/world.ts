@@ -1,7 +1,7 @@
 // Branch-local world state and record transactions. The journal stores validated commands;
 // staging is private to one attempt and no tool can write the journal or rule fields.
 import { Schema } from "effect"
-import { stageTool, type StageTool, type ToolResult } from "@effect-tavern/provider/src/stage.ts"
+import { stageTool, type StageTool, type ToolResult } from "@effect-tavern/provider/src/stage-tool.ts"
 import {
   resolveShape,
   colsOf,

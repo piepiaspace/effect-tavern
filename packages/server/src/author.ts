@@ -1,3 +1,4 @@
+import { InvalidRequest } from "./errors.ts"
 // Stateless host operations: candidates are returned to the author, never installed here.
 import { object, type Model } from "@effect-tavern/provider"
 import { decodeCard, Card } from "@effect-tavern/runtime/src/card.ts"
@@ -47,7 +48,8 @@ export const author = (model: () => Model) => {
     compile: async (value: unknown) => {
       const input = Schema.decodeUnknownSync(CompileRequest)(value)
       const card = decodeCard(input.card)
-      if (!input.select.length || !input.intent.trim()) throw new Error("compile requires selected prose and intent")
+      if (!input.select.length || !input.intent.trim())
+        throw new InvalidRequest({ message: "compile requires selected prose and intent" })
       const selected = input.select.map((path) => ({ path, text: selectedText(card, path) }))
       const prompt = { card: mechanical(card), selected, intent: input.intent }
       let output = await ask(CompileOutput, "compile", prompt)

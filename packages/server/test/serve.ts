@@ -123,7 +123,7 @@ const lib = library({
   assert.equal((await endpoint("hat", "id", {})).status, 400)
   const unsupported = await wire(new Request("http://localhost/checkpoints/hat/id", { method: "DELETE" }))
   assert.equal(unsupported.status, 404)
-  assert.deepEqual(await unsupported.json(), { error: "not found" })
+  assert.deepEqual(await unsupported.json(), { code: "not-found", message: "not found" })
 
   const card = l.cards.install(chat, { via: "file" })
   const id = card.id
@@ -990,7 +990,7 @@ const sse = (text: string) =>
     await done.promise
     assert.deepEqual(
       [over.status, JSON.parse(over.body!), writes],
-      [413, { error: "body over 1 MB", code: "too-large" }, 1],
+      [413, { message: "body over 1 MB", code: "too-large" }, 1],
     )
     done = Promise.withResolvers<void>()
     const flood = await send(story(10 << 20))
@@ -1013,7 +1013,7 @@ const sse = (text: string) =>
     done = Promise.withResolvers<void>()
     const past = await send(ceiling(CARD_BYTES + 1), "/api/cards?replace=1")
     await done.promise
-    assert.deepEqual([past.status, JSON.parse(past.body!)], [413, { error: "body over 32 MB", code: "too-large" }])
+    assert.deepEqual([past.status, JSON.parse(past.body!)], [413, { message: "body over 32 MB", code: "too-large" }])
     assert.deepEqual(shelved(), shelf)
     // called directly: the same answers
     const direct = handle(lib)
@@ -1025,14 +1025,14 @@ const sse = (text: string) =>
         }),
       )
     const refused = await post("/stories", story((1 << 20) + 1))
-    assert.deepEqual([refused.status, await refused.json()], [413, { error: "body over 1 MB", code: "too-large" }])
+    assert.deepEqual([refused.status, await refused.json()], [413, { message: "body over 1 MB", code: "too-large" }])
     const flooded = await post("/stories", story(10 << 20))
     assert.equal(flooded.status, 413)
     assert.equal((await post("/cards?replace=1", big("big", (1 << 20) + (64 << 10)))).status, 200)
     const read = await post("/cards?replace=1", ceiling(CARD_BYTES))
     assert.deepEqual([read.status, ((await read.json()) as { code: string }).code], [400, "card-invalid"])
     const tooBig = await post("/cards?replace=1", ceiling(CARD_BYTES + 1))
-    assert.deepEqual([tooBig.status, await tooBig.json()], [413, { error: "body over 32 MB", code: "too-large" }])
+    assert.deepEqual([tooBig.status, await tooBig.json()], [413, { message: "body over 32 MB", code: "too-large" }])
     assert.deepEqual(shelved(), shelf)
     assert.deepEqual(await (await direct(new Request("http://tavern/host"))).json(), {
       version: "dev",

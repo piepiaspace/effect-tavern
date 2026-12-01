@@ -64,21 +64,23 @@ export interface Entry<S, C> extends ContextPolicy {
 export const sectionTitle = (parent: string, section: string) => [parent, section].filter(Boolean).join(" › ")
 export const key = (d: Disclosure) => `${d.id}#${d.layer}`
 /** Asset IDs are unique within their owning collection. */
-export class AssetValidationError extends Error {
-  constructor(
-    readonly field: string,
-    readonly index: number,
-    readonly reason: "invalid-item" | "duplicate-id",
-    detail: string,
-  ) {
-    super(`${field}[${index}]: ${detail}`)
+export class AssetValidationError extends Schema.TaggedError<AssetValidationError>()("tavern/AssetValidationError", {
+  field: Schema.String,
+  index: Schema.Number,
+  reason: Schema.Literals(["invalid-item", "duplicate-id"]),
+  detail: Schema.String,
+}) {
+  override get message() {
+    const { field, index, detail } = this
+    return `${field}[${index}]: ${detail}`
   }
 }
 export function checkAssetIds(field: string, rows?: readonly { id: string }[]) {
   const used = new Set<string>()
   for (const [index, row] of (rows ?? []).entries()) {
-    if (!row.id.trim()) throw new AssetValidationError(field, index, "invalid-item", "empty id")
-    if (used.has(row.id)) throw new AssetValidationError(field, index, "duplicate-id", `duplicate id '${row.id}'`)
+    if (!row.id.trim()) throw new AssetValidationError({ field, index, reason: "invalid-item", detail: "empty id" })
+    if (used.has(row.id))
+      throw new AssetValidationError({ field, index, reason: "duplicate-id", detail: `duplicate id '${row.id}'` })
     used.add(row.id)
   }
 }

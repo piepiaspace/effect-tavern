@@ -1,3 +1,4 @@
+import { Schema } from "effect"
 import type { Layer } from "./layer.ts"
 
 export const packSections = ["entries", "products", "lexicon", "snippets", "format"] as const
@@ -18,16 +19,13 @@ export const transferReasons = [
 ] as const
 export type TransferReason = (typeof transferReasons)[number]
 
-export class PackTransferError extends Error {
-  readonly code = "pack-transfer"
-  constructor(
-    readonly reason: TransferReason,
-    detail: string,
-    readonly section?: PackSection,
-    readonly index?: number,
-  ) {
-    super(detail)
-  }
+export class PackTransferError extends Schema.TaggedError<PackTransferError>()("tavern/PackTransferError", {
+  reason: Schema.Literals(transferReasons),
+  message: Schema.String,
+  section: Schema.optional(Schema.Literals(packSections)),
+  index: Schema.optional(Schema.Number),
+}) {
+  readonly code = "pack-transfer" as const
 }
 
 /** Keep the authored order for partial exports and transfers. An outdated selection must never move a partial batch. */
@@ -40,10 +38,16 @@ export function selectPackItems(pack: Layer, selection: PackSelection): PackItem
     if (items.length !== ids.size) {
       const present = new Set(items.map((item) => item.id))
       const index = selection[section]!.findIndex((id) => !present.has(id))
-      throw new PackTransferError("missing-item", `Missing selected item in ${section}`, section, index)
+      throw new PackTransferError({
+        reason: "missing-item",
+        message: `Missing selected item in ${section}`,
+        section,
+        index,
+      })
     }
     Object.assign(selected, { [section]: items })
   }
-  if (!Object.keys(selected).length) throw new PackTransferError("empty-selection", "Select at least one item")
+  if (!Object.keys(selected).length)
+    throw new PackTransferError({ reason: "empty-selection", message: "Select at least one item" })
   return selected
 }

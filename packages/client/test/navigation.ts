@@ -47,7 +47,7 @@ globalThis.fetch = (async (url: string, init?: RequestInit) => {
     await gate.wait
   }
   if (path === "/api") {
-    if (refuse) return Response.json({ error: "no opening" }, { status: 500 })
+    if (refuse) return Response.json({ message: "no opening" }, { status: 500 })
     const change = { kind: "change", node: { id: 30, parent: null, turn: {} }, head: 30 }
     return new Response(`data: ${JSON.stringify(change)}\n\nevent: end\ndata: {}\n\n`, {
       headers: { "content-type": "text/event-stream" },

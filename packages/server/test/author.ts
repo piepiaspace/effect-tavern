@@ -144,7 +144,7 @@ try {
   ]) {
     assert.equal(rejected.status, 400)
     assert.deepEqual(await rejected.json(), {
-      error: "error empty-text rules.actions.close.text: author text is empty",
+      message: "error empty-text rules.actions.close.text: author text is empty",
       code: "card-invalid",
     })
   }

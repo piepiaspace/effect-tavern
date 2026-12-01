@@ -1,3 +1,6 @@
+import { mask, ModelError } from "@effect-tavern/provider"
+import { diagnose, publicFailure } from "./failure.ts"
+import { InvalidRequest } from "./errors.ts"
 // The library behind the wire: every card's stories and the player's personas. A story is a session over its rows in
 // data.ts on the card its row names (`story.card`, read off the shelf when the session opens), with the player's
 // rows the library stores (runtime layer.ts; the install's default pack under the card), and the turn in flight beside it (turn.ts): a
@@ -85,7 +88,7 @@ import {
   type Turn as Logged,
 } from "@effect-tavern/runtime/src/session.ts"
 import { Effect, Schema, Stream } from "effect"
-import { factsOf, type Code } from "./term/index.ts"
+import type { Code } from "./term/index.ts"
 import type { Failure, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import type { Data } from "./data.ts"
 import { depots } from "./depot.ts"
@@ -112,22 +115,11 @@ export type PublicEvent = TimelineEvent | PublicError
 /** No pair for the stage and no environment model. Its `code` rides the stream's `error` event (serve.ts), so the client
  *  offers its way into Settings → 默认模型 without reading the message; a pair with no connection (providers.ts
  *  `ConnectionError`) rides it the same way, into Settings → 服务商, and every other failure by its fault code. */
-export class NoModel extends Error {
-  readonly code = "no-model"
-  constructor() {
-    super("no model: pick a default model in settings")
-  }
-}
+import { NoModel } from "@effect-tavern/provider/src/providers.ts"
+export { NoModel } from "@effect-tavern/provider/src/providers.ts"
 
-export class PreviewError extends Error {
-  constructor(
-    readonly status: 400 | 404,
-    message: string,
-    readonly code?: string,
-  ) {
-    super(message)
-  }
-}
+import { PreviewError } from "./errors.ts"
+export { PreviewError } from "./errors.ts"
 
 const FREE_CHAT_CARD: Card = {
   id: FREE_CHAT_ID,
@@ -180,6 +172,14 @@ export const PreviewRequest = Schema.Union([
 ])
 export type PreviewRequest = typeof PreviewRequest.Type
 type Assumed = Pick<Extract<PreviewRequest, { facet: "card" }>, keyof typeof PreviewAssumed>
+function readInput<A>(decode: (input: unknown) => A, input: unknown) {
+  try {
+    return decode(input)
+  } catch (e) {
+    if (Schema.isSchemaError(e)) throw new InvalidRequest({ message: "Invalid request body", cause: e })
+    throw e
+  }
+}
 const decodePreviewRequest = Schema.decodeUnknownSync(PreviewRequest)
 const decodeHat = Schema.decodeUnknownSync(Hat)
 
@@ -225,7 +225,7 @@ export const library = ({
   const routing = (): Routing => (data.routing.read() as Routing | undefined) ?? {}
   const providerOf = (id: string): Provider => {
     const p = data.providers.list().find((x) => x.id === id)
-    if (!p) throw new ConnectionError("provider-missing", `no provider ${id}`)
+    if (!p) throw new ConnectionError({ code: "provider-missing", message: `no provider ${id}` })
     return p
   }
   const secretOf = (p: Provider) => data.secrets.list().find((s) => s.id === p.secret)
@@ -241,7 +241,8 @@ export const library = ({
   const routedEntry = (pair: Pair) => {
     const p = providerOf(pair.provider)
     const m = p.models.find((x) => x.id === pair.model)
-    if (!m) throw new ConnectionError("provider-no-model", `provider "${p.name}": no model ${pair.model}`)
+    if (!m)
+      throw new ConnectionError({ code: "provider-no-model", message: `provider "${p.name}": no model ${pair.model}` })
     return { p, m }
   }
   /** A pair as the session runs it: the flattened connection, bound, wearing the routing's hat. */
@@ -381,16 +382,17 @@ export const library = ({
   }
   const localOf = (card: string): Local => data.locals.get(card) ?? { id: "local", name: card, card }
   const checkedHat = (value: unknown) => {
-    const h = normalizeHatDelivery(decodeHat(value))
+    const h = normalizeHatDelivery(readInput(decodeHat, value))
     const problem = hatToolProblem(h)
-    if (problem) throw new Error(`hat "${h.name}": ${problem}`)
+    if (problem) throw new InvalidRequest({ message: `hat "${h.name}": ${problem}` })
     return h
   }
   const readCheckpoint = (kind: CheckpointKind, id: string) => {
     const saved = data.checkpoints.read(kind, id)
     if (!saved) {
-      if (kind === "card") throw new Refused("no-card", `no editable ${kind} for card ${id}`, 404)
-      throw new CheckpointRefused({ code: "no-checkpoint" })
+      if (kind === "card")
+        throw new Refused({ code: "no-card", message: `no editable ${kind} for card ${id}`, status: 404 })
+      throw new CheckpointRefused({ detail: { code: "no-checkpoint" } })
     }
     const object = checkpointObject(checkpointValue(kind, saved.value))
     const rev = kind === "card" ? cards.revision(id) : undefined
@@ -411,14 +413,16 @@ export const library = ({
         const taken = name && data.hats.list().find((other) => other.id !== id && other.name.trim() === name)
         if (taken)
           throw new CheckpointRefused({
-            code: "checkpoint-conflict",
-            conflict: { reason: "hat-name-taken", name: h.name, takenByHatId: taken.id },
+            detail: {
+              code: "checkpoint-conflict",
+              conflict: { reason: "hat-name-taken", name: h.name, takenByHatId: taken.id },
+            },
           })
         data.hats.put(h)
         break
       }
       case "pack":
-        data.packs.put(decodeLayer(value))
+        data.packs.put(readInput(decodeLayer, value))
         break
       case "persona":
         data.personas.put(checkpointPersona(value))
@@ -440,8 +444,9 @@ export const library = ({
       > = owner
       const items = source[key]
       const target = items?.find((item) => item.id === change.id)
-      if (!target || !items) throw new Error(`no ${key} item ${change.id}`)
-      if (key === "products" && target.role === "world") throw new Error("world products are always enabled")
+      if (!target || !items) throw new InvalidRequest({ message: `no ${key} item ${change.id}` })
+      if (key === "products" && target.role === "world")
+        throw new InvalidRequest({ message: "world products are always enabled" })
       const flag = key === "products" ? "on" : "enabled"
       const exclusiveTag = kind === "pack" && key === "entries" && change.enabled ? target.tag : undefined
       let dirty = false
@@ -476,7 +481,7 @@ export const library = ({
     if (had && (!had.stale || had.turn.busy !== null || had.turn.pendingFailure)) return had
     if (had) sessions.delete(id)
     const r = row(id)
-    if (!r) throw new Error(`no story ${id}`)
+    if (!r) throw new InvalidRequest({ message: `no story ${id}` })
     const card = cards.get(r.card)
     const store = data.store<Logged>(id)
     const session = makeSession({
@@ -517,15 +522,13 @@ export const library = ({
       Stream.filter((e) => e.kind !== "call" && e.kind !== "exchange"),
       Stream.map((e): PublicEvent => {
         if (e.kind === "error") {
-          const f = factsOf(e.cause)
-          const event = { kind: "error" as const, phase: e.phase, code: f.code }
-          if (f.code === "internal") return { ...event, message: "", story, at: e.at }
+          const failure = diagnose(e.cause)
           return {
-            ...event,
-            message: f.message,
-            ...(f.status !== undefined && { status: f.status }),
-            ...(f.body !== undefined && { body: f.body }),
-            ...(f.requestId && { requestId: f.requestId }),
+            kind: "error",
+            phase: e.phase,
+            ...publicFailure(failure),
+            code: failure.facts.code,
+            ...(failure.facts.code === "internal" && { story, at: e.at }),
           }
         }
         if (e.kind !== "change") return e
@@ -550,7 +553,7 @@ export const library = ({
       mutate: (kind: CheckpointKind, id: string, request: CheckpointMutation) => {
         const { object, state, status, origin } = readCheckpoint(kind, id)
         const decision = decideCheckpoint(state, request, Date.now())
-        if (decision.code) throw new CheckpointRefused(decision)
+        if (decision.code) throw new CheckpointRefused({ detail: decision })
         if (decision.action === "unchanged") return status
         if (decision.action === "pin") data.checkpoints.pin(kind, id, object, !!origin?.edited, decision.updatedAt)
         else revert(kind, id, data.checkpoints.body(decision.hash), origin, !!decision.originEdited)
@@ -578,7 +581,7 @@ export const library = ({
       return timelineChange(session, turn.drop(node))
     },
     trace: (id: Id, node: Id) => {
-      if (!session(id).log.nodes.has(node)) throw new Error(`no node ${node}`)
+      if (!session(id).log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
       return data.calls(id).get(node)
     },
     exists,
@@ -596,7 +599,7 @@ export const library = ({
         )
       },
       write: (card: string, value: unknown) => {
-        const fields = decodeShelf(value)
+        const fields = readInput(decodeShelf, value)
         return data.locals.edit(card, { ...fields, tags: fields.tags?.length ? fields.tags : undefined }, [
           "tags",
           "persona",
@@ -628,12 +631,16 @@ export const library = ({
       useCardPack: (id: Id) => {
         if (sessions.get(id)?.turn.busy) throw new Busy()
         if (!data.stories.useCardPack(id))
-          throw new Refused("cannot-reuse-story", "the card can only reuse an empty story", 409)
+          throw new Refused({
+            code: "cannot-reuse-story",
+            message: "the card can only reuse an empty story",
+            status: 409,
+          })
       },
       /** Reset this story to the card persona or current library default. */
       follow: (id: Id) => {
         const r = row(id)
-        if (!r) throw new Error(`no story ${id}`)
+        if (!r) throw new InvalidRequest({ message: `no story ${id}` })
         const p = personaFor(cards.get(r.card), undefined)
         data.stories.persona(id, p.id, p.yields)
       },
@@ -645,7 +652,7 @@ export const library = ({
       },
       /** Refused (throws) while a turn runs on the story: its writes would land on nothing. */
       del: (id: Id) => {
-        if (!exists(id)) throw new Error(`no story ${id}`)
+        if (!exists(id)) throw new InvalidRequest({ message: `no story ${id}` })
         if (sessions.get(id)?.turn.busy) throw new Busy()
         data.stories.del(id)
         sessions.delete(id)
@@ -724,16 +731,18 @@ export const library = ({
        *  `base` or `harness`, the ranks of libraries before (sqlite.ts). */
       put: (value: unknown) => {
         const { default: mark, ...rest } = (value ?? {}) as { default?: unknown }
-        const r = decodeLayer(rest)
-        if (["card", "local", "base", "harness"].includes(r.id)) throw new Error(`${r.id}: a reserved id`)
-        if (r.id.includes("/")) throw new Error(`${r.id}: a pack id has no / (it prefixes the pack's entry ids)`)
+        const r = readInput(decodeLayer, rest)
+        if (["card", "local", "base", "harness"].includes(r.id))
+          throw new InvalidRequest({ message: `${r.id}: a reserved id` })
+        if (r.id.includes("/"))
+          throw new InvalidRequest({ message: `${r.id}: a pack id has no / (it prefixes the pack's entry ids)` })
         data.packs.put(r, mark)
       },
       /** A settings copy with its own checkpoint. */
       fork: (source: string, fallbackName?: string) =>
         data.packs.edit([source], true, ([old], nameFor) => {
           const name = old.name.trim() || fallbackName?.trim()
-          if (!name) throw new Error("a copy of an unnamed pack needs a name")
+          if (!name) throw new InvalidRequest({ message: "a copy of an unnamed pack needs a name" })
           const copy = {
             ...old,
             id: crypto.randomUUID(),
@@ -756,7 +765,7 @@ export const library = ({
        *  the type when the caller gave none: the key says what it is. */
       set: (id: string, s: { name: string; type?: Secret["type"]; value?: string }) => {
         const old = data.secrets.list().find((x) => x.id === id)
-        if (!old) throw new Error(`no secret ${id}`)
+        if (!old) throw new InvalidRequest({ message: `no secret ${id}` })
         const type = s.type ?? (s.value !== undefined ? secretType(s.value) : old.type)
         data.secrets.put({ ...old, name: s.name, type, ...(s.value !== undefined && { value: s.value }) })
       },
@@ -797,7 +806,11 @@ export const library = ({
         })
         if (!merged.size) {
           const failed = got.find((r) => r.status === "rejected")
-          if (failed) throw failed.reason
+          if (failed) {
+            const cause: unknown = failed.reason
+            const message = cause instanceof Error ? cause.message : String(cause)
+            throw new ModelError({ message, cause, fault: { code: "upstream", message: mask(message) } })
+          }
         }
         return [...merged].map(([id, formats]) => {
           const format = formatFor(p, formats)
@@ -839,14 +852,14 @@ export const library = ({
       /** The model, when it is switched on and has what it needs; what is missing throws, naming it. */
       model: (o?: CompileOptions): DecisionModel => {
         const c = decision()
-        if (!c?.enabled) throw new Error("decision model: not enabled")
+        if (!c?.enabled) throw new InvalidRequest({ message: "decision model: not enabled" })
         return compileDecision(c, decisionKey(c), { fetch: network(c), ...o })
       },
       /** One minimal real request (a yes/no question about one word) as a Probe, enabled or not; a 400's worth of
        *  configuration (nothing saved, no key, no model) throws instead. */
       test: async (): Promise<Probe> => {
         const c = decision()
-        if (!c) throw new Error("decision model: not configured")
+        if (!c) throw new InvalidRequest({ message: "decision model: not configured" })
         let trace: (t: Trace) => void = () => {}
         const model = compileDecision(c, decisionKey(c), { fetch: network(c), onTrace: (t) => trace(t) })
         return probed([], decisionUrl(c), async (onTrace) => {
@@ -873,12 +886,12 @@ export const library = ({
     /** Read-only Stage 1 (`narrate`) Prompt Tree preview of one facet (hat, card or story), with zero DB writes or LLM
      *  calls. */
     preview: (raw: unknown): PreviewNarrateResult => {
-      const req = decodePreviewRequest(raw)
+      const req = readInput(decodePreviewRequest, raw)
 
       const readCard = (id: string): Card => {
         if (cards.has(id)) return cards.get(id)
         if (id === FREE_CHAT_ID) return FREE_CHAT_CARD
-        throw new PreviewError(404, `no card ${id}`, "no-card")
+        throw new PreviewError({ status: 404, message: `no card ${id}`, code: "no-card" })
       }
 
       const assumed = (a: Assumed) => ({
@@ -897,17 +910,19 @@ export const library = ({
           const { card: checked, diagnostics } = validateCard(req.candidateCard)
           const errors = diagnostics.filter((d) => d.level === "error")
           if (!checked || errors.length)
-            throw new PreviewError(
-              400,
-              errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n") || "invalid candidate card",
-              "invalid-candidate",
-            )
+            throw new PreviewError({
+              status: 400,
+              message:
+                errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n") ||
+                "invalid candidate card",
+              code: "invalid-candidate",
+            })
           card = checked
           cardId = req.cardId ?? card.id
         } else if (req.cardId !== undefined) {
           cardId = req.cardId
           card = readCard(cardId)
-        } else throw new PreviewError(400, "a card facet names a cardId or a candidateCard")
+        } else throw new PreviewError({ status: 400, message: "a card facet names a cardId or a candidateCard" })
         const on = personaFor(card, data.locals.get(cardId)?.persona)
         const rows = rowsOf(cardId, personaOf(on.id, on.yields))
         return {
@@ -926,7 +941,7 @@ export const library = ({
       // A story facet: the story's card, persona and pack as the story holds them, and its path to the node.
       const atStory = (req: Extract<PreviewRequest, { facet: "story" }>) => {
         const storyRow = row(req.storyId)
-        if (!storyRow) throw new PreviewError(404, `no story ${req.storyId}`)
+        if (!storyRow) throw new PreviewError({ status: 404, message: `no story ${req.storyId}` })
         const cached = sessions.get(req.storyId)
         const log = cached && !cached.stale ? cached.session.log : Log.of(data.store<Logged>(req.storyId).read())
         if (!cached || cached.stale) {
@@ -937,7 +952,8 @@ export const library = ({
               )
         }
         const nodeId = req.nodeId === undefined ? log.head : req.nodeId
-        if (nodeId !== null && !log.nodes.has(nodeId)) throw new PreviewError(404, `no node ${nodeId}`)
+        if (nodeId !== null && !log.nodes.has(nodeId))
+          throw new PreviewError({ status: 404, message: `no node ${nodeId}` })
         const cardId = storyRow.card
         const rows = rowsOf(cardId, personaOf(storyRow.persona, storyRow.yields), storyRow.pack)
         return {
@@ -979,15 +995,19 @@ export const library = ({
           // an unsaved hat in the shape a save would store; a tool name a save would refuse is refused here alike
           wornHat = normalizeHatDelivery(decodeHat(req.candidateHat))
           const problem = hatToolProblem(wornHat)
-          if (problem) throw new Error(`hat "${wornHat.name}": ${problem}`)
+          if (problem) throw new InvalidRequest({ message: `hat "${wornHat.name}": ${problem}` })
         } catch (err) {
-          throw new PreviewError(400, err instanceof Error ? err.message : String(err), "invalid-candidate")
+          throw new PreviewError({
+            status: 400,
+            message: err instanceof Error ? err.message : String(err),
+            code: "invalid-candidate",
+          })
         }
       } else if (req.hatId === null) {
         wornHat = undefined
       } else if (req.hatId !== undefined) {
         wornHat = hat(req.hatId)
-        if (!wornHat) throw new PreviewError(404, `no hat ${req.hatId}`)
+        if (!wornHat) throw new PreviewError({ status: 404, message: `no hat ${req.hatId}` })
       } else {
         const routedHatId = pair ? hatFor(r, "narrate") : envModel?.hat
         wornHat = routedHatId !== undefined ? hat(routedHatId) : undefined

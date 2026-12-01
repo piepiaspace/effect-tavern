@@ -27,8 +27,8 @@ const FACTORY = { google: createGoogleGenerativeAI, openai: createOpenAI, typesa
 /** A config as a model, whether or not it is enabled (the player tests before switching it on). What is missing fails
  *  here; an unset `url` is the driver's own address. `onTrace` sees each fetch, as on `compile`. */
 export const compileDecision = (c: DecisionConfig, s: Secret | undefined, o: CompileOptions = {}): DecisionModel => {
-  if (!s) throw new ConnectionError("provider-no-key", "decision model: no key")
-  if (!c.model.trim()) throw new ConnectionError("provider-no-model", "decision model: no model")
+  if (!s) throw new ConnectionError({ code: "provider-no-key", message: "decision model: no key" })
+  if (!c.model.trim()) throw new ConnectionError({ code: "provider-no-model", message: "decision model: no model" })
   const fetch = providerFetch(c, o)
   const exchange = o.onExchange && observe(o.onExchange, c.model, s.value, c.headers)
   const model = FACTORY[c.driver]({

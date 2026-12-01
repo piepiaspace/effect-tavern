@@ -1,3 +1,4 @@
+import { InvalidRequest } from "./errors.ts"
 // The page's Database implements batch over /__db. Bun executes the same steps on its local connection.
 import type { Database } from "bun:sqlite"
 
@@ -28,7 +29,7 @@ export function batch(db: BatchDatabase, steps: Step[]): unknown[] {
         const q = db.query(step.sql)
         if (step.mode === "run") return q.run(...(step.params ?? []))
         const rows = q.values(...(step.params ?? []))
-        if (step.required && !rows.length) throw new Error(step.required)
+        if (step.required && !rows.length) throw new InvalidRequest({ message: step.required })
         return { columns: q.columnNames, rows }
       }),
     )
