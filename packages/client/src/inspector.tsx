@@ -334,7 +334,7 @@ const Name = (props: { line: Line; facts: Facts }) => (
   <Switch>
     <Match when={props.line.of.kind === "input"}>{t("inspector.input")}</Match>
     <Match when={props.line.of.kind === "untold"}>{t("inspector.untold")}</Match>
-    <Match when={props.line.of.kind === "record"}>record</Match>
+    <Match when={props.line.of.kind === "record"}>{props.line.of.kind}</Match>
     <Match when={is(props.line.of, "draft")}>
       {(of) => (
         <>

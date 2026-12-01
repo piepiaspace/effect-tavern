@@ -103,7 +103,7 @@ The app keeps its own library, apart from the `tavern` command's `~/.tavern`: `t
 
 ```sh
 cd packages/app
-bun run verify                             # go test -count=1 ./... && bun test/page.ts (the server bundle run as a page)
+bun run verify                             # go test -count=1 ./... && test/page.test.ts (the server bundle run as a page)
 go tool mygo build -platform linux/amd64   # runs bun web/build.ts, then packages into build/
 ```
 

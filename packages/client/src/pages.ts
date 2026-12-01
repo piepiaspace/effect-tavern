@@ -449,7 +449,7 @@ const opened = async (story: StoryId): Promise<boolean> => {
   const look = () => {
     if (registry.get(stories)?.current !== story) resolve(false)
     else if (registry.get(log).nodes.size) resolve(true)
-    else if (registry.get(error)) reject(new Error("the opening did not land"))
+    else if (registry.get(error)) reject(registry.get(error))
   }
   const offs = [registry.subscribe(stories, look), registry.subscribe(log, look), registry.subscribe(error, look)]
   look()

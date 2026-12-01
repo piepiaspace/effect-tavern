@@ -8,8 +8,7 @@
   "type": "module",
   "scripts": {
     "test": "bun --bun vp test run --root ../.. --project server",
-    "check": "bun check",
-    "verify": "bun run check && bun run test",
+    "verify": "bun run test",
     "start": "bun bin/tavern.ts start",
     "names": "bun src/names.ts",
     "compile": "bun build --compile ${TARGET:+--target=$TARGET} --define TAVERN_VERSION=\\\"${VERSION:-dev}\\\" --define TAVERN_ASSET=\\\"${ASSET:-}\\\" bin/tavern.ts --asset ../client/dist --outfile dist/${ASSET:-tavern} && rm -f .*.bun-build",

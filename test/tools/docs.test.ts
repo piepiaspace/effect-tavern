@@ -1,14 +1,14 @@
-// The docs site's checks, held to what they promise. Run: `bun test/docs.ts`.
+// The docs site's checks, held to what they promise.
+import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { readdir, readFile } from "node:fs/promises"
 
-const root = new URL("../", import.meta.url)
+const root = new URL("../../", import.meta.url)
 const read = (path: string) => readFile(new URL(path, root), "utf8")
 const pages = async (dir: string) =>
   (await readdir(new URL(dir, root), { recursive: true })).filter((f) => f.endsWith(".mdx")).sort()
 
-// `docs:check` runs the same site commands as the deploy workflow's build step, in the same order.
-{
+test("`docs:check` runs the same site commands as the deploy workflow's build step, in the same order", async () => {
   const pkg = JSON.parse(await read("package.json")) as { scripts: Record<string, string> }
   const script = pkg.scripts["docs:check"].split("&&").map((s) => s.trim())
   assert.equal(script.shift(), "cd site")
@@ -20,23 +20,22 @@ const pages = async (dir: string) =>
     .map((s) => s.trim())
     .filter(Boolean)
   assert.deepEqual(script, run)
-}
+})
 
-// Everything in site/AGENT.md outside its fenced examples is read as prose: the CJK bold rule is not inside one.
-{
+test("Everything in site/AGENT.md outside its fenced examples is read as prose: the CJK bold rule is not inside one", async () => {
   let fenced = false
   let found = false
   for (const line of (await read("site/AGENT.md")).split("\n")) {
     if (line.startsWith("```")) fenced = !fenced
     else if (line === "### Bold next to CJK punctuation") found = !fenced
   }
-  assert.ok(found, "site/AGENT.md: the bold rule sits outside the code fence")
-}
+  assert.equal(found, true, "site/AGENT.md: the bold rule sits outside the code fence")
+})
 
 // In the Chinese docs every `**` pairs as written under CommonMark's flanking rules: the first of a pair can open
 // and the second can close. A pair that cannot is either shown as text or, worse, pairs with a neighbour's marker
 // and bolds the wrong words with nothing showing (`**甲（a）**与**乙**`), which the rendered check cannot see.
-{
+test("In the Chinese docs every `**` pairs as written under CommonMark's flanking rules", async () => {
   const punct = /[\p{P}\p{S}]/u
   const space = /\s/u
   const flank = (before: string, after: string) => {
@@ -67,11 +66,11 @@ const pages = async (dir: string) =>
     }
   }
   assert.deepEqual(wrong, [], "bold that does not pair as written")
-}
+})
 
 // English and Chinese are one site in two languages: the same pages, in the same order, with the same heading levels.
 // Every listed page has its own order, and a group's index names itself and its group, or the sidebar says "Overview".
-{
+test("English and Chinese are one site in two languages: the same pages, in the same order", async () => {
   const outline = async (dir: string) => {
     const out: Record<string, { order: string | undefined; headings: string[] }> = {}
     for (const file of await pages(dir)) {
@@ -91,6 +90,4 @@ const pages = async (dir: string) =>
     return out
   }
   assert.deepEqual(await outline("site/src/content/zh/"), await outline("site/src/content/docs/"))
-}
-
-console.log("docs: ok")
+})

@@ -1,7 +1,7 @@
 // The release's one table: every binary it publishes, the Bun target that compiles it, and the runner that builds
 // it. The release workflow reads it (`matrix`) and builds every row at once (`compile <asset>...`), each binary stamped
 // with its own asset name so `tavern update` asks for the build it is; `brew` writes the formula. install.sh and
-// install.ps1 pick among the same names by what the machine can run; test/release.ts holds them together.
+// install.ps1 pick among the same names by what the machine can run; test/release/targets.test.ts holds them together.
 import { join } from "node:path"
 
 export interface Target {
@@ -44,7 +44,7 @@ const matrix = () => {
   }
 }
 
-const root = join(import.meta.dir, "..")
+const root = join(import.meta.dirname, "..")
 const dist = join(root, "packages/server/dist")
 const sha256 = async (file: string) => Bun.CryptoHasher.hash("sha256", await Bun.file(file).bytes(), "hex")
 

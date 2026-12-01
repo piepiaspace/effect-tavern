@@ -32,6 +32,11 @@ const suite = (name: string, testTimeout = 5000) => ({
     testTimeout,
   },
 })
+/** Checks of the repository rather than of a package: `test/<name>`. */
+const checks = (name: string, testTimeout?: number) => {
+  const { test, ...rest } = suite(name, testTimeout)
+  return { ...rest, root: `test/${name}`, test: { ...test, include: ["*.test.ts"] } }
+}
 const browser = ["browser", "development"]
 
 export default defineConfig({
@@ -39,11 +44,15 @@ export default defineConfig({
   // and signals, so a file never shares its process.
   test: {
     pool: "forks",
+    maxWorkers: "100%", // by default Vitest keeps a core for itself, which leaves one worker on the two-core CI machine
     projects: [
       suite("provider"),
       // these two spawn processes: the gate under its memory budget, the host with real binaries
       suite("runtime", 60_000),
       suite("server", 60_000),
+      suite("app", 60_000), // bundles the page it runs
+      checks("release", 60_000), // install.sh, on simulated machines
+      checks("tools", 20_000), // what guards this repository; no release depends on it
       {
         ...suite("client"),
         resolve: { conditions: browser },
@@ -51,6 +60,7 @@ export default defineConfig({
         test: {
           ...suite("client").test,
           exclude: ["test/**/*.node.test.ts"],
+          setupFiles: ["test/setup.ts"],
           server: { deps: { inline: [/solid-js/, /@solidjs/, /@ui-sdk/] } },
         },
       },
@@ -130,7 +140,7 @@ export default defineConfig({
         rules: { "effecttsgo/schema-sync-in-effect": "off" },
       },
       {
-        files: ["packages/*/test/**"],
+        files: ["packages/*/test/**", "test/**"],
         rules: {
           "typescript/no-floating-promises": "error", // a failure nobody awaits can come after its test has ended
           "tavern/no-constant-pin": "error",

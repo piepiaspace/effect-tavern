@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "web": "bun web/build.ts",
-    "verify": "go test -count=1 ./... && bun test/page.ts"
+    "test": "bun --bun vp test run --root ../.. --project app",
+    "test:go": "go test -count=1 ./...",
+    "verify": "bun run test:go && bun run test"
   },
   "dependencies": {
     "@effect-tavern/provider": "workspace:*",

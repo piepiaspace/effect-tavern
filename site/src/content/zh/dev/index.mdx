@@ -52,7 +52,7 @@ cd packages/client && vp run verify:ui
 ```sh
 bun run docs:dev
 bun run docs:check
-bun test/docs.ts
+bun run test docs
 ```
 
-中英文页面使用相同的文件名、顺序和标题层级，修改时要一起更新。`test/docs.ts` 会检查这些结构是否一致。
+中英文页面使用相同的文件名、顺序和标题层级，修改时要一起更新。`test/tools/docs.test.ts` 会检查这些结构是否一致。

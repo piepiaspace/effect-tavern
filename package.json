@@ -16,7 +16,7 @@
     "prepare": "vp config --no-agent && effect-tsgo patch --typescript --tsrs --oxlint",
     "dev": "cd packages/client && bun --bun vp dev",
     "test": "bun --bun vp test run",
-    "verify": "vp check && bun run --filter './packages/*' check && bun run test && bun run --filter './packages/app' verify && bun test/install.ts && bun test/release.ts && bun test/docs.ts && bun test/mdlint.ts && bun test/oxlint.ts && bun tools/mdlint/index.ts",
+    "verify": "vp check && bun run --cwd packages/client words && bun run test && bun run --cwd packages/app test:go && bun tools/mdlint/index.ts",
     "verify:spec": "bun tools/verify-spec.ts",
     "tavern": "TAVERN_DATA=${TAVERN_DATA:-${DATA:-.dev}} bun packages/server/bin/tavern.ts",
     "docs:dev": "bun --bun --cwd=site run dev",

@@ -142,7 +142,7 @@ test("The workshop writes the shelf itself: a blank card is a card at once", () 
   assert.throws(() => cards.save(CardId.make("none"), { ...written, id: "none" }), refused("no-card"))
   // text that is not text (half of a surrogate pair) is refused in words, by a save and by an install alike: no card
   // file could carry it back (#254). A file spells it only as an escape (`"\ud800"`), which Bun.YAML already stops at;
-  // the app's `yaml` reads it, and the gate refuses it there (app test/page.ts).
+  // the app's `yaml` reads it, and the gate refuses it there (app test/page.test.ts).
   const broken = { ...written, fiction: [{ id: "s1", text: "雨\ud800停了。" }] }
   const halved = (e: unknown) =>
     refused("card-invalid")(e) && /^error broken-text fiction\[0\]\.text: .*lone UTF-16 surrogate/m.test(e.message)

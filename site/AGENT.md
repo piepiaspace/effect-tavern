@@ -45,7 +45,7 @@ Groups follow the reader: `start`, `play`, `cards`, `reference`, `dev`. A group'
 - **Home is the showcase.** `index.mdx` holds short copy for `DocsLanding` and nothing else. Its cards follow the sidebar's order, and no other page repeats them. Keep its visuals when changing copy.
 - **One home per fact.** Explain a thing on one page and link to it from the others. Command flags live on the CLI page, install and data locations on Install & Run. The glossary gives one line per term and holds the map from legacy tavern concepts; steps for remastering a card stay with card authoring.
 - **Write what matters.** Cover what a reader needs to decide or act. Leave exhaustive fields to the card-author skill's references, full definitions to the root `GLOSSARY.md`, and every flag to `--help`; link to them.
-- **Both languages together.** The same files, order and heading levels (`bun test/docs.ts` from the root fails otherwise); translate the text, not only the structure. Don't number headings.
+- **Both languages together.** The same files, order and heading levels (`bun run test docs` from the root fails otherwise); translate the text, not only the structure. Don't number headings.
 - **No stubs.** When a page moves, move it and fix its links; leave no copy or redirect page behind.
 
 Check names, fields and flags against the code before writing them.

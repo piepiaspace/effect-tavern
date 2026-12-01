@@ -52,7 +52,7 @@ cd packages/client && vp run verify:ui
 ```sh
 bun run docs:dev
 bun run docs:check
-bun test/docs.ts
+bun run test docs
 ```
 
-The English and Chinese pages share file names, order and heading levels, so update them together. `test/docs.ts` checks that their structure matches.
+The English and Chinese pages share file names, order and heading levels, so update them together. `test/tools/docs.test.ts` checks that their structure matches.
