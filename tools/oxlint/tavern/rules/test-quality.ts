@@ -1,34 +1,11 @@
 import { defineRule, type ESTree, type SourceCode } from "@oxlint/plugins"
-import {
-  keyName,
-  resolveIdentifier,
-  resolveInitializer,
-  unwrapNode,
-} from "../../anti-slop-effect/shared/effect-modules.ts"
+import { keyName, resolveInitializer, unwrapNode } from "../../anti-slop-effect/shared/effect-modules.ts"
+import { binding, calleeRoot, testApi } from "./test-api.ts"
 
 type Node = ESTree.Node
 type Call = ESTree.CallExpression
 
-function binding(source: SourceCode, node: Node) {
-  if (node.type !== "Identifier") return
-  const def = resolveIdentifier(source, node)?.defs[0]
-  if (def?.type !== "ImportBinding" || def.parent?.type !== "ImportDeclaration") return
-  return {
-    module: def.parent.source.value,
-    name: def.node.type === "ImportSpecifier" ? keyName(def.node.imported) : "default",
-  }
-}
-
-const runners = new Set(["bun:test", "node:test", "vitest", "@jest/globals"])
 const nodeAssert = /^(?:node:)?assert(?:\/strict)?$/
-function testApi(source: SourceCode, node: Node, names: string[]) {
-  if (node.type !== "Identifier") return false
-  const imported = binding(source, node)
-  return imported
-    ? runners.has(imported.module) && names.includes(imported.name ?? "")
-    : names.includes(node.name) && !resolveIdentifier(source, node)?.defs.length
-}
-
 function assertion(source: SourceCode, call: Call) {
   const callee = call.callee
   if (callee.type === "Identifier") {
@@ -52,10 +29,10 @@ function assertion(source: SourceCode, call: Call) {
     }
 }
 
-// Most tests here are executable Bun scripts. Named test callbacks have their own assertions.
+// Each test has its own assertions, however it is registered. A script block is a test of its own.
 function testScope(source: SourceCode, node: Node): Node {
   for (let p: Node | null = node.parent; p; p = p.parent) {
-    if (p.type === "CallExpression" && testApi(source, p.callee, ["it", "test"])) return p
+    if (p.type === "CallExpression" && testApi(source, calleeRoot(p.callee), ["it", "test"])) return p
     if (p.parent?.type === "Program" && p.type === "BlockStatement") return p
   }
   return source.ast

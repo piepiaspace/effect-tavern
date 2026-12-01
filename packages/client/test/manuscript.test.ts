@@ -1,0 +1,411 @@
+import { test } from "vite-plus/test"
+import { CardId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
+// The workshop's reading of a card and its way back (src/manuscript.ts): every fixture card comes back byte-for-byte
+// untouched, Tab 1 edits title/summary/player character/persona/greetings losslessly, and Tab 2 shares PromptsTab(source="card")
+// over card.fiction and card.lore.
+import { checkBackground, resolve } from "@effect-tavern/runtime/src/layer.ts"
+import { validateCard } from "@effect-tavern/runtime/src/author.ts"
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { cardNames, loadCard } from "../../runtime/test/cards/index.ts"
+import assert from "node:assert/strict"
+import { added, cardHoles, cardOf, manuscriptOf, same, withCardName, type Manuscript } from "../src/manuscript.ts"
+import type { PromptItem } from "../src/pack.ts"
+
+const errors = (card: Card) => validateCard(card).diagnostics.filter((d) => d.level === "error")
+const blank: Card = {
+  id: CardId.make("card-1"),
+  fiction: [],
+  greetings: [],
+  rules: { fields: [], actions: [] },
+  lore: [],
+  guard: [],
+}
+
+const illustrated = { ...blank, views: [{ id: "hud", html: "<span data-text='names.char'></span>" }] }
+test("views come back unchanged from the manuscript", () => {
+  assert.deepEqual(cardOf(illustrated, manuscriptOf(illustrated)).views, illustrated.views)
+})
+
+test("A card made elsewhere, opened and not touched: the same card, key for key", async () => {
+  // A card made elsewhere, opened and not touched: the same card, key for key, so nothing is saved for the opening of it.
+  for (const name of cardNames) {
+    const card = await loadCard(name)
+    const m = manuscriptOf(card)
+    assert.equal(JSON.stringify(cardOf(card, m)), JSON.stringify(card), name)
+  }
+})
+
+test("Untouched padded or empty strings stay verbatim until edited", () => {
+  const loose: Card = {
+    ...blank,
+    title: " 雨夜 ",
+    summary: "",
+    fiction: [
+      { id: "a", label: "", text: "甲。" },
+      { id: "b", label: " 乙 ", text: "乙。" },
+    ],
+  }
+  const m = manuscriptOf(loose)
+  assert.ok(same(cardOf(loose, m), loose))
+  const tidied = cardOf(loose, {
+    ...m,
+    title: "雨夜  ",
+    prompts: [{ ...m.prompts[0], title: " 甲 " }, m.prompts[1]],
+  })
+  assert.deepEqual([tidied.title, tidied.summary, tidied.fiction.map((f) => f.label)], ["雨夜", "", ["甲", " 乙 "]])
+})
+
+test("Editing either half preserves the other; clearing the last meaningful field removes the slot", () => {
+  const card = { ...blank, persona: { text: "  ", name: "阿青" } }
+  const m = manuscriptOf(card)
+  assert.ok(same(cardOf(card, m), card))
+  assert.deepEqual(Object.keys(cardOf(card, { ...m, personaName: "新名字" }).persona!), ["text", "name"])
+  assert.ok(!("persona" in cardOf(card, { ...m, personaName: "" })))
+  const empty = manuscriptOf(blank)
+  assert.deepEqual(cardOf(blank, { ...empty, personaText: "剑客" }).persona, { text: "剑客" })
+  assert.deepEqual(cardOf(blank, { ...empty, personaName: "阿青" }).persona, { name: "阿青" })
+})
+
+test("A new standing entry is visible to background stages unless its author selects narration only", () => {
+  let m = manuscriptOf(blank)
+  assert.deepEqual(m, {
+    title: "",
+    summary: "",
+    hasPlayerCharacter: true,
+    personaName: "",
+    personaText: "",
+    names: {},
+    openings: [],
+    prompts: [],
+  })
+  m = added.opening(m)
+  assert.deepEqual(cardOf(blank, m), blank)
+  const newStanding: PromptItem = {
+    id: "prompt-1",
+    title: "盐 帮",
+    body: "盐帮是城里最大的帮会。",
+    enabled: true,
+    mode: "always",
+    hint: "",
+    position: "head",
+    residency: "window",
+    playerAccess: false,
+    sections: [],
+  }
+  const newAuto: PromptItem = {
+    id: "prompt-2",
+    title: "密道",
+    body: "旧码头的暗渠通向城外。",
+    enabled: true,
+    mode: "auto",
+    hint: "提到退路时",
+    position: "head",
+    residency: "window",
+    playerAccess: false,
+    sections: [],
+  }
+  const typed: Manuscript = {
+    title: " 雨夜 ",
+    summary: "",
+    hasPlayerCharacter: false,
+    personaName: " 阿客 ",
+    personaText: " 初来乍到的客商 ",
+    names: { char: " 裴青舟 " },
+    openings: [{ ...m.openings[0], text: "{{char}}推开了门。" }],
+    prompts: [newStanding, newAuto],
+  }
+  const card = cardOf(blank, typed)
+  assert.deepEqual(card, {
+    ...blank,
+    title: "雨夜",
+    hasPlayerCharacter: false,
+    persona: { name: "阿客", text: "初来乍到的客商" },
+    names: { char: "裴青舟" },
+    fiction: [],
+    greetings: [{ text: "{{char}}推开了门。" }],
+    lore: [
+      {
+        id: "prompt-1",
+        title: "盐 帮",
+        text: newStanding.body,
+        access: { model: true, player: false },
+        activation: "always",
+        residency: "window",
+      },
+      {
+        id: "prompt-2",
+        title: "密道",
+        summary: "提到退路时",
+        text: "旧码头的暗渠通向城外。",
+        access: { model: true, player: false },
+        activation: "on_demand",
+        residency: "window",
+      },
+    ],
+  })
+  assert.deepEqual(cardHoles(manuscriptOf(card)), ["char"])
+  assert.deepEqual(withCardName(manuscriptOf(card), "user", "").names, { char: "裴青舟" })
+  assert.deepEqual(errors(card), [])
+  assert.ok(same(cardOf(blank, typed), card))
+  const again = manuscriptOf(card)
+  assert.ok(same(cardOf(card, again), card))
+
+  assert.ok(checkBackground(resolve(card, {})).some((m) => m.text === newStanding.body))
+  const asTail = cardOf(card, {
+    ...again,
+    prompts: [{ ...again.prompts[0], narrationOnly: true, position: "tail" }, again.prompts[1]],
+  })
+  assert.deepEqual(asTail.fiction, [{ id: "prompt-1", label: "盐 帮", text: "盐帮是城里最大的帮会。", at: "tail" }])
+  assert.equal(asTail.lore.length, 1)
+  assert.ok(!checkBackground(resolve(asTail, {})).some((m) => m.text === newStanding.body))
+  const reread = manuscriptOf(asTail)
+  const shared = cardOf(asTail, {
+    ...reread,
+    prompts: [{ ...reread.prompts[0], narrationOnly: false, position: "head" }, reread.prompts[1]],
+  })
+  assert.deepEqual(shared, card)
+
+  // Adding a section or switching plain fiction to auto promotes it into `card.lore`
+  const promoted = cardOf(asTail, {
+    ...reread,
+    prompts: [
+      {
+        ...reread.prompts[0],
+        position: "head",
+        mode: "auto",
+        hint: "涉及盐帮时",
+        sections: [{ id: "sec-1", title: "帮规", body: "不得私贩。" }],
+      },
+      again.prompts[1],
+    ],
+  })
+  assert.equal(promoted.fiction.length, 0)
+  assert.equal(promoted.lore.length, 2)
+  assert.equal(promoted.lore[0].id, "prompt-1")
+  assert.equal(promoted.lore[0].activation, "on_demand")
+  assert.equal(promoted.lore[0].access?.player, false)
+  assert.deepEqual(promoted.lore[0].sections, [{ id: "sec-1", title: "帮规", text: "不得私贩。" }])
+  assert.deepEqual(errors(promoted), [])
+})
+
+// Hidden on_demand card lore: editing ONLY the title keeps `access.player === false` (never leaks into player `/` menu).
+test("Hidden on_demand card lore: editing ONLY the title keeps `access.player === false`", () => {
+  const secretCard: Card = {
+    ...blank,
+    lore: [{ id: "secret", title: "密信", text: "真相藏在书房暗格里。" }],
+  }
+  const m = manuscriptOf(secretCard)
+  assert.equal(m.prompts[0].mode, "auto")
+  assert.equal(m.prompts[0].playerAccess, false)
+  const renamed = cardOf(secretCard, {
+    ...m,
+    prompts: [{ ...m.prompts[0], title: "一封密信" }],
+  })
+  assert.equal(renamed.lore[0].title, "一封密信")
+  assert.equal(renamed.lore[0].access?.player, false)
+  assert.deepEqual(errors(renamed), [])
+})
+
+// Unset explicit `title` on `card.lore` stays empty so editing body/switch never solidifies an English `id` into `title`.
+test("Unset explicit `title` on `card.lore` stays empty so editing body/switch never solidifies an English `id` in", () => {
+  const untitledLore: Card = {
+    ...blank,
+    lore: [{ id: "kokuhaku", text: "告白的秘密。" }],
+  }
+  const m = manuscriptOf(untitledLore)
+  assert.equal(m.prompts[0].title, "")
+  const toggled = cardOf(untitledLore, {
+    ...m,
+    prompts: [{ ...m.prompts[0], enabled: false }],
+  })
+  assert.equal(toggled.lore[0].title, undefined)
+  assert.equal(toggled.lore[0].id, "kokuhaku")
+  assert.equal(toggled.lore[0].enabled, false)
+})
+
+test("Promoted fiction colliding with an edited existing lore entry yields to the existing lore ID (`<id>-2`)", () => {
+  const collision: Card = {
+    ...blank,
+    fiction: [{ id: "dup", text: "叙事条目" }],
+    lore: [{ id: "dup", text: "原有词条" }],
+  }
+  const m = manuscriptOf(collision)
+  const resolved = cardOf(collision, {
+    ...m,
+    prompts: [
+      { ...m.prompts[0], mode: "auto" },
+      { ...m.prompts[1], body: "原有词条已改" },
+    ],
+  })
+  assert.deepEqual(
+    resolved.lore.map((e) => [e.id, e.text]),
+    [
+      ["dup-2", "叙事条目"],
+      ["dup", "原有词条已改"],
+    ],
+  )
+})
+
+// Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`), gated lore (`unlock` / `offer`), and note/do openings roundtrip losslessly.
+test("Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`), gated lore (`unlock` / `offer`)", () => {
+  const made: Card = {
+    ...blank,
+    heading: "fields.mood",
+    fiction: [
+      { id: "a", text: "甲。" },
+      { id: "warm", text: "她笑了。", when: { path: "fields.warmth", op: "gte", value: 5 } },
+      { id: "b", label: "乙", text: "乙。", role: "system" },
+    ],
+    greetings: [{ note: "从雨里写起。" }, { text: "门开了。", do: [{ path: "warmth", set: 3 }] }],
+    rules: { fields: [{ path: "warmth", type: "int", min: 0, max: 10, initial: 0 }], actions: [] },
+    lore: [
+      {
+        id: "信",
+        layers: ["一封信。", "信是她写的。"],
+        unlock: [{ all: [] }, { path: "fields.warmth", op: "gte", value: 8 }],
+        offer: { any: [] },
+      },
+      {
+        id: "盐帮",
+        text: "盐帮。",
+        unlock: { path: "fields.warmth", op: "gte", value: 2 },
+        offer: { any: [] },
+        residency: "permanent",
+      },
+    ],
+    guard: ["不替玩家说话"],
+  }
+  const m = manuscriptOf(made)
+  assert.ok(same(cardOf(made, m), made))
+  assert.equal(m.prompts[3].layers?.length, 2)
+  // Editing constrained fiction keeps `when`/`role` and order; editing layered/gated lore keeps `unlock`/`offer`; editing opening keeps `note`/`do`
+  const edited = cardOf(made, {
+    ...m,
+    openings: [
+      { ...m.openings[0], text: "雨夜开场" },
+      { ...m.openings[1], text: "门开了，风进来。" },
+    ],
+    prompts: [
+      m.prompts[0],
+      { ...m.prompts[1], body: "她微微一笑。" },
+      m.prompts[2],
+      { ...m.prompts[3], layers: ["一封旧信。", "信是她写的。"], body: "一封旧信。" },
+      { ...m.prompts[4], body: "盐帮，城里最大。" },
+    ],
+  })
+  assert.deepEqual(edited.fiction[1], { ...made.fiction[1], text: "她微微一笑。" })
+  assert.deepEqual(edited.greetings, [
+    { note: "从雨里写起。", text: "雨夜开场" },
+    { text: "门开了，风进来。", do: [{ path: "warmth", set: 3 }] },
+  ])
+  assert.deepEqual(edited.lore[0].layers, ["一封旧信。", "信是她写的。"])
+  assert.deepEqual(edited.lore[0].unlock, made.lore[0].unlock)
+  assert.deepEqual(edited.lore[0].offer, made.lore[0].offer)
+  assert.equal(edited.lore[1].text, "盐帮，城里最大。")
+  assert.deepEqual(edited.lore[1].unlock, made.lore[1].unlock)
+  assert.deepEqual(edited.lore[1].offer, made.lore[1].offer)
+  assert.equal(edited.lore[1].residency, "permanent")
+})
+
+test("An opening emptied that was a note's caption keeps its `note`; one that was text alone is removed", () => {
+  const noted: Card = { ...blank, greetings: [{ text: "雨。", note: "从雨里写起。" }, { text: "门开了。" }] }
+  const m = manuscriptOf(noted)
+  const cleared = { ...m, openings: m.openings.map((o) => ({ ...o, text: "" })) }
+  assert.deepEqual(cardOf(noted, cleared).greetings, [{ note: "从雨里写起。" }])
+  assert.ok(same(cardOf(noted, cleared), cardOf(noted, cleared)))
+})
+
+test("Media bindings, catalogs, and bound products survive untouched roundtrips and edits", () => {
+  const mediaCard: Card = {
+    ...blank,
+    title: "渡口",
+    fiction: [{ id: "cast", label: "人物", text: "老艄公守着渡船。" }],
+    greetings: [{ text: "江雾未散。" }],
+    catalogs: [
+      {
+        id: "crossings",
+        kind: "image",
+        baseUrl: "https://media.tavern.example/ferry/crossings",
+        items: [{ id: "misty_pier", label: "渡口薄雾", variants: ["misty-1.webp", "misty-2.webp"] }],
+      },
+    ],
+    products: [
+      {
+        id: ProductId.make("ferry_cg"),
+        role: "chronicle",
+        feed: false,
+        label: "渡口插图",
+        text: "按段落挑出插图",
+        shape: {
+          kind: "table",
+          max: 2,
+          columns: [
+            { key: "afterParagraph", type: "int" },
+            { key: "id", type: "enum", catalog: "crossings" },
+          ],
+        },
+      },
+    ],
+    media: {
+      illustrations: [{ product: "ferry_cg" }],
+      portraits: [{ catalog: "crossings", label: "渡口" }],
+      gallery: ["crossings"],
+    },
+  }
+  assert.deepEqual(errors(mediaCard), [])
+  const m = manuscriptOf(mediaCard)
+  assert.ok(same(cardOf(mediaCard, m), mediaCard))
+  const edited = cardOf(mediaCard, {
+    ...m,
+    prompts: [{ ...m.prompts[0], body: "老艄公撑篙离岸。" }],
+  })
+  assert.deepEqual(errors(edited), [])
+  assert.deepEqual(edited.catalogs, mediaCard.catalogs)
+  assert.deepEqual(edited.products, mediaCard.products)
+  assert.deepEqual(edited.media, mediaCard.media)
+})
+
+test("The shipped `samples/ferry/ferry.yaml` sample card roundtrips key-for-key through the workshop manuscript", async () => {
+  const { readFileSync } = await import("node:fs")
+  const { resolve } = await import("node:path")
+  const { parseCard } = await import("@effect-tavern/runtime/support/author.ts")
+  const ferry = validateCard(
+    parseCard(readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")),
+  ).card!
+  const m = manuscriptOf(ferry)
+  assert.ok(same(cardOf(ferry, m), ferry))
+  assert.deepEqual(errors(cardOf(ferry, m)), [])
+})
+
+test("cardHoles(m, card) also scans read-only card fields (passages, guard, rules, products)", () => {
+  const cardWithMacros: Card = {
+    ...blank,
+    passages: [{ when: { path: "step", op: "gte", value: 1 }, text: "来到{{town}}。", note: "{{guide}}带路。" }],
+    guard: ["不要替{{user}}做决定，也别漏掉{{oath}}。"],
+    rules: {
+      fields: [],
+      actions: [
+        {
+          id: "talk",
+          text: "向{{lord}}汇报",
+          roll: { judge: "评估{{lord}}对{{envoy}}的信任" },
+        },
+      ],
+      readouts: [
+        {
+          id: "mood",
+          text: "{{host}}的反应",
+          options: [{ id: "calm", text: "对{{guest}}保持冷静", do: [] }],
+        },
+      ],
+    },
+    products: [
+      { id: ProductId.make("note"), role: "world", shape: { kind: "text" }, label: "记录", text: "记下{{item}}的去向" },
+    ],
+  }
+  const found = cardHoles(manuscriptOf(cardWithMacros), cardWithMacros)
+  assert.ok(!found.includes("user"))
+  for (const key of ["town", "guide", "oath", "lord", "envoy", "host", "guest", "item"]) {
+    assert.ok(found.includes(key), `expected ${key} in ${found.join(",")}`)
+  }
+})

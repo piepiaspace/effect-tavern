@@ -6,7 +6,7 @@
 // DOM changes: the width is one inline style on each `.said` (the line's bubble and the note, each to its own words),
 // cleared when the block leaves. The lane (the column's width under `LANE`) is read once per resize (one
 // ResizeObserver on the reader's `main`), every block refits from it; a font that lands late
-// refits too. `tight` is the arithmetic, over any measurer, so test/shrinkwrap.ts can walk it without a canvas.
+// refits too. `tight` is the arithmetic, over any measurer, so test/shrinkwrap.test.ts can walk it without a canvas.
 import { measureLineStats, prepare, type PreparedText } from "@chenglou/pretext"
 
 /** What a width does to the text: how many lines, and how wide the widest. */

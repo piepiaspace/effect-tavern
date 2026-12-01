@@ -24,7 +24,7 @@ import { Effect } from "effect"
 
 const args = Bun.argv.slice(2)
 const dry = args.includes("--dry")
-const dir = args.find((a) => !a.startsWith("--")) ?? join(import.meta.dir, "../../../.dev")
+const dir = args.find((a) => !a.startsWith("--")) ?? join(import.meta.dirname, "../../../.dev")
 
 /** A sentence that breaks the card's first guard line, appended to one of its proses. */
 const CONTROLS: Record<string, string> = {

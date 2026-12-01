@@ -10,7 +10,57 @@ const effectRules = Object.fromEntries(
   ]),
 ) as Record<string, "off" | "error">
 
+// Bun reads `with { type: "text" }` as the file's text; under Vite that is `?raw`.
+const bunText = {
+  name: "bun-text-import",
+  enforce: "pre" as const,
+  transform: (code: string) =>
+    code.includes('type: "text"')
+      ? {
+          code: code.replace(/from\s+(["'])([^"']+)\1\s+with\s+\{\s*type:\s*"text"\s*\}/g, 'from "$2?raw"'),
+          map: null,
+        }
+      : undefined,
+}
+const suite = (name: string, testTimeout = 5000) => ({
+  root: `packages/${name}`,
+  plugins: [bunText],
+  test: {
+    name,
+    include: ["test/**/*.test.ts"],
+    css: { include: [/\?raw$/] }, // Vitest blanks a stylesheet it is not told to read
+    testTimeout,
+  },
+})
+const browser = ["browser", "development"]
+
 export default defineConfig({
+  // One pool of worker processes over every package, on Bun (`bun --bun vp test`): the host suites use real pids, locks
+  // and signals, so a file never shares its process.
+  test: {
+    pool: "forks",
+    projects: [
+      suite("provider"),
+      // these two spawn processes: the gate under its memory budget, the host with real binaries
+      suite("runtime", 60_000),
+      suite("server", 60_000),
+      {
+        ...suite("client"),
+        resolve: { conditions: browser },
+        ssr: { resolve: { conditions: browser } },
+        test: {
+          ...suite("client").test,
+          exclude: ["test/**/*.node.test.ts"],
+          server: { deps: { inline: [/solid-js/, /@solidjs/, /@ui-sdk/] } },
+        },
+      },
+      // markdown's browser build needs a `document`
+      {
+        ...suite("client"),
+        test: { ...suite("client").test, name: "client-node", include: ["test/**/*.node.test.ts"] },
+      },
+    ],
+  },
   staged: {
     // bold beside CJK punctuation that GitHub shows as asterisks: the punctuation moves outside the markers
     "*.{md,mdx}": "bun tools/mdlint/index.ts --fix",
@@ -82,6 +132,7 @@ export default defineConfig({
       {
         files: ["packages/*/test/**"],
         rules: {
+          "typescript/no-floating-promises": "error", // a failure nobody awaits can come after its test has ended
           "tavern/no-constant-pin": "error",
           "tavern/no-weak-only-assertions": "error",
           "tavern/no-source-text-assertions": "error",

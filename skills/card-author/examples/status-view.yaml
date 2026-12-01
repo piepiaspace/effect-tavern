@@ -1,7 +1,7 @@
 # Complete in-stream view showcase for the card-author skill (references/views.md).
 # Demonstrates: Field.bands + meta.* (ratio/band/bandLabel), rules.derived + derived.*,
 # views[].consts, world catalog column + data-media, residency: latest vs. turn, and data-fill.
-# Verified by packages/runtime/test/status-view.ts with zero errors and zero warnings.
+# Verified by packages/runtime/test/status-view.test.ts with zero errors and zero warnings.
 #
 # The catalogs' baseUrl (https://media.example.org/…) is a placeholder on a reserved example domain.
 # Replace it with your own https host; everything else works as written.

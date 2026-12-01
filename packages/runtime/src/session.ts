@@ -4,7 +4,7 @@ import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.
 import { activeLore, loreLayers } from "./card.ts"
 // A session: one card, the player's rows (layer.ts), one connection, one log tree. Its interface is the crossing protocol the
 // client speaks: player actions in (each returns the stream of events it causes, ending with the node), node
-// projections out. The in-process callers (test/loop.ts, test/live.ts) and the wire adapter cross the same seam.
+// projections out. The in-process callers (test/loop.test.ts, test/live.ts) and the wire adapter cross the same seam.
 //
 // One turn, wiring §9/§10 (beats), §13 (brief, guardrail), §14 (layered lore), §17 (record, views), §18 (head).
 // Order: lookup → decide/settle (one beat at most) → gate → direct → narrate → check → polish → record. The gate runs AFTER settlement

@@ -403,7 +403,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   assert.equal((await (await api("/personas")).json()).find((p: { id: string }) => p.id === "race").name, "first")
   await api("/personas/race", { method: "DELETE" })
   // a card of awkward text through the page's `yaml` (not Bun.YAML): exported and installed over itself, it reads
-  // back whole as the same card, as on the shelf (server test/shelf.ts)
+  // back whole as the same card, as on the shelf (server test/shelf.test.ts)
   const sent = await api("/cards?replace=1", { method: "POST", headers: json, body: JSON.stringify(verbatim) })
   assert.equal(sent.status, 200)
   const exportedVerbatim = await (await api(`/cards/${verbatim.id}/export.yaml`)).text()

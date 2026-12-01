@@ -7,13 +7,16 @@
     ],
     "catalog": {
       "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-      "vite-plus": "1.8.0"
+      "vite-plus": "1.8.0",
+      "vitest": "5.1.2",
+      "@effect/vitest": "4.1.5"
     }
   },
   "scripts": {
     "prepare": "vp config --no-agent && effect-tsgo patch --typescript --tsrs --oxlint",
     "dev": "cd packages/client && bun --bun vp dev",
-    "verify": "vp check && bun run --filter './packages/*' verify && bun test/install.ts && bun test/release.ts && bun test/docs.ts && bun test/mdlint.ts && bun tools/mdlint/index.ts",
+    "test": "bun --bun vp test run",
+    "verify": "vp check && bun run --filter './packages/*' check && bun run test && bun run --filter './packages/app' verify && bun test/install.ts && bun test/release.ts && bun test/docs.ts && bun test/mdlint.ts && bun test/oxlint.ts && bun tools/mdlint/index.ts",
     "verify:spec": "bun tools/verify-spec.ts",
     "tavern": "TAVERN_DATA=${TAVERN_DATA:-${DATA:-.dev}} bun packages/server/bin/tavern.ts",
     "docs:dev": "bun --bun --cwd=site run dev",
@@ -33,7 +36,16 @@
     "vite-plus": "catalog:"
   },
   "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
+    "@vitest/browser": "5.1.2",
+    "@vitest/browser-preview": "5.1.2",
+    "@vitest/mocker": "5.1.2",
+    "@vitest/pretty-format": "5.1.2",
+    "@vitest/snapshot": "5.1.2",
+    "@vitest/spy": "5.1.2",
+    "@vitest/ui": "5.1.2",
+    "@vitest/utils": "5.1.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vitest": "5.1.2"
   },
   "engines": {
     "bun": ">=1.4.5"

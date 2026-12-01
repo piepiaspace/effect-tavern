@@ -17,14 +17,14 @@ import { readCard } from "@effect-tavern/runtime/support/author.ts"
 import { Effect } from "effect"
 
 const args = Bun.argv.slice(2)
-const dir = args.find((a) => !a.includes(".")) ?? join(import.meta.dir, "../../../.dev")
+const dir = args.find((a) => !a.includes(".")) ?? join(import.meta.dirname, "../../../.dev")
 const files = args.filter((a) => a.includes("."))
 
 const db = new Database(join(dir, "tavern.db"), { readonly: true })
 const { config, secret, fetch } = decisionService(db)
 const model = compileDecision(config, secret, { fetch })
 
-const card = await readCard(join(import.meta.dir, "../../../samples/life-of-pi/life-of-pi.yaml"))
+const card = await readCard(join(import.meta.dirname, "../../../samples/life-of-pi/life-of-pi.yaml"))
 const layer = resolve(card, {})
 const named = (text: string) => expand(text, layer.names)
 const world = worldBlock(checkBackground(layer))

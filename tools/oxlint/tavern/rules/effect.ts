@@ -2,7 +2,7 @@ import { defineRule, type ESTree, type SourceCode } from "@oxlint/plugins"
 import { isFunction, keyName, resolveIdentifier } from "../../anti-slop-effect/shared/effect-modules.ts"
 
 // Resolve the import at the use site. A local parameter named Effect is a different binding.
-function effectApi(source: SourceCode, node: ESTree.Node) {
+export function effectApi(source: SourceCode, node: ESTree.Node) {
   const object = node.type === "MemberExpression" ? node.object : node
   if (object.type !== "Identifier") return
   const def = resolveIdentifier(source, object)?.defs[0]

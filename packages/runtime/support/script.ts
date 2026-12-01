@@ -1,6 +1,6 @@
 // The scripted narrator's reader: a fake call's stage document (src/request.ts writes it) read back into the fields the
 // scripted models answer from, and a well-formed answer per stage. loop.ts, the dev server's MODEL=fake and the server
-// tests answer through it, each overriding only what its scenario needs; test/request.ts asserts it against the writer.
+// tests answer through it, each overriding only what its scenario needs; test/request.test.ts asserts it against the writer.
 import { fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import type { Phase } from "../src/session.ts"
 

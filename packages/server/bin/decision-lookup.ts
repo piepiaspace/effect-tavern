@@ -32,7 +32,7 @@ const cardFile = flag("--card")
 const batch = Number(flag("--batch") ?? Infinity)
 const dir =
   args.find((a, i) => !a.startsWith("--") && !["--card", "--batch"].includes(args[i - 1] ?? "")) ??
-  join(import.meta.dir, "../../../.dev")
+  join(import.meta.dirname, "../../../.dev")
 
 const scened = !args.includes("--no-scene")
 

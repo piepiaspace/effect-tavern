@@ -202,7 +202,7 @@ export type Catalog =
   | { complete: false; counts: Partial<Record<Source, number>>; matched: Unit[] }
 // ponytail: decision-lookup.ts readings (#168): 227 questions fit one decision request (~84 input tokens each), so a
 // unit count in the low hundreds; and a directory bound that keeps lookup's first request under the 16000 characters
-// test/lookup.ts holds a 2000-entry catalog to (a chat-card request at this bound: ~13000). Raise both against the
+// test/lookup.test.ts holds a 2000-entry catalog to (a chat-card request at this bound: ~13000). Raise both against the
 // instrument, not by feel.
 export const CATALOG_UNITS = 256
 export const CATALOG_CHARS = 10000

@@ -69,7 +69,7 @@ YAML/Schema 错误使用 `schema`，文件读取失败使用 `io`。
 卡片由 `card view` 直接解码读取，不经过闸门，所以页面对任何卡片都是惰性的：卡片与模型的字符串只以转义后的文字或
 属性值出现在渲染器自己写出的元素与属性上；闸门会拒绝的 `aspect`、`focus` 不画；图片只用 `resolveCatalogUrl`
 构造的 https 地址；样式表里的 `<` 写成 CSS 转义 `\3c `，任何 CSS 都关不掉自己的 `<style>`
-（`packages/runtime/test/view-preview-hostile.ts`）。
+（`packages/runtime/test/view-preview-hostile.test.ts`）。
 
 `--views` 与只影响阶段文档的 `--stage`、`--events`、`--pin`、`--persona`、`--lore`、`--hat` 互斥；
 `--scenario`、`--step`、`--html` 只与 `--views` 同用。违反、步号越界、文件读不到、卡片没有视图时返回 1；命令行写错返回 2。

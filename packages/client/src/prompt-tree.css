@@ -1,6 +1,6 @@
 /* Prompt Tree & shared RequestView outline styles.
    Concentric rounded cards, soft negative space, icon-first controls.
-   All spacing and radii strictly use tokens.css rulers (verified by test/tokens.ts). */
+   All spacing and radii strictly use tokens.css rulers (verified by test/tokens.test.ts). */
 
 /* ───────── Shared RequestView (Prompt Tree + Inspector) ───────── */
 .rv-root {

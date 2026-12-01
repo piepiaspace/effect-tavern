@@ -8,7 +8,9 @@
     "./src/*": "./src/*"
   },
   "scripts": {
-    "verify": "bun check && bun test/fault.ts && bun test/url.ts && bun test/names.ts && bun test/providers.ts && bun test/bind.ts && bun test/models.ts && bun test/wire.ts && bun test/call.ts && bun test/stage.ts && bun test/stage-wire.ts && bun test/decision.ts",
+    "test": "bun --bun vp test run --root ../.. --project provider",
+    "check": "bun check",
+    "verify": "bun run check && bun run test",
     "live": "bun test/anthropic.ts"
   },
   "dependencies": {
@@ -22,7 +24,9 @@
   },
   "devDependencies": {
     "@copilotkit/aimock": "1.48.0",
+    "@effect/vitest": "catalog:",
     "@types/bun": "1.4.5",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "catalog:"
   }
 }

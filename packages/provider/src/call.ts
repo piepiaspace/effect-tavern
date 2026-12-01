@@ -568,7 +568,7 @@ export const narrativeDecoder = (): ((delta: string) => string) => {
           else if (ch === "\\") state = "skip_box_esc"
           break
         case "skip_box_esc":
-          state = "skip_box"
+          state = "skip_box_str"
           break
         case "skip_prim":
           if (ch === ",") state = "key_or_end"

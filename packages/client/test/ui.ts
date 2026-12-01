@@ -40,7 +40,7 @@ export type FixtureEntry = [
   host?: FixtureSetup,
 ]
 
-const ferryYamlFile = resolve(import.meta.dir, "../../../samples/ferry/ferry.yaml")
+const ferryYamlFile = resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml")
 const encoder = new TextEncoder()
 
 // Service Worker script served at `GET /__sw.js`: maps `https://*.tavern.example/*` subresources (`<img>`, `<audio>`,
