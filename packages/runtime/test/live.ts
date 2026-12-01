@@ -152,12 +152,17 @@ const print = (e: Event) => {
 }
 
 const program = Effect.gen(function* () {
-  for (const t of turns) {
-    const t0 = performance.now()
-    console.log(`\n━━ turn ← ${t.parent ?? "root"}  "${t.input.text || `(note) ${t.input.note}`}"`)
-    yield* Stream.runForEach(S.act(t.parent, t.input), (e) => Effect.sync(() => print(e)))
-    console.log(`  ${Math.round(performance.now() - t0)}ms`)
-  }
+  yield* Effect.forEach(
+    turns,
+    (t) =>
+      Effect.gen(function* () {
+        const t0 = performance.now()
+        console.log(`\n━━ turn ← ${t.parent ?? "root"}  "${t.input.text || `(note) ${t.input.note}`}"`)
+        yield* Stream.runForEach(S.act(t.parent, t.input), (e) => Effect.sync(() => print(e)))
+        console.log(`  ${Math.round(performance.now() - t0)}ms`)
+      }),
+    { discard: true },
+  )
   console.log(
     `\n${calls} calls, ${traces.length} requests (${[...new Set(traces.map((t) => t.status))].join("/")}), ${S.log.nodes.size} nodes; tokens ${show(total)}`,
   )

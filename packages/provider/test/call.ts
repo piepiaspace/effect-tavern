@@ -833,13 +833,10 @@ const msgs: Message[] = [{ role: "user", content: "Begin the scene." }]
     (req.tools ?? []).filter((t) => t.type === "function") as Sent[]
 
   // Pure helpers: defaults byte-identical, blank fields fall back, the name check.
-  assert.equal(NARRATIVE_TOOL, "narrative")
-  assert.equal(NARRATIVE_TOOL_DESCRIPTION, "Deliver the complete scene narration.")
-  assert.equal(NARRATIVE_PARAM_DESCRIPTION, "The full reply, nothing omitted.")
   assert.deepEqual(resolveDeliverTool(), {
-    name: NARRATIVE_TOOL,
-    description: NARRATIVE_TOOL_DESCRIPTION,
-    param: NARRATIVE_PARAM_DESCRIPTION,
+    name: "narrative",
+    description: "Deliver the complete scene narration.",
+    param: "The full reply, nothing omitted.",
   })
   assert.deepEqual(resolveDeliverTool({ name: "", description: "  ", param: undefined }), resolveDeliverTool())
   for (const ok of ["narrative", "_x", "actual_content", "response-body", "a".repeat(64)]) assert.ok(isToolName(ok), ok)
@@ -952,7 +949,10 @@ const msgs: Message[] = [{ role: "user", content: "Begin the scene." }]
     again: Schema.optionalKey(Schema.Boolean),
     who: Schema.NullOr(Schema.String),
   })
-  const sent: Array<Record<string, any>> = []
+  const sent: Array<{
+    response_format: { type: string; json_schema: { strict: boolean; schema: { required: string[] } } }
+    messages: Array<{ role: string; content: string }>
+  }> = []
   const compatModel = (structured: "schema" | "json", content: string) =>
     bind(
       {
@@ -992,6 +992,7 @@ const msgs: Message[] = [{ role: "user", content: "Begin the scene." }]
   assert.deepEqual(json.value, { next: "strike", again: true, who: "x" })
   assert.equal(sent[1].response_format.type, "json_object")
   const last = sent[1].messages.at(-1)
+  assert.ok(last)
   assert.equal(last.role, "system")
   assert.match(last.content, /JSON Schema:\n\{.*"again"/)
 }

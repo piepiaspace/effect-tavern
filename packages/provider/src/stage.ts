@@ -1,7 +1,7 @@
 // Native tool messages, bounded by one execution attempt. Tools operate on caller-owned staging;
 // completion validates that staging, but never commits it. Persistence belongs to the runtime.
 import { generateText, type FlexibleSchema, type ToolSet } from "ai"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import {
   observedError,
   replyText,
@@ -117,35 +117,18 @@ const copy = <T>(value: T): T => structuredClone(value)
  *  must return tool results, and a completion tool must be last before it can validate staging.
  *  Tools must honor signal and only mutate attempt-local staging. A new run gets a fresh result cache. */
 export const runStageTools = (model: Model, initial: readonly Message[], options: StageOptions) =>
-  Effect.tryPromise({
-    try: async (interruption): Promise<StageOutcome> => {
-      const trace: StageStep[] = []
-      const total = zero()
-      const ac = new AbortController()
-      const timedOut = Symbol("stage timeout")
-      const emit = (event: StageEvent) => options.onEvent?.(copy(event))
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const interrupt = () => ac.abort(interruption.reason)
-      interruption.addEventListener("abort", interrupt, { once: true })
-      if (interruption.aborted) interrupt()
-      let rejectAbort: () => void = () => {}
-      const aborted = new Promise<never>((_, reject) => {
-        rejectAbort = () => reject(ac.signal.reason)
-        ac.signal.addEventListener("abort", rejectAbort, { once: true })
-        if (ac.signal.aborted) rejectAbort()
-      })
-      // Attach immediately: configuration failures can happen before the first race.
-      void aborted.catch(() => {})
-      const wait = <T>(p: PromiseLike<T>) => Promise.race([p, aborted])
-      const exhausted = (reason: "steps" | "output_tokens" | "timeout"): StageOutcome => {
-        emit({ kind: "end", status: "budget_exhausted", usage: total })
-        return { status: "budget_exhausted", reason, trace, usage: total }
-      }
-      const completed = (value: unknown): StageOutcome => {
-        emit({ kind: "end", status: "completed", usage: total })
-        return { status: "completed", value, trace, usage: total }
-      }
-      try {
+  Effect.suspend(() => {
+    const trace: StageStep[] = []
+    const total = zero()
+    const emit = (event: StageEvent) => options.onEvent?.(copy(event))
+    const exhausted = (reason: "steps" | "output_tokens" | "timeout"): StageOutcome => {
+      return { status: "budget_exhausted", reason, trace, usage: total }
+    }
+    const completed = (value: unknown): StageOutcome => {
+      return { status: "completed", value, trace, usage: total }
+    }
+    const attempt = Effect.tryPromise({
+      try: async (signal): Promise<StageOutcome> => {
         const messages = wireForModel(model, initial)
         if (model.tools === false) throw new Error("this connection does not support native tool calling")
         const { budget, completion } = options
@@ -155,7 +138,6 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
         if (!Number.isSafeInteger(budget.maxSteps) || budget.maxSteps <= 0) throw new Error("maxSteps is required")
         if ("tool" in completion && !Object.hasOwn(options.tools, completion.tool))
           throw new Error(`completion tool ${completion.tool} is not declared`)
-        if (budget.timeoutMs !== undefined) timer = setTimeout(() => ac.abort(timedOut), budget.timeoutMs)
         const tools: ToolSet = Object.fromEntries(
           Object.entries(options.tools).map(([name, t]) => [
             name,
@@ -167,7 +149,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
         )
         const cache = new Map<string, { signature: string; result: ToolResult }>()
         for (let index = 0; index < budget.maxSteps; index++) {
-          ac.signal.throwIfAborted()
+          signal.throwIfAborted()
           const remaining =
             budget.maxTotalOutputTokens === undefined ? Infinity : budget.maxTotalOutputTokens - total.output
           if (remaining <= 0) return exhausted("output_tokens")
@@ -179,23 +161,21 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
           trace.push(step)
           emit({ kind: "request", step: index, messages })
           const started = Date.now()
-          const r = await wait(
-            generateText({
-              model: model.model,
-              ...settings(
-                model.format,
-                { effort: model.effort, ...options.call },
-                typeof model.model === "string" ? model.model : model.model.modelId,
-              ),
-              maxOutputTokens: Number.isFinite(limit) ? limit : undefined,
-              maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget/trace
-              messages,
-              tools,
-              abortSignal: ac.signal,
-            }),
-          )
+          const r = await generateText({
+            model: model.model,
+            ...settings(
+              model.format,
+              { effort: model.effort, ...options.call },
+              typeof model.model === "string" ? model.model : model.model.modelId,
+            ),
+            maxOutputTokens: Number.isFinite(limit) ? limit : undefined,
+            maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget/trace
+            messages,
+            tools,
+            abortSignal: signal,
+          })
+          signal.throwIfAborted()
           model.exchange?.finish(replyText(r.response.messages))
-          ac.signal.throwIfAborted()
           const used = usage(r.usage)
           for (const k of Object.keys(total) as (keyof Usage)[]) total[k] += used[k]
           step.usage = used
@@ -226,7 +206,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
           }
           let failedThisStep = false
           for (const [position, call] of r.toolCalls.entries()) {
-            ac.signal.throwIfAborted()
+            signal.throwIfAborted()
             if (call.providerExecuted)
               throw new Error("provider-executed tools are not supported in a staged transaction")
             const t0 = Date.now()
@@ -251,10 +231,8 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
               result = error("unknown_tool", `Unknown tool: ${call.toolName}`)
             } else {
               // Unexpected exceptions are fatal; only explicit validation results are recoverable.
-              result = await wait(
-                options.tools[call.toolName].execute(call.input, { toolCallId: call.toolCallId, signal: ac.signal }),
-              )
-              ac.signal.throwIfAborted()
+              result = await options.tools[call.toolName].execute(call.input, { toolCallId: call.toolCallId, signal })
+              signal.throwIfAborted()
             }
             // Require JSON data and detach from mutable staging before caching or retaining a trace.
             result = JSON.parse(JSON.stringify(result)) as ToolResult
@@ -286,16 +264,20 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
           }
         }
         return exhausted("steps")
-      } catch (cause) {
-        if (ac.signal.aborted && ac.signal.reason === timedOut) return exhausted("timeout")
-        emit({ kind: "end", status: interruption.aborted ? "cancelled" : "failed", usage: total })
-        const failure = model.exchange && !ac.signal.aborted ? observedError(cause, model.exchange) : cause
-        throw new StageError(failure instanceof Error ? failure.message : String(failure), trace, total, failure)
-      } finally {
-        if (timer !== undefined) clearTimeout(timer)
-        interruption.removeEventListener("abort", interrupt)
-        ac.signal.removeEventListener("abort", rejectAbort)
-      }
-    },
-    catch: (cause) => (cause instanceof StageError ? cause : new StageError(String(cause), [], zero(), cause)),
+      },
+      catch: (cause) => {
+        const failure = model.exchange ? observedError(cause, model.exchange) : cause
+        return new StageError(failure instanceof Error ? failure.message : String(failure), trace, total, failure)
+      },
+    })
+    const timeout = options.budget.timeoutMs
+    const bounded =
+      timeout !== undefined && Number.isSafeInteger(timeout) && timeout > 0
+        ? attempt.pipe(Effect.timeoutOption(timeout), Effect.map(Option.getOrElse(() => exhausted("timeout"))))
+        : attempt
+    return bounded.pipe(
+      Effect.tap(({ status }) => Effect.sync(() => emit({ kind: "end", status, usage: total }))),
+      Effect.tapError(() => Effect.sync(() => emit({ kind: "end", status: "failed", usage: total }))),
+      Effect.onInterrupt(() => Effect.sync(() => emit({ kind: "end", status: "cancelled", usage: total }))),
+    )
   })

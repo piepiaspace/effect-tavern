@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { TestClock } from "effect/testing"
 import { MockLanguageModelV4 } from "ai/test"
 import { Cause, Effect, Exit, Fiber, Schema } from "effect"
 import type { Message, Model } from "../src/call.ts"
@@ -221,6 +222,39 @@ for (const slowTool of [false, true]) {
   assert.equal(out.status, "budget_exhausted")
   if (out.status === "budget_exhausted") assert.equal(out.reason, "timeout")
   assert.equal(aborted, true)
+}
+// A tool may ignore abort and return after the deadline. The trace and the emitted end are already final.
+{
+  const entered = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const events: StageEvent[] = []
+  const { model } = script([[call("f", "finish")]])
+  const o = options()
+  o.onEvent = (event) => events.push(event)
+  o.budget.timeoutMs = 1000
+  o.tools = {
+    finish: stageTool(empty, "Finish", async () => {
+      entered.resolve()
+      await release.promise
+      return { ok: true, value: "late" }
+    }),
+  }
+  const program = Effect.gen(function* () {
+    const fiber = yield* runStageTools(model, input, o).pipe(Effect.forkChild)
+    yield* Effect.promise(() => entered.promise)
+    yield* TestClock.adjust(1000)
+    return yield* Fiber.join(fiber)
+  })
+  const out = await Effect.runPromise(Effect.provide(program, TestClock.layer()))
+  release.resolve()
+  await Bun.sleep(0)
+  assert.equal(out.status, "budget_exhausted")
+  if (out.status === "budget_exhausted") assert.equal(out.reason, "timeout")
+  assert.deepEqual(out.trace[0].calls, [])
+  assert.deepEqual(
+    events.map((e) => (e.kind === "end" ? e.status : e.kind)),
+    ["request", "response", "budget_exhausted"],
+  )
 }
 // Effect interruption remains interruption; it aborts fetch and emits a cancellation trace.
 {

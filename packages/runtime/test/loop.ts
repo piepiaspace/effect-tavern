@@ -185,8 +185,10 @@ const program = Effect.gen(function* () {
 
   // Recall pins must be readable: neither a row still in the tail nor an invented index reaches the model.
   const beforePin = calls().length
-  for (const pin of [`people@${t1.id}#0`, `people@${t1.id}#999`, "people@999#0"]) {
-    const failed = yield* Effect.exit(go(S.act(t1.id, { text: "invoke", invoke: [pin] })))
+  const failures = yield* Effect.forEach([`people@${t1.id}#0`, `people@${t1.id}#999`, "people@999#0"], (pin) =>
+    Effect.exit(go(S.act(t1.id, { text: "invoke", invoke: [pin] }))),
+  )
+  for (const failed of failures) {
     assert.equal(failed._tag, "Failure")
     if (failed._tag === "Failure") assert.match(Cause.pretty(failed.cause), /not invocable/)
   }

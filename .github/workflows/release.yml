@@ -30,7 +30,7 @@ jobs:
       - id: targets
         run: echo "matrix=$(bun release/targets.ts matrix)" >> "$GITHUB_OUTPUT"
 
-  # install.sh against a local mirror with simulated machines, the table against the installers, and the app's own checks
+  # Run the same gates as local verify, including the installer's simulated machines.
   test:
     runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
@@ -43,7 +43,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: bun test/install.ts && bun test/release.ts && (cd packages/app && bun run verify)
+      - run: bun run verify
 
   build:
     needs: plan

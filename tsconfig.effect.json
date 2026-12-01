@@ -1,0 +1,50 @@
+{
+  "compilerOptions": {
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "includeSuggestionsInTsc": false,
+        "diagnosticSeverity": {
+          "unstableApiUsage": "off",
+          "schemaNumber": "off",
+          "schemaClassMissingBrand": "off",
+          "anyUnknownInErrorContext": "off",
+          "runEffectInsideEffect": "error",
+          "returnEffectInGen": "error",
+          "nestedEffectGenYield": "error",
+          "unnecessaryEffectGen": "error",
+          "yieldInCallArgument": "error",
+          "leakingRequirements": "error",
+          "strictEffectProvide": "error",
+          "promiseAllInEffect": "error",
+          "promiseRaceInEffect": "error",
+          "effectTryWithoutCatch": "error",
+          "catchToIgnore": "error",
+          "preferSchemaTypeProperty": "error",
+          "schemaSyncInEffect": "error",
+          "floatingEffect": "error",
+          "unknownInEffectCatch": "off"
+        },
+        "overrides": [
+          {
+            "include": ["**/bin/**/*.ts", "**/test/**/*.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "schemaSyncInEffect": "off"
+              }
+            }
+          },
+          {
+            "include": ["**/server/bin/tavern.ts"],
+            "options": {
+              "diagnosticSeverity": {
+                "strictEffectProvide": "off",
+                "multipleEffectProvide": "off"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,9 +1,24 @@
 import { eslintCompatPlugin } from "@oxlint/plugins"
 
+import { knownDesignToken } from "./rules/design-tokens.ts"
 import { noFixedSleepRule } from "./rules/no-fixed-sleep.ts"
 
-/** Our own rules. */
+import { documentedDefect, noDie, noOrDie, noYieldInLoop } from "./rules/effect.ts"
+import { noRecordStringAny } from "./rules/no-record-string-any.ts"
+import { noConstantPin, noSourceTextAssertions, noWeakOnlyAssertions } from "./rules/test-quality.ts"
+
 export default eslintCompatPlugin({
   meta: { name: "tavern" },
-  rules: { "no-fixed-sleep": noFixedSleepRule },
+  rules: {
+    "known-design-token": knownDesignToken,
+    "no-fixed-sleep": noFixedSleepRule,
+    "documented-defect": documentedDefect,
+    "no-effect-die": noDie,
+    "no-effect-or-die": noOrDie,
+    "no-yield-in-loop": noYieldInLoop,
+    "no-record-string-any": noRecordStringAny,
+    "no-constant-pin": noConstantPin,
+    "no-source-text-assertions": noSourceTextAssertions,
+    "no-weak-only-assertions": noWeakOnlyAssertions,
+  },
 })
