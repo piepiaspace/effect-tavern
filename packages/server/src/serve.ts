@@ -1,3 +1,17 @@
+import {
+  CardId,
+  DepotId,
+  HatId,
+  ModelId,
+  NodeId,
+  PackId,
+  PersonaId,
+  ProviderId,
+  SecretId,
+  StoryId,
+  StoredPackId,
+  StoredPersonaId,
+} from "@effect-tavern/runtime/src/ids.ts"
 import { readInput } from "./request-input.ts"
 import { diagnose, publicFailure } from "./failure.ts"
 import { InvalidRequest } from "./errors.ts"
@@ -201,12 +215,12 @@ const SecretMeta = Schema.decodeUnknownSync(
     value: Schema.optionalKey(Secret.fields.value),
   }),
 )
-const TestBody = Schema.decodeUnknownSync(Schema.Struct({ model: Schema.optionalKey(Schema.String) }))
+const TestBody = Schema.decodeUnknownSync(Schema.Struct({ model: Schema.optionalKey(ModelId) }))
 const RoutingBody = Schema.decodeUnknownSync(Routing)
 const ProxyBody = Schema.decodeUnknownSync(Schema.NullOr(ProxySetting))
 const DecisionBody = Schema.decodeUnknownSync(DecisionConfig)
 const PackPickBody = Schema.decodeUnknownSync(
-  Schema.Struct({ pack: Schema.optionalKey(Schema.NullOr(Schema.String)), reuseStory: Schema.optionalKey(Schema.Int) }),
+  Schema.Struct({ pack: Schema.optionalKey(Schema.NullOr(StoredPackId)), reuseStory: Schema.optionalKey(StoryId) }),
 )
 const BindingsBody = Schema.decodeUnknownSync(Schema.Struct({ names: Names }))
 const ForkBody = Schema.decodeUnknownSync(Schema.Struct({ fallbackName: Schema.optionalKey(Schema.String) }), {
@@ -224,14 +238,14 @@ const StoryBody = Schema.decodeUnknownSync(
     useCardPack: Schema.optionalKey(Schema.Literal(true)),
     title: Schema.optionalKey(Schema.NullOr(Schema.String)),
     starred: Schema.optionalKey(Schema.Boolean),
-    persona: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    pack: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)),
+    pack: Schema.optionalKey(Schema.NullOr(StoredPackId)),
     follow: Schema.optionalKey(Schema.Literal(true)), // back on the persona its card is on, as a new story takes it
   }),
   { onExcessProperty: "error" },
 )
-const IdsBody = Schema.decodeUnknownSync(Schema.Struct({ ids: Schema.Array(Schema.Number) }))
-const NewStory = Schema.decodeUnknownSync(Schema.Struct({ card: Schema.String }))
+const IdsBody = Schema.decodeUnknownSync(Schema.Struct({ ids: Schema.Array(StoryId) }))
+const NewStory = Schema.decodeUnknownSync(Schema.Struct({ card: CardId }))
 const NewCard = Schema.decodeUnknownSync(Schema.Struct({ title: Schema.optionalKey(Schema.String) }))
 const WholeBody = Schema.decodeUnknownSync(
   Schema.Struct({ card: Schema.Unknown, rev: Schema.optionalKey(Schema.String) }),
@@ -240,9 +254,7 @@ const DepotBody = Schema.decodeUnknownSync(Schema.Struct({ location: Schema.Stri
 const LinkBody = Schema.decodeUnknownSync(
   Schema.Struct({ url: Schema.String, replace: Schema.optionalKey(Schema.Boolean) }),
 )
-const PullBody = Schema.decodeUnknownSync(
-  Schema.Struct({ entry: Schema.String, replace: Schema.optionalKey(Schema.Boolean) }),
-)
+const PullBody = Schema.decodeUnknownSync(Schema.Struct({ entry: CardId, replace: Schema.optionalKey(Schema.Boolean) }))
 
 const encoder = new TextEncoder()
 const json = (status: number, v: unknown) => {
@@ -278,6 +290,22 @@ function parseBody<A>(text: string, decode: (value: unknown) => A): A {
   }
 }
 
+function routeId<S extends Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
+  schema: S,
+  raw: string,
+  stored?: () => readonly { id: S["Type"] }[],
+): S["Type"] {
+  const value = decodeURIComponent(raw)
+  if (Schema.is(schema)(value)) return value
+  const existing = stored?.().find((row) => row.id === value)
+  if (existing) return existing.id
+  throw new InvalidRequest({ message: "Invalid resource ID" })
+}
+function readNode(raw: string) {
+  const n = Number(raw)
+  if (!Schema.is(NodeId)(n)) throw new InvalidRequest({ message: "Invalid node ID" })
+  return n
+}
 export const handle = (
   lib: Library,
   { dirs = false, scripted = false, page = false, keepaliveMs = KEEPALIVE_MS }: HandleOptions = {},
@@ -315,10 +343,11 @@ export const handle = (
       }
     }
     const named = request.headers.get("x-tavern-story")
-    const asked = named !== null && named !== "" ? Number(named) : undefined
+    const value = named === null ? undefined : Number(named)
+    const asked = Schema.is(StoryId)(value) ? value : undefined
     /** The listing, with the story the client is to be on: the one it named while that one is still there, else the
      *  newest, none on an empty library. */
-    const stories = (current?: number) => {
+    const stories = (current?: StoryId) => {
       const rows = lib.stories.list()
       const named = current ?? (asked !== undefined && lib.exists(asked) ? asked : undefined)
       return { current: named ?? rows[0]?.id ?? null, stories: rows }
@@ -334,6 +363,7 @@ export const handle = (
     const exporting = method === "GET" && /^\/stories\/(\d+)\/export\.(md|json)$/.exec(url)
     if (exporting) {
       const id = Number(exporting[1])
+      if (!Schema.is(StoryId)(id)) return json(404, { code: "not-found", message: "Invalid story ID" })
       const x = lib.stories.export(id)
       if (!x) return json(404, { code: "not-found", message: `no story ${id}` })
       const md = exporting[2] === "md"
@@ -347,6 +377,7 @@ export const handle = (
     const storyAt = /^\/stories\/(\d+)$/.exec(url)
     if (storyAt && (method === "PUT" || method === "DELETE")) {
       const id = Number(storyAt[1])
+      if (!Schema.is(StoryId)(id)) return json(404, { code: "not-found", message: "Invalid story ID" })
       if (!lib.exists(id)) return json(404, { code: "not-found", message: `no story ${id}` })
       if (method === "PUT")
         return reply(async () => {
@@ -373,7 +404,11 @@ export const handle = (
       return reply(async () => {
         const kind = checkpointAt[1]
         if (!Schema.is(CheckpointKind)(kind)) throw new InvalidRequest({ message: "Invalid checkpoint kind" })
-        const id = decodeURIComponent(checkpointAt[2])
+        const id = routeId(
+          { card: CardId, pack: PackId, hat: HatId, persona: PersonaId }[kind],
+          checkpointAt[2],
+          { card: lib.cards.list, pack: lib.packs.list, hat: lib.hats.list, persona: lib.personas.list }[kind],
+        )
         return method === "GET"
           ? lib.checkpoints.get(kind, id)
           : lib.checkpoints.mutate(kind, id, await read(Schema.decodeUnknownSync(CheckpointMutation)))
@@ -381,7 +416,7 @@ export const handle = (
     if (method === "GET" && url === "/personas") return json(200, lib.personas.list())
     const personaAt = /^\/personas\/([^/]+)$/.exec(url)
     if (personaAt && (method === "PUT" || method === "DELETE")) {
-      const id = decodeURIComponent(personaAt[1])
+      const id = routeId(PersonaId, personaAt[1], lib.personas.list)
       return reply(async () => {
         if (method === "PUT") lib.personas.put({ id, ...(await read(PersonaBody)) })
         else lib.personas.del(id)
@@ -391,7 +426,7 @@ export const handle = (
     if (method === "GET" && url === "/hats") return json(200, lib.hats.list())
     const hatAt = /^\/hats\/([^/]+)$/.exec(url)
     if (hatAt && (method === "PUT" || method === "DELETE")) {
-      const id = decodeURIComponent(hatAt[1])
+      const id = routeId(HatId, hatAt[1], lib.hats.list)
       return reply(async () => {
         if (method === "PUT") lib.hats.put({ id, ...(await read(HatBody)) })
         else lib.hats.del(id)
@@ -403,15 +438,21 @@ export const handle = (
     if (method === "GET" && url === "/packs") return json(200, lib.packs.list())
     const forkAt = /^\/packs\/([^/]+)\/fork$/.exec(url)
     if (method === "POST" && forkAt)
-      return reply(async () => lib.packs.fork(decodeURIComponent(forkAt[1]), (await read(ForkBody, "{}")).fallbackName))
+      return reply(async () =>
+        lib.packs.fork(routeId(PackId, forkAt[1], lib.packs.list), (await read(ForkBody, "{}")).fallbackName),
+      )
     const toggleAt = /^\/(packs|cards)\/([^/]+)\/toggle$/.exec(url)
     if (method === "PUT" && toggleAt)
       return reply(async () =>
-        lib.toggle(toggleAt[1] === "cards" ? "card" : "pack", decodeURIComponent(toggleAt[2]), await read(ToggleBody)),
+        lib.toggle(
+          toggleAt[1] === "cards" ? "card" : "pack",
+          toggleAt[1] === "cards" ? routeId(CardId, toggleAt[2]) : routeId(PackId, toggleAt[2], lib.packs.list),
+          await read(ToggleBody),
+        ),
       )
     const packAt = /^\/packs\/([^/]+)$/.exec(url)
     if (packAt && (method === "PUT" || method === "DELETE")) {
-      const id = decodeURIComponent(packAt[1])
+      const id = routeId(PackId, packAt[1], lib.packs.list)
       return reply(async () => {
         if (method === "PUT") {
           const raw = (await read((u) => u)) as object
@@ -424,12 +465,12 @@ export const handle = (
     if (method === "POST" && url === "/secrets") return reply(async () => lib.secrets.add(await read(SecretBody)))
     const valueAt = method === "GET" && /^\/secrets\/([^/]+)\/value$/.exec(url)
     if (valueAt) {
-      const value = lib.secrets.value(decodeURIComponent(valueAt[1]))
+      const value = lib.secrets.value(routeId(SecretId, valueAt[1], lib.secrets.list))
       return value === undefined ? json(404, { code: "not-found", message: "no such secret" }) : json(200, { value })
     }
     const secretAt = /^\/secrets\/([^/]+)$/.exec(url)
     if (secretAt && (method === "PUT" || method === "DELETE")) {
-      const id = decodeURIComponent(secretAt[1])
+      const id = routeId(SecretId, secretAt[1], lib.secrets.list)
       return reply(async () => {
         if (method === "PUT") lib.secrets.set(id, await read(SecretMeta))
         else lib.secrets.del(id)
@@ -439,7 +480,7 @@ export const handle = (
     if (method === "GET" && url === "/providers") return json(200, lib.providers.list())
     const providerAt = /^\/providers\/([^/]+)(\/models|\/test)?$/.exec(url)
     if (providerAt) {
-      const id = decodeURIComponent(providerAt[1])
+      const id = routeId(ProviderId, providerAt[1], lib.providers.list)
       const known = lib.providers.list().some((p) => p.id === id)
       if (!providerAt[2] && (method === "PUT" || method === "DELETE"))
         return reply(async () => {
@@ -492,7 +533,7 @@ export const handle = (
       return reply(async () => (await lib.depots.add((await read(DepotBody)).location, { dirs }), lib.depots.list()))
     const depotAt = /^\/depots\/([^/]+)(\/pull)?$/.exec(url)
     if (depotAt) {
-      const id = decodeURIComponent(depotAt[1])
+      const id = routeId(DepotId, depotAt[1])
       if (depotAt[2] && method === "POST")
         return reply(async () => {
           const { entry, replace } = await read(PullBody)
@@ -503,7 +544,7 @@ export const handle = (
     }
     const cardFile = method === "GET" && /^\/cards\/([^/]+)\/export\.yaml$/.exec(url)
     if (cardFile) {
-      const id = decodeURIComponent(cardFile[1])
+      const id = routeId(CardId, cardFile[1])
       let exported
       try {
         exported = lib.cards.file(id)
@@ -521,7 +562,7 @@ export const handle = (
     }
     const wholeAt = /^\/cards\/([^/]+)\/whole$/.exec(url)
     if (wholeAt && (method === "GET" || method === "PUT")) {
-      const id = decodeURIComponent(wholeAt[1])
+      const id = routeId(CardId, wholeAt[1])
       if (!lib.cards.has(id)) return json(404, { code: "no-card", message: `no card ${id}` })
       if (method === "GET") return reply(() => lib.cards.whole(id))
       return reply(async () => {
@@ -531,7 +572,7 @@ export const handle = (
     }
     const localAt = /^\/cards\/([^/]+)\/local(?:\/(pack|names))?$/.exec(url)
     if (localAt && ((method === "GET" && !localAt[2]) || method === "PUT")) {
-      const card = decodeURIComponent(localAt[1])
+      const card = routeId(CardId, localAt[1])
       if (method === "GET" && !lib.cards.has(card)) return json(404, { code: "no-card", message: `no card ${card}` })
       return reply(async () => {
         if (method === "PUT") {
@@ -552,10 +593,16 @@ export const handle = (
       })
     }
     const removing = method === "DELETE" && /^\/cards\/([^/]+)$/.exec(url)
-    if (removing) return reply(() => (lib.cards.remove(decodeURIComponent(removing[1])), lib.cards.list()), 404)
+    if (removing) {
+      const id = routeId(CardId, removing[1])
+      return reply(() => (lib.cards.remove(id), lib.cards.list()), 404)
+    }
     if (method === "POST" && url === "/preview") return reply(async () => lib.preview(await card((u) => u)))
     const cardAt = method === "GET" && /^\/cards\/([^/]+)$/.exec(url)
-    if (cardAt) return reply(() => lib.view(decodeURIComponent(cardAt[1])), 404)
+    if (cardAt) {
+      const id = routeId(CardId, cardAt[1])
+      return reply(() => lib.view(id), 404)
+    }
     // a card or library route none of the above took (a method it has no use for, a route that is gone): said here,
     // before the story's routes answer it with "no story"
     if (/^\/(cards|depots|preview|checkpoints)(?:[/?]|$)/.test(url))
@@ -572,12 +619,12 @@ export const handle = (
       return bad(e)
     }
     const contextAt = method === "GET" && /^\/context\?node=(root|\d+)$/.exec(url)
-    if (contextAt) return reply(() => s.activeContext(contextAt[1] === "root" ? null : Number(contextAt[1])), 404)
+    if (contextAt) return reply(() => s.activeContext(contextAt[1] === "root" ? null : readNode(contextAt[1])), 404)
     if (method === "GET" && url === "/nodes") return reply(() => s.timeline())
     const detailAt = method === "GET" && /^\/nodes\/(\d+)\/(detail|trace)$/.exec(url)
     if (detailAt)
       return reply(() => {
-        const id = Number(detailAt[1])
+        const id = readNode(detailAt[1])
         if (!s.log.nodes.has(id)) throw new InvalidRequest({ message: `no node ${id}` })
         if (detailAt[2] === "detail") return s.detail(id)
         return lib.trace(story, id)
@@ -590,7 +637,7 @@ export const handle = (
     }
     const dropping = method === "DELETE" && /^\/nodes\/(\d+)$/.exec(url)
     if (!dropping && (method !== "POST" || url !== "/")) return json(404, { code: "not-found", message: "not found" })
-    if (dropping) return reply(() => lib.drop(story, Number(dropping[1])), 404)
+    if (dropping) return reply(() => lib.drop(story, readNode(dropping[1])), 404)
     try {
       const action = await read((u) => u)
       return stream(lib.submit(story, action), undefined, keepaliveMs)

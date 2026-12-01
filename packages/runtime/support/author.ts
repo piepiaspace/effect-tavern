@@ -1,4 +1,5 @@
 /// <reference types="bun" />
+import { CardId } from "../src/ids.ts"
 // YAML is a host concern; the value report and workshop transformations also run in the browser.
 import { cardIdError, checkValue } from "../src/author.ts"
 import { decodeCard, type Card } from "../src/card.ts"
@@ -35,7 +36,7 @@ export const scaffold = (id: string, template: (typeof templates)[number]) => {
   const idError = cardIdError(id)
   if (idError) throw new Error(idError)
   const card: Card = {
-    id,
+    id: CardId.make(id),
     title: id,
     ...(template === "rp" ? { persona: { text: "你是一名路过此地的旅人。" } } : { hasPlayerCharacter: false }),
     fiction: [{ id: "setting", text: "雨停了，门外传来脚步声。" }],

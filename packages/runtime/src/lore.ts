@@ -8,6 +8,12 @@ export const ContextPolicy = Schema.Struct({
 })
 export type ContextPolicy = typeof ContextPolicy.Type
 
+export const policy = (source: "card" | "pack" | "memory", p: ContextPolicy = {}) => ({
+  access: p.access ?? { model: true, player: source === "pack" && p.activation !== "always" },
+  activation: p.activation ?? "on_demand",
+  residency: p.residency ?? "window",
+})
+
 export const EntrySection = Schema.Struct({
   id: Schema.String,
   title: Schema.optionalKey(Schema.String),

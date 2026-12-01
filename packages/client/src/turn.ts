@@ -1,3 +1,5 @@
+import type { Input } from "@effect-tavern/runtime/src/journal.ts"
+import type { ProductId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import { emptyDraft, type DraftModel } from "./composition.ts"
 // The turn in flight (docs: GLOSSARY Turn / Stop, review/architecture-review-2026-10-30.html card 3): the eight actions by
 // node id, plus stop, attach and abandon. Each one sends through the wire and lets the stream land it (store.ts
@@ -158,13 +160,7 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
   }
   /** A draft under `parent`, then the action. `text`: an edit's draft is the player's prose, shown while check and
    *  record run over it. A fresh line (an act, a revised line) is nowhere else: a failed turn puts it back in the box. */
-  const start = (
-    parent: Id | null,
-    input: { text: string; note?: string; invoke?: readonly string[] },
-    action: Action,
-    text = "",
-    submitted?: DraftModel,
-  ) => {
+  const start = (parent: Id | null, input: Input, action: Action, text = "", submitted?: DraftModel) => {
     registry.set(error, null)
     registry.set(draft, {
       parent,
@@ -180,7 +176,7 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
   }
   const node = (id: Id) => L.get(registry.get(log), id)
   /** The revised input (the invoke kept, a cleared note gone) and the node it revises. */
-  const revised = (text: string, note: string, selected: readonly string[]) => {
+  const revised = (text: string, note: string, selected: readonly ResourceId[]) => {
     const n = node(registry.get(revising)!.node)
     const { note: _, invoke: __, ...kept } = n.input
     return { n, input: { ...kept, ...inputOf(text, note), ...(selected.length ? { invoke: selected } : {}) } }
@@ -248,7 +244,7 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
     setField: (id: Id, effects: Extract<Action, { kind: "setField" }>["effects"]): void =>
       go({ kind: "setField", node: id, effects }),
     /** One product asked for over a node's scene: a record call, the answer kept on the node, no turn and no draft. */
-    demand: (id: Id, product: string): void => {
+    demand: (id: Id, product: ProductId): void => {
       registry.set(error, null)
       go({ kind: "demand", node: id, product })
     },

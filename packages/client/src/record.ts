@@ -119,7 +119,7 @@ export const demandable = (
   media?: Media | null,
   catalogs?: readonly Catalog[],
   consumedIds?: ReadonlySet<string>,
-): { value: string; label: string }[] => {
+): { value: Declared["id"]; label: string }[] => {
   const illustIds = illustrationTheaterIds(media)
   return theater(products)
     .filter((p) => {

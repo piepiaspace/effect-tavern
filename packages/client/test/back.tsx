@@ -1,3 +1,4 @@
+import { CardId, ModelId, NodeId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The system's back (src/back.ts) in a real browser (test/ui.ts), over the whole App on a stand-in server, in the
 // order a cold start meets it. Before the first touch (headless Chrome is never pressed, so this is the real
 // un-activated document): a page over the reader takes no history entry, and `stepBack` closes it directly without
@@ -53,16 +54,16 @@ bridge.begin()
 
 const CARD = "fixture"
 const provider: Provider = {
-  id: "p",
+  id: ProviderId.make("p"),
   name: "Relay",
   enabled: true,
   defaultFormat: "openai-compatible",
   endpoints: { "openai-compatible": { url: "https://relay.example/v1" } },
-  models: [{ id: "m-main" }],
+  models: [{ id: ModelId.make("m-main") }],
 }
 const storyRow: StoryRow = {
-  id: 10,
-  card: CARD,
+  id: StoryId.make(10),
+  card: CardId.make(CARD),
   title: "第三夜",
   starred: false,
   pack: null,
@@ -74,7 +75,7 @@ const storyRow: StoryRow = {
 }
 const { meta, ...view } = cardView(
   {
-    id: CARD,
+    id: CardId.make(CARD),
     title: "测试卡",
     fiction: [],
     greetings: [],
@@ -95,16 +96,19 @@ const viewOf = () => ({
 })
 // two turns on the reading line, and another version of the second off it
 const turns = [timelineNode(1, null, "正文"), timelineNode(2, 1, "第二段"), timelineNode(3, 1, "第二段的另一版")]
-const lineTo = (head: number) => ({ nodes: turns, head })
+const lineTo = (head: number) => ({ nodes: turns, head: NodeId.make(head) })
 const nodes = lineTo(2)
 registry.set(providers, [provider])
 registry.set(cards, [{ ...meta, origin: { via: "file" } }])
-registry.set(stories, { current: 10, stories: [storyRow] })
+registry.set(stories, { current: StoryId.make(10), stories: [storyRow] })
 registry.set(card, viewOf() as never)
 registry.set(log, L.of(nodes) as never)
-registry.set(routing, { default: { provider: "p", model: "m-main" } })
+registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
 // a cold start that lands on the card's page over the story's reader: one back from the bottom
-registry.set(tabs, { list: [{ id: 1, story: 10, card: CARD, page: "card", under: [] }], active: 1 })
+registry.set(tabs, {
+  list: [{ id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "card", under: [] }],
+  active: 1,
+})
 
 const post = globalThis.fetch
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {

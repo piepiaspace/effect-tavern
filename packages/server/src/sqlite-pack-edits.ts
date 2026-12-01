@@ -1,3 +1,4 @@
+import { type CardId, type PackId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { InvalidRequest } from "./errors.ts"
 // Each interactive mutation commits in one native bridge call. Whole-asset edits check the rows used to build them.
 import type { Database } from "bun:sqlite"
@@ -15,13 +16,13 @@ const globalPack = "(select pack from pack_default where id=1)"
 const currentPack = `case when ${builtin} or json_type(l.json,'$.pack') is null then ${globalPack} else json_extract(l.json,'$.pack') end`
 const packOfCard = `select ${currentPack} from card c left join local l on c.id=l.card where c.id=story.card`
 const emptyStory = "not exists(select 1 from node where node.story=story.id)"
-const requiredPack = (id: string) => requireRow(`no pack ${id}`, "select 1 from pack where id=?", id)
-const requiredStory = (id: number) => requireRow(`no story ${id}`, "select 1 from story where id=?", id)
-const localId = (card: string) => ({ id: "local", name: card, card })
+const requiredPack = (id: PackId) => requireRow(`no pack ${id}`, "select 1 from pack where id=?", id)
+const requiredStory = (id: StoryId) => requireRow(`no story ${id}`, "select 1 from story where id=?", id)
+const localId = (card: CardId) => ({ id: "local", name: card, card })
 type Fields = Pick<Local, "pack" | "persona" | "tags" | "names">
 type Keys = keyof Fields
 
-function localWrites(card: string, fields: Fields, keys: readonly Keys[], reuseStory?: number) {
+function localWrites(card: CardId, fields: Fields, keys: readonly Keys[], reuseStory?: StoryId) {
   const steps: Step[] = [requireRow(`no card ${card}`, "select 1 from card where id=?", card)]
   if (keys.includes("pack") && typeof fields.pack === "string") steps.push(requiredPack(fields.pack))
   const args: string[] = []
@@ -49,10 +50,10 @@ function localWrites(card: string, fields: Fields, keys: readonly Keys[], reuseS
 }
 export function writeLocal(
   db: Database,
-  card: string,
+  card: CardId,
   fields: Fields,
   keys: readonly Keys[],
-  reuseStory?: number,
+  reuseStory?: StoryId,
 ): Local {
   const result = batch(db, [
     ...localWrites(card, fields, keys, reuseStory),
@@ -60,7 +61,7 @@ export function writeLocal(
   ]).at(-1) as { rows: string[][] }
   return result.rows.length ? JSON.parse(result.rows[0][0]) : localId(card)
 }
-export function selectStoryPack(db: Database, id: number, pack: string | null) {
+export function selectStoryPack(db: Database, id: StoryId, pack: PackId | null) {
   batch(db, [
     requiredStory(id),
     ...(typeof pack === "string" ? [requiredPack(pack)] : []),
@@ -68,14 +69,14 @@ export function selectStoryPack(db: Database, id: number, pack: string | null) {
   ])
 }
 /** A card page can reuse its existing row only until the first node is written. */
-export function useCardPack(db: Database, story: number) {
+export function useCardPack(db: Database, story: StoryId) {
   const result = db
     .query(`update story set pack=(${packOfCard}) where id=? and ${emptyStory}
     and exists(select 1 from card c where c.id=story.card and not (${builtin}))`)
     .run(story)
   return result.changes > 0
 }
-export function newStory(db: Database, card: string) {
+export function newStory(db: Database, card: CardId) {
   const result = db
     .query(`insert into story(card,updated,persona,yields,pack)
     select c.id,?,case when json_type(l.json,'$.persona') is not null then json_extract(l.json,'$.persona')
@@ -84,7 +85,7 @@ export function newStory(db: Database, card: string) {
     json_type(l.json,'$.persona') is null, ${currentPack} from card c left join local l on l.card=c.id where c.id=? returning id`)
     .get(Date.now(), card) as { id: number } | null
   if (!result) throw new InvalidRequest({ message: `no card ${card}` })
-  return result.id
+  return StoryId.make(result.id)
 }
 
 export function packSteps(pack: Layer) {

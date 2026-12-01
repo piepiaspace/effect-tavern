@@ -1,3 +1,4 @@
+import { CardId, DepotId } from "@effect-tavern/runtime/src/ids.ts"
 // A card library through its interface (src/depot.ts) and the routes over it. The same index is read from a directory
 // and over https; nothing of it is on the shelf until a card is pulled, what is pulled is a copy that says where it came
 // from, and an update is the same pull, asked for.
@@ -19,16 +20,16 @@ import { tavern } from "../src/tavern.ts"
 import { node } from "../src/wire.ts"
 
 const refused = (code: Refused["code"]) => (e: unknown) => e instanceof Refused && e.code === code
-const one: Card = { ...chat, id: "one", title: "一", creator: "某作者" }
-const two: Card = { ...chat, id: "two", title: "二" }
+const one: Card = { ...chat, id: CardId.make("one"), title: "一", creator: "某作者" }
+const two: Card = { ...chat, id: CardId.make("two"), title: "二" }
 const index = (version = "1.0") => ({
   name: "样例卡库",
   entries: [
-    { id: "one", title: "一", summary: "第一张", creator: "某作者", version, file: "cards/one.yaml" },
-    { id: "two", title: "二", file: "cards/two.yaml" },
+    { id: CardId.make("one"), title: "一", summary: "第一张", creator: "某作者", version, file: "cards/one.yaml" },
+    { id: CardId.make("two"), title: "二", file: "cards/two.yaml" },
     { id: "style", type: "pack", title: "不是卡", file: "packs/style.json" }, // a type this build does not read
-    { id: "liar", title: "名不副实", file: "cards/two.yaml" },
-    { id: "escape", title: "越界", file: "../outside.yaml" },
+    { id: CardId.make("liar"), title: "名不副实", file: "cards/two.yaml" },
+    { id: CardId.make("escape"), title: "越界", file: "../outside.yaml" },
   ],
 })
 const files = (version?: string): Record<string, string> => ({
@@ -67,10 +68,17 @@ const web = (async (input: string | URL | Request) => {
 try {
   // the reader: one index, two adapters, the same answer
   const entries = [
-    { id: "one", title: "一", summary: "第一张", creator: "某作者", version: "1.0", file: "cards/one.yaml" },
-    { id: "two", title: "二", file: "cards/two.yaml" },
-    { id: "liar", title: "名不副实", file: "cards/two.yaml" },
-    { id: "escape", title: "越界", file: "../outside.yaml" },
+    {
+      id: CardId.make("one"),
+      title: "一",
+      summary: "第一张",
+      creator: "某作者",
+      version: "1.0",
+      file: "cards/one.yaml",
+    },
+    { id: CardId.make("two"), title: "二", file: "cards/two.yaml" },
+    { id: CardId.make("liar"), title: "名不副实", file: "cards/two.yaml" },
+    { id: CardId.make("escape"), title: "越界", file: "../outside.yaml" },
   ]
   for (const d of [
     depot(join(dir, "lib")),
@@ -142,42 +150,46 @@ try {
       .sort(),
     ["https://cards.example/lib/", join(dir, "lib")].sort(),
   )
-  await assert.rejects(depots.view("none"), refused("no-depot"))
+  await assert.rejects(depots.view(DepotId.make("none")), refused("no-depot"))
 
   // nothing is on the shelf until a card is pulled; the copy says where it came from
-  const states = async (id: string) => (await depots.view(id)).entries.map((e) => [e.id, e.state, e.edited ?? false])
+  const states = async (id: string) =>
+    (await depots.view(DepotId.make(id))).entries.map((e) => [e.id, e.state, e.edited ?? false])
   assert.deepEqual(cards.list(), [])
   assert.deepEqual((await states(remote.id)).slice(0, 2), [
     ["one", "absent", false],
     ["two", "absent", false],
   ])
-  const row = await depots.pull(remote.id, "one")
+  const row = await depots.pull(remote.id, CardId.make("one"))
   assert.deepEqual(row.origin, { via: "depot", depot: "https://cards.example/lib/", version: "1.0" })
-  assert.deepEqual(cards.get("one"), one)
+  assert.deepEqual(cards.get(CardId.make("one")), one)
   assert.deepEqual((await states(remote.id))[0], ["one", "installed", false])
   // the other library holds the same id: taken, since this copy is not its own
   assert.deepEqual((await states(local.id))[0], ["one", "taken", false])
-  await assert.rejects(depots.pull(local.id, "one"), refused("card-exists"))
-  await assert.rejects(depots.pull(remote.id, "none"), refused("no-card"))
-  await assert.rejects(depots.pull(remote.id, "liar"), /holds card two, not liar/)
-  await assert.rejects(depots.pull(remote.id, "escape"), refused("depot-unreadable"))
+  await assert.rejects(depots.pull(local.id, CardId.make("one")), refused("card-exists"))
+  await assert.rejects(depots.pull(remote.id, CardId.make("none")), refused("no-card"))
+  await assert.rejects(depots.pull(remote.id, CardId.make("liar")), /holds card two, not liar/)
+  await assert.rejects(depots.pull(remote.id, CardId.make("escape")), refused("depot-unreadable"))
   assert.ok(!cards.has("two") && !cards.has("liar"))
 
   // an update is the library's version moving: seen on the next view, taken only when asked with replace
   served.version = "1.1"
   assert.deepEqual((await states(remote.id))[0], ["one", "update", false])
-  await assert.rejects(depots.pull(remote.id, "one"), refused("card-exists"))
+  await assert.rejects(depots.pull(remote.id, CardId.make("one")), refused("card-exists"))
   assert.equal(cards.list()[0].origin.version, "1.0")
-  cards.save("one", { ...one, title: "我改的" })
+  cards.save(CardId.make("one"), { ...one, title: "我改的" })
   assert.deepEqual((await states(remote.id))[0], ["one", "update", true]) // the player's edit is what an update would replace
-  assert.deepEqual((await depots.pull(remote.id, "one", { replace: true })).origin, {
+  assert.deepEqual((await depots.pull(remote.id, CardId.make("one"), { replace: true })).origin, {
     via: "depot",
     depot: "https://cards.example/lib/",
     version: "1.1",
   })
-  assert.deepEqual([cards.get("one").title, (await states(remote.id))[0]], ["一", ["one", "installed", false]])
+  assert.deepEqual(
+    [cards.get(CardId.make("one")).title, (await states(remote.id))[0]],
+    ["一", ["one", "installed", false]],
+  )
   // an entry with no version is installed as long as it came from here
-  await depots.pull(remote.id, "two")
+  await depots.pull(remote.id, CardId.make("two"))
   assert.deepEqual((await states(remote.id))[1], ["two", "installed", false])
 
   // forgetting a library leaves the player's copies
@@ -186,10 +198,10 @@ try {
   assert.throws(() => depots.remove(remote.id), refused("no-depot"))
 
   // one card by its own link: the same gate as a file, the link kept as where it came from, and never a library
-  cards.remove("two")
+  cards.remove(CardId.make("two"))
   const link = "https://cards.example/lib/cards/two.yaml"
   assert.deepEqual((await t.lib.importLink(` ${link} `)).origin, { via: "link", url: link })
-  assert.deepEqual(cards.get("two"), two)
+  assert.deepEqual(cards.get(CardId.make("two")), two)
   await assert.rejects(t.lib.importLink(link), refused("card-exists"))
   assert.deepEqual((await t.lib.importLink(link, { replace: true })).origin, { via: "link", url: link })
   for (const bad of [

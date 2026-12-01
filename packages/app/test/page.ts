@@ -1,3 +1,4 @@
+import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The server as the app runs it: the page bundle (web/bundle.ts) executed with a browser's globals and nothing of
 // Bun or Node beyond what web/host.ts itself supplies, its library behind the same /__db protocol as db.go (here on
 // bun:sqlite in memory). A Bun or Node API reaching a path the page takes (card install and export, revisions, a
@@ -620,7 +621,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     const original = globalThis.XMLHttpRequest
     Object.assign(globalThis, { XMLHttpRequest: Metered })
     try {
-      const calls = storyCalls(new PageDatabase(":memory:"), again.current)
+      const calls = storyCalls(new PageDatabase(":memory:"), StoryId.make(again.current))
       const head = "共享的设定正文".repeat(30)
       const firstOnly = "第一轮独有的检查结果".repeat(12)
       const history: string[] = []
@@ -638,15 +639,15 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
         }
         const check: Call = { ...call, phase: "check", msgs: [], out: i === 1 ? firstOnly : head }
         sent.length = received.length = 0
-        calls.add(i, [call, check])
+        calls.add(NodeId.make(i), [call, check])
         assert.equal(sent.length, 2, `write at node ${i}`)
         if (i > 1) assert.ok(!sent.some((body) => body.includes(head) || body.includes(history.at(-1)!)))
         history.push(prose)
         if ([5, 50, traced + 1].includes(i)) {
           sent.length = received.length = 0
-          assert.deepEqual(calls.get(i), [call, check])
+          assert.deepEqual(calls.get(NodeId.make(i)), [call, check])
           assert.equal(sent.length, 1)
-          assert.deepEqual(calls.list()[i], [call, check])
+          assert.deepEqual(calls.list()[NodeId.make(i)], [call, check])
           assert.equal(sent.length, 2)
           assert.equal(received[1].split(head).length - 1, 1)
         }
@@ -656,7 +657,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       )
       assert.deepEqual(phases.values(again.current, traced + 1, head), [["narrate"], ["check"]])
       assert.deepEqual(phases.values(again.current, traced + 1, history.at(-1)!), [["narrate"]])
-      assert.deepEqual(calls.get(1), [])
+      assert.deepEqual(calls.get(NodeId.make(1)), [])
       assert.equal(db.query("select 1 from blob where body=?").get(firstOnly), null)
       // Every call from node 1 expired, but nodes 2..21 still refer to its prose.
       assert.ok(db.query("select 1 from blob where body=?").get(history[0]))

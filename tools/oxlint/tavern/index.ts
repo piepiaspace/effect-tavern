@@ -3,7 +3,8 @@ import { eslintCompatPlugin } from "@oxlint/plugins"
 import { knownDesignToken } from "./rules/design-tokens.ts"
 import { noFixedSleepRule } from "./rules/no-fixed-sleep.ts"
 
-import { documentedDefect, noDie, noOrDie, noYieldInLoop } from "./rules/effect.ts"
+import { documentedIdAssertion, documentedDefect, noDie, noOrDie, noYieldInLoop } from "./rules/effect.ts"
+import { noIdAssertion } from "./rules/no-id-assertion.ts"
 import { noRecordStringAny } from "./rules/no-record-string-any.ts"
 import { noConstantPin, noSourceTextAssertions, noWeakOnlyAssertions } from "./rules/test-quality.ts"
 
@@ -16,6 +17,8 @@ export default eslintCompatPlugin({
     "no-effect-die": noDie,
     "no-effect-or-die": noOrDie,
     "no-yield-in-loop": noYieldInLoop,
+    "documented-id-assertion": documentedIdAssertion,
+    "no-id-assertion": noIdAssertion,
     "no-record-string-any": noRecordStringAny,
     "no-constant-pin": noConstantPin,
     "no-source-text-assertions": noSourceTextAssertions,

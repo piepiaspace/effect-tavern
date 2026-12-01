@@ -1,3 +1,4 @@
+import { SecretId } from "@effect-tavern/runtime/src/ids.ts"
 // The calibration scripts open existing libraries read-only, including ones
 // written before the install-wide proxy setting existed.
 import type { Database } from "bun:sqlite"
@@ -14,7 +15,7 @@ export function decisionService(db: Database) {
       .query<{ id: string; name: string; json: string }, [string]>("select id, name, json from secret where id = ?")
       .get(config.secret)
   const secret: Secret | undefined = stored
-    ? { ...JSON.parse(stored.json), id: stored.id, name: stored.name }
+    ? { ...JSON.parse(stored.json), id: SecretId.make(stored.id), name: stored.name }
     : undefined
   const network = db.query("select 1 from sqlite_master where type = 'table' and name = 'network'").get()
   const setting = network ? db.query<{ json: string }, []>("select json from network where id = 1").get() : null

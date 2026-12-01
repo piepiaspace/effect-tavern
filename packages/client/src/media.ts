@@ -1,3 +1,4 @@
+import type { ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { safeRows } from "@effect-tavern/runtime/src/view-bindings.ts"
 // Browser-safe client media projections: node illustrations + theater attribution, portraits, and card gallery.
 import { holds, type Cond, type State } from "@effect-tavern/runtime/src/cond.ts"
@@ -21,7 +22,7 @@ import {
 import type { Catalog, Product } from "@effect-tavern/runtime/src/product.ts"
 import { createMemo, createRoot, runWithOwner, type Accessor } from "solid-js"
 import { blocks } from "./markdown.ts"
-import { card, path, stories, type Id, type StoryRow } from "./store.ts"
+import { card, path, stories, type StoryRow } from "./store.ts"
 
 export {
   hashMediaTuple,
@@ -62,7 +63,7 @@ export interface ResolvedIllustration extends Presentation {
   readonly occurrence: number
   readonly label: string
   readonly url: string | undefined
-  readonly theaterProductId?: string
+  readonly theaterProductId?: ProductId
 }
 
 export interface ResolvedPortrait extends Presentation {
@@ -303,7 +304,7 @@ export const resolvePortraits = (
 
 export const activeStoryMatchesCard = (
   cardId: string | null | undefined,
-  lib: { readonly current: Id | null; readonly stories: readonly StoryRow[] } | null = stories(),
+  lib: { readonly current: StoryId | null; readonly stories: readonly StoryRow[] } | null = stories(),
 ): boolean => {
   if (!cardId || lib?.current == null) return false
   return lib.stories.find((s) => s.id === lib.current)?.card === cardId

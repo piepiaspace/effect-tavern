@@ -1,9 +1,9 @@
+import type { CardId, DepotId, PackId, PersonaId, StoryId } from "./ids.ts"
 // Shared library records and read contracts, independent of persistence and transport.
 import type { Card, ShownGreeting as Greeting, Rules } from "./card.ts"
 import type { CompiledView } from "./view-shell.ts"
 import type { Cond } from "./cond.ts"
 import type { Input } from "./journal.ts"
-import type { Id } from "./log.ts"
 import type { Local, shown } from "./layer.ts"
 import type { Facets, Phase } from "./session.ts"
 
@@ -46,7 +46,7 @@ export interface Origin {
   edited?: boolean
 }
 export interface CardView {
-  id: string
+  id: CardId
   title: string
   summary?: string // one line on what this card is
   creator?: string
@@ -67,8 +67,8 @@ export interface CardView {
   views?: readonly CompiledView[]
   rules: Rules
   local: Local
-  pack: string | null
-  persona: string | null // the persona this view wears: its story's, with no story the card's (server library.ts `personaFor`)
+  pack: PackId | null
+  persona: PersonaId | null // the persona this view wears: its story's, with no story the card's (server library.ts `personaFor`)
   cardPersonaLabel?: string // the card default’s name or opening sentence, including when another persona is picked
   personaChoice: "follow" | "none" | "picked"
   follows: string | null // what following the install's default gives on this card: that persona, or none where the card does not inherit
@@ -85,12 +85,12 @@ export const storyPersona = (
   return persona && { ...persona, yields }
 }
 export interface StoredStory {
-  id: Id
-  card: string
+  id: StoryId
+  card: CardId
   title: string | null
   starred: boolean
-  pack: string | null
-  persona: string | null
+  pack: PackId | null
+  persona: PersonaId | null
   updated: number
   turns: number
   last: Input | null
@@ -99,13 +99,13 @@ export interface StoryRow extends StoredStory {
   busy: Phase | null
 }
 export interface Listing {
-  current: Id | null
+  current: StoryId | null
   stories: readonly StoryRow[]
 }
-export type CardRow = { id: string; title: string; summary?: string; facets?: Facets; origin: Origin }
+export type CardRow = { id: CardId; title: string; summary?: string; facets?: Facets; origin: Origin }
 /** One card of a card library's index (server depot.ts): what the library says of it, and where its file is. */
 export interface DepotEntry {
-  id: string
+  id: CardId
   title: string
   summary?: string
   creator?: string
@@ -114,7 +114,7 @@ export interface DepotEntry {
 }
 /** A card library the install knows: a name and where it is (a directory, or the https URL of its index). */
 export interface DepotRow {
-  id: string
+  id: DepotId
   name: string
   location: string
 }
@@ -124,14 +124,14 @@ export interface DepotView extends DepotRow {
   entries: readonly (DepotEntry & { state: "absent" | "installed" | "update" | "taken"; edited?: boolean })[]
 }
 export interface Hit {
-  id: Id
+  id: StoryId
   turn: number
   kind: "input" | "note" | "reply"
   text: string
   count: number
 }
 export interface Persona {
-  id: string
+  id: PersonaId
   name: string
   text: string
   default?: boolean // on the wire: the listing's mark (one persona or none), a write's mark or unmark

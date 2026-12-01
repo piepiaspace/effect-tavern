@@ -1,5 +1,5 @@
+import { NodeId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Inspector traces for the most recently filed nodes across all branches of a story.
-import type { Id } from "@effect-tavern/runtime/src/log.ts"
 import type { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { batch, rows, run, type BatchDatabase, type Step } from "./sqlite-batch.ts"
 import { gcSteps } from "./sqlite-queries.ts"
@@ -8,8 +8,8 @@ import type { Call } from "./turn.ts"
 
 export const traced = 200
 
-export function storyCalls(db: BatchDatabase, story: Id) {
-  function read(node?: Id) {
+export function storyCalls(db: BatchDatabase, story: StoryId) {
+  function read(node?: NodeId) {
     const scope = node === undefined ? "story=?" : "story=? and node=?"
     const params = node === undefined ? [story] : [story, node]
     const [calls, dictionary] = batch(db, [
@@ -19,22 +19,23 @@ export function storyCalls(db: BatchDatabase, story: Id) {
            (select r.hash from call c join call_ref r on r.seq=c.seq where ${scope})`,
         ...params,
       ),
-    ]) as [{ rows: [Id, string][] }, { rows: [ObjectId, string, string][] }]
+    ]) as [{ rows: [number, string][] }, { rows: [ObjectId, string, string][] }]
     const objects = new Map<ObjectId, string>()
     for (const [hash, encoding, body] of dictionary.rows) {
       if (encoding !== "utf8") throw new Error(`Unsupported stored text encoding: ${encoding}`)
       objects.set(hash, body)
     }
-    const by: Record<Id, Call[]> = {}
+    const by: Record<NodeId, Call[]> = {}
     // Stored calls contain the JSON projection of the runtime event. The codec checks its envelope and root.
-    for (const [id, json] of calls.rows) (by[id] ??= []).push(hydrateCall(JSON.parse(json), objects) as unknown as Call)
+    for (const [id, json] of calls.rows)
+      (by[NodeId.make(id)] ??= []).push(hydrateCall(JSON.parse(json), objects) as unknown as Call)
     return by
   }
 
   return {
     list: () => read(),
-    get: (node: Id) => read(node)[node] ?? [],
-    add(node: Id, calls: readonly Call[]) {
+    get: (node: NodeId) => read(node)[node] ?? [],
+    add(node: NodeId, calls: readonly Call[]) {
       if (!calls.length) return
       const packed = calls.map(dehydrateCall)
       const objects = new Map<ObjectId, string>()
@@ -52,7 +53,7 @@ export function storyCalls(db: BatchDatabase, story: Id) {
           node,
           traced - 1,
         ),
-      ]) as [{ rows: [ObjectId][] }, { rows: [Id][] }]
+      ]) as [{ rows: [ObjectId][] }, { rows: [NodeId][] }]
 
       const steps: Step[] = []
       const now = Date.now()

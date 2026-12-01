@@ -1,3 +1,4 @@
+import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 // The probe store (src/probe.ts) on a scripted wire: a result lands only on the run that asked for it, a clear or a
 // re-run voids what is in flight, 检测全部 runs three at a time and stops without cutting those three off, and the
 // provider's configuration changing under the results clears them (all of them, or one model's for its own protocol).
@@ -8,12 +9,17 @@ import { createProbing, result } from "../src/probe.ts"
 
 const probe = (ok: boolean, ms = 1): Probe => ({ formats: [], url: "u", method: "GET", status: ok ? 200 : 500, ms, ok })
 const provider = (over: Partial<Provider> = {}): Provider => ({
-  id: "p",
+  id: ProviderId.make("p"),
   name: "P",
   enabled: true,
   defaultFormat: "openai-compatible",
   endpoints: { "openai-compatible": { url: "https://a" } },
-  models: [{ id: "m1" }, { id: "m2" }, { id: "m3" }, { id: "m4" }],
+  models: [
+    { id: ModelId.make("m1") },
+    { id: ModelId.make("m2") },
+    { id: ModelId.make("m3") },
+    { id: ModelId.make("m4") },
+  ],
   ...over,
 })
 const settle = () => new Promise((r) => setTimeout(r, 0))
@@ -117,7 +123,7 @@ assert.equal(st.batch(), false)
 // the configuration changed under the results: every slot idle, the in-flight one voided, the address tried again
 void st.test("m2")
 await settle()
-st.setProv((p) => p && { ...p, secret: "s2" })
+st.setProv((p) => p && { ...p, secret: SecretId.make("s2") })
 await settle()
 assert.equal(reach().state, "running")
 assert.equal(test("m2")?.state, "idle")
@@ -129,7 +135,7 @@ answer(undefined, [probe(true)])
 await settle()
 assert.equal(reach().state, "done")
 // a save that changes none of it (a name, a model added) keeps them
-st.setProv((p) => p && { ...p, name: "Q", enabled: false, models: [...p.models, { id: "m5" }] })
+st.setProv((p) => p && { ...p, name: "Q", enabled: false, models: [...p.models, { id: ModelId.make("m5") }] })
 await settle()
 assert.equal(reach().state, "done")
 assert.equal(pending.length, 0)

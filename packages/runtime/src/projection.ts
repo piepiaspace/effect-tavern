@@ -1,3 +1,4 @@
+import { type NodeId, isResourceId, type ResourceId, type StoryId } from "./ids.ts"
 // Public read contracts. The journal and complete path state never travel with a timeline.
 import type { Id } from "./log.ts"
 import type { Input } from "./journal.ts"
@@ -15,7 +16,7 @@ import type { Change } from "./log.ts"
 export type { NodeMedia } from "./media.ts"
 
 export interface InvocationToken {
-  resourceId: string
+  resourceId: ResourceId
   title: string
   source: Source
 }
@@ -28,8 +29,8 @@ export interface TimelineNode {
   latestContext?: { fields: State; world: Record<string, unknown>; derived?: Record<string, number | boolean> }
   fields?: State
   applicableViews?: readonly string[] // conditional views whose `when` held at this node
-  id: number
-  parent: number | null
+  id: NodeId
+  parent: NodeId | null
   input: Turn<Beat>["input"]
   invocations: readonly InvocationToken[]
   prose: string
@@ -49,7 +50,7 @@ export interface ProductChange {
   value: unknown
 }
 export interface TurnDetail {
-  id: number
+  id: NodeId
   checks: readonly Check[]
   deliveries: readonly DeliverySnapshot[]
   fieldChanges: readonly { path: string; was: State[string]; now: State[string] }[]
@@ -88,8 +89,9 @@ export const timelineNode = (
   parent: n.parent,
   input: n.turn.input,
   invocations: (n.turn.input.invoke ?? []).flatMap((resourceId) => {
+    if (!isResourceId(resourceId)) return [] // older journals could store arbitrary invocation strings
     const d = n.turn.deliveries.findLast((d) => d.resourceId === resourceId)
-    if (d) return [{ resourceId, title: d.title, source: d.source }]
+    if (d) return [{ resourceId: d.resourceId, title: d.title, source: d.source }]
     // An explicitly invoked standing pack face lives in the head and has no frozen delivery.
     if (!resourceId.startsWith("pack:")) return []
     const entryId = resourceId.slice("pack:".length)
@@ -183,6 +185,6 @@ export interface Failure {
   status?: number
   requestId?: string
   body?: string
-  story?: Id
+  story?: StoryId
   at?: number
 }

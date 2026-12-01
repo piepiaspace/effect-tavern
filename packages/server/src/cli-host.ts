@@ -1,3 +1,4 @@
+import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Only the operations the terminal uses, written once against a Wire (wire.ts): the library this command opened, called
 // in-process, or a running tavern over the network (reach.ts picks). The same requests, the same refusals either way.
 // No retry policy or independent client package.
@@ -31,20 +32,20 @@ export interface CliHost {
     remove(id: string): Promise<void>
   }
   list(): Promise<Listing["stories"]>
-  create(card: string): Promise<number>
+  create(card: string): Promise<StoryId>
   /** Wear a library persona with this name on a single story. */
-  wearName(story: number, user: string): Promise<void>
-  drop(id: number): Promise<void>
-  export(id: number, format: "md" | "json"): Promise<string>
-  timeline(id: number): Promise<{ head: number | null; nodes: readonly TimelineNode[] }>
-  context(id: number, node: number | null): Promise<ActiveContextView>
-  detail(id: number, node: number): Promise<TurnDetail>
-  trace(id: number, node: number): Promise<unknown>
+  wearName(story: StoryId, user: string): Promise<void>
+  drop(id: StoryId): Promise<void>
+  export(id: StoryId, format: "md" | "json"): Promise<string>
+  timeline(id: StoryId): Promise<{ head: NodeId | null; nodes: readonly TimelineNode[] }>
+  context(id: StoryId, node: NodeId | null): Promise<ActiveContextView>
+  detail(id: StoryId, node: NodeId): Promise<TurnDetail>
+  trace(id: StoryId, node: NodeId): Promise<unknown>
   /** The story's card as a client draws it (`GET /card`): its channel, the products the merge declares. */
-  card(id: number): Promise<CardView>
-  submit(id: number, action: Action, emit: Emit): Promise<void>
-  attach(id: number, emit: Emit): Promise<void>
-  stop(id: number): Promise<unknown>
+  card(id: StoryId): Promise<CardView>
+  submit(id: StoryId, action: Action, emit: Emit): Promise<void>
+  attach(id: StoryId, emit: Emit): Promise<void>
+  stop(id: StoryId): Promise<unknown>
   close(): void
 }
 
@@ -78,7 +79,7 @@ const answered = async (response: Response) => {
 /** The terminal's operations over a tavern's API (serve.ts `handle`, or `over` its address + /api). `close` is the
  *  caller's to add: an in-process library is closed by whoever opened it. */
 export const host = (wire: Wire): CliHost => {
-  const request = async (path: string, method = "GET", body?: unknown, story?: number, text?: string) => {
+  const request = async (path: string, method = "GET", body?: unknown, story?: StoryId, text?: string) => {
     const response = await wire(
       new Request(`http://tavern${path}`, {
         method,
@@ -92,7 +93,7 @@ export const host = (wire: Wire): CliHost => {
     if (!response.ok) throw await answered(response)
     return response
   }
-  const json = async <T>(path: string, method = "GET", body?: unknown, story?: number): Promise<T> =>
+  const json = async <T>(path: string, method = "GET", body?: unknown, story?: StoryId): Promise<T> =>
     (await request(path, method, body, story)).json() as Promise<T>
   return {
     author: {

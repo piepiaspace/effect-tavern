@@ -1,3 +1,4 @@
+import { CardId, HatId, PackId, ProductId, ResourceId } from "../src/ids.ts"
 // src/view.ts against the real thing: the documents a session sends for a turn, captured off a scripted model, hold
 // exactly the head fragments, the lookup index and the record asks view prints for the same state. Then bin/card.ts's
 // commands as `tavern card` runs them: check's exit code on the fixture cards and on a bad one, an unknown card, --help.
@@ -124,7 +125,7 @@ assert.match(
   /^greeting 1 {2}局势=7 起点=血案 {2}bands: tense, blood/m,
 )
 const bad: Card = {
-  id: "bad",
+  id: CardId.make("bad"),
   fiction: [],
   greetings: [{ text: "开场。" }],
   rules: { fields: [], actions: [] },
@@ -200,7 +201,7 @@ assert.doesNotMatch(section(recorded, "gates")!, /lore\./)
       {
         ...player,
         pack: {
-          id: "craft",
+          id: PackId.make("craft"),
           name: "Craft",
           entries: [
             {
@@ -230,7 +231,7 @@ assert.doesNotMatch(section(recorded, "gates")!, /lore\./)
     ...yandao,
     products: [
       {
-        id: "scene",
+        id: ProductId.make("scene"),
         role: "world",
         on: true,
         feed: true,
@@ -275,7 +276,11 @@ assert.doesNotMatch(section(recorded, "gates")!, /lore\./)
   calls.clear()
   await Effect.runPromise(
     Stream.runForEach(
-      runtime.act(runtime.greet(card.greetings[0]).node!.id, { text: "", note: "继续", invoke: ["card:manual"] }),
+      runtime.act(runtime.greet(card.greetings[0]).node!.id, {
+        text: "",
+        note: "继续",
+        invoke: [ResourceId.make("card:manual")],
+      }),
       (e) => Effect.sync(() => void (e.kind === "call" && !e.product && calls.set(e.phase, e.msgs))),
     ),
   )
@@ -303,7 +308,7 @@ assert.doesNotMatch(section(recorded, "gates")!, /lore\./)
     tool: { name: "actual_content" },
     narrate: { lead: [{ role: "system", text: "SHELL" }] },
   }
-  const v = view(yandao, player, { hat: { id: "w", ...hat } })
+  const v = view(yandao, player, { hat: { id: HatId.make("w"), ...hat } })
   assert.deepEqual(
     v.doc.map((m) => m.role),
     ["system", "user"],

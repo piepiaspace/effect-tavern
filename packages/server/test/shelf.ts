@@ -1,3 +1,4 @@
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The shelf through its interface (src/shelf.ts) and the routes over it: an install comes with no card, a card arrives
 // as text or as a value through one gate, an id is never taken over without being asked, removing a card takes its
 // stories and local row with it, and what a card was is what it exports as.
@@ -30,11 +31,11 @@ const file = { via: "file" } as const
   // a card file's text, as it is: the row carries what the shelf draws and how the card got here
   const wuxia = readFileSync(cardFile("wuxia"), "utf8")
   const row = cards.install(wuxia, file)
-  const full = cards.get("wuxia")
+  const full = cards.get(CardId.make("wuxia"))
   assert.deepEqual(row, { id: "wuxia", title: "竹林", summary: full.summary, facets: facets(full), origin: file })
   assert.deepEqual(cards.list(), [row])
   assert.ok(cards.has("wuxia") && !cards.has("none"))
-  assert.throws(() => cards.get("none"), refused("no-card"))
+  assert.throws(() => cards.get(CardId.make("none")), refused("no-card"))
 
   // the same id again is refused until the caller says it is the same card; a value installs like a text
   assert.throws(() => cards.install(wuxia, file), refused("card-exists"))
@@ -46,7 +47,7 @@ const file = { via: "file" } as const
   // the gate: text that is no document, a document that is no card, a card the lint refuses. Nothing is written.
   for (const bad of ["{ unclosed", "just: a map", { ...full, rules: { fields: "wrong" } }, { ...full, guard: [" "] }]) {
     assert.throws(() => cards.install(bad, file, { replace: true }), refused("card-invalid"))
-    assert.deepEqual(cards.get("wuxia"), full)
+    assert.deepEqual(cards.get(CardId.make("wuxia")), full)
   }
   assert.throws(
     () => cards.install({ ...full, id: "blank", guard: [" "] }, file),
@@ -58,7 +59,7 @@ const file = { via: "file" } as const
     const yaml = scaffold(id, "rp")
     assert.deepEqual(checkCard(yaml).diagnostics, [], id)
     assert.equal(cards.install(yaml, file).id, id)
-    cards.remove(id)
+    cards.remove(CardId.make(id))
   }
   for (const id of ["a:b", ".", "..", "", "a/b", "a b", "a?b", "a#b"]) {
     assert.throws(() => scaffold(id, "rp"), /card id/i, JSON.stringify(id))
@@ -88,18 +89,18 @@ const file = { via: "file" } as const
   cards.install(cards.text(verbatim.id), file, { replace: true })
   assert.deepEqual(cards.get(verbatim.id), verbatim)
   cards.remove(verbatim.id)
-  assert.throws(() => cards.text("none"), refused("no-card"))
+  assert.throws(() => cards.text(CardId.make("none")), refused("no-card"))
 
   // remove: takes the card's stories and the player's local row on it along in one step
-  const story = data.stories.create("ri", null, false)
-  data.locals.put({ id: "local", name: "ri", card: "ri", tags: ["x"] })
+  const story = data.stories.create(CardId.make("ri"), null, false)
+  data.locals.put({ id: "local", name: "ri", card: CardId.make("ri"), tags: ["x"] })
   changes.length = 0
-  cards.remove("ri")
+  cards.remove(CardId.make("ri"))
   assert.deepEqual(
     [cards.has("ri"), data.stories.get(story), data.stories.list("ri"), data.locals.get("ri"), changes],
     [false, undefined, [], undefined, ["ri"]],
   )
-  assert.throws(() => cards.remove("ri"), refused("no-card"))
+  assert.throws(() => cards.remove(CardId.make("ri")), refused("no-card"))
 }
 
 // The workshop writes the shelf itself: a blank card is a card at once, and a save is the card whole through the gate.
@@ -137,7 +138,7 @@ const file = { via: "file" } as const
   // what the gate refuses is not written, and the card on the shelf stands: an empty block, another card's id
   assert.throws(() => cards.save(made.id, { ...written, fiction: [{ id: "s1", text: " " }] }), refused("card-invalid"))
   assert.throws(() => cards.save(made.id, { ...written, id: "other" }), refused("card-invalid"))
-  assert.throws(() => cards.save("none", { ...written, id: "none" }), refused("no-card"))
+  assert.throws(() => cards.save(CardId.make("none"), { ...written, id: "none" }), refused("no-card"))
   // text that is not text (half of a surrogate pair) is refused in words, by a save and by an install alike: no card
   // file could carry it back (#254). A file spells it only as an escape (`"\ud800"`), which Bun.YAML already stops at;
   // the app's `yaml` reads it, and the gate refuses it there (app test/page.ts).
@@ -210,10 +211,10 @@ const file = { via: "file" } as const
         `attachment; filename="__.yaml"; filename*=UTF-8''${encodeURIComponent("盐道.yaml")}`,
       ],
     )
-    assert.equal(await exported.text(), t.lib.cards.text("yandao"))
+    assert.equal(await exported.text(), t.lib.cards.text(CardId.make("yandao")))
     assert.equal((await fetch(`${base}/cards/none/export.yaml`)).status, 404)
 
-    const story = t.lib.stories.create("yandao")
+    const story = t.lib.stories.create(CardId.make("yandao"))
     t.lib.session(story) // open in memory: removing the card drops the session and its story cleanly
     assert.deepEqual(await call("DELETE", "/cards/yandao"), [200, [] as never])
     assert.equal(t.lib.exists(story), false)
@@ -241,28 +242,31 @@ const file = { via: "file" } as const
       exportedBare.headers.get("content-disposition"),
       `attachment; filename="${bareId}.yaml"; filename*=UTF-8''${bareId}.yaml`,
     )
-    t.lib.cards.remove(bareId)
+    t.lib.cards.remove(CardId.make(bareId))
     const whole = `/cards/${id}/whole`
     const [, read] = await call("GET", whole)
-    assert.deepEqual(read, { ...t.lib.cards.whole(id) })
+    assert.deepEqual(read, { ...t.lib.cards.whole(CardId.make(id)) })
     const next = { ...read["card"], title: "雨夜", fiction: [{ id: "s1", text: "雨停了。" }] }
     const put = (card: unknown, rev?: unknown) => call("PUT", whole, JSON.stringify({ card, rev }))
     const [saved, answer] = await put(next, read["rev"])
-    assert.deepEqual([saved, (answer["card"] as { title: string }).title, t.lib.cards.get(id)], [200, "雨夜", next])
-    assert.deepEqual([answer["rev"] === read["rev"], answer["rev"]], [false, t.lib.cards.whole(id).rev])
+    assert.deepEqual(
+      [saved, (answer["card"] as { title: string }).title, t.lib.cards.get(CardId.make(id))],
+      [200, "雨夜", next],
+    )
+    assert.deepEqual([answer["rev"] === read["rev"], answer["rev"]], [false, t.lib.cards.whole(CardId.make(id)).rev])
     // the revision it was read at is gone: a page that has not seen this save does not write over it
     assert.deepEqual(
       (await put({ ...next, title: "旧页" }, read["rev"])).map((x) => (typeof x === "number" ? x : x["code"])),
       [409, "card-changed"],
     )
-    assert.equal(t.lib.cards.get(id).title, "雨夜")
+    assert.equal(t.lib.cards.get(CardId.make(id)).title, "雨夜")
     assert.equal((await put({ ...next, title: "雨夜二" }))[0], 200) // no revision named: the caller's own word
-    assert.equal((await put(next, t.lib.cards.whole(id).rev))[0], 200)
+    assert.equal((await put(next, t.lib.cards.whole(CardId.make(id)).rev))[0], 200)
     assert.deepEqual(
       (await put({ ...next, greetings: [{ text: "" }] })).map((x) => (typeof x === "number" ? x : x["code"])),
       [400, "card-invalid"],
     )
-    assert.deepEqual(t.lib.cards.get(id), next) // a refused save leaves the card as it was
+    assert.deepEqual(t.lib.cards.get(CardId.make(id)), next) // a refused save leaves the card as it was
     assert.equal((await call("GET", "/cards/none/whole"))[0], 404)
     assert.equal((await call("PUT", "/cards/none/whole", JSON.stringify({ card: next })))[0], 404)
     assert.deepEqual(await call("DELETE", `/cards/${id}`), [200, [] as never])
@@ -320,7 +324,7 @@ const file = { via: "file" } as const
     assert.equal(colStatus, 200)
     assert.notEqual(colId, FREE_CHAT_ID)
     assert.deepEqual((colFree["card"] as { origin: unknown }).origin, { via: "builtin" })
-    assert.equal(t.lib.cards.get(FREE_CHAT_ID).title, "旧角色卡")
+    assert.equal(t.lib.cards.get(CardId.make(FREE_CHAT_ID)).title, "旧角色卡")
     assert.equal(((await call("POST", "/cards/free-chat"))[1]["card"] as { id: string }).id, colId)
     assert.equal((await call("DELETE", `/cards/${colId}`))[0], 200)
     assert.deepEqual(await call("DELETE", `/cards/${FREE_CHAT_ID}`), [200, [] as never])

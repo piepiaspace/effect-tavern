@@ -1,3 +1,4 @@
+import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Terminal layout for the banner, live progress, wait notices, model calls and completed turns. Full mode is the
 // Inspector's terminal twin and draws what it draws (client inspector.tsx): a stage by its phase id, a call's state by
 // the Inspector's pills, its numbers by the Inspector's metrics (time `6.20s`, `↑1,600` in, `↓212` out, `↻1,088` cache
@@ -12,7 +13,6 @@
 // upstream error is never clipped. Every row is laid out plain and coloured after, so a cut never splits an escape.
 // Meaning never rests on colour: without it the same rows, the same glyphs, no escapes.
 import type { Usage } from "@effect-tavern/provider"
-import type { Id } from "@effect-tavern/runtime/src/log.ts"
 import type { Action, Event, Phase } from "@effect-tavern/runtime/src/session.ts"
 import { clip, width, wrap, wrapKept, type Facts, type Lang } from "../term/index.ts"
 import { terminalText } from "../term/screen.ts"
@@ -27,12 +27,12 @@ export interface Title {
   story?: string | null
 }
 /** `伴星 · 初遇`, or `伴星 #3` (the number through `dim`) when the story has no title. */
-export const titled = (t: Title, story: Id, dim: (s: string) => string = (s) => s): string =>
+export const titled = (t: Title, story: StoryId, dim: (s: string) => string = (s) => s): string =>
   t.story ? `${t.card} · ${t.story}` : `${t.card} ${dim(`#${story}`)}`
 
 /** One action, from start to exit: what the screen's line and the file's line are made of. */
 export interface Entry {
-  story: Id
+  story: StoryId
   title: Title
   action: Action["kind"]
   /** When it started, epoch ms. */
@@ -40,7 +40,7 @@ export interface Entry {
   ms: number
   end: End
   /** The node it landed or amended, when one exists. */
-  node?: Id
+  node?: NodeId
   calls: readonly Call[]
   /** The requests each stage sent (its exchanges): a tool stage's steps are one call each. */
   requests?: Partial<Record<Phase, number>>
@@ -89,7 +89,7 @@ const tag = (p: Paint, who: string) => (p.color ? `\x1b[7m ${who} \x1b[27m` : `[
 export const named = (
   lang: Lang,
   title: Title,
-  story: Id,
+  story: StoryId,
   action: Action["kind"],
   dimmed: (s: string) => string = (s) => s,
 ): string => {
@@ -101,7 +101,7 @@ export const named = (
 /** The turn's name in at most `room` cells: whole and coloured (the story's number dim) when it fits, else cut plain
  *  (a cut never splits an escape, since the colour comes after it), or undefined when not even a few cells are left. */
 const fitName = (
-  o: { title: Title; story: Id; action?: Action["kind"] },
+  o: { title: Title; story: StoryId; action?: Action["kind"] },
   room: number,
   p: Paint,
 ): string | undefined => {
@@ -203,7 +203,7 @@ export const finished = (e: Entry, cells: number, p: Paint): string[] => {
  *  the turn's whole time is the summary's. */
 export const liveRow = (
   o: {
-    story: Id
+    story: StoryId
     title: Title
     action: Action["kind"]
     phase?: Phase
@@ -227,7 +227,7 @@ export const liveRow = (
 export const waitLine = (
   t: number,
   title: Title,
-  story: Id,
+  story: StoryId,
   action: Action["kind"],
   phase: Phase,
   ms: number,
@@ -248,7 +248,7 @@ export const callHead = (
     arrow: "→" | "←"
     failed?: boolean
     title: Title
-    story: Id
+    story: StoryId
     stage: string
     attempt: number
     status?: string

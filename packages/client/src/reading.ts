@@ -1,3 +1,4 @@
+import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { emptyDraft, type DraftModel } from "./composition.ts"
 // A Reading (docs/shell-brief-2.md, #123): everything the client holds of one story. The slots are the atoms the
 // components draw (the timeline, the card, the running prose, the typewriter's queue, the editor and the unified
@@ -15,13 +16,13 @@ import { emptyDraft, type DraftModel } from "./composition.ts"
 // before any read, so a switch away mid-read records the line, not the emptied boxes.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { composition, editing, type Id, log, registry, stories } from "./store.ts"
+import { composition, editing, log, registry, stories } from "./store.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
 import type { Listing } from "./wire.ts"
 
 export interface Deps {
-  openStory: (id: Id) => Promise<Listing> // the blank PUT: the server checks the id and answers the listing on it
+  openStory: (id: StoryId) => Promise<Listing> // the blank PUT: the server checks the id and answers the listing on it
   fetchNodes: () => Promise<void>
   fetchCard: () => Promise<void>
   attach: () => void
@@ -31,8 +32,8 @@ type Kept = DraftModel
 const cap = 8 // the tab cap
 
 export const createReading = (d: Deps) => {
-  const records = new Map<Id, Kept>() // insertion order is age: a write moves the story to the newest end
-  let active: Id | null | undefined // undefined: nothing in the slots (before the first activate, after a deactivate)
+  const records = new Map<StoryId, Kept>() // insertion order is age: a write moves the story to the newest end
+  let active: StoryId | null | undefined // undefined: nothing in the slots (before the first activate, after a deactivate)
   let loaded = false // draft ownership begins before the reads; only a completed activation can be skipped
   /** The story out of the slots: what the server does not hold into its record, the streams closed, the slots empty. */
   const deactivate = (): void => {
@@ -47,7 +48,7 @@ export const createReading = (d: Deps) => {
     registry.set(composition, emptyDraft())
     registry.set(editing, null)
   }
-  const run = async (id: Id | null): Promise<void> => {
+  const run = async (id: StoryId | null): Promise<void> => {
     if (id === active && loaded) return
     deactivate()
     active = id
@@ -73,10 +74,10 @@ export const createReading = (d: Deps) => {
   /** A story into the slots, once any activate before it is done; the same one again does nothing. Null is no story
    *  (a tab on a card's page, an empty library): the slots empty, the log empty, and the listing names no story, so
    *  every request after is the install's. Which card the view shows is the caller's (tabs.ts, pages.ts). */
-  const activate = (id: Id | null): Promise<void> => (last = last.catch(() => {}).then(() => run(id)))
+  const activate = (id: StoryId | null): Promise<void> => (last = last.catch(() => {}).then(() => run(id)))
   /** Deleted stories: their records gone; the active one among them leaves the slots unrecorded, so the next activate,
    *  of its id too, reads afresh. */
-  const drop = (ids: readonly Id[]): void => {
+  const drop = (ids: readonly StoryId[]): void => {
     for (const id of ids) records.delete(id)
     if (active != null && ids.includes(active)) active = undefined
   }

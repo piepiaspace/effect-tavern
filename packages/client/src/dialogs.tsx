@@ -1,3 +1,4 @@
+import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // The dialogs the library needs, mounted once by the shell and opened from anywhere (#117): a story's rename, the
 // delete confirm (one story, or the manager's checked set), the export's two formats, the card's story manager
 // (manager.tsx), the persona picker and the tag manager (#133: every word of `Local.tags` with its card count, an
@@ -14,7 +15,7 @@ import { dropTag, renameTag, tagCounts, tagsOfLocals, withTags } from "./query.t
 import { Sheet } from "./readings.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { deleteStories, deleteStory, openStory, reached } from "./pages.ts"
-import { activeOf, card, focus, locals, log, personas, stories, tabs, type StoryRow } from "./store.ts"
+import { registry, activeOf, card, focus, locals, log, personas, stories, tabs, type StoryRow } from "./store.ts"
 import { canPickPersona, openOn, personaDisplayName } from "./stories.ts"
 import {
   exportUrl,
@@ -30,7 +31,8 @@ import { t } from "./i18n.ts"
 // the picker's values: a persona's id, or one of two words no id takes (newId ids hold no `:`)
 const FOLLOW = ":follow"
 const NONE = ":none"
-const pickOf = (v: string) => (v === FOLLOW ? undefined : v === NONE ? null : v)
+const pickOf = (v: string) =>
+  v === FOLLOW ? undefined : v === NONE ? null : registry.get(personas).find((p) => p.id === v)?.id
 /** Two maps of card to words with the same cards, each with the same words in the same order. */
 const sameTags = (a: Readonly<Record<string, readonly string[]>>, b: Readonly<Record<string, readonly string[]>>) => {
   const keys = Object.keys(a)
@@ -107,7 +109,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     openSettings("personas")
   }
   /** Resetting a story re-resolves the card or library default on the server. */
-  const pick = async (id: string | null | undefined) => {
+  const pick = async (id: PersonaId | null | undefined) => {
     const c = cardId()
     if (c === null || !enabled()) return
     const tab = activeOf(allTabs())
@@ -158,13 +160,13 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   const applyRenameTag = (from: string, to: string) => {
     const cur = allTags()
     const next = renameTag(cur, from, to)
-    for (const c of Object.keys(cur))
+    for (const { card: c } of Object.values(allLocals()))
       if (cur[c]?.includes(from)) void putLocalMetadata(c, (l) => withTags(l, () => next?.[c] ?? []))
   }
   const applyDropTag = (word: string) => {
     const cur = allTags()
     const next = dropTag(cur, word)
-    for (const c of Object.keys(cur))
+    for (const { card: c } of Object.values(allLocals()))
       if (cur[c]?.includes(word)) void putLocalMetadata(c, (l) => withTags(l, () => next?.[c] ?? []))
   }
   // in the app the player picks where the file goes, and may back out of the picker: the dialog then stays, on the
@@ -246,7 +248,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           </button>
           <a
             class="chip state"
-            href={exportUrl(exporting()?.id ?? 0, "json")}
+            href={exporting() ? exportUrl(exporting()!.id, "json") : undefined}
             title={t("side.exportJsonHint")}
             download
             onClick={saveExport}
@@ -255,7 +257,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           </a>
           <a
             class="chip primary"
-            href={exportUrl(exporting()?.id ?? 0, "md")}
+            href={exporting() ? exportUrl(exporting()!.id, "md") : undefined}
             title={t("side.exportMdHint")}
             download
             onClick={saveExport}

@@ -1,3 +1,4 @@
+import { NodeId, ProductId, ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { Effect, Fiber, Stream } from "effect"
 import { fake } from "@effect-tavern/provider"
@@ -110,7 +111,7 @@ const dc: Card = {
   ...card,
   products: [
     {
-      id: "memory",
+      id: ProductId.make("memory"),
       role: "chronicle",
       text: "Remember this day",
       shape: { kind: "text" },
@@ -133,7 +134,14 @@ const dc: Card = {
       hasPlayerCharacter: false,
       products: [
         ...dc.products!,
-        { id: "notes", role: "chronicle", text: "Record this scene", shape: { kind: "text" }, feed: true, on: true },
+        {
+          id: ProductId.make("notes"),
+          role: "chronicle",
+          text: "Record this scene",
+          shape: { kind: "text" },
+          feed: true,
+          on: true,
+        },
       ],
       passages: [{ ...dc.passages![0], when: { path: "fields.clock", is: 3 } }],
     },
@@ -220,7 +228,7 @@ const lp = path.map((t, i) =>
     ? {
         ...t,
         deliveries: (["window", "permanent"] as const).map((residency) => ({
-          resourceId: "card:secret",
+          resourceId: ResourceId.make("card:secret"),
           revision: "1",
           title: residency,
           text: residency,
@@ -240,7 +248,13 @@ assert.deepEqual(
 assert.equal((ld.at(lp).context().lore as Record<string, { floor: number }>).secret.floor, 1)
 const longer = [
   ...lp,
-  ...[3, 4, 5].map((id) => ({ ...p, id, parent: id - 1, boundary: undefined, products: { notes: "new epoch" } })),
+  ...[3, 4, 5].map((id) => ({
+    ...p,
+    id: NodeId.make(id),
+    parent: NodeId.make(id - 1),
+    boundary: undefined,
+    products: { notes: "new epoch" },
+  })),
 ]
 assert.ok(ld.at(longer).summary()?.text.includes("new epoch"))
 assert.ok(!ld.at(longer).summary()?.text.includes("day note"))
@@ -273,7 +287,7 @@ const dynamicCard: Card = {
   products: [
     ...dc.products!,
     {
-      id: "scene",
+      id: ProductId.make("scene"),
       role: "world",
       text: "Scene",
       on: true,
@@ -427,7 +441,7 @@ console.log("dynamic child recovery: ok")
       products: [
         ...card.products!,
         {
-          id: "track",
+          id: ProductId.make("track"),
           role: "theater",
           on: true,
           text: "Choose a track.",
@@ -456,7 +470,7 @@ console.log("dynamic child recovery: ok")
   assert.deepEqual(order, ["track", "digest", "track"])
   assert.equal(child.passage, true)
   for (const [i, id] of [child.parent!, child.id].entries()) {
-    await Effect.runPromise(outcome(T.demand(id, "track")))
+    await Effect.runPromise(outcome(T.demand(id, ProductId.make("track"))))
     assert.deepEqual(prompts.at(-1), prompts[i])
     assert.ok(!JSON.stringify(prompts[i]).includes('"post"'))
   }

@@ -1,3 +1,13 @@
+import {
+  CardId,
+  HatId,
+  ModelId,
+  PackId,
+  PersonaId,
+  ProviderId,
+  SecretId,
+  StoryId,
+} from "@effect-tavern/runtime/src/ids.ts"
 import type { TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import { readTurnEvents, type TurnStreamEvent } from "@effect-tavern/runtime/src/sse.ts"
 type Event = TimelineEvent | Extract<RuntimeEvent, { kind: "call" }>
@@ -79,7 +89,7 @@ const lib = library({
   assert.equal((await use(first)).status, 200)
   assert.equal(data.stories.get(first)?.pack, null)
   lib.session(first).greet({ text: "开始" })
-  lib.locals.pack(card.id, "starter")
+  lib.locals.pack(card.id, PackId.make("starter"))
   assert.equal((await use(first)).status, 409)
   assert.equal(data.stories.get(first)?.pack, null)
   const free = lib.stories.create(lib.cards.ensureFreeChat().id)
@@ -220,9 +230,9 @@ const lib = library({
   const free = l.cards.ensureFreeChat()
   assert.equal((await endpoint("card", free.id)).status, 404)
   l.packs.put({ id: "p", name: "First", default: true })
-  l.personas.put({ id: "who", name: "Old", text: "First", default: true })
+  l.personas.put({ id: PersonaId.make("who"), name: "Old", text: "First", default: true })
   l.packs.put({ id: "p", name: "Second", default: false })
-  l.personas.put({ id: "who", name: "New", text: "Second", default: false })
+  l.personas.put({ id: PersonaId.make("who"), name: "New", text: "Second", default: false })
   await apply("pack", "p", "revert")
   await apply("persona", "who", "revert")
   assert.equal(data.packs.default(), null)
@@ -231,7 +241,7 @@ const lib = library({
   assert.deepEqual(data.personas.list(), [{ id: "who", name: "Old", text: "First" }])
   l.packs.put({ id: "p", name: "Second", entries: [{ id: "line", text: "P", activation: "always" }] })
   l.locals.write(id, { persona: null, tags: ["shelf"] })
-  l.locals.pack(id, "p")
+  l.locals.pack(id, PackId.make("p"))
   const a = l.stories.create(id),
     b = l.stories.create(id)
   l.toggle("pack", "p", { kind: "entries", id: "line", enabled: false })
@@ -253,17 +263,17 @@ const lib = library({
   l.packs.del("p")
   assert.equal(l.view(id, b).pack, null)
   assert.deepEqual(l.locals.read(id), { card: id, name: id, id: "local", tags: ["shelf"], persona: null })
-  l.hats.put({ id: "h", name: "First" })
+  l.hats.put({ id: HatId.make("h"), name: "First" })
   const initial = await get("hat", "h")
   assert.equal(initial.standing.updatedAt, null)
   assert.deepEqual(await apply("hat", "h", "pin"), initial)
   assert.deepEqual(await apply("hat", "h", "revert"), initial)
-  l.hats.put({ id: "h", name: "稿一" })
+  l.hats.put({ id: HatId.make("h"), name: "稿一" })
   assert.equal((await get("hat", "h")).standing.status, "drifted")
-  l.hats.put({ id: "h", name: "First" })
+  l.hats.put({ id: HatId.make("h"), name: "First" })
   assert.deepEqual(await get("hat", "h"), initial)
-  l.hats.put({ id: "h", name: "Second" })
-  l.hats.put({ id: "other", name: "First" })
+  l.hats.put({ id: HatId.make("h"), name: "Second" })
+  l.hats.put({ id: HatId.make("other"), name: "First" })
   const before = await get("hat", "h")
   const taken = await endpoint("hat", "h", mutation("revert", before))
   assert.equal(taken.status, 409)
@@ -271,7 +281,7 @@ const lib = library({
   assert.deepEqual(await get("hat", "h"), before)
   l.hats.del("other")
   await apply("hat", "h", "revert")
-  l.hats.put({ id: "h", name: "Second" })
+  l.hats.put({ id: HatId.make("h"), name: "Second" })
   const accepted = await apply("hat", "h", "pin")
   assert.equal(typeof accepted.standing.updatedAt, "number")
   assert.deepEqual(await apply("hat", "h", "pin"), accepted)
@@ -372,12 +382,12 @@ const sse = (text: string) =>
     const shelved = ((await (await fetch(`${base}/cards`)).json()) as { id: string }[]).map((c) => c.id)
     const batch = await locals()
     assert.deepEqual(Object.keys(batch), shelved)
-    for (const id of shelved) assert.deepEqual(batch[id], await (await local(undefined, id)).json())
+    for (const id of shelved) assert.deepEqual(batch[id], await (await local(undefined, CardId.make(id))).json())
     assert.deepEqual((batch[chat.id] as { tags: string[] }).tags, ["shelf"])
     assert.equal((await fetch(`${base}/locals`, { method: "PUT", body: "{}" })).status, 404) // read-only: rows are written a card at a time
     assert.equal((await local({ tags: "no" })).status, 400)
-    assert.equal((await local(undefined, "none")).status, 404)
-    assert.equal((await local({}, "none")).status, 404)
+    assert.equal((await local(undefined, CardId.make("none"))).status, 404)
+    assert.equal((await local({}, CardId.make("none"))).status, 404)
     assert.equal((await local({})).status, 200)
 
     const r = await post({ kind: "act", parent: null, input: { text: "hi" } })
@@ -495,6 +505,22 @@ const sse = (text: string) =>
       lib.session(story).log.nodes.size,
     )
 
+    const before = await (await fetch(base + "/nodes")).json()
+    for (const invalid of ["pack:", "pack:a#b#c"]) {
+      for (const action of [
+        { kind: "act", parent: node.id },
+        { kind: "edit", node: node.id },
+      ]) {
+        const res = await post({ ...action, input: { text: "edit", invoke: [invalid] } })
+        assert.equal(res.status, 400)
+        assert.equal((await res.json()).code, "rejected")
+      }
+    }
+    assert.deepEqual(await (await fetch(base + "/nodes")).json(), before)
+    for (const path of ["/cards/%20x%20/toggle", "/packs/%20x%20/toggle", "/checkpoints/persona/%20x%20"]) {
+      const response = await fetch(base + path, path.endsWith("toggle") ? { method: "PUT", body: "{}" } : {})
+      assert.equal(response.status, 400)
+    }
     const bad = await post({ kind: "fly" })
     assert.equal(bad.status, 400)
     assert.equal((await post("{")).status, 400)
@@ -563,7 +589,7 @@ const sse = (text: string) =>
       stories: { id: number }[]
     }
     assert.deepEqual([opened.current !== first, opened.stories.length], [true, 2])
-    story = opened.current // the client adopts what the listing names
+    story = StoryId.make(opened.current) // the client adopts what the listing names
     assert.deepEqual(((await (await fetch(`${base}/nodes`)).json()) as { nodes: unknown[] }).nodes, [])
     const headOf = async (text: string) => {
       const got = sse(await (await post({ kind: "act", parent: null, input: { text } })).text())
@@ -621,11 +647,15 @@ const sse = (text: string) =>
       updated: number
       last: { text: string; note?: string } | null
     }
-    story = (
-      (await (await fetch(`${base}/stories`, { method: "POST", body: JSON.stringify({ card: chat.id }) })).json()) as {
-        current: number
-      }
-    ).current
+    story = StoryId.make(
+      (
+        (await (
+          await fetch(`${base}/stories`, { method: "POST", body: JSON.stringify({ card: chat.id }) })
+        ).json()) as {
+          current: number
+        }
+      ).current,
+    )
     const row = async (init?: RequestInit) =>
       (
         (await (await fetch(`${base}/stories${init ? `/${story}` : ""}`, init)).json()) as { stories: Row[] }
@@ -822,7 +852,7 @@ const sse = (text: string) =>
 // answer that card. Stories run side by side, on one card and across two, each to its own node.
 {
   const data = open(":memory:")
-  const two = { ...chat, id: "two", title: "二", greetings: [{ text: "G2" }] }
+  const two = { ...chat, id: CardId.make("two"), title: "二", greetings: [{ text: "G2" }] }
   const slowly = fake((o) => {
     const doc = readStage(o)
     return doc.phase === "narrate" ? { text: "hello world ".repeat(5), delay: 20 } : defaultAnswer(doc, canned)
@@ -1018,7 +1048,7 @@ const sse = (text: string) =>
     const whole = await send(big("big", (1 << 20) + (64 << 10)), "/api/cards?replace=1")
     await done.promise
     assert.deepEqual([whole.status, (JSON.parse(whole.body!) as { card: { id: string } }).card.id], [200, "big"])
-    assert.ok(lib.cards.get("big").fiction[0].text!.length > 1 << 20)
+    assert.ok(lib.cards.get(CardId.make("big")).fiction[0].text!.length > 1 << 20)
     const shelf = shelved()
     done = Promise.withResolvers<void>()
     const full = await send(ceiling(CARD_BYTES), "/api/cards?replace=1")
@@ -1057,12 +1087,12 @@ const sse = (text: string) =>
     // /locals with several cards on the shelf: one row a card, a card without a row on its default, and a card
     // removed gone from the answer with it
     const rowsOf = async () => (await (await direct(new Request("http://tavern/locals"))).json()) as object
-    lib.locals.write("big", { tags: ["kept"] })
+    lib.locals.write(CardId.make("big"), { tags: ["kept"] })
     assert.deepEqual(await rowsOf(), {
       big: { id: "local", name: "big", card: "big", tags: ["kept"] },
       [chat.id]: lib.locals.read(chat.id),
     })
-    lib.cards.remove("big")
+    lib.cards.remove(CardId.make("big"))
     assert.deepEqual(Object.keys(await rowsOf()), [chat.id])
   } finally {
     server.close()
@@ -1137,13 +1167,13 @@ const sse = (text: string) =>
     ).at(-1)!
     assert.deepEqual([none.event, none.data.code], ["error", "no-model"])
     t.lib.providers.put({
-      id: "relay",
+      id: ProviderId.make("relay"),
       name: "Relay",
       enabled: false,
       defaultFormat: "openai-compatible",
       endpoints: { "openai-compatible": { url: "http://localhost:1" } },
-      secret: "k",
-      models: [{ id: "m" }],
+      secret: SecretId.make("k"),
+      models: [{ id: ModelId.make("m") }],
     })
     t.lib.routing.write({ default: { provider: "relay", model: "m" } })
     const off = sse(
@@ -1164,13 +1194,13 @@ const sse = (text: string) =>
     const port = (refusing.address() as AddressInfo).port
     const key = t.lib.secrets.add({ name: "K", value: "sk-test-0123456789abcdef" })
     t.lib.providers.put({
-      id: "relay",
+      id: ProviderId.make("relay"),
       name: "Relay",
       enabled: true,
       defaultFormat: "anthropic",
       endpoints: { anthropic: { url: `http://localhost:${port}` } },
       secret: key.id,
-      models: [{ id: "m" }],
+      models: [{ id: ModelId.make("m") }],
     })
     try {
       const refused = sse(
@@ -1207,13 +1237,13 @@ const sse = (text: string) =>
   logbook.host({ url: "http://127.0.0.1:7777", data: "/srv/tavern", version: "dev", model: "Relay / m" })
   const key = t.lib.secrets.add({ name: "K", value: "sk-test-0123456789abcdef" })
   t.lib.providers.put({
-    id: "relay",
+    id: ProviderId.make("relay"),
     name: "Relay",
     enabled: true,
     defaultFormat: "anthropic",
     endpoints: { anthropic: { url: `http://localhost:${port}` } },
     secret: key.id,
-    models: [{ id: "m" }],
+    models: [{ id: ModelId.make("m") }],
   })
   t.lib.routing.write({ stages: { record: { provider: "relay", model: "m" } } })
   const story = t.lib.stories.create(chat.id)

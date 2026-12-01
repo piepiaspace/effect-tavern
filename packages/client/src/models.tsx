@@ -1,3 +1,4 @@
+import type { ModelId } from "@effect-tavern/runtime/src/ids.ts"
 // A provider's models (the settings page's 模型服务 section, providers.tsx): the writes to its list, and the dialogs
 // about one model, which take only the provider's id and an opener: one model's settings (a draft of its entry,
 // written when the dialog closes) and a model added by id. Every write goes through wire.ts and comes back as the list.
@@ -318,7 +319,9 @@ export const AddModelDialog = (props: { id: string; opener: Opener<undefined> })
         onSubmit={(e) => {
           e.preventDefault()
           const p = registry.get(providers).find((x) => x.id === props.id)
-          if (p && id().trim()) addModels(p, [{ id: id().trim() }])
+          if (p && id().trim())
+            // oxlint-disable-next-line tavern/no-id-assertion -- upstream model names accept every string.
+            addModels(p, [{ id: id().trim() as ModelId }])
           el.close()
         }}
       >

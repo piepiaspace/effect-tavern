@@ -1004,12 +1004,11 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
     const n = node()
     return r && n ? fields(r, n, whens(view())) : []
   })
-  const products = createMemo(() => new Map(view()?.layer?.products.map((p) => [p.id, p])))
   const facts = createMemo((): Facts => ({
     beats: node()?.beats ?? [],
     checks: node()?.checks ?? [],
     must: node()?.brief.must ?? [],
-    product: (id) => products().get(id),
+    product: (id) => view()?.layer.products.find((p) => p.id === id),
     fields: (answers) => {
       const r = view()?.rules
       const paths = Object.entries(answers).flatMap(

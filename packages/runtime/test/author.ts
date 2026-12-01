@@ -1,3 +1,4 @@
+import { PackId, ProductId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -76,7 +77,7 @@ try {
       ...decodeCard(Bun.YAML.parse(original)),
       products: [
         {
-          id: "options",
+          id: ProductId.make("options"),
           role: "theater",
           surface: "composer",
           shape: { kind: "list", max: 4 },
@@ -84,7 +85,7 @@ try {
           text: "Options.",
         },
         {
-          id: "notes",
+          id: ProductId.make("notes"),
           role: "chronicle",
           shape: { kind: "text" },
           fold: "append",
@@ -211,7 +212,7 @@ try {
     ],
   }
   const rows: Rows = {
-    pack: { id: "p", name: "P", entries: [{ id: "secret", text: "PACK BODY" }] },
+    pack: { id: PackId.make("p"), name: "P", entries: [{ id: "secret", text: "PACK BODY" }] },
   }
   const preview = view(collision, rows, { pin: "pack:p/secret" })
   // narrate reads both bodies, no ids; lookup, which reads by id, keeps them apart
@@ -242,7 +243,16 @@ try {
       actions: [{ id: "act", text: "Act", when }],
       readouts: [{ id: "q", text: "Question", when, options: [{ id: "yes", text: "Yes", do: [] }] }],
     },
-    products: [{ id: "options", role: "theater", shape: { kind: "list", max: 4 }, text: "Options", on: true, when }],
+    products: [
+      {
+        id: ProductId.make("options"),
+        role: "theater",
+        shape: { kind: "list", max: 4 },
+        text: "Options",
+        on: true,
+        when,
+      },
+    ],
   }
   const gates = view(gated, {}).sections.find((s) => s.name === "gates")!.text
   for (const path of [
@@ -449,7 +459,7 @@ const detailed: Card = {
   },
   products: [
     {
-      id: "memory",
+      id: ProductId.make("memory"),
       role: "chronicle",
       text: "PRIVATE QUESTION",
       label: "PRIVATE PRODUCT",
@@ -498,7 +508,10 @@ assert.deepEqual(projected.media, {
 // carries them through untouched.
 const viewing: Card = {
   ...detailed,
-  products: [...detailed.products!, { id: "inner", role: "theater", text: "PRIVATE INNER", shape: { kind: "text" } }],
+  products: [
+    ...detailed.products!,
+    { id: ProductId.make("inner"), role: "theater", text: "PRIVATE INNER", shape: { kind: "text" } },
+  ],
   views: [
     {
       id: "hud",
@@ -562,7 +575,7 @@ const addresses: Card = {
   },
   products: [
     {
-      id: "memory",
+      id: ProductId.make("memory"),
       role: "chronicle",
       on: false,
       text: "Q",

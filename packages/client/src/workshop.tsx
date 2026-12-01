@@ -1,3 +1,4 @@
+import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The workshop (docs/unified-entry-brief.md §4.2): where a card is written. Two pages. `Workshop` is its own list of
 // the install's cards with New at its head, on any tab; `ManuscriptPage` is one card open in a two-tab workbench:
 // Tab 1 (卡面与开场): title, one-line summary, default POV, default player persona, and openings.
@@ -277,11 +278,11 @@ export const ManuscriptPage = () => {
   const [tab, setTab] = createSignal<WorkshopTab>("card")
   const [promptReload, setPromptReload] = createSignal(0)
   // the card on the desk, once read: `desk` is none when the shelf has no such card to read
-  const [opened, setOpened] = createSignal<{ id: string; desk: Desk | null; card: Card | null } | null>(null)
+  const [opened, setOpened] = createSignal<{ id: CardId; desk: Desk | null; card: Card | null } | null>(null)
   const [manuscript, setManuscript] = createSignal<Manuscript>(EMPTY)
   const [standing, setStanding] = createSignal<Standing>({ is: "clean" })
   const [busy, setBusy] = createSignal(false) // a write waiting or under way: aria-busy on the standing
-  type PageDesk = { id: string; desk?: Desk }
+  type PageDesk = { id: CardId; desk?: Desk }
   let active: PageDesk | undefined
   const install = (owner: PageDesk, { card, rev }: Awaited<ReturnType<typeof wholeCard>>) => {
     if (active !== owner) return
@@ -379,7 +380,7 @@ export const ManuscriptPage = () => {
   }
   /** Off the page by one of its own keys, once the shelf holds what it shows: a save that does not go through keeps
    *  the page, with the notice saying why. */
-  const leave = async (to: (id: string) => void) => {
+  const leave = async (to: (id: CardId) => void) => {
     const o = here()
     if (!o) return close()
     const origin = activeOf(registry.get(tabs))

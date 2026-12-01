@@ -1,3 +1,4 @@
+import { CardId, DepotId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The settings page's 卡片 section in a real browser (test/ui.ts builds this beside test/controls.tsx): the section as
 // the app mounts it, over a stand-in for the server's shelf and one card library. A new install is empty; a card file
 // imports; the same file again asks before it replaces; a card that fails the gate shows why; a library is added by
@@ -19,10 +20,17 @@ let shelf: ShelfCard[] = []
 let libs: DepotRow[] = []
 const lib = { version: "1.0", down: false }
 const LOCATION = "https://cards.example/lib/"
-const index = () => [
-  { id: "one", title: "一", summary: "第一张", creator: "某作者", version: lib.version, file: "cards/one.yaml" },
-  { id: "two", title: "二", file: "cards/two.yaml" },
-  { id: "alpha", title: "甲", file: "cards/alpha.yaml" }, // an id the shelf holds from somewhere else
+const index = (): Omit<DepotView["entries"][number], "state">[] => [
+  {
+    id: CardId.make("one"),
+    title: "一",
+    summary: "第一张",
+    creator: "某作者",
+    version: lib.version,
+    file: "cards/one.yaml",
+  },
+  { id: CardId.make("two"), title: "二", file: "cards/two.yaml" },
+  { id: CardId.make("alpha"), title: "甲", file: "cards/alpha.yaml" }, // an id the shelf holds from somewhere else
 ]
 const view = (): DepotView => ({
   ...libs[0],
@@ -50,14 +58,14 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     const id = /\/cards\/(\w+)\.yaml$/.exec(url)?.[1]
     if (!url.startsWith(LOCATION) || !id) return refuse(502, "link-unreadable", `${url}: HTTP 404`)
     if (shelf.some((c) => c.id === id) && !replace) return refuse(409, "card-exists", `card ${id} is already installed`)
-    return put({ id, title: id.toUpperCase(), origin: { via: "link", url } })
+    return put({ id: CardId.make(id), title: id.toUpperCase(), origin: { via: "link", url } })
   }
   if (method === "POST" && path.startsWith("/cards")) {
     const id = /^id: (\S+)/m.exec(body)?.[1]
     if (!id) return refuse(400, "card-invalid", "error schema $: no id\nerror schema $: not a card")
     if (shelf.some((c) => c.id === id) && !path.includes("replace=1"))
       return refuse(409, "card-exists", `card ${id} is already installed`)
-    return put({ id, title: /^title: (.+)/m.exec(body)?.[1] ?? id, origin: { via: "file" } })
+    return put({ id: CardId.make(id), title: /^title: (.+)/m.exec(body)?.[1] ?? id, origin: { via: "file" } })
   }
   if (method === "DELETE" && path.startsWith("/cards/")) {
     const id = decodeURIComponent(path.slice(7))
@@ -80,7 +88,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     const { location } = JSON.parse(body) as { location: string }
     if (location.endsWith(".yaml")) return refuse(400, "depot-is-card", `${location} is a card, not a card library`)
     if (location !== LOCATION) return refuse(502, "depot-unreadable", `${location}: HTTP 404`)
-    libs = [{ id: "d1", name: "样例卡库", location }]
+    libs = [{ id: DepotId.make("d1"), name: "样例卡库", location }]
     return Response.json(libs)
   }
   if (method === "DELETE" && path === "/depots/d1") return Response.json((libs = []))
@@ -92,7 +100,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     if (shelf.some((c) => c.id === entry) && !replace)
       return refuse(409, "card-exists", `card ${entry} is already installed`)
     return put({
-      id: e.id,
+      id: CardId.make(e.id),
       title: e.title,
       origin: { via: "depot", depot: LOCATION, ...(e.version && { version: e.version }) },
     })
@@ -315,13 +323,13 @@ const run = async () => {
   )
   await press("已安装2")
   check(rows().join("|") === "甲二文件|一样例卡库1.1", `the shelf with origins: ${rows().join("|")}`)
-  shelf = [...shelf, { id: "busy", title: "有故事", origin: { via: "workshop" } }]
+  shelf = [...shelf, { id: CardId.make("busy"), title: "有故事", origin: { via: "workshop" } }]
   registry.set(stories, {
-    current: 1,
+    current: StoryId.make(1),
     stories: [
       {
-        id: 1,
-        card: "busy",
+        id: StoryId.make(1),
+        card: CardId.make("busy"),
         title: "旧档",
         starred: false,
         pack: null,

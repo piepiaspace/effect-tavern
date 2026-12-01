@@ -1,3 +1,4 @@
+import { HatId, ResourceId, CardId } from "../src/ids.ts"
 // src/request.ts through its interface: the whole document each stage reads, asserted the way a person reads a preset,
 // top to bottom. One frame, one set of facts; the inputs vary, and the seven stages differ only in what the module lets
 // each one see.
@@ -85,7 +86,7 @@ const asks: Record<Ask["stage"], Ask> = {
     ledger: [],
     context: [
       {
-        resourceId: "card:friend",
+        resourceId: ResourceId.make("card:friend"),
         revision: "v1",
         title: "Friend",
         text: "Li's friend.",
@@ -176,7 +177,7 @@ const authoredFiction: Msg[] = [
   { role: "system", text: "F3" },
 ]
 const authoredHat: Hat = {
-  id: "h",
+  id: HatId.make("h"),
   name: "H",
   narrate: {
     head: [
@@ -405,12 +406,12 @@ const drawn = { text: "我拔剑。", note: "虚晃一招" }
 // No hat, an empty one, no tail: today's document byte for byte (narrate's prefix cache untouched).
 for (const s of stages)
   assert.deepEqual(
-    request({ ...c(drawn), tail: [] }, asks[s], { hat: { id: "bare", name: "bare" }, ttl: "1h" }),
+    request({ ...c(drawn), tail: [] }, asks[s], { hat: { id: HatId.make("bare"), name: "bare" }, ttl: "1h" }),
     request(c(drawn), asks[s], { ttl: "1h" }),
     s,
   )
 const hat: Hat = {
-  id: "h",
+  id: HatId.make("h"),
   name: "continuation",
   narrate: {
     head: [
@@ -523,7 +524,7 @@ for (const s of stages)
 // paired `HatToolHandshake` compilation, `assistant` `reasoning` parts, deterministic `callId`, and safe `toolInput` fallback
 {
   const shellHat: Hat = {
-    id: "shell",
+    id: HatId.make("shell"),
     name: "Protocol Shell",
     narrate: {
       lead: [
@@ -684,7 +685,7 @@ for (const s of stages)
   const rich = requestDetailed(
     {
       ...c(drawn),
-      cardId: "card",
+      cardId: CardId.make("card"),
       tail: [
         { role: "system", text: "TAIL-1" },
         { role: "system", text: "TAIL-2" },
@@ -831,7 +832,7 @@ assert.deepEqual(read("polish").targets, [["hit-1", "指节发白。"]])
   }
   const c0: Common = { frame: [], input: { text: "hi" } }
   function toolHat(extra: Partial<Hat> = {}): Hat {
-    return { id: "w", name: "W", deliver: "tool", ...extra }
+    return { id: HatId.make("w"), name: "W", deliver: "tool", ...extra }
   }
   const deliver = (tool: string) => DELIVER.replace("{{tool}}", tool)
 
@@ -872,7 +873,9 @@ assert.deepEqual(read("polish").targets, [["hit-1", "指节发白。"]])
     )
     assert.equal(own.tool?.sources.name.builtIn, true)
     // text delivery: no tool, no wrap, whatever the hat says about them
-    const text0 = requestDetailed(c0, bareAsk, { hat: { id: "t", name: "T", wrap: true, tool: { name: "x" } } })
+    const text0 = requestDetailed(c0, bareAsk, {
+      hat: { id: HatId.make("t"), name: "T", wrap: true, tool: { name: "x" } },
+    })
     assert.equal(text0.tool, undefined)
     assert.equal(text0.wrap, undefined)
     assert.equal(text(text0.messages[0]), "hi")

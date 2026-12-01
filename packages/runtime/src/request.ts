@@ -33,6 +33,7 @@
 // the input for stages that classify the player's line.
 // Spans: each slot, entry and line of wording is pushed where it lands, so a span slices back to its source's text;
 // tags and comments are written raw.
+import type { CardId } from "./ids.ts"
 import { breakpoint, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
 import {
   NARRATIVE_PARAM_DESCRIPTION,
@@ -121,7 +122,7 @@ export interface Common {
   frame: readonly Slotted[]
   input: Input
   tail?: readonly Slotted[] // the player's tail-placed fragments; only narrate reads them
-  cardId?: string
+  cardId?: CardId
 }
 /** An entry with its text: what Open lines and reveal directives carry. */
 export interface Told {

@@ -1,3 +1,4 @@
+import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 // Lookup as a selection, read through the saved decision model (#168 step 1), offline from the turn:
 // `bun bin/decision-lookup.ts [DATA dir, default ../../.dev] [--dry] [--card <yaml>] [--batch <n>]`. Reads the library
 // file read-only and SENDS EACH TURN'S INPUT AND THE SCENE BEFORE IT TO THE DECISION SERVICE; `--dry` prints the pools
@@ -200,14 +201,18 @@ for (const s of cardFile ? [] : all("select id, card, head, next, pack from stor
     rows: () => rows,
     model: idle,
     store: {
-      read: () => ({ nodes: nodes as never, head: s["head"] as number | null, next: s["next"] as number }),
+      read: () => ({
+        nodes: nodes as never,
+        head: s["head"] === null ? null : NodeId.make(Number(s["head"])),
+        next: NodeId.make(s["next"] as number),
+      }),
       write: () => {},
     },
   })
   const byId = new Map(nodes.map((n) => [n.id, n]))
   for (const n of nodes) {
     if (!(n.input?.text || n.input?.note)) continue
-    const pool = session.readable(n.parent)
+    const pool = session.readable(n.parent === null ? null : NodeId.make(n.parent))
     if (!pool.length) continue
     const read = new Set((n.deliveries ?? []).map((d) => d.resourceId))
     await ask(`${card.id} ${s["id"] as number}/${n.id}`, pool, prose(byId.get(n.parent ?? -1)), n.input, (id) =>
@@ -216,7 +221,7 @@ for (const s of cardFile ? [] : all("select id, card, head, next, pack from stor
   }
   const last = nodes.at(-1)!
   if (CASES[card.id] && !cased.has(card.id)) {
-    const pool = session.readable(last.id)
+    const pool = session.readable(NodeId.make(last.id))
     if (!pool.length) continue
     cased.add(card.id)
     for (const c of CASES[card.id])

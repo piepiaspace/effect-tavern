@@ -1,3 +1,4 @@
+import { HatId, ModelId, NodeId, ProductId, ProviderId, ResourceId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { activeLore, loreLayers } from "./card.ts"
@@ -109,17 +110,17 @@ export const phases = ["lookup", "decide", "direct", "narrate", "check", "polish
 export type Phase = (typeof phases)[number]
 export const hatPhases = ["narrate", "check", "polish", "record"] as const
 export type HatPhase = (typeof hatPhases)[number]
-export const Pair = Schema.Struct({ provider: Schema.String, model: Schema.String })
+export const Pair = Schema.Struct({ provider: ProviderId, model: ModelId })
 export const Routing = Schema.Struct({
   default: Schema.optionalKey(Pair),
-  hat: Schema.optionalKey(Schema.String),
+  hat: Schema.optionalKey(HatId),
   foldThreshold: Schema.optionalKey(Schema.Number),
   stages: Schema.optionalKey(
     Schema.Struct(Object.fromEntries([...phases, "author"].map((p) => [p, Schema.optionalKey(Pair)]))),
   ),
   stageHats: Schema.optionalKey(
     Schema.Struct(
-      Object.fromEntries(hatPhases.map((p) => [p, Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]))])),
+      Object.fromEntries(hatPhases.map((p) => [p, Schema.optionalKey(Schema.Union([HatId, Schema.Null]))])),
     ),
   ),
 })
@@ -172,7 +173,7 @@ export { Rejected } from "./rejected.ts"
 /** What an action's stream can fail with. */
 export type TurnError = ModelError | Rejected | ConnectionError | NoModel
 export type Events = Stream.Stream<Event, TurnError>
-export type Change = Log.Change<Node> & { invalidated?: readonly number[] }
+export type Change = Log.Change<Node> & { invalidated?: readonly NodeId[] }
 /** A stop signal: completes when the player halts the prose (a Deferred's await on the wire). Only narrate listens. */
 export type Stop = Effect.Effect<void>
 type Emit = ((e: Event) => Effect.Effect<void>) & { observe: (phase: Phase) => OnExchange }
@@ -449,8 +450,8 @@ export const makeSession = ({
       throw new Error(
         "unsupported story format (requires transactions and delivery snapshots); export or migrate it before opening",
       )
-  const chain = (id: number | null) => Log.chain(held.log, id)
-  const turnOf = (id: number) => Log.get(held.log, id)
+  const chain = (id: NodeId | null) => Log.chain(held.log, id)
+  const turnOf = (id: NodeId) => Log.get(held.log, id)
   let seeds = [...held.log.nodes.values()].reduce((n, t) => t.beats.reduce((n, b) => Math.max(n, b.seed), n), seed)
   let policy: Policy | undefined // one read for a synchronous snapshot; never retained across requests
   const policyOf = () => (typeof P === "function" ? P() : P)
@@ -720,7 +721,7 @@ export const makeSession = ({
   const passageView = (path: readonly Turn[], seed: Partial<Turn>): readonly Turn[] => [
     ...path,
     {
-      id: -1,
+      id: held.log.next,
       parent: path.at(-1)?.id ?? null,
       input: { text: "" },
       read: [],
@@ -791,7 +792,7 @@ export const makeSession = ({
         }).pipe(Effect.andThen(Effect.fail(error)))
       }),
     )
-  const saveProducts = (emit: Emit, nodeId: number, got: Turn["products"]) => {
+  const saveProducts = (emit: Emit, nodeId: NodeId, got: Turn["products"]) => {
     const products = { ...turnOf(nodeId).products, ...got }
     return emit({ kind: "change", ...change(held.commit(Log.amend(held.log, nodeId, { products }))) })
   }
@@ -811,13 +812,13 @@ export const makeSession = ({
       return { ...node, passageStatus: "pending" }
     return node
   }
-  const afterScene = new Map<number, Deferred.Deferred<void>>()
+  const afterScene = new Map<NodeId, Deferred.Deferred<void>>()
   /** `from` is where a sibling starts: lookup (a swipe), narrate (a reword: lookup, beats and brief kept from `base`),
    *  check (an edit: the player's prose stands in for the narrator's, check and record run over it). */
   const SIBLING = { lookup: "swipe", narrate: "reword", check: "edit" } as const
   const turn = (
     emit: Emit,
-    parent: number | null,
+    parent: NodeId | null,
     submitted: Input,
     from: "lookup" | "narrate" | "check",
     base?: Turn,
@@ -1318,10 +1319,10 @@ export const makeSession = ({
       } else yield* settlement
       if (turnOf(node.id).passageStatus === "pending") yield* pass(emit, node.id)
     })
-  const attempts = new Map<number, Deferred.Deferred<void>>()
+  const attempts = new Map<NodeId, Deferred.Deferred<void>>()
   const settleRecord = (
     emit: Emit,
-    nodeId: number,
+    nodeId: NodeId,
     prepared?: { work: ReturnType<typeof recordWork>; parents: readonly Turn[]; node: Turn },
   ): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
@@ -1405,7 +1406,7 @@ export const makeSession = ({
         ),
       )
     })
-  const sibling = (nodeId: number, from: "lookup" | "narrate" | "check", patch?: Partial<Turn>, stop?: Stop) => {
+  const sibling = (nodeId: NodeId, from: "lookup" | "narrate" | "check", patch?: Partial<Turn>, stop?: Stop) => {
     const original = turnOf(nodeId)
     const base = { ...original, ...patch, input: original.input }
     return emitting((emit) => turn(emit, base.parent, patch?.input ?? base.input, from, base, stop))
@@ -1414,7 +1415,7 @@ export const makeSession = ({
   /** A greeting node: the card's opening as a root, with no player input; its `do` is the node's opening. */
   const greet = (
     g: Greeting,
-    parent: number | null = null,
+    parent: NodeId | null = null,
     transition?: Partial<Pick<Turn, "boundary" | "passage" | "end" | "products" | "changes">>,
   ): Change => {
     fresh()
@@ -1446,8 +1447,8 @@ export const makeSession = ({
     return change(held.commit(next))
   }
 
-  const transitions = new Map<number, Deferred.Deferred<void>>()
-  const pass = (emit: Emit, nodeId: number): Effect.Effect<void, TurnError> =>
+  const transitions = new Map<NodeId, Deferred.Deferred<void>>()
+  const pass = (emit: Emit, nodeId: NodeId): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
       if (transitions.has(nodeId)) return yield* new Rejected({ message: "passage is already running" })
       const cancel = yield* Deferred.make<void>()
@@ -1530,7 +1531,7 @@ export const makeSession = ({
       )
     })
 
-  const cancelRecord = (nodeId: number): boolean => {
+  const cancelRecord = (nodeId: NodeId): boolean => {
     const theater = afterScene.get(nodeId)
     const record = transitions.get(nodeId) ?? attempts.get(nodeId)
     if (theater) Deferred.doneUnsafe(theater, Effect.void)
@@ -1542,7 +1543,7 @@ export const makeSession = ({
     const old = held.log.head
     const result = change(held.commit(next))
     if (old === result.head || !views.some((v) => residency(v) === "latest")) return result
-    const affected = [old, result.head].filter((id): id is number => id !== null && held.log.nodes.has(id))
+    const affected = [old, result.head].filter((id): id is NodeId => id !== null && held.log.nodes.has(id))
     return { ...result, invalidated: affected }
   }
 
@@ -1651,8 +1652,8 @@ export const makeSession = ({
       )
     },
     cancelRecord,
-    retryRecord: (nodeId: number): Events => emitting((emit) => settleRecord(emit, nodeId)),
-    skipRecord: (nodeId: number, onCommit?: (change: Change) => void): Change => {
+    retryRecord: (nodeId: NodeId): Events => emitting((emit) => settleRecord(emit, nodeId)),
+    skipRecord: (nodeId: NodeId, onCommit?: (change: Change) => void): Change => {
       const t = turnOf(nodeId)
       const passage = t.passageStatus === "pending" || t.passageStatus === "failed"
       if (!passage && t.settlementStatus !== "pending" && t.settlementStatus !== "failed")
@@ -1670,17 +1671,17 @@ export const makeSession = ({
       cancelRecord(nodeId)
       return c
     },
-    context: (nodeId: number | null) => {
+    context: (nodeId: NodeId | null) => {
       fresh()
       return derived.at(chain(nodeId)).context()
     },
     /** The entries a turn under `nodeId` could look up, as catalog lines: unlocked, model-readable, not in the request
      *  (context.ts `units`; the instrument bin/decision-lookup.ts asks them). */
-    readable: (nodeId: number | null) => {
+    readable: (nodeId: NodeId | null) => {
       fresh()
       return derived.at(chain(nodeId)).lookup().units()
     },
-    activeContext: (nodeId: number | null): ActiveContextView => {
+    activeContext: (nodeId: NodeId | null): ActiveContextView => {
       if (nodeId !== null && !held.log.nodes.has(nodeId)) throw new Rejected({ message: "no node " + nodeId })
       fresh()
       const here = derived.at(chain(nodeId))
@@ -1692,7 +1693,7 @@ export const makeSession = ({
       }
     },
     projectTimeline: (n: Node): TimelineNode => toTimeline(chain(n.parent), n),
-    timelineNode: (id: number): TimelineNode => {
+    timelineNode: (id: NodeId): TimelineNode => {
       fresh()
       const path = chain(id)
       return toTimeline(path.slice(0, -1), derived.at(path).node(false))
@@ -1708,12 +1709,12 @@ export const makeSession = ({
         next: held.log.next,
       }
     },
-    detail: (id: number) => {
+    detail: (id: NodeId) => {
       fresh()
       const t = turnOf(id)
       return turnDetail(derived.at(chain(id)).node(false), derived.at(chain(t.parent)).state, card.rules)
     },
-    node: (id: number): Node => {
+    node: (id: NodeId): Node => {
       fresh()
       return project(turnOf(id))
     },
@@ -1732,14 +1733,14 @@ export const makeSession = ({
       return held.log
     },
     /** Head moves to a version's newest leaf (its whole follow-up comes back), or to null: an empty line. */
-    checkout: (id: number | null): Change => {
+    checkout: (id: NodeId | null): Change => {
       fresh()
       return moveHead(Log.checkout(held.log, id))
     },
     /** The card's openings, for the greet action: a new thread is a new root, so the client asks for one by index. */
     greetings: card.greetings,
     /** A node and its descendants gone for good: deleting a thread is dropping its root. */
-    drop: (id: number): Change => {
+    drop: (id: NodeId): Change => {
       fresh()
       return moveHead(Log.drop(held.log, id))
     },
@@ -1753,13 +1754,13 @@ export const makeSession = ({
       return layer()
     },
     /** The player's turn: a child of `parent` (null for a root), every stage the card declares. */
-    act: (parent: number | null, input: Input, stop?: Stop): Events =>
+    act: (parent: NodeId | null, input: Input, stop?: Stop): Events =>
       emitting((emit) => turn(emit, parent, input, "lookup", undefined, stop)),
     // Siblings: the same input under the same parent, started at a later stage. Nothing of the original is reused
     // except what the stage order already fixed before the start point.
-    swipe: (nodeId: number, stop?: Stop): Events => sibling(nodeId, "lookup", undefined, stop),
+    swipe: (nodeId: NodeId, stop?: Stop): Events => sibling(nodeId, "lookup", undefined, stop),
     /** A rewrite may carry a word to the narrator ("plainer"): it joins the input's note, this sibling's only. */
-    reword: (nodeId: number, note?: string, stop?: Stop): Events => {
+    reword: (nodeId: NodeId, note?: string, stop?: Stop): Events => {
       const i = turnOf(nodeId).input
       fresh()
       const joined = [i.note, note && named(note)].filter(Boolean).join("\n")
@@ -1768,7 +1769,7 @@ export const makeSession = ({
     /** The player rewrites the prose, or their own line under it, or both: a sibling carrying the new text, with check
      *  and record run over it, so what enters the record is only what the edit fired and answered (README §5 direction
      *  3). Revising the line while keeping the prose is for a change of wording, not of what happened: the beats stay. */
-    edit: (nodeId: number, patch: { text?: string; input?: Input }): Events => {
+    edit: (nodeId: NodeId, patch: { text?: string; input?: Input }): Events => {
       if (patch.text === undefined && !patch.input)
         return Stream.fail(new Rejected({ message: `node ${nodeId}: nothing to edit` }))
       fresh()
@@ -1792,7 +1793,7 @@ export const makeSession = ({
     /** The player sets fields on a node (a status bar's +/-): effects appended to the node's `adjust`, validated against
      *  the card's bounds and enums now, replayed in the fold after everything the turn itself did. Every descendant sees
      *  it. A value outside the field throws and leaves the node as it was. */
-    setField: (nodeId: number, effects: readonly (typeof Effect_.Type)[]): Change => {
+    setField: (nodeId: NodeId, effects: readonly (typeof Effect_.Type)[]): Change => {
       fresh()
       const t = turnOf(nodeId)
       if (effects.some((e) => "event" in e)) throw new Rejected({ message: "setField cannot emit events" })
@@ -1818,7 +1819,7 @@ export const makeSession = ({
     /** A player action on a node: ask for one product (on or off) over that node's scene, and keep it on the node. Not a
      *  turn, not in the transcript; replay reads it back like any recorded output. The first instance is the "inner
      *  forum" kind of card (docs/card-reading-2.md §2). */
-    demand: (nodeId: number, productId: string): Events => {
+    demand: (nodeId: NodeId, productId: ProductId): Events => {
       fresh()
       const t = turnOf(nodeId)
       if (t.settlementStatus === "pending" || t.settlementStatus === "failed")
@@ -1841,38 +1842,38 @@ export const makeSession = ({
 export type Session = ReturnType<typeof makeSession>
 
 // ───────── The action vocabulary as data: what a client sends, decoded at the trust boundary ─────────
-const Id = Schema.Int
+
 const InputSchema = Schema.Struct({
   text: Schema.String,
   note: Schema.optionalKey(Schema.String),
-  invoke: Schema.optionalKey(Schema.Array(Schema.String)),
+  invoke: Schema.optionalKey(Schema.Array(ResourceId)),
 })
 export const Action = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("act"),
-    parent: Schema.optionalKey(Schema.NullOr(Id)), // absent: under head; null: a root
+    parent: Schema.optionalKey(Schema.NullOr(NodeId)), // absent: under head; null: a root
     input: InputSchema,
   }),
   // a new root from the card's opening, with the player's start effects and note (Session.begin)
   Schema.Struct({
     kind: Schema.Literal("greet"),
-    greeting: Schema.optionalKey(Id),
+    greeting: Schema.optionalKey(Schema.Int),
     opening: Schema.optionalKey(Schema.Array(Effect_)),
     note: Schema.optionalKey(Schema.String),
   }),
-  Schema.Struct({ kind: Schema.Literal("checkout"), node: Schema.NullOr(Id) }), // head to a version's newest leaf, or an empty line
-  Schema.Struct({ kind: Schema.Literal("retryRecord"), node: Id }),
-  Schema.Struct({ kind: Schema.Literal("skipRecord"), node: Id }),
-  Schema.Struct({ kind: Schema.Literal("swipe"), node: Id }),
-  Schema.Struct({ kind: Schema.Literal("reword"), node: Id, note: Schema.optionalKey(Schema.String) }),
+  Schema.Struct({ kind: Schema.Literal("checkout"), node: Schema.NullOr(NodeId) }), // head to a version's newest leaf, or an empty line
+  Schema.Struct({ kind: Schema.Literal("retryRecord"), node: NodeId }),
+  Schema.Struct({ kind: Schema.Literal("skipRecord"), node: NodeId }),
+  Schema.Struct({ kind: Schema.Literal("swipe"), node: NodeId }),
+  Schema.Struct({ kind: Schema.Literal("reword"), node: NodeId, note: Schema.optionalKey(Schema.String) }),
   Schema.Struct({
     kind: Schema.Literal("edit"),
-    node: Id,
+    node: NodeId,
     text: Schema.optionalKey(Schema.String), // the prose rewritten
     input: Schema.optionalKey(InputSchema), // the player's line revised, the prose kept
   }),
-  Schema.Struct({ kind: Schema.Literal("setField"), node: Id, effects: Schema.Array(Effect_) }),
-  Schema.Struct({ kind: Schema.Literal("demand"), node: Id, product: Schema.String }),
+  Schema.Struct({ kind: Schema.Literal("setField"), node: NodeId, effects: Schema.Array(Effect_) }),
+  Schema.Struct({ kind: Schema.Literal("demand"), node: NodeId, product: ProductId }),
 ])
 export type Action = typeof Action.Type
 export const decodeAction = Schema.decodeUnknownSync(Action)

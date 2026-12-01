@@ -42,6 +42,8 @@ export default defineConfig({
       "anti-slop-effect/throw-in-effect-gen": "error", // a throw in an Effect generator is a defect; fail with a tagged error
       "anti-slop-effect/no-unbounded-retry": "error", // every retry policy stops
       // built-ins picked from a trial of @cloudflare/oxlint-config (the preset itself is React-shaped)
+      "tavern/documented-id-assertion": "error",
+      "tavern/no-id-assertion": "error",
       "tavern/no-record-string-any": "error",
       "prefer-const": "error",
       "preserve-caught-error": "error",

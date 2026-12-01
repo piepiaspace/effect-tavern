@@ -1,3 +1,4 @@
+import { CardId, PackId, ProductId } from "../../src/ids.ts"
 // The test suite's own cards: four YAML fixtures beside this file, and the two shapes most tests run on. The program
 // ships no card; these are read by tests and by nothing else.
 import type { Card } from "../../src/card.ts"
@@ -8,7 +9,7 @@ import type { Product } from "../../src/product.ts"
 
 const fixtureProducts: readonly Product[] = [
   {
-    id: "options",
+    id: ProductId.make("options"),
     label: "行动选项",
     role: "theater",
     surface: "composer",
@@ -17,7 +18,7 @@ const fixtureProducts: readonly Product[] = [
     text: "Four inputs that could come next.",
   },
   {
-    id: "notes",
+    id: ProductId.make("notes"),
     label: "事件摘要",
     role: "chronicle",
     shape: { kind: "text" },
@@ -27,7 +28,7 @@ const fixtureProducts: readonly Product[] = [
     text: "One or two plain sentences in the third person recording what <scene> settled on the page.",
   },
   {
-    id: "inner",
+    id: ProductId.make("inner"),
     label: "人物心声",
     role: "theater",
     surface: "theater",
@@ -41,7 +42,7 @@ const fixtureProducts: readonly Product[] = [
  *  switched on, one standing language entry, and no switches or lexicon. */
 export const recordingPlayer: Rows = {
   pack: {
-    id: "starter",
+    id: PackId.make("starter"),
     name: "基础写作包",
     entries: [{ id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" }],
     products: fixtureProducts.map((p) => (p.id === "notes" ? { ...p, on: true } : p)),
@@ -55,7 +56,7 @@ export const recordingPlayer: Rows = {
 
 /** Three standard product shapes, every one off: a theater product (`inner`) to demand, nothing else asked. */
 export const productsOff: Rows = {
-  pack: { id: "starter", name: "基础写作包", products: fixtureProducts.map((p) => ({ ...p, on: false })) },
+  pack: { id: PackId.make("starter"), name: "基础写作包", products: fixtureProducts.map((p) => ({ ...p, on: false })) },
 }
 
 export const cardNames = ["wuxia", "yandao", "banxing", "ri"]
@@ -98,7 +99,7 @@ const awkward = [
 ]
 export const verbatim: Card = {
   ...full,
-  id: "verbatim",
+  id: CardId.make("verbatim"),
   persona: { text: awkward[0] },
   fiction: [
     ...awkward.map((text, i) => ({ id: `awkward-${i}`, text })),

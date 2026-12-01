@@ -1,3 +1,4 @@
+import { NodeId, ProductId } from "../src/ids.ts"
 // src/view-preview.ts: the binding report and the static renderer behind `card view --views`, against hand-made nodes
 // shaped as the session projects them (TimelineNode), and the mount rule the client's eligibleNodeViews applies.
 import assert from "node:assert/strict"
@@ -18,8 +19,8 @@ import { compileView } from "../src/view-template.ts"
 
 const compiled = (v: ViewShell): CompiledView => ({ ...v, tree: compileView(v) })
 const node = (over: Partial<TimelineNode> = {}): TimelineNode => ({
-  id: 4,
-  parent: 3,
+  id: NodeId.make(4),
+  parent: NodeId.make(3),
   input: { text: "go" },
   invocations: [],
   prose: "",
@@ -139,7 +140,7 @@ assert.deepEqual(
 {
   const products: Product[] = [
     {
-      id: "scene",
+      id: ProductId.make("scene"),
       role: "theater",
       text: "",
       shape: {
@@ -242,7 +243,7 @@ assert.deepEqual(
   const [r] = previewViews({
     views: [turn],
     node: node({ parent: null }),
-    products: [{ id: "scene", role: "theater", on: false, shape: { kind: "text" } }],
+    products: [{ id: ProductId.make("scene"), role: "theater", on: false, shape: { kind: "text" } }],
     names: {},
     catalogs,
     head: true,
@@ -287,7 +288,7 @@ assert.deepEqual(
   const input = {
     views: [turn],
     node: node({ theater: { scene: "雨" } }),
-    products: [{ id: "scene", role: "theater" as const, shape: { kind: "text" as const } }],
+    products: [{ id: ProductId.make("scene"), role: "theater" as const, shape: { kind: "text" as const } }],
     names: {},
     catalogs,
     head: true,

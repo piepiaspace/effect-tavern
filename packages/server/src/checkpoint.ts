@@ -1,3 +1,4 @@
+import { StoredHatId, StoredPersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // Decide a checkpoint mutation from the state the current request observes.
 import {
   canonicalJson,
@@ -11,7 +12,7 @@ import {
 import { Hat, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
 import { Schema } from "effect"
 import { Name as PersonaName } from "@effect-tavern/runtime/src/names.ts"
-import { decodeLayer } from "@effect-tavern/runtime/src/layer.ts"
+import { decodeStoredLayer } from "@effect-tavern/runtime/src/layer.ts"
 
 interface Version {
   hash: ObjectId
@@ -44,9 +45,9 @@ export function decideCheckpoint(
 
 export { CheckpointRefused } from "./errors.ts"
 
-const decodeHat = Schema.decodeUnknownSync(Hat)
+export const decodeStoredHat = Schema.decodeUnknownSync(Hat.mapFields((fields) => ({ ...fields, id: StoredHatId })))
 export const checkpointPersona = Schema.decodeUnknownSync(
-  Schema.Struct({ id: Schema.String, name: PersonaName, text: Schema.String }),
+  Schema.Struct({ id: StoredPersonaId, name: PersonaName, text: Schema.String }),
 )
 // Optional asset switches default to true. Equal settings share a content hash on both sides of a pin.
 function toggleDefaults(value: unknown, collections: string[]) {
@@ -70,9 +71,9 @@ export function checkpointValue(kind: CheckpointKind, value: unknown) {
     case "card":
       return toggleDefaults(value, ["lore", "fiction", "lexicon", "products"])
     case "hat":
-      return normalizeHatDelivery(decodeHat(value))
+      return normalizeHatDelivery(decodeStoredHat(value))
     case "pack":
-      return toggleDefaults(decodeLayer(value), ["entries", "lexicon", "products"])
+      return toggleDefaults(decodeStoredLayer(value), ["entries", "lexicon", "products"])
     case "persona":
       return checkpointPersona(value)
   }

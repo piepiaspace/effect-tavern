@@ -1,3 +1,4 @@
+import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 // The lanes layout: a trunk in lane 0; a later version steps right; childless siblings with one line are a cluster
 // and a sibling with its own subtree or another line is a branch; a branch holds its lane past a shallower fork; a
 // second root is a second thread from lane 0; the draft continues its parent's lane or steps right of a taken cell;
@@ -6,12 +7,17 @@ import assert from "node:assert/strict"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { DRAFT, layout } from "../src/lanes.ts"
 
-type N = { id: number; parent: number | null; line: string }
-const n = (id: number, parent: number | null, line = `l${id}`): N => ({ id, parent, line })
-const of = (nodes: N[], head: number | null) => L.of({ nodes, head })
-const lay = (nodes: N[], head: number | null, draft?: number | null) => layout(of(nodes, head), (x) => x.line, draft)
+type N = { id: NodeId; parent: NodeId | null; line: string }
+const n = (id: number, parent: number | null, line = `l${id}`): N => ({
+  id: NodeId.make(id),
+  parent: parent === null ? null : NodeId.make(parent),
+  line,
+})
+const of = (nodes: N[], head: number | null) => L.of({ nodes, head: head === null ? null : NodeId.make(head) })
+const lay = (nodes: N[], head: number | null, draft?: number | null) =>
+  layout(of(nodes, head), (x) => x.line, draft == null ? draft : NodeId.make(draft))
 const at = (l: ReturnType<typeof layout>, id: number) => {
-  const c = l.at.get(id)!
+  const c = l.at.get(id === DRAFT ? DRAFT : NodeId.make(id))!
   return [c.thread, c.row, c.lane]
 }
 
@@ -47,13 +53,13 @@ const tree = [
 for (const head of [6, 11, 4, 12, null]) {
   l = lay(tree, head)
   assert.deepEqual(at(l, 3), [0, 3, 0])
-  assert.deepEqual(l.at.get(4), l.at.get(10))
-  assert.deepEqual(l.at.get(4)!.ids, [4, 10])
+  assert.deepEqual(l.at.get(NodeId.make(4)), l.at.get(NodeId.make(10)))
+  assert.deepEqual(l.at.get(NodeId.make(4))!.ids, [4, 10])
   assert.deepEqual(at(l, 4), [0, 4, 0])
   assert.deepEqual(at(l, 11), [0, 4, 1])
   assert.deepEqual(at(l, 5), [0, 3, 2])
   assert.deepEqual(at(l, 6), [0, 4, 2])
-  assert.deepEqual(l.at.get(8)!.ids, [8, 9])
+  assert.deepEqual(l.at.get(NodeId.make(8))!.ids, [8, 9])
   assert.deepEqual(at(l, 8), [0, 3, 3])
   assert.deepEqual(at(l, 7), [1, 0, 0])
   assert.deepEqual(at(l, 12), [1, 1, 0])

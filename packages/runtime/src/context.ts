@@ -1,3 +1,4 @@
+import { type ResourceId, entryResourceId, memoryResourceId } from "./ids.ts"
 // Resource identity, immutable deliveries and request-local residency. Story unlocks are
 // resolved by derived.ts; a lookup can only see this already-authorized resource set.
 import type { State as Paths } from "./cond.ts"
@@ -11,11 +12,12 @@ import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex } from "@noble/hashes/utils.js"
 import { Schema } from "effect"
 import { stageTool } from "@effect-tavern/provider/src/stage-tool.ts"
-import { fixedPosition, sectionTitle, type Disclosure, type ContextPolicy } from "./lore.ts"
+export { policy } from "./lore.ts"
+import { policy, fixedPosition, sectionTitle, type Disclosure, type ContextPolicy } from "./lore.ts"
 
 export type Source = "card" | "pack" | "memory"
 export interface DeliverySnapshot {
-  readonly resourceId: string
+  readonly resourceId: ResourceId
   readonly revision: string
   readonly title: string
   readonly text: string
@@ -30,7 +32,7 @@ export interface Resource extends DeliverySnapshot {
   position?: "head" | "tail"
   disclosures: readonly Disclosure[]
   product?: string
-  of?: string // a section's entry resource (`card:<entry>` or `pack:<row>/<entry>`); never frozen into the snapshot
+  of?: ResourceId // a section's entry resource (`card:<entry>` or `pack:<row>/<entry>`); never frozen into the snapshot
 }
 export const revision = (value: unknown): string =>
   bytesToHex(
@@ -48,11 +50,6 @@ export const revision = (value: unknown): string =>
       ),
     ),
   )
-export const policy = (source: Source, p: ContextPolicy = {}) => ({
-  access: p.access ?? { model: true, player: source === "pack" && p.activation !== "always" },
-  activation: p.activation ?? "on_demand",
-  residency: p.residency ?? "window",
-})
 export const loreResource = (
   entry: ContextPolicy & {
     id: string
@@ -69,7 +66,7 @@ export const loreResource = (
   const title = entry.title?.trim() ?? ""
   const summary = entry.summary?.trim()
   return {
-    resourceId: `${source}:${entry.id}`,
+    resourceId: entryResourceId(source, entry.id),
     revision: revision({ text, depth }),
     title,
     ...(summary ? { summary } : {}),
@@ -100,7 +97,7 @@ export const sectionResources = (
     : (entry.sections ?? []).map((x) => {
         const explicitTitle = x.title?.trim()
         return {
-          resourceId: `${source}:${entry.id}#${x.id}`,
+          resourceId: entryResourceId(source, entry.id, x.id),
           revision: revision({ text: x.text }),
           title: explicitTitle ?? "",
           text: x.text,
@@ -109,7 +106,7 @@ export const sectionResources = (
           activation: "on_demand",
           residency: p.residency,
           disclosures: [],
-          of: `${source}:${entry.id}`,
+          of: entryResourceId(source, entry.id),
         }
       })
 }
@@ -227,7 +224,7 @@ export const catalogBlock = (c: Catalog) =>
       ].join("\n")
 
 export const contextLookup = (resources: readonly Resource[], injected: readonly DeliverySnapshot[]) => {
-  const byId = new Map(resources.map((r) => [r.resourceId, r]))
+  const byId: ReadonlyMap<string, Resource> = new Map(resources.map((r) => [r.resourceId, r]))
   const emptyModelFace = (r: Resource) => r.source !== "memory" && !r.of && r.access.model && !r.text.trim()
   const preheld = resources.filter((r) => inStandingHead(r) || emptyModelFace(r))
   const held = new Map([...injected, ...preheld].map((s) => [s.resourceId, s]))
@@ -434,7 +431,7 @@ export const resourcesAt = ({
       const text = itemText(item)
       return [
         {
-          resourceId: `memory:${p.id}/${encodeURIComponent(String(identity))}`,
+          resourceId: memoryResourceId(p.id, String(identity)),
           revision: revision(item),
           title: p.shape.kind === "table" ? String(item[p.recall as string]) : String(item),
           text,

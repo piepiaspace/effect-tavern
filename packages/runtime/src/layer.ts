@@ -1,3 +1,6 @@
+import { PALETTE_TAGS, PALETTE_LIMIT } from "./palette.ts"
+export { PALETTE_TAGS, PALETTE_LIMIT } from "./palette.ts"
+import { CardId, PackId, PersonaId, StoredPackId, entryResourceId } from "./ids.ts"
 // Resolve the card and its single selected writing pack.
 import { entryFields, fixedPosition, checkContextPolicies, checkAssetIds, AssetValidationError } from "./lore.ts"
 import { Schema } from "effect"
@@ -8,18 +11,12 @@ import { expand, nameOk, Names, unfilled } from "./names.ts"
 import { Entry as LexiconEntry } from "./polish.ts"
 import { Product, validate, type Catalog } from "./product.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
-
-export const PALETTE_TAGS = ["perspective", "echo", "agency", "length"] as const
 const paletteTag = Schema.Literals(PALETTE_TAGS)
 export type PaletteTag = typeof paletteTag.Type
-export const PALETTE_LIMIT = { perspective: 4, echo: 2, agency: 2, length: 3 } as const satisfies Record<
-  PaletteTag,
-  number
->
 export const PackEntry = Schema.Struct({ ...entryFields, text: Schema.String, tag: Schema.optionalKey(paletteTag) })
 export type PackEntry = typeof PackEntry.Type
 export const Layer = Schema.Struct({
-  id: Schema.String,
+  id: PackId,
   name: Schema.String,
   products: Schema.optionalKey(Schema.Array(Product)),
   entries: Schema.optionalKey(Schema.Array(PackEntry)), // indexed as `<row>/<entry>`: one layer, no Cond
@@ -32,10 +29,10 @@ export type Layer = typeof Layer.Type
 export const Local = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
-  card: Schema.String,
-  pack: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  card: CardId,
+  pack: Schema.optionalKey(Schema.NullOr(PackId)),
   names: Schema.optionalKey(Names),
-  persona: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  persona: Schema.optionalKey(Schema.NullOr(PersonaId)),
   tags: Schema.optionalKey(Schema.Array(Schema.String)), // the player's filing words (#133); the harness never reads, generates or translates them
 })
 export type Local = typeof Local.Type
@@ -95,13 +92,14 @@ function checkPalette(entries: unknown) {
 }
 
 const decodeRow = Schema.decodeUnknownSync(Layer)
+const decodeStoredRow = Schema.decodeUnknownSync(Layer.mapFields((fields) => ({ ...fields, id: StoredPackId })))
 export const decodeLocal = Schema.decodeUnknownSync(Local)
-export const decodeLayer = (value: unknown): Layer => {
+const readLayer = (value: unknown, decode: typeof decodeRow): Layer => {
   if (value && typeof value === "object" && "entries" in value) {
     checkContextPolicies(value.entries)
     checkPalette(value.entries)
   }
-  const row = decodeRow(value)
+  const row = decode(value)
   for (const field of ["entries", "lexicon", "snippets", "format", "products"] as const)
     checkAssetIds(field, row[field])
   for (const [index, p] of (row.products ?? []).entries()) {
@@ -127,6 +125,20 @@ export const decodeLayer = (value: unknown): Layer => {
   }
   return row
 }
+export const decodeLayer = (value: unknown): Layer => {
+  const row = readLayer(value, decodeRow)
+  for (const [index, entry] of (row.entries ?? []).entries()) {
+    if (/[/#]/.test(entry.id) || entry.sections?.some((section) => !section.id.trim() || section.id.includes("#")))
+      throw new AssetValidationError({
+        field: "entries",
+        index,
+        reason: "invalid-item",
+        detail: "invalid entry or section ID",
+      })
+  }
+  return row
+}
+export const decodeStoredLayer = (value: unknown): Layer => readLayer(value, decodeStoredRow)
 
 // ───────── resolve ─────────
 export interface Rows {
@@ -180,7 +192,7 @@ export interface ResolvedTrace {
 export const resolveWithTrace = (
   card: Card,
   rows: Rows,
-  meta: { cardId?: string; personaId?: string } = {},
+  meta: { cardId?: CardId; personaId?: string } = {},
 ): ResolvedTrace => {
   const dropped: Resolved["dropped"] = []
   const omitted: OmittedItem[] = []
@@ -286,6 +298,7 @@ export const resolveWithTrace = (
     pack?.entries?.flatMap((e) => {
       const from = pack.id
       const label = e.title?.trim()
+      const why = entryProblem(e)
       if (e.enabled === false) {
         // Unselected mutually-exclusive palette options are not omitted entries.
         if (e.tag === undefined) {
@@ -298,14 +311,13 @@ export const resolveWithTrace = (
             source: sourceOf("pack", from, `entries.${e.id}`, {
               label,
               entryId: `${from}/${e.id}`,
-              resourceId: `pack:${from}/${e.id}`,
+              ...(!why && { resourceId: entryResourceId("pack", `${from}/${e.id}`) }),
               rawText: e.text,
             }),
           })
         }
         return []
       }
-      const why = entryProblem(e)
       if (!why) return [{ ...e, id: `${from}/${e.id}`, from }]
       const source = sourceOf("pack", from, `entries.${e.id}`, {
         ...(label && { label }),
@@ -334,7 +346,7 @@ export const resolveWithTrace = (
           sourceOf("pack", e.from, `entries.${short}`, {
             ...(label && { label }),
             entryId: e.id,
-            resourceId: `pack:${e.id}`,
+            resourceId: entryResourceId("pack", e.id),
             rawText: e.text,
           }),
         ],
@@ -346,7 +358,7 @@ export const resolveWithTrace = (
               ...(secLabel && { label: secLabel }),
               entryId: e.id,
               sectionId: s.id,
-              resourceId: `pack:${e.id}#${s.id}`,
+              resourceId: entryResourceId("pack", e.id, s.id),
               rawText: s.text,
             }),
           ] as const
@@ -413,7 +425,7 @@ export const resolveWithTrace = (
     const e = normalizeLore(raw)
     const source = sourceOf("card", "card", "lore." + e.id, {
       entryId: e.id,
-      resourceId: "card:" + e.id,
+      resourceId: entryResourceId("card", e.id),
       rawText: e.layers[0],
     })
     if (e.enabled === false) omitted.push({ category: "entry", id: e.id, reason: "disabled", source })

@@ -1,3 +1,4 @@
+import { EntityId } from "./ids.ts"
 // Branch-local world state and record transactions. The journal stores validated commands;
 // staging is private to one attempt and no tool can write the journal or rule fields.
 import { Rejected } from "./rejected.ts"
@@ -28,9 +29,9 @@ export interface WorldState {
 export type DomainChange =
   | { kind: "replace"; product: string; value: unknown; prev?: unknown }
   | { kind: "patch_record"; product: string; patch: Row; prev: Row }
-  | { kind: "insert_entity"; collection: string; entityId: string; data: Row }
-  | { kind: "patch_entity"; collection: string; entityId: string; patch: Row; prev: Row }
-  | { kind: "remove_entity"; collection: string; entityId: string; prev: Row }
+  | { kind: "insert_entity"; collection: string; entityId: EntityId; data: Row }
+  | { kind: "patch_entity"; collection: string; entityId: EntityId; patch: Row; prev: Row }
+  | { kind: "remove_entity"; collection: string; entityId: EntityId; prev: Row }
 export const applyChanges = (
   initial: World,
   changes: readonly DomainChange[],
@@ -284,7 +285,7 @@ export const recordTransaction = (
             const key = `${p.id}:insert`
             if (s.max !== undefined && Object.keys(world[p.id] ?? {}).length >= s.max)
               return fail(key, `${p.id}: collection is full`)
-            const entityId = allocate()
+            const entityId = EntityId.make(allocate())
             if (!entityId || used.has(entityId) || ["__proto__", "constructor", "prototype"].includes(entityId))
               throw new Error("entity allocator returned an invalid or reused ID")
             used.add(entityId)
@@ -294,7 +295,7 @@ export const recordTransaction = (
       if (Object.keys(columns).length)
         tools[`patch_${p.id}`] = stageTool(
           Schema.Struct({
-            entityId: Schema.String,
+            entityId: EntityId,
             patch: Schema.Struct(
               Object.fromEntries(Object.entries(columns).map(([k, v]) => [k, Schema.optionalKey(v)])),
             ),
@@ -317,7 +318,7 @@ export const recordTransaction = (
           strictInput,
         )
       tools[`remove_${p.id}`] = stageTool(
-        Schema.Struct({ entityId: Schema.String }),
+        Schema.Struct({ entityId: EntityId }),
         `Remove existing ${p.id} by entityId`,
         async ({ entityId }) => {
           const key = `${p.id}:${entityId}`

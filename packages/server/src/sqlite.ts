@@ -1,3 +1,15 @@
+import {
+  CardId,
+  DepotId,
+  HatId,
+  NodeId,
+  PackId,
+  PersonaId,
+  ProductId,
+  ProviderId,
+  SecretId,
+  StoryId,
+} from "@effect-tavern/runtime/src/ids.ts"
 import { InvalidRequest } from "./errors.ts"
 // The install's library: one SQLite file through `bun:sqlite` (built into Bun), used as a
 // document store: a row is an id and a JSON column, trace rows share long text through blob references. The asset tables mirror the types. `pack`: the
@@ -61,7 +73,7 @@ import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
 
 import { legacyStarter } from "./sqlite-starter.ts"
-import type { Change, Id, Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
+import type { Change, Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
 import type { Facets } from "@effect-tavern/runtime/src/session.ts"
 import { Database } from "bun:sqlite"
 
@@ -114,7 +126,7 @@ function cardWrite({ id, ...card }: Card, projected: Facets, origin: Origin) {
 }
 const cardColumns = "id, title, summary, facets, origin"
 const cardRow = (r: Row): CardRow => ({
-  id: r["id"] as string,
+  id: CardId.make(r["id"] as string, { disableChecks: true }),
   title: r["title"] as string,
   ...(r["summary"] ? { summary: r["summary"] as string } : {}),
   ...(r["facets"] ? { facets: JSON.parse(r["facets"] as string) as Facets } : {}),
@@ -151,7 +163,7 @@ const fromPlayer = (p: OldPlayer): { overlay: Asked; locals: Local[] } => {
   const moded = (fs: readonly { mode?: string }[] | undefined, mode: string | undefined) =>
     fs?.map((f) => ({ ...f, ...((f.mode ?? mode) && { mode: f.mode ?? mode }) }))
   const overlay = {
-    id: "harness",
+    id: PackId.make("harness"),
     name: "内置",
     ...set("fragments", moded(p.global, p.defaults?.global ?? "yield")),
     ...(Object.keys(switches).length && { switches }),
@@ -168,7 +180,7 @@ const fromPlayer = (p: OldPlayer): { overlay: Asked; locals: Local[] } => {
   const locals = [...cards].map((card) => ({
     id: "local",
     name: card,
-    card,
+    card: CardId.make(card),
     ...set("fragments", moded(p.forCard?.[card], p.defaults?.forCard)),
     ...set("products", toggles),
     ...set("names", p.names?.[card]),
@@ -255,7 +267,7 @@ const baseline = 1
 const unasked = ({ asks, ...r }: Asked): Asked => {
   const products = new Map((r.products ?? []).map((p) => [p.id, p]))
   for (const a of asks ?? []) {
-    const id = a.id.startsWith("product.") ? a.id.slice("product.".length) : undefined
+    const id = a.id.startsWith("product.") ? ProductId.make(a.id.slice("product.".length)) : undefined
     if (id === undefined || !a.text?.trim()) continue
     const p = products.get(id)
     if (p?.text === undefined) products.set(id, { ...p, id, text: a.text })
@@ -474,14 +486,23 @@ export const openSqlite = (file: string, onClose?: () => void) => {
   const q = (sql: string) => db.query(sql)
   /** A table of named records: the json column holds the record without its id and name, the row's own columns. Listed
    *  by name, then id: `insert or replace` gives a rewritten row a new rowid, so ties must not fall to the scan order. */
-  const named = <T extends { id: string; name: string }>(table: string) => ({
+  // Existing TEXT keys retain their spelling, including whitespace accepted by earlier versions.
+  const named = <T extends { id: string; name: string }>(
+    table: string,
+    idSchema: { make: (s: string, options: { disableChecks: true }) => T["id"] },
+  ) => ({
     list: (): T[] =>
       (q(`select id, name, json from ${table} order by name, id`).all() as Row[]).map(
-        (r) => ({ id: r["id"] as string, name: r["name"] as string, ...parse<object>(r)! }) as T,
+        (r) =>
+          ({
+            ...parse<object>(r)!,
+            id: idSchema.make(r["id"] as string, { disableChecks: true }),
+            name: r["name"] as string,
+          }) as T,
       ),
     put: ({ id, name, ...rest }: T) =>
       void q(`insert or replace into ${table} (id, name, json) values (?, ?, ?)`).run(id, name, JSON.stringify(rest)),
-    del: (id: string) => void q(`delete from ${table} where id = ?`).run(id),
+    del: (id: T["id"]) => void q(`delete from ${table} where id = ?`).run(id),
   })
   const removeEmptyLocals = () =>
     run(
@@ -529,7 +550,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     personas: {
       list: (): Persona[] =>
         (q("select id, name, json from persona order by name, id").all() as Row[]).map((r) => ({
-          id: r["id"] as string,
+          id: PersonaId.make(r["id"] as string, { disableChecks: true }),
           name: r["name"] as string,
           text: parse<string>(r)!,
         })),
@@ -542,10 +563,10 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           removeEmptyLocals(),
         ]),
       /** The persona marked the install's default, or none. */
-      fallback: (): string | null =>
-        ((q("select persona from persona_default where id = 1").get() as Row | null)?.["persona"] as
-          | string
-          | undefined) ?? null,
+      fallback: (): PersonaId | null => {
+        const row = db.query<{ persona: string }, []>("select persona from persona_default where id = 1").get()
+        return row ? PersonaId.make(row.persona, { disableChecks: true }) : null
+      },
       /** Marked (`id`), or cleared (null). */
       mark: (id: string | null) =>
         void (id === null
@@ -553,7 +574,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           : q("insert or replace into persona_default (id, persona) values (1, ?)").run(id)),
     },
     hats: {
-      list: named<Hat>("hat").list,
+      list: named<Hat>("hat", HatId).list,
       put: (hat: Hat) => {
         const { id, name, ...body } = hat
         putNamed("hat", id, name, JSON.stringify(body), hat)
@@ -563,10 +584,12 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     packs: {
       edit: <T>(ids: string[], names: boolean, build: Parameters<typeof editPacks<T>>[3]) =>
         editPacks(db, ids, names, build),
-      list: named<Layer>("pack").list,
+      list: named<Layer>("pack", PackId).list,
       get: (id: string): Layer | undefined => {
         const r = q("select name,json from pack where id=?").get(id) as Row | null
-        return r ? { ...parse<Layer>(r)!, id, name: r["name"] as string } : undefined
+        return r
+          ? { ...parse<Layer>(r)!, id: PackId.make(id, { disableChecks: true }), name: r["name"] as string }
+          : undefined
       },
       put: (pack: Layer, mark?: unknown) => {
         const { id } = pack
@@ -583,16 +606,18 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           removeEmptyLocals(),
         ]),
       /** The pack marked the install's default, or none. */
-      default: (): string | null =>
-        ((q("select pack from pack_default where id = 1").get() as Row | null)?.["pack"] as string | undefined) ?? null,
+      default: (): PackId | null => {
+        const row = db.query<{ pack: string }, []>("select pack from pack_default where id = 1").get()
+        return row ? PackId.make(row.pack, { disableChecks: true }) : null
+      },
       /** Marked (`id`), or cleared (null). */
       mark: (id: string | null) =>
         void (id === null
           ? q("delete from pack_default").run()
           : q("insert or replace into pack_default (id, pack) values (1, ?)").run(id)),
     },
-    secrets: named<Secret>("secret"),
-    providers: named<Provider>("provider"),
+    secrets: named<Secret>("secret", SecretId),
+    providers: named<Provider>("provider", ProviderId),
     /** Which (provider, model) runs each stage, one row; what it holds is decoded by the caller. */
     routing: {
       read: (): unknown => parse<unknown>(q("select json from routing where id = 1").get() as Row | null),
@@ -670,7 +695,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       del: (id: string) =>
         removeAsset("card", id, [run("delete from story where card=?", id), run("delete from local where card=?", id)]),
     },
-    depots: named<DepotRow>("depot"),
+    depots: named<DepotRow>("depot", DepotId),
     /** Stories, a card's or every card's, newest first, each with its title (the player's, or none), its star, its turns and the
      *  last of them. The turns are on the head's line (head, its parent, up to the root): the nodes with a player
      *  input, a line or a note to the narrator (a note-only turn has `text: ""`). So a greeting is not a turn, a
@@ -684,13 +709,13 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       /** The row's own columns that a request needs (identity, card, persona) and what names its turns (its title and
        *  its card's): never a walk of the story's line. */
       get: (
-        id: Id,
+        id: StoryId,
       ):
         | {
-            id: Id
-            card: string
-            persona: string | null
-            pack: string | null
+            id: StoryId
+            card: CardId
+            persona: PersonaId | null
+            pack: PackId | null
             yields: boolean
             title: string | null
             cardTitle: string
@@ -699,18 +724,18 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         const r = q(STORY_ROW).get(id) as Row | null
         if (!r) return undefined
         return {
-          id: r["id"] as Id,
-          card: r["card"] as string,
-          persona: r["persona"] as string | null,
+          id: StoryId.make(Number(r["id"])),
+          card: CardId.make(r["card"] as string, { disableChecks: true }),
+          persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
           yields: r["yields"] === 1,
-          pack: r["pack"] as string | null,
+          pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
           title: (r["title"] as string | null) ?? null,
           cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
         }
       },
       /** The card's rows (every card's when `card` is absent), or the one of them `only` names (none when that is
        *  another card's or no story): the walk starts from that story's head alone, so one row costs one line. */
-      list: (card?: string, only?: Id): StoryRow[] =>
+      list: (card?: string, only?: StoryId): StoryRow[] =>
         (
           q(
             `with recursive line(story, id, parent, text, note, invocations) as (
@@ -729,42 +754,45 @@ export const openSqlite = (file: string, onClose?: () => void) => {
              where (?1 is null or s.card = ?1) and (?2 is null or s.id = ?2) order by s.updated desc, s.id desc`,
           ).all(card ?? null, only ?? null) as Row[]
         ).map((r) => ({
-          id: r["id"] as Id,
-          card: r["card"] as string,
+          id: StoryId.make(Number(r["id"])),
+          card: CardId.make(r["card"] as string, { disableChecks: true }),
           title: (r["title"] as string | null) ?? null,
           starred: r["starred"] === 1,
-          persona: (r["persona"] as string | null) ?? null,
-          pack: r["pack"] as string | null,
+          persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
+          pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
           updated: r["updated"] as number,
           turns: r["turns"] as number,
           last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,
         })),
       /** A name the player gave, or none; `updated` untouched, so a rename never reorders the list. */
-      title: (id: Id, title: string | null) => void q("update story set title = ? where id = ?").run(title, id),
+      title: (id: StoryId, title: string | null) => void q("update story set title = ? where id = ?").run(title, id),
       /** Starred or not; `updated` untouched like a rename. The client puts the starred first. */
-      star: (id: Id, starred: boolean) => void q("update story set starred = ? where id = ?").run(starred ? 1 : 0, id),
+      star: (id: StoryId, starred: boolean) =>
+        void q("update story set starred = ? where id = ?").run(starred ? 1 : 0, id),
       /** Write this story’s pick or follow snapshot; `updated` untouched like a rename. */
-      persona: (id: Id, persona: string | null, yields = false) =>
+      persona: (id: StoryId, persona: PersonaId | null, yields = false) =>
         void q("update story set persona = ?, yields = ? where id = ?").run(persona, yields ? 1 : 0, id),
       /** A new story, on `persona` from its first request (the card's default pick, copied: after this it is the story's own). */
       pack: selectStoryPack.bind(null, db),
-      create: (card: string, persona: string | null = null, yields = false, pack: string | null = null): Id =>
-        Number(
-          q("insert into story (card, updated, persona, yields, pack) values (?, ?, ?, ?, ?)").run(
-            card,
-            Date.now(),
-            persona,
-            yields ? 1 : 0,
-            pack,
-          ).lastInsertRowid,
+      create: (card: CardId, persona: PersonaId | null = null, yields = false, pack: PackId | null = null): StoryId =>
+        StoryId.make(
+          Number(
+            q("insert into story (card, updated, persona, yields, pack) values (?, ?, ?, ?, ?)").run(
+              card,
+              Date.now(),
+              persona,
+              yields ? 1 : 0,
+              pack,
+            ).lastInsertRowid,
+          ),
         ),
-      del: (id: Id) => {
+      del: (id: StoryId) => {
         q("delete from story where id = ?").run(id)
         gc()
       },
       /** Several at once, one transaction: the batch cleanup. Only the card's own go (any card's when it is absent);
        *  another card's, or no story, is skipped. The ids deleted are answered. */
-      delMany: (card: string | undefined, ids: readonly Id[]): Id[] => {
+      delMany: (card: string | undefined, ids: readonly StoryId[]): StoryId[] => {
         const [result] = batch(db, [
           rows(
             "delete from story where id in (select value from json_each(?1)) and (?2 is null or card=?2) returning id",
@@ -773,7 +801,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           ),
           ...gcSteps(),
         ])
-        return (result as { rows: number[][] }).rows.map((r) => r[0])
+        return (result as { rows: number[][] }).rows.map(([id]) => StoryId.make(id))
       },
       /** The card's stories (every card's when it is absent) whose head's line holds `q` in a player's line, a note or the prose (the text parts of
        *  the reply), one Hit per story: the earliest hit node on the line (a snippet of the field that hit, the
@@ -803,9 +831,9 @@ export const openSqlite = (file: string, onClose?: () => void) => {
            where instr(lower(text), ?2) > 0 or instr(lower(coalesce(note, '')), ?2) > 0 or instr(lower(coalesce(prose, '')), ?2) > 0
            order by story, id`,
         ).all(card ?? null, needle) as Row[]
-        const hits = new Map<Id, Hit>()
+        const hits = new Map<StoryId, Hit>()
         for (const r of rows) {
-          const id = r["story"] as Id
+          const id = StoryId.make(Number(r["story"]))
           const seen = hits.get(id)
           if (seen) {
             seen.count++
@@ -824,16 +852,20 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         return [...hits.values()]
       },
     },
-    calls: (story: Id) => storyCalls(db, story),
+    calls: (story: StoryId) => storyCalls(db, story),
     /** log.ts's Store over one story: read the tree whole, write each Change as rows in one transaction. */
-    store: <T extends Noded>(story: Id): Store<T> => ({
+    store: <T extends Noded>(story: StoryId): Store<T> => ({
       read: (): Snapshot<T> => {
         const s = q("select head, next from story where id = ?").get(story) as Row | null
         if (!s) throw new InvalidRequest({ message: `no story ${story}` })
         const nodes = (q("select json from node where story = ? order by id").all(story) as Row[]).map((r) =>
           known(parse<T>(r)!),
         )
-        return { nodes, head: s["head"] as Id | null, next: s["next"] as Id }
+        return {
+          nodes,
+          head: s["head"] === null ? null : NodeId.make(Number(s["head"])),
+          next: NodeId.make(Number(s["next"])),
+        }
       },
       write: (c: Change<T>, log: Log<T>) => {
         const steps = (c.dropped ?? []).map((id) => run("delete from node where story=? and id=?", story, id))

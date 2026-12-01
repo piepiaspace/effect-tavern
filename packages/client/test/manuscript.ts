@@ -1,3 +1,4 @@
+import { CardId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // The workshop's reading of a card and its way back (src/manuscript.ts): every fixture card comes back byte-for-byte
 // untouched, Tab 1 edits title/summary/player character/persona/greetings losslessly, and Tab 2 shares PromptsTab(source="card")
 // over card.fiction and card.lore.
@@ -11,7 +12,7 @@ import type { PromptItem } from "../src/pack.ts"
 
 const errors = (card: Card) => validateCard(card).diagnostics.filter((d) => d.level === "error")
 const blank: Card = {
-  id: "card-1",
+  id: CardId.make("card-1"),
   fiction: [],
   greetings: [],
   rules: { fields: [], actions: [] },
@@ -331,7 +332,7 @@ for (const name of cardNames) {
     ],
     products: [
       {
-        id: "ferry_cg",
+        id: ProductId.make("ferry_cg"),
         role: "chronicle",
         feed: false,
         label: "渡口插图",
@@ -401,7 +402,9 @@ for (const name of cardNames) {
         },
       ],
     },
-    products: [{ id: "note", role: "world", shape: { kind: "text" }, label: "记录", text: "记下{{item}}的去向" }],
+    products: [
+      { id: ProductId.make("note"), role: "world", shape: { kind: "text" }, label: "记录", text: "记下{{item}}的去向" },
+    ],
   }
   const found = cardHoles(manuscriptOf(cardWithMacros), cardWithMacros)
   assert.ok(!found.includes("user"))

@@ -1,3 +1,4 @@
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The workshop in a real browser (test/ui.ts builds this beside test/cards.tsx): its two pages as the app mounts them,
 // over a stand-in for the server's shelf. Verifies the dual-tab ManuscriptPage (Tab 1: 卡面与开场, Tab 2: 提示词
 // reusing PromptsTab(source="card")), POV/persona controls, lossless round-trip, access.player=false
@@ -21,7 +22,7 @@ addEventListener("keydown", onKey)
 
 // ── the server's side, as far as these pages ask ──
 const blank = (id: string, title?: string): Card => ({
-  id,
+  id: CardId.make(id),
   ...(title && { title }),
   fiction: [],
   greetings: [],

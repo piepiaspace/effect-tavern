@@ -1,3 +1,4 @@
+import type { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The tabs on the top strip (docs/shell-brief-2.md, #123), Cherry Studio's model: views many, data one. A tab is an
 // address (store.ts `Tab`: a story or none, its card, its page stack, the reader's scroll); every tab reads the one
 // Reading in the slots (reading.ts), so a switch swaps the page stack and the scroll and then activates the tab's
@@ -20,7 +21,6 @@ import {
   card,
   cards,
   clearHomeDraft,
-  type Id,
   isFreeChat,
   isHome,
   log,
@@ -148,7 +148,7 @@ export const remove = (id: number): Promise<void> => {
   return navigate((current) => show(now().active, current))
 }
 /** Deleted stories: a tab on one stays, on its card's page with no story and home under it (free chat returns home). */
-export const forget = (ids: readonly Id[]): void => {
+export const forget = (ids: readonly StoryId[]): void => {
   const s = now()
   registry.set(tabs, {
     ...s,
@@ -165,7 +165,7 @@ export const forget = (ids: readonly Id[]): void => {
 /** A card removed from the shelf, together with its `deletedStories`. A tab on its page or on one of its deleted
  *  stories returns to `settings` (when removed there), `workshop` (when removed from the workshop or manuscript), or
  *  `home`; another card's story tab that was browsing `card` returns to its own story's card. */
-export const shed = (card: string, deletedStories: readonly Id[] = []): void => {
+export const shed = (card: CardId, deletedStories: readonly StoryId[] = []): void => {
   const s = now()
   const rows = registry.get(stories)?.stories ?? []
   registry.set(tabs, {
@@ -222,8 +222,8 @@ const stackOf = (u: unknown, allowHome: boolean): Tab["under"] => {
  *  its page and return stack (`page`, `under`), falling back to `reader`, `card` (over `home`) or `home` when absent. */
 export const restore = (
   raw: unknown,
-  lib: { stories: readonly { id: Id; card: string }[] } | null,
-  shelf: readonly { id: string; origin?: Origin }[],
+  lib: { stories: readonly { id: StoryId; card: CardId }[] } | null,
+  shelf: readonly { id: CardId; origin?: Origin }[],
 ): Tabs | null => {
   let v: { tabs?: unknown; active?: unknown }
   try {
@@ -239,8 +239,9 @@ export const restore = (
     .forEach((x: { story?: unknown; card?: unknown; page?: unknown; under?: unknown } | null, i: number) => {
       const row = typeof x?.story === "number" ? lib?.stories.find((s) => s.id === x.story) : undefined
       const id = next++
+      const savedCard = shelf.find((c) => c.id === x?.card)
       if (row) {
-        const cardId = typeof x?.card === "string" && shelf.some((c) => c.id === x.card) ? x.card : row.card
+        const cardId = savedCard?.id ?? row.card
         const page: Page = isPage(x?.page) && x.page !== "home" ? x.page : "reader"
         const under = stackOf(x?.under, false)
         list.push({ id, story: row.id, card: cardId, page, under })
@@ -248,7 +249,7 @@ export const restore = (
         // the two pages that need no card: the settings and the workshop's list
         const page: Page = x.page === "settings" || x.page === "workshop" ? x.page : "home"
         list.push({ id, story: null, card: null, page, under: page === "home" ? [] : ["home"] })
-      } else if (x?.story === null && shelf.some((c) => c.id === x.card)) {
+      } else if (x?.story === null && savedCard) {
         const page: Page =
           x.page === "workshop" ||
           x.page === "manuscript" ||
@@ -257,13 +258,13 @@ export const restore = (
           x.page === "prompt-tree"
             ? x.page
             : "card"
-        const isBuiltin = shelf.find((c) => c.id === x.card)?.origin?.via === "builtin"
+        const isBuiltin = savedCard.origin?.via === "builtin"
         if (isBuiltin && page === "card") {
           list.push({ id, story: null, card: null, page: "home", under: [] })
         } else {
           const rawUnder = stackOf(x.under, true)
           const under: Tab["under"] = rawUnder[0] === "home" ? rawUnder : page === "card" ? ["home"] : ["home", "card"]
-          list.push({ id, story: null, card: x.card as string, page, under })
+          list.push({ id, story: null, card: savedCard.id, page, under })
         }
       } else return
       if (i === v.active) active = id
@@ -314,15 +315,15 @@ registry.subscribe(tabs, (s) => {
 // The unread marks: a story whose `busy` went from a phase to none in the listing while the active tab was not on it.
 // Written by the listing's subscriber against the listing before it; the active tab's story is never marked, and a
 // tab of a marked story made active (`show`, or the story entered in the active tab through `edit`) clears it.
-export const unread = Atom.make<ReadonlySet<Id>>(new Set<Id>()).pipe(Atom.keepAlive)
-const seen = (story: Id | null): void => {
+export const unread = Atom.make<ReadonlySet<StoryId>>(new Set<StoryId>()).pipe(Atom.keepAlive)
+const seen = (story: StoryId | null): void => {
   const m = registry.get(unread)
   if (story === null || !m.has(story)) return
   const next = new Set(m)
   next.delete(story)
   registry.set(unread, next)
 }
-let running = new Set<Id>()
+let running = new Set<StoryId>()
 registry.subscribe(stories, (lib) => {
   const now = new Set(lib?.stories.flatMap((s) => (s.busy === null ? [] : [s.id])))
   const on = activeOf(untrack(tabs)).story // read in place: a registry get would flush inside this effect's flush

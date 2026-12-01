@@ -1,3 +1,4 @@
+import { NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import "../src/theme.ts"
 import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import { render } from "@solidjs/web"
@@ -299,7 +300,7 @@ async function run() {
     apply({
       kind: "attach",
       phase: "narrate",
-      draft: { parent: 0, input: { text: "走近祭坛" }, text: "她抬起深海色的眼眸。" },
+      draft: { parent: NodeId.make(0), input: { text: "走近祭坛" }, text: "她抬起深海色的眼眸。" },
     })
     const draftHudHost = () => document.querySelector<HTMLElement>(".draft .view-shell[data-view=ri_hud]")
     const draftSlipHost = () => document.querySelector<HTMLElement>(".draft .view-shell[data-view=slip_view]")
@@ -346,7 +347,7 @@ async function run() {
     const node1HudHost = () => document.querySelector<HTMLElement>("#node-1 .view-shell[data-view=ri_hud]")
     const node1Hud = () => node1HudHost()?.shadowRoot
     require(await until(
-      () => registry.get(log).nodes.get(1)?.settlementStatus === "pending",
+      () => registry.get(log).nodes.get(NodeId.make(1))?.settlementStatus === "pending",
       5000,
     ), "Turn 1 lands with pending record settlement")
     require(!node1HudHost(), "latest ri_hud waits until record settlement commits")
@@ -354,12 +355,12 @@ async function run() {
       0, "landed Turn 1 suppresses fallback .product.theater while pending")
 
     require(await until(
-      () => registry.get(log).nodes.get(1)?.settlementStatus === "committed" && registry.get(working),
+      () => registry.get(log).nodes.get(NodeId.make(1))?.settlementStatus === "committed" && registry.get(working),
     ), "main record finishes before inner")
     require(!node1HudHost() &&
       !document.querySelector("#node-1 .product.theater"), "no partial HUD or fallback during parallel record")
     require(await until(
-      () => registry.get(log).nodes.get(1)?.settlementStatus === "committed" && !registry.get(working),
+      () => registry.get(log).nodes.get(NodeId.make(1))?.settlementStatus === "committed" && !registry.get(working),
       5000,
     ), "Turn 1 record settlement commits")
     await quiet()
@@ -372,7 +373,7 @@ async function run() {
       node1Hud()?.querySelector(".spot")?.textContent === "花园长廊" &&
       node1Hud()?.querySelectorAll(".hud-next li").length === 2 &&
       node1Hud()?.querySelector(".hud-next li")?.textContent ===
-        "递上热茶", `ri_hud renders freshly settled scalar fields, world record and consumed composer list: ${JSON.stringify(registry.get(log).nodes.get(1))}`)
+        "递上热茶", `ri_hud renders freshly settled scalar fields, world record and consumed composer list: ${JSON.stringify(registry.get(log).nodes.get(NodeId.make(1)))}`)
     require(!document.querySelector("#node-1 .options"), "consumed composer product is skipped in default Options")
     require(document.querySelectorAll("#node-1 .product.theater").length ===
       0, "committed Turn 1 has zero .product.theater wrappers")
@@ -456,7 +457,7 @@ async function run() {
     ), "a turn view's fill button is disabled while a turn is in flight")
     const node2HudHost = () => document.querySelector<HTMLElement>("#node-2 .view-shell[data-view=ri_hud]")
     require(await until(
-      () => registry.get(log).nodes.get(2)?.settlementStatus === "pending",
+      () => registry.get(log).nodes.get(NodeId.make(2))?.settlementStatus === "pending",
       5000,
     ), "Turn 2 lands with pending record settlement")
     require(!node1HudHost() &&
@@ -464,25 +465,26 @@ async function run() {
         "#node-1 .product.theater",
       ), "Turn 1 shows no HUD and no fallback inner while Turn 2 records")
     require(await until(
-      () => registry.get(log).nodes.get(2)?.settlementStatus === "committed" && !registry.get(working),
+      () => registry.get(log).nodes.get(NodeId.make(2))?.settlementStatus === "committed" && !registry.get(working),
       5000,
     ), "Turn 2 record settlement commits")
     await quiet()
     require(Boolean(node2HudHost()) && !node1HudHost(), "ri_hud moves to Turn 2 and stays off history")
-    require(registry.get(log).nodes.get(2)?.input.text === "询问礼拜日程", "Turn 2 carries the filled line")
+    require(registry.get(log).nodes.get(NodeId.make(2))?.input.text ===
+      "询问礼拜日程", "Turn 2 carries the filled line")
     require(!!slipFill(1)?.disabled &&
       slipFill(2) &&
       !slipFill(2)!.disabled, "a turn view's fill button is disabled on a past turn and live on the latest")
     const node2Fills = [...(node2HudHost()?.shadowRoot?.querySelectorAll<HTMLButtonElement>("button.fill") ?? [])]
     require(node2Fills.map((b) => b.textContent).join() === "告辞,留下" &&
       node2Fills.every((b) => !b.disabled), "the latest HUD's fill buttons hold the new options, live")
-    require(registry.get(log).nodes.get(1)?.theater.inner !== undefined &&
+    require(registry.get(log).nodes.get(NodeId.make(1))?.theater.inner !== undefined &&
       document.querySelectorAll(".product.theater").length === 0, "historical Turn 1 keeps inner claimed, no grey box")
     await modelControl({ clear: true, demands: [{ inner: "旧轮重抽的心声" }] })
     const askOld = await agent.act({ steps: [{ ref: demandLabel, action: "press", args: ["理的心声"] }] })
     require(askOld.ok, `historical Turn 1 Demand still offers 理的心声: ${askOld.error?.message}`)
     require(await until(
-      () => !registry.get(working) && registry.get(log).nodes.get(1)?.theater.inner === "旧轮重抽的心声",
+      () => !registry.get(working) && registry.get(log).nodes.get(NodeId.make(1))?.theater.inner === "旧轮重抽的心声",
       5000,
     ), "re-rolling inner on history lands")
     await quiet()
@@ -490,10 +492,10 @@ async function run() {
       document.querySelectorAll(".product.theater").length === 0, "re-rolled historical inner draws no grey box")
 
     await modelControl({ demands: [{ options: [], fail: "choices unavailable" }] })
-    turn.demand(1, "options")
+    turn.demand(NodeId.make(1), ProductId.make("options"))
     require(await until(() => !!registry.get(error) && !registry.get(working)), "failed Demand finishes")
     require(registry.get(demanded) === 1, "failed Demand keeps its node for the error")
-    open({ inspect: 1 })
+    open({ inspect: NodeId.make(1) })
     const steps = () => [...document.querySelectorAll<HTMLElement>(".inspect .ln")]
     const named = (name: string) => steps().filter((el) => el.querySelector(".nm")?.textContent?.trim() === name)
     require(await until(() => named("理的心声2").length === 1), "Inspector numbers the second inner call")

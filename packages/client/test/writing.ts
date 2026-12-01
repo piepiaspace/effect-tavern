@@ -1,3 +1,4 @@
+import { PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // The Writing page's and pack workbench's pure parts: the switch table against the sentences it compiles to, the
 // lexicon file format, prompt projection, and proper-noun holes over `Layer` and `Local`.
 import { type Layer } from "@effect-tavern/runtime/src/layer.ts"
@@ -41,7 +42,7 @@ assert.equal(snippetOf(emptyDraft(true)), undefined)
 assert.equal(caretOf(fmt), "「」")
 
 const samplePack: Layer = {
-  id: "wuxia-pack",
+  id: PackId.make("wuxia-pack"),
   name: "古风江湖",
   entries: [
     { id: "f1", text: "多写{{char_place}}风物", activation: "always" },
@@ -50,7 +51,7 @@ const samplePack: Layer = {
   lexicon: [{ id: "l", pattern: "眸子", hint: "眼睛" }],
   products: [
     {
-      id: "reading",
+      id: ProductId.make("reading"),
       role: "theater",
       shape: { kind: "text" },
       label: "阅读体",
@@ -80,7 +81,7 @@ assert.deepEqual(cardNameKeys(undefined, undefined), [])
 
 const declaredProducts = [
   {
-    id: "p-composer",
+    id: ProductId.make("p-composer"),
     label: "行动选项",
     role: "theater" as const,
     surface: "composer" as const,
@@ -89,7 +90,7 @@ const declaredProducts = [
     text: "Four inputs that could come next.",
   },
   {
-    id: "p-chronicle",
+    id: ProductId.make("p-chronicle"),
     role: "chronicle" as const,
     shape: { kind: "text" as const },
     fold: "append" as const,
@@ -97,7 +98,7 @@ const declaredProducts = [
     text: "Record what settled.",
   },
   {
-    id: "p-theater",
+    id: ProductId.make("p-theater"),
     role: "theater" as const,
     surface: "theater" as const,
     shape: { kind: "text" as const },
@@ -126,7 +127,7 @@ for (const item of declaredProducts) {
   assert.equal(edited.id, item.id)
 }
 // an export carries neither the id nor the install's default mark
-assert.deepEqual(JSON.parse(serializePack({ id: "starter", name: "N", default: true })), { name: "N" })
+assert.deepEqual(JSON.parse(serializePack({ id: PackId.make("starter"), name: "N", default: true })), { name: "N" })
 
 // reference entries: reading mode transitions, front matter + section cleaning, and hole extraction
 assert.equal(entryModeOf({}), "auto")
@@ -176,7 +177,7 @@ assert.deepEqual(
 // unified prompts projection (`promptsOf` <-> `layerOf`): lossless round-trip, zero drift on untouched items,
 // tail positioning, sections, and blank draft dropping
 const seedPack: Layer & { default: true } = {
-  id: "seed",
+  id: PackId.make("seed"),
   name: "种子写作包",
   default: true,
   entries: [
@@ -213,7 +214,7 @@ assert.equal(withSection.entries?.[1].activation, "always")
 assert.deepEqual(withSection.entries?.[1].sections, [{ id: "sec-1", title: "示例", text: "停顿两拍。" }])
 
 // blank new draft is dropped; auto playerAccess persists; tail entry lands in entries with `at: "tail"`
-const customPack: Layer = { id: "p-custom", name: "自定义包" }
+const customPack: Layer = { id: PackId.make("p-custom"), name: "自定义包" }
 const newItems: PromptItem[] = [
   {
     id: "prompt-blank",
@@ -289,7 +290,7 @@ assert.equal(
 assert.ok(backToHead.entries?.some((e) => e.text === "留出互动支点" && e.activation === "always"))
 
 // duplicate tail titles in the same pack receive unique IDs
-const dupTailPack = layerOf<Layer>({ id: "p-tail", name: "末尾去重" }, [
+const dupTailPack = layerOf<Layer>({ id: PackId.make("p-tail"), name: "末尾去重" }, [
   {
     id: "prompt-t1",
     title: "收束提醒",

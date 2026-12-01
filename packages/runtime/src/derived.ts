@@ -1,3 +1,4 @@
+import type { NodeId } from "./ids.ts"
 // Derived (GLOSSARY): the facts code folds along a path, never stored. State and events, each turn's pre / post,
 // the gate state (counters and floors), the readable list, the fold boundary and its summary, the Known / Current
 // lines, the ledger, the node projection. One factory per session; `at(path)` reads them, lazily, per fact. The memo
@@ -55,8 +56,8 @@ const title = (ref: string, fields: State, world: Record<string, unknown>): stri
 type Turn = TurnOf<Beat>
 /** Internal runtime projection. HTTP exposes projection.ts contracts instead of this complete journal view. */
 export interface Node {
-  id: number
-  parent: number | null
+  id: NodeId
+  parent: NodeId | null
   turn: Turn
   state: State
   worldChanges: readonly DomainChange[]

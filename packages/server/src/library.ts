@@ -1,3 +1,16 @@
+import {
+  CardId,
+  HatId,
+  ModelId,
+  NodeId,
+  PackId,
+  PersonaId,
+  ProviderId,
+  SecretId,
+  ResourceId,
+  StoryId,
+  StoredPersonaId,
+} from "@effect-tavern/runtime/src/ids.ts"
 import { readInput } from "./request-input.ts"
 import { mask, ModelError } from "@effect-tavern/provider"
 import { diagnose, publicFailure } from "./failure.ts"
@@ -65,13 +78,13 @@ import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
 import {
   decodeLayer,
+  decodeStoredLayer,
   Local as LocalSchema,
   type Layer,
   type Local,
   type Rows,
 } from "@effect-tavern/runtime/src/layer.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
-import type { Id } from "@effect-tavern/runtime/src/log.ts"
 import { policyFor } from "@effect-tavern/runtime/src/history.ts"
 import {
   previewNarrate,
@@ -101,6 +114,7 @@ import { readHttps } from "./remote.ts"
 import { Refused, shelf } from "./shelf.ts"
 import {
   checkpointObject,
+  decodeStoredHat,
   checkpointValue,
   checkpointPersona,
   CheckpointRefused,
@@ -123,7 +137,7 @@ import { PreviewError } from "./errors.ts"
 export { PreviewError } from "./errors.ts"
 
 const FREE_CHAT_CARD: Card = {
-  id: FREE_CHAT_ID,
+  id: CardId.make(FREE_CHAT_ID),
   title: "自由对话",
   fiction: [],
   greetings: [],
@@ -135,11 +149,11 @@ const FREE_CHAT_CARD: Card = {
 const PreviewInputSchema = Schema.Struct({
   text: Schema.String,
   note: Schema.optional(Schema.String),
-  invoke: Schema.optional(Schema.Array(Schema.String)),
+  invoke: Schema.optional(Schema.Array(ResourceId)),
 })
 
 const PreviewHead = {
-  hatId: Schema.optional(Schema.NullOr(Schema.String)),
+  hatId: Schema.optional(Schema.NullOr(HatId)),
   candidateHat: Schema.optional(Schema.Unknown),
   input: Schema.optional(PreviewInputSchema),
 }
@@ -157,7 +171,7 @@ export const PreviewRequest = Schema.Union([
     ...PreviewHead,
     ...PreviewAssumed,
     facet: Schema.Literal("card"),
-    cardId: Schema.optional(Schema.String),
+    cardId: Schema.optional(CardId),
     candidateCard: Schema.optional(Schema.Unknown),
     greetingIndex: Schema.optional(Schema.NullOr(Schema.Int)),
     fields: Schema.optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean]))),
@@ -167,8 +181,8 @@ export const PreviewRequest = Schema.Union([
     ...PreviewHead,
     ...PreviewAssumed,
     facet: Schema.Literal("story"),
-    storyId: Schema.Int,
-    nodeId: Schema.optional(Schema.NullOr(Schema.Int)),
+    storyId: StoryId,
+    nodeId: Schema.optional(Schema.NullOr(NodeId)),
   }),
 ])
 export type PreviewRequest = typeof PreviewRequest.Type
@@ -194,7 +208,7 @@ export const library = ({
     (input, init) =>
       outbound(input, init, c.proxy ?? data.network.read() ?? undefined)
   const fetch = cardFetch ?? network({})
-  const sessions = new Map<Id, { session: Session; turn: Turn; stale?: boolean }>()
+  const sessions = new Map<StoryId, { session: Session; turn: Turn; stale?: boolean }>()
   // The install's cards (shelf.ts). A card replaced or removed takes the open sessions on it along: an idle one is
   // dropped and reopens on the new card, one with a turn in flight finishes on the card it began on unless the card
   // itself is being removed, in which case its turn is aborted before its stories are deleted.
@@ -346,7 +360,7 @@ export const library = ({
     const ordered = [p.defaultFormat, ...formats.filter((f) => f !== p.defaultFormat)]
     const byUrl = new Map<string, { url: string; formats: Format[]; c: Connection }>()
     for (const f of ordered) {
-      const c = probe(id, { id: "", format: f })
+      const c = probe(id, { id: ModelId.make(""), format: f })
       const url = plan(c.format, c.endpoint).models
       const g = byUrl.get(url) ?? { url, formats: [], c }
       g.formats.push(f)
@@ -357,7 +371,7 @@ export const library = ({
   const personaOf = (id: string | null | undefined, yields = false) =>
     storyPersona(id, yields, (id) => data.personas.list().find((p) => p.id === id))
   /** New stories copy the card's explicit pick, or snapshot the default persona. */
-  const personaFor = (card: Card, pick: string | null | undefined): { id: string | null; yields: boolean } =>
+  const personaFor = (card: Card, pick: PersonaId | null | undefined): { id: PersonaId | null; yields: boolean } =>
     pick !== undefined
       ? { id: pick, yields: false }
       : {
@@ -368,14 +382,14 @@ export const library = ({
   const hat = (id: string) => listHats().find((h) => h.id === id)
   /** The player's rows on a card, as `resolve` takes them: read on every request, a session keeps none. */
   const packFor = (local: Local | undefined) => (local?.pack === undefined ? data.packs.default() : local.pack)
-  const rowsOf = (card: string, persona: Rows["persona"], picked?: string | null): Rows => {
+  const rowsOf = (card: CardId, persona: Rows["persona"], picked?: PackId | null): Rows => {
     const local = data.locals.get(card)
     const id = picked === undefined ? packFor(local) : picked
     return { pack: id === null ? undefined : data.packs.get(id), local, persona }
   }
-  const localOf = (card: string): Local => data.locals.get(card) ?? { id: "local", name: card, card }
-  const checkedHat = (value: unknown) => {
-    const h = normalizeHatDelivery(readInput(decodeHat, value))
+  const localOf = (card: CardId): Local => data.locals.get(card) ?? { id: "local", name: card, card }
+  const checkedHat = (value: unknown, decode = decodeHat) => {
+    const h = normalizeHatDelivery(readInput(decode, value))
     const problem = hatToolProblem(h)
     if (problem) throw new InvalidRequest({ message: `hat "${h.name}": ${problem}` })
     return h
@@ -401,7 +415,7 @@ export const library = ({
         break
       }
       case "hat": {
-        const h = checkedHat(value)
+        const h = checkedHat(value, decodeStoredHat)
         const name = h.name.trim()
         const taken = name && data.hats.list().find((other) => other.id !== id && other.name.trim() === name)
         if (taken)
@@ -415,15 +429,19 @@ export const library = ({
         break
       }
       case "pack":
-        data.packs.put(readInput(decodeLayer, value))
+        data.packs.put(readInput(decodeStoredLayer, value))
         break
       case "persona":
         data.personas.put(checkpointPersona(value))
         break
     }
   }
+  const checkPersonaReference = (id: PersonaId | null | undefined) => {
+    if (typeof id === "string" && !Schema.is(PersonaId)(id) && !data.personas.list().some((p) => p.id === id))
+      throw new InvalidRequest({ message: "Invalid persona ID" })
+  }
   const decodeShelf = Schema.decodeUnknownSync(
-    Schema.Struct({ tags: LocalSchema.fields.tags, persona: LocalSchema.fields.persona }),
+    Schema.Struct({ tags: LocalSchema.fields.tags, persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)) }),
   )
   const toggle = (
     kind: "card" | "pack",
@@ -458,7 +476,7 @@ export const library = ({
       return dirty ? { ...owner, [key]: next } : owner
     }
     if (kind === "card") {
-      cards.edit(id, update)
+      cards.edit(CardId.make(id), update)
       return { ok: true }
     }
     return data.packs.edit([id], false, ([pack]) => {
@@ -466,10 +484,10 @@ export const library = ({
       return { write: changed === pack ? [] : [changed], result: { ok: true, pack: changed } }
     })
   }
-  const row = (id: Id) => data.stories.get(id)
-  const exists = (id: Id) => row(id) !== undefined
+  const row = (id: StoryId) => data.stories.get(id)
+  const exists = (id: StoryId) => row(id) !== undefined
   /** A story's session and its turn, opened on its first request on the story's card, the same ones after. */
-  const open = (id: Id) => {
+  const open = (id: StoryId) => {
     const had = sessions.get(id)
     if (had && (!had.stale || had.turn.busy !== null || had.turn.pendingFailure)) return had
     if (had) sessions.delete(id)
@@ -494,7 +512,7 @@ export const library = ({
       hat,
       policy,
     })
-    const filed = (node: Id, calls: readonly Call[]) => data.calls(id).add(node, calls)
+    const filed = (node: NodeId, calls: readonly Call[]) => data.calls(id).add(node, calls)
     const title = () => {
       const r = row(id)
       return { card: r?.cardTitle ?? card.title ?? card.id, story: r?.title ?? null }
@@ -503,14 +521,14 @@ export const library = ({
     sessions.set(id, opened)
     return opened
   }
-  const session = (id: Id): Session => open(id).session
+  const session = (id: StoryId): Session => open(id).session
   const timelineChange = (s: Session, { invalidated, node, ...change }: Change) => ({
     ...change,
     ...(node && { node: s.projectTimeline(node) }),
     ...(invalidated?.length && { updated: invalidated.map((id) => s.timelineNode(id)) }),
   })
   // Capture the session which produced the stream, even when its card is replaced before consumption.
-  const events = (story: Id, s: Session, stream: Stream.Stream<Out>): Stream.Stream<PublicEvent> =>
+  const events = (story: StoryId, s: Session, stream: Stream.Stream<Out>): Stream.Stream<PublicEvent> =>
     stream.pipe(
       Stream.filter((e) => e.kind !== "call" && e.kind !== "exchange"),
       Stream.map((e): PublicEvent => {
@@ -557,30 +575,30 @@ export const library = ({
     policy,
     session,
     /** A story's turn in flight (turn.ts), beside its session. */
-    turn: (id: Id): Turn => open(id).turn,
-    submit: (id: Id, action: unknown) => {
+    turn: (id: StoryId): Turn => open(id).turn,
+    submit: (id: StoryId, action: unknown) => {
       const { session, turn } = open(id)
       return events(id, session, turn.start(action))
     },
-    attach: (id: Id) => {
+    attach: (id: StoryId) => {
       const had = sessions.get(id)
       const { session, turn } = had ?? open(id)
       const at = turn.attach()
       if (had?.stale && had.turn.busy === null) sessions.delete(id)
       return at && { ...at, events: events(id, session, at.events) }
     },
-    stop: (id: Id) => open(id).turn.stop(),
-    drop: (id: Id, node: Id) => {
+    stop: (id: StoryId) => open(id).turn.stop(),
+    drop: (id: StoryId, node: NodeId) => {
       const { session, turn } = open(id)
       return timelineChange(session, turn.drop(node))
     },
-    trace: (id: Id, node: Id) => {
+    trace: (id: StoryId, node: NodeId) => {
       if (!session(id).log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
       return data.calls(id).get(node)
     },
     exists,
     /** The card a story is of. */
-    cardOf: (id: Id): string | undefined => row(id)?.card,
+    cardOf: (id: StoryId): CardId | undefined => row(id)?.card,
     /** Each card preference write replaces its own fields. */
     locals: {
       read: localOf,
@@ -592,22 +610,23 @@ export const library = ({
           cards.list().map((c) => [c.id, rows.get(c.id) ?? { id: "local", name: c.id, card: c.id }]),
         )
       },
-      write: (card: string, value: unknown) => {
+      write: (card: CardId, value: unknown) => {
         const fields = readInput(decodeShelf, value)
+        checkPersonaReference(fields.persona)
         return data.locals.edit(card, { ...fields, tags: fields.tags?.length ? fields.tags : undefined }, [
           "tags",
           "persona",
         ])
       },
-      pack: (card: string, pack?: string | null, reuseStory?: number) =>
+      pack: (card: CardId, pack?: PackId | null, reuseStory?: StoryId) =>
         data.locals.edit(card, { pack }, ["pack"], reuseStory),
-      names: (card: string, names: NonNullable<Local["names"]>) => {
+      names: (card: CardId, names: NonNullable<Local["names"]>) => {
         const { user: _user, ...bindings } = names
         return data.locals.edit(card, Object.keys(bindings).length ? { names: bindings } : {}, ["names"])
       },
     },
     toggle,
-    calls: (id: Id) => data.calls(id),
+    calls: (id: StoryId) => data.calls(id),
     stories: {
       /** A row: its card, the player's title or none (the client prints "New story"), the star, the turns and the last
        *  one's input, the time, and `busy`: the phase of a turn in flight, or null. A card's stories all open on the
@@ -616,13 +635,16 @@ export const library = ({
       list: (card?: string): StoryRow[] =>
         data.stories.list(card).map((s) => ({ ...s, busy: sessions.get(s.id)?.turn.busy ?? null })),
       /** Named by the player, or the name cleared (empty or blank): null, the state "never named". */
-      title: (id: Id, title: string | null) => data.stories.title(id, title?.trim() || null),
+      title: (id: StoryId, title: string | null) => data.stories.title(id, title?.trim() || null),
       /** Starred: the left card and the manager put it first. */
-      star: (id: Id, starred: boolean) => data.stories.star(id, starred),
+      star: (id: StoryId, starred: boolean) => data.stories.star(id, starred),
       /** On this story alone (null: explicit none), in force from its next request. */
-      persona: (id: Id, persona: string | null) => data.stories.persona(id, persona),
+      persona: (id: StoryId, persona: PersonaId | null) => {
+        checkPersonaReference(persona)
+        data.stories.persona(id, persona)
+      },
       pack: data.stories.pack,
-      useCardPack: (id: Id) => {
+      useCardPack: (id: StoryId) => {
         if (sessions.get(id)?.turn.busy) throw new Busy()
         if (!data.stories.useCardPack(id))
           throw new Refused({
@@ -632,7 +654,7 @@ export const library = ({
           })
       },
       /** Reset this story to the card persona or current library default. */
-      follow: (id: Id) => {
+      follow: (id: StoryId) => {
         const r = row(id)
         if (!r) throw new InvalidRequest({ message: `no story ${id}` })
         const p = personaFor(cards.get(r.card), undefined)
@@ -640,12 +662,12 @@ export const library = ({
       },
       /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the
        *  card's pick or the install's default leaves it alone. Throws when there is no such card. */
-      create: (card: string): Id => {
+      create: (card: CardId): StoryId => {
         if (card === FREE_CHAT_ID && !cards.has(card)) cards.ensureFreeChat()
         return data.stories.new(card)
       },
       /** Refused (throws) while a turn runs on the story: its writes would land on nothing. */
-      del: (id: Id) => {
+      del: (id: StoryId) => {
         if (!exists(id)) throw new InvalidRequest({ message: `no story ${id}` })
         if (sessions.get(id)?.turn.busy) throw new Busy()
         data.stories.del(id)
@@ -653,7 +675,7 @@ export const library = ({
       },
       /** The batch cleanup: the card's own among `ids` go (any card's when it is absent), in one transaction, their
        *  sessions with them; another card's, a stranger's or a busy one's id is left alone. */
-      delMany: (ids: readonly Id[], card?: string) => {
+      delMany: (ids: readonly StoryId[], card?: string) => {
         const idle = ids.filter((id) => !sessions.get(id)?.turn.busy)
         for (const id of data.stories.delMany(card, idle)) sessions.delete(id)
       },
@@ -662,7 +684,7 @@ export const library = ({
       search: (q: string, card?: string) => data.stories.search(card, q),
       /** One story whole for export.ts: its row, the card it is of (and its products, to name the 小剧场), and its log
        *  tree; none when there is no story. A card gone from the shelf exports the prose alone. */
-      export: (id: Id): Exported | undefined => {
+      export: (id: StoryId): Exported | undefined => {
         const story = data.stories.list(undefined, id)[0]
         if (!story) return undefined
         const found = cards.list().find((c) => c.id === story.card)
@@ -679,7 +701,7 @@ export const library = ({
     /** What a client draws a card by (session.ts `cardView`, the meta at the top) under the player's rows and the story's
      *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
      *  the mounted packs by name, and the one merge. A client merges nothing. Throws on no card. */
-    view: (card: string, story?: Id): CardView => {
+    view: (card: CardId, story?: StoryId): CardView => {
       const c = cards.get(card)
       const local = localOf(card)
       const current = story === undefined ? undefined : row(story)
@@ -705,7 +727,10 @@ export const library = ({
       /** Written under a name no other hat holds (library.ts `uniqueAssetName`): a colliding one is numbered, the same
        *  hat rewritten keeps its own. A delivery tool name not every model accepts is refused in plain words. */
       put: (h: Hat) => {
-        const hat = checkedHat(h)
+        const hat = checkedHat(
+          h,
+          Schema.is(HatId)(h.id) || !data.hats.list().some((old) => old.id === h.id) ? decodeHat : decodeStoredHat,
+        )
         data.hats.put({ ...hat, name: uniqueAssetName(data.hats.list(), h.name, h.id) })
       },
       del: (id: string) => {
@@ -725,7 +750,9 @@ export const library = ({
        *  `base` or `harness`, the ranks of libraries before (sqlite.ts). */
       put: (value: unknown) => {
         const { default: mark, ...rest } = (value ?? {}) as { default?: unknown }
-        const r = readInput(decodeLayer, rest)
+        const id = "id" in rest ? rest.id : undefined
+        const existing = typeof id === "string" && !Schema.is(PackId)(id) && data.packs.get(id) !== undefined
+        const r = readInput(existing ? decodeStoredLayer : decodeLayer, rest)
         if (["card", "local", "base", "harness"].includes(r.id))
           throw new InvalidRequest({ message: `${r.id}: a reserved id` })
         if (r.id.includes("/"))
@@ -739,7 +766,7 @@ export const library = ({
           if (!name) throw new InvalidRequest({ message: "a copy of an unnamed pack needs a name" })
           const copy = {
             ...old,
-            id: crypto.randomUUID(),
+            id: PackId.make(crypto.randomUUID()),
             name: nameFor(name),
           }
           return { write: [copy], result: copy }
@@ -751,13 +778,13 @@ export const library = ({
       list: () => data.secrets.list().map(secretView),
       /** The type is the caller's (the vault's own menu), else read off the key (`secretType`). */
       add: (s: Omit<Secret, "id" | "type"> & { type?: Secret["type"] }) => {
-        const made = { id: crypto.randomUUID(), ...s, type: s.type ?? secretType(s.value) }
+        const made = { id: SecretId.make(crypto.randomUUID()), ...s, type: s.type ?? secretType(s.value) }
         data.secrets.put(made)
         return secretView(made)
       },
       /** A name or type changed, and the value when one is given (a retyped key); the hint follows it, and so does
        *  the type when the caller gave none: the key says what it is. */
-      set: (id: string, s: { name: string; type?: Secret["type"]; value?: string }) => {
+      set: (id: SecretId, s: { name: string; type?: Secret["type"]; value?: string }) => {
         const old = data.secrets.list().find((x) => x.id === id)
         if (!old) throw new InvalidRequest({ message: `no secret ${id}` })
         const type = s.type ?? (s.value !== undefined ? secretType(s.value) : old.type)
@@ -765,7 +792,7 @@ export const library = ({
       },
       del: data.secrets.del,
       /** The one key that leaves: GET /secrets/<id>/value, the owner's reveal or copy. */
-      value: (id: string): string | undefined => data.secrets.list().find((x) => x.id === id)?.value,
+      value: (id: SecretId): string | undefined => data.secrets.list().find((x) => x.id === id)?.value,
     },
     providers: {
       list: data.providers.list,
@@ -776,7 +803,7 @@ export const library = ({
         prune((pair) => pair.provider !== p.id || p.models.some((m) => m.id === pair.model))
       },
       /** Gone, and from the routing: a stage that ran on it follows the default again, or the environment's model. */
-      del: (id: string) => {
+      del: (id: ProviderId) => {
         data.providers.del(id)
         prune((pair) => pair.provider !== id)
       },
@@ -790,12 +817,12 @@ export const library = ({
         const p = providerOf(id)
         const groups = listings(id)
         const got = await Promise.allSettled(groups.map((g) => listModels(g.c, { fetch: network(g.c) })))
-        const merged = new Map<string, Format[]>()
+        const merged = new Map<ModelId, Format[]>()
         got.forEach((r, i) => {
           if (r.status !== "fulfilled") return
           for (const m of r.value) {
             const formats = m.formats ?? groups[i].formats
-            merged.set(m.id, [...new Set([...(merged.get(m.id) ?? []), ...formats])])
+            merged.set(ModelId.make(m.id), [...new Set([...(merged.get(ModelId.make(m.id)) ?? []), ...formats])])
           }
         })
         if (!merged.size) {
@@ -818,7 +845,7 @@ export const library = ({
       test: async (id: string, model?: string): Promise<Probe[]> => {
         const p = providerOf(id)
         if (model !== undefined) {
-          const c = probe(id, p.models.find((m) => m.id === model) ?? { id: model })
+          const c = probe(id, p.models.find((m) => m.id === model) ?? { id: ModelId.make(model) })
           return [
             await probed([c.format], plan(c.format, c.endpoint, c.model).generate, async (onTrace) => {
               const failed = await Effect.runPromise(
@@ -882,7 +909,7 @@ export const library = ({
     preview: (raw: unknown): PreviewNarrateResult => {
       const req = readInput(decodePreviewRequest, raw)
 
-      const readCard = (id: string): Card => {
+      const readCard = (id: CardId): Card => {
         if (cards.has(id)) return cards.get(id)
         if (id === FREE_CHAT_ID) return FREE_CHAT_CARD
         throw new PreviewError({ status: 404, message: `no card ${id}`, code: "no-card" })
@@ -899,7 +926,7 @@ export const library = ({
       // A card facet: an unsaved candidate or a card on the shelf, at an opening, its persona the card's own.
       const atCard = (req: Extract<PreviewRequest, { facet: "card" }>) => {
         let card: Card
-        let cardId: string
+        let cardId: CardId
         if (req.candidateCard !== undefined) {
           const { card: checked, diagnostics } = validateCard(req.candidateCard)
           const errors = diagnostics.filter((d) => d.level === "error")

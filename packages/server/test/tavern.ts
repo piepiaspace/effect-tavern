@@ -1,3 +1,4 @@
+import { ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 // The composition root (src/tavern.ts): a first run's seeding only on an empty install. No card is bound, so nothing is
 // greeted on the server (the card page picks the opening).
 import assert from "node:assert/strict"
@@ -24,7 +25,14 @@ assert.deepEqual(fresh.lib.cards.list(), []) // nor a card: the program comes wi
 
 // a provider already there: nothing seeded
 const data = open(":memory:")
-const own = { id: "mine", name: "Mine", enabled: true, defaultFormat: "anthropic" as const, endpoints: {}, models: [] }
+const own = {
+  id: ProviderId.make("mine"),
+  name: "Mine",
+  enabled: true,
+  defaultFormat: "anthropic" as const,
+  endpoints: {},
+  models: [],
+}
 data.providers.put(own)
 tavern({ data, seed: { key: "sk-ant-api-x" } })
 assert.deepEqual([data.providers.list(), data.secrets.list(), data.routing.read()], [[own], [], undefined])

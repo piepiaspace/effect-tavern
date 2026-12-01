@@ -1,3 +1,4 @@
+import { HatId, PackId, ProductId } from "../src/ids.ts"
 // Names across authored content, model requests and persisted player input.
 import { fake, type Message } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
@@ -49,12 +50,12 @@ const card: Card = {
     { activation: "always" as const, id: "style", text: "FRAME {{char}}" },
   ],
   products: [
-    { role: "theater" as const, id: "kept", text: "ASK {{char}}", shape: { kind: "text" } },
-    { role: "theater" as const, id: "blk", text: "BLOCK {{char}}", shape: { kind: "text" } },
+    { role: "theater" as const, id: ProductId.make("kept"), text: "ASK {{char}}", shape: { kind: "text" } },
+    { role: "theater" as const, id: ProductId.make("blk"), text: "BLOCK {{char}}", shape: { kind: "text" } },
   ],
 }
 const pack: Layer = {
-  id: "pk",
+  id: PackId.make("pk"),
   name: "PK",
   names: { place: "贝克兰德" },
   entries: [
@@ -64,8 +65,8 @@ const pack: Layer = {
   ],
 
   products: [
-    { role: "theater", shape: { kind: "text" }, id: "town", text: "TOWN {{place}}", on: true },
-    { role: "theater", shape: { kind: "text" }, id: "gone", text: "TOWN-NO {{missing}}", on: true },
+    { role: "theater", shape: { kind: "text" }, id: ProductId.make("town"), text: "TOWN {{place}}", on: true },
+    { role: "theater", shape: { kind: "text" }, id: ProductId.make("gone"), text: "TOWN-NO {{missing}}", on: true },
   ],
 }
 const local = { id: "local", name: "local", card: card.id }
@@ -116,7 +117,7 @@ const session = () =>
     rows: () => rows,
     model: () => ({ ...scripted, hat: "h" }),
     hat: (id) => ({
-      id,
+      id: HatId.make(id),
       name: id,
       narrate: {
         head: [
@@ -195,8 +196,8 @@ assert.ok(has(history, "HELD 玩家给的."))
 const n2 = nodeOf(second)
 
 // On-demand theater receives unresolved names literally.
-assert.ok(has(doc(await collect(S.demand(n2.id, "gone")), "record"), "TOWN-NO {{missing}}"))
-const asked = await collect(S.demand(n2.id, "blk"))
+assert.ok(has(doc(await collect(S.demand(n2.id, ProductId.make("gone"))), "record"), "TOWN-NO {{missing}}"))
+const asked = await collect(S.demand(n2.id, ProductId.make("blk")))
 assert.ok(has(doc(asked, "record"), "blk: BLOCK 依瑞丝"))
 assert.equal(nodeOf(asked).turn.products.blk, "DEMANDED")
 
@@ -267,7 +268,7 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
     products: [
       {
         role: "theater" as const,
-        id: "q",
+        id: ProductId.make("q"),
         text: "Q {{missing}}",
         shape: { kind: "text" as const },
         on: false,
@@ -275,7 +276,7 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
     ],
   })
   const qn = nodeOf(await collect(Q.act(null, { text: "hi" })))
-  assert.ok(has(doc(await collect(Q.demand(qn.id, "q")), "record"), "q: Q {{missing}}"))
+  assert.ok(has(doc(await collect(Q.demand(qn.id, ProductId.make("q"))), "record"), "q: Q {{missing}}"))
 
   // `{{user}}` has no fallback: no persona, no name, the static opening commits with the literal and the lists name it
   const hello = { greetings: [{ text: "早安，{{user}}" }] }
@@ -290,14 +291,16 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
 
   // A nameless ensemble card keeps the pack's unresolved character name.
   const yandao = await loadCard("yandao")
-  const kit: Layer = { id: "k", name: "K", entries: [{ id: "e", text: "{{char}} 的往事。" }] }
+  const kit: Layer = { id: PackId.make("k"), name: "K", entries: [{ id: "e", text: "{{char}} 的往事。" }] }
   const Y = makeSession({
     card: yandao,
     rows: () => ({
       ...plain,
       pack: {
         ...kit,
-        products: [{ id: "aside", role: "theater", shape: { kind: "text" }, text: "{{char}} 的旁白", on: true }],
+        products: [
+          { id: ProductId.make("aside"), role: "theater", shape: { kind: "text" }, text: "{{char}} 的旁白", on: true },
+        ],
       },
     }),
     model: () => scripted,
@@ -359,17 +362,19 @@ assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
       { activation: "always" as const, id: "style", text: "{{a}} {{user}}" },
       { activation: "always" as const, id: "voice", text: "{{off}}", enabled: false },
     ],
-    products: [{ role: "theater" as const, id: "q", text: "{{f}}", shape: { kind: "text" }, on: false }], // off is still demandable
+    products: [
+      { role: "theater" as const, id: ProductId.make("q"), text: "{{f}}", shape: { kind: "text" }, on: false },
+    ], // off is still demandable
   }
   const kit: Layer = {
-    id: "k",
+    id: PackId.make("k"),
     name: "K",
 
     entries: [
       { id: "x", text: "{{h}}" },
       { activation: "always" as const, id: "setting", text: "{{g}}" },
     ],
-    products: [{ role: "theater", shape: { kind: "text" }, id: "t", text: "{{i}}" }],
+    products: [{ role: "theater", shape: { kind: "text" }, id: ProductId.make("t"), text: "{{i}}" }],
     snippets: [{ id: "quick", name: "s", text: "{{j}}", after: "{{k}}" }],
     names: { h: "H" },
   }

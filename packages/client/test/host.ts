@@ -1,3 +1,4 @@
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The host seam (src/host.ts) with and without the app's host: a save answers whether the file was saved (the
 // browser's download always, the host's picker unless the player backed out), a copy answers whether the text got to
 // a clipboard, and a first load the host marks as recovered comes back on the remembered tab as a reload does. With
@@ -49,7 +50,7 @@ assert.equal(active(), true)
 assert.equal(await copyText("k"), false, "no clipboard at all: not copied, and the caller is told")
 
 // every card's row in one request, the map replaced whole
-registry.set(locals, { gone: { id: "local", name: "gone", card: "gone" } })
+registry.set(locals, { gone: { id: "local", name: "gone", card: CardId.make("gone") } })
 asked.length = 0
 await fetchLocals()
 assert.deepEqual(asked, ["GET /api/locals"])

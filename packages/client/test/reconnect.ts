@@ -1,3 +1,4 @@
+import { NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // A turn's stream lost (src/turn.ts on a scripted wire, #226): a transport failure is a lost connection, not a failed
 // turn. The draft and the line stay; once the page is active the story is read again (its timeline, then the turn in
 // flight): a turn still running streams on, one that landed shows its node, one that did neither is the failed turn's
@@ -74,7 +75,7 @@ const open = (action: Action | undefined, ends: Ends) => {
 }
 const sends = () => streams.filter((s) => s.action).length
 const attaches = () => streams.filter((s) => !s.action).length
-let server = L.of({ nodes: [node(0, null, "root")], head: 0 })
+let server = L.of({ nodes: [node(0, null, "root")], head: NodeId.make(0) })
 let reads = 0
 let down = false // the server cannot be reached
 let active = true
@@ -136,12 +137,12 @@ assert.equal(registry.get(working), true) // the composer stays held: no second 
 await settled()
 assert.deepEqual([reads, attaches()], [1, 1])
 last().emit(
-  { kind: "attach", phase: "narrate", draft: { parent: 0, input: { text: "hello" }, text: "so far and" } },
+  { kind: "attach", phase: "narrate", draft: { parent: NodeId.make(0), input: { text: "hello" }, text: "so far and" } },
   delta(" on"),
 )
 playOut()
 assert.equal(registry.get(draft)?.text, "so far and on")
-last().emit({ kind: "change", node: node(1, 0, "so far and on", "hello"), head: 1 })
+last().emit({ kind: "change", node: node(1, 0, "so far and on", "hello"), head: NodeId.make(1) })
 playOut()
 assert.deepEqual(
   [registry.get(draft), registry.get(error), registry.get(lost), registry.get(log).head],
@@ -160,7 +161,7 @@ await settled()
 last().emit({
   kind: "attach",
   phase: "narrate",
-  draft: { parent: 0, input: { text: "resume" }, text: "server snapshot" },
+  draft: { parent: NodeId.make(0), input: { text: "resume" }, text: "server snapshot" },
 })
 assert.equal(registry.get(draft)?.text, "server snapshot")
 playOut()
@@ -174,7 +175,7 @@ active = false
 last().cut()
 await settled()
 assert.deepEqual([reads, attaches()], [0, 0])
-server = L.apply(server, { node: node(2, 1, "landed", "away"), head: 2 })
+server = L.apply(server, { node: node(2, 1, "landed", "away"), head: NodeId.make(2) })
 activate()
 await settled()
 assert.deepEqual([reads, attaches()], [1, 1])
@@ -206,7 +207,11 @@ void turn.reconnect()
 assert.equal(registry.get(lost), false)
 await settled()
 assert.deepEqual([reads, attaches()], [2, 1])
-last().emit({ kind: "attach", phase: "narrate", draft: { parent: 2, input: { text: "offline" }, text: "so far!" } })
+last().emit({
+  kind: "attach",
+  phase: "narrate",
+  draft: { parent: NodeId.make(2), input: { text: "offline" }, text: "so far!" },
+})
 playOut()
 assert.equal(registry.get(draft)?.text, "so far!")
 // (d) the re-attached stream breaks after its first event: a new cut, read again at once; one that breaks before any
@@ -275,10 +280,10 @@ const under = registry.get(draft)!.parent
 active = false
 last().cut()
 const landed = fresh()
-server = L.apply(server, { node: node(landed, under, "it landed", "landed meanwhile"), head: landed })
+server = L.apply(server, { node: node(landed, under, "it landed", "landed meanwhile"), head: NodeId.make(landed) })
 activate()
 await settled()
-assert.equal(registry.get(log).nodes.has(landed), true) // read, still behind the draft
+assert.equal(registry.get(log).nodes.has(NodeId.make(landed)), true) // read, still behind the draft
 last().cut() // the attach breaks before any event
 await settled()
 assert.equal(registry.get(lost), true)
@@ -301,7 +306,7 @@ const asideOn = registry.get(log).head!
 const recordOn = fresh()
 server = L.apply(server, {
   node: { ...node(recordOn, asideOn, "unsettled"), settlementStatus: "failed" },
-  head: recordOn,
+  head: NodeId.make(recordOn),
 })
 registry.set(log, server)
 const drawless = (start: () => void, kind: Action["kind"]) => {
@@ -319,14 +324,14 @@ const drawless = (start: () => void, kind: Action["kind"]) => {
     down = false
   })
 }
-await drawless(() => turn.demand(asideOn, "aside"), "demand")
+await drawless(() => turn.demand(asideOn, ProductId.make("aside")), "demand")
 assert.equal(registry.get(demanded), asideOn)
 reset()
 assert.equal(registry.get(demanded), null)
-await drawless(() => turn.retryRecord(recordOn), "retryRecord")
+await drawless(() => turn.retryRecord(NodeId.make(recordOn)), "retryRecord")
 reset()
 // cut mid-stream, the server did nothing meanwhile (204, the timeline as it was): unfinished, in words
-turn.demand(asideOn, "aside")
+turn.demand(asideOn, ProductId.make("aside"))
 last().emit({ kind: "stage", phase: "record" })
 last().cut()
 await settled()
@@ -342,11 +347,11 @@ assert.equal(last().action?.kind, "greet")
 last().emit({ kind: "stage", phase: "record" })
 assert.deepEqual([registry.get(demanded), registry.get(latestViewsReady)], [null, false])
 reset()
-turn.retryRecord(recordOn)
+turn.retryRecord(NodeId.make(recordOn))
 last().emit({
   kind: "change",
   node: { ...node(recordOn, asideOn, "unsettled"), settlementStatus: "pending" },
-  head: recordOn,
+  head: NodeId.make(recordOn),
 })
 last().cut()
 await settled()
@@ -355,12 +360,12 @@ await settled()
 assert.deepEqual([registry.get(error)?.code, registry.get(lost), registry.get(working)], ["unfinished", false, false])
 reset()
 // cut mid-stream, and the server finished meanwhile: the result shows, no error
-turn.demand(asideOn, "aside")
+turn.demand(asideOn, ProductId.make("aside"))
 last().emit({ kind: "stage", phase: "record" })
 last().cut()
 server = L.apply(server, {
   node: { ...node(asideOn, server.nodes.get(asideOn)!.parent, "x"), theater: { aside: "a word" } },
-  head: recordOn,
+  head: NodeId.make(recordOn),
 })
 await settled()
 last().ends.idle?.()
@@ -369,19 +374,19 @@ assert.deepEqual([registry.get(error), registry.get(lost), registry.get(working)
 assert.deepEqual(registry.get(log).nodes.get(asideOn)?.theater, { aside: "a word" })
 assert.equal(registry.get(demanded), null)
 reset()
-turn.retryRecord(recordOn)
+turn.retryRecord(NodeId.make(recordOn))
 last().emit({
   kind: "change",
   node: { ...node(recordOn, asideOn, "unsettled"), settlementStatus: "pending" },
-  head: recordOn,
+  head: NodeId.make(recordOn),
 })
 last().cut()
-server = L.apply(server, { node: node(recordOn, asideOn, "unsettled"), head: recordOn })
+server = L.apply(server, { node: node(recordOn, asideOn, "unsettled"), head: NodeId.make(recordOn) })
 await settled()
 last().ends.idle?.()
 await settled()
 assert.deepEqual([registry.get(error), registry.get(lost), registry.get(working)], [null, false, false])
-assert.equal(registry.get(log).nodes.get(recordOn)?.settlementStatus, "committed")
+assert.equal(registry.get(log).nodes.get(NodeId.make(recordOn))?.settlementStatus, "committed")
 assert.equal(sends(), 1)
 reset()
 

@@ -1,3 +1,4 @@
+import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The settings page's 卡片 section: the shelf as the install holds it, and the card libraries (卡库) cards can be taken
 // from. The program comes with no card, so this is where every card arrives. One card comes in through 导入卡片, a
 // dialog with the two ways one card travels: its file (dropped on the dialog or picked) and its own link. Many cards
@@ -71,7 +72,7 @@ const TAKE: Record<DepotView["entries"][number]["state"], Key> = {
 
 /** Confirms deleting a card (noting its story count when any exist) and removes the card with its stories. */
 export const askRemoveCard = (
-  c: { id: string; title: string },
+  c: { id: CardId; title: string },
   options?: { before?: () => void; onRemoved?: () => void; onDone?: () => void; onFail?: (e: unknown) => void },
 ): void => {
   const count = (registry.get(stories)?.stories ?? []).filter((s) => s.card === c.id).length

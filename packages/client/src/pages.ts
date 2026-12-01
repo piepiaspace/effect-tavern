@@ -1,3 +1,4 @@
+import type { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The page over the reader (review/architecture-review-2026-10-30.html card 8): the one owner of what a page is, over
 // the active tab's page stack (tabs.ts holds the list; a tab switch swaps the stack, #123). Open pushes
 // the page it covers, so close returns there (Settings or Writing from the card page back to the card page, Inspect
@@ -69,7 +70,7 @@ export const reached = async (go: () => unknown): Promise<boolean> => {
 }
 
 export type CardTab = "opening" | "gallery"
-let pendingCardTab: { card: string; tab: CardTab } | null = null
+let pendingCardTab: { card: CardId | "*"; tab: CardTab } | null = null
 export const cardTabReq = Atom.make(0).pipe(Atom.keepAlive)
 export const peekCardTab = () => pendingCardTab
 export const clearCardTab = (cardId?: string): void => {
@@ -80,7 +81,7 @@ export const clearCardTab = (cardId?: string): void => {
     pendingCardTab = null
   }
 }
-export const requestCardTab = (next: CardTab, cardId?: string | null): void => {
+export const requestCardTab = (next: CardTab, cardId?: CardId | null): void => {
   pendingCardTab = { card: cardId ?? registry.get(focus) ?? registry.get(card)?.id ?? "*", tab: next }
   registry.update(cardTabReq, (n) => n + 1)
 }
@@ -104,7 +105,7 @@ export const open = (p: Page): void => {
   void loads[kindOf(p)]?.()
 }
 /** A source link back into the page the preview covers reuses that entry in the tab's history: the two trade places. */
-export const openSource = (p: "manuscript" | "writing" | "settings" | "timeline" | { inspect: number }): void => {
+export const openSource = (p: "manuscript" | "writing" | "settings" | "timeline" | { inspect: NodeId }): void => {
   const { page, under } = tab()
   const previous = under.at(-1)
   const same =
@@ -199,7 +200,7 @@ export const toReader = (): void => {
  *  sidebar's workspace follows the card, and the card's view is read by id when it is not the one held (or `reread`
  *  says the held one will not do). */
 const onCard = (
-  id: string,
+  id: CardId,
   page: "card" | "manuscript",
   reread: () => boolean,
   workshopTab?: WorkshopTab,
@@ -219,15 +220,15 @@ const onCard = (
  *  Where "新建故事" and a card's head go: no story is made until Begin (#116). From a home tab the card page is pushed
  *  over home: its Back returns there, and the tab is a home tab again. Over a story in progress the view is by id
  *  too: Begin's new story starts on the card's default persona (#170). */
-export const showCard = (id: string): Promise<void> => onCard(id, "card", () => true)
+export const showCard = (id: CardId): Promise<void> => onCard(id, "card", () => true)
 /** A card open in the workshop (workshop.tsx), by id: its manuscript over whatever the tab was on, so its Back
  *  returns there (the workshop's list, a story, the card's page). */
-export const editCard = (id: string, initialTab: WorkshopTab = "card"): Promise<void> =>
+export const editCard = (id: CardId, initialTab: WorkshopTab = "card"): Promise<void> =>
   onCard(id, "manuscript", () => false, initialTab)
 
 export type WorkshopTab = "card" | "prompts"
-let workshopTarget: { id: string; tab: WorkshopTab } | undefined
-export const takeWorkshopTarget = (id: string): WorkshopTab => {
+let workshopTarget: { id: CardId; tab: WorkshopTab } | undefined
+export const takeWorkshopTarget = (id: CardId): WorkshopTab => {
   const target = workshopTarget
   workshopTarget = undefined
   return target?.id === id ? target.tab : "card"
@@ -235,7 +236,7 @@ export const takeWorkshopTarget = (id: string): WorkshopTab => {
 
 /** A preview can show a sample or another card. Its editor opens on that card; Back restores the preview's tab. */
 export const openPreviewEditor = (
-  id: string,
+  id: CardId,
   page: "manuscript" | "writing",
   workshopTab: WorkshopTab = "card",
 ): Promise<void> => {
@@ -274,7 +275,7 @@ export const toHome = async (): Promise<void> => {
 }
 /** A card picked on the shelf: its workspace, and the stage on its latest story (the open one when it is this card's,
  *  else the newest), or on its page when it has none. */
-export const browse = async (id: string): Promise<void> => {
+export const browse = async (id: CardId): Promise<void> => {
   const lib = registry.get(stories)
   const mine = lib?.stories.filter((s) => s.card === id) ?? []
   if (!mine.length) return isFreeChat(id) ? toHome() : showCard(id)
@@ -386,14 +387,14 @@ export const land = (listing: Listing): Promise<void> =>
 /** A delete answered: nothing lands. A tab on a deleted story stays, on its card's page with no story (home under
  *  it); when that is the active tab, the slots empty under it. Every other tab, the active one included, stays where
  *  it is. */
-export const onDelete = async (listing: Listing, deleted: readonly number[]): Promise<void> => {
+export const onDelete = async (listing: Listing, deleted: readonly StoryId[]): Promise<void> => {
   const was = tab().story
   reading.drop(deleted) // no record of a dead story; its id named again is read afresh
   forget(deleted)
   registry.set(stories, { ...listing, current: tab().story }) // the server's pick is not the tab's
   if (was !== null && deleted.includes(was)) await navigate(() => reading.activate(null))
 }
-export const openStory = (id: number): Promise<void> =>
+export const openStory = (id: StoryId): Promise<void> =>
   navigate(async (valid) => {
     await reading.activate(id) // its own PUT answers the listing
     if (valid()) await arrive(valid)
@@ -406,7 +407,7 @@ const restoreReading = async (valid: () => boolean): Promise<void> => {
 }
 
 /** Open a story source over its preview, retaining the original tab's story and card in the return stack. */
-export const openStoryPage = async (id: number, page: "timeline" | { inspect: number }): Promise<void> => {
+export const openStoryPage = async (id: StoryId, page: "timeline" | { inspect: NodeId }): Promise<void> => {
   const origin = tab()
   if (origin.story === id) return openSource(page)
   await navigate(async (valid) => {
@@ -424,8 +425,8 @@ export const openStoryPage = async (id: number, page: "timeline" | { inspect: nu
 }
 /** A new story of `card` in the slots and the active tab, the page left as it is: `begin` moves it once. Null when
  *  the player left meanwhile: the caller must not greet the story they are on now. */
-const newStory = async (card: string): Promise<number | null> => {
-  const made: { id: number | null } = { id: null }
+const newStory = async (card: CardId): Promise<StoryId | null> => {
+  const made: { id: StoryId | null } = { id: null }
   await navigate(async (valid) => {
     const listing = await wire.newStory(card)
     if (!valid()) {
@@ -443,7 +444,7 @@ const newStory = async (card: string): Promise<number | null> => {
 /** The opening sent to `story`: true once its node is on the timeline, false when another story took the slots.
  *  Rejects when the turn failed. A lost stream ends in one of these too (turn.ts `reconnect`). Not awaited inside
  *  `navigate`: the player can go elsewhere meanwhile. */
-const opened = async (story: number): Promise<boolean> => {
+const opened = async (story: StoryId): Promise<boolean> => {
   const { promise, resolve, reject } = Promise.withResolvers<boolean>()
   const look = () => {
     if (registry.get(stories)?.current !== story) resolve(false)
@@ -462,7 +463,7 @@ const opened = async (story: number): Promise<boolean> => {
  *  one), its opening, and the reader once the opening is there (at once on a card with none). Until then the card's
  *  page stays; a failure rejects and leaves the player on it, on the story made, so another try makes no second one.
  *  A player who went elsewhere meanwhile stays there. */
-export const begin = async (cardId: string, opening: number, empty: number | null): Promise<void> => {
+export const begin = async (cardId: CardId, opening: number, empty: StoryId | null): Promise<void> => {
   const origin = tab()
   if (empty !== null && !isFreeChat(cardId)) {
     await wire.useCardPack(empty)
@@ -478,7 +479,7 @@ export const begin = async (cardId: string, opening: number, empty: number | nul
   else toReader() // the page's view was the card's by id: the story's own is read
 }
 /** A card off the shelf, together with its stories and any tabs that were on it. */
-export const removeCard = async (id: string, beforeShed?: () => void): Promise<void> => {
+export const removeCard = async (id: CardId, beforeShed?: () => void): Promise<void> => {
   const deleted = (registry.get(stories)?.stories ?? []).filter((s) => s.card === id).map((s) => s.id)
   await wire.removeCard(id)
   beforeShed?.()
@@ -489,8 +490,8 @@ export const removeCard = async (id: string, beforeShed?: () => void): Promise<v
   if (now === null) await navigate(() => reading.activate(null))
   else await wire.refreshActiveCard().catch(() => {}) // a story's tab that was browsing it is on its own card again
 }
-export const deleteStory = async (id: number): Promise<void> => onDelete(await wire.deleteStory(id), [id])
-export const deleteStories = async (ids: readonly number[]): Promise<void> =>
+export const deleteStory = async (id: StoryId): Promise<void> => onDelete(await wire.deleteStory(id), [id])
+export const deleteStories = async (ids: readonly StoryId[]): Promise<void> =>
   onDelete(await wire.deleteStories(ids), ids)
 
 let closeGuard: { page: Kind; run: () => void } | null = null

@@ -1,3 +1,4 @@
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // query.ts: the shelf's search terms (plain, `#tag`, `#facet`, `-` negation, AND across terms) over GET /cards rows
 // and the player's words (`Local.tags`), the plain words the rows mark, and the tag edits (retag, spare, withTags;
 // renameTag, dropTag, tagCounts for the tag manager) (stories.ts `pieces` over several words). Under Bun the locale is zh-CN.
@@ -36,10 +37,16 @@ const off = {
 } as const
 const origin = { via: "file" } as const
 const shelf: ShelfCard[] = [
-  { id: "wuxia", title: "竹林", summary: "苦竹岭的剑客", facets: { ...off, actions: true, lore: true }, origin },
-  { id: "banxing", title: "伴星 Star", facets: off, origin },
-  { id: "yandao", title: "盐道", facets: { ...off, hasPlayerCharacter: false, openings: true }, origin },
-  { id: "table", title: "表里", origin }, // a row with no facets
+  {
+    id: CardId.make("wuxia"),
+    title: "竹林",
+    summary: "苦竹岭的剑客",
+    facets: { ...off, actions: true, lore: true },
+    origin,
+  },
+  { id: CardId.make("banxing"), title: "伴星 Star", facets: off, origin },
+  { id: CardId.make("yandao"), title: "盐道", facets: { ...off, hasPlayerCharacter: false, openings: true }, origin },
+  { id: CardId.make("table"), title: "表里", origin }, // a row with no facets
 ]
 const tags: Record<string, string[]> = { wuxia: ["武侠", "对峙"], banxing: ["日常"] } // the player's, per card
 const ids = (q: string) => shelf.filter((c) => admits(c, parse(q), tags[c.id])).map((c) => c.id)
@@ -103,11 +110,11 @@ for (const d of [zh, en])
     if (/^(facet|mode|specState)/.test(k)) assert.doesNotMatch(w, /\s/, `${k}: ${w}`)
 
 // the tag edits on `Local` and `TagsMap`: trimmed, deduped, an empty list drops the card's key
-const loc0: Local = { id: "local", name: "local", card: "wuxia", tags: ["武侠"] }
+const loc0: Local = { id: "local", name: "local", card: CardId.make("wuxia"), tags: ["武侠"] }
 assert.deepEqual(withTags(loc0, (ws) => [...ws, " 对峙 ", "武侠", ""]).tags, ["武侠", "对峙"])
 assert.equal(withTags(loc0, () => []).tags, undefined)
 assert.equal(withTags(loc0, () => ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]).tags?.length, MAX_TAGS)
-assert.deepEqual(tagsOfLocals({ wuxia: loc0, banxing: { id: "local", name: "local", card: "banxing" } }), {
+assert.deepEqual(tagsOfLocals({ wuxia: loc0, banxing: { id: "local", name: "local", card: CardId.make("banxing") } }), {
   wuxia: ["武侠"],
 })
 

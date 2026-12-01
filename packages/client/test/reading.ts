@@ -1,3 +1,4 @@
+import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { composition, updateComposition } from "../src/store.ts"
 import { emptyDraft } from "../src/composition.ts"
 import { token } from "./fixtures.ts"
@@ -21,50 +22,54 @@ const reading = createReading({
     seen.push(registry.get(composition).text) // what the composer holds while the story is read
     registry.set(log, L.of({ nodes: [], head: null }))
   },
-  fetchCard: async () => registry.set(card, { id: "c", greetings: [] } as unknown as CardView),
+  fetchCard: async () => registry.set(card, { id: CardId.make("c"), greetings: [] } as unknown as CardView),
   attach: () => void attached++,
   abandon: () => void abandoned++,
 })
 const line = (text: string) => ({ ...emptyDraft(), text })
 
 reading.deactivate() // nothing in the slots: harmless
-await reading.activate(1)
+await reading.activate(StoryId.make(1))
 assert.equal(registry.get(stories)?.current, 1)
 updateComposition({ text: "半句", note: "旁注", noteOpen: true })
-updateComposition({ invocations: ["clue"].map(token) })
-await reading.activate(2)
+updateComposition({ invocations: ["pack:clue"].map(token) })
+await reading.activate(StoryId.make(2))
 assert.deepEqual(registry.get(composition), line("")) // B starts empty: A's line does not leak
-await reading.activate(1)
+await reading.activate(StoryId.make(1))
 assert.deepEqual(registry.get(composition), {
   text: "半句",
   note: "旁注",
   noteOpen: true,
-  invocations: [token("clue")],
+  invocations: [token("pack:clue")],
 })
 assert.deepEqual([nodes, attached, opened.filter((id) => id === 1).length], [3, 3, 2])
 assert.equal(registry.get(stories)?.current, 1)
 
 // the same story again: no request, nothing touched
-await reading.activate(1)
+await reading.activate(StoryId.make(1))
 assert.deepEqual([nodes, attached, opened.length], [3, 3, 3])
 
 // eight records at most: 1..8 left with a line each, then 9 leaves too and 1's is the one dropped
 for (let id = 2; id <= 9; id++) {
-  await reading.activate(id)
+  await reading.activate(StoryId.make(id))
   updateComposition(line(`l${id}`))
 }
-await reading.activate(1) // 9 recorded: nine records, 1 the oldest
+await reading.activate(StoryId.make(1)) // 9 recorded: nine records, 1 the oldest
 assert.deepEqual(registry.get(composition), line(""))
-await reading.activate(9)
+await reading.activate(StoryId.make(9))
 assert.deepEqual(registry.get(composition), line("l9"))
 
 // a fast switch: on 21 with 20's line recorded, activate 20, then 22 before 20's reads are back, then 20: each waits
 // for the one before, 20's line is never recorded over with the emptied boxes, and 22's read never sees it
-await reading.activate(20)
+await reading.activate(StoryId.make(20))
 updateComposition(line("mine"))
-await reading.activate(21)
+await reading.activate(StoryId.make(21))
 let [n, a] = [nodes, attached]
-await Promise.all([reading.activate(20), reading.activate(22), reading.activate(20)])
+await Promise.all([
+  reading.activate(StoryId.make(20)),
+  reading.activate(StoryId.make(22)),
+  reading.activate(StoryId.make(20)),
+])
 assert.deepEqual(
   [registry.get(composition), seen.slice(-3), nodes - n, attached - a],
   [line("mine"), ["mine", "", "mine"], 3, 3],
@@ -73,8 +78,8 @@ assert.deepEqual(
 // a deleted story: no record, and its id named again (a pre-autoincrement library) is read afresh
 updateComposition(line("dead"))
 ;[n, a] = [nodes, abandoned]
-reading.drop([20])
-await reading.activate(20)
+reading.drop([StoryId.make(20)])
+await reading.activate(StoryId.make(20))
 assert.deepEqual([registry.get(composition), nodes - n, abandoned - a], [line(""), 1, 1]) // a record of 20 would have put "dead" back
 
 // no story (a card tab, an empty library): a line typed is recorded, the slots and the log are empty, the listing
@@ -86,7 +91,7 @@ assert.deepEqual(
   [registry.get(composition), registry.get(log).nodes.size, registry.get(stories)?.current, opened.length, attached],
   [line(""), 0, null, ...before],
 )
-await reading.activate(20)
+await reading.activate(StoryId.make(20))
 assert.deepEqual(registry.get(composition), line("left"))
 
 // Ownership starts before loading succeeds: retries and leaving a failed load keep edits made while loading.
@@ -109,23 +114,23 @@ for (const failure of ["open", "nodes", "card"] as const) {
     attach: () => void attaches++,
     abandon: () => {},
   })
-  await assert.rejects(r.activate(100), /offline/)
+  await assert.rejects(r.activate(StoryId.make(100)), /offline/)
   updateComposition(line("typed after failure"))
-  updateComposition({ invocations: ["kept"].map(token) })
+  updateComposition({ invocations: ["pack:kept"].map(token) })
   fail = false
-  await r.activate(100)
+  await r.activate(StoryId.make(100))
   assert.deepEqual(
     [opens, attaches, registry.get(composition).text, registry.get(composition).invocations.map((i) => i.resourceId)],
-    [2, 1, "typed after failure", ["kept"]],
+    [2, 1, "typed after failure", ["pack:kept"]],
   )
-  await r.activate(100)
+  await r.activate(StoryId.make(100))
   assert.equal(opens, 2)
   fail = true
-  await assert.rejects(r.activate(101), /offline/)
+  await assert.rejects(r.activate(StoryId.make(101)), /offline/)
   updateComposition(line("belongs to 101"))
   fail = false
-  await r.activate(102)
-  await r.activate(101)
+  await r.activate(StoryId.make(102))
+  await r.activate(StoryId.make(101))
   assert.equal(registry.get(composition).text, "belongs to 101")
   r.deactivate()
 }
@@ -157,9 +162,9 @@ const partial = createReading({
   attach: () => {},
   abandon: () => {},
 })
-const failed = assert.rejects(partial.activate(201), /offline/)
+const failed = assert.rejects(partial.activate(StoryId.make(201)), /offline/)
 await started
-const next = partial.activate(202)
+const next = partial.activate(StoryId.make(202))
 await Promise.resolve()
 assert.deepEqual(order, ["open 201"])
 first = false

@@ -1,3 +1,5 @@
+import { ResourceId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, NodeId, PackId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Isolated UI acceptance fixture: real components, a scripted transport, no dev server or model calls.
 import { render } from "@solidjs/web"
 import { createSignal, Show } from "solid-js"
@@ -26,13 +28,13 @@ const bridge = installDiagnosticsBridge()
 bridge.begin()
 const n = {
   ...timelineNode(1, null, "正文", ""),
-  input: { text: "", invoke: ["pack:p/guide"] },
+  input: { text: "", invoke: [ResourceId.make("pack:p/guide")] },
   invocations: [{ ...token("pack:p/guide"), title: "细腻描写" }],
 }
-registry.set(log, L.of({ nodes: [n], head: 1 }))
-registry.set(stories, { current: 1, stories: [] })
+registry.set(log, L.of({ nodes: [n], head: NodeId.make(1) }))
+registry.set(stories, { current: StoryId.make(1), stories: [] })
 registry.set(card, {
-  id: "fixture",
+  id: CardId.make("fixture"),
   title: "Fixture",
   lore: { entries: 0, layers: 0 },
   tokens: { head: 0 },
@@ -40,7 +42,7 @@ registry.set(card, {
   guard: 0,
   input: "act",
   greetings: [],
-  pack: "p",
+  pack: PackId.make("p"),
   rules: { fields: [{ path: "hp", type: "int", min: 0, max: 100, initial: 40 }], actions: [] },
   fiction: [],
   layer: {
@@ -199,7 +201,7 @@ render(
         </Loading>
       </Show>
       <Show when={panel() === "inspect"}>
-        <Inspect id={1} />
+        <Inspect id={NodeId.make(1)} />
       </Show>
       <Composer />
     </div>

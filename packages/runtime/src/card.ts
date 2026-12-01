@@ -1,3 +1,6 @@
+import { loreLayers, staticLore, unlocked, closed } from "./card-display.ts"
+export { cuts, drawn, loreLayers, staticLore, personaLabel, type Drawn } from "./card-display.ts"
+import { CardId, EntityId } from "./ids.ts"
 // §22: the card as DATA. `Card` is the whole thing: persona, narrative POV, fiction fragments, greetings, rules, lore, guard lines.
 // Everything the loop needs is derived from it (a card with no actions has no decide stage; no lore, no lookup).
 // The RPG half, `Rules`: fields with bounds, actions whose only branch is the die, effects that are
@@ -50,9 +53,9 @@ export const Chance = Schema.Union([
 const row = Schema.Record(Schema.String, Schema.Unknown)
 export const WorldEffect = Schema.Union([
   Schema.Struct({ world: Schema.String, replace: Schema.Unknown }),
-  Schema.Struct({ world: Schema.String, patch: row, entityId: Schema.optionalKey(Schema.String) }),
-  Schema.Struct({ world: Schema.String, entityId: Schema.String, put: row }),
-  Schema.Struct({ world: Schema.String, entityId: Schema.String, remove: Schema.Literal(true) }),
+  Schema.Struct({ world: Schema.String, patch: row, entityId: Schema.optionalKey(EntityId) }),
+  Schema.Struct({ world: Schema.String, entityId: EntityId, put: row }),
+  Schema.Struct({ world: Schema.String, entityId: EntityId, remove: Schema.Literal(true) }),
 ])
 export type WorldEffect = typeof WorldEffect.Type
 type WriteWorld = (e: WorldEffect) => void
@@ -101,37 +104,6 @@ export const Rules = Schema.Struct({
 export type Rules = typeof Rules.Type
 export type Action = typeof Action.Type
 export type Field = typeof Field.Type
-
-// the ints a comparison on `path` splits an axis at: `gte v` / `lt v` turn at v, `gt v` / `lte v` at v + 1
-const cutsOf = (c: Cond | undefined, path: string): number[] =>
-  !c
-    ? []
-    : "all" in c
-      ? c.all.flatMap((x) => cutsOf(x, path))
-      : "any" in c
-        ? c.any.flatMap((x) => cutsOf(x, path))
-        : "not" in c
-          ? cutsOf(c.not, path)
-          : "op" in c && c.path.replace(/^fields\./, "") === path
-            ? [c.op === "gt" || c.op === "lte" ? c.value + 1 : c.value]
-            : []
-/** The stage thresholds of a meter on `path`: every comparison in `whens` (the fiction bands' conditions) plus 0 when
- *  the scale crosses it, strictly inside (min, max), sorted and deduplicated. */
-export const cuts = (path: string, min: number, max: number, whens: readonly (Cond | undefined)[] = []): number[] =>
-  [...new Set([0, ...whens.flatMap((w) => cutsOf(w, path))].filter((x) => x > min && x < max))].sort((a, b) => a - b)
-/** What a client draws a field as (docs/client-design-brief-3.md): an enum a step track; an int with both bounds a
- *  meter, either a gauge (a stock filled from min, `now / max`) or a scale (a point on an axis in stages, equal cells
- *  with a dot); anything else a value row. The meter is what `view` says, else a scale when the reach crosses below
- *  zero or the bands cut two or more stages, else a gauge. `cuts` are the stage thresholds, from the bands' `when`. */
-export type Drawn = { as: "steps" } | { as: "gauge" | "scale"; cuts: number[] } | { as: "value" }
-export const drawn = (f: Field, whens: readonly (Cond | undefined)[] = []): Drawn => {
-  if (f.type === "enum" && f.options) return { as: "steps" }
-  if (f.type !== "int" || f.min === undefined || f.max === undefined) return { as: "value" }
-  const c = [...new Set([...cuts(f.path, f.min, f.max, whens), ...(f.bands ?? []).slice(1).map((b) => b.min)])].sort(
-    (a, b) => a - b,
-  )
-  return { as: f.view ?? (f.min < 0 || c.length >= 2 ? "scale" : "gauge"), cuts: c }
-}
 export type State = Record<string, number | boolean | string>
 export interface Beat {
   next: string
@@ -315,22 +287,6 @@ export const LoreEntry = Schema.Struct({
       "provide text or one or more layers, exclusively",
   ),
 )
-export const loreLayers = (e: LoreEntry): readonly string[] => e.layers ?? [e.text!]
-const unlocked: Cond = { all: [] }
-const closed: Cond = { any: [] }
-/** A single body whose visibility and depth cannot change with the story. */
-export const staticLore = (e: LoreEntry): boolean => {
-  const unlock = e.unlock ?? unlocked
-  const offer = e.offer ?? closed
-  const gates = Array.isArray(unlock) ? unlock : [unlock]
-  return (
-    loreLayers(e).length === 1 &&
-    gates.length === 1 &&
-    "all" in gates[0] &&
-    !gates[0].all.length &&
-    (("any" in offer && !offer.any.length) || ("all" in offer && !offer.all.length))
-  )
-}
 export const normalizeLore = (e: LoreEntry) => ({
   ...e,
   layers: loreLayers(e),
@@ -363,13 +319,11 @@ export const shownGreeting = ({ note, ...g }: Greeting) => ({ ...g, text: g.text
 export type ShownGreeting = ReturnType<typeof shownGreeting>
 export const CardPersona = Schema.Struct({ name: Schema.optionalKey(Name), text: Schema.optionalKey(Schema.String) })
 export type CardPersona = typeof CardPersona.Type
-export const personaLabel = (p?: CardPersona): string =>
-  p?.name?.trim() || (p?.text?.trim() ?? "").split(/(?<=[。！？!?])\s*|(?<=\.)(?:\s+|$)/)[0]
 export const hasCardPersona = (card: { persona?: CardPersona }) =>
   Boolean(card.persona?.name?.trim() || card.persona?.text?.trim())
 
 export const Card = Schema.Struct({
-  id: Schema.String,
+  id: CardId,
   title: Schema.optionalKey(Schema.String), // shown in the client's header; the id when absent. Never reaches the model
   summary: Schema.optionalKey(Schema.String), // one line on what this card is, for the card page and a gallery. Never reaches the model
   heading: Schema.optionalKey(Schema.String), // what titles a turn: a field path or `<product>.<key>` (a text key of a record product), read off the node; no declaration, no turn titles

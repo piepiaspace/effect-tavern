@@ -1,3 +1,4 @@
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The shelf: the install's cards, every one of them. One table (data.ts `card`) and one owner per row: the program ships
 // no card and reads none from beside itself, so a card is here because a file, the workshop or a card library (depot.ts)
 // put it here, and the row says which (`Origin`). Everything a card passes on its way in is behind `install`: the text
@@ -29,7 +30,7 @@ const noCard = (id: string) => new Refused({ code: "no-card", message: `no card 
 
 /** A card with nothing in it: what the workshop's New puts on the shelf, under the name the shelf is to call it. */
 const blank = (id: string, title?: string): Card => ({
-  id,
+  id: CardId.make(id),
   ...(title && { title }),
   fiction: [],
   greetings: [],
@@ -56,7 +57,7 @@ export const shelf = (
   { changed = () => {}, removing = () => {} }: { changed?: (id: string) => void; removing?: (id: string) => void } = {},
 ) => {
   const row = data.cards.row
-  const get = (id: string): Card => {
+  const get = (id: CardId): Card => {
     const raw = data.cards.get(id)
     if (raw === undefined) throw noCard(id)
     return decodeCard({ ...(raw as object), id })
@@ -68,7 +69,7 @@ export const shelf = (
     return row(card.id)!
   }
   return {
-    edit: (id: string, change: (card: Card) => unknown) => {
+    edit: (id: CardId, change: (card: Card) => unknown) => {
       for (;;) {
         const saved = data.cards.snapshot(id)
         if (!saved) throw noCard(id)
@@ -123,19 +124,19 @@ export const shelf = (
       return put(checkedCard(blank(id, title?.trim() || "自由对话")), { via: "builtin" })
     },
     /** Gone, with its stories and the player's local row on it. */
-    remove: (id: string) => {
+    remove: (id: CardId) => {
       if (!row(id)) throw noCard(id)
       removing(id)
       data.cards.del(id)
       changed(id)
     },
     /** The card and its file text from a single read. */
-    file: (id: string): { card: Card; text: string } => {
+    file: (id: CardId): { card: Card; text: string } => {
       const card = get(id)
       return { card, text: printCard(card) }
     },
     /** The card as a card file's text: what `install` reads back to the same card. */
-    text: (id: string): string => printCard(get(id)),
+    text: (id: CardId): string => printCard(get(id)),
     /** A blank card of a fresh id, the workshop's: on the shelf at once, playable as it stands. `title` is what the
      *  shelf calls it until its author names it (the client's word for a card without a name); none, its id. */
     create: (title?: string): CardRow => {
@@ -145,12 +146,12 @@ export const shelf = (
       return put(checkedCard(blank(id, title?.trim())), { via: "workshop" })
     },
     /** The card whole with its revision: what the workshop reads, and names again when it saves. */
-    whole: (id: string): { card: Card; rev: string } => ({ card: get(id), rev: rev(id) }),
+    whole: (id: CardId): { card: Card; rev: string } => ({ card: get(id), rev: rev(id) }),
     /** The workshop's save: the card whole, through the gate, over the card of this id. A card that arrived from
      *  elsewhere keeps where it came from and is marked `edited`; one that began here is the workshop's. A save that
      *  changes nothing writes nothing: the origin stands and no open session is moved. With `was`, the revision the
      *  caller read, a card that has changed since is `card-changed` and stands. */
-    save: (id: string, value: unknown, was?: string): CardRow => {
+    save: (id: CardId, value: unknown, was?: string): CardRow => {
       const had = row(id)
       if (!had) throw noCard(id)
       if (had.origin.via === "builtin")

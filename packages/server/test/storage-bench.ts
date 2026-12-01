@@ -1,3 +1,4 @@
+import { CardId, HatId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
 // bun packages/server/test/storage-bench.ts [path to a Phase 1 checkout]
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync, statSync } from "node:fs"
@@ -19,7 +20,7 @@ function workload(wrapped: boolean) {
     const input = `第${i + 1}天，过江后去哪里？`
     const prose = `第${i + 1}天。` + "雨滴落在船舷，岸边的灯照亮了来路。".repeat(114)
     const common = { frame, world: frame, input: { text: input } }
-    const hat = wrapped ? { id: "wrap", name: "Wrap", deliver: "tool" as const, wrap: true } : undefined
+    const hat = wrapped ? { id: HatId.make("wrap"), name: "Wrap", deliver: "tool" as const, wrap: true } : undefined
     const asks: Ask[] = [
       {
         stage: "narrate",
@@ -56,7 +57,7 @@ function workload(wrapped: boolean) {
 
 function measure(file: string, open: typeof openSqlite, turns: ReturnType<typeof workload>) {
   let db = open(file)
-  const story = db.stories.create("river")
+  const story = db.stories.create(CardId.make("river"))
   const tree = L.hold(db.store<L.Noded & { text: string }>(story))
   for (const { prose } of turns) tree.commit(L.add(tree.log, { parent: tree.log.head, text: prose }))
   db.close()
@@ -68,9 +69,9 @@ function measure(file: string, open: typeof openSqlite, turns: ReturnType<typeof
   let halfway = 0
   for (const [node, turn] of turns.entries()) {
     const start = performance.now()
-    calls.add(node, turn.calls)
+    calls.add(NodeId.make(node), turn.calls)
     const written = performance.now()
-    const restored = calls.get(node)
+    const restored = calls.get(NodeId.make(node))
     const read = performance.now()
     add.push(written - start)
     get.push(read - written)

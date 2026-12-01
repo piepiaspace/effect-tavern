@@ -1,3 +1,4 @@
+import { CardId, NodeId, type ResourceId, type StoryId, entryResourceId, parseResourceId } from "./ids.ts"
 import { activeLore } from "./card.ts"
 // Shared `narrate` request preparation and design-time Prompt Tree preview (facets: hat, card, story).
 // Both `session.ts` (real play) and `previewNarrate` assemble the narrate document through `prepareNarrate`,
@@ -78,7 +79,7 @@ export interface PreviewConnectionMeta {
 }
 
 export interface ResourceSectionView {
-  resourceId: string
+  resourceId: ResourceId
   sectionId: string
   title: string
   text: string
@@ -91,7 +92,7 @@ export interface ResourceSectionView {
 export type ResidencyStatus = "none" | "resident_in_window" | "resident_permanent" | "delivered_this_turn"
 
 export interface ResourceEntryView {
-  resourceId: string
+  resourceId: ResourceId
   origin: "card" | "pack" | "memory"
   title: string
   summary?: string
@@ -159,7 +160,7 @@ export type PreviewNarrateInput = {
   | ({
       facet: "card"
       card: Card
-      cardId?: string
+      cardId?: CardId
       rows: Rows
       packNames?: Readonly<Record<string, string>>
       greetingIndex?: number | null
@@ -169,13 +170,13 @@ export type PreviewNarrateInput = {
   | ({
       facet: "story"
       card: Card
-      cardId?: string
+      cardId?: CardId
       rows: Rows
       packNames?: Readonly<Record<string, string>>
-      storyId: number
-      nodeId: number | null
+      storyId: StoryId
+      nodeId: NodeId | null
       storyPath: readonly TurnOf<Beat>[]
-      branchHead: number | null
+      branchHead: NodeId | null
     } & Assumed)
 )
 
@@ -253,9 +254,9 @@ export type PreviewNarrateResult = PreviewCut &
     | (PreviewCardPart & {
         facet: "story"
         story: {
-          storyId: number
-          nodeId: number | null
-          branchHead: number | null
+          storyId: StoryId
+          nodeId: NodeId | null
+          branchHead: NodeId | null
           turnCount: number
           foldStart: number
           summarized: boolean
@@ -571,16 +572,14 @@ export const prepareHat = (
 }
 
 export const sourceForDelivery = (
-  cardId: string,
+  cardId: CardId,
   d: Pick<DeliverySnapshot, "resourceId" | "title" | "text" | "source">,
   packNames?: Readonly<Record<string, string>>,
   rawText?: string,
 ): SourceRef => {
-  if (d.resourceId.startsWith("card:")) {
-    const body = d.resourceId.slice("card:".length)
-    const hash = body.indexOf("#")
-    const entryId = hash >= 0 ? body.slice(0, hash) : body
-    const sectionId = hash >= 0 ? body.slice(hash + 1) : undefined
+  const parsed = parseResourceId(d.resourceId)
+  if (parsed.source === "card") {
+    const { entry: entryId, section: sectionId } = parsed
     return {
       kind: "card",
       cardId,
@@ -592,14 +591,8 @@ export const sourceForDelivery = (
       ...(rawText !== undefined && { rawText }),
     }
   }
-  if (d.resourceId.startsWith("pack:")) {
-    const rest = d.resourceId.slice("pack:".length)
-    const hash = rest.indexOf("#")
-    const entryId = hash >= 0 ? rest.slice(0, hash) : rest
-    const sectionId = hash >= 0 ? rest.slice(hash + 1) : undefined
-    const slash = entryId.indexOf("/")
-    const from = slash >= 0 ? entryId.slice(0, slash) : entryId
-    const entry = slash >= 0 ? entryId.slice(slash + 1) : entryId
+  if (parsed.source === "pack") {
+    const { entry: entryId, section: sectionId, pack: from, item: entry } = parsed
     return {
       kind: "pack",
       from,
@@ -613,9 +606,7 @@ export const sourceForDelivery = (
       ...(rawText !== undefined && { rawText }),
     }
   }
-  const body = d.resourceId.startsWith("memory:") ? d.resourceId.slice("memory:".length) : d.resourceId
-  const slash = body.indexOf("/")
-  const product = slash >= 0 ? body.slice(0, slash) : body
+  const { product } = parsed
   return {
     kind: "story",
     resourceId: d.resourceId,
@@ -624,7 +615,7 @@ export const sourceForDelivery = (
   }
 }
 
-export const sourceForDisclosure = (cardId: string, d: Disclosure, rawText?: string): SourceRef => ({
+export const sourceForDisclosure = (cardId: CardId, d: Disclosure, rawText?: string): SourceRef => ({
   kind: "card",
   cardId,
   entryId: d.id,
@@ -858,7 +849,7 @@ const staticGreetingTurn = (
   if (g.text?.trim() && !note) {
     const text = expand(g.text, names)
     const turn: TurnOf<Beat> = {
-      id: 0,
+      id: NodeId.make(0),
       parent: null,
       input: { text: "" },
       read: [],
@@ -911,7 +902,7 @@ const lookupReachable = (
 
 /** What a preview that names no card assembles on: the hat, the trial input and the harness's own lines are all it has. */
 const NO_CARD: Card = {
-  id: "",
+  id: CardId.make("_preview"),
   title: "",
   fiction: [],
   greetings: [],
@@ -1257,7 +1248,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   // Card lore entries (including currently locked layer 0 ones!)
   for (const e of activeLore(card)) {
-    const rid = `card:${e.id}`
+    const rid = entryResourceId("card", e.id)
     const loreEntry = L.entries.find((x) => x.id === e.id)!
     const depth = L.current(loreEntry, s1Context, seenDisclosures)
     const liveRes = resourceMap.get(rid)
@@ -1295,7 +1286,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
             }
           })
         : (loreEntry.sections ?? []).map((sec) => ({
-            resourceId: `${rid}#${sec.id}`,
+            resourceId: entryResourceId("card", e.id, sec.id),
             sectionId: sec.id,
             title: sec.title?.trim() ?? "",
             text: sec.text,
@@ -1347,7 +1338,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   // Pack & local & harness entries
   for (const e of R.entries) {
-    const rid = `pack:${e.id}`
+    const rid = entryResourceId("pack", e.id)
     const liveRes = resourceMap.get(rid)
     const pol = policyDefaults("pack", e)
     const resSnap = residentMap.get(rid)

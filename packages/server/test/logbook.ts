@@ -1,3 +1,4 @@
+import { NodeId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Exercise logging through the same observed stream that runs each story.
 process.env.TZ = "UTC"
 import { readFault, ModelError, type Usage } from "@effect-tavern/provider"
@@ -78,7 +79,7 @@ const scripts: Record<string, { action: Action; steps: Step[]; end?: "fail" | "i
     ],
   },
   rewrite: {
-    action: { kind: "swipe", node: 6 },
+    action: { kind: "swipe", node: NodeId.make(6) },
     steps: [
       stage("narrate"),
       ...prose,
@@ -114,7 +115,7 @@ const scripts: Record<string, { action: Action; steps: Step[]; end?: "fail" | "i
     end: "interrupt",
   },
   demand: {
-    action: { kind: "demand", node: 7, product: "inner" },
+    action: { kind: "demand", node: NodeId.make(7), product: ProductId.make("inner") },
     steps: [stage("narrate"), call("narrate", 3000, u(0, 0), { fault })],
     end: "fail",
   },
@@ -217,7 +218,11 @@ const playAll = async (
     now = T0
     const s = scripts[name]
     const wrapped = await run(
-      logbook.turn(3, card, (node, calls) => void filed.push([node, calls.length]))(s.action, streamOf(s)),
+      logbook.turn(
+        StoryId.make(3),
+        card,
+        (node, calls) => void filed.push([node, calls.length]),
+      )(s.action, streamOf(s)),
     )
     now = T0
     const bare = await run(streamOf(s))
@@ -288,7 +293,7 @@ const playAll = async (
   for (const s of Object.values(scripts)) {
     now = T0
     const wrapped = await run(
-      logbook.turn(1, card, () => {
+      logbook.turn(StoryId.make(1), card, () => {
         throw new Error("disk full")
       })(s.action, streamOf(s)),
     )
@@ -356,7 +361,7 @@ for (const columns of [48, 100]) {
     const screen = recording({ columns: 48, live: true })
     const book = openLogbook({ screen, dir: d, level, guest: true })
     await run(
-      book.turn(3, card, () => {})(
+      book.turn(StoryId.make(3), card, () => {})(
         { kind: "act", input: { text: "" } },
         Stream.fromIterable([request, response, call("check", 100, u(0, 0), { via: "decision" }).e, change(8).e]),
       ),
@@ -389,7 +394,7 @@ for (const columns of [48, 100]) {
   now = T0
   const s = scripts["landed"]
   await run(
-    logbook.turn(3, card, () => {})(
+    logbook.turn(StoryId.make(3), card, () => {})(
       s.action,
       streamOf(s).pipe(
         Stream.tap((e) =>
@@ -468,7 +473,9 @@ rmSync(dir, { recursive: true, force: true })
     logbook.host({ url: "http://127.0.0.1:7777", data: dir, version: "0.0.0" })
     const said = screen.shown().length
     const refused: Events = Stream.fail(new Rejected({ message: "empty input" }))
-    const { exit } = await run(logbook.turn(1, card, () => {})({ kind: "act", input: { text: "" } }, refused))
+    const { exit } = await run(
+      logbook.turn(StoryId.make(1), card, () => {})({ kind: "act", input: { text: "" } }, refused),
+    )
     assert.ok(Exit.isFailure(exit) && Cause.squash(exit.cause) instanceof Rejected)
     assert.equal(screen.shown().length, said)
     assert.equal(existsSync(join(dir, "turns.jsonl")), false)
@@ -620,7 +627,9 @@ rmSync(dir, { recursive: true, force: true })
       attempt: 1,
       exchange: { kind: "request", url: "https://example.test", body },
     }
-    await run(book.turn(3, card, () => {})({ kind: "act", input: { text: "当然可以了" } }, Stream.make(request)))
+    await run(
+      book.turn(StoryId.make(3), card, () => {})({ kind: "act", input: { text: "当然可以了" } }, Stream.make(request)),
+    )
     const rows = output.split("\n")
     assert.ok(rows.includes("[input]"))
     const prose = rows.slice(rows.indexOf("  <scene>") + 1, rows.indexOf("  </scene>"))
@@ -694,7 +703,7 @@ for (const columns of [48, 100]) {
         arrow: "←",
         failed: true,
         title: long,
-        story: 3,
+        story: StoryId.make(3),
         stage: "record",
         attempt: 2,
         status: "HTTP 403",
@@ -712,7 +721,16 @@ for (const columns of [48, 100]) {
     // every bold that opens closes on its row
     for (const r of head) assert.ok(closed(r), JSON.stringify(r))
     const rule = finished(
-      { story: 3, title: long, action: "act", at: T0, ms: 6200, end: "failed", phase: "record", calls: [] },
+      {
+        story: StoryId.make(3),
+        title: long,
+        action: "act",
+        at: T0,
+        ms: 6200,
+        end: "failed",
+        phase: "record",
+        calls: [],
+      },
       47,
       p,
     )
@@ -741,7 +759,7 @@ for (const columns of [48, 100]) {
   })
   now = T0
   await run(
-    book.turn(3, card, () => {})(
+    book.turn(StoryId.make(3), card, () => {})(
       { kind: "act", input: { text: "go" } },
       Stream.fromIterable([
         sent("check", 1),
@@ -771,7 +789,16 @@ for (const columns of [48, 100]) {
   const said = (calls: Call[], phase: Phase) =>
     summaries(
       finished(
-        { story: 3, title: { card: "伴星" }, action: "act", at: T0, ms: 100, end: "failed", phase, calls },
+        {
+          story: StoryId.make(3),
+          title: { card: "伴星" },
+          action: "act",
+          at: T0,
+          ms: 100,
+          end: "failed",
+          phase,
+          calls,
+        },
         99,
         p,
       ),
@@ -815,7 +842,10 @@ for (const columns of [48, 100]) {
     }
     const failed: Event = { ...request, exchange: { kind: "response", status: 400, ms: 5, error: "bad" } }
     await run(
-      book.turn(3, card, () => {})({ kind: "act", input: { text: "" } }, Stream.fromIterable([request, failed])),
+      book.turn(StoryId.make(3), card, () => {})(
+        { kind: "act", input: { text: "" } },
+        Stream.fromIterable([request, failed]),
+      ),
     )
     const rows = m.shown()
     assert.ok(!rows.some((r) => r.includes("undefined")))
@@ -834,7 +864,7 @@ for (const columns of [48, 100]) {
   const book = openLogbook({ screen, clock })
   book.host({ url: "http://127.0.0.1:7777", data: "/srv/tavern", version: "dev" })
   now = T0
-  await run(book.turn(3, card, () => {})(scripts["landed"].action, streamOf(scripts["landed"])))
+  await run(book.turn(StoryId.make(3), card, () => {})(scripts["landed"].action, streamOf(scripts["landed"])))
   assert.ok(raw.length > 0)
   assert.ok(!raw.includes("\x1b"), JSON.stringify(raw))
   // with colour the same TTY redraws its live row

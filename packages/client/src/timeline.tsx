@@ -77,7 +77,7 @@ export const Timeline = () => {
   const told = createMemo(() => apart(vs().list.map((s) => plain(prose(s)))))
   const isHead = (id: Id) => all().head === id
   const isTarget = (id: Id) => target() === id && selected() !== id && !isHead(id)
-  const lit = (c: Cell) => c.ids[0] !== DRAFT && c.ids.some((i) => onLine().has(i))
+  const lit = (c: Cell) => c.ids.length > 0 && c.ids.some((i) => onLine().has(i))
 
   const scrollTo = (id: Id) => document.getElementById(`node-${id}`)?.scrollIntoView({ block: "start" })
   const checkout = (id: Id) => {
@@ -234,13 +234,13 @@ export const Timeline = () => {
                     <>
                       <Show when={c().parent !== null}>
                         <path
-                          class={{ lit: lit(c()) && lit(laid().at.get(c().parent!)!), draft: c().ids[0] === DRAFT }}
+                          class={{ lit: lit(c()) && lit(laid().at.get(c().parent!)!), draft: !c().ids.length }}
                           d={d()}
                         />
                       </Show>
                       <g transform={`translate(${b().x} ${b().y})`}>
                         <Switch fallback={<circle class={{ dot: true, lit: lit(c()) }} r={lit(c()) ? 3.5 : 3} />}>
-                          <Match when={c().ids[0] === DRAFT}>
+                          <Match when={!c().ids.length}>
                             <circle class="dot draft" r={3.5} />
                           </Match>
                           <Match when={c().ids.some(isHead)}>
@@ -293,7 +293,7 @@ export const Timeline = () => {
             <For each={laid().cells} keyed={(c) => c.ids.join()}>
               {(c) => (
                 <Switch fallback={<Single c={c()} id={c().ids[0]} />}>
-                  <Match when={c().ids[0] === DRAFT}>
+                  <Match when={!c().ids.length}>
                     <DraftCell c={c()} />
                   </Match>
                   <Match when={c().ids.length > 1}>

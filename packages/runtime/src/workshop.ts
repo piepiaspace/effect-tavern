@@ -1,3 +1,4 @@
+import { ProductId } from "./ids.ts"
 // Model outputs contain wiring only; pure application consumes decoded values.
 import { Schema } from "effect"
 import { type Card, Field, loreLayers } from "./card.ts"
@@ -297,7 +298,11 @@ export const applyCompile = (card: Card, output: CompileOutput): Card => {
     ...(output.products && {
       products: merge(
         card.products ?? [],
-        output.products.map((p) => ({ ...p, text: card.products?.find((x) => x.id === p.id)?.text ?? "" })),
+        output.products.map((p) => ({
+          ...p,
+          id: ProductId.make(p.id),
+          text: card.products?.find((x) => x.id === p.id)?.text ?? "",
+        })),
         (x) => x.id,
       ),
     }),

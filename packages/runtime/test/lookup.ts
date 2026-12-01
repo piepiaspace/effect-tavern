@@ -1,3 +1,4 @@
+import { PackId, ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { fake, fakeDecision, type DecisionModel, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
@@ -165,7 +166,7 @@ const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c
     ["BASE", "BASE\n\nDEEP"],
   )
   assert.equal(t.deliveries[1].superseded, t.deliveries[0].revision)
-  const edited = await f.go(f.S.edit(t.id, { input: { text: "find", invoke: ["card:layered"] } }))
+  const edited = await f.go(f.S.edit(t.id, { input: { text: "find", invoke: [ResourceId.make("card:layered")] } }))
   assert.deepEqual(edited.deliveries, t.deliveries) // keep both revisions, their order and superseded evidence
 
   assert.deepEqual((await f.go(f.S.reword(t.id))).deliveries, t.deliveries)
@@ -174,7 +175,7 @@ const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c
 {
   const f = fixture([{ ...lore("shared"), activation: "always", access: { model: true, player: true } }], () => done)
   const t = await f.go(f.S.act(f.g.id, { text: "go" }))
-  const edited = await f.go(f.S.edit(t.id, { input: { text: "go", invoke: ["card:shared"] } }))
+  const edited = await f.go(f.S.edit(t.id, { input: { text: "go", invoke: [ResourceId.make("card:shared")] } }))
   assert.equal(t.deliveries.length, 0)
   assert.deepEqual(edited.deliveries, t.deliveries)
 }
@@ -275,7 +276,7 @@ for (const source of ["card", "pack"] as const) {
   assert.equal(retried.deliveries[0].resourceId, "card:a")
 }
 const r = (id: string, text: string, patch: Partial<Resource> = {}): Resource => ({
-  resourceId: id,
+  resourceId: ResourceId.make(id),
   title: text.split(".")[0],
   text,
   revision: revision(text),
@@ -673,12 +674,15 @@ for (const section of [false, true]) {
   assert.deepEqual(resourcesAt({ ...context, packs: packs.map((e) => ({ ...e, tag: "length" })) }), res)
   const byId = new Map(res.map((x) => [x.resourceId, x]))
   // Catalog metadata comes from the author.
-  assert.equal(byId.get("pack:craft/cinema")!.title, "电影化场景调度")
-  assert.equal(byId.get("pack:craft/cinema")!.summary, "当对白存在潜台词博弈、视线交锋或留白张力时读取")
-  assert.equal(byId.get("pack:craft/bare")!.title, "")
-  assert.equal(byId.get("pack:craft/bare")!.summary, undefined)
-  assert.equal(byId.get("pack:craft/cinema#subtext")!.title, "潜台词与停顿")
-  assert.equal(byId.get("pack:craft/cinema#blocking")!.title, "")
+  assert.equal(byId.get(ResourceId.make("pack:craft/cinema"))!.title, "电影化场景调度")
+  assert.equal(
+    byId.get(ResourceId.make("pack:craft/cinema"))!.summary,
+    "当对白存在潜台词博弈、视线交锋或留白张力时读取",
+  )
+  assert.equal(byId.get(ResourceId.make("pack:craft/bare"))!.title, "")
+  assert.equal(byId.get(ResourceId.make("pack:craft/bare"))!.summary, undefined)
+  assert.equal(byId.get(ResourceId.make("pack:craft/cinema#subtext"))!.title, "潜台词与停顿")
+  assert.equal(byId.get(ResourceId.make("pack:craft/cinema#blocking"))!.title, "")
 
   // The player catalog lists parents and preserves missing labels as empty strings.
   const playerItems = res.filter((x) => x.access.player).map(catalogEntry)
@@ -799,7 +803,7 @@ for (const section of [false, true]) {
   const S = makeSession({
     card: chat,
     rows: () => ({
-      pack: { id: "craft", name: "Craft", entries: mounted },
+      pack: { id: PackId.make("craft"), name: "Craft", entries: mounted },
     }),
     model: (phase) =>
       fake((o) => {

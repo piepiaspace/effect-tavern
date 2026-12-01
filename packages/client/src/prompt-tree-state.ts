@@ -1,3 +1,4 @@
+import type { CardId, NodeId, StoryId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
 // Pure state, per-tab return memory, and source navigation helpers for Prompt Tree.
 import type { State } from "@effect-tavern/runtime/src/card.ts"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
@@ -24,7 +25,7 @@ export type PromptTreeOwner = "hat" | "card" | "play"
 export interface PromptTreeMemory {
   owner: PromptTreeOwner
   /** Null: the template alone, no card's materials. */
-  cardId: string | null
+  cardId: CardId | null
   /** With a card: at an opening (`sandbox`) or at a story's node (`story`, once `storyId` names one). */
   mode: "sandbox" | "story"
   greetingIndex?: number | null
@@ -32,11 +33,11 @@ export interface PromptTreeMemory {
   events: string[]
   inputText: string
   inputNote: string
-  inputInvoke: string[]
+  inputInvoke: ResourceId[]
   assumedReads: string[]
-  storyId?: number
+  storyId?: StoryId
   /** Absent: the story's head. Null: before its first turn. */
-  nodeId?: number | null
+  nodeId?: NodeId | null
   hatId?: string
   selectedKey: string | null
   expandedMessages: number[]
@@ -44,7 +45,7 @@ export interface PromptTreeMemory {
   showResources: boolean
 }
 
-export const defaultMemory = (owner: PromptTreeOwner, cardId: string | null): PromptTreeMemory => ({
+export const defaultMemory = (owner: PromptTreeOwner, cardId: CardId | null): PromptTreeMemory => ({
   owner,
   cardId,
   mode: "sandbox",
@@ -94,9 +95,9 @@ export const clearPromptTreeMemory = (tabId: number): void => {
 
 export type OpenPromptTreeOptions =
   | { owner: "hat"; hatId: string }
-  | { owner: "card"; cardId: string }
+  | { owner: "card"; cardId: CardId }
   /** No `storyId`: the card at its default opening. No `nodeId`: the story's head. */
-  | { owner: "play"; cardId: string; storyId?: number; nodeId?: number | null }
+  | { owner: "play"; cardId: CardId; storyId?: StoryId; nodeId?: NodeId | null }
 
 /** Whether a tab's memory was left by the same owner on the same subject: only then does an open resume it. */
 const sameContext = (mem: PromptTreeMemory, opts: OpenPromptTreeOptions): boolean => {
@@ -158,7 +159,7 @@ export const openPromptTree = (opts: OpenPromptTreeOptions): void => {
 }
 
 /** From Writing preview the open story's head, or the card at its default opening. Node tools name their branch. */
-export const previewFromPlay = (target: { cardId: string } | { nodeId: number }): void => {
+export const previewFromPlay = (target: { cardId: CardId } | { nodeId: NodeId }): void => {
   const tab = activeOf(registry.get(tabs))
   const story = registry.get(stories)?.stories.find((s) => s.id === tab.story)
   if ("nodeId" in target) {
@@ -235,11 +236,11 @@ export const lookupRuns = (
   (r?.facet === "card" && !!r.opening.greetings.find((g) => g.index === r.opening.greetingIndex)?.noteOnly)
 
 export type SourceTarget =
-  | { kind: "workshop"; cardId: string; tab: "card" | "prompts" }
+  | { kind: "workshop"; cardId: CardId; tab: "card" | "prompts" }
   | { kind: "pack"; packId: string; location: PackTarget }
   | { kind: "hat"; hatId?: string }
   | { kind: "persona"; personaId?: string }
-  | { kind: "inspect"; nodeId: number }
+  | { kind: "inspect"; nodeId: NodeId }
   | { kind: "timeline" }
 
 export interface SourceDestination {
@@ -279,9 +280,9 @@ const packTarget = ({ path = "", sectionId }: SourceRef): PackTarget => {
 export const sourceDestination = (
   source: SourceRef,
   ctx: {
-    cardId?: string | null
+    cardId?: CardId | null
     hasPack?: (packId: string) => boolean
-    hasNode?: (nodeId: number) => boolean
+    hasNode?: (nodeId: NodeId) => boolean
     hasStory?: boolean
     isFreeChatCard?: boolean
   } = {},
