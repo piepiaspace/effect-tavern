@@ -346,10 +346,12 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   // Greet + turn 1
   await Effect.runPromise(Stream.runDrain(s.begin({ greeting: 0 })))
   await Effect.runPromise(
-    Stream.runForEach(s.act(s.log.head, { text: "Check the deck", invoke: ["card:player-badge"] }), (e) =>
-      Effect.sync(() => {
-        if (e.kind === "call" && e.phase === "narrate") callEvents.push(e)
-      }),
+    Stream.runForEach(
+      s.act(s.log.head, { text: "Check the deck", invoke: [ResourceId.make("card:player-badge")] }),
+      (e) =>
+        Effect.sync(() => {
+          if (e.kind === "call" && e.phase === "narrate") callEvents.push(e)
+        }),
     ),
   )
 
@@ -373,7 +375,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
       branchHead: null,
       storyPath: greetNode,
       nodeId: NodeId.make(0),
-      input: { text: "Check the deck", invoke: ["card:player-badge"] },
+      input: { text: "Check the deck", invoke: [ResourceId.make("card:player-badge")] },
     }),
   )
   assert.equal(callEvents.length, 1)
@@ -1515,7 +1517,7 @@ const plainOf = (m: Message | undefined): string =>
       nodeId: NodeId.make(0),
       branchHead: NodeId.make(0),
       storyPath: [turn],
-      input: { text: "", invoke: ["pack:p/skill"] },
+      input: { text: "", invoke: [ResourceId.make("pack:p/skill")] },
       assumedReads: ["pack:p/skill#sec1"],
     }),
   )
@@ -1553,7 +1555,7 @@ const plainOf = (m: Message | undefined): string =>
       },
     ],
   }
-  const sectionPreview = (invoke: string[]) =>
+  const sectionPreview = (invoke: ResourceId[]) =>
     as(
       "card",
       previewNarrate({
@@ -1566,7 +1568,7 @@ const plainOf = (m: Message | undefined): string =>
       }),
     )
   assert.equal(sectionPreview([]).upstream.lookup.status, "skipped_in_preview")
-  const invoked = sectionPreview(["card:map"])
+  const invoked = sectionPreview([ResourceId.make("card:map")])
   assert.deepEqual(invoked.upstream.lookup.assumedReads, ["card:map#dock"])
   assert.equal(invoked.upstream.lookup.status, "simulated_assumed")
   // A locked entry is still readable some day: lookup applies

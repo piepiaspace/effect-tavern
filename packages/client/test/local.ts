@@ -33,8 +33,8 @@ globalThis.fetch = (async (url: unknown, init: RequestInit) => {
 }) as typeof fetch
 
 let sent = requested()
-const names = putLocalNames("wuxia", (l) => ({ ...l, names: { ally: "new" } }))
-const mounted = pickLocalPack("wuxia", PackId.make("starter"))
+const names = putLocalNames(CardId.make("wuxia"), (l) => ({ ...l, names: { ally: "new" } }))
+const mounted = pickLocalPack(CardId.make("wuxia"), PackId.make("starter"))
 await sent
 assert.equal(requests.length, 1)
 assert.equal(registry.get(locals).wuxia, initial)
@@ -50,8 +50,8 @@ await mounted
 // A rejected write stays rejected, but does not block the next edit or enter its unacknowledged fields.
 const saved = registry.get(locals).wuxia
 sent = requested()
-const failed = assert.rejects(pickLocalPack("wuxia", null), /offline/)
-const following = putLocalMetadata("wuxia", (l) => ({ ...l, persona: PersonaId.make("me") }))
+const failed = assert.rejects(pickLocalPack(CardId.make("wuxia"), null), /offline/)
+const following = putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, persona: PersonaId.make("me") }))
 await sent
 sent = requested()
 requests[2].reply(Response.json({ message: "offline" }, { status: 500 }))

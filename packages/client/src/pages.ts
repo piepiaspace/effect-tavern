@@ -1,4 +1,4 @@
-import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The page over the reader (review/architecture-review-2026-10-30.html card 8): the one owner of what a page is, over
 // the active tab's page stack (tabs.ts holds the list; a tab switch swaps the stack, #123). Open pushes
 // the page it covers, so close returns there (Settings or Writing from the card page back to the card page, Inspect
@@ -70,7 +70,7 @@ export const reached = async (go: () => unknown): Promise<boolean> => {
 }
 
 export type CardTab = "opening" | "gallery"
-let pendingCardTab: { card: string; tab: CardTab } | null = null
+let pendingCardTab: { card: CardId | "*"; tab: CardTab } | null = null
 export const cardTabReq = Atom.make(0).pipe(Atom.keepAlive)
 export const peekCardTab = () => pendingCardTab
 export const clearCardTab = (cardId?: string): void => {
@@ -81,7 +81,7 @@ export const clearCardTab = (cardId?: string): void => {
     pendingCardTab = null
   }
 }
-export const requestCardTab = (next: CardTab, cardId?: string | null): void => {
+export const requestCardTab = (next: CardTab, cardId?: CardId | null): void => {
   pendingCardTab = { card: cardId ?? registry.get(focus) ?? registry.get(card)?.id ?? "*", tab: next }
   registry.update(cardTabReq, (n) => n + 1)
 }
@@ -200,7 +200,7 @@ export const toReader = (): void => {
  *  sidebar's workspace follows the card, and the card's view is read by id when it is not the one held (or `reread`
  *  says the held one will not do). */
 const onCard = (
-  id: string,
+  id: CardId,
   page: "card" | "manuscript",
   reread: () => boolean,
   workshopTab?: WorkshopTab,
@@ -220,15 +220,15 @@ const onCard = (
  *  Where "新建故事" and a card's head go: no story is made until Begin (#116). From a home tab the card page is pushed
  *  over home: its Back returns there, and the tab is a home tab again. Over a story in progress the view is by id
  *  too: Begin's new story starts on the card's default persona (#170). */
-export const showCard = (id: string): Promise<void> => onCard(id, "card", () => true)
+export const showCard = (id: CardId): Promise<void> => onCard(id, "card", () => true)
 /** A card open in the workshop (workshop.tsx), by id: its manuscript over whatever the tab was on, so its Back
  *  returns there (the workshop's list, a story, the card's page). */
-export const editCard = (id: string, initialTab: WorkshopTab = "card"): Promise<void> =>
+export const editCard = (id: CardId, initialTab: WorkshopTab = "card"): Promise<void> =>
   onCard(id, "manuscript", () => false, initialTab)
 
 export type WorkshopTab = "card" | "prompts"
-let workshopTarget: { id: string; tab: WorkshopTab } | undefined
-export const takeWorkshopTarget = (id: string): WorkshopTab => {
+let workshopTarget: { id: CardId; tab: WorkshopTab } | undefined
+export const takeWorkshopTarget = (id: CardId): WorkshopTab => {
   const target = workshopTarget
   workshopTarget = undefined
   return target?.id === id ? target.tab : "card"
@@ -236,7 +236,7 @@ export const takeWorkshopTarget = (id: string): WorkshopTab => {
 
 /** A preview can show a sample or another card. Its editor opens on that card; Back restores the preview's tab. */
 export const openPreviewEditor = (
-  id: string,
+  id: CardId,
   page: "manuscript" | "writing",
   workshopTab: WorkshopTab = "card",
 ): Promise<void> => {
@@ -275,7 +275,7 @@ export const toHome = async (): Promise<void> => {
 }
 /** A card picked on the shelf: its workspace, and the stage on its latest story (the open one when it is this card's,
  *  else the newest), or on its page when it has none. */
-export const browse = async (id: string): Promise<void> => {
+export const browse = async (id: CardId): Promise<void> => {
   const lib = registry.get(stories)
   const mine = lib?.stories.filter((s) => s.card === id) ?? []
   if (!mine.length) return isFreeChat(id) ? toHome() : showCard(id)
@@ -425,7 +425,7 @@ export const openStoryPage = async (id: StoryId, page: "timeline" | { inspect: N
 }
 /** A new story of `card` in the slots and the active tab, the page left as it is: `begin` moves it once. Null when
  *  the player left meanwhile: the caller must not greet the story they are on now. */
-const newStory = async (card: string): Promise<StoryId | null> => {
+const newStory = async (card: CardId): Promise<StoryId | null> => {
   const made: { id: StoryId | null } = { id: null }
   await navigate(async (valid) => {
     const listing = await wire.newStory(card)
@@ -463,7 +463,7 @@ const opened = async (story: StoryId): Promise<boolean> => {
  *  one), its opening, and the reader once the opening is there (at once on a card with none). Until then the card's
  *  page stays; a failure rejects and leaves the player on it, on the story made, so another try makes no second one.
  *  A player who went elsewhere meanwhile stays there. */
-export const begin = async (cardId: string, opening: number, empty: StoryId | null): Promise<void> => {
+export const begin = async (cardId: CardId, opening: number, empty: StoryId | null): Promise<void> => {
   const origin = tab()
   if (empty !== null && !isFreeChat(cardId)) {
     await wire.useCardPack(empty)
@@ -479,7 +479,7 @@ export const begin = async (cardId: string, opening: number, empty: StoryId | nu
   else toReader() // the page's view was the card's by id: the story's own is read
 }
 /** A card off the shelf, together with its stories and any tabs that were on it. */
-export const removeCard = async (id: string, beforeShed?: () => void): Promise<void> => {
+export const removeCard = async (id: CardId, beforeShed?: () => void): Promise<void> => {
   const deleted = (registry.get(stories)?.stories ?? []).filter((s) => s.card === id).map((s) => s.id)
   await wire.removeCard(id)
   beforeShed?.()

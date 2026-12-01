@@ -1,4 +1,4 @@
-import { CardId, NodeId, type StoryId, entryResourceId, parseResourceId } from "./ids.ts"
+import { CardId, NodeId, type ResourceId, type StoryId, entryResourceId, parseResourceId } from "./ids.ts"
 import { activeLore } from "./card.ts"
 // Shared `narrate` request preparation and design-time Prompt Tree preview (facets: hat, card, story).
 // Both `session.ts` (real play) and `previewNarrate` assemble the narrate document through `prepareNarrate`,
@@ -79,7 +79,7 @@ export interface PreviewConnectionMeta {
 }
 
 export interface ResourceSectionView {
-  resourceId: string
+  resourceId: ResourceId
   sectionId: string
   title: string
   text: string
@@ -92,7 +92,7 @@ export interface ResourceSectionView {
 export type ResidencyStatus = "none" | "resident_in_window" | "resident_permanent" | "delivered_this_turn"
 
 export interface ResourceEntryView {
-  resourceId: string
+  resourceId: ResourceId
   origin: "card" | "pack" | "memory"
   title: string
   summary?: string
@@ -160,7 +160,7 @@ export type PreviewNarrateInput = {
   | ({
       facet: "card"
       card: Card
-      cardId?: string
+      cardId?: CardId
       rows: Rows
       packNames?: Readonly<Record<string, string>>
       greetingIndex?: number | null
@@ -170,7 +170,7 @@ export type PreviewNarrateInput = {
   | ({
       facet: "story"
       card: Card
-      cardId?: string
+      cardId?: CardId
       rows: Rows
       packNames?: Readonly<Record<string, string>>
       storyId: StoryId
@@ -572,7 +572,7 @@ export const prepareHat = (
 }
 
 export const sourceForDelivery = (
-  cardId: string,
+  cardId: CardId,
   d: Pick<DeliverySnapshot, "resourceId" | "title" | "text" | "source">,
   packNames?: Readonly<Record<string, string>>,
   rawText?: string,
@@ -615,7 +615,7 @@ export const sourceForDelivery = (
   }
 }
 
-export const sourceForDisclosure = (cardId: string, d: Disclosure, rawText?: string): SourceRef => ({
+export const sourceForDisclosure = (cardId: CardId, d: Disclosure, rawText?: string): SourceRef => ({
   kind: "card",
   cardId,
   entryId: d.id,

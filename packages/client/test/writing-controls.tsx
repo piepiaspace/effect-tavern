@@ -109,7 +109,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   registry.set(cards, [view(false)])
   registry.set(packs, library)
   registry.set(locals, { blank: saved })
-  edit({ card: "blank", story: StoryId.make(3), page: "writing", under: ["card"] })
+  edit({ card: CardId.make("blank"), story: StoryId.make(3), page: "writing", under: ["card"] })
 
   const writes: { path: string; body: Record<string, unknown> }[] = []
   const reads: string[] = []

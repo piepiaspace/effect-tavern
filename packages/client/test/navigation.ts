@@ -79,16 +79,16 @@ assert.equal(registry.get(card)?.id, "new")
 
 // A card request already in flight is discarded when another card is picked.
 gate = hold("/api/cards/a")
-const a = showCard("a")
+const a = showCard(CardId.make("a"))
 await gate.seen
-const b = showCard("b")
+const b = showCard(CardId.make("b"))
 gate.release()
 await Promise.all([a, b])
 assert.deepEqual([at().card, registry.get(card)?.id, registry.get(page)], ["b", "b", "card"])
 
 // Loading a card cannot reopen it over the Writing page chosen while waiting.
 gate = hold("/api/cards/slow")
-const slow = showCard("slow")
+const slow = showCard(CardId.make("slow"))
 await gate.seen
 open("writing")
 gate.release()
@@ -119,11 +119,11 @@ await Promise.all([otherStory, away, back])
 assert.deepEqual([at().story, registry.get(stories)?.current, registry.get(card)?.id], [1, 1, "c1"])
 
 // Following a preview source keeps its original story, browsed card and page stack for Back.
-await showCard("browse")
+await showCard(CardId.make("browse"))
 open("prompt-tree")
 const preview = at()
 for (const editor of ["manuscript", "writing"] as const) {
-  await openPreviewEditor("c2", editor)
+  await openPreviewEditor(CardId.make("c2"), editor)
   assert.deepEqual([at().page, at().card], [editor, "c2"])
   close()
   await select(first)
@@ -151,7 +151,7 @@ assert.deepEqual([at().page, at().story], ["prompt-tree", 1])
 gate = hold("/api/stories/2")
 const opening = openStory(StoryId.make(2))
 await gate.seen
-const browse = showCard("browse")
+const browse = showCard(CardId.make("browse"))
 gate.release()
 await Promise.all([opening, browse])
 assert.deepEqual(
@@ -163,7 +163,7 @@ assert.deepEqual(
 greetings = [{ text: "开场" }]
 empty.add(3)
 gate = hold("/api/stories")
-const creating = begin("c3", 0, null)
+const creating = begin(CardId.make("c3"), 0, null)
 await gate.seen
 const leaving = add()
 gate.release()
@@ -175,13 +175,13 @@ const seenPages: string[] = []
 const watch = registry.subscribe(page, (p) => void seenPages.push(JSON.stringify(p)))
 const fromStory = async () => {
   await openStory(StoryId.make(1))
-  await showCard("c3")
+  await showCard(CardId.make("c3"))
   registry.get(page)
   seenPages.length = asked.length = greeted.length = 0
 }
 await fromStory()
 gate = hold("/api")
-let beginning = begin("c3", 0, null)
+let beginning = begin(CardId.make("c3"), 0, null)
 await gate.seen
 assert.deepEqual([at().page, at().story, registry.get(log).nodes.size, seenPages], ["card", 3, 0, []])
 gate.release()
@@ -193,10 +193,10 @@ assert.equal(asked.filter((r) => r.startsWith("GET /api/card")).length, 1)
 // An opening that fails rejects and leaves the card's page; another try is in the story already made.
 await fromStory()
 refuse = true
-await assert.rejects(begin("c3", 0, null))
+await assert.rejects(begin(CardId.make("c3"), 0, null))
 assert.deepEqual([at().page, at().story, seenPages], ["card", 3, []])
 refuse = false
-await begin("c3", 0, StoryId.make(3))
+await begin(CardId.make("c3"), 0, StoryId.make(3))
 assert.deepEqual([at().page, at().story, seenPages, greeted], ["reader", 3, ['"reader"'], [3, 3]])
 assert.equal(asked.filter((r) => r === "POST /api/stories").length, 1)
 await openStory(StoryId.make(1))
@@ -204,12 +204,12 @@ await openStory(StoryId.make(1))
 // Whoever goes elsewhere while the opening is on its way stays there: another page, another card's page, another story.
 for (const [go, expected] of [
   [async () => open("writing"), ["writing", 3, "c3"]],
-  [() => showCard("other"), ["card", 3, "other"]],
+  [() => showCard(CardId.make("other")), ["card", 3, "other"]],
   [() => openStory(StoryId.make(2)), ["reader", 2, "c2"]],
 ] as const) {
   await fromStory()
   gate = hold("/api")
-  beginning = begin("c3", 0, null)
+  beginning = begin(CardId.make("c3"), 0, null)
   await gate.seen
   await go()
   gate.release()
@@ -220,7 +220,7 @@ for (const [go, expected] of [
 // A card with no opening sends nothing: the reader at once, on its empty line.
 greetings = []
 await fromStory()
-await begin("c3", 0, null)
+await begin(CardId.make("c3"), 0, null)
 assert.deepEqual([at().page, at().story, seenPages, greeted], ["reader", 3, ['"reader"'], []])
 watch()
 

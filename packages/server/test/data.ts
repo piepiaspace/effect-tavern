@@ -40,6 +40,37 @@ function call(phase: Call["phase"], out: unknown = null): Call {
   return { kind: "call", phase, out, msgs: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ms: 0 }
 }
 
+// Previous releases allowed whitespace in player-owned IDs. Opening their library must preserve all references.
+{
+  const dir = mkdtempSync(join(tmpdir(), "tavern-stored-ids-"))
+  const file = join(dir, "tavern.db")
+  try {
+    const seed = open(file)
+    const card = library({ data: seed }).cards.create("Card").id
+    const story = seed.stories.create(card)
+    seed.close()
+    const sql = new Database(file)
+    sql.query("insert into persona(id,name,json) values (?,?,?)").run(" persona ", "P", JSON.stringify("text"))
+    sql.exec("insert into hat(id,name,json) values (' hat ','H','{}')")
+    sql.exec("insert into pack(id,name,json) values (' pack ','K','{}')")
+    sql.query("update story set persona=' persona ', pack=' pack ' where id=?").run(story)
+    sql.close()
+    const data = open(file)
+    try {
+      assert.equal(data.personas.list()[0].id, " persona ")
+      assert.ok(data.hats.list().some((hat) => hat.id === " hat "))
+      assert.equal(data.packs.get(" pack ")?.id, " pack ")
+      const saved = data.stories.get(story)
+      assert.deepEqual([saved?.persona, saved?.pack], [" persona ", " pack "])
+      assert.deepEqual(library({ data }).session(story).timeline().nodes, [])
+    } finally {
+      data.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 // A populated pre-checkpoint file with auto_vacuum=NONE. Its on-disk addresses agree with the editor's projections.
 {
   const dir = mkdtempSync(join(tmpdir(), "tavern-v9-checkpoints-"))

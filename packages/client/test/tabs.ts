@@ -109,7 +109,7 @@ rows = rows.map((s) => ({ ...s, busy: null }))
 registry.set(stories, { current: null, stories: rows })
 assert.deepEqual([...registry.get(unread)], [1])
 // B browsed in the new tab: the active tab is on it
-await browse("b")
+await browse(CardId.make("b"))
 const B = tab().id
 assert.deepEqual([tab().story, registry.get(focus), registry.get(card)?.id, opened], [2, "b", "b", [1, 2]])
 top = 40
@@ -127,7 +127,7 @@ assert.equal(registry.get(page), "timeline")
 close()
 assert.equal(registry.get(page), "reader")
 // another card's page browsed from A's tab: the tab keeps A, and Escape takes it back with its card
-await showCard("b")
+await showCard(CardId.make("b"))
 assert.deepEqual([tab().story, tab().card, registry.get(page)], [1, "b", "card"])
 close()
 await new Promise((r) => setTimeout(r, 0)) // the story's card, read again
@@ -171,7 +171,7 @@ await add()
 assert.equal(ids().length, CAP)
 assert.ok(ids().includes(N) && tab().story === null) // N was the oldest, but active when "+" was pressed
 // a tab on story 2 left for a tab on 3
-await browse("b")
+await browse(CardId.make("b"))
 const D = tab().id
 await add()
 await openStory(StoryId.make(3))
@@ -217,7 +217,7 @@ const back = restore(
     active: 2,
   }),
   lib,
-  [{ id: "a" }, { id: "b" }],
+  [{ id: CardId.make("a") }, { id: CardId.make("b") }],
 )!
 assert.deepEqual(
   back.list.map((t) => [t.story, t.card, t.page, t.under]),
@@ -241,7 +241,7 @@ const stacked = restore(
     active: 0,
   }),
   lib,
-  [{ id: "a" }, { id: "b" }],
+  [{ id: CardId.make("a") }, { id: CardId.make("b") }],
 )!
 assert.deepEqual(
   stacked.list.map((t) => [t.story, t.card, t.page, t.under]),
@@ -298,7 +298,7 @@ open("settings")
 assert.deepEqual([tab().id, registry.get(page)], [H, "settings"])
 close()
 assert.deepEqual([tab().id, isHome(tab()), registry.get(page)], [H, true, "home"])
-await showCard("b")
+await showCard(CardId.make("b"))
 assert.deepEqual(
   [tab().id, tab().card, registry.get(page), tab().under, backOf(tab())],
   [H, "b", "card", ["home"], "home"],
@@ -329,10 +329,10 @@ assert.equal(registry.get(composition).text, "留字")
 // a card removed from the shelf (shed): a tab on its page is a home tab, the settings page the removal was made from
 // stays up over home, and a story tab (the server would have refused its card) is left alone
 await select(H)
-await showCard("b")
+await showCard(CardId.make("b"))
 open("settings")
 const story = registry.get(tabs).list.find((t) => t.story !== null)!
-shed("b")
+shed(CardId.make("b"))
 assert.deepEqual([tab().card, tab().story, registry.get(page), tab().under], [null, null, "settings", ["home"]])
 assert.deepEqual(
   registry.get(tabs).list.find((t) => t.id === story.id),
@@ -344,30 +344,30 @@ assert.deepEqual([isHome(tab()), registry.get(page), registry.get(layer)], [true
 // removed card's page out of its stack, so closing the settings lands on the story and not on a card that is gone
 await openStory(StoryId.make(1))
 const own = tab().card
-await showCard("b")
+await showCard(CardId.make("b"))
 open("settings")
 assert.deepEqual([tab().story, tab().card, tab().under.includes("card")], [1, "b", true])
-shed("b")
+shed(CardId.make("b"))
 assert.deepEqual(
   [tab().story, tab().card, registry.get(page), tab().under.includes("card")],
   [1, own, "settings", false],
 )
 close()
 assert.notEqual(registry.get(page), "card")
-await showCard("b")
-shed("b") // removed while its page is the one showing
+await showCard(CardId.make("b"))
+shed(CardId.make("b")) // removed while its page is the one showing
 assert.deepEqual([tab().story, tab().card, registry.get(page), tab().under], [1, own, "reader", []])
 // a card open in the workshop when it is removed: a story's tab is back on its story, a tab with no story on the
 // workshop's list (a home tab under it)
-await editCard("b")
+await editCard(CardId.make("b"))
 assert.deepEqual([tab().story, tab().card, registry.get(page)], [1, "b", "manuscript"])
-shed("b")
+shed(CardId.make("b"))
 assert.deepEqual([tab().story, tab().card, registry.get(page), tab().under], [1, own, "reader", []])
 await toHome()
 open("workshop")
-await editCard("b")
+await editCard(CardId.make("b"))
 assert.deepEqual([tab().card, registry.get(page), tab().under], ["b", "manuscript", ["home", "workshop"]])
-shed("b")
+shed(CardId.make("b"))
 assert.deepEqual([isHome(tab()), registry.get(page), tab().under], [true, "workshop", ["home"]])
 close()
 assert.deepEqual([registry.get(page), registry.get(layer)], ["home", "shelf"])
@@ -376,7 +376,7 @@ assert.deepEqual([registry.get(page), registry.get(layer)], ["home", "shelf"])
 const restoredFree = restore(
   JSON.stringify({ tabs: [{ story: null, card: FREE_CHAT_ID, page: "card", under: ["home"] }], active: 0 }),
   { stories: [] },
-  [{ id: FREE_CHAT_ID, origin: { via: "builtin" } }],
+  [{ id: CardId.make(FREE_CHAT_ID), origin: { via: "builtin" } }],
 )
 assert.deepEqual(
   [restoredFree?.list[0].story, restoredFree?.list[0].card, restoredFree?.list[0].page, restoredFree?.list[0].under],
@@ -385,7 +385,7 @@ assert.deepEqual(
 const restoredLegacy = restore(
   JSON.stringify({ tabs: [{ story: null, card: FREE_CHAT_ID, page: "card", under: ["home"] }], active: 0 }),
   { stories: [] },
-  [{ id: FREE_CHAT_ID, origin: { via: "file" } }],
+  [{ id: CardId.make(FREE_CHAT_ID), origin: { via: "file" } }],
 )
 assert.deepEqual([restoredLegacy?.list[0].card, restoredLegacy?.list[0].page], [FREE_CHAT_ID, "card"])
 // closing a home tab drops its per-tab draft

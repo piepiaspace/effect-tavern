@@ -48,10 +48,17 @@ assert.deepEqual(parseResourceId(entryResourceId("pack", "包/entry", "details")
   item: "entry",
   section: "details",
 })
-const memory = memoryResourceId(ProductId.make("人物"), "甲/#乙")
+assert.deepEqual(parseResourceId(entryResourceId("pack", "old#pack/item", "sec/one")), {
+  source: "pack",
+  entry: "old#pack/item",
+  section: "sec/one",
+  pack: "old#pack",
+  item: "item",
+})
+const memory = memoryResourceId(ProductId.make("人物/甲#一"), "甲/#乙")
 assert.deepEqual(parseResourceId(memory), {
   source: "memory",
-  product: "人物",
+  product: "人物/甲#一",
   encodedKey: encodeURIComponent("甲/#乙"),
 })
 assert.throws(() => ResourceId.make("memory:missing-key-separator"))

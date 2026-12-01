@@ -1,4 +1,4 @@
-import { HatId, ModelId, NodeId, ProductId, ProviderId } from "./ids.ts"
+import { HatId, ModelId, NodeId, ProductId, ProviderId, ResourceId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { activeLore, loreLayers } from "./card.ts"
@@ -1846,7 +1846,7 @@ export type Session = ReturnType<typeof makeSession>
 const InputSchema = Schema.Struct({
   text: Schema.String,
   note: Schema.optionalKey(Schema.String),
-  invoke: Schema.optionalKey(Schema.Array(Schema.String)),
+  invoke: Schema.optionalKey(Schema.Array(ResourceId)),
 })
 export const Action = Schema.Union([
   Schema.Struct({

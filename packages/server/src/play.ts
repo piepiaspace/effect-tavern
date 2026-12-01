@@ -1,4 +1,4 @@
-import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { NodeId, StoryId, isResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import { composer } from "@effect-tavern/runtime/src/product.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { terminalText } from "./term/screen.ts"
@@ -113,6 +113,7 @@ export const play = async (
       case "/pin": {
         const start = rest.search(/\s/u)
         const id = start < 0 ? rest : rest.slice(0, start)
+        if (!isResourceId(id)) throw new Error("expected a resource ID after /pin")
         return send({ kind: "act", input: { text: start < 0 ? "" : rest.slice(start).trimStart(), invoke: [id] } })
       }
       case "/set": {

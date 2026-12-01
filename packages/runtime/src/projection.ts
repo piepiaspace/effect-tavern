@@ -1,4 +1,4 @@
-import { type NodeId, ResourceId, type StoryId } from "./ids.ts"
+import { type NodeId, isResourceId, type ResourceId, type StoryId } from "./ids.ts"
 // Public read contracts. The journal and complete path state never travel with a timeline.
 import type { Id } from "./log.ts"
 import type { Input } from "./journal.ts"
@@ -89,6 +89,7 @@ export const timelineNode = (
   parent: n.parent,
   input: n.turn.input,
   invocations: (n.turn.input.invoke ?? []).flatMap((resourceId) => {
+    if (!isResourceId(resourceId)) return [] // older journals could store arbitrary invocation strings
     const d = n.turn.deliveries.findLast((d) => d.resourceId === resourceId)
     if (d) return [{ resourceId: d.resourceId, title: d.title, source: d.source }]
     // An explicitly invoked standing pack face lives in the head and has no frozen delivery.
@@ -96,7 +97,7 @@ export const timelineNode = (
     const entryId = resourceId.slice("pack:".length)
     return [
       {
-        resourceId: ResourceId.make(resourceId),
+        resourceId,
         title: packTitle?.(entryId) ?? "",
         source: "pack" as const,
       },

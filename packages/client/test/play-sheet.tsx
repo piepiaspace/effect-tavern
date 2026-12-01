@@ -74,7 +74,7 @@ let storyRow: StoryRow = {
   busy: null,
 }
 const readerTabs = (): Tabs => ({
-  list: [{ id: 1, story: StoryId.make(10), card: CARD, page: "reader", under: [] }],
+  list: [{ id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],
   active: 1,
 })
 const { meta, ...view } = cardView(

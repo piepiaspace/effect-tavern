@@ -505,6 +505,22 @@ const sse = (text: string) =>
       lib.session(story).log.nodes.size,
     )
 
+    const before = await (await fetch(base + "/nodes")).json()
+    for (const invalid of ["pack:", "pack:a#b#c"]) {
+      for (const action of [
+        { kind: "act", parent: node.id },
+        { kind: "edit", node: node.id },
+      ]) {
+        const res = await post({ ...action, input: { text: "edit", invoke: [invalid] } })
+        assert.equal(res.status, 400)
+        assert.equal((await res.json()).code, "rejected")
+      }
+    }
+    assert.deepEqual(await (await fetch(base + "/nodes")).json(), before)
+    for (const path of ["/cards/%20x%20/toggle", "/packs/%20x%20/toggle", "/checkpoints/persona/%20x%20"]) {
+      const response = await fetch(base + path, path.endsWith("toggle") ? { method: "PUT", body: "{}" } : {})
+      assert.equal(response.status, 400)
+    }
     const bad = await post({ kind: "fly" })
     assert.equal(bad.status, 400)
     assert.equal((await post("{")).status, 400)

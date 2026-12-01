@@ -1,4 +1,4 @@
-import { PackId } from "../src/ids.ts"
+import { PackId, ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
@@ -104,15 +104,20 @@ await Effect.runPromise(
         ["pack:p/permanent", "", undefined],
       ],
     )
-    const refused = yield* Effect.forEach(["card:secret", "card:locked", "pack:p/always", "missing"], (id) =>
-      Effect.exit(go(S.act(g.id, { text: "read", invoke: [id] }))),
+    const refused = yield* Effect.forEach(["card:secret", "card:locked", "pack:p/always", "card:missing"], (id) =>
+      Effect.exit(go(S.act(g.id, { text: "read", invoke: [ResourceId.make(id)] }))),
     )
     for (const exit of refused) assert.equal(exit._tag, "Failure")
     assert.equal(calls.length, 0)
     const t = yield* go(
       S.act(g.id, {
         text: "read",
-        invoke: ["card:guide", "pack:p/manual", "pack:p/auto", "pack:p/permanent"],
+        invoke: [
+          ResourceId.make("card:guide"),
+          ResourceId.make("pack:p/manual"),
+          ResourceId.make("pack:p/auto"),
+          ResourceId.make("pack:p/permanent"),
+        ],
       }),
     )
     assert.deepEqual(
@@ -142,7 +147,7 @@ await Effect.runPromise(
       ...rows,
       pack: { ...pack, entries: pack.entries!.map((e) => (e.id === "manual" ? { ...e, residency: "window" } : e)) },
     }
-    const drill = yield* go(S.act(g.id, { text: "", note: "请参考子节。", invoke: ["pack:p/manual"] }))
+    const drill = yield* go(S.act(g.id, { text: "", note: "请参考子节。", invoke: [ResourceId.make("pack:p/manual")] }))
     assert.deepEqual(
       drill.deliveries.map((d) => d.resourceId),
       ["pack:p/manual", "pack:p/manual#s1"],
@@ -164,7 +169,7 @@ await Effect.runPromise(
         entries: mounted.entries!.map((e) => (e.id === "always" ? { ...e, access: { model: true, player: true } } : e)),
       },
     }
-    const pinned = yield* go(S.act(g.id, { text: "read", invoke: ["pack:p/always"] }))
+    const pinned = yield* go(S.act(g.id, { text: "read", invoke: [ResourceId.make("pack:p/always")] }))
     assert.deepEqual(pinned.deliveries, [])
     assert.deepEqual(S.timelineNode(pinned.id).invocations, [
       { resourceId: "pack:p/always", title: "常驻规范", source: "pack" },
@@ -196,28 +201,45 @@ await Effect.runPromise(
       model: () => model,
       store: { read: () => ({ nodes: [...S.log.nodes.values()], head: t.id }), write: () => {} },
     })
+    const oldTurn = JSON.parse(JSON.stringify(t))
+    oldTurn.input.invoke = ["pack:", "pack:a#b#c", "pack:p/manual"]
+    const historic = makeSession({
+      card,
+      rows: () => ({}),
+      model: () => model,
+      store: {
+        read: () => ({ nodes: [...S.log.nodes.values()].map((n) => (n.id === t.id ? oldTurn : n)), head: t.id }),
+        write: () => {},
+      },
+    })
+    assert.deepEqual(
+      historic.timelineNode(t.id).invocations.map((chip) => chip.resourceId),
+      ["pack:p/manual"],
+    )
     yield* go(replay.reword(t.id))
     assert.ok(text("narrate").includes("GUIDE TWO")) // card changes cannot rewrite frozen deliveries
     // Chip-only editing is a real turn: check and record run, not the greeting edit shortcut.
     const active = makeSession({ card: { ...full, lore: card.lore }, rows: () => ({}), model: () => model })
     const rejected = yield* Effect.forEach(["", "   "], (text) =>
-      Effect.exit(go(active.act(null, { text, invoke: ["card:guide"] }))),
+      Effect.exit(go(active.act(null, { text, invoke: [ResourceId.make("card:guide")] }))),
     )
     for (const exit of rejected) assert.equal(exit._tag, "Failure")
     assert.equal(calls.length, 0)
-    const a = yield* go(active.act(null, { text: "read", invoke: ["card:guide"] }))
+    const a = yield* go(active.act(null, { text: "read", invoke: [ResourceId.make("card:guide")] }))
     yield* go(active.edit(a.id, { text: "Edited chip-only turn" }))
     assert.deepEqual(
       calls.map((c) => c.phase),
       ["check", "record"],
     )
     assert.ok(text("record").includes("Edited chip-only turn"))
-    const kept = yield* go(S.edit(next.id, { input: { text: "continue", invoke: ["card:guide"] } }))
+    const kept = yield* go(S.edit(next.id, { input: { text: "continue", invoke: [ResourceId.make("card:guide")] } }))
     assert.ok(kept.deliveries.some((d) => d.resourceId === "card:guide" && d.text.includes("GUIDE TWO")))
     assert.equal(S.timelineNode(kept.id).invocations[0]?.resourceId, "card:guide")
     assert.ok(!text("record").includes("GUIDE TWO"))
     assert.equal(
-      (yield* Effect.exit(go(S.edit(next.id, { input: { text: "continue", invoke: ["card:secret"] } }))))._tag,
+      (yield* Effect.exit(
+        go(S.edit(next.id, { input: { text: "continue", invoke: [ResourceId.make("card:secret")] } })),
+      ))._tag,
       "Failure",
     )
     assert.equal(calls.length, 0)

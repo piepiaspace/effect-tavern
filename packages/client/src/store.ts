@@ -1,4 +1,5 @@
-import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { Input } from "@effect-tavern/runtime/src/journal.ts"
+import type { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The client's state as atoms, fed by the wire's events. The log tree lives in `log`, a replica of the server's
 // (src/log.ts: the same code, fed by the snapshot and by `change` events; head is where the reader is, and the server
 // keeps it). `draft` is the node being written: its prose grows by `delta`; a second draft (check failed) starts it over
@@ -140,12 +141,8 @@ export const composition = Atom.make<DraftModel>(emptyDraft())
 export const updateComposition = (patch: Partial<DraftModel>): void =>
   registry.update(composition, (d) => ({ ...d, ...patch }))
 /** Daily input always lives in `input.text`; `note` is an optional per-turn direction on any card. */
-export const boxesOf = (i: {
-  text: string
-  note?: string
-  invoke?: readonly string[]
-}): { text: string; note: string } => ({ text: i.text, note: i.note ?? "" })
-export const inputOf = (text: string, note: string): { text: string; note?: string; invoke?: readonly string[] } => ({
+export const boxesOf = (i: Input): { text: string; note: string } => ({ text: i.text, note: i.note ?? "" })
+export const inputOf = (text: string, note: string): Input => ({
   text,
   ...(note && { note }),
 })
@@ -194,7 +191,7 @@ export type Page =
   | "prompt-tree"
   | { inspect: Id }
 /** A preview can inspect a different story on the same tab. Back restores the address the preview covered. */
-export type PromptReturn = { page: "prompt-tree"; story: StoryId | null; card: string | null }
+export type PromptReturn = { page: "prompt-tree"; story: StoryId | null; card: CardId | null }
 /** A tab on the top strip (docs/shell-brief-2.md, #123): an address, not data. The story it reads (none: a card's
  *  page, home), the card it is on (its story's card when it has one), its page and the pages under it, and the
  *  reader's scroll as it was left. Every tab reads the one Reading in the slots (reading.ts); tabs.ts is the one
@@ -202,7 +199,7 @@ export type PromptReturn = { page: "prompt-tree"; story: StoryId | null; card: s
 export interface Tab {
   id: number
   story: StoryId | null
-  card: string | null
+  card: CardId | null
   page: Page
   under: (Page | PromptReturn)[]
   scroll?: number

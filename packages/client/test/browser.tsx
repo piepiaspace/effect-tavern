@@ -1,3 +1,4 @@
+import { ResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import { CardId, NodeId, PackId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Isolated UI acceptance fixture: real components, a scripted transport, no dev server or model calls.
 import { render } from "@solidjs/web"
@@ -27,7 +28,7 @@ const bridge = installDiagnosticsBridge()
 bridge.begin()
 const n = {
   ...timelineNode(1, null, "正文", ""),
-  input: { text: "", invoke: ["pack:p/guide"] },
+  input: { text: "", invoke: [ResourceId.make("pack:p/guide")] },
   invocations: [{ ...token("pack:p/guide"), title: "细腻描写" }],
 }
 registry.set(log, L.of({ nodes: [n], head: NodeId.make(1) }))

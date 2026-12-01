@@ -11,13 +11,16 @@ export type NodeId = typeof NodeId.Type
 export const CardId = storedId.pipe(Schema.brand("CardId"))
 export type CardId = typeof CardId.Type
 
-export const PackId = storedId.pipe(Schema.brand("PackId"))
+export const StoredPackId = Schema.String.pipe(Schema.brand("PackId"))
+export const PackId = StoredPackId.check(Schema.isMinLength(1), Schema.isTrimmed())
 export type PackId = typeof PackId.Type
 
-export const PersonaId = storedId.pipe(Schema.brand("PersonaId"))
+export const StoredPersonaId = Schema.String.pipe(Schema.brand("PersonaId"))
+export const PersonaId = StoredPersonaId.check(Schema.isMinLength(1), Schema.isTrimmed())
 export type PersonaId = typeof PersonaId.Type
 
-export const HatId = storedId.pipe(Schema.brand("HatId"))
+export const StoredHatId = Schema.String.pipe(Schema.brand("HatId"))
+export const HatId = StoredHatId.check(Schema.isMinLength(1), Schema.isTrimmed())
 export type HatId = typeof HatId.Type
 
 export const DepotId = storedId.pipe(Schema.brand("DepotId"))
@@ -33,9 +36,10 @@ export const ObjectId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)).
 export type ObjectId = typeof ObjectId.Type
 
 export const ResourceId = Schema.String.check(
-  Schema.isPattern(/^(?:(?:card|pack):[^#]+(?:#[^#]+)?|memory:[^/]+\/[\s\S]*)$/),
+  Schema.isPattern(/^(?:card:[^#]+(?:#[^#]+)?|pack:(?:[^/]+\/)?[^/#]+(?:#[^#]+)?|memory:[\s\S]+\/[\s\S]*)$/),
 ).pipe(Schema.brand("ResourceId"))
 export type ResourceId = typeof ResourceId.Type
+export const isResourceId = Schema.is(ResourceId)
 
 export const entryResourceId = (source: "card" | "pack", entry: string, section?: string): ResourceId =>
   ResourceId.make(`${source}:${entry}${section === undefined ? "" : "#" + section}`)
@@ -46,18 +50,18 @@ export function parseResourceId(id: ResourceId) {
   const colon = id.indexOf(":")
   const body = id.slice(colon + 1)
   if (id.startsWith("memory:")) {
-    const slash = body.indexOf("/")
+    const slash = body.lastIndexOf("/")
     return {
       source: "memory" as const,
-      product: ProductId.make(body.slice(0, slash)),
+      product: ProductId.make(body.slice(0, slash), { disableChecks: true }),
       encodedKey: body.slice(slash + 1),
     }
   }
-  const hash = body.indexOf("#")
+  const slash = id.startsWith("pack:") ? body.indexOf("/") : -1
+  const hash = body.indexOf("#", slash + 1)
   const entry = hash < 0 ? body : body.slice(0, hash)
   const section = hash < 0 ? undefined : body.slice(hash + 1)
   if (id.startsWith("card:")) return { source: "card" as const, entry, section }
-  const slash = entry.indexOf("/")
   return {
     source: "pack" as const,
     entry,

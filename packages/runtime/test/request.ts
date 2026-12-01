@@ -1,4 +1,4 @@
-import { HatId, ResourceId } from "../src/ids.ts"
+import { HatId, ResourceId, CardId } from "../src/ids.ts"
 // src/request.ts through its interface: the whole document each stage reads, asserted the way a person reads a preset,
 // top to bottom. One frame, one set of facts; the inputs vary, and the seven stages differ only in what the module lets
 // each one see.
@@ -685,7 +685,7 @@ for (const s of stages)
   const rich = requestDetailed(
     {
       ...c(drawn),
-      cardId: "card",
+      cardId: CardId.make("card"),
       tail: [
         { role: "system", text: "TAIL-1" },
         { role: "system", text: "TAIL-2" },

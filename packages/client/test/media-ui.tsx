@@ -1,3 +1,4 @@
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { NodeId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // End-to-end browser verification of the PR 2 media experience (#228, docs/illustration-card-brief.md):
 // Runs in real headless Chrome at both desktop (`1280x800`, FINE) and mobile (`390x844`, COARSE) over a real
@@ -698,7 +699,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
 
   // Shelf other-card isolation: browsing `sketch_ferry` (`0` stories) while `ferry` is open at `潮位 = 2`!
   await mediaControl({ clear: "requests" })
-  await showCard("sketch_ferry")
+  await showCard(CardId.make("sketch_ferry"))
   check(
     await until(() => registry.get(page) === "card"),
     "browsing 渡口速写 opens its CardPage over running ferry story",
@@ -1147,7 +1148,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   // Imported stationery owns its product and consumes only the answer. The story keeps it across unmount/remount.
   const packId = "stationery"
   const mount = async (on: boolean) => {
-    await pickStoryPack(registry.get(stories)!.current!, on ? packId : null)
+    await pickStoryPack(registry.get(stories)!.current!, on ? PackId.make(packId) : null)
     await refreshActiveCard()
     await quiet()
   }

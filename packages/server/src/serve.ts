@@ -9,6 +9,8 @@ import {
   ProviderId,
   SecretId,
   StoryId,
+  StoredPackId,
+  StoredPersonaId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import { readInput } from "./request-input.ts"
 import { diagnose, publicFailure } from "./failure.ts"
@@ -218,7 +220,7 @@ const RoutingBody = Schema.decodeUnknownSync(Routing)
 const ProxyBody = Schema.decodeUnknownSync(Schema.NullOr(ProxySetting))
 const DecisionBody = Schema.decodeUnknownSync(DecisionConfig)
 const PackPickBody = Schema.decodeUnknownSync(
-  Schema.Struct({ pack: Schema.optionalKey(Schema.NullOr(PackId)), reuseStory: Schema.optionalKey(StoryId) }),
+  Schema.Struct({ pack: Schema.optionalKey(Schema.NullOr(StoredPackId)), reuseStory: Schema.optionalKey(StoryId) }),
 )
 const BindingsBody = Schema.decodeUnknownSync(Schema.Struct({ names: Names }))
 const ForkBody = Schema.decodeUnknownSync(Schema.Struct({ fallbackName: Schema.optionalKey(Schema.String) }), {
@@ -236,8 +238,8 @@ const StoryBody = Schema.decodeUnknownSync(
     useCardPack: Schema.optionalKey(Schema.Literal(true)),
     title: Schema.optionalKey(Schema.NullOr(Schema.String)),
     starred: Schema.optionalKey(Schema.Boolean),
-    persona: Schema.optionalKey(Schema.NullOr(PersonaId)),
-    pack: Schema.optionalKey(Schema.NullOr(PackId)),
+    persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)),
+    pack: Schema.optionalKey(Schema.NullOr(StoredPackId)),
     follow: Schema.optionalKey(Schema.Literal(true)), // back on the persona its card is on, as a new story takes it
   }),
   { onExcessProperty: "error" },
@@ -252,9 +254,7 @@ const DepotBody = Schema.decodeUnknownSync(Schema.Struct({ location: Schema.Stri
 const LinkBody = Schema.decodeUnknownSync(
   Schema.Struct({ url: Schema.String, replace: Schema.optionalKey(Schema.Boolean) }),
 )
-const PullBody = Schema.decodeUnknownSync(
-  Schema.Struct({ entry: Schema.String, replace: Schema.optionalKey(Schema.Boolean) }),
-)
+const PullBody = Schema.decodeUnknownSync(Schema.Struct({ entry: CardId, replace: Schema.optionalKey(Schema.Boolean) }))
 
 const encoder = new TextEncoder()
 const json = (status: number, v: unknown) => {
@@ -290,10 +290,16 @@ function parseBody<A>(text: string, decode: (value: unknown) => A): A {
   }
 }
 
-function routeId<S extends Schema.Constraint & Schema.ConstraintDecoder<unknown>>(schema: S, raw: string): S["Type"] {
+function routeId<S extends Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
+  schema: S,
+  raw: string,
+  stored?: () => readonly { id: S["Type"] }[],
+): S["Type"] {
   const value = decodeURIComponent(raw)
-  if (!Schema.is(schema)(value)) throw new InvalidRequest({ message: "Invalid resource ID" })
-  return value
+  if (Schema.is(schema)(value)) return value
+  const existing = stored?.().find((row) => row.id === value)
+  if (existing) return existing.id
+  throw new InvalidRequest({ message: "Invalid resource ID" })
 }
 function readNode(raw: string) {
   const n = Number(raw)
@@ -398,7 +404,11 @@ export const handle = (
       return reply(async () => {
         const kind = checkpointAt[1]
         if (!Schema.is(CheckpointKind)(kind)) throw new InvalidRequest({ message: "Invalid checkpoint kind" })
-        const id = decodeURIComponent(checkpointAt[2])
+        const id = routeId(
+          { card: CardId, pack: PackId, hat: HatId, persona: PersonaId }[kind],
+          checkpointAt[2],
+          { card: lib.cards.list, pack: lib.packs.list, hat: lib.hats.list, persona: lib.personas.list }[kind],
+        )
         return method === "GET"
           ? lib.checkpoints.get(kind, id)
           : lib.checkpoints.mutate(kind, id, await read(Schema.decodeUnknownSync(CheckpointMutation)))
@@ -406,7 +416,7 @@ export const handle = (
     if (method === "GET" && url === "/personas") return json(200, lib.personas.list())
     const personaAt = /^\/personas\/([^/]+)$/.exec(url)
     if (personaAt && (method === "PUT" || method === "DELETE")) {
-      const id = routeId(PersonaId, personaAt[1])
+      const id = routeId(PersonaId, personaAt[1], lib.personas.list)
       return reply(async () => {
         if (method === "PUT") lib.personas.put({ id, ...(await read(PersonaBody)) })
         else lib.personas.del(id)
@@ -416,7 +426,7 @@ export const handle = (
     if (method === "GET" && url === "/hats") return json(200, lib.hats.list())
     const hatAt = /^\/hats\/([^/]+)$/.exec(url)
     if (hatAt && (method === "PUT" || method === "DELETE")) {
-      const id = routeId(HatId, hatAt[1])
+      const id = routeId(HatId, hatAt[1], lib.hats.list)
       return reply(async () => {
         if (method === "PUT") lib.hats.put({ id, ...(await read(HatBody)) })
         else lib.hats.del(id)
@@ -428,15 +438,21 @@ export const handle = (
     if (method === "GET" && url === "/packs") return json(200, lib.packs.list())
     const forkAt = /^\/packs\/([^/]+)\/fork$/.exec(url)
     if (method === "POST" && forkAt)
-      return reply(async () => lib.packs.fork(routeId(PackId, forkAt[1]), (await read(ForkBody, "{}")).fallbackName))
+      return reply(async () =>
+        lib.packs.fork(routeId(PackId, forkAt[1], lib.packs.list), (await read(ForkBody, "{}")).fallbackName),
+      )
     const toggleAt = /^\/(packs|cards)\/([^/]+)\/toggle$/.exec(url)
     if (method === "PUT" && toggleAt)
       return reply(async () =>
-        lib.toggle(toggleAt[1] === "cards" ? "card" : "pack", decodeURIComponent(toggleAt[2]), await read(ToggleBody)),
+        lib.toggle(
+          toggleAt[1] === "cards" ? "card" : "pack",
+          toggleAt[1] === "cards" ? routeId(CardId, toggleAt[2]) : routeId(PackId, toggleAt[2], lib.packs.list),
+          await read(ToggleBody),
+        ),
       )
     const packAt = /^\/packs\/([^/]+)$/.exec(url)
     if (packAt && (method === "PUT" || method === "DELETE")) {
-      const id = routeId(PackId, packAt[1])
+      const id = routeId(PackId, packAt[1], lib.packs.list)
       return reply(async () => {
         if (method === "PUT") {
           const raw = (await read((u) => u)) as object
@@ -449,12 +465,12 @@ export const handle = (
     if (method === "POST" && url === "/secrets") return reply(async () => lib.secrets.add(await read(SecretBody)))
     const valueAt = method === "GET" && /^\/secrets\/([^/]+)\/value$/.exec(url)
     if (valueAt) {
-      const value = lib.secrets.value(routeId(SecretId, valueAt[1]))
+      const value = lib.secrets.value(routeId(SecretId, valueAt[1], lib.secrets.list))
       return value === undefined ? json(404, { code: "not-found", message: "no such secret" }) : json(200, { value })
     }
     const secretAt = /^\/secrets\/([^/]+)$/.exec(url)
     if (secretAt && (method === "PUT" || method === "DELETE")) {
-      const id = routeId(SecretId, secretAt[1])
+      const id = routeId(SecretId, secretAt[1], lib.secrets.list)
       return reply(async () => {
         if (method === "PUT") lib.secrets.set(id, await read(SecretMeta))
         else lib.secrets.del(id)
@@ -464,7 +480,7 @@ export const handle = (
     if (method === "GET" && url === "/providers") return json(200, lib.providers.list())
     const providerAt = /^\/providers\/([^/]+)(\/models|\/test)?$/.exec(url)
     if (providerAt) {
-      const id = routeId(ProviderId, providerAt[1])
+      const id = routeId(ProviderId, providerAt[1], lib.providers.list)
       const known = lib.providers.list().some((p) => p.id === id)
       if (!providerAt[2] && (method === "PUT" || method === "DELETE"))
         return reply(async () => {
@@ -577,10 +593,16 @@ export const handle = (
       })
     }
     const removing = method === "DELETE" && /^\/cards\/([^/]+)$/.exec(url)
-    if (removing) return reply(() => (lib.cards.remove(routeId(CardId, removing[1])), lib.cards.list()), 404)
+    if (removing) {
+      const id = routeId(CardId, removing[1])
+      return reply(() => (lib.cards.remove(id), lib.cards.list()), 404)
+    }
     if (method === "POST" && url === "/preview") return reply(async () => lib.preview(await card((u) => u)))
     const cardAt = method === "GET" && /^\/cards\/([^/]+)$/.exec(url)
-    if (cardAt) return reply(() => lib.view(routeId(CardId, cardAt[1])), 404)
+    if (cardAt) {
+      const id = routeId(CardId, cardAt[1])
+      return reply(() => lib.view(id), 404)
+    }
     // a card or library route none of the above took (a method it has no use for, a route that is gone): said here,
     // before the story's routes answer it with "no story"
     if (/^\/(cards|depots|preview|checkpoints)(?:[/?]|$)/.test(url))

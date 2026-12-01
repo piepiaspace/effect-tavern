@@ -105,7 +105,10 @@ registry.set(card, viewOf() as never)
 registry.set(log, L.of(nodes) as never)
 registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
 // a cold start that lands on the card's page over the story's reader: one back from the bottom
-registry.set(tabs, { list: [{ id: 1, story: StoryId.make(10), card: CARD, page: "card", under: [] }], active: 1 })
+registry.set(tabs, {
+  list: [{ id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "card", under: [] }],
+  active: 1,
+})
 
 const post = globalThis.fetch
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {

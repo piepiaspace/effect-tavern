@@ -126,7 +126,7 @@ function cardWrite({ id, ...card }: Card, projected: Facets, origin: Origin) {
 }
 const cardColumns = "id, title, summary, facets, origin"
 const cardRow = (r: Row): CardRow => ({
-  id: CardId.make(r["id"] as string),
+  id: CardId.make(r["id"] as string, { disableChecks: true }),
   title: r["title"] as string,
   ...(r["summary"] ? { summary: r["summary"] as string } : {}),
   ...(r["facets"] ? { facets: JSON.parse(r["facets"] as string) as Facets } : {}),
@@ -486,13 +486,19 @@ export const openSqlite = (file: string, onClose?: () => void) => {
   const q = (sql: string) => db.query(sql)
   /** A table of named records: the json column holds the record without its id and name, the row's own columns. Listed
    *  by name, then id: `insert or replace` gives a rewritten row a new rowid, so ties must not fall to the scan order. */
+  // Existing TEXT keys retain their spelling, including whitespace accepted by earlier versions.
   const named = <T extends { id: string; name: string }>(
     table: string,
-    idSchema: { make: (s: string) => T["id"] },
+    idSchema: { make: (s: string, options: { disableChecks: true }) => T["id"] },
   ) => ({
     list: (): T[] =>
       (q(`select id, name, json from ${table} order by name, id`).all() as Row[]).map(
-        (r) => ({ ...parse<object>(r)!, id: idSchema.make(r["id"] as string), name: r["name"] as string }) as T,
+        (r) =>
+          ({
+            ...parse<object>(r)!,
+            id: idSchema.make(r["id"] as string, { disableChecks: true }),
+            name: r["name"] as string,
+          }) as T,
       ),
     put: ({ id, name, ...rest }: T) =>
       void q(`insert or replace into ${table} (id, name, json) values (?, ?, ?)`).run(id, name, JSON.stringify(rest)),
@@ -544,7 +550,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     personas: {
       list: (): Persona[] =>
         (q("select id, name, json from persona order by name, id").all() as Row[]).map((r) => ({
-          id: PersonaId.make(r["id"] as string),
+          id: PersonaId.make(r["id"] as string, { disableChecks: true }),
           name: r["name"] as string,
           text: parse<string>(r)!,
         })),
@@ -559,7 +565,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       /** The persona marked the install's default, or none. */
       fallback: (): PersonaId | null => {
         const row = db.query<{ persona: string }, []>("select persona from persona_default where id = 1").get()
-        return row ? PersonaId.make(row.persona) : null
+        return row ? PersonaId.make(row.persona, { disableChecks: true }) : null
       },
       /** Marked (`id`), or cleared (null). */
       mark: (id: string | null) =>
@@ -581,7 +587,9 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       list: named<Layer>("pack", PackId).list,
       get: (id: string): Layer | undefined => {
         const r = q("select name,json from pack where id=?").get(id) as Row | null
-        return r ? { ...parse<Layer>(r)!, id: PackId.make(id), name: r["name"] as string } : undefined
+        return r
+          ? { ...parse<Layer>(r)!, id: PackId.make(id, { disableChecks: true }), name: r["name"] as string }
+          : undefined
       },
       put: (pack: Layer, mark?: unknown) => {
         const { id } = pack
@@ -600,7 +608,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       /** The pack marked the install's default, or none. */
       default: (): PackId | null => {
         const row = db.query<{ pack: string }, []>("select pack from pack_default where id = 1").get()
-        return row ? PackId.make(row.pack) : null
+        return row ? PackId.make(row.pack, { disableChecks: true }) : null
       },
       /** Marked (`id`), or cleared (null). */
       mark: (id: string | null) =>
@@ -717,10 +725,10 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         if (!r) return undefined
         return {
           id: StoryId.make(Number(r["id"])),
-          card: CardId.make(r["card"] as string),
-          persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string),
+          card: CardId.make(r["card"] as string, { disableChecks: true }),
+          persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
           yields: r["yields"] === 1,
-          pack: r["pack"] == null ? null : PackId.make(r["pack"] as string),
+          pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
           title: (r["title"] as string | null) ?? null,
           cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
         }
@@ -747,11 +755,11 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           ).all(card ?? null, only ?? null) as Row[]
         ).map((r) => ({
           id: StoryId.make(Number(r["id"])),
-          card: CardId.make(r["card"] as string),
+          card: CardId.make(r["card"] as string, { disableChecks: true }),
           title: (r["title"] as string | null) ?? null,
           starred: r["starred"] === 1,
-          persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string),
-          pack: r["pack"] == null ? null : PackId.make(r["pack"] as string),
+          persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
+          pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
           updated: r["updated"] as number,
           turns: r["turns"] as number,
           last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,

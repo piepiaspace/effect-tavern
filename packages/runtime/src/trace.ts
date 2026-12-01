@@ -1,4 +1,4 @@
-import type { NodeId, ResourceId } from "./ids.ts"
+import type { CardId, NodeId, ResourceId } from "./ids.ts"
 // Source attribution and request-trace types for Prompt Tree preview and Inspector traces.
 // Browser-safe: imports types only from @effect-tavern/provider so runtime/layer/fragment stay pure.
 import type { CacheTtl } from "@effect-tavern/provider/src/call.ts"
@@ -22,7 +22,7 @@ export interface SourceRef {
   from?: string
   builtIn?: boolean
   path?: string
-  cardId?: string
+  cardId?: CardId
   packId?: string
   packName?: string
   personaId?: string

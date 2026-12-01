@@ -1,3 +1,4 @@
+import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { TimelineNode as Node, InvocationToken } from "@effect-tavern/runtime/src/projection.ts"
 // One screen: the reading line as sections, the draft growing at its end, a composer at the bottom. A turn's actions
 // sit under what they act on (#101): a row under the player's bubble (revise, copy), a row under the prose (the
@@ -540,7 +541,7 @@ export const Draft = (props: { d: DraftState; phase: Phase | null; error: Failur
 
 /** The player's line, and the word to the narrator when one rides with it (a note-only turn is that word alone). */
 export const Said = (props: {
-  input: { text: string; note?: string; invoke?: readonly string[] }
+  input: Input
   invocations?: readonly InvocationToken[]
   node?: Node // a landed turn's: its line can be revised; the draft's keys are disabled
   revising?: "text" | "note" // the field of this line that is in the composer now: that bubble is marked

@@ -160,13 +160,13 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   const applyRenameTag = (from: string, to: string) => {
     const cur = allTags()
     const next = renameTag(cur, from, to)
-    for (const c of Object.keys(cur))
+    for (const { card: c } of Object.values(allLocals()))
       if (cur[c]?.includes(from)) void putLocalMetadata(c, (l) => withTags(l, () => next?.[c] ?? []))
   }
   const applyDropTag = (word: string) => {
     const cur = allTags()
     const next = dropTag(cur, word)
-    for (const c of Object.keys(cur))
+    for (const { card: c } of Object.values(allLocals()))
       if (cur[c]?.includes(word)) void putLocalMetadata(c, (l) => withTags(l, () => next?.[c] ?? []))
   }
   // in the app the player picks where the file goes, and may back out of the picker: the dialog then stays, on the

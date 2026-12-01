@@ -574,7 +574,10 @@ const run = async () => {
 
   // the persona picker: a listbox named by its sheet's question; an agent's pick closes the sheet
   const prevTabs = registry.get(tabs)
-  registry.set(tabs, { active: 1, list: [{ id: 1, story: null, card: "fixture", page: "card", under: ["home"] }] })
+  registry.set(tabs, {
+    active: 1,
+    list: [{ id: 1, story: null, card: CardId.make("fixture"), page: "card", under: ["home"] }],
+  })
   registry.set(personas, [{ id: "persona-a", name: "阿青", text: "" }] as never)
   openPicker()
   await quiet()
@@ -1241,7 +1244,10 @@ const run = async () => {
 
   // 2. Sidebar .tag-pop aligns below .workspace-tags and focuses its input
   shelfInput.blur()
-  registry.set(tabs, { active: 1, list: [{ id: 1, story: null, card: "fixture", page: "card", under: ["home"] }] })
+  registry.set(tabs, {
+    active: 1,
+    list: [{ id: 1, story: null, card: CardId.make("fixture"), page: "card", under: ["home"] }],
+  })
   flush()
   await quiet()
   const openTagRes = await agent.act({ steps: [{ ref: "添加标签", action: "setOpen", args: [true] }] })

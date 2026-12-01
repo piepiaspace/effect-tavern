@@ -136,7 +136,7 @@ assert.equal(versions(L.of({ nodes: [g, a, s], head: NodeId.make(3) }), a).varie
 const chips = {
   ...s,
   id: NodeId.make(7),
-  input: { text: "go", invoke: ["pack:guide"] },
+  input: { text: "go", invoke: [ResourceId.make("pack:guide")] },
   invocations: [token("pack:guide")],
 }
 assert.equal(versions(L.of({ nodes: [g, a, chips], head: NodeId.make(7) }), a).varied, true)
@@ -147,8 +147,8 @@ const same = { ...a, heading: "亭" }
 assert.equal(sceneOf(undefined, L.of({ nodes: [g, same], head: NodeId.make(2) }), same), undefined)
 console.log("record ok")
 
-assert.equal(channelOf({ ...chips, input: { text: "", invoke: ["pack:guide"] } }), "invoke")
-assert.equal(lineOf({ ...chips, input: { text: "", invoke: ["pack:guide"] } }), "Title pack:guide")
+assert.equal(channelOf({ ...chips, input: { text: "", invoke: [ResourceId.make("pack:guide")] } }), "invoke")
+assert.equal(lineOf({ ...chips, input: { text: "", invoke: [ResourceId.make("pack:guide")] } }), "Title pack:guide")
 
 const declaredTheaters = [
   {

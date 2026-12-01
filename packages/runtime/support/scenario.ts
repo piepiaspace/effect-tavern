@@ -1,4 +1,5 @@
 // Offline contract runner. Every model comes from fake(); no connection or credentials are read.
+import { ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { fake, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
@@ -25,7 +26,7 @@ const Scenario = Schema.Struct({
     Schema.Struct({
       text: Schema.optionalKey(Schema.String),
       note: Schema.optionalKey(Schema.String),
-      invoke: Schema.optionalKey(Schema.Array(Schema.String)),
+      invoke: Schema.optionalKey(Schema.Array(ResourceId)),
       replies: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.Unknown))),
       expect: Schema.optionalKey(Expect),
     }),

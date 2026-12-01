@@ -1,4 +1,4 @@
-import type { NodeId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { CardId, NodeId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Listing } from "@effect-tavern/runtime/src/library.ts"
 export type { Listing } from "@effect-tavern/runtime/src/library.ts"
 import { host, runHostSave, saveFile } from "./host.ts"
@@ -223,7 +223,7 @@ export const fetchTabCard = async (t: Tab, valid: () => boolean): Promise<void> 
   const own = registry.get(stories)?.stories.find((s) => s.id === t.story)?.card === t.card
   await (own && !onCardPage(t) ? fetchCard(valid) : fetchCardOf(t.card, valid))
 }
-export const fetchLocal = async (cardId: string): Promise<Local> => {
+export const fetchLocal = async (cardId: CardId): Promise<Local> => {
   const l = await got<Local>(call(`${base}/cards/${encodeURIComponent(cardId)}/local`))
   registry.update(locals, (m) => ({ ...m, [cardId]: l }))
   return l
@@ -237,7 +237,7 @@ export const fetchLocals = async (): Promise<void> =>
 const listing = (res: Promise<Response>) => got<Listing>(res)
 // The story calls answer the listing with the story to be on; what the client does with it is pages.ts's (`land`).
 export const openStory = (id: StoryId): Promise<Listing> => listing(call(`${base}/stories/${id}`, { method: "PUT" }))
-export const newStory = (card: string): Promise<Listing> =>
+export const newStory = (card: CardId): Promise<Listing> =>
   listing(call(`${base}/stories`, { method: "POST", body: JSON.stringify({ card }) }))
 export const deleteStory = (id: StoryId): Promise<Listing> =>
   listing(call(`${base}/stories/${id}`, { method: "DELETE" }))
@@ -253,7 +253,7 @@ export const starStory = async (id: StoryId, starred: boolean): Promise<void> =>
 /** Follow the card's own persona or snapshot the current library default. */
 export const followStoryPersona = async (id: StoryId): Promise<void> =>
   keep(await got(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ follow: true }) })))
-export const pickStoryPersona = async (id: StoryId, persona: string | null): Promise<void> =>
+export const pickStoryPersona = async (id: StoryId, persona: PersonaId | null): Promise<void> =>
   keep(await got(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ persona }) })))
 /** The manager's search: the stories whose turns hold `q`, as hits by story (stories.ts `Hit`). */
 export const searchStories = (q: string): Promise<Hit[]> =>
@@ -301,7 +301,7 @@ export const pendingLocalWrite = () => pendingAssetWrite("local")
 /** Apply each edit to the last acknowledged local row for `cardId`, including edits queued in the same blur/click sequence. */
 type LocalMetadata = Pick<Local, "tags" | "persona">
 const writeLocal = (
-  cardId: string,
+  cardId: CardId,
   endpoint: "" | "/pack" | "/names",
   bodyOf: (row: Local) => Pick<Local, "pack" | "names"> | LocalMetadata,
 ): Promise<void> =>
@@ -319,21 +319,21 @@ const writeLocal = (
     registry.update(card, (v) => (v?.id === cardId ? { ...v, local: saved } : v))
   })
 
-export const putLocalMetadata = (id: string, edit: (row: Local) => LocalMetadata) =>
+export const putLocalMetadata = (id: CardId, edit: (row: Local) => LocalMetadata) =>
   writeLocal(id, "", (row) => {
     const { persona, tags } = edit(row)
     return { persona, tags }
   })
-export const pickLocalPack = async (card: string, pack?: PackId | null, reuseStory?: StoryId) => {
+export const pickLocalPack = async (card: CardId, pack?: PackId | null, reuseStory?: StoryId) => {
   await writeLocal(card, "/pack", () => ({ pack, reuseStory }))
   if (reuseStory !== undefined) await fetchStories()
 }
-export const putLocalNames = (card: string, edit: (row: Local) => Local) =>
+export const putLocalNames = (card: CardId, edit: (row: Local) => Local) =>
   writeLocal(card, "/names", (row) => ({ names: edit(row).names ?? {} }))
 /** At Begin a reused empty story takes the same current card preference as a newly created story. */
 export const useCardPack = async (id: StoryId) =>
   keep(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))
-export const pickStoryPack = (id: StoryId, pack: string | null): Promise<void> =>
+export const pickStoryPack = (id: StoryId, pack: PackId | null): Promise<void> =>
   writes.story.run(String(id), async () => keep(await got(call(`${base}/stories/${id}`, json("PUT", { pack })))))
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the

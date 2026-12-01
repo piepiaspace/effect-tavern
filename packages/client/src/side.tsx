@@ -1,3 +1,4 @@
+import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The sidebar (#117, docs/sidebar-brief-1.md): the install's navigation, cards → stories, and nothing of one story's
 // (that is the reader's strip, shell.tsx). Two layers, one shown at a time, sliding sideways: the shelf (every card,
 // with a search; a card's row has a dot while a turn runs on any of its stories) and the workspace (one card: its
@@ -327,7 +328,7 @@ export const Sidebar = (props: {
     return () => clearInterval(id)
   })
   const toShelf = () => void toHome()
-  const pickCard = (id: string) => void leaveFor(() => browse(id))
+  const pickCard = (id: CardId) => void leaveFor(() => browse(id))
   const pickStory = (s: StoryRow) =>
     void leaveFor(() => (s.id !== lib()?.current || pg() !== "reader" ? openStory(s.id) : undefined))
   const toCard = () => {

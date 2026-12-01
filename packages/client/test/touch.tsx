@@ -104,7 +104,10 @@ registry.set(stories, { current: StoryId.make(10), stories: [storyRow] })
 registry.set(card, viewOf() as never)
 registry.set(log, L.of(nodes) as never)
 registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
-registry.set(tabs, { list: [{ id: 1, story: StoryId.make(10), card: CARD, page: "reader", under: [] }], active: 1 })
+registry.set(tabs, {
+  list: [{ id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],
+  active: 1,
+})
 
 const post = globalThis.fetch
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {

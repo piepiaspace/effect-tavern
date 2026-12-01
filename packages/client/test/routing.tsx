@@ -724,7 +724,7 @@ const run = async () => {
   const strip = registry.get(tabs)
   registry.set(tabs, {
     ...strip,
-    list: strip.list.map((t) => (t.id === strip.active ? { ...t, card: "life-of-pi" } : t)),
+    list: strip.list.map((t) => (t.id === strip.active ? { ...t, card: CardId.make("life-of-pi") } : t)),
   })
   registry.set(cards, [{ id: CardId.make("life-of-pi"), title: "Life of Pi", origin: { via: "file" } }])
   preview.click()

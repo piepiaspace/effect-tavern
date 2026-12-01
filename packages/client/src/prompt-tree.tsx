@@ -3,6 +3,7 @@
 // Outline-first, calm 2-column layout: left shows ordered narrate messages, cache breakpoints, role rewrites,
 // prefill conflicts, and clickable source attribution (with collapsed omitted & resources sections);
 // right holds the cut's controls as the result's facet offers them (sample card, opening, fields, story node, input).
+import type { CardId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import type { PreviewNarrateResult, ResourceEntryView } from "@effect-tavern/runtime/src/preview.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { OmittedReason, SourceRef } from "@effect-tavern/runtime/src/trace.ts"
@@ -481,7 +482,7 @@ export const PromptTreePage = () => {
     update({ assumedReads, inputInvoke })
   }
 
-  const toggleInvoke = (resourceId: string, modelReadable: boolean) => {
+  const toggleInvoke = (resourceId: ResourceId, modelReadable: boolean) => {
     anchorResource(resourceId)
     const cur = mem().inputInvoke
     const adding = !cur.includes(resourceId)
@@ -546,7 +547,7 @@ export const PromptTreePage = () => {
 
   const sampleCards = createMemo(() => characterCards(shelf()))
   /** The Hat editor applies a card as a sample, or none: the template alone. */
-  const pickSample = (cardId: string | null) => {
+  const pickSample = (cardId: CardId | null) => {
     if (cardId === mem().cardId) return
     move({
       cardId,

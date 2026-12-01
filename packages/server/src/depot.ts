@@ -176,7 +176,7 @@ export const depots = ({ data, shelf, fetch }: { data: Data; shelf: Shelf; fetch
     },
     /** One card of the library onto the shelf, as a copy. Over a card already here (an update, or an id something else
      *  holds) it is `card-exists` until asked with `replace`. */
-    pull: async (id: DepotId, entry: string, { replace = false } = {}): Promise<CardRow> => {
+    pull: async (id: DepotId, entry: CardId, { replace = false } = {}): Promise<CardRow> => {
       const r = row(id)
       const d = open(r)
       const e = (await d.index()).entries.find((x) => x.id === entry)

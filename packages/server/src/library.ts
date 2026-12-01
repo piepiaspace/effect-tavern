@@ -7,7 +7,9 @@ import {
   PersonaId,
   ProviderId,
   SecretId,
+  ResourceId,
   StoryId,
+  StoredPersonaId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import { readInput } from "./request-input.ts"
 import { mask, ModelError } from "@effect-tavern/provider"
@@ -76,6 +78,7 @@ import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
 import {
   decodeLayer,
+  decodeStoredLayer,
   Local as LocalSchema,
   type Layer,
   type Local,
@@ -111,6 +114,7 @@ import { readHttps } from "./remote.ts"
 import { Refused, shelf } from "./shelf.ts"
 import {
   checkpointObject,
+  decodeStoredHat,
   checkpointValue,
   checkpointPersona,
   CheckpointRefused,
@@ -145,7 +149,7 @@ const FREE_CHAT_CARD: Card = {
 const PreviewInputSchema = Schema.Struct({
   text: Schema.String,
   note: Schema.optional(Schema.String),
-  invoke: Schema.optional(Schema.Array(Schema.String)),
+  invoke: Schema.optional(Schema.Array(ResourceId)),
 })
 
 const PreviewHead = {
@@ -384,8 +388,8 @@ export const library = ({
     return { pack: id === null ? undefined : data.packs.get(id), local, persona }
   }
   const localOf = (card: CardId): Local => data.locals.get(card) ?? { id: "local", name: card, card }
-  const checkedHat = (value: unknown) => {
-    const h = normalizeHatDelivery(readInput(decodeHat, value))
+  const checkedHat = (value: unknown, decode = decodeHat) => {
+    const h = normalizeHatDelivery(readInput(decode, value))
     const problem = hatToolProblem(h)
     if (problem) throw new InvalidRequest({ message: `hat "${h.name}": ${problem}` })
     return h
@@ -411,7 +415,7 @@ export const library = ({
         break
       }
       case "hat": {
-        const h = checkedHat(value)
+        const h = checkedHat(value, decodeStoredHat)
         const name = h.name.trim()
         const taken = name && data.hats.list().find((other) => other.id !== id && other.name.trim() === name)
         if (taken)
@@ -425,15 +429,19 @@ export const library = ({
         break
       }
       case "pack":
-        data.packs.put(readInput(decodeLayer, value))
+        data.packs.put(readInput(decodeStoredLayer, value))
         break
       case "persona":
         data.personas.put(checkpointPersona(value))
         break
     }
   }
+  const checkPersonaReference = (id: PersonaId | null | undefined) => {
+    if (typeof id === "string" && !Schema.is(PersonaId)(id) && !data.personas.list().some((p) => p.id === id))
+      throw new InvalidRequest({ message: "Invalid persona ID" })
+  }
   const decodeShelf = Schema.decodeUnknownSync(
-    Schema.Struct({ tags: LocalSchema.fields.tags, persona: LocalSchema.fields.persona }),
+    Schema.Struct({ tags: LocalSchema.fields.tags, persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)) }),
   )
   const toggle = (
     kind: "card" | "pack",
@@ -604,6 +612,7 @@ export const library = ({
       },
       write: (card: CardId, value: unknown) => {
         const fields = readInput(decodeShelf, value)
+        checkPersonaReference(fields.persona)
         return data.locals.edit(card, { ...fields, tags: fields.tags?.length ? fields.tags : undefined }, [
           "tags",
           "persona",
@@ -630,7 +639,10 @@ export const library = ({
       /** Starred: the left card and the manager put it first. */
       star: (id: StoryId, starred: boolean) => data.stories.star(id, starred),
       /** On this story alone (null: explicit none), in force from its next request. */
-      persona: (id: StoryId, persona: PersonaId | null) => data.stories.persona(id, persona),
+      persona: (id: StoryId, persona: PersonaId | null) => {
+        checkPersonaReference(persona)
+        data.stories.persona(id, persona)
+      },
       pack: data.stories.pack,
       useCardPack: (id: StoryId) => {
         if (sessions.get(id)?.turn.busy) throw new Busy()
@@ -715,7 +727,10 @@ export const library = ({
       /** Written under a name no other hat holds (library.ts `uniqueAssetName`): a colliding one is numbered, the same
        *  hat rewritten keeps its own. A delivery tool name not every model accepts is refused in plain words. */
       put: (h: Hat) => {
-        const hat = checkedHat(h)
+        const hat = checkedHat(
+          h,
+          Schema.is(HatId)(h.id) || !data.hats.list().some((old) => old.id === h.id) ? decodeHat : decodeStoredHat,
+        )
         data.hats.put({ ...hat, name: uniqueAssetName(data.hats.list(), h.name, h.id) })
       },
       del: (id: string) => {
@@ -735,7 +750,9 @@ export const library = ({
        *  `base` or `harness`, the ranks of libraries before (sqlite.ts). */
       put: (value: unknown) => {
         const { default: mark, ...rest } = (value ?? {}) as { default?: unknown }
-        const r = readInput(decodeLayer, rest)
+        const id = "id" in rest ? rest.id : undefined
+        const existing = typeof id === "string" && !Schema.is(PackId)(id) && data.packs.get(id) !== undefined
+        const r = readInput(existing ? decodeStoredLayer : decodeLayer, rest)
         if (["card", "local", "base", "harness"].includes(r.id))
           throw new InvalidRequest({ message: `${r.id}: a reserved id` })
         if (r.id.includes("/"))

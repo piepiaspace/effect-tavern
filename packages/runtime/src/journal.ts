@@ -1,4 +1,4 @@
-import type { NodeId } from "./ids.ts"
+import type { NodeId, ResourceId } from "./ids.ts"
 import type { DeliverySnapshot } from "./context.ts"
 // §17: one node per turn = the player's input plus every block the system produced for it. Only LLM outputs and seeds
 // are stored; events, state and deliveries are derived along the path. The tree itself (parents, siblings as versions,
@@ -11,7 +11,7 @@ import type { Disclosure } from "./lore.ts"
 export interface Input {
   text: string
   note?: string // this-turn-only instruction, never rendered for past turns
-  invoke?: readonly string[] // entries requested by the player this turn
+  invoke?: readonly ResourceId[] // entries requested by the player this turn
 }
 export interface Brief {
   must: readonly string[]

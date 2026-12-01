@@ -160,26 +160,26 @@ try {
     ["one", "absent", false],
     ["two", "absent", false],
   ])
-  const row = await depots.pull(remote.id, "one")
+  const row = await depots.pull(remote.id, CardId.make("one"))
   assert.deepEqual(row.origin, { via: "depot", depot: "https://cards.example/lib/", version: "1.0" })
   assert.deepEqual(cards.get(CardId.make("one")), one)
   assert.deepEqual((await states(remote.id))[0], ["one", "installed", false])
   // the other library holds the same id: taken, since this copy is not its own
   assert.deepEqual((await states(local.id))[0], ["one", "taken", false])
-  await assert.rejects(depots.pull(local.id, "one"), refused("card-exists"))
-  await assert.rejects(depots.pull(remote.id, "none"), refused("no-card"))
-  await assert.rejects(depots.pull(remote.id, "liar"), /holds card two, not liar/)
-  await assert.rejects(depots.pull(remote.id, "escape"), refused("depot-unreadable"))
+  await assert.rejects(depots.pull(local.id, CardId.make("one")), refused("card-exists"))
+  await assert.rejects(depots.pull(remote.id, CardId.make("none")), refused("no-card"))
+  await assert.rejects(depots.pull(remote.id, CardId.make("liar")), /holds card two, not liar/)
+  await assert.rejects(depots.pull(remote.id, CardId.make("escape")), refused("depot-unreadable"))
   assert.ok(!cards.has("two") && !cards.has("liar"))
 
   // an update is the library's version moving: seen on the next view, taken only when asked with replace
   served.version = "1.1"
   assert.deepEqual((await states(remote.id))[0], ["one", "update", false])
-  await assert.rejects(depots.pull(remote.id, "one"), refused("card-exists"))
+  await assert.rejects(depots.pull(remote.id, CardId.make("one")), refused("card-exists"))
   assert.equal(cards.list()[0].origin.version, "1.0")
   cards.save(CardId.make("one"), { ...one, title: "我改的" })
   assert.deepEqual((await states(remote.id))[0], ["one", "update", true]) // the player's edit is what an update would replace
-  assert.deepEqual((await depots.pull(remote.id, "one", { replace: true })).origin, {
+  assert.deepEqual((await depots.pull(remote.id, CardId.make("one"), { replace: true })).origin, {
     via: "depot",
     depot: "https://cards.example/lib/",
     version: "1.1",
@@ -189,7 +189,7 @@ try {
     ["一", ["one", "installed", false]],
   )
   // an entry with no version is installed as long as it came from here
-  await depots.pull(remote.id, "two")
+  await depots.pull(remote.id, CardId.make("two"))
   assert.deepEqual((await states(remote.id))[1], ["two", "installed", false])
 
   // forgetting a library leaves the player's copies

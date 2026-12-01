@@ -166,7 +166,7 @@ const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c
     ["BASE", "BASE\n\nDEEP"],
   )
   assert.equal(t.deliveries[1].superseded, t.deliveries[0].revision)
-  const edited = await f.go(f.S.edit(t.id, { input: { text: "find", invoke: ["card:layered"] } }))
+  const edited = await f.go(f.S.edit(t.id, { input: { text: "find", invoke: [ResourceId.make("card:layered")] } }))
   assert.deepEqual(edited.deliveries, t.deliveries) // keep both revisions, their order and superseded evidence
 
   assert.deepEqual((await f.go(f.S.reword(t.id))).deliveries, t.deliveries)
@@ -175,7 +175,7 @@ const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c
 {
   const f = fixture([{ ...lore("shared"), activation: "always", access: { model: true, player: true } }], () => done)
   const t = await f.go(f.S.act(f.g.id, { text: "go" }))
-  const edited = await f.go(f.S.edit(t.id, { input: { text: "go", invoke: ["card:shared"] } }))
+  const edited = await f.go(f.S.edit(t.id, { input: { text: "go", invoke: [ResourceId.make("card:shared")] } }))
   assert.equal(t.deliveries.length, 0)
   assert.deepEqual(edited.deliveries, t.deliveries)
 }

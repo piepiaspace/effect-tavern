@@ -1,4 +1,4 @@
-import { HatId, ProductId } from "../src/ids.ts"
+import { HatId, ProductId, memoryResourceId } from "../src/ids.ts"
 // The session (src/session.ts) on a scripted model, through its interface only: actions in, events out, nodes read
 // back. Every stage's request shape (from `call` events) and the node's contents are asserted. The script answers by
 // phase name and by what the request says; reveals, kills and cuts are queued per turn.
@@ -195,7 +195,7 @@ const program = Effect.gen(function* () {
   // Recall pins must be readable: neither a row still in the tail nor an invented index reaches the model.
   const beforePin = calls().length
   const failures = yield* Effect.forEach([`people@${t1.id}#0`, `people@${t1.id}#999`, "people@999#0"], (pin) =>
-    Effect.exit(go(S.act(t1.id, { text: "invoke", invoke: [pin] }))),
+    Effect.exit(go(S.act(t1.id, { text: "invoke", invoke: [memoryResourceId(ProductId.make("people"), pin)] }))),
   )
   for (const failed of failures) {
     assert.equal(failed._tag, "Failure")

@@ -1,4 +1,4 @@
-import { CardId, HatId, PackId, ProductId } from "../src/ids.ts"
+import { CardId, HatId, PackId, ProductId, ResourceId } from "../src/ids.ts"
 // src/view.ts against the real thing: the documents a session sends for a turn, captured off a scripted model, hold
 // exactly the head fragments, the lookup index and the record asks view prints for the same state. Then bin/card.ts's
 // commands as `tavern card` runs them: check's exit code on the fixture cards and on a bad one, an unknown card, --help.
@@ -276,7 +276,11 @@ assert.doesNotMatch(section(recorded, "gates")!, /lore\./)
   calls.clear()
   await Effect.runPromise(
     Stream.runForEach(
-      runtime.act(runtime.greet(card.greetings[0]).node!.id, { text: "", note: "继续", invoke: ["card:manual"] }),
+      runtime.act(runtime.greet(card.greetings[0]).node!.id, {
+        text: "",
+        note: "继续",
+        invoke: [ResourceId.make("card:manual")],
+      }),
       (e) => Effect.sync(() => void (e.kind === "call" && !e.product && calls.set(e.phase, e.msgs))),
     ),
   )

@@ -138,7 +138,11 @@ export function migrateLocalAssembly(db: Database) {
       const name = uniqueAssetName(names, (row.title || row.card) + " · 迁移补充包")
       names.push({ id, name })
       // POV templates travel in the pack. Its default POV remains inherited.
-      const { switches: _defaults, ...pack } = convertPack({ ...asset, id: PackId.make(id), name })
+      const { switches: _defaults, ...pack } = convertPack({
+        ...asset,
+        id: PackId.make(id, { disableChecks: true }),
+        name,
+      })
       const saved = { ...pack, ...(polish !== undefined && { switches: { polish } }) }
       const { id: _, name: _n, ...body } = saved
       db.query("insert into pack(id,name,json) values(?,?,?)").run(id, name, JSON.stringify(body))

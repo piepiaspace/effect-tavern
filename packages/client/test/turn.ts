@@ -255,7 +255,7 @@ updateComposition({ invocations: [].map(token) })
 // A token-only sibling keeps its frozen labels visible while the new prose streams.
 const chip = {
   ...node(100, null, "chip prose", ""),
-  input: { text: "", invoke: ["pack:guide"] },
+  input: { text: "", invoke: [token("pack:guide").resourceId] },
   invocations: [token("pack:guide")],
 }
 registry.set(log, L.of({ nodes: [chip], head: chip.id }))
