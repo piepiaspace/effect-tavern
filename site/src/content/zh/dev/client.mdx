@@ -42,4 +42,4 @@ Web 客户端位于 `packages/client`，使用 Solid 2.0 和 `@ui-sdk`。它与 
 - CSS 层级依次为 `ui-sdk`、`tokens`、`components`、`card` 和 `user`，后面的优先级更高。
 - 下载、剪贴板等系统功能统一通过 `host.ts` 调用，应用和浏览器各用自己的实现。
 
-`vp run verify:ui` 会在浏览器中操作界面，并检查 Solid 诊断信息。`test/imports.ts` 防止服务端代码进入浏览器包。
+`vp run verify:ui` 会在浏览器中操作界面，并检查 Solid 诊断信息。`test/imports.test.ts` 防止服务端代码进入浏览器包。

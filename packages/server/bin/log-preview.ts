@@ -8,7 +8,7 @@ import { ModelId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // real path's. Four turns: an empty card's 「你好」 on anthropic (narrate, then the settlement with its tools; the card's
 // setting holds blank rows, indents and runs of spaces under a cache breakpoint), a titled story on openai-compatible
 // whose settlement repairs a bad tool call (`record ×2`), a 403 on gemini, and a stream that breaks midway.
-// test/logbook.ts plays the same turns.
+// test/logbook.test.ts plays the same turns.
 import { LLMock } from "@copilotkit/aimock"
 import { Effect, Stream } from "effect"
 import { open } from "../src/data.ts"

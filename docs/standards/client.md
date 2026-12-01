@@ -18,7 +18,7 @@ Hard engineering invariants for the Solid 2.0 + `@ui-sdk` web client.
 
 ## Browser Bundle Boundary
 
-- Keep `node:*` modules and `@effect-tavern/provider`'s root barrel unreachable from `packages/client/src/`. Import pure provider helpers by explicit subpath (`@effect-tavern/provider/src/names.ts`, `url.ts`) or `import type`. Enforced by `packages/client/test/imports.ts`.
+- Keep `node:*` modules and `@effect-tavern/provider`'s root barrel unreachable from `packages/client/src/`. Import pure provider helpers by explicit subpath (`@effect-tavern/provider/src/names.ts`, `url.ts`) or `import type`. Enforced by `packages/client/test/imports.test.ts`.
 
 ## Solid 2.0 Diagnostics & Dev Server
 

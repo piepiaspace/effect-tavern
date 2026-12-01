@@ -1,0 +1,864 @@
+import { test } from "vite-plus/test"
+import { PackId, ResourceId } from "../src/ids.ts"
+import assert from "node:assert/strict"
+import { fake, fakeDecision, type DecisionModel, type FakeCall, type FakeReply } from "@effect-tavern/provider"
+import { Effect, Stream } from "effect"
+import { makeSession, outcome, type Event } from "../src/session.ts"
+import {
+  CATALOG_CHARS,
+  catalogBlock,
+  catalogEntry,
+  contextLookup,
+  freeze,
+  loreResource,
+  resourcesAt,
+  revision,
+  residentOn,
+  sectionResources,
+  type Resource,
+  type Unit,
+} from "../src/context.ts"
+import { snapshot } from "../src/log.ts"
+import type { PackEntry } from "../src/layer.ts"
+import type { Card } from "../src/card.ts"
+import { lookupQuestions, lookupSelect } from "../src/decision.ts"
+import { makeLore } from "../src/lore.ts"
+import { chat } from "./cards/index.ts"
+import { defaultAnswer, readStage } from "../support/script.ts"
+
+const lore = (id: string, body = `${id} body`): Card["lore"][number] => ({
+  id,
+  title: body,
+  layers: [body],
+  unlock: { all: [] },
+  offer: { any: [] },
+})
+const fixture = (
+  entries: Card["lore"],
+  answer: (o: FakeCall, n: number) => FakeReply,
+  decision?: () => DecisionModel | undefined,
+  opening = "opening",
+) => {
+  let n = 0
+  const lookup: FakeCall[] = []
+  const calls: Extract<Event, { kind: "call" }>[] = []
+  const light = fake((o) => {
+    lookup.push(o)
+    return answer(o, n++)
+  })
+  const other = fake((o) => defaultAnswer(readStage(o), { notes: "a note" }))
+  const S = makeSession({
+    card: { ...chat, lore: entries, products: [] },
+    rows: () => ({}),
+    model: (p) => (p === "lookup" ? light : other),
+    decision,
+  })
+  const g = S.greet({ text: opening }).node!
+  const go = (s: ReturnType<typeof S.act>) =>
+    Effect.runPromise(
+      outcome(
+        s.pipe(
+          Stream.tap((e) =>
+            Effect.sync(() => {
+              if (e.kind === "call") calls.push(e)
+            }),
+          ),
+        ),
+      ),
+    )
+  return { S, g, go, lookup, calls }
+}
+const call = (name: string, input: unknown): FakeReply => ({ text: "", toolCalls: [{ name, input }] })
+const done = { text: "Context ready." }
+const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c."), lore("c"), lore("d")]
+// A standing card face exposes sections on turn one. Disabling its parent and a layered entry
+// after saving retires their live context, including window snapshots, but keeps the recorded turn replayable.
+test("A standing card face exposes sections on turn one", async () => {
+  const atlas: Card["lore"][number] = {
+    id: "atlas",
+    title: "Atlas",
+    text: "Standing atlas body.",
+    activation: "always",
+    sections: [{ id: "dock", title: "Dock", text: "Dock coordinates." }],
+  }
+  const growing: Card["lore"][number] = {
+    id: "growing",
+    activation: "always",
+    layers: ["First clue.", "Second clue.", "Last clue."],
+    offer: { all: [] },
+  }
+  const tail = { id: "closing", activation: "always", at: "tail", text: "Close the scene." } as const
+  const f = fixture([atlas, growing, tail], (_, n) =>
+    n === 0 ? call("read_context", { refs: ["card:atlas#dock"] }) : done,
+  )
+  const first = await f.go(f.S.act(f.g.id, { text: "visit the docks" }))
+  const lookup = JSON.stringify(f.lookup[0].prompt)
+  assert.ok(lookup.includes("resident: sections only") && lookup.includes("card:atlas#dock"))
+  assert.ok(!lookup.includes(tail.text))
+  assert.deepEqual([...new Set(first.deliveries.map((d) => d.resourceId))].sort(), ["card:atlas#dock", "card:growing"])
+  assert.ok(!first.read.some((d) => d.id === atlas.id))
+  const messages = f.calls.find((c) => c.phase === "narrate")!.msgs
+  const head = JSON.stringify(messages[0])
+  assert.ok(head.includes(atlas.text!) && !head.includes("First clue.") && !head.includes(tail.text))
+  assert.ok(JSON.stringify(messages.slice(1)).includes(tail.text))
+  const seen: string[] = []
+  const reopened = makeSession({
+    card: { ...chat, lore: [atlas, growing].map((e) => ({ ...e, enabled: false })), products: [] },
+    rows: () => ({}),
+    store: { read: () => snapshot(f.S.log), write: () => {} },
+    model: () =>
+      fake((o) => {
+        seen.push(JSON.stringify(o.prompt))
+        return defaultAnswer(readStage(o))
+      }),
+  })
+  const next = await f.go(reopened.act(first.id, { text: "continue" }))
+  assert.deepEqual(next.deliveries, [])
+  assert.deepEqual(next.opportunities, [])
+  assert.doesNotMatch(seen.join(" "), /Standing atlas body|Dock coordinates|First clue|Last clue/)
+  assert.deepEqual(reopened.log.nodes.get(first.id)!.deliveries, first.deliveries)
+  const replay = await f.go(reopened.reword(first.id))
+  assert.deepEqual(replay.deliveries, first.deliveries)
+})
+
+test("Multi-hop follows native tool results", async () => {
+  const f = fixture(entries, (o, n) => {
+    if (n) assert.ok(o.prompt.some((m) => m.role === "tool"))
+    return n === 0
+      ? call("search_context", { query: "A points" })
+      : n === 1
+        ? call("read_context", { refs: ["card:a", "card:a"] })
+        : n === 2
+          ? call("read_context", { refs: ["card:b"] })
+          : done
+  })
+  const t = await f.go(f.S.act(f.g.id, { text: "about a", note: "look carefully" }))
+  assert.equal(f.lookup.length, 4)
+  assert.deepEqual(
+    t.read.map((d) => d.id),
+    ["a", "b"],
+  )
+  assert.deepEqual(
+    t.deliveries.map((d) => d.resourceId),
+    ["card:a", "card:b"],
+  )
+  const trace = f.calls.find((c) => c.phase === "lookup")!.out as { trace: { calls: unknown[] }[] }
+  assert.equal(trace.trace.flatMap((s) => s.calls).length, 3)
+  const reword = await f.go(f.S.reword(t.id))
+  assert.equal(f.lookup.length, 4)
+  assert.deepEqual(reword.deliveries, t.deliveries)
+})
+
+test("The journal keeps both versions if lookup reads layer 1 before the gate offers layer 2", async () => {
+  const f = fixture(
+    [
+      {
+        ...lore("layered", "BASE"),
+        access: { model: true, player: true },
+        layers: ["BASE", "DEEP"],
+        offer: { all: [] },
+      },
+    ],
+    (_, n) => (n === 0 ? call("read_context", { refs: ["card:layered"] }) : done),
+  )
+  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  assert.deepEqual(
+    t.deliveries.map((d) => d.text),
+    ["BASE", "BASE\n\nDEEP"],
+  )
+  assert.equal(t.deliveries[1].superseded, t.deliveries[0].revision)
+  const edited = await f.go(f.S.edit(t.id, { input: { text: "find", invoke: [ResourceId.make("card:layered")] } }))
+  assert.deepEqual(edited.deliveries, t.deliveries) // keep both revisions, their order and superseded evidence
+
+  assert.deepEqual((await f.go(f.S.reword(t.id))).deliveries, t.deliveries)
+})
+
+test("Adding a player pin to an automatically delivered resource does not append the same version again", async () => {
+  const f = fixture([{ ...lore("shared"), activation: "always", access: { model: true, player: true } }], () => done)
+  const t = await f.go(f.S.act(f.g.id, { text: "go" }))
+  const edited = await f.go(f.S.edit(t.id, { input: { text: "go", invoke: [ResourceId.make("card:shared")] } }))
+  assert.equal(t.deliveries.length, 0)
+  assert.deepEqual(edited.deliveries, t.deliveries)
+})
+
+test("Recoverable permission errors return to the model; forbidden text never reaches a tool response", async () => {
+  const f = fixture(
+    [
+      ...entries,
+      { ...lore("locked", "LOCKED BODY"), unlock: { any: [] } },
+      { ...lore("private", "PLAYER ONLY"), access: { model: false, player: true } },
+    ],
+    (_, n) =>
+      n === 0
+        ? call("read_context", { refs: ["card:locked", "card:a"] })
+        : n === 1
+          ? call("read_context", { refs: ["card:private"] })
+          : n === 2
+            ? call("read_context", { refs: ["card:a"] })
+            : done,
+  )
+  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  assert.deepEqual(t.read, [{ id: "a", layer: 1 }])
+  assert.ok(JSON.stringify(f.lookup[1].prompt).includes("unavailable_resource"))
+  assert.ok(!JSON.stringify(f.lookup).includes("LOCKED BODY"))
+  assert.ok(!JSON.stringify(f.lookup).includes("PLAYER ONLY"))
+})
+
+// A huge catalog is incomplete: the first request carries the counts by source and the host's top 8 for the input,
+// never the whole list, and the decision model is never asked (#168).
+test("A huge catalog is incomplete: the first request carries the counts by source and the host's top 8 for the in", async () => {
+  const large = Array.from({ length: 2000 }, (_, i) => ({ ...lore(`entry${i}`), title: `Shared hook ${i}.` }))
+  let asked = 0
+  const never = fakeDecision(() => {
+    asked++
+    return {}
+  })
+  const f = fixture(
+    large,
+    (_, n) => (n === 0 ? call("search_context", { query: "shared" }) : done),
+    () => never,
+  )
+  await f.go(f.S.act(f.g.id, { text: "shared hook" }))
+  assert.equal(asked, 0)
+  assert.ok(!f.calls.some((c) => c.via))
+  const first = JSON.stringify(f.lookup[0])
+  assert.ok(first.length < 16000)
+  assert.ok(first.includes("Available (2000): card 2000"))
+  assert.ok(first.includes("card:entry0 Shared hook 0.") && first.includes("card:entry7 "))
+  assert.ok(!first.includes("card:entry8 ") && !first.includes("entry1999"))
+  const out = JSON.stringify(f.lookup[1].prompt)
+  assert.ok(out.includes("card:entry7") && !out.includes("card:entry8"))
+})
+
+test("A complete catalog at its character bound still keeps the first request under the same 16000", async () => {
+  const title = "x".repeat(150)
+  const n = Math.floor(CATALOG_CHARS / `card:wide000 ${title}.\n`.length)
+  const wide = Array.from({ length: n }, (_, i) => ({
+    ...lore(`wide${String(i).padStart(3, "0")}`),
+    title: `${title}.`,
+  }))
+  const f = fixture(wide, () => done)
+  await f.go(f.S.act(f.g.id, { text: "find" }))
+  const first = JSON.stringify(f.lookup[0])
+  assert.ok(
+    first.includes(`Available (${n}, complete):`) && first.includes(`card:wide${String(n - 1).padStart(3, "0")}`),
+    String(n),
+  )
+  assert.ok(first.length < 16000, String(first.length))
+})
+
+test("Infinite search is bounded; successfully read context still reaches the narrator at the cap", async () => {
+  const f = fixture(entries, () => call("read_context", { refs: ["card:a"] }))
+  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  assert.equal(f.lookup.length, 5)
+  assert.equal(t.deliveries.length, 1)
+  assert.equal((f.calls.find((c) => c.phase === "lookup")!.out as { status: string }).status, "budget_exhausted")
+})
+
+test("Relabeling an entry or section keeps its delivered text resident", () => {
+  // Relabeling an entry or section keeps its delivered text resident. Editing the body invalidates it.
+  for (const source of ["card", "pack"] as const) {
+    const face = { source, id: "opaque", layers: ["same body"] }
+    const section = { id: "s", title: "old", text: "section body" }
+    const held = [loreResource(face, 1), ...sectionResources({ ...face, sections: [section] }, 1)].map((r) => freeze(r))
+    const renamed = [
+      loreResource({ ...face, title: "new", summary: "updated" }, 1),
+      ...sectionResources({ ...face, sections: [{ ...section, title: "new" }] }, 1),
+    ]
+    assert.deepEqual(contextLookup(renamed, held).readable(), [])
+    assert.notEqual(loreResource({ ...face, layers: ["different body"] }, 1).revision, held[0].revision)
+  }
+})
+
+test("Failed lookup leaves no journal deliveries or node; a later attempt can read the same revision", async () => {
+  const f = fixture(entries, (_, n) => {
+    if (n === 1) throw new Error("lookup transport failed")
+    return n === 0 || n === 2 ? call("read_context", { refs: ["card:a"] }) : done
+  })
+  await assert.rejects(f.go(f.S.act(f.g.id, { text: "find" })), /lookup transport failed/)
+  assert.equal(f.S.log.nodes.size, 1)
+  const retried = await f.go(f.S.act(f.g.id, { text: "find" }))
+  assert.equal(retried.deliveries[0].resourceId, "card:a")
+})
+
+const r = (id: string, text: string, patch: Partial<Resource> = {}): Resource => ({
+  resourceId: ResourceId.make(id),
+  title: text.split(".")[0],
+  text,
+  revision: revision(text),
+  source: "memory",
+  access: { model: true, player: false },
+  activation: "on_demand",
+  residency: "window",
+  disclosures: [],
+  ...patch,
+})
+
+test("The old version actually in the request is superseded, not mistaken for the current one", async () => {
+  const tc = { toolCallId: "test", signal: new AbortController().signal }
+  // The old version actually in the request is superseded, not mistaken for the current one.
+  {
+    const old = r("memory:people/e_li", "李鹤 青城弃徒 警惕")
+    const next = r(old.resourceId, "李鹤 青城弃徒 盟友")
+    const lookup = contextLookup([next, r("memory:place/p1", "福记面馆 西栅街面")], [freeze(old)])
+    assert.equal(lookup.search("李鹤 盟友")[0].supersedes, old.revision)
+    const got = await lookup.tools.read_context.execute({ refs: [old.resourceId] }, tc)
+    assert.equal(got.ok, true)
+    assert.equal(lookup.delivered[0].superseded, old.revision)
+    assert.match(lookup.delivered[0].text, /青城弃徒/)
+    assert.equal(lookup.search("李鹤").length, 0)
+    assert.equal(lookup.search("福记面馆 西栅街面").length, 1)
+    await lookup.tools.read_context.execute({ refs: [old.resourceId] }, tc)
+    assert.equal(lookup.delivered.length, 1)
+  }
+  // Residency depends on the request's injected snapshots, not just logical identity or history.
+  {
+    const snapshots = [
+      r("card:permanent", "P", { residency: "permanent" }),
+      r("card:window", "W"),
+      r("card:turn", "T", { residency: "turn" }),
+    ]
+    const path = [{ deliveries: snapshots.map((s) => freeze(s)) }, { deliveries: [] }]
+    assert.deepEqual(
+      residentOn(path, 0).map((r) => r.text),
+      ["P", "W"],
+    )
+    assert.deepEqual(
+      residentOn(path, 1).map((r) => r.text),
+      ["P"],
+    )
+    assert.equal(contextLookup(snapshots, []).readable().length, 3)
+
+    // A newer delivery that later expires (window -> turn, or permanent -> window folded out) must not resurrect
+    // the older superseded snapshot from an earlier turn.
+    const w1 = freeze(r("pack:style/tone", "v1", { source: "pack", residency: "window" }))
+    const t2 = freeze(r("pack:style/tone", "v2", { source: "pack", residency: "turn" }), w1)
+    assert.deepEqual(residentOn([{ deliveries: [w1] }, { deliveries: [t2] }], 0), [])
+
+    const p1 = freeze(r("pack:style/rule", "v1", { source: "pack", residency: "permanent" }))
+    const w2 = freeze(r("pack:style/rule", "v2", { source: "pack", residency: "window" }), p1)
+    assert.deepEqual(
+      residentOn([{ deliveries: [p1] }, { deliveries: [w2] }], 1).map((s) => s.text),
+      ["v2"],
+    )
+    assert.deepEqual(residentOn([{ deliveries: [p1] }, { deliveries: [w2] }], 2), [])
+  }
+  // Ensemble ranking (#160): the named entry beats nine earlier entries that mention the name once in their body; the
+  // segmenter splits 茉璃 into single characters, which other ids share.
+  {
+    const e = (id: string, title: string, text: string) => r(id, text, { source: "card", title })
+    const cast = [
+      "璃港守卫",
+      "雾璃商人",
+      "老船长",
+      "灯塔看守",
+      "渔村医师",
+      "盐田工头",
+      "港口书记",
+      "夜市琴师",
+      "璃窑匠人",
+    ]
+    const ensemble = [
+      ...cast.map((n, i) => e(`card:${n}`, `${n}，港口人物`, `${n}在港口生活了${i + 3}年。与茉璃有过一面之缘。`)),
+      e("card:灯塔", "灯塔，港口北端的旧塔", "灯塔立在北礁上，雾夜里由看守点灯。"),
+      // The name in a title and thrice in the body still ranks below the entry the id names.
+      e("card:港口编年", "茉璃上岸的那一年", "茉璃上岸那年港口结冰。人们说茉璃来自北方。茉璃自己不记得。"),
+      e("card:茉璃", "茉璃，失忆的女航海士", "茉璃被冲上岸时什么都不记得。她的过去藏在一本湿透的航海日志里。"),
+      e("card:初航_茉璃", "茉璃绕过灯塔的初航", "那年冬天，她独自驾船绕过灯塔，再没按原路回来。"),
+    ]
+    const ids = (q: string) =>
+      contextLookup(ensemble, [])
+        .search(q)
+        .map((h) => h.resourceId)
+    assert.equal(ids("茉璃")[0], "card:茉璃")
+    assert.equal(ids("茉璃").length, 8)
+    // Both words in the anchor, then one word in the anchor and the id, then anchor-only, then body-only mentions.
+    const two = ids("茉璃 灯塔")
+    assert.equal(two[0], "card:初航_茉璃")
+    assert.deepEqual(new Set(two.slice(1, 4)), new Set(["card:灯塔看守", "card:灯塔", "card:茉璃"]))
+    assert.equal(ids("茉璃的过去")[0], "card:茉璃")
+    assert.deepEqual(ids("潜艇 xyz"), [])
+  }
+  // Sections (docs/sections-brief.md): an entry's appendices, read on demand; the face's snapshot never lists them.
+  {
+    const mira = {
+      id: "mira",
+      layers: ["Mira keeps the lighthouse. She is tall."],
+      sections: [
+        { id: "kin", text: "Mira's kin live inland. Two brothers." },
+        { id: "past", text: "Mira's years at sea. She sailed the Gray Reach for ten years." },
+      ],
+    }
+    const harbor = {
+      id: "harbor",
+      title: "The Gray Reach harbor.",
+      layers: ["The Gray Reach harbor. Boats come in at dusk."],
+    }
+    const resources = [mira, harbor].flatMap((e) => [loreResource(e, 1), ...sectionResources(e, 1)])
+    const [kin, past] = sectionResources(mira, 1)
+    assert.equal(past.resourceId, "card:mira#past")
+    assert.deepEqual(
+      [past.access, past.activation, past.disclosures],
+      [{ model: true, player: false }, "on_demand", []],
+    )
+    assert.deepEqual(loreResource(mira, 1), loreResource({ id: mira.id, layers: mira.layers }, 1)) // the face is today's, byte for byte
+    // reading the face: the snapshot has no section text, the tool result lists the sections
+    {
+      const l = contextLookup(resources, [])
+      const got = await l.tools.read_context.execute({ refs: ["card:mira"] }, tc)
+      assert.ok(!JSON.stringify(l.delivered).includes("Gray Reach") && !JSON.stringify(l.delivered).includes("#kin"))
+      assert.deepEqual((got as { value: { sections?: unknown }[] }).value[0].sections, [
+        { resourceId: kin.resourceId, title: kin.title },
+        { resourceId: past.resourceId, title: past.title },
+      ])
+      // the face resident, a section unread: still searchable, flagged resident, sections listed with the hit one first
+      const hits = l.search("reach")
+      assert.deepEqual(
+        hits.map((h) => h.resourceId),
+        ["card:harbor", "card:mira"], // the anchor hit ranks above the section-body hit
+      )
+      assert.equal(hits[1].resident, true)
+      assert.deepEqual(l.search("tall"), []) // a word only the resident face holds is nothing left to read
+      assert.deepEqual(
+        hits[1].sections!.map((x) => x.resourceId),
+        ["card:mira#past", "card:mira#kin"],
+      )
+      assert.deepEqual(
+        l.told(l.delivered[0]).sections.map((s) => s.resourceId),
+        ["card:mira#kin", "card:mira#past"],
+      )
+      await l.tools.read_context.execute({ refs: ["card:mira#kin", "card:mira#past"] }, tc)
+      assert.deepEqual(
+        l.delivered.map((d) => d.resourceId),
+        ["card:mira", "card:mira#kin", "card:mira#past"],
+      )
+      // every section resident: the entry leaves search, readable() holds only the other entry, the told line is bare
+      assert.deepEqual(l.told(l.delivered[0]), { ...l.delivered[0], sections: [] })
+      assert.deepEqual(
+        l.readable().map((r) => r.resourceId),
+        ["card:harbor"],
+      )
+      assert.equal(l.search("mira").length, 0)
+    }
+    // reading a section alone brings its face along, ahead of it, within the 8-per-call cap
+    {
+      const l = contextLookup(resources, [])
+      await l.tools.read_context.execute({ refs: ["card:mira#past"] }, tc)
+      assert.deepEqual(
+        l.delivered.map((d) => d.resourceId),
+        ["card:mira", "card:mira#past"],
+      )
+      const face = contextLookup(resources, [freeze(resources[0])])
+      await face.tools.read_context.execute({ refs: ["card:mira#past"] }, tc)
+      assert.deepEqual(
+        face.delivered.map((d) => d.resourceId),
+        ["card:mira#past"],
+      )
+      const many = Array.from({ length: 5 }, (_, i) => ({
+        id: `e${i}`,
+        layers: [`E${i}.`],
+        sections: [{ id: "s", text: "S." }],
+      }))
+      const capped = contextLookup(
+        many.flatMap((e) => [loreResource(e, 1), ...sectionResources(e, 1)]),
+        [],
+      )
+      const out = await capped.tools.read_context.execute({ refs: many.map((e) => `card:${e.id}#s`) }, tc)
+      assert.equal((out as { code?: string }).code, "too_many_refs")
+      assert.equal(capped.delivered.length, 0)
+    }
+  }
+})
+
+// Session: a locked entry's sections are neither readable nor searchable; turn 2's lookup reads the section directory
+// under the resident face, narrate never sees it.
+test("Session: a locked entry's sections are neither readable nor searchable", async () => {
+  const f = fixture(
+    [
+      {
+        ...lore("mira", "Mira keeps the lighthouse."),
+        sections: [{ id: "past", text: "Mira's years at sea. She sailed the Gray Reach." }],
+      },
+      { ...lore("vault", "The vault."), unlock: { any: [] }, sections: [{ id: "deep", text: "VAULT SECRET." }] },
+    ],
+    (_, n) =>
+      n === 0
+        ? call("read_context", { refs: ["card:vault#deep"] })
+        : n === 1
+          ? call("search_context", { query: "vault secret" })
+          : n === 2
+            ? call("read_context", { refs: ["card:mira"] })
+            : done,
+  )
+  const t1 = await f.go(f.S.act(f.g.id, { text: "who keeps the light" }))
+  assert.ok(JSON.stringify(f.lookup[1].prompt).includes("unavailable_resource"))
+  assert.ok(!JSON.stringify(f.lookup).includes("VAULT SECRET"))
+  assert.ok(!JSON.stringify(f.lookup[2].prompt.at(-1)).includes("card:vault"))
+  assert.deepEqual(
+    t1.deliveries.map((d) => d.resourceId),
+    ["card:mira"],
+  )
+  assert.ok(JSON.stringify(f.lookup[3].prompt.at(-1)).includes("card:mira#past")) // read_context's result lists it
+  await f.go(f.S.act(t1.id, { text: "tell me about her past" }))
+  assert.equal(f.lookup.length, 5)
+  assert.ok(JSON.stringify(f.lookup[4].prompt).includes("Sections (read_context): card:mira#past"))
+  const narrated = f.calls.filter((c) => c.phase === "narrate").map((c) => JSON.stringify(c.msgs))
+  assert.equal(narrated.length, 2)
+  assert.ok(narrated[1].includes("Mira keeps the lighthouse") && !narrated.some((m) => m.includes("#past")))
+})
+
+// ───────── The decision model over a complete catalog (#168, decision.ts) ─────────
+// Selection, pure: over the threshold, highest first, at most 8 ids, the lines to be read marked; an answer with no
+// probability settles nothing. A unit is an unread face or an unread section of a held face.
+test("The decision model over a complete catalog (#168, decision.ts) Selection, pure: over the threshold", () => {
+  const units: Unit[] = [
+    ...Array.from({ length: 8 }, (_, i) => ({ resourceId: `card:e${i}`, title: `E${i}.` })),
+    { resourceId: "card:r", title: "R.", resident: true, sections: [{ resourceId: "card:r#s", title: "RS." }] },
+    { resourceId: "card:low", title: "Low." },
+  ]
+  // asked: e0..e7, r#s (r's face is held: not asked), low
+  const ps = [0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.62, 0.61, 0.95, 0.5]
+  const answers = Object.fromEntries(ps.map((p, i) => [`u${i}`, { type: "boolean", probability: p }]))
+  const s = lookupSelect(answers, units)
+  assert.deepEqual(
+    s.lines.map((l) => l.label),
+    ["E0.", "E1.", "E2.", "E3.", "E4.", "E5.", "E6.", "E7.", "R. › RS.", "Low."],
+  )
+  // r#s ranks first, e0..e6 fill the 8; e7 (0.61) no longer fits; low is at 0.5, not over it
+  assert.deepEqual(s.ids, ["card:r#s", ...Array.from({ length: 7 }, (_, i) => `card:e${i}`)])
+  assert.deepEqual(
+    s.lines.map((l) => !!l.read),
+    [true, true, true, true, true, true, true, false, true, false],
+  )
+  assert.deepEqual(lookupSelect({ ...answers, u3: { type: "refusal" } }, units).ids, undefined)
+  assert.deepEqual(lookupSelect(Object.fromEntries(ps.map((_, i) => [`u${i}`, { probability: 0.1 }])), units).ids, [])
+})
+
+// In the turn: a complete catalog settled by the decision model, no LLM lookup call. An unread entry is asked by its
+// face alone; once the request holds it, its section is asked the turn after. Both go through read_context's own
+// path (snapshots, disclosures).
+test("In the turn: a complete catalog settled by the decision model, no LLM lookup call", async () => {
+  const mira = {
+    ...lore("mira", "Mira keeps the lighthouse."),
+    sections: [{ id: "past", title: "Mira's years at sea.", text: "Mira's years at sea." }],
+  }
+  const sent: { state: string; questions: string[] }[] = []
+  const decision = fakeDecision((c) => {
+    const questions = Object.values(c.questions).map((q) => q.instructions as string)
+    sent.push({ state: c.state.map((p) => ("text" in p ? p.text : "")).join(""), questions })
+    // lookup: whatever is about Mira; check is not asked (chat has no guard and nothing open)
+    return Object.fromEntries(
+      Object.keys(c.questions).map((k, i) => [
+        k,
+        { type: "boolean", probability: questions[i].includes("Mira") ? 0.9 : 0.1 },
+      ]),
+    )
+  })
+  const scene = `开场。\n\n${"钟声从教堂传来。".repeat(200)}\n\n落幕。`
+  const f = fixture(
+    [...entries, mira],
+    () => done,
+    () => decision,
+    scene,
+  )
+  const t = await f.go(f.S.act(f.g.id, { text: "her years at sea", note: "slow down" }))
+  assert.equal(f.lookup.length, 0)
+  assert.deepEqual(
+    t.deliveries.map((d) => d.resourceId),
+    ["card:mira"],
+  )
+  assert.deepEqual(t.read, [{ id: "mira", layer: 1 }])
+  assert.equal(sent.length, 1)
+  for (const text of [scene, "her years at sea", "slow down"]) assert.ok(sent[0].state.includes(text))
+  assert.ok(sent[0].questions.some((q) => q.includes("Mira keeps the lighthouse.")))
+  assert.ok(sent[0].questions.every((q) => !q.includes("Mira's years at sea.")))
+  const row = f.calls.find((c) => c.via === "decision")!
+  assert.equal(row.phase, "lookup")
+  const out = row.out as { lines: { label: string; read?: true }[]; verdict: string; delivered: string[] }
+  assert.equal(out.verdict, "pass")
+  assert.equal(out.lines.length, 5)
+  assert.deepEqual(out.delivered, ["Mira keeps the lighthouse."])
+  assert.deepEqual(
+    out.lines.filter((l) => l.read).map((l) => l.label),
+    ["Mira keeps the lighthouse."],
+  )
+  // the turn after: the face is held, so its section is asked, and read
+  const t2 = await f.go(f.S.act(t.id, { text: "her years at sea" }))
+  assert.equal(f.lookup.length, 0)
+  assert.ok(sent[1].questions.some((q) => q.includes("Mira's years at sea.")))
+  assert.ok(sent[1].questions.some((q) => q.includes("Mira keeps the lighthouse. › Mira's years at sea.")))
+  assert.ok(t2.deliveries.some((d) => d.resourceId === "card:mira#past"))
+})
+
+test("Unlabeled faces and sections still use a single Decision pass, with authored evidence for the question", async () => {
+  for (const section of [false, true]) {
+    const body = "Dock coordinates. " + "A".repeat(300)
+    const ref = section ? "card:atlas#s" : "card:atlas"
+    const entry = section
+      ? {
+          id: "atlas",
+          title: "Atlas",
+          activation: "always" as const,
+          text: "Directory.",
+          sections: [{ id: "s", text: body }],
+        }
+      : { id: "atlas", text: body }
+    const seen: string[] = []
+    const decision = fakeDecision((c) => {
+      seen.push(c.questions.u0.instructions as string)
+      return { u0: { type: "boolean", probability: 0.98 } }
+    })
+    const f = fixture(
+      [entry],
+      () => done,
+      () => decision,
+    )
+    const t = await f.go(f.S.act(f.g.id, { text: "dock" }))
+    assert.equal(seen.length, 1)
+    assert.ok(seen[0].endsWith((section ? "Atlas › " : "") + body.slice(0, 160)))
+    assert.equal(f.lookup.length, 0)
+    assert.deepEqual(
+      t.deliveries.map((r) => [r.resourceId, r.title, r.text]),
+      [[ref, "", body]],
+    )
+  }
+})
+
+// A failed decision call: the LLM loop runs, the whole catalog in its first request, and nothing was delivered early.
+test("A failed decision call: the LLM loop runs, the whole catalog in its first request", async () => {
+  const boom = fakeDecision(() => {
+    throw new Error("upstream down")
+  })
+  const f = fixture(
+    entries,
+    (_, n) => (n === 0 ? call("read_context", { refs: ["card:c"] }) : done),
+    () => boom,
+  )
+  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  assert.equal((f.calls.find((c) => c.via)!.out as { error: string }).error, "upstream down")
+  const first = JSON.stringify(f.lookup[0].prompt)
+  assert.ok(first.includes("Available (4, complete):\\ncard:a A points to card:b.\\ncard:b"))
+  assert.deepEqual(
+    t.deliveries.map((d) => d.resourceId),
+    ["card:c"],
+  )
+})
+
+test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#245)", async () => {
+  const packs = [
+    {
+      id: "craft/cinema",
+      title: "电影化场景调度",
+      summary: "当对白存在潜台词博弈、视线交锋或留白张力时读取",
+      text: "第一句不作为标题切分。用动作停顿替代心理直白解释。",
+      sections: [
+        { id: "subtext", title: "潜台词与停顿", text: "借器物传递未说出口的态度。" },
+        { id: "blocking", text: "空间距离决定人物压迫感。" },
+      ],
+    },
+    {
+      id: "craft/bare",
+      text: "一段没有显式标题和摘要的正文。第二句。",
+    },
+    {
+      id: "craft/outline",
+      title: "叙事节奏总纲",
+      summary: "全篇节奏控制核心原则",
+      text: "总纲常驻：先立感官锚点，再推进冲突。",
+      activation: "always" as const,
+      sections: [
+        { id: "climax", title: "高潮收束技法", text: "高潮处缩短句长，留出呼吸余地。" },
+        { id: "transition", title: "转场切镜", text: "切镜直接落入下一幕动作。" },
+      ],
+    },
+    {
+      id: "craft/manual",
+      title: "黑色幽默小剧场",
+      summary: "仅玩家主动点名触发的荒诞旁白模板",
+      text: "手动模板正文。",
+      access: { model: false, player: true },
+      residency: "turn" as const,
+      sections: [{ id: "extra", title: "隐藏附录", text: "不应进入模型检索。" }],
+    },
+  ]
+  const context: Parameters<typeof resourcesAt>[0] = {
+    lore: makeLore([]),
+    state: { fields: {}, world: {}, lore: {} },
+    seen: [],
+    packs,
+    products: [],
+  }
+  const res = resourcesAt(context)
+  assert.deepEqual(resourcesAt({ ...context, packs: packs.map((e) => ({ ...e, tag: "length" })) }), res)
+  const byId = new Map(res.map((x) => [x.resourceId, x]))
+  // Catalog metadata comes from the author.
+  assert.equal(byId.get(ResourceId.make("pack:craft/cinema"))!.title, "电影化场景调度")
+  assert.equal(
+    byId.get(ResourceId.make("pack:craft/cinema"))!.summary,
+    "当对白存在潜台词博弈、视线交锋或留白张力时读取",
+  )
+  assert.equal(byId.get(ResourceId.make("pack:craft/bare"))!.title, "")
+  assert.equal(byId.get(ResourceId.make("pack:craft/bare"))!.summary, undefined)
+  assert.equal(byId.get(ResourceId.make("pack:craft/cinema#subtext"))!.title, "潜台词与停顿")
+  assert.equal(byId.get(ResourceId.make("pack:craft/cinema#blocking"))!.title, "")
+
+  // The player catalog lists parents and preserves missing labels as empty strings.
+  const playerItems = res.filter((x) => x.access.player).map(catalogEntry)
+  assert.deepEqual(
+    playerItems.map((x) => [x.resourceId, x.title, x.summary]),
+    [
+      ["pack:craft/cinema", "电影化场景调度", "当对白存在潜台词博弈、视线交锋或留白张力时读取"],
+      ["pack:craft/bare", "", undefined],
+      ["pack:craft/manual", "黑色幽默小剧场", "仅玩家主动点名触发的荒诞旁白模板"],
+    ],
+  )
+
+  // Always-on main entry (`craft/outline`) is pre-injected; its sections remain on-demand in lookup (`resident: sections only`).
+  // Manual-only entry (`craft/manual`) and its sections are completely invisible to model lookup.
+  const l = contextLookup(res, [])
+  assert.deepEqual(
+    l.readable().map((x) => x.resourceId),
+    ["pack:craft/cinema", "pack:craft/bare", "pack:craft/outline"],
+  )
+  const block = catalogBlock(l.catalog(""))
+  assert.ok(block.includes("pack:craft/cinema 电影化场景调度 — 当对白存在潜台词博弈、视线交锋或留白张力时读取"))
+  assert.ok(block.includes("pack:craft/bare "))
+  assert.ok(
+    block.includes(
+      "pack:craft/outline 叙事节奏总纲 — 全篇节奏控制核心原则 (resident: sections only)\n  pack:craft/outline#climax 叙事节奏总纲 › 高潮收束技法\n  pack:craft/outline#transition 叙事节奏总纲 › 转场切镜",
+    ),
+  )
+  assert.ok(!block.includes("craft/manual"))
+  const manual = res.find((r) => r.resourceId === "pack:craft/manual")!
+  const child = res.find((r) => r.of === manual.resourceId)!
+  assert.equal(l.read([child.resourceId]).ok, false)
+  const invoked = contextLookup(res, [freeze(manual)])
+  assert.ok(invoked.read([child.resourceId]).ok)
+  assert.deepEqual(
+    invoked.delivered.map((r) => r.resourceId),
+    [child.resourceId],
+  )
+
+  // `summary` participates in anchor search ranking; section `title` participates in section hit ordering
+  const sumHit = l.search("视线交锋")
+  assert.equal(sumHit[0]?.resourceId, "pack:craft/cinema")
+  assert.equal(sumHit[0]?.summary, "当对白存在潜台词博弈、视线交锋或留白张力时读取")
+  const secTitleHit = l.search("转场切镜")
+  assert.equal(secTitleHit[0]?.resourceId, "pack:craft/outline")
+  assert.equal(secTitleHit[0]?.resident, true)
+  assert.deepEqual(
+    secTitleHit[0]?.sections?.map((s) => s.resourceId),
+    ["pack:craft/outline#transition", "pack:craft/outline#climax"],
+  )
+
+  // Decision model `lookupQuestions` receives `title — summary` for unread faces, and unread section titles for resident outline
+  const input = { text: "两人隔桌对视，谁都没先开口" }
+  const q = lookupQuestions({ scene: "", input, units: l.units() })
+  assert.deepEqual(
+    q.asked.map((a) => a.resourceId),
+    ["pack:craft/cinema", "pack:craft/bare", "pack:craft/outline#climax", "pack:craft/outline#transition"],
+  )
+  assert.ok(
+    (q.questions.u0.instructions as string).includes("电影化场景调度 — 当对白存在潜台词博弈、视线交锋或留白张力时读取"),
+  )
+  assert.ok((q.questions.u1.instructions as string).endsWith(packs[1].text))
+  assert.ok((q.questions.u2.instructions as string).includes("高潮收束技法"))
+
+  // Empty-body section containers: `always` and `auto` expose unread sections immediately without delivering an empty face;
+  // `manual` stays invisible until `/` invoked, then unlocks its sections.
+  const containers = resourcesAt({
+    lore: makeLore([{ id: "index", layers: [""], unlock: () => 1, sections: [{ id: "map", text: "Harbor map." }] }]),
+    state: { fields: {}, world: {}, lore: {} },
+    seen: [],
+    packs: [
+      {
+        id: "dir/always-dir",
+        title: "常驻目录",
+        text: "",
+        activation: "always" as const,
+        sections: [{ id: "s1", title: "分节甲", text: "常驻分节正文。" }],
+      },
+      {
+        id: "dir/auto-dir",
+        title: "按需目录",
+        text: "   ",
+        sections: [{ id: "s2", title: "分节乙", text: "按需分节正文。" }],
+      },
+      {
+        id: "dir/manual-dir",
+        title: "手动目录",
+        text: "",
+        access: { model: false, player: true },
+        sections: [{ id: "s3", title: "分节丙", text: "手动分节正文。" }],
+      },
+    ],
+    products: [],
+  })
+  const dirLookup = contextLookup(containers, [])
+  assert.deepEqual(
+    dirLookup.units().map((u) => [u.resourceId, u.resident, u.sections?.map((s) => s.resourceId)]),
+    [
+      ["card:index", true, ["card:index#map"]],
+      ["pack:dir/always-dir", true, ["pack:dir/always-dir#s1"]],
+      ["pack:dir/auto-dir", true, ["pack:dir/auto-dir#s2"]],
+    ],
+  )
+  const autoSecRead = dirLookup.read(["card:index#map", "pack:dir/auto-dir#s2"])
+  assert.equal(autoSecRead.ok, true)
+  assert.deepEqual(
+    dirLookup.delivered.map((d) => d.resourceId),
+    ["card:index#map", "pack:dir/auto-dir#s2"],
+  )
+  const manualDir = containers.find((r) => r.resourceId === "pack:dir/manual-dir")!
+  const manualInvoked = contextLookup(containers, [freeze(manualDir)])
+  assert.ok(manualInvoked.units().some((u) => u.resourceId === "pack:dir/manual-dir" && u.resident))
+
+  // Change the position of entries already read on this branch: new turns use live text once,
+  // while rewording the first turn still uses the two bodies it actually read.
+  let mounted: readonly PackEntry[] = packs.map((e) => ({ ...e, id: e.id.slice("craft/".length) }))
+  let refs: string[] = []
+  const requests: { phase: string; text: string }[] = []
+  const S = makeSession({
+    card: chat,
+    rows: () => ({
+      pack: { id: PackId.make("craft"), name: "Craft", entries: mounted },
+    }),
+    model: (phase) =>
+      fake((o) => {
+        requests.push({ phase, text: JSON.stringify(o.prompt) })
+        return phase === "lookup" && refs.length
+          ? call("read_context", { refs: refs.splice(0) })
+          : defaultAnswer(readStage(o))
+      }),
+  })
+  refs = ["pack:craft/cinema", "pack:craft/bare"]
+  const first = await Effect.runPromise(outcome(S.act(null, { text: "高潮对峙" })))
+  const oldHead = packs[0].text
+  const oldTail = packs[1].text
+  mounted = mounted.map((e) =>
+    e.id === "cinema"
+      ? { ...e, text: "New head.", activation: "always" }
+      : e.id === "bare"
+        ? { ...e, text: "New tail.", activation: "always", at: "tail" }
+        : e,
+  )
+  requests.length = 0
+  refs = ["pack:craft/cinema#subtext"]
+  const second = await Effect.runPromise(outcome(S.act(first.id, { text: "继续试探" })))
+  assert.deepEqual(
+    second.deliveries.map((d) => d.resourceId),
+    ["pack:craft/cinema#subtext"],
+  )
+  for (const phase of ["lookup", "narrate"]) {
+    const doc = requests.find((r) => r.phase === phase)!.text
+    assert.ok(!doc.includes(oldHead) && !doc.includes(oldTail), phase)
+    assert.equal(doc.split("New head.").length - 1, 1, phase)
+    assert.equal(doc.split("New tail.").length - 1, phase === "narrate" ? 1 : 0, phase)
+  }
+  requests.length = 0
+  const replayed = await Effect.runPromise(outcome(S.reword(first.id)))
+  assert.deepEqual(replayed.deliveries, first.deliveries)
+  const replayDoc = requests.find((r) => r.phase === "narrate")!.text
+  for (const body of [oldHead, oldTail]) assert.equal(replayDoc.split(body).length - 1, 1)
+  assert.doesNotMatch(replayDoc, /New head|New tail/)
+})

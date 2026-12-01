@@ -103,7 +103,7 @@ flowchart LR
    - **旧存档兼容去重**：重放或续写升级前的旧存档节点时，若历史 `resident` / `deliveries` 中含有现已作为 `always` 放入 `<standing_context>` 同一 `revision` 的父快照，在 `<recalled_context>` 组装时自动去重，不拼两遍正文。
 3. **`manual` 手动词条的子分节解锁**：
    - 在 [`context.ts`](../packages/runtime/src/context.ts) 中，`sectionResources` 的 `access.model` 在父项为 `on_demand`（含 `manual`）时设为 `true`，但 `readable()` 仍严守：**父项未在场（`unheld(r)`）时，仅 `r.access.model === true` 的条目可被检索；父项已在场（`!unheld(r)`，含玩家本轮 `/` 选中注入）时，开放其未读 `sectionsOf(r.resourceId)`**。
-   - 回合入口保持 `hasInput = !!(input.text || input.note)` 才启动 `lookup`（纯空输入仅挂 chip 点「继续」时不盲跑大目录检索，保持 [`test/invoke.ts`](../packages/runtime/test/invoke.ts) 既有确定性行为；玩家挂 `/父项` 同时输入正文或场外要求时，`lookup` 自动在父项之下按需下钻子节）。
+   - 回合入口保持 `hasInput = !!(input.text || input.note)` 才启动 `lookup`（纯空输入仅挂 chip 点「继续」时不盲跑大目录检索，保持 [`test/invoke.test.ts`](../packages/runtime/test/invoke.test.ts) 既有确定性行为；玩家挂 `/父项` 同时输入正文或场外要求时，`lookup` 自动在父项之下按需下钻子节）。
 4. **`Fragment.label` 与独立 `povLine` 提取**：
    - `evaluateHead` / `head` 完整保留 `Fragment.label` 至 `Slotted.label`；
    - `layer.ts` 除编译完整 `pov` 槽位文本外，在 `Resolved.switches` 上暴露当前**仅当编译开关实际持有 `pov` 槽位（未被卡片或自由文本覆盖/让位）时生效的纯人称短句 `effectivePovLine?: string`**，供 `polish` 阶段在 `reviewed` 断点后安全读取。

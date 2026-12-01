@@ -71,7 +71,7 @@ const Version = GlobalFlag.Action({
 const builtIns = CliConfig.layer({ builtIns: [GlobalFlag.Help, Version] })
 
 /** The client build: an asset inside the compiled binary, packages/client/dist from source. */
-const dist = resolve(import.meta.dir, compiled ? "dist" : "../../client/dist")
+const dist = resolve(import.meta.dirname, compiled ? "dist" : "../../client/dist")
 
 /** What a command sets when it ends other than 0 without failing: `status` with no tavern, `doctor` with a ✗. */
 interface Ending {

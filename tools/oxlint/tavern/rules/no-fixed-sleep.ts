@@ -2,14 +2,31 @@
 // flakes on a loaded one. Reported: `await` of `Bun.sleep(n)`, `sleep(n)`, `new Promise((r) => setTimeout(r, n))`, or a
 // same-file `const` helper whose body is one of these. Not reported: a delay of literal 0 (a yield to the next task, an
 // ordering, not a bet), a delay inside a `while`/`do` loop or a `for` loop that can `return`/`break` (a poll on a
-// condition), and a delay inside a callback passed to a call (simulated work, not the test waiting).
+// condition), and a delay inside a callback passed to a call (simulated work). A test's own body, a hook's, and an
+// Effect either of them builds are the test waiting, not simulated work; so is `yield* Effect.promise(() => delay)`.
 // `allow: { "<path>": n }` admits exactly n in a file (a path suffix): more fails, and fewer asks to lower n.
 import { defineRule } from "@oxlint/plugins"
 
-import type { ESTree } from "@oxlint/plugins"
+import type { ESTree, SourceCode } from "@oxlint/plugins"
+import { effectApi } from "./effect.ts"
+import { calleeRoot, testApi } from "./test-api.ts"
 
 type Node = ESTree.Node & { parent?: Node }
 type Expr = ESTree.Expression
+
+const RUNS = [
+  ...["test", "it", "describe", "suite", "beforeAll", "beforeEach", "afterAll", "afterEach", "aroundAll", "aroundEach"],
+  ...["onTestFinished", "onTestFailed"],
+]
+
+/** The delay an `Effect.promise(() => delay)` waits for. */
+const promised = (source: SourceCode, e: Expr): Expr | undefined => {
+  if (e.type !== "CallExpression") return
+  const api = effectApi(source, e.callee)
+  if (api?.module !== "Effect" || api.method !== "promise") return
+  const f = e.arguments[0]
+  if (f?.type === "ArrowFunctionExpression" && f.body.type !== "BlockStatement") return f.body
+}
 
 /** The delay's milliseconds argument when `e` starts a delay: `null` for none given (setTimeout's 0), `false` when it is no delay. */
 const delayOf = (e: Expr, helpers: Map<string, { param?: string; ms: Expr | null }>): Expr | null | false => {
@@ -52,14 +69,16 @@ const exits = (n: Node | null | undefined): boolean => {
   )
 }
 
-/** A poll (inside a loop that waits on a condition) or a callback's own delay. */
-const exempt = (node: Node) => {
+/** A poll (inside a loop that waits on a condition) or simulated work's own delay. */
+const exempt = (source: SourceCode, node: Node) => {
   for (let n = node.parent; n; n = n.parent) {
     if (LOOPS.has(n.type)) return true
     if (n.type === "ForStatement" && exits((n as ESTree.ForStatement).body as Node)) return true
     if (FUNCTIONS.has(n.type)) {
       const p = n.parent
-      return !!p && (p.type === "CallExpression" || p.type === "NewExpression") && p.callee !== (n as unknown)
+      if (!p || (p.type !== "CallExpression" && p.type !== "NewExpression") || p.callee === (n as unknown)) return false
+      if (testApi(source, calleeRoot(p.callee), RUNS)) return false
+      if (effectApi(source, p.callee)?.module !== "Effect") return true
     }
   }
   return false
@@ -82,7 +101,7 @@ export const noFixedSleepRule = defineRule({
     const file = context.filename.replaceAll("\\", "/")
     const allowed = Object.entries(allow).find(([path]) => file.endsWith(`/${path}`))?.[1] ?? 0
     const helpers = new Map<string, { param?: string; ms: Expr | null }>()
-    const awaits: ESTree.AwaitExpression[] = []
+    const waits: { node: ESTree.Node; on: Expr }[] = []
     return {
       VariableDeclarator(d: ESTree.VariableDeclarator) {
         const f = d.init
@@ -93,16 +112,20 @@ export const noFixedSleepRule = defineRule({
         helpers.set(d.id.name, { ...(p?.type === "Identifier" && { param: p.name }), ms })
       },
       AwaitExpression(a: ESTree.AwaitExpression) {
-        awaits.push(a)
+        waits.push({ node: a, on: a.argument })
+      },
+      YieldExpression(y: ESTree.YieldExpression) {
+        const on = y.delegate && y.argument ? promised(context.sourceCode, y.argument) : undefined
+        if (on) waits.push({ node: y, on })
       },
       // judged at the end, so a helper declared below its first use is known
       "Program:exit"(program: ESTree.Program) {
-        const hits = awaits.filter((a) => {
-          const ms = delayOf(a.argument, helpers)
-          return ms !== false && !zero(ms) && !exempt(a as Node)
+        const hits = waits.filter(({ node, on }) => {
+          const ms = delayOf(on, helpers)
+          return ms !== false && !zero(ms) && !exempt(context.sourceCode, node as Node)
         })
         if (hits.length > allowed)
-          for (const node of hits)
+          for (const { node } of hits)
             context.report({
               node,
               message: allowed

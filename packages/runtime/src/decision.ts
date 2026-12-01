@@ -9,7 +9,7 @@ export { LO, HI, LOOKUP } from "./decision-thresholds.ts"
 //
 // This module is pure and the client reads its thresholds (inspector.tsx): it imports TYPES ONLY from the provider.
 // A value import here pulls the whole provider package, Node-only code included, into the browser (a white page,
-// #180); client test/imports.ts holds the line.
+// #180); client test/imports.test.ts holds the line.
 import type { Question } from "@effect-tavern/provider"
 import type { Unit } from "./context.ts"
 import { sectionTitle } from "./lore.ts"

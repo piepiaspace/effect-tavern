@@ -20,6 +20,6 @@ Hard engineering invariants for the SQLite library, card shelf, HTTP/SSE host, a
 
 ## CLI Lifecycle & Logbook
 
-- Local refusal codes go through `term/explain` (words in both locale tables). 48-column CLI transcripts live in `packages/server/test/lifecycle.golden.txt` (`GOLDEN_WRITE=1 bun test/lifecycle.ts` updates them).
+- Local refusal codes go through `term/explain` (words in both locale tables). 48-column CLI transcripts live in `packages/server/test/lifecycle.golden.txt` (`GOLDEN_WRITE=1 bun run test lifecycle` updates them).
 - `tavern stop` leaves dev sessions (`"dev": true` in `tavern.db.address`) untouched.
 - All running-server output and `<data>/log/turns.jsonl` flow through `packages/server/src/logbook.ts`; CLI commands and tests print none of it.

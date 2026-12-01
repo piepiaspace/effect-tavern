@@ -1,0 +1,91 @@
+// The test gates (tools/oxlint/tavern) through the real linter, on every way a test is registered: each case is a file
+// of its own, so a strong test or a legal delay beside it cannot cover for the one under test. A form a gate stops
+// seeing fails here.
+import assert from "node:assert/strict"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+
+const head = `import assert from "node:assert/strict"
+import { it } from "@effect/vitest"
+import { Effect, Schema } from "effect"
+import { afterAll, beforeAll, describe, test } from "vite-plus/test"
+test("strong", () => { assert.equal(run(), 1) })
+`
+/** One body, in each form a test takes here. */
+const forms = (body: string): Record<string, string> => ({
+  test: `test("x", async () => { ${body} })`,
+  "test.each": `test.each([1])("x", async () => { ${body} })`,
+  "test.skipIf": `test.skipIf(off)("x", async () => { ${body} })`,
+  describe: `describe("x", () => { test("y", async () => { ${body} }) })`,
+  "it.effect": `it.effect("x", () => Effect.promise(async () => { ${body} }))`,
+  "it.effect, generator": `it.effect("x", () => Effect.gen(function* () { yield* Effect.promise(async () => { ${body} }) }))`,
+  "it.effect.each": `it.effect.each([1])("x", () => Effect.promise(async () => { ${body} }))`,
+  "it.effect.prop": `it.effect.prop("x", { n: Schema.Int }, () => Effect.promise(async () => { ${body} }))`,
+  "it.live": `it.live("x", () => Effect.promise(async () => { ${body} }))`,
+  "it.layer": `it.layer(L)("x", (it) => { it.effect("y", () => Effect.promise(async () => { ${body} })) })`,
+})
+const generator = (step: string) => `it.effect("x", () => Effect.gen(function* () { ${step} }))`
+
+const SLEEP = "no-fixed-sleep"
+const WEAK = "no-weak-only-assertions"
+const cases: { name: string; code: string; rule: string; caught: boolean }[] = []
+const add = (rule: string, caught: boolean, what: string, codes: Record<string, string>) => {
+  for (const [form, code] of Object.entries(codes))
+    cases.push({ name: `${rule}: ${what}: ${form}`, code, rule, caught })
+}
+add(SLEEP, true, "Bun.sleep", forms("await Bun.sleep(500)"))
+add(SLEEP, true, "setTimeout", forms("await new Promise((r) => setTimeout(r, 500))"))
+add(SLEEP, true, "elsewhere", {
+  "top level": "await Bun.sleep(500)",
+  beforeAll: "beforeAll(async () => { await Bun.sleep(500) })",
+  afterAll: "afterAll(async () => { await Bun.sleep(500) })",
+  "yield*": generator("yield* Effect.promise(() => Bun.sleep(500))"),
+})
+add(SLEEP, false, "a yield to the next task", {
+  ...forms("await Bun.sleep(0)"),
+  "yield*": generator("yield* Effect.promise(() => Bun.sleep(0))"),
+})
+add(SLEEP, false, "a poll", forms("while (!done()) await Bun.sleep(5)"))
+add(SLEEP, false, "simulated work", {
+  ...forms("await run(async () => { await Bun.sleep(5) })"),
+  "in an Effect": `test("x", () => run(() => Effect.promise(async () => { await Bun.sleep(5) })))`,
+})
+add(WEAK, true, "only weak", {
+  ...forms("assert.ok(value)"),
+  "it.prop": `it.prop("x", { n: Schema.Int }, () => { assert.ok(value) })`,
+})
+add(WEAK, false, "one strong", {
+  ...forms("assert.ok(value); assert.equal(value, 1)"),
+  "it.prop": `it.prop("x", { n: Schema.Int }, ({ n }) => { assert.ok(n); assert.equal(n, n + 0) })`,
+})
+
+const dir = mkdtempSync(join(tmpdir(), "tavern-oxlint-"))
+try {
+  const config = {
+    jsPlugins: [{ name: "tavern", specifier: resolve(import.meta.dirname, "../tools/oxlint/tavern/index.ts") }],
+    categories: { correctness: "off" },
+    rules: { [`tavern/${SLEEP}`]: "error", [`tavern/${WEAK}`]: "error" },
+  }
+  mkdirSync(join(dir, "cases"))
+  writeFileSync(join(dir, "oxlint.json"), JSON.stringify(config))
+  cases.forEach(({ code }, i) => writeFileSync(join(dir, "cases", `${i}.ts`), head + code + "\n"))
+  const ran = Bun.spawnSync(["vp", "lint", "-c", join(dir, "oxlint.json"), "--format", "json", join(dir, "cases")], {
+    cwd: resolve(import.meta.dirname, ".."),
+  })
+  const out = ran.stdout.toString()
+  const { diagnostics } = JSON.parse(out.slice(out.indexOf("{"))) as {
+    diagnostics: { code: string; filename: string }[]
+  }
+  const got = cases.map(({ rule }, i) =>
+    diagnostics.some((d) => d.code === `tavern(${rule})` && d.filename.endsWith(`/cases/${i}.ts`)),
+  )
+  const wrong = cases.filter(({ caught }, i) => got[i] !== caught)
+  assert.deepEqual(
+    wrong.map(({ name, caught }) => `${name}: ${caught ? "not caught" : "caught"}`),
+    [],
+  )
+  console.log(`oxlint gates: ${cases.length} cases ✓`)
+} finally {
+  rmSync(dir, { recursive: true, force: true })
+}

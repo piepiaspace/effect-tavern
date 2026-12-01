@@ -4,7 +4,7 @@
 // Tab 2 (提示词): `card.fiction` and `card.lore` projected as `PromptItem[]` for the shared `PromptsTab`.
 //
 // Untouched blocks carry their original `from` object back verbatim so `same(cardOf(card, manuscriptOf(card)), card)`
-// is strictly true for every card on the shelf. Pure data, no Solid, no DOM: test/manuscript.ts.
+// is strictly true for every card on the shelf. Pure data, no Solid, no DOM: test/manuscript.test.ts.
 import {
   loreLayers,
   staticLore,

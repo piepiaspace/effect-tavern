@@ -1,4 +1,4 @@
-// The CSS check in client/test/tokens.ts uses the same vocabulary for stylesheets.
+// The CSS check in client/test/tokens.test.ts uses the same vocabulary for stylesheets.
 import { defineRule } from "@oxlint/plugins"
 import { readFileSync } from "node:fs"
 

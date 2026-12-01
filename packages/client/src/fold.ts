@@ -1,6 +1,6 @@
 // The fold (#117, docs/sidebar-brief-1.md), the shell's arithmetic: what the sidebar's width does under the hand on
 // the stage's left edge, where a release lands, and what the device remembers of it. Pure over pixels and speeds, so
-// test/fold.ts can walk the edge without a DOM. edge.tsx is the hand; shell.tsx is what a fold and a dock mean.
+// test/fold.test.ts can walk the edge without a DOM. edge.tsx is the hand; shell.tsx is what a fold and a dock mean.
 //
 // The sidebar has one default width and a band around it the hand may set. Pulled inward past the band's floor the
 // track resists like a rubber band (the hand feels the stop before the fold), and past the close threshold it folds

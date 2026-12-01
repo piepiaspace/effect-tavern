@@ -9,7 +9,7 @@
 // The page is inert whatever the card says: `card view` reads a card undecoded by the gate, so nothing from the card or
 // the model reaches the page but as escaped text or an escaped attribute value of an element and attribute this file
 // names; a catalog item's `aspect` and `focus` are drawn only when the gate would take them, an image only at a URL
-// `resolveCatalogUrl` builds, and no stylesheet can close its <style> (test/view-preview-hostile.ts).
+// `resolveCatalogUrl` builds, and no stylesheet can close its <style> (test/view-preview-hostile.test.ts).
 //
 // What the static page does not reproduce: the lightbox (`data-lightbox` draws the frame but opens nothing), a masked
 // gallery image (always shown), the media frame's dot placeholder and reveal, pressing a fill button, interaction state
