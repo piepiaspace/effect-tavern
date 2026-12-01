@@ -273,7 +273,11 @@ const file = { via: "file" } as const
       ["POST", "/cards/yandao/whole"],
       ["PUT", "/depots/x"],
     ] as const)
-      assert.deepEqual(await call(method, path), [404, { error: "not found" }], `${method} ${path}`)
+      assert.deepEqual(
+        await call(method, path),
+        [404, { code: "not-found", message: "not found" }],
+        `${method} ${path}`,
+      )
     // built-in free-chat card: lazily created, idempotent, protected from file/workshop overwrite, and playable directly
     const [fcStatus, fcFirst] = await call("POST", "/cards/free-chat")
     assert.equal(fcStatus, 200)

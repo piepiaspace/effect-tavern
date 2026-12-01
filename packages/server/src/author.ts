@@ -1,3 +1,5 @@
+import { readInput } from "./request-input.ts"
+import { InvalidRequest } from "./errors.ts"
 // Stateless host operations: candidates are returned to the author, never installed here.
 import { object, type Model } from "@effect-tavern/provider"
 import { decodeCard, Card } from "@effect-tavern/runtime/src/card.ts"
@@ -45,10 +47,15 @@ export const author = (model: () => Model) => {
   }
   return {
     compile: async (value: unknown) => {
-      const input = Schema.decodeUnknownSync(CompileRequest)(value)
+      const input = readInput(Schema.decodeUnknownSync(CompileRequest), value)
       const card = decodeCard(input.card)
-      if (!input.select.length || !input.intent.trim()) throw new Error("compile requires selected prose and intent")
-      const selected = input.select.map((path) => ({ path, text: selectedText(card, path) }))
+      if (!input.select.length || !input.intent.trim())
+        throw new InvalidRequest({ message: "compile requires selected prose and intent" })
+      const selected = input.select.map((path) => {
+        const text = selectedText(card, path)
+        if (text === undefined) throw new InvalidRequest({ message: "invalid selection " + path })
+        return { path, text }
+      })
       const prompt = { card: mechanical(card), selected, intent: input.intent }
       let output = await ask(CompileOutput, "compile", prompt)
       let candidate = applyCompile(card, output)
@@ -62,7 +69,7 @@ export const author = (model: () => Model) => {
       return { candidate, diagnostics }
     },
     sort: async (value: unknown) => {
-      const input = Schema.decodeUnknownSync(SortRequest)(value)
+      const input = readInput(Schema.decodeUnknownSync(SortRequest), value)
       const card = decodeCard(input.card)
       const paragraphs =
         input.paragraphs ?? input.source.split(/\r?\n[\t ]*\r?\n(?:[\t ]*\r?\n)*/).filter((p) => p.trim())
@@ -73,7 +80,7 @@ export const author = (model: () => Model) => {
       return { candidate: applySort(card, paragraphs, placements), placements }
     },
     review: async (value: unknown) => {
-      const { card } = Schema.decodeUnknownSync(ReviewRequest)(value)
+      const { card } = readInput(Schema.decodeUnknownSync(ReviewRequest), value)
       const paths = cardPaths(card)
       const diagnostics = await ask(ReviewOutput, "review", { card })
       return { diagnostics: diagnostics.filter((d) => paths.has(d.path)) }

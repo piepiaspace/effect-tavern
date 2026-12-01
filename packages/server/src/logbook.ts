@@ -51,12 +51,14 @@ import {
   type Trouble,
 } from "./term/index.ts"
 
-const isRejected = (e: unknown) => typeof e === "object" && e !== null && (e as { _tag?: unknown })._tag === "Rejected"
+const isRejected = (e: unknown) =>
+  typeof e === "object" && e !== null && (e as { _tag?: unknown })._tag === "tavern/Rejected"
 
 export type Level = "full" | "turn" | "quiet"
 export const levels: readonly Level[] = ["full", "turn", "quiet"]
 
 export interface Logbook {
+  defect: (detail: string) => void
   /** The server is up (the banner; from here on the logbook speaks), or it could not start (the failure's block). */
   host(fact: { url: string; data: string; version: string; model?: string } | { failed: unknown }): void
   /** One story's turns: wraps a turn's event stream, unchanged, observed from start to exit. `title` is read as each
@@ -281,6 +283,7 @@ export const openLogbook = (
   }
 
   return {
+    defect: (detail) => safe(() => say(detail.split("\n").map((line) => terminalText(line)))),
     host: (fact) =>
       safe(() => {
         if ("failed" in fact) return sayBlock([w.host.didNotStart], () => explain(fact.failed, lang), true)

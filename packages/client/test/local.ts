@@ -53,7 +53,7 @@ const failed = assert.rejects(pickLocalPack("wuxia", null), /offline/)
 const following = putLocalMetadata("wuxia", (l) => ({ ...l, persona: "me" }))
 await sent
 sent = requested()
-requests[2].reply(Response.json({ error: "offline" }, { status: 500 }))
+requests[2].reply(Response.json({ message: "offline" }, { status: 500 }))
 await failed
 await sent
 assert.equal(registry.get(locals).wuxia, saved)

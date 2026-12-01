@@ -1,5 +1,7 @@
 // The terminal surface: display widths, the two screens, and failures in plain words. Golden blocks at a phone's 48
 // columns and at 100 for local errors, plus whole raw bodies for upstream errors.
+import { Answered } from "../src/errors.ts"
+import { factsOf } from "../src/failure.ts"
 import { ConnectionError } from "@effect-tavern/provider"
 import assert from "node:assert/strict"
 import { once } from "node:events"
@@ -23,6 +25,11 @@ import {
   type Lang,
 } from "../src/term/index.ts"
 import { Busy } from "../src/turn.ts"
+
+for (const code of ["provider-no-key", "url-invalid", "upstream"]) {
+  const facts = factsOf(new Answered({ code, message: "remote failure", status: 502 }))
+  assert.equal(facts.code, code)
+}
 
 // widths: CJK is two cells, escapes none; wrap breaks between words and wide characters, keeps a 「name」 whole
 assert.equal(width("故事3 ✓✗"), 8)
@@ -121,22 +128,25 @@ for (const lang of ["zh", "en"] as Lang[])
 const code = (e: unknown, lang: Lang = "zh") => explain(e, lang).code
 assert.equal(code(new NoModel()), "no-model")
 assert.equal(code(new Busy()), "busy")
-assert.equal(code(new Refused("card-exists", "card x is already installed")), "card-exists")
-assert.equal(code(new ConnectionError("provider-disabled", 'provider "Relay": disabled')), "provider-disabled")
+assert.equal(code(new Refused({ code: "card-exists", message: "card x is already installed" })), "card-exists")
 assert.equal(
-  explain(new ConnectionError("provider-disabled", 'provider "Relay": disabled'), "en").facts,
+  code(new ConnectionError({ code: "provider-disabled", message: 'provider "Relay": disabled' })),
+  "provider-disabled",
+)
+assert.equal(
+  explain(new ConnectionError({ code: "provider-disabled", message: 'provider "Relay": disabled' }), "en").facts,
   'provider "Relay": disabled',
 )
-const held = explain(new LibraryHeld("/home/u/.tavern/tavern.db", 4242), "zh")
+const held = explain(new LibraryHeld({ file: "/home/u/.tavern/tavern.db", pid: 4242 }), "zh")
 assert.deepEqual(
   [held.code, held.why, held.facts],
   ["library-held", "进程 4242 已经打开了它。", "pid 4242 /home/u/.tavern/tavern.db"],
 )
 assert.equal(
-  new LibraryHeld("f", 1).message,
+  new LibraryHeld({ file: "f", pid: 1 }).message,
   "f is open in process 1, a running tavern: pass --server <its address> to use it, or --data <another directory>",
 )
-const newer = explain(new LibraryNewer(9, 7), "en")
+const newer = explain(new LibraryNewer({ version: 9, supported: 7 }), "en")
 assert.deepEqual([newer.code, newer.facts], ["library-newer", "user_version 9 > 7"])
 assert.equal(code(Cause.fail(new NoModel())), "no-model") // a Cause is squashed first
 // a busy port, as listen really fails

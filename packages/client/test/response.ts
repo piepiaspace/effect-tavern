@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { responseError, responseValue } from "../src/response.ts"
 import { PackTransferError } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { t } from "../src/i18n.ts"
-const busy = () => new Response(JSON.stringify({ error: "story is busy", code: "busy" }), { status: 409 })
+const busy = () => new Response(JSON.stringify({ message: "story is busy", code: "busy" }), { status: 409 })
 const streamError = await responseError(busy())
 assert.equal(streamError.message, "story is busy")
 assert.equal(streamError.code, "busy")
@@ -15,10 +15,12 @@ assert.equal(
   "upstream unavailable",
 )
 assert.equal((await responseError(new Response("", { status: 503 }))).message, "HTTP 503")
+const hidden = await responseError(Response.json({ code: "internal", message: "" }, { status: 500 }))
+assert.deepEqual([hidden.code, hidden.message], ["internal", "HTTP 500"])
 const transfer = await responseError(
   new Response(
     JSON.stringify({
-      error: "format[0]: missing label",
+      message: "format[0]: missing label",
       code: "pack-transfer",
       reason: "invalid-item",
       section: "format",
@@ -38,7 +40,7 @@ for (const [code, key] of [
   ["pack-palette-tag", "packs.paletteInvalid"],
   ["pack-palette-active", "packs.paletteActive"],
 ] as const) {
-  const failure = await responseError(Response.json({ error: "Invalid pack", code }, { status: 400 }))
+  const failure = await responseError(Response.json({ message: "Invalid pack", code }, { status: 400 }))
   assert.equal(failure.code, code)
   assert.equal(failure.message, t(key))
 }

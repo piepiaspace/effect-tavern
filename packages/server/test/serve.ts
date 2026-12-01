@@ -123,7 +123,7 @@ const lib = library({
   assert.equal((await endpoint("hat", "id", {})).status, 400)
   const unsupported = await wire(new Request("http://localhost/checkpoints/hat/id", { method: "DELETE" }))
   assert.equal(unsupported.status, 404)
-  assert.deepEqual(await unsupported.json(), { error: "not found" })
+  assert.deepEqual(await unsupported.json(), { code: "not-found", message: "not found" })
 
   const card = l.cards.install(chat, { via: "file" })
   const id = card.id
@@ -337,6 +337,17 @@ const sse = (text: string) =>
       chat.products?.find((p) => p.id === "scene")?.text,
     )
 
+    for (const [op, payload] of [
+      ["compile", {}],
+      ["sort", {}],
+      ["review", {}],
+      ["compile", { card: chat, select: ["absent"], intent: "revise" }],
+    ] as const) {
+      const invalid = await fetch(base + "/author/" + op, { method: "POST", body: JSON.stringify(payload) })
+      assert.equal(invalid.status, 400)
+      assert.equal((await invalid.json()).code, "rejected")
+    }
+
     // the local row: read whole, replaced whole, its card the URL's; the card follows at once, a bad body is a 400
     const local = (v?: unknown, card = chat.id) =>
       fetch(`${base}/cards/${card}/local`, v === undefined ? {} : { method: "PUT", body: JSON.stringify(v) })
@@ -386,6 +397,9 @@ const sse = (text: string) =>
     assert.equal(node.input.text, "hi")
     assert.deepEqual(node, wired(lib.session(story).timelineNode(node.id))) // the wire carries the projection whole
     assert.equal(lib.session(story).log.head, node.id)
+    const absent = await fetch(base + "/context?node=999999")
+    assert.equal(absent.status, 404)
+    assert.equal((await absent.json()).message, "no node 999999")
     const context = await (await fetch(`${base}/context?node=${node.id}`)).json()
     assert.equal(context.worldState.world.scene.place, "P")
     assert.deepEqual(context, wired(lib.session(story).activeContext(node.id)))
@@ -486,15 +500,15 @@ const sse = (text: string) =>
     assert.equal((await post("{")).status, 400)
 
     const err = sse(await (await post({ kind: "setField", node: node.id, effects: [{ path: "x", set: 1 }] })).text())
-    const incident = err[0].data as unknown as { code: string; message: string; story: number; at: number }
     assert.deepEqual(
-      [err.length, err[0].event, incident.code, incident.message, incident.story],
-      [1, "error", "internal", "", story],
+      [err.length, err[0].event, err[0].data.code, err[0].data.message],
+      [1, "error", "rejected", "x: not a field"],
     )
-    assert.ok(Number.isFinite(incident.at))
-    // A parent that does not exist is a defect on the stream, not a new root (it once became its own parent and spun).
     const orphan = sse(await (await post({ kind: "act", parent: 99, input: { text: "hi" } })).text())
-    assert.deepEqual([orphan.length, orphan[0].event, orphan[0].data.code], [1, "error", "internal"])
+    assert.deepEqual(
+      [orphan.length, orphan[0].event, orphan[0].data.code, orphan[0].data.message],
+      [1, "error", "rejected", "no node 99"],
+    )
 
     // a new thread is a greeting root; dropping a root takes its subtree, the trace with it, and ids never come back
     const greeted = sse(await (await post({ kind: "greet" })).text())
@@ -990,7 +1004,7 @@ const sse = (text: string) =>
     await done.promise
     assert.deepEqual(
       [over.status, JSON.parse(over.body!), writes],
-      [413, { error: "body over 1 MB", code: "too-large" }, 1],
+      [413, { message: "body over 1 MB", code: "too-large" }, 1],
     )
     done = Promise.withResolvers<void>()
     const flood = await send(story(10 << 20))
@@ -1013,7 +1027,7 @@ const sse = (text: string) =>
     done = Promise.withResolvers<void>()
     const past = await send(ceiling(CARD_BYTES + 1), "/api/cards?replace=1")
     await done.promise
-    assert.deepEqual([past.status, JSON.parse(past.body!)], [413, { error: "body over 32 MB", code: "too-large" }])
+    assert.deepEqual([past.status, JSON.parse(past.body!)], [413, { message: "body over 32 MB", code: "too-large" }])
     assert.deepEqual(shelved(), shelf)
     // called directly: the same answers
     const direct = handle(lib)
@@ -1025,14 +1039,14 @@ const sse = (text: string) =>
         }),
       )
     const refused = await post("/stories", story((1 << 20) + 1))
-    assert.deepEqual([refused.status, await refused.json()], [413, { error: "body over 1 MB", code: "too-large" }])
+    assert.deepEqual([refused.status, await refused.json()], [413, { message: "body over 1 MB", code: "too-large" }])
     const flooded = await post("/stories", story(10 << 20))
     assert.equal(flooded.status, 413)
     assert.equal((await post("/cards?replace=1", big("big", (1 << 20) + (64 << 10)))).status, 200)
     const read = await post("/cards?replace=1", ceiling(CARD_BYTES))
     assert.deepEqual([read.status, ((await read.json()) as { code: string }).code], [400, "card-invalid"])
     const tooBig = await post("/cards?replace=1", ceiling(CARD_BYTES + 1))
-    assert.deepEqual([tooBig.status, await tooBig.json()], [413, { error: "body over 32 MB", code: "too-large" }])
+    assert.deepEqual([tooBig.status, await tooBig.json()], [413, { message: "body over 32 MB", code: "too-large" }])
     assert.deepEqual(shelved(), shelf)
     assert.deepEqual(await (await direct(new Request("http://tavern/host"))).json(), {
       version: "dev",

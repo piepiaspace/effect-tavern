@@ -1,3 +1,4 @@
+import { Schema } from "effect"
 // Browser-safe SSE byte-stream decoder for turn events, shared by the web client and remote CLI.
 import type { Attach, Failure, TimelineEvent } from "./projection.ts"
 
@@ -7,9 +8,9 @@ export type TurnStreamEvent = TimelineEvent | ({ kind: "error" } & Failure) | At
 export const TURN_END_FRAME = "event: end\n\n"
 
 /** EOF in the middle of a frame: the bytes stopped, not a frame the decoder could not read. */
-export class IncompleteStream extends Error {
-  constructor() {
-    super("incomplete event stream")
+export class IncompleteStream extends Schema.TaggedError<IncompleteStream>()("tavern/IncompleteStream", {}) {
+  override get message() {
+    return "incomplete event stream"
   }
 }
 

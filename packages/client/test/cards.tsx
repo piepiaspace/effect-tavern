@@ -34,7 +34,7 @@ const view = (): DepotView => ({
 })
 const post = globalThis.fetch
 const requests: string[] = []
-const refuse = (status: number, code: string, error: string) => Response.json({ error, code }, { status })
+const refuse = (status: number, code: string, message: string) => Response.json({ message, code }, { status })
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"

@@ -8,6 +8,7 @@
 // inside the record call, after the prose, recorded on the node; see `Readout`).
 // Ceilings (developer modules, same `settle` signature): parameterised actions over tables, formulas beyond one path
 // reference, dynamic entities, time. Fields are flat paths for now.
+import { Rejected } from "./rejected.ts"
 import { entryFields, fixedPosition, checkAssetIds, checkContextPolicies } from "./lore.ts"
 import { Effect, Random, Schema } from "effect"
 import { fieldMeta } from "./field-meta.ts"
@@ -169,7 +170,7 @@ export const makeCard = (r: Rules) => {
   const validate = Schema.decodeUnknownSync(stateSchema)
   const num = (s: State, path: string) => {
     const v = s[path]
-    if (typeof v !== "number") throw new Error(`${path} is not a number`)
+    if (typeof v !== "number") throw new Rejected({ message: `${path} is not a number` })
     return v
   }
   const fieldContext = (context: Paths, fields: State) => ({ ...context, fields, meta: fieldMeta(r.fields, fields) })
@@ -184,7 +185,7 @@ export const makeCard = (r: Rules) => {
         write(e)
         continue
       }
-      if ("path" in e && !fields.has(e.path)) throw new Error(`${e.path}: not a field`) // state is a closed vocabulary
+      if ("path" in e && !fields.has(e.path)) throw new Rejected({ message: `${e.path}: not a field` }) // state is a closed vocabulary
       if ("set" in e) out[e.path] = e.set
       else if ("add" in e) {
         const f = fields.get(e.path)

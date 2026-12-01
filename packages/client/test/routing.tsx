@@ -702,7 +702,7 @@ const run = async () => {
   preview.click()
   await until(() => hatWrites.length === 1)
   check(registry.get(page) === "settings", "Preview waits for the blur write")
-  response.resolve(Response.json({ error: "save failed" }, { status: 500 }))
+  response.resolve(Response.json({ message: "save failed" }, { status: 500 }))
   await quiet()
   check(registry.get(page) === "settings" && hatWrites.length === 1, "one refused write keeps the editor open")
   check(

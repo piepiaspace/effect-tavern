@@ -80,7 +80,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   }
   if (method === "POST" && path.startsWith("/cards")) {
     const id = /^id: (\S+)/m.exec(body)?.[1]
-    if (!id) return Response.json({ error: "error schema $: no id", code: "card-invalid" }, { status: 400 })
+    if (!id) return Response.json({ message: "error schema $: no id", code: "card-invalid" }, { status: 400 })
     const card = blank(id, /^title: (.+)/m.exec(body)?.[1] ?? id)
     put(card)
     origins.set(card.id, { via: "file" })
@@ -89,7 +89,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   if (method === "DELETE" && path.startsWith("/cards/")) {
     if (failNextDelete) {
       failNextDelete = false
-      return Response.json({ error: "storage busy" }, { status: 503 })
+      return Response.json({ message: "storage busy" }, { status: 503 })
     }
     const id = decodeURIComponent(path.slice(7))
     held.delete(id)
@@ -99,7 +99,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   if (method === "GET" && path.endsWith("/export.yaml")) {
     const id = decodeURIComponent(path.slice(7, -12))
     const found = held.get(id)
-    if (!found) return Response.json({ error: `no card ${id}` }, { status: 404 })
+    if (!found) return Response.json({ message: `no card ${id}` }, { status: 404 })
     exported.push(found.title ?? id)
     return new Response(`id: ${id}\ntitle: ${found.title ?? id}\n`, {
       headers: {
@@ -111,24 +111,27 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   const checkpoint = /^\/checkpoints\/card\/([^/]+)$/.exec(path)
   if (checkpoint && method === "GET") {
     const id = decodeURIComponent(checkpoint[1])
-    if (!held.has(id)) return Response.json({ error: `no card ${id}` }, { status: 404 })
+    if (!held.has(id)) return Response.json({ message: `no card ${id}` }, { status: 404 })
     return Response.json({ standing: { status: "clean", hash: "0".repeat(64), updatedAt: null }, rev: revOf(id) })
   }
   const whole = /^\/cards\/([^/]+)\/whole$/.exec(path)
   if (whole) {
     const id = decodeURIComponent(whole[1])
-    if (!held.has(id)) return Response.json({ error: `no card ${id}` }, { status: 404 })
+    if (!held.has(id)) return Response.json({ message: `no card ${id}` }, { status: 404 })
     if (method === "GET") return Response.json({ card: held.get(id), rev: revOf(id) })
     const { card, rev } = JSON.parse(body) as { card: Card; rev: string }
     if (rev !== revOf(id))
-      return Response.json({ error: `card ${id} has changed since it was read`, code: "card-changed" }, { status: 409 })
+      return Response.json(
+        { message: `card ${id} has changed since it was read`, code: "card-changed" },
+        { status: 409 },
+      )
     // the gate, as far as this page can trip it: a legacy macro in fiction or lore text
     const badFiction = card.fiction.find((f) => f.text?.includes("{{setvar"))
     const badLore = card.lore.find((e) => loreLayers(e).some((l) => l.includes("{{setvar")))
     if (badFiction || badLore)
       return Response.json(
         {
-          error: `error unsupported-macro ${badFiction ? `fiction.${badFiction.id}.text` : `lore.${badLore!.id}.text`}: {{setvar}} is not supported`,
+          message: `error unsupported-macro ${badFiction ? `fiction.${badFiction.id}.text` : `lore.${badLore!.id}.text`}: {{setvar}} is not supported`,
           code: "card-invalid",
         },
         { status: 400 },

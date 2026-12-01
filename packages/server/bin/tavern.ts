@@ -153,11 +153,12 @@ const tree = (world: World, ending: Ending) => {
                 return undefined
               }
             })()
-            throw new Failed(
-              "card-invalid",
-              errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n"),
-              { file, ...(id && { card: id }) },
-            )
+            throw new Failed({
+              code: "card-invalid",
+              message: errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n"),
+              file,
+              ...(id && { card: id }),
+            })
           }
         }
         const card = source === undefined ? await host.link(file) : await host.install(source)

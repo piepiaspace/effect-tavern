@@ -1,3 +1,6 @@
+import { readInput } from "./request-input.ts"
+import { diagnose, publicFailure } from "./failure.ts"
+import { InvalidRequest } from "./errors.ts"
 // The wire adapter at the session's seam: one process, a session per story, no logic of its own. A request names its
 // story in `x-tavern-story` (the client's `stories.current`); a story route (/card, /nodes, /context, /turn, /stop,
 // POST /, DELETE /nodes/<id>) without the header, or with one naming no story, is a 404. The rest (/stories, /cards,
@@ -138,7 +141,6 @@
 //                 tavern by its address (reach.ts) reads it before anything else.
 // Both `handle` and `app` are Wires (wire.ts): a Request in, its Response out, the same whether a command calls it
 // in-process or `node` mounts it on a listener.
-import { PackPaletteError } from "@effect-tavern/runtime/src/layer.ts"
 import { Names } from "@effect-tavern/runtime/src/names.ts"
 import { ProxySetting } from "@effect-tavern/provider/src/proxy.ts"
 import { DecisionConfig, Provider, Secret } from "@effect-tavern/provider"
@@ -149,13 +151,10 @@ import { Effect, Fiber, Schema, Stream, Struct } from "effect"
 import { extname, join, resolve, sep } from "node:path"
 import { version } from "./cli/config.ts"
 import { backup, cardDisposition, disposition, markdown } from "./export.ts"
-import { PreviewError, Routing, type Library, type PublicEvent } from "./library.ts"
+import { Routing, type Library, type PublicEvent } from "./library.ts"
 import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { Refused } from "./shelf.ts"
-import { PackTransferError } from "@effect-tavern/runtime/src/pack-assets.ts"
-import { CheckpointRefused } from "./checkpoint.ts"
 import { CheckpointKind, CheckpointMutation } from "@effect-tavern/runtime/src/storage.ts"
-import { Busy } from "./turn.ts"
 import type { Wire } from "./wire.ts"
 
 /** A request's body as text, up to `limit` bytes: 1 MB for what is a setting or an action, the card ceiling
@@ -165,7 +164,8 @@ import type { Wire } from "./wire.ts"
 const SLACK = 8 << 20
 const body = async (request: Request, limit = 1 << 20): Promise<string> => {
   if (!request.body) return ""
-  const over = () => new Refused("too-large", `body over ${Math.floor(limit / (1 << 20))} MB`, 413)
+  const over = () =>
+    new Refused({ code: "too-large", message: `body over ${Math.floor(limit / (1 << 20))} MB`, status: 413 })
   const reader = request.body.getReader()
   const chunks: Uint8Array[] = []
   let size = 0
@@ -269,44 +269,41 @@ export interface HandleOptions {
   keepaliveMs?: number
 }
 
+function parseBody<A>(text: string, decode: (value: unknown) => A): A {
+  try {
+    return readInput(decode, JSON.parse(text))
+  } catch (e) {
+    if (e instanceof SyntaxError) throw new InvalidRequest({ message: "Invalid request body", cause: e })
+    throw e
+  }
+}
+
 export const handle = (
   lib: Library,
   { dirs = false, scripted = false, page = false, keepaliveMs = KEEPALIVE_MS }: HandleOptions = {},
 ): Wire => {
-  return async (request: Request): Promise<Response> => {
+  const bad = (e: unknown, status = 400) => {
+    const diagnosis = diagnose(e, status)
+    if (diagnosis.facts.code === "internal") lib.reportDefect(diagnosis.facts.stack ?? diagnosis.facts.message)
+    return json(diagnosis.httpStatus, publicFailure(diagnosis))
+  }
+
+  const route = async (request: Request): Promise<Response> => {
     const method = request.method
     const at = new URL(request.url)
     /** The path and query as the routes match them. */
     const url = at.pathname + at.search
-    const bad = (e: unknown, status = 400) => {
-      if (e instanceof PackTransferError) {
-        const { code, reason, section, index } = e
-        return json(reason === "missing-pack" ? 404 : 400, { error: e.message, code, reason, section, index })
-      }
-      if (e instanceof CheckpointRefused)
-        return json(e.detail.code === "no-checkpoint" ? 404 : 409, { error: e.message, ...e.detail })
-      const code =
-        e instanceof Busy || e instanceof Refused || e instanceof PreviewError || e instanceof PackPaletteError
-          ? e.code
-          : undefined
-      return json(
-        e instanceof Busy
-          ? 409
-          : (e instanceof Refused && e.status) || (e instanceof PreviewError && e.status) || status,
-        {
-          error: e instanceof Error ? e.message : String(e),
-          ...(code !== undefined && { code }),
-        },
-      )
-    }
     try {
       decodeURIComponent(at.pathname)
     } catch (e) {
-      return bad(e)
+      if (!(e instanceof URIError)) throw e
+      return bad(new InvalidRequest({ message: "Invalid URL encoding" }))
     }
     /** The body, decoded; `empty` stands in for a blank one. Throws on a bad or too-large body, for `reply`. */
-    const read = async <T>(decode: (u: unknown) => T, empty?: string, limit?: number): Promise<T> =>
-      decode(JSON.parse((await body(request, limit)) || (empty ?? "")))
+    const read = async <T>(decode: (u: unknown) => T, empty?: string, limit?: number): Promise<T> => {
+      const text = await body(request, limit)
+      return parseBody(text || (empty ?? ""), decode)
+    }
     /** The same for a body that holds a whole card. */
     const card = <T>(decode: (u: unknown) => T) => read(decode, undefined, CARD_BYTES)
     /** What `f` gives as 200, or what it throws as `status`. */
@@ -338,7 +335,7 @@ export const handle = (
     if (exporting) {
       const id = Number(exporting[1])
       const x = lib.stories.export(id)
-      if (!x) return json(404, { error: `no story ${id}` })
+      if (!x) return json(404, { code: "not-found", message: `no story ${id}` })
       const md = exporting[2] === "md"
       return new Response(md ? markdown(x) : JSON.stringify(backup(x), null, 2), {
         headers: {
@@ -350,14 +347,15 @@ export const handle = (
     const storyAt = /^\/stories\/(\d+)$/.exec(url)
     if (storyAt && (method === "PUT" || method === "DELETE")) {
       const id = Number(storyAt[1])
-      if (!lib.exists(id)) return json(404, { error: `no story ${id}` })
+      if (!lib.exists(id)) return json(404, { code: "not-found", message: `no story ${id}` })
       if (method === "PUT")
         return reply(async () => {
           const raw = await body(request)
-          if (raw === "") return stories(id) // a blank body is the switch: this story becomes the current one
-          const b = StoryBody(JSON.parse(raw))
+          if (raw === "") return stories(id)
+          const b = parseBody(raw, StoryBody)
           if (b.useCardPack) {
-            if (Object.keys(b).length !== 1) throw new Error("useCardPack must be requested alone")
+            if (Object.keys(b).length !== 1)
+              throw new InvalidRequest({ message: "useCardPack must be requested alone" })
             lib.stories.useCardPack(id)
             return stories(id)
           }
@@ -373,7 +371,8 @@ export const handle = (
     const checkpointAt = /^\/checkpoints\/([^/]+)\/([^/]+)$/.exec(url)
     if (checkpointAt && (method === "GET" || method === "POST"))
       return reply(async () => {
-        const kind = Schema.decodeUnknownSync(CheckpointKind)(checkpointAt[1])
+        const kind = checkpointAt[1]
+        if (!Schema.is(CheckpointKind)(kind)) throw new InvalidRequest({ message: "Invalid checkpoint kind" })
         const id = decodeURIComponent(checkpointAt[2])
         return method === "GET"
           ? lib.checkpoints.get(kind, id)
@@ -426,7 +425,7 @@ export const handle = (
     const valueAt = method === "GET" && /^\/secrets\/([^/]+)\/value$/.exec(url)
     if (valueAt) {
       const value = lib.secrets.value(decodeURIComponent(valueAt[1]))
-      return value === undefined ? json(404, { error: "no such secret" }) : json(200, { value })
+      return value === undefined ? json(404, { code: "not-found", message: "no such secret" }) : json(200, { value })
     }
     const secretAt = /^\/secrets\/([^/]+)$/.exec(url)
     if (secretAt && (method === "PUT" || method === "DELETE")) {
@@ -448,7 +447,7 @@ export const handle = (
           else lib.providers.del(id)
           return lib.providers.list()
         })
-      if (!known && providerAt[2]) return json(404, { error: `no provider ${id}` })
+      if (!known && providerAt[2]) return json(404, { code: "not-found", message: `no provider ${id}` })
       if (providerAt[2] === "/models" && method === "GET") return reply(() => lib.providers.models(id), 502)
       // a bad body, or the provider's configuration (no key, no endpoint): 400; a probe's finding is a 200's Probe
       if (providerAt[2] === "/test" && method === "POST")
@@ -523,7 +522,7 @@ export const handle = (
     const wholeAt = /^\/cards\/([^/]+)\/whole$/.exec(url)
     if (wholeAt && (method === "GET" || method === "PUT")) {
       const id = decodeURIComponent(wholeAt[1])
-      if (!lib.cards.has(id)) return json(404, { error: `no card ${id}` })
+      if (!lib.cards.has(id)) return json(404, { code: "no-card", message: `no card ${id}` })
       if (method === "GET") return reply(() => lib.cards.whole(id))
       return reply(async () => {
         const { card: value, rev } = await card(WholeBody)
@@ -533,7 +532,7 @@ export const handle = (
     const localAt = /^\/cards\/([^/]+)\/local(?:\/(pack|names))?$/.exec(url)
     if (localAt && ((method === "GET" && !localAt[2]) || method === "PUT")) {
       const card = decodeURIComponent(localAt[1])
-      if (method === "GET" && !lib.cards.has(card)) return json(404, { error: `no card ${card}` })
+      if (method === "GET" && !lib.cards.has(card)) return json(404, { code: "no-card", message: `no card ${card}` })
       return reply(async () => {
         if (method === "PUT") {
           try {
@@ -544,7 +543,8 @@ export const handle = (
             if (localAt[2] === "names") return lib.locals.names(card, (await read(BindingsBody)).names)
             return lib.locals.write(card, await read((u) => u))
           } catch (e) {
-            if (!(e instanceof Refused) && !lib.cards.has(card)) throw new Refused("no-card", `no card ${card}`, 404)
+            if (!(e instanceof Refused) && !lib.cards.has(card))
+              throw new Refused({ code: "no-card", message: `no card ${card}`, status: 404 })
             throw e
           }
         }
@@ -558,9 +558,11 @@ export const handle = (
     if (cardAt) return reply(() => lib.view(decodeURIComponent(cardAt[1])), 404)
     // a card or library route none of the above took (a method it has no use for, a route that is gone): said here,
     // before the story's routes answer it with "no story"
-    if (/^\/(cards|depots|preview|checkpoints)(?:[/?]|$)/.test(url)) return json(404, { error: "not found" })
+    if (/^\/(cards|depots|preview|checkpoints)(?:[/?]|$)/.test(url))
+      return json(404, { code: "not-found", message: "not found" })
     // Everything below is one story's: the one the request names.
-    if (asked === undefined || !lib.exists(asked)) return json(404, { error: `no story ${asked ?? ""}`.trim() })
+    if (asked === undefined || !lib.exists(asked))
+      return json(404, { code: "not-found", message: `no story ${asked ?? ""}`.trim() })
     const story = asked
     if (method === "GET" && url === "/card") return reply(() => lib.view(lib.cardOf(story)!, story), 404)
     let s
@@ -576,7 +578,7 @@ export const handle = (
     if (detailAt)
       return reply(() => {
         const id = Number(detailAt[1])
-        if (!s.log.nodes.has(id)) throw new Error(`no node ${id}`)
+        if (!s.log.nodes.has(id)) throw new InvalidRequest({ message: `no node ${id}` })
         if (detailAt[2] === "detail") return s.detail(id)
         return lib.trace(story, id)
       }, 404)
@@ -587,7 +589,7 @@ export const handle = (
       return stream(at.events, ["attach", { phase: at.phase, draft: at.draft }], keepaliveMs)
     }
     const dropping = method === "DELETE" && /^\/nodes\/(\d+)$/.exec(url)
-    if (!dropping && (method !== "POST" || url !== "/")) return json(404, { error: "not found" })
+    if (!dropping && (method !== "POST" || url !== "/")) return json(404, { code: "not-found", message: "not found" })
     if (dropping) return reply(() => lib.drop(story, Number(dropping[1])), 404)
     try {
       const action = await read((u) => u)
@@ -596,6 +598,7 @@ export const handle = (
       return bad(e)
     }
   }
+  return (request) => route(request).catch((e) => bad(e))
 }
 /** `events` as SSE, after `first` when given, one `event:` per kind. The subscription starts now, whoever reads; the
  *  body's cancel (the reader went away) unsubscribes, nothing more: the turn is the story's. */

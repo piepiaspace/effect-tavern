@@ -1,10 +1,11 @@
+import { Schema } from "effect"
 // Error facts shared by the runtime, server and reader. A model error can carry a masked fault from the
 // exchange observer. Otherwise readFault follows cause and the SDK retry wrapper's lastError (errors.length
 // gives the attempt count). AI_APICallError supplies statusCode, responseHeaders and responseBody;
 // AI_StreamProviderError can carry the provider event in data. A transport failure may have no HTTP status.
 // Connection validation supplies its own code. An unrecognized exception retains its message and stack.
 // This module also runs in the browser and reads the SDK error fields without importing provider drivers.
-import type { ConnectionCode } from "./providers.ts"
+import { ConnectionCode } from "./providers.ts"
 
 export const connectionCodes: Record<ConnectionCode, true> = {
   "provider-missing": true,
@@ -22,19 +23,21 @@ export const connectionCodes: Record<ConnectionCode, true> = {
   "url-origin": true,
 }
 
-export type FaultCode = "upstream" | "internal" | ConnectionCode
-export interface Fault {
-  code: FaultCode
-  message: string
-  status?: number
-  requestId?: string
-  body?: string
-  attempts?: number
-  stack?: string
-  model?: string
-  host?: string
-  errno?: string
-}
+export const FaultCode = Schema.Union([ConnectionCode, Schema.Literals(["internal", "upstream"])])
+export type FaultCode = typeof FaultCode.Type
+export const Fault = Schema.Struct({
+  code: Schema.mutableKey(FaultCode),
+  message: Schema.mutableKey(Schema.String),
+  status: Schema.mutableKey(Schema.optional(Schema.Number)),
+  requestId: Schema.mutableKey(Schema.optional(Schema.String)),
+  body: Schema.mutableKey(Schema.optional(Schema.String)),
+  attempts: Schema.mutableKey(Schema.optional(Schema.Number)),
+  stack: Schema.mutableKey(Schema.optional(Schema.String)),
+  model: Schema.mutableKey(Schema.optional(Schema.String)),
+  host: Schema.mutableKey(Schema.optional(Schema.String)),
+  errno: Schema.mutableKey(Schema.optional(Schema.String)),
+})
+export type Fault = typeof Fault.Type
 export const isFaultCode = (code: unknown): code is FaultCode =>
   code === "upstream" || code === "internal" || (typeof code === "string" && Object.hasOwn(connectionCodes, code))
 
@@ -73,8 +76,7 @@ export const readFault = (error: unknown): Fault => {
   for (const cause of causes(error)) {
     if (cause instanceof Error) original = cause
     if (Array.isArray(cause.errors)) attempts ??= cause.errors.length
-    if (fields(cause.fault) && isFaultCode(cause.fault.code) && typeof cause.fault.message === "string")
-      return { ...(cause.fault as unknown as Fault), ...(attempts && { attempts }) }
+    if (Schema.is(Fault)(cause.fault)) return { ...cause.fault, ...(attempts && { attempts }) }
     if (typeof cause.code === "string" && Object.hasOwn(connectionCodes, cause.code))
       return { code: cause.code as ConnectionCode, message: mask(String(cause.message)) }
     if (cause.name === "AI_APICallError" || cause.name === "AI_StreamProviderError") {

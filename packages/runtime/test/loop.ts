@@ -1,7 +1,15 @@
 // The session (src/session.ts) on a scripted model, through its interface only: actions in, events out, nodes read
 // back. Every stage's request shape (from `call` events) and the node's contents are asserted. The script answers by
 // phase name and by what the request says; reveals, kills and cuts are queued per turn.
-import { fake, fakeText, type FakeCall, type Message, type FakeReply } from "@effect-tavern/provider"
+import {
+  NoModel,
+  ConnectionError,
+  fake,
+  fakeText,
+  type FakeCall,
+  type Message,
+  type FakeReply,
+} from "@effect-tavern/provider"
 import { Cause, Deferred, Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import * as Log from "../src/log.ts"
@@ -716,15 +724,33 @@ const program = Effect.gen(function* () {
   assert.deepEqual([d1.brief.may, d1.opportunities], [[], []])
   assert.deepEqual([s1.brief.may, s1.opportunities.map((d) => d.id)], [["li"], ["li"]])
   // only `start` fields: hp is not one, and an event is no field at all
-  assert.throws(() => dyn.begin({ opening: [{ path: "hp", set: 5 }] }), /hp: not a field the player sets/)
-  assert.throws(() => dyn.begin({ opening: [{ event: "x" }] }), /not a field the player sets/)
+  assert.match(
+    (yield* Effect.flip(Stream.runDrain(dyn.begin({ opening: [{ path: "hp", set: 5 }] })))).message,
+    /hp: not a field the player sets/,
+  )
+  assert.match(
+    (yield* Effect.flip(Stream.runDrain(dyn.begin({ opening: [{ event: "x" }] })))).message,
+    /not a field the player sets/,
+  )
   // a card with no greetings opens from the player's note alone; with neither, there is nothing to open
   const bare = makeSession({ card: { ...full, greetings: [] }, rows: () => player, model })
   assert.equal((yield* go(bare.begin({ note: "start here" }))).input.note, "start here")
-  assert.throws(() => bare.begin({}), /no greeting 0/)
+  assert.match((yield* Effect.flip(Stream.runDrain(bare.begin({})))).message, /no greeting 0/)
   // the client sees the note's first line where a greeting has no text, never the note itself
   assert.deepEqual(cardView({ ...full, greetings: [{ note: "line one\nline two" }] }).greetings, [{ text: "line one" }])
 })
 
 await Effect.runPromise(program)
 console.log("ok")
+
+for (const error of [new NoModel(), new ConnectionError({ code: "provider-no-key", message: "missing fixture key" })]) {
+  const session = makeSession({
+    card: chat,
+    rows: () => player,
+    model: () => {
+      throw error
+    },
+  })
+  const failure = await Effect.runPromise(Effect.flip(Stream.runDrain(session.act(null, { text: "hello" }))))
+  assert.equal(failure, error)
+}

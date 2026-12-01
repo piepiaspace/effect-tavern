@@ -34,7 +34,7 @@ export const already = async (
   const a = await serving(c.data)
   const facts = a && (await about(a.url))
   if (!a) return undefined
-  if (facts?.pid !== a.pid) throw new HostSilent(a.pid, libraryFile(c.data))
+  if (facts?.pid !== a.pid) throw new HostSilent({ pid: a.pid, file: libraryFile(c.data) })
   const w = words[c.lang]
   const screen = screenOf(world)
   const n = cells(screen)
@@ -114,9 +114,9 @@ export const stop = async (c: Config, world: World, { patience = 15_000 }: { pat
     return
   }
   // the dev session is the person's own `vp dev`, started and stopped in its terminal
-  if (a.dev) throw new Failed("stop-dev", `process ${a.pid} is the dev session`, { pid: a.pid })
+  if (a.dev) throw new Failed({ code: "stop-dev", message: `process ${a.pid} is the dev session`, pid: a.pid })
   // The files may have survived a reboot and their pid may now belong to another program.
-  if ((await about(a.url))?.pid !== a.pid) throw new HostSilent(a.pid, libraryFile(c.data))
+  if ((await about(a.url))?.pid !== a.pid) throw new HostSilent({ pid: a.pid, file: libraryFile(c.data) })
   try {
     process.kill(a.pid, "SIGTERM")
   } catch (e) {
@@ -124,7 +124,8 @@ export const stop = async (c: Config, world: World, { patience = 15_000 }: { pat
   }
   const until = Date.now() + patience
   while (alive(a.pid)) {
-    if (Date.now() >= until) throw new Failed("stop-timeout", `process ${a.pid} still runs`, { pid: a.pid })
+    if (Date.now() >= until)
+      throw new Failed({ code: "stop-timeout", message: `process ${a.pid} still runs`, pid: a.pid })
     await sleep(100)
   }
   if (c.json) world.out.write(`${JSON.stringify({ stopped: true, pid: a.pid, url: a.url })}\n`)

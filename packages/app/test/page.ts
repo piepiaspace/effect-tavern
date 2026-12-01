@@ -145,6 +145,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   const answer = (body: string): [number, string] => {
     type Step = { sql: string; mode: string; required?: string; params?: never[] }
     const c = JSON.parse(body) as Step & { steps: Step[] }
+    class RequiredRow extends Error {}
     const execute = (step: Step) => {
       if (step.mode === "exec") {
         db.exec(step.sql)
@@ -154,7 +155,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       const params = step.params ?? []
       if (step.mode === "rows") {
         const rows = q.values(...params)
-        if (step.required && !rows.length) throw new Error(step.required)
+        if (step.required && !rows.length) throw new RequiredRow(step.required)
         return { columns: q.columnNames, rows }
       }
       const r = q.run(...params)
@@ -166,7 +167,13 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
         c.mode === "batch" ? { results: db.transaction(() => c.steps.map(execute)).immediate() } : execute(c)
       return [200, JSON.stringify(result)]
     } catch (e) {
-      return [422, JSON.stringify({ error: e instanceof Error ? e.message : String(e) })]
+      return [
+        422,
+        JSON.stringify({
+          error: e instanceof Error ? e.message : String(e),
+          code: e instanceof RequiredRow ? "required-row" : undefined,
+        }),
+      ]
     }
   }
   class XMLHttpRequest {
@@ -408,7 +415,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     body: JSON.stringify({ ...verbatim, id: "halved", fiction: [{ id: "f", text: "雨\ud800停了。" }] }),
   })
   assert.equal(halved.status, 400)
-  assert.match(((await halved.json()) as { error: string }).error, /^error broken-text fiction\[0\]\.text: /m)
+  assert.match(((await halved.json()) as { message: string }).message, /^error broken-text fiction\[0\]\.text: /m)
 
   // HTTPS card link import streams multi-chunk response through @mygo-plugins/fetch + remote.ts getReader() loop.
   const proxy = "socks5://proxy.example:1080"

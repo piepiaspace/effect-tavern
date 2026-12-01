@@ -1,6 +1,6 @@
 // The decision model in front of check (src/decision.ts, session.ts `check`): the verdict rule alone, then turns on the
 // self-check card with one guard line and `li` open, the decision model scripted (provider `fakeDecision`).
-import { fake, fakeDecision, type DecisionModel } from "@effect-tavern/provider"
+import { ConnectionError, fake, fakeDecision, type DecisionModel } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import { checkQuestions, checkVerdict } from "../src/decision.ts"
@@ -120,7 +120,7 @@ const turn = (decision?: () => DecisionModel | undefined) =>
     [() => boom, /upstream down/],
     [
       () => {
-        throw new Error("decision model: no key")
+        throw new ConnectionError({ code: "provider-no-key", message: "decision model: no key" })
       },
       /no key/,
     ],
@@ -141,3 +141,10 @@ for (const decision of [undefined, () => undefined]) {
   assert.deepEqual(r.phases, ["lookup", "decide", "direct", "narrate", "check", "record"])
 }
 console.log("decision: ok")
+
+await assert.rejects(
+  turn(() => {
+    throw new TypeError("decision configuration invariant")
+  }),
+  /decision configuration invariant/,
+)

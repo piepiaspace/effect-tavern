@@ -1,18 +1,17 @@
 // Native tool messages, bounded by one execution attempt. Tools operate on caller-owned staging;
 // completion validates that staging, but never commits it. Persistence belongs to the runtime.
-import { generateText, type FlexibleSchema, type ToolSet } from "ai"
+import { modelMessageSchema, generateText, type ToolSet } from "ai"
 import { Effect, Option, Schema } from "effect"
 import {
   observedError,
   replyText,
   settings,
-  standard,
   usage,
   wireForModel,
   type CallOptions,
   type Message,
   type Model,
-  type Usage,
+  Usage,
 } from "./call.ts"
 
 export interface StageBudget {
@@ -24,46 +23,34 @@ export interface StageBudget {
   /** Whole attempt, including tool execution. */
   timeoutMs?: number
 }
-export type ToolResult<T = unknown> = { ok: true; value: T } | { ok: false; code: string; message: string }
-export interface ToolContext {
-  toolCallId: string
-  signal: AbortSignal
-}
-export interface StageTool {
-  description: string
-  inputSchema: FlexibleSchema<unknown>
-  execute: (input: unknown, context: ToolContext) => Promise<ToolResult>
-}
-/** Retain typed inputs at declaration sites; the heterogeneous registry stays private to the runner. */
-export const stageTool = <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
-  schema: S,
-  description: string,
-  execute: (input: S["Type"], context: ToolContext) => Promise<ToolResult>,
-  options?: Parameters<typeof standard>[1],
-): StageTool => ({
-  description,
-  inputSchema: standard(schema, options),
-  execute: (input, context) => execute(input, context), // SDK has decoded input through inputSchema
+export * from "./stage-tool.ts"
+import type { StageTool, ToolResult } from "./stage-tool.ts"
+const TraceMessage = Schema.declare((v): v is Message => modelMessageSchema.safeParse(v).success)
+const ToolResultSchema = Schema.Union([
+  Schema.Struct({ ok: Schema.Literal(true), value: Schema.Unknown }),
+  Schema.Struct({ ok: Schema.Literal(false), code: Schema.String, message: Schema.String }),
+])
+const ToolTrace = Schema.Struct({
+  toolCallId: Schema.String,
+  name: Schema.String,
+  input: Schema.Unknown,
+  result: ToolResultSchema,
+  replayed: Schema.Boolean,
+  ms: Schema.Number,
 })
-
-export interface ToolTrace {
-  toolCallId: string
-  name: string
-  input: unknown
-  result: ToolResult
-  replayed: boolean
-  ms: number
-}
-export interface StageStep {
-  index: number
-  messages: readonly Message[]
-  response?: readonly Message[]
-  finishReason?: string
-  usage?: Usage
-  calls: ToolTrace[]
-  ms?: number
-}
-export type StageTrace = readonly StageStep[]
+export type ToolTrace = typeof ToolTrace.Type
+const StageStep = Schema.Struct({
+  index: Schema.mutableKey(Schema.Number),
+  messages: Schema.mutableKey(Schema.Array(TraceMessage)),
+  response: Schema.mutableKey(Schema.optional(Schema.Array(TraceMessage))),
+  finishReason: Schema.mutableKey(Schema.optional(Schema.String)),
+  usage: Schema.mutableKey(Schema.optional(Usage)),
+  calls: Schema.mutableKey(Schema.mutable(Schema.Array(ToolTrace))),
+  ms: Schema.mutableKey(Schema.optional(Schema.Number)),
+})
+export type StageStep = typeof StageStep.Type
+const StageTrace = Schema.Array(StageStep)
+export type StageTrace = typeof StageTrace.Type
 export type StageEvent =
   | { kind: "request"; step: number; messages: readonly Message[] }
   | { kind: "response"; step: number; messages: readonly Message[]; usage: Usage; finishReason: string }
@@ -76,17 +63,12 @@ export type StageOutcome = {
   | { status: "completed"; value: unknown }
   | { status: "budget_exhausted"; reason: "steps" | "output_tokens" | "timeout" }
 )
-export class StageError extends Error {
-  constructor(
-    message: string,
-    readonly trace: StageTrace,
-    readonly usage: Usage,
-    cause?: unknown,
-  ) {
-    super(message, { cause })
-    this.name = "StageError"
-  }
-}
+export class StageError extends Schema.TaggedError<StageError>()("tavern/StageError", {
+  message: Schema.String,
+  trace: StageTrace,
+  usage: Usage,
+  cause: Schema.optional(Schema.Defect({ excludeCause: true })),
+}) {}
 export interface StageOptions {
   tools: Readonly<Record<string, StageTool>>
   /** Text completion is suitable for read-only lookup. A named completion tool must validate
@@ -267,7 +249,12 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
       },
       catch: (cause) => {
         const failure = model.exchange ? observedError(cause, model.exchange) : cause
-        return new StageError(failure instanceof Error ? failure.message : String(failure), trace, total, failure)
+        return new StageError({
+          message: failure instanceof Error ? failure.message : String(failure),
+          trace,
+          usage: total,
+          cause: failure,
+        })
       },
     })
     const timeout = options.budget.timeoutMs

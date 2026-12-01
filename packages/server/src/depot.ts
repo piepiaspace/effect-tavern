@@ -40,7 +40,7 @@ const Entry = Schema.Struct({
 })
 const decodeIndex = Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String, entries: Schema.Array(Entry) }))
 const unreadable = (what: string, e?: Error) =>
-  new Refused("depot-unreadable", e === undefined ? what : `${what}: ${e.message}`, 502)
+  new Refused({ code: "depot-unreadable", message: e === undefined ? what : `${what}: ${e.message}`, status: 502 })
 const asError = (e: unknown) => (e instanceof Error ? e : new Error(JSON.stringify(e)))
 
 export interface Depot {
@@ -126,7 +126,7 @@ const looksLikeCard = (text: string): boolean => {
 export const depots = ({ data, shelf, fetch }: { data: Data; shelf: Shelf; fetch?: Fetch }) => {
   const row = (id: string): DepotRow => {
     const r = data.depots.list().find((d) => d.id === id)
-    if (!r) throw new Refused("no-depot", `no card library ${id}`, 404)
+    if (!r) throw new Refused({ code: "no-depot", message: `no card library ${id}`, status: 404 })
     return r
   }
   const open = (r: DepotRow) => depot(r.location, { fetch })
@@ -136,7 +136,8 @@ export const depots = ({ data, shelf, fetch }: { data: Data; shelf: Shelf; fetch
      *  location that is not a library is refused rather than kept. `dirs` lets a directory in (the CLI's). */
     add: async (location: string, { dirs = false } = {}): Promise<DepotRow> => {
       const at = remote(location) ? location.trim() : resolve(location)
-      if (!remote(location) && !dirs) throw new Refused("depot-unreadable", "a card library is an https URL")
+      if (!remote(location) && !dirs)
+        throw new Refused({ code: "depot-unreadable", message: "a card library is an https URL" })
       const { name } = await depot(at, { fetch })
         .index()
         .catch(async (e: unknown) => {
@@ -144,7 +145,7 @@ export const depots = ({ data, shelf, fetch }: { data: Data; shelf: Shelf; fetch
           // to import it. Read once more, at the address itself, only on this failure.
           const text = remote(at) ? await readHttps(at, { fetch }).catch(() => undefined) : undefined
           if (text !== undefined && looksLikeCard(text))
-            throw new Refused("depot-is-card", `${at} is a card, not a card library`)
+            throw new Refused({ code: "depot-is-card", message: `${at} is a card, not a card library` })
           throw e
         })
       const r = { id: bytesToHex(sha1(utf8ToBytes(at))).slice(0, 10), name, location: at }
@@ -178,7 +179,7 @@ export const depots = ({ data, shelf, fetch }: { data: Data; shelf: Shelf; fetch
       const r = row(id)
       const d = open(r)
       const e = (await d.index()).entries.find((x) => x.id === entry)
-      if (!e) throw new Refused("no-card", `${r.name}: no card ${entry}`, 404)
+      if (!e) throw new Refused({ code: "no-card", message: `${r.name}: no card ${entry}`, status: 404 })
       const text = await d.text(e)
       let held: unknown
       try {

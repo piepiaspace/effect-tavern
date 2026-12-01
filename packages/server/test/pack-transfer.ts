@@ -89,7 +89,7 @@ try {
     )
     assert.equal(response.status, reason === "missing-pack" ? 404 : 400)
     const error = await response.json()
-    assert.ok(error.error.length > 0)
+    assert.ok(error.message.length > 0)
     assert.deepEqual([error.code, error.reason, error.section, error.index], ["pack-transfer", reason, section, index])
   }
   const importing = (file: unknown) => ({ action: "import", target: "a", name: "A", file })

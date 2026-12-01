@@ -1,3 +1,4 @@
+import { InvalidRequest } from "./errors.ts"
 // The install's library: one SQLite file through `bun:sqlite` (built into Bun), used as a
 // document store: a row is an id and a JSON column, trace rows share long text through blob references. The asset tables mirror the types. `pack`: the
 // player's writing packs (runtime layer.ts `Layer`), mounted per card by `local.mounts`; `pack_default`: one row or none,
@@ -245,15 +246,8 @@ const snippet = (text: string, q: string, before = 30, after = 90): string => {
 }
 
 /** A library stamped by a newer program than this one (`user_version` past `latest`): never opened, never downgraded. */
-export class LibraryNewer extends Error {
-  readonly code = "library-newer"
-  constructor(
-    readonly version: number,
-    readonly supported: number,
-  ) {
-    super(`library version ${version} is newer than supported ${supported}`)
-  }
-}
+import { LibraryNewer } from "./errors.ts"
+export { LibraryNewer } from "./errors.ts"
 // One baseline for all previously unversioned libraries, not a reconstruction of historical releases.
 const baseline = 1
 /** A row's `product.<id>` asks as product patches (a text the row's own patch writes stands), its other asks gone: the
@@ -468,7 +462,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
   const db = new Database(file, { create: true, strict: true })
   try {
     const version = db.query<{ user_version: number }, []>("pragma user_version").get()!.user_version
-    if (version > latest) throw new LibraryNewer(version, latest)
+    if (version > latest) throw new LibraryNewer({ version, supported: latest })
     if (version === 0) db.exec("pragma auto_vacuum=incremental")
     db.exec("pragma journal_mode = wal; pragma foreign_keys = on;")
     upgrade(db, version)
@@ -835,7 +829,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     store: <T extends Noded>(story: Id): Store<T> => ({
       read: (): Snapshot<T> => {
         const s = q("select head, next from story where id = ?").get(story) as Row | null
-        if (!s) throw new Error(`no story ${story}`)
+        if (!s) throw new InvalidRequest({ message: `no story ${story}` })
         const nodes = (q("select json from node where story = ? order by id").all(story) as Row[]).map((r) =>
           known(parse<T>(r)!),
         )

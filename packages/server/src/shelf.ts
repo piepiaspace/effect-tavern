@@ -23,26 +23,9 @@ import type { Data } from "./data.ts"
 
 /** What the shelf or a card library refuses, by a code a client draws in its own words and the status the wire answers
  *  with. `card-exists` is the one a caller answers by asking again with `replace`. */
-export class Refused extends Error {
-  constructor(
-    readonly code:
-      | "cannot-reuse-story"
-      | "no-card"
-      | "card-exists"
-      | "card-invalid"
-      | "card-changed"
-      | "no-depot"
-      | "depot-unreadable"
-      | "depot-is-card"
-      | "link-unreadable"
-      | "too-large",
-    message: string,
-    readonly status?: number, // absent: the route's own (a missing card is a 404 where it is the URL, a 400 in a body)
-  ) {
-    super(message)
-  }
-}
-const noCard = (id: string) => new Refused("no-card", `no card ${id}`)
+import { Refused } from "./errors.ts"
+export { Refused } from "./errors.ts"
+const noCard = (id: string) => new Refused({ code: "no-card", message: `no card ${id}` })
 
 /** A card with nothing in it: what the workshop's New puts on the shelf, under the name the shelf is to call it. */
 const blank = (id: string, title?: string): Card => ({
@@ -60,7 +43,10 @@ const checkedCard = (value: unknown): Card => {
   const { card, diagnostics } = validateCard(value)
   const errors = diagnostics.filter((d) => d.level === "error")
   if (!card || errors.length)
-    throw new Refused("card-invalid", errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n"))
+    throw new Refused({
+      code: "card-invalid",
+      message: errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n"),
+    })
   return card
 }
 const cardRevision = (stored: unknown): string => bytesToHex(sha1(utf8ToBytes(JSON.stringify(stored))))
@@ -87,7 +73,8 @@ export const shelf = (
         const saved = data.cards.snapshot(id)
         if (!saved) throw noCard(id)
         const origin: Origin = saved.origin ? JSON.parse(saved.origin) : { via: "file" }
-        if (origin.via === "builtin") throw new Refused("card-invalid", `error schema id: ${id} is reserved`)
+        if (origin.via === "builtin")
+          throw new Refused({ code: "card-invalid", message: `error schema id: ${id} is reserved` })
         const card = decodeCard({ ...JSON.parse(saved.json), id })
         const next = change(card)
         if (next === card) return
@@ -113,12 +100,16 @@ export const shelf = (
         try {
           value = parseCard(input)
         } catch (e) {
-          throw new Refused("card-invalid", `error schema $: ${e instanceof Error ? e.message : String(e)}`)
+          throw new Refused({
+            code: "card-invalid",
+            message: `error schema $: ${e instanceof Error ? e.message : String(e)}`,
+          })
         }
       const card = checkedCard(value)
       if (row(card.id)?.origin.via === "builtin")
-        throw new Refused("card-invalid", `error schema id: ${card.id} is reserved`)
-      if (!replace && row(card.id)) throw new Refused("card-exists", `card ${card.id} is already installed`, 409)
+        throw new Refused({ code: "card-invalid", message: `error schema id: ${card.id} is reserved` })
+      if (!replace && row(card.id))
+        throw new Refused({ code: "card-exists", message: `card ${card.id} is already installed`, status: 409 })
       return put(card, origin)
     },
     /** The built-in blank card for home-tab free chat: created lazily on first send and reused afterwards. If a legacy
@@ -162,11 +153,13 @@ export const shelf = (
     save: (id: string, value: unknown, was?: string): CardRow => {
       const had = row(id)
       if (!had) throw noCard(id)
-      if (had.origin.via === "builtin") throw new Refused("card-invalid", `error schema id: ${id} is reserved`)
+      if (had.origin.via === "builtin")
+        throw new Refused({ code: "card-invalid", message: `error schema id: ${id} is reserved` })
       if (was !== undefined && was !== rev(id))
-        throw new Refused("card-changed", `card ${id} has changed since it was read`, 409)
+        throw new Refused({ code: "card-changed", message: `card ${id} has changed since it was read`, status: 409 })
       const card = checkedCard(value)
-      if (card.id !== id) throw new Refused("card-invalid", `error schema id: the card is ${card.id}, not ${id}`)
+      if (card.id !== id)
+        throw new Refused({ code: "card-invalid", message: `error schema id: the card is ${card.id}, not ${id}` })
       if (JSON.stringify(card) === JSON.stringify(get(id))) return had
       return put(card, had.origin.via === "workshop" ? had.origin : { ...had.origin, edited: true }, false)
     },

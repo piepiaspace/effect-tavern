@@ -1,3 +1,4 @@
+import { InvalidRequest } from "./errors.ts"
 // Each interactive mutation commits in one native bridge call. Whole-asset edits check the rows used to build them.
 import type { Database } from "bun:sqlite"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
@@ -6,11 +7,8 @@ import { batch, requireRow, rows, run, type Step } from "./sqlite-batch.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { initialPackAnchor } from "./sqlite-checkpoints.ts"
 
-export class MissingPack extends Error {
-  constructor(readonly id: string) {
-    super("no pack " + id)
-  }
-}
+import { MissingPack } from "./errors.ts"
+export { MissingPack } from "./errors.ts"
 const builtin = "coalesce(json_extract(c.origin,'$.via'),'file')='builtin'"
 export const localValue = `case when ${builtin} then json_remove(l.json,'$.pack') else l.json end`
 const globalPack = "(select pack from pack_default where id=1)"
@@ -85,7 +83,7 @@ export function newStory(db: Database, card: string) {
       or trim(coalesce(json_extract(c.json,'$.persona.text'),''))!='' then null else (select persona from persona_default where id=1) end,
     json_type(l.json,'$.persona') is null, ${currentPack} from card c left join local l on l.card=c.id where c.id=? returning id`)
     .get(Date.now(), card) as { id: number } | null
-  if (!result) throw new Error(`no card ${card}`)
+  if (!result) throw new InvalidRequest({ message: `no card ${card}` })
   return result.id
 }
 
@@ -114,7 +112,7 @@ export function editPacks<T>(
       .all(JSON.stringify(ids))
     const observed = ids.map((id) => {
       const found = snapshots.find((p) => p.id === id)
-      if (!found?.json) throw new MissingPack(id)
+      if (!found?.json) throw new MissingPack({ id })
       return found
     })
     const { write, result } = build(

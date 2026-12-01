@@ -23,6 +23,8 @@
           "preferSchemaTypeProperty": "error",
           "schemaSyncInEffect": "error",
           "floatingEffect": "error",
+          "extendsNativeError": "error",
+          "preferSchemaTaggedError": "error",
           "unknownInEffectCatch": "off"
         },
         "overrides": [
