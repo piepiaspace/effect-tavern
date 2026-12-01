@@ -1,3 +1,4 @@
+import { CardId, HatId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { previewNarrate } from "@effect-tavern/runtime/src/preview.ts"
@@ -19,7 +20,7 @@ import "../src/app.css"
 const post = globalThis.fetch
 const failures: string[] = []
 const card: Card = {
-  id: "__none__", // a card can have the same ID as the old empty menu option
+  id: CardId.make("__none__"), // a card can have the same ID as the old empty menu option
   fiction: [
     { id: "gate", text: "Gate opened", when: { path: "score", op: "gte", value: 4 } },
     { id: "crossing", label: "Crossing", text: "First step only", when: { path: "score", is: 1 } },
@@ -34,11 +35,11 @@ const card: Card = {
   ],
 }
 const author: Tab = { id: 1, page: "prompt-tree", story: null, card: card.id, under: [] }
-const player: Tab = { ...author, id: 2, story: 3 }
+const player: Tab = { ...author, id: 2, story: StoryId.make(3) }
 const hatEditor: Tab = { ...author, id: 4, under: ["settings"] }
 const selectTab = (active: number) => registry.set(tabs, { active, list: [author, player, hatEditor] })
 const toolHat: Hat = {
-  id: "h-tool",
+  id: HatId.make("h-tool"),
   name: "Tool Hat",
   deliver: "tool",
   toolChoice: "force",
@@ -49,7 +50,7 @@ const toolHat: Hat = {
   review: { head: [{ role: "system", text: "Review lead" }] },
 }
 const structuredHat: Hat = {
-  id: "h-structured",
+  id: HatId.make("h-structured"),
   name: "Structured Hat",
   narrate: {
     lead: [{ role: "system", text: "Top lead line" }],
@@ -60,8 +61,8 @@ const structuredHat: Hat = {
 const hatsById = new Map([toolHat, structuredHat].map((h) => [h.id, h]))
 const options = { card, rows: {}, connection: { prefill: false, reasoningBack: false } }
 const storyPath = Array.from({ length: 4 }, (_, i) => ({
-  id: i + 1,
-  parent: i || null,
+  id: NodeId.make(i + 1),
+  parent: i ? NodeId.make(i) : null,
   input: { text: `Walk ${i + 1}` },
   read: [],
   deliveries: [],
@@ -82,9 +83,9 @@ const storyFor = (nodeId?: number | null) =>
   previewNarrate({
     ...options,
     facet: "story",
-    storyId: 3,
-    nodeId: nodeId ?? null,
-    branchHead: 4,
+    storyId: StoryId.make(3),
+    nodeId: nodeId == null ? null : NodeId.make(nodeId),
+    branchHead: NodeId.make(4),
     connection: { ...options.connection, contextTokens: 32 },
     storyPath: nodeId === null ? [] : nodeId === undefined ? storyPath : storyPath.slice(0, nodeId),
   })
@@ -129,11 +130,11 @@ async function run() {
   bridge.begin()
   try {
     selectTab(1)
-    registry.set(stories, { current: 3, stories: [] })
+    registry.set(stories, { current: StoryId.make(3), stories: [] })
     registry.set(hats, [toolHat, structuredHat])
     registry.set(cards, [{ id: card.id, title: "Island", origin: { via: "file" } }])
     patchPromptTreeMemory(1, { owner: "card", cardId: card.id, mode: "sandbox" })
-    patchPromptTreeMemory(2, { owner: "play", cardId: card.id, storyId: 3, mode: "story" })
+    patchPromptTreeMemory(2, { owner: "play", cardId: card.id, storyId: StoryId.make(3), mode: "story" })
     flush()
     const root = document.getElementById("root")!
     const dispose = render(() => <PromptTreePage />, root)
@@ -313,7 +314,7 @@ async function run() {
     const storyAsks = () => requests.filter((r) => r.facet === "story") as { nodeId?: number | null }[]
     const timeline = [1, 2, 3, 4].map((id) => timelineNode(id, id === 1 ? null : id - 1, `Day ${id}.`))
     let asked = storyAsks().length
-    registry.set(log, L.of({ nodes: timeline.slice(0, 3), head: 3 }))
+    registry.set(log, L.of({ nodes: timeline.slice(0, 3), head: NodeId.make(3) }))
     flush()
     if (!(await until(() => storyAsks().length === asked + 1)) || storyAsks().at(-1)?.nodeId !== null)
       throw Error(`A committed turn did not re-ask the node the cut stands on: ${JSON.stringify(storyAsks().at(-1))}`)
@@ -325,7 +326,7 @@ async function run() {
     flush()
     await quiet()
     asked = storyAsks().length
-    registry.set(log, L.of({ nodes: timeline, head: 4 }))
+    registry.set(log, L.of({ nodes: timeline, head: NodeId.make(4) }))
     flush()
     if (!(await until(() => storyAsks().length === asked + 1)) || storyAsks().at(-1)?.nodeId !== undefined)
       throw Error(`A new head was not asked for: ${JSON.stringify(storyAsks().at(-1))}`)
@@ -349,7 +350,7 @@ async function run() {
     asked = storyAsks().length
     registry.set(
       log,
-      L.of({ nodes: timeline.map((n) => (n.id === 2 ? { ...n, prose: "Day 2, settled." } : n)), head: 4 }),
+      L.of({ nodes: timeline.map((n) => (n.id === 2 ? { ...n, prose: "Day 2, settled." } : n)), head: NodeId.make(4) }),
     )
     flush()
     if (!(await until(() => storyAsks().length === asked + 1)) || storyAsks().at(-1)?.nodeId !== 2)
@@ -360,7 +361,7 @@ async function run() {
     // Typing or selecting spans while fetching an inactive story's nodes must not abort the in-flight node fetch.
     const nodesGate = Promise.withResolvers<void>()
     holdNodes = nodesGate.promise
-    patchPromptTreeMemory(2, { storyId: 9, mode: "story" })
+    patchPromptTreeMemory(2, { storyId: StoryId.make(9), mode: "story" })
     selectTab(1)
     flush()
     selectTab(2)

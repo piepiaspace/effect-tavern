@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The `tavern` command: one tree, the compiled binary's entry (package.json `compile`) and `bun run tavern` from
 // source. `tavern` shows help and `tavern start` serves. Settings come from cli/config.ts alone; a command
 // reaches its library by itself (src/reach.ts): the tavern at --server, else the running tavern that announced itself on
@@ -340,7 +341,7 @@ const tree = (world: World, ending: Ending) => {
   const storyRemove = (name: string) =>
     Command.make(name, { id: storyId }, ({ id }) =>
       hosted(async (host, c) => {
-        await host.drop(id)
+        await host.drop(StoryId.make(id))
         out(c.json ? JSON.stringify({ id, removed: true }) : `Removed ${id}`)
       }),
     ).pipe(Command.withDescription("Remove a story and all of its nodes"))
@@ -368,7 +369,7 @@ const tree = (world: World, ending: Ending) => {
       ).pipe(Command.withDescription("List all stories in the library")),
       Command.make("show", { id: storyId }, ({ id }) =>
         hosted(async (host, c) => {
-          const timeline = await host.timeline(id)
+          const timeline = await host.timeline(StoryId.make(id))
           out(
             c.json
               ? JSON.stringify(timeline)
@@ -391,7 +392,7 @@ const tree = (world: World, ending: Ending) => {
         ({ id, format }) =>
           hosted(async (host, c) => {
             if (c.json && Option.contains(format, "md")) throw new Error("--json conflicts with --format md")
-            out(await host.export(id, c.json ? "json" : Option.getOrElse(format, () => "md" as const)))
+            out(await host.export(StoryId.make(id), c.json ? "json" : Option.getOrElse(format, () => "md" as const)))
           }),
       ).pipe(Command.withDescription("Export a story as Markdown or JSON")),
       storyRemove("remove"),

@@ -1,3 +1,14 @@
+import {
+  CardId,
+  HatId,
+  ModelId,
+  NodeId,
+  PackId,
+  PersonaId,
+  ProviderId,
+  SecretId,
+  StoryId,
+} from "@effect-tavern/runtime/src/ids.ts"
 // The library (src/data.ts) in memory: a story's store is log.ts's Store, written change by change and read back as
 // the same log, with head and next kept so a dropped id never returns; deleting a story takes its nodes with it; the
 // local rows round-trip their JSON; the old player row migrates once.
@@ -119,20 +130,20 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     v12.exec("drop trigger fail_persona_upgrade")
     v12.close()
     const d = open(file)
-    const mixed = d.calls(17)
+    const mixed = d.calls(StoryId.make(17))
     const nextCall = call("narrate", "新追踪".repeat(100))
-    mixed.add(0, [nextCall])
-    assert.deepEqual(mixed.get(0), [legacyCall, nextCall])
+    mixed.add(NodeId.make(0), [nextCall])
+    assert.deepEqual(mixed.get(NodeId.make(0)), [legacyCall, nextCall])
     assert.deepEqual(mixed.list(), { 0: [legacyCall, nextCall] })
     const lib = library({ data: d })
     const { default: personaDefault, ...persona } = lib.personas.list()[0]
     const { default: packDefault, ...pack } = lib.packs.list().find((p) => p.id === "plain")!
     assert.ok(personaDefault && packDefault)
     assert.equal(persona.name, "")
-    const inactive = lib.cards.get("blank")
+    const inactive = lib.cards.get(CardId.make("blank"))
     assert.equal(inactive.persona, undefined)
     assert.deepEqual(inactive.fiction, [])
-    const restoredCard = lib.cards.get("old")
+    const restoredCard = lib.cards.get(CardId.make("old"))
     assert.deepEqual(
       [restoredCard.hasPlayerCharacter, restoredCard.persona, restoredCard.fiction],
       [false, { name: "罗伊", text: "courier" }, [{ id: "pov", text: "wide angle" }, conditional, dialogue]],
@@ -157,7 +168,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
       assert.equal(standing.hash, hashUtf8(canonicalJson(value)))
     }
     // Make each working copy drift, then exercise the same revert path as the editor.
-    lib.cards.save("old", { ...restoredCard, lore: [] }, lib.cards.revision("old"))
+    lib.cards.save(CardId.make("old"), { ...restoredCard, lore: [] }, lib.cards.revision("old"))
     assert.equal(d.locals.get("free")?.pack, undefined)
     d.packs.put({ ...pack, entries: [] })
     for (const [kind, id] of [
@@ -178,17 +189,17 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     assert.deepEqual(d.packs.list().find((p) => p.id === "migrated-free")!.entries, expected)
     assert.deepEqual(d.packs.list().find((p) => p.id === "plain")!.entries, expected)
     assert.throws(() => lib.checkpoints.get("card", "free"))
-    const story = d.stories.create("blank")
-    const body = canonicalJson(lib.cards.get("old"))
+    const story = d.stories.create(CardId.make("blank"))
+    const body = canonicalJson(lib.cards.get(CardId.make("old")))
     const hash = hashUtf8(body)
     const tree = L.hold(d.store(story))
     tree.commit(L.add(tree.log, { parent: null }))
-    d.calls(story).add(0, [call("narrate", body)])
-    const branch = tree.commit(L.add(tree.log, { parent: 0 })).node!
+    d.calls(story).add(NodeId.make(0), [call("narrate", body)])
+    const branch = tree.commit(L.add(tree.log, { parent: NodeId.make(0) })).node!
     const branchText = "被删的支线".repeat(30)
     d.calls(story).add(branch.id, [call("narrate", [body, branchText])])
     tree.commit(L.drop(tree.log, branch.id))
-    assert.deepEqual(d.calls(story).get(0), [call("narrate", body)])
+    assert.deepEqual(d.calls(story).get(NodeId.make(0)), [call("narrate", body)])
     d.close()
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
@@ -271,7 +282,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
   const file = join(dir, "tavern.db")
   try {
     const seed = open(file)
-    seed.packs.put({ id: "migrated-story", name: "旧卡 · 迁移补充包" })
+    seed.packs.put({ id: PackId.make("migrated-story"), name: "旧卡 · 迁移补充包" })
     seed.close()
     const db = new Database(file)
     const oldPack = {
@@ -393,8 +404,8 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     assert.deepEqual(again.packs.list(), packs)
     const lib = library({ data: again })
     const source = "migrated-story"
-    again.locals.put({ id: "local", name: "picked", card: "picked", pack: source })
-    const story = again.stories.create("picked", null, false, source)
+    again.locals.put({ id: "local", name: "picked", card: CardId.make("picked"), pack: PackId.make(source) })
+    const story = again.stories.create(CardId.make("picked"), null, false, PackId.make(source))
     const guard = new Database(file)
     guard.exec(
       "create trigger fail_prune before delete on local when old.card='picked' begin select raise(abort,'fail prune'); end",
@@ -428,8 +439,8 @@ function call(phase: Call["phase"], out: unknown = null): Call {
     const card = lib.cards.get(lib.cards.create("旧卡").id)
     lib.packs.put({ id: "montage", name: "剪辑" })
     const story = lib.stories.create(card.id)
-    const orphan = seed.stories.create("lost")
-    const follow = seed.stories.create("follow")
+    const orphan = seed.stories.create(CardId.make("lost"))
+    const follow = seed.stories.create(CardId.make("follow"))
     seed.close()
     const db = new Database(file)
     const row = {
@@ -557,7 +568,7 @@ function call(phase: Call["phase"], out: unknown = null): Call {
         return e
       }),
     })
-    const fork = { ...untagged, id: "other" }
+    const fork = { ...untagged, id: PackId.make("other") }
     data.packs.put(fork)
     data.close()
     const db = new Database(file)
@@ -598,7 +609,7 @@ interface N extends L.Noded {
 const data = open(":memory:")
 
 // Store: the authority commits, a fresh holder over the same rows equals it, and the next id is the stored one.
-const story = data.stories.create("wuxia")
+const story = data.stories.create(CardId.make("wuxia"))
 assert.deepEqual(
   { ...data.stories.get(story) },
   {
@@ -611,20 +622,20 @@ assert.deepEqual(
     cardTitle: "wuxia",
   },
 )
-assert.equal(data.stories.get(999), undefined)
+assert.equal(data.stories.get(StoryId.make(999)), undefined)
 const store = data.store<N>(story)
 const h = L.hold<N>(store)
 h.commit(L.add(h.log, { parent: null, text: "r" }))
-h.commit(L.add(h.log, { parent: 0, text: "c" }))
-h.commit(L.amend(h.log, 1, { text: "c'" }))
-h.commit(L.drop(h.log, 1))
+h.commit(L.add(h.log, { parent: NodeId.make(0), text: "c" }))
+h.commit(L.amend(h.log, NodeId.make(1), { text: "c'" }))
+h.commit(L.drop(h.log, NodeId.make(1)))
 const back = L.hold<N>(data.store<N>(story))
 assert.deepEqual(L.snapshot(back.log), { nodes: [{ id: 0, parent: null, text: "r" }], head: 0, next: 2 })
-assert.equal(back.commit(L.add(back.log, { parent: 0, text: "d" })).node!.id, 2)
-assert.throws(() => data.store<N>(99).read(), /no story 99/)
+assert.equal(back.commit(L.add(back.log, { parent: NodeId.make(0), text: "d" })).node!.id, 2)
+assert.throws(() => data.store<N>(StoryId.make(99)).read(), /no story 99/)
 // unrecognized reply part types on stored nodes are dropped on read
 back.commit(
-  L.amend(back.log, 0, {
+  L.amend(back.log, NodeId.make(0), {
     reply: [
       { type: "text", text: "p" },
       { type: "unknown", text: "a" },
@@ -632,39 +643,39 @@ back.commit(
   }),
 )
 assert.deepEqual(data.store<N>(story).read()!.nodes[0].reply, [{ type: "text", text: "p" }])
-back.commit(L.amend(back.log, 0, { reply: undefined }))
+back.commit(L.amend(back.log, NodeId.make(0), { reply: undefined }))
 
 // Calls: filed under a node in order, read back by node; gone with the node, and with the story.
 const trace = data.calls(story)
-trace.add(0, [call("narrate"), call("record")])
-trace.add(2, [call("lookup")])
-back.commit(L.amend(back.log, 0, { text: "r'" })) // an amend updates the node in place (never cascades to its calls)
-trace.add(0, [call("record")]) // and appends its own call
+trace.add(NodeId.make(0), [call("narrate"), call("record")])
+trace.add(NodeId.make(2), [call("lookup")])
+back.commit(L.amend(back.log, NodeId.make(0), { text: "r'" })) // an amend updates the node in place (never cascades to its calls)
+trace.add(NodeId.make(0), [call("record")]) // and appends its own call
 assert.deepEqual(trace.list(), {
   0: [call("narrate"), call("record"), call("record")],
   2: [call("lookup")],
 })
-back.commit(L.drop(back.log, 2))
+back.commit(L.drop(back.log, NodeId.make(2)))
 assert.deepEqual(Object.keys(trace.list()), ["0"])
 
 // Only a story's last `traced` nodes keep their calls, last by newest call: the oldest go on each add, and an amended
 // old node is recent again (its earlier calls already gone), taking the slot of the then-oldest.
 {
-  const long = data.stories.create("trim")
+  const long = data.stories.create(CardId.make("trim"))
   const t = L.hold<N>(data.store<N>(long))
   const calls = data.calls(long)
   const count = traced + 5
   for (let i = 0; i < count; i++) {
-    const n = t.commit(L.add(t.log, { parent: i ? i - 1 : null, text: String(i) })).node!
+    const n = t.commit(L.add(t.log, { parent: i ? NodeId.make(i - 1) : null, text: String(i) })).node!
     calls.add(n.id, [call("narrate", n.id), call("record", n.id)])
   }
   const ids = (from: number) => Array.from({ length: count - from }, (_, k) => String(from + k))
   assert.deepEqual(Object.keys(calls.list()), ids(5))
-  assert.deepEqual(calls.list()[5], [call("narrate", 5), call("record", 5)])
-  calls.add(0, [call("narrate", "again")])
+  assert.deepEqual(calls.list()[NodeId.make(5)], [call("narrate", 5), call("record", 5)])
+  calls.add(NodeId.make(0), [call("narrate", "again")])
   assert.deepEqual(Object.keys(calls.list()), ["0", ...ids(6)])
-  assert.deepEqual(calls.list()[0], [call("narrate", "again")])
-  data.calls(story).add(0, [call("narrate", "other story")]) // another story's trim leaves this one alone
+  assert.deepEqual(calls.list()[NodeId.make(0)], [call("narrate", "again")])
+  data.calls(story).add(NodeId.make(0), [call("narrate", "other story")]) // another story's trim leaves this one alone
   assert.equal(Object.keys(calls.list()).length, traced)
   data.stories.del(long)
 }
@@ -672,15 +683,15 @@ assert.deepEqual(Object.keys(trace.list()), ["0"])
 // Stories list newest first per card, each with its turns: on the head's line, the nodes with a player line or a note
 // to the narrator; a root without input (a greeting) and a node whose input is blank are none, and a swipe (a sibling
 // with the parent's input) is the one turn it versions. Deleting one cascades to its nodes.
-back.commit(L.add(back.log, { parent: 0, text: "said", input: { text: "hello" } }))
-back.commit(L.add(back.log, { parent: 3, text: "noted", input: { text: "", note: "slower" } }))
-back.commit(L.add(back.log, { parent: 4, text: "blank", input: { text: "" } }))
+back.commit(L.add(back.log, { parent: NodeId.make(0), text: "said", input: { text: "hello" } }))
+back.commit(L.add(back.log, { parent: NodeId.make(3), text: "noted", input: { text: "", note: "slower" } }))
+back.commit(L.add(back.log, { parent: NodeId.make(4), text: "blank", input: { text: "" } }))
 assert.equal(data.stories.list("wuxia")[0].turns, 2) // the root "r" has no input, "blank" an empty one
-back.commit(L.add(back.log, { parent: 0, text: "said again", input: { text: "hello" } })) // a swipe of node 3: head 6
+back.commit(L.add(back.log, { parent: NodeId.make(0), text: "said again", input: { text: "hello" } })) // a swipe of node 3: head 6
 assert.equal(data.stories.list("wuxia")[0].turns, 1) // the line is 6 → 0: one turn, the other line's not counted
-back.commit(L.checkout(back.log, 3)) // back on the first line, at its newest leaf
+back.commit(L.checkout(back.log, NodeId.make(3))) // back on the first line, at its newest leaf
 assert.equal(data.stories.list("wuxia")[0].turns, 2)
-const second = data.stories.create("wuxia") // made after the commits above: newest, so first
+const second = data.stories.create(CardId.make("wuxia")) // made after the commits above: newest, so first
 assert.deepEqual(
   data.stories.list("wuxia").map((s) => [s.id, s.turns]),
   [
@@ -712,10 +723,10 @@ while (Date.now() <= created) await Bun.sleep(1)
 // The search: the head's line only (node 6, the swipe off the line, never hits), the earliest hit node first with the
 // field that hit (the line, then the note, then the prose) cut to a window, numbered by the turns up to it (the
 // greeting is turn 0), and the count of hit nodes; ASCII case folds; blank hits nothing.
-back.commit(L.amend(back.log, 0, { reply: [{ type: "text", text: "An opening scene." }] }))
+back.commit(L.amend(back.log, NodeId.make(0), { reply: [{ type: "text", text: "An opening scene." }] }))
 back.commit(
   L.add(back.log, {
-    parent: 5,
+    parent: NodeId.make(5),
     text: "rain",
     input: { text: "look up" },
     reply: [
@@ -729,11 +740,11 @@ const hits = (q: string) => data.stories.search("wuxia", q)
 assert.deepEqual(hits("hello"), [{ id: story, turn: 1, kind: "input", text: "hello", count: 1 }])
 assert.deepEqual(hits("SLOWER"), [{ id: story, turn: 2, kind: "note", text: "slower", count: 1 }])
 assert.deepEqual(hits("Ärger"), []) // only ASCII folds, on both sides: Ä stays Ä (SQLite's lower()), so the query must match as typed
-back.commit(L.add(back.log, { parent: 7, text: "umlaut", input: { text: "Ärger im İstanbul" } }))
+back.commit(L.add(back.log, { parent: NodeId.make(7), text: "umlaut", input: { text: "Ärger im İstanbul" } }))
 assert.deepEqual(hits("Ärger"), [{ id: story, turn: 4, kind: "input", text: "Ärger im İstanbul", count: 1 }])
 assert.deepEqual(hits("ärger"), [])
 assert.equal(hits("stan")[0].text, "Ärger im İstanbul") // the fold keeps the length: the window is cut where it was found
-back.commit(L.drop(back.log, 8))
+back.commit(L.drop(back.log, NodeId.make(8)))
 assert.deepEqual(hits("bamboo"), [
   { id: story, turn: 3, kind: "reply", text: "A rainy night on Bamboo Ridge.", count: 1 },
 ])
@@ -744,20 +755,24 @@ assert.deepEqual(data.stories.search("other", "hello"), [])
 
 {
   const long = `${"x".repeat(50)}needle${"y".repeat(200)}`
-  back.commit(L.add(back.log, { parent: 7, text: "long", input: { text: long } }))
+  back.commit(L.add(back.log, { parent: NodeId.make(7), text: "long", input: { text: long } }))
   assert.equal(hits("needle")[0].text, `…${"x".repeat(30)}needle${"y".repeat(90)}…`)
-  back.commit(L.drop(back.log, 9))
+  back.commit(L.drop(back.log, NodeId.make(9)))
 }
 // A batch delete takes the card's own among the ids given in one go, answering them; another card's and a stranger's
 // are skipped. The listing narrows to one story by id, none for another card's. Without a card the listing and the
 // search are every card's, each row naming its card, and one story is found by id alone.
 {
-  const [x, y, z] = [data.stories.create("wuxia"), data.stories.create("wuxia"), data.stories.create("other")]
+  const [x, y, z] = [
+    data.stories.create(CardId.make("wuxia")),
+    data.stories.create(CardId.make("wuxia")),
+    data.stories.create(CardId.make("other")),
+  ]
   assert.deepEqual(
     data.stories.list("wuxia", y).map((s) => s.id),
     [y],
   )
-  assert.deepEqual([data.stories.list("wuxia", z), data.stories.list("wuxia", 9999)], [[], []])
+  assert.deepEqual([data.stories.list("wuxia", z), data.stories.list("wuxia", StoryId.make(9999))], [[], []])
   assert.deepEqual(
     data.stories.list(undefined, z).map((s) => [s.id, s.card]),
     [[z, "other"]],
@@ -772,7 +787,7 @@ assert.deepEqual(data.stories.search("other", "hello"), [])
     data.stories.list("wuxia", story)[0],
     data.stories.list("wuxia").find((s) => s.id === story),
   )
-  assert.deepEqual(data.stories.delMany("wuxia", [x, y, z, 9999]), [x, y])
+  assert.deepEqual(data.stories.delMany("wuxia", [x, y, z, StoryId.make(9999)]), [x, y])
   assert.equal(data.stories.list("other").length, 1)
   data.stories.del(z)
   assert.deepEqual(
@@ -782,7 +797,7 @@ assert.deepEqual(data.stories.search("other", "hello"), [])
 }
 // A chip-only input is a player turn in both shelf counts and search result numbering.
 {
-  const id = data.stories.create("chips")
+  const id = data.stories.create(CardId.make("chips"))
   const h = L.hold<N>(data.store<N>(id))
   const g = h.commit(L.add(h.log, { parent: null, text: "greeting", input: { text: "" } })).node!
   const n = h.commit(
@@ -830,7 +845,7 @@ assert.deepEqual(trace.list(), {})
       ["wuxia", "monk"],
     ],
   )
-  opened.stories.star(1, true)
+  opened.stories.star(StoryId.make(1), true)
   assert.equal(opened.stories.list("wuxia")[0].starred, true)
   opened.close()
   rmSync(dir, { recursive: true, force: true })
@@ -855,8 +870,8 @@ assert.deepEqual(trace.list(), {})
     opened.stories.list("wuxia").map((s) => s.id),
     [3, 1],
   )
-  opened.stories.del(3)
-  assert.equal(opened.stories.create("wuxia"), 4) // not 3 again
+  opened.stories.del(StoryId.make(3))
+  assert.equal(opened.stories.create(CardId.make("wuxia")), 4) // not 3 again
   opened.close()
   const after = new DatabaseSync(file)
   // 3's node cascaded with its story (foreign keys back on after the rebuild), 1's kept through it
@@ -869,8 +884,8 @@ assert.deepEqual(trace.list(), {})
 }
 
 // Personas by name; the player row: JSON in, the same out (which persona is on which card is the player's).
-data.personas.put({ id: "friend", name: "旧友", text: "你是替故人送还遗物的旧友。" })
-data.personas.put({ id: "monk", name: "行脚僧", text: "你是路过的行脚僧。" })
+data.personas.put({ id: PersonaId.make("friend"), name: "旧友", text: "你是替故人送还遗物的旧友。" })
+data.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。" })
 assert.deepEqual(
   data.personas.list().map((p) => [p.id, p.text]),
   [
@@ -884,16 +899,21 @@ assert.deepEqual(
   ["friend"],
 )
 // Hats: the row's id and name, the rest in the json column, the same hat back.
-const hat = { id: "h", name: "续写", narrate: { head: [{ role: "user" as const, text: "U" }] }, review: { head: [] } }
+const hat = {
+  id: HatId.make("h"),
+  name: "续写",
+  narrate: { head: [{ role: "user" as const, text: "U" }] },
+  review: { head: [] },
+}
 data.hats.put(hat)
 assert.deepEqual(data.hats.list(), [hat])
 data.hats.del("h")
 assert.deepEqual(data.hats.list(), [])
 // Two rows under one name (written before names were kept unique) list in id order, however often one is rewritten:
 // `insert or replace` gives it a new rowid, and the settings list must not swap them under the player.
-data.hats.put({ id: "y", name: "同名" })
-data.hats.put({ id: "z", name: "同名" })
-data.hats.put({ id: "y", name: "同名", narrate: { head: [{ role: "user", text: "改" }] } })
+data.hats.put({ id: HatId.make("y"), name: "同名" })
+data.hats.put({ id: HatId.make("z"), name: "同名" })
+data.hats.put({ id: HatId.make("y"), name: "同名", narrate: { head: [{ role: "user", text: "改" }] } })
 assert.deepEqual(
   data.hats.list().map((x) => x.id),
   ["y", "z"],
@@ -901,23 +921,23 @@ assert.deepEqual(
 data.hats.del("y")
 data.hats.del("z")
 // Secrets and providers: the same named-row shape; routing: one row, JSON in, the same out.
-const secret = { id: "s", name: "Key", type: "api_key" as const, value: "sk-0123456789abcdef" }
+const secret = { id: SecretId.make("s"), name: "Key", type: "api_key" as const, value: "sk-0123456789abcdef" }
 data.secrets.put(secret)
 assert.deepEqual(data.secrets.list(), [secret])
 const provider = {
-  id: "p",
+  id: ProviderId.make("p"),
   name: "Relay",
   enabled: true,
   defaultFormat: "anthropic" as const,
   endpoints: { anthropic: { url: "https://relay.example/v1", exactPrefix: true } },
-  secret: "s",
+  secret: SecretId.make("s"),
   proxy: false as const,
-  models: [{ id: "m", format: "openai-compatible" as const, capabilities: { prefill: true } }],
+  models: [{ id: ModelId.make("m"), format: "openai-compatible" as const, capabilities: { prefill: true } }],
 }
 data.providers.put(provider)
 assert.deepEqual(data.providers.list(), [provider])
-data.providers.del("p")
-data.secrets.del("s")
+data.providers.del(ProviderId.make("p"))
+data.secrets.del(SecretId.make("s"))
 assert.deepEqual([data.providers.list(), data.secrets.list()], [[], []])
 assert.equal(data.routing.read(), undefined)
 const routing = { default: { provider: "p", model: "m" }, stages: { lookup: { provider: "p", model: "n" } } }
@@ -932,7 +952,13 @@ function switchEntries(starter: ReturnType<typeof createStarterPack>, enabled: s
     return item
   })
 }
-const here = { id: "local", name: "wuxia", card: "wuxia", persona: "friend", mounts: ["k"] }
+const here = {
+  id: "local",
+  name: "wuxia",
+  card: CardId.make("wuxia"),
+  persona: PersonaId.make("friend"),
+  mounts: ["k"],
+}
 data.locals.put(here)
 assert.deepEqual(data.locals.get("wuxia"), here)
 assert.deepEqual(data.locals.list(), [here])
@@ -1031,7 +1057,7 @@ data.close()
   }
   const first = open(file)
   check(first)
-  first.packs.put({ id: "kit", name: "Kit" }) // an edit after the migration must survive the next open
+  first.packs.put({ id: PackId.make("kit"), name: "Kit" }) // an edit after the migration must survive the next open
   first.close()
   const second = open(file)
   assert.deepEqual(
@@ -1186,7 +1212,7 @@ data.close()
   )
   old.close()
   const opened = open(file)
-  const snap = opened.store<Record<string, unknown> & L.Noded>(1).read()!
+  const snap = opened.store<Record<string, unknown> & L.Noded>(StoryId.make(1)).read()!
   const migrated = snap.nodes[0]
   assert.equal(migrated["settlementStatus"], "committed")
   assert.equal(migrated["settlementVersion"], 0)
@@ -1235,7 +1261,7 @@ data.close()
   failed.exec("drop trigger fail_upgrade")
   failed.close()
   const retried = open(file)
-  assert.equal(retried.stories.get(7)!.persona, "friend")
+  assert.equal(retried.stories.get(StoryId.make(7))!.persona, "friend")
   assert.equal(retried.packs.list()[0].entries!.find((f) => f.id === "style")!.text, "Keep me")
   retried.close()
   const upgraded = new DatabaseSync(file)

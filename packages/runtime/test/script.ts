@@ -1,3 +1,4 @@
+import { ProductId } from "../src/ids.ts"
 // Generic schema-driven MODEL=fake fallback (support/script.ts): readStage carries per-product JSON schemas from both
 // native `finish_record` tools and structured `theater` `object()` calls, and defaultAnswer synthesizes a 1-row fallback
 // strictly for uncanned enum-table schemas—with zero product-name hardcoding.
@@ -136,7 +137,7 @@ import { chat } from "./cards/index.ts"
   })
 
   const boat: Product = {
-    id: "boat",
+    id: ProductId.make("boat"),
     role: "world",
     text: "Boat state",
     on: true,
@@ -144,14 +145,14 @@ import { chat } from "./cards/index.ts"
     initial: { aboard: false },
   }
   const notes: Product = {
-    id: "notes",
+    id: ProductId.make("notes"),
     role: "chronicle",
     text: "Scene notes",
     on: true,
     shape: { kind: "text" },
   }
   const customCg: Product = {
-    id: "custom_cg",
+    id: ProductId.make("custom_cg"),
     role: "chronicle",
     text: "Illustrations",
     on: true,
@@ -165,7 +166,7 @@ import { chat } from "./cards/index.ts"
     },
   }
   const customScore: Product = {
-    id: "custom_score",
+    id: ProductId.make("custom_score"),
     role: "chronicle",
     text: "BGM",
     on: true,
@@ -279,7 +280,7 @@ import { chat } from "./cards/index.ts"
     ],
     products: [
       {
-        id: "custom_cg",
+        id: ProductId.make("custom_cg"),
         role: "chronicle",
         feed: false,
         text: "Scene illustrations",
@@ -293,7 +294,7 @@ import { chat } from "./cards/index.ts"
         },
       },
       {
-        id: "custom_score",
+        id: ProductId.make("custom_score"),
         role: "chronicle",
         feed: false,
         text: "Scene BGM",
@@ -304,7 +305,7 @@ import { chat } from "./cards/index.ts"
         },
       },
       {
-        id: "custom_auto_theater",
+        id: ProductId.make("custom_auto_theater"),
         role: "theater",
         text: "Auto theater illustration",
         shape: {
@@ -317,7 +318,7 @@ import { chat } from "./cards/index.ts"
         },
       },
       {
-        id: "custom_demand_cg",
+        id: ProductId.make("custom_demand_cg"),
         role: "theater",
         trigger: "demand",
         text: "On-demand illustration",
@@ -331,7 +332,7 @@ import { chat } from "./cards/index.ts"
         },
       },
       {
-        id: "custom_zero_cap",
+        id: ProductId.make("custom_zero_cap"),
         role: "chronicle",
         feed: false,
         text: "Zero-cap enum table",
@@ -374,7 +375,7 @@ import { chat } from "./cards/index.ts"
   assert.equal(tSunny.products.custom_demand_cg, undefined)
 
   // Demanding `custom_demand_cg` on the sunny node goes through `theater` (`object`) and picks `misty_pier`.
-  const demandedSunny = await Effect.runPromise(outcome(S.demand(tSunny.id, "custom_demand_cg")))
+  const demandedSunny = await Effect.runPromise(outcome(S.demand(tSunny.id, ProductId.make("custom_demand_cg"))))
   assert.deepEqual(demandedSunny.products.custom_demand_cg, [{ afterParagraph: 1, id: "misty_pier" }])
 
   // Rain branch (`weather = "rain"`): `scenes_cat` resolves to `["rain_lantern", "misty_pier"]` (picks first: `rain_lantern`)
@@ -386,7 +387,7 @@ import { chat } from "./cards/index.ts"
   assert.deepEqual(tRain.products.custom_score, [{ id: "night_rain" }])
   assert.deepEqual(tRain.products.custom_auto_theater, [{ afterParagraph: 1, id: "rain_lantern" }])
 
-  const demandedRain = await Effect.runPromise(outcome(S.demand(tRain.id, "custom_demand_cg")))
+  const demandedRain = await Effect.runPromise(outcome(S.demand(tRain.id, ProductId.make("custom_demand_cg"))))
   assert.deepEqual(demandedRain.products.custom_demand_cg, [{ afterParagraph: 1, id: "rain_lantern" }])
 
   // Scenario override with explicit empty arrays `[]` is preserved across both `finish_record` and `demand`.
@@ -395,7 +396,7 @@ import { chat } from "./cards/index.ts"
   assert.deepEqual(tQuiet.products.custom_cg, [])
   assert.deepEqual(tQuiet.products.custom_score, [])
   assert.deepEqual(tQuiet.products.custom_auto_theater, [])
-  const demandedQuiet = await Effect.runPromise(outcome(S.demand(tQuiet.id, "custom_demand_cg")))
+  const demandedQuiet = await Effect.runPromise(outcome(S.demand(tQuiet.id, ProductId.make("custom_demand_cg"))))
   assert.deepEqual(demandedQuiet.products.custom_demand_cg, [])
 }
 

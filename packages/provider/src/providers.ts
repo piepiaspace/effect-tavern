@@ -1,3 +1,4 @@
+import { ModelId, ProviderId, SecretId } from "./ids.ts"
 // The player's model providers, two levels (Cherry Studio's shape, issue #33): a provider is one service with one key
 // and an endpoint per format it speaks, and the models picked from it, each with its own overrides. A pick (provider,
 // model) flattens into the flat `Connection` this package compiles, so `compile` never learns what a provider is.
@@ -12,7 +13,7 @@ const Format = Schema.Literals(["anthropic", "openai-compatible", "gemini"])
 const Endpoint = Schema.Struct({ url: Schema.String, exactPrefix: Schema.optionalKey(Schema.Boolean) })
 
 export const ModelEntry = Schema.Struct({
-  id: Schema.String,
+  id: ModelId,
   format: Schema.optionalKey(Format), // over the provider's defaultFormat
   effort: Schema.optionalKey(Schema.Literals(["off", "low", "medium", "high", "max"])),
   maxOutputTokens: Schema.optionalKey(Schema.Number),
@@ -29,7 +30,7 @@ export const ModelEntry = Schema.Struct({
 export type ModelEntry = typeof ModelEntry.Type
 
 export const Provider = Schema.Struct({
-  id: Schema.String,
+  id: ProviderId,
   name: Schema.String,
   enabled: Schema.Boolean,
   defaultFormat: Format,
@@ -38,7 +39,7 @@ export const Provider = Schema.Struct({
     "openai-compatible": Schema.optionalKey(Endpoint),
     gemini: Schema.optionalKey(Endpoint),
   }),
-  secret: Schema.optionalKey(Schema.String), // a secret id; none = no key
+  secret: Schema.optionalKey(SecretId), // a secret id; none = no key
   cacheTtl: Schema.optionalKey(Schema.Literals(["5m", "1h"])),
   proxy: Schema.optionalKey(ProxySetting),
   headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
@@ -47,7 +48,7 @@ export const Provider = Schema.Struct({
 export type Provider = typeof Provider.Type
 
 export const Secret = Schema.Struct({
-  id: Schema.String,
+  id: SecretId,
   name: Schema.String,
   type: Schema.Literals(["api_key", "auth_token"]),
   value: Schema.String,
@@ -130,7 +131,7 @@ export const connection = (p: Provider, m: ModelEntry, s: Secret | undefined): C
 }
 
 export interface ListedModel {
-  id: string
+  id: ModelId
   format?: Format
 }
 

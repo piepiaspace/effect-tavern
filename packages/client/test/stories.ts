@@ -1,3 +1,4 @@
+import { CardId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // stories.ts: the card's four rows (starred first, the open one kept in view), the preview a row carries, the search's
 // match over title and hits, the marks it cuts, the cleanup's quick picks.
 import assert from "node:assert/strict"
@@ -19,8 +20,8 @@ import {
 import type { StoryRow } from "../src/store.ts"
 
 const row = (id: number, p: Partial<StoryRow> = {}): StoryRow => ({
-  id,
-  card: "wuxia",
+  id: StoryId.make(id),
+  card: CardId.make("wuxia"),
   busy: null,
   title: null,
   starred: false,
@@ -58,7 +59,7 @@ assert.equal(preview(row(1, { last: { text: "  ", note: "慢一点" } })), "场�
 assert.equal(preview(row(1, { last: { text: "" } })), null)
 assert.equal(preview(row(1, { last: null, turns: 0 })), null)
 
-const hits = new Map<number, Hit>([[3, { id: 3, turn: 2, kind: "reply", text: "…雨…", count: 1 }]])
+const hits = new Map<number, Hit>([[3, { id: StoryId.make(3), turn: 2, kind: "reply", text: "…雨…", count: 1 }]])
 assert.deepEqual(
   rows.map((s) => matches(s, "", hits)),
   [true, true, true, true, true, true],
@@ -100,7 +101,7 @@ assert.equal(empty(row(7, { turns: 0 })), true)
 assert.deepEqual(rows.map(unnamed), [true, false, true, true, false, true]) // starred or named is kept
 assert.deepEqual([turnLabel({ ...hits.get(3)!, turn: 0 }), turnLabel(hits.get(3)!)], ["开场白", "第 2 轮"])
 
-const people = [{ id: "monk", name: "   ", text: " 你是行脚僧。途经此地。" }]
+const people = [{ id: PersonaId.make("monk"), name: "   ", text: " 你是行脚僧。途经此地。" }]
 assert.equal(personaDisplayName(people[0]), "你是行脚僧。")
 assert.equal(personaDisplayName({ name: "", text: "" }), "未命名人设")
 assert.equal(personaDisplayName({ name: " 阿青 ", text: "青城人。" }), "阿青")

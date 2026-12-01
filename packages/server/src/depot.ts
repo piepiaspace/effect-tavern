@@ -1,3 +1,4 @@
+import { CardId, DepotId } from "@effect-tavern/runtime/src/ids.ts"
 // A card library (卡库; in code a depot, since "library" is the install's own store): somewhere cards are kept that the
 // install does not own. It is optional twice over: the program knows none until the player names one, and nothing else
 // reads this module — without it cards still arrive as files and from the workshop. A depot is a directory or an https
@@ -30,7 +31,7 @@ import { readHttps, remote } from "./remote.ts"
 import { Refused, type Shelf } from "./shelf.ts"
 
 const Entry = Schema.Struct({
-  id: Schema.String,
+  id: CardId,
   type: Schema.optionalKey(Schema.String),
   title: Schema.String,
   summary: Schema.optionalKey(Schema.String),
@@ -124,7 +125,7 @@ const looksLikeCard = (text: string): boolean => {
 }
 
 export const depots = ({ data, shelf, fetch }: { data: Data; shelf: Shelf; fetch?: Fetch }) => {
-  const row = (id: string): DepotRow => {
+  const row = (id: DepotId): DepotRow => {
     const r = data.depots.list().find((d) => d.id === id)
     if (!r) throw new Refused({ code: "no-depot", message: `no card library ${id}`, status: 404 })
     return r
@@ -148,14 +149,14 @@ export const depots = ({ data, shelf, fetch }: { data: Data; shelf: Shelf; fetch
             throw new Refused({ code: "depot-is-card", message: `${at} is a card, not a card library` })
           throw e
         })
-      const r = { id: bytesToHex(sha1(utf8ToBytes(at))).slice(0, 10), name, location: at }
+      const r = { id: DepotId.make(bytesToHex(sha1(utf8ToBytes(at))).slice(0, 10)), name, location: at }
       data.depots.put(r)
       return r
     },
     /** Forgotten. The cards taken from it stay: they are the player's copies. */
-    remove: (id: string) => data.depots.del(row(id).id),
+    remove: (id: DepotId) => data.depots.del(row(id).id),
     /** The library's cards as they stand now, each against the shelf. */
-    view: async (id: string): Promise<DepotView> => {
+    view: async (id: DepotId): Promise<DepotView> => {
       const r = row(id)
       const { name, entries } = await open(r).index()
       const here = new Map(shelf.list().map((c) => [c.id, c.origin]))
@@ -175,7 +176,7 @@ export const depots = ({ data, shelf, fetch }: { data: Data; shelf: Shelf; fetch
     },
     /** One card of the library onto the shelf, as a copy. Over a card already here (an update, or an id something else
      *  holds) it is `card-exists` until asked with `replace`. */
-    pull: async (id: string, entry: string, { replace = false } = {}): Promise<CardRow> => {
+    pull: async (id: DepotId, entry: string, { replace = false } = {}): Promise<CardRow> => {
       const r = row(id)
       const d = open(r)
       const e = (await d.index()).entries.find((x) => x.id === entry)

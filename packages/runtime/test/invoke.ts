@@ -1,3 +1,4 @@
+import { PackId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
@@ -43,7 +44,7 @@ assert.throws(
 assert.throws(() => decodeCard({ ...card, lore: [{ ...card.lore[0], invoke: "manual" }] }), /no longer supported/)
 let rows: Rows = {
   pack: {
-    id: "p",
+    id: PackId.make("p"),
     name: "P",
     entries: [
       {

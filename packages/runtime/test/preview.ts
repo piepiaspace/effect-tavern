@@ -1,3 +1,4 @@
+import { CardId, HatId, NodeId, PackId, ProductId, ResourceId, StoryId } from "../src/ids.ts"
 // Verification for Prompt Tree assembly: spans, omitted items, shared path parity with `makeSession`,
 // wire/prefill conversion, multi-state resource lifecycle, and card/story facet simulations.
 import assert from "node:assert/strict"
@@ -32,7 +33,7 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
 // 1. Spans match content slices verbatim & omitted records explain yields, overrides, mutes, holes, and when=false
 {
   const card: Card = {
-    id: "trace-card",
+    id: CardId.make("trace-card"),
     title: "Trace Test",
 
     fiction: [
@@ -81,7 +82,7 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
 
   const rows: Rows = {
     pack: {
-      id: "pack-a",
+      id: PackId.make("pack-a"),
       name: "Pack A",
 
       entries: [
@@ -91,13 +92,15 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
         { activation: "always" as const, id: "setting", text: "Pack override setting" },
         { activation: "always" as const, id: "extra-tail", at: "tail", text: "Pack tail with {{missingHole}}" },
       ],
-      products: [{ id: "scrap", role: "theater", shape: { kind: "text" }, text: "Write to {{char}}.", on: true }],
+      products: [
+        { id: ProductId.make("scrap"), role: "theater", shape: { kind: "text" }, text: "Write to {{char}}.", on: true },
+      ],
     },
     persona: { id: "p-1", name: " Alex ", text: "A sailor with {{char}}.", yields: false },
   }
 
   const hat: Hat = {
-    id: "hat-1",
+    id: HatId.make("hat-1"),
     name: "Prefill Hat",
     narrate: {
       head: [
@@ -264,7 +267,7 @@ const assertSdkPrompt = (prompt: FakeCall["prompt"], messages: readonly Message[
 // 3. Exact SDK message parity: makeSession live `narrate` vs previewNarrate + wire() across formats!
 for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   const card: Card = {
-    id: `parity-${format}`,
+    id: CardId.make(`parity-${format}`),
     title: "Parity",
 
     persona: { name: "Reader", text: "Sailor of {{char}}" },
@@ -294,7 +297,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     names: { char: "Pi" },
   }
   const hat: Hat = {
-    id: "h-parity",
+    id: HatId.make("h-parity"),
     name: "H",
     narrate: {
       head: [
@@ -305,7 +308,11 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     },
   }
   const rows: Rows = {
-    pack: { id: "base", name: "H", entries: [{ id: "brief", activation: "always", text: "Keep it short." }] },
+    pack: {
+      id: PackId.make("base"),
+      name: "H",
+      entries: [{ id: "brief", activation: "always", text: "Keep it short." }],
+    },
   }
   const sdkCaptured: FakeCall["prompt"][] = []
   const callEvents: Extract<Event, { kind: "call" }>[] = []
@@ -347,7 +354,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   )
 
   // Preview right after greet (matching turn 1 inputs & no lookup read)!
-  const greetNode = Log.chain(s.log, 0)
+  const greetNode = Log.chain(s.log, NodeId.make(0))
   const previewTurn1 = as(
     "story",
     previewNarrate({
@@ -362,10 +369,10 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
         contextTokens: 128000,
       },
       facet: "story",
-      storyId: 1,
+      storyId: StoryId.make(1),
       branchHead: null,
       storyPath: greetNode,
-      nodeId: 0,
+      nodeId: NodeId.make(0),
       input: { text: "Check the deck", invoke: ["card:player-badge"] },
     }),
   )
@@ -402,7 +409,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
         contextTokens: 128000,
       },
       facet: "story",
-      storyId: 1,
+      storyId: StoryId.make(1),
       branchHead: null,
       storyPath: Log.chain(s.log, s.log.head),
       nodeId: s.log.head,
@@ -428,7 +435,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
         contextTokens: 128000,
       },
       facet: "story",
-      storyId: 1,
+      storyId: StoryId.make(1),
       branchHead: null,
       storyPath: Log.chain(s.log, s.log.head),
       nodeId: s.log.head,
@@ -446,7 +453,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
 // 4. Resident face + unread section side by side & parts wholeMessage trace
 {
   const card: Card = {
-    id: "parts-res",
+    id: CardId.make("parts-res"),
     title: "Parts & Sections",
 
     fiction: [],
@@ -488,12 +495,12 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   ).resources.find((r) => r.resourceId === "card:archive")!.residentRevision!
 
   const [nextLog, written] = Log.add(s.log, {
-    parent: 0,
+    parent: NodeId.make(0),
     input: { text: "Ask archive" },
     read: [{ id: "archive", layer: 1 }],
     deliveries: [
       {
-        resourceId: "card:archive",
+        resourceId: ResourceId.make("card:archive"),
         revision: archRev,
         title: "Archive hook.",
         text: "Archive hook. Archive body.",
@@ -524,7 +531,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
       rows: {},
       connection: { format: "gemini", prefill: true, reasoningBack: true },
       facet: "story",
-      storyId: 1,
+      storyId: StoryId.make(1),
       branchHead: null,
       storyPath: Log.chain(nextLog, written.node!.id),
       nodeId: written.node!.id,
@@ -563,7 +570,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
 // 6. Unconfigured routing (`format: undefined`), scoped `unfilled_holes`, and head `when` vs `events` consistency
 {
   const card: Card = {
-    id: "edge-card",
+    id: CardId.make("edge-card"),
     title: "Edge Card",
 
     fiction: [
@@ -607,7 +614,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
 {
   // 7a. Short-circuit condition: `any` first branch true, second branch compares enum field as number
   const scCard: Card = {
-    id: "sc-card",
+    id: CardId.make("sc-card"),
     title: "Short Circuit",
     fiction: [
       {
@@ -761,17 +768,17 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
       rows: {},
       connection: { prefill: true, reasoningBack: true, routingSource: "none" },
       facet: "story",
-      storyId: 1,
+      storyId: StoryId.make(1),
       branchHead: null,
       storyPath: [
         {
-          id: 1,
+          id: NodeId.make(1),
           parent: null,
           input: { text: "Turn 1 {{literal}}" },
           read: [{ id: "archive", layer: 1 }],
           deliveries: [
             {
-              resourceId: "card:archive",
+              resourceId: ResourceId.make("card:archive"),
               source: "card",
               title: "Archive layer 1.",
               text: "Archive layer 1.",
@@ -794,7 +801,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
           settlementVersion: 0,
         },
       ],
-      nodeId: 1,
+      nodeId: NodeId.make(1),
       input: { text: "Turn 2" },
     }),
   )
@@ -812,7 +819,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
 // 7. Hat.deliver === "tool": lead span attribution, session parity, `deliver_needs_tools`, and `prefill_disallowed`
 {
   const card: Card = {
-    id: "tool-deliver-card",
+    id: CardId.make("tool-deliver-card"),
     title: "Tool Deliver",
 
     fiction: [],
@@ -822,7 +829,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     rules: { fields: [], actions: [] },
   }
   const toolHat: Hat = {
-    id: "tool-hat",
+    id: HatId.make("tool-hat"),
     name: "Narrative Tool Hat",
     deliver: "tool",
     narrate: {
@@ -874,7 +881,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     }),
   })
   await Effect.runPromise(Stream.runDrain(s.begin({ greeting: 0 })))
-  await Effect.runPromise(Stream.runDrain(s.act(0, { text: "Look around." })))
+  await Effect.runPromise(Stream.runDrain(s.act(NodeId.make(0), { text: "Look around." })))
 
   // `deliver_needs_tools` error when connection.tools === false
   const noTools = as(
@@ -957,7 +964,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
 //    `hat_needs_tools` diagnostic, and 100% live `makeSession` parity across anthropic, gemini, and openai-compatible
 {
   const card: Card = {
-    id: "shell-preview-card",
+    id: CardId.make("shell-preview-card"),
     title: "Shell Preview",
 
     persona: { name: "Leo", text: "Companion of {{char}}." },
@@ -967,7 +974,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     guard: [],
     products: [
       {
-        id: "inner",
+        id: ProductId.make("inner"),
         role: "theater",
         shape: { kind: "text" },
         text: "Silent thought.",
@@ -979,7 +986,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
   }
   const rows: Rows = {}
   const shellHat: Hat = {
-    id: "shell-hat",
+    id: HatId.make("shell-hat"),
     name: "Full Protocol Hat",
     narrate: {
       lead: [{ role: "system", text: "Protocol lead for {{char}}." }],
@@ -1055,7 +1062,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
       }),
     })
     await Effect.runPromise(Stream.runDrain(s.begin({ greeting: 0 })))
-    await Effect.runPromise(Stream.runDrain(s.act(0, { text: "Open the shutter.", note: "Slowly." })))
+    await Effect.runPromise(Stream.runDrain(s.act(NodeId.make(0), { text: "Open the shutter.", note: "Slowly." })))
   }
 
   // `hat_needs_tools` diagnostic surfaces when `connection.tools === false` and Hat has a `role: "tool"` handshake
@@ -1097,7 +1104,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
       card,
       rows: {},
       hat: {
-        id: "r-tail",
+        id: HatId.make("r-tail"),
         name: "Reasoning Tail",
         narrate: { tail: [{ role: "assistant", text: "", reasoning: "Begin thinking..." }] },
       },
@@ -1115,7 +1122,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
       card,
       rows: {},
       hat: {
-        id: "r-tail",
+        id: HatId.make("r-tail"),
         name: "Reasoning Tail",
         narrate: { tail: [{ role: "assistant", text: "", reasoning: "Begin thinking..." }] },
       },
@@ -1138,7 +1145,7 @@ for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
       card,
       rows: {},
       hat: {
-        id: "t-tail",
+        id: HatId.make("t-tail"),
         name: "Tool Tail",
         narrate: { tail: [{ role: "tool", toolName: "ready_check", text: "ok" }] },
       },
@@ -1155,7 +1162,7 @@ console.log("preview: ok")
 // and unknown names remain in their original fields.
 {
   const tool = (toolInput: string): Hat => ({
-    id: "h",
+    id: HatId.make("h"),
     name: "H",
     narrate: { head: [{ role: "tool", toolName: "t", toolInput, text: "ok", reasoning: "Ask {{char}}." }] },
   })
@@ -1179,7 +1186,7 @@ console.log("preview: ok")
 // wrapped messages, the refusal as a diagnostic, and parity with the session's real request under the same hat.
 {
   const card: Card = {
-    id: "wrap-card",
+    id: CardId.make("wrap-card"),
     title: "Wrap",
 
     fiction: [],
@@ -1190,7 +1197,11 @@ console.log("preview: ok")
     names: { char: "Lin" },
   }
   // Text delivery treats {{tool}} as an ordinary name.
-  const textHat: Hat = { id: "th", name: "TH", narrate: { tail: [{ role: "user", text: "Use {{tool}}." }] } }
+  const textHat: Hat = {
+    id: HatId.make("th"),
+    name: "TH",
+    narrate: { tail: [{ role: "user", text: "Use {{tool}}." }] },
+  }
   const tp = prepareHat(textHat, { tool: "a Names value" })
   assert.equal(tp.hat.narrate?.tail?.[0]?.text, "Use a Names value.") // nothing of the harness's here: an ordinary name
   const tq = prepareHat(textHat, {})
@@ -1198,7 +1209,7 @@ console.log("preview: ok")
   assert.deepEqual(tq.omitted, [])
   // under tool delivery the harness fills it, over a Names key of the same spelling; descriptions expand names
   const toolHat: Hat = {
-    id: "wh",
+    id: HatId.make("wh"),
     name: "Wrap Hat",
     deliver: "tool",
     toolChoice: "force",
@@ -1307,7 +1318,9 @@ console.log("preview: ok")
   })
   const events: Event[] = []
   await Effect.runPromise(Stream.runForEach(s.begin({ greeting: 0 }), (e) => Effect.sync(() => void events.push(e))))
-  await Effect.runPromise(Stream.runForEach(s.act(0, { text: "Look." }), (e) => Effect.sync(() => void events.push(e))))
+  await Effect.runPromise(
+    Stream.runForEach(s.act(NodeId.make(0), { text: "Look." }), (e) => Effect.sync(() => void events.push(e))),
+  )
   assertSdkPrompt(seen!.prompt, pv.wiredMessages ?? pv.messages)
   const sent = seen!.tools?.find((t) => t.type === "function")
   assert.equal(sent?.name, "actual_content")
@@ -1320,13 +1333,13 @@ console.log("preview: ok")
   assert.deepEqual(call.tool, { name: "actual_content", description: d, param: "Lin's whole reply." })
   assert.deepEqual(call.wrap?.sections, pv.wrap?.sections)
   assert.ok(call.wrap?.traces.every((t) => t.spans.every((sp) => sp.source.rawText === undefined)))
-  assert.equal(s.log.nodes.get(1)?.reply.find((p) => p.type === "text")?.text, "Lanterns sway.")
+  assert.equal(s.log.nodes.get(NodeId.make(1))?.reply.find((p) => p.type === "text")?.text, "Lanterns sway.")
 }
 
 // Pack entries in Prompt Tree preview: explicit title/summary, sections lifecycle, and template rawText on pack sections (#245)
 {
   const card: Card = {
-    id: "pack-sec-preview",
+    id: CardId.make("pack-sec-preview"),
     title: "Pack Section Preview",
 
     fiction: [],
@@ -1338,7 +1351,7 @@ console.log("preview: ok")
   }
   const rows: Rows = {
     pack: {
-      id: "craft",
+      id: PackId.make("craft"),
       name: "Craft",
       entries: [
         {
@@ -1415,7 +1428,7 @@ const plainOf = (m: Message | undefined): string =>
 // #219 §3: lookup runs only on a turn with input (session.ts `hasInput`), and is not applicable where nothing could be read
 {
   const card: Card = {
-    id: "gate-card",
+    id: CardId.make("gate-card"),
     title: "Gate",
     fiction: [],
     greetings: [{ text: "Hello." }],
@@ -1425,7 +1438,7 @@ const plainOf = (m: Message | undefined): string =>
   }
   const connection = { format: "openai-compatible", prefill: true, reasoningBack: true } as const
   const turn: TurnOf<Beat> = {
-    id: 0,
+    id: NodeId.make(0),
     parent: null,
     input: { text: "" },
     read: [],
@@ -1455,9 +1468,9 @@ const plainOf = (m: Message | undefined): string =>
         rows: {},
         connection,
         facet: "story",
-        storyId: 1,
-        nodeId: 0,
-        branchHead: 0,
+        storyId: StoryId.make(1),
+        nodeId: NodeId.make(0),
+        branchHead: NodeId.make(0),
         storyPath: [turn],
         input,
         assumedReads: ["card:map", "card:nope"],
@@ -1482,7 +1495,7 @@ const plainOf = (m: Message | undefined): string =>
       card: { ...card, lore: [] },
       rows: {
         pack: {
-          id: "p",
+          id: PackId.make("p"),
           name: "Pack",
           entries: [
             {
@@ -1498,9 +1511,9 @@ const plainOf = (m: Message | undefined): string =>
       },
       connection,
       facet: "story",
-      storyId: 1,
-      nodeId: 0,
-      branchHead: 0,
+      storyId: StoryId.make(1),
+      nodeId: NodeId.make(0),
+      branchHead: NodeId.make(0),
       storyPath: [turn],
       input: { text: "", invoke: ["pack:p/skill"] },
       assumedReads: ["pack:p/skill#sec1"],
@@ -1591,8 +1604,8 @@ const plainOf = (m: Message | undefined): string =>
   const pathOf = (cut: boolean) =>
     [0, 1, 2, 3].map((id): TurnOf<Beat> => ({
       ...turn,
-      id,
-      parent: id ? id - 1 : null,
+      id: NodeId.make(id),
+      parent: id ? NodeId.make(id - 1) : null,
       input: { text: id ? `Line ${id}` : "" },
       reply: [{ type: "text", text: `Prose ${id}.` }],
       ...(cut && id === 2 && { boundary: true }),
@@ -1605,7 +1618,7 @@ const plainOf = (m: Message | undefined): string =>
         rows: {},
         connection,
         facet: "story",
-        storyId: 1,
+        storyId: StoryId.make(1),
         nodeId: storyPath.at(-1)!.id,
         branchHead: storyPath.at(-1)!.id,
         storyPath,
@@ -1630,7 +1643,7 @@ const plainOf = (m: Message | undefined): string =>
 // Unselected mutually-exclusive palette entries are excluded from `omitted`, while standalone disabled pack entries stay.
 {
   const card: Card = {
-    id: "palette-omit-card",
+    id: CardId.make("palette-omit-card"),
     title: "Palette Test",
     fiction: [],
     greetings: [{ text: "Hi." }],
@@ -1644,7 +1657,7 @@ const plainOf = (m: Message | undefined): string =>
       card,
       rows: {
         pack: {
-          id: "p1",
+          id: PackId.make("p1"),
           name: "Pack",
           entries: [
             { id: "pov-1", title: "第一人称", text: "第一人称叙事。", tag: "perspective", enabled: false },

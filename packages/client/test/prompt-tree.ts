@@ -1,3 +1,4 @@
+import { CardId, HatId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { close } from "../src/pages.ts"
 import { previewNarrate, type PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
@@ -29,15 +30,15 @@ import { activeOf, cards, FREE_CHAT_ID, page, registry, stories, tabs, type Stor
 
 // The Hat editor's preview is the template alone, though the tab has a card and the shelf has cards (#277)
 registry.set(cards, [
-  { id: "life-of-pi", title: "Life of Pi", origin: { via: "file" } },
-  { id: "island", title: "Island", origin: { via: "file" } },
+  { id: CardId.make("life-of-pi"), title: "Life of Pi", origin: { via: "file" } },
+  { id: CardId.make("island"), title: "Island", origin: { via: "file" } },
 ])
 registry.set(tabs, {
   list: [{ id: 10, story: null, card: "life-of-pi", page: "settings", under: ["home"] }],
   active: 10,
 })
 
-const draftHat: Hat = { id: "hat-1", name: "Test Hat", narrate: { head: [{ role: "system", text: "Hi" }] } }
+const draftHat: Hat = { id: HatId.make("hat-1"), name: "Test Hat", narrate: { head: [{ role: "system", text: "Hi" }] } }
 const toolCandidate: Hat = { ...draftHat, deliver: "tool" }
 openPromptTree({ owner: "hat", hatId: draftHat.id })
 assert.equal(registry.get(page), "prompt-tree")
@@ -75,7 +76,7 @@ assert.deepEqual(resumed.fields, { "world.seam": 3 })
 assert.equal(resumed.inputText, "Look at the sea")
 assert.equal(resumed.selectedKey, "msg:0:span:1")
 // with a story picked the sample is cut at the story's node, the template still worn
-assert.deepEqual(buildPreviewRequest(patchPromptTreeMemory(10, { mode: "story", storyId: 1 })), {
+assert.deepEqual(buildPreviewRequest(patchPromptTreeMemory(10, { mode: "story", storyId: StoryId.make(1) })), {
   facet: "story",
   storyId: 1,
   hatId: "hat-1",
@@ -121,14 +122,14 @@ assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "card",
   const picked = {
     ...defaultMemory("card", "island"),
     mode: "story" as const,
-    storyId: 1,
-    nodeId: 4,
+    storyId: StoryId.make(1),
+    nodeId: NodeId.make(4),
     assumedReads: ["card:vault"],
     inputInvoke: ["card:map"],
     inputNote: "Slow down",
   }
   const cleared = { assumedReads: [], inputInvoke: [] }
-  assert.deepEqual(moveCut(picked, { mode: "story", storyId: 2, nodeId: undefined }), {
+  assert.deepEqual(moveCut(picked, { mode: "story", storyId: StoryId.make(2), nodeId: undefined }), {
     mode: "story",
     storyId: 2,
     nodeId: undefined,
@@ -137,9 +138,9 @@ assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "card",
   assert.deepEqual(moveCut(picked, { mode: "sandbox" }), { mode: "sandbox", ...cleared })
   assert.deepEqual(moveCut(picked, { cardId: "life-of-pi" }), { cardId: "life-of-pi", ...cleared })
   assert.deepEqual(moveCut(picked, { nodeId: null }), { nodeId: null, ...cleared })
-  assert.deepEqual(moveCut(picked, { nodeId: 2 }), { nodeId: 2 })
+  assert.deepEqual(moveCut(picked, { nodeId: NodeId.make(2) }), { nodeId: 2 })
   assert.deepEqual(moveCut({ ...picked, nodeId: null }, { nodeId: null }), { nodeId: null })
-  assert.deepEqual(moveCut(picked, { mode: "story", storyId: 1 }), { mode: "story", storyId: 1 })
+  assert.deepEqual(moveCut(picked, { mode: "story", storyId: StoryId.make(1) }), { mode: "story", storyId: 1 })
   assert.deepEqual(moveCut(picked, { inputText: "Go" }), { inputText: "Go" })
   // the note is the input's at any node: it is sent in story mode, where the page shows it too
   assert.deepEqual(buildPreviewRequest(picked).input, { text: "", note: "Slow down", invoke: ["card:map"] })
@@ -258,7 +259,7 @@ assert.deepEqual(sourceDestination({ kind: "hat", hatId: "hat-1" }), {
   ok: true,
   target: { kind: "hat", hatId: "hat-1" },
 })
-assert.deepEqual(sourceDestination({ kind: "story", nodeId: 5 }, { hasNode: (id) => id === 5 }), {
+assert.deepEqual(sourceDestination({ kind: "story", nodeId: NodeId.make(5) }, { hasNode: (id) => id === 5 }), {
   ok: true,
   target: { kind: "inspect", nodeId: 5 },
 })
@@ -271,28 +272,31 @@ assert.equal(sliceSpanText(sample, { start: -2, end: 2 }), "你好")
 // Play opens on the story it names, at its head unless a node is named; its memory is the same card and story's alone
 registry.set(tabs, {
   active: 10,
-  list: [{ ...activeOf(registry.get(tabs)), page: "writing", under: ["reader"], story: 7 }],
+  list: [{ ...activeOf(registry.get(tabs)), page: "writing", under: ["reader"], story: StoryId.make(7) }],
 })
-registry.set(stories, { current: 7, stories: [{ id: 7, card: "life-of-pi" } as StoryRow] })
-openPromptTree({ owner: "play", cardId: "life-of-pi", storyId: 7 })
+registry.set(stories, {
+  current: StoryId.make(7),
+  stories: [{ id: StoryId.make(7), card: CardId.make("life-of-pi") } as StoryRow],
+})
+openPromptTree({ owner: "play", cardId: "life-of-pi", storyId: StoryId.make(7) })
 assert.equal(getPromptTreeMemory(10)!.owner, "play")
 assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
 assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "story", storyId: 7 })
 patchPromptTreeMemory(10, { assumedReads: ["card:tiger"] })
-openPromptTree({ owner: "play", cardId: "life-of-pi", storyId: 8 })
+openPromptTree({ owner: "play", cardId: "life-of-pi", storyId: StoryId.make(8) })
 assert.deepEqual(getPromptTreeMemory(10)!.assumedReads, [])
 // the Timeline names an older node; the side panel afterwards opens on the head
-previewFromPlay({ nodeId: 42 })
+previewFromPlay({ nodeId: NodeId.make(42) })
 assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), { facet: "story", storyId: 7, nodeId: 42 })
 patchPromptTreeMemory(10, { inputText: "Row on" })
-openPromptTree({ owner: "play", cardId: "life-of-pi", storyId: 7 })
+openPromptTree({ owner: "play", cardId: "life-of-pi", storyId: StoryId.make(7) })
 assert.deepEqual(buildPreviewRequest(getPromptTreeMemory(10)!), {
   facet: "story",
   storyId: 7,
   input: { text: "Row on" },
 })
 // Writing previews the open story's head by naming no node
-previewFromPlay({ nodeId: 3 })
+previewFromPlay({ nodeId: NodeId.make(3) })
 previewFromPlay({ cardId: "life-of-pi" })
 assert.equal(getPromptTreeMemory(10)!.nodeId, undefined)
 assert.equal(buildPreviewRequest(getPromptTreeMemory(10)!).facet, "story")
@@ -323,7 +327,7 @@ assert.notEqual(beforeKeys[0], beforeKeys[1])
 const preview = previewNarrate({
   facet: "card",
   card: {
-    id: "sandbox",
+    id: CardId.make("sandbox"),
     fiction: [],
     rules: { fields: [], actions: [] },
     greetings: [],
@@ -414,7 +418,7 @@ assert.deepEqual(scrubbedExplicit.omitted, [publicOmitted])
 const toolDiagPreview = previewNarrate({
   facet: "card",
   card: {
-    id: "sandbox",
+    id: CardId.make("sandbox"),
     fiction: [],
     rules: { fields: [], actions: [] },
     greetings: [],
@@ -466,7 +470,7 @@ assert.equal(
 )
 
 const structuredHat: Hat = {
-  id: "hat-structured",
+  id: HatId.make("hat-structured"),
   name: "Structured Shell",
   narrate: {
     lead: [{ role: "system", text: "Lead preamble" }],
@@ -478,7 +482,7 @@ const structuredHat: Hat = {
 const structuredPreview = previewNarrate({
   facet: "card",
   card: {
-    id: "sandbox",
+    id: CardId.make("sandbox"),
     fiction: [],
     rules: { fields: [], actions: [] },
     greetings: [],
@@ -524,7 +528,7 @@ assert.deepEqual(turnSrc && sourceDestination(turnSrc), {
 // tool in force with its sources; under the wrap the description holds the context, cut by `toolParts`, and the
 // wrapped messages are the description's own sections (`wrappedTexts`), in order, with no breakpoint anywhere
 const sandboxCard = {
-  id: "sandbox",
+  id: CardId.make("sandbox"),
   fiction: [{ id: "shore", text: "The shore at dawn." }],
   rules: { fields: [], actions: [] },
   greetings: [],
@@ -534,7 +538,13 @@ const sandboxCard = {
 const toolOnly = previewNarrate({
   facet: "card",
   card: sandboxCard,
-  hat: { id: "hat-tool", name: "Tool", deliver: "tool", toolChoice: "auto", tool: { name: "actual_content" } },
+  hat: {
+    id: HatId.make("hat-tool"),
+    name: "Tool",
+    deliver: "tool",
+    toolChoice: "auto",
+    tool: { name: "actual_content" },
+  },
   connection: { prefill: false, reasoningBack: false, tools: true },
   rows: {},
 })
@@ -554,7 +564,7 @@ assert.deepEqual(toolParts(plainTool), {
 })
 
 const wrapping: Hat = {
-  id: "hat-wave",
+  id: HatId.make("hat-wave"),
   name: "Wave",
   deliver: "tool",
   toolChoice: "force",

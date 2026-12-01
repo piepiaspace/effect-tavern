@@ -1,3 +1,4 @@
+import { ModelId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Two stories share a saved provider. The relay holds the first request open while the second finishes,
 // then asks the SDK to retry. The turn log must pair every attempt with its own input and outcome: the request as
 // content before the fetch, and beside each failed attempt the request exactly as the gateway received it.
@@ -63,20 +64,20 @@ try {
   logbook.host({ url: "http://localhost", data: dir, version: "test" })
   const secret = lib.secrets.add({ name: "relay", value: "mock-relay-key" })
   lib.providers.put({
-    id: "relay",
+    id: ProviderId.make("relay"),
     name: "Relay",
     enabled: true,
     defaultFormat: "openai-compatible",
     endpoints: { "openai-compatible": { url: relay.url.origin } },
     secret: secret.id,
-    models: [{ id: "some-model" }],
+    models: [{ id: ModelId.make("some-model") }],
   })
   lib.routing.write({ stages: { narrate: { provider: "relay", model: "some-model" } } })
   const { id } = lib.cards.create()
   const slow = lib.stories.create(id)
   const fast = lib.stories.create(id)
   const act = (story: number, text: string) =>
-    Effect.runPromise(Stream.runCollect(lib.turn(story).start({ kind: "act", input: { text } })))
+    Effect.runPromise(Stream.runCollect(lib.turn(StoryId.make(story)).start({ kind: "act", input: { text } })))
   const holding = act(slow, "hold-this-story")
   const received = await Promise.race([
     first.promise,
@@ -117,7 +118,13 @@ try {
 
   // A failed decision pre-check falls back to the language model and still lands.
   lib.cards.save(id, { ...lib.cards.get(id), guard: ["Retain the setting."] })
-  lib.decision.write({ enabled: true, driver: "openai", model: "precheck", secret: secret.id, url: relay.url.origin })
+  lib.decision.write({
+    enabled: true,
+    driver: "openai",
+    model: ModelId.make("precheck"),
+    secret: secret.id,
+    url: relay.url.origin,
+  })
   const fallback = lib.stories.create(id)
   await act(fallback, "another-story")
   const entries = readFileSync(join(dir, "turns.jsonl"), "utf8")

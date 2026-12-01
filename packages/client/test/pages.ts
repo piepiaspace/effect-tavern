@@ -1,3 +1,4 @@
+import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { timelineNode } from "./fixtures.ts"
 // The page over the reader (src/pages.ts) on a stubbed wire: close returns to the page under, the reader at the
 // bottom; landing on a story decides card or reader, forgets what was under, closes the old story's stream, reads the
@@ -42,9 +43,14 @@ import { fetchCard, fetchCardOf, fetchNodes } from "../src/wire.ts"
 
 const node = (id: number, parent: number | null) => timelineNode(id, parent, "", "")
 let nodes: unknown[] = [] // what GET /nodes answers
-const rows = [1, 2, 3, 7].map((id) => ({ id, card: "first", busy: null, title: null }) as unknown as StoryRow)
+const rows = [1, 2, 3, 7].map(
+  (id) => ({ id: StoryId.make(id), card: CardId.make("first"), busy: null, title: null }) as unknown as StoryRow,
+)
 const freeRows: StoryRow[] = []
-const listing = (current: number | null) => ({ current, stories: current === null ? [] : [...rows, ...freeRows] })
+const listing = (current: number | null) => ({
+  current: current === null ? null : StoryId.make(current),
+  stories: current === null ? [] : [...rows, ...freeRows],
+})
 const asked: string[] = [] // every path requested
 const sentActions: { story: string | null; action: unknown }[] = []
 let storyGate: { started: () => void; wait: Promise<void> } | null = null
@@ -80,7 +86,7 @@ let stream: AbortSignal
     }
     const { card: cid } = JSON.parse(init.body as string) as { card: string }
     const nextId = 100 + freeRows.length
-    freeRows.push({ id: nextId, card: cid, busy: null, title: null } as unknown as StoryRow)
+    freeRows.push({ id: StoryId.make(nextId), card: CardId.make(cid), busy: null, title: null } as unknown as StoryRow)
     return new Response(JSON.stringify(listing(nextId)))
   }
   if (path === "/api/stories") return new Response(JSON.stringify(listing(registry.get(stories)?.current ?? null)))
@@ -116,7 +122,7 @@ const at = () => registry.get(page)
 
 // on a story in progress, the stack: each page returns to the one it covered
 nodes = [node(0, null)]
-await openStory(1)
+await openStory(StoryId.make(1))
 open("workshop")
 assert.equal(at(), "workshop")
 close()
@@ -134,7 +140,7 @@ assert.equal(at(), "reader") // nothing under the reader
 
 // Jumping to the preview's own editor returns to that page and keeps the preview under it (#219): the two trade
 // places, neither stacked twice nor dropped; a different inspector node still gets its own return point.
-for (const source of ["settings", "writing", "timeline", "manuscript", { inspect: 1 }] as const) {
+for (const source of ["settings", "writing", "timeline", "manuscript", { inspect: NodeId.make(1) }] as const) {
   open(source)
   open("prompt-tree")
   openSource(source)
@@ -192,13 +198,13 @@ assert.deepEqual([at(), previewTab().card, previewTab().under], ["prompt-tree", 
 close()
 close()
 assert.equal(at(), "reader")
-open({ inspect: 1 })
+open({ inspect: NodeId.make(1) })
 open("prompt-tree")
-openSource({ inspect: 2 })
+openSource({ inspect: NodeId.make(2) })
 close()
 assert.equal(at(), "prompt-tree")
 close()
-assert.deepEqual(at(), { inspect: 1 })
+assert.deepEqual(at(), { inspect: NodeId.make(1) })
 close()
 // the reader is under every page: opening it drops what covered it (Begin after browsing Writing from the card page)
 open("card")
@@ -211,15 +217,15 @@ assert.equal(at(), "reader")
 
 // Inspect from the Timeline returns to the Timeline; walking the Inspect page is no new return point
 open("timeline")
-open({ inspect: 1 })
-open({ inspect: 2 })
+open({ inspect: NodeId.make(1) })
+open({ inspect: NodeId.make(2) })
 assert.deepEqual(at(), { inspect: 2 })
 close()
 assert.equal(at(), "timeline")
 
 // landing: an empty log lands on the card page with nothing under it, the old stream closed
 nodes = []
-open({ inspect: 1 })
+open({ inspect: NodeId.make(1) })
 const previousStream = stream!
 await land(listing(3))
 assert.deepEqual([at(), previousStream.aborted, registry.get(stories)?.current], ["card", true, 3])
@@ -230,7 +236,7 @@ assert.equal(at(), "reader")
 nodes = [node(0, null)]
 open("writing")
 asked.length = 0
-await openStory(2)
+await openStory(StoryId.make(2))
 assert.deepEqual([at(), registry.get(stories)?.current, registry.get(log).nodes.size], ["reader", 2, 1])
 assert.deepEqual([asked.includes("/api/turn"), asked.includes("/api/card")], [true, true])
 
@@ -248,20 +254,20 @@ assert.deepEqual(
   ],
   ["card", "home", "first", 0, false, false],
 )
-await openStory(2)
+await openStory(StoryId.make(2))
 
 // a delete of another story: nothing moves, whatever the server picks; of the open one, its tab stays on the card's
 // page over home with the slots empty, and its id named again (a library made before autoincrement hands a deleted id
 // on) is read afresh
-await openStory(1)
+await openStory(StoryId.make(1))
 open("timeline")
 const openStream = stream!
-await deleteStory(7)
+await deleteStory(StoryId.make(7))
 assert.deepEqual(
   [at(), openStream.aborted, registry.get(log).nodes.size, registry.get(stories)?.current],
   ["timeline", false, 1, 1],
 )
-await deleteStory(1)
+await deleteStory(StoryId.make(1))
 assert.deepEqual(
   [
     at(),
@@ -275,7 +281,7 @@ assert.deepEqual(
 close()
 assert.deepEqual([at(), registry.get(focus), registry.get(layer)], ["home", null, "shelf"])
 nodes = [node(0, null), node(1, 0)]
-await openStory(1)
+await openStory(StoryId.make(1))
 assert.deepEqual([at(), registry.get(log).nodes.size], ["reader", 2])
 
 // The workshop: its list is a page on a tab with no card; New is a card on the shelf at once, the tab's card, open in
@@ -294,11 +300,11 @@ close()
 assert.deepEqual([at(), registry.get(focus)], ["workshop", "made"])
 close()
 assert.deepEqual([at(), registry.get(focus), registry.get(layer)], ["home", null, "shelf"])
-await openStory(1)
+await openStory(StoryId.make(1))
 await editCard("first")
 assert.deepEqual([at(), registry.get(focus), activeOf(registry.get(tabs)).story], ["manuscript", "first", 1])
 close()
-await openStory(1) // the way back reads the story's own card again: wait for it
+await openStory(StoryId.make(1)) // the way back reads the story's own card again: wait for it
 assert.deepEqual([at(), registry.get(log).nodes.size], ["reader", 2])
 
 // Free chat from home (#209): lazily ensures the built-in free-chat card once, starts a story directly in reader (no
@@ -360,8 +366,8 @@ const boundOrigin = registry.get(tabs).list.find((t) => t.id === originId)!
 assert.deepEqual([boundOrigin.story, boundOrigin.card, boundOrigin.page], [102, FREE_CHAT_ID, "reader"])
 assert.deepEqual(sentActions.at(-1), { story: "102", action: { kind: "act", input: { text: "切页前发出的话" } } })
 // Deleting the active free-chat story returns the tab to home rather than an empty CardPage.
-await openStory(101)
-await deleteStory(101)
+await openStory(StoryId.make(101))
+await deleteStory(StoryId.make(101))
 assert.deepEqual([at(), isHome(activeOf(registry.get(tabs))), registry.get(layer)], ["home", true, "shelf"])
 // Browsing free-chat with no stories lands on home rather than CardPage.
 freeRows.length = 0

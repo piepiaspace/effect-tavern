@@ -1,3 +1,4 @@
+import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The page over the reader (review/architecture-review-2026-10-30.html card 8): the one owner of what a page is, over
 // the active tab's page stack (tabs.ts holds the list; a tab switch swaps the stack, #123). Open pushes
 // the page it covers, so close returns there (Settings or Writing from the card page back to the card page, Inspect
@@ -104,7 +105,7 @@ export const open = (p: Page): void => {
   void loads[kindOf(p)]?.()
 }
 /** A source link back into the page the preview covers reuses that entry in the tab's history: the two trade places. */
-export const openSource = (p: "manuscript" | "writing" | "settings" | "timeline" | { inspect: number }): void => {
+export const openSource = (p: "manuscript" | "writing" | "settings" | "timeline" | { inspect: NodeId }): void => {
   const { page, under } = tab()
   const previous = under.at(-1)
   const same =
@@ -386,14 +387,14 @@ export const land = (listing: Listing): Promise<void> =>
 /** A delete answered: nothing lands. A tab on a deleted story stays, on its card's page with no story (home under
  *  it); when that is the active tab, the slots empty under it. Every other tab, the active one included, stays where
  *  it is. */
-export const onDelete = async (listing: Listing, deleted: readonly number[]): Promise<void> => {
+export const onDelete = async (listing: Listing, deleted: readonly StoryId[]): Promise<void> => {
   const was = tab().story
   reading.drop(deleted) // no record of a dead story; its id named again is read afresh
   forget(deleted)
   registry.set(stories, { ...listing, current: tab().story }) // the server's pick is not the tab's
   if (was !== null && deleted.includes(was)) await navigate(() => reading.activate(null))
 }
-export const openStory = (id: number): Promise<void> =>
+export const openStory = (id: StoryId): Promise<void> =>
   navigate(async (valid) => {
     await reading.activate(id) // its own PUT answers the listing
     if (valid()) await arrive(valid)
@@ -406,7 +407,7 @@ const restoreReading = async (valid: () => boolean): Promise<void> => {
 }
 
 /** Open a story source over its preview, retaining the original tab's story and card in the return stack. */
-export const openStoryPage = async (id: number, page: "timeline" | { inspect: number }): Promise<void> => {
+export const openStoryPage = async (id: StoryId, page: "timeline" | { inspect: NodeId }): Promise<void> => {
   const origin = tab()
   if (origin.story === id) return openSource(page)
   await navigate(async (valid) => {
@@ -424,8 +425,8 @@ export const openStoryPage = async (id: number, page: "timeline" | { inspect: nu
 }
 /** A new story of `card` in the slots and the active tab, the page left as it is: `begin` moves it once. Null when
  *  the player left meanwhile: the caller must not greet the story they are on now. */
-const newStory = async (card: string): Promise<number | null> => {
-  const made: { id: number | null } = { id: null }
+const newStory = async (card: string): Promise<StoryId | null> => {
+  const made: { id: StoryId | null } = { id: null }
   await navigate(async (valid) => {
     const listing = await wire.newStory(card)
     if (!valid()) {
@@ -443,7 +444,7 @@ const newStory = async (card: string): Promise<number | null> => {
 /** The opening sent to `story`: true once its node is on the timeline, false when another story took the slots.
  *  Rejects when the turn failed. A lost stream ends in one of these too (turn.ts `reconnect`). Not awaited inside
  *  `navigate`: the player can go elsewhere meanwhile. */
-const opened = async (story: number): Promise<boolean> => {
+const opened = async (story: StoryId): Promise<boolean> => {
   const { promise, resolve, reject } = Promise.withResolvers<boolean>()
   const look = () => {
     if (registry.get(stories)?.current !== story) resolve(false)
@@ -462,7 +463,7 @@ const opened = async (story: number): Promise<boolean> => {
  *  one), its opening, and the reader once the opening is there (at once on a card with none). Until then the card's
  *  page stays; a failure rejects and leaves the player on it, on the story made, so another try makes no second one.
  *  A player who went elsewhere meanwhile stays there. */
-export const begin = async (cardId: string, opening: number, empty: number | null): Promise<void> => {
+export const begin = async (cardId: string, opening: number, empty: StoryId | null): Promise<void> => {
   const origin = tab()
   if (empty !== null && !isFreeChat(cardId)) {
     await wire.useCardPack(empty)
@@ -489,8 +490,8 @@ export const removeCard = async (id: string, beforeShed?: () => void): Promise<v
   if (now === null) await navigate(() => reading.activate(null))
   else await wire.refreshActiveCard().catch(() => {}) // a story's tab that was browsing it is on its own card again
 }
-export const deleteStory = async (id: number): Promise<void> => onDelete(await wire.deleteStory(id), [id])
-export const deleteStories = async (ids: readonly number[]): Promise<void> =>
+export const deleteStory = async (id: StoryId): Promise<void> => onDelete(await wire.deleteStory(id), [id])
+export const deleteStories = async (ids: readonly StoryId[]): Promise<void> =>
   onDelete(await wire.deleteStories(ids), ids)
 
 let closeGuard: { page: Kind; run: () => void } | null = null

@@ -1,11 +1,12 @@
+import { NodeId, ProductId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { folded, makeSummaries, policyFor } from "../src/history.ts"
 import type { Turn } from "../src/journal.ts"
 
 function turn(id: number, parent: number | null, note: string): Turn<never> {
   return {
-    id,
-    parent,
+    id: NodeId.make(id),
+    parent: parent === null ? null : NodeId.make(parent),
     input: { text: "continue" },
     products: { notes: note },
     changes: [],
@@ -26,7 +27,9 @@ function turn(id: number, parent: number | null, note: string): Turn<never> {
 
 // An amendment keeps the turn id. Both branches must see the notes from the prefix they pass in.
 const summaries = makeSummaries<never>()
-const sources = [{ id: "notes", role: "chronicle", shape: { kind: "text" }, text: "", on: true, feed: true }] as const
+const sources = [
+  { id: ProductId.make("notes"), role: "chronicle", shape: { kind: "text" }, text: "", on: true, feed: true },
+] as const
 const root = turn(0, null, "The door is shut.")
 const child = turn(1, 0, "Li finds a key.")
 const tail = turn(2, 1, "Li waits.")

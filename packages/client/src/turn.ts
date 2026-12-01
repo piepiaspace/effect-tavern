@@ -1,3 +1,4 @@
+import type { ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { emptyDraft, type DraftModel } from "./composition.ts"
 // The turn in flight (docs: GLOSSARY Turn / Stop, review/architecture-review-2026-10-30.html card 3): the eight actions by
 // node id, plus stop, attach and abandon. Each one sends through the wire and lets the stream land it (store.ts
@@ -248,7 +249,7 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
     setField: (id: Id, effects: Extract<Action, { kind: "setField" }>["effects"]): void =>
       go({ kind: "setField", node: id, effects }),
     /** One product asked for over a node's scene: a record call, the answer kept on the node, no turn and no draft. */
-    demand: (id: Id, product: string): void => {
+    demand: (id: Id, product: ProductId): void => {
       registry.set(error, null)
       go({ kind: "demand", node: id, product })
     },

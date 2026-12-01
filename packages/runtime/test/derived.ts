@@ -1,3 +1,4 @@
+import { EntityId, NodeId, ProductId, ResourceId } from "../src/ids.ts"
 // Tests for src/derived.ts: the facts code folds along a path, over hand-written Turns on the self-check card. No model,
 // no session: the gate's counters and floors, the readable list, and the fold boundary asserted directly.
 import assert from "node:assert/strict"
@@ -30,7 +31,7 @@ const add = (path: readonly Turn[], t: Partial<Turn> = {}): Turn[] => [
     settlementVersion: 0,
     deliveries: [],
     opportunities: [],
-    id: next++,
+    id: NodeId.make(next++),
     parent: path.at(-1)?.id ?? null,
     input: { text: "wait" },
     read: [],
@@ -100,7 +101,14 @@ const none = { events: [], before: [] }
 {
   const D = derivedOf(full)
   const a = add([], {
-    changes: [{ kind: "insert_entity", collection: "people", entityId: "e_li", data: { name: "Li", note: "Origin" } }],
+    changes: [
+      {
+        kind: "insert_entity",
+        collection: "people",
+        entityId: EntityId.make("e_li"),
+        data: { name: "Li", note: "Origin" },
+      },
+    ],
   })
   const old = D.at(a)
     .resources()
@@ -123,7 +131,7 @@ const none = { events: [], before: [] }
       {
         kind: "patch_entity",
         collection: "people",
-        entityId: "e_li",
+        entityId: EntityId.make("e_li"),
         patch: { name: "Renamed" },
         prev: { name: "Li", note: "Origin" },
       },
@@ -158,7 +166,12 @@ const none = { events: [], before: [] }
   )
   const deleted = add(d, {
     changes: [
-      { kind: "remove_entity", collection: "people", entityId: "e_li", prev: { name: "Renamed", note: "Origin" } },
+      {
+        kind: "remove_entity",
+        collection: "people",
+        entityId: EntityId.make("e_li"),
+        prev: { name: "Renamed", note: "Origin" },
+      },
     ],
   })
   assert.ok(
@@ -168,7 +181,12 @@ const none = { events: [], before: [] }
   )
   const recreated = add(deleted, {
     changes: [
-      { kind: "insert_entity", collection: "people", entityId: "e_other", data: { name: "Li", note: "Other" } },
+      {
+        kind: "insert_entity",
+        collection: "people",
+        entityId: EntityId.make("e_other"),
+        data: { name: "Li", note: "Other" },
+      },
     ],
   })
   assert.ok(
@@ -183,7 +201,14 @@ const none = { events: [], before: [] }
   const card = { ...full, products: full.products!.map((p) => (p.id === "people" ? { ...p, feed: true } : p)) }
   const D = derivedOf(card)
   const a = add([], {
-    changes: [{ kind: "insert_entity", collection: "people", entityId: "e_li", data: { name: "Li", note: "Origin" } }],
+    changes: [
+      {
+        kind: "insert_entity",
+        collection: "people",
+        entityId: EntityId.make("e_li"),
+        data: { name: "Li", note: "Origin" },
+      },
+    ],
   })
   assert.ok(D.at(a).known().current!.includes("Origin"))
   assert.ok(
@@ -202,7 +227,7 @@ const none = { events: [], before: [] }
     rules: { fields: [], actions: [{ id: "pass", text: "Pass", when: { path: "world.scene.open", is: true } }] },
     products: [
       {
-        id: "scene",
+        id: ProductId.make("scene"),
         role: "world",
         text: "Scene",
         shape: { kind: "record", keys: [{ key: "open", type: "boolean" }] },
@@ -251,7 +276,7 @@ console.log("derived ok")
 // Re-read the same immutable branch after changing the active chronicle selection.
 {
   const defs = ["timeline", "diary"].map((id) => ({
-    id,
+    id: ProductId.make(id),
     role: "chronicle" as const,
     text: id,
     shape: { kind: "text" as const },
@@ -272,7 +297,14 @@ console.log("derived ok")
       input: { text: i === 2 ? "" : String(i) },
       products: { diary: "D" + i, timeline: "T" + i },
       deliveries: [
-        { resourceId: String(i), revision: "1", title: "Title", text: String(i), source: "card", residency: "window" },
+        {
+          resourceId: ResourceId.make("card:" + i),
+          revision: "1",
+          title: "Title",
+          text: String(i),
+          source: "card",
+          residency: "window",
+        },
       ],
     })
   }
@@ -306,7 +338,7 @@ console.log("derived ok")
     lore: [],
     products: [
       {
-        id: "bag",
+        id: ProductId.make("bag"),
         role: "world",
         text: "Items",
         shape: {
@@ -333,7 +365,7 @@ console.log("derived ok")
     changes: ["key", "stone"].map((id) => ({
       kind: "remove_entity" as const,
       collection: "bag",
-      entityId: id,
+      entityId: EntityId.make(id),
       prev: {},
     })),
   })
@@ -349,20 +381,20 @@ console.log("derived ok")
     rules: { fields: [], actions: [] },
     products: [
       {
-        id: "bag",
+        id: ProductId.make("bag"),
         role: "world",
         text: "inventory",
         shape: { kind: "table", columns: [{ key: "charges", type: "int" }] },
       },
     ],
   })
-  const product = { collection: "bag", entityId: "key" }
+  const product = { collection: "bag", entityId: EntityId.make("key") }
   const node = D.at(
     add([], {
       passageSeed: { products: {}, changes: [{ kind: "insert_entity", ...product, data: { charges: 3 } }] },
-      opening: [{ world: "bag", entityId: "key", patch: { charges: 2 } }],
+      opening: [{ world: "bag", entityId: EntityId.make("key"), patch: { charges: 2 } }],
       changes: [{ kind: "patch_entity", ...product, prev: { charges: 2 }, patch: { charges: 1 } }],
-      adjust: [{ world: "bag", entityId: "key", remove: true }],
+      adjust: [{ world: "bag", entityId: EntityId.make("key"), remove: true }],
     }),
   )
   assert.deepEqual(node.pre.world.bag, { key: { charges: 2 } })

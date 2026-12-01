@@ -1,3 +1,4 @@
+import { CardId, ModelId, NodeId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The phone's swipe (src/swipe.ts) in a real browser (test/ui.ts), over the whole App on a stand-in server in an 800px
 // window, the phone's layout. Its three actions are taken twice: by the agent bridge's `swipe` (what an agent asks
 // for) and by a hand, strokes of pointer events dispatched on the page, where the recognizer itself is under test:
@@ -36,16 +37,16 @@ bridge.begin()
 
 const CARD = "fixture"
 const provider: Provider = {
-  id: "p",
+  id: ProviderId.make("p"),
   name: "Relay",
   enabled: true,
   defaultFormat: "openai-compatible",
   endpoints: { "openai-compatible": { url: "https://relay.example/v1" } },
-  models: [{ id: "m-main" }],
+  models: [{ id: ModelId.make("m-main") }],
 }
 const storyRow: StoryRow = {
-  id: 10,
-  card: CARD,
+  id: StoryId.make(10),
+  card: CardId.make(CARD),
   title: "第三夜",
   starred: false,
   pack: null,
@@ -57,7 +58,7 @@ const storyRow: StoryRow = {
 }
 const { meta, ...view } = cardView(
   {
-    id: CARD,
+    id: CardId.make(CARD),
     title: "测试卡",
     fiction: [],
     greetings: [],
@@ -78,14 +79,17 @@ const viewOf = () => ({
 })
 // a code block with a line far wider than the phone: a sideways scroller in the prose
 const fence = "```\n" + "代码".repeat(200) + "\n```"
-const nodes = { nodes: [timelineNode(1, null, "正文的第一段，可以选中的文字。"), timelineNode(2, 1, fence)], head: 2 }
+const nodes = {
+  nodes: [timelineNode(1, null, "正文的第一段，可以选中的文字。"), timelineNode(2, 1, fence)],
+  head: NodeId.make(2),
+}
 registry.set(providers, [provider])
 registry.set(cards, [{ ...meta, origin: { via: "file" } }])
-registry.set(stories, { current: 10, stories: [storyRow] })
+registry.set(stories, { current: StoryId.make(10), stories: [storyRow] })
 registry.set(card, viewOf() as never)
 registry.set(log, L.of(nodes) as never)
-registry.set(routing, { default: { provider: "p", model: "m-main" } })
-registry.set(tabs, { list: [{ id: 1, story: 10, card: CARD, page: "reader", under: [] }], active: 1 })
+registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
+registry.set(tabs, { list: [{ id: 1, story: StoryId.make(10), card: CARD, page: "reader", under: [] }], active: 1 })
 
 let storyGate: { seen: () => void; wait: Promise<void> } | undefined // what the next story's opening waits for
 const post = globalThis.fetch
@@ -186,7 +190,7 @@ const onCard = async () => {
 const toReader = async () => {
   if (drawer()) stepBack()
   await until(() => !drawer())
-  if (at() !== '"reader"') await openStory(10)
+  if (at() !== '"reader"') await openStory(StoryId.make(10))
   await until(() => at() === '"reader"')
   await quiet()
 }

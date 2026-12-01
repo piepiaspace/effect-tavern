@@ -1,3 +1,4 @@
+import { HatId, ModelId, PackId, PersonaId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { fake, fakeText } from "@effect-tavern/provider"
 import { readCard } from "@effect-tavern/runtime/support/author.ts"
@@ -138,13 +139,13 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
 
     // Scenario 3: Anthropic routed model with NO API secret + candidateHat ending in assistant -> HTTP 200 + wireError
     lib.providers.put({
-      id: "anthropic-nosecret",
+      id: ProviderId.make("anthropic-nosecret"),
       name: "Anthropic Preview",
       enabled: false, // disabled and no secret: preview still resolves format & capabilities cleanly
       defaultFormat: "anthropic",
       endpoints: { anthropic: { url: "https://api.anthropic.com" } },
       cacheTtl: "1h",
-      models: [{ id: "claude-test", contextTokens: 128000 }],
+      models: [{ id: ModelId.make("claude-test"), contextTokens: 128000 }],
     })
     lib.routing.write({ stages: { narrate: { provider: "anthropic-nosecret", model: "claude-test" } } })
 
@@ -180,7 +181,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
 
     // Saved hat + routing hat + hatId: null override + personaId & packNames in SourceRef
     lib.hats.put({
-      id: "saved-hat",
+      id: HatId.make("saved-hat"),
       name: "Saved Hat",
       narrate: { tail: [{ role: "user", text: "SAVED-HAT-TAIL" }] },
     })
@@ -188,14 +189,14 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
       default: { provider: "anthropic-nosecret", model: "claude-test" },
       hat: "saved-hat",
     })
-    lib.personas.put({ id: "p-hero", name: "林远", text: "你是林远。" })
+    lib.personas.put({ id: PersonaId.make("p-hero"), name: "林远", text: "你是林远。" })
     lib.packs.put({
       id: "tone-pack",
       name: "文风包",
       entries: [{ activation: "always", id: "pack-note", text: "PACK-FRAGMENT-TEXT" }],
     })
     lib.locals.write(lifeOfPi.id, { persona: "p-hero" })
-    lib.locals.pack(lifeOfPi.id, "tone-pack")
+    lib.locals.pack(lifeOfPi.id, PackId.make("tone-pack"))
     const withSavedHat = (await (
       await postPreview({ facet: "card", cardId: lifeOfPi.id })
     ).json()) as PreviewNarrateResult
@@ -222,7 +223,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     }
     lib.packs.put({ ...basePack, default: true })
     lib.hats.put({
-      id: "holed-hat",
+      id: HatId.make("holed-hat"),
       name: "Holed Hat",
       narrate: {
         lead: [{ role: "system", text: "HOLED-LEAD for {{user}}" }],
@@ -338,7 +339,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
     model: () => scripted,
   })
   lib.hats.put({
-    id: "story-hat",
+    id: HatId.make("story-hat"),
     name: "Story Hat",
     narrate: { tail: [{ role: "user", text: "HAT-V1" }] },
   })
@@ -514,7 +515,7 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
         throw new Error("unexpected call")
       }),
   })
-  data.hats.put({ id: "routing-only", name: "Routing Hat" })
+  data.hats.put({ id: HatId.make("routing-only"), name: "Routing Hat" })
   envLibrary.routing.write({ hat: "routing-only" })
   assert.equal(envLibrary.preview({ facet: "hat" }).connection.hatId, undefined)
   envLibrary.routing.write({ default: { provider: "missing", model: "missing" } })
@@ -583,15 +584,15 @@ const fictionSlice = (res: PreviewNarrateResult, fragmentId: string) => {
   shelf(data).install(lifeOfPi, { via: "file" })
   const lib = library({ data })
   lib.providers.put({
-    id: "no-tools",
+    id: ProviderId.make("no-tools"),
     name: "No Tools Gateway",
     enabled: true,
     defaultFormat: "openai-compatible",
     endpoints: { "openai-compatible": { url: "https://example.com/v1" } },
-    models: [{ id: "plain-chat", capabilities: { tools: false, prefill: true } }],
+    models: [{ id: ModelId.make("plain-chat"), capabilities: { tools: false, prefill: true } }],
   })
   lib.hats.put({
-    id: "h-tool",
+    id: HatId.make("h-tool"),
     name: "Tool Delivery Hat",
     deliver: "tool",
     narrate: { tail: [{ role: "user", text: "Go ahead." }] },

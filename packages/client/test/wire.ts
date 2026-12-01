@@ -1,3 +1,4 @@
+import { HatId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
 import {
@@ -103,7 +104,7 @@ const sample =
 {
   clear()
   dismiss()
-  registry.set(stories, { current: 1, stories: [] })
+  registry.set(stories, { current: StoryId.make(1), stories: [] })
   const fetchesBefore = storyFetches
   nextStream = () =>
     new Response(
@@ -391,11 +392,11 @@ const sample =
     return gate.promise
   }
   const writes = [
-    putHat({ id: "h", name: "Hat" }),
-    putPersona("p", (p) => p),
-    putPack("k", (p) => p),
+    putHat({ id: HatId.make("h"), name: "Hat" }),
+    putPersona(PersonaId.make("p"), (p) => p),
+    putPack(PackId.make("k"), (p) => p),
     putRouting((r) => r),
-    pickStoryPack(1, null),
+    pickStoryPack(StoryId.make(1), null),
   ].map((w) => w.catch(() => {}))
   const preview = fetchPreview({ facet: "hat" })
   let sent = false

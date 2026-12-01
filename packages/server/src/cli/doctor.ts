@@ -1,3 +1,4 @@
+import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // `tavern doctor`: a short list of checks a person can read at a glance, each one line marked ✓, ! or ✗ and, when not
 // ✓, the one next step. The device, the command itself, the data directory, free space against an update, the tavern
 // running and its port, the network to the release, the device's tools, what an older launcher left behind, and the
@@ -126,7 +127,7 @@ export const storyName = (data: string, story: number, lang: Lang): string => {
           card: string
           cardTitle: string | null
         } | null
-        if (r) return terminalText(titled({ card: r.cardTitle ?? r.card, story: r.title }, story))
+        if (r) return terminalText(titled({ card: r.cardTitle ?? r.card, story: r.title }, StoryId.make(story)))
       } finally {
         db.close()
       }

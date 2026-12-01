@@ -1,3 +1,4 @@
+import { CardId, NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // The same application operations through a local caller and HTTP; no browser or real model.
 import { fake } from "@effect-tavern/provider"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
@@ -14,14 +15,21 @@ import { openLogbook } from "../src/logbook.ts"
 import { Busy } from "../src/turn.ts"
 
 const card: Card = {
-  id: "headless",
+  id: CardId.make("headless"),
   title: "Original",
   fiction: [{ id: "secret", text: "PRIVATE FICTION" }],
   greetings: [{ text: "Hello" }],
   lore: [],
   guard: [],
   products: [
-    { id: "notes", text: "Summarize the scene.", shape: { kind: "text" }, role: "chronicle", fold: "append", on: true },
+    {
+      id: ProductId.make("notes"),
+      text: "Summarize the scene.",
+      shape: { kind: "text" },
+      role: "chronicle",
+      fold: "append",
+      on: true,
+    },
   ],
   rules: { fields: [{ path: "score", type: "int", min: 0, max: 100, initial: 1 }], actions: [] },
 }
@@ -89,9 +97,9 @@ try {
   })
   const installed = lib.session(direct)
   assert.equal(installed.meta.title, "Installed")
-  assert.equal(installed.node(0).state.score, 7) // old logs deliberately reinterpret current rules
+  assert.equal(installed.node(NodeId.make(0)).state.score, 7) // old logs deliberately reinterpret current rules
   const context = await (await http(direct, "/context?node=0")).json()
-  assert.deepEqual(context, wired(installed.activeContext(0)))
+  assert.deepEqual(context, wired(installed.activeContext(NodeId.make(0))))
   assert.equal(lib.cards.list().filter((c) => c.id === card.id).length, 1)
 
   let record!: () => void

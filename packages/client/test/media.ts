@@ -1,3 +1,4 @@
+import { CardId, NodeId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Unit & Solid 2.0 reactive tests for client media projections (`packages/client/src/media.ts`):
 // HTTPS URL resolution/encoding/errors, fixed SHA-256 variant vectors, 1-indexed paragraph bucketing,
 // custom-ID theater attribution & `countEffectiveIllustrations`, portrait resolution + `activePortraits()`,
@@ -57,7 +58,7 @@ if (process.env.MEDIA_REACTIVE_SUBTEST === "1") {
   const view = {
     ...meta,
     ...proj,
-    local: { id: "local", name: "渡口", card: "ferry" },
+    local: { id: "local", name: "渡口", card: CardId.make("ferry") },
     origin: { via: "file" as const },
     pack: null,
     persona: null,
@@ -65,8 +66,8 @@ if (process.env.MEDIA_REACTIVE_SUBTEST === "1") {
     follows: null,
   }
   const storyRow = (id: number, cardId: string) => ({
-    id,
-    card: cardId,
+    id: StoryId.make(id),
+    card: CardId.make(cardId),
     busy: null,
     title: null,
     starred: false,
@@ -101,8 +102,8 @@ if (process.env.MEDIA_REACTIVE_SUBTEST === "1") {
 
   const runScenario = () => {
     registry.set(card, view)
-    registry.set(stories, { current: 10, stories: [storyRow(10, "ferry"), storyRow(20, "other")] })
-    registry.set(log, L.of({ nodes: [n0], head: 1 }))
+    registry.set(stories, { current: StoryId.make(10), stories: [storyRow(10, "ferry"), storyRow(20, "other")] })
+    registry.set(log, L.of({ nodes: [n0], head: NodeId.make(1) }))
     registry.set(draft, null)
     flush()
 
@@ -124,13 +125,13 @@ if (process.env.MEDIA_REACTIVE_SUBTEST === "1") {
     assert.equal(scope.readReader(), first)
 
     // Turn 2 commits with unchanged `(ferryman, calm)` -> exact same reference `=== first` (zero flicker!).
-    apply({ kind: "change", node: n1Same, head: 2 })
+    apply({ kind: "change", node: n1Same, head: NodeId.make(2) })
     flush()
     assert.equal(scope.readReader(), first)
     assert.equal(scope.readReader()[0], first[0])
 
     // Turn 3 commits with high tide + passenger -> updates both consumers identically.
-    apply({ kind: "change", node: n2High, head: 3 })
+    apply({ kind: "change", node: n2High, head: NodeId.make(3) })
     flush()
     const high = scope.readReader()
     assert.equal(high.length, 2)
@@ -139,26 +140,26 @@ if (process.env.MEDIA_REACTIVE_SUBTEST === "1") {
     assert.equal(high, scope.readStatus())
 
     // Checkout to rainy sibling branch -> updates to `rain_cape`.
-    apply({ kind: "change", node: rainySibling, head: 4 })
+    apply({ kind: "change", node: rainySibling, head: NodeId.make(4) })
     flush()
     assert.equal(scope.readReader().length, 1)
     assert.equal(scope.readReader()[0].item, "rain_cape")
 
     // Ancestor `setField` broadcasts `updated` nodes on active path -> updates reactively!
-    apply({ kind: "change", head: 3 })
+    apply({ kind: "change", head: NodeId.make(3) })
     flush()
     assert.equal(scope.readReader().length, 2)
     const invalidatedN2 = {
       ...n2High,
       media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }] },
     }
-    apply({ kind: "change", node: n0, updated: [invalidatedN2], head: 3 })
+    apply({ kind: "change", node: n0, updated: [invalidatedN2], head: NodeId.make(3) })
     flush()
     assert.equal(scope.readReader().length, 1)
     assert.equal(scope.readReader()[0].item, "calm")
 
     // Browsing another card while story 10 (`ferry`) stays open in background -> `activePortraits()` returns `[]`!
-    registry.set(card, { ...view, id: "other_card" })
+    registry.set(card, { ...view, id: CardId.make("other_card") })
     flush()
     assert.deepEqual(scope.readReader(), [])
 
@@ -185,7 +186,7 @@ if (process.env.MEDIA_REACTIVE_SUBTEST === "1") {
 
     // Late `record` / `demand` illustration amendment keeps block text memos untouched (selection stability).
     const customSketch = {
-      id: "player_custom_sketch",
+      id: ProductId.make("player_custom_sketch"),
       label: "玩家自定速写",
       role: "theater" as const,
       trigger: "demand" as const,
@@ -211,8 +212,8 @@ if (process.env.MEDIA_REACTIVE_SUBTEST === "1") {
       settlementStatus: "pending" as const,
     }
     registry.set(card, sketchView)
-    registry.set(stories, { current: 10, stories: [storyRow(10, "ferry")] })
-    registry.set(log, L.of({ nodes: [n0, pendingTurn], head: 20 }))
+    registry.set(stories, { current: StoryId.make(10), stories: [storyRow(10, "ferry")] })
+    registry.set(log, L.of({ nodes: [n0, pendingTurn], head: NodeId.make(20) }))
     flush()
 
     let blockParses = 0
@@ -245,7 +246,7 @@ if (process.env.MEDIA_REACTIVE_SUBTEST === "1") {
           illustrations: [{ productId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
         },
       },
-      head: 20,
+      head: NodeId.make(20),
     })
     flush()
     assert.equal(blockParses, 2)
@@ -266,7 +267,7 @@ if (process.env.MEDIA_REACTIVE_SUBTEST === "1") {
         },
         theater: { player_custom_sketch: [{ afterParagraph: 2, id: "night_crossing" }] },
       },
-      head: 20,
+      head: NodeId.make(20),
     })
     flush()
     assert.equal(blockParses, 2)
@@ -409,7 +410,7 @@ const makeFullView = (over: Partial<CardView> = {}): CardView => {
   return {
     ...ferryMeta,
     ...ferryProjection,
-    local: { id: "local", name: "渡口", card: "ferry" },
+    local: { id: "local", name: "渡口", card: CardId.make("ferry") },
     origin: { via: "file" },
     pack: null,
     persona: null,
@@ -481,7 +482,7 @@ testParagraphBucketing()
 // ───────── 4. Custom-ID theater attribution & `countEffectiveIllustrations` (zero name hardcoding) ─────────
 function testTheaterAttributionAndDeduplication() {
   const customSketch: Product = {
-    id: "player_custom_sketch",
+    id: ProductId.make("player_custom_sketch"),
     label: "玩家自定速写",
     role: "theater",
     trigger: "demand",
@@ -497,7 +498,7 @@ function testTheaterAttributionAndDeduplication() {
     },
   }
   const secondTheater: Product = {
-    id: "filtered_cut",
+    id: ProductId.make("filtered_cut"),
     label: "带过滤分镜",
     role: "theater",
     trigger: "demand",
@@ -515,7 +516,7 @@ function testTheaterAttributionAndDeduplication() {
   }
   const disabledTheater: Product = {
     ...customSketch,
-    id: "off_sketch",
+    id: ProductId.make("off_sketch"),
     on: false,
   }
 
@@ -654,7 +655,7 @@ function testTheaterAttributionAndDeduplication() {
   }
   const sandwichProjection = projectNodeMedia({
     media: sandwichMedia,
-    products: [...runtimeProducts, { ...customSketch, id: "other_cg", role: "chronicle" }],
+    products: [...runtimeProducts, { ...customSketch, id: ProductId.make("other_cg"), role: "chronicle" }],
     catalogs: ferryProjection.catalogs!,
     turnProducts: { ...turnProducts, other_cg: turnProducts.ferry_cg },
     fields: { 潮位: 2, 天气: "晴" },
@@ -703,8 +704,8 @@ function testPortraits() {
   )
 
   const storyRow = (id: number, cardId: string): StoryRow => ({
-    id,
-    card: cardId,
+    id: StoryId.make(id),
+    card: CardId.make(cardId),
     busy: null,
     title: null,
     starred: false,
@@ -717,9 +718,9 @@ function testPortraits() {
 
   assert.equal(activeStoryMatchesCard("ferry", null), false)
   assert.equal(activeStoryMatchesCard("ferry", { current: null, stories: [storyRow(1, "ferry")] }), false)
-  assert.equal(activeStoryMatchesCard("ferry", { current: 1, stories: [storyRow(1, "other")] }), false)
-  assert.equal(activeStoryMatchesCard("ferry", { current: 1, stories: [storyRow(1, "ferry")] }), true)
-  assert.equal(activeStoryMatchesCard(null, { current: 1, stories: [storyRow(1, "ferry")] }), false)
+  assert.equal(activeStoryMatchesCard("ferry", { current: StoryId.make(1), stories: [storyRow(1, "other")] }), false)
+  assert.equal(activeStoryMatchesCard("ferry", { current: StoryId.make(1), stories: [storyRow(1, "ferry")] }), true)
+  assert.equal(activeStoryMatchesCard(null, { current: StoryId.make(1), stories: [storyRow(1, "ferry")] }), false)
 
   const reactiveProc = Bun.spawnSync(
     [process.execPath, "--conditions=browser", "--conditions=development", import.meta.path],
@@ -982,7 +983,7 @@ function testDemandableEffectiveRows() {
   assert.equal(hasReadings({ ...bareView, media: { portraits: [{ catalog: "ferryman", label: "船夫" }] } }), true)
 
   const customSketch: Product = {
-    id: "player_custom_sketch",
+    id: ProductId.make("player_custom_sketch"),
     label: "玩家自定速写",
     role: "theater",
     trigger: "demand",
@@ -998,7 +999,7 @@ function testDemandableEffectiveRows() {
     },
   }
   const filteredSketch: Product = {
-    id: "filtered_cut",
+    id: ProductId.make("filtered_cut"),
     label: "带过滤分镜",
     role: "theater",
     trigger: "demand",
@@ -1016,12 +1017,12 @@ function testDemandableEffectiveRows() {
   }
   const disabledSketch: Product = {
     ...customSketch,
-    id: "off_sketch",
+    id: ProductId.make("off_sketch"),
     label: "停用速写",
     on: false,
   }
   const diary: Product = {
-    id: "diary",
+    id: ProductId.make("diary"),
     label: "船夫手记",
     role: "theater",
     trigger: "demand",
@@ -1030,7 +1031,7 @@ function testDemandableEffectiveRows() {
     shape: { kind: "text" },
   }
   const optionsProd: Product = {
-    id: "options",
+    id: ProductId.make("options"),
     label: "行动选项",
     role: "theater",
     surface: "composer",

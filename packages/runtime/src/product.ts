@@ -1,3 +1,6 @@
+import { rows } from "./product-view.ts"
+export { composer, rows, kindOf } from "./product-view.ts"
+import { ProductId } from "./ids.ts"
 // Products declare their responsibility explicitly: world state, chronicle, or player-facing theater.
 // Shapes compile tool inputs and completion outputs. Chronicle values may fold across turns; world state
 // changes only through world.ts transactions and stable host-assigned entity IDs. Presentation caps apply
@@ -71,7 +74,7 @@ export const Fold = Schema.Union([Schema.Literals(["latest", "append"]), Schema.
 export type Fold = typeof Fold.Type
 
 export const Product = Schema.Struct({
-  id: Schema.String,
+  id: ProductId,
   label: Schema.optionalKey(Schema.String), // the shown name (the Writing page's toggle, a drawn product); the id when absent
   text: Schema.String, // the question
   shape: Shape,
@@ -87,8 +90,6 @@ export const Product = Schema.Struct({
 })
 export type Product = typeof Product.Type
 export const feedsChronicle = (p: Product) => p.role === "chronicle" && !!p.on && !!p.feed
-/** A list the client offers above the input box, each item a next input the player may pick. */
-export const composer = (p: Pick<Product, "surface">) => p.surface === "composer"
 export const decodeProducts = Schema.decodeUnknownSync(Schema.Array(Product))
 
 type Row = Record<string, unknown>
@@ -232,9 +233,6 @@ export const cap = (s: Shape, v: unknown): unknown => {
     s.keys.filter((k) => r[k.key] !== undefined).map((k) => [k.key, "shape" in k ? cap(k.shape, r[k.key]) : r[k.key]]),
   )
 }
-/** Rows a table shows and recalls, with their index in the stored array (the filter never renumbers). */
-export const rows = (s: TableShape, v: unknown): Array<{ i: number; row: Row }> =>
-  (v as Row[]).map((row, i) => ({ i, row })).filter(({ row }) => !s.filter || holds(s.filter, row))
 /** One item of a list or table as a line of text; what a recalled entry delivers. */
 export const itemText = (item: unknown): string =>
   typeof item === "object" && item !== null
@@ -304,10 +302,6 @@ export const fold = (ps: readonly Pick<Product, "id" | "shape" | "fold">[], hist
       return [[p.id, flat ? vs.filter((v) => v !== undefined).at(-1) : items(p, vs).map((x) => x.item)]]
     }),
   )
-
-/** Presentation names for explicit product roles. */
-export const kindOf = (p: Pick<Product, "role">): "world" | "context" | "theater" =>
-  p.role === "chronicle" ? "context" : p.role
 
 /** Validate the declared product against its shape and resolve the effective on/off state. */
 export const validate = <P extends Partial<Product> & { id: string }>(p: P): P & Product => {

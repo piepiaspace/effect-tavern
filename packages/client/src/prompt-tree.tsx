@@ -1109,8 +1109,8 @@ export const PromptTreePage = () => {
                         label: `${s.title ?? t("stories.newStory")} (#${s.turns})`,
                       }))}
                       onPick={(v) => {
-                        const sid = Number(v)
-                        if (Number.isFinite(sid)) move({ mode: "story", storyId: sid, nodeId: undefined })
+                        const sid = lib()?.stories.find((row) => String(row.id) === v)?.id
+                        if (sid !== undefined) move({ mode: "story", storyId: sid, nodeId: undefined })
                       }}
                     />
                   </div>

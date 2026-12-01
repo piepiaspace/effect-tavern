@@ -1,3 +1,4 @@
+import type { NodeId, ResourceId } from "./ids.ts"
 // Source attribution and request-trace types for Prompt Tree preview and Inspector traces.
 // Browser-safe: imports types only from @effect-tavern/provider so runtime/layer/fragment stay pure.
 import type { CacheTtl } from "@effect-tavern/provider/src/call.ts"
@@ -32,7 +33,7 @@ export interface SourceRef {
   hatSlot?: "lead" | "head" | "turn" | "tail"
   hatIndex?: number
   entryId?: string
-  resourceId?: string
+  resourceId?: ResourceId
   layer?: number
   sectionId?: string
   fragmentId?: string
@@ -41,7 +42,7 @@ export interface SourceRef {
   whenResult?: boolean
   whenDetails?: readonly ConditionDetail[]
   rawText?: string
-  nodeId?: number
+  nodeId?: NodeId
   summaryRange?: { from: number; to: number }
   pendingUpstream?: boolean
 }

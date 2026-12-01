@@ -1,6 +1,7 @@
+import type { ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // Writing pack assets and the single-card assembly shown in Settings and Writing.
 import type { LoreEntry } from "@effect-tavern/runtime/src/card.ts"
-import { policy } from "@effect-tavern/runtime/src/context.ts"
+import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Layer, PackEntry, PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import type { EntrySection } from "@effect-tavern/runtime/src/lore.ts"
@@ -154,7 +155,7 @@ export const writingLine = (id: string | null | undefined, packs: readonly Layer
 }
 
 export interface ProductEditDraft {
-  id: string
+  id: ProductId
   isNew: boolean
   kind: ProductKind
   label: string

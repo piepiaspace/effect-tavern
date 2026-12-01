@@ -1,3 +1,4 @@
+import { NodeId } from "../src/ids.ts"
 // The session (src/session.ts) on a real connection, for one card: `bun run live wuxia | banxing | ri | yandao [greeting]`.
 // Opt-in like provider's `bun run live`, never in `verify`: it spends money and depends on the key.
 // The optional second argument picks the greeting (default 0): `yandao 1` opens the town after the fight.
@@ -158,7 +159,9 @@ const program = Effect.gen(function* () {
       Effect.gen(function* () {
         const t0 = performance.now()
         console.log(`\n━━ turn ← ${t.parent ?? "root"}  "${t.input.text || `(note) ${t.input.note}`}"`)
-        yield* Stream.runForEach(S.act(t.parent, t.input), (e) => Effect.sync(() => print(e)))
+        yield* Stream.runForEach(S.act(t.parent === null ? null : NodeId.make(t.parent), t.input), (e) =>
+          Effect.sync(() => print(e)),
+        )
         console.log(`  ${Math.round(performance.now() - t0)}ms`)
       }),
     { discard: true },

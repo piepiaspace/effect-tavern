@@ -1,3 +1,4 @@
+import { HatId, ProductId } from "../src/ids.ts"
 // The session (src/session.ts) on a scripted model, through its interface only: actions in, events out, nodes read
 // back. Every stage's request shape (from `call` events) and the node's contents are asserted. The script answers by
 // phase name and by what the request says; reveals, kills and cuts are queued per turn.
@@ -419,7 +420,7 @@ const program = Effect.gen(function* () {
   assert.equal(S.node(ge.id).state.bond, 8)
 
   const size = S.log.nodes.size
-  const d = yield* go(S.demand(t3.id, "inner"))
+  const d = yield* go(S.demand(t3.id, ProductId.make("inner")))
   assert.deepEqual(since(i), ["record"])
   const demanded = str(made().at(-1)!.msgs)
   assert.ok(demanded.includes(prose(t3)))
@@ -427,7 +428,7 @@ const program = Effect.gen(function* () {
   assert.ok(/^INNER#\d+$/.test(d.products.inner as string) && d.products.notes !== undefined)
   // a record product demanded is still one record call
   i = calls().length
-  yield* go(S.demand(t3.id, "options"))
+  yield* go(S.demand(t3.id, ProductId.make("options")))
   assert.deepEqual(since(i), ["record"])
   assert.equal(S.log.nodes.size, size)
   assert.equal(S.node(t5.id).turn.products.inner, undefined)
@@ -554,7 +555,10 @@ const program = Effect.gen(function* () {
       },
     }),
     model: () => ({ ...scripted, hat: "h" }),
-    hat: (id) => (id === "h" ? { id, name: "h", narrate: { tail: [{ role: "user", text: "HAT-TAIL" }] } } : undefined),
+    hat: (id) =>
+      id === "h"
+        ? { id: HatId.make(id), name: "h", narrate: { tail: [{ role: "user", text: "HAT-TAIL" }] } }
+        : undefined,
   })
   yield* go(H.act(null, { text: "about li" }))
   assert.deepEqual(lastNarr().slice(-2).map(msgText), [

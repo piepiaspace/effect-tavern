@@ -1,3 +1,4 @@
+import { CardId, PackId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { render } from "@solidjs/web"
 import type { createAgent } from "@ui-sdk/solid/agent"
 import { flush, Show } from "solid-js"
@@ -33,7 +34,7 @@ function check(ok: unknown, why: string): asserts ok {
 export async function verifyWritingControls(agent: ReturnType<typeof createAgent>, host: HTMLElement) {
   const originalFetch = globalThis.fetch
   let asset: Card = {
-    id: "blank",
+    id: CardId.make("blank"),
     title: "渡口",
     fiction: [{ id: "secret-scene", text: "Hidden card fiction." }],
     greetings: [],
@@ -41,12 +42,12 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     lore: [{ id: "secret", text: "Hidden lore reveal." }],
     rules: { fields: [], actions: [] },
     products: [
-      { id: "notes", role: "chronicle", shape: { kind: "text" }, text: "Record events.", on: false },
-      { id: "world", role: "world", shape: { kind: "text" }, text: "Hidden world rule." },
+      { id: ProductId.make("notes"), role: "chronicle", shape: { kind: "text" }, text: "Record events.", on: false },
+      { id: ProductId.make("world"), role: "world", shape: { kind: "text" }, text: "Hidden world rule." },
     ],
   }
   const shared: Pack = {
-    id: "starter",
+    id: PackId.make("starter"),
     name: "渡口",
     default: true,
     entries: [
@@ -60,9 +61,9 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     names: { place: "渡口" },
     lexicon: [{ id: "ban", pattern: "Hidden ban." }],
     products: [
-      { id: "notes", role: "chronicle", shape: { kind: "text" }, text: "Shadowed notes." },
+      { id: ProductId.make("notes"), role: "chronicle", shape: { kind: "text" }, text: "Shadowed notes." },
       ...Array.from({ length: 9 }, (_, i) => ({
-        id: "item-" + i,
+        id: ProductId.make("item-" + i),
         label: "记事 " + i,
         role: "theater" as const,
         shape: { kind: "text" as const },
@@ -71,11 +72,11 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       })),
     ],
   }
-  let library = [shared, { id: "other", name: "备选包" }]
-  let saved: Local = { id: "local", card: "blank", name: "渡口", tags: ["原标签"] }
+  let library = [shared, { id: PackId.make("other"), name: "备选包" }]
+  let saved: Local = { id: "local", card: CardId.make("blank"), name: "渡口", tags: ["原标签"] }
   let storyRow: StoryRow = {
-    id: 3,
-    card: "blank",
+    id: StoryId.make(3),
+    card: CardId.make("blank"),
     title: null,
     starred: false,
     pack: null,
@@ -101,14 +102,14 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       follows: null,
     }
   }
-  const listing = () => ({ current: 3, stories: [storyRow] })
+  const listing = () => ({ current: storyRow.id, stories: [storyRow] })
   registry.set(stories, listing())
   registry.set(log, L.of())
   registry.set(card, view(false))
   registry.set(cards, [view(false)])
   registry.set(packs, library)
   registry.set(locals, { blank: saved })
-  edit({ card: "blank", story: 3, page: "writing", under: ["card"] })
+  edit({ card: "blank", story: StoryId.make(3), page: "writing", under: ["card"] })
 
   const writes: { path: string; body: Record<string, unknown> }[] = []
   const reads: string[] = []
@@ -428,7 +429,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       !host.querySelector(`[aria-label="${t("writing.pickPack")}"]`),
       "no unused preference or fork on the builtin card before creation",
     )
-    edit({ story: 3, page: "writing", under: ["reader"] })
+    edit({ story: StoryId.make(3), page: "writing", under: ["reader"] })
     registry.set(card, view(true))
     await quiet()
     await choose(t("writing.noPack"))

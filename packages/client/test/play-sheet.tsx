@@ -1,3 +1,4 @@
+import { CardId, HatId, ModelId, NodeId, PersonaId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The reader's play sheet on a phone (#223) in a real browser (test/ui.ts), over a stand-in server: the strip's names
 // are a key with a name of its own and the Inspector is off the strip; the sheet's head names card and story in full;
 // by stage off a model pick writes `default`, by stage on `stages.narrate`, and following main clears it and names what
@@ -44,25 +45,25 @@ const CARD = "long-card"
 const CARD_TITLE = "雾港旧事：一张名字很长很长的角色卡"
 const STORY_TITLE = "第三夜，灯塔下那个没有名字的访客"
 const provider: Provider = {
-  id: "p",
+  id: ProviderId.make("p"),
   name: "Relay",
   enabled: true,
   defaultFormat: "openai-compatible",
   endpoints: { "openai-compatible": { url: "https://relay.example/v1" } },
   models: [
-    { id: "m-main", capabilities: { prefill: false } },
-    { id: "m-narrate" },
-    { id: "m-notools", capabilities: { tools: false } },
+    { id: ModelId.make("m-main"), capabilities: { prefill: false } },
+    { id: ModelId.make("m-narrate") },
+    { id: ModelId.make("m-notools"), capabilities: { tools: false } },
   ],
 }
 const hatList: Hat[] = [
-  { id: "hat-claude", name: "Claude 续写", narrate: { tail: [{ role: "assistant", text: "好的，" }] } },
+  { id: HatId.make("hat-claude"), name: "Claude 续写", narrate: { tail: [{ role: "assistant", text: "好的，" }] } },
   // tool handshakes in the review slots alone: a conflict on a model without tools only where review runs
-  { id: "hat-review", name: "复核握手", review: { head: [{ role: "tool", toolName: "ack", text: "ok" }] } },
+  { id: HatId.make("hat-review"), name: "复核握手", review: { head: [{ role: "tool", toolName: "ack", text: "ok" }] } },
 ]
 let storyRow: StoryRow = {
-  id: 10,
-  card: CARD,
+  id: StoryId.make(10),
+  card: CardId.make(CARD),
   title: STORY_TITLE,
   starred: false,
   pack: null,
@@ -72,10 +73,13 @@ let storyRow: StoryRow = {
   last: null,
   busy: null,
 }
-const readerTabs = (): Tabs => ({ list: [{ id: 1, story: 10, card: CARD, page: "reader", under: [] }], active: 1 })
+const readerTabs = (): Tabs => ({
+  list: [{ id: 1, story: StoryId.make(10), card: CARD, page: "reader", under: [] }],
+  active: 1,
+})
 const { meta, ...view } = cardView(
   {
-    id: CARD,
+    id: CardId.make(CARD),
     title: CARD_TITLE,
     fiction: [],
     greetings: [],
@@ -101,11 +105,11 @@ registry.set(providers, [provider])
 registry.set(hats, hatList)
 registry.set(personas, [{ id: "persona-a", name: "阿青", text: "港口的信差" }] as never)
 registry.set(cards, [{ ...meta, title: CARD_TITLE, origin: { via: "file" } }])
-registry.set(stories, { current: 10, stories: [storyRow] })
+registry.set(stories, { current: StoryId.make(10), stories: [storyRow] })
 registry.set(card, viewOf() as never)
-registry.set(log, L.of({ nodes: [timelineNode(1, null, "正文")], head: 1 }) as never)
+registry.set(log, L.of({ nodes: [timelineNode(1, null, "正文")], head: NodeId.make(1) }) as never)
 registry.set(tabs, readerTabs())
-registry.set(routing, { default: { provider: "p", model: "m-main" } })
+registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
 
 const post = globalThis.fetch
 const writes: Routing[] = []
@@ -124,7 +128,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   if (method === "PUT" && path === "/stories/10") {
     const { follow, persona } = JSON.parse(body) as { follow?: true; persona?: string | null }
     personaChoice = follow ? "follow" : persona ? "picked" : "none"
-    storyRow = { ...storyRow, persona: persona ?? null }
+    storyRow = { ...storyRow, persona: persona == null ? null : PersonaId.make(persona) }
     return Response.json({ current: 10, stories: [storyRow] })
   }
   if (method === "GET" && path === "/card") return Response.json(viewOf())
@@ -228,7 +232,10 @@ const run = async () => {
   check(writes.at(-1)?.hat === "hat-claude", `默认提示词模板 writes hat: ${JSON.stringify(writes.at(-1))}`)
 
   // a conflict only a review stage has, shown by stage off (mainConflicts covers all four template stages)
-  registry.set(routing, { default: { provider: "p", model: "m-notools" }, hat: "hat-review" })
+  registry.set(routing, {
+    default: { provider: ProviderId.make("p"), model: ModelId.make("m-notools") },
+    hat: "hat-review",
+  })
   await quiet()
   const warns = () => [...(sheet()?.querySelectorAll<HTMLElement>(".play .warn") ?? [])].map((w) => w.textContent)
   check(
@@ -237,7 +244,11 @@ const run = async () => {
   )
 
   // by stage on: the narrate stage's own rows, each naming what following main resolves to
-  registry.set(routing, { default: { provider: "p", model: "m-main" }, hat: "hat-claude", stages: {} })
+  registry.set(routing, {
+    default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") },
+    hat: "hat-claude",
+    stages: {},
+  })
   await quiet()
   const narrate = t("play.narrateModel")
   const narrateHat = t("settings.stageHat", { stage: t("settings.stageNarrate") })
@@ -278,7 +289,7 @@ const run = async () => {
       triggerText(narrateHat) === t("play.followMainHat", { hat: t("settings.noHat") }),
     `with nothing main the follow rows say so: ${triggerText(narrate)} / ${triggerText(narrateHat)}`,
   )
-  registry.set(routing, { default: { provider: "p", model: "m-main" } })
+  registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
   await quiet()
 
   // a turn in flight: the menus and the persona are held, the rest is not
@@ -339,7 +350,7 @@ const run = async () => {
     )
   }
   const activeView = registry.get(card)!
-  registry.update(personas, (p) => [...p, { id: "persona-b", name: "李四", text: "" }])
+  registry.update(personas, (p) => [...p, { id: PersonaId.make("persona-b"), name: "李四", text: "" }])
   for (const [saved, currentDefault, selected] of [
     [null, "persona-a", "不用人设"],
     ["persona-a", "persona-b", "阿青"],
@@ -348,7 +359,7 @@ const run = async () => {
       ...activeView,
       cardPersonaLabel: undefined,
       personaChoice: "follow",
-      persona: saved,
+      persona: saved === null ? null : PersonaId.make(saved),
       follows: currentDefault,
     })
     personaRow()?.click()

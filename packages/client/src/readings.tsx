@@ -552,7 +552,8 @@ export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet
           presentation="auto"
           onAction={(id) => {
             dismiss()
-            turn.demand(props.node.id, id)
+            const chosen = demands().find((product) => product.value === id)
+            if (chosen) turn.demand(props.node.id, chosen.value)
           }}
         >
           <MenuTrigger class="btn" disabled={busy() || unresolved()} aria-label={t("readings.asideOf", { n: props.n })}>

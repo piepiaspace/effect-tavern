@@ -1,3 +1,4 @@
+import { CardId, NodeId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The exports (src/export.ts) over a small tree: the reading copy is the head's line as Markdown (the greeting's prose,
 // each turn's quote and prose, its 小剧场 in italics, a branch off the line left out), the backup names its format and
 // carries the snapshot whole, and the download's name is the title made safe for a file system.
@@ -11,8 +12,8 @@ const turn = (id: number, parent: number | null, input: Turn["input"], reply: Tu
   settlementVersion: 0,
   deliveries: [],
   opportunities: [],
-  id,
-  parent,
+  id: NodeId.make(id),
+  parent: parent === null ? null : NodeId.make(parent),
   input,
   read: [],
   beats: [],
@@ -25,8 +26,8 @@ const turn = (id: number, parent: number | null, input: Turn["input"], reply: Tu
   products: {},
 })
 const story = {
-  id: 7,
-  card: "wuxia",
+  id: StoryId.make(7),
+  card: CardId.make("wuxia"),
   title: "竹林夜话",
   starred: true,
   persona: null,
@@ -49,13 +50,26 @@ const x: Exported = {
       turn(2, 0, { text: "another branch" }, [{ type: "text", text: "never on the line" }]),
       turn(3, 1, { text: "", note: "让他开口" }, [{ type: "text", text: "「这把剑……」" }]),
     ],
-    head: 3,
-    next: 4,
+    head: NodeId.make(3),
+    next: NodeId.make(4),
   },
   products: [
-    { role: "chronicle", id: "notes", label: "事件摘要", shape: { kind: "text" }, fold: "append", feed: true },
-    { role: "theater", id: "options", label: "行动选项", shape: { kind: "list", max: 4 }, surface: "composer" },
-    { role: "theater", id: "inner", label: "人物心声", shape: { kind: "text" } },
+    {
+      role: "chronicle",
+      id: ProductId.make("notes"),
+      label: "事件摘要",
+      shape: { kind: "text" },
+      fold: "append",
+      feed: true,
+    },
+    {
+      role: "theater",
+      id: ProductId.make("options"),
+      label: "行动选项",
+      shape: { kind: "list", max: 4 },
+      surface: "composer",
+    },
+    { role: "theater", id: ProductId.make("inner"), label: "人物心声", shape: { kind: "text" } },
   ],
 }
 const at = new Date("2026-10-28T12:00:00Z")

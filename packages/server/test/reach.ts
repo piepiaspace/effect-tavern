@@ -1,3 +1,4 @@
+import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // One transport (wire.ts) and how a command finds its library (reach.ts, announce.ts). The terminal's operations
 // (cli-host.ts `host`) run against the handler called in-process, with no spawn and no port, and the same calls over a
 // real listener through the node bridge answer the same, refusals included. A turn streams incrementally both ways,
@@ -62,7 +63,7 @@ try {
   // The terminal's operations against the handler itself: no spawn, no port.
   {
     const h = host(wire)
-    const card = { ...chat, id: "cli", title: "CLI" }
+    const card = { ...chat, id: CardId.make("cli"), title: "CLI" }
     assert.equal((await h.install(printCard(card))).id, "cli")
     assert.ok((await h.cards()).some((c) => c.id === "cli"))
     assert.match(await h.source("cli"), /^id: cli$/m)
@@ -78,7 +79,7 @@ try {
     await h.wearName(story, "阿青")
     assert.equal((await h.card(story)).layer.names.user, "阿青")
     assert.equal((await h.card(other)).layer.names.user, undefined)
-    assert.equal(lib.locals.read("cli").names?.user, undefined)
+    assert.equal(lib.locals.read(CardId.make("cli")).names?.user, undefined)
     assert.equal((await h.card(story)).pack, lib.packs.list().find((p) => p.default)?.id ?? null)
     const events: CliEvent[] = []
     await h.submit(story, { kind: "act", input: { text: "hello" } }, (e) => events.push(e))
@@ -119,7 +120,7 @@ try {
       join(depotDir, "index.json"),
       JSON.stringify({ name: "卡库", entries: [{ id: "two", title: "二", file: "cards/two.yaml" }] }),
     )
-    writeFileSync(join(depotDir, "cards/two.yaml"), printCard({ ...chat, id: "two", title: "二" }))
+    writeFileSync(join(depotDir, "cards/two.yaml"), printCard({ ...chat, id: CardId.make("two"), title: "二" }))
     const d = await h.depots.add(depotDir)
     assert.deepEqual(await h.depots.list(), [d])
     assert.equal((await h.depots.view(d.id)).entries[0]?.state, "absent")
@@ -131,7 +132,7 @@ try {
     assert.deepEqual([missingCard.status, missingCard.code], [404, "no-card"])
     const none = await refusal(h.create("none"))
     assert.equal(none.status, 400)
-    const noStory = await refusal(h.export(999, "md"))
+    const noStory = await refusal(h.export(StoryId.make(999), "md"))
     assert.deepEqual([noStory.status, noStory.message], [404, "no story 999"])
     const notHttps = await refusal(h.link("http://example.invalid/card.yaml"))
     assert.equal(notHttps.code, "link-unreadable")
@@ -140,7 +141,7 @@ try {
     for (const call of [
       (x: CliHost) => x.remove("none"),
       (x: CliHost) => x.create("none"),
-      (x: CliHost) => x.export(999, "md"),
+      (x: CliHost) => x.export(StoryId.make(999), "md"),
       (x: CliHost) => x.link("http://example.invalid/card.yaml"),
     ])
       assert.deepEqual(await refusal(call(net)), await refusal(call(h)))
@@ -194,7 +195,7 @@ try {
 
   // A turn's events arrive as they are made, in-process and over the bridge; a reader that goes away stops nothing.
   {
-    const story = lib.stories.create("cli")
+    const story = lib.stories.create(CardId.make("cli"))
     const post = (send: (r: Request) => Promise<Response>, text: string) =>
       send(
         new Request("http://tavern/", {

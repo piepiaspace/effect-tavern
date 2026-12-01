@@ -1,3 +1,4 @@
+import { PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // v13 stored authoring fields on both packs and card-local rows.
 import type { Database } from "bun:sqlite"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
@@ -7,7 +8,7 @@ import { checkpointObject } from "./checkpoint.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
 import { gcSteps } from "./sqlite-queries.ts"
 
-export type LegacyProduct = Pick<Product, "id"> & Partial<Product>
+export type LegacyProduct = { id: string } & Partial<Omit<Product, "id">>
 type OldWriting = {
   pov?: string
   povText?: string
@@ -111,7 +112,7 @@ export function migrateLocalAssembly(db: Database) {
       if (!cardIds.has(p.id)) products.push(p)
       else if (p.text?.trim()) {
         products.push({
-          id: freeId("migrated-" + p.id, ids),
+          id: ProductId.make(freeId("migrated-" + p.id, ids)),
           text: p.text,
           ...(p.label !== undefined && { label: p.label }),
           ...(p.trigger && { trigger: p.trigger }),
@@ -137,7 +138,7 @@ export function migrateLocalAssembly(db: Database) {
       const name = uniqueAssetName(names, (row.title || row.card) + " · 迁移补充包")
       names.push({ id, name })
       // POV templates travel in the pack. Its default POV remains inherited.
-      const { switches: _defaults, ...pack } = convertPack({ ...asset, id, name })
+      const { switches: _defaults, ...pack } = convertPack({ ...asset, id: PackId.make(id), name })
       const saved = { ...pack, ...(polish !== undefined && { switches: { polish } }) }
       const { id: _, name: _n, ...body } = saved
       db.query("insert into pack(id,name,json) values(?,?,?)").run(id, name, JSON.stringify(body))

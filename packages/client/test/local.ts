@@ -1,3 +1,4 @@
+import { CardId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // Non-optimistic edits queue transformations, not documents computed before a preceding blur has saved.
 import assert from "node:assert/strict"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
@@ -7,7 +8,7 @@ import { putLocalMetadata, pickLocalPack, putLocalNames, putPack } from "../src/
 const initial: Local = {
   id: "local",
   name: "local",
-  card: "wuxia",
+  card: CardId.make("wuxia"),
   names: { ally: "old" },
   persona: null,
   tags: ["shelf"],
@@ -33,7 +34,7 @@ globalThis.fetch = (async (url: unknown, init: RequestInit) => {
 
 let sent = requested()
 const names = putLocalNames("wuxia", (l) => ({ ...l, names: { ally: "new" } }))
-const mounted = pickLocalPack("wuxia", "starter")
+const mounted = pickLocalPack("wuxia", PackId.make("starter"))
 await sent
 assert.equal(requests.length, 1)
 assert.equal(registry.get(locals).wuxia, initial)
@@ -50,7 +51,7 @@ await mounted
 const saved = registry.get(locals).wuxia
 sent = requested()
 const failed = assert.rejects(pickLocalPack("wuxia", null), /offline/)
-const following = putLocalMetadata("wuxia", (l) => ({ ...l, persona: "me" }))
+const following = putLocalMetadata("wuxia", (l) => ({ ...l, persona: PersonaId.make("me") }))
 await sent
 sent = requested()
 requests[2].reply(Response.json({ message: "offline" }, { status: 500 }))
@@ -65,7 +66,7 @@ assert.equal(registry.get(locals).wuxia?.persona, "me")
 
 // putPack: the same chain over the `packs` atom (the body goes without its id; the list comes back)
 const pack: Layer = {
-  id: "p1",
+  id: PackId.make("p1"),
   name: "P",
   entries: [
     { id: "voice", text: "old", activation: "always", access: { model: true, player: false }, residency: "window" },
@@ -73,11 +74,11 @@ const pack: Layer = {
 }
 registry.set(packs, [pack])
 sent = requested()
-const packText = putPack("p1", (p) => ({
+const packText = putPack(PackId.make("p1"), (p) => ({
   ...p,
   entries: (p.entries ?? []).map((e, i) => (i === 0 ? { ...e, text: "new" } : e)),
 }))
-const packAt = putPack("p1", (p) => ({
+const packAt = putPack(PackId.make("p1"), (p) => ({
   ...p,
   entries: (p.entries ?? []).map((e, i) => (i === 0 ? { ...e, at: "tail" as const } : e)),
 }))

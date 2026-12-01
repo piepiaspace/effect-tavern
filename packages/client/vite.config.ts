@@ -154,12 +154,37 @@ const api = (): Plugin => ({
 // Icons: Iconify's `ph` set (Phosphor), each `~icons/ph/<name>` compiled into a Solid component; `~icons/lobe/<slug>`
 // is one mono LobeHub brand SVG (MIT, the static-svg package), read from disk per named import (src/family.tsx).
 const lobe = FileSystemIconLoader(resolve(import.meta.dirname, "node_modules/@lobehub/icons-static-svg/icons"))
+// A shared helper may pull host codecs into the browser even when the client itself uses only type imports.
+const browserIdModules = new Set(
+  ["runtime", "provider"].map((pkg) => resolve(import.meta.dirname, "../", pkg, "src/ids.ts")),
+)
+const typeOnlyIds = (): Plugin => ({
+  name: "tavern-type-only-ids",
+  apply: "build",
+  generateBundle(_, output) {
+    for (const chunk of Object.values(output)) {
+      if (chunk.type !== "chunk") continue
+      for (const [id, module] of Object.entries(chunk.modules)) {
+        if (browserIdModules.has(id) && module.renderedLength > 0)
+          this.error(`Browser bundle includes ${module.renderedLength} bytes from ${id}`)
+      }
+    }
+  },
+})
+
 export default defineConfig({
-  plugins: [solid(), Icons({ compiler: "solid", scale: 1, customCollections: { lobe } }), api()],
+  plugins: [solid(), Icons({ compiler: "solid", scale: 1, customCollections: { lobe } }), api(), typeOnlyIds()],
   // The reader receives a checked tree. Authoring parsers only run when a host compiles a template.
   build: {
     rolldownOptions: {
-      treeshake: { moduleSideEffects: [{ test: /\/runtime\/src\/view-template\.ts$/, sideEffects: false }] },
+      treeshake: {
+        moduleSideEffects: [
+          {
+            test: /\/(?:runtime|provider)\/src\/(?:ids|card|layer|product|storage|context|fragment|providers|decision|fault|preview|view-template|request|world|projection)\.ts$/,
+            sideEffects: false,
+          },
+        ],
+      },
     },
   },
   // one copy of the core in dev, shared by the app and @ui-sdk/solid

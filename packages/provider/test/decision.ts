@@ -1,3 +1,4 @@
+import { ModelId, SecretId } from "../src/ids.ts"
 // A decision model from its own config, on the wire and through `decide`: each driver's request goes to its own
 // address with the vault key, a yes/no question rides as Google's `noul` with its two descriptions, the
 // answers come back typed by question, and a safety block is told from any other failure by its code.
@@ -8,7 +9,7 @@ import { blocked, compileDecision, decide, probeDecision } from "../src/decide.t
 import { DRIVERS, decisionUrl, type DecisionConfig, type Driver } from "../src/decision.ts"
 import type { Secret } from "../src/providers.ts"
 
-const key: Secret = { id: "s", name: "K", type: "api_key", value: "key-0123456789abcdef" }
+const key: Secret = { id: SecretId.make("s"), name: "K", type: "api_key", value: "key-0123456789abcdef" }
 const config = (driver: Driver, more: Partial<DecisionConfig> = {}): DecisionConfig => ({
   enabled: true,
   driver,
@@ -94,6 +95,6 @@ for (const [c, url] of [
 }
 
 assert.throws(() => compileDecision(config("google"), undefined), /no key/)
-assert.throws(() => compileDecision(config("google", { model: " " }), key), /no model/)
+assert.throws(() => compileDecision(config("google", { model: ModelId.make(" ") }), key), /no model/)
 
 console.log("decision ok")

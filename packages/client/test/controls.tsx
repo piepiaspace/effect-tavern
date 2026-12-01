@@ -1,3 +1,4 @@
+import { CardId, HatId, ModelId, PackId, ProductId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { ItemTransferActions, PackImport } from "../src/pack-transfer.tsx"
 // The agent's reading of the shared controls (#181): the real components on a page with no server, driven through
 // @ui-sdk's bridge instead of clicks. test/ui.ts builds this, serves it to headless Chrome and takes the result the
@@ -55,12 +56,12 @@ bridge.begin()
 const post = globalThis.fetch
 const requests: string[] = [] // the bodies the client posts
 const compatProvider: Provider = {
-  id: "compat-prov",
+  id: ProviderId.make("compat-prov"),
   name: "Uncut Bridge",
   enabled: true,
   defaultFormat: "openai-compatible",
   endpoints: { "openai-compatible": { url: "https://bridge.example/v1" } },
-  models: [{ id: "uncut-model" }],
+  models: [{ id: ModelId.make("uncut-model") }],
 }
 let savedModels: readonly ModelEntry[] = compatProvider.models
 registry.set(providers, [compatProvider])
@@ -100,7 +101,10 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     }
   }
   if (init?.method === "PUT" && url.includes("/providers/compat-prov")) {
-    const next = { id: "compat-prov", ...JSON.parse(typeof init.body === "string" ? init.body : "{}") } as Provider
+    const next = {
+      id: ProviderId.make("compat-prov"),
+      ...JSON.parse(typeof init.body === "string" ? init.body : "{}"),
+    } as Provider
     savedModels = next.models
     return Response.json([next])
   }
@@ -144,15 +148,15 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   return new Response("", { headers: { "content-type": "text/event-stream" } })
 })
 registry.set(card, {
-  id: "fixture",
+  id: CardId.make("fixture"),
   input: "act",
   persona: null,
   follows: null,
   personaChoice: "follow",
   greetings: [],
-  pack: "p",
+  pack: PackId.make("p"),
   layer: {
-    products: [{ id: "diary", label: "日记", role: "theater", shape: { kind: "text" }, on: true }],
+    products: [{ id: ProductId.make("diary"), label: "日记", role: "theater", shape: { kind: "text" }, on: true }],
     snippets: [
       { id: "continue", name: "继续", text: "继续" },
       { id: "aside", name: "场外", text: "写细一点。", note: true },
@@ -178,7 +182,12 @@ let flipped = false
 let ticked = false
 let heldPicked = false
 // the template editor's delivery tool (#220, #221): what it stages as typed and what it writes
-const [wave, setWave] = createSignal<Hat>({ id: "h-wave", name: "浪潮", deliver: "tool", toolChoice: "auto" })
+const [wave, setWave] = createSignal<Hat>({
+  id: HatId.make("h-wave"),
+  name: "浪潮",
+  deliver: "tool",
+  toolChoice: "auto",
+})
 let waveSaved: Hat | undefined
 let waveStaged: Hat | undefined
 // A card view's fill buttons (#248), on the latest turn: one fills from the consumed product, one an untrimmed field (as
@@ -200,9 +209,9 @@ const nameless = fillView(
 )
 // its own card, since the shared one is swapped out later in the run
 const fillCard = {
-  id: "fills",
+  id: CardId.make("fills"),
   rules: { fields: [], actions: [] },
-  layer: { products: [{ id: "diary", role: "theater", shape: { kind: "text" } }], names: {} },
+  layer: { products: [{ id: ProductId.make("diary"), role: "theater", shape: { kind: "text" } }], names: {} },
 } as unknown as CardView
 const fillNode = {
   ...timelineNode(9, null, "正文"),
@@ -533,8 +542,8 @@ const run = async () => {
   check(tick.ok && ticked, `checkbox: ${tick.error?.message} ${ticked}`)
 
   const bench = document.body.appendChild(document.createElement("div"))
-  const source = { id: "first", name: "First", entries: [{ id: "one", text: "本文" }] }
-  const options = [source, { id: "next", name: "Next" }]
+  const source = { id: PackId.make("first"), name: "First", entries: [{ id: "one", text: "本文" }] }
+  const options = [source, { id: PackId.make("next"), name: "Next" }]
   const endTransfer = render(
     () => (
       <>
@@ -920,7 +929,7 @@ const run = async () => {
   await quiet()
 
   // ModelDialog 3-way structured output menu (`schema` | `tool` | `json`) via @ui-sdk agent bridge
-  openModel?.({ id: "uncut-model" })
+  openModel?.({ id: ModelId.make("uncut-model") })
   await quiet()
   const compatDetails = document.querySelector<HTMLDetailsElement>(".model-compat")
   check(compatDetails, "ModelDialog mounts .model-compat")
@@ -1008,7 +1017,7 @@ const run = async () => {
   await copyKey("sk-fixture", (on) => flashes.push(on))
   check(flashes.join() === "true", `a copy that was refused flashes nothing: ${flashes.join()}`)
 
-  openExport({ id: 7, title: "雨夜" } as StoryRow)
+  openExport({ id: StoryId.make(7), title: "雨夜" } as StoryRow)
   await quiet()
   const exportOpen = () => !!document.querySelector(".confirm")?.textContent?.includes("导出「雨夜」")
   const exportAs = async (words: string) => {
@@ -1145,10 +1154,10 @@ const run = async () => {
   removeEventListener("keydown", onKey)
 
   // migrated @ui-sdk popovers: CardPage (.spec-pop, #openings) and Sidebar (.facet-pop `#` search UX, .tag-pop)
-  const localRow = { id: "local", name: "测试卡", card: "fixture", tags: ["悬疑"] }
+  const localRow = { id: "local", name: "测试卡", card: CardId.make("fixture"), tags: ["悬疑"] }
   const { meta, ...projection } = cardView(
     {
-      id: "fixture",
+      id: CardId.make("fixture"),
       title: "测试卡",
       fiction: [],
       greetings: [{ text: "第一幕开场" }, { text: "第二幕开场" }],
@@ -1416,7 +1425,7 @@ const run = async () => {
   const promptHost = document.createElement("div")
   document.body.append(promptHost)
   const [voice, setVoice] = createSignal<import("../src/store.ts").Pack>({
-    id: "voice",
+    id: PackId.make("voice"),
     name: "声音",
     entries: [
       { id: "one", text: "A.", tag: "echo" },

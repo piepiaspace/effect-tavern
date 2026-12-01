@@ -1,3 +1,4 @@
+import { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // Decide a checkpoint mutation from the state the current request observes.
 import {
   canonicalJson,
@@ -46,7 +47,7 @@ export { CheckpointRefused } from "./errors.ts"
 
 const decodeHat = Schema.decodeUnknownSync(Hat)
 export const checkpointPersona = Schema.decodeUnknownSync(
-  Schema.Struct({ id: Schema.String, name: PersonaName, text: Schema.String }),
+  Schema.Struct({ id: PersonaId, name: PersonaName, text: Schema.String }),
 )
 // Optional asset switches default to true. Equal settings share a content hash on both sides of a pin.
 function toggleDefaults(value: unknown, collections: string[]) {

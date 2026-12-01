@@ -1,3 +1,4 @@
+import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The card page's chips and opening lines on the fixture cards' shapes: a fiction label is not a chip, a hidden
 // field is not a state, an opening's tag prefers the route it sets.
 import assert from "node:assert/strict"
@@ -12,7 +13,7 @@ import { activeStoryMatchesCard, galleryReadsEvent, resolveGallery } from "../sr
 import type { CardView, StoryRow } from "../src/store.ts"
 
 const view = (over: Partial<CardView>): CardView => ({
-  id: "t",
+  id: CardId.make("t"),
   title: "t",
   origin: { via: "file" },
   greetings: [],
@@ -31,7 +32,7 @@ const view = (over: Partial<CardView>): CardView => ({
   },
   fiction: [],
   rules: { fields: [], actions: [] },
-  local: { id: "local", name: "local", card: "t" },
+  local: { id: "local", name: "local", card: CardId.make("t") },
   pack: null,
   persona: null,
   personaChoice: "follow" as const,
@@ -142,7 +143,7 @@ const { meta: ferryMeta, ...ferryProj } = cardView(ferryCard)
 const ferryView: CardView = {
   ...ferryMeta,
   ...ferryProj,
-  local: { id: "local", name: "渡口", card: "ferry" },
+  local: { id: "local", name: "渡口", card: CardId.make("ferry") },
   origin: { via: "file" },
   pack: null,
   persona: null,
@@ -181,8 +182,8 @@ assert.equal(
 )
 
 const storyRow = (id: number, cardId: string): StoryRow => ({
-  id,
-  card: cardId,
+  id: StoryId.make(id),
+  card: CardId.make(cardId),
   busy: null,
   title: null,
   starred: false,
@@ -192,7 +193,7 @@ const storyRow = (id: number, cardId: string): StoryRow => ({
   turns: 2,
   last: null,
 })
-const runningFerryLib = { current: 1, stories: [storyRow(1, "ferry"), storyRow(2, "other")] }
+const runningFerryLib = { current: StoryId.make(1), stories: [storyRow(1, "ferry"), storyRow(2, "other")] }
 assert.equal(activeStoryMatchesCard("ferry", runningFerryLib), true)
 // Shelf card browse over an open story of another card must NOT match (`other` browsed while `ferry` story 1 is open)
 assert.equal(activeStoryMatchesCard("other", runningFerryLib), false)

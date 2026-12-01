@@ -1,3 +1,4 @@
+import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { composition, updateComposition } from "../src/store.ts"
 // The tabs (src/tabs.ts) over one Reading on a faked wire: a tab keeps its page stack and scroll, a switch to another
 // story activates it once and a switch to the same story (a mirror) not at all; "+" is always a home tab with nothing
@@ -35,8 +36,8 @@ import {
 import { add, CAP, home, remove, restore, scroll, select, shed, unread } from "../src/tabs.ts"
 
 const row = (id: number, cardId: string, updated = id): StoryRow => ({
-  id,
-  card: cardId,
+  id: StoryId.make(id),
+  card: CardId.make(cardId),
   busy: null,
   title: null,
   starred: false,
@@ -53,7 +54,7 @@ Object.assign(
   reading,
   createReading({
     openStory: async (id) => (opened.push(id), { current: id, stories: rows }),
-    fetchNodes: async () => registry.set(log, L.of({ nodes: [{ id: 0, parent: null }] as any, head: 0 })),
+    fetchNodes: async () => registry.set(log, L.of({ nodes: [{ id: 0, parent: null }] as any, head: NodeId.make(0) })),
     fetchCard: async () => registry.set(card, { id: cardOf(registry.get(stories)?.current) } as CardView),
     attach: () => {},
     abandon: settle, // as turn.ts's: the draft, the stage and the error dropped
@@ -75,7 +76,7 @@ const busy = (id: number) => registry.get(stories)?.stories.find((s) => s.id ===
 registry.set(stories, { current: null, stories: rows })
 
 // A in the first tab, a page over it, scrolled, a line half typed and a turn running: its row is busy
-await openStory(1)
+await openStory(StoryId.make(1))
 const A = tab().id
 open("timeline")
 top = 120
@@ -134,7 +135,7 @@ assert.deepEqual([tab().story, tab().card, registry.get(page), registry.get(card
 
 // a mirror: another tab on A (made through a card tab, so A is read once more), then between the two: no activation
 await add()
-await openStory(1)
+await openStory(StoryId.make(1))
 const M = tab().id
 const n = opened.length
 await select(A)
@@ -173,19 +174,19 @@ assert.ok(ids().includes(N) && tab().story === null) // N was the oldest, but ac
 await browse("b")
 const D = tab().id
 await add()
-await openStory(3)
+await openStory(StoryId.make(3))
 const E = tab().id
 // a delete while on a card tab: nothing moves
 await add()
 const F = tab().id
-await onDelete({ current: 1, stories: rows.filter((s) => s.id !== 2) }, [2])
+await onDelete({ current: StoryId.make(1), stories: rows.filter((s) => s.id !== 2) }, [StoryId.make(2)])
 const d = registry.get(tabs).list.find((t) => t.id === D)!
 assert.deepEqual([d.story, d.card, d.page, d.under], [null, "b", "card", ["home"]]) // story 2's tab: its card's page over home
 assert.deepEqual([tab().id, tab().story, registry.get(stories)?.current], [F, null, null])
 // the active tab's story deleted: that tab is a card tab on its card over home, the slots empty, the other tabs intact
 await select(E)
 const before = registry.get(tabs).list.filter((t) => t.id !== E)
-await onDelete({ current: 1, stories: rows.filter((s) => s.id !== 2 && s.id !== 3) }, [3])
+await onDelete({ current: StoryId.make(1), stories: rows.filter((s) => s.id !== 2 && s.id !== 3) }, [StoryId.make(3)])
 assert.deepEqual(
   [
     tab().id,
@@ -257,7 +258,7 @@ assert.equal(restore("not json", lib, []), null)
 assert.equal(restore(JSON.stringify({ tabs: [{ story: 9 }] }), lib, []), null)
 
 // a turn that ends under the active tab is not unread
-await openStory(1)
+await openStory(StoryId.make(1))
 apply({ kind: "stage", phase: "narrate" })
 apply({ kind: "error", message: "x" })
 assert.deepEqual([busy(1), registry.get(unread).size], [null, 0])
@@ -323,7 +324,7 @@ assert.deepEqual(
   ],
   [true, "home", "shelf", null, ""],
 )
-await openStory(1)
+await openStory(StoryId.make(1))
 assert.equal(registry.get(composition).text, "留字")
 // a card removed from the shelf (shed): a tab on its page is a home tab, the settings page the removal was made from
 // stays up over home, and a story tab (the server would have refused its card) is left alone
@@ -341,7 +342,7 @@ close()
 assert.deepEqual([isHome(tab()), registry.get(page), registry.get(layer)], [true, "home", "shelf"])
 // a story's tab that was browsing the removed card (showCard keeps the story): back on its story's own card, the
 // removed card's page out of its stack, so closing the settings lands on the story and not on a card that is gone
-await openStory(1)
+await openStory(StoryId.make(1))
 const own = tab().card
 await showCard("b")
 open("settings")

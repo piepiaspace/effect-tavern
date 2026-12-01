@@ -1,3 +1,4 @@
+import { NodeId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // End-to-end browser verification of the PR 2 media experience (#228, docs/illustration-card-brief.md):
 // Runs in real headless Chrome at both desktop (`1280x800`, FINE) and mobile (`390x844`, COARSE) over a real
 // `@effect-tavern/server` in-memory `tavern()` handler + scripted `MODEL=fake` + Service Worker `/__media/*` transport.
@@ -131,7 +132,7 @@ const sendLine = async (line: string) => {
 
 const waitTurnSettled = async (nodeId: number) => {
   const ok = await until(() => {
-    const n = registry.get(log).nodes.get(nodeId)
+    const n = registry.get(log).nodes.get(NodeId.make(nodeId))
     return (
       Boolean(n) &&
       n?.settlementStatus !== "pending" &&
@@ -225,12 +226,12 @@ const runPhaseOne = async (isDesktop: boolean) => {
 
   // Clear only the prompt through the pack dialog, then read the stored override back from the server.
   const packId = "stationery"
-  await putPack(packId, (p) => ({
+  await putPack(PackId.make(packId), (p) => ({
     ...p,
     name: "心声信纸",
     products: [
       {
-        id: "postcard",
+        id: ProductId.make("postcard"),
         role: "theater",
         shape: { kind: "text" },
         label: "信纸",
@@ -584,7 +585,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
   // Wait for Turn 1 prose (`#node-1`) to commit with `settlementStatus: "pending"` BEFORE `record` finishes!
   check(
     await until(() => {
-      const n1 = registry.get(log).nodes.get(1)
+      const n1 = registry.get(log).nodes.get(NodeId.make(1))
       return n1?.settlementStatus === "pending" && Boolean(document.getElementById("node-1"))
     }, 5000),
     "Turn 1 commits prose first with settlementStatus=pending before record finishes",
@@ -615,7 +616,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
 
   // Wait for `record` to commit dual portraits + held `misty_pier` illustration!
   check(
-    await until(() => registry.get(log).nodes.get(1)?.settlementStatus === "committed", 5000),
+    await until(() => registry.get(log).nodes.get(NodeId.make(1))?.settlementStatus === "committed", 5000),
     "Turn 1 record settlement commits",
   )
   const heldState = await waitForMedia((s) => s.pending.length === 1)
@@ -909,8 +910,8 @@ const runPhaseOne = async (isDesktop: boolean) => {
   await press(t("timeline.dropSubtree"))
   check(await until(() => Boolean(document.querySelector(".confirm"))), "drop subtree prompt opens for #3")
   await press(t("common.delete"), document.querySelector(".confirm")!)
-  check(await until(() => !registry.get(log).nodes.has(3)), "dropping #3 removes #3 from log")
-  turn.checkout(2)
+  check(await until(() => !registry.get(log).nodes.has(NodeId.make(3))), "dropping #3 removes #3 from log")
+  turn.checkout(NodeId.make(2))
   check(
     await until(() => registry.get(log).head === 2 && !registry.get(working)),
     "checkout #2 sets head to #2 (sunny2)",
@@ -926,10 +927,10 @@ const runPhaseOne = async (isDesktop: boolean) => {
   )
   const beforeEdit = hud()!.querySelector("details")!
   beforeEdit.open = false
-  turn.setField(0, [{ path: "潮位", set: 0 }])
+  turn.setField(NodeId.make(0), [{ path: "潮位", set: 0 }])
   check(
     await until(() => {
-      const sunny1Portraits = registry.get(log).nodes.get(1)?.media?.portraits ?? []
+      const sunny1Portraits = registry.get(log).nodes.get(NodeId.make(1))?.media?.portraits ?? []
       const domCount = isDesktop
         ? hud()?.querySelectorAll(".media-frame").length
         : document.querySelectorAll(".strip-avatar").length
@@ -1006,17 +1007,17 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   // A committed turn can spend several frames on automatic products before its choices appear.
   const longTurn = {
     ...timelineNode(1, 0, "对岸灯火渐近。\n\n".repeat(32)),
-    latestContext: registry.get(log).nodes.get(0)?.latestContext,
+    latestContext: registry.get(log).nodes.get(NodeId.make(0))?.latestContext,
   }
   registry.set(openStreams, 1)
   apply({ kind: "stage", phase: "record" })
-  apply({ kind: "change", head: 1, node: longTurn })
+  apply({ kind: "change", head: NodeId.make(1), node: longTurn })
   const scroll = document.querySelector<HTMLElement>(".scroll")!
   await quiet()
   scroll.scrollTop = scroll.scrollHeight
   await quiet()
   const withChoices = { ...longTurn, theater: { options: ["招呼船家", "点灯", "登岸", "等候"] } }
-  apply({ kind: "change", head: 1, node: withChoices })
+  apply({ kind: "change", head: NodeId.make(1), node: withChoices })
   await quiet()
   check(!document.querySelector("#node-1 .options"), "choices wait for the record stream to finish")
   apply({ kind: "streamEnd" })
@@ -1029,8 +1030,8 @@ const runPhaseTwo = async (isDesktop: boolean) => {
     "a reader at the bottom follows the late choices",
   )
 
-  apply({ kind: "change", head: 2, node: { ...longTurn, id: 2, parent: 1 } })
-  apply({ kind: "attach", phase: "narrate", draft: { parent: 1, input: { text: "重写" }, text: "" } })
+  apply({ kind: "change", head: NodeId.make(2), node: { ...longTurn, id: NodeId.make(2), parent: NodeId.make(1) } })
+  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(1), input: { text: "重写" }, text: "" } })
   apply({ kind: "error", message: "rewrite failed" })
   check(
     await until(
@@ -1150,12 +1151,12 @@ const runPhaseTwo = async (isDesktop: boolean) => {
     await refreshActiveCard()
     await quiet()
   }
-  await putPack(packId, (p) => ({
+  await putPack(PackId.make(packId), (p) => ({
     ...p,
     name: "心声信纸",
     products: [
       {
-        id: "postcard",
+        id: ProductId.make("postcard"),
         role: "theater",
         shape: { kind: "text" },
         label: "信纸",
@@ -1170,7 +1171,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   check(await until(() => !!gauge()?.open), "gauge opens on the current turn")
   const folded = gauge()!
   folded.open = false
-  turn.demand(0, "postcard")
+  turn.demand(NodeId.make(0), ProductId.make("postcard"))
   const letter = () =>
     [...sec1.querySelectorAll(".product.theater")].find((el) => el.textContent?.includes("雨灯仍在。"))
   check(

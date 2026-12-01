@@ -1,3 +1,4 @@
+import { CardId, ModelId, NodeId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The reader on a touch screen and on a mouse (#226), in a real browser (test/ui.ts runs this file twice: Chrome told
 // its pointer is coarse, then fine, through `--blink-settings`), over the whole App on a stand-in server. The checks
 // read `matchMedia("(pointer: coarse)")` and expect what that pointer gets:
@@ -38,16 +39,16 @@ bridge.begin({ attribution: { fallbackFlashes: false } })
 const coarse = matchMedia("(pointer: coarse)").matches
 const CARD = "fixture"
 const provider: Provider = {
-  id: "p",
+  id: ProviderId.make("p"),
   name: "Relay",
   enabled: true,
   defaultFormat: "openai-compatible",
   endpoints: { "openai-compatible": { url: "https://relay.example/v1" } },
-  models: [{ id: "m-main" }],
+  models: [{ id: ModelId.make("m-main") }],
 }
 const storyRow: StoryRow = {
-  id: 10,
-  card: CARD,
+  id: StoryId.make(10),
+  card: CardId.make(CARD),
   title: "第三夜",
   starred: false,
   pack: null,
@@ -59,7 +60,7 @@ const storyRow: StoryRow = {
 }
 const { meta, ...view } = cardView(
   {
-    id: CARD,
+    id: CardId.make(CARD),
     title: "测试卡",
     summary: "卡片的简介，长按可以复制。",
     fiction: [],
@@ -84,7 +85,7 @@ const turns = [
   timelineNode(1, null, `正文，[一个链接](https://example.com)。\n\n${fence}`),
   timelineNode(2, 1, "第二段"),
 ]
-const nodes = { nodes: turns, head: 2 }
+const nodes = { nodes: turns, head: NodeId.make(2) }
 const detail = {
   id: 2,
   checks: [],
@@ -99,11 +100,11 @@ const detail = {
 }
 registry.set(providers, [provider])
 registry.set(cards, [{ ...meta, origin: { via: "file" } }])
-registry.set(stories, { current: 10, stories: [storyRow] })
+registry.set(stories, { current: StoryId.make(10), stories: [storyRow] })
 registry.set(card, viewOf() as never)
 registry.set(log, L.of(nodes) as never)
-registry.set(routing, { default: { provider: "p", model: "m-main" } })
-registry.set(tabs, { list: [{ id: 1, story: 10, card: CARD, page: "reader", under: [] }], active: 1 })
+registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
+registry.set(tabs, { list: [{ id: 1, story: StoryId.make(10), card: CARD, page: "reader", under: [] }], active: 1 })
 
 const post = globalThis.fetch
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -158,7 +159,7 @@ const run = async () => {
   check(pre && getComputedStyle(pre).overscrollBehaviorX === "contain", "the fence keeps its sideways scroll")
 
   // the Inspect page: its panes are read and copied from, their keys stay keys
-  openPage({ inspect: 2 })
+  openPage({ inspect: NodeId.make(2) })
   check(await until(() => document.querySelector(".inspect .pane.node")), `the Inspect page opens: ${at()}`)
   await quiet()
   const pane = document.querySelector(".inspect .pane.node")

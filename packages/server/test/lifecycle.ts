@@ -1,3 +1,4 @@
+import { HatId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // The player's commands, through run(argv, world) with recording sinks and a fake Device and Release: golden
 // transcripts at a phone's 48 columns in both languages (every line measured with Bun.stringWidth), `update` end to end
 // over a directory release holding a stub binary, `stop` and `status` against a spawned `tavern start`, failures in plain words
@@ -560,12 +561,12 @@ try {
     stamp.close()
     const store = open(file)
     const lib = library({ data: store })
-    lib.personas.put({ id: "p", name: "我", text: "Initial" })
-    lib.hats.put({ id: "h", name: "H" })
+    lib.personas.put({ id: PersonaId.make("p"), name: "我", text: "Initial" })
+    lib.hats.put({ id: HatId.make("h"), name: "H" })
     const card = lib.cards.create("A")
     const before = await inspect()
     for (const title of ["one", "two", "three"]) {
-      lib.hats.put({ id: "h", name: title })
+      lib.hats.put({ id: HatId.make("h"), name: title })
       const { card: current, rev } = lib.cards.whole(card.id)
       lib.cards.save(card.id, { ...current, title }, rev)
     }

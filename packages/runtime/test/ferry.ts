@@ -1,3 +1,4 @@
+import { NodeId, PackId, ProductId } from "../src/ids.ts"
 // End-to-end verification of `samples/ferry/ferry.yaml` («渡口») and unified `ViewShell` (`consumes`) contracts (#228, #243):
 // 0 lint errors/warnings, YAML & mechanical workshop roundtrips, generic MODEL=fake enum-table fallback,
 // sunny/rainy branches, dual portraits (field + world.boat.aboard), empty-table BGM inheritance, setField invalidation,
@@ -206,12 +207,12 @@ assert.deepEqual(checkValue(ferry).diagnostics, [])
     [{ id: "ri_hud", label: "圣女手记", residency: "latest", consumes: ["inner", "options"] }],
   )
   const pack = {
-    id: "starter",
+    id: PackId.make("starter"),
     name: "基础写作包",
     lexicon: [{ id: "breath", pattern: "深吸一口气", hint: "填充动作" }],
     products: [
       {
-        id: "options",
+        id: ProductId.make("options"),
         role: "theater" as const,
         surface: "composer" as const,
         shape: { kind: "list" as const, max: 4 },
@@ -219,7 +220,7 @@ assert.deepEqual(checkValue(ferry).diagnostics, [])
         text: "Options.",
       },
       {
-        id: "inner",
+        id: ProductId.make("inner"),
         role: "theater" as const,
         surface: "theater" as const,
         shape: { kind: "text" as const },
@@ -383,14 +384,14 @@ assert.deepEqual(sorted.media, ferry.media)
   const store: Log.Store<Turn> = {
     read: () => savedSnapshot,
     write: (c) => {
-      const prev = savedSnapshot ?? { nodes: [], head: null, next: 0 }
+      const prev = savedSnapshot ?? { nodes: [], head: null, next: NodeId.make(0) }
       const map = new Map(prev.nodes.map((n) => [n.id, n]))
       for (const id of c.dropped ?? []) map.delete(id)
       if (c.node) map.set(c.node.id, c.node)
       savedSnapshot = {
         nodes: [...map.values()],
         head: c.head,
-        next: Math.max(prev.next ?? 0, c.node ? c.node.id + 1 : 0),
+        next: NodeId.make(Math.max(prev.next ?? 0, c.node ? c.node.id + 1 : 0)),
       }
     },
   }
@@ -565,7 +566,7 @@ assert.deepEqual(sorted.media, ferry.media)
     model: () => scripted,
     store,
   })
-  const hits = (id: number) => withLantern.timelineNode(id).media?.viewImages ?? []
+  const hits = (id: number) => withLantern.timelineNode(NodeId.make(id)).media?.viewImages ?? []
   assert.equal(hits(sunny1.id).length, 1)
   assert.equal(hits(sunny3.id).length, 0)
   assert.equal(hits(rainy0.id).length, 0)
@@ -584,7 +585,7 @@ assert.deepEqual(sorted.media, ferry.media)
     model: () => scripted,
     store,
   })
-  const at = (id: number) => guarded.timelineNode(id)
+  const at = (id: number) => guarded.timelineNode(NodeId.make(id))
   assert.notEqual(sunny1.id, checkedOut.head)
   assert.deepEqual(at(sunny1.id).applicableViews, ["lantern"])
   assert.deepEqual(at(rainy1.id).applicableViews, [])

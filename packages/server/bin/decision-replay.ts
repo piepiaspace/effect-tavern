@@ -1,3 +1,4 @@
+import { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // Replays a library's stored prose through the decision model it has saved (settings → Decision 模型), offline from the
 // turn: `bun bin/decision-replay.ts [DATA dir, default ../../.dev] [--dry]`. Reads the library file read-only (no lock,
 // so a running dev session is untouched) and SENDS EVERY NODE'S PROSE TO THE DECISION SERVICE; `--dry` prints what
@@ -75,7 +76,7 @@ const packs = all("select id, name, json from pack").map(
 const personas = new Map(
   all("select id, name, json from persona").map((r) => [
     r["id"] as string,
-    { id: r["id"] as string, name: r["name"] as string, text: json<string>(r)! },
+    { id: PersonaId.make(r["id"] as string), name: r["name"] as string, text: json<string>(r)! },
   ]),
 )
 const layerOf = (card: Card, pack: string | null, persona: string | null, yields: boolean): Resolved =>

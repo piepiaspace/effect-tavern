@@ -1,3 +1,4 @@
+import { CardId, EntityId, ProductId } from "../src/ids.ts"
 // src/lint.ts: one bad card per rule, and the four fixture cards with every warning they carry listed.
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
@@ -7,7 +8,7 @@ import { cardPaths } from "../src/paths.ts"
 import { loadCard } from "./cards/index.ts"
 
 const base: Card = {
-  id: "t",
+  id: CardId.make("t"),
   fiction: [],
   greetings: [{ text: "开场。" }],
   rules: { fields: [], actions: [] },
@@ -56,14 +57,14 @@ assert.deepEqual(
     names: { "a\ud800": "Alice", b: "Bob" },
     products: [
       {
-        id: "people",
+        id: ProductId.make("people"),
         role: "world",
         text: "人物",
         shape: { kind: "table", columns: [{ key: "name", type: "text" }] },
         initial: { "e\udc01": { name: "甲" }, "e😀": { name: "乙" } },
       },
       {
-        id: "scene",
+        id: ProductId.make("scene"),
         role: "world",
         text: "场景",
         shape: { kind: "record", keys: [{ key: "open", type: "boolean" }] },
@@ -299,7 +300,7 @@ assert.deepEqual(
     ],
     products: [
       {
-        id: "pics",
+        id: ProductId.make("pics"),
         role: "chronicle",
         text: "插图",
         shape: {
@@ -343,7 +344,7 @@ const holed: Card = {
       offer: { any: [] },
     },
   ],
-  products: [{ role: "theater", shape: { kind: "text" }, id: "town", text: "{{f}}" }],
+  products: [{ role: "theater", shape: { kind: "text" }, id: ProductId.make("town"), text: "{{f}}" }],
   guard: ["{{g}}"],
   rules: { ...base.rules, readouts: [{ id: "q", text: "{{h}}", options: [{ id: "o", text: "{{i}}", do: [] }] }] },
 }
@@ -365,7 +366,7 @@ assert.deepEqual(
       ...base,
       names: { x: "X" },
       persona: { text: "{{x}} {{setvar::hp::1}} {{random::a,b}}" },
-      products: [{ role: "theater", shape: { kind: "text" }, id: "town", text: "{{ 1x }}" }],
+      products: [{ role: "theater", shape: { kind: "text" }, id: ProductId.make("town"), text: "{{ 1x }}" }],
     },
     "unsupported-macro",
   ),
@@ -422,7 +423,7 @@ assert.ok(of({ ...base, greetings: [{ text: "  " }] }).includes("error empty-gre
     ],
     products: [
       {
-        id: "ferry_cg",
+        id: ProductId.make("ferry_cg"),
         role: "chronicle",
         feed: false,
         text: "插图",
@@ -436,7 +437,7 @@ assert.ok(of({ ...base, greetings: [{ text: "  " }] }).includes("error empty-gre
         },
       },
       {
-        id: "sketch",
+        id: ProductId.make("sketch"),
         role: "theater",
         trigger: "demand",
         text: "速写",
@@ -449,7 +450,7 @@ assert.ok(of({ ...base, greetings: [{ text: "  " }] }).includes("error empty-gre
         },
       },
       {
-        id: "score",
+        id: ProductId.make("score"),
         role: "chronicle",
         feed: false,
         text: "配乐",
@@ -460,7 +461,7 @@ assert.ok(of({ ...base, greetings: [{ text: "  " }] }).includes("error empty-gre
         },
       },
       {
-        id: "tags",
+        id: ProductId.make("tags"),
         role: "chronicle",
         text: "标签",
         shape: { kind: "table", columns: [{ key: "id", type: "enum", catalog: "pure_enum" }] },
@@ -496,13 +497,13 @@ assert.ok(of({ ...base, greetings: [{ text: "  " }] }).includes("error empty-gre
     ],
     products: [
       {
-        id: "wrong_illust",
+        id: ProductId.make("wrong_illust"),
         role: "world",
         text: "错插图",
         shape: { kind: "table", columns: [{ key: "id", type: "enum", catalog: "bad_url" }] },
       },
       {
-        id: "wrong_bgm",
+        id: ProductId.make("wrong_bgm"),
         role: "theater",
         text: "错曲目",
         // max: 2 instead of 1
@@ -569,7 +570,7 @@ assert.ok(of({ ...base, greetings: [{ text: "  " }] }).includes("error empty-gre
     ],
     products: [
       {
-        id: "boat",
+        id: ProductId.make("boat"),
         role: "world",
         text: "船",
         shape: {
@@ -581,7 +582,7 @@ assert.ok(of({ ...base, greetings: [{ text: "  " }] }).includes("error empty-gre
         },
       },
       {
-        id: "guests",
+        id: ProductId.make("guests"),
         role: "world",
         text: "客",
         shape: {
@@ -592,9 +593,9 @@ assert.ok(of({ ...base, greetings: [{ text: "  " }] }).includes("error empty-gre
           ],
         },
       },
-      { id: "inner", role: "theater", text: "心声", shape: { kind: "text" } },
+      { id: ProductId.make("inner"), role: "theater", text: "心声", shape: { kind: "text" } },
       {
-        id: "board",
+        id: ProductId.make("board"),
         role: "theater",
         text: "面板",
         shape: {
@@ -750,7 +751,7 @@ assert.ok(of({ ...base, greetings: [{ text: "  " }] }).includes("error empty-gre
     products: [
       ...viewed.products!,
       {
-        id: "cg",
+        id: ProductId.make("cg"),
         role: "theater",
         text: "图",
         shape: {
@@ -779,8 +780,20 @@ assert.ok(of({ ...base, greetings: [{ text: "  " }] }).includes("error empty-gre
     ...viewed,
     products: [
       ...viewed.products!,
-      { id: "options", role: "theater", surface: "composer", text: "建议", shape: { kind: "list", max: 3 } },
-      { id: "hints", role: "theater", surface: "composer", text: "提示", shape: { kind: "list", max: 3 } },
+      {
+        id: ProductId.make("options"),
+        role: "theater",
+        surface: "composer",
+        text: "建议",
+        shape: { kind: "list", max: 3 },
+      },
+      {
+        id: ProductId.make("hints"),
+        role: "theater",
+        surface: "composer",
+        text: "提示",
+        shape: { kind: "list", max: 3 },
+      },
     ],
     views: [
       {
@@ -872,7 +885,7 @@ console.log("ok")
     ...base,
     products: [
       {
-        id: "guests",
+        id: ProductId.make("guests"),
         role: "world",
         text: "Guests",
         shape: {
@@ -928,8 +941,20 @@ console.log("ok")
     ...base,
     views: [{ id: "panel", consts: { items: [row] }, html: '<p data-text="consts.items.0.id"></p>' }],
     products: [
-      { id: "guest", role: "world", text: "Guest", shape: { kind: "record", keys: columns }, initial: row },
-      { id: "crew", role: "world", text: "Crew", shape: { kind: "table", columns }, initial: { captain: row } },
+      {
+        id: ProductId.make("guest"),
+        role: "world",
+        text: "Guest",
+        shape: { kind: "record", keys: columns },
+        initial: row,
+      },
+      {
+        id: ProductId.make("crew"),
+        role: "world",
+        text: "Crew",
+        shape: { kind: "table", columns },
+        initial: { captain: row },
+      },
     ],
     greetings: [
       {
@@ -937,8 +962,8 @@ console.log("ok")
         do: [
           { world: "guest", replace: row },
           { world: "guest", patch: row },
-          { world: "crew", entityId: "captain", put: row },
-          { world: "crew", entityId: "captain", patch: row },
+          { world: "crew", entityId: EntityId.make("captain"), put: row },
+          { world: "crew", entityId: EntityId.make("captain"), patch: row },
         ],
       },
     ],
@@ -1010,7 +1035,7 @@ console.log("ok")
     catalogs: [{ id: "jobs", items: [{ id: "captain", when: { any: [] } }] }],
     products: [
       {
-        id: "crew",
+        id: ProductId.make("crew"),
         role: "world",
         text: "Crew",
         shape: {
@@ -1022,7 +1047,7 @@ console.log("ok")
         },
       },
       {
-        id: "scene",
+        id: ProductId.make("scene"),
         role: "world",
         text: "Scene",
         shape: { kind: "record", keys: [{ key: "places", shape: { kind: "list" } }] },

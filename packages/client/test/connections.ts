@@ -1,3 +1,4 @@
+import { HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 // The pure half of the providers cluster: the model list against the listing (the format rule), one entry's format
 // and capabilities, the request drawer's round trip, the routing pairs.
 import assert from "node:assert/strict"
@@ -59,21 +60,21 @@ import {
 } from "../src/connections.ts"
 
 const p: Provider = {
-  id: "p",
+  id: ProviderId.make("p"),
   name: "Proxy",
   enabled: true,
   defaultFormat: "openai-compatible",
   endpoints: { "openai-compatible": { url: "https://x/v1" } },
-  models: [{ id: "a" }, { id: "c", format: "gemini" }, { id: "d" }],
+  models: [{ id: ModelId.make("a") }, { id: ModelId.make("c"), format: "gemini" }, { id: ModelId.make("d") }],
 }
 // The listing: a on another endpoint (stale: no format of its own), c too (the player's format stays), d on the
 // default, b new on another endpoint, e new on the default
 const remote = [
-  { id: "a", format: "anthropic" as const },
-  { id: "b", format: "anthropic" as const },
-  { id: "c", format: "anthropic" as const },
-  { id: "d" },
-  { id: "e" },
+  { id: ModelId.make("a"), format: "anthropic" as const },
+  { id: ModelId.make("b"), format: "anthropic" as const },
+  { id: ModelId.make("c"), format: "anthropic" as const },
+  { id: ModelId.make("d") },
+  { id: ModelId.make("e") },
 ]
 assert.deepEqual(staleModels(p, remote), [{ id: "a", format: "anthropic" }])
 assert.deepEqual(staleModels(p, []), [])
@@ -89,41 +90,47 @@ assert.deepEqual(withModels(p, remote).models, [
   { id: "b", format: "anthropic" },
   { id: "e" },
 ])
-assert.deepEqual(withModels(p, [{ id: "a" }]).models, p.models) // already there, nothing to correct
+assert.deepEqual(withModels(p, [{ id: ModelId.make("a") }]).models, p.models) // already there, nothing to correct
 assert.deepEqual(withoutModels(p, ["a", "d", "zz"]).models, [{ id: "c", format: "gemini" }])
 assert.equal(withModels(p, remote).name, "Proxy") // the rest of the provider stays
 
 // One entry: its format over the provider's, a capability's override over its format's default, one key set or removed
-assert.equal(formatOf(p, { id: "a" }), "openai-compatible")
-assert.equal(formatOf(p, { id: "a", format: "anthropic" }), "anthropic")
-assert.equal(capOf(p, { id: "a" }, "prefill"), true)
-assert.equal(capOf(p, { id: "a", format: "anthropic" }, "prefill"), false)
-assert.equal(capOf(p, { id: "a", format: "anthropic", capabilities: { prefill: true } }, "prefill"), true)
-assert.equal(capOf(p, { id: "c", format: "gemini" }, "prefill"), false)
-assert.equal(capOf(p, { id: "c", format: "gemini", capabilities: { prefill: true } }, "prefill"), true)
-assert.equal(capOf(p, { id: "a" }, "structured"), "schema")
-assert.deepEqual(withCapability(p, { id: "a" }, "structured", "tool"), {
+assert.equal(formatOf(p, { id: ModelId.make("a") }), "openai-compatible")
+assert.equal(formatOf(p, { id: ModelId.make("a"), format: "anthropic" }), "anthropic")
+assert.equal(capOf(p, { id: ModelId.make("a") }, "prefill"), true)
+assert.equal(capOf(p, { id: ModelId.make("a"), format: "anthropic" }, "prefill"), false)
+assert.equal(capOf(p, { id: ModelId.make("a"), format: "anthropic", capabilities: { prefill: true } }, "prefill"), true)
+assert.equal(capOf(p, { id: ModelId.make("c"), format: "gemini" }, "prefill"), false)
+assert.equal(capOf(p, { id: ModelId.make("c"), format: "gemini", capabilities: { prefill: true } }, "prefill"), true)
+assert.equal(capOf(p, { id: ModelId.make("a") }, "structured"), "schema")
+assert.deepEqual(withCapability(p, { id: ModelId.make("a") }, "structured", "tool"), {
   id: "a",
   capabilities: { structured: "tool" },
 })
-assert.deepEqual(withCapability(p, { id: "a" }, "structured", "json"), {
+assert.deepEqual(withCapability(p, { id: ModelId.make("a") }, "structured", "json"), {
   id: "a",
   capabilities: { structured: "json" },
 })
-assert.deepEqual(withCapability(p, { id: "a", capabilities: { structured: "tool" } }, "structured", "schema"), {
-  id: "a",
-})
-assert.equal(hasCompatOverrides(p, { id: "a" }), false)
-assert.equal(hasCompatOverrides(p, { id: "a", capabilities: { structured: "tool" } }), true)
-assert.equal(hasCompatOverrides(p, { id: "a", capabilities: { structured: "json" } }), true)
-assert.equal(hasCompatOverrides(p, { id: "c", format: "gemini" }), false)
-assert.equal(hasCompatOverrides(p, { id: "c", format: "gemini", capabilities: { prefill: true } }), true)
-assert.equal(hasCompatOverrides(p, { id: "b", format: "anthropic", capabilities: { structured: "tool" } }), true)
-assert.deepEqual(without({ id: "a", effort: "high" }, "effort", undefined), { id: "a" })
-assert.deepEqual(without({ id: "a" }, "effort", "high"), { id: "a", effort: "high" })
+assert.deepEqual(
+  withCapability(p, { id: ModelId.make("a"), capabilities: { structured: "tool" } }, "structured", "schema"),
+  {
+    id: "a",
+  },
+)
+assert.equal(hasCompatOverrides(p, { id: ModelId.make("a") }), false)
+assert.equal(hasCompatOverrides(p, { id: ModelId.make("a"), capabilities: { structured: "tool" } }), true)
+assert.equal(hasCompatOverrides(p, { id: ModelId.make("a"), capabilities: { structured: "json" } }), true)
+assert.equal(hasCompatOverrides(p, { id: ModelId.make("c"), format: "gemini" }), false)
+assert.equal(hasCompatOverrides(p, { id: ModelId.make("c"), format: "gemini", capabilities: { prefill: true } }), true)
+assert.equal(
+  hasCompatOverrides(p, { id: ModelId.make("b"), format: "anthropic", capabilities: { structured: "tool" } }),
+  true,
+)
+assert.deepEqual(without({ id: ModelId.make("a"), effort: "high" }, "effort", undefined), { id: "a" })
+assert.deepEqual(without({ id: ModelId.make("a") }, "effort", "high"), { id: "a", effort: "high" })
 
 // Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing conflicts
-const baseHat: Hat = { id: "h1", name: "Base", narrate: { head: [{ role: "system", text: "Go" }] } }
+const baseHat: Hat = { id: HatId.make("h1"), name: "Base", narrate: { head: [{ role: "system", text: "Go" }] } }
 const toolHat = withDeliver(baseHat, "auto")
 assert.equal(toolHat.deliver, "tool")
 const resetHat = withDeliver(toolHat, "text")
@@ -133,35 +140,67 @@ assert.deepEqual(resetHat, baseHat)
 const forcedHat = { ...toolHat, toolChoice: "force" as const }
 assert.deepEqual(withDeliver(withDeliver(forcedHat, "text"), "force"), forcedHat)
 
-const tailHat: Hat = { id: "h-tail", name: "Tail", narrate: { tail: [{ role: "assistant", text: "Sure," }] } }
-const toolTailHat: Hat = { ...tailHat, id: "h-tool-tail", deliver: "tool" }
+const tailHat: Hat = {
+  id: HatId.make("h-tail"),
+  name: "Tail",
+  narrate: { tail: [{ role: "assistant", text: "Sure," }] },
+}
+const toolTailHat: Hat = { ...tailHat, id: HatId.make("h-tool-tail"), deliver: "tool" }
 const conflictProv: Provider = {
   ...p,
   models: [
-    { id: "ok" },
-    { id: "no-prefill", capabilities: { prefill: false } },
-    { id: "no-tools", capabilities: { tools: false } },
+    { id: ModelId.make("ok") },
+    { id: ModelId.make("no-prefill"), capabilities: { prefill: false } },
+    { id: ModelId.make("no-tools"), capabilities: { tools: false } },
   ],
 }
 const allHats = [baseHat, toolHat, tailHat, toolTailHat]
-assert.deepEqual(hatConflicts([conflictProv], allHats, { provider: "p", model: "ok" }, "h-tail"), [])
-assert.deepEqual(hatConflicts([conflictProv], allHats, { provider: "p", model: "no-prefill" }, "h-tail"), ["prefill"])
-assert.deepEqual(hatConflicts([conflictProv], allHats, { provider: "p", model: "ok" }, "h1"), [])
-assert.deepEqual(hatConflicts([conflictProv], allHats, { provider: "p", model: "no-tools" }, "h1"), [])
 assert.deepEqual(
-  hatConflicts([conflictProv], [{ ...toolHat, id: "h-tool" }], { provider: "p", model: "no-tools" }, "h-tool"),
+  hatConflicts([conflictProv], allHats, { provider: ProviderId.make("p"), model: ModelId.make("ok") }, "h-tail"),
+  [],
+)
+assert.deepEqual(
+  hatConflicts(
+    [conflictProv],
+    allHats,
+    { provider: ProviderId.make("p"), model: ModelId.make("no-prefill") },
+    "h-tail",
+  ),
+  ["prefill"],
+)
+assert.deepEqual(
+  hatConflicts([conflictProv], allHats, { provider: ProviderId.make("p"), model: ModelId.make("ok") }, "h1"),
+  [],
+)
+assert.deepEqual(
+  hatConflicts([conflictProv], allHats, { provider: ProviderId.make("p"), model: ModelId.make("no-tools") }, "h1"),
+  [],
+)
+assert.deepEqual(
+  hatConflicts(
+    [conflictProv],
+    [{ ...toolHat, id: HatId.make("h-tool") }],
+    { provider: ProviderId.make("p"), model: ModelId.make("no-tools") },
+    "h-tool",
+  ),
   ["deliver_tools"],
 )
-assert.deepEqual(hatConflicts([conflictProv], allHats, { provider: "p", model: "ok" }, "h-tool-tail"), [
-  "deliver_prefill",
-])
-assert.deepEqual(hatConflicts([conflictProv], allHats, { provider: "p", model: "no-tools" }, "h-tool-tail"), [
-  "deliver_prefill",
-  "deliver_tools",
-])
+assert.deepEqual(
+  hatConflicts([conflictProv], allHats, { provider: ProviderId.make("p"), model: ModelId.make("ok") }, "h-tool-tail"),
+  ["deliver_prefill"],
+)
+assert.deepEqual(
+  hatConflicts(
+    [conflictProv],
+    allHats,
+    { provider: ProviderId.make("p"), model: ModelId.make("no-tools") },
+    "h-tool-tail",
+  ),
+  ["deliver_prefill", "deliver_tools"],
+)
 // Trailing blank rows in Hat editor must be ignored just like runtime `spoken()`:
 const hiddenAssistantTail: Hat = {
-  id: "h-blank-after-asst",
+  id: HatId.make("h-blank-after-asst"),
   name: "Blank After Asst",
   deliver: "tool",
   narrate: {
@@ -172,7 +211,7 @@ const hiddenAssistantTail: Hat = {
   },
 }
 const blankAssistantTail: Hat = {
-  id: "h-blank-asst",
+  id: HatId.make("h-blank-asst"),
   name: "Blank Asst",
   deliver: "tool",
   narrate: {
@@ -183,13 +222,26 @@ const blankAssistantTail: Hat = {
   },
 }
 assert.deepEqual(
-  hatConflicts([conflictProv], [hiddenAssistantTail], { provider: "p", model: "ok" }, "h-blank-after-asst"),
+  hatConflicts(
+    [conflictProv],
+    [hiddenAssistantTail],
+    { provider: ProviderId.make("p"), model: ModelId.make("ok") },
+    "h-blank-after-asst",
+  ),
   ["deliver_prefill"],
 )
-assert.deepEqual(hatConflicts([conflictProv], [blankAssistantTail], { provider: "p", model: "ok" }, "h-blank-asst"), [])
+assert.deepEqual(
+  hatConflicts(
+    [conflictProv],
+    [blankAssistantTail],
+    { provider: ProviderId.make("p"), model: ModelId.make("ok") },
+    "h-blank-asst",
+  ),
+  [],
+)
 // Written reasoning never reaches an anthropic-format model (no signature): said on the narrate and review stages
 const thinkHat: Hat = {
-  id: "h-think",
+  id: HatId.make("h-think"),
   name: "Think",
   narrate: {
     tail: [
@@ -201,16 +253,35 @@ const thinkHat: Hat = {
 }
 const anthropicProv: Provider = {
   ...conflictProv,
-  models: [...conflictProv.models, { id: "claude", format: "anthropic" }],
+  models: [...conflictProv.models, { id: ModelId.make("claude"), format: "anthropic" }],
 }
-assert.deepEqual(hatConflicts([anthropicProv], [thinkHat], { provider: "p", model: "claude" }, "h-think"), [
-  "reasoning_unsigned",
-])
-assert.deepEqual(hatConflicts([anthropicProv], [thinkHat], { provider: "p", model: "claude" }, "h-think", "record"), [
-  "reasoning_unsigned",
-])
-assert.deepEqual(hatConflicts([anthropicProv], [thinkHat], { provider: "p", model: "ok" }, "h-think"), [])
-assert.deepEqual(hatConflicts([anthropicProv], [tailHat], { provider: "p", model: "claude" }, "h-tail"), ["prefill"])
+assert.deepEqual(
+  hatConflicts(
+    [anthropicProv],
+    [thinkHat],
+    { provider: ProviderId.make("p"), model: ModelId.make("claude") },
+    "h-think",
+  ),
+  ["reasoning_unsigned"],
+)
+assert.deepEqual(
+  hatConflicts(
+    [anthropicProv],
+    [thinkHat],
+    { provider: ProviderId.make("p"), model: ModelId.make("claude") },
+    "h-think",
+    "record",
+  ),
+  ["reasoning_unsigned"],
+)
+assert.deepEqual(
+  hatConflicts([anthropicProv], [thinkHat], { provider: ProviderId.make("p"), model: ModelId.make("ok") }, "h-think"),
+  [],
+)
+assert.deepEqual(
+  hatConflicts([anthropicProv], [tailHat], { provider: ProviderId.make("p"), model: ModelId.make("claude") }, "h-tail"),
+  ["prefill"],
+)
 
 // Lightweight Hat mounting, live template conflicts, and JSON import/export round-trip
 let routeState = toggleMainHat({}, "h-tail")
@@ -228,7 +299,11 @@ assert.equal("hat" in routeState, false)
 assert.deepEqual(hatTemplateConflicts([conflictProv], {}, toolTailHat), ["deliver_prefill"])
 assert.deepEqual(hatTemplateConflicts([conflictProv], {}, tailHat), [])
 assert.deepEqual(
-  hatTemplateConflicts([conflictProv], { default: { provider: "p", model: "no-prefill" }, hat: "h-tail" }, tailHat),
+  hatTemplateConflicts(
+    [conflictProv],
+    { default: { provider: ProviderId.make("p"), model: ModelId.make("no-prefill") }, hat: "h-tail" },
+    tailHat,
+  ),
   ["prefill"],
 )
 
@@ -241,13 +316,13 @@ assert.deepEqual(parseHatFile(exported, "Fallback"), {
   narrate: { head: [{ role: "system", text: "Go" }] },
 })
 assert.equal(parseHatFile('{"scripts":{}}', "package"), null)
-assert.deepEqual(parseHatFile(serializeHat({ id: "empty", name: "Empty" }), "Fallback"), { name: "Empty" })
+assert.deepEqual(parseHatFile(serializeHat({ id: HatId.make("empty"), name: "Empty" }), "Fallback"), { name: "Empty" })
 assert.equal(parseHatFile("{bad", "Fallback"), null)
 assert.equal(parseHatFile('{"deliver":"invalid"}', "Fallback"), null)
 assert.equal(parseHatFile('{"deliver":"tool","toolChoice":"invalid"}', "Fallback"), null)
 assert.equal(parseHatFile('{"toolChoice":"force"}', "Fallback"), null)
 assert.deepEqual(parseHatFile('{"deliver":"text","toolChoice":"force"}', "Text"), { name: "Text" })
-assert.deepEqual(JSON.parse(serializeHat({ id: "h", name: "Text", toolChoice: "force" })), { name: "Text" })
+assert.deepEqual(JSON.parse(serializeHat({ id: HatId.make("h"), name: "Text", toolChoice: "force" })), { name: "Text" })
 assert.deepEqual(parseHatFile('{"deliver":"tool"}', "Legacy"), { name: "Legacy", deliver: "tool", toolChoice: "auto" })
 assert.equal(parseHatFile('{"narrate":{"head":[{"role":"tool","text":"x"}]}}', "Fallback"), null)
 
@@ -260,12 +335,12 @@ assert.equal(validToolInput('"str"'), false)
 assert.equal(validToolInput("{bad"), false)
 
 const reasoningOnlyTail: Hat = {
-  id: "h-reason-tail",
+  id: HatId.make("h-reason-tail"),
   name: "Reason Tail",
   narrate: { tail: [{ role: "assistant", text: "", reasoning: "Let me think…" }] },
 }
 const handshakeAfterAsstTail: Hat = {
-  id: "h-tool-end",
+  id: HatId.make("h-tool-end"),
   name: "Handshake End",
   narrate: {
     lead: [{ role: "system", text: "Preamble" }],
@@ -277,14 +352,19 @@ const handshakeAfterAsstTail: Hat = {
   },
 }
 assert.deepEqual(
-  hatConflicts([conflictProv], [reasoningOnlyTail], { provider: "p", model: "no-prefill" }, "h-reason-tail"),
+  hatConflicts(
+    [conflictProv],
+    [reasoningOnlyTail],
+    { provider: ProviderId.make("p"), model: ModelId.make("no-prefill") },
+    "h-reason-tail",
+  ),
   ["prefill"],
 )
 assert.deepEqual(
   hatConflicts(
     [conflictProv],
     [{ ...reasoningOnlyTail, deliver: "tool" }],
-    { provider: "p", model: "ok" },
+    { provider: ProviderId.make("p"), model: ModelId.make("ok") },
     "h-reason-tail",
   ),
   ["deliver_prefill"],
@@ -292,29 +372,39 @@ assert.deepEqual(
 // Ending in a `role: "tool"` handshake ends in `tool-result`, not `assistant`, so no prefill conflict fires;
 // `tools: false` triggers `handshake_tools`.
 assert.deepEqual(
-  hatConflicts([conflictProv], [handshakeAfterAsstTail], { provider: "p", model: "no-prefill" }, "h-tool-end"),
+  hatConflicts(
+    [conflictProv],
+    [handshakeAfterAsstTail],
+    { provider: ProviderId.make("p"), model: ModelId.make("no-prefill") },
+    "h-tool-end",
+  ),
   [],
 )
 assert.deepEqual(
-  hatConflicts([conflictProv], [handshakeAfterAsstTail], { provider: "p", model: "no-tools" }, "h-tool-end"),
+  hatConflicts(
+    [conflictProv],
+    [handshakeAfterAsstTail],
+    { provider: ProviderId.make("p"), model: ModelId.make("no-tools") },
+    "h-tool-end",
+  ),
   ["handshake_tools"],
 )
 assert.deepEqual(
   hatTemplateConflicts(
     [conflictProv],
-    { default: { provider: "p", model: "no-tools" }, hat: "h-tool-end" },
+    { default: { provider: ProviderId.make("p"), model: ModelId.make("no-tools") }, hat: "h-tool-end" },
     handshakeAfterAsstTail,
   ),
   ["handshake_tools"],
 )
 
 const reviewHat: Hat = {
-  id: "review",
+  id: HatId.make("review"),
   name: "Review",
   review: { head: [{ role: "tool", toolName: "ack", text: "ok" }] },
 }
-const noTools = { provider: "p", model: "no-tools" }
-const withTools = { provider: "p", model: "ok" }
+const noTools = { provider: ProviderId.make("p"), model: ModelId.make("no-tools") }
+const withTools = { provider: ProviderId.make("p"), model: ModelId.make("ok") }
 for (const stage of ["check", "polish", "record"] as const) {
   const route = { default: withTools, hat: reviewHat.id, stages: { [stage]: noTools } }
   assert.deepEqual(hatTemplateConflicts([conflictProv], route, reviewHat), ["handshake_tools"])
@@ -330,7 +420,7 @@ for (const stage of ["check", "polish", "record"] as const) {
 }
 
 const richHat: Hat = {
-  id: "h-rich",
+  id: HatId.make("h-rich"),
   name: "Rich Protocol Shell",
   toolChoice: "force",
   deliver: "tool",
@@ -355,7 +445,7 @@ const { id: _richId, ...expectedRich } = richHat
 assert.deepEqual(parseHatFile(serializeHat(richHat), "Fallback"), expectedRich)
 // An inline capsule switched to `Tool` before naming its tool round-trips cleanly (`toolName: ""` is valid, missing `toolName` is not)
 const unconfiguredToolHat: Hat = {
-  id: "h-unconf-tool",
+  id: HatId.make("h-unconf-tool"),
   name: "Draft Tool",
   narrate: { head: [{ role: "tool", toolName: "", toolInput: "{}", text: "" }] },
 }
@@ -451,51 +541,64 @@ assert.equal(applied(full, { ...requestOf(full), proxyUrl: " http://q " }).proxy
 assert.equal("headers" in applied(full, { ...requestOf(full), headers: [] }), false)
 
 // Routing pairs: one menu value and back; why a pair is not on offer
-const pair = { provider: "p", model: "a" }
-assert.deepEqual(pairOf(pairKey({ provider: "x y", model: "m:1/2" })), { provider: "x y", model: "m:1/2" })
+const pair = { provider: ProviderId.make("p"), model: ModelId.make("a") }
+assert.deepEqual(pairOf(pairKey({ provider: ProviderId.make("x y"), model: ModelId.make("m:1/2\u0000尾") })), {
+  provider: "x y",
+  model: "m:1/2\u0000尾",
+})
 assert.equal(stalePair([p], undefined), undefined)
 assert.equal(stalePair([p], pair), undefined) // live
 assert.deepEqual(stalePair([{ ...p, enabled: false }], pair), { reason: "disabled", name: "Proxy", model: "a" })
-assert.deepEqual(stalePair([p], { provider: "p", model: "zz" }), { reason: "removed", name: "Proxy", model: "zz" })
+assert.deepEqual(stalePair([p], { provider: ProviderId.make("p"), model: ModelId.make("zz") }), {
+  reason: "removed",
+  name: "Proxy",
+  model: "zz",
+})
 assert.deepEqual(stalePair([], pair), { reason: "removed", name: "p", model: "a" }) // provider gone: its id
-assert.deepEqual(stalePair([{ ...p, enabled: false }], { provider: "p", model: "zz" }), {
+assert.deepEqual(stalePair([{ ...p, enabled: false }], { provider: ProviderId.make("p"), model: ModelId.make("zz") }), {
   reason: "removed",
   name: "Proxy",
   model: "zz",
 }) // gone wins over off
 // The routing section: options from enabled providers only, stale markers, the edits, what a stage resolves to
-const off: Provider = { ...p, id: "q", name: "Off", enabled: false, models: [{ id: "z" }] }
+const off: Provider = {
+  ...p,
+  id: ProviderId.make("q"),
+  name: "Off",
+  enabled: false,
+  models: [{ id: ModelId.make("z") }],
+}
 assert.deepEqual(modelOptions([p, off]), [
-  { value: pairKey({ provider: "p", model: "a" }), label: "Proxy · a", glyph: "a" },
-  { value: pairKey({ provider: "p", model: "c" }), label: "Proxy · c", glyph: "c" },
-  { value: pairKey({ provider: "p", model: "d" }), label: "Proxy · d", glyph: "d" },
+  { value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("a") }), label: "Proxy · a", glyph: "a" },
+  { value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("c") }), label: "Proxy · c", glyph: "c" },
+  { value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("d") }), label: "Proxy · d", glyph: "d" },
 ])
-assert.deepEqual(hatOptions([{ id: "h1", name: "One" }]), [{ value: "h1", label: "One" }])
+assert.deepEqual(hatOptions([{ id: HatId.make("h1"), name: "One" }]), [{ value: "h1", label: "One" }])
 assert.equal(staleModelOption([p], pair), undefined)
 assert.equal(staleModelOption([p], undefined), undefined)
-assert.deepEqual(staleModelOption([off], { provider: "q", model: "z" }), {
-  value: pairKey({ provider: "q", model: "z" }),
+assert.deepEqual(staleModelOption([off], { provider: ProviderId.make("q"), model: ModelId.make("z") }), {
+  value: pairKey({ provider: ProviderId.make("q"), model: ModelId.make("z") }),
   label: "Off · z",
   reason: "disabled",
   glyph: "z",
 })
 assert.deepEqual(staleModelOption([], pair), { value: pairKey(pair), label: "p · a", reason: "removed", glyph: "a" })
-assert.equal(staleHatOption([{ id: "h1", name: "One" }], "h1"), undefined)
+assert.equal(staleHatOption([{ id: HatId.make("h1"), name: "One" }], "h1"), undefined)
 assert.equal(staleHatOption([], undefined), undefined)
 assert.equal(staleHatOption([], null), undefined)
 assert.deepEqual(staleHatOption([], "gone"), { value: "gone", label: "gone", reason: "removed" })
 assert.ok(isHatStage("record") && !isHatStage("decide") && !isHatStage("author"))
 // what a "follow main" row names: the menu's own words for the pair or template, stale ones too
 assert.equal(pairLabel([p], pair), "Proxy · a")
-assert.equal(pairLabel([p, off], { provider: "q", model: "z" }), "Off · z")
+assert.equal(pairLabel([p, off], { provider: ProviderId.make("q"), model: ModelId.make("z") }), "Off · z")
 assert.equal(pairLabel([], pair), "p · a")
 assert.equal(pairLabel([p], undefined), undefined)
-assert.equal(hatLabel([{ id: "h1", name: "One" }], "h1"), "One")
+assert.equal(hatLabel([{ id: HatId.make("h1"), name: "One" }], "h1"), "One")
 assert.equal(hatLabel([], "gone"), "gone")
-assert.equal(hatLabel([{ id: "h1", name: "One" }], undefined), undefined)
-assert.equal(hatLabel([{ id: "h1", name: "One" }], null), undefined)
+assert.equal(hatLabel([{ id: HatId.make("h1"), name: "One" }], undefined), undefined)
+assert.equal(hatLabel([{ id: HatId.make("h1"), name: "One" }], null), undefined)
 
-const other = { provider: "p", model: "d" }
+const other = { provider: ProviderId.make("p"), model: ModelId.make("d") }
 const base: Routing = { default: pair, hat: "h1" }
 assert.deepEqual(withDefaultPair(other)(base), { default: other, hat: "h1" })
 assert.deepEqual(withStagePair("author", other)(base), { ...base, stages: { author: other } })
@@ -556,7 +659,11 @@ assert.equal(conflictText("handshake_tools"), "该模板包含工具握手消息
 // The delivery tool's wording (#221) and the wrap (#220) in a template file: kept on export and import, under tool
 // delivery only; a name no vendor accepts, a wrongly typed field, refuses the file
 const wrapHat: Hat = withWrap(
-  withTool(withTool(withDeliver({ id: "h-wrap", name: "Wave" }, "force"), "name", " actual_content "), "param", "All."),
+  withTool(
+    withTool(withDeliver({ id: HatId.make("h-wrap"), name: "Wave" }, "force"), "name", " actual_content "),
+    "param",
+    "All.",
+  ),
   true,
 )
 assert.deepEqual(wrapHat, {
@@ -607,18 +714,21 @@ assert.deepEqual(parseHatFile('{"deliver":"tool","tool":{"name":"","description"
 // gemini-format connection under tool delivery (wrapped or not) delivers its reply whole
 const geminiProv: Provider = {
   ...p,
-  id: "g",
+  id: ProviderId.make("g"),
   defaultFormat: "gemini",
-  models: [{ id: "flash" }],
+  models: [{ id: ModelId.make("flash") }],
   endpoints: { gemini: { url: "https://g.example" } },
 }
-const plainTool: Hat = { ...withDeliver(baseHat, "auto"), id: "h-plain-tool" }
-const onGemini = { provider: "g", model: "flash" }
+const plainTool: Hat = { ...withDeliver(baseHat, "auto"), id: HatId.make("h-plain-tool") }
+const onGemini = { provider: ProviderId.make("g"), model: ModelId.make("flash") }
 assert.deepEqual(hatNotes([geminiProv], [wrapHat], onGemini, wrapHat.id), ["wrap", "gemini_unstreamed"])
 assert.deepEqual(hatNotes([geminiProv], [plainTool], onGemini, plainTool.id), ["gemini_unstreamed"])
 assert.deepEqual(hatNotes([geminiProv], [baseHat], onGemini, baseHat.id), []) // text delivery streams
 assert.deepEqual(hatNotes([geminiProv], [wrapHat], onGemini, wrapHat.id, "check"), []) // review stages deliver no prose
-assert.deepEqual(hatNotes([conflictProv], [wrapHat], { provider: "p", model: "ok" }, wrapHat.id), ["wrap"])
+assert.deepEqual(
+  hatNotes([conflictProv], [wrapHat], { provider: ProviderId.make("p"), model: ModelId.make("ok") }, wrapHat.id),
+  ["wrap"],
+)
 assert.deepEqual(hatTemplateNotes([geminiProv], {}, wrapHat), []) // unmounted; the wrap's facts are the switch's explanation
 assert.deepEqual(hatTemplateNotes([geminiProv], { default: onGemini, hat: wrapHat.id }, wrapHat), ["gemini_unstreamed"])
 assert.deepEqual(mainNotes([geminiProv], [plainTool], { default: onGemini, hat: plainTool.id }), ["gemini_unstreamed"])
@@ -629,9 +739,15 @@ assert.deepEqual(stageNotes([geminiProv], [wrapHat], { default: onGemini, hat: w
 ])
 assert.deepEqual(stageNotes([geminiProv], [wrapHat], { default: onGemini, hat: wrapHat.id, stages: {} }, "decide"), [])
 // the wrap still needs native tools: that stays a conflict, beside the note
-assert.deepEqual(hatConflicts([conflictProv], [wrapHat], { provider: "p", model: "no-tools" }, wrapHat.id), [
-  "deliver_tools",
-])
+assert.deepEqual(
+  hatConflicts(
+    [conflictProv],
+    [wrapHat],
+    { provider: ProviderId.make("p"), model: ModelId.make("no-tools") },
+    wrapHat.id,
+  ),
+  ["deliver_tools"],
+)
 assert.ok(noteText("gemini_unstreamed").includes("Gemini"))
 assert.ok(noteText("wrap").includes("前缀缓存"))
 // a wrapping template's menu row carries the mark; an ordinary one does not

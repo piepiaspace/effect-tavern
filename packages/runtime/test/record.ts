@@ -1,3 +1,4 @@
+import { EntityId, NodeId, ProductId, ResourceId } from "../src/ids.ts"
 // End-to-end transaction semantics through the session's public interface and native tool calls.
 import assert from "node:assert/strict"
 import { fake, type FakeReply } from "@effect-tavern/provider"
@@ -14,7 +15,7 @@ import { chat, productsOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
 const people: Product = {
-  id: "people",
+  id: ProductId.make("people"),
   role: "world",
   text: "People",
   on: true,
@@ -28,7 +29,7 @@ const people: Product = {
   },
 }
 const scene: Product = {
-  id: "scene",
+  id: ProductId.make("scene"),
   role: "world",
   text: "Scene",
   on: true,
@@ -205,7 +206,7 @@ for (const mode of ["skip", "cancel", "adjust", "ancestor"]) {
   const T = makeSession({ card: chat, rows: () => ({}), model: () => slow })
   replies = [{ text: "", toolCalls: [finish()] }]
   const parent = mode === "ancestor" ? T.greet({ text: "opening" }).node!.id : null
-  const fiber = Effect.runFork(Stream.runCollect(T.act(parent, { text: "wait" })))
+  const fiber = Effect.runFork(Stream.runCollect(T.act(parent === null ? null : NodeId.make(parent), { text: "wait" })))
   await ready
   const node = T.log.head!
   assert.equal(T.log.nodes.get(node)!.settlementStatus, "pending")
@@ -245,9 +246,9 @@ assert.deepEqual(worldOn([scene, people], []), initialWorld([scene, people]))
   const wrote = [
     {
       changes: [
-        { kind: "insert_entity" as const, collection: "people", entityId: "e1", data: {} },
-        { kind: "patch_entity" as const, collection: "people", entityId: "e1", patch: {}, prev: {} },
-        { kind: "remove_entity" as const, collection: "people", entityId: "e1", prev: {} },
+        { kind: "insert_entity" as const, collection: "people", entityId: EntityId.make("e1"), data: {} },
+        { kind: "patch_entity" as const, collection: "people", entityId: EntityId.make("e1"), patch: {}, prev: {} },
+        { kind: "remove_entity" as const, collection: "people", entityId: EntityId.make("e1"), prev: {} },
         { kind: "replace" as const, product: "gone", value: "x" },
         { kind: "patch_record" as const, product: "gone", patch: {}, prev: {} },
       ],
@@ -255,7 +256,7 @@ assert.deepEqual(worldOn([scene, people], []), initialWorld([scene, people]))
   ]
   assert.deepEqual(worldOn([scene], wrote), initialWorld([scene]))
   assert.deepEqual(worldOn([scene, { ...people, role: "chronicle" }], wrote), initialWorld([scene]))
-  const back = { id: "gone", text: "", shape: { kind: "text" as const }, role: "world" as const }
+  const back = { id: ProductId.make("gone"), text: "", shape: { kind: "text" as const }, role: "world" as const }
   assert.equal(worldOn([back], [{ changes: [{ kind: "replace", product: "gone", value: "x" }] }])["gone"], "x")
 }
 console.log("record transactions ok")
@@ -324,7 +325,7 @@ console.log("record transactions ok")
   assert.ok(light.deliverySummary.every((d) => !("text" in d)))
   const heavy = T.node(two.id)
   const delivery = {
-    resourceId: "pack:p/guide",
+    resourceId: ResourceId.make("pack:p/guide"),
     title: "Guide",
     source: "pack" as const,
     revision: "v1",
@@ -354,7 +355,7 @@ console.log("record transactions ok")
   assert.throws(() => initialWorld([{ ...people, initial: { e_bad: { name: "incomplete" } } }]))
   assert.throws(() => initialWorld([{ ...scene, initial: { place: "missing present" } }]))
   const nested: Product = {
-    id: "nested",
+    id: ProductId.make("nested"),
     role: "world",
     text: "nested",
     shape: {
@@ -391,7 +392,7 @@ console.log("record transactions ok")
 // catalog with no survivor drops its product from the request.
 {
   const bgm: Product = {
-    id: "bgm",
+    id: ProductId.make("bgm"),
     role: "chronicle",
     text: "the track for this scene, if it changes",
     fold: "latest",
@@ -410,7 +411,8 @@ console.log("record transactions ok")
     return { text: "", toolCalls: [tool("finish_record", { notes: "", bgm: picks.shift() })] }
   })
   const T = makeSession({ card: { ...chat, catalogs, products: [bgm] }, rows: () => ({}), model: () => M })
-  const turn = (parent: number | null) => Effect.runPromise(outcome(T.act(parent, { text: "go" })))
+  const turn = (parent: number | null) =>
+    Effect.runPromise(outcome(T.act(parent === null ? null : NodeId.make(parent), { text: "go" })))
   picks.push([{ id: "battle" }], [{ id: "calm" }]) // battle: hp is 40, filtered out; corrected to calm
   const one = await turn(null)
   assert.deepEqual(one.products.bgm, [{ id: "calm" }])
@@ -517,7 +519,7 @@ console.log("catalog picks ok")
         id: "unlock",
         text: "unlock",
         when: hasKey,
-        do: [scenePatch("AFTER_BEAT"), { world: "people", entityId: "key", patch: { stance: "used" } }],
+        do: [scenePatch("AFTER_BEAT"), { world: "people", entityId: EntityId.make("key"), patch: { stance: "used" } }],
       },
     ],
     readouts: ["first", "last"].map((id) => ({
@@ -572,13 +574,18 @@ console.log("catalog picks ok")
   assert.equal(T.timelineNode(n.id).changeSummary.products, n.worldChanges.length + 1)
   assert.throws(() => T.setField(n.id, [{ event: "forged" }]), /cannot emit/)
   assert.throws(
-    () => T.setField(n.id, [scenePatch("rollback"), { world: "people", entityId: "missing", remove: true }]),
+    () =>
+      T.setField(n.id, [scenePatch("rollback"), { world: "people", entityId: EntityId.make("missing"), remove: true }]),
     /does not exist/,
   )
   assert.equal((T.context(n.id).world.scene as { place: string }).place, "manual")
   const ancestor = T.greet({ text: "root" }).node!.id
   const child = await Effect.runPromise(outcome(T.act(ancestor, { text: "unlock" })))
-  assert.ok(T.setField(ancestor, [{ world: "people", entityId: "key", remove: true }]).invalidated?.includes(child.id))
+  assert.ok(
+    T.setField(ancestor, [{ world: "people", entityId: EntityId.make("key"), remove: true }]).invalidated?.includes(
+      child.id,
+    ),
+  )
   assert.deepEqual(T.context(child.id).world.people, {})
   assert.ok(!T.detail(child.id).changes.some((c) => c.kind === "patch_entity"))
 }
@@ -609,12 +616,18 @@ console.log("catalog picks ok")
     model: () => fake((o) => defaultAnswer(readStage(o))),
   })
   const root = T.greet({ text: "Start" }).node!.id
-  const child = T.greet({ text: "Enter", do: [{ world: "people", entityId: "lawrence", put: after }] }, root).node!.id
+  const child = T.greet(
+    { text: "Enter", do: [{ world: "people", entityId: EntityId.make("lawrence"), put: after }] },
+    root,
+  ).node!.id
   assert.deepEqual(T.node(child).worldChanges, [
     { kind: "patch_entity", collection: "people", entityId: "lawrence", patch: after, prev: before },
   ])
   assert.deepEqual(T.detail(child).productChanges, [{ id: "people", change: "patch", value: [after] }])
-  assert.deepEqual(T.setField(root, [{ world: "people", entityId: "lawrence", remove: true }]).invalidated, [child])
+  assert.deepEqual(
+    T.setField(root, [{ world: "people", entityId: EntityId.make("lawrence"), remove: true }]).invalidated,
+    [child],
+  )
   assert.deepEqual(T.node(child).worldChanges, [
     { kind: "insert_entity", collection: "people", entityId: "lawrence", data: after },
   ])

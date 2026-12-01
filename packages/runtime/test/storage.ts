@@ -1,8 +1,20 @@
+import {
+  CardId,
+  ModelId,
+  NodeId,
+  PersonaId,
+  ProductId,
+  ResourceId,
+  StoryId,
+  entryResourceId,
+  memoryResourceId,
+  parseResourceId,
+} from "../src/ids.ts"
 // The storage identity of an asset follows its JSON projection on every host.
 import assert from "node:assert/strict"
 import { canonicalJson, hashUtf8, deriveStanding } from "../src/storage.ts"
 import type { Persona } from "../src/library.ts"
-const persona: Persona = { id: "p", name: "P", text: "😀" }
+const persona: Persona = { id: PersonaId.make("p"), name: "P", text: "😀" }
 assert.equal(canonicalJson(persona), '{"id":"p","name":"P","text":"😀"}')
 const values: unknown[] = [{ 2: true, 10: false }, undefined]
 // Index 2 is a hole, while index 1 is explicitly undefined.
@@ -23,3 +35,23 @@ assert.deepEqual(deriveStanding(workingHash, anchor), {
   updatedAt: null,
 })
 console.log("Storage addresses and checkpoint projections passed")
+
+for (const value of [0, -1, 1.5, Infinity]) assert.throws(() => StoryId.make(value))
+assert.equal(NodeId.make(0), 0)
+assert.throws(() => NodeId.make(-1))
+for (const value of ["", " card", "card "]) assert.throws(() => CardId.make(value))
+assert.equal(ModelId.make("上游/a:b #2"), "上游/a:b #2")
+assert.deepEqual(parseResourceId(entryResourceId("pack", "包/entry", "details")), {
+  source: "pack",
+  entry: "包/entry",
+  pack: "包",
+  item: "entry",
+  section: "details",
+})
+const memory = memoryResourceId(ProductId.make("人物"), "甲/#乙")
+assert.deepEqual(parseResourceId(memory), {
+  source: "memory",
+  product: "人物",
+  encodedKey: encodeURIComponent("甲/#乙"),
+})
+assert.throws(() => ResourceId.make("memory:missing-key-separator"))

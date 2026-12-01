@@ -1,3 +1,5 @@
+import { connectionCodes } from "./connection-codes.ts"
+export { connectionCodes } from "./connection-codes.ts"
 import { Schema } from "effect"
 // Error facts shared by the runtime, server and reader. A model error can carry a masked fault from the
 // exchange observer. Otherwise readFault follows cause and the SDK retry wrapper's lastError (errors.length
@@ -6,22 +8,6 @@ import { Schema } from "effect"
 // Connection validation supplies its own code. An unrecognized exception retains its message and stack.
 // This module also runs in the browser and reads the SDK error fields without importing provider drivers.
 import { ConnectionCode } from "./providers.ts"
-
-export const connectionCodes: Record<ConnectionCode, true> = {
-  "provider-missing": true,
-  "provider-disabled": true,
-  "provider-no-model": true,
-  "provider-no-endpoint": true,
-  "provider-no-key": true,
-  "url-empty": true,
-  "url-invalid": true,
-  "url-scheme": true,
-  "url-credentials": true,
-  "url-fragment": true,
-  "url-query": true,
-  "url-operation": true,
-  "url-origin": true,
-}
 
 export const FaultCode = Schema.Union([ConnectionCode, Schema.Literals(["internal", "upstream"])])
 export type FaultCode = typeof FaultCode.Type

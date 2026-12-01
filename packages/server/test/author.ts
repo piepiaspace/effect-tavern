@@ -1,3 +1,4 @@
+import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { LLMock } from "@copilotkit/aimock"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
@@ -18,15 +19,15 @@ await mock.start()
 const card = decodeCard(Bun.YAML.parse(scaffold("workshop", "rp")))
 const data = open(":memory:")
 const configure = (db: typeof data) => {
-  db.secrets.put({ id: "k", name: "K", type: "api_key", value: "test-key" })
+  db.secrets.put({ id: SecretId.make("k"), name: "K", type: "api_key", value: "test-key" })
   db.providers.put({
-    id: "p",
+    id: ProviderId.make("p"),
     name: "P",
     enabled: true,
-    secret: "k",
+    secret: SecretId.make("k"),
     defaultFormat: "openai-compatible",
     endpoints: { "openai-compatible": { url: mock.url } },
-    models: [{ id: "author-model" }],
+    models: [{ id: ModelId.make("author-model") }],
   })
   db.routing.write(Schema.decodeUnknownSync(Routing)({ stages: { author: { provider: "p", model: "author-model" } } }))
 }

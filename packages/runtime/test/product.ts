@@ -1,3 +1,4 @@
+import { ProductId } from "../src/ids.ts"
 // Tests for src/product.ts: shapes decode to answer schemas, caps and filters are code, the fold is declared
 // (append / latest / rows merged by a key column) and feed and recall read the same one, recall items get stable ids,
 // and validate holds a product's completeness and shape rules (the merge itself is test/layer.ts).
@@ -23,7 +24,7 @@ const defaults = decodeProducts([
 ])
 const inventory: Product = {
   role: "world" as const,
-  id: "bag",
+  id: ProductId.make("bag"),
   text: "what the player carries",
   shape: {
     kind: "table",
@@ -38,10 +39,10 @@ const inventory: Product = {
   feed: true,
   recall: "item",
 }
-const keyed: Product = { ...inventory, role: "chronicle", id: "kbag", fold: { key: "item" } } // rows merged by item, newest wins
+const keyed: Product = { ...inventory, role: "chronicle", id: ProductId.make("kbag"), fold: { key: "item" } } // rows merged by item, newest wins
 const scene: Product = {
   role: "world" as const,
-  id: "scene",
+  id: ProductId.make("scene"),
   text: "the scene",
   shape: {
     kind: "record",
@@ -91,7 +92,7 @@ assert.deepEqual(fold([keyed], [{ kbag: [bag[0]] }, { kbag: [] }]), { kbag: [bag
 assert.equal(validate(inventory).on, true)
 assert.equal(validate({ ...inventory, on: false }).on, true) // world state always runs
 assert.equal(validate({ ...inventory, role: "chronicle", on: false }).on, false)
-assert.throws(() => validate({ id: "ghost" }), /needs text and shape/)
+assert.throws(() => validate({ id: ProductId.make("ghost") }), /needs text and shape/)
 assert.throws(() => validate({ ...inventory, recall: "weight" }), /names a column/)
 assert.throws(() => validate({ ...scene, recall: true }), /only lists and tables/)
 assert.throws(
@@ -115,7 +116,7 @@ const cgs: Catalog[] = [
 ]
 const pics: Product = {
   role: "chronicle",
-  id: "pics",
+  id: ProductId.make("pics"),
   text: "illustrations after paragraphs",
   shape: {
     kind: "table",
@@ -128,7 +129,7 @@ const pics: Product = {
 const track = { key: "track", type: "enum", catalog: "bgm" } as const
 const mood: Product = {
   role: "theater",
-  id: "mood",
+  id: ProductId.make("mood"),
   text: "this turn",
   shape: { kind: "record", keys: [{ key: "line", type: "text" }, track] },
 }
@@ -153,7 +154,7 @@ assert.deepEqual(m2.shape, {
     { key: "track", type: "enum", options: ["battle"] },
   ],
 })
-const solo: Product = { ...mood, id: "solo", shape: { kind: "record", keys: [track] } }
+const solo: Product = { ...mood, id: ProductId.make("solo"), shape: { kind: "record", keys: [track] } }
 assert.deepEqual(withCatalogs([solo, inventory], cgs, day), [inventory]) // no key left: the product goes; others untouched
 assert.deepEqual(
   withCatalogs([pics], [{ id: "cg", items: [{ id: "night", when: { path: "dark", is: true } }] }], day),

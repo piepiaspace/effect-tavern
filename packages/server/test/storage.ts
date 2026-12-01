@@ -1,3 +1,4 @@
+import { CardId, HatId } from "@effect-tavern/runtime/src/ids.ts"
 // Executable contracts for #238. Run with bun packages/server/test/storage.ts.
 import assert from "node:assert/strict"
 import { CheckpointMutation, hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
@@ -123,14 +124,14 @@ const ask: Ask = {
   may: [],
 }
 const hat: Hat = {
-  id: "shell",
+  id: HatId.make("shell"),
   name: "Shell",
   deliver: "tool",
   tool: { description: "剧场🎭 {{context}} 收尾" },
   narrate: { lead: [{ role: "tool", toolName: "boot", toolInput: '{"v":2}', text: "ok", reasoning: "Booting" }] },
 }
 const data = open(":memory:")
-const story = data.stories.create("wrap")
+const story = data.stories.create(CardId.make("wrap"))
 const tree = L.hold(data.store(story))
 const calls = data.calls(story)
 for (const wrapped of [false, true]) {

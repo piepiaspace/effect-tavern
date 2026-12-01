@@ -1,3 +1,4 @@
+import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Home page & free-chat UI surfaces in a real browser (#209): finalized rosette-04 emblem with no dev picker,
 // empty-shelf onboarding excludes the built-in free-chat container, home input is decoupled from Reader's .composer,
 // mobile surfaces Workshop & Manage cards on the home stage instead of inside the drawer, per-tab drafts stay isolated
@@ -47,7 +48,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   requests.push(`${method} ${path}`)
   const body = typeof init?.body === "string" ? init.body : ""
   if (method === "POST" && path === "/cards/free-chat") {
-    const fc: ShelfCard = { id: FREE_CHAT_ID, title: "自由对话", origin: { via: "builtin" } }
+    const fc: ShelfCard = { id: CardId.make(FREE_CHAT_ID), title: "自由对话", origin: { via: "builtin" } }
     if (!shelf.some((c) => c.origin.via === "builtin")) shelf = [fc, ...shelf]
     return Response.json({ card: fc, cards: shelf })
   }
@@ -56,8 +57,8 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     const id = 10 + storyRows.length
     storyRows = [
       {
-        id,
-        card: cid,
+        id: StoryId.make(id),
+        card: CardId.make(cid),
         title: null,
         starred: false,
         pack: null,
@@ -79,7 +80,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   if (method === "GET" && path === "/card") {
     const { meta, ...rest } = cardView(
       {
-        id: FREE_CHAT_ID,
+        id: CardId.make(FREE_CHAT_ID),
         title: "自由对话",
         fiction: [],
         greetings: [],
@@ -240,9 +241,9 @@ void (async () => {
 
     // 4. Empty-shelf onboarding stays visible when only the built-in free-chat card exists, hides once a character card
     // exists (including a legacy user card whose id happens to be FREE_CHAT_ID).
-    const fc: ShelfCard = { id: FREE_CHAT_ID, title: "自由对话", origin: { via: "builtin" } }
-    const fcAlt: ShelfCard = { id: `${FREE_CHAT_ID}-1`, title: "自由对话", origin: { via: "builtin" } }
-    const legacy: ShelfCard = { id: FREE_CHAT_ID, title: "旧角色卡", origin: { via: "file" } }
+    const fc: ShelfCard = { id: CardId.make(FREE_CHAT_ID), title: "自由对话", origin: { via: "builtin" } }
+    const fcAlt: ShelfCard = { id: CardId.make(`${FREE_CHAT_ID}-1`), title: "自由对话", origin: { via: "builtin" } }
+    const legacy: ShelfCard = { id: CardId.make(FREE_CHAT_ID), title: "旧角色卡", origin: { via: "file" } }
     registry.set(cards, [fc])
     await quiet()
     check(document.querySelector(".home-first") !== null, "onboarding stays visible with only built-in free-chat card")

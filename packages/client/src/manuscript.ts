@@ -13,7 +13,7 @@ import {
   type Greeting,
   type LoreEntry,
 } from "@effect-tavern/runtime/src/card.ts"
-import { policy } from "@effect-tavern/runtime/src/context.ts"
+import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import { isConstrainedFiction, type Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import { holes } from "@effect-tavern/runtime/src/names.ts"
 import {

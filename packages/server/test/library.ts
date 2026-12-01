@@ -1,3 +1,15 @@
+import {
+  CardId,
+  HatId,
+  ModelId,
+  NodeId,
+  PackId,
+  PersonaId,
+  ProductId,
+  ProviderId,
+  SecretId,
+  StoryId,
+} from "@effect-tavern/runtime/src/ids.ts"
 // The library (src/library.ts) through its own interface, over an in-memory store: stories and their sessions on the
 // cards their rows name, the turn in flight (src/turn.ts), the persona cascade, the vault, routing and its pruning, the
 // fold policy, model listings and probes against local fake upstreams, the card shelf. What the wire makes of it
@@ -54,7 +66,7 @@ const canned = { notes: "N1", options: ["A", "B", "C", "D"], people: [], scene: 
 }
 
 /** A library over `data` with chat and `other` on its shelf. */
-const other: Card = { ...chat, id: "other", title: "别处" }
+const other: Card = { ...chat, id: CardId.make("other"), title: "别处" }
 const over = (data: Data, m: () => Model = model) => library({ data: stocked(data, chat, other), model: m })
 
 // The library holds no open story and binds no card: a session per story, on the card its row names, opened on first
@@ -66,7 +78,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   const solo = over(data)
   const a = solo.stories.create(chat.id)
   const b = solo.stories.create(chat.id)
-  assert.throws(() => solo.stories.create("nowhere"), /no card nowhere/)
+  assert.throws(() => solo.stories.create(CardId.make("nowhere")), /no card nowhere/)
   const sessions = [solo.session(a), solo.session(b)]
   solo.locals.names(chat.id, { char: "写入" })
   assert.deepEqual(
@@ -91,7 +103,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   )
   const [x, y] = [solo.stories.create(chat.id), solo.stories.create(chat.id)]
   solo.session(x)
-  solo.stories.delMany([x, y, theirs, 999], chat.id)
+  solo.stories.delMany([x, y, theirs, StoryId.make(999)], chat.id)
   assert.deepEqual(
     solo.stories.list(chat.id).map((s) => s.id),
     [a],
@@ -166,7 +178,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   assert.deepEqual(messages, [[{ role: "user", text }]])
   const id = lib.cards.create().id
   lib.cards.save(id, { ...lib.cards.get(id), greetings: [{ note: "从城门说起。" }] })
-  lib.locals.pack(id, "other")
+  lib.locals.pack(id, PackId.make("other"))
   const opening = lib.stories.create(id)
   lib.locals.pack(id, null)
   assert.equal(lib.view(id).pack, null)
@@ -175,14 +187,14 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   assert.ok(messages.at(-1)?.some((m) => m.role === "user" && m.text === "从城门说起。"))
   const reuse = lib.stories.create(id),
     sibling = lib.stories.create(id)
-  lib.locals.pack(id, "starter", reuse)
+  lib.locals.pack(id, PackId.make("starter"), reuse)
   assert.deepEqual(
     [reuse, sibling, opening].map((s) => data.stories.get(s)?.pack),
     ["starter", null, "other"],
   )
-  lib.locals.pack(id, "starter", opening)
+  lib.locals.pack(id, PackId.make("starter"), opening)
   assert.equal(data.stories.get(opening)?.pack, "other")
-  lib.locals.pack(id, "starter", third)
+  lib.locals.pack(id, PackId.make("starter"), third)
   assert.equal(data.stories.get(third)?.pack, "other")
   lib.stories.useCardPack(sibling)
   assert.equal(data.stories.get(sibling)?.pack, "starter")
@@ -308,8 +320,8 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   assert.equal(lib.attach(p), undefined)
 
   // the persona: each story's own pick; the card's default reaches a story only at its creation
-  lib.personas.put({ id: "monk", name: "行脚僧", text: "你是路过的行脚僧。" })
-  lib.stories.persona(r, "monk")
+  lib.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。" })
+  lib.stories.persona(r, PersonaId.make("monk"))
   await run(lib.turn(p).start(act("who")))
   assert.equal(seen.at(-1)!.includes("你是路过的行脚僧。"), false)
   await run(lib.turn(r).start(act("who")))
@@ -339,15 +351,15 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
 // default leaves a running story alone; deleting the default clears the mark and moves it to nobody.
 {
   const { persona: _persona, ...withoutPersona } = chat
-  const plain: Card = { ...withoutPersona, id: "plain" }
-  const note: Card = { ...plain, id: "note", hasPlayerCharacter: false }
+  const plain: Card = { ...withoutPersona, id: CardId.make("plain") }
+  const note: Card = { ...plain, id: CardId.make("note"), hasPlayerCharacter: false }
   const data = open(":memory:")
   const lib = library({ data: stocked(data, chat, plain, note), model })
   const persona = (id: number) => lib.stories.list().find((x) => x.id === id)!.persona
   const marked = () => lib.personas.list().flatMap((p) => (p.default ? [p.id] : []))
   assert.equal(persona(lib.stories.create(plain.id)), null) // no persona yet: nothing to inherit
-  lib.personas.put({ id: "monk", name: "行脚僧", text: "你是路过的行脚僧。" })
-  lib.personas.put({ id: "nun", name: "尼", text: "你是山中的尼姑。" })
+  lib.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。" })
+  lib.personas.put({ id: PersonaId.make("nun"), name: "尼", text: "你是山中的尼姑。" })
   assert.deepEqual(marked(), ["monk"]) // the first, and only the first
   const first = lib.stories.create(plain.id)
   assert.deepEqual(
@@ -361,10 +373,10 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   assert.deepEqual([lib.view(plain.id).follows, lib.view(note.id).follows], ["monk", null])
   assert.equal(lib.view(plain.id).layer.names.user, "行脚僧")
   // following takes the card's whole persona, while an explicit pick replaces it
-  const slot = (id: number) => lib.session(id).layer.frame.find((f) => f.id === "persona")!
+  const slot = (id: number) => lib.session(StoryId.make(id)).layer.frame.find((f) => f.id === "persona")!
   const worn = lib.stories.create(chat.id)
   assert.deepEqual([slot(worn).from, lib.session(worn).layer.names.user], ["card", undefined])
-  lib.stories.persona(worn, "monk")
+  lib.stories.persona(worn, PersonaId.make("monk"))
   assert.deepEqual([slot(worn).from, slot(worn).persona?.text], ["local", "你是路过的行脚僧。"])
   lib.stories.follow(worn) // back on what the card gives: inherited again
   assert.equal(slot(worn).from, "card")
@@ -376,16 +388,16 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   assert.deepEqual([persona(lib.stories.create(plain.id)), lib.view(plain.id).persona], [null, null])
   lib.locals.write(plain.id, {}) // absent again: the default
   // the mark moves; the running story keeps its persona
-  lib.personas.put({ id: "nun", name: "尼", text: "你是山中的尼姑。", default: true })
+  lib.personas.put({ id: PersonaId.make("nun"), name: "尼", text: "你是山中的尼姑。", default: true })
   assert.deepEqual([marked(), persona(first), persona(lib.stories.create(plain.id))], [["nun"], "monk", "nun"])
-  lib.personas.put({ id: "monk", name: "行脚僧", text: "你是路过的行脚僧。", default: false }) // not the default: no-op
+  lib.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。", default: false }) // not the default: no-op
   assert.deepEqual(marked(), ["nun"])
-  lib.personas.put({ id: "nun", name: "尼", text: "你是山中的尼姑。" }) // an edit with no word on the mark keeps it
+  lib.personas.put({ id: PersonaId.make("nun"), name: "尼", text: "你是山中的尼姑。" }) // an edit with no word on the mark keeps it
   assert.deepEqual(marked(), ["nun"])
   lib.personas.del("nun")
   assert.deepEqual([marked(), persona(lib.stories.create(plain.id))], [[], null])
-  lib.personas.put({ id: "monk", name: "行脚僧", text: "你是路过的行脚僧。", default: true })
-  lib.personas.put({ id: "monk", name: "行脚僧", text: "你是路过的行脚僧。", default: false }) // cleared
+  lib.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。", default: true })
+  lib.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。", default: false }) // cleared
   assert.deepEqual([marked(), lib.view(plain.id).persona], [[], null])
 }
 
@@ -394,26 +406,26 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
 {
   const data = open(":memory:")
   const lib = over(data)
-  lib.personas.put({ id: "monk", name: "行脚僧", text: "你是路过的行脚僧。" })
+  lib.personas.put({ id: PersonaId.make("monk"), name: "行脚僧", text: "你是路过的行脚僧。" })
   lib.cards.install({ ...chat, id: "third" }, { via: "file" })
   for (const [card, persona] of [
     [chat.id, "monk"],
     ["other", "monk"],
     ["third", "nun"],
   ] as const)
-    lib.locals.write(card, { persona })
+    lib.locals.write(CardId.make(card), { persona })
   const [a, b] = [lib.stories.create(chat.id), lib.stories.create(chat.id)]
-  lib.stories.persona(b, "nun")
+  lib.stories.persona(b, PersonaId.make("nun"))
   lib.stories.persona(a, null)
   assert.equal(lib.view(chat.id, a).personaChoice, "none")
   lib.stories.follow(a)
   assert.equal(lib.view(chat.id, a).personaChoice, "follow")
   assert.equal(lib.session(a).layer.frame.find((f) => f.persona)?.from, "card")
-  lib.stories.persona(a, "monk")
+  lib.stories.persona(a, PersonaId.make("monk"))
   lib.personas.del("monk")
   assert.equal(lib.view(chat.id, a).personaChoice, "follow")
   assert.equal(lib.session(a).layer.frame.find((f) => f.persona)?.from, "card")
-  const picks = () => [chat.id, "other", "third"].map((c) => lib.locals.read(c).persona)
+  const picks = () => [chat.id, "other", "third"].map((c) => lib.locals.read(CardId.make(c)).persona)
   assert.deepEqual([lib.personas.list(), picks()], [[], [undefined, undefined, "nun"]])
   assert.deepEqual(
     [a, b].map((id) => lib.stories.list().find((x) => x.id === id)!.persona),
@@ -425,9 +437,9 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   // shows the mounted pack's quick inputs before the defaults, and an open session reads the row on its next request.
   lib.packs.put({ id: "k", name: "K", snippets: [{ id: "kq", name: "kq", text: "Q" }] })
   lib.packs.put({ id: "l", name: "L" })
-  lib.locals.pack(chat.id, "k")
-  lib.stories.pack(a, "k")
-  lib.locals.pack("other", "k")
+  lib.locals.pack(chat.id, PackId.make("k"))
+  lib.stories.pack(a, PackId.make("k"))
+  lib.locals.pack(CardId.make("other"), PackId.make("k"))
   const quick = (ss: readonly { name: string }[]) => ss.some((x) => x.name === "kq")
   assert.equal(quick(lib.view(chat.id).layer.snippets), true)
   assert.equal(quick(lib.session(a).layer.snippets), true)
@@ -445,7 +457,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   assert.equal(town(lib.stories.export(a)!.products), "T")
   lib.packs.del("k")
   assert.deepEqual(
-    [lib.locals.read(chat.id).pack, lib.locals.read("other").pack, lib.view(chat.id, a).pack],
+    [lib.locals.read(chat.id).pack, lib.locals.read(CardId.make("other")).pack, lib.view(chat.id, a).pack],
     [undefined, undefined, null],
   )
   assert.equal(town(lib.view(chat.id).layer.products), undefined)
@@ -459,7 +471,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   )
   const seeded = data.packs.list()[0]
   assert.equal("default" in seeded, false)
-  lib.stories.pack(a, "starter")
+  lib.stories.pack(a, PackId.make("starter"))
   assert.ok(lib.session(a).layer.entries.some((f) => f.from === "starter" && f.text === seeded.entries![0].text))
   // the names of the ranks, those before included, are not a pack's to take
   for (const id of ["local", "card", "base", "harness"])
@@ -507,7 +519,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   const untyped = lib.secrets.add({ name: "Oat", value: "sk-ant-oat01-0123456789" })
   assert.equal(untyped.type, "auth_token")
   assert.equal(lib.secrets.add({ name: "Short", value: "short" }).hint, "****")
-  assert.throws(() => lib.secrets.set("none", { name: "x" }), /no secret none/)
+  assert.throws(() => lib.secrets.set(SecretId.make("none"), { name: "x" }), /no secret none/)
   lib.secrets.del(untyped.id)
   assert.equal(lib.secrets.value(untyped.id), undefined)
 }
@@ -518,15 +530,15 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
 // The fold policy follows the narrate pair's model entry, never throwing: no pair, or pinned, is 8000.
 {
   const data = open(":memory:")
-  data.secrets.put({ id: "k", name: "K", type: "api_key", value: "v" })
+  data.secrets.put({ id: SecretId.make("k"), name: "K", type: "api_key", value: "v" })
   const relay = {
-    id: "relay",
+    id: ProviderId.make("relay"),
     name: "Relay",
     enabled: true,
     defaultFormat: "openai-compatible" as const,
     endpoints: { "openai-compatible": { url: "http://localhost:1" } },
-    secret: "k",
-    models: [{ id: "m", contextTokens: 16000 }, { id: "n" }],
+    secret: SecretId.make("k"),
+    models: [{ id: ModelId.make("m"), contextTokens: 16000 }, { id: ModelId.make("n") }],
   }
   const lib = library({ data: stocked(data, chat), model })
   const on = (m: Model) => (m === env ? "env" : (m.model as { modelId: string }).modelId)
@@ -541,7 +553,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   lib.routing.write({ default: pair("m"), foldThreshold: 1, stages: { lookup: pair("n") } })
   assert.equal(lib.policy().budget, Number.POSITIVE_INFINITY) // 100% disables folding
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
-  lib.providers.put({ ...relay, models: [{ id: "m", contextTokens: 200000 }, { id: "n" }] })
+  lib.providers.put({ ...relay, models: [{ id: ModelId.make("m"), contextTokens: 200000 }, { id: ModelId.make("n") }] })
   assert.ok(lib.policy().budget > 0) // a 200k one keeps the tail
   const story = lib.stories.create(chat.id)
   const session = lib.session(story)
@@ -563,7 +575,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
     throw new Error("recursive listing not needed")
   }
   assert.equal(lib.exists(story), true)
-  assert.equal(lib.exists(999), false)
+  assert.equal(lib.exists(StoryId.make(999)), false)
   assert.equal(lib.cardOf(story), chat.id)
   assert.equal(session.snapshot().nodes.length, 100)
   assert.deepEqual([routes, providers], [1, 1])
@@ -581,19 +593,19 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   lib.providers.put({ ...relay, enabled: false })
   assert.throws(() => lib.model("narrate"), /provider "Relay": disabled/)
   assert.deepEqual(lib.routing.read(), { default: pair("m"), stages: { lookup: pair("n") } })
-  lib.providers.put({ ...relay, enabled: false, models: [{ id: "n" }] })
+  lib.providers.put({ ...relay, enabled: false, models: [{ id: ModelId.make("n") }] })
   assert.deepEqual(lib.routing.read(), { stages: { lookup: pair("n") } })
   lib.routing.write({ default: pair("n") })
-  lib.providers.del("relay")
+  lib.providers.del(ProviderId.make("relay"))
   assert.deepEqual(lib.routing.read(), {})
   assert.equal(on(lib.model("narrate")), "env") // the stage follows the environment's model again
 
   // Routing hats: default hat applies to narrate + review stages only; stageHats overrides or opts out with null;
   // deleting a hat prunes routing; deleting a provider preserves routing hats; a stored model entry's stray `hat` is ignored.
-  const legacy = { id: "m", hat: "legacy" } // a stored entry from before the routing wore hats
-  lib.providers.put({ ...relay, enabled: true, models: [legacy, { id: "n" }] })
-  lib.hats.put({ id: "h-main", name: "Main" })
-  lib.hats.put({ id: "h-narrate", name: "Narrate" })
+  const legacy = { id: ModelId.make("m"), hat: "legacy" } // a stored entry from before the routing wore hats
+  lib.providers.put({ ...relay, enabled: true, models: [legacy, { id: ModelId.make("n") }] })
+  lib.hats.put({ id: HatId.make("h-main"), name: "Main" })
+  lib.hats.put({ id: HatId.make("h-narrate"), name: "Narrate" })
   lib.routing.write({
     default: pair("m"),
     hat: "h-main",
@@ -613,7 +625,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
     stages: { narrate: pair("n") },
     stageHats: { record: null },
   })
-  lib.providers.del("relay")
+  lib.providers.del(ProviderId.make("relay"))
   assert.deepEqual(lib.routing.read(), { hat: "h-main", stages: {}, stageHats: { record: null } })
 }
 
@@ -661,13 +673,13 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   const lib = library({ data: stocked(open(":memory:"), chat), model })
   const made = lib.secrets.add({ name: "Relay key", type: "api_key", value: VALUE })
   const relay = {
-    id: "relay",
+    id: ProviderId.make("relay"),
     name: "Relay",
     enabled: true,
     defaultFormat: "openai-compatible" as const,
     endpoints: { "openai-compatible": { url: up } } as Record<string, { url: string }>,
     secret: made.id,
-    models: [{ id: "m" }],
+    models: [{ id: ModelId.make("m") }],
   }
   const put = (p: Partial<typeof relay> & { secret?: string }) => lib.providers.put({ ...relay, ...p })
   try {
@@ -680,7 +692,7 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
       [listed.length, listed[0].formats, listed[0].url, listed[0].status, listed[0].ok, typeof listed[0].ms],
       [1, ["openai-compatible"], `${up}/v1/models`, 200, true, "number"],
     )
-    const thinking = { id: "m", effort: "high" as const }
+    const thinking = { id: ModelId.make("m"), effort: "high" as const }
     put({ models: [thinking] })
     const asked = await lib.providers.test("relay", "m")
     // the probe respects the entry's own effort and names no ceiling of its own
@@ -732,14 +744,14 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
   mock.on({ model: "claude-haiku-5-5" }, { content: "ok" })
   await mock.start()
   const data = open(":memory:")
-  data.secrets.put({ id: "k", name: "K", type: "api_key", value: "test-key" })
+  data.secrets.put({ id: SecretId.make("k"), name: "K", type: "api_key", value: "test-key" })
   data.providers.put({
-    id: "a",
+    id: ProviderId.make("a"),
     name: "A",
     enabled: false, // a probe does not need it switched on
     defaultFormat: "anthropic",
     endpoints: { anthropic: { url: mock.url } },
-    secret: "k",
+    secret: SecretId.make("k"),
     models: [],
   })
   const lib = library({ data: stocked(data, chat), model })
@@ -766,24 +778,24 @@ const over = (data: Data, m: () => Model = model) => library({ data: stocked(dat
 {
   const lib = library({ data: open(":memory:"), model })
   const names = () => lib.hats.list().map((h) => [h.id, h.name])
-  lib.hats.put({ id: "a", name: "新模板" })
-  lib.hats.put({ id: "b", name: "新模板" })
-  lib.hats.put({ id: "c", name: " 新模板 " })
+  lib.hats.put({ id: HatId.make("a"), name: "新模板" })
+  lib.hats.put({ id: HatId.make("b"), name: "新模板" })
+  lib.hats.put({ id: HatId.make("c"), name: " 新模板 " })
   assert.deepEqual(names(), [
     ["a", "新模板"],
     ["b", "新模板 2"],
     ["c", "新模板 3"],
   ])
-  lib.hats.put({ id: "a", name: "新模板", narrate: { head: [{ role: "system", text: "继续" }] } })
-  lib.hats.put({ id: "b", name: "新模板" })
+  lib.hats.put({ id: HatId.make("a"), name: "新模板", narrate: { head: [{ role: "system", text: "继续" }] } })
+  lib.hats.put({ id: HatId.make("b"), name: "新模板" })
   assert.deepEqual(names(), [
     ["a", "新模板"],
     ["b", "新模板 2"],
     ["c", "新模板 3"],
   ])
   assert.deepEqual(lib.hats.list()[0].narrate, { head: [{ role: "system", text: "继续" }] })
-  lib.hats.put({ id: "c", name: "B" })
-  lib.hats.put({ id: "a", name: "B" })
+  lib.hats.put({ id: HatId.make("c"), name: "B" })
+  lib.hats.put({ id: HatId.make("a"), name: "B" })
   assert.deepEqual(names(), [
     ["c", "B"],
     ["a", "B 2"],
@@ -810,7 +822,7 @@ for (const skip of [false, true]) {
   const T = makeTurn(
     S,
     openLogbook().turn(
-      1,
+      StoryId.make(1),
       () => ({ card: "chat" }),
       (_, calls) => filed.push(...calls),
     ),
@@ -861,7 +873,7 @@ for (const skip of [false, true]) {
               S.log.nodes.get(parent)?.passageStatus !== "pending"
             )
               return
-            assert.throws(() => T.skip(parent + 1), /active record attempt/)
+            assert.throws(() => T.skip(NodeId.make(parent + 1)), /active record attempt/)
             T.skip(parent)
             skipped = parent
           }),
@@ -870,7 +882,7 @@ for (const skip of [false, true]) {
     ),
   )
   assert.ok(skipped !== undefined)
-  assert.equal(S.log.nodes.get(skipped)?.passageStatus, "skipped")
+  assert.equal(S.log.nodes.get(NodeId.make(skipped))?.passageStatus, "skipped")
   assert.ok(events.some((e) => e.kind === "change" && e.node?.turn.passageStatus === "skipped"))
   assert.equal(T.busy, null)
   assert.equal(S.log.nodes.size, 1)
@@ -891,7 +903,7 @@ for (const skip of [false, true]) {
       ...chat,
       lore: [],
       guard: ["Prose must be present."],
-      products: [{ id: "inner", role: "theater", shape: { kind: "text" }, text: "Thought" }],
+      products: [{ id: ProductId.make("inner"), role: "theater", shape: { kind: "text" }, text: "Thought" }],
     },
     rows: () => ({}),
     model: () => M,
@@ -917,14 +929,14 @@ for (const skip of [false, true]) {
 // turn. Off, check runs on its language model alone; on (here an address nothing answers), the fast pass's failed call
 // is filed on the node beside the LLM check that took over.
 {
-  const guarded: Card = { ...chat, id: "guarded", guard: ["Rule."] }
+  const guarded: Card = { ...chat, id: CardId.make("guarded"), guard: ["Rule."] }
   const M = fake((o) => defaultAnswer(readStage(o), canned))
   const lib = library({ data: stocked(open(":memory:"), guarded), model: () => M })
   const key = lib.secrets.add({ name: "D", value: "decision-test-key" })
   const dec = {
     enabled: false,
     driver: "google",
-    model: "gemini-decision-1",
+    model: ModelId.make("gemini-decision-1"),
     url: "http://127.0.0.1:1/v1beta",
   } as const
   lib.decision.write({ ...dec, secret: key.id })

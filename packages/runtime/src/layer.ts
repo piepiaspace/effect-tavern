@@ -1,3 +1,6 @@
+import { PALETTE_TAGS, PALETTE_LIMIT } from "./palette.ts"
+export { PALETTE_TAGS, PALETTE_LIMIT } from "./palette.ts"
+import { CardId, PackId, PersonaId, entryResourceId } from "./ids.ts"
 // Resolve the card and its single selected writing pack.
 import { entryFields, fixedPosition, checkContextPolicies, checkAssetIds, AssetValidationError } from "./lore.ts"
 import { Schema } from "effect"
@@ -8,18 +11,12 @@ import { expand, nameOk, Names, unfilled } from "./names.ts"
 import { Entry as LexiconEntry } from "./polish.ts"
 import { Product, validate, type Catalog } from "./product.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
-
-export const PALETTE_TAGS = ["perspective", "echo", "agency", "length"] as const
 const paletteTag = Schema.Literals(PALETTE_TAGS)
 export type PaletteTag = typeof paletteTag.Type
-export const PALETTE_LIMIT = { perspective: 4, echo: 2, agency: 2, length: 3 } as const satisfies Record<
-  PaletteTag,
-  number
->
 export const PackEntry = Schema.Struct({ ...entryFields, text: Schema.String, tag: Schema.optionalKey(paletteTag) })
 export type PackEntry = typeof PackEntry.Type
 export const Layer = Schema.Struct({
-  id: Schema.String,
+  id: PackId,
   name: Schema.String,
   products: Schema.optionalKey(Schema.Array(Product)),
   entries: Schema.optionalKey(Schema.Array(PackEntry)), // indexed as `<row>/<entry>`: one layer, no Cond
@@ -32,10 +29,10 @@ export type Layer = typeof Layer.Type
 export const Local = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
-  card: Schema.String,
-  pack: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  card: CardId,
+  pack: Schema.optionalKey(Schema.NullOr(PackId)),
   names: Schema.optionalKey(Names),
-  persona: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  persona: Schema.optionalKey(Schema.NullOr(PersonaId)),
   tags: Schema.optionalKey(Schema.Array(Schema.String)), // the player's filing words (#133); the harness never reads, generates or translates them
 })
 export type Local = typeof Local.Type
@@ -298,7 +295,7 @@ export const resolveWithTrace = (
             source: sourceOf("pack", from, `entries.${e.id}`, {
               label,
               entryId: `${from}/${e.id}`,
-              resourceId: `pack:${from}/${e.id}`,
+              resourceId: entryResourceId("pack", `${from}/${e.id}`),
               rawText: e.text,
             }),
           })
@@ -334,7 +331,7 @@ export const resolveWithTrace = (
           sourceOf("pack", e.from, `entries.${short}`, {
             ...(label && { label }),
             entryId: e.id,
-            resourceId: `pack:${e.id}`,
+            resourceId: entryResourceId("pack", e.id),
             rawText: e.text,
           }),
         ],
@@ -346,7 +343,7 @@ export const resolveWithTrace = (
               ...(secLabel && { label: secLabel }),
               entryId: e.id,
               sectionId: s.id,
-              resourceId: `pack:${e.id}#${s.id}`,
+              resourceId: entryResourceId("pack", e.id, s.id),
               rawText: s.text,
             }),
           ] as const
@@ -413,7 +410,7 @@ export const resolveWithTrace = (
     const e = normalizeLore(raw)
     const source = sourceOf("card", "card", "lore." + e.id, {
       entryId: e.id,
-      resourceId: "card:" + e.id,
+      resourceId: entryResourceId("card", e.id),
       rawText: e.layers[0],
     })
     if (e.enabled === false) omitted.push({ category: "entry", id: e.id, reason: "disabled", source })

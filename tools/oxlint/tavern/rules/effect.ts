@@ -64,7 +64,7 @@ export const noYieldInLoop = defineRule({
 })
 
 // A defect exception must be local and explain the violated invariant.
-export const documentedDefect = defineRule({
+const documentedException = (rules: RegExp) => defineRule({
   create(context) {
     return {
       Program() {
@@ -72,7 +72,7 @@ export const documentedDefect = defineRule({
           const [directive, ...reason] = comment.value.trim().split(/\s+--\s+/)
           if (
             /^(?:oxlint|eslint)-disable\b/.test(directive) &&
-            /\btavern\/no-effect-(?:or-)?die\b/.test(directive) &&
+            rules.test(directive) &&
             (!directive.startsWith("oxlint-disable-next-line ") || !reason.join(" ").trim())
           )
             context.report({
@@ -84,3 +84,6 @@ export const documentedDefect = defineRule({
     }
   },
 })
+
+export const documentedDefect = documentedException(/\btavern\/no-effect-(?:or-)?die\b/)
+export const documentedIdAssertion = documentedException(/\btavern\/no-id-assertion\b/)

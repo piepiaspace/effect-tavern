@@ -23,7 +23,7 @@ export interface Thread {
 export interface Layout {
   threads: Thread[]
   cells: Cell[] // parents before children
-  at: Map<L.Id, Cell>
+  at: Map<L.Id | typeof DRAFT, Cell>
 }
 
 export const layout = <T extends L.Noded>(log: L.Log<T>, line: (n: T) => string, draftParent?: L.Id | null): Layout => {
@@ -47,7 +47,7 @@ export const layout = <T extends L.Noded>(log: L.Log<T>, line: (n: T) => string,
   }
   const threads: Thread[] = []
   const cells: Cell[] = []
-  const at = new Map<L.Id, Cell>()
+  const at = new Map<L.Id | typeof DRAFT, Cell>()
   const open = (root: L.Id | null): Thread => {
     const t: Thread = { root, rows: 0, lanes: 0 }
     threads.push(t)
@@ -57,6 +57,7 @@ export const layout = <T extends L.Noded>(log: L.Log<T>, line: (n: T) => string,
     const c: Cell = { ids, parent, thread: threads.indexOf(t), row, lane }
     cells.push(c)
     for (const id of ids) at.set(id, c)
+    if (!ids.length) at.set(DRAFT, c)
     t.rows = Math.max(t.rows, row + 1)
     t.lanes = Math.max(t.lanes, lane + 1)
   }
@@ -80,7 +81,7 @@ export const layout = <T extends L.Noded>(log: L.Log<T>, line: (n: T) => string,
   }
   // the draft: its parent's lane when the cell below is free, else the first free lane right of it; a root draft
   // opens a thread
-  if (draftParent === null) place(open(null), [DRAFT], null, 0, 0)
+  if (draftParent === null) place(open(null), [], null, 0, 0)
   else if (draftParent !== undefined) {
     const p = at.get(draftParent)
     if (p) {
@@ -88,7 +89,7 @@ export const layout = <T extends L.Noded>(log: L.Log<T>, line: (n: T) => string,
       const row = p.row + 1
       let lane = p.lane
       while (cells.some((c) => c.thread === p.thread && c.row === row && c.lane === lane)) lane++
-      place(t, [DRAFT], draftParent, row, lane)
+      place(t, [], draftParent, row, lane)
     }
   }
   return { threads, cells, at }

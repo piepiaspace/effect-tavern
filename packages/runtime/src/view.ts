@@ -1,3 +1,4 @@
+import { entryResourceId } from "./ids.ts"
 import { activeLore } from "./card.ts"
 import { fieldMeta } from "./field-meta.ts"
 // What a stage reads at a state, as plain text for a person or an agent writing a card (issue #28): the head fragment by
@@ -154,7 +155,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     return {
       // an always-on entry spends request tokens every turn: it is never part of the quiet remainder
       settled: at === e.layers.length && !w && e.activation !== "always",
-      text: `${e.id}  layer ${at}/${e.layers.length}${e.sections?.length ? `  ${e.sections.length} sections` : ""}${readable.has(`card:${e.id}`) ? "  in the index" : ""}${w ? `  window opens layer ${w} next turn` : ""}\n    ${e.summary ?? e.title ?? ""}${(e.sections ?? []).map((x) => `\n    #${x.id} ${x.title ?? ""}`).join("")}`,
+      text: `${e.id}  layer ${at}/${e.layers.length}${e.sections?.length ? `  ${e.sections.length} sections` : ""}${readable.has(entryResourceId("card", e.id)) ? "  in the index" : ""}${w ? `  window opens layer ${w} next turn` : ""}\n    ${e.summary ?? e.title ?? ""}${(e.sections ?? []).map((x) => `\n    #${x.id} ${x.title ?? ""}`).join("")}`,
     }
   })
   const settled = o.lore ? 0 : listed.filter((r) => r.settled).length
@@ -166,7 +167,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       const secs = (e.sections ?? [])
         .map((x) => `\n    #${x.id}${x.title?.trim() ? ` ${x.title.trim()}` : ""}`)
         .join("")
-      return `${e.id}  (${e.from})${e.sections?.length ? `  ${e.sections.length} sections` : ""}${readable.has(`pack:${e.id}`) ? "  in the index" : ""}\n    ${head}${secs}`
+      return `${e.id}  (${e.from})${e.sections?.length ? `  ${e.sections.length} sections` : ""}${readable.has(entryResourceId("pack", e.id)) ? "  in the index" : ""}\n    ${head}${secs}`
     }),
   ]
 

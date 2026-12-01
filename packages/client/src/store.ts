@@ -1,3 +1,4 @@
+import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The client's state as atoms, fed by the wire's events. The log tree lives in `log`, a replica of the server's
 // (src/log.ts: the same code, fed by the snapshot and by `change` events; head is where the reader is, and the server
 // keeps it). `draft` is the node being written: its prose grows by `delta`; a second draft (check failed) starts it over
@@ -52,7 +53,7 @@ export const stageNames: Record<Phase, Key> = {
   record: "settings.stageRecord",
 }
 
-export type Id = number
+export type Id = NodeId
 export type Draft = SharedDraft & { composition?: DraftModel; thinking?: boolean }
 export type { Attach, Failure } from "@effect-tavern/runtime/src/projection.ts"
 export type Wire = Event | ({ kind: "error" } & Failure) | Attach | { kind: "streamEnd" }
@@ -72,7 +73,9 @@ export const card = Atom.make<CardView | null>(null).pipe(Atom.keepAlive)
 /** The library (GET /stories, /personas, /cards/<id>/local): every card's stories and which is open (a story is one root's tree),
  *  the player's personas, and each card's local row (new-story pack and persona preferences, tags, names). Read at open. */
 /** `current` is none on an empty library: the client is on the first card's page, no story yet. */
-export const stories = Atom.make<{ current: Id | null; stories: readonly StoryRow[] } | null>(null).pipe(Atom.keepAlive)
+export const stories = Atom.make<{ current: StoryId | null; stories: readonly StoryRow[] } | null>(null).pipe(
+  Atom.keepAlive,
+)
 export const personas = Atom.make<readonly Persona[]>([]).pipe(Atom.keepAlive)
 export const locals = Atom.make<Readonly<Record<string, Local>>>({}).pipe(Atom.keepAlive)
 /** The player's settings (GET /providers, /secrets, /routing, /hats, /packs): the model providers, the key vault as hints,
@@ -191,14 +194,14 @@ export type Page =
   | "prompt-tree"
   | { inspect: Id }
 /** A preview can inspect a different story on the same tab. Back restores the address the preview covered. */
-export type PromptReturn = { page: "prompt-tree"; story: Id | null; card: string | null }
+export type PromptReturn = { page: "prompt-tree"; story: StoryId | null; card: string | null }
 /** A tab on the top strip (docs/shell-brief-2.md, #123): an address, not data. The story it reads (none: a card's
  *  page, home), the card it is on (its story's card when it has one), its page and the pages under it, and the
  *  reader's scroll as it was left. Every tab reads the one Reading in the slots (reading.ts); tabs.ts is the one
  *  writer of the list. A tab with neither a story nor a card is a home tab (home at the bottom of its stack). */
 export interface Tab {
   id: number
-  story: Id | null
+  story: StoryId | null
   card: string | null
   page: Page
   under: (Page | PromptReturn)[]

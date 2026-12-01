@@ -1,3 +1,4 @@
+import { CardId, NodeId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The Inspect page over one full turn, on a desktop and on a phone (test/ui.ts runs it at both sizes): it opens on what
 // the turn recorded, a line's content never moves the chain, and the phone shows one tab at a time, a tap on a line
 // opening its detail and the chain keeping its place. `#look` draws the page and runs nothing.
@@ -18,7 +19,7 @@ const bridge = installDiagnosticsBridge()
 bridge.begin()
 
 const scene: Asked = {
-  id: "scene",
+  id: ProductId.make("scene"),
   label: "教堂景况",
   shape: {
     kind: "record",
@@ -31,7 +32,7 @@ const scene: Asked = {
   from: "card",
 }
 const people: Asked = {
-  id: "people",
+  id: ProductId.make("people"),
   label: "在场人物",
   shape: {
     kind: "table",
@@ -43,10 +44,22 @@ const people: Asked = {
   role: "world",
   from: "card",
 }
-const digestOf: Asked = { id: "digest", label: "编年史", shape: { kind: "text" }, role: "chronicle", from: "night" }
-const inner: Asked = { id: "inner", label: "阿列没说出口的话", shape: { kind: "text" }, role: "theater", from: "card" }
+const digestOf: Asked = {
+  id: ProductId.make("digest"),
+  label: "编年史",
+  shape: { kind: "text" },
+  role: "chronicle",
+  from: "night",
+}
+const inner: Asked = {
+  id: ProductId.make("inner"),
+  label: "阿列没说出口的话",
+  shape: { kind: "text" },
+  role: "theater",
+  from: "card",
+}
 const next: Asked = {
-  id: "next",
+  id: ProductId.make("next"),
   label: "接下来的行动",
   shape: { kind: "list" },
   role: "theater",
@@ -185,12 +198,15 @@ const trace: Call[] = [
     { asks: [scene, people, digestOf] },
   ),
 ]
-registry.set(log, L.of({ nodes: [timelineNode(1, null, "正文", "我把钥匙递过去，问他今晚有没有人来过。")], head: 1 }))
-registry.set(stories, { current: 1, stories: [] })
+registry.set(
+  log,
+  L.of({ nodes: [timelineNode(1, null, "正文", "我把钥匙递过去，问他今晚有没有人来过。")], head: NodeId.make(1) }),
+)
+registry.set(stories, { current: StoryId.make(1), stories: [] })
 registry.set(packs, [{ id: "night", name: "夜航写作包" }] as never)
 // the card has since dropped every product it asked for: the page reads them off the calls
 registry.set(card, {
-  id: "fixture",
+  id: CardId.make("fixture"),
   title: "雾港教堂",
   rules: { fields: [{ path: "信任", type: "int", min: 0, max: 10, initial: 2 }], actions: [] },
   fiction: [],
@@ -229,7 +245,7 @@ const failures: string[] = []
 window.addEventListener("error", (e) => failures.push(`uncaught: ${e.message}`))
 window.addEventListener("unhandledrejection", (e) => failures.push(`unhandled: ${String(e.reason)}`))
 flush() // the writes above land first: the head reads them outside what loads, and would hold the mount with it
-render(() => <Inspect id={1} />, document.getElementById("root")!)
+render(() => <Inspect id={NodeId.make(1)} />, document.getElementById("root")!)
 
 const phone = matchMedia("(width < 64rem)").matches
 const check = (ok: unknown, what: string) => ok || failures.push(`${phone ? "phone" : "desktop"}: ${what}`)

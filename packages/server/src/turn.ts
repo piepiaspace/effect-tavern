@@ -1,3 +1,4 @@
+import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { InvalidRequest } from "./errors.ts"
 // The turn in flight on one story, owned by the story (library.ts keeps one beside each session), never by a response.
 // `start` runs an action to its end whether anyone listens or not and answers its events as a stream; a response is
@@ -12,7 +13,6 @@ import { InvalidRequest } from "./errors.ts"
 // logbook, which also files the calls under the node it lands), whoever listens. The broadcast is one Queue per
 // subscriber, private to the run.
 import type { Draft } from "@effect-tavern/runtime/src/projection.ts"
-import type { Id } from "@effect-tavern/runtime/src/log.ts"
 export type { Draft } from "@effect-tavern/runtime/src/projection.ts"
 import { textOf } from "@effect-tavern/runtime/src/journal.ts"
 import {
@@ -69,7 +69,7 @@ const draftOf = (s: Session, a: Action): Draft | null => {
 
 interface Run {
   phase: Phase
-  node?: Id
+  node?: NodeId
   draft: Draft | null
   narrating: boolean // a character of prose has streamed: a stop halts, no longer withdraws
   halt: Deferred.Deferred<void>
@@ -111,7 +111,7 @@ export const makeTurn = (s: Session, observe: (action: Action, events: Events) =
       if (r.draft) r.draft = { ...r.draft, text: r.draft.text + e.part.text }
     }
   }
-  const skip = (node: Id): Event => {
+  const skip = (node: NodeId): Event => {
     const r = run
     if (!r || r.node !== node || (r.phase !== "record" && s.log.nodes.get(node)?.passageStatus !== "pending"))
       throw new InvalidRequest({ message: "this settlement is not the active record attempt" })
@@ -174,7 +174,7 @@ export const makeTurn = (s: Session, observe: (action: Action, events: Events) =
       return events
     },
     skip,
-    drop: (node: Id) => {
+    drop: (node: NodeId) => {
       if (run) throw new Busy()
       if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
       return s.drop(node)

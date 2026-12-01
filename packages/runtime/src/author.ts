@@ -17,9 +17,12 @@ export const validateCard = (value: unknown): { card?: Card; diagnostics: Diagno
   let card: Card | undefined
   const diagnostics: Diagnostic[] = []
   try {
-    card = decodeCard(value)
-    const idError = cardIdError(card.id)
+    const idError =
+      value && typeof value === "object" && "id" in value && typeof value.id === "string"
+        ? cardIdError(value.id)
+        : undefined
     if (idError) diagnostics.push({ rule: "schema", level: "error", path: "id", message: idError })
+    card = decodeCard(value)
     const rpg = makeCard(card.rules)
     rpg.validate(rpg.initial)
     initialWorld(resolve(card, {}).products, card.catalogs)

@@ -1,3 +1,4 @@
+import type { ModelId } from "@effect-tavern/runtime/src/ids.ts"
 // The settings page's 模型服务 section: the provider list, one provider's detail (key, endpoint, grouped models, the
 // probes of probe.ts), its two drawers (request settings, the service's model list) and the dialog that adds a
 // provider. The key vault's drawer is vault.tsx, the dialogs about one model are models.tsx. Every write goes through
@@ -433,7 +434,11 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                 aria-label={t("decision.model")}
                 onChange={(e) => {
                   const model = e.currentTarget.value.trim()
-                  void save((x) => ({ ...x, model: model || DRIVERS[x.driver].model }))
+                  void save((x) => ({
+                    ...x,
+                    // oxlint-disable-next-line tavern/no-id-assertion -- upstream model names accept every string.
+                    model: (model || DRIVERS[x.driver].model) as ModelId,
+                  }))
                 }}
               />
             </div>
@@ -1118,8 +1123,8 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
   const shown = () => (remote()?.models ?? []).map((m) => m.id).filter((id) => hit(id, q()))
   /** Ids back to their listing rows (the groups are over ids), to add them as listed. */
   const pick = (ids: readonly string[]) => {
-    const rows = new Map((remote()?.models ?? []).map((m) => [m.id, m]))
-    return ids.map((id) => rows.get(id) ?? { id })
+    const rows: ReadonlyMap<string, Listed> = new Map((remote()?.models ?? []).map((m) => [m.id, m]))
+    return ids.flatMap((id) => rows.get(id) ?? [])
   }
   /** Models already in the list on the provider's default protocol that the listing puts on another endpoint
    *  (connections.ts `staleModels`); 更正 gives them the listing's format. */

@@ -1,3 +1,4 @@
+import { EntityId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { nativeTrace } from "../src/inspect.ts"
 // The pipeline projection: only the calls that ran, the second-draft loop and a stop read off the order, the drafts
 // folded into trays, a request split into regions at its cache breakpoints, one turn's totals.
@@ -232,7 +233,9 @@ const facts: Facts = {
   checks: [{ action: "steal", chance: 0.65, roll: 0.32, hit: true }],
   must: ["a", "b"],
   product: (id) =>
-    id === "mood" ? { id, label: "心情", shape: { kind: "text" }, role: "world", from: "card" } : undefined,
+    id === "mood"
+      ? { id: ProductId.make(id), label: "心情", shape: { kind: "text" }, role: "world", from: "card" }
+      : undefined,
   fields: (a) => (a["affinity"] ? ["好感度"] : []),
 }
 const row = (c: Partial<Call>, end: "end" | "stopped" = "end") =>
@@ -465,7 +468,13 @@ assert.equal(recorded(row({ phase: "record", out: { status: "budget_exhausted", 
 assert.equal(recorded(inner), undefined)
 // a product is what the call asked for, even after its declaration changed or went
 {
-  const asked = { id: "gone", label: "旧名", shape: { kind: "text" }, role: "theater", from: "pack-1" } as const
+  const asked = {
+    id: ProductId.make("gone"),
+    label: "旧名",
+    shape: { kind: "text" },
+    role: "theater",
+    from: "pack-1",
+  } as const
   const then = asAsked([row({ phase: "record", product: "gone", asks: [asked] })], facts)
   assert.equal(labelOf(then, "gone"), "旧名")
   assert.equal(labelOf(then, "mood"), "心情")
@@ -474,7 +483,7 @@ assert.equal(recorded(inner), undefined)
 // what each change wrote over what was there
 {
   const people = {
-    id: "people",
+    id: ProductId.make("people"),
     shape: {
       kind: "table",
       columns: [
@@ -496,16 +505,16 @@ assert.equal(recorded(inner), undefined)
           patch: { at: { hour: 2 }, light: 4 },
           prev: { at: { hour: 1, day: 3 }, light: 4 },
         },
-        { kind: "insert_entity", collection: "people", entityId: "e1", data: { name: "阿列" } },
+        { kind: "insert_entity", collection: "people", entityId: EntityId.make("e1"), data: { name: "阿列" } },
         {
           kind: "patch_entity",
           collection: "people",
-          entityId: "e1",
+          entityId: EntityId.make("e1"),
           patch: { mood: "calm" },
           prev: { name: "阿列", mood: "wary" },
         },
-        { kind: "patch_entity", collection: "other", entityId: "e2", patch: { x: 1 }, prev: {} },
-        { kind: "remove_entity", collection: "people", entityId: "e1", prev: { name: "阿列" } },
+        { kind: "patch_entity", collection: "other", entityId: EntityId.make("e2"), patch: { x: 1 }, prev: {} },
+        { kind: "remove_entity", collection: "people", entityId: EntityId.make("e1"), prev: { name: "阿列" } },
       ],
       (id) => (id === "people" ? people : undefined),
     ),

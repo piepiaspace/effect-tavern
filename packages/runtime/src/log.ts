@@ -1,3 +1,4 @@
+import type { NodeId } from "./ids.ts"
 // The log tree, self-contained: nodes with a parent, siblings under one parent as the versions of a turn, a root's
 // subtree as a thread, and one head (a leaf, or null: an empty line awaiting the first input) as the only "where we
 // are". A Log is a value; the writes decide a Change and `apply` is the only mutation, so a replica that applies every
@@ -5,7 +6,12 @@
 // in the snapshot), so a child's id is greater than its parent's and the greatest id in any subtree is a leaf: that
 // one rule is "newest"; and an id never comes back after a drop, so anything keyed by ids (a summary cached by range)
 // can never name a node it did not mean. No imports: the runtime, the server and the client all use this file, and it knows none of them.
-export type Id = number
+export type Id = NodeId
+// Zero and one past a validated node ID are the only allocations; dropping a node only chooses an existing ID.
+function nextId(value: number): NodeId {
+  // oxlint-disable-next-line tavern/no-id-assertion -- caller takes the maximum of nonnegative integer allocations.
+  return value as NodeId
+}
 export interface Noded {
   readonly id: Id
   readonly parent: Id | null
@@ -39,7 +45,7 @@ type Written<T extends Noded> = [Log<T>, Change<T>]
 export const of = <T extends Noded>(s?: Snapshot<T>): Log<T> => ({
   nodes: new Map((s?.nodes ?? []).map((n) => [n.id, n])),
   head: s?.head ?? null,
-  next: Math.max(s?.next ?? 0, ...(s?.nodes ?? []).map((n) => n.id + 1)),
+  next: nextId(Math.max(s?.next ?? 0, ...(s?.nodes ?? []).map((n) => n.id + 1))),
 })
 export const snapshot = <T extends Noded>(log: Log<T>): Snapshot<T> => ({
   nodes: [...log.nodes.values()],
@@ -88,7 +94,7 @@ export const apply = <T extends Noded>(log: Log<T>, c: Change<T>): Log<T> => {
     nodes.set(c.node.id, c.node)
   }
   if (c.head !== null && !nodes.has(c.head)) throw missing(c.head)
-  return { nodes, head: c.head, next: Math.max(log.next, c.node ? c.node.id + 1 : 0) }
+  return { nodes, head: c.head, next: nextId(Math.max(log.next, c.node ? c.node.id + 1 : 0)) }
 }
 const write = <T extends Noded>(log: Log<T>, c: Change<T>): Written<T> => [apply(log, c), c]
 /** A new node under its parent (null: a root); it becomes head. */
@@ -104,7 +110,7 @@ export const checkout = <T extends Noded>(log: Log<T>, id: Id | null): Written<T
 export const drop = <T extends Noded>(log: Log<T>, id: Id): Written<T> => {
   const dropped = under(log, id).map((n) => n.id)
   const top = Math.max(-1, ...[...log.nodes.keys()].filter((k) => !dropped.includes(k)))
-  const head = log.head !== null && dropped.includes(log.head) ? (top < 0 ? null : top) : log.head
+  const head = log.head !== null && dropped.includes(log.head) ? (top < 0 ? null : nextId(top)) : log.head
   return write(log, { dropped, head })
 }
 

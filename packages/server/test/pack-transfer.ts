@@ -1,3 +1,4 @@
+import { PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { open } from "../src/data.ts"
 import { transferPack } from "../src/pack-transfer.ts"
@@ -8,7 +9,7 @@ import { library } from "../src/library.ts"
 const data = open(":memory:")
 try {
   const source = {
-    id: "a",
+    id: PackId.make("a"),
     name: "A",
     names: { city: "港口" },
     entries: [
@@ -18,7 +19,7 @@ try {
     snippets: [{ id: "s", name: "Say", text: "Say" }],
     format: [{ id: "f", label: "()", text: "(", after: ")" }],
     lexicon: [{ id: "x", pattern: "echo" }],
-    products: [{ id: "p", text: "Next", role: "theater", shape: { kind: "text" } }],
+    products: [{ id: ProductId.make("p"), text: "Next", role: "theater", shape: { kind: "text" } }],
   } as const
   data.packs.put(source)
   const imported = transferPack(data, { action: "import", target: null, name: "A", file: source })
@@ -109,14 +110,14 @@ try {
 
   const echo = { id: "extra", text: "Echo.", tag: "echo" } as const
   const full = {
-    id: "full",
+    id: PackId.make("full"),
     name: "Full",
     entries: [
       { ...echo, id: "first", enabled: false },
       { ...echo, id: "second" },
     ],
   }
-  const pickup = { id: "pickup", name: "Pickup", entries: [{ id: "plain", text: "Ordinary" }, echo] }
+  const pickup = { id: PackId.make("pickup"), name: "Pickup", entries: [{ id: "plain", text: "Ordinary" }, echo] }
   data.packs.put(full)
   data.packs.put(pickup)
   const both = data.packs.list()

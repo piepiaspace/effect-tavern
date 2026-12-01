@@ -1,3 +1,4 @@
+import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 // A tavern from an open library store and a model: the library over them, seeded on a first run when given a key,
 // behind the HTTP handler. It comes with no card: the shelf is the store's `card` table (shelf.ts), empty on a new
 // install, and a story names its own card (library.ts). The environment is the caller's: dev.ts reads it (DATA, MODEL,
@@ -11,17 +12,17 @@ import { handle } from "./serve.ts"
  *  a provider or a secret exists, the player's tables are left alone. */
 export const seed = (data: Data, key: string) => {
   if (data.providers.list().length || data.secrets.list().length) return
-  data.secrets.put({ id: "anthropic", name: "Anthropic", type: "api_key", value: key })
+  data.secrets.put({ id: SecretId.make("anthropic"), name: "Anthropic", type: "api_key", value: key })
   data.providers.put({
-    id: "anthropic",
+    id: ProviderId.make("anthropic"),
     name: "Anthropic",
     enabled: true,
     defaultFormat: "anthropic",
     endpoints: { anthropic: { url: "https://api.anthropic.com" } },
-    secret: "anthropic",
+    secret: SecretId.make("anthropic"),
     models: [
-      { id: "claude-haiku-5-5", effort: "low" },
-      { id: "claude-sonnet-5-5", effort: "low" },
+      { id: ModelId.make("claude-haiku-5-5"), effort: "low" },
+      { id: ModelId.make("claude-sonnet-5-5"), effort: "low" },
     ],
   })
   data.routing.write({ default: { provider: "anthropic", model: "claude-haiku-5-5" } })

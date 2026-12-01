@@ -1,3 +1,4 @@
+import { ModelId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The logbook's terminal layout, drawn from fixed sample turns, for a person to judge in their own terminal before it
 // ships: `bun packages/server/bin/log-preview.ts [--columns 48] [--plain] [--lang en]`. `--columns` lays out at that
 // width (48: a phone), `--plain` draws what a pipe or journald gets (no escapes, `[system]` labels, dated summaries);
@@ -67,13 +68,13 @@ export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => 
     ] as const
     for (const [id, format, model] of providers)
       lib.providers.put({
-        id,
+        id: ProviderId.make(id),
         name: id,
         enabled: true,
         defaultFormat: format,
         endpoints: { [format]: { url: mock.url } },
         secret: secret.id,
-        models: [{ id: model }],
+        models: [{ id: ModelId.make(model) }],
       })
     lib.toggle("pack", "starter", { kind: "products", id: "notes", enabled: true })
     lib.toggle("pack", "starter", { kind: "products", id: "options", enabled: false })
@@ -88,7 +89,7 @@ export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => 
       if (o.named) data.stories.title(s, o.named)
       return s
     }
-    const say = async (s: number, provider: (typeof providers)[number], text: string) => {
+    const say = async (s: StoryId, provider: (typeof providers)[number], text: string) => {
       lib.routing.write({ default: { provider: provider[0], model: provider[2] } })
       await Effect.runPromise(Effect.exit(Stream.runDrain(lib.turn(s).start({ kind: "act", input: { text } }))))
     }

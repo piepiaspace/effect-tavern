@@ -362,12 +362,9 @@ export const applied = (p: Provider, r: Request): Provider => {
 }
 
 // ───────── Routing pairs ─────────
-/** A pair as one menu value (a NUL cannot occur in an id) and back. */
-export const pairKey = (p: Pair) => `${p.provider}\u0000${p.model}`
-export const pairOf = (k: string): Pair => {
-  const [provider, model] = k.split("\u0000") as [string, string]
-  return { provider, model }
-}
+/** Menu values round-trip opaque provider and model names, including control characters. */
+export const pairKey = (p: Pair) => JSON.stringify({ provider: p.provider, model: p.model })
+export const pairOf = (key: string): Pair => JSON.parse(key)
 /** Why a routed pair is not on offer: its provider or model gone, or its provider off; nothing when it is live. The
  *  name is the provider's, or its id once it is gone. */
 export const stalePair = (

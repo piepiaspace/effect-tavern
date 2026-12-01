@@ -1,3 +1,4 @@
+import type { NodeId } from "./ids.ts"
 import type { DeliverySnapshot } from "./context.ts"
 // §17: one node per turn = the player's input plus every block the system produced for it. Only LLM outputs and seeds
 // are stored; events, state and deliveries are derived along the path. The tree itself (parents, siblings as versions,
@@ -18,8 +19,8 @@ export interface Brief {
   tone?: string
 }
 export interface Turn<B> {
-  id: number
-  parent: number | null
+  id: NodeId
+  parent: NodeId | null
   input: Input
   deliveries: readonly DeliverySnapshot[] // frozen context actually supplied this turn
   opportunities: readonly (Disclosure & { text: string })[] // frozen gate candidates for reword/check

@@ -1,3 +1,4 @@
+import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { composer } from "@effect-tavern/runtime/src/product.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { terminalText } from "./term/screen.ts"
@@ -5,7 +6,7 @@ import type { CliEvent, CliHost } from "./cli-host.ts"
 
 const idOf = (text: string) => {
   if (!/^\d+$/.test(text)) throw new Error(`expected node id, got ${text}`)
-  return Number(text)
+  return NodeId.make(Number(text))
 }
 /** A field value as typed: JSON when it parses (`3`, `true`, `"a b"`), the raw text otherwise. */
 const scalar = (raw: string) => {
@@ -39,7 +40,7 @@ export const play = async (
   const opens = options.greeting !== undefined || options.set !== undefined || options.note !== undefined
   if (numeric && opens) throw new Error("--greeting, --set and --note open a new story: pass a card")
   if (numeric && !(await host.list()).some((s) => s.id === Number(target))) throw new Error(`no story ${target}`)
-  const story = numeric ? Number(target) : await host.create(target)
+  const story = numeric ? StoryId.make(Number(target)) : await host.create(target)
   if (options.user?.trim()) await host.wearName(story, options.user.trim())
   let head = (await host.timeline(story)).head
   const view = await host.card(story)

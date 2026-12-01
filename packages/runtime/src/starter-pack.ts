@@ -1,3 +1,4 @@
+import type { PackId, ProductId } from "./ids.ts"
 // The first-party writing pack (#239): what a new library mounts as its default, an ordinary pack the player may edit,
 // rename or delete. Its words are a player's, never the harness's: the harness ships no product, quick input or fragment.
 import type { Layer } from "./layer.ts"
@@ -18,7 +19,8 @@ const lexicon = [
   { id: "lex-12", pattern: "不是*而是", hint: "先否定再肯定的八股句式" },
 ]
 
-export const createStarterPack = (id = "starter"): Layer => ({
+// oxlint-disable-next-line tavern/no-id-assertion -- the built-in pack name is a nonempty trimmed literal.
+export const createStarterPack = (id: PackId = "starter" as PackId): Layer => ({
   id,
   name: "基础写作包",
   // the player is 你, the narrator restates their line before the reaction and writes nothing they did not give
@@ -107,7 +109,8 @@ export const createStarterPack = (id = "starter"): Layer => ({
   ],
   products: [
     {
-      id: "options",
+      // oxlint-disable-next-line tavern/no-id-assertion -- built-in product name is a nonempty trimmed literal.
+      id: "options" as ProductId,
       label: "行动选项",
       role: "theater",
       surface: "composer",
@@ -116,7 +119,8 @@ export const createStarterPack = (id = "starter"): Layer => ({
       text: "Four inputs that could come next, each one short line and distinct in kind: something the player character says (the exact words, in quotes) or does, or a direction for where the story goes next.",
     },
     {
-      id: "notes",
+      // oxlint-disable-next-line tavern/no-id-assertion -- built-in product name is a nonempty trimmed literal.
+      id: "notes" as ProductId,
       label: "事件摘要",
       role: "chronicle",
       shape: { kind: "text" },
@@ -126,7 +130,8 @@ export const createStarterPack = (id = "starter"): Layer => ({
       text: "One or two plain sentences in the third person recording what <scene> settled on the page: what was done, decided, promised, refused or learned, or, where <scene> was talk, what was raised and how it was met. Name characters by name. Keep only what later scenes will stand on; never continue the story, infer what comes after <scene>, or repeat Known. When nothing was settled, an empty string.",
     },
     {
-      id: "inner",
+      // oxlint-disable-next-line tavern/no-id-assertion -- built-in product name is a nonempty trimmed literal.
+      id: "inner" as ProductId,
       label: "人物心声",
       role: "theater",
       surface: "theater",

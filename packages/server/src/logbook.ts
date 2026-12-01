@@ -1,3 +1,4 @@
+import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The logbook observes one story action from start to exit and forwards its events and exit unchanged.
 // Each turn that made a model call gets one JSONL entry. A failed or interrupted action is also recorded,
 // except for a Rejected action that made no call. Successful housekeeping actions leave the log quiet.
@@ -13,7 +14,6 @@
 // modes give the path to the full failed request.
 // An owned TTY with colour can redraw one live row (screen.ts `screenOn`: no escapes without colour). Redirected output has dated summaries and a one-minute wait notice
 // in full and turn modes. A guest on Vite's terminal writes permanent lines immediately, without the banner.
-import type { Id } from "@effect-tavern/runtime/src/log.ts"
 import type { Action, Event, Events, Phase } from "@effect-tavern/runtime/src/session.ts"
 import { Cause, Effect, Exit, Stream } from "effect"
 import { join } from "node:path"
@@ -62,9 +62,9 @@ export interface Logbook {
   /** One story's turns: wraps a turn's event stream, unchanged, observed from start to exit. `title` is read as each
    *  turn starts, so a renamed story or card is named anew. */
   turn(
-    story: Id,
+    story: StoryId,
     title: () => Title,
-    file: (node: Id, calls: readonly Call[]) => void,
+    file: (node: NodeId, calls: readonly Call[]) => void,
   ): (action: Action, events: Events) => Events
 }
 
@@ -82,7 +82,7 @@ const tilde = (path: string) => {
 }
 
 interface Run {
-  story: Id
+  story: StoryId
   title: Title
   action: Action["kind"]
   at: number
@@ -350,10 +350,10 @@ export const openLogbook = (
             say([...head("←", facts, status, true), terminalText(x.error), ...(record ? [record] : [])])
         }
         let pending: Call[] = []
-        let node: Id | undefined
+        let node: NodeId | undefined
         let stopped = false
         let failedAt: Phase | undefined
-        const filing = (at: Id) => {
+        const filing = (at: NodeId) => {
           if (!pending.length) return
           const batch = pending
           pending = []

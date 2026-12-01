@@ -1,3 +1,4 @@
+import { HatId, NodeId, ProductId } from "../src/ids.ts"
 // Every call a stage makes is reported by exactly one `call` event, landed or failed: a failed one carries the fault
 // (provider fault.ts `readFault`) and the model's id, and comes before the stream fails. One turn on the self-check card
 // with a director and a lexicon (every stage but direct goes out: nothing is open), then the same turn failing at each stage in turn, and a demand.
@@ -53,7 +54,7 @@ const run = async (fail?: Phase, demand = false) => {
     const node = events.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
     events.length = 0
     current = scripted("record")
-    exit = await collect(S.demand(node.id, "inner"))
+    exit = await collect(S.demand(node.id, ProductId.make("inner")))
   }
   return { events, exit }
 }
@@ -274,7 +275,7 @@ for (const [phase, demand] of [
       ),
     )
     assert.ok(Exit.isSuccess(exit))
-    assert.equal(S.log.nodes.get(1)?.end, "stopped")
+    assert.equal(S.log.nodes.get(NodeId.make(1))?.end, "stopped")
   }
 
   // A length continuation sends the previous partial reply as its final assistant message.
@@ -310,14 +311,14 @@ for (const [phase, demand] of [
     let upstreamCalls = 0
     const hats: Record<string, Hat> = {
       "tool-ok": {
-        id: "tool-ok",
+        id: HatId.make("tool-ok"),
         name: "Tool Hat",
         toolChoice: "auto",
         deliver: "tool",
         narrate: { tail: [{ role: "user", text: "Deliver now." }] },
       },
       "tool-prefill": {
-        id: "tool-prefill",
+        id: HatId.make("tool-prefill"),
         name: "Bad Tool Prefill Hat",
         deliver: "tool",
         narrate: { tail: [{ role: "assistant", text: "Once upon a time" }] },
@@ -373,7 +374,7 @@ for (const [phase, demand] of [
     const lenRes = await collectEvents(S.act(root.id, { text: "Write scene." }))
     assert.ok(Exit.isSuccess(lenRes.exit))
     assert.equal(
-      S.log.nodes.get(1)?.reply.find((part) => part.type === "text")?.text,
+      S.log.nodes.get(NodeId.make(1))?.reply.find((part) => part.type === "text")?.text,
       "Cut prose without prefill resume.",
     )
     assert.equal(upstreamCalls, 1)
@@ -417,7 +418,7 @@ for (const [phase, demand] of [
     const toolTurn = await collectEvents(toolSession.act(toolRoot.id, { text: "抬头看月亮。" }))
     assert.ok(Exit.isSuccess(toolTurn.exit))
     assert.equal(sawStreamNarrativeTool, true)
-    const landedNode = toolSession.log.nodes.get(1)!
+    const landedNode = toolSession.log.nodes.get(NodeId.make(1))!
     assert.equal(
       landedNode.reply
         .filter((p) => p.type === "text")
@@ -464,7 +465,7 @@ for (const [phase, demand] of [
     // what is sent, the context is in the description, and the call reports the tool and the wrap
     const wrapHats: Record<string, Hat> = {
       wrap: {
-        id: "wrap",
+        id: HatId.make("wrap"),
         name: "Wrap",
         deliver: "tool",
         toolChoice: "auto",
@@ -473,13 +474,13 @@ for (const [phase, demand] of [
         narrate: { lead: [{ role: "system", text: "SHELL" }], tail: [{ role: "user", text: "Go, {{tool}}." }] },
       },
       "wrap-prefill": {
-        id: "wrap-prefill",
+        id: HatId.make("wrap-prefill"),
         name: "Wrap Prefill",
         deliver: "tool",
         wrap: true,
         narrate: { lead: [{ role: "user", text: "U" }], tail: [{ role: "assistant", text: "Once" }] },
       },
-      "wrap-silent": { id: "wrap-silent", name: "Wrap Silent", deliver: "tool", wrap: true },
+      "wrap-silent": { id: HatId.make("wrap-silent"), name: "Wrap Silent", deliver: "tool", wrap: true },
     }
     const seen: FakeCall[] = []
     let wrapHat = "wrap"
@@ -510,7 +511,10 @@ for (const [phase, demand] of [
     const wrapRoot = wrapSession.greet({ text: "Opening." }).node!
     const wrapTurn = await collectEvents(wrapSession.act(wrapRoot.id, { text: "Look up." }))
     assert.ok(Exit.isSuccess(wrapTurn.exit))
-    assert.equal(wrapSession.log.nodes.get(1)?.reply.find((p) => p.type === "text")?.text, "Plain prose under auto.")
+    assert.equal(
+      wrapSession.log.nodes.get(NodeId.make(1))?.reply.find((p) => p.type === "text")?.text,
+      "Plain prose under auto.",
+    )
     const turnReq = seen.at(-1)!
     assert.deepEqual(turnReq.toolChoice, { type: "auto" })
     assert.deepEqual(
@@ -584,7 +588,7 @@ for (const [phase, demand] of [
   // 5. Hat tool handshake fast-fails when `M.tools === false`
   {
     const handshakeHat: Hat = {
-      id: "hs-hat",
+      id: HatId.make("hs-hat"),
       name: "Handshake Hat",
       narrate: {
         head: [{ role: "tool", toolName: "boot_ctx", text: "ok" }],
@@ -602,7 +606,7 @@ for (const [phase, demand] of [
       lexicon: [{ id: "phrase", pattern: "发白", hint: "avoid cliche" }],
       products: [
         {
-          id: "notes",
+          id: ProductId.make("notes"),
           role: "chronicle" as const,
           shape: { kind: "text" as const },
           fold: "append" as const,

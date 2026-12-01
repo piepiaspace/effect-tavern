@@ -1,3 +1,4 @@
+import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The system-back registry (src/back.ts) with no browser, so no history: `stepBack` goes straight to what is on top.
 // A later registration is nearer the top and a closer with no steps is passed over; the page stack counts as many
 // steps as closes reach its bottom and respects a page's close guard; a page over the reader is stepped out of before
@@ -20,7 +21,7 @@ const media = (query: string) => ({
 })
 // a window that hears nothing else: viewport.ts may listen for more than the one query (a resize)
 Object.assign(globalThis, { window: { matchMedia: media, addEventListener: () => {} } })
-const rows = [{ id: 1, card: "c1", busy: null } as StoryRow]
+const rows = [{ id: StoryId.make(1), card: CardId.make("c1"), busy: null } as StoryRow]
 globalThis.fetch = (async (url: string) => {
   const path = String(url)
   if (path === "/api/turn") return new Response(null, { status: 204 })
@@ -40,17 +41,17 @@ const rest = () => new Promise((r) => setTimeout(r)) // a close's reads (the sto
 const at = () => activeOf(registry.get(tabs))
 const put = (t: Omit<Tab, "id">) => registry.set(tabs, { list: [{ id: 1, ...t }], active: 1 })
 registry.set(stories, { current: null, stories: rows })
-await openStory(1)
+await openStory(StoryId.make(1))
 assert.equal(registry.get(page), "reader")
 
 // the page stack: `stepsOf` is the number of closes that reach the bottom
-const prompt = { page: "prompt-tree", story: 1, card: "c1" } as const
+const prompt = { page: "prompt-tree", story: StoryId.make(1), card: "c1" } as const
 const stacks: [steps: number, tab: Omit<Tab, "id">][] = [
-  [0, { story: 1, card: "c1", page: "reader", under: [] }],
+  [0, { story: StoryId.make(1), card: "c1", page: "reader", under: [] }],
   [0, { story: null, card: null, page: "home", under: [] }],
-  [1, { story: 1, card: "c1", page: "settings", under: [] }],
-  [3, { story: 1, card: "c1", page: "prompt-tree", under: ["card", "settings"] }],
-  [2, { story: 1, card: "c1", page: "manuscript", under: [prompt] }],
+  [1, { story: StoryId.make(1), card: "c1", page: "settings", under: [] }],
+  [3, { story: StoryId.make(1), card: "c1", page: "prompt-tree", under: ["card", "settings"] }],
+  [2, { story: StoryId.make(1), card: "c1", page: "manuscript", under: [prompt] }],
   [1, { story: null, card: "c1", page: "card", under: ["home"] }],
   [2, { story: null, card: "c1", page: "settings", under: ["home", "card"] }],
   [0, { story: null, card: "c1", page: "card", under: [] }], // a card's tab with nothing under: no Back is drawn
@@ -69,8 +70,8 @@ for (const [steps, tab] of stacks) {
   await rest()
   assert.deepEqual(registry.get(page), bottom, `${JSON.stringify(tab)}: a close at the bottom moves nothing`)
 }
-put({ story: 1, card: "c1", page: "reader", under: [] })
-await openStory(1) // the story in the slots again (the home stacks let it go), so a close reads nothing anew
+put({ story: StoryId.make(1), card: "c1", page: "reader", under: [] })
+await openStory(StoryId.make(1)) // the story in the slots again (the home stacks let it go), so a close reads nothing anew
 assert.equal(registry.get(page), "reader")
 
 // the registry alone: the last one registered that has steps left takes the step
@@ -97,7 +98,7 @@ stepBack()
 assert.deepEqual([registry.get(page), registry.get(editing)], ["reader", null])
 
 // a page over the reader is stepped out of first; the edit under it is cancelled by the next step
-registry.set(editing, 1)
+registry.set(editing, NodeId.make(1))
 open("settings")
 stepBack()
 await rest()
@@ -106,11 +107,15 @@ stepBack()
 assert.deepEqual([registry.get(page), registry.get(editing)], ["reader", null], "then the edit is cancelled")
 
 // an edit whose node is not on the page is no step: the back would close nothing
-const turn = (id: number, parent: number | null) => ({ id, parent, turn: {} })
+const turn = (id: number, parent: number | null) => ({
+  id: NodeId.make(id),
+  parent: parent === null ? null : NodeId.make(parent),
+  turn: {},
+})
 const lineTo = (head: number) =>
-  registry.set(log, L.of({ nodes: [turn(1, null), turn(2, 1), turn(3, 1)], head }) as never)
+  registry.set(log, L.of({ nodes: [turn(1, null), turn(2, 1), turn(3, 1)], head: NodeId.make(head) }) as never)
 lineTo(2)
-registry.set(editing, 2)
+registry.set(editing, NodeId.make(2))
 lineTo(3) // another version of turn 2 checked out: the editor on 2 is gone, `editing` is not
 stepBack()
 assert.equal(registry.get(editing), 2, "an edit off the reading line takes no step")
@@ -123,7 +128,7 @@ stepBack()
 assert.equal(registry.get(editing), null, "back on the page, the edit is a step again")
 // the edit's step reads where a draft hangs, never its prose: a streamed frame wakes nothing (#248)
 {
-  registry.set(editing, 2)
+  registry.set(editing, NodeId.make(2))
   registry.set(draft, { parent: 2, text: "" } as never)
   let runs = 0
   const [steps, dispose] = createRoot((dispose) => {

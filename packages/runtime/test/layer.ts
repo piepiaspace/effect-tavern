@@ -1,3 +1,4 @@
+import { PackId, ProductId } from "../src/ids.ts"
 import { fake, type Message } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -35,7 +36,7 @@ import { defaultAnswer, readStage } from "../support/script.ts"
 const collect = (s: Stream.Stream<Event, unknown>) =>
   Effect.runPromise(Stream.runCollect(s)).then((c) => [...c] as Event[])
 const nodeOf = (es: readonly Event[]) => es.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
-const row = (id: string, r: Partial<Layer> = {}): Layer => ({ id, name: id, ...r })
+const row = (id: string, r: Partial<Layer> = {}): Layer => ({ id: PackId.make(id), name: id, ...r })
 function here(r: Partial<Local> = {}): Local {
   return { id: "local", name: "local", card: chat.id, ...r }
 }
@@ -83,7 +84,7 @@ const packA = row("A", {
     ["card", "A"],
   )
   for (const id of ["card", "local", "harness"]) {
-    const layer = resolve(card, { pack: { ...packA, id } })
+    const layer = resolve(card, { pack: { ...packA, id: PackId.make(id) } })
     assert.deepEqual(
       layer.standing.map((m) => [m.text, m.source?.kind]),
       [
@@ -293,8 +294,8 @@ const packA = row("A", {
         { id: "badafter", name: "badafter", text: "S", after: "{{after}}" },
       ],
       products: [
-        { role: "theater", shape: { kind: "text" }, id: "good", text: "Q {{place}}" },
-        { role: "theater", shape: { kind: "text" }, id: "bad", text: "Q-NO {{missing}}" },
+        { role: "theater", shape: { kind: "text" }, id: ProductId.make("good"), text: "Q {{place}}" },
+        { role: "theater", shape: { kind: "text" }, id: ProductId.make("bad"), text: "Q-NO {{missing}}" },
       ],
     }),
   }
@@ -362,12 +363,16 @@ const packA = row("A", {
   // A card product keeps its wording and its hole even under a mounted pack.
   const asked: Card = {
     ...chat,
-    products: [{ role: "theater", shape: { kind: "text" }, id: "q", text: "Q {{x}}" }] as Card["products"],
+    products: [
+      { role: "theater", shape: { kind: "text" }, id: ProductId.make("q"), text: "Q {{x}}" },
+    ] as Card["products"],
   }
   const q = resolve(asked, {}).products.find((p) => p.id === "q")!
   assert.deepEqual(q.text, "Q {{x}}")
   const reworded = resolve(asked, {
-    pack: row("p", { products: [{ role: "theater", shape: { kind: "text" }, id: "q", text: "Q {{z}}" }] }),
+    pack: row("p", {
+      products: [{ role: "theater", shape: { kind: "text" }, id: ProductId.make("q"), text: "Q {{z}}" }],
+    }),
   })
   assert.deepEqual(reworded.products.find((p) => p.id === "q")!.text, "Q {{x}}")
   // An ensemble card can run a theater with an unbound character name.
@@ -375,7 +380,7 @@ const packA = row("A", {
     { ...chat, greetings: [], lore: [] },
     {
       pack: row("base", {
-        products: [{ role: "theater", shape: { kind: "text" }, id: "aside", text: "{{char}} 的旁白" }],
+        products: [{ role: "theater", shape: { kind: "text" }, id: ProductId.make("aside"), text: "{{char}} 的旁白" }],
       }),
     },
   )

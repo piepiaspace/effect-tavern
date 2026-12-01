@@ -1,3 +1,4 @@
+import { NodeId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { timelineNode as node } from "./fixtures.ts"
 import { composition, updateComposition } from "../src/store.ts"
 import { token } from "./fixtures.ts"
@@ -63,7 +64,7 @@ const turn = createTurn({
 })
 
 registry.set(card, { input: "act", greetings: [] } as unknown as CardView)
-registry.set(log, L.of({ nodes: [node(0, null, "root")], head: 0 }))
+registry.set(log, L.of({ nodes: [node(0, null, "root")], head: NodeId.make(0) }))
 
 // (a) act → lookup → narrate → deltas → the node lands: nothing in flight, nothing left over
 updateComposition({ text: "hi", note: "", noteOpen: false })
@@ -71,7 +72,7 @@ turn.act()
 assert.deepEqual(last().action, { kind: "act", input: { text: "hi" } })
 assert.equal(registry.get(draft)?.parent, 0)
 last().emit({ kind: "stage", phase: "lookup" }, { kind: "stage", phase: "narrate" }, delta("hel"), delta("lo"))
-last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: 1 })
+last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: NodeId.make(1) })
 playOut()
 assert.deepEqual(
   [registry.get(draft), registry.get(revising), registry.get(error), registry.get(stage)],
@@ -86,7 +87,10 @@ assert.equal(stops, 0)
 updateComposition({ text: "line", note: "note", noteOpen: true })
 turn.act()
 updateComposition({ text: "", note: "", noteOpen: false }) // the composer clears after the send
-registry.set(stories, { current: 1, stories: [{ id: 1, busy: null } as unknown as StoryRow] })
+registry.set(stories, {
+  current: StoryId.make(1),
+  stories: [{ id: StoryId.make(1), busy: null } as unknown as StoryRow],
+})
 last().emit({ kind: "stage", phase: "narrate" })
 assert.equal(registry.get(stories)?.stories[0]?.busy, "narrate") // the row says so before any listing
 stopping = "withdrawn"
@@ -106,7 +110,7 @@ const was = registry.get(log).nodes.size
 stopping = "halted"
 await turn.stop()
 assert.deepEqual([registry.get(stage), last().aborted], ["record", false])
-last().emit({ kind: "change", node: node(was, 1, "abc", "go"), head: was })
+last().emit({ kind: "change", node: node(was, 1, "abc", "go"), head: NodeId.make(was) })
 assert.equal(registry.get(log).nodes.size, was + 1)
 assert.deepEqual([registry.get(draft), registry.get(stage), registry.get(error)], [null, null, null])
 
@@ -124,7 +128,7 @@ updateComposition({ text: "", note: "", noteOpen: false })
 
 // (e) a revision that fails: the revision stays, the revised line is back in the box
 updateComposition({ text: "typed", note: "", noteOpen: false })
-revise(L.get(registry.get(log), 1), "text")
+revise(L.get(registry.get(log), NodeId.make(1)), "text")
 assert.equal(registry.get(composition).text, "hi")
 updateComposition({ text: "hi again", note: "", noteOpen: false })
 turn.act()
@@ -147,40 +151,40 @@ s.emit({ kind: "stage", phase: "narrate" }, delta("part"))
 turn.abandon()
 assert.ok(s.aborted)
 assert.deepEqual([registry.get(draft), registry.get(stage), registry.get(composition).text], [null, null, ""])
-s.emit(delta("more"), { kind: "change", node: node(size, 1, "partmore", "bye"), head: size })
+s.emit(delta("more"), { kind: "change", node: node(size, 1, "partmore", "bye"), head: NodeId.make(size) })
 playOut()
 assert.deepEqual([registry.get(draft), registry.get(log).nodes.size], [null, size])
 
 // (g) a demand runs a stage with no draft: the composer is held all the same, until the answer lands
-revise(L.get(registry.get(log), 1), "text")
+revise(L.get(registry.get(log), NodeId.make(1)), "text")
 const revision = registry.get(revising)
-turn.demand(1, "aside")
+turn.demand(NodeId.make(1), ProductId.make("aside"))
 last().emit({ kind: "stage", phase: "record" })
 assert.deepEqual([registry.get(draft), registry.get(working)], [null, true])
 last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
 assert.equal(registry.get(working), false)
 assert.equal(registry.get(revising), revision)
-turn.setField(1, [{ path: "hp", set: 5 }])
+turn.setField(NodeId.make(1), [{ path: "hp", set: 5 }])
 last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
 assert.equal(registry.get(revising), revision)
 updateComposition({ text: "revised", note: "", noteOpen: false })
 turn.act()
 updateComposition({ text: "", note: "", noteOpen: false })
 assert.deepEqual(last().action, { kind: "act", parent: 0, input: { text: "revised" } })
-last().emit({ kind: "change", node: node(10, 0, "new", "revised"), head: 10 })
+last().emit({ kind: "change", node: node(10, 0, "new", "revised"), head: NodeId.make(10) })
 assert.equal(registry.get(revising), null)
 
 // (h) back on a story whose turn runs on: the attach draws it as it stands (the prose so far at once), the live deltas
 // play on, the node lands; one that failed while nobody listened gives its line back
 turn.attach()
-const draftNow = { parent: 1, input: { text: "back" }, text: "so far " }
+const draftNow = { parent: NodeId.make(1), input: { text: "back" }, text: "so far " }
 last().emit({ kind: "attach", phase: "narrate", draft: draftNow })
 assert.deepEqual([registry.get(draft)?.text, registry.get(stage), registry.get(working)], ["so far ", "narrate", true])
 last().emit(delta("and more"))
 playOut()
 assert.equal(registry.get(draft)?.text, "so far and more")
 const at = registry.get(log).nodes.size
-last().emit({ kind: "change", node: node(at, 1, "so far and more", "back"), head: at })
+last().emit({ kind: "change", node: node(at, 1, "so far and more", "back"), head: NodeId.make(at) })
 playOut()
 assert.deepEqual([registry.get(draft), registry.get(working), registry.get(log).head], [null, false, at])
 turn.attach()
@@ -233,10 +237,10 @@ for (const result of ["withdrawn", "halted"] as const) {
 // Chip-only turns carry all selections, clear them on send, and restore them on failure.
 turn.abandon()
 updateComposition({ text: "", note: "", noteOpen: false })
-updateComposition({ invocations: ["guide", "pack/style"].map(token) })
+updateComposition({ invocations: ["pack:guide", "pack:pack/style"].map(token) })
 updateComposition({ text: "", note: "", noteOpen: false })
 turn.act()
-assert.deepEqual(last().action, { kind: "act", input: { text: "", invoke: ["guide", "pack/style"] } })
+assert.deepEqual(last().action, { kind: "act", input: { text: "", invoke: ["pack:guide", "pack:pack/style"] } })
 assert.deepEqual(
   registry.get(composition).invocations.map((i) => i.resourceId),
   [],
@@ -244,15 +248,15 @@ assert.deepEqual(
 last().emit({ kind: "error", message: "unavailable" })
 assert.deepEqual(
   registry.get(composition).invocations.map((i) => i.resourceId),
-  ["guide", "pack/style"],
+  ["pack:guide", "pack:pack/style"],
 )
 turn.abandon()
 updateComposition({ invocations: [].map(token) })
 // A token-only sibling keeps its frozen labels visible while the new prose streams.
 const chip = {
   ...node(100, null, "chip prose", ""),
-  input: { text: "", invoke: ["guide"] },
-  invocations: [token("guide")],
+  input: { text: "", invoke: ["pack:guide"] },
+  invocations: [token("pack:guide")],
 }
 registry.set(log, L.of({ nodes: [chip], head: chip.id }))
 turn.swipe(chip.id)

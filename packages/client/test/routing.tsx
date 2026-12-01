@@ -1,3 +1,4 @@
+import { CardId, HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 // The settings page's 默认模型 section in a real browser (test/ui.ts): per-stage routing includes `author` (制卡 / Author),
 // sends `PUT /routing` with `stages.author`, clears it on 跟随主模型, and marks a stale author model.
 import { render } from "@solidjs/web"
@@ -17,29 +18,29 @@ const bridge = installDiagnosticsBridge()
 bridge.begin()
 
 const provider: Provider = {
-  id: "p",
+  id: ProviderId.make("p"),
   name: "Relay",
   enabled: true,
   defaultFormat: "openai-compatible",
   endpoints: { "openai-compatible": { url: "https://relay.example/v1" } },
   models: [
-    { id: "m-main", capabilities: { prefill: false } },
-    { id: "m-author", capabilities: { prefill: true } },
-    { id: "m-notools", capabilities: { tools: false } },
+    { id: ModelId.make("m-main"), capabilities: { prefill: false } },
+    { id: ModelId.make("m-author"), capabilities: { prefill: true } },
+    { id: ModelId.make("m-notools"), capabilities: { tools: false } },
   ],
 }
 registry.set(providers, [provider])
 registry.set(hats, [
-  { id: "hat-claude", name: "Claude 续写", narrate: { tail: [{ role: "assistant", text: "好的，" }] } },
-  { id: "hat-gemini", name: "Gemini 引导", narrate: { head: [{ role: "system", text: "继续" }] } },
+  { id: HatId.make("hat-claude"), name: "Claude 续写", narrate: { tail: [{ role: "assistant", text: "好的，" }] } },
+  { id: HatId.make("hat-gemini"), name: "Gemini 引导", narrate: { head: [{ role: "system", text: "继续" }] } },
   {
-    id: "hat-tool",
+    id: HatId.make("hat-tool"),
     name: "工具续写",
     deliver: "tool",
     narrate: { tail: [{ role: "assistant", text: "开场" }] },
   },
 ])
-registry.set(routing, { default: { provider: "p", model: "m-main" } })
+registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
 openSettings("routing")
 
 const post = globalThis.fetch
@@ -59,14 +60,17 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return Response.json(next)
   }
   if (method === "PUT" && path === "/hats/hat-gemini") {
-    hatWrites.push({ id: "hat-gemini", ...JSON.parse(typeof init?.body === "string" ? init.body : "{}") } as Hat)
+    hatWrites.push({
+      id: HatId.make("hat-gemini"),
+      ...JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
+    } as Hat)
     return hatResponse
   }
   // any other template: stored and the list answered as the server orders it (by name, then id)
   const hatAt = method === "PUT" && /^\/hats\/([^/]+)$/.exec(path)
   if (hatAt) {
     const written = {
-      id: decodeURIComponent(hatAt[1]),
+      id: HatId.make(decodeURIComponent(hatAt[1])),
       ...JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
     } as Hat
     otherHatWrites.push(written)
@@ -195,8 +199,8 @@ const run = async () => {
 
   // stale author pair shows its model and removed tag
   registry.set(routing, {
-    default: { provider: "p", model: "m-main" },
-    stages: { author: { provider: "p", model: "gone-model" } },
+    default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") },
+    stages: { author: { provider: ProviderId.make("p"), model: ModelId.make("gone-model") } },
   })
   await quiet()
   check(
@@ -530,7 +534,10 @@ const run = async () => {
       savedTurnEntry.text === "世界设定已加载",
     `Tool handshake saved on narrate.turn: ${JSON.stringify(savedTurnEntry)}`,
   )
-  registry.set(routing, { default: { provider: "p", model: "m-notools" }, hat: "hat-gemini" })
+  registry.set(routing, {
+    default: { provider: ProviderId.make("p"), model: ModelId.make("m-notools") },
+    hat: "hat-gemini",
+  })
   await quiet()
   check(
     [...document.querySelectorAll<HTMLElement>(".hat-scroll > .warn")].some((w) =>
@@ -538,7 +545,10 @@ const run = async () => {
     ),
     "handshake_tools warning shown when routed model has tools=false",
   )
-  registry.set(routing, { default: { provider: "p", model: "m-main" }, hat: "hat-gemini" })
+  registry.set(routing, {
+    default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") },
+    hat: "hat-gemini",
+  })
   await quiet()
 
   // Inline capsule regressions:
@@ -598,7 +608,7 @@ const run = async () => {
   // A half-written argument belongs to the original handshake when two equal defaults swap positions.
   const beforeSwap = registry.get(hats)
   const swapHat: Hat = {
-    id: "swap-tools",
+    id: HatId.make("swap-tools"),
     name: "Swap",
     narrate: { turn: ["first", "second"].map((toolName) => ({ role: "tool", toolName, text: "ok" })) },
   }
@@ -716,7 +726,7 @@ const run = async () => {
     ...strip,
     list: strip.list.map((t) => (t.id === strip.active ? { ...t, card: "life-of-pi" } : t)),
   })
-  registry.set(cards, [{ id: "life-of-pi", title: "Life of Pi", origin: { via: "file" } }])
+  registry.set(cards, [{ id: CardId.make("life-of-pi"), title: "Life of Pi", origin: { via: "file" } }])
   preview.click()
   await quiet()
   const previewState = getPromptTreeMemory(activeOf(registry.get(tabs)).id)
