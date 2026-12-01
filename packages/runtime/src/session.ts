@@ -849,9 +849,10 @@ export const makeSession = ({
       const reused = from !== "lookup"
       const invoked = [...new Set(input.invoke ?? [])]
       const selected = resources.filter((r) => invoked.includes(r.resourceId) && r.access.player)
-      for (const id of invoked)
-        if (!selected.some((r) => r.resourceId === id) && !(reused && base!.input.invoke?.includes(id)))
-          return yield* new Rejected({ message: `${id}: not invocable` })
+      const invalid = invoked.find(
+        (id) => !selected.some((r) => r.resourceId === id) && !(reused && base!.input.invoke?.includes(id)),
+      )
+      if (invalid !== undefined) return yield* new Rejected({ message: `${invalid}: not invocable` })
       const initial = turnDeliveries(resources, selected)
       let deliveries: DeliverySnapshot[] = reused
         ? [...base!.deliveries]
@@ -1750,7 +1751,8 @@ export const makeSession = ({
      *  and record run over it, so what enters the record is only what the edit fired and answered (README §5 direction
      *  3). Revising the line while keeping the prose is for a change of wording, not of what happened: the beats stay. */
     edit: (nodeId: number, patch: { text?: string; input?: Input }): Events => {
-      if (patch.text === undefined && !patch.input) return Stream.die(new Error(`node ${nodeId}: nothing to edit`))
+      if (patch.text === undefined && !patch.input)
+        return Stream.fail(new Rejected({ message: `node ${nodeId}: nothing to edit` }))
       fresh()
       const { id: _, ...t } = turnOf(nodeId)
       // an opening (no line, no note): there is nothing for check or record to read the prose against, so the sibling

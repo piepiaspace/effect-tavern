@@ -103,10 +103,11 @@ await Effect.runPromise(
         ["pack:p/permanent", "", undefined],
       ],
     )
-    for (const id of ["card:secret", "card:locked", "pack:p/always", "missing"]) {
-      assert.equal((yield* Effect.exit(go(S.act(g.id, { text: "read", invoke: [id] }))))._tag, "Failure")
-      assert.equal(calls.length, 0)
-    }
+    const refused = yield* Effect.forEach(["card:secret", "card:locked", "pack:p/always", "missing"], (id) =>
+      Effect.exit(go(S.act(g.id, { text: "read", invoke: [id] }))),
+    )
+    for (const exit of refused) assert.equal(exit._tag, "Failure")
+    assert.equal(calls.length, 0)
     const t = yield* go(
       S.act(g.id, {
         text: "read",
@@ -146,8 +147,11 @@ await Effect.runPromise(
       ["pack:p/manual", "pack:p/manual#s1"],
     )
     assert.ok(text("narrate").includes("MANUAL SECTION"))
-    let last = next
-    for (let i = 0; i < 4; i++) last = yield* go(S.act(last.id, { text: "continue" }))
+    yield* Effect.reduce(
+      [1, 2, 3, 4],
+      () => next,
+      (last) => go(S.act(last.id, { text: "continue" })),
+    )
     assert.ok(!text("narrate").includes("AUTO BODY"))
     assert.ok(text("narrate").includes("PERMANENT BODY"))
     const frozen = structuredClone(t.deliveries)
@@ -195,11 +199,11 @@ await Effect.runPromise(
     assert.ok(text("narrate").includes("GUIDE TWO")) // card changes cannot rewrite frozen deliveries
     // Chip-only editing is a real turn: check and record run, not the greeting edit shortcut.
     const active = makeSession({ card: { ...full, lore: card.lore }, rows: () => ({}), model: () => model })
-    for (const text of ["", "   "]) {
-      const rejected = yield* Effect.exit(go(active.act(null, { text, invoke: ["card:guide"] })))
-      assert.equal(rejected._tag, "Failure")
-      assert.equal(calls.length, 0)
-    }
+    const rejected = yield* Effect.forEach(["", "   "], (text) =>
+      Effect.exit(go(active.act(null, { text, invoke: ["card:guide"] }))),
+    )
+    for (const exit of rejected) assert.equal(exit._tag, "Failure")
+    assert.equal(calls.length, 0)
     const a = yield* go(active.act(null, { text: "read", invoke: ["card:guide"] }))
     yield* go(active.edit(a.id, { text: "Edited chip-only turn" }))
     assert.deepEqual(

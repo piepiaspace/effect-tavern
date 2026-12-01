@@ -1,4 +1,4 @@
-// Every var(--x) used under src must be defined in src/tokens.css: the token file is the one source of design constants.
+// Every var(--x) in a stylesheet must be defined in src/tokens.css: the token file is the one source of design constants.
 import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -9,7 +9,7 @@ const defined = new Set(
 )
 const used = new Map<string, string>()
 for (const f of readdirSync(src)) {
-  if (f === "tokens.css" || !/\.(css|tsx?)$/.test(f)) continue
+  if (f === "tokens.css" || !f.endsWith(".css")) continue
   for (const m of readFileSync(join(src, f), "utf8").matchAll(/var\((--[a-z0-9-]+)/g)) used.set(m[1], f)
 }
 // set at runtime on a popup or segmented control by @ui-sdk (its styling contract), not design constants

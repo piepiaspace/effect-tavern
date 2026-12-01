@@ -85,15 +85,21 @@ const check = Command.make("check", { card }, ({ card: name }) =>
     )
     if (json) yield* Console.log(JSON.stringify(report))
     else {
-      for (const d of report.diagnostics)
-        yield* Console.log(`${d.level} ${d.rule} ${d.path}: ${d.message}${d.hint ? `\n    hint: ${d.hint}` : ""}`)
+      yield* Effect.forEach(
+        report.diagnostics,
+        (d) => Console.log(`${d.level} ${d.rule} ${d.path}: ${d.message}${d.hint ? `\n    hint: ${d.hint}` : ""}`),
+        { discard: true },
+      )
       if (report.diagnostics.some((d) => VIEW_PLACE.test(d.path)))
         yield* Console.log(
           "note: in views.<id>.html:<line>:<column> and views.<id>.css:<line>:<column>, line 1 is the first line inside the view's html: or css: block",
         )
-      for (const line of [...report.fieldLines, ...report.greetings]) yield* Console.log(line)
-      for (const section of report.sections.filter((s) => s.tokens))
-        yield* Console.log(`${section.name} ~${section.tokens} tokens`)
+      yield* Effect.forEach([...report.fieldLines, ...report.greetings], (line) => Console.log(line), { discard: true })
+      yield* Effect.forEach(
+        report.sections.filter((s) => s.tokens),
+        (section) => Console.log(`${section.name} ~${section.tokens} tokens`),
+        { discard: true },
+      )
       yield* Console.log(`narrate document ~${report.total} tokens`)
     }
     const errors = report.diagnostics.filter((d) => d.level === "error").length
@@ -266,9 +272,8 @@ const views = (
     let scenario: unknown
     if (Option.isSome(o.scenario)) {
       const name = o.scenario.value
-      const source = yield* fs
-        .readFileString(yield* here(name))
-        .pipe(Effect.mapError((e) => `--scenario ${name}: ${e.message}`))
+      const path = yield* here(name)
+      const source = yield* fs.readFileString(path).pipe(Effect.mapError((e) => `--scenario ${name}: ${e.message}`))
       scenario = yield* attempt(() => Bun.YAML.parse(source))
     }
     const input = yield* Effect.tryPromise({

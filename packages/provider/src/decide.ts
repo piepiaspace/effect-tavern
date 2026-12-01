@@ -64,8 +64,10 @@ export const decide = <const Q extends Record<string, Question>>(
   questions: Q,
   o: { maxRetries?: number } = {}, // ai-sdk retries a transient failure twice when unset
 ) =>
-  Effect.tryPromise((abortSignal) => experimental_decide({ model, state, questions, abortSignal, ...o })).pipe(
-    Effect.mapError(modelError),
+  Effect.tryPromise({
+    try: (abortSignal) => experimental_decide({ model, state, questions, abortSignal, ...o }),
+    catch: modelError,
+  }).pipe(
     Effect.map((r) => ({
       answers: r.answers,
       // input only: a decision generates nothing, and the endpoint has no cache

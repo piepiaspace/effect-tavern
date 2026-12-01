@@ -5,7 +5,16 @@ import { Console, Effect } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { here, Json } from "./cli.ts"
 
-type Raw = Record<string, any>
+type Raw = Record<string, unknown>
+type Entry = Raw & {
+  name?: string
+  comment?: string
+  id?: string | number
+  position?: string
+  extensions?: { position?: number; depth?: number; role?: number; selectiveLogic?: number }
+}
+type CardData = Raw & { name?: string; character_book?: { entries?: Entry[] } }
+type CardFile = Raw & { spec?: string; data?: CardData }
 export type Block = {
   kind: string
   heading: string
@@ -26,7 +35,7 @@ export type Unrolled = {
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10]
 
 /** A card file's bytes → the card JSON. PNG: the `ccv3` tEXt chunk if present, else `chara`; CRCs are not checked. */
-export const parseCard = (bytes: Uint8Array): Raw => {
+export const parseCard = (bytes: Uint8Array): CardFile => {
   if (!PNG.every((b, i) => bytes[i] === b)) return JSON.parse(new TextDecoder().decode(bytes))
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const texts = new Map<string, string>()
@@ -104,10 +113,10 @@ export const examples = (raw: string, user: string, char: string) => {
     })
 }
 
-export const unroll = (card: Raw, user = "User"): Unrolled => {
+export const unroll = (card: CardFile, user = "User"): Unrolled => {
   if (card.spec !== "chara_card_v2" && card.spec !== "chara_card_v3")
     throw new Error(`not a V2/V3 card (spec: ${card.spec ?? "none"}); V1 cards are not handled`)
-  const data: Raw = card.data ?? {}
+  const data = card.data ?? {}
   const char = String(data.name ?? "")
   const macros = new Set<string>()
   const expand = (s: unknown) => {
@@ -115,9 +124,9 @@ export const unroll = (card: Raw, user = "User"): Unrolled => {
     for (const m of out.matchAll(/\{\{[^{}]*\}\}/g)) macros.add(m[0])
     return out
   }
-  const entries = ((data.character_book?.entries ?? []) as Raw[])
+  const entries = (data.character_book?.entries ?? [])
     .map((e, i) => {
-      const ext: Raw = e.extensions ?? {}
+      const ext = e.extensions ?? {}
       const position =
         typeof ext.position === "number"
           ? (positions[ext.position] ?? `position ${ext.position}`)

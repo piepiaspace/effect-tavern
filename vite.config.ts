@@ -1,5 +1,14 @@
 import solidV2 from "eslint-plugin-solid/configs/v2"
 import { defineConfig } from "vite-plus"
+import effectConfig from "./tsconfig.effect.json" with { type: "json" }
+
+// tsgo uses camelCase diagnostic names. Its Oxlint plugin exposes the same rules in kebab-case.
+const effectRules = Object.fromEntries(
+  Object.entries(effectConfig.compilerOptions.plugins[0].diagnosticSeverity).map(([name, severity]) => [
+    `effecttsgo/${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
+    severity,
+  ]),
+) as Record<string, "off" | "error">
 
 export default defineConfig({
   staged: {
@@ -33,6 +42,7 @@ export default defineConfig({
       "anti-slop-effect/throw-in-effect-gen": "error", // a throw in an Effect generator is a defect; fail with a tagged error
       "anti-slop-effect/no-unbounded-retry": "error", // every retry policy stops
       // built-ins picked from a trial of @cloudflare/oxlint-config (the preset itself is React-shaped)
+      "tavern/no-record-string-any": "error",
       "prefer-const": "error",
       "preserve-caught-error": "error",
       "typescript/no-unnecessary-type-assertion": "error",
@@ -46,8 +56,33 @@ export default defineConfig({
     },
     overrides: [
       {
+        files: ["packages/provider/**", "packages/runtime/**", "packages/server/**"],
+        plugins: ["effecttsgo"],
+        rules: {
+          "tavern/documented-defect": "error",
+          "tavern/no-effect-die": "error",
+          "tavern/no-effect-or-die": "error",
+          "tavern/no-yield-in-loop": "error",
+          ...effectRules,
+        },
+      },
+      {
+        files: [
+          "packages/provider/test/**",
+          "packages/runtime/test/**",
+          "packages/server/test/**",
+          "packages/runtime/bin/**",
+          "packages/server/bin/**",
+        ],
+        plugins: ["effecttsgo"],
+        rules: { "effecttsgo/schema-sync-in-effect": "off" },
+      },
+      {
         files: ["packages/*/test/**"],
         rules: {
+          "tavern/no-constant-pin": "error",
+          "tavern/no-weak-only-assertions": "error",
+          "tavern/no-source-text-assertions": "error",
           // a test awaits what it waits for; the edge's pulls and the swipe's strokes pace their moves, the time
           // between them being the input
           "tavern/no-fixed-sleep": [
@@ -55,6 +90,11 @@ export default defineConfig({
             { allow: { "packages/client/test/controls.tsx": 4, "packages/client/test/swipe.tsx": 2 } },
           ],
         },
+      },
+      {
+        files: ["packages/server/bin/tavern.ts"],
+        plugins: ["effecttsgo"],
+        rules: { "effecttsgo/strict-effect-provide": "off", "effecttsgo/multiple-effect-provide": "off" }, // CLI composition root
       },
       {
         files: ["packages/server/src/**"],
@@ -135,6 +175,7 @@ export default defineConfig({
       {
         files: ["packages/client/src/**"],
         rules: {
+          "tavern/known-design-token": "error",
           "no-restricted-imports": [
             "error",
             {

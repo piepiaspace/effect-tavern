@@ -687,39 +687,181 @@ export const object = <S extends Schema.Top & Schema.Constraint & Schema.Constra
   o: CallOptions = {},
 ) => {
   let partial: string | undefined
-  return Effect.tryPromise(async (abortSignal) => {
-    const eff = effectiveOptions(m, o)
-    const modelId = modelIdOf(m.model)
-    const wired = wireForModel(m, messages)
-    const decode = Schema.decodeUnknownSync(schema)
+  return Effect.tryPromise({
+    try: async (abortSignal) => {
+      const eff = effectiveOptions(m, o)
+      const modelId = modelIdOf(m.model)
+      const wired = wireForModel(m, messages)
+      const decode = Schema.decodeUnknownPromise(schema)
 
-    if (m.structured === "tool") {
-      const toolName = eff.name || "structured_output"
-      const tools: ToolSet = {
-        [toolName]: {
-          description: "Return the structured output.",
-          inputSchema: standard(schema),
-        },
+      if (m.structured === "tool") {
+        const toolName = eff.name || "structured_output"
+        const tools: ToolSet = {
+          [toolName]: {
+            description: "Return the structured output.",
+            inputSchema: standard(schema),
+          },
+        }
+        const spy = spyGenerate(m.model)
+        let result: Awaited<ReturnType<typeof generateText>>
+        try {
+          result = await generateText({
+            model: spy.model,
+            tools,
+            toolChoice: structuredToolChoice(m.format, modelId, eff.effort, toolName),
+            messages: wired,
+            abortSignal,
+            ...settings(m.format, eff, modelId),
+          })
+        } catch (err) {
+          if (ToolChoiceViolationError.isInstance(err)) {
+            const fin = spy.last()
+            const finishReason = fin?.unified ?? err.finishReason
+            const rawFinishReason = fin?.raw
+            const used = fin?.usage ?? ZERO_USAGE
+            const extracted = violationParts((err as { content?: unknown }).content)
+            partial = extracted.text || undefined
+            if (finishReason === "content-filter")
+              throw upstreamOutputError(
+                contentFilterMessage("structured output", rawFinishReason),
+                modelId,
+                err,
+                used,
+                partial,
+              )
+            if (!extracted.text.trim())
+              throw upstreamOutputError(
+                missingOutputMessage(finishReason, rawFinishReason),
+                modelId,
+                err,
+                used,
+                partial,
+              )
+            let value: S["Type"]
+            try {
+              value = await decode(parseJsonText(extracted.text))
+            } catch (decodeErr) {
+              throw upstreamOutputError(
+                missingOutputMessage(
+                  finishReason,
+                  rawFinishReason,
+                  decodeErr instanceof Error ? decodeErr.message : String(decodeErr),
+                ),
+                modelId,
+                decodeErr,
+                used,
+                partial,
+              )
+            }
+            m.exchange?.finish(extracted.text)
+            return {
+              value,
+              usage: used,
+              finishReason,
+              rawFinishReason,
+            }
+          }
+          throw err
+        }
+        const body = replyText(result.response.messages)
+        const used = usage(result.usage)
+        partial = body || undefined
+        if (result.finishReason === "content-filter")
+          throw upstreamOutputError(
+            contentFilterMessage("structured output", result.rawFinishReason),
+            modelId,
+            undefined,
+            used,
+            partial,
+          )
+        const call = result.toolCalls.find((c) => c.toolName === toolName) ?? result.toolCalls[0]
+        let value: S["Type"]
+        try {
+          let candidate: unknown
+          if (call !== undefined) {
+            if (call.invalid) throw call.error ?? new Error("invalid tool arguments")
+            candidate = typeof call.input === "string" ? parseJsonText(call.input) : call.input
+          } else if (result.text.trim()) {
+            candidate = parseJsonText(result.text)
+          } else {
+            throw upstreamOutputError(
+              missingOutputMessage(result.finishReason, result.rawFinishReason),
+              modelId,
+              undefined,
+              used,
+              partial,
+            )
+          }
+          value = await decode(candidate)
+        } catch (err) {
+          if (err instanceof ModelError) throw err
+          throw upstreamOutputError(
+            missingOutputMessage(
+              result.finishReason,
+              result.rawFinishReason,
+              err instanceof Error ? err.message : String(err),
+            ),
+            modelId,
+            err,
+            used,
+            partial,
+          )
+        }
+        m.exchange?.finish(body)
+        return {
+          value,
+          usage: used,
+          finishReason: result.finishReason,
+          rawFinishReason: result.rawFinishReason,
+        }
       }
+
+      // openai-compatible: `schema` goes out non-strict. @ai-sdk/openai-compatible defaults to strict, which takes an
+      // object only with every key required and no other; gateways in front of other models enforce that and more (no
+      // $ref inside a union), and our schemas have optional keys and recursion. Verified on DeepSeek behind a gateway: the
+      // strict request is a 400, the same schema non-strict answers. `json` is a json_object request, which carries no
+      // schema and needs "json" in the prompt (OpenAI's rule): the schema goes in as the last system word.
+      // ponytail: constrained decoding off for every compat endpoint; a per-connection strict switch if one needs it.
+      const compat = m.format === "openai-compatible"
+      const jsonOnly = compat && m.structured === "json"
+      const output = standard(schema)
       const spy = spyGenerate(m.model)
       let result: Awaited<ReturnType<typeof generateText>>
       try {
         result = await generateText({
           model: spy.model,
-          tools,
-          toolChoice: structuredToolChoice(m.format, modelId, eff.effort, toolName),
-          messages: wired,
+          output: Output.object({ schema: output, name: eff.name }),
+          messages: jsonOnly
+            ? [
+                ...wired,
+                {
+                  role: "system",
+                  content: `Answer with one JSON object matching this JSON Schema:\n${JSON.stringify(output["~standard"].jsonSchema.input({ target: "draft-07" }))}`,
+                },
+              ]
+            : wired,
           abortSignal,
-          ...settings(m.format, eff, modelId),
+          ...settings(
+            m.format,
+            compat
+              ? {
+                  ...eff,
+                  providerOptions: {
+                    ...eff.providerOptions,
+                    compat: { ...eff.providerOptions?.compat, strictJsonSchema: false },
+                  },
+                }
+              : eff,
+            modelId,
+          ),
         })
       } catch (err) {
-        if (ToolChoiceViolationError.isInstance(err)) {
+        if (NoObjectGeneratedError.isInstance(err)) {
           const fin = spy.last()
-          const finishReason = fin?.unified ?? err.finishReason
+          const finishReason = fin?.unified ?? err.finishReason ?? "other"
           const rawFinishReason = fin?.raw
-          const used = fin?.usage ?? ZERO_USAGE
-          const extracted = violationParts((err as { content?: unknown }).content)
-          partial = extracted.text || undefined
+          const used = fin?.usage
+          partial = err.text || undefined
           if (finishReason === "content-filter")
             throw upstreamOutputError(
               contentFilterMessage("structured output", rawFinishReason),
@@ -728,31 +870,13 @@ export const object = <S extends Schema.Top & Schema.Constraint & Schema.Constra
               used,
               partial,
             )
-          if (!extracted.text.trim())
-            throw upstreamOutputError(missingOutputMessage(finishReason, rawFinishReason), modelId, err, used, partial)
-          let value: S["Type"]
-          try {
-            value = decode(parseJsonText(extracted.text))
-          } catch (decodeErr) {
-            throw upstreamOutputError(
-              missingOutputMessage(
-                finishReason,
-                rawFinishReason,
-                decodeErr instanceof Error ? decodeErr.message : String(decodeErr),
-              ),
-              modelId,
-              decodeErr,
-              used,
-              partial,
-            )
-          }
-          m.exchange?.finish(extracted.text)
-          return {
-            value,
-            usage: used,
-            finishReason,
-            rawFinishReason,
-          }
+          throw upstreamOutputError(
+            missingOutputMessage(finishReason, rawFinishReason, err.message),
+            modelId,
+            err,
+            used,
+            partial,
+          )
         }
         throw err
       }
@@ -767,27 +891,10 @@ export const object = <S extends Schema.Top & Schema.Constraint & Schema.Constra
           used,
           partial,
         )
-      const call = result.toolCalls.find((c) => c.toolName === toolName) ?? result.toolCalls[0]
-      let value: S["Type"]
+      let value: S["Type"] | undefined
       try {
-        let candidate: unknown
-        if (call !== undefined) {
-          if (call.invalid) throw call.error ?? new Error("invalid tool arguments")
-          candidate = typeof call.input === "string" ? parseJsonText(call.input) : call.input
-        } else if (result.text.trim()) {
-          candidate = parseJsonText(result.text)
-        } else {
-          throw upstreamOutputError(
-            missingOutputMessage(result.finishReason, result.rawFinishReason),
-            modelId,
-            undefined,
-            used,
-            partial,
-          )
-        }
-        value = decode(candidate)
+        value = result.output
       } catch (err) {
-        if (err instanceof ModelError) throw err
         throw upstreamOutputError(
           missingOutputMessage(
             result.finishReason,
@@ -800,6 +907,14 @@ export const object = <S extends Schema.Top & Schema.Constraint & Schema.Constra
           partial,
         )
       }
+      if (value === undefined)
+        throw upstreamOutputError(
+          missingOutputMessage(result.finishReason, result.rawFinishReason),
+          modelId,
+          undefined,
+          used,
+          partial,
+        )
       m.exchange?.finish(body)
       return {
         value,
@@ -807,115 +922,9 @@ export const object = <S extends Schema.Top & Schema.Constraint & Schema.Constra
         finishReason: result.finishReason,
         rawFinishReason: result.rawFinishReason,
       }
-    }
-
-    // openai-compatible: `schema` goes out non-strict. @ai-sdk/openai-compatible defaults to strict, which takes an
-    // object only with every key required and no other; gateways in front of other models enforce that and more (no
-    // $ref inside a union), and our schemas have optional keys and recursion. Verified on DeepSeek behind a gateway: the
-    // strict request is a 400, the same schema non-strict answers. `json` is a json_object request, which carries no
-    // schema and needs "json" in the prompt (OpenAI's rule): the schema goes in as the last system word.
-    // ponytail: constrained decoding off for every compat endpoint; a per-connection strict switch if one needs it.
-    const compat = m.format === "openai-compatible"
-    const jsonOnly = compat && m.structured === "json"
-    const output = standard(schema)
-    const spy = spyGenerate(m.model)
-    let result: Awaited<ReturnType<typeof generateText>>
-    try {
-      result = await generateText({
-        model: spy.model,
-        output: Output.object({ schema: output, name: eff.name }),
-        messages: jsonOnly
-          ? [
-              ...wired,
-              {
-                role: "system",
-                content: `Answer with one JSON object matching this JSON Schema:\n${JSON.stringify(output["~standard"].jsonSchema.input({ target: "draft-07" }))}`,
-              },
-            ]
-          : wired,
-        abortSignal,
-        ...settings(
-          m.format,
-          compat
-            ? {
-                ...eff,
-                providerOptions: {
-                  ...eff.providerOptions,
-                  compat: { ...eff.providerOptions?.compat, strictJsonSchema: false },
-                },
-              }
-            : eff,
-          modelId,
-        ),
-      })
-    } catch (err) {
-      if (NoObjectGeneratedError.isInstance(err)) {
-        const fin = spy.last()
-        const finishReason = fin?.unified ?? err.finishReason ?? "other"
-        const rawFinishReason = fin?.raw
-        const used = fin?.usage
-        partial = err.text || undefined
-        if (finishReason === "content-filter")
-          throw upstreamOutputError(
-            contentFilterMessage("structured output", rawFinishReason),
-            modelId,
-            err,
-            used,
-            partial,
-          )
-        throw upstreamOutputError(
-          missingOutputMessage(finishReason, rawFinishReason, err.message),
-          modelId,
-          err,
-          used,
-          partial,
-        )
-      }
-      throw err
-    }
-    const body = replyText(result.response.messages)
-    const used = usage(result.usage)
-    partial = body || undefined
-    if (result.finishReason === "content-filter")
-      throw upstreamOutputError(
-        contentFilterMessage("structured output", result.rawFinishReason),
-        modelId,
-        undefined,
-        used,
-        partial,
-      )
-    let value: S["Type"] | undefined
-    try {
-      value = result.output
-    } catch (err) {
-      throw upstreamOutputError(
-        missingOutputMessage(
-          result.finishReason,
-          result.rawFinishReason,
-          err instanceof Error ? err.message : String(err),
-        ),
-        modelId,
-        err,
-        used,
-        partial,
-      )
-    }
-    if (value === undefined)
-      throw upstreamOutputError(
-        missingOutputMessage(result.finishReason, result.rawFinishReason),
-        modelId,
-        undefined,
-        used,
-        partial,
-      )
-    m.exchange?.finish(body)
-    return {
-      value,
-      usage: used,
-      finishReason: result.finishReason,
-      rawFinishReason: result.rawFinishReason,
-    }
-  }).pipe(Effect.mapError((e) => observedError(e, m.exchange, partial)))
+    },
+    catch: (e) => observedError(e, m.exchange, partial),
+  })
 }
 
 export type ReplyPart = Extract<
@@ -953,77 +962,80 @@ const extractNarrativeInputText = (input: unknown, fallbackDecoded?: string): st
 }
 
 export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}) =>
-  Effect.tryPromise(async (abortSignal) => {
-    const eff = effectiveOptions(m, o)
-    const modelId = modelIdOf(m.model)
-    const wired = wireForModel(m, messages)
-    const toolDeliver = eff.deliver === "tool"
-    const tool = toolDeliver ? deliverToolOf(eff) : undefined
-    const spy = toolDeliver ? spyGenerate(m.model) : undefined
-    try {
-      const r = await generateText({
-        model: spy ? spy.model : m.model,
-        messages: wired,
-        abortSignal,
-        ...(tool && narrativeCall(tool, eff.toolChoice)),
-        ...settings(m.format, eff, modelId),
-      })
-      const body = replyText(r.response.messages)
-      const used = usage(r.usage)
-      const assistant = r.response.messages.find((msg): msg is AssistantModelMessage => msg.role === "assistant")
-      if (tool) {
-        const narrativeCalls = r.toolCalls.filter((c) => c.toolName === tool.name)
-        if (narrativeCalls.length > 0) {
-          const invalidCall = r.finishReason !== "length" ? narrativeCalls.find((c) => c.invalid) : undefined
-          if (invalidCall)
-            throw upstreamOutputError(
-              malformedNarrativeMessage(invalidCall.error),
-              modelId,
-              invalidCall.error,
-              used,
-              body || undefined,
-            )
-          m.exchange?.finish(body)
-          const resolvedText = narrativeCalls.map((c) => extractNarrativeInputText(c.input)).join("")
-          return {
-            text: resolvedText,
-            reasoning: r.reasoningText,
-            parts: narrativeReplyParts(assistant, resolvedText, tool.name),
-            usage: used,
-            finishReason: r.finishReason === "tool-calls" ? ("stop" as const) : r.finishReason,
-            rawFinishReason: r.rawFinishReason,
+  Effect.tryPromise({
+    try: async (abortSignal) => {
+      const eff = effectiveOptions(m, o)
+      const modelId = modelIdOf(m.model)
+      const wired = wireForModel(m, messages)
+      const toolDeliver = eff.deliver === "tool"
+      const tool = toolDeliver ? deliverToolOf(eff) : undefined
+      const spy = toolDeliver ? spyGenerate(m.model) : undefined
+      try {
+        const r = await generateText({
+          model: spy ? spy.model : m.model,
+          messages: wired,
+          abortSignal,
+          ...(tool && narrativeCall(tool, eff.toolChoice)),
+          ...settings(m.format, eff, modelId),
+        })
+        const body = replyText(r.response.messages)
+        const used = usage(r.usage)
+        const assistant = r.response.messages.find((msg): msg is AssistantModelMessage => msg.role === "assistant")
+        if (tool) {
+          const narrativeCalls = r.toolCalls.filter((c) => c.toolName === tool.name)
+          if (narrativeCalls.length > 0) {
+            const invalidCall = r.finishReason !== "length" ? narrativeCalls.find((c) => c.invalid) : undefined
+            if (invalidCall)
+              throw upstreamOutputError(
+                malformedNarrativeMessage(invalidCall.error),
+                modelId,
+                invalidCall.error,
+                used,
+                body || undefined,
+              )
+            m.exchange?.finish(body)
+            const resolvedText = narrativeCalls.map((c) => extractNarrativeInputText(c.input)).join("")
+            return {
+              text: resolvedText,
+              reasoning: r.reasoningText,
+              parts: narrativeReplyParts(assistant, resolvedText, tool.name),
+              usage: used,
+              finishReason: r.finishReason === "tool-calls" ? ("stop" as const) : r.finishReason,
+              rawFinishReason: r.rawFinishReason,
+            }
           }
         }
-      }
-      m.exchange?.finish(body)
-      return {
-        text: r.text,
-        reasoning: r.reasoningText,
-        /** The reply as parts the provider will take back: text, and reasoning with its signature in providerOptions. */
-        parts: replyParts(assistant),
-        usage: used,
-        finishReason: r.finishReason,
-        rawFinishReason: r.rawFinishReason,
-      }
-    } catch (err) {
-      if (toolDeliver && ToolChoiceViolationError.isInstance(err)) {
-        const fin = spy?.last()
-        const finishReason = fin?.unified ?? err.finishReason
-        const rawFinishReason = fin?.raw
-        const extracted = violationParts((err as { content?: unknown }).content)
-        m.exchange?.finish([extracted.reasoning, extracted.text].filter(Boolean).join("\n"))
+        m.exchange?.finish(body)
         return {
-          text: extracted.text,
-          reasoning: extracted.reasoning,
-          parts: extracted.parts,
-          usage: fin?.usage ?? ZERO_USAGE,
-          finishReason,
-          rawFinishReason,
+          text: r.text,
+          reasoning: r.reasoningText,
+          /** The reply as parts the provider will take back: text, and reasoning with its signature in providerOptions. */
+          parts: replyParts(assistant),
+          usage: used,
+          finishReason: r.finishReason,
+          rawFinishReason: r.rawFinishReason,
         }
+      } catch (err) {
+        if (toolDeliver && ToolChoiceViolationError.isInstance(err)) {
+          const fin = spy?.last()
+          const finishReason = fin?.unified ?? err.finishReason
+          const rawFinishReason = fin?.raw
+          const extracted = violationParts((err as { content?: unknown }).content)
+          m.exchange?.finish([extracted.reasoning, extracted.text].filter(Boolean).join("\n"))
+          return {
+            text: extracted.text,
+            reasoning: extracted.reasoning,
+            parts: extracted.parts,
+            usage: fin?.usage ?? ZERO_USAGE,
+            finishReason,
+            rawFinishReason,
+          }
+        }
+        throw err
       }
-      throw err
-    }
-  }).pipe(Effect.mapError((e) => observedError(e, m.exchange)))
+    },
+    catch: (e) => observedError(e, m.exchange),
+  })
 
 export interface Reply {
   text: string
@@ -1067,165 +1079,167 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
       const resolveFinishReason = (raw: FinishReason): FinishReason =>
         violationFinishReason ?? (toolDeliver && sawNarrativeCall && raw === "tool-calls" ? "stop" : raw)
 
-      const parts = Stream.callback<Part, ModelError>((queue) =>
-        Effect.gen(function* () {
-          let partial = ""
-          const narrativeIds = new Set<string>()
-          const decoders = new Map<string, (delta: string) => string>()
-          yield* Effect.addFinalizer(() =>
-            Effect.sync(() => {
-              m.exchange?.finish(partial)
-              ac.abort()
-            }),
-          )
-          void (async () => {
-            let lastRaw: unknown
-            try {
-              for await (const p of r.fullStream as AsyncIterable<Part>) {
-                if (p.type === "raw") {
-                  // Drivers emit the wire chunk immediately before its decoded part. Only an
-                  // error envelope belongs to the following error; a broken socket has no such chunk.
-                  const raw = p.rawValue
-                  lastRaw =
-                    raw && typeof raw === "object" && ("error" in raw || ("type" in raw && raw.type === "error"))
-                      ? raw
-                      : undefined
-                  continue
-                }
-                if (p.type === "error") {
-                  if (toolDeliver && ToolChoiceViolationError.isInstance(p.error)) {
-                    violationFinishReason = p.error.finishReason
-                    lastRaw = undefined
+      const parts = Stream.callback<Part, ModelError>(
+        (queue) =>
+          Effect.gen(function* () {
+            let partial = ""
+            const narrativeIds = new Set<string>()
+            const decoders = new Map<string, (delta: string) => string>()
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                m.exchange?.finish(partial)
+                ac.abort()
+              }),
+            )
+            yield* Effect.promise(async () => {
+              let lastRaw: unknown
+              try {
+                for await (const p of r.fullStream as AsyncIterable<Part>) {
+                  if (p.type === "raw") {
+                    // Drivers emit the wire chunk immediately before its decoded part. Only an
+                    // error envelope belongs to the following error; a broken socket has no such chunk.
+                    const raw = p.rawValue
+                    lastRaw =
+                      raw && typeof raw === "object" && ("error" in raw || ("type" in raw && raw.type === "error"))
+                        ? raw
+                        : undefined
                     continue
                   }
-                  return void (await Effect.runPromise(
-                    Queue.fail(queue, observedError(p.error, m.exchange, partial, lastRaw)),
-                  ))
-                }
-                lastRaw = undefined
-                if (tool) {
-                  if (p.type === "tool-input-start") {
-                    if (p.toolName === tool.name) {
-                      sawNarrativeCall = true
-                      narrativeIds.add(p.id)
-                      decoders.set(p.id, narrativeDecoder())
-                      decodedByCall.set(p.id, "")
-                      await Effect.runPromise(Queue.offer(queue, { type: "text-start", id: p.id }))
+                  if (p.type === "error") {
+                    if (toolDeliver && ToolChoiceViolationError.isInstance(p.error)) {
+                      violationFinishReason = p.error.finishReason
+                      lastRaw = undefined
+                      continue
                     }
-                    continue
+                    Queue.failCauseUnsafe(queue, Cause.fail(observedError(p.error, m.exchange, partial, lastRaw)))
+                    return
                   }
-                  if (p.type === "tool-input-delta") {
-                    const decode = decoders.get(p.id)
-                    if (decode) {
-                      const chunk = decode(p.delta)
-                      if (chunk.length > 0) {
-                        decodedByCall.set(p.id, (decodedByCall.get(p.id) ?? "") + chunk)
-                        decodedNarrative += chunk
-                        if (m.exchange) partial += chunk
-                        await Effect.runPromise(Queue.offer(queue, { type: "text-delta", id: p.id, text: chunk }))
+                  lastRaw = undefined
+                  if (tool) {
+                    if (p.type === "tool-input-start") {
+                      if (p.toolName === tool.name) {
+                        sawNarrativeCall = true
+                        narrativeIds.add(p.id)
+                        decoders.set(p.id, narrativeDecoder())
+                        decodedByCall.set(p.id, "")
+                        Queue.offerUnsafe(queue, { type: "text-start", id: p.id })
                       }
+                      continue
                     }
-                    continue
-                  }
-                  if (p.type === "tool-input-end") {
-                    if (narrativeIds.has(p.id))
-                      await Effect.runPromise(Queue.offer(queue, { type: "text-end", id: p.id }))
-                    continue
-                  }
-                  if (p.type === "tool-call") {
-                    if (p.toolName === tool.name && !narrativeIds.has(p.toolCallId)) {
-                      sawNarrativeCall = true
-                      narrativeIds.add(p.toolCallId)
-                      const chunk = extractNarrativeInputText(p.input)
-                      decodedByCall.set(p.toolCallId, chunk)
-                      if (chunk.length > 0) {
-                        decodedNarrative += chunk
-                        if (m.exchange) partial += chunk
-                        await Effect.runPromise(Queue.offer(queue, { type: "text-start", id: p.toolCallId }))
-                        await Effect.runPromise(
-                          Queue.offer(queue, { type: "text-delta", id: p.toolCallId, text: chunk }),
-                        )
-                        await Effect.runPromise(Queue.offer(queue, { type: "text-end", id: p.toolCallId }))
+                    if (p.type === "tool-input-delta") {
+                      const decode = decoders.get(p.id)
+                      if (decode) {
+                        const chunk = decode(p.delta)
+                        if (chunk.length > 0) {
+                          decodedByCall.set(p.id, (decodedByCall.get(p.id) ?? "") + chunk)
+                          decodedNarrative += chunk
+                          if (m.exchange) partial += chunk
+                          Queue.offerUnsafe(queue, { type: "text-delta", id: p.id, text: chunk })
+                        }
                       }
+                      continue
                     }
+                    if (p.type === "tool-input-end") {
+                      if (narrativeIds.has(p.id)) Queue.offerUnsafe(queue, { type: "text-end", id: p.id })
+                      continue
+                    }
+                    if (p.type === "tool-call") {
+                      if (p.toolName === tool.name && !narrativeIds.has(p.toolCallId)) {
+                        sawNarrativeCall = true
+                        narrativeIds.add(p.toolCallId)
+                        const chunk = extractNarrativeInputText(p.input)
+                        decodedByCall.set(p.toolCallId, chunk)
+                        if (chunk.length > 0) {
+                          decodedNarrative += chunk
+                          if (m.exchange) partial += chunk
+                          Queue.offerUnsafe(queue, { type: "text-start", id: p.toolCallId })
+                          Queue.offerUnsafe(queue, { type: "text-delta", id: p.toolCallId, text: chunk })
+                          Queue.offerUnsafe(queue, { type: "text-end", id: p.toolCallId })
+                        }
+                      }
+                      continue
+                    }
+                    if (p.type === "tool-error") continue
+                    if (
+                      (p.type === "text-start" || p.type === "text-delta" || p.type === "text-end") &&
+                      sawNarrativeCall
+                    )
+                      continue
+                  }
+                  if (m.exchange && (p.type === "text-delta" || p.type === "reasoning-delta")) partial += p.text
+                  if (p.type === "finish" || p.type === "abort") m.exchange?.finish(partial)
+                  if (p.type === "finish" || p.type === "finish-step") {
+                    Queue.offerUnsafe(queue, { ...p, finishReason: resolveFinishReason(p.finishReason) })
                     continue
                   }
-                  if (p.type === "tool-error") continue
-                  if ((p.type === "text-start" || p.type === "text-delta" || p.type === "text-end") && sawNarrativeCall)
-                    continue
+                  if (p.type !== "abort") Queue.offerUnsafe(queue, p)
                 }
-                if (m.exchange && (p.type === "text-delta" || p.type === "reasoning-delta")) partial += p.text
-                if (p.type === "finish" || p.type === "abort") m.exchange?.finish(partial)
-                if (p.type === "finish" || p.type === "finish-step") {
-                  await Effect.runPromise(
-                    Queue.offer(queue, { ...p, finishReason: resolveFinishReason(p.finishReason) }),
-                  )
-                  continue
-                }
-                if (p.type !== "abort") await Effect.runPromise(Queue.offer(queue, p))
+                Queue.endUnsafe(queue)
+              } catch (e) {
+                Queue.failCauseUnsafe(queue, Cause.fail(observedError(e, m.exchange, partial)))
               }
-              await Effect.runPromise(Queue.end(queue))
-            } catch (e) {
-              await Effect.runPromise(Queue.fail(queue, observedError(e, m.exchange, partial)))
-            }
-          })()
-        }),
+            })
+          }),
+        { bufferSize: Infinity },
       )
-      const reply: Effect.Effect<Reply, ModelError> = Effect.tryPromise(async (): Promise<Reply> => {
-        const [rawMessages, rawUsage, rawReason, rawFinishReason] = await Promise.all([
-          r.responseMessages,
-          r.usage,
-          r.finishReason,
-          r.rawFinishReason,
-        ])
-        const used = usage(rawUsage)
-        const assistant = rawMessages.find((msg): msg is AssistantModelMessage => msg.role === "assistant")
-        if (tool) {
-          const calls = await r.toolCalls
-          const narrativeCalls = calls.filter((c) => c.toolName === tool.name)
-          if (narrativeCalls.length > 0 || sawNarrativeCall) {
-            const invalidCall = rawReason !== "length" ? narrativeCalls.find((c) => c.invalid) : undefined
-            if (invalidCall) {
-              const rawInput =
-                typeof invalidCall.input === "string" ? invalidCall.input : JSON.stringify(invalidCall.input)
-              throw upstreamOutputError(
-                malformedNarrativeMessage(invalidCall.error),
-                modelId,
-                invalidCall.error,
-                used,
-                rawInput || decodedNarrative || undefined,
-              )
-            }
-            // At the token limit the SDK can omit an unfinished call from toolCalls.
-            // Keep its streamed prefix in call order while resolving the completed calls.
-            const textByCall = new Map(rawReason === "length" ? decodedByCall : undefined)
-            for (const call of narrativeCalls) {
-              const prefix = decodedByCall.get(call.toolCallId)
-              textByCall.set(
-                call.toolCallId,
-                call.invalid
-                  ? prefix || extractNarrativeInputText(call.input)
-                  : extractNarrativeInputText(call.input, prefix),
-              )
-            }
-            const resolvedText = textByCall.size ? [...textByCall.values()].join("") : decodedNarrative
-            return {
-              text: resolvedText,
-              parts: narrativeReplyParts(assistant, resolvedText, tool.name),
-              usage: used,
-              finishReason: resolveFinishReason(rawReason),
-              rawFinishReason,
+      const reply: Effect.Effect<Reply, ModelError> = Effect.tryPromise({
+        try: async (): Promise<Reply> => {
+          const [rawMessages, rawUsage, rawReason, rawFinishReason] = await Promise.all([
+            r.responseMessages,
+            r.usage,
+            r.finishReason,
+            r.rawFinishReason,
+          ])
+          const used = usage(rawUsage)
+          const assistant = rawMessages.find((msg): msg is AssistantModelMessage => msg.role === "assistant")
+          if (tool) {
+            const calls = await r.toolCalls
+            const narrativeCalls = calls.filter((c) => c.toolName === tool.name)
+            if (narrativeCalls.length > 0 || sawNarrativeCall) {
+              const invalidCall = rawReason !== "length" ? narrativeCalls.find((c) => c.invalid) : undefined
+              if (invalidCall) {
+                const rawInput =
+                  typeof invalidCall.input === "string" ? invalidCall.input : JSON.stringify(invalidCall.input)
+                throw upstreamOutputError(
+                  malformedNarrativeMessage(invalidCall.error),
+                  modelId,
+                  invalidCall.error,
+                  used,
+                  rawInput || decodedNarrative || undefined,
+                )
+              }
+              // At the token limit the SDK can omit an unfinished call from toolCalls.
+              // Keep its streamed prefix in call order while resolving the completed calls.
+              const textByCall = new Map(rawReason === "length" ? decodedByCall : undefined)
+              for (const call of narrativeCalls) {
+                const prefix = decodedByCall.get(call.toolCallId)
+                textByCall.set(
+                  call.toolCallId,
+                  call.invalid
+                    ? prefix || extractNarrativeInputText(call.input)
+                    : extractNarrativeInputText(call.input, prefix),
+                )
+              }
+              const resolvedText = textByCall.size ? [...textByCall.values()].join("") : decodedNarrative
+              return {
+                text: resolvedText,
+                parts: narrativeReplyParts(assistant, resolvedText, tool.name),
+                usage: used,
+                finishReason: resolveFinishReason(rawReason),
+                rawFinishReason,
+              }
             }
           }
-        }
-        return {
-          text: await r.text,
-          parts: replyParts(assistant),
-          usage: used,
-          finishReason: resolveFinishReason(rawReason),
-          rawFinishReason,
-        }
-      }).pipe(Effect.mapError(modelError))
+          return {
+            text: await r.text,
+            parts: replyParts(assistant),
+            usage: used,
+            finishReason: resolveFinishReason(rawReason),
+            rawFinishReason,
+          }
+        },
+        catch: modelError,
+      })
       return { parts, reply }
     }),
   )
