@@ -15,6 +15,7 @@
   font-weight: 700;
 }
 .btn {
+  position: relative;
   height: var(--control);
   padding: 0 var(--space-3);
   display: inline-flex;
@@ -35,7 +36,43 @@
 }
 .btn:active:not(:disabled) {
   background: var(--surface-3);
+}
+.btn:active:not(:disabled):not([data-springing]) {
   scale: 0.98;
+}
+.btn::after,
+.select::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    circle 140px at var(--press-x) var(--press-y),
+    var(--press-glow),
+    var(--press-glow-mid) 55%,
+    transparent
+  );
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease);
+}
+.btn.primary::after {
+  background: radial-gradient(
+    circle 140px at var(--press-x) var(--press-y),
+    var(--press-glow-primary),
+    var(--press-glow-primary-mid) 55%,
+    transparent
+  );
+}
+:is(.btn, .select)[data-pressed]::after {
+  opacity: 1;
+  transition-duration: 0s;
+}
+.btn-join .btn::after {
+  display: none;
+}
+[data-springing] {
+  will-change: scale, translate;
 }
 .btn svg {
   width: 15px;
@@ -143,6 +180,7 @@
 
 /* the select's trigger; its list is chrome.css .popup-list */
 .select {
+  position: relative;
   box-sizing: border-box;
   width: 100%;
   height: var(--control-lg);
