@@ -14,7 +14,7 @@ import {
 import { readInput } from "./request-input.ts"
 import { mask, ModelError } from "@effect-tavern/provider"
 import { diagnose, publicFailure } from "./failure.ts"
-import { InvalidRequest } from "./errors.ts"
+import { InvalidRequest, NoStory } from "./errors.ts"
 // The library behind the wire: every card's stories and the player's personas. A story is a session over its rows in
 // data.ts on the card its row names (`story.card`, read off the shelf on every request), with the player's
 // rows the library stores (runtime layer.ts; the install's default pack under the card), and the turn in flight beside it (turn.ts): a
@@ -86,6 +86,7 @@ import {
   type Rows,
 } from "@effect-tavern/runtime/src/layer.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
+import type { StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
 import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import { policyFor } from "@effect-tavern/runtime/src/history.ts"
 import {
@@ -107,6 +108,7 @@ import { Effect, Schema, Stream } from "effect"
 import type { Code } from "./term/index.ts"
 import type { Failure, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import type { Data } from "./data.ts"
+import type { ViewRows } from "./sqlite-view.ts"
 import { depots } from "./depot.ts"
 import { openLogbook, type Logbook } from "./logbook.ts"
 import type { Exported } from "./export.ts"
@@ -127,6 +129,7 @@ import type { Origin } from "@effect-tavern/runtime/src/library.ts"
 import { Busy, makeTurn, type Call, type Out, type Turn } from "./turn.ts"
 import { SESSIONS, sessionCache } from "./session-cache.ts"
 
+type StoryPatch = typeof StoryPatchPayload.Type
 export type PublicError = Failure & { kind: "error"; code: Code; phase: Phase }
 export type PublicEvent = TimelineEvent | PublicError
 
@@ -378,24 +381,56 @@ export const library = ({
     }
     return [...byUrl.values()]
   }
-  const personaOf = (id: string | null | undefined, yields = false) =>
-    storyPersona(id, yields, (id) => data.personas.list().find((p) => p.id === id))
+  /** What the pick rules below read: the player's row on a card, the install's defaults, and the packs and personas
+   *  by id. From the tables one read at a time (`tablePicks`), or from one view read's candidates (`fetchedPicks`,
+   *  sqlite-view.ts): the same rules either way. */
+  interface Picks {
+    local: () => Local | undefined
+    defaultPack: () => PackId | null
+    defaultPersona: () => PersonaId | null
+    pack: (id: string) => Layer | undefined
+    persona: (id: string) => Persona | undefined
+  }
+  const tablePicks = (card: CardId): Picks => ({
+    local: () => data.locals.get(card),
+    defaultPack: () => data.packs.default(),
+    defaultPersona: () => data.personas.fallback(),
+    pack: (id) => data.packs.get(id),
+    persona: (id) => data.personas.list().find((p) => p.id === id),
+  })
+  const fetchedPicks = (r: ViewRows): Picks => ({
+    local: () => r.local,
+    defaultPack: () => r.defaults.pack,
+    defaultPersona: () => r.defaults.persona,
+    pack: (id) => r.packs.find((p) => p.id === id),
+    persona: (id) => r.personas.find((p) => p.id === id),
+  })
+  const personaOf = (
+    id: string | null | undefined,
+    yields = false,
+    find: Picks["persona"] = (id) => data.personas.list().find((p) => p.id === id),
+  ) => storyPersona(id, yields, find)
   /** New stories copy the card's explicit pick, or snapshot the default persona. */
-  const personaFor = (card: Card, pick: PersonaId | null | undefined): { id: PersonaId | null; yields: boolean } =>
+  const personaFor = (
+    card: Card,
+    pick: PersonaId | null | undefined,
+    fallback: Picks["defaultPersona"] = () => data.personas.fallback(),
+  ): { id: PersonaId | null; yields: boolean } =>
     pick !== undefined
       ? { id: pick, yields: false }
-      : {
-          id: hasCardPersona(card) || card.hasPlayerCharacter === false ? null : data.personas.fallback(),
-          yields: true,
-        }
+      : { id: hasCardPersona(card) || card.hasPlayerCharacter === false ? null : fallback(), yields: true }
   const listHats = (): Hat[] => data.hats.list().map(normalizeHatDelivery)
   const hat = (id: string) => listHats().find((h) => h.id === id)
   /** The player's rows on a card, as `resolve` takes them: read on every request, a session keeps none. */
-  const packFor = (local: Local | undefined) => (local?.pack === undefined ? data.packs.default() : local.pack)
-  const rowsOf = (card: CardId, persona: Rows["persona"], picked?: PackId | null): Rows => {
-    const local = data.locals.get(card)
-    const id = picked === undefined ? packFor(local) : picked
-    return { pack: id === null ? undefined : data.packs.get(id), local, persona }
+  const rowsOf = (
+    card: CardId,
+    persona: Rows["persona"],
+    picked?: PackId | null,
+    picks: Picks = tablePicks(card),
+  ): Rows => {
+    const local = picks.local()
+    const id = picked === undefined ? (local?.pack === undefined ? picks.defaultPack() : local.pack) : picked
+    return { pack: id === null ? undefined : picks.pack(id), local, persona }
   }
   const localOf = (card: CardId): Local => data.locals.get(card) ?? { id: "local", name: card, card }
   const checkedHat = (value: unknown, decode = decodeHat) => {
@@ -501,8 +536,41 @@ export const library = ({
       return { write: changed === pack ? [] : [changed], result: { ok: true as const, pack: changed } }
     })
   }
+  /** What a client draws a card by (session.ts `cardView`, the meta at the top) under the player's rows and the story's
+   *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
+   *  the mounted packs by name, and the one merge. A client merges nothing. All of it from one view read (`r`). */
+  const cardViewOf = (r: ViewRows, prepared: PreparedCard): CardView => {
+    const picks = fetchedPicks(r)
+    const c = prepared.card
+    const local = r.local ?? { id: "local", name: c.id, card: c.id }
+    const current = r.story
+    const on = current
+      ? { id: current.persona, yields: current.yields }
+      : personaFor(c, local.persona, picks.defaultPersona)
+    const picked = personaOf(on.id, on.yields, picks.persona)
+    const rows = rowsOf(c.id, picked, current?.pack, picks)
+    const { meta, ...rest } = cardView(prepared, rows)
+    return {
+      ...meta,
+      ...rest,
+      origin: r.card!.origin,
+      local,
+      pack: rows.pack?.id ?? null,
+      persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
+      cardPersonaLabel: personaLabel(c.persona) || undefined,
+      personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
+      follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : picks.defaultPersona(),
+    }
+  }
   const row = (id: StoryId) => data.stories.get(id)
   const exists = (id: StoryId) => row(id) !== undefined
+  /** A story back on the card's persona, or the install's default as it now stands. */
+  const follow = (id: StoryId) => {
+    const r = row(id)
+    if (!r) throw new NoStory({ id })
+    const p = personaFor(cards.get(r.card), undefined)
+    data.stories.persona(id, p.id, p.yields)
+  }
   /** A story's session and its turn, opened on its first request on the story's card, the same ones after. */
   const open = (id: StoryId) => {
     const had = sessions.get(id)
@@ -615,8 +683,6 @@ export const library = ({
       return data.calls(id).get(node)
     },
     exists,
-    /** The card a story is of. */
-    cardOf: (id: StoryId): CardId | undefined => row(id)?.card,
     /** Each card preference write replaces its own fields. */
     locals: {
       read: localOf,
@@ -672,11 +738,22 @@ export const library = ({
           })
       },
       /** Reset this story to the card persona or current library default. */
-      follow: (id: StoryId) => {
-        const r = row(id)
-        if (!r) throw new InvalidRequest({ message: `no story ${id}` })
-        const p = personaFor(cards.get(r.card), undefined)
-        data.stories.persona(id, p.id, p.yields)
+      follow: (id: StoryId) => follow(id),
+      /** One story's own metadata (`PATCH /stories/:id`), each field as its own write above; the story's row as it now
+       *  stands, read off its own head's line alone. */
+      patch: (id: StoryId, change: StoryPatch): StoryRow => {
+        if (!exists(id)) throw new NoStory({ id })
+        if (change.pack !== undefined) data.stories.pack(id, change.pack)
+        if (change.title !== undefined) data.stories.title(id, change.title?.trim() || null)
+        if (change.starred !== undefined) data.stories.star(id, change.starred)
+        if (change.persona !== undefined) {
+          checkPersonaReference(change.persona)
+          data.stories.persona(id, change.persona)
+        }
+        if (change.follow) follow(id)
+        const [story] = data.stories.list(undefined, id)
+        if (!story) throw new NoStory({ id })
+        return { ...story, busy: sessions.peek(id)?.turn.busy ?? null }
       },
       /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the
        *  card's pick or the install's default leaves it alone. Throws when there is no such card. */
@@ -720,26 +797,16 @@ export const library = ({
      *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
      *  the mounted packs by name, and the one merge. A client merges nothing. Throws on no card. */
     view: (card: CardId, story?: StoryId): CardView => {
-      const prepared = cards.prepared(card)
-      const c = prepared.card
-      const local = localOf(card)
-      const current = story === undefined ? undefined : row(story)
-      const on = current ? { id: current.persona, yields: current.yields } : personaFor(c, local.persona)
-      const picked = personaOf(on.id, on.yields)
-      const rows = rowsOf(card, picked, current?.pack)
-      const { meta, ...rest } = cardView(prepared, rows)
-      const origin = data.cards.row(card)!.origin
-      return {
-        ...meta,
-        ...rest,
-        origin,
-        local,
-        pack: rows.pack?.id ?? null,
-        persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
-        cardPersonaLabel: personaLabel(c.persona) || undefined,
-        personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
-        follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : data.personas.fallback(),
-      }
+      const read = cards.view(story === undefined ? { cardId: card } : { storyId: story, cardId: card })
+      if (!read.prepared) throw new Refused({ code: "no-card", message: `no card ${card}` })
+      return cardViewOf(read.rows, read.prepared)
+    },
+    /** A story's card view (`GET /card`): the same, its card and rows read with the story in the one batch. */
+    storyView: (story: StoryId): CardView => {
+      const read = cards.view({ storyId: story })
+      if (!read.rows.story) throw new NoStory({ id: story })
+      if (!read.prepared) throw new Refused({ code: "no-card", message: `no card ${read.rows.story.card}` })
+      return cardViewOf(read.rows, read.prepared)
     },
     hats: {
       list: listHats,

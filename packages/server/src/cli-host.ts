@@ -178,13 +178,7 @@ export const host = (wire: Wire): CliHost => {
       const existing = personas.find((p) => p.name === name && p.text === "")
       const id = existing?.id ?? crypto.randomUUID()
       if (!existing) await runApi(api.personas.put({ params: { id }, payload: { name, text: "" } }))
-      await runApi(
-        api.stories.update({
-          params: { id: String(story) },
-          headers: {},
-          payload: { persona: StoredPersonaId.make(id) },
-        }),
-      )
+      await runApi(api.stories.patch({ params: { id: String(story) }, payload: { persona: StoredPersonaId.make(id) } }))
     },
     drop: async (id) => {
       await runApi(api.stories.remove({ params: { id: String(id) }, headers: {} }))

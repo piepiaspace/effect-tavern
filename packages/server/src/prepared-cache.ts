@@ -47,6 +47,8 @@ export const preparedCache = ({
     trim,
     inactiveBytes,
     has: (id: CardId) => held.has(id),
+    /** The cards held, without touching their recency. */
+    ids: (): CardId[] => [...held.keys()],
   }
 }
 export type PreparedCache = ReturnType<typeof preparedCache>

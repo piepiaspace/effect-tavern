@@ -577,7 +577,7 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   }
   assert.equal(lib.exists(story), true)
   assert.equal(lib.exists(StoryId.make(999)), false)
-  assert.equal(lib.cardOf(story), chat.id)
+  assert.equal(lib.storyView(story).id, chat.id)
   assert.equal(session.snapshot().nodes.length, 100)
   assert.deepEqual([routes, providers], [1, 1])
   data.routing.write({})

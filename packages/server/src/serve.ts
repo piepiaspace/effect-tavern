@@ -4,7 +4,7 @@
 // (`/stories/:id/export.{md,json}`, `/cards/:id/export.yaml`) and raw text card uploads (`POST /cards`)
 // sit beside them on native `HttpRouter` routes. Both merge into a single standard Web `Wire` via
 // `HttpRouter.toWebHandler`.
-import { ForkPayload, StoryUpdatePayload, TavernApi } from "@effect-tavern/runtime/src/api.ts"
+import { ForkPayload, TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import {
   CardId,
   DepotId,
@@ -82,7 +82,6 @@ const defaultsEmptyJsonObject = (method: string, pathname: string): boolean =>
 
 const isRawTextRoute = (method: string, pathname: string): boolean => method === "POST" && pathname === "/cards"
 
-const StrictStoryBody = Schema.decodeUnknownSync(StoryUpdatePayload, { onExcessProperty: "error" })
 const StrictForkBody = Schema.decodeUnknownSync(ForkPayload, { onExcessProperty: "error" })
 
 const encoder = new TextEncoder()
@@ -262,34 +261,21 @@ export const handle = (
         reply(() => (lib.stories.delMany(payload.ids), stories(storyFromHeader(headers["x-tavern-story"])))),
       )
       .handle("search", ({ query }) => reply(() => lib.stories.search(query.q ?? "")))
-      .handleRaw("update", ({ params, headers, request }) =>
-        Effect.gen(function* () {
-          const id = Number(params.id)
-          if (!Schema.is(StoryId)(id)) return notFoundResponse("Invalid story ID")
-          const asked = storyFromHeader(headers["x-tavern-story"])
-          const raw = yield* request.text.pipe(Effect.orElseSucceed(() => ""))
-          return yield* reply(() => {
-            if (!lib.exists(id)) return notFoundResponse(`no story ${id}`)
-            const b = parseJsonBody(raw, StrictStoryBody)
-            if (b.open) {
-              if (Object.keys(b).length !== 1) throw new InvalidRequest({ message: "open must be requested alone" })
-              return stories(asked, id)
-            }
-            if (b.useCardPack) {
-              if (Object.keys(b).length !== 1)
-                throw new InvalidRequest({ message: "useCardPack must be requested alone" })
-              lib.stories.useCardPack(id)
-              return stories(asked, id)
-            }
-            if (b.pack !== undefined) lib.stories.pack(id, b.pack)
-            if (b.title !== undefined) lib.stories.title(id, b.title)
-            if (b.starred !== undefined) lib.stories.star(id, b.starred)
-            if (b.persona !== undefined) lib.stories.persona(id, b.persona)
-            if (b.follow) lib.stories.follow(id)
-            return stories(asked)
-          })
-        }),
-      )
+      .handle("update", ({ params, headers, payload }) => {
+        const id = Number(params.id)
+        if (!Schema.is(StoryId)(id)) return Effect.succeed(notFoundResponse("Invalid story ID"))
+        const asked = storyFromHeader(headers["x-tavern-story"])
+        return reply(() => {
+          if (!lib.exists(id)) return notFoundResponse(`no story ${id}`)
+          if ("useCardPack" in payload) lib.stories.useCardPack(id)
+          return stories(asked, id)
+        })
+      })
+      .handle("patch", ({ params, payload }) => {
+        const id = Number(params.id)
+        if (!Schema.is(StoryId)(id)) return Effect.succeed(notFoundResponse("Invalid story ID"))
+        return reply(() => ({ story: lib.stories.patch(id, payload) }))
+      })
       .handle("remove", ({ params, headers }) => {
         const id = Number(params.id)
         if (!Schema.is(StoryId)(id)) return Effect.succeed(notFoundResponse("Invalid story ID"))
@@ -575,10 +561,11 @@ export const handle = (
 
   const StoryLive = HttpApiBuilder.group(TavernApi, "story", (h) =>
     h
+      // one read for the story, its card and its rows (library.ts `storyView`); a story not here is its 404
       .handle("card", ({ headers }) => {
-        const story = requireStory(headers["x-tavern-story"])
-        if (typeof story !== "number") return Effect.succeed(story)
-        return reply(() => lib.view(lib.cardOf(story)!, story), 404)
+        const story = storyFromHeader(headers["x-tavern-story"])
+        if (story === undefined) return Effect.succeed(notFoundResponse("no story"))
+        return reply(() => lib.storyView(story))
       })
       .handle("context", ({ headers, query }) => {
         const story = requireStory(headers["x-tavern-story"])

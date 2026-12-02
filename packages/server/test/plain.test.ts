@@ -81,7 +81,7 @@ test("tavern start prints its exchanges in plain text", async () => {
             name: "language",
             entries: [{ activation: "always" as const, id: "language", title: "language", text: "请用中文。" }],
           })
-          await api(`/stories/${story}`, "PUT", { pack: "language" })
+          await api(`/stories/${story}`, "PATCH", { pack: "language" })
         }
         requests.length = 0
         const events = await api("/", "POST", { kind: "act", input: { text: input } })

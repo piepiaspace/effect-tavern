@@ -58,6 +58,8 @@ import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite
 import { checkpointStore, migrateCheckpoints, upgradeCheckpointDates, anchorSteps } from "./sqlite-checkpoints.ts"
 
 import { storyCalls } from "./sqlite-calls.ts"
+import { packRow, personaRow, storyHead, viewRows, type StoryHead, type ViewRows } from "./sqlite-view.ts"
+export type { StoryHead, ViewRows } from "./sqlite-view.ts"
 export { traced } from "./sqlite-calls.ts"
 import {
   editPacks,
@@ -112,6 +114,22 @@ const migrations: readonly { table: string; column: string; add: string }[] = [
   { table: "card", column: "facets", add: "alter table card add column facets text" },
 ]
 type Row = Record<string, unknown>
+/** What a card write stored: the json's length (the shelf weighs its prepared card by it), and the shelf row as a
+ *  read of it would answer (`cardRow`), so a write needs no read after it. */
+export interface CardWritten {
+  bytes: number
+  row: CardRow
+}
+const cardWritten = (card: Card, json: string, projected: Facets, origin: Origin): CardWritten => ({
+  bytes: json.length,
+  row: {
+    id: card.id,
+    title: card.title ?? card.id,
+    ...(card.summary ? { summary: card.summary } : {}),
+    facets: projected,
+    origin,
+  },
+})
 function cardWrite({ id, ...card }: Card, json: string, projected: Facets, origin: Origin) {
   return run(
     "insert or replace into card (id,title,json,updated,summary,facets,origin) values (?,?,?,?,?,?,?)",
@@ -548,12 +566,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         void q("insert or replace into local (card, json) values (?, ?)").run(l.card, JSON.stringify(l)),
     },
     personas: {
-      list: (): Persona[] =>
-        (q("select id, name, json from persona order by name, id").all() as Row[]).map((r) => ({
-          id: PersonaId.make(r["id"] as string, { disableChecks: true }),
-          name: r["name"] as string,
-          text: parse<string>(r)!,
-        })),
+      list: (): Persona[] => (q("select id, name, json from persona order by name, id").all() as Row[]).map(personaRow),
       put: (p: Persona) => putNamed("persona", p.id, p.name, JSON.stringify(p.text), p),
       del: (id: string) =>
         removeAsset("persona", id, [
@@ -586,10 +599,8 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         editPacks(db, ids, names, build),
       list: named<Layer>("pack", PackId).list,
       get: (id: string): Layer | undefined => {
-        const r = q("select name,json from pack where id=?").get(id) as Row | null
-        return r
-          ? { ...parse<Layer>(r)!, id: PackId.make(id, { disableChecks: true }), name: r["name"] as string }
-          : undefined
+        const r = q("select id,name,json from pack where id=?").get(id) as Row | null
+        return r ? packRow(r) : undefined
       },
       put: (pack: Layer, mark?: unknown) => {
         const { id } = pack
@@ -651,7 +662,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         card: Card,
         projected: Facets,
         origin: Origin,
-      ): number | undefined => {
+      ): CardWritten | undefined => {
         const { id: _id, ...body } = card
         const json = JSON.stringify(body)
         const written = q(
@@ -667,7 +678,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           previous.json,
           previous.origin,
         ).changes
-        return written ? json.length : undefined // the stored JSON's length, or none when the row moved under it
+        return written ? cardWritten(card, json, projected, origin) : undefined // none when the row moved under it
       },
       /** The install's cards by id and title, with the summary, facets and origin `put` stored beside the json, the Card
        *  in the json column left unread. */
@@ -677,14 +688,14 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         return r ? cardRow(r) : undefined
       },
       /** A card written whole, with its facets (session.ts `facets`, the caller's reading) and its origin as projections
-       *  beside the json, so the shelf's rows never decode a card. Answers the stored JSON's length. */
-      put: (card: Card, projected: Facets, origin: Origin, anchor = true): number => {
+       *  beside the json, so the shelf's rows never decode a card. Answers what it stored (`CardWritten`). */
+      put: (card: Card, projected: Facets, origin: Origin, anchor = true): CardWritten => {
         const { id: _id, ...body } = card
         const json = JSON.stringify(body)
         const write = cardWrite(card, json, projected, origin)
         if (!anchor) {
           q(write.sql).run(...write.params!)
-          return json.length
+          return cardWritten(card, json, projected, origin)
         }
         const steps = [write]
         if (origin.via !== "builtin") {
@@ -692,7 +703,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           if (q("select 1 from card where id=?").get(card.id)) steps.push(...gcSteps())
         }
         batch(db, steps)
-        return json.length
+        return cardWritten(card, json, projected, origin)
       },
       /** One card's json column, parsed (decoded by the caller); none when the table has no such id. */
       get: (id: string): unknown => parse<unknown>(q("select json from card where id = ?").get(id) as Row | null),
@@ -713,30 +724,9 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       useCardPack: useCardPack.bind(null, db),
       /** The row's own columns that a request needs (identity, card, persona) and what names its turns (its title and
        *  its card's): never a walk of the story's line. */
-      get: (
-        id: StoryId,
-      ):
-        | {
-            id: StoryId
-            card: CardId
-            persona: PersonaId | null
-            pack: PackId | null
-            yields: boolean
-            title: string | null
-            cardTitle: string
-          }
-        | undefined => {
+      get: (id: StoryId): StoryHead | undefined => {
         const r = q(STORY_ROW).get(id) as Row | null
-        if (!r) return undefined
-        return {
-          id: StoryId.make(Number(r["id"])),
-          card: CardId.make(r["card"] as string, { disableChecks: true }),
-          persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
-          yields: r["yields"] === 1,
-          pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
-          title: (r["title"] as string | null) ?? null,
-          cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
-        }
+        return r ? storyHead(r) : undefined
       },
       /** The card's rows (every card's when `card` is absent), or the one of them `only` names (none when that is
        *  another card's or no story): the walk starts from that story's head alone, so one row costs one line. */
@@ -858,6 +848,9 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       },
     },
     calls: (story: StoryId) => storyCalls(db, story),
+    /** What a card's view stands on, in one batch (sqlite-view.ts): at a top-level read boundary, never inside a
+     *  transaction. */
+    viewRows: (ask: Parameters<typeof viewRows>[1]): ViewRows => viewRows(db, ask),
     /** log.ts's Store over one story: read the tree whole, write each Change as rows in one transaction. */
     store: <T extends Noded>(story: StoryId): Store<T> => ({
       read: (): Snapshot<T> => {
