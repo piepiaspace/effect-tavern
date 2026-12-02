@@ -44,6 +44,8 @@ minimumReleaseAgeExcludes = [
   "@effect/tsgo-win32-x64",
   "@effect/platform-bun",
   "@effect/platform-node-shared",
+  "@effect/vitest",
+  "ws",
   "@copilotkit/aimock",
   "ai",
   "@ai-sdk/google",

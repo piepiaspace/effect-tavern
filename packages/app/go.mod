@@ -3,7 +3,7 @@ module github.com/piepiaspace/effect-tavern/packages/app
 go 1.27.4
 
 require (
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.11.1
 	github.com/piepiaspace/effect-tavern/packages/systemproxy v0.0.0
 	golang.org/x/net v0.59.0
 	modernc.org/sqlite v1.62.0
