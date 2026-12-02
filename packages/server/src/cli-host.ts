@@ -1,14 +1,19 @@
-import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Only the operations the terminal uses, written once against a Wire (wire.ts): the library this command opened, called
-// in-process, or a running tavern over the network (reach.ts picks). The same requests, the same refusals either way.
-// No retry policy or independent client package.
-import type { ActiveContextView, TimelineNode, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
+// in-process, or a running tavern over the network (reach.ts picks). All JSON endpoints are derived from the shared
+// `TavernApi` contract via `HttpApiClient.makeWith` over a `Wire`-backed `HttpClient`.
+import { type ApiPayload, TavernApi } from "@effect-tavern/runtime/src/api.ts"
+import { CardId, type NodeId, type StoryId, StoredPersonaId } from "@effect-tavern/runtime/src/ids.ts"
+import type { CardRow, CardView, DepotRow, DepotView, Listing } from "@effect-tavern/runtime/src/library.ts"
+import type { ActiveContextView, Attach, TimelineNode, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
+import { Cause, Effect } from "effect"
+import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
+import { HttpApiClient } from "effect/http-api"
+import { Answered } from "./errors.ts"
 import type { Library, PublicEvent } from "./library.ts"
-import type { Attach } from "@effect-tavern/runtime/src/projection.ts"
-import type { CardRow, CardView, DepotRow, DepotView, Listing, Persona } from "@effect-tavern/runtime/src/library.ts"
 import type { Wire } from "./wire.ts"
+export { Answered } from "./errors.ts"
 export { Unreachable } from "./wire.ts"
 
 export type CliEvent = PublicEvent | Attach
@@ -56,11 +61,7 @@ export const readEvents = async (response: Response, emit: Emit): Promise<void> 
   await readTurnEvents<CliEvent>(response.body, emit)
 }
 
-/** A refusal the tavern answered with: its own sentence and code. In-process and over the network alike, since both
- *  are the same handler's answer. */
-import { Answered } from "./errors.ts"
-export { Answered } from "./errors.ts"
-/** The tavern's own `{error, code}`; anything else (a proxy's page, an older server's text) is its status alone, never
+/** The tavern's own `{message, code}`; anything else (a proxy's page, an older server's text) is its status alone, never
  *  the raw body. */
 const answered = async (response: Response) => {
   const text = await response.text()
@@ -76,10 +77,48 @@ const answered = async (response: Response) => {
   return new Answered({ status: response.status, message: `HTTP ${response.status}` })
 }
 
+const wireHttpClient = (wire: Wire) =>
+  HttpClient.make((req, url) =>
+    Effect.tryPromise({
+      try: async () => {
+        const body =
+          req.body._tag === "Uint8Array"
+            ? (req.body.body as BodyInit)
+            : req.body._tag === "Raw"
+              ? (req.body.body as BodyInit)
+              : undefined
+        const response = await wire(
+          new Request(url, {
+            method: req.method,
+            headers: new Headers(req.headers),
+            ...(body !== undefined && req.method !== "GET" && req.method !== "HEAD" ? { body } : {}),
+          }),
+        )
+        if (!response.ok) throw await answered(response)
+        return HttpClientResponse.fromWeb(req, response)
+      },
+      catch: (cause) =>
+        new HttpClientError.HttpClientError({
+          reason: new HttpClientError.TransportError({ request: req, cause }),
+        }),
+    }),
+  )
+
+const runApi = <A, E>(effect: Effect.Effect<A, E>): Promise<A> =>
+  Effect.runPromiseExit(effect).then((exit) => {
+    if (exit._tag === "Success") return exit.value
+    const err = Cause.squash(exit.cause)
+    if (HttpClientError.isHttpClientError(err) && err.reason.cause !== undefined) throw err.reason.cause
+    throw err
+  })
+
 /** The terminal's operations over a tavern's API (serve.ts `handle`, or `over` its address + /api). `close` is the
  *  caller's to add: an in-process library is closed by whoever opened it. */
 export const host = (wire: Wire): CliHost => {
-  const request = async (path: string, method = "GET", body?: unknown, story?: StoryId, text?: string) => {
+  const api = Effect.runSync(
+    HttpApiClient.makeWith(TavernApi, { httpClient: wireHttpClient(wire), baseUrl: "http://tavern" }),
+  )
+  const rawRequest = async (path: string, method = "GET", body?: unknown, story?: StoryId, text?: string) => {
     const response = await wire(
       new Request(`http://tavern${path}`, {
         method,
@@ -93,57 +132,73 @@ export const host = (wire: Wire): CliHost => {
     if (!response.ok) throw await answered(response)
     return response
   }
-  const json = async <T>(path: string, method = "GET", body?: unknown, story?: StoryId): Promise<T> =>
-    (await request(path, method, body, story)).json() as Promise<T>
+  const storyHeader = (id: StoryId) => ({ "x-tavern-story": String(id) })
   return {
     author: {
-      compile: (input) => json("/author/compile", "POST", input),
-      sort: (input) => json("/author/sort", "POST", input),
-      review: (input) => json("/author/review", "POST", input),
+      compile: (input) =>
+        runApi(api.author.compile({ payload: input as ApiPayload<"author", "compile"> })) as ReturnType<
+          Library["author"]["compile"]
+        >,
+      sort: (input) =>
+        runApi(api.author.sort({ payload: input as ApiPayload<"author", "sort"> })) as ReturnType<
+          Library["author"]["sort"]
+        >,
+      review: (input) =>
+        runApi(api.author.review({ payload: input as ApiPayload<"author", "review"> })) as ReturnType<
+          Library["author"]["review"]
+        >,
     },
     install: async (text) =>
-      ((await (await request("/cards?replace=1", "POST", undefined, undefined, text)).json()) as { card: CardRow })
+      ((await (await rawRequest("/cards?replace=1", "POST", undefined, undefined, text)).json()) as { card: CardRow })
         .card,
-    link: async (url) => (await json<{ card: CardRow }>("/cards/link", "POST", { url, replace: true })).card,
-    cards: () => json("/cards"),
+    link: async (url) => (await runApi(api.cards.link({ payload: { url, replace: true } }))).card,
+    cards: () => runApi(api.cards.list()),
     remove: async (card) => {
-      await request(`/cards/${encodeURIComponent(card)}`, "DELETE")
+      await runApi(api.cards.remove({ params: { id: card } }))
     },
-    source: async (card) => (await request(`/cards/${encodeURIComponent(card)}/export.yaml`)).text(),
+    source: async (card) => (await rawRequest(`/cards/${encodeURIComponent(card)}/export.yaml`)).text(),
     depots: {
-      list: () => json("/depots"),
+      list: () => runApi(api.depots.list()),
       add: async (location) => {
-        const rows = await json<DepotRow[]>("/depots", "POST", { location })
+        const rows = await runApi(api.depots.add({ payload: { location } }))
         return rows.find((d) => d.location === location.trim())!
       },
-      view: (id) => json(`/depots/${encodeURIComponent(id)}`),
+      view: (id) => runApi(api.depots.view({ params: { id } })),
       pull: async (id, entry, replace) =>
-        (await json<{ card: CardRow }>(`/depots/${encodeURIComponent(id)}/pull`, "POST", { entry, replace })).card,
+        (await runApi(api.depots.pull({ params: { id }, payload: { entry: CardId.make(entry), replace } }))).card,
       remove: async (id) => {
-        await request(`/depots/${encodeURIComponent(id)}`, "DELETE")
+        await runApi(api.depots.remove({ params: { id } }))
       },
     },
-    list: async () => (await json<Listing>("/stories")).stories,
-    create: async (card) => (await json<Listing>("/stories", "POST", { card })).current!,
+    list: async () => (await runApi(api.stories.list({ headers: {} }))).stories,
+    create: async (card) =>
+      (await runApi(api.stories.create({ headers: {}, payload: { card: CardId.make(card) } }))).current!,
     wearName: async (story, name) => {
-      const personas = await json<Persona[]>("/personas")
+      const personas = await runApi(api.personas.list())
       const existing = personas.find((p) => p.name === name && p.text === "")
       const id = existing?.id ?? crypto.randomUUID()
-      if (!existing) await request(`/personas/${id}`, "PUT", { name, text: "" })
-      await request(`/stories/${story}`, "PUT", { persona: id })
+      if (!existing) await runApi(api.personas.put({ params: { id }, payload: { name, text: "" } }))
+      await runApi(
+        api.stories.update({
+          params: { id: String(story) },
+          headers: {},
+          payload: { persona: StoredPersonaId.make(id) },
+        }),
+      )
     },
     drop: async (id) => {
-      await request(`/stories/${id}`, "DELETE")
+      await runApi(api.stories.remove({ params: { id: String(id) }, headers: {} }))
     },
-    export: async (id, format) => (await request(`/stories/${id}/export.${format}`)).text(),
-    timeline: (id) => json("/nodes", "GET", undefined, id),
-    context: (id, node) => json(`/context?node=${node ?? "root"}`, "GET", undefined, id),
-    detail: (id, node) => json(`/nodes/${node}/detail`, "GET", undefined, id),
-    trace: (id, node) => json(`/nodes/${node}/trace`, "GET", undefined, id),
-    card: (id) => json("/card", "GET", undefined, id),
-    submit: async (id, action, emit) => readEvents(await request("/", "POST", action, id), emit),
-    attach: async (id, emit) => readEvents(await request("/turn", "GET", undefined, id), emit),
-    stop: (id) => json("/stop", "POST", undefined, id),
+    export: async (id, format) => (await rawRequest(`/stories/${id}/export.${format}`)).text(),
+    timeline: (id) => runApi(api.story.nodes({ headers: storyHeader(id) })),
+    context: (id, node) =>
+      runApi(api.story.context({ headers: storyHeader(id), query: { node: String(node ?? "root") } })),
+    detail: (id, node) => runApi(api.story.nodeDetail({ headers: storyHeader(id), params: { id: String(node) } })),
+    trace: (id, node) => runApi(api.story.nodeTrace({ headers: storyHeader(id), params: { id: String(node) } })),
+    card: (id) => runApi(api.story.card({ headers: storyHeader(id) })),
+    submit: async (id, action, emit) => readEvents(await rawRequest("/", "POST", action, id), emit),
+    attach: async (id, emit) => readEvents(await rawRequest("/turn", "GET", undefined, id), emit),
+    stop: (id) => runApi(api.story.stop({ headers: storyHeader(id) })),
     close: () => {},
   }
 }

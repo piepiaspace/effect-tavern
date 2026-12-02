@@ -118,8 +118,10 @@
       },
       "devDependencies": {
         "@copilotkit/aimock": "1.48.0",
+        "@effect/vitest": "catalog:",
         "@types/bun": "1.4.5",
         "typescript": "^7.0.2",
+        "vitest": "catalog:",
       },
     },
   },

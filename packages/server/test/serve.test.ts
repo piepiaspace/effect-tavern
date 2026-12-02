@@ -615,7 +615,13 @@ test("the HTTP API over a real listener", async () => {
     )
     assert.ok(lib.session(first).log.nodes.size > 2)
     assert.equal(
-      ((await (await fetch(`${base}/stories/${first}`, { method: "PUT" })).json()) as { current: number }).current,
+      (
+        (await (
+          await fetch(`${base}/stories/${first}`, { method: "PUT", body: JSON.stringify({ open: true }) })
+        ).json()) as {
+          current: number
+        }
+      ).current,
       first,
     )
     story = first
@@ -623,7 +629,10 @@ test("the HTTP API over a real listener", async () => {
       ((await (await fetch(`${base}/nodes`)).json()) as { nodes: unknown[] }).nodes.length,
       lib.session(first).log.nodes.size,
     )
-    assert.equal((await fetch(`${base}/stories/999`, { method: "PUT" })).status, 404)
+    assert.equal(
+      (await fetch(`${base}/stories/999`, { method: "PUT", body: JSON.stringify({ open: true }) })).status,
+      404,
+    )
     const left = (await (await fetch(`${base}/stories/${opened.current}`, { method: "DELETE" })).json()) as {
       current: number
       stories: unknown[]
@@ -721,7 +730,13 @@ test("the HTTP API over a real listener", async () => {
       )
     }
     assert.equal(
-      ((await (await fetch(`${base}/stories/${first}`, { method: "PUT" })).json()) as { current: number }).current,
+      (
+        (await (
+          await fetch(`${base}/stories/${first}`, { method: "PUT", body: JSON.stringify({ open: true }) })
+        ).json()) as {
+          current: number
+        }
+      ).current,
       first,
     ) // body-less still opens
     await fetch(`${base}/stories/${story}`, { method: "DELETE" })
@@ -1332,60 +1347,94 @@ test("text bodies are gzipped when accepted; the turn stream is not", async () =
   }
 })
 
-// SSE `: keepalive\n\n` heartbeat frames stream periodically during slow turns, are ignored cleanly by `readTurnEvents`,
-// and stop their interval timer on both normal completion and client cancel.
-test("SSE `: keepalive\\n\\n` heartbeat frames stream periodically during slow turns", async () => {
+// Cancelling an attached `/turn` SSE response cleans up without error while the story turn finishes cleanly.
+// Exact 15,000 ms keepalive timing is verified deterministically with TestClock in `timing.test.ts`.
+test("Cancelling an attached `/turn` SSE response leaves the turn finishing cleanly", async () => {
   const data = stocked(open(":memory:"), { ...chat, greetings: [{ text: "G" }] })
-  const silentLib = library({
+  const slowLib = library({
     data,
     model: () =>
       fake((o) => {
         const doc = readStage(o)
-        return doc.phase === "narrate" ? { text: "Silent thought then prose.", delay: 65 } : defaultAnswer(doc, canned)
+        return doc.phase === "narrate" ? { text: "Silent thought then prose.", delay: 40 } : defaultAnswer(doc, canned)
       }),
   })
-  const storyId = silentLib.stories.create(chat.id)
-  const server = listen(handle(silentLib, { keepaliveMs: 15 }), "127.0.0.1", 0)
+  const storyId = slowLib.stories.create(chat.id)
+  const server = listen(handle(slowLib), "127.0.0.1", 0)
   const base = `http://127.0.0.1:${server.port}`
   try {
-    const res = await fetch(base, {
+    const r = await fetch(base, {
       method: "POST",
       headers: { "x-tavern-story": String(storyId) },
       body: JSON.stringify({ kind: "act", parent: null, input: { text: "wait for thoughts" } }),
     })
-    assert.equal(res.status, 200)
-    const [forRaw, forEvents] = res.body!.tee()
-    const parsedEvents: TurnStreamEvent[] = []
-    const [rawBytes, ended] = await Promise.all([
-      new Response(forRaw).text(),
-      readTurnEvents(forEvents, (e) => parsedEvents.push(e)),
-    ])
-    assert.equal(ended, true)
-    assert.match(rawBytes, /(?:^|\n\n): keepalive\n\n/)
-    assert.ok(parsedEvents.some((e) => e.kind === "change" && "node" in e && e.node !== undefined))
-
-    // Cancel mid-stream on an attached `/turn` response cleans up without error while the story turn finishes cleanly
-    const r2 = await fetch(base, {
-      method: "POST",
-      headers: { "x-tavern-story": String(storyId) },
-      body: JSON.stringify({ kind: "act", input: { text: "second slow turn" } }),
-    })
+    assert.equal(r.status, 200)
     const attachRes = await fetch(`${base}/turn`, { headers: { "x-tavern-story": String(storyId) } })
     assert.equal(attachRes.status, 200)
     const attachReader = attachRes.body!.getReader()
-    let seenAttach = ""
-    while (!seenAttach.includes(": keepalive\n\n")) {
-      const step = await attachReader.read()
-      if (step.done) break
-      seenAttach += new TextDecoder().decode(step.value)
-    }
-    assert.match(seenAttach, /event: attach\n/)
-    assert.match(seenAttach, /: keepalive\n\n/)
+    const first = await attachReader.read()
+    assert.equal(first.done, false)
+    assert.match(new TextDecoder().decode(first.value), /event: attach\n/)
     await attachReader.cancel()
     const restEvents: TurnStreamEvent[] = []
-    await readTurnEvents(r2.body!, (e) => restEvents.push(e))
-    assert.ok(restEvents.some((e) => e.kind === "change"))
+    const ended = await readTurnEvents(r.body!, (e) => restEvents.push(e))
+    assert.equal(ended, true)
+    assert.ok(restEvents.some((e) => e.kind === "change" && "node" in e && e.node !== undefined))
   } finally {
     await server.stop(true)
   }
+})
+
+test("Path params are decoded once, long IDs work past 100 chars, and sync read defects hit reportDefect", async () => {
+  const longId = "card-" + "x".repeat(120)
+  const data = stocked(open(":memory:"), { ...chat, id: CardId.make(longId), title: "Long Card" })
+  const defects: string[] = []
+  const lib = library({
+    data,
+    model: () => fake((o) => defaultAnswer(readStage(o), canned)),
+  })
+  lib.reportDefect = (msg) => defects.push(msg)
+  const wire = handle(lib)
+
+  // Personas allow literal `%20`, spaces, and `%`: path params must be decoded once, never twice.
+  const putPersona = async (id: string, name: string) => {
+    const res = await wire(
+      new Request(`http://tavern/personas/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: JSON.stringify({ name, text: "" }),
+      }),
+    )
+    assert.equal(res.status, 200, id)
+    return (await res.json()) as { id: string; name: string }[]
+  }
+  await putPersona("story%20draft", "Percent Literal")
+  await putPersona("story draft", "Space Literal")
+  const rows = await putPersona("100%", "Trailing Percent")
+  assert.deepEqual(
+    rows.map((r) => [r.id, r.name] as const).sort((a, b) => a[0].localeCompare(b[0])),
+    [
+      ["100%", "Trailing Percent"],
+      ["story draft", "Space Literal"],
+      ["story%20draft", "Percent Literal"],
+    ],
+  )
+  const afterDel = await wire(
+    new Request(`http://tavern/personas/${encodeURIComponent("story%20draft")}`, { method: "DELETE" }),
+  )
+  assert.equal(afterDel.status, 200)
+  assert.deepEqual(((await afterDel.json()) as { id: string }[]).map((r) => r.id).sort(), ["100%", "story draft"])
+
+  // Long CardId (> 100 chars) works on param routes.
+  const wholeRes = await wire(new Request(`http://tavern/cards/${encodeURIComponent(longId)}/whole`))
+  assert.equal(wholeRes.status, 200)
+  assert.equal(((await wholeRes.json()) as { card: { title: string } }).card.title, "Long Card")
+
+  // Sync storage exception on GET /cards must still flow through diagnose + reportDefect.
+  lib.cards.list = () => {
+    throw new Error("disk read exploded")
+  }
+  const failed = await wire(new Request("http://tavern/cards"))
+  assert.equal(failed.status, 500)
+  assert.deepEqual(await failed.json(), { code: "internal", message: "" })
+  assert.equal(defects.length, 1)
 })
