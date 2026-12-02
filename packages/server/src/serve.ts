@@ -145,6 +145,12 @@ function storyFromHeader(header: string | undefined): StoryId | undefined {
 const notFoundResponse = (message = "not found", code = "not-found") =>
   HttpServerResponse.jsonUnsafe({ code, message }, { status: 404 })
 
+/** A `/stories/:id` handler on its story's id; a path id that cannot name a story is a 404. */
+const storyRoute = <A, E, R>(raw: string, handle: (id: StoryId) => Effect.Effect<A, E, R>) => {
+  const id = Number(raw)
+  return Schema.is(StoryId)(id) ? handle(id) : Effect.succeed(notFoundResponse("Invalid story ID"))
+}
+
 /** SSE frames as an Effect Stream: optional `first` frame, each event, then `TURN_END_FRAME`,
  *  interleaved with `: keepalive\n\n` every `keepaliveMs` on the Effect `Clock`. Halts as soon as `events` completes. */
 export const sseFrames = (
@@ -261,31 +267,27 @@ export const handle = (
         reply(() => (lib.stories.delMany(payload.ids), stories(storyFromHeader(headers["x-tavern-story"])))),
       )
       .handle("search", ({ query }) => reply(() => lib.stories.search(query.q ?? "")))
-      .handle("update", ({ params, headers, payload }) => {
-        const id = Number(params.id)
-        if (!Schema.is(StoryId)(id)) return Effect.succeed(notFoundResponse("Invalid story ID"))
-        const asked = storyFromHeader(headers["x-tavern-story"])
-        return reply(() => {
-          if (!lib.exists(id)) return notFoundResponse(`no story ${id}`)
-          if ("useCardPack" in payload) lib.stories.useCardPack(id)
-          return stories(asked, id)
-        })
-      })
-      .handle("patch", ({ params, payload }) => {
-        const id = Number(params.id)
-        if (!Schema.is(StoryId)(id)) return Effect.succeed(notFoundResponse("Invalid story ID"))
-        return reply(() => ({ story: lib.stories.patch(id, payload) }))
-      })
-      .handle("remove", ({ params, headers }) => {
-        const id = Number(params.id)
-        if (!Schema.is(StoryId)(id)) return Effect.succeed(notFoundResponse("Invalid story ID"))
-        const asked = storyFromHeader(headers["x-tavern-story"])
-        return reply(() => {
-          if (!lib.exists(id)) return notFoundResponse(`no story ${id}`)
-          lib.stories.del(id)
-          return stories(asked)
-        }, 409)
-      }),
+      .handle("update", ({ params, headers, payload }) =>
+        storyRoute(params.id, (id) =>
+          reply(() => {
+            if (!lib.exists(id)) return notFoundResponse(`no story ${id}`)
+            if ("useCardPack" in payload) lib.stories.useCardPack(id)
+            return stories(storyFromHeader(headers["x-tavern-story"]), id)
+          }),
+        ),
+      )
+      .handle("patch", ({ params, payload }) =>
+        storyRoute(params.id, (id) => reply(() => ({ story: lib.stories.patch(id, payload) }))),
+      )
+      .handle("remove", ({ params, headers }) =>
+        storyRoute(params.id, (id) =>
+          reply(() => {
+            if (!lib.exists(id)) return notFoundResponse(`no story ${id}`)
+            lib.stories.del(id)
+            return stories(storyFromHeader(headers["x-tavern-story"]))
+          }, 409),
+        ),
+      ),
   )
 
   const checkpointTarget = (rawKind: string, rawId: string) => {

@@ -79,3 +79,15 @@ test("PUT /stories/:id is the session actions alone, answered with the listing",
     assert.equal((await send("PUT", `/stories/${story}`, body)).status, 400, JSON.stringify(body))
   assert.equal((await send("PUT", "/stories/999", { open: true })).status, 404)
 })
+
+test("a /stories/:id path that cannot name a story is a 404 on every method", async () => {
+  const { send } = setup()
+  for (const [method, body] of [
+    ["PUT", { open: true }],
+    ["PATCH", { starred: true }],
+    ["DELETE", undefined],
+  ] as const) {
+    const r = await send(method, "/stories/abc", body)
+    assert.deepEqual([r.status, await r.json()], [404, { code: "not-found", message: "Invalid story ID" }], method)
+  }
+})
