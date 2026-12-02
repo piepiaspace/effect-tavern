@@ -47,11 +47,10 @@ const stylesheet = (css: string) => {
 }
 // One sheet per view, by the view: the card's store keeps a view's object across refreshes for as long as its id, so
 // the sheet is checked against the css it was made from, and a changed css is written into the same sheet (the
-// shadow root and everything drawn in it stay).
+// shadow root and everything drawn in it stay). The view is only the key: its css comes from the effect's compute.
 const sheets = new WeakMap<CompiledView, { css: string; sheet: CSSStyleSheet }>()
 let mediaSheet: CSSStyleSheet | undefined
-function viewSheet(view: CompiledView): CSSStyleSheet {
-  const css = view.css ?? ""
+function viewSheet(view: CompiledView, css: string): CSSStyleSheet {
   const cached = sheets.get(view)
   if (!cached) {
     const sheet = stylesheet(css)
@@ -188,11 +187,11 @@ export const ViewBlock = (props: Props) => {
   host.className = "view-shell"
   const root = host.attachShadow({ mode: "open" })
   createEffect(
-    () => ({ view: props.view, css: props.view.css, id: props.view.id, latest: props.latest }),
-    ({ view, id, latest }) => {
+    () => ({ view: props.view, css: props.view.css ?? "", id: props.view.id, latest: props.latest }),
+    ({ view, css, id, latest }) => {
       host.dataset.view = id
       host.toggleAttribute("data-latest", latest)
-      root.adoptedStyleSheets = [(mediaSheet ??= stylesheet(frameCss + VIEW_DEFAULTS)), viewSheet(view)]
+      root.adoptedStyleSheets = [(mediaSheet ??= stylesheet(frameCss + VIEW_DEFAULTS)), viewSheet(view, css)]
     },
   )
   // Keep the template's computations under the reader's Loading boundary.
