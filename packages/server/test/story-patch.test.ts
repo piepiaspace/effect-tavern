@@ -1,8 +1,9 @@
 import { test } from "vite-plus/test"
 import { PackId, PersonaId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // `PATCH /stories/:id` (one story's own metadata, answered with its row alone) beside `PUT /stories/:id` (the session
-// actions, answered with the listing): each endpoint one body type and one answer type. A patch reads only its own
-// story's line: the listing query runs once, on that story alone.
+// actions, answered with the listing): each endpoint one body type and one answer type. A patch is one data write
+// that reads its own story's row back (the line walked for that story alone: app/test/page.test.ts sees the SQL), and
+// no listing beside it.
 import type { Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import assert from "node:assert/strict"
 import { chat } from "../../runtime/test/cards/index.ts"
@@ -12,11 +13,15 @@ import { handle } from "../src/serve.ts"
 
 const setup = () => {
   const data = open(":memory:")
-  const listed: (readonly [string | undefined, StoryId | undefined])[] = []
-  const list = data.stories.list
+  const listed: (readonly [string, StoryId | undefined])[] = []
+  const { list, patch } = data.stories
   const spied: Data = {
     ...data,
-    stories: { ...data.stories, list: (card, only) => (listed.push([card, only]), list(card, only)) },
+    stories: {
+      ...data.stories,
+      list: (card, only) => (listed.push(["list", only]), list(card, only)),
+      patch: (id, change, checkPersona) => (listed.push(["patch", id]), patch(id, change, checkPersona)),
+    },
   }
   const lib = library({ data: spied })
   lib.cards.install(chat, { via: "file" })
@@ -48,7 +53,7 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
     assert.deepEqual(Object.keys(answer), ["story"])
     assert.ok(check(answer.story), JSON.stringify([body, answer.story]))
     assert.deepEqual(answer.story, { ...data.stories.list(undefined, story)[0], busy: null })
-    assert.deepEqual(listed, [[undefined, story]], JSON.stringify(body)) // its own line, no other story's
+    assert.deepEqual(listed, [["patch", story]], JSON.stringify(body)) // one write, read back with it
   }
   for (const other of others) assert.deepEqual(data.stories.get(other)?.pack, "starter")
   // what PATCH refuses: a session action, a field it does not know, a mistyped value, a pack or persona not here

@@ -4,7 +4,8 @@ import { CardId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/i
 // one crossing of the app's /__db bridge; which candidate wins is library.ts's (`personaFor`, `storyPersona`, the
 // pack rule), never a second copy of it in SQL. Read at a top-level boundary only: the app's Go `dbBatch` refuses to
 // open a transaction inside one.
-import type { Origin, Persona } from "@effect-tavern/runtime/src/library.ts"
+import type { Origin, Persona, StoredStory } from "@effect-tavern/runtime/src/library.ts"
+import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { batch, rows, type BatchDatabase } from "./sqlite-batch.ts"
 import { localValue } from "./sqlite-pack-edits.ts"
@@ -29,6 +30,18 @@ export const storyHead = (r: Row): StoryHead => ({
   pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
   title: (r["title"] as string | null) ?? null,
   cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
+})
+/** A row of the story listing (sqlite-queries.ts `STORY_LIST`). */
+export const storyRow = (r: Row): StoredStory => ({
+  id: StoryId.make(Number(r["id"])),
+  card: CardId.make(r["card"] as string, { disableChecks: true }),
+  title: (r["title"] as string | null) ?? null,
+  starred: r["starred"] === 1,
+  persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
+  pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
+  updated: r["updated"] as number,
+  turns: r["turns"] as number,
+  last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,
 })
 export const personaRow = (r: Row): Persona => ({
   id: PersonaId.make(r["id"] as string, { disableChecks: true }),
@@ -55,7 +68,7 @@ export interface ViewRows {
   personas: readonly Persona[]
 }
 
-const objects = (result: unknown): Row[] => {
+export const objects = (result: unknown): Row[] => {
   const { columns, rows } = result as { columns: string[]; rows: unknown[][] }
   return rows.map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i]])))
 }

@@ -545,15 +545,24 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     })
   ).text()
   const nodeReads = () => statements.filter((s) => /select json from node/i.test(s.sql)).length
-  // PATCH /stories/<id>: the one row back, read off this story's own line, with no transaction inside another
-  for (const body of [{ pack: "starter" }, { persona: "wanderer" }, { title: "渡口" }, { starred: true }]) {
+  // PATCH /stories/<id>: checked, written and the one row read back, off this story's own line, in one crossing and
+  // with no transaction inside another
+  for (const body of [
+    { pack: "starter", persona: "wanderer", title: "渡", starred: false, follow: true },
+    { pack: "starter" },
+    { persona: "wanderer" },
+    { title: "渡口" },
+    { starred: true },
+  ]) {
     statements.length = 0
+    before = bridgeRequests
     const patched = await api(`/stories/${made.current}`, {
       method: "PATCH",
       headers: json,
       body: JSON.stringify(body),
     })
     assert.equal(patched.status, 200, JSON.stringify(body))
+    assert.equal(bridgeRequests - before, 1, JSON.stringify(body))
     const { story: row, ...rest } = (await patched.json()) as { story: { id: number; title: string | null } }
     assert.deepEqual([row.id, Object.keys(rest)], [made.current, []])
     const lines = statements.filter((s) => /with recursive line/i.test(s.sql))

@@ -252,7 +252,7 @@ test("Installation-level checkpoints through the wire, without a story header", 
   )
   const copy = l.packs.fork("p")
   assert.deepEqual([l.view(id, a).pack, l.locals.read(id).pack], ["p", "p"])
-  l.stories.pack(a, copy.id)
+  l.stories.patch(a, { pack: copy.id })
   l.toggle("pack", copy.id, { kind: "entries", id: "line", enabled: true })
   assert.deepEqual(
     [a, b].map((story) => l.view(id, story).layer.entries.length),

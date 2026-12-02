@@ -36,7 +36,6 @@ import { InvalidRequest } from "./errors.ts"
 // the prose with `instr`, enough for a phone's stories. A story listing, search or batch delete takes a card as an optional
 // filter: absent, every card's. Ceilings: an FTS5 index over nodes once a
 // library holds hundreds of long stories; sync between two installs (the Android copy is a copy of this file).
-import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type {
   CardRow,
   DepotRow,
@@ -48,7 +47,7 @@ import type {
 export type { StoredStory as StoryRow, Hit, Persona } from "@effect-tavern/runtime/src/library.ts"
 import type { Names } from "@effect-tavern/provider/src/names.ts"
 import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
-import { STORY_ROW, gcSteps } from "./sqlite-queries.ts"
+import { STORY_LIST, STORY_ROW, gcSteps } from "./sqlite-queries.ts"
 export { STORY_ROW } from "./sqlite-queries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
@@ -58,18 +57,10 @@ import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite
 import { checkpointStore, migrateCheckpoints, upgradeCheckpointDates, anchorSteps } from "./sqlite-checkpoints.ts"
 
 import { storyCalls } from "./sqlite-calls.ts"
-import { packRow, personaRow, storyHead, viewRows, type StoryHead, type ViewRows } from "./sqlite-view.ts"
+import { packRow, personaRow, storyHead, storyRow, viewRows, type StoryHead, type ViewRows } from "./sqlite-view.ts"
 export type { StoryHead, ViewRows } from "./sqlite-view.ts"
 export { traced } from "./sqlite-calls.ts"
-import {
-  editPacks,
-  writeLocal,
-  localValue,
-  selectStoryPack,
-  useCardPack,
-  newStory,
-  packSteps,
-} from "./sqlite-pack-edits.ts"
+import { editPacks, writeLocal, localValue, patchStory, useCardPack, newStory, packSteps } from "./sqlite-pack-edits.ts"
 import { batch, run, rows, type Step } from "./sqlite-batch.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
@@ -731,44 +722,14 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       /** The card's rows (every card's when `card` is absent), or the one of them `only` names (none when that is
        *  another card's or no story): the walk starts from that story's head alone, so one row costs one line. */
       list: (card?: string, only?: StoryId): StoryRow[] =>
-        (
-          q(
-            `with recursive line(story, id, parent, text, note, invocations) as (
-               select s.id, n.id, n.parent, json_extract(n.json, '$.input.text'), json_extract(n.json, '$.input.note'), json_array_length(json_extract(n.json, '$.input.invoke'))
-                 from story s join node n on n.story = s.id and n.id = s.head
-                 where (?1 is null or s.card = ?1) and (?2 is null or s.id = ?2)
-               union all
-               select l.story, n.id, n.parent, json_extract(n.json, '$.input.text'), json_extract(n.json, '$.input.note'), json_array_length(json_extract(n.json, '$.input.invoke'))
-                 from node n join line l on n.story = l.story and n.id = l.parent),
-             turns as (
-               select story, count(*) as turns, max(id) as last from line
-                 where text != '' or note is not null or invocations > 0 group by story)
-             select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.updated, coalesce(t.turns, 0) as turns,
-               (select json_extract(json, '$.input') from node where story = s.id and id = t.last) as last
-             from story s left join turns t on t.story = s.id
-             where (?1 is null or s.card = ?1) and (?2 is null or s.id = ?2) order by s.updated desc, s.id desc`,
-          ).all(card ?? null, only ?? null) as Row[]
-        ).map((r) => ({
-          id: StoryId.make(Number(r["id"])),
-          card: CardId.make(r["card"] as string, { disableChecks: true }),
-          title: (r["title"] as string | null) ?? null,
-          starred: r["starred"] === 1,
-          persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
-          pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
-          updated: r["updated"] as number,
-          turns: r["turns"] as number,
-          last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,
-        })),
+        (q(STORY_LIST).all(card ?? null, only ?? null) as Row[]).map(storyRow),
       /** A name the player gave, or none; `updated` untouched, so a rename never reorders the list. */
       title: (id: StoryId, title: string | null) => void q("update story set title = ? where id = ?").run(title, id),
       /** Starred or not; `updated` untouched like a rename. The client puts the starred first. */
       star: (id: StoryId, starred: boolean) =>
         void q("update story set starred = ? where id = ?").run(starred ? 1 : 0, id),
-      /** Write this story’s pick or follow snapshot; `updated` untouched like a rename. */
-      persona: (id: StoryId, persona: PersonaId | null, yields = false) =>
-        void q("update story set persona = ?, yields = ? where id = ?").run(persona, yields ? 1 : 0, id),
       /** A new story, on `persona` from its first request (the card's default pick, copied: after this it is the story's own). */
-      pack: selectStoryPack.bind(null, db),
+      patch: patchStory.bind(null, db),
       create: (card: CardId, persona: PersonaId | null = null, yields = false, pack: PackId | null = null): StoryId =>
         StoryId.make(
           Number(

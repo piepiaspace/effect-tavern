@@ -481,8 +481,11 @@ export const library = ({
         break
     }
   }
+  /** A persona id not of the current form (one an older library stored) names a persona only when that row is here. */
+  const storedOnly = (id: PersonaId | null | undefined): id is PersonaId =>
+    typeof id === "string" && !Schema.is(PersonaId)(id)
   const checkPersonaReference = (id: PersonaId | null | undefined) => {
-    if (typeof id === "string" && !Schema.is(PersonaId)(id) && !data.personas.list().some((p) => p.id === id))
+    if (storedOnly(id) && !data.personas.list().some((p) => p.id === id))
       throw new InvalidRequest({ message: "Invalid persona ID" })
   }
   const decodeShelf = Schema.decodeUnknownSync(
@@ -564,13 +567,6 @@ export const library = ({
   }
   const row = (id: StoryId) => data.stories.get(id)
   const exists = (id: StoryId) => row(id) !== undefined
-  /** A story back on the card's persona, or the install's default as it now stands. */
-  const follow = (id: StoryId) => {
-    const r = row(id)
-    if (!r) throw new NoStory({ id })
-    const p = personaFor(cards.get(r.card), undefined)
-    data.stories.persona(id, p.id, p.yields)
-  }
   /** A story's session and its turn, opened on its first request on the story's card, the same ones after. */
   const open = (id: StoryId) => {
     const had = sessions.get(id)
@@ -718,16 +714,6 @@ export const library = ({
        *  wrote recalls where the story stands. Every card's when `card` is absent. */
       list: (card?: string): StoryRow[] =>
         data.stories.list(card).map((s) => ({ ...s, busy: sessions.peek(s.id)?.turn.busy ?? null })),
-      /** Named by the player, or the name cleared (empty or blank): null, the state "never named". */
-      title: (id: StoryId, title: string | null) => data.stories.title(id, title?.trim() || null),
-      /** Starred: the left card and the manager put it first. */
-      star: (id: StoryId, starred: boolean) => data.stories.star(id, starred),
-      /** On this story alone (null: explicit none), in force from its next request. */
-      persona: (id: StoryId, persona: PersonaId | null) => {
-        checkPersonaReference(persona)
-        data.stories.persona(id, persona)
-      },
-      pack: data.stories.pack,
       useCardPack: (id: StoryId) => {
         if (sessions.peek(id)?.turn.busy) throw new Busy()
         if (!data.stories.useCardPack(id))
@@ -737,21 +723,17 @@ export const library = ({
             status: 409,
           })
       },
-      /** Reset this story to the card persona or current library default. */
-      follow: (id: StoryId) => follow(id),
-      /** One story's own metadata (`PATCH /stories/:id`), each field as its own write above; the story's row as it now
+      /** One story's own metadata (`PATCH /stories/:id`): its name (empty or blank clears it: null, "never named"),
+       *  its star, its persona (null: explicit none; `follow`: back on the card's persona or the install's default),
+       *  its pack, each in force from its next request. Checked whole, then written and read back in one batch (one
+       *  crossing of the app's bridge), so a refused field leaves every other one unwritten. The story's row as it now
        *  stands, read off its own head's line alone. */
-      patch: (id: StoryId, change: StoryPatch): StoryRow => {
-        if (!exists(id)) throw new NoStory({ id })
-        if (change.pack !== undefined) data.stories.pack(id, change.pack)
-        if (change.title !== undefined) data.stories.title(id, change.title?.trim() || null)
-        if (change.starred !== undefined) data.stories.star(id, change.starred)
-        if (change.persona !== undefined) {
-          checkPersonaReference(change.persona)
-          data.stories.persona(id, change.persona)
-        }
-        if (change.follow) follow(id)
-        const [story] = data.stories.list(undefined, id)
+      patch: (id: StoryId, { title, ...change }: StoryPatch): StoryRow => {
+        const story = data.stories.patch(
+          id,
+          { ...change, ...(title !== undefined && { title: title?.trim() || null }) },
+          storedOnly(change.persona),
+        )
         if (!story) throw new NoStory({ id })
         return { ...story, busy: sessions.peek(id)?.turn.busy ?? null }
       },
