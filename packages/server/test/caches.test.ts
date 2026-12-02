@@ -1,4 +1,5 @@
 import { it } from "@effect/vitest"
+import { test } from "vite-plus/test"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The library's two bounded caches (session-cache.ts, prepared-cache.ts), wired as library.ts wires them: a dropped
 // session trims the prepared pool, a card some session is on is live, a turn's end runs the eviction. Over any run of
@@ -8,8 +9,11 @@ import { prepareCard } from "@effect-tavern/runtime/src/assembly.ts"
 import { Arbitrary, Effect, Schema } from "effect"
 import assert from "node:assert/strict"
 import { chat } from "../../runtime/test/cards/index.ts"
+import { open } from "../src/data.ts"
+import { library } from "../src/library.ts"
 import { preparedCache } from "../src/prepared-cache.ts"
 import { sessionCache } from "../src/session-cache.ts"
+import { shelf } from "../src/shelf.ts"
 
 const CAP = 3
 const BUDGET = 1000
@@ -95,3 +99,28 @@ it.effect.prop(
     }),
   { arbitrary: { runs: 200 } },
 )
+
+// A card's last session leaving, by a story's deletion or the card's own, leaves the browse pool within its budget at
+// once: the card it was on is weighed with the browsed ones from then on.
+test("deleting a heavy card's last story trims the browse pool; removing a card keeps what fits", () => {
+  const data = open(":memory:")
+  const heavy = { ...chat, id: CardId.make("heavy"), lore: [{ id: "bulk", text: "雨".repeat(4000) }] }
+  const light = [1, 2].map((i) => ({ ...chat, id: cardOf(i) }))
+  for (const c of [heavy, ...light]) shelf(data).install(c, { via: "file" }, { replace: true })
+  const bytes = (id: CardId) => data.cards.snapshot(id)!.json.length
+  const budget = bytes(heavy.id) + bytes(cardOf(1))
+  assert.ok(bytes(heavy.id) > budget / 2 && bytes(cardOf(1)) + bytes(cardOf(2)) <= budget)
+  const lib = library({ data, preparedBytes: budget })
+  const deleted = lib.stories.create(heavy.id)
+  lib.session(deleted)
+  for (const c of light) lib.cards.get(c.id)
+  assert.equal(lib.cards.inactiveBytes(), bytes(cardOf(1)) + bytes(cardOf(2)))
+  lib.stories.del(deleted)
+  assert.ok(lib.cards.inactiveBytes() <= budget, `${lib.cards.inactiveBytes()} inactive bytes over ${budget}`)
+
+  // the same card on a story again, read last, then removed whole: the browsed cards beside it fit and stay
+  lib.session(lib.stories.create(heavy.id))
+  for (const c of [...light, heavy]) lib.cards.get(c.id)
+  lib.cards.remove(heavy.id)
+  assert.equal(lib.cards.inactiveBytes(), bytes(cardOf(1)) + bytes(cardOf(2)))
+})

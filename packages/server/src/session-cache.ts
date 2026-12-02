@@ -1,7 +1,8 @@
 // The library's open sessions (library.ts), by story, most recently used last. A pinned one (a turn in flight, or a
 // failure nobody has heard yet: turn.ts `busy`, `pendingFailure`) is never dropped; of the idle ones at most `capacity`
-// stay, the least recently used dropped first. A dropped story opens again cold on its next request, reading its
-// nodes. A plain synchronous Map, for the same reasons as the shelf's prepared cards (prepared-cache.ts).
+// stay, the least recently used dropped first. Whatever leaves, evicted or deleted, is handed to `dropped`. A dropped
+// story opens again cold on its next request, reading its nodes. A plain synchronous Map, for the same reasons as the
+// shelf's prepared cards (prepared-cache.ts).
 
 /** Idle sessions kept: a player's handful of stories open at once, with room to go back and forth. */
 export const SESSIONS = 12
@@ -13,7 +14,7 @@ export const sessionCache = <K, V>({
 }: {
   capacity?: number
   pinned: (v: V) => boolean
-  dropped?: (v: V) => void // after the eviction that dropped it
+  dropped?: (v: V) => void // after it left, evicted or deleted
 }) => {
   const held = new Map<K, V>() // insertion order is recency
   const idle = () => [...held.values()].filter((v) => !pinned(v)).length
@@ -47,7 +48,13 @@ export const sessionCache = <K, V>({
       held.set(k, v)
       evict()
     },
-    delete: (k: K) => held.delete(k),
+    /** Gone, and `dropped` told: a deletion leaves the cache as an eviction does. */
+    delete: (k: K) => {
+      const v = held.get(k)
+      if (v === undefined) return
+      held.delete(k)
+      dropped(v)
+    },
     /** Run when a session may have gone idle (its turn ended): it now counts against the capacity. */
     evict,
     entries: () => held.entries(),
