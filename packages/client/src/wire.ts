@@ -321,7 +321,7 @@ const writeLocal = (
   cardId: CardId,
   endpoint: "" | "/pack" | "/names",
   bodyOf: (row: Local) => Pick<Local, "pack" | "names"> | LocalMetadata,
-  reports = true,
+  { reports = true }: { reports?: boolean } = {},
 ): Promise<void> => {
   const write = writes.local.run(cardId, async () => {
     const current = registry.get(locals)[cardId] ??
@@ -339,8 +339,13 @@ const writeLocal = (
   return reports ? stage.wrote(write) : write
 }
 
-/** The row's tags and persona pick: `persona` says the edit picks one, which the card view then wears. */
-export const putLocalMetadata = (id: CardId, edit: (row: Local) => LocalMetadata, persona = false) =>
+/** The row's tags and persona pick. `reports`: the stage re-reads the card after the write, as a persona pick the
+ *  card view wears asks; a tags-only edit, or a pick a reporting story write follows, leaves it out. */
+export const putLocalMetadata = (
+  id: CardId,
+  edit: (row: Local) => LocalMetadata,
+  { reports = false }: { reports?: boolean } = {},
+) =>
   writeLocal(
     id,
     "",
@@ -348,7 +353,7 @@ export const putLocalMetadata = (id: CardId, edit: (row: Local) => LocalMetadata
       const { persona, tags } = edit(row)
       return { persona, tags }
     },
-    persona,
+    { reports },
   )
 export const pickLocalPack = (card: CardId, pack?: PackId | null, reuseStory?: StoryId): Promise<void> =>
   writeLocal(card, "/pack", () => ({ pack, reuseStory })).then(() =>

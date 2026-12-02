@@ -2,7 +2,7 @@ import { it } from "@effect/vitest"
 import { CardId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // A toggle over the wire (serve.ts, library.ts `toggle`, shelf.ts `edit`): the card toggle answers with the shelf row as
 // it now stands, through the full card gate; the pack toggle with the pack. The card's view carries `timelineKey`,
-// which a product toggle leaves and a lore toggle moves.
+// which a product or lexicon toggle leaves and a lore toggle moves.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { CardRow, CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
@@ -31,6 +31,7 @@ const card: Card = {
     // parked: an output format asked in the text passes the gate only while it is off (lint `inline-product`)
     { id: "backup", enabled: false, text: "在每轮末尾列出四个选项。" },
   ],
+  lexicon: [{ id: "sigh", pattern: "不由得*" }],
 }
 
 const setup = () => {
@@ -65,6 +66,12 @@ it("a card toggle answers with the row as it now stands", async () => {
   assert.equal(on.body.card.origin.edited, true)
   assert.equal(lib.cards.get(card.id).products?.find((p) => p.id === "notes")?.on, true)
   // a product toggle reaches no timeline: the key stands
+  assert.equal((await view()).timelineKey, before.timelineKey)
+
+  // nor does a banned word: the polish stage is its only reader
+  const word = await toggle({ kind: "lexicon", id: "sigh", enabled: false })
+  assert.equal(word.status, 200)
+  assert.equal(lib.cards.get(card.id).lexicon?.[0]?.enabled, false)
   assert.equal((await view()).timelineKey, before.timelineKey)
 
   // a toggle that changes nothing still answers with the row

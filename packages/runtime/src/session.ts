@@ -421,20 +421,7 @@ export const makeSession = ({
           from,
         }))
     // ───────── Derived facts along a path (src/derived.ts) ─────────
-    const derived = derivedFor(
-      core,
-      {
-        rpg,
-        mechanicsKey: A.mechanicsKey,
-        catalogs: A.catalogs,
-        heading: card.heading,
-        activeLore: prepared.activeLore,
-        lore: A.lore,
-        entries: A.resolved.entries,
-        products: A.resolved.products,
-      },
-      () => policy ?? policyOf(),
-    )
+    const derived = derivedFor(core, A, () => policy ?? policyOf())
     const project = (t: Turn): Node => derived.at(chain(t.id)).node()
     /** A committed change, projected for the wire: the node as the client sees it, the dropped ids, head. */
     const change = (c: Log.Change<Turn>): Change => ({

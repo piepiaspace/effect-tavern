@@ -171,9 +171,10 @@ export const shelf = (
     /** Gone, with its stories and the player's local row on it. */
     remove: (id: CardId) => {
       if (!row(id)) throw noCard(id)
+      // out of the pool first: the sessions closing on it trim the pool, which must not weigh a card about to go
+      cache.delete(id)
       removing(id)
       data.cards.del(id)
-      cache.delete(id)
     },
     /** The card and its file text from a single read. */
     file: (id: CardId): { card: Card; text: string } => {

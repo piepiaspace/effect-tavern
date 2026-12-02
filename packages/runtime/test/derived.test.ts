@@ -3,25 +3,22 @@ import { EntityId, NodeId, ProductId, ResourceId } from "../src/ids.ts"
 // Tests for src/derived.ts: the facts code folds along a path, over hand-written Turns on the self-check card. No model,
 // no session: the gate's counters and floors, the readable list, and the fold boundary asserted directly.
 import assert from "node:assert/strict"
-import { activeLore, makeCard, type Beat, type Card } from "../src/card.ts"
-import type { State as Paths } from "../src/cond.ts"
-import { gateOf, makeDerived } from "../src/derived.ts"
+import { assemble, prepareCard } from "../src/assembly.ts"
+import type { Beat, Card } from "../src/card.ts"
+import { makeDerived } from "../src/derived.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
-import { makeLore } from "../src/lore.ts"
-import { resolve } from "../src/layer.ts"
 import { full } from "./cards/index.ts"
 
 type Turn = TurnOf<Beat>
 // Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
 // the boundary a block of two behind them.
-const derivedOf = (card: Card, policy = { budget: 0, keep: 2, block: 2 }) =>
-  makeDerived({
-    rpg: makeCard(card.rules),
-    L: () => makeLore<Paths, readonly string[]>(activeLore(card).map((e) => ({ ...e, ...gateOf(e.id, e.offer) }))),
-    lore: card.lore,
-    products: () => resolve(card, {}).products,
-    policy: () => policy,
-  })
+const derivedOf = (card: Card, policy = { budget: 0, keep: 2, block: 2 }) => {
+  const A = assemble(prepareCard(card, 0), {})
+  return makeDerived(
+    () => A,
+    () => policy,
+  )
+}
 let next = 0
 /** A turn appended to `path`, returning the longer path. */
 const add = (path: readonly Turn[], t: Partial<Turn> = {}): Turn[] => [
@@ -233,21 +230,24 @@ test("World participates in settlement dependencies, including an amended ancest
       },
     ],
   }
-  const rpg = makeCard(card.rules)
+  const prepared = prepareCard(card, 0)
+  const { rpg } = prepared
   let folds = 0
-  const D = makeDerived({
+  const counted = {
+    ...prepared,
     rpg: {
       ...rpg,
-      fold: (...args) => {
+      fold: (...args: Parameters<typeof rpg.fold>) => {
         folds++
         return rpg.fold(...args)
       },
     },
-    L: () => makeLore([]),
-    lore: [],
-    products: () => resolve(card, {}).products,
-    policy: () => ({ budget: 0, keep: 2, block: 2 }),
-  })
+  }
+  const A = assemble(counted, {})
+  const D = makeDerived(
+    () => A,
+    () => ({ budget: 0, keep: 2, block: 2 }),
+  )
   const parent = add([], { changes: [{ kind: "patch_record", product: "scene", patch: { open: true }, prev: {} }] })
   const path = add(parent, { beats: [{ next: "pass", seed: 0 }] })
   assert.deepEqual(D.at(path).state, {})
@@ -279,13 +279,11 @@ test("Re-read the same immutable branch after changing the active chronicle sele
     feed: true,
   }))
   let active = defs
-  const d = makeDerived({
-    rpg: makeCard(full.rules),
-    L: () => makeLore([]),
-    lore: [],
-    products: () => active,
-    policy: () => ({ budget: 0, keep: 2, block: 2 }),
-  })
+  // a new assembly per read, as a session takes one per request: the chronicle selection is the card's as it stands
+  const d = makeDerived(
+    () => assemble(prepareCard({ ...full, lore: [], products: active }, 0), {}),
+    () => ({ budget: 0, keep: 2, block: 2 }),
+  )
   let path: Turn[] = []
   for (let i = 0; i < 4; i++) {
     path = add(path, {

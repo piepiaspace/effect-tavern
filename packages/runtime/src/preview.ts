@@ -933,20 +933,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const rpg = A.prepared.rpg
   const L = A.lore
   const policy = opts.policy ?? policyFor(connection.contextTokens, connection.foldThreshold)
-  const derived = derivedFor(
-    story?.memo ?? makeTurnMemoCore(),
-    {
-      rpg,
-      mechanicsKey: A.mechanicsKey,
-      catalogs: A.catalogs,
-      heading: card.heading,
-      activeLore: A.prepared.activeLore,
-      lore: L,
-      entries: R.entries,
-      products: R.products,
-    },
-    () => policy,
-  )
+  const derived = derivedFor(story?.memo ?? makeTurnMemoCore(), A, () => policy)
 
   const diagnostics: PreviewDiagnostic[] = []
   const extraOmitted: OmittedItem[] = []

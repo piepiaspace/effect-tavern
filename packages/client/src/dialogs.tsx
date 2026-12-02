@@ -113,11 +113,9 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
       // Begin reuses an empty story of this card, so give that story the new card pick too, after it: the stage then
       // reads the card once, after the story's write.
       const fresh = s && nodes().nodes.size === 0
-      await putLocalMetadata(
-        c,
-        ({ persona: _p, ...rest }) => (id === undefined ? rest : { ...rest, persona: id }),
-        !fresh,
-      )
+      await putLocalMetadata(c, ({ persona: _p, ...rest }) => (id === undefined ? rest : { ...rest, persona: id }), {
+        reports: !fresh,
+      })
       if (fresh) await writeStory(s)
     }
   }
