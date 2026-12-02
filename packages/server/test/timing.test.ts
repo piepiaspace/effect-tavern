@@ -2,6 +2,9 @@
 // openWhenAnswering: every timer and deadline runs on Effect's Clock, verified to the exact millisecond.
 import { it } from "@effect/vitest"
 import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Cause, Duration, Effect, Exit, Fiber, Queue, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
@@ -10,7 +13,7 @@ import { noDevice } from "../src/cli/device.ts"
 import { servingEffect, waitForExitEffect } from "../src/cli/lifecycle.ts"
 import { HostSilent, reachEffect } from "../src/reach.ts"
 import { KEEPALIVE_MS, sseFrames } from "../src/serve.ts"
-import { openWhenAnsweringEffect } from "../src/start.ts"
+import { openWhenAnsweringEffect, start } from "../src/start.ts"
 import type { CliHost } from "../src/cli-host.ts"
 
 const decoder = new TextDecoder()
@@ -220,3 +223,75 @@ it.effect("openWhenAnsweringEffect: retries at interval up to maxAttempts, and s
     assert.equal(okProbes, 4)
   }),
 )
+
+it.effect("reachEffect & servingEffect: non-100ms patience clamps final sleep and never accepts past deadline", () =>
+  Effect.gen(function* () {
+    let availableAt200 = false
+    const reachFiber = yield* reachEffect(
+      { data: "/tmp/tavern-virtual", fake: false },
+      {
+        patience: 150,
+        deps: {
+          announced: async () => (availableAt200 ? { pid: 1234, url: "http://127.0.0.1:7777" } : undefined),
+          holder: async () => 1234,
+          remote: async () => ({ close() {} }) as CliHost,
+        },
+      },
+    ).pipe(Effect.exit, Effect.forkChild)
+
+    yield* TestClock.adjust(Duration.millis(149))
+    assert.equal(reachFiber.pollUnsafe(), undefined)
+
+    yield* TestClock.adjust(Duration.millis(1))
+    const reachExit = yield* Fiber.join(reachFiber)
+    assert.ok(Exit.isFailure(reachExit))
+
+    const servingFiber = yield* servingEffect("/tmp/tavern-virtual", 150, {
+      announced: async () => (availableAt200 ? { pid: 1234, url: "http://127.0.0.1:7777" } : undefined),
+      holder: async () => 1234,
+    }).pipe(Effect.forkChild)
+
+    yield* TestClock.adjust(Duration.millis(149))
+    assert.equal(servingFiber.pollUnsafe(), undefined)
+
+    yield* TestClock.adjust(Duration.millis(1))
+    const addr = yield* Fiber.join(servingFiber)
+    assert.equal(addr, undefined)
+    availableAt200 = true
+    yield* TestClock.adjust(Duration.millis(50))
+  }),
+)
+
+it("start removes SIGINT and SIGTERM listeners after normal AbortSignal shutdown", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-start-signals-"))
+  const beforeSigint = process.listenerCount("SIGINT")
+  const beforeSigterm = process.listenerCount("SIGTERM")
+  const ac = new AbortController()
+  let registered = false
+  const device = {
+    ...noDevice,
+    keepAwake: () => {
+      // Trigger shutdown on the next tick once start reaches awaitStopSignal and registers SIGINT/SIGTERM.
+      setImmediate(() => {
+        registered = process.listenerCount("SIGINT") > beforeSigint && process.listenerCount("SIGTERM") > beforeSigterm
+        ac.abort()
+      })
+      return () => {}
+    },
+  }
+  try {
+    await start(
+      { data: dir, fake: true, port: 0, bind: "127.0.0.1", lang: "en", log: "quiet", version: "test" },
+      {
+        signal: ac.signal,
+        device,
+        screen: { write: () => {}, columns: 80, live: false, color: false },
+      },
+    )
+    assert.equal(registered, true)
+    assert.equal(process.listenerCount("SIGINT"), beforeSigint)
+    assert.equal(process.listenerCount("SIGTERM"), beforeSigterm)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

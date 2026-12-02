@@ -111,7 +111,9 @@ export const reachEffect = (
               if (now >= until) return yield* Effect.fail(new HostSilent({ pid, file: libraryFile(c.data) }))
             }
           }
-          yield* Effect.sleep(Duration.millis(100))
+          const now = yield* Clock.currentTimeMillis
+          const remaining = until - now
+          if (remaining > 0) yield* Effect.sleep(Duration.millis(Math.min(100, remaining)))
         }),
       step: () => {},
     })

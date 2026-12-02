@@ -15,7 +15,7 @@ import { ProxySetting } from "@effect-tavern/provider/src/proxy.ts"
 import { Schema, Struct } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import type { Diagnostic } from "./lint.ts"
-import type { Card } from "./card.ts"
+import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
 import { CardId, ModelId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
 import type { Layer, Local } from "./layer.ts"
@@ -45,7 +45,7 @@ export interface CardInstallResult {
 }
 
 export interface CardWholeResult {
-  card: Card
+  card: CardType
   rev: string
 }
 
@@ -73,12 +73,12 @@ export type NodeDropChange = L.Change<TimelineNode> & { updated?: readonly Timel
 export type TimelineSnapshot = L.Snapshot<TimelineNode>
 
 export interface CompileResult {
-  candidate: Card
+  candidate: CardType
   diagnostics: readonly Diagnostic[]
 }
 
 export interface SortResult {
-  candidate: Card
+  candidate: CardType
   placements: typeof SortOutput.Type
 }
 
@@ -119,6 +119,7 @@ export const TogglePayload = Schema.Struct({
   enabled: Schema.Boolean,
 })
 export const StoryUpdatePayload = Schema.Struct({
+  open: Schema.optionalKey(Schema.Literal(true)),
   useCardPack: Schema.optionalKey(Schema.Literal(true)),
   title: Schema.optionalKey(Schema.NullOr(Schema.String)),
   starred: Schema.optionalKey(Schema.Boolean),
@@ -133,6 +134,17 @@ export const WholeCardPayload = Schema.Struct({ card: Schema.Unknown, rev: Schem
 export const DepotCreatePayload = Schema.Struct({ location: Schema.String })
 export const LinkCardPayload = Schema.Struct({ url: Schema.String, replace: Schema.optionalKey(Schema.Boolean) })
 export const PullCardPayload = Schema.Struct({ entry: CardId, replace: Schema.optionalKey(Schema.Boolean) })
+export const CompilePayload = Schema.Struct({
+  card: Card,
+  select: Schema.Array(Schema.String),
+  intent: Schema.String,
+})
+export const SortPayload = Schema.Struct({
+  card: Card,
+  source: Schema.String,
+  paragraphs: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export const ReviewPayload = Schema.Struct({ card: Card })
 
 const StoryHeader = { "x-tavern-story": Schema.optionalKey(Schema.String) }
 
@@ -575,21 +587,21 @@ const AuthorGroup = HttpApiGroup.make("author")
   .add(
     HttpApiEndpoint.post("compile", "/author/compile", {
       disableCodecs: true,
-      payload: Schema.Unknown,
+      payload: CompilePayload,
       success: passthrough<CompileResult>(),
     }),
   )
   .add(
     HttpApiEndpoint.post("sort", "/author/sort", {
       disableCodecs: true,
-      payload: Schema.Unknown,
+      payload: SortPayload,
       success: passthrough<SortResult>(),
     }),
   )
   .add(
     HttpApiEndpoint.post("review", "/author/review", {
       disableCodecs: true,
-      payload: Schema.Unknown,
+      payload: ReviewPayload,
       success: passthrough<ReviewResult>(),
     }),
   )

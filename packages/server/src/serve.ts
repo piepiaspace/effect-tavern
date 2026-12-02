@@ -121,10 +121,10 @@ function parseJsonBody<A>(text: string, decode: (value: unknown) => A): A {
 
 function routeId<S extends Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
   schema: S,
-  raw: string,
+  value: string,
   stored?: () => readonly { id: S["Type"] }[],
 ): S["Type"] {
-  const value = decodeURIComponent(raw)
+  // HttpRouter (FindMyWay) has already decoded path parameters once; never decode a second time.
   if (Schema.is(schema)(value)) return value
   const existing = stored?.().find((row) => row.id === value)
   if (existing) return existing.id
@@ -254,24 +254,27 @@ export const handle = (
 
   const StoriesLive = HttpApiBuilder.group(TavernApi, "stories", (h) =>
     h
-      .handle("list", ({ headers }) => Effect.succeed(stories(storyFromHeader(headers["x-tavern-story"]))))
+      .handle("list", ({ headers }) => reply(() => stories(storyFromHeader(headers["x-tavern-story"]))))
       .handle("create", ({ headers, payload }) =>
         reply(() => stories(storyFromHeader(headers["x-tavern-story"]), lib.stories.create(payload.card))),
       )
       .handle("deleteMany", ({ headers, payload }) =>
         reply(() => (lib.stories.delMany(payload.ids), stories(storyFromHeader(headers["x-tavern-story"])))),
       )
-      .handle("search", ({ query }) => Effect.succeed(lib.stories.search(query.q ?? "")))
+      .handle("search", ({ query }) => reply(() => lib.stories.search(query.q ?? "")))
       .handleRaw("update", ({ params, headers, request }) =>
         Effect.gen(function* () {
           const id = Number(params.id)
           if (!Schema.is(StoryId)(id)) return notFoundResponse("Invalid story ID")
-          if (!lib.exists(id)) return notFoundResponse(`no story ${id}`)
           const asked = storyFromHeader(headers["x-tavern-story"])
           const raw = yield* request.text.pipe(Effect.orElseSucceed(() => ""))
           return yield* reply(() => {
-            if (raw === "") return stories(asked, id)
+            if (!lib.exists(id)) return notFoundResponse(`no story ${id}`)
             const b = parseJsonBody(raw, StrictStoryBody)
+            if (b.open) {
+              if (Object.keys(b).length !== 1) throw new InvalidRequest({ message: "open must be requested alone" })
+              return stories(asked, id)
+            }
             if (b.useCardPack) {
               if (Object.keys(b).length !== 1)
                 throw new InvalidRequest({ message: "useCardPack must be requested alone" })
@@ -290,9 +293,12 @@ export const handle = (
       .handle("remove", ({ params, headers }) => {
         const id = Number(params.id)
         if (!Schema.is(StoryId)(id)) return Effect.succeed(notFoundResponse("Invalid story ID"))
-        if (!lib.exists(id)) return Effect.succeed(notFoundResponse(`no story ${id}`))
         const asked = storyFromHeader(headers["x-tavern-story"])
-        return reply(() => (lib.stories.del(id), stories(asked)), 409)
+        return reply(() => {
+          if (!lib.exists(id)) return notFoundResponse(`no story ${id}`)
+          lib.stories.del(id)
+          return stories(asked)
+        }, 409)
       }),
   )
 
@@ -324,7 +330,7 @@ export const handle = (
 
   const PersonasLive = HttpApiBuilder.group(TavernApi, "personas", (h) =>
     h
-      .handle("list", () => Effect.succeed(lib.personas.list()))
+      .handle("list", () => reply(() => lib.personas.list()))
       .handle("put", ({ params, payload }) =>
         reply(() => {
           const id = routeId(PersonaId, params.id, lib.personas.list)
@@ -343,7 +349,7 @@ export const handle = (
 
   const HatsLive = HttpApiBuilder.group(TavernApi, "hats", (h) =>
     h
-      .handle("list", () => Effect.succeed(lib.hats.list()))
+      .handle("list", () => reply(() => lib.hats.list()))
       .handle("put", ({ params, payload }) =>
         reply(() => {
           const id = routeId(HatId, params.id, lib.hats.list)
@@ -363,7 +369,7 @@ export const handle = (
   const PacksLive = HttpApiBuilder.group(TavernApi, "packs", (h) =>
     h
       .handle("transfer", ({ payload }) => reply(() => lib.packs.transfer(payload)))
-      .handle("list", () => Effect.succeed(lib.packs.list()))
+      .handle("list", () => reply(() => lib.packs.list()))
       .handleRaw("fork", ({ params, request }) =>
         Effect.gen(function* () {
           const raw = yield* request.text.pipe(Effect.orElseSucceed(() => ""))
@@ -400,7 +406,7 @@ export const handle = (
 
   const SecretsLive = HttpApiBuilder.group(TavernApi, "secrets", (h) =>
     h
-      .handle("list", () => Effect.succeed(lib.secrets.list()))
+      .handle("list", () => reply(() => lib.secrets.list()))
       .handle("add", ({ payload }) => reply(() => lib.secrets.add(payload)))
       .handle("value", ({ params }) =>
         reply(() => {
@@ -427,7 +433,7 @@ export const handle = (
 
   const ProvidersLive = HttpApiBuilder.group(TavernApi, "providers", (h) =>
     h
-      .handle("list", () => Effect.succeed(lib.providers.list()))
+      .handle("list", () => reply(() => lib.providers.list()))
       .handle("put", ({ params, payload }) =>
         reply(() => {
           const id = routeId(ProviderId, params.id, lib.providers.list)
@@ -460,13 +466,13 @@ export const handle = (
 
   const SettingsLive = HttpApiBuilder.group(TavernApi, "settings", (h) =>
     h
-      .handle("modelNames", () => Effect.succeed(lib.names()))
-      .handle("proxy", () => Effect.succeed(lib.network.read()))
+      .handle("modelNames", () => reply(() => lib.names()))
+      .handle("proxy", () => reply(() => lib.network.read()))
       .handle("setProxy", ({ payload }) => reply(() => (lib.network.write(payload), lib.network.read())))
-      .handle("decision", () => Effect.succeed(lib.decision.read() ?? null))
+      .handle("decision", () => reply(() => lib.decision.read() ?? null))
       .handle("setDecision", ({ payload }) => reply(() => (lib.decision.write(payload), lib.decision.read() ?? null)))
       .handle("testDecision", () => reply(() => lib.decision.test()))
-      .handle("routing", () => Effect.succeed(lib.routing.read()))
+      .handle("routing", () => reply(() => lib.routing.read()))
       .handle("setRouting", ({ payload }) => reply(() => (lib.routing.write(payload), lib.routing.read()))),
   )
 
@@ -482,8 +488,8 @@ export const handle = (
 
   const CardsLive = HttpApiBuilder.group(TavernApi, "cards", (h) =>
     h
-      .handle("list", () => Effect.succeed(lib.cards.list()))
-      .handle("locals", () => Effect.succeed(lib.locals.all()))
+      .handle("list", () => reply(() => lib.cards.list()))
+      .handle("locals", () => reply(() => lib.locals.all()))
       .handle("create", ({ payload }) =>
         reply(() => ({ card: lib.cards.create(payload.title), cards: lib.cards.list() })),
       )
@@ -548,7 +554,7 @@ export const handle = (
 
   const DepotsLive = HttpApiBuilder.group(TavernApi, "depots", (h) =>
     h
-      .handle("list", () => Effect.succeed(lib.depots.list()))
+      .handle("list", () => reply(() => lib.depots.list()))
       .handle("add", ({ payload }) =>
         reply(async () => (await lib.depots.add(payload.location, { dirs }), lib.depots.list())),
       )
@@ -620,7 +626,7 @@ export const handle = (
       .handle("stop", ({ headers }) => {
         const story = requireStory(headers["x-tavern-story"])
         if (typeof story !== "number") return Effect.succeed(story)
-        return Effect.succeed({ stopped: lib.stop(story) })
+        return reply(() => ({ stopped: lib.stop(story) }))
       }),
   )
 
@@ -742,7 +748,10 @@ export const handle = (
     Layer.provide(Path.layer),
   )
 
-  const { handler } = HttpRouter.toWebHandler(AppLayer, { disableLogger: true })
+  const { handler } = HttpRouter.toWebHandler(AppLayer, {
+    disableLogger: true,
+    routerConfig: { maxParamLength: 4096 },
+  })
 
   return async (request: Request): Promise<Response> => {
     try {

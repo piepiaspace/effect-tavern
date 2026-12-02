@@ -2,7 +2,8 @@ import { readInput } from "./request-input.ts"
 import { InvalidRequest } from "./errors.ts"
 // Stateless host operations: candidates are returned to the author, never installed here.
 import { object, type Model } from "@effect-tavern/provider"
-import { decodeCard, Card } from "@effect-tavern/runtime/src/card.ts"
+import { CompilePayload, ReviewPayload, SortPayload } from "@effect-tavern/runtime/src/api.ts"
+import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import {
   mechanical,
@@ -15,13 +16,6 @@ import {
 import { selectedText, cardPaths } from "@effect-tavern/runtime/src/paths.ts"
 import { Effect, Schema } from "effect"
 
-const CompileRequest = Schema.Struct({ card: Card, select: Schema.Array(Schema.String), intent: Schema.String })
-const SortRequest = Schema.Struct({
-  card: Card,
-  source: Schema.String,
-  paragraphs: Schema.optionalKey(Schema.Array(Schema.String)),
-})
-const ReviewRequest = Schema.Struct({ card: Card })
 const prompts = {
   compile:
     "Compile mechanical increments and bindings from selected prose and intent; judged:true creates an empty author rubric, and slots are created only when explicitly requested. `views` names the products each view consumes (and a latest view reads world products): renaming or dropping one leaves that view empty.",
@@ -47,7 +41,7 @@ export const author = (model: () => Model) => {
   }
   return {
     compile: async (value: unknown) => {
-      const input = readInput(Schema.decodeUnknownSync(CompileRequest), value)
+      const input = readInput(Schema.decodeUnknownSync(CompilePayload), value)
       const card = decodeCard(input.card)
       if (!input.select.length || !input.intent.trim())
         throw new InvalidRequest({ message: "compile requires selected prose and intent" })
@@ -69,7 +63,7 @@ export const author = (model: () => Model) => {
       return { candidate, diagnostics }
     },
     sort: async (value: unknown) => {
-      const input = readInput(Schema.decodeUnknownSync(SortRequest), value)
+      const input = readInput(Schema.decodeUnknownSync(SortPayload), value)
       const card = decodeCard(input.card)
       const paragraphs =
         input.paragraphs ?? input.source.split(/\r?\n[\t ]*\r?\n(?:[\t ]*\r?\n)*/).filter((p) => p.trim())
@@ -80,7 +74,7 @@ export const author = (model: () => Model) => {
       return { candidate: applySort(card, paragraphs, placements), placements }
     },
     review: async (value: unknown) => {
-      const { card } = readInput(Schema.decodeUnknownSync(ReviewRequest), value)
+      const { card } = readInput(Schema.decodeUnknownSync(ReviewPayload), value)
       const paths = cardPaths(card)
       const diagnostics = await ask(ReviewOutput, "review", { card })
       return { diagnostics: diagnostics.filter((d) => paths.has(d.path)) }

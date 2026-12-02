@@ -47,7 +47,7 @@ export const servingEffect = (
             done = true
             return
           }
-          yield* Effect.sleep(Duration.millis(100))
+          yield* Effect.sleep(Duration.millis(Math.min(100, until - now)))
         }),
       step: () => {},
     })
@@ -79,7 +79,7 @@ export const waitForExitEffect = (
           const now = yield* Clock.currentTimeMillis
           if (now >= until)
             return yield* Effect.fail(new Failed({ code: "stop-timeout", message: `process ${pid} still runs`, pid }))
-          yield* Effect.sleep(Duration.millis(100))
+          yield* Effect.sleep(Duration.millis(Math.min(100, until - now)))
         }),
       step: () => {},
     })

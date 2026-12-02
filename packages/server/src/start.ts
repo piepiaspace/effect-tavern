@@ -77,15 +77,19 @@ const awaitStopSignal = (signal?: AbortSignal): Effect.Effect<void> =>
   signal?.aborted
     ? Effect.void
     : Effect.callback<void>((resume) => {
-        const stop = () => resume(Effect.void)
-        process.once("SIGINT", stop)
-        process.once("SIGTERM", stop)
-        signal?.addEventListener("abort", stop, { once: true })
-        return Effect.sync(() => {
+        const cleanup = () => {
           process.off("SIGINT", stop)
           process.off("SIGTERM", stop)
           signal?.removeEventListener("abort", stop)
-        })
+        }
+        const stop = () => {
+          cleanup()
+          resume(Effect.void)
+        }
+        process.once("SIGINT", stop)
+        process.once("SIGTERM", stop)
+        signal?.addEventListener("abort", stop, { once: true })
+        return Effect.sync(cleanup)
       })
 
 const stopListener = (listener: ReturnType<typeof listen>): Effect.Effect<void> =>

@@ -615,7 +615,13 @@ test("the HTTP API over a real listener", async () => {
     )
     assert.ok(lib.session(first).log.nodes.size > 2)
     assert.equal(
-      ((await (await fetch(`${base}/stories/${first}`, { method: "PUT" })).json()) as { current: number }).current,
+      (
+        (await (
+          await fetch(`${base}/stories/${first}`, { method: "PUT", body: JSON.stringify({ open: true }) })
+        ).json()) as {
+          current: number
+        }
+      ).current,
       first,
     )
     story = first
@@ -623,7 +629,10 @@ test("the HTTP API over a real listener", async () => {
       ((await (await fetch(`${base}/nodes`)).json()) as { nodes: unknown[] }).nodes.length,
       lib.session(first).log.nodes.size,
     )
-    assert.equal((await fetch(`${base}/stories/999`, { method: "PUT" })).status, 404)
+    assert.equal(
+      (await fetch(`${base}/stories/999`, { method: "PUT", body: JSON.stringify({ open: true }) })).status,
+      404,
+    )
     const left = (await (await fetch(`${base}/stories/${opened.current}`, { method: "DELETE" })).json()) as {
       current: number
       stories: unknown[]
@@ -721,7 +730,13 @@ test("the HTTP API over a real listener", async () => {
       )
     }
     assert.equal(
-      ((await (await fetch(`${base}/stories/${first}`, { method: "PUT" })).json()) as { current: number }).current,
+      (
+        (await (
+          await fetch(`${base}/stories/${first}`, { method: "PUT", body: JSON.stringify({ open: true }) })
+        ).json()) as {
+          current: number
+        }
+      ).current,
       first,
     ) // body-less still opens
     await fetch(`${base}/stories/${story}`, { method: "DELETE" })
@@ -1368,4 +1383,58 @@ test("Cancelling an attached `/turn` SSE response leaves the turn finishing clea
   } finally {
     await server.stop(true)
   }
+})
+
+test("Path params are decoded once, long IDs work past 100 chars, and sync read defects hit reportDefect", async () => {
+  const longId = "card-" + "x".repeat(120)
+  const data = stocked(open(":memory:"), { ...chat, id: CardId.make(longId), title: "Long Card" })
+  const defects: string[] = []
+  const lib = library({
+    data,
+    model: () => fake((o) => defaultAnswer(readStage(o), canned)),
+  })
+  lib.reportDefect = (msg) => defects.push(msg)
+  const wire = handle(lib)
+
+  // Personas allow literal `%20`, spaces, and `%`: path params must be decoded once, never twice.
+  const putPersona = async (id: string, name: string) => {
+    const res = await wire(
+      new Request(`http://tavern/personas/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        body: JSON.stringify({ name, text: "" }),
+      }),
+    )
+    assert.equal(res.status, 200, id)
+    return (await res.json()) as { id: string; name: string }[]
+  }
+  await putPersona("story%20draft", "Percent Literal")
+  await putPersona("story draft", "Space Literal")
+  const rows = await putPersona("100%", "Trailing Percent")
+  assert.deepEqual(
+    rows.map((r) => [r.id, r.name] as const).sort((a, b) => a[0].localeCompare(b[0])),
+    [
+      ["100%", "Trailing Percent"],
+      ["story draft", "Space Literal"],
+      ["story%20draft", "Percent Literal"],
+    ],
+  )
+  const afterDel = await wire(
+    new Request(`http://tavern/personas/${encodeURIComponent("story%20draft")}`, { method: "DELETE" }),
+  )
+  assert.equal(afterDel.status, 200)
+  assert.deepEqual(((await afterDel.json()) as { id: string }[]).map((r) => r.id).sort(), ["100%", "story draft"])
+
+  // Long CardId (> 100 chars) works on param routes.
+  const wholeRes = await wire(new Request(`http://tavern/cards/${encodeURIComponent(longId)}/whole`))
+  assert.equal(wholeRes.status, 200)
+  assert.equal(((await wholeRes.json()) as { card: { title: string } }).card.title, "Long Card")
+
+  // Sync storage exception on GET /cards must still flow through diagnose + reportDefect.
+  lib.cards.list = () => {
+    throw new Error("disk read exploded")
+  }
+  const failed = await wire(new Request("http://tavern/cards"))
+  assert.equal(failed.status, 500)
+  assert.deepEqual(await failed.json(), { code: "internal", message: "" })
+  assert.equal(defects.length, 1)
 })

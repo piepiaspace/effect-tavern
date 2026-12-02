@@ -245,7 +245,8 @@ export const fetchLocals = async (): Promise<void> =>
 
 const listing = (res: Promise<Response>) => got<Listing>(res)
 // The story calls answer the listing with the story to be on; what the client does with it is pages.ts's (`land`).
-export const openStory = (id: StoryId): Promise<Listing> => listing(call(`${base}/stories/${id}`, { method: "PUT" }))
+export const openStory = (id: StoryId): Promise<Listing> =>
+  listing(call(`${base}/stories/${id}`, json("PUT", { open: true } satisfies ApiPayload<"stories", "update">)))
 export const newStory = (card: CardId): Promise<Listing> =>
   listing(call(`${base}/stories`, { method: "POST", body: JSON.stringify({ card }) }))
 export const deleteStory = (id: StoryId): Promise<Listing> =>

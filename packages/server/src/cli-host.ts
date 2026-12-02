@@ -1,7 +1,7 @@
 // Only the operations the terminal uses, written once against a Wire (wire.ts): the library this command opened, called
 // in-process, or a running tavern over the network (reach.ts picks). All JSON endpoints are derived from the shared
 // `TavernApi` contract via `HttpApiClient.makeWith` over a `Wire`-backed `HttpClient`.
-import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
+import { type ApiPayload, TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import { CardId, type NodeId, type StoryId, StoredPersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Listing } from "@effect-tavern/runtime/src/library.ts"
 import type { ActiveContextView, Attach, TimelineNode, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
@@ -135,9 +135,18 @@ export const host = (wire: Wire): CliHost => {
   const storyHeader = (id: StoryId) => ({ "x-tavern-story": String(id) })
   return {
     author: {
-      compile: (input) => runApi(api.author.compile({ payload: input })) as ReturnType<Library["author"]["compile"]>,
-      sort: (input) => runApi(api.author.sort({ payload: input })) as ReturnType<Library["author"]["sort"]>,
-      review: (input) => runApi(api.author.review({ payload: input })) as ReturnType<Library["author"]["review"]>,
+      compile: (input) =>
+        runApi(api.author.compile({ payload: input as ApiPayload<"author", "compile"> })) as ReturnType<
+          Library["author"]["compile"]
+        >,
+      sort: (input) =>
+        runApi(api.author.sort({ payload: input as ApiPayload<"author", "sort"> })) as ReturnType<
+          Library["author"]["sort"]
+        >,
+      review: (input) =>
+        runApi(api.author.review({ payload: input as ApiPayload<"author", "review"> })) as ReturnType<
+          Library["author"]["review"]
+        >,
     },
     install: async (text) =>
       ((await (await rawRequest("/cards?replace=1", "POST", undefined, undefined, text)).json()) as { card: CardRow })
