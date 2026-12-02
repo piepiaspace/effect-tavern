@@ -73,15 +73,16 @@ export const objects = (result: unknown): Row[] => {
   return rows.map((r) => Object.fromEntries(columns.map((c, i) => [c, r[i]])))
 }
 
-/** The view's rows of the story `storyId` (its card) or of the card `cardId`, in one batch. `held` are the cards whose
- *  prepared form the shelf already has (shelf.ts): their json stays in the table. */
+/** The view's rows of the card `cardId`, or with none asked of the story `storyId`'s card, and of that story, in one
+ *  batch: a card asked for is the card read, whichever card the story is of (library.ts refuses that pair). `held` are
+ *  the cards whose prepared form the shelf already has (shelf.ts): their json stays in the table. */
 export function viewRows(
   db: BatchDatabase,
   { storyId, cardId, held }: { storyId?: StoryId; cardId?: CardId; held: readonly CardId[] },
 ): ViewRows {
   const story = storyId ?? null
   const card = cardId ?? null
-  const cardOf = "coalesce((select card from story where id=?1), ?2)"
+  const cardOf = "coalesce(?2, (select card from story where id=?1))"
   const [storyRows, cardRows, defaultRows, packRows, personaRows] = batch(db, [
     rows(STORY_ROW, story),
     rows(

@@ -777,10 +777,14 @@ export const library = ({
     },
     /** What a client draws a card by (session.ts `cardView`, the meta at the top) under the player's rows and the story's
      *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
-     *  the mounted packs by name, and the one merge. A client merges nothing. Throws on no card. */
+     *  the mounted packs by name, and the one merge. A client merges nothing. Throws on no card, on no story, and on a
+     *  story of another card: the card asked for is the card answered, never the story's in its place. */
     view: (card: CardId, story?: StoryId): CardView => {
       const read = cards.view(story === undefined ? { cardId: card } : { storyId: story, cardId: card })
       if (!read.prepared) throw new Refused({ code: "no-card", message: `no card ${card}` })
+      if (story !== undefined && !read.rows.story) throw new NoStory({ id: story })
+      if (story !== undefined && read.rows.story?.card !== card)
+        throw new InvalidRequest({ message: `story ${story} is not of card ${card}` })
       return cardViewOf(read.rows, read.prepared)
     },
     /** A story's card view (`GET /card`): the same, its card and rows read with the story in the one batch. */

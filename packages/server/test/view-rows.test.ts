@@ -11,6 +11,7 @@ import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import assert from "node:assert/strict"
 import { chat, loadCard } from "../../runtime/test/cards/index.ts"
 import { open, type Data } from "../src/data.ts"
+import { InvalidRequest, NoStory, Refused } from "../src/errors.ts"
 import { library } from "../src/library.ts"
 
 type Lib = ReturnType<typeof library>
@@ -133,5 +134,28 @@ test("viewRows leaves a held card's json in the table, and a story not here is n
     (e: unknown) => (e as { _tag?: string })._tag === "tavern/NoStory",
   )
   assert.equal(data.viewRows({ cardId: CardId.make("none"), held: [] }).card, undefined)
+  data.close()
+})
+
+test("an explicit card is the card read: a story of another card, or a card not here, is refused, never swapped", () => {
+  const data = open(":memory:")
+  const lib = library({ data })
+  const other = CardId.make("other")
+  lib.cards.install(chat, { via: "file" })
+  lib.cards.install({ ...chat, id: other }, { via: "file" })
+  const onOther = lib.stories.create(other)
+  assert.equal(data.viewRows({ cardId: chat.id, storyId: onOther, held: [] }).card?.id, chat.id)
+  assert.throws(
+    () => lib.view(chat.id, onOther),
+    (e: unknown) => e instanceof InvalidRequest && e.message === `story ${onOther} is not of card ${chat.id}`,
+  )
+  const missing = CardId.make("missing")
+  assert.equal(data.viewRows({ cardId: missing, storyId: onOther, held: [] }).card, undefined)
+  assert.throws(
+    () => lib.view(missing, onOther),
+    (e: unknown) => e instanceof Refused && e.code === "no-card",
+  )
+  assert.throws(() => lib.view(chat.id, StoryId.make(999)), NoStory)
+  assert.equal(lib.view(other, onOther).id, other)
   data.close()
 })

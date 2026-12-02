@@ -328,7 +328,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     // its name is `user`: the story’s pick names the player, while the card has its own nameless identity
     assert.deepEqual(
       [
-        lib.view(chat.id, r).layer.names.user,
+        lib.view(other.id, r).layer.names.user,
         lib.view(chat.id, p).layer.names.user,
         lib.view(chat.id).layer.names.user,
       ],
