@@ -296,14 +296,16 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     // a failure nobody heard: kept for one attach with its draft, then gone
     const bad = Effect.runFork(Stream.runDrain(t.start({ kind: "act", input: { text: "lost" } })))
     await Effect.runPromise(Fiber.interrupt(bad)) // gone before narrate is through, so before record fails
-    const title = lib.session(p).meta.title
+    // a card edit moves no session: the pending error stays for its attach, and every read is on the card as it stands
+    const held = lib.session(p)
     lib.cards.install({ ...chat, title: "New edition" }, { via: "file" }, { replace: true })
     while (t.busy) await new Promise((f) => setTimeout(f, 5))
-    assert.equal(lib.session(p).meta.title, title) // reads must not discard the pending error
+    assert.equal(lib.session(p), held)
+    assert.equal(lib.session(p).meta.title, "New edition")
     lib.cards.install({ ...chat, title: "Final edition" }, { via: "file" }, { replace: true })
-    assert.equal(lib.session(p).meta.title, title)
     const failed = lib.attach(p)
-    assert.equal(lib.session(p).meta.title, "Final edition") // consumed: the next access reloads the card
+    assert.equal(lib.session(p), held)
+    assert.equal(lib.session(p).meta.title, "Final edition")
     assert.equal(failed?.draft, null) // prose is already persisted; it is no longer an unsaved draft
     const failedNode = lib.session(p).log.head!
     assert.equal(lib.session(p).log.nodes.get(failedNode)!.settlementStatus, "failed")

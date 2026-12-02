@@ -137,15 +137,16 @@ test("a host without a page serves the API alone", async () => {
       title: "Next",
       rules: { ...card.rules, fields: [{ ...card.rules.fields[0], initial: 9 }] },
     })
-    assert.equal(lib.session(direct).meta.title, "Installed") // a running turn retains its definition
-    assert.equal(lib.session(remote).meta.title, "Next") // an idle sibling reloads immediately
+    // the running turn keeps the assembly it began on; the story's own reads, and an idle sibling's, see the new card
+    assert.equal(lib.session(direct), installed)
+    assert.equal(lib.session(direct).meta.title, "Next")
+    assert.equal(lib.session(remote).meta.title, "Next")
     const skipped = await collect(lib.submit(direct, { kind: "skipRecord", node }))
     assert.equal(skipped[0]?.kind, "change")
     const finished = await done
     assert.ok((await attached).some((e) => e.kind === "change" && e.node?.settlementStatus === "skipped"))
     assert.ok(finished.every((e) => e.kind !== "change" || !e.node || !("turn" in e.node)))
-    assert.equal(installed.node(node).state.score, 7)
-    assert.equal(lib.session(direct).node(node).state.score, 9)
+    assert.equal(lib.session(direct).node(node).state.score, 9) // a projection folds on the card as it stands
     assert.equal(lib.session(direct).meta.title, "Next")
     assert.equal(lib.attach(direct), undefined)
     assert.equal(lib.stop(direct), null)

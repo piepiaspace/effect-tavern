@@ -112,12 +112,12 @@ const migrations: readonly { table: string; column: string; add: string }[] = [
   { table: "card", column: "facets", add: "alter table card add column facets text" },
 ]
 type Row = Record<string, unknown>
-function cardWrite({ id, ...card }: Card, projected: Facets, origin: Origin) {
+function cardWrite({ id, ...card }: Card, json: string, projected: Facets, origin: Origin) {
   return run(
     "insert or replace into card (id,title,json,updated,summary,facets,origin) values (?,?,?,?,?,?,?)",
     id,
     card.title ?? id,
-    JSON.stringify(card),
+    json,
     Date.now(),
     card.summary ?? null,
     JSON.stringify(projected),
@@ -651,12 +651,13 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         card: Card,
         projected: Facets,
         origin: Origin,
-      ) => {
+      ): number | undefined => {
         const { id: _id, ...body } = card
-        return !!q(
+        const json = JSON.stringify(body)
+        const written = q(
           "update card set json=?,title=?,summary=?,facets=?,origin=?,updated=? where id=? and json=? and origin is ?",
         ).run(
-          JSON.stringify(body),
+          json,
           card.title ?? id,
           card.summary ?? null,
           JSON.stringify(projected),
@@ -666,6 +667,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           previous.json,
           previous.origin,
         ).changes
+        return written ? json.length : undefined // the stored JSON's length, or none when the row moved under it
       },
       /** The install's cards by id and title, with the summary, facets and origin `put` stored beside the json, the Card
        *  in the json column left unread. */
@@ -675,12 +677,14 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         return r ? cardRow(r) : undefined
       },
       /** A card written whole, with its facets (session.ts `facets`, the caller's reading) and its origin as projections
-       *  beside the json, so the shelf's rows never decode a card. */
-      put: (card: Card, projected: Facets, origin: Origin, anchor = true) => {
-        const write = cardWrite(card, projected, origin)
+       *  beside the json, so the shelf's rows never decode a card. Answers the stored JSON's length. */
+      put: (card: Card, projected: Facets, origin: Origin, anchor = true): number => {
+        const { id: _id, ...body } = card
+        const json = JSON.stringify(body)
+        const write = cardWrite(card, json, projected, origin)
         if (!anchor) {
           q(write.sql).run(...write.params!)
-          return
+          return json.length
         }
         const steps = [write]
         if (origin.via !== "builtin") {
@@ -688,6 +692,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           if (q("select 1 from card where id=?").get(card.id)) steps.push(...gcSteps())
         }
         batch(db, steps)
+        return json.length
       },
       /** One card's json column, parsed (decoded by the caller); none when the table has no such id. */
       get: (id: string): unknown => parse<unknown>(q("select json from card where id = ?").get(id) as Row | null),

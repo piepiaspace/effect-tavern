@@ -18,9 +18,10 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { FREE_CHAT_ID, type CardRow, type Origin } from "@effect-tavern/runtime/src/library.ts"
-import { facets } from "@effect-tavern/runtime/src/assembly.ts"
+import { prepareCard, type Facets, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import { parseCard, printCard } from "@effect-tavern/runtime/support/author.ts"
 import type { Data } from "./data.ts"
+import { preparedCache } from "./prepared-cache.ts"
 
 /** What the shelf or a card library refuses, by a code a client draws in its own words and the status the wire answers
  *  with. `card-exists` is the one a caller answers by asking again with `replace`. */
@@ -54,18 +55,43 @@ const cardRevision = (stored: unknown): string => bytesToHex(sha1(utf8ToBytes(JS
 
 export const shelf = (
   data: Data,
-  { changed = () => {}, removing = () => {} }: { changed?: (id: string) => void; removing?: (id: string) => void } = {},
+  {
+    removing = () => {},
+    live = () => false,
+    budget,
+  }: {
+    removing?: (id: string) => void
+    live?: (id: CardId) => boolean // a card some open session is on (library.ts): its prepared form is never dropped
+    budget?: number // the browse pool's bytes (prepared-cache.ts `PREPARED_BYTES`)
+  } = {},
 ) => {
   const row = data.cards.row
-  const get = (id: CardId): Card => {
-    const raw = data.cards.get(id)
-    if (raw === undefined) throw noCard(id)
-    return decodeCard({ ...(raw as object), id })
+  // Every card the shelf writes or reads lands here prepared (runtime assembly.ts `prepareCard`): the shelf is the only
+  // writer of the card table, so what it holds is the card as stored.
+  const cache = preparedCache({ live, ...(budget !== undefined && { budget }) })
+  /** One card prepared; `no-card` when it is not here. Read from the table only when the shelf holds none. */
+  const prepared = (id: CardId): PreparedCard => {
+    const hit = cache.get(id)
+    if (hit) return hit
+    const saved = data.cards.snapshot(id)
+    if (!saved) throw noCard(id)
+    const p = prepareCard(decodeCard({ ...JSON.parse(saved.json), id }), saved.json.length)
+    cache.set(id, p)
+    return p
   }
+  const get = (id: CardId): Card => prepared(id).card
   const rev = (id: string): string => cardRevision(data.cards.get(id))
+  /** A card through the gate, prepared once: its facets go beside the json, and the prepared form is kept, weighed by
+   *  the json the write stored. */
+  const write = (card: Card, store: (facets: Facets) => number | undefined): boolean => {
+    const p = prepareCard(card, 0, cache.get(card.id))
+    const bytes = store(p.meta.facets)
+    if (bytes === undefined) return false
+    cache.set(card.id, { ...p, bytes })
+    return true
+  }
   const put = (card: Card, origin: Origin, anchor = true): CardRow => {
-    data.cards.put(card, facets(card), origin, anchor)
-    changed(card.id)
+    write(card, (f) => data.cards.put(card, f, origin, anchor))
     return row(card.id)!
   }
   return {
@@ -82,16 +108,19 @@ export const shelf = (
         const next = change(card)
         if (next === card) return row(id)!
         const checked = checkedCard(next)
-        if (data.cards.replace(id, saved, checked, facets(checked), { ...origin, edited: true })) {
-          changed(id)
+        if (write(checked, (f) => data.cards.replace(id, saved, checked, f, { ...origin, edited: true })))
           return row(id)!
-        }
       }
     },
     /** Every card of the install as a row, by title. */
     list: (): CardRow[] => data.cards.list(),
     /** One card whole; `no-card` when it is not here. */
     get,
+    prepared,
+    /** Drops what the browse pool holds beyond its budget: after a session closes, its card may no longer be live. */
+    trim: cache.trim,
+    /** The bytes of the prepared cards no live session holds (prepared-cache.ts). */
+    inactiveBytes: cache.inactiveBytes,
     revision: rev,
     restore: (value: unknown, origin: Origin) => put(checkedCard(value), origin, false),
     has: (id: string) => row(id) !== undefined,
@@ -130,7 +159,7 @@ export const shelf = (
       if (!row(id)) throw noCard(id)
       removing(id)
       data.cards.del(id)
-      changed(id)
+      cache.delete(id)
     },
     /** The card and its file text from a single read. */
     file: (id: CardId): { card: Card; text: string } => {

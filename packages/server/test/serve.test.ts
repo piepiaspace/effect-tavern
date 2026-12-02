@@ -159,7 +159,8 @@ test("Installation-level checkpoints through the wire, without a story header", 
   await apply("card", id, "revert")
   assert.equal(l.cards.get(id).title, "Accepted")
   assert.equal(l.cards.list().find((c) => c.id === id)?.origin.edited, true)
-  assert.notEqual(l.session(story), session)
+  assert.equal(l.session(story), session) // a revert moves no session: its next read is on the reverted card
+  assert.equal(l.session(story).meta.title, "Accepted")
 
   // A fifth disabled perspective, an unknown tag, or two active entries in one palette group is rejected before storage.
   for (const [entries, code] of [

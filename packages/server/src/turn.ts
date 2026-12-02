@@ -81,7 +81,11 @@ interface Run {
 import { Busy } from "./errors.ts"
 export { Busy } from "./errors.ts"
 
-export const makeTurn = (s: Session, observe: (action: Action, events: Events) => Events) => {
+export const makeTurn = (
+  s: Session,
+  observe: (action: Action, events: Events) => Events,
+  settled: () => void = () => {}, // the story may be idle now: its run ended, or its unheard failure was heard
+) => {
   let run: Run | undefined
   let failed: { phase: Phase; draft: Draft | null; at: number; cause: Cause.Cause<unknown> } | undefined
   const subscribe = (r: Run): Stream.Stream<Out> => {
@@ -91,8 +95,10 @@ export const makeTurn = (s: Session, observe: (action: Action, events: Events) =
   }
   /** The run over: no longer the story's, every subscriber's stream ends. Idempotent. */
   const end = (r: Run) => {
-    if (run === r) run = undefined
+    const mine = run === r
+    if (mine) run = undefined
     for (const q of r.subs) Queue.endUnsafe(q)
+    if (mine) settled()
   }
   const track = (r: Run, e: Event) => {
     if (e.kind === "change" && e.node) {
@@ -204,6 +210,7 @@ export const makeTurn = (s: Session, observe: (action: Action, events: Events) =
       const f = failed
       if (!f) return undefined
       failed = undefined
+      settled()
       return {
         phase: null,
         draft: f.draft,

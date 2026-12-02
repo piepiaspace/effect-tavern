@@ -25,8 +25,8 @@ const file = { via: "file" } as const
 
 test("a shelf installs, replaces and removes cards", () => {
   const data = open(":memory:")
-  const changes: string[] = []
-  const cards = shelf(data, { changed: (id) => changes.push(id) })
+  const removed: string[] = []
+  const cards = shelf(data, { removing: (id) => removed.push(id) })
   assert.deepEqual(cards.list(), []) // the program comes with none
 
   // a card file's text, as it is: the row carries what the shelf draws and how the card got here
@@ -43,7 +43,9 @@ test("a shelf installs, replaces and removes cards", () => {
   assert.throws(() => cards.install(full, file), refused("card-exists"))
   assert.equal(cards.install({ ...full, title: "竹林二" }, file, { replace: true }).title, "竹林二")
   assert.equal(cards.install(JSON.stringify(full), file, { replace: true }).title, "竹林") // JSON is a card file too
-  assert.deepEqual(changes, ["wuxia", "wuxia", "wuxia"])
+  // what the shelf holds prepared is the card as last written, weighed by its stored json
+  const held = cards.prepared(CardId.make("wuxia"))
+  assert.deepEqual([held.card, held.bytes], [full, data.cards.snapshot("wuxia")!.json.length])
 
   // the gate: text that is no document, a document that is no card, a card the lint refuses. Nothing is written.
   for (const bad of ["{ unclosed", "just: a map", { ...full, rules: { fields: "wrong" } }, { ...full, guard: [" "] }]) {
@@ -95,10 +97,10 @@ test("a shelf installs, replaces and removes cards", () => {
   // remove: takes the card's stories and the player's local row on it along in one step
   const story = data.stories.create(CardId.make("ri"), null, false)
   data.locals.put({ id: "local", name: "ri", card: CardId.make("ri"), tags: ["x"] })
-  changes.length = 0
+  removed.length = 0
   cards.remove(CardId.make("ri"))
   assert.deepEqual(
-    [cards.has("ri"), data.stories.get(story), data.stories.list("ri"), data.locals.get("ri"), changes],
+    [cards.has("ri"), data.stories.get(story), data.stories.list("ri"), data.locals.get("ri"), removed],
     [false, undefined, [], undefined, ["ri"]],
   )
   assert.throws(() => cards.remove(CardId.make("ri")), refused("no-card"))
@@ -108,8 +110,7 @@ test("a shelf installs, replaces and removes cards", () => {
 // A card that arrived from elsewhere keeps its origin and is marked edited; one that began here is the workshop's.
 test("The workshop writes the shelf itself: a blank card is a card at once", () => {
   const data = open(":memory:")
-  const changes: string[] = []
-  const cards = shelf(data, { changed: (id) => changes.push(id) })
+  const cards = shelf(data)
   // New: on the shelf with nothing in it, under an id of its own, and the gate has nothing to say of it
   const made = cards.create()
   const empty: Card = {
@@ -131,10 +132,9 @@ test("The workshop writes the shelf itself: a blank card is a card at once", () 
     greetings: [{ text: "门开了。" }],
     lore: [{ id: "盐帮", layers: ["盐帮是城里最大的帮会。"], unlock: { all: [] }, offer: { any: [] } }],
   }
-  changes.length = 0
   assert.deepEqual(
-    [cards.save(made.id, written).title, cards.get(made.id), cards.save(made.id, written).origin, changes],
-    ["雨夜", written, { via: "workshop" }, [made.id]],
+    [cards.save(made.id, written).title, cards.get(made.id), cards.save(made.id, written).origin],
+    ["雨夜", written, { via: "workshop" }],
   )
   // what the gate refuses is not written, and the card on the shelf stands: an empty block, another card's id
   assert.throws(() => cards.save(made.id, { ...written, fiction: [{ id: "s1", text: " " }] }), refused("card-invalid"))
