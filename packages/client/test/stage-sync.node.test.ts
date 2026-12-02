@@ -282,3 +282,17 @@ test("a reveal while a write is out waits for it and reads once", async () => {
   await revealed
   assert.deepEqual(s.count, { card: 1, nodes: 1 })
 })
+
+test("a nodes read begun after the write settles the nodes even when the card lands after it", async () => {
+  const s = stageOn("home")
+  const w = s.write(true)
+  w.land()
+  await w.done
+  s.go("reader") // a story activated: nodes and card read side by side, the nodes landing first
+  const nodes = s.sync.nodesRead()
+  const card = s.externalRead()
+  nodes()
+  card()
+  await s.sync.reveal()
+  assert.deepEqual(s.count, { card: 0, nodes: 0 })
+})

@@ -50,6 +50,7 @@ export const createStageSync = (d: StageDeps) => {
   let staleCard = 0 // the clock of the last write the card view has not been read since (0: none)
   let basis: TimelineMark | null = null // the view held when the card went stale: what the next read is compared with
   let staleNodes = 0 // the same for the nodes
+  let nodesSince = 0 // the clock at which the newest landed nodes read began
   let pending = 0 // writes reported and not yet landed
   let busy = false
   let waiting: (() => void)[] = []
@@ -65,8 +66,8 @@ export const createStageSync = (d: StageDeps) => {
     return () => {
       if (!staleCard || staleCard > at) return
       const next = d.view()
-      if (next && (basis === null || basis.id !== next.id || basis.timelineKey !== next.timelineKey))
-        staleNodes = Math.max(staleNodes, staleCard)
+      const moved = next && (basis === null || basis.id !== next.id || basis.timelineKey !== next.timelineKey)
+      if (moved && nodesSince < staleCard) staleNodes = Math.max(staleNodes, staleCard) // unless already read since
       staleCard = 0
       basis = null
     }
@@ -75,6 +76,7 @@ export const createStageSync = (d: StageDeps) => {
   const nodesRead = (): (() => void) => {
     const at = ++clock
     return () => {
+      nodesSince = Math.max(nodesSince, at)
       if (staleNodes && staleNodes < at) staleNodes = 0
     }
   }
