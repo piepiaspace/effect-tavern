@@ -6,7 +6,9 @@ import {
   attach,
   fetchPreview,
   listen,
+  nameStory,
   pickStoryPack,
+  pickStoryPersona,
   putHat,
   putPack,
   putPersona,
@@ -435,5 +437,68 @@ test("Return from Writing while a card output switch is still saving", async () 
   held.resolve(Response.json({ ok: true }))
   await Promise.all([read, write])
   assert.deepEqual(order, ["saved", "preview"])
+  nextStream = undefined
+})
+
+// A story's metadata writes go out one after another: the row answered last is the row of the last write, whatever
+// order the answers come back in, and a preview waits for a persona pick still on its way.
+const storyRow = { id: StoryId.make(7), card: "island", title: null, starred: false, pack: null, persona: null }
+const listed = (row: object) =>
+  registry.set(stories, {
+    current: StoryId.make(7),
+    stories: [{ updated: 0, turns: 0, last: null, busy: null, ...storyRow, ...row } as never],
+  })
+const flush = async () => {
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+}
+
+test("two patches of one story answered newest first end on the later write's row", async () => {
+  listed({})
+  let server = { ...storyRow }
+  const inFlight: { row: object; gate: ReturnType<typeof Promise.withResolvers<Response>> }[] = []
+  nextStream = (url, init) => {
+    assert.deepEqual([init?.method, url], ["PATCH", "/api/stories/7"])
+    server = { ...server, ...(JSON.parse(init!.body as string) as object) } // applied as it arrives
+    const gate = Promise.withResolvers<Response>()
+    inFlight.push({ row: { ...server }, gate })
+    return gate.promise
+  }
+  const both = Promise.all([
+    pickStoryPersona(StoryId.make(7), PersonaId.make("monk")),
+    nameStory(StoryId.make(7), "渡口"),
+  ])
+  await flush()
+  while (inFlight.length) {
+    for (const { row, gate } of inFlight.splice(0).reverse()) {
+      gate.resolve(Response.json({ story: { updated: 0, turns: 0, last: null, ...row } }))
+      await flush()
+    }
+    await flush()
+  }
+  await both
+  const row = registry.get(stories)!.stories[0]
+  assert.deepEqual([row.persona, row.title], ["monk", "渡口"])
+  nextStream = undefined
+})
+
+test("a preview is not sent while a story's persona pick is on its way", async () => {
+  listed({})
+  const held = Promise.withResolvers<Response>()
+  const order: string[] = []
+  nextStream = (url) => {
+    if (url === "/api/preview") {
+      order.push("preview")
+      return Response.json({ facet: "story" })
+    }
+    return held.promise
+  }
+  const write = pickStoryPersona(StoryId.make(7), PersonaId.make("monk"))
+  const read = fetchPreview({ facet: "story", storyId: StoryId.make(7) })
+  await flush()
+  assert.equal(order.length, 0)
+  order.push("picked")
+  held.resolve(Response.json({ story: { ...storyRow, persona: "monk", updated: 0, turns: 0, last: null } }))
+  await Promise.all([write, read])
+  assert.deepEqual(order, ["picked", "preview"])
   nextStream = undefined
 })

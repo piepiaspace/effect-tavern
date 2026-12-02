@@ -249,13 +249,15 @@ export const deleteStory = (id: StoryId): Promise<Listing> =>
 export const deleteStories = (ids: readonly StoryId[]): Promise<Listing> =>
   listing(call(`${base}/stories`, { method: "DELETE", body: JSON.stringify({ ids }) }))
 /** One story's own metadata (`PATCH /stories/:id`): its row comes back alone and takes that row's place in the
- *  listing; no other row moves. */
-const patchStory = async (id: StoryId, change: ApiPayload<"stories", "patch">): Promise<void> => {
-  const { story } = await got<ApiSuccess<"stories", "patch">>(call(`${base}/stories/${id}`, json("PATCH", change)))
-  registry.update(stories, (prev) =>
-    prev ? { ...prev, stories: prev.stories.map((s) => (s.id === story.id ? story : s)) } : prev,
-  )
-}
+ *  listing; no other row moves. Each goes out once the story writes before it have answered, so an older row never
+ *  lands over a newer one, and a read after `writesLanded` sees it. */
+const patchStory = (id: StoryId, change: ApiPayload<"stories", "patch">): Promise<void> =>
+  writes.story.run(String(id), async () => {
+    const { story } = await got<ApiSuccess<"stories", "patch">>(call(`${base}/stories/${id}`, json("PATCH", change)))
+    registry.update(stories, (prev) =>
+      prev ? { ...prev, stories: prev.stories.map((s) => (s.id === story.id ? story : s)) } : prev,
+    )
+  })
 /** A name the player gives the story; blank clears it. */
 export const nameStory = (id: StoryId, title: string): Promise<void> => patchStory(id, { title })
 /** Starred or not: the same write as a name. */
@@ -364,8 +366,7 @@ export const putLocalNames = (card: CardId, edit: (row: Local) => Local) =>
 /** At Begin a reused empty story takes the same current card preference as a newly created story. */
 export const useCardPack = async (id: StoryId) =>
   keep(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))
-export const pickStoryPack = (id: StoryId, pack: PackId | null): Promise<void> =>
-  stage.wrote(writes.story.run(String(id), () => patchStory(id, { pack })))
+export const pickStoryPack = (id: StoryId, pack: PackId | null): Promise<void> => stage.wrote(patchStory(id, { pack }))
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
