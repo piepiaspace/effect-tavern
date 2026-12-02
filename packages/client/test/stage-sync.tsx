@@ -74,7 +74,7 @@ const run = async () => {
   })
   const listing = (await (await send("/stories", "POST", { card: "stage_sync" })).json()) as { current: StoryId }
   const story = listing.current
-  await send(`/stories/${story}`, "PUT", { pack: "tide" })
+  await send(`/stories/${story}`, "PATCH", { pack: "tide" })
   await (await send("/", "POST", { kind: "greet" }, story)).text() // the opening, a static root: no model asked
 
   await boot()

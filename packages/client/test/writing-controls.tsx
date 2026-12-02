@@ -140,8 +140,11 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     }
     if (init?.method === "PUT" && path === "/stories/3") {
       if (body.useCardPack) storyRow = { ...storyRow, pack: view(false).pack }
-      else if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
       return Response.json(listing())
+    }
+    if (init?.method === "PATCH" && path === "/stories/3") {
+      if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
+      return Response.json({ story: storyRow })
     }
     if (path === "/cards/blank/toggle") {
       if (!(await held(body.kind))) return new Response(null, { status: 503 })

@@ -401,7 +401,7 @@ test("A preview waits for the writes already on their way (an editor left with B
   for (let i = 0; i < 20; i++) await Promise.resolve()
   assert.equal(order.includes("POST /api/preview"), false)
   assert.equal(held.size, 5)
-  const answer: Record<string, unknown> = { "PUT /api/stories/1": { current: 1, stories: [] } }
+  const answer: Record<string, unknown> = { "PATCH /api/stories/1": { story: { id: 1 } } }
   for (const [path, gate] of held) {
     for (let i = 0; i < 5; i++) await Promise.resolve()
     assert.equal(order.includes("POST /api/preview"), false, `the preview went out before ${path} answered`)

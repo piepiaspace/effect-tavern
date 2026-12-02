@@ -125,11 +125,11 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     writes.push(next)
     return Response.json(next)
   }
-  if (method === "PUT" && path === "/stories/10") {
+  if (method === "PATCH" && path === "/stories/10") {
     const { follow, persona } = JSON.parse(body) as { follow?: true; persona?: string | null }
     personaChoice = follow ? "follow" : persona ? "picked" : "none"
     storyRow = { ...storyRow, persona: persona == null ? null : PersonaId.make(persona) }
-    return Response.json({ current: 10, stories: [storyRow] })
+    return Response.json({ story: storyRow })
   }
   if (method === "GET" && path === "/card") return Response.json(viewOf())
   // the settings page's own reads when 全部设置 opens it: what the sheet was showing
@@ -322,7 +322,7 @@ const run = async () => {
   check(await until(() => !picker()), "a persona pick closes the picker")
   await quiet()
   check(sheet()?.hasAttribute("data-open"), "after a persona pick the sheet is still open")
-  check(requests.includes("PUT /stories/10"), `the pick is written to the story: ${requests.join(", ")}`)
+  check(requests.includes("PATCH /stories/10"), `the pick is written to the story: ${requests.join(", ")}`)
   check(
     document.querySelector(".play-row .val")?.textContent === "阿青",
     `the persona row names the pick: ${document.querySelector(".play-row .val")?.textContent}`,

@@ -248,21 +248,22 @@ export const deleteStory = (id: StoryId): Promise<Listing> =>
 /** The cleanup: several at once (`DELETE /stories` with the ids), one listing back. */
 export const deleteStories = (ids: readonly StoryId[]): Promise<Listing> =>
   listing(call(`${base}/stories`, { method: "DELETE", body: JSON.stringify({ ids }) }))
-/** A name the player gives the story; blank clears it. Nothing else moves: only the listing comes back. */
-export const nameStory = async (id: StoryId, title: string): Promise<void> =>
-  keep(await got(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ title }) })))
-/** Starred or not: the same write as a name, only the listing comes back. */
-export const starStory = async (id: StoryId, starred: boolean): Promise<void> =>
-  keep(await got(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ starred }) })))
+/** One story's own metadata (`PATCH /stories/:id`): its row comes back alone and takes that row's place in the
+ *  listing; no other row moves. */
+const patchStory = async (id: StoryId, change: ApiPayload<"stories", "patch">): Promise<void> => {
+  const { story } = await got<ApiSuccess<"stories", "patch">>(call(`${base}/stories/${id}`, json("PATCH", change)))
+  registry.update(stories, (prev) =>
+    prev ? { ...prev, stories: prev.stories.map((s) => (s.id === story.id ? story : s)) } : prev,
+  )
+}
+/** A name the player gives the story; blank clears it. */
+export const nameStory = (id: StoryId, title: string): Promise<void> => patchStory(id, { title })
+/** Starred or not: the same write as a name. */
+export const starStory = (id: StoryId, starred: boolean): Promise<void> => patchStory(id, { starred })
 /** Follow the card's own persona or snapshot the current library default. */
-export const followStoryPersona = (id: StoryId): Promise<void> =>
-  stage.wrote(
-    got<Listing>(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ follow: true }) })).then(keep),
-  )
+export const followStoryPersona = (id: StoryId): Promise<void> => stage.wrote(patchStory(id, { follow: true }))
 export const pickStoryPersona = (id: StoryId, persona: PersonaId | null): Promise<void> =>
-  stage.wrote(
-    got<Listing>(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ persona }) })).then(keep),
-  )
+  stage.wrote(patchStory(id, { persona }))
 /** The manager's search: the stories whose turns hold `q`, as hits by story (stories.ts `Hit`). */
 export const searchStories = (q: string): Promise<Hit[]> =>
   got<Hit[]>(call(`${base}/stories/search?q=${encodeURIComponent(q)}`))
@@ -359,9 +360,7 @@ export const putLocalNames = (card: CardId, edit: (row: Local) => Local) =>
 export const useCardPack = async (id: StoryId) =>
   keep(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))
 export const pickStoryPack = (id: StoryId, pack: PackId | null): Promise<void> =>
-  stage.wrote(
-    writes.story.run(String(id), async () => keep(await got(call(`${base}/stories/${id}`, json("PUT", { pack }))))),
-  )
+  stage.wrote(writes.story.run(String(id), () => patchStory(id, { pack })))
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
