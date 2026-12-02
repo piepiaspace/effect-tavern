@@ -136,7 +136,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   requests.push(`${method} ${path}`)
   if (method === "PUT" && path === "/cards/ferry/toggle") {
     asset = { ...asset, products: asset.products!.map((p) => (p.id === body.id ? { ...p, on: body.enabled } : p)) }
-    return Response.json({ ok: true })
+    return Response.json({ ok: true, card: viewOf(asset, true) })
   }
   if (method === "PUT" && path === "/packs/starter/toggle") {
     const tag = pack.entries?.find((e) => e.id === body.id)?.tag
