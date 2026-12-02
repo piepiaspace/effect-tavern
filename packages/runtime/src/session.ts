@@ -450,6 +450,7 @@ export const timelineKey = (card: Card, rows: Rows, resolved: Resolved = resolve
     passages: _passages, // a passage is its turn
     director: _director,
     guard: _guard,
+    lexicon: _cardLexicon, // read only into the resolved layer's lexicon, stripped below
     lore,
     products,
     ...cardKept
