@@ -1,0 +1,91 @@
+<div align="center">
+
+<br />
+
+<a href="https://tavern.piepia.space">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="packages/client/public/brand/lockup-dark.svg" />
+    <img src="packages/client/public/brand/lockup.svg" width="320" alt="Effect Tavern" />
+  </picture>
+</a>
+
+### Declarative cards. Deterministic worlds.
+
+A modern app and full-stack harness for AI roleplay and interactive fiction.<br />
+Code runs the turn, dice, and state. Models judge, narrate, and extract.
+
+**[Download](https://github.com/piepiaspace/effect-tavern/releases/latest)** &nbsp;·&nbsp; **[Docs](https://tavern.piepia.space)** &nbsp;·&nbsp; **[Core Concepts](https://tavern.piepia.space/start/concepts/)** &nbsp;·&nbsp; [简体中文](README.md) · **English**
+
+<br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/home-en-dark.webp" />
+  <img src=".github/assets/home-en-light.webp" width="900" alt="Effect Tavern home screen" />
+</picture>
+
+</div>
+
+---
+
+## Built from scratch
+
+The heart of AI roleplay is runtime logic, not a flashy frontend taped over prompt incantations. Legacy tavern ecosystems began as early experimentation, then sank under regex surgery, bloated monolithic presets, fragile inline status blocks, and vibe-coded slop.
+
+Effect Tavern is deliberately incompatible with SillyTavern. We started from a clean sheet to return to classical prompt-engineering RP backed by a deterministic world—absorbing the engineering complexity inside the runtime so authoring stays clear, play stays fluid, and expression stays free.
+
+- **Deterministic worlds, pure prose.** Code owns the turn loop, seeded dice, state settlement, and story gating. Narration stays focused on fiction instead of smuggling status bars or fighting regex scripts.
+- **Layered assembly without presets.** Cards define the story, writing packs shape prose, personas represent the player, and connections manage model endpoints. Strict head-and-tail framing keeps prompt prefix caches intact across turns.
+- **Lossless branching timelines.** Every turn is an immutable node in a tree. Rewind, reroll, reword, edit, or fork at any point—world state, memories, and unlocked lore stay in lockstep on every branch.
+- **One runtime everywhere.** Run the desktop or Android app with no terminal, or drive the exact same engine through the CLI, Termux, or a headless self-hosted server.
+
+### Powered by Effect
+
+The name is the architecture. Built on **Effect v4**, with **Solid 2.0**, **UI SDK** (`@ui-sdk`), **Bun**, and a thin **MyGo** native host—every stage seam, state transition, and stream boundary is typed, deterministic, and verifiable, rather than stitched together by guesswork.
+
+---
+
+## Quick start
+
+**1 · Install.** Download the app for macOS, Windows, Linux, or Android from the **[latest release](https://github.com/piepiaspace/effect-tavern/releases/latest)**—or install the `tavern` command:
+
+```sh
+# macOS, Linux, Android (Termux)
+curl -fsSL https://github.com/piepiaspace/effect-tavern/releases/latest/download/install.sh | sh
+
+# Windows (PowerShell)
+irm https://github.com/piepiaspace/effect-tavern/releases/latest/download/install.ps1 | iex
+
+# Homebrew
+brew install piepiaspace/tavern/tavern
+
+# Docker
+docker run -d -p 127.0.0.1:7777:7777 -v tavern:/data ghcr.io/piepiaspace/effect-tavern
+```
+
+**2 · Start and connect a model.** Open the app—or run `tavern start`—then add a provider under **Settings → Providers**.
+
+**3 · Add a card and begin.** A new install ships with an empty shelf. Import a `.yaml` or `.json` card, paste a card URL, or add a card library under **Settings → Cards**.
+
+Updates, data locations, CLI lifecycle (`tavern status`, `stop`, `update`, `doctor`), and troubleshooting are covered in **[Install & Run](https://tavern.piepia.space/start/)**.
+
+---
+
+## Authoring cards
+
+Cards are declarative YAML or JSON—readable, diffable, and testable offline without spending tokens (`tavern card init`, `check`, `view`, `test`). You can also inspect legacy cards in assembly order (`tavern card unroll`) or pair with the bundled **[card-author skill](skills/card-author/SKILL.md)**. See **[Authoring Cards](https://tavern.piepia.space/cards/)**.
+
+---
+
+## Development
+
+Requires **Bun** `>= 1.4.5` and **Vite+** (`vp`).
+
+```sh
+vp install
+bun --bun vp run dev    # full-stack dev server (MODEL=fake for zero-token runs)
+vp run verify           # lint, typecheck, and full test suite
+```
+
+- **[Documentation](https://tavern.piepia.space)** — guides in English and Chinese (with `/llms.txt` and `.md` endpoints)
+- **[AGENTS.md](AGENTS.md)** — engineering principles, monorepo layout, and contributor workflow
+- **[GLOSSARY.md](GLOSSARY.md)** — canonical domain vocabulary aligned to code
