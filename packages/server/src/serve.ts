@@ -677,13 +677,15 @@ export const handle = (
         const { params } = yield* HttpRouter.RouteContext
         const id = Number(params["id"])
         if (!Schema.is(StoryId)(id)) return notFoundResponse("Invalid story ID")
-        const x = lib.stories.export(id)
-        if (!x) return notFoundResponse(`no story ${id}`)
-        return HttpServerResponse.text(markdown(x), {
-          headers: {
-            "content-type": "text/markdown; charset=utf-8",
-            "content-disposition": disposition(x.story, "md"),
-          },
+        return yield* replyResponse(() => {
+          const x = lib.stories.export(id)
+          if (!x) return notFoundResponse(`no story ${id}`)
+          return HttpServerResponse.text(markdown(x), {
+            headers: {
+              "content-type": "text/markdown; charset=utf-8",
+              "content-disposition": disposition(x.story, "md"),
+            },
+          })
         })
       }),
     ),
@@ -692,13 +694,15 @@ export const handle = (
         const { params } = yield* HttpRouter.RouteContext
         const id = Number(params["id"])
         if (!Schema.is(StoryId)(id)) return notFoundResponse("Invalid story ID")
-        const x = lib.stories.export(id)
-        if (!x) return notFoundResponse(`no story ${id}`)
-        return HttpServerResponse.text(JSON.stringify(backup(x), null, 2), {
-          headers: {
-            "content-type": "application/json",
-            "content-disposition": disposition(x.story, "json"),
-          },
+        return yield* replyResponse(() => {
+          const x = lib.stories.export(id)
+          if (!x) return notFoundResponse(`no story ${id}`)
+          return HttpServerResponse.text(JSON.stringify(backup(x), null, 2), {
+            headers: {
+              "content-type": "application/json",
+              "content-disposition": disposition(x.story, "json"),
+            },
+          })
         })
       }),
     ),
