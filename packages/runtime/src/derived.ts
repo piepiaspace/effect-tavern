@@ -4,6 +4,7 @@ import type { NodeId } from "./ids.ts"
 // lines, the ledger, the node projection. `derivedFor` binds one assembly; `at(path)` reads them, lazily, per fact. The
 // memo tables live in the story's `TurnMemoCore`, keyed by Turn object (a turn is immutable, an amended one is a new
 // object) and, for settlement, by mechanics key. session.ts and preview.ts are the callers.
+import type { Assembly } from "./assembly.ts"
 import { fieldMeta } from "./field-meta.ts"
 import type { PlayerCatalogItem } from "./projection.ts"
 import {
@@ -16,9 +17,8 @@ import {
   type Resource,
   type DeliverySnapshot,
 } from "./context.ts"
-import type { PackEntry } from "./layer.ts"
 import { holds, type Cond, type State as Paths } from "./cond.ts"
-import type { Beat, Check, Rpg, State, LoreEntry } from "./card.ts"
+import type { Beat, Check, Rpg, State } from "./card.ts"
 import {
   epoch,
   boundaryIndex,
@@ -30,7 +30,7 @@ import {
   type Policy,
 } from "./history.ts"
 import { deliveredIn, deliveredOn, textOf as proseOf, type Turn as TurnOf } from "./journal.ts"
-import { key, type Disclosure, type Lore } from "./lore.ts"
+import { key, type Disclosure } from "./lore.ts"
 import { feedsChronicle, fold, render, type Product, type Catalog } from "./product.ts"
 import {
   worldEffects,
@@ -173,25 +173,16 @@ export const makeTurnMemoCore = (): TurnMemoCore => {
   }
 }
 
-/** What `derivedFor` reads off one assembly (session.ts `Assembly`), each value as it stands for that request. */
-export interface Assembled {
-  readonly rpg: Rpg
-  readonly mechanicsKey: string // equal keys: equal rules, world products and catalogs
-  readonly catalogs: readonly Catalog[]
-  readonly heading?: string | undefined
-  readonly activeLore: readonly LoreEntry[] // the card's own: the entries with a Cond floor (a pack's entry has none)
-  readonly lore: Lore<Paths, readonly string[]> // card lore only; Pack delivery must not advance a same-named story disclosure
-  readonly entries: readonly PackEntry[]
-  readonly products: readonly Product[]
-}
-
-/** The facts along a path under one assembly, over the story's memo core: everything it reads is the assembly's, so it
- *  holds nothing older than the request that made it. */
-export const derivedFor = (core: TurnMemoCore, a: Assembled, policy: () => Policy) => {
-  const { rpg, catalogs, heading, products, entries } = a
-  const lore = a.activeLore
-  const L = a.lore
-  const { initial, aggregates, open, settleTurn } = core.settledFor(a.mechanicsKey, rpg, products, catalogs)
+/** The facts along a path under one assembly (assembly.ts `Assembly`), over the story's memo core: everything it reads
+ *  is the assembly's, so it holds nothing older than the request that made it. */
+export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () => Policy) => {
+  const { prepared, catalogs, mechanicsKey } = assembly
+  const { rpg } = prepared
+  const { heading } = prepared.card
+  const { products, entries } = assembly.resolved
+  const lore = prepared.activeLore // the card's own: the entries with a Cond floor (a pack's entry has none)
+  const L = assembly.lore // card lore only: a pack's delivery must not advance a same-named story disclosure
+  const { initial, aggregates, open, settleTurn } = core.settledFor(mechanicsKey, rpg, products, catalogs)
   const { costs, summaries } = core
   // A turn's cost in the narrator's transcript (input, prose, the lore delivered with it), memoized: a turn is immutable.
   const costIn = (t: Turn) => {
@@ -436,45 +427,11 @@ export const derivedFor = (core: TurnMemoCore, a: Assembled, policy: () => Polic
 }
 export type Derived = ReturnType<typeof derivedFor>
 
-/** `makeTurnMemoCore` and `derivedFor` over values read per `at`: the standalone form, for a caller with no assembly.
- *  One set of mechanics per factory, as the first read finds them. */
-export const makeDerived = ({
-  catalogs = [],
-  rpg,
-  L,
-  lore,
-  packs = () => [],
-  products,
-  policy,
-  heading,
-}: {
-  catalogs?: readonly Catalog[]
-  rpg: Rpg
-  heading?: string
-  L: () => Lore<Paths, readonly string[]>
-  packs?: () => readonly PackEntry[]
-  lore: readonly LoreEntry[]
-  products: () => readonly Product[]
-  policy: () => Policy
-}) => {
+/** `makeTurnMemoCore` and `derivedFor` over the assembly read per `at`: the standalone form, for a caller with no
+ *  session. */
+export const makeDerived = (assembly: () => Assembly, policy: () => Policy) => {
   const core = makeTurnMemoCore()
-  return {
-    at: (path: readonly Turn[]) =>
-      derivedFor(
-        core,
-        {
-          rpg,
-          mechanicsKey: "",
-          catalogs,
-          heading,
-          activeLore: lore,
-          lore: L(),
-          entries: packs(),
-          products: products(),
-        },
-        policy,
-      ).at(path),
-  }
+  return { at: (path: readonly Turn[]) => derivedFor(core, assembly(), policy).at(path) }
 }
 
 /** Current world and chronicle facts, with the same feed/recall selection for play and empty-history preview. */
