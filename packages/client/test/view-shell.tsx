@@ -2,7 +2,7 @@ import { NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import "../src/theme.ts"
 import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import { render } from "@solidjs/web"
-import { For, createSignal } from "solid-js"
+import { For, createSignal, getObserver } from "solid-js"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { App } from "../src/App.tsx"
@@ -233,6 +233,13 @@ async function run() {
       getComputedStyle(root()!.querySelector("rect")!).clipPath.includes(
         "#cut",
       ), "same ID replaces HTML and SVG stylesheet")
+    // A reader's view is a store proxy: its css is read in the effect's tracked compute, never in the untracked apply
+    let untrackedCss = 0
+    const probed = { ...svg, id: "probed", tree: compileView(svg) }
+    Object.defineProperty(probed, "css", { enumerable: true, get: () => (getObserver() || untrackedCss++, svg.css) })
+    setView(probed)
+    await quiet()
+    require(root()?.host.getAttribute("data-view") === "probed" && untrackedCss === 0, "the view's css is read tracked")
     // The whitelist's additions render: light-dark() follows the player's pinned theme through the shadow host, the
     // new SVG elements are SVG, and an unsized data-media element neither collapses in a flex row nor overrides a size.
     const widened = {
@@ -294,6 +301,30 @@ async function run() {
       !node0Hud()?.querySelector(".inner-thought"), "ri_hud reads { names, fields, world } simultaneously on greeting")
     require(node0Hud()?.querySelector<HTMLInputElement>("#hudtab1")?.name ===
       "0-ri_hud-hudtab", "landed node scopes radio name to node ID")
+
+    // The card read again with the view's css edited under the same id (a workshop save): the reader's store keeps the
+    // view's object, the css lands in the same sheet, and the shadow root and what is drawn in it stay.
+    const hudHost = node0HudHost()!
+    const hudRoot = hudHost.shadowRoot!
+    const hudSheet = hudRoot.adoptedStyleSheets.at(-1)
+    const hudChar = hudRoot.querySelector(".char")
+    registry.update(
+      card,
+      (v) =>
+        v && {
+          ...v,
+          views: v.views?.map((w) =>
+            w.id === "ri_hud" ? { ...w, css: `${w.css ?? ""}\n.char { outline: 3px solid rgb(9, 8, 7) }` } : w,
+          ),
+        },
+    )
+    await quiet()
+    require(node0HudHost() === hudHost &&
+      hudHost.shadowRoot === hudRoot &&
+      hudRoot.querySelector(".char") === hudChar, "a css edit keeps the view's shadow root and its drawing")
+    require(getComputedStyle(hudChar!).outlineColor ===
+      "rgb(9, 8, 7)", "a css edit under the same view id takes effect")
+    require(hudRoot.adoptedStyleSheets.at(-1) === hudSheet, "the edited css is written into the view's own sheet")
 
     // 1. `<Draft>` streaming: `latest` HUD stays retired (no stale snapshot), along with all turn views
     registry.set(openStreams, 1)

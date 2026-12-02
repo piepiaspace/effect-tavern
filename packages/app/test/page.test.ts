@@ -145,12 +145,15 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   /** db.go over bun:sqlite: one JSON call per synchronous request, integers as integers. */
   const db = new Database(":memory:")
   let bridgeRequests = 0
+  /** Every statement the bridge ran, with its parameters: what a budget below says was or was not read. */
+  const statements: { sql: string; params: unknown[] }[] = []
   let afterRead: (() => void) | undefined
   const answer = (body: string): [number, string] => {
     type Step = { sql: string; mode: string; required?: string; params?: never[] }
     const c = JSON.parse(body) as Step & { steps: Step[] }
     class RequiredRow extends Error {}
     const execute = (step: Step) => {
+      statements.push({ sql: step.sql, params: step.params ?? [] })
       if (step.mode === "exec") {
         db.exec(step.sql)
         return { changes: 0, lastInsertRowid: 0 }
@@ -523,6 +526,84 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     body: JSON.stringify({ kind: "greet" }),
   })
   assert.match(await told.text(), /^event: change$/m)
+
+  // The bridge budgets (docs/setting-lifecycle-sdd-brief.md §5.2), on a story with a pack and a persona of its own.
+  const story = { ...json, "x-tavern-story": String(made.current) }
+  assert.equal(
+    (await api("/personas/wanderer", { method: "PUT", body: JSON.stringify({ name: "游侠", text: "你是游侠。" }) }))
+      .status,
+    200,
+  )
+  const other = (await (
+    await api("/stories", { method: "POST", headers: json, body: JSON.stringify({ card: "wuxia" }) })
+  ).json()) as { current: number }
+  await (
+    await api("/", {
+      method: "POST",
+      headers: { ...json, "x-tavern-story": String(other.current) },
+      body: JSON.stringify({ kind: "greet" }),
+    })
+  ).text()
+  const nodeReads = () => statements.filter((s) => /select json from node/i.test(s.sql)).length
+  // PATCH /stories/<id>: checked, written and the one row read back, off this story's own line, in one crossing and
+  // with no transaction inside another
+  for (const body of [
+    { pack: "starter", persona: "wanderer", title: "渡", starred: false, follow: true },
+    { pack: "starter" },
+    { persona: "wanderer" },
+    { title: "渡口" },
+    { starred: true },
+  ]) {
+    statements.length = 0
+    before = bridgeRequests
+    const patched = await api(`/stories/${made.current}`, {
+      method: "PATCH",
+      headers: json,
+      body: JSON.stringify(body),
+    })
+    assert.equal(patched.status, 200, JSON.stringify(body))
+    assert.equal(bridgeRequests - before, 1, JSON.stringify(body))
+    const { story: row, ...rest } = (await patched.json()) as { story: { id: number; title: string | null } }
+    assert.deepEqual([row.id, Object.keys(rest)], [made.current, []])
+    const lines = statements.filter((s) => /with recursive line/i.test(s.sql))
+    assert.deepEqual(
+      lines.map((s) => s.params),
+      [[null, made.current]],
+      "only this story's line is walked",
+    )
+  }
+  const patched = (await (await api("/stories")).json()) as {
+    stories: { id: number; title: string | null; starred: boolean; pack: string | null; persona: string | null }[]
+  }
+  const mine = patched.stories.find((s) => s.id === made.current)!
+  assert.deepEqual([mine.title, mine.starred, mine.pack, mine.persona], ["渡口", true, "starter", "wanderer"])
+  // warm GET /card: the story, its card's local row and origin, the defaults and the candidates in one crossing
+  assert.equal((await api("/card", { headers: story })).status, 200)
+  before = bridgeRequests
+  const view = (await (await api("/card", { headers: story })).json()) as { pack: string; persona: string }
+  assert.equal(bridgeRequests - before, 1)
+  assert.deepEqual([view.pack, view.persona], ["starter", "wanderer"])
+  before = bridgeRequests
+  assert.equal((await api("/cards/wuxia")).status, 200)
+  assert.equal(bridgeRequests - before, 1)
+  // a card toggle: read the card, write it; the shelf row comes back from what was written
+  await (await api("/nodes", { headers: story })).json() // the story's session is resident
+  before = bridgeRequests
+  const toggled = await api("/cards/wuxia/toggle", {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify({ kind: "entries", id: "li", enabled: false }),
+  })
+  assert.equal(toggled.status, 200)
+  assert.equal(bridgeRequests - before, 2)
+  const answered = (await toggled.json()) as { ok: true; card: { id: string; origin: { edited?: boolean } } }
+  const shelfRow = ((await (await api("/cards")).json()) as { id: string }[]).find((c) => c.id === "wuxia")
+  assert.deepEqual(answered, { ok: true, card: shelfRow })
+  assert.equal(answered.card.origin.edited, true)
+  statements.length = 0
+  assert.equal((await api("/nodes", { headers: story })).status, 200)
+  assert.equal(nodeReads(), 0, "the resident session answers the nodes")
+  assert.equal((await api(`/stories/${other.current}`, { method: "DELETE" })).status, 200)
 
   // every card's local row in one answer, as the client's cold start asks (wire.ts `fetchLocals`)
   assert.deepEqual(await (await api("/locals")).json(), { wuxia: { id: "local", name: "wuxia", card: "wuxia" } })

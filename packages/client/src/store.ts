@@ -39,6 +39,7 @@ import type {
   Attach,
   Failure,
 } from "@effect-tavern/runtime/src/projection.ts"
+import { createMemo, createProjection } from "solid-js"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
 import { closable, type Closable } from "./back.ts"
@@ -77,6 +78,36 @@ export const card = Atom.make<CardView | null>(null).pipe(Atom.keepAlive)
 export const stories = Atom.make<{ current: StoryId | null; stories: readonly StoryRow[] } | null>(null).pipe(
   Atom.keepAlive,
 )
+type Library = { readonly current: StoryId | null; readonly stories: readonly StoryRow[] } | null
+/** The card the open story plays: none with no story open. */
+const activeStoryCard = (lib: Library = stories()): CardId | undefined =>
+  lib?.current == null ? undefined : lib.stories.find((s) => s.id === lib.current)?.card
+export const activeStoryMatchesCard = (cardId: string | null | undefined, lib: Library = stories()): boolean =>
+  !!cardId && activeStoryCard(lib) === cardId
+/** The open story's card as the reader draws it: `card` while it is that card, and the last such view while `card` is
+ *  another one (a shelf card's page browsed over the reader), so the covered reader neither misreads the other card
+ *  nor re-runs; none once the story plays another card or none is open. A keyed store: a refreshed card view lands
+ *  as the leaves that changed (rows matched by `id`, a rule field by `path`), so a reader re-runs only for what it
+ *  read, and a row keeps its identity for as long as its key. */
+export const storyCard = Atom.inRoot(() => {
+  // the story's card id, by value: the listing is a new object on every stage of a turn (`running`) and every read
+  const own = createMemo(() => activeStoryCard(), { name: "storyCardId" })
+  // the view drawn, by reference: a run that holds the same one (another card in `card`, the story's id settled
+  // again) returns nothing and so reconciles nothing; only a new view is diffed into the store
+  let held: CardView | null = null
+  return createProjection<{ current: CardView | null }>(
+    () => {
+      const view = card()
+      const id = own()
+      const next = view && view.id === id ? view : held?.id === id ? held : null
+      if (next === held) return
+      held = next
+      return { current: next }
+    },
+    { current: null },
+    { key: (x: { id?: string; path?: string }) => x?.id ?? x?.path, name: "storyCard" },
+  )
+})
 export const personas = Atom.make<readonly Persona[]>([]).pipe(Atom.keepAlive)
 export const locals = Atom.make<Readonly<Record<string, Local>>>({}).pipe(Atom.keepAlive)
 /** The player's settings (GET /providers, /secrets, /routing, /hats, /packs): the model providers, the key vault as hints,

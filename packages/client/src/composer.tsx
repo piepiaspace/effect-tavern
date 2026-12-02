@@ -19,12 +19,12 @@ import {
   composition,
   updateComposition,
   cancelRevise,
-  card,
   path,
   registry,
   revising,
   settling,
   stage,
+  storyCard,
   turnOf,
   working,
 } from "./store.ts"
@@ -39,7 +39,7 @@ export const Composer = () => {
   const model = read(composition)
   const text = () => model().text
   const noteText = () => model().note
-  const view = read(card)
+  const view = () => storyCard.current
   const quick = () => view()?.layer?.snippets ?? []
   // The snippets menu groups by meaning: a note snippet is a word to the narrator, the rest stay in the story.
   const inStory = () => quick().filter((s) => !s.note)

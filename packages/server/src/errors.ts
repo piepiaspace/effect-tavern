@@ -30,6 +30,15 @@ export class PreviewError extends Schema.TaggedError<PreviewError>()("tavern/Pre
   code: Schema.optional(Schema.String),
 }) {}
 
+/** A story the request names that the library does not hold: a 404 on the wire. */
+export class NoStory extends Schema.TaggedError<NoStory>()("tavern/NoStory", { id: Schema.Number }) {
+  readonly code = "not-found" as const
+  override get message() {
+    const { id } = this
+    return `no story ${id}`
+  }
+}
+
 export class Busy extends Schema.TaggedError<Busy>()("tavern/Busy", {}) {
   readonly code = "busy" as const
   override get message() {

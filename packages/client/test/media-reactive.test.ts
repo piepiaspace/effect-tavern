@@ -140,8 +140,14 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     assert.equal(scope.readReader().length, 1)
     assert.equal(scope.readReader()[0].item, "calm")
 
-    // Browsing another card while story 10 (`ferry`) stays open in background -> `activePortraits()` returns `[]`!
-    registry.set(card, { ...view, id: CardId.make("other_card") })
+    // Browsing another card while story 10 (`ferry`) stays open in background: the covered reader keeps its own
+    // story's portraits, the same array, and never reads the other card's media.
+    const kept = scope.readReader()
+    registry.set(card, { ...view, id: CardId.make("other_card"), media: { portraits: [] } })
+    flush()
+    assert.equal(scope.readReader(), kept)
+    // the story moves to another card: nothing of `ferry` is drawn
+    registry.set(stories, { current: StoryId.make(20), stories: [storyRow(10, "ferry"), storyRow(20, "other")] })
     flush()
     assert.deepEqual(scope.readReader(), [])
 

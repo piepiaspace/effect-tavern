@@ -19,7 +19,7 @@ import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
 import { CardId, ModelId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
 import type { Layer, Local } from "./layer.ts"
-import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona } from "./library.ts"
+import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona, StoryRow } from "./library.ts"
 import type * as L from "./log.ts"
 import { Name as PersonaName, Names } from "./names.ts"
 import type { RenamedItem } from "./pack-assets.ts"
@@ -118,9 +118,26 @@ export const TogglePayload = Schema.Struct({
   id: Schema.String,
   enabled: Schema.Boolean,
 })
-export const StoryUpdatePayload = Schema.Struct({
-  open: Schema.optionalKey(Schema.Literal(true)),
-  useCardPack: Schema.optionalKey(Schema.Literal(true)),
+/** A body of exactly these fields: one it does not name is refused, not dropped (the endpoint decodes with the
+ *  default options, which drop excess keys silently). */
+const strictStruct = <F extends Schema.Struct.Fields>(fields: F) => {
+  const keys = new Set(Object.keys(fields))
+  return Schema.Record(Schema.String, Schema.Unknown)
+    .check(
+      Schema.makeFilter((body: { readonly [k: string]: unknown }) => {
+        const extra = Object.keys(body).filter((k) => !keys.has(k))
+        return extra.length === 0 || `unknown field ${extra.join(", ")}`
+      }),
+    )
+    .pipe(Schema.decodeTo(Schema.Struct(fields)))
+}
+/** A session action on one story, requested alone: open it, or have an empty one take its card's pack again. */
+export const StoryUpdatePayload = Schema.Union([
+  strictStruct({ open: Schema.Literal(true) }),
+  strictStruct({ useCardPack: Schema.Literal(true) }),
+])
+/** One story's own metadata; the story's row comes back alone. */
+export const StoryPatchPayload = strictStruct({
   title: Schema.optionalKey(Schema.NullOr(Schema.String)),
   starred: Schema.optionalKey(Schema.Boolean),
   persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)),
@@ -195,6 +212,14 @@ const StoriesGroup = HttpApiGroup.make("stories")
       headers: StoryHeader,
       payload: StoryUpdatePayload,
       success: passthrough<Listing>(),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch("patch", "/stories/:id", {
+      disableCodecs: true,
+      params: { id: Schema.String },
+      payload: StoryPatchPayload,
+      success: passthrough<{ story: StoryRow }>(),
     }),
   )
   .add(
@@ -296,7 +321,7 @@ const PacksGroup = HttpApiGroup.make("packs")
       disableCodecs: true,
       params: { id: Schema.String },
       payload: TogglePayload,
-      success: passthrough<{ pack: Layer }>(),
+      success: passthrough<{ ok: true; pack: Layer }>(),
     }),
   )
   .add(
@@ -542,7 +567,7 @@ const CardsGroup = HttpApiGroup.make("cards")
       disableCodecs: true,
       params: { id: Schema.String },
       payload: TogglePayload,
-      success: passthrough<unknown>(),
+      success: passthrough<{ ok: true; card: CardRow }>(),
     }),
   )
 

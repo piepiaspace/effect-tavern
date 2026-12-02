@@ -17,6 +17,7 @@ import { host } from "./host.ts"
 import { emptyDraft } from "./composition.ts"
 import { latestOf } from "./stories.ts"
 import { reading } from "./reading.ts"
+import { kindOf, type PageKind as Kind } from "./stage-sync.ts"
 import {
   activeOf,
   card,
@@ -45,9 +46,8 @@ import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
 import type { Listing } from "./wire.ts"
 
-type Kind = Exclude<Page, object> | "inspect"
-const kindOf = (p: Page): Kind => (typeof p === "object" ? "inspect" : p)
-/** What each page reads when it opens; a page not named reads nothing of its own. */
+/** What each page reads when it opens; a page not named reads nothing of its own. What it owes after asset writes is
+ *  the stage's (stage-sync.ts, revealed from tabs.ts). */
 const loads: Partial<Record<Kind, () => unknown>> = {
   settings: wire.fetchSettings,
   writing: wire.fetchPacks,
@@ -488,8 +488,8 @@ export const removeCard = async (id: CardId, beforeShed?: () => void): Promise<v
   shed(id, deleted)
   const now = tab().story
   registry.update(stories, (s) => (s ? { ...s, current: now } : s))
-  if (now === null) await navigate(() => reading.activate(null))
-  else await wire.refreshActiveCard().catch(() => {}) // a story's tab that was browsing it is on its own card again
+  // a story's tab that was browsing it is on its own card again: no other card's view changed with it
+  await navigate(restoreReading)
 }
 export const deleteStory = async (id: StoryId): Promise<void> => onDelete(await wire.deleteStory(id), [id])
 export const deleteStories = async (ids: readonly StoryId[]): Promise<void> =>

@@ -32,7 +32,23 @@ const n = {
   invocations: [{ ...token("pack:p/guide"), title: "细腻描写" }],
 }
 registry.set(log, L.of({ nodes: [n], head: NodeId.make(1) }))
-registry.set(stories, { current: StoryId.make(1), stories: [] })
+registry.set(stories, {
+  current: StoryId.make(1),
+  stories: [
+    {
+      id: StoryId.make(1),
+      card: CardId.make("fixture"),
+      title: null,
+      starred: false,
+      pack: PackId.make("p"),
+      persona: null,
+      updated: 0,
+      turns: 1,
+      last: null,
+      busy: null,
+    },
+  ],
+})
 registry.set(card, {
   id: CardId.make("fixture"),
   title: "Fixture",

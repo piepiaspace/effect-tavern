@@ -5,10 +5,8 @@ import { Effect, Fiber, Stream } from "effect"
 import { fake } from "@effect-tavern/provider"
 import { makeSession, outcome } from "../src/session.ts"
 import { decodeCard, type Card } from "../src/card.ts"
-import { gateOf, makeDerived } from "../src/derived.ts"
-import { makeCard } from "../src/card.ts"
-import { makeLore } from "../src/lore.ts"
-import { resolve } from "../src/layer.ts"
+import { assemble, prepareCard } from "../src/assembly.ts"
+import { makeDerived } from "../src/derived.ts"
 import { narratorHistory } from "../src/history.ts"
 import { lint } from "../src/lint.ts"
 import { chat, productsOff } from "./cards/index.ts"
@@ -61,13 +59,11 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   const path = [...S.log.nodes.values()]
   assert.equal(path.length, 3)
   assert.equal(p.parent, path[1].id)
-  const D = makeDerived({
-    rpg: makeCard(card.rules),
-    L: () => makeLore([]),
-    lore: [],
-    products: () => resolve(card, productsOff).products,
-    policy: () => ({ budget: 0, keep: 2, block: 2 }),
-  })
+  const A = assemble(prepareCard({ ...card, lore: [] }, 0), productsOff)
+  const D = makeDerived(
+    () => A,
+    () => ({ budget: 0, keep: 2, block: 2 }),
+  )
   assert.equal(D.at(path).summary(), undefined)
   assert.equal(D.at(path).known().known, "Known: ")
   assert.deepEqual(
@@ -197,21 +193,17 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   assert.equal(records, 1)
   assert.equal(r.products.memory, "remembered day")
   assert.equal(R.log.nodes.size, 3)
-  const rd = makeDerived({
-    rpg: makeCard(dc.rules),
-    L: () => makeLore([]),
-    lore: [],
-    products: () => resolve(dc, {}).products,
-    policy: () => ({ budget: 0, keep: 2, block: 2 }),
-  })
+  const rdA = assemble(prepareCard({ ...dc, lore: [] }, 0), {})
+  const rd = makeDerived(
+    () => rdA,
+    () => ({ budget: 0, keep: 2, block: 2 }),
+  )
   assert.deepEqual(rd.at([...R.log.nodes.values()]).known(), { known: "Known: remembered day", current: undefined })
-  const ld = makeDerived({
-    rpg: makeCard(card.rules),
-    L: () => makeLore([{ ...entry, ...gateOf(entry.id, entry.offer) }]),
-    lore: [entry],
-    products: () => resolve(card, productsOff).products,
-    policy: () => ({ budget: 0, keep: 2, block: 2 }),
-  })
+  const ldA = assemble(prepareCard({ ...card, lore: [entry] }, 0), productsOff)
+  const ld = makeDerived(
+    () => ldA,
+    () => ({ budget: 0, keep: 2, block: 2 }),
+  )
   const lp = path.map((t, i) =>
     i === 1
       ? {

@@ -1,9 +1,10 @@
 import type { NodeId } from "./ids.ts"
 // Derived (GLOSSARY): the facts code folds along a path, never stored. State and events, each turn's pre / post,
 // the gate state (counters and floors), the readable list, the fold boundary and its summary, the Known / Current
-// lines, the ledger, the node projection. One factory per session; `at(path)` reads them, lazily, per fact. The memo
-// tables live as long as the factory, keyed by Turn object: a turn is immutable, an amended one is a new object.
-// session.ts is the caller: turn, project, setField and demand.
+// lines, the ledger, the node projection. `derivedFor` binds one assembly; `at(path)` reads them, lazily, per fact. The
+// memo tables live in the story's `TurnMemoCore`, keyed by Turn object (a turn is immutable, an amended one is a new
+// object) and, for settlement, by mechanics key. session.ts and preview.ts are the callers.
+import type { Assembly } from "./assembly.ts"
 import { fieldMeta } from "./field-meta.ts"
 import type { PlayerCatalogItem } from "./projection.ts"
 import {
@@ -16,9 +17,8 @@ import {
   type Resource,
   type DeliverySnapshot,
 } from "./context.ts"
-import type { PackEntry } from "./layer.ts"
 import { holds, type Cond, type State as Paths } from "./cond.ts"
-import type { Beat, Check, Rpg, State, LoreEntry } from "./card.ts"
+import type { Beat, Check, Rpg, State } from "./card.ts"
 import {
   epoch,
   boundaryIndex,
@@ -30,7 +30,7 @@ import {
   type Policy,
 } from "./history.ts"
 import { deliveredIn, deliveredOn, textOf as proseOf, type Turn as TurnOf } from "./journal.ts"
-import { key, type Disclosure, type Lore } from "./lore.ts"
+import { key, type Disclosure } from "./lore.ts"
 import { feedsChronicle, fold, render, type Product, type Catalog } from "./product.ts"
 import {
   worldEffects,
@@ -83,94 +83,34 @@ export const gateOf = (id: string, offer: Cond) => ({
   offer: (s: Paths, ev: readonly string[]) => holds(offer, s, ev),
 })
 
-export const makeDerived = ({
-  catalogs = [],
-  rpg,
-  L,
-  lore,
-  packs = () => [],
-  products,
-  policy,
-  heading,
-}: {
-  catalogs?: readonly Catalog[]
-  rpg: Rpg
-  heading?: string
-  L: () => Lore<Paths, readonly string[]> // card lore only; Pack delivery must not advance a same-named story disclosure
-  packs?: () => readonly PackEntry[]
-  lore: readonly LoreEntry[] // the card's own: the entries with a Cond floor (a pack's entry has none)
-  products: () => readonly Product[] // the player toggles them mid-session
-  policy: () => Policy // the routing can move the narrate window mid-session
-}) => {
-  // Card world shapes and initial values are fixed for this factory; player layers cannot override them.
-  // Stable world identities let settlement cache both of its inputs. Amending an ancestor changes the
-  // incoming world, so descendants miss even when their scalar fields remain unchanged.
+const makeMechanics = (rpg: Rpg, products: readonly Product[], catalogs: readonly Catalog[]) => {
+  // World shapes and initial values are fixed for one set of mechanics; player layers cannot override them. Stable world
+  // identities let settlement cache both of its inputs. Amending an ancestor changes the incoming world, so descendants
+  // miss even when their scalar fields remain unchanged.
+  const world = products.filter((p) => p.role === "world")
   const aggregatesByWorld = new WeakMap<World, ReturnType<typeof evalDerived>>()
-  const aggregates = (world: World) => {
+  const aggregates = (w: World) => {
     if (!rpg.rules.derived?.length) return {}
-    let derived = aggregatesByWorld.get(world)
+    let derived = aggregatesByWorld.get(w)
     if (!derived) {
-      derived = evalDerived(rpg.rules.derived, products(), world)
-      aggregatesByWorld.set(world, derived)
+      derived = evalDerived(rpg.rules.derived, world, w)
+      aggregatesByWorld.set(w, derived)
     }
     return { derived }
   }
-  const initial = initialWorld(products(), catalogs)
-  const summaries = makeSummaries<Beat>()
-  // A turn's cost in the narrator's transcript (input, prose, the lore delivered with it), memoized: a turn is immutable.
-  const costs = new WeakMap<Turn, number>()
-  const costIn = (t: Turn) => {
-    let c = costs.get(t)
-    if (c === undefined)
-      costs.set(t, (c = tokens([t.input.text, proseOf(t.reply), ...t.deliveries.map((d) => d.text)].join("\n"))))
-    return c
-  }
-  const sources = () => products().filter(feedsChronicle)
-  const known = (path: readonly Turn[], world: World, recall = false) => {
-    const chronicles = sources()
-    return {
-      known: chronicles.length
-        ? `Known: ${epoch(path)
-            .flatMap((t) => factsOf(t, chronicles))
-            .join("; ")}`
-        : "",
-      current: currentAt(
-        products(),
-        world,
-        fold(
-          products().filter(
-            (p) => p.role !== "world" && !feedsChronicle(p) && p.on && (p.feed || (recall && p.recall)),
-          ),
-          path.map((t) => t.products),
-        ),
-        recall,
-      ),
-    }
-  }
-
-  // A turn's state: the opening (a greeting's effects), then beats before the prose, then readout answers after it. All
-  // code folds over recorded outputs. The player's `adjust` goes last: a correction wins over everything the turn did.
-  // `post` is what this turn emitted that no gate of its own could read: a greeting has no gate and a readout is answered
-  // after the prose, so both open windows on the next turn.
-  // Memoized per turn on the state it was settled from: a path's states are the same objects every time it is folded
-  // (each is the last settle's `s`), so folding a node's path again costs a lookup per turn, not a settle. An amended
-  // turn is a new object and misses; so does a turn under it, whose from-state is new.
-  const settledFrom = new WeakMap<Turn, { from: State; world: Paths; out: ReturnType<typeof settleFresh> }>()
-  const settleTurn = (s: State, t: Turn, world: Paths = {}) => {
-    const hit = settledFrom.get(t)
-    if (hit?.from === s && hit.world === world) return hit.out
-    const out = settleFresh(s, t, world)
-    settledFrom.set(t, { from: s, world, out })
-    return out
-  }
-  const open = (s: State, world: World, opening: Turn["opening"], seed?: Turn["passageSeed"]) => {
-    const tx = worldEffects(products(), catalogs, world)
+  const initial = initialWorld(world, catalogs)
+  const open = (s: State, w: World, opening: Turn["opening"], seed?: Turn["passageSeed"]) => {
+    const tx = worldEffects(world, catalogs, w)
     tx.replay(seed?.changes ?? [])
     const o = rpg.apply(s, opening ?? [], tx.write)
     return { o, tx, fold: (beats: readonly Beat[]) => rpg.fold(o.s, beats, tx.write) }
   }
-  const settleFresh = (s: State, t: Turn, world: World) => {
-    const { o, tx, fold } = open(s, world, t.opening, t.passageSeed)
+  // A turn's state: the opening (a greeting's effects), then beats before the prose, then readout answers after it. All
+  // code folds over recorded outputs. The player's `adjust` goes last: a correction wins over everything the turn did.
+  // `post` is what this turn emitted that no gate of its own could read: a greeting has no gate and a readout is answered
+  // after the prose, so both open windows on the next turn.
+  const settleFresh = (s: State, t: Turn, w: World) => {
+    const { o, tx, fold } = open(s, w, t.opening, t.passageSeed)
     const b = fold(t.beats)
     const pre = { fields: b.s, world: tx.world }
     tx.replay(t.changes)
@@ -188,9 +128,93 @@ export const makeDerived = ({
       pre, // after opening and beats, before readouts and adjustments: what the turn's record saw
     }
   }
+  // Memoized per turn on the state it was settled from: a path's states are the same objects every time it is folded
+  // (each is the last settle's `s`), so folding a node's path again costs a lookup per turn, not a settle. An amended
+  // turn is a new object and misses; so does a turn under it, whose from-state is new.
+  const settledFrom = new WeakMap<Turn, { from: State; world: Paths; out: ReturnType<typeof settleFresh> }>()
+  const settleTurn = (s: State, t: Turn, w: Paths = {}) => {
+    const hit = settledFrom.get(t)
+    if (hit?.from === s && hit.world === w) return hit.out
+    const out = settleFresh(s, t, w)
+    settledFrom.set(t, { from: s, world: w, out })
+    return out
+  }
+  return { initial, aggregates, open, settleTurn }
+}
+/** The settlement of turns under one set of mechanics (the rules, the world products, the catalogs): pure functions of
+ *  their inputs, memoized by Turn object and by world. Every assembly with the same `mechanicsKey` shares one. */
+export type MechanicsCache = ReturnType<typeof makeMechanics>
+
+/** What a story keeps across assemblies: the memo tables that read no prompt text. A turn's transcript cost and the fold
+ *  summaries are keyed by Turn object (a summary also by its chronicle selection); settlement is shared per mechanics key,
+ *  the few most recent kept, so a card edit that leaves rules, world and catalogs alone settles nothing again, and one
+ *  that changes them settles under its own key. */
+export interface TurnMemoCore {
+  readonly costs: WeakMap<Turn, number>
+  readonly summaries: ReturnType<typeof makeSummaries<Beat>>
+  settledFor(mechanicsKey: string, rpg: Rpg, products: readonly Product[], catalogs: readonly Catalog[]): MechanicsCache
+}
+const MECHANICS_KEPT = 4
+export const makeTurnMemoCore = (): TurnMemoCore => {
+  const mechanics = new Map<string, MechanicsCache>() // insertion order is recency
+  return {
+    costs: new WeakMap(),
+    summaries: makeSummaries<Beat>(),
+    settledFor: (key, rpg, products, catalogs) => {
+      const m = mechanics.get(key) ?? makeMechanics(rpg, products, catalogs)
+      mechanics.delete(key)
+      mechanics.set(key, m)
+      for (const old of mechanics.keys()) {
+        if (mechanics.size <= MECHANICS_KEPT) break
+        mechanics.delete(old)
+      }
+      return m
+    },
+  }
+}
+
+/** The facts along a path under one assembly (assembly.ts `Assembly`), over the story's memo core: everything it reads
+ *  is the assembly's, so it holds nothing older than the request that made it. */
+export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () => Policy) => {
+  const { prepared, catalogs, mechanicsKey } = assembly
+  const { rpg } = prepared
+  const { heading } = prepared.card
+  const { products, entries } = assembly.resolved
+  const lore = prepared.activeLore // the card's own: the entries with a Cond floor (a pack's entry has none)
+  const L = assembly.lore // card lore only: a pack's delivery must not advance a same-named story disclosure
+  const { initial, aggregates, open, settleTurn } = core.settledFor(mechanicsKey, rpg, products, catalogs)
+  const { costs, summaries } = core
+  // A turn's cost in the narrator's transcript (input, prose, the lore delivered with it), memoized: a turn is immutable.
+  const costIn = (t: Turn) => {
+    let c = costs.get(t)
+    if (c === undefined)
+      costs.set(t, (c = tokens([t.input.text, proseOf(t.reply), ...t.deliveries.map((d) => d.text)].join("\n"))))
+    return c
+  }
+  const sources = () => products.filter(feedsChronicle)
+  const known = (path: readonly Turn[], world: World, recall = false) => {
+    const chronicles = sources()
+    return {
+      known: chronicles.length
+        ? `Known: ${epoch(path)
+            .flatMap((t) => factsOf(t, chronicles))
+            .join("; ")}`
+        : "",
+      current: currentAt(
+        products,
+        world,
+        fold(
+          products.filter((p) => p.role !== "world" && !feedsChronicle(p) && p.on && (p.feed || (recall && p.recall))),
+          path.map((t) => t.products),
+        ),
+        recall,
+      ),
+    }
+  }
+  type Settled = ReturnType<typeof settleTurn>
   /** Every turn of the path settled, in order: each from the one before, the first from the card's initial state. */
   const settledAlong = (path: readonly Turn[]) => {
-    const out: ReturnType<typeof settleFresh>[] = [] // pushed, not spread: a spread per turn made one call O(depth²)
+    const out: Settled[] = [] // pushed, not spread: a spread per turn made one call O(depth²)
     let world = initial
     for (const t of path) {
       out.push(settleTurn(out.at(-1)?.s ?? rpg.initial, t, world))
@@ -231,7 +255,7 @@ export const makeDerived = ({
     const at = s ?? along.at(-1)?.s ?? rpg.initial
     const world = atWorld ?? along.at(-1)?.world ?? initial
     if (s || atWorld) observe(at, world)
-    const counters = L().counters([...path.map(deliveredIn), extra])
+    const counters = L.counters([...path.map(deliveredIn), extra])
     return {
       ...scope(at, world),
       lore: Object.fromEntries(
@@ -250,16 +274,16 @@ export const makeDerived = ({
    * never the turn where a field happened to change. */
   const resourcesOn = (path: readonly Turn[], at?: State, world?: World): Resource[] => {
     const s = gated(path, [], at, world)
-    const I = L()
+    const I = L
     const seen = deliveredOn(path)
     return resourcesAt({
       lore: I,
       state: s,
       seen,
-      packs: packs(),
-      products: products(),
+      packs: entries,
+      products,
       chronicle: fold(
-        products().filter((p) => p.on && p.recall !== undefined && p.role !== "world"),
+        products.filter((p) => p.on && p.recall !== undefined && p.role !== "world"),
         path.map((t) => t.products),
       ),
     })
@@ -274,7 +298,7 @@ export const makeDerived = ({
     )
     return residentOn(path, start).filter((s) => recalled.has(s.resourceId))
   }
-  const currentResources = (path: readonly Turn[]) => fedResources(resourcesOn(path), products())
+  const currentResources = (path: readonly Turn[]) => fedResources(resourcesOn(path), products)
   const playerCatalog = (path: readonly Turn[]) =>
     resourcesOn(path)
       .filter((r) => r.access.player)
@@ -310,7 +334,7 @@ export const makeDerived = ({
         world: initial,
         worldChanges: [],
       }
-    const text = (d: Disclosure) => L().text(d)
+    const text = (d: Disclosure) => L.text(d)
     return {
       get state(): State {
         return last().s
@@ -389,7 +413,7 @@ export const makeDerived = ({
         const before = once(given)
         const g1 = gated(path, before, state, world)
         const ds1 = deliveredOn(path, before)
-        const I = L()
+        const I = L
         const offered = I.offers(g1, ds1, [...events, ...last().post]).map(({ id, layer }) => ({ id, layer }))
         // Story knowledge and request residency are separate. Previously disclosed lower layers do not
         // count as a new reveal; the caller freezes the full offered context and reuses it on a reword.
@@ -400,6 +424,14 @@ export const makeDerived = ({
     }
   }
   return { at }
+}
+export type Derived = ReturnType<typeof derivedFor>
+
+/** `makeTurnMemoCore` and `derivedFor` over the assembly read per `at`: the standalone form, for a caller with no
+ *  session. */
+export const makeDerived = (assembly: () => Assembly, policy: () => Policy) => {
+  const core = makeTurnMemoCore()
+  return { at: (path: readonly Turn[]) => derivedFor(core, assembly(), policy).at(path) }
 }
 
 /** Current world and chronicle facts, with the same feed/recall selection for play and empty-history preview. */

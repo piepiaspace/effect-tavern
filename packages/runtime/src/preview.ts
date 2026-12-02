@@ -22,7 +22,8 @@ import {
   type DeliverySnapshot,
   type Resource,
 } from "./context.ts"
-import { gateOf, makeDerived } from "./derived.ts"
+import { derivedFor, makeTurnMemoCore, type TurnMemoCore } from "./derived.ts"
+import { assemble, preparedOf, type PreparedCard } from "./assembly.ts"
 import {
   evaluateHead,
   hatToolName,
@@ -36,8 +37,8 @@ import {
 } from "./fragment.ts"
 import { boundaryIndex, narratorHistory, policyFor, type Policy } from "./history.ts"
 import { type Input, type Turn as TurnOf } from "./journal.ts"
-import { resolveWithTrace, type PackEntry, type ResolvedTrace, type Rows } from "./layer.ts"
-import { makeLore, namedLore, type Disclosure, type Lore } from "./lore.ts"
+import { type PackEntry, type ResolvedTrace, type Rows } from "./layer.ts"
+import { type Disclosure, type Lore } from "./lore.ts"
 import { expand, expandInput, fill, keepHoles, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
@@ -159,7 +160,7 @@ export type PreviewNarrateInput = {
   | { facet: "hat" }
   | ({
       facet: "card"
-      card: Card
+      card: Card | PreparedCard
       cardId?: CardId
       rows: Rows
       packNames?: Readonly<Record<string, string>>
@@ -169,7 +170,8 @@ export type PreviewNarrateInput = {
     } & Assumed)
   | ({
       facet: "story"
-      card: Card
+      card: Card | PreparedCard
+      memo?: TurnMemoCore // the story's own (an open session's), whose settlements the preview reads
       cardId?: CardId
       rows: Rows
       packNames?: Readonly<Record<string, string>>
@@ -918,27 +920,20 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const opening = opts.facet === "card" ? opts : undefined
   const story = opts.facet === "story" ? opts : undefined
   const assumed: Assumed = carded ?? {}
-  const card = carded?.card ?? NO_CARD
   const rows: Rows = carded?.rows ?? {}
+  // the same assembly a turn would stand on (session.ts `assemble`): the card's prepared form, its catalogs as the rows
+  // make them, and, on a story, the story's memo core, so its settlements are read, not redone
+  const A = assemble(preparedOf(carded?.card ?? NO_CARD), rows, carded?.cardId)
+  const card = A.prepared.card
   const cardId = carded?.cardId ?? card.id
-  const packNames = carded?.packNames ?? (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
-  const RT = resolveWithTrace(card, rows, { cardId })
-  const R = RT.resolved
+  const packNames = carded?.packNames ?? A.packNames
+  const RT = A.trace
+  const R = A.resolved
   const by = labels(card.rules)
-  const rpg = makeCard(card.rules)
-  const cardLore = activeLore(card).map((e) => ({ ...e, source: "card" as const, ...gateOf(e.id, e.offer) }))
-  const L = makeLore<Paths, readonly string[]>(namedLore(cardLore, R.names))
+  const rpg = A.prepared.rpg
+  const L = A.lore
   const policy = opts.policy ?? policyFor(connection.contextTokens, connection.foldThreshold)
-  const derived = makeDerived({
-    catalogs: card.catalogs ?? [],
-    rpg,
-    L: () => L,
-    lore: activeLore(card),
-    packs: () => R.entries,
-    heading: card.heading,
-    products: () => R.products,
-    policy: () => policy,
-  })
+  const derived = derivedFor(story?.memo ?? makeTurnMemoCore(), A, () => policy)
 
   const diagnostics: PreviewDiagnostic[] = []
   const extraOmitted: OmittedItem[] = []

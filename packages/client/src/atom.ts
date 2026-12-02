@@ -43,6 +43,9 @@ export function make<A>(arg: A | ((get: <B>(a: Atom<B>) => B) => A)): Atom<A> {
   })
 }
 
+/** `fn` under the page's one root: a derived store or memo made outside `make` lives as long as the atoms do. */
+export const inRoot = <T>(fn: () => T): T => runWithOwner(root, fn)
+
 /** Memos already live for the page under the one root. */
 export const keepAlive = <T>(self: T): T => self
 

@@ -31,7 +31,7 @@ import { cards, cardTitle, isFreeChat, locals, packs, type Pack } from "./store.
 import { KindPick, leaveInput, TriggerPick, type Save } from "./layer-tabs.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { type Key, t } from "./i18n.ts"
-import { deletePack, forkPack, pendingPackWrite, putPack, refreshActiveCard, saveFile } from "./wire.ts"
+import { deletePack, forkPack, pendingPackWrite, putPack, saveFile } from "./wire.ts"
 
 import { packNavigation, takePackTarget, type PackTab } from "./settings-navigation.ts"
 const PACK_TABS: [PackTab, Key][] = [
@@ -87,14 +87,7 @@ export const Packs = (props: Pane) => {
   })
   const onCards = (id: string) => cardsByPack().get(id) ?? []
 
-  const savePack = async (id: PackId, edit: (p: Pack) => Pack) => {
-    await putPack(id, edit)
-    await refreshActiveCard().catch(() => {}) // the pack is already saved even if the active card cannot refresh
-  }
-  const removePack = async (id: string) => {
-    await deletePack(id)
-    await refreshActiveCard()
-  }
+  const savePack = (id: PackId, edit: (p: Pack) => Pack) => putPack(id, edit)
   const create = async () => {
     blurField()
     const id = newId("pack")
@@ -239,7 +232,7 @@ export const Packs = (props: Pane) => {
                     aria-label={t("packs.deletePack")}
                     onClick={() => (
                       blurField(),
-                      ask(t("packs.confirmDelete", { name: p().name }), () => void removePack(p().id))
+                      ask(t("packs.confirmDelete", { name: p().name }), () => void deletePack(p().id))
                     )}
                   >
                     <Trash />

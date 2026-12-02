@@ -18,7 +18,8 @@ type Event = TimelineEvent | Extract<RuntimeEvent, { kind: "call" }>
 // The turn is the story's (#116): closing the response stops nothing, GET /turn re-attaches, POST /stop stops, a busy
 // story answers 409; stories of one card and of two run side by side; a story route without its story is a 404.
 import { fake, fakeText } from "@effect-tavern/provider"
-import { facets, type Event as RuntimeEvent } from "@effect-tavern/runtime/src/session.ts"
+import { facets } from "@effect-tavern/runtime/src/assembly.ts"
+import type { Event as RuntimeEvent } from "@effect-tavern/runtime/src/session.ts"
 import { chat, recordingPlayer as player } from "../../runtime/test/cards/index.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import assert from "node:assert/strict"
@@ -158,7 +159,8 @@ test("Installation-level checkpoints through the wire, without a story header", 
   await apply("card", id, "revert")
   assert.equal(l.cards.get(id).title, "Accepted")
   assert.equal(l.cards.list().find((c) => c.id === id)?.origin.edited, true)
-  assert.notEqual(l.session(story), session)
+  assert.equal(l.session(story), session) // a revert moves no session: its next read is on the reverted card
+  assert.equal(l.session(story).meta.title, "Accepted")
 
   // A fifth disabled perspective, an unknown tag, or two active entries in one palette group is rejected before storage.
   for (const [entries, code] of [
@@ -250,7 +252,7 @@ test("Installation-level checkpoints through the wire, without a story header", 
   )
   const copy = l.packs.fork("p")
   assert.deepEqual([l.view(id, a).pack, l.locals.read(id).pack], ["p", "p"])
-  l.stories.pack(a, copy.id)
+  l.stories.patch(a, { pack: copy.id })
   l.toggle("pack", copy.id, { kind: "entries", id: "line", enabled: true })
   assert.deepEqual(
     [a, b].map((story) => l.view(id, story).layer.entries.length),
@@ -665,10 +667,11 @@ test("the HTTP API over a real listener", async () => {
         }
       ).current,
     )
-    const row = async (init?: RequestInit) =>
-      (
-        (await (await fetch(`${base}/stories${init ? `/${story}` : ""}`, init)).json()) as { stories: Row[] }
-      ).stories.find((s) => s.id === story)!
+    // a read is the listing's row; a write (`PATCH /stories/:id`) answers the one row alone
+    const row = async (init?: RequestInit): Promise<Row> =>
+      init
+        ? ((await (await fetch(`${base}/stories/${story}`, init)).json()) as { story: Row }).story
+        : ((await (await fetch(`${base}/stories`)).json()) as { stories: Row[] }).stories.find((s) => s.id === story)!
     await (await post({ kind: "greet" })).text()
     const fresh = await row()
     assert.deepEqual(
@@ -678,13 +681,15 @@ test("the HTTP API over a real listener", async () => {
     await (await post({ kind: "act", input: { text: "onward" } })).text() // the stream read to its end: the turn is saved
     const acted = await row()
     assert.deepEqual([acted.turns, acted.last], [1, { text: "onward" }])
-    const named = await row({ method: "PUT", body: JSON.stringify({ title: "  竹林夜话 " }) })
+    const named = await row({ method: "PATCH", body: JSON.stringify({ title: "  竹林夜话 " }) })
     assert.deepEqual([named.title, named.updated], ["竹林夜话", acted.updated])
-    assert.equal((await fetch(`${base}/stories/${story}`, { method: "PUT", body: '{"title":1}' })).status, 400)
-    const starred = await row({ method: "PUT", body: JSON.stringify({ starred: true }) })
+    assert.equal((await fetch(`${base}/stories/${story}`, { method: "PATCH", body: '{"title":1}' })).status, 400)
+    const starred = await row({ method: "PATCH", body: JSON.stringify({ starred: true }) })
     assert.deepEqual([starred.title, starred.starred, starred.updated], ["竹林夜话", true, acted.updated])
-    assert.equal((await fetch(`${base}/stories/${story}`, { method: "PUT", body: '{"starred":"yes"}' })).status, 400)
-    const onNun = (await row({ method: "PUT", body: JSON.stringify({ persona: "nun" }) })) as Row & { persona: unknown }
+    assert.equal((await fetch(`${base}/stories/${story}`, { method: "PATCH", body: '{"starred":"yes"}' })).status, 400)
+    const onNun = (await row({ method: "PATCH", body: JSON.stringify({ persona: "nun" }) })) as Row & {
+      persona: unknown
+    }
     assert.deepEqual([onNun.persona, onNun.updated], ["nun", acted.updated]) // this story's alone, like a star
     const search = async (q: string) =>
       (await (await fetch(`${base}/stories/search?q=${encodeURIComponent(q)}`)).json()) as unknown[]
@@ -712,7 +717,17 @@ test("the HTTP API over a real listener", async () => {
       ["effect-tavern/story", "竹林夜话", 2],
     )
     assert.equal((await fetch(`${base}/stories/999/export.md`)).status, 404)
-    assert.equal((await row({ method: "PUT", body: JSON.stringify({ title: "" }) })).title, null)
+    assert.equal((await row({ method: "PATCH", body: JSON.stringify({ title: "" }) })).title, null)
+    // `PUT` is the session actions alone, each requested alone; metadata is `PATCH`'s, and a stranger is a 404
+    for (const body of [{ title: "x" }, { open: true, title: "x" }, { open: true, useCardPack: true }, {}])
+      assert.equal(
+        (await fetch(`${base}/stories/${story}`, { method: "PUT", body: JSON.stringify(body) })).status,
+        400,
+        JSON.stringify(body),
+      )
+    assert.equal((await fetch(`${base}/stories/${story}`, { method: "PATCH", body: '{"open":true}' })).status, 400)
+    const stranger = await fetch(`${base}/stories/999`, { method: "PATCH", body: JSON.stringify({ starred: true }) })
+    assert.deepEqual([stranger.status, ((await stranger.json()) as { code: string }).code], [404, "not-found"])
     {
       const make = async () =>
         (
@@ -786,7 +801,7 @@ test("the HTTP API over a real listener", async () => {
     ) // the install's default marked
     await local({ persona: "monk" })
     await setting("pack", { pack: "kit" })
-    await fetch(`${base}/stories/${story}`, { method: "PUT", body: JSON.stringify({ pack: "kit" }) })
+    await fetch(`${base}/stories/${story}`, { method: "PATCH", body: JSON.stringify({ pack: "kit" }) })
     assert.equal((await (await local()).json()).pack, "kit")
     assert.equal((await (await fetch(`${base}/cards/${chat.id}`)).json()).pack, "kit")
     assert.ok((await headOf("packed")).includes("PACK-STYLE"))

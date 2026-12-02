@@ -14,9 +14,9 @@ import {
 import { readInput } from "./request-input.ts"
 import { mask, ModelError } from "@effect-tavern/provider"
 import { diagnose, publicFailure } from "./failure.ts"
-import { InvalidRequest } from "./errors.ts"
+import { InvalidRequest, NoStory } from "./errors.ts"
 // The library behind the wire: every card's stories and the player's personas. A story is a session over its rows in
-// data.ts on the card its row names (`story.card`, read off the shelf when the session opens), with the player's
+// data.ts on the card its row names (`story.card`, read off the shelf on every request), with the player's
 // rows the library stores (runtime layer.ts; the install's default pack under the card), and the turn in flight beside it (turn.ts): a
 // turn is the story's, it runs to its end whoever listens, one at a time per story and with no lock across stories.
 // Each story snapshots its card's choice at creation. A following story uses the card persona or its snapshotted
@@ -39,6 +39,7 @@ import {
   FREE_CHAT_ID,
   storyPersona,
   uniqueAssetName,
+  type CardRow,
   type CardView,
   type Persona,
   type StoryRow,
@@ -85,6 +86,8 @@ import {
   type Rows,
 } from "@effect-tavern/runtime/src/layer.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
+import type { StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
+import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import { policyFor } from "@effect-tavern/runtime/src/history.ts"
 import {
   previewNarrate,
@@ -105,6 +108,7 @@ import { Effect, Schema, Stream } from "effect"
 import type { Code } from "./term/index.ts"
 import type { Failure, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import type { Data } from "./data.ts"
+import type { ViewRows } from "./sqlite-view.ts"
 import { depots } from "./depot.ts"
 import { openLogbook, type Logbook } from "./logbook.ts"
 import type { Exported } from "./export.ts"
@@ -123,7 +127,9 @@ import {
 import { deriveStanding, type CheckpointKind, type CheckpointMutation } from "@effect-tavern/runtime/src/storage.ts"
 import type { Origin } from "@effect-tavern/runtime/src/library.ts"
 import { Busy, makeTurn, type Call, type Out, type Turn } from "./turn.ts"
+import { SESSIONS, sessionCache } from "./session-cache.ts"
 
+type StoryPatch = typeof StoryPatchPayload.Type
 export type PublicError = Failure & { kind: "error"; code: Code; phase: Phase }
 export type PublicEvent = TimelineEvent | PublicError
 
@@ -136,15 +142,18 @@ export { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { PreviewError } from "./errors.ts"
 export { PreviewError } from "./errors.ts"
 
-const FREE_CHAT_CARD: Card = {
-  id: CardId.make(FREE_CHAT_ID),
-  title: "自由对话",
-  fiction: [],
-  greetings: [],
-  rules: { fields: [], actions: [] },
-  lore: [],
-  guard: [],
-}
+const FREE_CHAT_PREPARED = prepareCard(
+  {
+    id: CardId.make(FREE_CHAT_ID),
+    title: "自由对话",
+    fiction: [],
+    greetings: [],
+    rules: { fields: [], actions: [] },
+    lore: [],
+    guard: [],
+  },
+  0,
+)
 
 const PreviewInputSchema = Schema.Struct({
   text: Schema.String,
@@ -196,38 +205,42 @@ export const library = ({
   pinned = false,
   fetch: cardFetch,
   logbook = openLogbook(),
+  sessionCap = SESSIONS,
+  preparedBytes,
 }: {
   data: Data
   model?: (phase: Phase, onExchange?: CompileOptions["onExchange"]) => Model
   pinned?: boolean
   fetch?: Fetch // what a card library is read over (depot.ts); a test's own
   logbook?: Logbook
+  sessionCap?: number // idle sessions kept (session-cache.ts); a test's own
+  preparedBytes?: number // the shelf's browse pool (prepared-cache.ts); a test's own
 }) => {
   const network =
     (c: { proxy?: string | false }): Fetch =>
     (input, init) =>
       outbound(input, init, c.proxy ?? data.network.read() ?? undefined)
   const fetch = cardFetch ?? network({})
-  const sessions = new Map<StoryId, { session: Session; turn: Turn; stale?: boolean }>()
-  // The install's cards (shelf.ts). A card replaced or removed takes the open sessions on it along: an idle one is
-  // dropped and reopens on the new card, one with a turn in flight finishes on the card it began on unless the card
-  // itself is being removed, in which case its turn is aborted before its stories are deleted.
-  const changed = (card: string) => {
-    for (const [id, cached] of sessions) {
-      if (cached.session.meta.id !== card) continue
-      if (cached.turn.busy !== null || cached.turn.pendingFailure) cached.stale = true
-      else sessions.delete(id)
-    }
-  }
+  // The open stories (session-cache.ts): a session reads its card and rows on every request, so a card edit or a pack
+  // toggle reaches it with no reopening, and a turn in flight keeps the assembly it began on (runtime session.ts). Idle
+  // ones are bounded; a story with a turn in flight or an unheard failure is pinned.
+  const sessions = sessionCache<StoryId, { session: Session; turn: Turn; card: CardId }>({
+    capacity: sessionCap,
+    pinned: (s) => s.turn.busy !== null || s.turn.pendingFailure,
+    dropped: () => cards.trim(),
+  })
+  // The install's cards (shelf.ts), each prepared once per version and kept while a session is on it. A card removed
+  // takes the open sessions on it along: a turn in flight is aborted before its stories are deleted.
   const cards = shelf(data, {
     removing: (card) => {
-      for (const [id, cached] of sessions) {
-        if (cached.session.meta.id !== card) continue
+      for (const [id, cached] of sessions.entries()) {
+        if (cached.card !== card) continue
         cached.turn.abort()
         sessions.delete(id)
       }
     },
-    changed,
+    live: (card) => [...sessions.values()].some((s) => s.card === card),
+    ...(preparedBytes !== undefined && { budget: preparedBytes }),
   })
   const routing = (): Routing => (data.routing.read() as Routing | undefined) ?? {}
   const providerOf = (id: string): Provider => {
@@ -368,24 +381,56 @@ export const library = ({
     }
     return [...byUrl.values()]
   }
-  const personaOf = (id: string | null | undefined, yields = false) =>
-    storyPersona(id, yields, (id) => data.personas.list().find((p) => p.id === id))
+  /** What the pick rules below read: the player's row on a card, the install's defaults, and the packs and personas
+   *  by id. From the tables one read at a time (`tablePicks`), or from one view read's candidates (`fetchedPicks`,
+   *  sqlite-view.ts): the same rules either way. */
+  interface Picks {
+    local: () => Local | undefined
+    defaultPack: () => PackId | null
+    defaultPersona: () => PersonaId | null
+    pack: (id: string) => Layer | undefined
+    persona: (id: string) => Persona | undefined
+  }
+  const tablePicks = (card: CardId): Picks => ({
+    local: () => data.locals.get(card),
+    defaultPack: () => data.packs.default(),
+    defaultPersona: () => data.personas.fallback(),
+    pack: (id) => data.packs.get(id),
+    persona: (id) => data.personas.list().find((p) => p.id === id),
+  })
+  const fetchedPicks = (r: ViewRows): Picks => ({
+    local: () => r.local,
+    defaultPack: () => r.defaults.pack,
+    defaultPersona: () => r.defaults.persona,
+    pack: (id) => r.packs.find((p) => p.id === id),
+    persona: (id) => r.personas.find((p) => p.id === id),
+  })
+  const personaOf = (
+    id: string | null | undefined,
+    yields = false,
+    find: Picks["persona"] = (id) => data.personas.list().find((p) => p.id === id),
+  ) => storyPersona(id, yields, find)
   /** New stories copy the card's explicit pick, or snapshot the default persona. */
-  const personaFor = (card: Card, pick: PersonaId | null | undefined): { id: PersonaId | null; yields: boolean } =>
+  const personaFor = (
+    card: Card,
+    pick: PersonaId | null | undefined,
+    fallback: Picks["defaultPersona"] = () => data.personas.fallback(),
+  ): { id: PersonaId | null; yields: boolean } =>
     pick !== undefined
       ? { id: pick, yields: false }
-      : {
-          id: hasCardPersona(card) || card.hasPlayerCharacter === false ? null : data.personas.fallback(),
-          yields: true,
-        }
+      : { id: hasCardPersona(card) || card.hasPlayerCharacter === false ? null : fallback(), yields: true }
   const listHats = (): Hat[] => data.hats.list().map(normalizeHatDelivery)
   const hat = (id: string) => listHats().find((h) => h.id === id)
   /** The player's rows on a card, as `resolve` takes them: read on every request, a session keeps none. */
-  const packFor = (local: Local | undefined) => (local?.pack === undefined ? data.packs.default() : local.pack)
-  const rowsOf = (card: CardId, persona: Rows["persona"], picked?: PackId | null): Rows => {
-    const local = data.locals.get(card)
-    const id = picked === undefined ? packFor(local) : picked
-    return { pack: id === null ? undefined : data.packs.get(id), local, persona }
+  const rowsOf = (
+    card: CardId,
+    persona: Rows["persona"],
+    picked?: PackId | null,
+    picks: Picks = tablePicks(card),
+  ): Rows => {
+    const local = picks.local()
+    const id = picked === undefined ? (local?.pack === undefined ? picks.defaultPack() : local.pack) : picked
+    return { pack: id === null ? undefined : picks.pack(id), local, persona }
   }
   const localOf = (card: CardId): Local => data.locals.get(card) ?? { id: "local", name: card, card }
   const checkedHat = (value: unknown, decode = decodeHat) => {
@@ -436,18 +481,31 @@ export const library = ({
         break
     }
   }
+  /** A persona id not of the current form (one an older library stored) names a persona only when that row is here. */
+  const storedOnly = (id: PersonaId | null | undefined): id is PersonaId =>
+    typeof id === "string" && !Schema.is(PersonaId)(id)
   const checkPersonaReference = (id: PersonaId | null | undefined) => {
-    if (typeof id === "string" && !Schema.is(PersonaId)(id) && !data.personas.list().some((p) => p.id === id))
+    if (storedOnly(id) && !data.personas.list().some((p) => p.id === id))
       throw new InvalidRequest({ message: "Invalid persona ID" })
   }
   const decodeShelf = Schema.decodeUnknownSync(
     Schema.Struct({ tags: LocalSchema.fields.tags, persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)) }),
   )
-  const toggle = (
+  type Toggle = { kind: "entries" | "fiction" | "products" | "lexicon"; id: string; enabled: boolean }
+  /** One item of a card or a pack on or off, through the card gate for a card; the owner as it now stands, also when
+   *  the item already was as asked. */
+  function toggle(kind: "card", id: string, change: Toggle): { ok: true; card: CardRow }
+  function toggle(kind: "pack", id: string, change: Toggle): { ok: true; pack: Layer }
+  function toggle(
     kind: "card" | "pack",
     id: string,
-    change: { kind: "entries" | "fiction" | "products" | "lexicon"; id: string; enabled: boolean },
-  ) => {
+    change: Toggle,
+  ): { ok: true; card: CardRow } | { ok: true; pack: Layer }
+  function toggle(
+    kind: "card" | "pack",
+    id: string,
+    change: Toggle,
+  ): { ok: true; card: CardRow } | { ok: true; pack: Layer } {
     const key = kind === "card" && change.kind === "entries" ? "lore" : change.kind
     const update = <O extends Card | Layer>(owner: O) => {
       const source: Partial<
@@ -475,31 +533,55 @@ export const library = ({
       })
       return dirty ? { ...owner, [key]: next } : owner
     }
-    if (kind === "card") {
-      cards.edit(CardId.make(id), update)
-      return { ok: true }
-    }
+    if (kind === "card") return { ok: true, card: cards.edit(CardId.make(id), update) }
     return data.packs.edit([id], false, ([pack]) => {
       const changed = update(pack)
-      return { write: changed === pack ? [] : [changed], result: { ok: true, pack: changed } }
+      return { write: changed === pack ? [] : [changed], result: { ok: true as const, pack: changed } }
     })
+  }
+  /** What a client draws a card by (session.ts `cardView`, the meta at the top) under the player's rows and the story's
+   *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
+   *  the mounted packs by name, and the one merge. A client merges nothing. All of it from one view read (`r`). */
+  const cardViewOf = (r: ViewRows, prepared: PreparedCard): CardView => {
+    const picks = fetchedPicks(r)
+    const c = prepared.card
+    const local = r.local ?? { id: "local", name: c.id, card: c.id }
+    const current = r.story
+    const on = current
+      ? { id: current.persona, yields: current.yields }
+      : personaFor(c, local.persona, picks.defaultPersona)
+    const picked = personaOf(on.id, on.yields, picks.persona)
+    const rows = rowsOf(c.id, picked, current?.pack, picks)
+    const { meta, ...rest } = cardView(prepared, rows)
+    return {
+      ...meta,
+      ...rest,
+      origin: r.card!.origin,
+      local,
+      pack: rows.pack?.id ?? null,
+      persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
+      cardPersonaLabel: personaLabel(c.persona) || undefined,
+      personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
+      follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : picks.defaultPersona(),
+    }
   }
   const row = (id: StoryId) => data.stories.get(id)
   const exists = (id: StoryId) => row(id) !== undefined
   /** A story's session and its turn, opened on its first request on the story's card, the same ones after. */
   const open = (id: StoryId) => {
     const had = sessions.get(id)
-    if (had && (!had.stale || had.turn.busy !== null || had.turn.pendingFailure)) return had
-    if (had) sessions.delete(id)
+    if (had) return had
     const r = row(id)
     if (!r) throw new InvalidRequest({ message: `no story ${id}` })
-    const card = cards.get(r.card)
+    const cardId = cards.prepared(r.card).card.id
     const store = data.store<Logged>(id)
     const session = makeSession({
-      card,
+      // the card as the shelf holds it now, and the player's rows as they stand: read on every request (runtime
+      // session.ts `assemble`), so a workshop save or a pack toggle needs no new session
+      card: () => cards.prepared(cardId),
       rows: () => {
         const current = row(id)
-        return rowsOf(card.id, personaOf(current?.persona, current?.yields), current?.pack)
+        return rowsOf(cardId, personaOf(current?.persona, current?.yields), current?.pack)
       },
       model,
       // check's fast pass (#171): the saved decision model while it is switched on; what it lacks throws on the turn's
@@ -515,9 +597,11 @@ export const library = ({
     const filed = (node: NodeId, calls: readonly Call[]) => data.calls(id).add(node, calls)
     const title = () => {
       const r = row(id)
-      return { card: r?.cardTitle ?? card.title ?? card.id, story: r?.title ?? null }
+      return { card: r?.cardTitle ?? cards.prepared(cardId).card.title ?? cardId, story: r?.title ?? null }
     }
-    const opened = { session, turn: makeTurn(session, logbook.turn(id, title, filed)) }
+    // a turn's end may leave one idle session too many: it counts against the cap from then on
+    const turn = makeTurn(session, logbook.turn(id, title, filed), () => sessions.evict())
+    const opened = { session, turn, card: cardId }
     sessions.set(id, opened)
     return opened
   }
@@ -581,10 +665,8 @@ export const library = ({
       return events(id, session, turn.start(action))
     },
     attach: (id: StoryId) => {
-      const had = sessions.get(id)
-      const { session, turn } = had ?? open(id)
+      const { session, turn } = open(id)
       const at = turn.attach()
-      if (had?.stale && had.turn.busy === null) sessions.delete(id)
       return at && { ...at, events: events(id, session, at.events) }
     },
     stop: (id: StoryId) => open(id).turn.stop(),
@@ -597,8 +679,6 @@ export const library = ({
       return data.calls(id).get(node)
     },
     exists,
-    /** The card a story is of. */
-    cardOf: (id: StoryId): CardId | undefined => row(id)?.card,
     /** Each card preference write replaces its own fields. */
     locals: {
       read: localOf,
@@ -633,19 +713,9 @@ export const library = ({
        *  same greeting, so no line of the text tells them apart: a name the player gave does, and the last line they
        *  wrote recalls where the story stands. Every card's when `card` is absent. */
       list: (card?: string): StoryRow[] =>
-        data.stories.list(card).map((s) => ({ ...s, busy: sessions.get(s.id)?.turn.busy ?? null })),
-      /** Named by the player, or the name cleared (empty or blank): null, the state "never named". */
-      title: (id: StoryId, title: string | null) => data.stories.title(id, title?.trim() || null),
-      /** Starred: the left card and the manager put it first. */
-      star: (id: StoryId, starred: boolean) => data.stories.star(id, starred),
-      /** On this story alone (null: explicit none), in force from its next request. */
-      persona: (id: StoryId, persona: PersonaId | null) => {
-        checkPersonaReference(persona)
-        data.stories.persona(id, persona)
-      },
-      pack: data.stories.pack,
+        data.stories.list(card).map((s) => ({ ...s, busy: sessions.peek(s.id)?.turn.busy ?? null })),
       useCardPack: (id: StoryId) => {
-        if (sessions.get(id)?.turn.busy) throw new Busy()
+        if (sessions.peek(id)?.turn.busy) throw new Busy()
         if (!data.stories.useCardPack(id))
           throw new Refused({
             code: "cannot-reuse-story",
@@ -653,12 +723,19 @@ export const library = ({
             status: 409,
           })
       },
-      /** Reset this story to the card persona or current library default. */
-      follow: (id: StoryId) => {
-        const r = row(id)
-        if (!r) throw new InvalidRequest({ message: `no story ${id}` })
-        const p = personaFor(cards.get(r.card), undefined)
-        data.stories.persona(id, p.id, p.yields)
+      /** One story's own metadata (`PATCH /stories/:id`): its name (empty or blank clears it: null, "never named"),
+       *  its star, its persona (null: explicit none; `follow`: back on the card's persona or the install's default),
+       *  its pack, each in force from its next request. Checked whole, then written and read back in one batch (one
+       *  crossing of the app's bridge), so a refused field leaves every other one unwritten. The story's row as it now
+       *  stands, read off its own head's line alone. */
+      patch: (id: StoryId, { title, ...change }: StoryPatch): StoryRow => {
+        const story = data.stories.patch(
+          id,
+          { ...change, ...(title !== undefined && { title: title?.trim() || null }) },
+          storedOnly(change.persona),
+        )
+        if (!story) throw new NoStory({ id })
+        return { ...story, busy: sessions.peek(id)?.turn.busy ?? null }
       },
       /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the
        *  card's pick or the install's default leaves it alone. Throws when there is no such card. */
@@ -669,14 +746,14 @@ export const library = ({
       /** Refused (throws) while a turn runs on the story: its writes would land on nothing. */
       del: (id: StoryId) => {
         if (!exists(id)) throw new InvalidRequest({ message: `no story ${id}` })
-        if (sessions.get(id)?.turn.busy) throw new Busy()
+        if (sessions.peek(id)?.turn.busy) throw new Busy()
         data.stories.del(id)
         sessions.delete(id)
       },
       /** The batch cleanup: the card's own among `ids` go (any card's when it is absent), in one transaction, their
        *  sessions with them; another card's, a stranger's or a busy one's id is left alone. */
       delMany: (ids: readonly StoryId[], card?: string) => {
-        const idle = ids.filter((id) => !sessions.get(id)?.turn.busy)
+        const idle = ids.filter((id) => !sessions.peek(id)?.turn.busy)
         for (const id of data.stories.delMany(card, idle)) sessions.delete(id)
       },
       /** The stories (a card's, or every card's) that hold `q` on their head's line (data.ts `Hit`). The title is the
@@ -693,34 +770,29 @@ export const library = ({
           story,
           snapshot: data.store<Logged>(id).read()!,
           products: found
-            ? cardView(cards.get(story.card), rowsOf(story.card, undefined, story.pack)).layer.products
+            ? cardView(cards.prepared(story.card), rowsOf(story.card, undefined, story.pack)).layer.products
             : [],
         }
       },
     },
     /** What a client draws a card by (session.ts `cardView`, the meta at the top) under the player's rows and the story's
      *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
-     *  the mounted packs by name, and the one merge. A client merges nothing. Throws on no card. */
+     *  the mounted packs by name, and the one merge. A client merges nothing. Throws on no card, on no story, and on a
+     *  story of another card: the card asked for is the card answered, never the story's in its place. */
     view: (card: CardId, story?: StoryId): CardView => {
-      const c = cards.get(card)
-      const local = localOf(card)
-      const current = story === undefined ? undefined : row(story)
-      const on = current ? { id: current.persona, yields: current.yields } : personaFor(c, local.persona)
-      const picked = personaOf(on.id, on.yields)
-      const rows = rowsOf(card, picked, current?.pack)
-      const { meta, ...rest } = cardView(c, rows)
-      const origin = data.cards.row(card)!.origin
-      return {
-        ...meta,
-        ...rest,
-        origin,
-        local,
-        pack: rows.pack?.id ?? null,
-        persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
-        cardPersonaLabel: personaLabel(c.persona) || undefined,
-        personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
-        follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : data.personas.fallback(),
-      }
+      const read = cards.view(story === undefined ? { cardId: card } : { storyId: story, cardId: card })
+      if (!read.prepared) throw new Refused({ code: "no-card", message: `no card ${card}` })
+      if (story !== undefined && !read.rows.story) throw new NoStory({ id: story })
+      if (story !== undefined && read.rows.story?.card !== card)
+        throw new InvalidRequest({ message: `story ${story} is not of card ${card}` })
+      return cardViewOf(read.rows, read.prepared)
+    },
+    /** A story's card view (`GET /card`): the same, its card and rows read with the story in the one batch. */
+    storyView: (story: StoryId): CardView => {
+      const read = cards.view({ storyId: story })
+      if (!read.rows.story) throw new NoStory({ id: story })
+      if (!read.prepared) throw new Refused({ code: "no-card", message: `no card ${read.rows.story.card}` })
+      return cardViewOf(read.rows, read.prepared)
     },
     hats: {
       list: listHats,
@@ -909,9 +981,9 @@ export const library = ({
     preview: (raw: unknown): PreviewNarrateResult => {
       const req = readInput(decodePreviewRequest, raw)
 
-      const readCard = (id: CardId): Card => {
-        if (cards.has(id)) return cards.get(id)
-        if (id === FREE_CHAT_ID) return FREE_CHAT_CARD
+      const readCard = (id: CardId): PreparedCard => {
+        if (cards.has(id)) return cards.prepared(id)
+        if (id === FREE_CHAT_ID) return FREE_CHAT_PREPARED
         throw new PreviewError({ status: 404, message: `no card ${id}`, code: "no-card" })
       }
 
@@ -925,7 +997,7 @@ export const library = ({
 
       // A card facet: an unsaved candidate or a card on the shelf, at an opening, its persona the card's own.
       const atCard = (req: Extract<PreviewRequest, { facet: "card" }>) => {
-        let card: Card
+        let card: Card | PreparedCard
         let cardId: CardId
         if (req.candidateCard !== undefined) {
           const { card: checked, diagnostics } = validateCard(req.candidateCard)
@@ -944,7 +1016,7 @@ export const library = ({
           cardId = req.cardId
           card = readCard(cardId)
         } else throw new PreviewError({ status: 400, message: "a card facet names a cardId or a candidateCard" })
-        const on = personaFor(card, data.locals.get(cardId)?.persona)
+        const on = personaFor(preparedOf(card).card, data.locals.get(cardId)?.persona)
         const rows = rowsOf(cardId, personaOf(on.id, on.yields))
         return {
           facet: "card" as const,
@@ -963,9 +1035,10 @@ export const library = ({
       const atStory = (req: Extract<PreviewRequest, { facet: "story" }>) => {
         const storyRow = row(req.storyId)
         if (!storyRow) throw new PreviewError({ status: 404, message: `no story ${req.storyId}` })
-        const cached = sessions.get(req.storyId)
-        const log = cached && !cached.stale ? cached.session.log : Log.of(data.store<Logged>(req.storyId).read())
-        if (!cached || cached.stale) {
+        // an open story previews off its session: the log in memory and its settlement caches, no node read
+        const cached = sessions.peek(req.storyId)
+        const log = cached ? cached.session.log : Log.of(data.store<Logged>(req.storyId).read())
+        if (!cached) {
           for (const t of log.nodes.values())
             if (!t.settlementStatus || !t.changes || !t.deliveries || !t.opportunities)
               throw new Error(
@@ -984,6 +1057,7 @@ export const library = ({
           rows,
           packNames: packNamesOf(rows),
           storyId: req.storyId,
+          ...(cached && { memo: cached.session.memo }),
           nodeId,
           storyPath: nodeId === null ? [] : Log.chain(log, nodeId),
           branchHead: log.head,

@@ -165,6 +165,24 @@ registry.set(card, {
     names: {},
   },
 } as unknown as CardView)
+// the story open on it: the reader's parts draw by the open story's card (store.ts `storyCard`)
+registry.set(stories, {
+  current: StoryId.make(1),
+  stories: [
+    {
+      id: StoryId.make(1),
+      card: CardId.make("fixture"),
+      title: null,
+      starred: false,
+      pack: PackId.make("p"),
+      persona: null,
+      updated: 0,
+      turns: 2,
+      last: null,
+      busy: null,
+    },
+  ],
+})
 
 let approve = false
 const agent = createAgent({ allow: (step) => !step.confirm || approve })

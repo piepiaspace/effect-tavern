@@ -25,7 +25,7 @@ import { t } from "../src/i18n.ts"
 import { boot, showCard, toReader } from "../src/pages.ts"
 import { openSettings } from "../src/settings-navigation.ts"
 import { apply, dismiss, log, openStreams, packs, page, path, registry, stories, working } from "../src/store.ts"
-import { fetchNodes, fetchPacks, pendingPackWrite, putPack, pickStoryPack, refreshActiveCard } from "../src/wire.ts"
+import { fetchNodes, fetchPacks, pendingPackWrite, putPack, pickStoryPack } from "../src/wire.ts"
 import { turn } from "../src/turn.ts"
 import { timelineNode } from "./fixtures.ts"
 import { installMediaTransport, mediaControl, postResult, waitForMedia } from "./media-transport.ts"
@@ -1149,7 +1149,6 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   const packId = "stationery"
   const mount = async (on: boolean) => {
     await pickStoryPack(registry.get(stories)!.current!, on ? PackId.make(packId) : null)
-    await refreshActiveCard()
     await quiet()
   }
   await putPack(PackId.make(packId), (p) => ({

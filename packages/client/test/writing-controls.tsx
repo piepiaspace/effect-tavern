@@ -114,6 +114,16 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   const writes: { path: string; body: Record<string, unknown> }[] = []
   const reads: string[] = []
   let nextEntryWrite: Promise<boolean> | undefined
+  let nextProductWrite: Promise<boolean> | undefined
+  const productWrites: Promise<boolean>[] = [] // replies for the next product writes, in order
+  const held = async (kind: unknown) => {
+    if (kind !== "entries" && productWrites.length) return productWrites.shift()!
+    const reply = kind === "entries" ? nextEntryWrite : nextProductWrite
+    if (!reply) return true
+    if (kind === "entries") nextEntryWrite = undefined
+    else nextProductWrite = undefined
+    return reply
+  }
   globalThis.fetch = tracked(async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input, location.href).pathname.replace(/^.*?\/api/, "")
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : {}
@@ -130,19 +140,19 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     }
     if (init?.method === "PUT" && path === "/stories/3") {
       if (body.useCardPack) storyRow = { ...storyRow, pack: view(false).pack }
-      else if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
       return Response.json(listing())
     }
+    if (init?.method === "PATCH" && path === "/stories/3") {
+      if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
+      return Response.json({ story: storyRow })
+    }
     if (path === "/cards/blank/toggle") {
+      if (!(await held(body.kind))) return new Response(null, { status: 503 })
       asset = { ...asset, products: asset.products!.map((p) => (p.id === body.id ? { ...p, on: body.enabled } : p)) }
-      return Response.json({ ok: true })
+      return Response.json({ ok: true, card: view(false) })
     }
     if (path === "/packs/starter/toggle") {
-      if (nextEntryWrite && body.kind === "entries") {
-        const reply = nextEntryWrite
-        nextEntryWrite = undefined
-        if (!(await reply)) return new Response(null, { status: 503 })
-      }
+      if (!(await held(body.kind))) return new Response(null, { status: 503 })
       library = library.map((p) => {
         if (p.id !== shared.id) return p
         if (body.kind === "entries") {
@@ -349,6 +359,128 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       saved.names?.place === "北岸" && groupTexts()[0] === "First 北岸.",
       "saving a local name updates enabled text",
     )
+    const rowOf = (name: string) =>
+      [...host.querySelectorAll<HTMLElement>(".wprod-row")].find(
+        (n) => n.querySelector(".wprod-title")?.textContent === name,
+      )!
+    const checked = (name: string) => rowOf(name).querySelector("[role=switch]")?.getAttribute("aria-checked")
+    const count = () => host.querySelector(".woutputs-title .tag")?.textContent
+    const locked = () =>
+      [...host.querySelectorAll(":disabled")].filter((n) => !n.closest(".wprod-pager")).map((n) => n.outerHTML)
+    // Every geometry read of a palette pill: the rails re-measure only for a new active entry or entry order.
+    const offsetLeft = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetLeft")!
+    let railReads = 0
+    Object.defineProperty(HTMLElement.prototype, "offsetLeft", {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.closest(".sw-rail")) railReads++
+        return offsetLeft.get!.call(this)
+      },
+    })
+    const leftChanges: MutationRecord[] = []
+    const leftObserver = new MutationObserver((changes) => leftChanges.push(...changes))
+    try {
+      leftObserver.observe(host.querySelector(".wleft")!, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+        characterData: true,
+      })
+      const countBefore = count()
+      const outputHeld = Promise.withResolvers<boolean>()
+      nextProductWrite = outputHeld.promise
+      try {
+        const flipped = await agent.act({
+          steps: [{ ref: output("记事 1", "toggle"), action: "setChecked", args: [true] }],
+        })
+        flush()
+        check(
+          flipped.ok &&
+            checked("记事 1") === "true" &&
+            rowOf("记事 1").dataset.off === undefined &&
+            countBefore === "1 / 10" &&
+            count() === "2 / 10",
+          `an output switch, its row and the count flip before the reply (${checked("记事 1")}, ${count()})`,
+        )
+        check(locked().length === 0, "nothing on the page is disabled while an output write is out: " + locked())
+      } finally {
+        outputHeld.resolve(true)
+        await quiet()
+      }
+      check(checked("记事 1") === "true" && count() === "2 / 10", "the confirmed output stays on")
+      check(leftChanges.length === 0, `an output toggle leaves the left column untouched (${leftChanges.length})`)
+      leftObserver.disconnect()
+      registry.update(packs, (list) =>
+        list.map((p) => (p.id === shared.id ? { ...p, lexicon: [{ id: "ban", pattern: "Other ban." }] } : p)),
+      )
+      registry.set(card, view(false))
+      await quiet()
+      check(railReads === 0, `outputs and banned words never re-measure the palette rails (${railReads} reads)`)
+      await flip("Quick")
+      check(railReads > 0, "a new active entry re-measures its rail")
+      await flip("Slow")
+    } finally {
+      leftObserver.disconnect()
+      Object.defineProperty(HTMLElement.prototype, "offsetLeft", offsetLeft)
+    }
+    const outputFails = Promise.withResolvers<boolean>()
+    nextProductWrite = outputFails.promise
+    try {
+      const flipped = await agent.act({
+        steps: [{ ref: output("记事 1", "toggle"), action: "setChecked", args: [false] }],
+      })
+      flush()
+      check(flipped.ok && checked("记事 1") === "false" && count() === "1 / 10", "the pending clear shows at once")
+    } finally {
+      outputFails.resolve(false)
+      await quiet()
+    }
+    check(
+      checked("记事 1") === "true" &&
+        checked("记事 0") === "true" &&
+        count() === "2 / 10" &&
+        host.querySelector('[role="alert"]')?.textContent === t("writing.saveFailed"),
+      "a failed output write rolls back that switch alone and shows the alert",
+    )
+    await act(output("记事 1", "toggle"), "setChecked", false)
+    check(checked("记事 1") === "false" && !host.querySelector('[role="alert"]'), "the next toggle clears the alert")
+    // Three rapid clicks on one switch: the writes go out one after another, the card is read once after the last
+    // has landed, and the switch shows the last ask throughout.
+    {
+      const replies = [0, 1, 2].map(() => Promise.withResolvers<boolean>())
+      productWrites.push(...replies.map((r) => r.promise))
+      const cardReads = () => reads.filter((path) => path === "/card" || path === "/cards/blank").length
+      const readsBefore = cardReads()
+      const shownStates: (string | null)[] = []
+      const sw = rowOf("记事 2").querySelector("[role=switch]")!
+      const watch = new MutationObserver(() => shownStates.push(sw.getAttribute("aria-checked")))
+      watch.observe(sw, { attributes: true, attributeFilter: ["aria-checked"] })
+      try {
+        const label = output("记事 2", "toggle")
+        const rapid = await agent.act({
+          steps: [
+            { ref: label, action: "setChecked", args: [true] },
+            { ref: label, action: "setChecked", args: [false] },
+            { ref: label, action: "setChecked", args: [true] },
+          ],
+        })
+        flush()
+        check(rapid.ok && checked("记事 2") === "true", "three rapid clicks show the last ask at once")
+        for (const [i, reply] of replies.entries()) {
+          check(cardReads() === readsBefore, `no card read while a later write is queued (${i})`)
+          reply.resolve(true)
+          await quiet()
+          check(checked("记事 2") === "true", `the switch holds the last ask after write ${i + 1}`)
+        }
+      } finally {
+        for (const reply of replies) reply.resolve(true)
+        await quiet()
+        watch.disconnect()
+      }
+      check(cardReads() === readsBefore + 1, `one card read after the last write (${cardReads() - readsBefore})`)
+      check(shownStates.join("/") === "true/false/true", `the switch never flicks back (${shownStates.join("/")})`)
+      await act(output("记事 2", "toggle"), "setChecked", false)
+    }
     const firstPage = host.querySelector(".wprod-page-num")?.textContent
     check(firstPage?.startsWith("1 / "), "additional outputs have a pager")
     await act(t("packs.tabProducts"), "next")

@@ -5,7 +5,8 @@ import type { CompiledView } from "./view-shell.ts"
 import type { Cond } from "./cond.ts"
 import type { Input } from "./journal.ts"
 import type { Local, shown } from "./layer.ts"
-import type { Facets, Phase } from "./session.ts"
+import type { Facets } from "./assembly.ts"
+import type { Phase } from "./session.ts"
 
 /** Number a colliding name within an asset collection, skipping the asset being renamed and both
  *  spellings of an existing numbered name (e.g. "模板 2" and "模板2"). */
@@ -73,6 +74,7 @@ export interface CardView {
   personaChoice: "follow" | "none" | "picked"
   follows: string | null // what following the install's default gives on this card: that persona, or none where the card does not inherit
   layer: ReturnType<typeof shown>
+  timelineKey: string // opaque (session.ts `timelineKey`): equal keys, equal `timeline()`; a client compares it with === and nothing else
 }
 /** Decode a persisted story pick. Only an explicit null silences the card persona. */
 export const storyPersona = (
