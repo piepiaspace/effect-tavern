@@ -18,7 +18,7 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { FREE_CHAT_ID, type CardRow, type Origin } from "@effect-tavern/runtime/src/library.ts"
-import { facets } from "@effect-tavern/runtime/src/session.ts"
+import { facets } from "@effect-tavern/runtime/src/assembly.ts"
 import { parseCard, printCard } from "@effect-tavern/runtime/support/author.ts"
 import type { Data } from "./data.ts"
 

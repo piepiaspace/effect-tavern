@@ -571,7 +571,7 @@ const texts = (msgs: readonly Message[] | undefined) =>
     typeof m.content === "string" ? m.content : m.content.map((c) => ("text" in c ? c.text : "")).join(""),
   )
 
-test("Narration and settlement each resolve their own request configuration; retry can run independently", async () => {
+test("A turn reads its rows once, before it starts, and stands on them to record; each read reads them again", async () => {
   let reads = 0
   const S = makeSession({
     card: { ...chat, lore: [{ id: "l", layers: ["L."], unlock: { all: [] }, offer: { any: [] } }] },
@@ -580,7 +580,7 @@ test("Narration and settlement each resolve their own request configuration; ret
   })
   reads = 0
   const n = nodeOf(await collect(S.act(null, { text: "one" })))
-  assert.equal(reads, 2)
+  assert.equal(reads, 1) // one assembly, from lookup to record
   reads = 0
   S.node(n.id)
   S.snapshot()

@@ -5,7 +5,7 @@ import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // stories and local row with it, and what a card was is what it exports as.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
-import { facets } from "@effect-tavern/runtime/src/session.ts"
+import { facets } from "@effect-tavern/runtime/src/assembly.ts"
 import { checkCard, scaffold } from "@effect-tavern/runtime/support/author.ts"
 import { cardFile, chat, verbatim } from "../../runtime/test/cards/index.ts"
 import assert from "node:assert/strict"

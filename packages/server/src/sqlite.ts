@@ -74,7 +74,7 @@ import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
 
 import { legacyStarter } from "./sqlite-starter.ts"
 import type { Change, Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
-import type { Facets } from "@effect-tavern/runtime/src/session.ts"
+import type { Facets } from "@effect-tavern/runtime/src/assembly.ts"
 import { Database } from "bun:sqlite"
 
 const storyColumns =
