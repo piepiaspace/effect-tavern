@@ -37,8 +37,8 @@ export interface StageDeps {
   tier: () => StageTier
   /** The card view held now, null when none. */
   view: () => TimelineMark | null
-  /** Whether the active tab is on a story (a card's page before Begin has no nodes to read). */
-  hasStory: () => boolean
+  /** The card of the active tab's story, null when the tab has no story (a card's page before Begin has no nodes). */
+  storyCard: () => string | null
   /** The active tab's card read again; true when it landed on the tab it was for. */
   readCard: () => Promise<boolean>
   /** The active story's nodes read again; true when they landed on the story they were for. */
@@ -58,6 +58,9 @@ export const createStageSync = (d: StageDeps) => {
   const markCard = () => {
     if (!staleCard) basis = d.view()
     staleCard = ++clock
+    // a view of another card (browsed over the story) says nothing of the story's timeline: its nodes are owed
+    const own = d.storyCard()
+    if (own !== null && d.view()?.id !== own) staleNodes = Math.max(staleNodes, staleCard)
   }
   /** A card read beginning: the returned call, made once its view is in the atom, settles the writes before it. A
    *  key that moved, or a view that cannot be compared (none held, another card), leaves the nodes owed. */
@@ -86,7 +89,7 @@ export const createStageSync = (d: StageDeps) => {
       const landed = cardRead()
       if (await d.readCard()) landed()
     }
-    if (staleNodes && d.tier() === 2 && d.hasStory()) {
+    if (staleNodes && d.tier() === 2 && d.storyCard() !== null) {
       const landed = nodesRead()
       if (await d.readNodes()) landed()
     }

@@ -150,27 +150,6 @@ export const fetchPreview = async (
   await writesLanded()
   return got<ApiSuccess<"author", "preview">>(call(`${base}/preview`, { ...json("POST", body), signal }))
 }
-/** Preserve unchanged `CompiledView` and `catalogs` references across card refreshes so mounted `ViewShell`s
- *  (`sameViews` uses `===`) and `Prose` illustration memos do not rebuild Shadow DOM or re-stringify unchanged data. */
-export const reuseUnchangedCardParts = (prev: CardView | null, next: CardView): CardView => {
-  if (!prev || prev.id !== next.id) return next
-  let views = next.views
-  if (prev.views?.length && next.views?.length) {
-    const byId = new Map(prev.views.map((v) => [v.id, v]))
-    const merged = next.views.map((v) => {
-      const old = byId.get(v.id)
-      return old && JSON.stringify(old) === JSON.stringify(v) ? old : v
-    })
-    views = merged.length === prev.views.length && merged.every((v, i) => v === prev.views![i]) ? prev.views : merged
-  }
-  const catalogs =
-    prev.catalogs && next.catalogs && JSON.stringify(prev.catalogs) === JSON.stringify(next.catalogs)
-      ? prev.catalogs
-      : next.catalogs
-  if (views === next.views && catalogs === next.catalogs) return next
-  return { ...next, ...(views !== undefined && { views }), ...(catalogs !== undefined && { catalogs }) }
-}
-
 const sameNames = (a: Local["names"], b: Local["names"]): boolean => {
   if (a === b) return true
   const keys = Object.keys(a ?? {})
@@ -194,9 +173,8 @@ let cardRead = 0 // a newer card read supersedes an older refresh, even on the s
 const readCardAt = async (url: string, current: () => boolean): Promise<void> => {
   const request = ++cardRead
   const landed = stage.cardRead()
-  const raw = await got<CardView>(call(url))
+  const view = await got<CardView>(call(url))
   if (request === cardRead && current()) {
-    const view = reuseUnchangedCardParts(registry.get(card), raw)
     registry.set(card, view)
     registry.update(locals, (m) => (sameLocal(m[view.id], view.local) ? m : { ...m, [view.id]: view.local }))
     landed()
@@ -231,7 +209,12 @@ const activeTab = () => activeOf(registry.get(tabs))
 export const stage = createStageSync({
   tier: () => tierOf(activeTab().page),
   view: () => registry.get(card),
-  hasStory: () => activeTab().story !== null,
+  storyCard: () => {
+    const story = activeTab().story
+    return story === null
+      ? null
+      : (registry.get(stories)?.stories.find((s) => s.id === story)?.card ?? activeTab().card)
+  },
   readCard: async () => {
     const t = activeTab()
     await fetchTabCard(t, () => activeTab() === t)

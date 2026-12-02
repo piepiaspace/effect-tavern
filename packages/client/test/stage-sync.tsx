@@ -55,9 +55,9 @@ views:
     css: ".hud { color: rgb(10, 20, 30); }"
     html: '<div class="hud">潮</div>'
 `
+const hudShell = () => [...document.querySelectorAll<HTMLElement>(".view-shell")].find((h) => h.dataset.view === "hud")
 const hudColor = () => {
-  const shell = [...document.querySelectorAll<HTMLElement>(".view-shell")].find((h) => h.dataset.view === "hud")
-  const hud = shell?.shadowRoot?.querySelector<HTMLElement>(".hud")
+  const hud = hudShell()?.shadowRoot?.querySelector<HTMLElement>(".hud")
   return hud ? getComputedStyle(hud).color : null
 }
 const count = (since: number) => {
@@ -127,6 +127,8 @@ const run = async () => {
 
   // The settings page edits the story's pack (a name the timeline reads); the reader under it sleeps.
   const atSettings = reads.length
+  const shellBefore = hudShell()
+  const rootBefore = shellBefore?.shadowRoot
   openSettings("packs", "tide")
   await quiet()
   const placeField = () =>
@@ -149,6 +151,10 @@ const run = async () => {
   check(
     JSON.stringify(count(fromSettings)) === JSON.stringify({ card: 1, nodes: 1 }),
     `one card read and one nodes read back from the settings: ${JSON.stringify(count(fromSettings))}`,
+  )
+  check(
+    rootBefore && hudShell() === shellBefore && hudShell()?.shadowRoot === rootBefore,
+    "the mounted view keeps its shell and shadow root across a card read that left it unchanged",
   )
 
   const diagnostics = defects(bridge.end().diagnostics)

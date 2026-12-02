@@ -15,7 +15,7 @@ import {
 } from "../src/pages.ts"
 import { activeOf, card, log, page, registry, stories, tabs, type CardView, type StoryRow } from "../src/store.ts"
 import { add, select } from "../src/tabs.ts"
-import { fetchCardOf, reuseUnchangedCardParts } from "../src/wire.ts"
+import { fetchCardOf } from "../src/wire.ts"
 
 const rows = [1, 2, 3].map((id) => ({ id: StoryId.make(id), card: CardId.make(`c${id}`), busy: null }) as StoryRow)
 const gates = new Map<string, { started: () => void; wait: Promise<void> }>()
@@ -218,39 +218,6 @@ test("A card request already in flight is discarded when another card is picked"
   gate.release()
   assert.deepEqual([await passed, await latest, at().story], [false, true, 1])
   await assert.rejects(reached(() => Promise.reject(new Error("read failed"))))
-  // Card refresh keeps identical CompiledView and catalogs references.
-  {
-    const mk = (over: Record<string, unknown> = {}) =>
-      ({
-        id: CardId.make("c1"),
-        title: "Card",
-        hasPlayerCharacter: true,
-        views: [
-          { id: "v1", css: "", tree: [] },
-          { id: "v2", css: ".a{}", tree: [] },
-        ],
-        media: { gallery: ["p"] },
-        catalogs: { p: { items: [{ id: "a", url: "u" }] } },
-        rules: { fields: [], actions: [] },
-        layer: { names: { char: "A" }, products: [], entries: [{ id: "e1", title: "T1" }] },
-        ...over,
-      }) as unknown as CardView
-    const a = mk()
-    const sameContent = mk({ title: "Renamed", hasPlayerCharacter: false })
-    const merged = reuseUnchangedCardParts(a, sameContent)
-    assert.equal(merged.views, a.views)
-    assert.equal(merged.catalogs, a.catalogs)
-
-    const oneViewChanged = mk({
-      views: [
-        { id: "v1", css: "", tree: [] },
-        { id: "v2", css: ".b{}", tree: [] },
-      ],
-    })
-    const partial = reuseUnchangedCardParts(a, oneViewChanged)
-    assert.equal(partial.views?.[0], a.views?.[0])
-    assert.notEqual(partial.views?.[1], a.views?.[1])
-  }
 })
 
 // Begin moves the page once: the card's page stays until the opening is there, then the reader, its card read once.

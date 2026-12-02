@@ -16,7 +16,7 @@ const stageOn = (start: Page, opts: { story?: boolean } = {}) => {
   const sync = createStageSync({
     tier: () => tierOf(page),
     view: () => held,
-    hasStory: () => story,
+    storyCard: () => (story ? "card" : null),
     readCard: async () => {
       count.card++
       const at = { id: serverId, timelineKey: serverKey } // what the server says when the read reaches it
@@ -295,4 +295,31 @@ test("a nodes read begun after the write settles the nodes even when the card la
   card()
   await s.sync.reveal()
   assert.deepEqual(s.count, { card: 0, nodes: 0 })
+})
+
+test("a write while another card is browsed over the story owes the story's nodes; browsing alone owes nothing", async () => {
+  const s = stageOn("reader")
+  s.go("card") // the shelf's other card, its page over the story
+  s.switchCard("other")
+  s.externalRead()()
+  s.switchCard("card")
+  s.go("reader") // toReader reads the story's own card back
+  s.externalRead()()
+  await s.sync.reveal()
+  assert.deepEqual(s.count, { card: 0, nodes: 0 }, "browsing with no write in between owes nothing")
+
+  s.go("card")
+  s.switchCard("other")
+  s.externalRead()()
+  const w = s.write(false) // the browsed card's key stays put: its view says nothing of the story's timeline
+  w.land()
+  await w.done
+  assert.deepEqual(s.count, { card: 1, nodes: 0 }, "tier 1 reads the browsed card, never the nodes")
+  s.switchCard("card")
+  s.go("reader")
+  s.externalRead()()
+  await s.sync.reveal()
+  assert.deepEqual(s.count, { card: 1, nodes: 1 }, "the reader reads the nodes once")
+  await s.sync.reveal()
+  assert.deepEqual(s.count, { card: 1, nodes: 1 })
 })
