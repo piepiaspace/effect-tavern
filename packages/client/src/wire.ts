@@ -185,6 +185,25 @@ export const timelineNeedsRefresh = (before: CardView | null, after: CardView | 
   return timelineProjectionKey(before) !== timelineProjectionKey(after)
 }
 
+const sameNames = (a: Local["names"], b: Local["names"]): boolean => {
+  if (a === b) return true
+  const keys = Object.keys(a ?? {})
+  return keys.length === Object.keys(b ?? {}).length && keys.every((k) => a?.[k] === b?.[k])
+}
+/** Whether two reads of a card's local row say the same thing: a card read that changes nothing keeps the `locals`
+ *  dictionary as it was, so the sidebar reading it is not flushed. */
+export const sameLocal = (a: Local | undefined, b: Local | undefined): boolean =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.id === b.id &&
+    a.name === b.name &&
+    a.card === b.card &&
+    a.pack === b.pack &&
+    a.persona === b.persona &&
+    a.tags?.length === b.tags?.length &&
+    (a.tags ?? []).every((tag, i) => tag === b.tags?.[i]) &&
+    sameNames(a.names, b.names))
 let cardRead = 0 // a newer card read supersedes an older refresh, even on the same tab
 export const fetchCard = async (current: () => boolean = () => true): Promise<void> => {
   const request = ++cardRead
@@ -192,7 +211,7 @@ export const fetchCard = async (current: () => boolean = () => true): Promise<vo
   if (request === cardRead && current()) {
     const view = reuseUnchangedCardParts(registry.get(card), raw)
     registry.set(card, view)
-    registry.update(locals, (m) => ({ ...m, [view.id]: view.local }))
+    registry.update(locals, (m) => (sameLocal(m[view.id], view.local) ? m : { ...m, [view.id]: view.local }))
   }
 }
 /** A card's page by id, no story needed: where an empty library lands. */
@@ -202,7 +221,7 @@ export const fetchCardOf = async (id: string, current: () => boolean = () => tru
   if (request === cardRead && current()) {
     const view = reuseUnchangedCardParts(registry.get(card), raw)
     registry.set(card, view)
-    registry.update(locals, (m) => ({ ...m, [view.id]: view.local }))
+    registry.update(locals, (m) => (sameLocal(m[view.id], view.local) ? m : { ...m, [view.id]: view.local }))
   }
 }
 export const dropNodes = async (id: NodeId): Promise<void> => {

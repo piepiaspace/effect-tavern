@@ -114,6 +114,14 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   const writes: { path: string; body: Record<string, unknown> }[] = []
   const reads: string[] = []
   let nextEntryWrite: Promise<boolean> | undefined
+  let nextProductWrite: Promise<boolean> | undefined
+  const held = async (kind: unknown) => {
+    const reply = kind === "entries" ? nextEntryWrite : nextProductWrite
+    if (!reply) return true
+    if (kind === "entries") nextEntryWrite = undefined
+    else nextProductWrite = undefined
+    return reply
+  }
   globalThis.fetch = tracked(async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input, location.href).pathname.replace(/^.*?\/api/, "")
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : {}
@@ -134,15 +142,12 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       return Response.json(listing())
     }
     if (path === "/cards/blank/toggle") {
+      if (!(await held(body.kind))) return new Response(null, { status: 503 })
       asset = { ...asset, products: asset.products!.map((p) => (p.id === body.id ? { ...p, on: body.enabled } : p)) }
       return Response.json({ ok: true })
     }
     if (path === "/packs/starter/toggle") {
-      if (nextEntryWrite && body.kind === "entries") {
-        const reply = nextEntryWrite
-        nextEntryWrite = undefined
-        if (!(await reply)) return new Response(null, { status: 503 })
-      }
+      if (!(await held(body.kind))) return new Response(null, { status: 503 })
       library = library.map((p) => {
         if (p.id !== shared.id) return p
         if (body.kind === "entries") {
@@ -349,6 +354,91 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       saved.names?.place === "北岸" && groupTexts()[0] === "First 北岸.",
       "saving a local name updates enabled text",
     )
+    const rowOf = (name: string) =>
+      [...host.querySelectorAll<HTMLElement>(".wprod-row")].find(
+        (n) => n.querySelector(".wprod-title")?.textContent === name,
+      )!
+    const checked = (name: string) => rowOf(name).querySelector("[role=switch]")?.getAttribute("aria-checked")
+    const count = () => host.querySelector(".woutputs-title .tag")?.textContent
+    const locked = () =>
+      [...host.querySelectorAll(":disabled")].filter((n) => !n.closest(".wprod-pager")).map((n) => n.outerHTML)
+    // Every geometry read of a palette pill: the rails re-measure only for a new active entry or entry order.
+    const offsetLeft = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetLeft")!
+    let railReads = 0
+    Object.defineProperty(HTMLElement.prototype, "offsetLeft", {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.closest(".sw-rail")) railReads++
+        return offsetLeft.get!.call(this)
+      },
+    })
+    const leftChanges: MutationRecord[] = []
+    const leftObserver = new MutationObserver((changes) => leftChanges.push(...changes))
+    try {
+      leftObserver.observe(host.querySelector(".wleft")!, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+        characterData: true,
+      })
+      const countBefore = count()
+      const outputHeld = Promise.withResolvers<boolean>()
+      nextProductWrite = outputHeld.promise
+      try {
+        const flipped = await agent.act({
+          steps: [{ ref: output("记事 1", "toggle"), action: "setChecked", args: [true] }],
+        })
+        flush()
+        check(
+          flipped.ok &&
+            checked("记事 1") === "true" &&
+            rowOf("记事 1").dataset.off === undefined &&
+            countBefore === "1 / 10" &&
+            count() === "2 / 10",
+          `an output switch, its row and the count flip before the reply (${checked("记事 1")}, ${count()})`,
+        )
+        check(locked().length === 0, "nothing on the page is disabled while an output write is out: " + locked())
+      } finally {
+        outputHeld.resolve(true)
+        await quiet()
+      }
+      check(checked("记事 1") === "true" && count() === "2 / 10", "the confirmed output stays on")
+      check(leftChanges.length === 0, `an output toggle leaves the left column untouched (${leftChanges.length})`)
+      leftObserver.disconnect()
+      registry.update(packs, (list) =>
+        list.map((p) => (p.id === shared.id ? { ...p, lexicon: [{ id: "ban", pattern: "Other ban." }] } : p)),
+      )
+      registry.set(card, view(false))
+      await quiet()
+      check(railReads === 0, `outputs and banned words never re-measure the palette rails (${railReads} reads)`)
+      await flip("Quick")
+      check(railReads > 0, "a new active entry re-measures its rail")
+      await flip("Slow")
+    } finally {
+      leftObserver.disconnect()
+      Object.defineProperty(HTMLElement.prototype, "offsetLeft", offsetLeft)
+    }
+    const outputFails = Promise.withResolvers<boolean>()
+    nextProductWrite = outputFails.promise
+    try {
+      const flipped = await agent.act({
+        steps: [{ ref: output("记事 1", "toggle"), action: "setChecked", args: [false] }],
+      })
+      flush()
+      check(flipped.ok && checked("记事 1") === "false" && count() === "1 / 10", "the pending clear shows at once")
+    } finally {
+      outputFails.resolve(false)
+      await quiet()
+    }
+    check(
+      checked("记事 1") === "true" &&
+        checked("记事 0") === "true" &&
+        count() === "2 / 10" &&
+        host.querySelector('[role="alert"]')?.textContent === t("writing.saveFailed"),
+      "a failed output write rolls back that switch alone and shows the alert",
+    )
+    await act(output("记事 1", "toggle"), "setChecked", false)
+    check(checked("记事 1") === "false" && !host.querySelector('[role="alert"]'), "the next toggle clears the alert")
     const firstPage = host.querySelector(".wprod-page-num")?.textContent
     check(firstPage?.startsWith("1 / "), "additional outputs have a pager")
     await act(t("packs.tabProducts"), "next")

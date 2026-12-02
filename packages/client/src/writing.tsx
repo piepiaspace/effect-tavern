@@ -4,7 +4,7 @@ import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
-import { createEffect, createMemo, createSignal, createStore, For, onSettled, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal } from "./controls.tsx"
 import { Back, Caret, Check, Next, Stack, StarFill } from "./icons.tsx"
@@ -12,6 +12,7 @@ import { t } from "./i18n.ts"
 import { leaveInput } from "./layer-tabs.tsx"
 import { cardNameKeys, paletteLabel, withPackName, writingLine } from "./pack.ts"
 import { close } from "./pages.ts"
+import { pendingTable } from "./pending.ts"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, card, cardTitle, isFreeChat, log, packs, stories, tabs } from "./store.ts"
@@ -24,7 +25,7 @@ import {
   refreshActiveCard,
   toggleAsset,
 } from "./wire.ts"
-import { OutputsSection } from "./writing-outputs.tsx"
+import { OutputsSection, type Output } from "./writing-outputs.tsx"
 
 function palette(entries: readonly PackEntry[]) {
   return PALETTE_TAGS.map((tag) => ({ tag, items: entries.filter((entry) => entry.tag === tag) })).filter(
@@ -36,7 +37,6 @@ function PaletteRail(props: {
   tag: PaletteTag
   items: readonly PackEntry[]
   activeId: string | null
-  disabled: boolean
   onSelect: (id: string | null) => void
 }) {
   let railEl: HTMLDivElement | undefined
@@ -66,8 +66,12 @@ function PaletteRail(props: {
     measure(props.activeId, false)
     return () => observer.disconnect()
   })
+  // Effects never compare, so the measure follows two memos: only a new active entry or a new id sequence re-measures,
+  // not a fresh copy of the same entries (a product or a banned word changed in the pack).
+  const active = createMemo(() => props.activeId)
+  const ids = createMemo(() => props.items.map((item) => item.id).join("\0"))
   createEffect(
-    () => [props.activeId, props.items.map((item) => item.id).join("\0")] as const,
+    () => [active(), ids()] as const,
     ([id], prev) => {
       measure(id, prev !== undefined && prev[0] !== null && id !== null)
     },
@@ -77,7 +81,6 @@ function PaletteRail(props: {
       class="sw-rail"
       ref={railEl}
       aria-label={paletteLabel(props.tag)}
-      disabled={props.disabled}
       value={props.activeId ? [props.activeId] : []}
       onValueChange={(next) => props.onSelect(next[0] ?? null)}
     >
@@ -109,16 +112,15 @@ export const WritingPage = () => {
   const canChoose = () => story() !== undefined || !isFreeChat(view())
   const selected = () => list().find((p) => p.id === view()?.pack)
   const selectedName = () => writingLine(view()?.pack, list())
-  const groups = createMemo(() => palette(selected()?.entries ?? []))
+  const groups = createMemo(() => palette(selected()?.entries ?? []), {
+    equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  })
   const [error, setError] = createSignal("")
-  const [pending, setPending] = createStore<Record<string, { id: string | null; sequence: number }>>({})
-  let sequence = 0
+  const failed = () => setError(t("writing.saveFailed"))
+  const pending = pendingTable<string | null>()
   const groupKey = (tag: PaletteTag) => JSON.stringify([selected()?.id, tag])
-  const activeId = (group: { tag: PaletteTag; items: readonly PackEntry[] }): string | null => {
-    const key = groupKey(group.tag)
-    if (key in pending) return pending[key].id
-    return group.items.find((entry) => entry.enabled !== false)?.id ?? null
-  }
+  const activeId = (group: { tag: PaletteTag; items: readonly PackEntry[] }): string | null =>
+    pending.shown(groupKey(group.tag), group.items.find((entry) => entry.enabled !== false)?.id ?? null)
   const entryText = (entry: PackEntry) =>
     expand([entry.text, ...(entry.sections ?? []).map((s) => s.text)].filter(Boolean).join("\n\n"), view()?.layer.names)
   const selectInGroup = async (group: { tag: PaletteTag; items: readonly PackEntry[] }, nextId: string | null) => {
@@ -127,36 +129,27 @@ export const WritingPage = () => {
     const targetId = nextId ?? prevId
     if (!targetId) return
     const source = selected()!.id
-    const key = groupKey(group.tag)
-    const order = ++sequence
-    setPending((draft) => {
-      draft[key] = { id: nextId, sequence: order }
-    })
     setError("")
-    try {
-      await toggleAsset("packs", source, "entries", targetId, nextId !== null)
-    } catch {
-      setError(t("writing.saveFailed"))
-    } finally {
-      setPending((draft) => {
-        if (draft[key]?.sequence === order) delete draft[key]
-      })
-    }
+    const ok = await pending.ask(groupKey(group.tag), nextId, () =>
+      toggleAsset("packs", source, "entries", targetId, nextId !== null),
+    )
+    if (!ok) failed()
+  }
+  const outputs = pendingTable<boolean>()
+  const outputKey = (p: Output) => JSON.stringify([p.from, p.id])
+  const outputOn = (p: Output) => outputs.shown(outputKey(p), !!p.on)
+  const toggleOutput = async (p: Output) => {
+    const on = !outputOn(p)
+    const owner = p.from === "card" ? "cards" : "packs"
+    const source = p.from === "card" ? cid()! : p.from
+    setError("")
+    if (!(await outputs.ask(outputKey(p), on, () => toggleAsset(owner, source, "products", p.id, on)))) failed()
   }
   const entryDetails = dialogHandle()
   const [detail, setDetail] = createSignal<{ tag: PaletteTag; entry: PackEntry } | null>(null)
-  const [busy, setBusy] = createSignal(false)
-  const save = async (write: () => Promise<unknown>) => {
-    if (busy()) return
-    setBusy(true)
+  const act = (write: Promise<unknown>) => {
     setError("")
-    try {
-      await write()
-    } catch {
-      setError(t("writing.saveFailed"))
-    } finally {
-      setBusy(false)
-    }
+    write.catch(failed)
   }
   const picker = dialogHandle()
   const choice = () => (story() === undefined ? view()?.local.pack : view()?.pack)
@@ -172,8 +165,8 @@ export const WritingPage = () => {
     picker.close()
     const s = story()
     const id = item.id
-    if (s === undefined) void save(() => pickLocalPack(cid()!, id, reuseStory()).then(refreshActiveCard))
-    else if (id !== undefined) void save(() => pickStoryPack(s, id).then(refreshActiveCard))
+    if (s === undefined) act(pickLocalPack(cid()!, id, reuseStory()).then(refreshActiveCard))
+    else if (id !== undefined) act(pickStoryPack(s, id).then(refreshActiveCard))
   }
   const preview = async () => {
     const id = cid()
@@ -183,10 +176,12 @@ export const WritingPage = () => {
       await pendingLocalWrite()
       if (id && current() === tab) previewFromPlay({ cardId: id })
     } catch {
-      setError(t("writing.saveFailed"))
+      failed()
     }
   }
-  const names = () => cardNameKeys(view()?.layer.holes, view()?.layer.names)
+  const names = createMemo(() => cardNameKeys(view()?.layer.holes, view()?.layer.names), {
+    equals: (a, b) => a.length === b.length && a.every((name, i) => name === b[i]),
+  })
   let pageEl: HTMLDivElement | undefined
   return (
     <div class="inspect wpage" ref={pageEl}>
@@ -231,7 +226,6 @@ export const WritingPage = () => {
                   type="button"
                   class="pack-badge"
                   aria-label={t("writing.pickPack")}
-                  disabled={busy()}
                   onClick={() => {
                     blurField()
                     void picker.open()
@@ -262,7 +256,7 @@ export const WritingPage = () => {
                           }
                           if (draft() === value) setDraft(undefined)
                         } catch {
-                          setError(t("writing.saveFailed"))
+                          failed()
                         }
                       }
                       return (
@@ -301,7 +295,6 @@ export const WritingPage = () => {
                           tag={group().tag}
                           items={group().items}
                           activeId={activeId(group())}
-                          disabled={busy()}
                           onSelect={(id) => void selectInGroup(group(), id)}
                         />
                       </div>
@@ -340,21 +333,7 @@ export const WritingPage = () => {
             </section>
           </Show>
         </div>
-        <OutputsSection
-          pageEl={() => pageEl}
-          disabled={busy()}
-          onToggle={(p) =>
-            save(() =>
-              toggleAsset(
-                p.from === "card" ? "cards" : "packs",
-                p.from === "card" ? cid()! : p.from,
-                "products",
-                p.id,
-                !p.on,
-              ),
-            )
-          }
-        />
+        <OutputsSection pageEl={() => pageEl} on={outputOn} onToggle={(p) => void toggleOutput(p)} />
       </article>
       <Modal
         controller={entryDetails}

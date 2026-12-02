@@ -19,7 +19,7 @@ import { KIND_LABEL, productKind } from "./pack.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { card, cardTitle, packs } from "./store.ts"
 
-type Output = CardView["layer"]["products"][number]
+export type Output = CardView["layer"]["products"][number]
 
 function kind(product: Output) {
   const name = t(KIND_LABEL[productKind(product)])
@@ -30,8 +30,9 @@ function kind(product: Output) {
 
 export function OutputsSection(props: {
   pageEl: () => HTMLElement | undefined
-  disabled: boolean
-  onToggle: (product: Output) => Promise<void>
+  /** Whether an output shows as on: the page's optimistic answer while its switch's write is out. */
+  on: (product: Output) => boolean
+  onToggle: (product: Output) => void
 }) {
   const view = read(card)
   const list = read(packs)
@@ -40,9 +41,13 @@ export function OutputsSection(props: {
     [] as Output[],
     { key: "id" },
   )
-  const activeCount = createMemo(() => products.reduce((count, p) => count + Number(p.on), 0))
+  const activeCount = createMemo(() => {
+    let count = 0
+    for (const p of products) if (props.on(p)) count++
+    return count
+  })
   const [onlyActive, setOnlyActive] = createSignal(false)
-  const filtered = () => (onlyActive() ? products.filter((p) => p.on) : products)
+  const filtered = () => (onlyActive() ? products.filter((p) => props.on(p)) : products)
   const [page, setPage] = createSignal(1)
   const [available, setAvailable] = createSignal<number | null>(null)
   let region!: HTMLElement
@@ -118,7 +123,7 @@ export function OutputsSection(props: {
                       {(p, i) => {
                         const name = () => [owner(p()), n() * pageSize() + i() + 1, title(p())].join(" · ")
                         return (
-                          <div class="wprod-row" data-off={p().on ? undefined : "true"}>
+                          <div class="wprod-row" data-off={props.on(p()) ? undefined : "true"}>
                             <Button
                               class="edit-product"
                               aria-label={t("writing.readAsset", { name: name() })}
@@ -140,9 +145,8 @@ export function OutputsSection(props: {
                             </Button>
                             <Switch
                               label={t("writing.toggleAsset", { name: name() })}
-                              on={!!p().on}
-                              disabled={props.disabled}
-                              onFlip={() => void props.onToggle(p())}
+                              on={props.on(p())}
+                              onFlip={() => props.onToggle(p())}
                             />
                           </div>
                         )
