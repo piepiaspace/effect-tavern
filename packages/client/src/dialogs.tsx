@@ -17,15 +17,7 @@ import { openSettings } from "./settings-navigation.ts"
 import { deleteStories, deleteStory, openStory, reached } from "./pages.ts"
 import { registry, activeOf, card, focus, locals, log, personas, stories, tabs, type StoryRow } from "./store.ts"
 import { canPickPersona, openOn, personaDisplayName } from "./stories.ts"
-import {
-  exportUrl,
-  followStoryPersona,
-  onDownload,
-  nameStory,
-  pickStoryPersona,
-  putLocalMetadata,
-  refreshActiveCard,
-} from "./wire.ts"
+import { exportUrl, followStoryPersona, onDownload, nameStory, pickStoryPersona, putLocalMetadata } from "./wire.ts"
 import { t } from "./i18n.ts"
 
 // the picker's values: a persona's id, or one of two words no id takes (newId ids hold no `:`)
@@ -118,12 +110,16 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     if (s && tab.page !== "card" && !tab.under.includes("card")) {
       await writeStory(s)
     } else {
-      // Begin reuses an empty story of this card, so give that story the new card pick too.
+      // Begin reuses an empty story of this card, so give that story the new card pick too, after it: the stage then
+      // reads the card once, after the story's write.
       const fresh = s && nodes().nodes.size === 0
-      await putLocalMetadata(c, ({ persona: _p, ...rest }) => (id === undefined ? rest : { ...rest, persona: id }))
+      await putLocalMetadata(
+        c,
+        ({ persona: _p, ...rest }) => (id === undefined ? rest : { ...rest, persona: id }),
+        !fresh,
+      )
       if (fresh) await writeStory(s)
     }
-    await refreshActiveCard()
   }
   // the rename dialog: the confirm's shape with a field; Enter or Save names it, blank clears the name back to
   // "New story", Escape or Cancel keeps it

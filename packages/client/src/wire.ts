@@ -15,6 +15,7 @@ import { responseError, responseValue } from "./response.ts"
 import type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 import { readCache } from "./read-cache.ts"
 import { make } from "./atom.ts"
+import { createStageSync, tierOf } from "./stage-sync.ts"
 import type { ActiveContextView, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 // The seam to packages/server: `GET /card`, `GET /nodes` (nodes and head) and the library (`/stories`, `/personas`,
 // `/locals`, `/cards/<id>/local`) are the snapshot, `POST /` is one action whose events come back as SSE. A story call (open, new, delete)
@@ -105,8 +106,12 @@ export const fetchTrace = (node: NodeId): Promise<readonly Call[]> =>
 
 export const fetchNodes = async (): Promise<void> => {
   const story = registry.get(stories)?.current
+  const landed = stage.nodesRead()
   const snapshot = await got<TimelineSnapshot>(call(`${base}/nodes`))
-  if (registry.get(stories)?.current === story) registry.set(log, L.of(snapshot))
+  if (registry.get(stories)?.current === story) {
+    registry.set(log, L.of(snapshot))
+    landed()
+  }
 }
 /** Read-only timeline snapshot for any story by id (used by Prompt Tree story-branch mode without switching active story). */
 export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise<TimelineSnapshot> =>
@@ -166,25 +171,6 @@ export const reuseUnchangedCardParts = (prev: CardView | null, next: CardView): 
   return { ...next, ...(views !== undefined && { views }), ...(catalogs !== undefined && { catalogs }) }
 }
 
-/** The subset of `CardView` that feeds server `session.ts` `toTimeline()` node projection. */
-const timelineProjectionKey = (v: CardView): string =>
-  JSON.stringify([
-    v.views ?? null,
-    v.media ?? null,
-    v.catalogs ?? null,
-    v.rules,
-    v.layer.names,
-    v.layer.products,
-    (v.layer.entries ?? []).map((e) => [e.id, e.title ?? ""]),
-  ])
-
-/** Whether a card refresh can change `GET /nodes` output for the active story. */
-export const timelineNeedsRefresh = (before: CardView | null, after: CardView | null): boolean => {
-  if (!before || !after || before.id !== after.id) return Boolean(before?.views?.length || after?.views?.length)
-  if (!before.views?.length && !after.views?.length) return false
-  return timelineProjectionKey(before) !== timelineProjectionKey(after)
-}
-
 const sameNames = (a: Local["names"], b: Local["names"]): boolean => {
   if (a === b) return true
   const keys = Object.keys(a ?? {})
@@ -205,25 +191,21 @@ export const sameLocal = (a: Local | undefined, b: Local | undefined): boolean =
     (a.tags ?? []).every((tag, i) => tag === b.tags?.[i]) &&
     sameNames(a.names, b.names))
 let cardRead = 0 // a newer card read supersedes an older refresh, even on the same tab
-export const fetchCard = async (current: () => boolean = () => true): Promise<void> => {
+const readCardAt = async (url: string, current: () => boolean): Promise<void> => {
   const request = ++cardRead
-  const raw = await got<CardView>(call(`${base}/card`))
+  const landed = stage.cardRead()
+  const raw = await got<CardView>(call(url))
   if (request === cardRead && current()) {
     const view = reuseUnchangedCardParts(registry.get(card), raw)
     registry.set(card, view)
     registry.update(locals, (m) => (sameLocal(m[view.id], view.local) ? m : { ...m, [view.id]: view.local }))
+    landed()
   }
 }
+export const fetchCard = (current: () => boolean = () => true): Promise<void> => readCardAt(`${base}/card`, current)
 /** A card's page by id, no story needed: where an empty library lands. */
-export const fetchCardOf = async (id: string, current: () => boolean = () => true): Promise<void> => {
-  const request = ++cardRead
-  const raw = await got<CardView>(call(`${base}/cards/${encodeURIComponent(id)}`))
-  if (request === cardRead && current()) {
-    const view = reuseUnchangedCardParts(registry.get(card), raw)
-    registry.set(card, view)
-    registry.update(locals, (m) => (sameLocal(m[view.id], view.local) ? m : { ...m, [view.id]: view.local }))
-  }
-}
+export const fetchCardOf = (id: string, current: () => boolean = () => true): Promise<void> =>
+  readCardAt(`${base}/cards/${encodeURIComponent(id)}`, current)
 export const dropNodes = async (id: NodeId): Promise<void> => {
   const c = await got<Change>(call(`${base}/nodes/${id}`, { method: "DELETE" }))
   updateTimeline(c)
@@ -235,15 +217,6 @@ export const dropNodes = async (id: NodeId): Promise<void> => {
 const keep = (l: Listing): void => registry.update(stories, (prev) => (prev ? { ...l, current: prev.current } : l))
 export const fetchStories = async (): Promise<void> => keep(await got(call(`${base}/stories`)))
 export const fetchPersonas = async (): Promise<void> => registry.set(personas, await got(call(`${base}/personas`)))
-/** Re-reads the active tab's card view after a write that changes it: packs, names, products, persona,
- *  snippets, format keys. A tab switched meanwhile keeps the read from landing on the wrong card. */
-export const refreshActiveCard = async (): Promise<void> => {
-  const cur = activeOf(registry.get(tabs))
-  const before = registry.get(card)
-  await fetchTabCard(cur, () => activeOf(registry.get(tabs)) === cur)
-  if (activeOf(registry.get(tabs)) === cur && cur.story !== null && timelineNeedsRefresh(before, registry.get(card)))
-    await fetchNodes()
-}
 /** The card page and its tools edit preferences for the next opening, even when Begin reuses a zero-node story. */
 export const onCardPage = (t: Tab): boolean => t.page === "card" || t.under.includes("card")
 export const fetchTabCard = async (t: Tab, valid: () => boolean): Promise<void> => {
@@ -251,6 +224,25 @@ export const fetchTabCard = async (t: Tab, valid: () => boolean): Promise<void> 
   const own = registry.get(stories)?.stories.find((s) => s.id === t.story)?.card === t.card
   await (own && !onCardPage(t) ? fetchCard(valid) : fetchCardOf(t.card, valid))
 }
+const activeTab = () => activeOf(registry.get(tabs))
+/** The active stage's reads after asset writes (stage-sync.ts): every write below that changes what the card view
+ *  says (packs, names, products, persona, snippets, format keys) reports to it as it is sent; a tab switched meanwhile
+ *  keeps a read from landing on the wrong card. */
+export const stage = createStageSync({
+  tier: () => tierOf(activeTab().page),
+  view: () => registry.get(card),
+  hasStory: () => activeTab().story !== null,
+  readCard: async () => {
+    const t = activeTab()
+    await fetchTabCard(t, () => activeTab() === t)
+    return activeTab() === t
+  },
+  readNodes: async () => {
+    const story = registry.get(stories)?.current
+    await fetchNodes()
+    return registry.get(stories)?.current === story
+  },
+})
 export const fetchLocal = async (cardId: CardId): Promise<Local> => {
   const l = await got<Local>(call(`${base}/cards/${encodeURIComponent(cardId)}/local`))
   registry.update(locals, (m) => ({ ...m, [cardId]: l }))
@@ -280,10 +272,14 @@ export const nameStory = async (id: StoryId, title: string): Promise<void> =>
 export const starStory = async (id: StoryId, starred: boolean): Promise<void> =>
   keep(await got(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ starred }) })))
 /** Follow the card's own persona or snapshot the current library default. */
-export const followStoryPersona = async (id: StoryId): Promise<void> =>
-  keep(await got(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ follow: true }) })))
-export const pickStoryPersona = async (id: StoryId, persona: PersonaId | null): Promise<void> =>
-  keep(await got(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ persona }) })))
+export const followStoryPersona = (id: StoryId): Promise<void> =>
+  stage.wrote(
+    got<Listing>(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ follow: true }) })).then(keep),
+  )
+export const pickStoryPersona = (id: StoryId, persona: PersonaId | null): Promise<void> =>
+  stage.wrote(
+    got<Listing>(call(`${base}/stories/${id}`, { method: "PUT", body: JSON.stringify({ persona }) })).then(keep),
+  )
 /** The manager's search: the stories whose turns hold `q`, as hits by story (stories.ts `Hit`). */
 export const searchStories = (q: string): Promise<Hit[]> =>
   got<Hit[]>(call(`${base}/stories/search?q=${encodeURIComponent(q)}`))
@@ -317,24 +313,33 @@ const writes = {
 type RowKind = keyof typeof writes
 export const pendingAssetWrite = (kind: RowKind, id?: string) => writes[kind].pending(id)
 export const settleAssetWrites = (kind: RowKind) => writes[kind].settle()
+/** A persona's name, text or default is what the card under any page may wear (the install's first is its default). */
 export const putPersona = (id: PersonaId, edit: (p: Persona) => Persona): Promise<void> =>
-  writes.persona.run(id, async () => {
-    const { id: _, ...body } = edit(registry.get(personas).find((p) => p.id === id) ?? { id, name: "", text: "" })
-    registry.set(personas, await got(call(at(id), json("PUT", body))))
-  })
-export const deletePersona = async (id: string): Promise<void> => {
-  registry.set(personas, await got(call(at(id), { method: "DELETE" })))
-  await Promise.all([fetchLocals(), fetchStories()]) // the pick on any card or story it held is gone with it
-}
+  stage.wrote(
+    writes.persona.run(id, async () => {
+      const { id: _, ...body } = edit(registry.get(personas).find((p) => p.id === id) ?? { id, name: "", text: "" })
+      registry.set(personas, await got(call(at(id), json("PUT", body))))
+    }),
+  )
+export const deletePersona = (id: string): Promise<void> =>
+  stage.wrote(
+    (async () => {
+      registry.set(personas, await got(call(at(id), { method: "DELETE" })))
+      await Promise.all([fetchLocals(), fetchStories()]) // the pick on any card or story it held is gone with it
+    })(),
+  )
 export const pendingLocalWrite = () => pendingAssetWrite("local")
 /** Apply each edit to the last acknowledged local row for `cardId`, including edits queued in the same blur/click sequence. */
 type LocalMetadata = Pick<Local, "tags" | "persona">
+/** The card view wears the row's pack, names and persona: a write of those reports to the stage, a tags-only one does
+ *  not (the view's `local` is replaced in place). */
 const writeLocal = (
   cardId: CardId,
   endpoint: "" | "/pack" | "/names",
   bodyOf: (row: Local) => Pick<Local, "pack" | "names"> | LocalMetadata,
-): Promise<void> =>
-  writes.local.run(cardId, async () => {
+  reports = true,
+): Promise<void> => {
+  const write = writes.local.run(cardId, async () => {
     const current = registry.get(locals)[cardId] ??
       (registry.get(card)?.id === cardId ? registry.get(card)?.local : undefined) ?? {
         id: "local",
@@ -347,23 +352,33 @@ const writeLocal = (
     registry.update(locals, (m) => ({ ...m, [cardId]: saved }))
     registry.update(card, (v) => (v?.id === cardId ? { ...v, local: saved } : v))
   })
-
-export const putLocalMetadata = (id: CardId, edit: (row: Local) => LocalMetadata) =>
-  writeLocal(id, "", (row) => {
-    const { persona, tags } = edit(row)
-    return { persona, tags }
-  })
-export const pickLocalPack = async (card: CardId, pack?: PackId | null, reuseStory?: StoryId) => {
-  await writeLocal(card, "/pack", () => ({ pack, reuseStory }))
-  if (reuseStory !== undefined) await fetchStories()
+  return reports ? stage.wrote(write) : write
 }
+
+/** The row's tags and persona pick: `persona` says the edit picks one, which the card view then wears. */
+export const putLocalMetadata = (id: CardId, edit: (row: Local) => LocalMetadata, persona = false) =>
+  writeLocal(
+    id,
+    "",
+    (row) => {
+      const { persona, tags } = edit(row)
+      return { persona, tags }
+    },
+    persona,
+  )
+export const pickLocalPack = (card: CardId, pack?: PackId | null, reuseStory?: StoryId): Promise<void> =>
+  writeLocal(card, "/pack", () => ({ pack, reuseStory })).then(() =>
+    reuseStory === undefined ? undefined : fetchStories(),
+  )
 export const putLocalNames = (card: CardId, edit: (row: Local) => Local) =>
   writeLocal(card, "/names", (row) => ({ names: edit(row).names ?? {} }))
 /** At Begin a reused empty story takes the same current card preference as a newly created story. */
 export const useCardPack = async (id: StoryId) =>
   keep(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))
 export const pickStoryPack = (id: StoryId, pack: PackId | null): Promise<void> =>
-  writes.story.run(String(id), async () => keep(await got(call(`${base}/stories/${id}`, json("PUT", { pack })))))
+  stage.wrote(
+    writes.story.run(String(id), async () => keep(await got(call(`${base}/stories/${id}`, json("PUT", { pack }))))),
+  )
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
@@ -374,12 +389,13 @@ export const fetchCards = async (): Promise<void> => registry.set(cards, await g
 // The shelf and the card libraries (server shelf.ts, depot.ts). A card arrives as a file's text or from a library; both
 // answer the shelf with the card's row, and both refuse an id already there (`card-exists`) until asked with `replace`.
 // The card under the page may be the one replaced, so its view is read again.
-const shelved = async (res: Promise<Response>): Promise<ShelfCard> => {
-  const { card: row, cards: list } = await got<ApiSuccess<"cards", "create">>(res)
-  registry.set(cards, list)
-  await refreshActiveCard().catch(() => {}) // the write stands whatever becomes of this read
-  return row
-}
+const shelved = (res: Promise<Response>): Promise<ShelfCard> =>
+  stage.wrote(
+    got<ApiSuccess<"cards", "create">>(res).then(({ card: row, cards: list }) => {
+      registry.set(cards, list)
+      return row
+    }),
+  )
 export const importCard = (text: string, replace = false): Promise<ShelfCard> =>
   shelved(call(`${base}/cards${replace ? "?replace=1" : ""}`, { method: "POST", body: text }))
 /** One card at its own https link: the server reads it once and it goes through the same gate as a file. */
@@ -399,17 +415,19 @@ export const ensureFreeChat = (title?: string): Promise<ShelfCard> =>
 export const wholeCard = (id: string): Promise<ApiSuccess<"cards", "whole">> =>
   got(call(`${base}/cards/${enc(id)}/whole`))
 const KEEPALIVE = 60_000 // a browser's ceiling on keepalive bodies is 64 KiB, all such requests together
-export const saveCard = async (card: Card, rev: string, last = false): Promise<string> => {
+export const saveCard = (card: Card, rev: string, last = false): Promise<string> => {
   const init = json("PUT", { card, rev } satisfies ApiPayload<"cards", "saveWhole">)
-  const answer = await got<ApiSuccess<"cards", "saveWhole">>(
-    call(`${base}/cards/${enc(card.id)}/whole`, {
-      ...init,
-      ...(last && new Blob([init.body]).size < KEEPALIVE && { keepalive: true }),
+  return stage.wrote(
+    got<ApiSuccess<"cards", "saveWhole">>(
+      call(`${base}/cards/${enc(card.id)}/whole`, {
+        ...init,
+        ...(last && new Blob([init.body]).size < KEEPALIVE && { keepalive: true }),
+      }),
+    ).then((answer) => {
+      registry.set(cards, answer.cards)
+      return answer.rev
     }),
   )
-  registry.set(cards, answer.cards)
-  await refreshActiveCard().catch(() => {}) // the write stands whatever becomes of this read
-  return answer.rev
 }
 /** Gone from the shelf, together with its stories and local row. pages.ts `removeCard` cleans up open tabs. */
 export const removeCard = async (id: string): Promise<void> => {
@@ -535,19 +553,23 @@ export const deleteHat = async (id: string): Promise<void> => {
 }
 export const fetchPacks = async (): Promise<void> => registry.set(packs, await got(call(`${base}/packs`)))
 export const pendingPackWrite = () => pendingAssetWrite("pack")
-export const transferPackItems = async (body: object) => {
-  const result = await got<ApiSuccess<"packs", "transfer">>(call(`${base}/pack-transfers`, json("POST", body)))
-  await Promise.all([fetchPacks(), refreshActiveCard()])
-  return result
-}
+export const transferPackItems = (body: object): Promise<ApiSuccess<"packs", "transfer">> =>
+  stage.wrote(
+    got<ApiSuccess<"packs", "transfer">>(call(`${base}/pack-transfers`, json("POST", body))).then(async (result) => {
+      await fetchPacks()
+      return result
+    }),
+  )
 /** Apply each edit to the last acknowledged row for `id` (the `packs` atom; a row it lacks starts bare), serially, as
  *  local edits do: two edits in one blur/click sequence never overwrite each other. */
 export const putPack = (id: PackId, edit: (p: Layer) => Layer): Promise<void> =>
-  writes.pack.run(id, async () => {
-    const current = registry.get(packs).find((p) => p.id === id) ?? { id, name: id }
-    const { id: _, ...body } = edit(current)
-    registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, json("PUT", body))))
-  })
+  stage.wrote(
+    writes.pack.run(id, async () => {
+      const current = registry.get(packs).find((p) => p.id === id) ?? { id, name: id }
+      const { id: _, ...body } = edit(current)
+      registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, json("PUT", body))))
+    }),
+  )
 export const forkPack = async (id: string): Promise<Layer> => {
   await pendingPackWrite()
   const pack = await got<Layer>(
@@ -558,52 +580,46 @@ export const forkPack = async (id: string): Promise<Layer> => {
 }
 
 export type ToggleKind = ApiPayload<"packs", "toggle">["kind"]
-export const toggleAsset = async (
+/** A switch on a pack or a card: each answers its own row, which replaces the one in its list. */
+export const toggleAsset = (
   owner: "cards" | "packs",
   source: string,
   kind: ToggleKind,
   id: string,
   enabled: boolean,
-) => {
+): Promise<void> => {
   const payload = { kind, id, enabled } satisfies ApiPayload<"packs", "toggle">
   const write = () => call(`${base}/${owner}/${enc(source)}/toggle`, json("PUT", payload))
-  if (owner === "packs") {
-    await writes.pack.run(source, async () => {
-      const { pack } = await got<ApiSuccess<"packs", "toggle">>(write())
-      registry.update(packs, (list) => list.map((p) => (p.id === source ? { ...pack, default: p.default } : p)))
-    })
-  } else {
-    await writes.card.run(source, () => got<void>(write()))
-    await fetchCards()
-  }
-  if (owner === "packs" && kind === "entries") {
-    // An entry can change recall, tail wording and name holes. Published nodes are independent of it.
-    const tab = activeOf(registry.get(tabs))
-    if (registry.get(card)?.pack === source) await fetchTabCard(tab, () => activeOf(registry.get(tabs)) === tab)
-  } else await refreshActiveCard()
+  return stage.wrote(
+    owner === "packs"
+      ? writes.pack.run(source, async () => {
+          const { pack } = await got<ApiSuccess<"packs", "toggle">>(write())
+          registry.update(packs, (list) => list.map((p) => (p.id === source ? { ...pack, default: p.default } : p)))
+        })
+      : writes.card.run(source, async () => {
+          const { card: row } = await got<ApiSuccess<"cards", "toggle">>(write())
+          registry.update(cards, (list) => list.map((c) => (c.id === source ? row : c)))
+        }),
+  )
 }
-export const deletePack = async (id: string): Promise<void> => {
-  registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, { method: "DELETE" })))
-  await Promise.all([fetchLocals(), fetchStories()])
-}
+export const deletePack = (id: string): Promise<void> =>
+  stage.wrote(
+    (async () => {
+      registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, { method: "DELETE" })))
+      await Promise.all([fetchLocals(), fetchStories()])
+    })(),
+  )
 
+/** An asset put back on the server (a checkpoint's revert): its list read again, the stage told it changed. */
 export async function reloadAsset(kind: CheckpointKind, id: string): Promise<void> {
-  switch (kind) {
-    case "hat":
-      await fetchHats()
-      writes.hat.reloaded(id)
-      return
-    case "card":
-      await fetchCards()
-      break
-    case "pack":
-      await Promise.all([fetchPacks(), fetchLocals()])
-      break
-    case "persona":
-      await fetchPersonas()
-      break
+  if (kind === "hat") {
+    await fetchHats()
+    writes.hat.reloaded(id)
+    return
   }
-  await refreshActiveCard()
+  await stage.wrote<unknown>(
+    kind === "card" ? fetchCards() : kind === "pack" ? Promise.all([fetchPacks(), fetchLocals()]) : fetchPersonas(),
+  )
   if (kind !== "card") writes[kind].reloaded(id)
 }
 

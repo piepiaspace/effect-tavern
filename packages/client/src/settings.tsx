@@ -136,17 +136,7 @@ import {
 } from "./store.ts"
 import { personaDisplayName } from "./stories.ts"
 import { type Key, t } from "./i18n.ts"
-import {
-  deleteHat,
-  deletePersona,
-  reloadAsset,
-  putDecision,
-  putHat,
-  putPersona,
-  putRouting,
-  refreshActiveCard,
-  saveFile,
-} from "./wire.ts"
+import { deleteHat, deletePersona, reloadAsset, putDecision, putHat, putPersona, putRouting, saveFile } from "./wire.ts"
 
 const SECTIONS: [Section, Key, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element][] = [
   ["providers", "settings.providers", Plugs],
@@ -1712,14 +1702,11 @@ const Personas = (props: Pane) => {
         nameInput.value = current.name
         setNameFailure(id)
       }
-      return
     }
-    await refreshActiveCard()
   }
   const create = async () => {
     const id = newId("persona")
     await putPersona(id, (p) => p)
-    void refreshActiveCard() // the install's first persona is its default: the card under this page may wear it now
     props.onPick(id)
     requestAnimationFrame(() => {
       if (persona()?.id === id) nameInput?.focus()
@@ -1780,9 +1767,7 @@ const Personas = (props: Pane) => {
                   class="icon sm"
                   aria-label={t("settings.defaultPersona")}
                   aria-pressed={x().default ? "true" : "false"}
-                  onClick={() =>
-                    void putPersona(x().id, (p) => ({ ...p, default: !p.default })).then(refreshActiveCard)
-                  }
+                  onClick={() => void putPersona(x().id, (p) => ({ ...p, default: !p.default }))}
                 >
                   <Show when={x().default} fallback={<Star aria-hidden="true" />}>
                     <StarFill aria-hidden="true" />
@@ -1795,7 +1780,7 @@ const Personas = (props: Pane) => {
                   onClick={() =>
                     ask(
                       t("settings.confirmDeletePersona", { name: personaDisplayName(x()) }),
-                      () => void deletePersona(x().id).then(refreshActiveCard),
+                      () => void deletePersona(x().id),
                     )
                   }
                 >
@@ -1817,7 +1802,7 @@ const Personas = (props: Pane) => {
                     value={x().text}
                     onChange={(e) => {
                       const text = e.currentTarget.value
-                      void putPersona(x().id, (p) => ({ ...p, text })).then(refreshActiveCard)
+                      void putPersona(x().id, (p) => ({ ...p, text }))
                     }}
                   />
                 </div>

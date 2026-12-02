@@ -25,7 +25,6 @@ const requests: { path: string; method: string; body?: string; status: number }[
 let failRead = ""
 let failPut = ""
 let holdPut: { path: string; release: Promise<void> } | undefined
-let holdGet: { path: string; release: Promise<void> } | undefined
 globalThis.fetch = tracked(async (input, init) => {
   const path = new URL(input instanceof Request ? input.url : input, location.href).pathname
   const method = init?.method ?? "GET"
@@ -41,11 +40,6 @@ globalThis.fetch = tracked(async (input, init) => {
   if (method === "PUT" && holdPut?.path === path) {
     const { release } = holdPut
     holdPut = undefined
-    await release
-  }
-  if (method === "GET" && holdGet?.path === path) {
-    const { release } = holdGet
-    holdGet = undefined
     await release
   }
   return response
@@ -509,8 +503,8 @@ const run = async () => {
     "the play page shows the restored title",
   )
 
-  // Regression (#278): toggling A -> B -> A while B's post-PUT refreshActiveCard() is still in flight
-  // and A's PUT fails must still retry A against the live props.pack (B), not skip against lagging basePack (A).
+  // Regression (#278): toggling A -> B -> A while B's write has not answered yet (the pack list still says A) and
+  // A's PUT fails must still retry A against the live props.pack (B), not skip against lagging basePack (A).
   openSettings("packs", "starter")
   await quiet()
   const rowToggle = () => el<HTMLButtonElement>('.prompt-row-switch [role="switch"]')
@@ -519,18 +513,19 @@ const run = async () => {
       (p) => p.id === "starter",
     )
   const initialEnabled = (await starterStored())?.entries?.[0]?.enabled !== false
-  const refreshHold = Promise.withResolvers<void>()
-  holdGet = { path: "/api/cards/" + id, release: refreshHold.promise }
+  const answerHold = Promise.withResolvers<void>()
+  holdPut = { path: "/api/packs/starter", release: answerHold.promise }
   rowToggle().click()
-  check(await until(() => !holdGet), "write1 PUT succeeded and entered refreshActiveCard")
+  check(await until(() => !holdPut), "write1 PUT reached the server and its answer is held")
+  rowToggle().click()
+  await quiet()
   failPut = "/api/packs/starter"
-  rowToggle().click()
+  answerHold.resolve()
   check(
     await until(() => document.querySelector('[role="alert"]')),
-    "failed revert back to A shows save error while write1 refresh is still pending",
+    "failed revert back to A shows save error after write1 answers",
   )
   await click(t("common.retry"))
-  refreshHold.resolve()
   await quiet()
   check(
     ((await starterStored())?.entries?.[0]?.enabled !== false) === initialEnabled &&

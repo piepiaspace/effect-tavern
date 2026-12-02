@@ -438,6 +438,15 @@ const fixtures: FixtureEntry[] = [
       return { api: app(tavern({ data }).handler), close: () => data.close() }
     },
   ],
+  [
+    "test/stage-sync.tsx",
+    () => "the covered reader reads nothing while the manuscript or settings write, and once each on the way back",
+    [],
+    () => {
+      const data = openData(":memory:")
+      return { api: app(tavern({ data }).handler), close: () => data.close() }
+    },
+  ],
   ["test/proxy-page.tsx", () => "proxy validation, retry and clearing work through settings"],
   ["test/routing.tsx", (s) => `per-stage routing includes author, in ${s.length} writes`],
   ["test/cards.tsx", (s) => `the shelf and a card library work through the page, in ${s.length} requests`],

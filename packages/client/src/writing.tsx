@@ -16,15 +16,7 @@ import { pendingTable } from "./pending.ts"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, card, cardTitle, isFreeChat, log, packs, stories, tabs } from "./store.ts"
-import {
-  onCardPage,
-  pendingLocalWrite,
-  pickLocalPack,
-  pickStoryPack,
-  putLocalNames,
-  refreshActiveCard,
-  toggleAsset,
-} from "./wire.ts"
+import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, putLocalNames, toggleAsset } from "./wire.ts"
 import { OutputsSection, type Output } from "./writing-outputs.tsx"
 
 function palette(entries: readonly PackEntry[]) {
@@ -165,8 +157,8 @@ export const WritingPage = () => {
     picker.close()
     const s = story()
     const id = item.id
-    if (s === undefined) act(pickLocalPack(cid()!, id, reuseStory()).then(refreshActiveCard))
-    else if (id !== undefined) act(pickStoryPack(s, id).then(refreshActiveCard))
+    if (s === undefined) act(pickLocalPack(cid()!, id, reuseStory()))
+    else if (id !== undefined) act(pickStoryPack(s, id))
   }
   const preview = async () => {
     const id = cid()
@@ -250,10 +242,7 @@ export const WritingPage = () => {
                       const commit = async (value: string) => {
                         const key = name()
                         try {
-                          if (value !== saved()) {
-                            await putLocalNames(cid()!, (row) => withPackName(row, key, value))
-                            await refreshActiveCard()
-                          }
+                          if (value !== saved()) await putLocalNames(cid()!, (row) => withPackName(row, key, value))
                           if (draft() === value) setDraft(undefined)
                         } catch {
                           failed()

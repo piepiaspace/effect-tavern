@@ -115,7 +115,9 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   const reads: string[] = []
   let nextEntryWrite: Promise<boolean> | undefined
   let nextProductWrite: Promise<boolean> | undefined
+  const productWrites: Promise<boolean>[] = [] // replies for the next product writes, in order
   const held = async (kind: unknown) => {
+    if (kind !== "entries" && productWrites.length) return productWrites.shift()!
     const reply = kind === "entries" ? nextEntryWrite : nextProductWrite
     if (!reply) return true
     if (kind === "entries") nextEntryWrite = undefined
@@ -144,7 +146,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     if (path === "/cards/blank/toggle") {
       if (!(await held(body.kind))) return new Response(null, { status: 503 })
       asset = { ...asset, products: asset.products!.map((p) => (p.id === body.id ? { ...p, on: body.enabled } : p)) }
-      return Response.json({ ok: true })
+      return Response.json({ ok: true, card: view(false) })
     }
     if (path === "/packs/starter/toggle") {
       if (!(await held(body.kind))) return new Response(null, { status: 503 })
@@ -439,6 +441,43 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     )
     await act(output("记事 1", "toggle"), "setChecked", false)
     check(checked("记事 1") === "false" && !host.querySelector('[role="alert"]'), "the next toggle clears the alert")
+    // Three rapid clicks on one switch: the writes go out one after another, the card is read once after the last
+    // has landed, and the switch shows the last ask throughout.
+    {
+      const replies = [0, 1, 2].map(() => Promise.withResolvers<boolean>())
+      productWrites.push(...replies.map((r) => r.promise))
+      const cardReads = () => reads.filter((path) => path === "/card" || path === "/cards/blank").length
+      const readsBefore = cardReads()
+      const shownStates: (string | null)[] = []
+      const sw = rowOf("记事 2").querySelector("[role=switch]")!
+      const watch = new MutationObserver(() => shownStates.push(sw.getAttribute("aria-checked")))
+      watch.observe(sw, { attributes: true, attributeFilter: ["aria-checked"] })
+      try {
+        const label = output("记事 2", "toggle")
+        const rapid = await agent.act({
+          steps: [
+            { ref: label, action: "setChecked", args: [true] },
+            { ref: label, action: "setChecked", args: [false] },
+            { ref: label, action: "setChecked", args: [true] },
+          ],
+        })
+        flush()
+        check(rapid.ok && checked("记事 2") === "true", "three rapid clicks show the last ask at once")
+        for (const [i, reply] of replies.entries()) {
+          check(cardReads() === readsBefore, `no card read while a later write is queued (${i})`)
+          reply.resolve(true)
+          await quiet()
+          check(checked("记事 2") === "true", `the switch holds the last ask after write ${i + 1}`)
+        }
+      } finally {
+        for (const reply of replies) reply.resolve(true)
+        await quiet()
+        watch.disconnect()
+      }
+      check(cardReads() === readsBefore + 1, `one card read after the last write (${cardReads() - readsBefore})`)
+      check(shownStates.join("/") === "true/false/true", `the switch never flicks back (${shownStates.join("/")})`)
+      await act(output("记事 2", "toggle"), "setChecked", false)
+    }
     const firstPage = host.querySelector(".wprod-page-num")?.textContent
     check(firstPage?.startsWith("1 / "), "additional outputs have a pager")
     await act(t("packs.tabProducts"), "next")

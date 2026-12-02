@@ -16,6 +16,7 @@ import { untrack } from "solid-js"
 import { registry } from "./atom.ts"
 import * as Atom from "./atom.ts"
 import { reading } from "./reading.ts"
+import { kindOf, tierOf } from "./stage-sync.ts"
 import {
   activeOf,
   card,
@@ -310,6 +311,17 @@ registry.subscribe(tabs, (s) => {
   } catch {
     // a browser without storage keeps the tabs for the page's life
   }
+})
+
+// The reveal: a page or tab moving onto a page that draws the card (or the log) makes up what asset writes left owed
+// while it was covered (stage-sync.ts), once the navigation that moved it, queued in the same tick, has done its own
+// reads; those settle what they cover, so nothing is read twice.
+let shown = activeOf(now())
+registry.subscribe(tabs, (s) => {
+  const t = activeOf(s)
+  if (t.id === shown.id && kindOf(t.page) === kindOf(shown.page)) return
+  shown = t
+  if (tierOf(t.page) > 0) queueMicrotask(() => void last.then(wire.stage.reveal, wire.stage.reveal))
 })
 
 // The unread marks: a story whose `busy` went from a phase to none in the listing while the active tab was not on it.
