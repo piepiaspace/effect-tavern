@@ -39,7 +39,7 @@ import type {
   Attach,
   Failure,
 } from "@effect-tavern/runtime/src/projection.ts"
-import { createProjection } from "solid-js"
+import { createMemo, createProjection } from "solid-js"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
 import { closable, type Closable } from "./back.ts"
@@ -90,16 +90,21 @@ export const activeStoryMatchesCard = (cardId: string | null | undefined, lib: L
  *  as the leaves that changed (rows matched by `id`, a rule field by `path`), so a reader re-runs only for what it
  *  read, and a row keeps its identity for as long as its key. */
 export const storyCard = Atom.inRoot(() => {
+  // the story's card id, by value: the listing is a new object on every stage of a turn (`running`) and every read
+  const own = createMemo(() => activeStoryCard(), { name: "storyCardId" })
+  // the view drawn, by reference: a run that holds the same one (another card in `card`, the story's id settled
+  // again) returns nothing and so reconciles nothing; only a new view is diffed into the store
   let held: CardView | null = null
   return createProjection<{ current: CardView | null }>(
     () => {
       const view = card()
-      const own = activeStoryCard()
-      if (view && view.id === own) held = view
-      else if (held?.id !== own) held = null
-      return { current: held }
+      const id = own()
+      const next = view && view.id === id ? view : held?.id === id ? held : null
+      if (next === held) return
+      held = next
+      return { current: next }
     },
-    null,
+    { current: null },
     { key: (x: { id?: string; path?: string }) => x?.id ?? x?.path, name: "storyCard" },
   )
 })

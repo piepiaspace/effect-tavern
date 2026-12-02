@@ -8,8 +8,9 @@ import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { parseCard } from "@effect-tavern/runtime/support/author.ts"
+import { captureArtifact } from "@solidjs/diagnostics"
 import { createMemo, createRoot, flush } from "solid-js"
-import { card, registry, stories, storyCard, type CardView } from "../src/store.ts"
+import { card, registry, stories, storyCard, type CardView, type StoryRow } from "../src/store.ts"
 import { ferryShelf, storyRow } from "./media-fixtures.ts"
 
 const ferryYaml = readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")
@@ -138,4 +139,42 @@ test("a card read again keeps every keyed row and wakes only the reader of the l
     assert.equal(fields.runs(), 1)
     dispose()
   }
+})
+
+test("storyCard runs for a new view or a new story card, never for the listing moving under the same story", async () => {
+  onStory(10)
+  registry.set(card, ferry())
+  flush()
+  const runs = async (f: () => void) => {
+    const { artifact } = await captureArtifact(f)
+    return artifact.attribution!.reruns.filter((r) => r.nodeName === "storyCard").length
+  }
+  // a turn's stages rewrite the open story's row (store.ts `running`), and a listing read hands a fresh one: the same
+  // card, no run
+  const listing = (busy: StoryRow["busy"]) => ({
+    current: StoryId.make(10),
+    stories: [{ ...storyRow(10, "ferry"), busy }, storyRow(20, "other")],
+  })
+  const stages = await runs(() => {
+    for (const busy of ["lookup", "narrate", "record", null] as const) {
+      registry.set(stories, listing(busy))
+      flush()
+    }
+  })
+  assert.equal(stages, 0)
+  // each card read hands a new view: one run each, which the store diffs
+  const reads = await runs(() => {
+    for (let i = 0; i < 3; i++) {
+      registry.set(card, ferry())
+      flush()
+    }
+  })
+  assert.equal(reads, 3)
+  // the story moves to another card: one run, and the held view goes
+  const moved = await runs(() => {
+    onStory(20)
+    flush()
+  })
+  assert.equal(moved, 1)
+  assert.equal(storyCard.current?.id, undefined)
 })
