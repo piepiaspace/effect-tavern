@@ -69,7 +69,9 @@ export const shelf = (
     return row(card.id)!
   }
   return {
-    edit: (id: CardId, change: (card: Card) => unknown) => {
+    /** The card of `id` changed by `change`, through the gate, retried over a concurrent write; the row as it now
+     *  stands, also when `change` gives the card back untouched and nothing is written. */
+    edit: (id: CardId, change: (card: Card) => unknown): CardRow => {
       for (;;) {
         const saved = data.cards.snapshot(id)
         if (!saved) throw noCard(id)
@@ -78,11 +80,11 @@ export const shelf = (
           throw new Refused({ code: "card-invalid", message: `error schema id: ${id} is reserved` })
         const card = decodeCard({ ...JSON.parse(saved.json), id })
         const next = change(card)
-        if (next === card) return
+        if (next === card) return row(id)!
         const checked = checkedCard(next)
         if (data.cards.replace(id, saved, checked, facets(checked), { ...origin, edited: true })) {
           changed(id)
-          return
+          return row(id)!
         }
       }
     },

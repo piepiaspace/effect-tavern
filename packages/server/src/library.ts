@@ -39,6 +39,7 @@ import {
   FREE_CHAT_ID,
   storyPersona,
   uniqueAssetName,
+  type CardRow,
   type CardView,
   type Persona,
   type StoryRow,
@@ -443,11 +444,21 @@ export const library = ({
   const decodeShelf = Schema.decodeUnknownSync(
     Schema.Struct({ tags: LocalSchema.fields.tags, persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)) }),
   )
-  const toggle = (
+  type Toggle = { kind: "entries" | "fiction" | "products" | "lexicon"; id: string; enabled: boolean }
+  /** One item of a card or a pack on or off, through the card gate for a card; the owner as it now stands, also when
+   *  the item already was as asked. */
+  function toggle(kind: "card", id: string, change: Toggle): { ok: true; card: CardRow }
+  function toggle(kind: "pack", id: string, change: Toggle): { ok: true; pack: Layer }
+  function toggle(
     kind: "card" | "pack",
     id: string,
-    change: { kind: "entries" | "fiction" | "products" | "lexicon"; id: string; enabled: boolean },
-  ) => {
+    change: Toggle,
+  ): { ok: true; card: CardRow } | { ok: true; pack: Layer }
+  function toggle(
+    kind: "card" | "pack",
+    id: string,
+    change: Toggle,
+  ): { ok: true; card: CardRow } | { ok: true; pack: Layer } {
     const key = kind === "card" && change.kind === "entries" ? "lore" : change.kind
     const update = <O extends Card | Layer>(owner: O) => {
       const source: Partial<
@@ -475,13 +486,10 @@ export const library = ({
       })
       return dirty ? { ...owner, [key]: next } : owner
     }
-    if (kind === "card") {
-      cards.edit(CardId.make(id), update)
-      return { ok: true }
-    }
+    if (kind === "card") return { ok: true, card: cards.edit(CardId.make(id), update) }
     return data.packs.edit([id], false, ([pack]) => {
       const changed = update(pack)
-      return { write: changed === pack ? [] : [changed], result: { ok: true, pack: changed } }
+      return { write: changed === pack ? [] : [changed], result: { ok: true as const, pack: changed } }
     })
   }
   const row = (id: StoryId) => data.stories.get(id)

@@ -50,6 +50,7 @@ const view = (over: Partial<CardView>): CardView => ({
     holes: [],
     dropped: [],
   },
+  timelineKey: "",
   ...over,
 })
 const ri = view({

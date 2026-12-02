@@ -92,6 +92,9 @@ import {
   type Rows,
 } from "./layer.ts"
 import { makeLore, namedLore, type Disclosure, type Lore } from "./lore.ts"
+import { sha256 } from "@noble/hashes/sha2.js"
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
+import { canonicalJson } from "./canonical-json.ts"
 import { compileCardViews } from "./view-template.ts"
 import { residency, viewMount } from "./view-shell.ts"
 import { displayedImages, viewBindings } from "./view-bindings.ts"
@@ -384,7 +387,103 @@ export const cardView = (card: Card, rows: Rows = {}) => {
     ...(card.views?.length && { views: compileCardViews(card.views) }),
     ...(card.media !== undefined && { media: card.media }),
     layer: shown(resolved),
+    timelineKey: timelineKey(card, rows, resolved),
   }
+}
+
+/** The title of every entry of the mounted pack, enabled or not, by the `<pack>/<entry>` id an invocation names, with
+ *  the names in force: what an invoked pack face's chip on a past turn is called (`toTimeline`). Read off the raw
+ *  rows, never `Resolved.entries` (enabled entries only), so turning an entry off does not blank its history. */
+export const packTitles = (rows: Rows, names: Resolved["names"]): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    (rows.pack?.entries ?? []).flatMap((e) =>
+      e.title === undefined ? [] : [[`${rows.pack!.id}/${e.id}`, expand(e.title, names).trim()]],
+    ),
+  )
+
+/** Media bindings read a product's shape (media.ts `projectNodeMedia`), whatever its role: a bound chronicle stays. */
+const mediaBound = (card: Card) =>
+  new Set([
+    ...(card.media?.illustrations ?? []).map((b) => b.product),
+    ...(card.media?.bgm ? [card.media.bgm.product] : []),
+  ])
+/** A product as the timeline reads it: everything but the wording and the asking. Each stripped field is unread by
+ *  `toTimeline` and what it calls (projection.ts `timelineNode`, media.ts, view-bindings.ts, derived.ts `node` /
+ *  `state` / `context`); they read `id`, `role`, `shape` and a world product's `initial`. */
+const timelineProduct = <P extends Product & { from?: string; rawText?: string }>(p: P) => {
+  const {
+    on: _on,
+    text: _text,
+    label: _label,
+    trigger: _trigger,
+    surface: _surface,
+    fold: _fold,
+    feed: _feed,
+    recall: _recall,
+    from: _from,
+    rawText: _rawText,
+    ...kept
+  } = p
+  return kept
+}
+const timelineProducts = (products: readonly (Product & { from?: string })[] | undefined, bound: ReadonlySet<string>) =>
+  products?.filter((p) => p.role !== "chronicle" || bound.has(p.id)).map(timelineProduct)
+
+/** What decides `timeline()` for a card under the player's rows, as an opaque digest: two equal keys project every node
+ *  the same, so a client compares keys with `===` and re-reads nodes only when they differ (`CardView.timelineKey`).
+ *  Subtractive: the whole effective input (the card, the resolved layer, the raw pack entries' titles) goes in, less
+ *  the fields shown to reach no projection: prompt text (the card's own words, the lore's text, the frame, standing
+ *  text, lexicon, quick inputs, format keys), the asking of products (`timelineProduct`), chronicle products no media
+ *  binding reads, and the resolved pack entries, whose only reader is the chip title, given by `packTitles`. A field
+ *  not listed here stays in: one kept needlessly costs a node read, one stripped wrongly leaves a stale timeline. */
+export const timelineKey = (card: Card, rows: Rows, resolved: Resolved = resolve(card, rows)): string => {
+  const bound = mediaBound(card)
+  const {
+    title: _title,
+    summary: _summary,
+    creator: _creator,
+    version: _version,
+    source: _source,
+    persona: _persona, // reaches the timeline as `names.user`, which stays
+    fiction: _fiction,
+    greetings: _greetings, // an opening's effects are on its turn
+    passages: _passages, // a passage is its turn
+    director: _director,
+    guard: _guard,
+    lore,
+    products,
+    ...cardKept
+  } = card
+  const {
+    standing: _standing,
+    frame: _frame,
+    tail: _tail,
+    lexicon: _lexicon,
+    snippets: _snippets,
+    format: _format,
+    dropped: _dropped,
+    holes: _holes,
+    entries: _entries,
+    products: layerProducts,
+    ...layerKept
+  } = resolved
+  return bytesToHex(
+    sha256(
+      utf8ToBytes(
+        canonicalJson({
+          card: {
+            ...cardKept,
+            lore: lore.map(
+              ({ title: _t, summary: _s, text: _x, layers: _l, sections: _c, ...kept }) => kept, // the gate's inputs stay
+            ),
+            products: timelineProducts(products, bound),
+          },
+          layer: { ...layerKept, products: timelineProducts(layerProducts, bound) },
+          packTitles: packTitles(rows, resolved.names),
+        }),
+      ),
+    ),
+  )
 }
 
 export const makeSession = ({
@@ -423,6 +522,7 @@ export const makeSession = ({
         R: Resolved
         I: Lore<Paths, readonly string[]>
         packNames: Record<string, string>
+        packTitles: Readonly<Record<string, string>>
         catalogs: readonly Catalog[]
       }
     | undefined
@@ -434,7 +534,7 @@ export const makeSession = ({
     const I = makeLore<Paths, readonly string[]>(namedLore(cardLore, R.names))
     const packNames = rawRows.pack ? { [rawRows.pack.id]: rawRows.pack.name } : {}
     const catalogs = catalogsOf(card, rawRows)
-    return (now = { RT, R, I, packNames, catalogs })
+    return (now = { RT, R, I, packNames, packTitles: packTitles(rawRows, R.names), catalogs })
   }
   const layer = () => currentResolved().R
   const layerTrace = () => currentResolved().RT
@@ -1569,10 +1669,9 @@ export const makeSession = ({
       events: n.events,
       context,
     })
+    const titles = currentResolved().packTitles
     const node = timelineNode(n, derived.at(parents).state, card.rules, products(), media, (id) =>
-      layer()
-        .entries.find((e) => e.id === id)
-        ?.title?.trim(),
+      Object.hasOwn(titles, id) ? titles[id] : undefined,
     )
     const applicable = views.filter((v) => !v.when || matches(v.when))
     const turnFields = views.some((v) => residency(v) === "turn")

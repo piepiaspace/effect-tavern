@@ -73,6 +73,7 @@ export interface CardView {
   personaChoice: "follow" | "none" | "picked"
   follows: string | null // what following the install's default gives on this card: that persona, or none where the card does not inherit
   layer: ReturnType<typeof shown>
+  timelineKey: string // opaque (session.ts `timelineKey`): equal keys, equal `timeline()`; a client compares it with === and nothing else
 }
 /** Decode a persisted story pick. Only an explicit null silences the card persona. */
 export const storyPersona = (

@@ -296,7 +296,7 @@ const PacksGroup = HttpApiGroup.make("packs")
       disableCodecs: true,
       params: { id: Schema.String },
       payload: TogglePayload,
-      success: passthrough<{ pack: Layer }>(),
+      success: passthrough<{ ok: true; pack: Layer }>(),
     }),
   )
   .add(
@@ -542,7 +542,7 @@ const CardsGroup = HttpApiGroup.make("cards")
       disableCodecs: true,
       params: { id: Schema.String },
       payload: TogglePayload,
-      success: passthrough<unknown>(),
+      success: passthrough<{ ok: true; card: CardRow }>(),
     }),
   )
 

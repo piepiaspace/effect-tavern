@@ -381,12 +381,7 @@ export const handle = (
         }),
       )
       .handle("toggle", ({ params, payload }) =>
-        reply(
-          () =>
-            lib.toggle("pack", routeId(PackId, params.id, lib.packs.list), payload) as {
-              pack: ReturnType<typeof lib.packs.list>[number]
-            },
-        ),
+        reply(() => lib.toggle("pack", routeId(PackId, params.id, lib.packs.list), payload)),
       )
       .handle("put", ({ params, payload }) =>
         reply(() => {
