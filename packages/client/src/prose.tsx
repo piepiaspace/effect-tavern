@@ -13,8 +13,8 @@ import { t } from "./i18n.ts"
 import { Die } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { blocks, mend, parse, type PhrasingContent, type RootContent } from "./markdown.ts"
-import { resolveNodeIllustrations, type MediaViewLike, type ResolvedIllustration } from "./media.ts"
-import { dismiss, working } from "./store.ts"
+import { resolveNodeIllustrations, type ResolvedIllustration } from "./media.ts"
+import { dismiss, storyCard, working } from "./store.ts"
 import { turn } from "./turn.ts"
 
 export { plain } from "./markdown.ts"
@@ -201,13 +201,7 @@ const sameIllustrationBuckets = (
 
 /** The prose as blocks. `open`: the last block is still being written (its marks are mended for display); `tail`
  *  rides after the last glyph, and an empty text with a tail is one empty paragraph holding it. */
-export const Prose = (props: {
-  text: string
-  open?: boolean
-  tail?: JSX.Element
-  node?: Node
-  view?: MediaViewLike | null
-}) => {
+export const Prose = (props: { text: string; open?: boolean; tail?: JSX.Element; node?: Node }) => {
   const busy = read(working)
   const unresolved = () => props.node?.settlementStatus === "pending" || props.node?.settlementStatus === "failed"
   const bs = createMemo(
@@ -237,29 +231,16 @@ export const Prose = (props: {
           )
         })),
   })
-  const catalogs = createMemo(() => props.view?.catalogs, {
-    equals: (a, b) => a === b || (!!a && !!b && JSON.stringify(a) === JSON.stringify(b)),
-  })
-  const products = createMemo(() => props.view?.layer?.products, {
-    equals: (a, b) =>
-      a === b ||
-      (!!a &&
-        !!b &&
-        a.length === b.length &&
-        a.every((p, i) => p.id === b[i]?.id && p.role === b[i]?.role && p.on === b[i]?.on)),
-  })
+  // the card is read only past the guard: a turn without pictures subscribes to nothing in it, and one with some reads
+  // the rows its picks name (`.find` stops at the hit), so another product's switch re-runs none of this
   const byParagraph = createMemo(
     () => {
       const id = nodeId()
       const ills = illustrations()
       if (id === undefined || !ills?.length) return undefined
-      const cats = catalogs()
-      const prods = products()
-      return resolveNodeIllustrations(
-        { id, media: { illustrations: ills } },
-        cats || prods ? { catalogs: cats, layer: prods ? { products: prods } : undefined } : null,
-        last() + 1,
-      )
+      const view = storyCard.current
+      if (!view) return undefined
+      return resolveNodeIllustrations({ id, media: { illustrations: ills } }, view, last() + 1)
     },
     { equals: sameIllustrationBuckets },
   )

@@ -1,4 +1,4 @@
-import type { ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { safeRows } from "@effect-tavern/runtime/src/view-bindings.ts"
 // Browser-safe client media projections: node illustrations + theater attribution, portraits, and card gallery.
 import { holds, type Cond, type State } from "@effect-tavern/runtime/src/cond.ts"
@@ -22,7 +22,7 @@ import {
 import type { Catalog, Product } from "@effect-tavern/runtime/src/product.ts"
 import { createMemo, createRoot, runWithOwner, type Accessor } from "solid-js"
 import { blocks } from "./markdown.ts"
-import { card, path, stories, type StoryRow } from "./store.ts"
+import { path, storyCard } from "./store.ts"
 
 export {
   hashMediaTuple,
@@ -302,13 +302,7 @@ export const resolvePortraits = (
   })
 }
 
-export const activeStoryMatchesCard = (
-  cardId: string | null | undefined,
-  lib: { readonly current: StoryId | null; readonly stories: readonly StoryRow[] } | null = stories(),
-): boolean => {
-  if (!cardId || lib?.current == null) return false
-  return lib.stories.find((s) => s.id === lib.current)?.card === cardId
-}
+export { activeStoryMatchesCard } from "./store.ts"
 
 export const samePortraits = (a: readonly ResolvedPortrait[], b: readonly ResolvedPortrait[]): boolean =>
   a.length === b.length &&
@@ -340,30 +334,14 @@ const ensurePortraitsMemo = (): Accessor<readonly ResolvedPortrait[]> => {
   if (portraitsMemo) return portraitsMemo
   portraitsMemo = runWithOwner(null, () =>
     createRoot(() => {
-      const storyCardId = createMemo(() => {
-        const lib = stories()
-        return lib?.current == null ? undefined : lib.stories.find((s) => s.id === lib.current)?.card
-      })
       const headHits = createMemo(() => path().at(-1)?.media?.portraits, { equals: samePortraitHits })
-      const cardMeta = createMemo(
-        () => {
-          const v = card()
-          return v ? { id: v.id, media: v.media, catalogs: v.catalogs } : null
-        },
-        {
-          equals: (a, b) =>
-            a?.id === b?.id &&
-            JSON.stringify(a?.media?.portraits ?? null) === JSON.stringify(b?.media?.portraits ?? null) &&
-            JSON.stringify(a?.catalogs ?? null) === JSON.stringify(b?.catalogs ?? null),
-        },
-      )
       return createMemo(
         () => {
-          const meta = cardMeta()
-          if (!meta?.id || storyCardId() !== meta.id) return emptyPortraits
+          const view = storyCard.current
+          if (!view) return emptyPortraits
           const hits = headHits()
           if (!hits?.length) return emptyPortraits
-          const next = resolvePortraits({ media: { portraits: hits } }, meta)
+          const next = resolvePortraits({ media: { portraits: hits } }, view)
           return next.length ? next : emptyPortraits
         },
         { equals: samePortraits },

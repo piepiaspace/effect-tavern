@@ -295,6 +295,30 @@ async function run() {
     require(node0Hud()?.querySelector<HTMLInputElement>("#hudtab1")?.name ===
       "0-ri_hud-hudtab", "landed node scopes radio name to node ID")
 
+    // The card read again with the view's css edited under the same id (a workshop save): the reader's store keeps the
+    // view's object, the css lands in the same sheet, and the shadow root and what is drawn in it stay.
+    const hudHost = node0HudHost()!
+    const hudRoot = hudHost.shadowRoot!
+    const hudSheet = hudRoot.adoptedStyleSheets.at(-1)
+    const hudChar = hudRoot.querySelector(".char")
+    registry.update(
+      card,
+      (v) =>
+        v && {
+          ...v,
+          views: v.views?.map((w) =>
+            w.id === "ri_hud" ? { ...w, css: `${w.css ?? ""}\n.char { outline: 3px solid rgb(9, 8, 7) }` } : w,
+          ),
+        },
+    )
+    await quiet()
+    require(node0HudHost() === hudHost &&
+      hudHost.shadowRoot === hudRoot &&
+      hudRoot.querySelector(".char") === hudChar, "a css edit keeps the view's shadow root and its drawing")
+    require(getComputedStyle(hudChar!).outlineColor ===
+      "rgb(9, 8, 7)", "a css edit under the same view id takes effect")
+    require(hudRoot.adoptedStyleSheets.at(-1) === hudSheet, "the edited css is written into the view's own sheet")
+
     // 1. `<Draft>` streaming: `latest` HUD stays retired (no stale snapshot), along with all turn views
     registry.set(openStreams, 1)
     apply({

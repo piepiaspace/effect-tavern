@@ -37,7 +37,6 @@ import { Home } from "./home.tsx"
 import { imeController } from "./ime.ts"
 import { Back, Check, Close, Copy, Down, Edit, Insert, Next, Prev, Warning } from "./icons.tsx"
 import { blocks } from "./markdown.ts"
-import { activeStoryMatchesCard } from "./media.ts"
 import { plain, Prose } from "./prose.tsx"
 import {
   claimedNodeProducts,
@@ -60,7 +59,6 @@ import { shrinkwrap } from "./shrinkwrap.ts"
 import { Swipe } from "./swipe.ts"
 import { gutter, wide } from "./viewport.ts"
 import {
-  card,
   updateComposition,
   latestViewsReady,
   dismiss,
@@ -82,6 +80,7 @@ import {
   settling,
   stage,
   stageNames,
+  storyCard,
   type Draft as DraftState,
   type Failure,
   type Id,
@@ -630,7 +629,7 @@ const Options = (props: { items: readonly string[] }) => (
   </div>
 )
 
-const Section = (props: { node: Node; n: number; last: boolean; view: ReturnType<typeof card> }) => {
+const Section = (props: { node: Node; n: number; last: boolean }) => {
   const busy = read(working)
   const all = read(log)
   const edited = read(editing)
@@ -662,11 +661,11 @@ const Section = (props: { node: Node; n: number; last: boolean; view: ReturnType
     turn.checkout(siblings()[i].id)
   }
   const settled = read(latestViewsReady)
-  const views = createMemo(() => eligibleNodeViews(props.view, props.node, props.last, settled()), {
+  const views = createMemo(() => eligibleNodeViews(storyCard.current, props.node, props.last, settled()), {
     equals: sameViews,
   })
-  const consumedIds = createMemo(() => claimedNodeProducts(props.view, props.node), { equals: sameIds })
-  const options = () => suggestions(props.view?.layer.products, props.node, consumedIds())
+  const consumedIds = createMemo(() => claimedNodeProducts(storyCard.current, props.node), { equals: sameIds })
+  const options = () => suggestions(storyCard.current?.layer.products, props.node, consumedIds())
   // the editor's close: with text, the edit is sent; without (Escape, unchanged, empty), it is only closed
   const done = (text?: string) => {
     registry.set(editing, null)
@@ -679,15 +678,12 @@ const Section = (props: { node: Node; n: number; last: boolean; view: ReturnType
         node={props.node}
         revising={revised()?.node === props.node.id ? revised()!.field : undefined}
       />
-      <Show
-        when={edited() === props.node.id}
-        fallback={<Prose text={prose(props.node)} node={props.view ? props.node : undefined} view={props.view} />}
-      >
+      <Show when={edited() === props.node.id} fallback={<Prose text={prose(props.node)} node={props.node} />}>
         <Editor text={prose(props.node)} onDone={done} />
       </Show>
       <Settlement node={props.node} />
       <Theater products={props.node.theater} consumedIds={consumedIds()} node={props.node} />
-      <StateViews views={views()} view={props.view} node={props.node} latest={props.last} />
+      <StateViews views={views()} view={storyCard.current} node={props.node} latest={props.last} />
       {/* the turn's row (#101): the Record pill (a ledger to open), 小剧场, the version count, "stopped"; then, at the right end, this turn's
           actions (readings.tsx `Rewrite`), which a pointer sees on the latest turn always and on a past one while it
           is over the section, a touch screen always (reader.css) */}
@@ -774,19 +770,13 @@ const Reader = (props: { covered?: boolean }) => {
   const shown = createMemo(() => drawn(line(), parent() === undefined ? null : { parent: parent()! }), {
     equals: (a, b) => a.length === b.length && a.every((n, i) => n === b[i]),
   })
-  const storyView = createMemo(() => {
-    const view = card()
-    return activeStoryMatchesCard(view?.id) ? view : null
-  })
   return (
     <div class="panel" data-covered={props.covered ? "true" : undefined} inert={props.covered}>
       <div class="scroll">
         <main>
           {/* keyed by id: a snapshot read back (after a stop) refreshes each section in place instead of rebuilding them */}
           <For each={shown()} keyed={(n) => n.id}>
-            {(n, i) => (
-              <Section view={storyView()} node={n()} n={i() + 1} last={!open() && i() === shown().length - 1} />
-            )}
+            {(n, i) => <Section node={n()} n={i() + 1} last={!open() && i() === shown().length - 1} />}
           </For>
           <Show when={d()}>{(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} />}</Show>
         </main>

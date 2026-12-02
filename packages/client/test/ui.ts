@@ -465,6 +465,11 @@ const fixtures: FixtureEntry[] = [
     ["--window-size=390,844", COARSE],
   ],
   [
+    "test/story-card.tsx",
+    () => "the covered reader of 50 turns re-runs nothing for the Writing page's switches or another card's page",
+    ["--window-size=1280,800", FINE],
+  ],
+  [
     "test/play-sheet.tsx",
     (s) => `the reader's play sheet routes, holds while running and stacks the picker, in ${s.length} writes`,
   ],

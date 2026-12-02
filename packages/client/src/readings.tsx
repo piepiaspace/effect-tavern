@@ -44,6 +44,7 @@ import {
   path,
   registry,
   stageNames,
+  storyCard,
   working,
 } from "./store.ts"
 import { turn } from "./turn.ts"
@@ -471,7 +472,7 @@ export const Sheet = (props: {
 /** A turn's readings: what it changed and produced (src/record.ts). */
 const RecordBody = (props: { node: Node }) => {
   const detail = createMemo(() => fetchDetail(props.node.id))
-  const view = read(card)
+  const view = () => storyCard.current
   // equal by content: the projection is fresh each run (the log or the card view changed), and an unchanged Record
   // must not re-run its rows ([UNSTABLE_MEMO_OUTPUT] under the diagnostics when the card view is read again)
   const els = createMemo(
@@ -538,7 +539,7 @@ export const Rewrite = (props: {
  *  carry its ghost: the reason shows after the menu in the row of the node that asked (store.ts `demanded`, set by the
  *  menu and by a theater block's dice alike), until the next action clears it. */
 export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet<string> }) => {
-  const view = read(card)
+  const view = () => storyCard.current
   const busy = read(working)
   const failed = read(error)
   const asked = read(demanded)
@@ -640,7 +641,7 @@ export const Theater = (props: {
   consumedIds?: ReadonlySet<string>
   node?: Node
 }) => {
-  const view = read(card)
+  const view = () => storyCard.current
   const busy = read(working)
   const unresolved = () => props.node?.settlementStatus === "pending" || props.node?.settlementStatus === "failed"
   const answered = () => {
@@ -684,7 +685,7 @@ export const Theater = (props: {
  *  (`Demand`, `Rewrite`). */
 export const RecordSheet = (props: { node: Node; n: number }) => {
   const all = read(log)
-  const view = read(card)
+  const view = () => storyCard.current
   const busy = read(working)
   const dlg = dialogHandle()
   const settling = () => props.node.settlementStatus === "pending" && busy()
