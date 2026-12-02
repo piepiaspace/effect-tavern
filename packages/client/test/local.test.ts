@@ -4,7 +4,7 @@ import { CardId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { locals, packs, registry } from "../src/store.ts"
-import { putLocalMetadata, pickLocalPack, putLocalNames, putPack } from "../src/wire.ts"
+import { putLocalMetadata, pickLocalPack, putLocalNames, putPack, stage } from "../src/wire.ts"
 
 const initial: Local = {
   id: "local",
@@ -93,4 +93,22 @@ test("A rejected write stays rejected, but does not block the next edit or enter
   requests[5].reply(Response.json([{ ...requests[5].body, id: "p1" }]))
   await packAt
   assert.equal(registry.get(packs)[0].entries![0].at, "tail")
+})
+
+test("A metadata write reports to the stage only when asked to", async () => {
+  globalThis.fetch = (async (_url: unknown, init: RequestInit) =>
+    Response.json({ ...registry.get(locals).wuxia, ...JSON.parse(init.body as string) })) as typeof fetch
+  const reported: unknown[] = []
+  const wrote = stage.wrote.bind(stage)
+  stage.wrote = <T>(write: Promise<T>) => (reported.push(write), write)
+  try {
+    await putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, tags: ["read"] }))
+    await putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, persona: PersonaId.make("me") }), { reports: false })
+    assert.equal(reported.length, 0)
+    await putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, persona: PersonaId.make("you") }), { reports: true })
+    assert.equal(reported.length, 1)
+    assert.equal(registry.get(locals).wuxia?.persona, "you")
+  } finally {
+    stage.wrote = wrote
+  }
 })

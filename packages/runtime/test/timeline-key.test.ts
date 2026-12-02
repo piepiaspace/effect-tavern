@@ -21,8 +21,12 @@ import { defaultAnswer, readStage } from "../support/script.ts"
 const ferry = validateCard(
   parseCard(readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")),
 ).card!
-// the theater product on, so turns carry it
-const card: Card = { ...ferry, products: ferry.products!.map((p) => (p.id === "inner" ? { ...p, on: true } : p)) }
+// the theater product on, so turns carry it; banned words of its own
+const card: Card = {
+  ...ferry,
+  products: ferry.products!.map((p) => (p.id === "inner" ? { ...p, on: true } : p)),
+  lexicon: [{ id: "sigh", pattern: "不由得*" }],
+}
 const pin = ResourceId.make("pack:starter/pin")
 const rows: Rows = {
   pack: {
@@ -58,6 +62,8 @@ const rows: Rows = {
         text: "What the scene settled.",
       },
     ],
+    lexicon: [{ id: "breath", pattern: "倒吸一口凉气" }],
+    snippets: [{ id: "look", name: "环顾", text: "我环顾{{place}}" }],
   },
 }
 const model = fake((o) => defaultAnswer(readStage(o), { inner: "心声", options: ["上船", "等潮"], notes: ["记下"] }))
@@ -102,6 +108,9 @@ const Mutation = {
   guard: Schema.Boolean,
   director: Schema.Boolean,
   lore: Schema.Boolean,
+  cardLexicon: Schema.Literals(["keep", "disable", "text", "add", "drop"]),
+  packLexicon: Schema.Literals(["keep", "disable", "text", "add", "drop"]),
+  snippets: Schema.Literals(["keep", "text", "add", "drop"]),
 }
 type Mutation = { readonly [K in keyof typeof Mutation]: (typeof Mutation)[K]["Type"] }
 
@@ -110,6 +119,25 @@ const diary: Product = {
   role: "chronicle",
   shape: { kind: "text" },
   text: "A line for the diary.",
+}
+const lexiconMutation = (
+  m: (typeof Mutation)["cardLexicon"]["Type"],
+  lexicon: NonNullable<Card["lexicon"]>,
+): Card["lexicon"] => {
+  if (m === "disable") return lexicon.map((e) => ({ ...e, enabled: false }))
+  if (m === "text") return lexicon.map((e) => ({ ...e, pattern: e.pattern + "了", hint: "删去" }))
+  if (m === "add") return [...lexicon, { id: "chill", pattern: "不寒而栗" }]
+  if (m === "drop") return []
+  return lexicon
+}
+const snippetMutation = (
+  m: Mutation["snippets"],
+  snippets: NonNullable<NonNullable<Rows["pack"]>["snippets"]>,
+): NonNullable<Rows["pack"]>["snippets"] => {
+  if (m === "text") return snippets.map((s) => ({ ...s, name: s.name + "四周", text: s.text + "四周" }))
+  if (m === "add") return [...snippets, { id: "wait", name: "等", text: "我等{{char}}开口", note: true }]
+  if (m === "drop") return []
+  return snippets
 }
 const productMutation =
   (m: Mutation) =>
@@ -141,6 +169,7 @@ const mutate = (m: Mutation): { card: Card; rows: Rows } => {
             e.layers ? { ...e, layers: e.layers.map((l) => l + " 改写") } : { ...e, text: `${e.text ?? ""} 改写` },
           )
         : card.lore,
+      lexicon: lexiconMutation(m.cardLexicon, card.lexicon!),
     },
     rows: {
       pack: {
@@ -151,6 +180,8 @@ const mutate = (m: Mutation): { card: Card; rows: Rows } => {
           ...(m.entryText && { text: e.text + " 改写" }),
         })),
         products: pack.products!.filter((p) => m.chronicle !== "drop" || p.role !== "chronicle").map(product),
+        lexicon: lexiconMutation(m.packLexicon, pack.lexicon!),
+        snippets: snippetMutation(m.snippets, pack.snippets!),
       },
     },
   }

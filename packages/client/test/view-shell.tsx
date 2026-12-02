@@ -2,7 +2,7 @@ import { NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import "../src/theme.ts"
 import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import { render } from "@solidjs/web"
-import { For, createSignal } from "solid-js"
+import { For, createSignal, getObserver } from "solid-js"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { App } from "../src/App.tsx"
@@ -233,6 +233,13 @@ async function run() {
       getComputedStyle(root()!.querySelector("rect")!).clipPath.includes(
         "#cut",
       ), "same ID replaces HTML and SVG stylesheet")
+    // A reader's view is a store proxy: its css is read in the effect's tracked compute, never in the untracked apply
+    let untrackedCss = 0
+    const probed = { ...svg, id: "probed", tree: compileView(svg) }
+    Object.defineProperty(probed, "css", { enumerable: true, get: () => (getObserver() || untrackedCss++, svg.css) })
+    setView(probed)
+    await quiet()
+    require(root()?.host.getAttribute("data-view") === "probed" && untrackedCss === 0, "the view's css is read tracked")
     // The whitelist's additions render: light-dark() follows the player's pinned theme through the shadow host, the
     // new SVG elements are SVG, and an unsized data-media element neither collapses in a flex row nor overrides a size.
     const widened = {
