@@ -248,7 +248,10 @@ export const Packs = (props: Pane) => {
 
                 <Show when={notice().id === p().id && notice().text}>
                   {(message) => (
-                    <p class={notice().error ? "tag warn" : "tag wrap"} role={notice().error ? "alert" : "status"}>
+                    <p
+                      class={{ tag: true, warn: notice().error, wrap: !notice().error }}
+                      role={notice().error ? "alert" : "status"}
+                    >
                       {message()}
                     </p>
                   )}

@@ -531,7 +531,6 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
       .map((e) => e.phase)
     assert.deepEqual([light, phases.filter((p) => p === "lookup").length], [3, 1])
     assert.ok(phases.includes("narrate") && phases.includes("record")) // unnamed: the default answered them
-    console.log(str(lastNarr()))
     // ───────── The connection's hat, resolved per request by id; a tail-placed player fragment ─────────
     const H = makeSession({
       card: full,

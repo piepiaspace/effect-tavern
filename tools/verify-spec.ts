@@ -3,7 +3,7 @@
 import { existsSync, readdirSync } from "node:fs"
 import { basename, dirname, join, relative } from "node:path"
 
-const root = join(import.meta.dir, "..")
+const root = join(import.meta.dirname, "..")
 const optional = process.argv.includes("--optional")
 const bin = process.env.EVERYSTATE ?? Bun.which("everystate")
 

@@ -9,8 +9,7 @@
   },
   "scripts": {
     "test": "bun --bun vp test run --root ../.. --project provider",
-    "check": "bun check",
-    "verify": "bun run check && bun run test",
+    "verify": "bun run test",
     "live": "bun test/anthropic.ts"
   },
   "dependencies": {

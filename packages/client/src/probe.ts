@@ -135,7 +135,7 @@ export const createProbing = (opts: {
     void reach()
   }
   createEffect(opts.defaultProxy, (value, prev) => {
-    if (prev !== undefined && prev !== value && opts.provider()?.proxy === undefined) clearAll()
+    if (prev !== undefined && prev !== value && untrack(opts.provider)?.proxy === undefined) clearAll()
   })
   // the configuration changed under the results (it was just saved: this is the moment to know the address)
   createEffect(

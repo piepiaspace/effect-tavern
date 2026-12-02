@@ -95,7 +95,7 @@ iOS 已在 `packages/app/mygo.json` 里配置（iOS 17.5 及以上），但发�
 
 ```sh
 cd packages/app
-bun run verify                             # go test -count=1 ./... && bun test/page.ts（把服务端打包当作页面运行）
+bun run verify                             # go test -count=1 ./... && test/page.test.ts（把服务端打包当作页面运行）
 go tool mygo build -platform linux/amd64   # 先运行 bun web/build.ts，再打包到 build/
 ```
 

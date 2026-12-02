@@ -8,8 +8,8 @@
     "build": "vp build",
     "verify:ui": "bun test/ui.ts",
     "test": "bun --bun vp test run --root ../.. --project client --project client-node",
-    "check": "bun check && x18n check",
-    "verify": "bun run check && bun run test"
+    "words": "x18n check",
+    "verify": "bun run words && bun run test"
   },
   "dependencies": {
     "@chenglou/pretext": "1.0.0",

@@ -1,2 +1,3 @@
 vp check
 bun tools/mdlint/index.ts
+bun run --cwd packages/client words

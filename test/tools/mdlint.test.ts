@@ -1,5 +1,6 @@
 // tools/mdlint: emphasis GitHub shows as asterisks is found, and --fix moves only sentence punctuation and whole
 // bracket pairs, never a token's character, never half a pair, never part of a grapheme cluster, once.
+import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -8,9 +9,9 @@ import { join } from "node:path"
 import remarkGfm from "remark-gfm"
 import remarkParse from "remark-parse"
 import { unified } from "unified"
-import { check, fix, partners } from "../tools/mdlint/emphasis.ts"
+import { check, fix, partners } from "../../tools/mdlint/emphasis.ts"
 
-const root = join(import.meta.dir, "..")
+const root = join(import.meta.dirname, "../..")
 // name, source, the text --fix leaves (the source itself when nothing moves), findings before, findings left, MDX
 type Case = [name: string, source: string, fixed: string, found: number, left: number, mdx?: boolean]
 const same = (name: string, source: string, found = 0, left = found, mdx = false): Case => [
@@ -148,19 +149,20 @@ const cases: Case[] = [
   same("md: the same JSX is HTML, not read", "<Aside>\n**读数（R）**视图\n</Aside>\n"),
 ]
 
-for (const [name, source, fixed, found, left, mdx] of cases) {
-  const options = { mdx }
-  assert.equal(check(source, options).length, found, `${name}: findings before`)
-  const out = fix(source, options)
-  assert.equal(out.text, fixed, `${name}: fixed text`)
-  assert.equal(out.left.length, left, `${name}: findings left`)
-  assert.equal(fix(out.text, options).text, out.text, `${name}: a second --fix changes nothing`)
-  // a fix only moves characters: the same characters, in the same number
-  assert.equal(Array.from(out.text).sort().join(""), Array.from(source).sort().join(""), `${name}: characters kept`)
-}
+test("each case is found, fixed once, and keeps its characters", () => {
+  for (const [name, source, fixed, found, left, mdx] of cases) {
+    const options = { mdx }
+    assert.equal(check(source, options).length, found, `${name}: findings before`)
+    const out = fix(source, options)
+    assert.equal(out.text, fixed, `${name}: fixed text`)
+    assert.equal(out.left.length, left, `${name}: findings left`)
+    assert.equal(fix(out.text, options).text, out.text, `${name}: a second --fix changes nothing`)
+    // a fix only moves characters: the same characters, in the same number
+    assert.equal(Array.from(out.text).sort().join(""), Array.from(source).sort().join(""), `${name}: characters kept`)
+  }
+})
 
-// what a needs-a-hand finding says: why, and the two edits that always work
-{
+test("what a needs-a-hand finding says: why, and the two edits that always work", () => {
   const said = (source: string, mdx = false) => check(source, { mdx }).map((f) => `${f.problem} | ${f.remedy}`)
   const hint = "or reword so the punctuation, bracket pair or gloss sits wholly outside the bold"
   const cases: [string, string[]][] = [
@@ -218,21 +220,21 @@ for (const [name, source, fixed, found, left, mdx] of cases) {
     assert.notEqual(spacedLine, source)
     assert.equal(check(spacedLine).length, 0, `${source}: the spaced form ${spacedLine} passes`)
   }
-}
+})
 
 // two spans on one line that both need a hand: each still gets its own spaced form, though the strict parse pairs
 // their markers with each other
-{
+test("two spans on one line that both need a hand: each still gets its own spaced form", () => {
   const found = check("底部为**「从这里开始」chips**提供入口。用**Vite+**工具链。\n")
   assert.equal(found.length, 2)
   assert.ok(found[0].remedy.includes("put a space outside the marker, `为 **「从这里开始」chips**提`"), found[0].remedy)
   assert.ok(found[1].remedy.includes("put a space outside the marker, `用**Vite+** 工`"), found[1].remedy)
-}
+})
 
 // a property: generated spans of CJK text, Latin tokens, symbols, emoji and brackets keep, after --fix,
 // (a) the same characters, (b) the same grapheme clusters, (c) every bracket pair on one side of the markers that was,
 // and (d) a fixed point; and the text without its markers is the text that went in.
-{
+test("a property: generated spans of CJK text, Latin tokens, symbols, emoji and brackets keep, after --fix", () => {
   let seed = 7
   const rand = (n: number) => {
     seed = (seed * 1103515245 + 12345) % 2147483648
@@ -290,10 +292,9 @@ for (const [name, source, fixed, found, left, mdx] of cases) {
     assert.equal(fix(text).text, text, `(d) fixed point: ${why}`)
   }
   assert.ok(moved > 20 && stayed > 20, `the property saw both outcomes: ${moved} moved, ${stayed} stayed`)
-}
+})
 
-// site/AGENT.md's rule on bold beside CJK punctuation is prose the tool reads, not a code example it skips
-{
+test("site/AGENT.md's rule on bold beside CJK punctuation is prose the tool reads, not a code example it skips", () => {
   const agent = readFileSync(join(root, "site/AGENT.md"), "utf8")
   const rule = agent.indexOf("CommonMark shows `**读数")
   assert.ok(rule > 0)
@@ -301,11 +302,11 @@ for (const [name, source, fixed, found, left, mdx] of cases) {
   const planted = agent.slice(0, end) + " 说**「甲」乙**丙" + agent.slice(end)
   const [found] = check(planted)
   assert.ok(found && found.start > rule && found.start < end + 20, "a span planted in the rule's paragraph is found")
-}
+})
 
 // in the repository's Markdown no bold holds one half of a bracket or quote pair (`「**甲」乙**`): it renders, so the
 // check passes it, but it is what a move of one half leaves behind
-{
+test("in the repository's Markdown no bold holds one half of a bracket or quote pair (`「**甲」乙**`): it renders", () => {
   type Node = { type: string; children?: Node[]; position?: { start: { offset?: number }; end: { offset?: number } } }
   const parser = unified().use(remarkParse).use(remarkGfm)
   const files = spawnSync("git", ["ls-files", "-z", "--", "*.md", "*.mdx"], { cwd: root, encoding: "utf8" })
@@ -327,43 +328,43 @@ for (const [name, source, fixed, found, left, mdx] of cases) {
     walk(parser.parse(s))
   }
   assert.ok(split.length === 0, `bold holding half a bracket or quote pair:\n${split.join("\n")}`)
-}
+})
 
-// the command, on a file outside the repository (a PR body under /tmp)
-const dir = mkdtempSync(join(tmpdir(), "mdlint-"))
-try {
-  const body = join(dir, "body.md")
-  const run = (...args: string[]) =>
-    spawnSync("bun", [join(root, "tools/mdlint/index.ts"), ...args], { cwd: root, encoding: "utf8" })
-  writeFileSync(body, "改了什么：**读数（Readings）**视图。\n")
-  let r = run(body)
-  assert.equal(r.status, 1, r.stdout + r.stderr)
-  assert.match(r.stdout, new RegExp(`^${body}:1:20: \`\\*\\*\` after \`）\` cannot close bold before \`视\``, "m"))
-  assert.equal(readFileSync(body, "utf8"), "改了什么：**读数（Readings）**视图。\n", "a check writes nothing")
-  r = run("--fix", body)
-  assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.match(r.stdout, /fixed: .*move `（Readings）` behind the markers/)
-  assert.equal(readFileSync(body, "utf8"), "改了什么：**读数**（Readings）视图。\n")
-  assert.equal(run(body).status, 0)
-  writeFileSync(body, "文**：**字\n")
-  r = run("--fix", body)
-  assert.equal(r.status, 1, "a span --fix cannot move is left and fails")
-  assert.match(r.stdout, /needs a hand/)
-  // an .mdx file is read as MDX: the ESM line is left alone, the child fixed
-  const page = join(dir, "page.mdx")
-  writeFileSync(page, 'export const note = "见**读数（R）**视图"\n\n<Aside>\n**读数（R）**视图\n</Aside>\n')
-  r = run("--fix", page)
-  assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.equal(
-    readFileSync(page, "utf8"),
-    'export const note = "见**读数（R）**视图"\n\n<Aside>\n**读数**（R）视图\n</Aside>\n',
-  )
-  writeFileSync(page, "a <b\n")
-  r = run(page)
-  assert.equal(r.status, 1)
-  assert.match(r.stdout, /cannot be read as MDX/)
-  assert.equal(run("--bogus").status, 2)
-} finally {
-  rmSync(dir, { recursive: true, force: true })
-}
-console.log(`mdlint: ${cases.length} cases ✓`)
+test("the command, on a file outside the repository (a PR body under /tmp)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mdlint-"))
+  try {
+    const body = join(dir, "body.md")
+    const run = (...args: string[]) =>
+      spawnSync("bun", [join(root, "tools/mdlint/index.ts"), ...args], { cwd: root, encoding: "utf8" })
+    writeFileSync(body, "改了什么：**读数（Readings）**视图。\n")
+    let r = run(body)
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.match(r.stdout, new RegExp(`^${body}:1:20: \`\\*\\*\` after \`）\` cannot close bold before \`视\``, "m"))
+    assert.equal(readFileSync(body, "utf8"), "改了什么：**读数（Readings）**视图。\n", "a check writes nothing")
+    r = run("--fix", body)
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.match(r.stdout, /fixed: .*move `（Readings）` behind the markers/)
+    assert.equal(readFileSync(body, "utf8"), "改了什么：**读数**（Readings）视图。\n")
+    assert.equal(run(body).status, 0)
+    writeFileSync(body, "文**：**字\n")
+    r = run("--fix", body)
+    assert.equal(r.status, 1, "a span --fix cannot move is left and fails")
+    assert.match(r.stdout, /needs a hand/)
+    // an .mdx file is read as MDX: the ESM line is left alone, the child fixed
+    const page = join(dir, "page.mdx")
+    writeFileSync(page, 'export const note = "见**读数（R）**视图"\n\n<Aside>\n**读数（R）**视图\n</Aside>\n')
+    r = run("--fix", page)
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(
+      readFileSync(page, "utf8"),
+      'export const note = "见**读数（R）**视图"\n\n<Aside>\n**读数**（R）视图\n</Aside>\n',
+    )
+    writeFileSync(page, "a <b\n")
+    r = run(page)
+    assert.equal(r.status, 1)
+    assert.match(r.stdout, /cannot be read as MDX/)
+    assert.equal(run("--bogus").status, 2)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

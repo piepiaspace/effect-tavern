@@ -30,7 +30,8 @@ jobs:
       - id: targets
         run: echo "matrix=$(bun release/targets.ts matrix)" >> "$GITHUB_OUTPUT"
 
-  # Run the same gates as local verify, including the installer's simulated machines.
+  # What no earlier gate has run: every test but the `tools` project's, which no release depends on (vite.config.ts).
+  # Format, lint, types, words and Markdown are the pre-push hook's.
   test:
     runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
@@ -38,12 +39,17 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: packages/app/go.mod
-          cache-dependency-path: packages/app/go.sum
+          # the app jobs share the go.sum key, and a hit is never saved over: theirs lacks what these tests compile
+          # (tag builds read caches written from main, so a workflow_dispatch on main warms this key)
+          cache-dependency-path: |
+            packages/app/go.sum
+            packages/systemproxy/go.mod
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: bun run verify
+      - run: bun run test --project '!tools'
+      - run: bun run --cwd packages/app test:go
 
   build:
     needs: plan

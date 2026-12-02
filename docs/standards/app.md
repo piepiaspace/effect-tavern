@@ -6,7 +6,7 @@ Hard engineering invariants for the MyGo WebView app (`packages/app`) and any SQ
 
 - SQLite stays on the page's main thread over synchronous requests to `/__db` (Android's request-body bridge exists only on the main frame). Batch reads and writes (`GET /locals`, Go `dbBatch`) instead of shattering one operation into multiple sequential sync XHRs.
 - Avoid nested transactions when combining `data.transaction` with `batch()`-based writers (Go `dbBatch` fails with `cannot start a transaction within a transaction`).
-- Keep `packages/app/test/page.ts` request budget assertions (`bridgeRequests`) intact — never drop budget guards to hide extra round trips.
+- Keep `packages/app/test/page.test.ts` request budget assertions (`bridgeRequests`) intact — never drop budget guards to hide extra round trips.
 
 ## WebView & Platform Constraints
 
@@ -16,10 +16,10 @@ Hard engineering invariants for the MyGo WebView app (`packages/app`) and any SQ
 
 ## Host Seam & Appearance
 
-- Add host capabilities strictly in order: `packages/client/src/host.ts` (`Host` interface) → `packages/app/web/host.ts` (`tavernHost`) → Go (`host.go` via `mygo.call("Host.<Method>")`, or a custom scheme path for bodies too large for JSON) → `packages/app/test/page.ts`.
+- Add host capabilities strictly in order: `packages/client/src/host.ts` (`Host` interface) → `packages/app/web/host.ts` (`tavernHost`) → Go (`host.go` via `mygo.call("Host.<Method>")`, or a custom scheme path for bodies too large for JSON) → `packages/app/test/page.test.ts`.
 - Appearance (`system`, `light`, `dark`) belongs to Go (`preferences.json` + `Theme.SetSource`); keep `minSdk` at MyGo's default (26).
 
 ## Verification (in `packages/app`)
 
-- `bun run verify` runs `go test -count=1 ./...` and `bun test/page.ts` (under browser globals with no Bun/Node APIs).
+- `bun run verify` runs `go test -count=1 ./...` and `test/page.test.ts` (under browser globals with no Bun/Node APIs).
 - Also run `gofmt -l .`, `go vet ./...`, and `GOOS=darwin` / `GOOS=windows go vet ./...` when changing Go code.

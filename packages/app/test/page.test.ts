@@ -14,20 +14,23 @@ import { Database as PageDatabase } from "../web/sqlite.ts"
 import { storyCalls, traced } from "../../server/src/sqlite-calls.ts"
 import type { Call } from "../../server/src/turn.ts"
 import { runInNewContext } from "node:vm"
+import { beforeAll, test } from "vite-plus/test"
 import { bundleGuard, bundleServer, withServer } from "../web/bundle.ts"
 import { verbatim } from "../../runtime/test/cards/index.ts"
 
-// Include a space in outdir so percent-encoded URL pathnames fail here rather than in a spaced checkout.
-const outdir = mkdtempSync(join(tmpdir(), "tavern app "))
 let code: string
-try {
-  const built = await bundleServer({ outdir, version: "test" })
-  assert.ok(built.success, built.logs.map((l) => l.message).join("\n"))
-  // run as a script, import.meta as a module in the page has it (no `main`)
-  code = (await Bun.file(join(outdir, "server.js")).text()).replaceAll("import.meta", "({ url: location.href })")
-} finally {
-  rmSync(outdir, { recursive: true, force: true })
-}
+beforeAll(async () => {
+  // Include a space in outdir so percent-encoded URL pathnames fail here rather than in a spaced checkout.
+  const outdir = mkdtempSync(join(tmpdir(), "tavern app "))
+  try {
+    const built = await bundleServer({ outdir, version: "test" })
+    assert.ok(built.success, built.logs.map((l) => l.message).join("\n"))
+    // run as a script, import.meta as a module in the page has it (no `main`)
+    code = (await Bun.file(join(outdir, "server.js")).text()).replaceAll("import.meta", "({ url: location.href })")
+  } finally {
+    rmSync(outdir, { recursive: true, force: true })
+  }
+})
 
 const card = await Bun.file(new URL("../../runtime/test/cards/wuxia.yaml", import.meta.url)).text()
 const cardBytes = new TextEncoder().encode(card)
@@ -671,7 +674,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
 // The page as the app serves it (bundle.ts `withServer`): the watch inline, then the server, ahead of the client's own
 // scripts whatever they are. The watch (failure.ts) says a start failed when the server's script throws or cannot be
 // read, once, and says nothing of an error in an app that started.
-{
+test("the watch says a start failed, once, and leaves an app that started alone", async () => {
   const guard = await bundleGuard()
   assert.ok(!guard.includes("</script"), "the watch can be inlined in a script element")
   const html = withServer(
@@ -754,10 +757,10 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   running.page["tavernStarted"] = true // entry.ts `started`
   running.fire(new ErrorEvent(new Error("ResizeObserver loop completed with undelivered notifications")))
   assert.deepEqual([running.shown, running.listening()], [[], 0], "an app that started is left alone, and unwatched")
-}
+})
 
-await verifyOrigin("https://mygo.localhost")
-await verifyOrigin("mygo://localhost", "null") // WHATWG URL opaque origin
-await verifyOrigin("mygo://localhost", "mygo://localhost") // WebKit SecurityOrigin serialization
-
-console.log("page ok")
+test.each([
+  ["https://mygo.localhost", undefined],
+  ["mygo://localhost", "null"], // WHATWG URL opaque origin
+  ["mygo://localhost", "mygo://localhost"], // WebKit SecurityOrigin serialization
+])("the whole page lifecycle over %s, its origin %s", (scheme, origin) => verifyOrigin(scheme, origin))

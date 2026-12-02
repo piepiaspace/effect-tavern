@@ -5,6 +5,7 @@ import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { afterAll, beforeAll, test } from "vite-plus/test"
 
 const head = `import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
@@ -32,7 +33,7 @@ const WEAK = "no-weak-only-assertions"
 const cases: { name: string; code: string; rule: string; caught: boolean }[] = []
 const add = (rule: string, caught: boolean, what: string, codes: Record<string, string>) => {
   for (const [form, code] of Object.entries(codes))
-    cases.push({ name: `${rule}: ${what}: ${form}`, code, rule, caught })
+    cases.push({ name: `${rule} ${caught ? "catches" : "allows"} ${what}: ${form}`, code, rule, caught })
 }
 add(SLEEP, true, "Bun.sleep", forms("await Bun.sleep(500)"))
 add(SLEEP, true, "setTimeout", forms("await new Promise((r) => setTimeout(r, 500))"))
@@ -60,10 +61,12 @@ add(WEAK, false, "one strong", {
   "it.prop": `it.prop("x", { n: Schema.Int }, ({ n }) => { assert.ok(n); assert.equal(n, n + 0) })`,
 })
 
-const dir = mkdtempSync(join(tmpdir(), "tavern-oxlint-"))
-try {
+let dir: string
+let found: Set<string> // `<case> <rule>`
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), "tavern-oxlint-"))
   const config = {
-    jsPlugins: [{ name: "tavern", specifier: resolve(import.meta.dirname, "../tools/oxlint/tavern/index.ts") }],
+    jsPlugins: [{ name: "tavern", specifier: resolve(import.meta.dirname, "../../tools/oxlint/tavern/index.ts") }],
     categories: { correctness: "off" },
     rules: { [`tavern/${SLEEP}`]: "error", [`tavern/${WEAK}`]: "error" },
   }
@@ -71,21 +74,18 @@ try {
   writeFileSync(join(dir, "oxlint.json"), JSON.stringify(config))
   cases.forEach(({ code }, i) => writeFileSync(join(dir, "cases", `${i}.ts`), head + code + "\n"))
   const ran = Bun.spawnSync(["vp", "lint", "-c", join(dir, "oxlint.json"), "--format", "json", join(dir, "cases")], {
-    cwd: resolve(import.meta.dirname, ".."),
+    cwd: resolve(import.meta.dirname, "../.."),
   })
   const out = ran.stdout.toString()
   const { diagnostics } = JSON.parse(out.slice(out.indexOf("{"))) as {
     diagnostics: { code: string; filename: string }[]
   }
-  const got = cases.map(({ rule }, i) =>
-    diagnostics.some((d) => d.code === `tavern(${rule})` && d.filename.endsWith(`/cases/${i}.ts`)),
-  )
-  const wrong = cases.filter(({ caught }, i) => got[i] !== caught)
-  assert.deepEqual(
-    wrong.map(({ name, caught }) => `${name}: ${caught ? "not caught" : "caught"}`),
-    [],
-  )
-  console.log(`oxlint gates: ${cases.length} cases ✓`)
-} finally {
-  rmSync(dir, { recursive: true, force: true })
-}
+  found = new Set(diagnostics.map((d) => `${/(\d+)\.ts$/.exec(d.filename)?.[1]} ${d.code}`))
+})
+afterAll(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true })
+})
+
+test.each(cases.map((c, i) => ({ ...c, i })))("$name", ({ i, rule, caught }) => {
+  assert.equal(found.has(`${i} tavern(${rule})`), caught)
+})

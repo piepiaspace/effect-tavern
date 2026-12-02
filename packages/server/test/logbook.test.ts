@@ -279,7 +279,6 @@ test("transparent, and every action one entry", async () => {
   assert.equal(failed.calls.at(-1).fault.code, "upstream")
   // record failed after its node landed: the node is the entry's, its call filed under it
   assert.equal(entries[Object.keys(scripts).indexOf("failed-record")].node, 10)
-  console.log(`  file: ${lines[0]}`)
 })
 
 test("a throwing screen, a throwing file, an unwritable directory: nothing changes for the turn", async () => {

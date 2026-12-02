@@ -135,7 +135,7 @@ export default {
     { term: "主模型", translations: { en: "Main model" }, forms: { en: ["main"] }, note: "跟随主模型 is Follow main" },
     { term: "跟随主模型", translations: { en: "Follow main" } },
   ],
-  checks: { "hard-string": "warning", glossary: "error", "unused-key": "error", "missing-translation": "error" },
+  checks: { "hard-string": "error", glossary: "error", "unused-key": "error", "missing-translation": "error" },
   extract: {
     keygen: "empty",
     // not words of the chrome: selectors, icon paths, HTTP verbs, storage keys; glyph marks (HEAD, →leaf, a count's
