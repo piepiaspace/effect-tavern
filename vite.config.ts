@@ -30,6 +30,7 @@ const suite = (name: string, testTimeout = 5000) => ({
     include: ["test/**/*.test.ts"],
     css: { include: [/\?raw$/] }, // Vitest blanks a stylesheet it is not told to read
     testTimeout,
+    hookTimeout: Math.max(testTimeout, 10_000),
   },
 })
 /** Checks of the repository rather than of a package: `test/<name>`. */

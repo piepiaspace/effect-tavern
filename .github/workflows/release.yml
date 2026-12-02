@@ -40,6 +40,7 @@ jobs:
         with:
           go-version-file: packages/app/go.mod
           # the app jobs share the go.sum key, and a hit is never saved over: theirs lacks what these tests compile
+          # (tag builds read caches written from main, so a workflow_dispatch on main warms this key)
           cache-dependency-path: |
             packages/app/go.sum
             packages/systemproxy/go.mod

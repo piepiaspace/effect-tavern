@@ -82,7 +82,9 @@ beforeAll(() => {
   }
   found = new Set(diagnostics.map((d) => `${/(\d+)\.ts$/.exec(d.filename)?.[1]} ${d.code}`))
 })
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true })
+})
 
 test.each(cases.map((c, i) => ({ ...c, i })))("$name", ({ i, rule, caught }) => {
   assert.equal(found.has(`${i} tavern(${rule})`), caught)

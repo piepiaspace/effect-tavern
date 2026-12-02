@@ -447,9 +447,10 @@ const newStory = async (card: CardId): Promise<StoryId | null> => {
 const opened = async (story: StoryId): Promise<boolean> => {
   const { promise, resolve, reject } = Promise.withResolvers<boolean>()
   const look = () => {
+    const failed = registry.get(error)
     if (registry.get(stories)?.current !== story) resolve(false)
     else if (registry.get(log).nodes.size) resolve(true)
-    else if (registry.get(error)) reject(registry.get(error))
+    else if (failed) reject(new Error(failed.message, { cause: failed }))
   }
   const offs = [registry.subscribe(stories, look), registry.subscribe(log, look), registry.subscribe(error, look)]
   look()
