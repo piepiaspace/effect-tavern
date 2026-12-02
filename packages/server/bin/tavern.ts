@@ -19,7 +19,7 @@ import { unrollCommand } from "@effect-tavern/runtime/bin/unroll.ts"
 import { checkCard, parseCard } from "@effect-tavern/runtime/support/author.ts"
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
-import { Cause, Console, Effect, Exit, Option } from "effect"
+import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
 import { existsSync, unlinkSync } from "node:fs"
 import { basename, resolve } from "node:path"
@@ -34,8 +34,8 @@ import { fail, screenOf } from "../src/cli/say.ts"
 import { update } from "../src/cli/update.ts"
 import type { CliHost } from "../src/cli-host.ts"
 import { play } from "../src/play.ts"
-import { reach } from "../src/reach.ts"
-import { start, told } from "../src/start.ts"
+import { reachEffect } from "../src/reach.ts"
+import { startEffect, told } from "../src/start.ts"
 import "./text.d.ts"
 // The host's look for `card view --views --html` (runtime bin/card.ts `HostSheets`): the client's own sheets, a text
 // import from the package the tavern serves (`--asset ../client/dist`), so `bun build --compile` embeds them too.
@@ -73,12 +73,12 @@ const builtIns = CliConfig.layer({ builtIns: [GlobalFlag.Help, Version] })
 /** The client build: an asset inside the compiled binary, packages/client/dist from source. */
 const dist = resolve(import.meta.dirname, compiled ? "dist" : "../../client/dist")
 
-/** What a command sets when it ends other than 0 without failing: `status` with no tavern, `doctor` with a ✗. */
-interface Ending {
-  code: ExitCode
-}
+/** Clean non-zero exit without printing a failure message: `status` with no tavern, `doctor` with a ✗. */
+class ExitWith extends Schema.TaggedError<ExitWith>()("tavern/ExitWith", {
+  code: Schema.Literals([0, 1, 2, 3]),
+}) {}
 
-const tree = (world: World, ending: Ending) => {
+const tree = (world: World) => {
   const out = (s: string) => world.out.write(`${s}\n`)
   const note = (s: string) => world.err.write(`${s}\n`)
   const at = (file: string) => resolve(world.cwd, file)
@@ -96,16 +96,22 @@ const tree = (world: World, ending: Ending) => {
     )
   const task = (f: (c: Config) => Promise<void>, more: Flags = {}) =>
     Effect.flatMap(configured(more), (c) => Effect.tryPromise({ try: () => f(c), catch: (e) => e }))
+  const taskExit = (f: (c: Config) => Promise<ExitCode>, more: Flags = {}) =>
+    Effect.flatMap(configured(more), (c) =>
+      Effect.flatMap(Effect.tryPromise({ try: () => f(c), catch: (e) => e }), (code) =>
+        code === 0 ? Effect.void : Effect.fail(new ExitWith({ code })),
+      ),
+    )
   const hosted = (f: (host: CliHost, c: Config) => Promise<void>, more?: Flags) =>
-    task(async (c) => {
-      const { host, at, found } = await reach(c)
-      if (found) note(c.lang === "en" ? `through the tavern running at ${at}` : `经由正在运行的酒馆 ${at}`)
-      try {
-        await f(host, c)
-      } finally {
-        host.close()
-      }
-    }, more)
+    Effect.scoped(
+      Effect.gen(function* () {
+        const c = yield* configured(more ?? {})
+        const reached = yield* Effect.acquireRelease(reachEffect(c), ({ host }) => Effect.sync(() => host.close()))
+        if (reached.found)
+          note(c.lang === "en" ? `through the tavern running at ${reached.at}` : `经由正在运行的酒馆 ${reached.at}`)
+        yield* Effect.tryPromise({ try: () => f(reached.host, c), catch: (e) => e })
+      }),
+    )
   const startFlags = {
     port: Flag.Int("port").pipe(
       Flag.withAlias("p"),
@@ -457,53 +463,50 @@ const tree = (world: World, ending: Ending) => {
   )
 
   const serving = Command.make("start", startFlags, (f) =>
-    task(
-      async (c) => {
-        const device = world.device ?? noDevice
-        const opening = c.open && (world.terminal?.err ?? false)
-        if (await already(c, world, { device, opening: opening && !f.headless })) return
-        await start(c, {
-          dist: f.headless ? undefined : dist,
-          screen: screenOf(world),
-          device,
-          opening,
-          ...(world.signal && { signal: world.signal }),
-        })
-      },
-      {
+    Effect.flatMap(
+      configured({
         port: Option.getOrUndefined(f.port),
         bind: Option.getOrUndefined(f.bind),
         log: Option.getOrUndefined(f.log),
         open: f.open,
-      },
+      }),
+      (c) =>
+        Effect.gen(function* () {
+          const device = world.device ?? noDevice
+          const opening = c.open && (world.terminal?.err ?? false)
+          const running = yield* Effect.tryPromise({
+            try: () => already(c, world, { device, opening: opening && !f.headless }),
+            catch: (e) => e,
+          })
+          if (running) return
+          yield* startEffect(c, {
+            dist: f.headless ? undefined : dist,
+            screen: screenOf(world),
+            device,
+            opening,
+            ...(world.signal && { signal: world.signal }),
+          })
+        }),
     ),
   ).pipe(Command.withDescription("Start the page and its API on this machine"))
   const stopping = Command.make("stop", {}, () => task((c) => stop(c, world))).pipe(
     Command.withDescription("Stop the tavern serving this data directory"),
   )
-  const statusing = Command.make("status", {}, () =>
-    task(async (c) => {
-      ending.code = await showStatus(c, world)
-    }),
-  ).pipe(Command.withDescription("Whether a tavern serves this data directory, its address, the data, the version"))
+  const statusing = Command.make("status", {}, () => taskExit((c) => showStatus(c, world))).pipe(
+    Command.withDescription("Whether a tavern serves this data directory, its address, the data, the version"),
+  )
   const updating = Command.make(
     "update",
     {
       yes: Flag.Boolean("yes").pipe(Flag.withAlias("y"), Flag.withDefault(false), Flag.withDescription("do not ask")),
       check: Flag.Boolean("check").pipe(Flag.withDefault(false), Flag.withDescription("only report")),
     },
-    ({ yes, check }) =>
-      task(async (c) => {
-        ending.code = await update(c, world, { yes, check })
-      }),
+    ({ yes, check }) => taskExit((c) => update(c, world, { yes, check })),
   ).pipe(Command.withDescription("Show what the latest release changes, ask, and replace this program with it"))
   const doctoring = Command.make(
     "doctor",
     { verbose: Flag.Boolean("verbose").pipe(Flag.withDefault(false), Flag.withDescription("add the raw facts")) },
-    ({ verbose }) =>
-      task(async (c) => {
-        ending.code = await doctor(c, world, { verbose })
-      }),
+    ({ verbose }) => taskExit((c) => doctor(c, world, { verbose })),
   ).pipe(Command.withDescription("Check the device, the command, the data, the network and the last failure"))
 
   return Command.make("tavern").pipe(
@@ -543,9 +546,8 @@ export const run = async (given: readonly string[], world: World): Promise<ExitC
           )
         : CliOutput.defaultPresenter.present(event),
   })
-  const ending: Ending = { code: 0 }
   const exit = await Effect.runPromiseExit(
-    Command.runWith(tree(world, ending), { version: world.self?.version ?? version })(argv).pipe(
+    Command.runWith(tree(world), { version: world.self?.version ?? version })(argv).pipe(
       Effect.provideService(Console.Console, console_),
       Effect.provideService(Here, world.cwd),
       Effect.provide(presenter),
@@ -554,8 +556,9 @@ export const run = async (given: readonly string[], world: World): Promise<ExitC
       Effect.provide(BunServices.layer),
     ),
   )
-  if (Exit.isSuccess(exit)) return ending.code
+  if (Exit.isSuccess(exit)) return 0
   const error = Cause.squash(exit.cause)
+  if (error instanceof ExitWith) return error.code
   if (CliError.isCliError(error) && error._tag === "ShowHelp") return error.errors.length ? 2 : 0
   if (Cause.hasInterruptsOnly(exit.cause)) return 1
   // a failure to start is already on the terminal in plain words (start.ts, through the server's logbook); anything

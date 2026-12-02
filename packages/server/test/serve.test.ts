@@ -1332,59 +1332,39 @@ test("text bodies are gzipped when accepted; the turn stream is not", async () =
   }
 })
 
-// SSE `: keepalive\n\n` heartbeat frames stream periodically during slow turns, are ignored cleanly by `readTurnEvents`,
-// and stop their interval timer on both normal completion and client cancel.
-test("SSE `: keepalive\\n\\n` heartbeat frames stream periodically during slow turns", async () => {
+// Cancelling an attached `/turn` SSE response cleans up without error while the story turn finishes cleanly.
+// Exact 15,000 ms keepalive timing is verified deterministically with TestClock in `timing.test.ts`.
+test("Cancelling an attached `/turn` SSE response leaves the turn finishing cleanly", async () => {
   const data = stocked(open(":memory:"), { ...chat, greetings: [{ text: "G" }] })
-  const silentLib = library({
+  const slowLib = library({
     data,
     model: () =>
       fake((o) => {
         const doc = readStage(o)
-        return doc.phase === "narrate" ? { text: "Silent thought then prose.", delay: 65 } : defaultAnswer(doc, canned)
+        return doc.phase === "narrate" ? { text: "Silent thought then prose.", delay: 40 } : defaultAnswer(doc, canned)
       }),
   })
-  const storyId = silentLib.stories.create(chat.id)
-  const server = listen(handle(silentLib, { keepaliveMs: 15 }), "127.0.0.1", 0)
+  const storyId = slowLib.stories.create(chat.id)
+  const server = listen(handle(slowLib), "127.0.0.1", 0)
   const base = `http://127.0.0.1:${server.port}`
   try {
-    const res = await fetch(base, {
+    const r = await fetch(base, {
       method: "POST",
       headers: { "x-tavern-story": String(storyId) },
       body: JSON.stringify({ kind: "act", parent: null, input: { text: "wait for thoughts" } }),
     })
-    assert.equal(res.status, 200)
-    const [forRaw, forEvents] = res.body!.tee()
-    const parsedEvents: TurnStreamEvent[] = []
-    const [rawBytes, ended] = await Promise.all([
-      new Response(forRaw).text(),
-      readTurnEvents(forEvents, (e) => parsedEvents.push(e)),
-    ])
-    assert.equal(ended, true)
-    assert.match(rawBytes, /(?:^|\n\n): keepalive\n\n/)
-    assert.ok(parsedEvents.some((e) => e.kind === "change" && "node" in e && e.node !== undefined))
-
-    // Cancel mid-stream on an attached `/turn` response cleans up without error while the story turn finishes cleanly
-    const r2 = await fetch(base, {
-      method: "POST",
-      headers: { "x-tavern-story": String(storyId) },
-      body: JSON.stringify({ kind: "act", input: { text: "second slow turn" } }),
-    })
+    assert.equal(r.status, 200)
     const attachRes = await fetch(`${base}/turn`, { headers: { "x-tavern-story": String(storyId) } })
     assert.equal(attachRes.status, 200)
     const attachReader = attachRes.body!.getReader()
-    let seenAttach = ""
-    while (!seenAttach.includes(": keepalive\n\n")) {
-      const step = await attachReader.read()
-      if (step.done) break
-      seenAttach += new TextDecoder().decode(step.value)
-    }
-    assert.match(seenAttach, /event: attach\n/)
-    assert.match(seenAttach, /: keepalive\n\n/)
+    const first = await attachReader.read()
+    assert.equal(first.done, false)
+    assert.match(new TextDecoder().decode(first.value), /event: attach\n/)
     await attachReader.cancel()
     const restEvents: TurnStreamEvent[] = []
-    await readTurnEvents(r2.body!, (e) => restEvents.push(e))
-    assert.ok(restEvents.some((e) => e.kind === "change"))
+    const ended = await readTurnEvents(r.body!, (e) => restEvents.push(e))
+    assert.equal(ended, true)
+    assert.ok(restEvents.some((e) => e.kind === "change" && "node" in e && e.node !== undefined))
   } finally {
     await server.stop(true)
   }

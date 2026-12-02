@@ -1,28 +1,89 @@
 // A tavern's life seen from another command on the same data directory: whether one serves it (its address file and
 // pid, announce.ts), `tavern status` (instant and offline: the library is never opened), `tavern stop`, and what a
 // second `tavern start` says while one already serves.
+import { Cause, Clock, Duration, Effect } from "effect"
 import { alive, announced, holder, libraryFile, type Address } from "../announce.ts"
 import { HostSilent, type HostFacts } from "../reach.ts"
+import { cells } from "../term/index.ts"
 import { over } from "../wire.ts"
 import type { Config, World } from "./config.ts"
 import type { Device } from "./device.ts"
 import { Failed } from "./failed.ts"
 import { labelled, screenOf, step, tilde, write } from "./say.ts"
 import { words } from "./words.ts"
-import { cells } from "../term/index.ts"
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+export interface ServingDeps {
+  announced?: (dir: string) => Promise<Address | undefined>
+  holder?: (dir: string) => Promise<number | undefined>
+}
+
+/** The tavern serving the library in `dir`: its announcement, waiting up to `patience` ms on the Effect `Clock` while
+ *  a live owner of the lock has not said one yet (it is still starting). */
+export const servingEffect = (
+  dir: string,
+  patience = 2000,
+  deps?: ServingDeps,
+): Effect.Effect<Address | undefined, unknown> => {
+  const getAnnounced = deps?.announced ?? announced
+  const getHolder = deps?.holder ?? holder
+  return Effect.gen(function* () {
+    const start = yield* Clock.currentTimeMillis
+    const until = start + patience
+    let done = false
+    let address: Address | undefined
+    yield* Effect.whileLoop({
+      while: () => !done,
+      body: () =>
+        Effect.gen(function* () {
+          const a = yield* Effect.tryPromise({ try: () => getAnnounced(dir), catch: (e) => e })
+          if (a) {
+            address = a
+            done = true
+            return
+          }
+          const pid = yield* Effect.tryPromise({ try: () => getHolder(dir), catch: (e) => e })
+          const now = yield* Clock.currentTimeMillis
+          if (pid === undefined || now >= until) {
+            done = true
+            return
+          }
+          yield* Effect.sleep(Duration.millis(100))
+        }),
+      step: () => {},
+    })
+    return address
+  })
+}
 
 /** The tavern serving the library in `dir`: its announcement, waiting up to `patience` ms while a live owner of the
  *  lock has not said one yet (it is still starting). */
-export const serving = async (dir: string, patience = 2000): Promise<Address | undefined> => {
-  const until = Date.now() + patience
-  for (;;) {
-    const a = await announced(dir)
-    if (a || (await holder(dir)) === undefined || Date.now() >= until) return a
-    await sleep(100)
-  }
-}
+export const serving = (dir: string, patience = 2000, deps?: ServingDeps): Promise<Address | undefined> =>
+  Effect.runPromiseExit(servingEffect(dir, patience, deps)).then((exit) => {
+    if (exit._tag === "Success") return exit.value
+    throw Cause.squash(exit.cause)
+  })
+
+/** Wait until `pid` exits, polling every 100 ms on the Effect `Clock`; fails with `stop-timeout` at `patience` ms. */
+export const waitForExitEffect = (
+  pid: number,
+  patience = 15_000,
+  isAlive: (pid: number) => boolean = alive,
+): Effect.Effect<void, Failed> =>
+  Effect.gen(function* () {
+    const start = yield* Clock.currentTimeMillis
+    const until = start + patience
+    yield* Effect.whileLoop({
+      while: () => isAlive(pid),
+      body: () =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          if (now >= until)
+            return yield* Effect.fail(new Failed({ code: "stop-timeout", message: `process ${pid} still runs`, pid }))
+          yield* Effect.sleep(Duration.millis(100))
+        }),
+      step: () => {},
+    })
+  })
 
 /** A second `tavern start` while one serves this library: not an error. It says so, shows the address, opens the page (on a
  *  terminal, unless --no-open) and the command ends 0. An announced owner must answer with its own pid. */
@@ -122,12 +183,8 @@ export const stop = async (c: Config, world: World, { patience = 15_000 }: { pat
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e
   }
-  const until = Date.now() + patience
-  while (alive(a.pid)) {
-    if (Date.now() >= until)
-      throw new Failed({ code: "stop-timeout", message: `process ${a.pid} still runs`, pid: a.pid })
-    await sleep(100)
-  }
+  const waited = await Effect.runPromiseExit(waitForExitEffect(a.pid, patience))
+  if (waited._tag === "Failure") throw Cause.squash(waited.cause)
   if (c.json) world.out.write(`${JSON.stringify({ stopped: true, pid: a.pid, url: a.url })}\n`)
   else write(screen, [`✓ ${w.stopped(a.pid)}`])
 }

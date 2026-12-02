@@ -1,5 +1,13 @@
+import type {
+  ApiPayload,
+  ApiSuccess,
+  CheckpointStatus,
+  NodeDropChange as Change,
+  TimelineSnapshot,
+} from "@effect-tavern/runtime/src/api.ts"
 import type { CardId, NodeId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Listing } from "@effect-tavern/runtime/src/library.ts"
+export type { CheckpointStatus }
 export type { Listing } from "@effect-tavern/runtime/src/library.ts"
 import { host, runHostSave, saveFile } from "./host.ts"
 import { t } from "./i18n.ts"
@@ -7,8 +15,7 @@ import { responseError, responseValue } from "./response.ts"
 import type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 import { readCache } from "./read-cache.ts"
 import { make } from "./atom.ts"
-import type { TimelineNode as Node, ActiveContextView, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
-type Change = L.Change<Node> & { updated?: readonly Node[] }
+import type { ActiveContextView, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 // The seam to packages/server: `GET /card`, `GET /nodes` (nodes and head) and the library (`/stories`, `/personas`,
 // `/locals`, `/cards/<id>/local`) are the snapshot, `POST /` is one action whose events come back as SSE. A story call (open, new, delete)
 // answers the listing with the story to be on (`current`, none on an empty library): the client names it on every
@@ -27,7 +34,6 @@ import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import type {
   CheckpointConflict,
@@ -90,21 +96,21 @@ const details = readCache<TurnDetail>(8)
 const traces = readCache<readonly Call[]>(1)
 // Include story identity even when two stories use the same numeric node id.
 const readKey = (node: NodeId | null) => `${registry.get(stories)?.current}/${node}`
-export const fetchContext = (node: NodeId | null): Promise<ActiveContextView> =>
+export const fetchContext = (node: NodeId | null): Promise<ApiSuccess<"story", "context">> =>
   contexts(readKey(node), registry.get(contextVersion), () => got(call(`${base}/context?node=${node ?? "root"}`)))
-export const fetchDetail = (node: NodeId): Promise<TurnDetail> =>
+export const fetchDetail = (node: NodeId): Promise<ApiSuccess<"story", "nodeDetail">> =>
   details(readKey(node), registry.get(log), () => got(call(`${base}/nodes/${node}/detail`)))
 export const fetchTrace = (node: NodeId): Promise<readonly Call[]> =>
   traces(readKey(node), registry.get(log), () => got(call(`${base}/nodes/${node}/trace`)))
 
 export const fetchNodes = async (): Promise<void> => {
   const story = registry.get(stories)?.current
-  const snapshot = await got<L.Snapshot<Node>>(call(`${base}/nodes`))
+  const snapshot = await got<TimelineSnapshot>(call(`${base}/nodes`))
   if (registry.get(stories)?.current === story) registry.set(log, L.of(snapshot))
 }
 /** Read-only timeline snapshot for any story by id (used by Prompt Tree story-branch mode without switching active story). */
-export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise<L.Snapshot<Node>> =>
-  got<L.Snapshot<Node>>(fetch(`${base}/nodes`, { headers: { "x-tavern-story": String(storyId) }, signal }))
+export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise<TimelineSnapshot> =>
+  got<TimelineSnapshot>(fetch(`${base}/nodes`, { headers: { "x-tavern-story": String(storyId) }, signal }))
 
 /** What the director and the lookup are assumed to have done: a preview runs neither. */
 type PreviewAssumed = {
@@ -132,9 +138,12 @@ export type PreviewRequest = { hatId?: string | null; candidateHat?: Hat; input?
 /** Read-only Prompt Tree Stage 1 (`narrate`) preview: zero LLM calls, zero DB writes. It reads the sum of every asset
  *  and the routing, so it is sent once the writes already on their way have landed: an editor left with Back saves as
  *  it goes, and the preview it returns to must not read what was there before. */
-export const fetchPreview = async (body: PreviewRequest, signal?: AbortSignal): Promise<PreviewNarrateResult> => {
+export const fetchPreview = async (
+  body: PreviewRequest,
+  signal?: AbortSignal,
+): Promise<ApiSuccess<"author", "preview">> => {
   await writesLanded()
-  return got<PreviewNarrateResult>(call(`${base}/preview`, { ...json("POST", body), signal }))
+  return got<ApiSuccess<"author", "preview">>(call(`${base}/preview`, { ...json("POST", body), signal }))
 }
 /** Preserve unchanged `CompiledView` and `catalogs` references across card refreshes so mounted `ViewShell`s
  *  (`sameViews` uses `===`) and `Prose` illustration memos do not rebuild Shadow DOM or re-stringify unchanged data. */
@@ -346,7 +355,7 @@ export const fetchCards = async (): Promise<void> => registry.set(cards, await g
 // answer the shelf with the card's row, and both refuse an id already there (`card-exists`) until asked with `replace`.
 // The card under the page may be the one replaced, so its view is read again.
 const shelved = async (res: Promise<Response>): Promise<ShelfCard> => {
-  const { card: row, cards: list } = await got<{ card: ShelfCard; cards: readonly ShelfCard[] }>(res)
+  const { card: row, cards: list } = await got<ApiSuccess<"cards", "create">>(res)
   registry.set(cards, list)
   await refreshActiveCard().catch(() => {}) // the write stands whatever becomes of this read
   return row
@@ -355,22 +364,24 @@ export const importCard = (text: string, replace = false): Promise<ShelfCard> =>
   shelved(call(`${base}/cards${replace ? "?replace=1" : ""}`, { method: "POST", body: text }))
 /** One card at its own https link: the server reads it once and it goes through the same gate as a file. */
 export const importLink = (url: string, replace = false): Promise<ShelfCard> =>
-  shelved(call(`${base}/cards/link`, json("POST", { url, replace })))
+  shelved(call(`${base}/cards/link`, json("POST", { url, replace } satisfies ApiPayload<"cards", "link">)))
 // The workshop (server shelf.ts `create`, `whole`, `save`): a blank card, the card whole with its revision, and the
 // card written whole from that revision. There is no copy beside the card, so a save is the card from then on; it
 // answers the shelf like any other arrival, and the revision the next save is written from. `last` is a save on the
 // way out of the window: sent `keepalive`, so it outlives the page, where the body is small enough to be allowed to.
 export const newCard = (title: string): Promise<ShelfCard> =>
-  shelved(call(`${base}/cards/new`, json("POST", { title })))
+  shelved(call(`${base}/cards/new`, json("POST", { title } satisfies ApiPayload<"cards", "create">)))
 /** Ensures the built-in free-chat blank card exists on the shelf (idempotent, lazy on first home send). */
 export const ensureFreeChat = (title?: string): Promise<ShelfCard> =>
-  shelved(call(`${base}/cards/free-chat`, json("POST", title ? { title } : {})))
-export const wholeCard = (id: string): Promise<{ card: Card; rev: string }> =>
+  shelved(
+    call(`${base}/cards/free-chat`, json("POST", (title ? { title } : {}) satisfies ApiPayload<"cards", "freeChat">)),
+  )
+export const wholeCard = (id: string): Promise<ApiSuccess<"cards", "whole">> =>
   got(call(`${base}/cards/${enc(id)}/whole`))
 const KEEPALIVE = 60_000 // a browser's ceiling on keepalive bodies is 64 KiB, all such requests together
 export const saveCard = async (card: Card, rev: string, last = false): Promise<string> => {
-  const init = json("PUT", { card, rev })
-  const answer = await got<{ cards: readonly ShelfCard[]; rev: string }>(
+  const init = json("PUT", { card, rev } satisfies ApiPayload<"cards", "saveWhole">)
+  const answer = await got<ApiSuccess<"cards", "saveWhole">>(
     call(`${base}/cards/${enc(card.id)}/whole`, {
       ...init,
       ...(last && new Blob([init.body]).size < KEEPALIVE && { keepalive: true }),
@@ -472,7 +483,7 @@ export const setSecret = async (
 ): Promise<void> => registry.set(secrets, await got(call(`${base}/secrets/${enc(id)}`, json("PUT", s))))
 /** The one key the server answers (GET /secrets/<id>/value): read per click for the eye or copy, kept nowhere. */
 export const secretValue = async (id: string): Promise<string> =>
-  (await got<{ value: string }>(call(`${base}/secrets/${enc(id)}/value`))).value
+  (await got<ApiSuccess<"secrets", "value">>(call(`${base}/secrets/${enc(id)}/value`))).value
 export const deleteSecret = async (id: string): Promise<void> =>
   registry.set(secrets, await got(call(`${base}/secrets/${enc(id)}`, { method: "DELETE" })))
 export const putDefaultProxy = async (value: string | false | null): Promise<void> =>
@@ -505,9 +516,7 @@ export const deleteHat = async (id: string): Promise<void> => {
 export const fetchPacks = async (): Promise<void> => registry.set(packs, await got(call(`${base}/packs`)))
 export const pendingPackWrite = () => pendingAssetWrite("pack")
 export const transferPackItems = async (body: object) => {
-  const result = await got<{ id: string; renamed: import("@effect-tavern/runtime/src/pack-assets.ts").RenamedItem[] }>(
-    call(`${base}/pack-transfers`, json("POST", body)),
-  )
+  const result = await got<ApiSuccess<"packs", "transfer">>(call(`${base}/pack-transfers`, json("POST", body)))
   await Promise.all([fetchPacks(), refreshActiveCard()])
   return result
 }
@@ -528,7 +537,7 @@ export const forkPack = async (id: string): Promise<Layer> => {
   return pack
 }
 
-export type ToggleKind = "entries" | "products" | "lexicon" | "fiction"
+export type ToggleKind = ApiPayload<"packs", "toggle">["kind"]
 export const toggleAsset = async (
   owner: "cards" | "packs",
   source: string,
@@ -536,10 +545,11 @@ export const toggleAsset = async (
   id: string,
   enabled: boolean,
 ) => {
-  const write = () => call(`${base}/${owner}/${enc(source)}/toggle`, json("PUT", { kind, id, enabled }))
+  const payload = { kind, id, enabled } satisfies ApiPayload<"packs", "toggle">
+  const write = () => call(`${base}/${owner}/${enc(source)}/toggle`, json("PUT", payload))
   if (owner === "packs") {
     await writes.pack.run(source, async () => {
-      const { pack } = await got<{ pack: Layer }>(write())
+      const { pack } = await got<ApiSuccess<"packs", "toggle">>(write())
       registry.update(packs, (list) => list.map((p) => (p.id === source ? { ...pack, default: p.default } : p)))
     })
   } else {
@@ -575,11 +585,6 @@ export async function reloadAsset(kind: CheckpointKind, id: string): Promise<voi
   }
   await refreshActiveCard()
   if (kind !== "card") writes[kind].reloaded(id)
-}
-
-export interface CheckpointStatus {
-  standing: CheckpointStanding
-  rev?: string
 }
 
 export type CheckpointOutcome =
@@ -666,8 +671,8 @@ export const sendTo = async (storyId: StoryId, action: Action): Promise<void> =>
 /** The turn in flight on this story, if any (`GET /turn`): its `attach` then its events; returns what closes it. */
 export const attach = (ends?: Ends): (() => void) => listen((signal) => call(`${base}/turn`, { signal }), apply, ends)
 /** The player's stop (`POST /stop`): "withdrawn" before the first character, "halted" after it, null when idle. */
-export const stop = async (): Promise<"withdrawn" | "halted" | null> =>
-  (await got<{ stopped: "withdrawn" | "halted" | null }>(call(`${base}/stop`, { method: "POST" }))).stopped
+export const stop = async (): Promise<ApiSuccess<"story", "stop">["stopped"]> =>
+  (await got<ApiSuccess<"story", "stop">>(call(`${base}/stop`, { method: "POST" }))).stopped
 /** `body` as it comes, with `broke()` called when a read of it fails: the transport's failure, told apart from the
  *  decoder's over the bytes it did deliver. */
 const watched = (body: ReadableStream<Uint8Array>, broke: () => void): ReadableStream<Uint8Array> => {

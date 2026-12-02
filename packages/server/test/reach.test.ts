@@ -369,13 +369,11 @@ test("a command reaches its library in process or over a listener", async () => 
       const sleeper = Bun.spawn(["sleep", "30"])
       try {
         writeFileSync(lockFile(silent), String(sleeper.pid))
-        const t0 = Date.now()
-        await assert.rejects(reach({ data: silent, fake: false }, { patience: 300 }), (e: unknown) => {
+        await assert.rejects(reach({ data: silent, fake: false }, { patience: 0 }), (e: unknown) => {
           assert.ok(e instanceof HostSilent)
           assert.equal(e.pid, sleeper.pid)
           return true
         })
-        assert.ok(Date.now() - t0 >= 300)
         said = ""
         assert.equal(
           await tavern(["story", "list"], world({ TAVERN_DATA: silent }, { write: (s) => void (said += s) })),

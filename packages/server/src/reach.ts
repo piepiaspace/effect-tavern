@@ -7,27 +7,18 @@
 //
 // In-process, the caller is the person at the terminal: a local directory may be added as a card library. Over the
 // network a command has what the wire gives anyone.
-import { announced, holder, libraryFile } from "./announce.ts"
+import type { HostFacts } from "@effect-tavern/runtime/src/api.ts"
+import { Cause, Clock, Duration, Effect } from "effect"
+import { announced, holder, libraryFile, type Address } from "./announce.ts"
 import { host, type CliHost } from "./cli-host.ts"
 import type { Config } from "./cli/config.ts"
+import { HostNotScripted, HostSilent } from "./errors.ts"
 import { openHost } from "./host.ts"
 import { handle } from "./serve.ts"
 import { over, Unreachable } from "./wire.ts"
 
-/** The library's live owner holds it but has said no address: still starting, or a version that never does. */
-import { HostSilent } from "./errors.ts"
-export { HostSilent } from "./errors.ts"
-/** MODEL=fake, and the tavern reached runs a real model: refused before any request could spend a token. */
-import { HostNotScripted } from "./errors.ts"
-export { HostNotScripted } from "./errors.ts"
-
-/** What GET /api/host answers. */
-export interface HostFacts {
-  pid: number
-  version: string
-  scripted: boolean
-  page: boolean
-}
+export type { HostFacts }
+export { HostNotScripted, HostSilent }
 
 export interface Reached {
   host: CliHost
@@ -35,6 +26,13 @@ export interface Reached {
   at?: string
   /** It was found by its announcement, not named by --server. */
   found?: boolean
+}
+
+export interface ReachDeps {
+  announced?: (dir: string) => Promise<Address | undefined>
+  holder?: (dir: string) => Promise<number | undefined>
+  remote?: (url: string, c: Pick<Config, "fake" | "data">, owner?: number) => Promise<CliHost>
+  inProcess?: (c: Pick<Config, "data" | "fake">) => Promise<CliHost>
 }
 
 /** `--server http://host:port`, with or without the old `/api` suffix: the tavern's origin. */
@@ -45,7 +43,7 @@ export const origin = (url: string) =>
     .replace(/\/api$/, "")
 
 /** The tavern at `url`, after it has said who it is (and so that it answers at all). */
-const remote = async (url: string, c: Pick<Config, "fake" | "data">, owner?: number): Promise<CliHost> => {
+const defaultRemote = async (url: string, c: Pick<Config, "fake" | "data">, owner?: number): Promise<CliHost> => {
   const api = over(`${url}/api`)
   const r = await api(new Request("http://tavern/host"))
   // an older tavern has no /host: not scripted, as far as anyone can tell
@@ -56,42 +54,76 @@ const remote = async (url: string, c: Pick<Config, "fake" | "data">, owner?: num
 }
 
 /** The library opened here, its own requests answered by the same handler a listener mounts. */
-const inProcess = async (c: Pick<Config, "data" | "fake">): Promise<CliHost> => {
+const defaultInProcess = async (c: Pick<Config, "data" | "fake">): Promise<CliHost> => {
   const { lib, data } = await openHost({ data: c.data, fake: c.fake })
   return { ...host(handle(lib, { dirs: true, scripted: c.fake })), close: () => data.close() }
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-export const reach = async (
+export const reachEffect = (
   c: Pick<Config, "server" | "data" | "fake">,
-  { patience = 2000 }: { patience?: number } = {},
-): Promise<Reached> => {
-  if (c.server) {
-    const at = origin(c.server)
-    return { host: await remote(at, c), at }
-  }
-  const until = Date.now() + patience
-  for (;;) {
-    const said = await announced(c.data)
-    if (said) {
-      try {
-        return { host: await remote(said.url, c, said.pid), at: said.url, found: true }
-      } catch (e) {
-        // the owner said where it listens and does not answer there: it may be going away; past the wait, it is so
-        if (!(e instanceof Unreachable) || Date.now() > until) throw e
-      }
-    } else {
-      const pid = await holder(c.data)
-      if (pid === undefined) {
-        try {
-          return { host: await inProcess(c) }
-        } catch (e) {
-          // someone took the library between the look and the open: they are its owner now
-          if ((e as { code?: unknown }).code !== "library-held" || Date.now() > until) throw e
-        }
-      } else if (Date.now() > until) throw new HostSilent({ pid, file: libraryFile(c.data) })
+  { patience = 2000, deps }: { patience?: number; deps?: ReachDeps } = {},
+): Effect.Effect<Reached, unknown> => {
+  const getAnnounced = deps?.announced ?? announced
+  const getHolder = deps?.holder ?? holder
+  const connectRemote = deps?.remote ?? defaultRemote
+  const openLocal = deps?.inProcess ?? defaultInProcess
+  return Effect.gen(function* () {
+    if (c.server) {
+      const at = origin(c.server)
+      const h = yield* Effect.tryPromise({ try: () => connectRemote(at, c), catch: (e) => e })
+      return { host: h, at }
     }
-    await sleep(100)
-  }
+    const start = yield* Clock.currentTimeMillis
+    const until = start + patience
+    let result: Reached | undefined
+    yield* Effect.whileLoop({
+      while: () => result === undefined,
+      body: () =>
+        Effect.gen(function* () {
+          const said = yield* Effect.tryPromise({ try: () => getAnnounced(c.data), catch: (e) => e })
+          if (said) {
+            const connected = yield* Effect.tryPromise({
+              try: () => connectRemote(said.url, c, said.pid),
+              catch: (e) => e,
+            }).pipe(Effect.result)
+            if (connected._tag === "Success") {
+              result = { host: connected.success, at: said.url, found: true }
+              return
+            }
+            const now = yield* Clock.currentTimeMillis
+            // the owner said where it listens and does not answer there: it may be going away; past the wait, it is so
+            if (!(connected.failure instanceof Unreachable) || now >= until)
+              return yield* Effect.fail(connected.failure)
+          } else {
+            const pid = yield* Effect.tryPromise({ try: () => getHolder(c.data), catch: (e) => e })
+            if (pid === undefined) {
+              const opened = yield* Effect.tryPromise({ try: () => openLocal(c), catch: (e) => e }).pipe(Effect.result)
+              if (opened._tag === "Success") {
+                result = { host: opened.success }
+                return
+              }
+              const now = yield* Clock.currentTimeMillis
+              // someone took the library between the look and the open: they are its owner now
+              if ((opened.failure as { code?: unknown } | null)?.code !== "library-held" || now >= until)
+                return yield* Effect.fail(opened.failure)
+            } else {
+              const now = yield* Clock.currentTimeMillis
+              if (now >= until) return yield* Effect.fail(new HostSilent({ pid, file: libraryFile(c.data) }))
+            }
+          }
+          yield* Effect.sleep(Duration.millis(100))
+        }),
+      step: () => {},
+    })
+    return result!
+  })
 }
+
+export const reach = (
+  c: Pick<Config, "server" | "data" | "fake">,
+  options: { patience?: number; deps?: ReachDeps } = {},
+): Promise<Reached> =>
+  Effect.runPromiseExit(reachEffect(c, options)).then((exit) => {
+    if (exit._tag === "Success") return exit.value
+    throw Cause.squash(exit.cause)
+  })
