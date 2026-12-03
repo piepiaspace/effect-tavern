@@ -217,3 +217,76 @@ it.effect("automatic theaters with a committed result buffer newly enabled produ
     assert.ok(events.every((e) => e.kind !== "change"))
   }),
 )
+
+it.effect("a rule ending can be taken back to the exact interrupted prose end after reopening the story", () =>
+  Effect.forEach(
+    ["stopped", "truncated"] as const,
+    (end) =>
+      Effect.gen(function* () {
+        const card: Card = {
+          ...chat,
+          products: [scene, notes],
+          rules: { ...chat.rules, over: { path: "world.scene.place", is: "harbor" } },
+        }
+        const model = fake((o) => defaultAnswer(readStage(o), { scene: { place: "harbor" }, notes: "memo" }))
+        const opening = makeSession({ card, model: () => model, rows: () => ({}) }).greet({ text: "draft" }).node!.turn
+        const partial: Turn = {
+          ...opening,
+          input: { text: "continue" },
+          end,
+          ...(end === "truncated" && { stages: { narrate: { status: "failed" as const, error: "cut" } } }),
+        }
+        let saved: Log.Snapshot<Turn> = { nodes: [partial], head: partial.id }
+        const load = () =>
+          makeSession({
+            card,
+            model: () => model,
+            rows: () => ({}),
+            store: {
+              read: () => saved,
+              write: (_c, log) => {
+                saved = Log.snapshot(log)
+              },
+            },
+          })
+        const recorded = yield* outcome(load().runStage(again(partial.id, "record")))
+        assert.equal(recorded.end, "over")
+        load().skipStage(partial.id, "record")
+        assert.equal(saved.nodes[0].end, end)
+        assert.deepEqual(saved.nodes[0].stages?.narrate, partial.stages?.narrate)
+      }),
+    { discard: true },
+  ),
+)
+
+it.effect("repairing a failed automatic theater by name commits its product and stage in the same write", () =>
+  Effect.gen(function* () {
+    const id = ProductId.make("aside")
+    let fail = true
+    const writes: Log.Change<Turn>[] = []
+    const model = fake((o) => {
+      const stage = readStage(o)
+      if (stage.phase === "record" && fail) throw new Error("declined")
+      return defaultAnswer(stage, { aside: "a word" })
+    })
+    const s = makeSession({
+      card: { ...chat, products: [{ id, role: "theater", text: "aside", shape: { kind: "text" }, on: true }] },
+      rows: () => ({}),
+      model: () => model,
+      store: { read: () => undefined, write: (c) => writes.push(c) },
+    })
+    const node = yield* act(s)
+    assert.deepEqual(node.stages?.theater?.failedProducts, [id])
+    fail = false
+    writes.length = 0
+    const events = yield* Stream.runCollect(
+      s.runStage({ kind: "runStage", stage: "theater", node: node.id, product: id }),
+    )
+    assert.equal(events.filter((e) => e.kind === "change").length, 1)
+    assert.equal(writes.length, 1)
+    assert.deepEqual(
+      [writes[0].node?.products[id], writes[0].node?.stages?.theater],
+      ["a word", { status: "committed" }],
+    )
+  }),
+)
