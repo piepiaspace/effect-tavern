@@ -1465,7 +1465,11 @@ export const makeSession = ({
               if (again._tag === "Success") return
             } else {
               const n = again.success
-              at = yield* frame.land(n.parts, n.end, narrated(turnOf(id).stages ?? {}, n), "rewrite")
+              // the rewrite shares the first draft's lookup and brief, so their marks; the first draft's verdict (and
+              // anything else decided on it) is the first draft's alone
+              const { lookup, direct } = turnOf(id).stages ?? {}
+              const shared: StageMap = { ...(lookup && { lookup }), ...(direct && { direct }) }
+              at = yield* frame.land(n.parts, n.end, narrated(shared, n), "rewrite")
               if (n.end === "stopped") return
               if (n.end === "end" && (yield* checkStage(emit, signal, at, frame)) === "stop") return
             }

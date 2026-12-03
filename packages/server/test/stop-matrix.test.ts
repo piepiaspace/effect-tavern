@@ -188,6 +188,12 @@ test("a Stop at every point of a run: withdrawn before any word or node, halted 
           if (after) {
             assert.deepEqual([versions.length, turn.sibling, turn.end], [2, "rewrite", "stopped"], label)
             assert.ok(SECOND.startsWith(prose(turn)), label)
+            // the first draft's verdict is its own: a rewrite cut before its check claims none
+            assert.deepEqual(
+              [versions[0].stages?.check, turn.stages?.check],
+              [{ status: "committed" }, undefined],
+              label,
+            )
           } else assert.deepEqual([versions.length, prose(turn)], [1, FIRST], label)
           break
         case "check":
