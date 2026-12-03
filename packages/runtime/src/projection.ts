@@ -40,6 +40,7 @@ export interface TimelineNode {
   end: Turn<Beat>["end"]
   sibling?: Turn<Beat>["sibling"]
   stages?: Turn<Beat>["stages"] // the stages' outcomes (stage-state.ts); what runs now is the turn in flight's (`Attach`)
+  canUnpolish?: boolean // polish changed the prose: the narrator's own (`TurnDetail.rawProse`) can be restored
   deliverySummary: readonly Omit<DeliverySnapshot, "text" | "residency" | "superseded">[]
   changeSummary: { fields: number; checks: number; deliveries: number; products: number }
 }
@@ -59,6 +60,7 @@ export interface TurnDetail {
   beats: readonly Beat[]
   brief: Turn<Beat>["brief"]
   products: Record<string, unknown>
+  rawProse?: string // the narrator's prose, kept when polish changed it
 }
 export interface ActiveContextView {
   worldState: WorldState
@@ -116,6 +118,7 @@ export const timelineNode = (
   end: n.turn.end,
   sibling: n.turn.sibling,
   ...(n.turn.stages && { stages: n.turn.stages }),
+  ...(n.turn.rawProse !== undefined && { canUnpolish: true }),
   deliverySummary: n.delivered.map(({ resourceId, title, source, revision }) => ({
     resourceId,
     title,
@@ -161,6 +164,7 @@ export const turnDetail = (n: Node, before: State, rules: Rules): TurnDetail => 
   beats: n.turn.beats,
   brief: n.turn.brief,
   products: n.turn.products,
+  ...(n.turn.rawProse !== undefined && { rawProse: n.turn.rawProse }),
 })
 
 export interface Draft {
