@@ -1,8 +1,8 @@
 # 分段回合管线、原子落盘与可重入 Effect 编排 · SDD 与深模块设计契约（Issue #308）
 
-2026-12-02，基于主干 `1f0b9ee8`（`v0.17.0`，已合入 Effect `4.2.0`、`#293` 类型化错误与 `diagnose`、`#294` 全链路品牌化 ID、`#295` `TavernApi` 声明式 HTTP 契约与 `Scope`/`Clock` 生命周期、`#306` 纯值 `Assembly` / `TurnMemoCore` 与双层有界缓存）。作为解决 [#308](https://github.com/piepiaspace/effect-tavern/issues/308) 生产联调暴露的「后置阶段报错销毁已生成正文」、「前置/后置硬编码串行阻塞」、「`stop()` 在 `check`/`polish` 阶段失灵」、「`Log.Store` 与 `Logbook` 落盘分裂」及「单阶段不可独立重入」的统一架构设计与验收契约。
+2026-12-03 定稿，基于主干 `9f62e781`（已合入 Effect `4.2.0`、`#293` 类型化错误与 `diagnose`、`#294` 全链路品牌化 ID、`#295` `TavernApi` 声明式 HTTP 契约与 `Scope`/`Clock` 生命周期、`#306` 纯值 `Assembly` / `TurnMemoCore` 与双层有界缓存）。作为解决 [#308](https://github.com/piepiaspace/effect-tavern/issues/308) 生产联调暴露的「后置阶段报错销毁已生成正文」、「前置/后置硬编码串行阻塞」、「`stop()` 在 `check`/`polish` 阶段失灵」、「`Log.Store` 与 `Logbook` 落盘分裂」及「单阶段不可独立重入」的统一架构设计与验收契约。
 
-**核心定论：坚守「`narrate` 正文即核心资产，其余阶段皆为可降级或可重入的增量演进」与「单步干净迁移（SQLite `user_version` `v17 → v18`）、零双轨兼容」两大不变量；将目前耦合在 1869 行 `session.ts`、`server/src/turn.ts` 与 `logbook.ts` 中的过程式脚本拆解为五个职责正交的 Effect v4 深模块——实现 `narrate` 产出即原子落盘（节点 + 调用链同批入库）、全阶段显式降级不丢字、任意阶段一键可中断（点停即停整轮）、解除 `record`/`passage` 对后续输入的硬锁，以及正流程与单阶段重入 100% 共享同一套声明式 `StageSpec` 编排器。**
+**核心定论：坚守「`narrate` 正文即核心资产，后续阶段皆为对已落盘节点的增量演进」、「只持久化阶段结果（`committed | failed | skipped`），绝不落盘过程态 `pending`」、「点 `Stop` 即刻停下整轮，绝不猜测用户意图擅自多跑请求」与「单步干净迁移（SQLite `user_version` `v17 → v18`）、零双轨兼容」四大不变量；将目前耦合在 1869 行 `session.ts`、`server/src/turn.ts` 与 `logbook.ts` 中的过程式脚本收敛为职责正交的 Effect v4 深模块——实现正文产出即原子落盘（节点 + 调用链同批入库）、`lookup`/`direct` 显式降级而 `decide` 守住规则边界、`check` 纯裁决 + 兄弟版本自动重写（保护初稿不被误杀）、解除 `record`/`passage` 对后续输入的硬锁，以及正流程与单阶段重入共享同一套 Reducer 提交与子树折叠原语。**
 
 ---
 
@@ -12,18 +12,18 @@
 
 | 浅层接缝 | 现状病灶（Hardcoding & Information Leakage） | 生产级联后果（丢字 / 丢 Trace / 死锁 / 桥接放大） |
 | --- | --- | --- |
-| **1. 巨型过程式 `turn()` 与复制粘贴的重入逻辑**<br/>（[`runtime/src/session.ts`](../packages/runtime/src/session.ts)） | 500 行的 `turn()` 用十几个可变 `let` 变量（`deliveries / end / cut / reply / fired / violated / work / failure`）硬编码串联 9 个阶段；`Log.add` 卡在 `check(+rewrite)` 与 `polish` 之后；重入逻辑另起炉灶手写 `settleRecord`、`pass`、`demand` 三套状态机。 | `polish` 或 `check`（含自动重写）一旦被上游风控拒绝、超时或报 `NoModel`/`ConnectionError`，**整轮直接回滚，已流式写完的数千字正文灰飞烟灭**；`theater` 自动触发也漏捕了 `NoModel` / `ConnectionError`。 |
-| **2. 节点落盘与 Inspector 调用链落盘分裂**<br/>（[`sqlite.ts`](../packages/server/src/sqlite.ts) ↔ [`logbook.ts`](../packages/server/src/logbook.ts) ↔ [`sqlite-calls.ts`](../packages/server/src/sqlite-calls.ts)） | `Log.Store` 仅写 `node` 与 `story` 表；而 `call` 表（`GET /nodes/:id/trace` 的数据源）竟塞在终端日志观察器 `logbook.ts` 中靠嗅探 `e.node` 或硬编码 `action.kind === "retryRecord" \|\| action.kind === "demand"` 触发，且包在吞错的 `safe()` 内。 | ① `Log.add` 前任何阶段失败因 `node === undefined` 导致整轮已发生的 `lookup`/`narrate`/`polish` 请求在 Inspector 中**全部丢失**；② `settleRecord` 启动时为写随机 `settlementAttempt` UUID 先做一次冗余 `UPDATE node`，叠加每次 `Log.amend` 与 `storyCalls.add` 各自拆批，单轮产生 **8～12 次独立同步 SQLite `batch()`**，拖慢 `packages/app` `/__db` 同步桥接。 |
-| **3. 四套互不兼容的中断取消机制**<br/>（[`server/src/turn.ts`](../packages/server/src/turn.ts) ↔ [`session.ts`](../packages/runtime/src/session.ts) ↔ [`composer.tsx`](../packages/client/src/composer.tsx)） | 首字前靠 `Fiber.interrupt(r.fiber)`；`narrate` 流式中靠 `r.halt`（`Deferred`）；`record/theater/passage` 靠 `session.ts` 内三个手工 `Map<NodeId, Deferred>`（`attempts / afterScene / transitions`）；`demand` 因 `r.node` 未赋值误走 `"withdrawn"`。 | `narrate` 吐字后进入 `check` 或 `polish` 时，`r.narrating === true` 且 `r.phase !== "record"`，点 `stop()` 只会 resolve 无人监听的 `r.halt` **沦为空操作**；前端 `composer.tsx:38` 甚至写死 `!settling(phase())` 被迫隐藏停止按钮；且 `narrate` 中途点停后仍背着用户继续发 `record` 请求。 |
-| **4. 碎片化的节点状态字段与破坏性润色**<br/>（[`journal.ts`](../packages/runtime/src/journal.ts) ↔ [`projection.ts`](../packages/runtime/src/projection.ts)） | `Turn` 仅有 `settlementStatus / settlementVersion / settlementAttempt / settlementError / passageStatus`，`passage` 报错直接覆盖 `settlementError`，`TimelineNode` 把 `passageStatus` 强塞进 `settlementStatus`；`polish` 原地覆盖 `reply` 不留原稿。 | 前置降级（`lookup`/`decide`/`direct`）与 `check`/`polish`/`theater` 失败在节点上无迹可寻；`polish` 一旦改坏句子无法还原，改禁词表或换模型后也无法基于未润色原稿幂等重润；`end: "stopped"` 同时混用玩家主动停止与异常截断。 |
+| **1. 巨型过程式 `turn()` 与复制粘贴的重入逻辑**<br/>（[`runtime/src/session.ts`](../packages/runtime/src/session.ts)） | 500 行的 `turn()` 用十几个可变 `let` 变量硬编码串联 9 个阶段；`Log.add` 卡在 `check(+rewrite)` 与 `polish` 之后（连玩家手改稿 `edit` 也要先过 `check` 才 `Log.add`）；重入逻辑另起炉灶手写 `settleRecord`、`pass`、`demand` 三套状态机。 | `polish` 或 `check`（含自动重写）一旦被上游风控拒绝、超时或报 `NoModel`/`ConnectionError`，**整轮直接回滚，已流式写完的数千字正文（或玩家手改稿）灰飞烟灭**；`check` 误判触发原地重写还会永久销毁初稿；`theater` 自动触发也漏捕了 `NoModel` / `ConnectionError`。 |
+| **2. 节点落盘与 Inspector 调用链落盘分裂**<br/>（[`sqlite.ts`](../packages/server/src/sqlite.ts) ↔ [`logbook.ts`](../packages/server/src/logbook.ts) ↔ [`sqlite-calls.ts`](../packages/server/src/sqlite-calls.ts)） | `Log.Store` 仅写 `node` 与 `story` 表；而 `call` 表（`GET /nodes/:id/trace` 数据源）竟塞在终端日志观察器 `logbook.ts` 中靠嗅探 `e.node` 或硬编码 `action.kind === "retryRecord" \|\| action.kind === "demand"` 触发，且包在吞错的 `safe()` 内。 | ① 任何已产出正文却在 `Log.add` 前报错的回合因 `node === undefined` 导致 `lookup`/`narrate`/`polish` 请求在 Inspector 中**全部丢失**（注：0 字即失败的回合无节点可挂，本来就只留存于 `turns.jsonl`）；② `settleRecord` 启动时为写随机 `settlementAttempt` UUID 先做一次冗余 `UPDATE node`，叠加每次 `Log.amend` 与 `storyCalls.add` 各自拆批，单轮产生 **8～12 次独立同步 SQLite `batch()`**。 |
+| **3. 四套互不兼容的中断取消机制与越权续跑**<br/>（[`server/src/turn.ts`](../packages/server/src/turn.ts) ↔ [`session.ts`](../packages/runtime/src/session.ts) ↔ [`composer.tsx`](../packages/client/src/composer.tsx)） | 首字前靠 `Fiber.interrupt(r.fiber)`；`narrate` 流式中靠 `r.halt`（`Deferred`）；`record/theater/passage` 靠 `session.ts` 内三个手工 `Map<NodeId, Deferred>`（`attempts / afterScene / transitions`）；`demand` 因 `r.node` 未赋值误走 `"withdrawn"`。 | ① `narrate` 吐字后进入 `check` 或 `polish` 时，`r.narrating === true` 且 `r.phase !== "record"`，点 `stop()` 只会 resolve 无人监听的 `r.halt` **沦为空操作**（迫使 `composer.tsx:38` 写死 `!settling(phase())` 隐藏停止按钮）；② `narrate` 中途点停后服务端仍擅自继续发 `record` 与 `theater` 请求消耗 Token 并占住会话锁。 |
+| **4. 过程态入库、碎片状态字段与破坏性润色**<br/>（[`journal.ts`](../packages/runtime/src/journal.ts) ↔ [`projection.ts`](../packages/runtime/src/projection.ts)） | `Turn` 落盘过程态 `settlementStatus: "pending"`（违背 `journal.ts` 只存确定性产出的原则，崩溃即遗留幽灵 `pending`），且 `passage` 报错直接覆盖 `settlementError`、`TimelineNode` 把 `passageStatus` 强塞进 `settlementStatus`；`polish` 原地覆盖 `reply` 不留原稿。 | 前置降级（`lookup`/`direct`）与 `check`/`polish`/`theater` 失败在节点上无迹可寻；`polish` 一旦改坏句子无法还原，改禁词表或换模型后也无法基于未润色原稿幂等重润；`end: "stopped"` 同时混用玩家主动停止与上游异常截断。 |
 | **5. 硬锁后续回合与专用动作词汇膨胀**<br/>（`session.ts` ↔ `api.ts` ↔ `client/src/turn.ts`） | 祖先链上任一节点 `record` 或 `passage` 为 `pending/failed` 即硬拒绝 `act` 与 `demand`，前端锁死输入框；`committed/skipped` 终态禁止重跑 `record`；动作协议专设 `retryRecord / skipRecord / demand`。 | 模型抽风导致 `record` 失败时，玩家被迫手动点「跳过」才能继续打字；事后修好路由也无法回头补算历史轮次的世界状态（尽管 `derived.ts` + `world.ts` 原本具备纯函数重折叠能力）。 |
 
 ```mermaid
 flowchart LR
   subgraph Before["现状：串行全回滚、四套取消原语与分裂落盘"]
     P1["lookup / decide / direct<br/>(任一报错 → 整轮挂死)"] --> N1["narrate 流式写完正文<br/>(content-filter/prefill 失败 → 丢弃已写正文)"]
-    N1 --> C1["check (+rewrite) → polish<br/>(报错/拒绝 → 销毁全部正文 + 丢弃全部 Call Trace;<br/>点 Stop → 命中无人监听的 r.halt 空操作)"]
-    C1 --> ADD["Log.add 落盘<br/>(过晚)"]
+    N1 --> C1["check (+原地覆写初稿) → polish<br/>(报错/拒绝 → 销毁全部正文 + 丢失节点 Trace;<br/>点 Stop → 命中无人监听的 r.halt 空操作)"]
+    C1 --> ADD["Log.add 落盘<br/>(写入过程态 pending)"]
     ADD --> REC["record / passage<br/>(冗余写 UUID + 硬锁后续输入 + 终态禁止重入)"]
     REC -.->|"嗅探事件硬编码写库"| LB["logbook.ts 夹带写 call 表"]
   end
@@ -33,78 +33,76 @@ flowchart LR
 
 ## 一、总体深模块架构与接缝划分（Deep Modules & Seams）
 
-按 `codebase-design` 深模块原则，我们将散落在 `session.ts`、`server/src/turn.ts`、`sqlite.ts` 与 `logbook.ts` 的生命周期与持久化逻辑收敛为 **五个边界锐利的子模块**：
+按 `codebase-design` 深模块原则，我们将散落在 `session.ts`、`server/src/turn.ts`、`sqlite.ts` 与 `logbook.ts` 的生命周期与持久化逻辑收敛为 **四个核心深模块 + 一层共享 Schema 契约**：
 
 ```mermaid
 flowchart TB
-  Action["契约层 · Stage & Action Schema (runtime/src/stage-state.ts + journal.ts + api.ts)<br/>稀疏 StageMap · TurnEnd 语义分离 · rawProse 原稿锚点 · 统一 runStage / skipStage"]
-  Coord["模块 4 · TurnCoordinator (server/src/turn.ts)<br/>单一 Run Scope + StageControl · 首字前撤回 / 落盘后中断当前阶段 · 单写者收敛"]
-  Runner["模块 2 · StageRunner & Pipeline (runtime/src/pipeline/runner.ts)<br/>runPreStage (显式降级) → NarrateCommit (落盘分界) → runPostStage (正流程与重入同构)"]
-  Specs["模块 3 · Declarative Stage Specs (runtime/src/pipeline/stages/*.ts)<br/>lookup · decide · direct · narrate · check · polish · record · theater · passage"]
-  Store["模块 1 · Atomic TurnStore & Subtree Reconciler (runtime/src/log.ts + server/src/sqlite.ts)<br/>Change&lt;Turn&gt; + Calls 单批原子事务 · 下游子树重结算与 invalidated 广播"]
+  Action["契约层 · Stage & Action Schema (runtime/src/stage-state.ts + journal.ts + api.ts)<br/>只存结果态 StageMap (committed | failed | skipped) · TurnEnd 语义分离 · rawProse · 精确 StageAction"]
+  Coord["模块 4 · TurnCoordinator & Inbound TurnSignal (server/src/turn.ts)<br/>单向事件流推导状态 + 单一入站信号 (stop / skip) · 点停即停整轮 · 保持 perform 处 CLI/GUI 对等"]
+  Pipe["模块 2 · TurnPipeline & StageRunner (runtime/src/pipeline/)<br/>lookup/direct 就地降级 · decide 守规则 · narrate/edit 即刻落盘 · 兄弟自动重写 · Reducer 原子提交"]
+  Stages["模块 3 · Stage Implementations (runtime/src/pipeline/stages/)<br/>节点补丁 PostStageSpec (check / polish / record) + 独立形态 runTheaters / runPassage"]
+  Store["模块 1 · Atomic Log.Store & Subtree Reconciler (runtime/src/log.ts + server/src/sqlite.ts)<br/>单一 write(change, log, calls?) 原语 · 先折叠子树后落盘 · 无节点 Change 归档纯调用"]
   Logbook["旁路观察 · Pure Logbook (server/src/logbook.ts)<br/>纯只读 Stream 观察器（终端 UI + turns.jsonl），零数据库写副作用"]
 
   Action --> Coord
-  Coord --> Runner
-  Runner --> Specs
-  Runner -->|"每次节点创建/演进原子提交"| Store
+  Coord -->|"perform(session, action, signal)"| Pipe
+  Pipe --> Stages
+  Pipe -->|"单写者原子提交"| Store
   Coord -.->|"只读事件流"| Logbook
 ```
 
-### 核心架构收益
-1. **物理级防丢字分界线**：`narrate` 一旦产出非空白正文（哪怕上游中途 `content-filter` 截断、`prefill` 续写失败或玩家点停），立即通过 `TurnStore` 执行首次原子 `Log.add`（连同前置阶段与 `narrate` 的全部 `Call` 追踪一并入库）。此后任何阶段报错、拒绝、超时、甚至进程 `SIGKILL`，正文已在 SQLite 落袋为安。
-2. **正流程与单阶段重入同构**：`check`、`polish`、`record`、`theater`、`passage` 全部实现统一的 `PostStageSpec` 接口。完整回合管线的后半程只是按序调度这组 `PostStageSpec`，玩家事后点击单阶段重试/补跑也是调用同一个 `runPostStage(nodeId, spec)`——彻底消灭两套代码路径。
-3. **单一写者与零竞态取消**：废除全部手工 `Map<NodeId, Deferred>` 与 `settlementVersion + 1` 竞态补丁。无论玩家点 `Stop` 还是对运行中阶段点 `skipStage`，均通过 `TurnCoordinator` 向当前活跃阶段的子 `Fiber` 发送带原因中断信号，**唯一由 `runPostStage` 的收尾块完成单次原子落盘**。
-4. **落盘归仓与桥接减负**：`Logbook` 彻底剥离 SQLite `call` 表写入职责；节点变更与当阶段 `Call` 追踪在同一存储边界原子批处理落盘，消除 `settleRecord` 启动时的冗余 UUID 写盘与跨模块碎片化 `batch()`。
+### 核心设计准则
+1. **只存结果，不存进度（Outcomes Only, Never `pending`）**：遵循 [`journal.ts`](../packages/runtime/src/journal.ts) 头注释「只存储模型产出与种子」原则，`Turn.stages` 仅记录已发生的确定性结果 `committed | failed | skipped`。正在运行哪个阶段由内存态 `TurnCoordinator`（SSE `stage` 事件与 `attach` 快照）实时表达；`Stop`、异常中断或进程崩溃对未完成阶段**不写任何伪状态**，彻底消灭崩溃幽灵 `pending` 与中断写库收尾器。
+2. **用户主权优先的一键全停（1-Click Full `Stop`）**：玩家按下 `Stop` 代表「立刻停下」，系统绝不揣测意图在后台继续发 `record` 或 `theater` 请求：首字前撤回整轮（`"withdrawn"`）；一旦有字或已落盘，立即收束当前流并结束整轮（`"halted"`），瞬间释放会话占线锁；若玩家后续想补算该轮状态，点一下 `head` 上的结算入口即可。
+3. **初稿保护与兄弟版本自动重写（`sibling: "rewrite"`）**：`check` 回归纯粹的裁决函数；初轮 `check` 发现违规时由管线拉起**兄弟节点重写**而非原地覆盖——既利用客户端现有的 [`store.ts:267`](../packages/client/src/store.ts#L267) `drawn(line, draft)` 天然完成时间线截断与旧稿化灰（`dust`）过渡，又将初稿作为 `1 / 2` 版本完整保留在日志树中，防止 `check` 小模型误判毁掉好文。
+4. **单原语原子落盘与先折叠后提交**：`Log.Store` 保持单一 `write(change, log, meta?)` 方法（无需新增第二个 `fileCalls` 原语：不改节点的调用归档直接复用无节点 `{ head: log.head }` `Change`）；涉及下游状态变更的阶段（如 `record` 重入）严格先在纯内存候选树上跑通 `settleDescendants`，无异常再一次性提交 SQLite。
 
 ---
 
 ## 二、Schema 驱动契约与各深模块详细设计
 
-### 2.1 契约层 · 节点 Schema、阶段状态代数与迁移（`runtime/src/stage-state.ts`、`journal.ts`、`sqlite.ts`）
+### 2.1 契约层 · 节点 Schema、结果态代数与迁移（`runtime/src/stage-state.ts`、`journal.ts`、`sqlite.ts`）
 
-#### 1. 阶段标识、稀疏状态表与 `TurnEnd` 语义正交化
-新建 [`packages/runtime/src/stage-state.ts`](../packages/runtime/src/stage-state.ts)，作为 `runtime`、`server`、`client` 共享的零副作用 Schema 与纯状态转移模块：
+#### 1. 阶段结果状态表、`TurnEnd` 与 `SiblingKind`
+新建 [`packages/runtime/src/stage-state.ts`](../packages/runtime/src/stage-state.ts)，供 `runtime`、`server`、`client` 共享：
 
 ```ts
 // packages/runtime/src/stage-state.ts
 import { Schema } from "effect"
 import { ProductId } from "./ids.ts"
 
-export const PreStageId = Schema.Literals(["lookup", "decide", "direct"])
-export type PreStageId = typeof PreStageId.Type
+/** 节点补丁型可重入后置阶段 */
+export const PatchStageId = Schema.Literals(["check", "polish", "record"])
+export type PatchStageId = typeof PatchStageId.Type
 
+/** 全部支持单阶段动作的后置环节 */
 export const PostStageId = Schema.Literals(["check", "polish", "record", "theater", "passage"])
 export type PostStageId = typeof PostStageId.Type
 
-export const TrackedStageId = Schema.Literals([
-  "lookup",
-  "decide",
-  "direct",
-  "narrate",
-  "check",
-  "polish",
-  "record",
-  "theater",
-  "passage",
-])
-export type TrackedStageId = typeof TrackedStageId.Type
-
-export const StageStatus = Schema.Literals(["pending", "committed", "failed", "skipped"])
+/**
+ * 仅记录已落定的阶段结果（绝不持久化过程态 pending）：
+ * - "committed" : 该阶段已成功产出并应用于本节点
+ * - "failed"    : 该阶段尝试失败（且本节点尚无此前已 committed 的有效产出）
+ * - "skipped"   : 玩家通过 skipStage 显式拒绝/撤销该阶段（区别于按 Stop 中途停机留空）
+ */
+export const StageStatus = Schema.Literals(["committed", "failed", "skipped"])
 export type StageStatus = typeof StageStatus.Type
 
 export const StageRecord = Schema.Struct({
   status: StageStatus,
-  error: Schema.optionalKey(Schema.String),                 // 面向 UI 的简明故障摘要；完整报文与 fault 在 call 表中
-  failedProducts: Schema.optionalKey(Schema.Array(ProductId)), // 仅 theater：多并发自动剧场中部分失败的产物 ID
+  error: Schema.optionalKey(Schema.String),                   // 仅 status === "failed" 时记录简明摘要；完整报文与 fault 在 call 表中
+  failedProducts: Schema.optionalKey(Schema.Array(ProductId)), // 仅 theater 部分或全部失败时记录失败的自动剧场产物 ID
 })
 export type StageRecord = typeof StageRecord.Type
 
+/**
+ * 稀疏阶段结果表（注：decide 失败直接硬报错不落盘，故已落盘节点的 decide 恒为成功或未启用，无需占键）：
+ * 未启用、未运行（含被 Stop 提前终止）或正常完结无需额外标记的阶段一律缺省。
+ */
 export const StageMap = Schema.Struct({
-  lookup: Schema.optionalKey(StageRecord),
-  decide: Schema.optionalKey(StageRecord),
-  direct: Schema.optionalKey(StageRecord),
-  narrate: Schema.optionalKey(StageRecord),
+  lookup: Schema.optionalKey(StageRecord),  // 仅降级失败时记 { status: "failed", error }
+  direct: Schema.optionalKey(StageRecord),  // 仅降级失败时记 { status: "failed", error }
+  narrate: Schema.optionalKey(StageRecord), // 仅 end === "truncated" 时记 { status: "failed", error }
   check: Schema.optionalKey(StageRecord),
   polish: Schema.optionalKey(StageRecord),
   record: Schema.optionalKey(StageRecord),
@@ -118,63 +116,61 @@ export type StageMap = typeof StageMap.Type
  * - "end"       : 正常完结，允许继续衍生子回合
  * - "over"      : 规则终局（card.rules.over 或 passage.end），拒绝子回合
  * - "stopped"   : 玩家主动点击 Stop 截停流式生成（用户主权行为，非故障）
- * - "truncated" : 上游异常截断（如非空输出后触发 content-filter，或 prefill 第二段续写失败），已抢救保留半截正文
+ * - "truncated" : 上游异常截断（非空输出后触发 content-filter，或 prefill 第二段续写失败），已抢救保留半截正文
  */
 export const TurnEnd = Schema.Literals(["end", "over", "stopped", "truncated"])
 export type TurnEnd = typeof TurnEnd.Type
+
+/** 兄弟版本来源：新增 "rewrite" 专指初轮 check 违规后管线自动生成的守卫重写版本 */
+export const SiblingKind = Schema.Literals(["swipe", "reword", "edit", "rewrite"])
+export type SiblingKind = typeof SiblingKind.Type
 ```
 
-#### 2. `Turn<B>` 持久化结构瘦身与升级（[`packages/runtime/src/journal.ts`](../packages/runtime/src/journal.ts)）
-删除原有的 5 个碎片字段（`settlementStatus`、`settlementVersion`、`settlementAttempt`、`settlementError`、`passageStatus`）以及历史遗留的 `"cap"`，替换为 `stages` 与 `rawProse`：
+#### 2. `Turn<B>` 持久化结构瘦身（[`packages/runtime/src/journal.ts`](../packages/runtime/src/journal.ts)）
+删除原有的 5 个碎片字段（`settlementStatus`、`settlementVersion`、`settlementAttempt`、`settlementError`、`passageStatus`）及历史遗留 `"cap"`：
 
 ```ts
-// packages/runtime/src/journal.ts (增量变更部分)
+// packages/runtime/src/journal.ts (变更字段)
 export interface Turn<B> {
-  // ... 保持 id, parent, input, deliveries, opportunities, read, boundary, passage, passageSeed,
-  //     opening, beats, answers, brief, reply, fired, adjust, violated, sibling, changes, products 不变 ...
+  // ... id, parent, input, deliveries, opportunities, read, boundary, passage, passageSeed,
+  //     opening, beats, answers, brief, reply, fired, adjust, violated, changes, products 保持不变 ...
   end: TurnEnd
+  sibling?: SiblingKind
   /**
    * 仅当 polish 实际改写了正文句子（polished !== raw）时保存润色前的叙述原稿。
-   * - reply 始终存放当前生效正文（保障全文检索 SQL、导出与后续轮次 narratorHistory 上下文反套话不传染，且保留 reasoning 块）；
-   * - 重跑 polish 始终扫描 `t.rawProse ?? textOf(t.reply)`，实现无限次幂等重润；
-   * - skipStage(node, "polish") 若存在 rawProse 则一键还原原稿并清除 rawProse。
+   * - reply 始终存放当前生效正文（保障全文检索 SQL、导出与后续轮次 narratorHistory 反套话不传染，且保留 reasoning 块）；
+   * - check 与重跑 polish 始终读取 `t.rawProse ?? textOf(t.reply)`，实现幂等重润与原稿核验；
+   * - skipStage(node, "polish") 若存在 rawProse 则还原 reply 为原稿并清除 rawProse。
    */
   rawProse?: string
-  /**
-   * 稀疏阶段状态表：当前卡面未启用或本轮不适用（not-applicable）的阶段不写入键，保持自由对话与轻量卡零存储噪音。
-   * greeting 静态开场节点无模型阶段，stages 为 undefined 或空对象。
-   */
   stages?: StageMap
 }
 ```
 
-**关键语义不变量（消除一切含混状态）**：
-1. **稀疏缺省即不适用（Absent = N/A）**：例如自由对话卡无 `actions`、无 `director`、无 `guard`、无禁词命中、无 `products`、无 `passages`，落盘节点 `stages` 为空（或仅含实际触发的阶段），绝不塞满一堆无意义的 `"committed"`。`narrate` 正常完结时同样无需占键，仅当 `end === "truncated"`（记录 `{ status: "failed", error }`）或 `check` 自动重写中途失败保留初稿时记录诊断。
-2. **`end: "stopped"` vs `end: "truncated"` 零混淆**：
-   - 玩家主动点 `Stop` → `end: "stopped"`（中性徽标「已停止」，不标红报错）；
-   - 上游在吐出 `> 0` 非空白字符后返回 `finishReason === "content-filter"`，或 `prefill` 续写第二段请求报错 → 抢救已吐出的正文落盘，设 `end: "truncated"` 且 `stages.narrate = { status: "failed", error }`（醒目提示「正文被截断，已保留前半部分」，Inspector 可查完整 `fault`）。
-   - 若 `narrate` 吐出 **0 个非空白正文字符**即失败 → 无正文可保，**不落盘任何空壳节点**，流直接返回 `error` 并将玩家输入退回输入框。
-3. **重入已 `committed` 阶段失败时的零数据损毁代数**：
-   - 若某阶段此前已处于 `status: "committed"`（如节点已有生效的 `record` 世界变更 `changes` 或已润色正文），玩家手动发起 `runStage` 重跑但遭遇上游 500/超时：**绝不清空已有生效数据**！尝试期工作区是局部隔离的，失败时原 `changes / answers / reply` 原封不动，失败的 `Call` 照常归档进该节点的 Inspector 追踪，同时将 `stages[stage]` 记为 `{ status: "committed", error: lastFaultMessage }`（并通过流 `error` 提示本次重跑未成功）——彻底杜绝「想换个模型重算状态，结果 API 超时把原状态清空归零」的事故。
-   - 若玩家显式执行 `skipStage(node, "record")` 或 `skipStage(node, "polish")`：则明确表达「撤销/不使用该阶段产出」，将 `record` 的 `changes / answers` 与非剧场 `products` 清空（重算下游子树）或将 `polish` 还原回 `rawProse`，状态置为 `{ status: "skipped" }`。
+**关键语义不变量**：
+1. **重跑已 `committed` 阶段失败时节点零改动**：若某阶段已处于 `status: "committed"`（已有生效的 `changes` 或已润色 `reply`），玩家手动 `runStage` 重跑但遭遇上游报错或中途点 `Stop`：**节点 JSON 纹丝不动**（不写 `{ status: "committed", error }` 混合态，也不清空已有成果），错误通过 SSE 流 `error` 事件提示玩家，且失败/取消的 `Call` 通过无节点 `Change` 归档进该节点的 Inspector `call` 表。
+2. **显式跳过（`skipStage`）vs 中途按停（`Stop`）零混淆**：
+   - 玩家按 `Stop`：停机指令，已中断及后续未跑阶段在 `stages` 中**保持缺省未标记**；
+   - 玩家点 `skipStage(node, stage)`：明确表态本节点不使用该阶段，写入 `stages[stage] = { status: "skipped" }`（若此前 `record` 或 `polish` 已 `committed`，则同步撤销其 `changes/answers` 或还原 `rawProse`）。
+3. **新建兄弟节点严禁继承旧阶段状态**：无论是 `sibling()` 从 `base` 派生兄弟节点，还是静态开场节点的 `edit` 分支（[`session.ts:1741`](../packages/runtime/src/session.ts#L1741) `{ ...t }` 拷贝），构造新节点时**必须显式剥离 `stages` 与 `rawProse`**，杜绝旧版本状态泄漏到新兄弟节点。
 
 #### 3. SQLite 一步干净迁移（`user_version`: `v17 → v18`）与备份格式 `v4`
-遵循 [`docs/standards/server.md`](standards/server.md)：
-- 在 [`packages/server/src/sqlite.ts`](../packages/server/src/sqlite.ts) `steps` 末尾追加单步事务迁移 `migrateTurnStages`（`latest = 18`）：
+遵循 [`docs/standards/server.md`](standards/server.md)（在 PR 2 中一步执行）：
+- 在 [`packages/server/src/sqlite.ts`](../packages/server/src/sqlite.ts) `steps` 末尾追加 `migrateTurnStages`（`latest = 18`）：
   - 遍历 `node` 表所有行：
     - `end === "cap"` 归一为 `"end"`；
-    - 将旧字段映射至稀疏 `stages`：若旧节点含非空的 `changes` / `answers` / 非剧场 `products` 或 `settlementStatus !== "committed"`，写入 `stages.record = { status: settlementStatus === "pending" ? "failed" : settlementStatus, ...(settlementError && { error: settlementError }) }`（注：升级时静态库中遗留的 `"pending"` 均属历史中断态，直接归一为可重试的 `"failed"`）；
-    - 若存在 `passageStatus`，映射至 `stages.passage = { status: passageStatus === "pending" ? "failed" : passageStatus, ...(passageStatus === "failed" && settlementError && { error: settlementError }) }`；
+    - 映射旧 `settlementStatus`：若旧节点含非空 `changes` / `answers` / 非剧场 `products` 且 `settlementStatus === "committed"`，写入 `stages.record = { status: "committed" }`；若 `settlementStatus === "skipped"`，写入 `{ status: "skipped" }`；若 `settlementStatus === "failed"`，写入 `{ status: "failed", ...(settlementError && { error: settlementError }) }`；若历史崩溃遗留 `settlementStatus === "pending"`，直接留空（等价于未跑完）；
+    - 映射旧 `passageStatus`：`committed | skipped | failed` 同理迁入 `stages.passage`（`pending` 留空）；
     - 删除 `settlementStatus`、`settlementVersion`、`settlementAttempt`、`settlementError`、`passageStatus` 五个旧键。
-- [`packages/runtime/src/session.ts`](../packages/runtime/src/session.ts) 启动校验同步收紧为检查新格式（拒绝含旧 `settlementStatus` 的未迁移快照），**运行时、服务端与客户端零双轨分支**。
-- [`packages/server/src/export.ts`](../packages/server/src/export.ts) 故事 JSON 备份头版本号从 `version: 3` 升至 `version: 4`。
+- [`packages/runtime/src/session.ts`](../packages/runtime/src/session.ts) 启动校验拒绝仍带 `settlementStatus` 的未迁移快照，全栈零双轨兼容代码。
+- [`packages/server/src/export.ts`](../packages/server/src/export.ts) 故事备份格式版本升至 `version: 4`。
 
 ---
 
-### 2.2 模块 1 · 原子落盘接缝 `TurnStore` 与下游子树重算器（`runtime/src/log.ts`、`runtime/src/subtree.ts`、`server/src/sqlite.ts`、`server/src/logbook.ts`）
+### 2.2 模块 1 · 单原语原子落盘 `Log.Store` 与先折叠后提交（`runtime/src/log.ts`、`server/src/sqlite.ts`、`server/src/logbook.ts`）
 
-#### 1. 统一节点与调用追踪的原子提交接口
-将原本挂在 `Logbook` 上的 `fileCalls` 收归存储正门。在 [`packages/runtime/src/log.ts`](../packages/runtime/src/log.ts) 保持纯树结构零外部依赖的同时，支持可选附带元数据提交：
+#### 1. 保持单一 `store.write` 原语统一归档 `node` 与 `call`
+无需在存储接缝增加第二个 `fileCalls` 方法，直接为 [`packages/runtime/src/log.ts`](../packages/runtime/src/log.ts) 的 `Store` 增加可选元数据泛型 `M = void`：
 
 ```ts
 // packages/runtime/src/log.ts
@@ -183,201 +179,140 @@ export interface Store<T extends Noded, M = void> {
   write: (c: Change<T>, log: Log<T>, meta?: M) => void
 }
 ```
-在 `session.ts` 中绑定 `M = { readonly node: NodeId; readonly calls: readonly CallEvent[] }`：
-- 每次 `Log.add`（`narrate` 落盘瞬间）或 `Log.amend`（任一后置阶段完成 / 失败 / 中断跳过瞬间），通过单一 `commitTurn(written, calls)` 原语把 **`Change<Turn>` 与当阶段产生的全部 `CallEvent`（含成功、降级失败、预算耗尽、被中断取消）一并交给 `store.write`**。
-- 在 [`packages/server/src/sqlite.ts`](../packages/server/src/sqlite.ts) 与 [`sqlite-calls.ts`](../packages/server/src/sqlite-calls.ts) 中合并 SQL 步骤：
-  - 无 `calls` 时（如 `checkout`、`setField`、静态 `greet`、空闲态 `skipStage`）：**1 次 `batch(db, steps)`** 完成 `node` 更新 + `story` 头指针更新。
-  - 含 `calls` 时：先用 `dehydrateCall` 提取去重文本块，若存在待查缺失 `blob` 或超 `traced (200)` 淘汰节点则 1 次预读 `batch`，随后在 **同一个写 `batch(db, steps)`** 内原子执行：`node` upsert + `story` 更新 + 缺失 `blob` 插入 + `call` / `call_ref` 插入 + 过期节点 `call` 清理！
-  - **严守 `packages/app` `/__db` 铁律**：所有 `batch()` 均位于顶层同步写边界，零外层 `db.transaction` 嵌套。相比现状（`Log.add` + 冗余 `attempt` `amend` + 多次分散 `storyCalls.add`），每阶段落盘严格收敛为 **1～2 次桥接调用**，且彻底消灭「节点落了盘但 `call` 漏写」或「`Log.add` 前报错丢光整轮 `call`」的不一致。
-- **[`packages/server/src/logbook.ts`](../packages/server/src/logbook.ts) 纯粹化**：删掉 `file: (node, calls) => void` 参数、`pending: Call[]` 队列与 `action.kind` 硬编码分支；`Logbook` 仅做只读 `Stream.tap` + `Stream.onExit`（绘制终端实时行与追加 `<data>/log/turns.jsonl`）。
+在运行时与服务端绑定 `M = { readonly node: NodeId; readonly calls: readonly Call[] }`：
+- **节点新增或演进落盘**（`Log.add` / `Log.amend`）：`held.commit(written, { node, calls })` 一次调用同时提交节点变更与该步收集的 `Call` 列表。
+- **节点不变时的纯调用归档**（如已落盘后按 `Stop` 中断在途调用、重跑已 `committed` 阶段报错、或兄弟自动重写 0 字失败将 `Call` 记回初稿节点）：直接提交无节点变更 `held.commit([held.log, { head: held.log.head }], { node: nodeId, calls })`（与今天 `checkout` 到同一 `head` 产生的 `Change` 同构，且无需向 SSE 流发送空 `change` 事件）。
+- **SQLite 单批事务合并（[`sqlite.ts`](../packages/server/src/sqlite.ts) + [`sqlite-calls.ts`](../packages/server/src/sqlite-calls.ts)）**：
+  - 将 `dehydrateCall` 抽出的缺失 `blob` 插入、`call` / `call_ref` 插入、超 `traced (200)` 旧节点 `call` 淘汰步骤直接并入 `store.write` 的同一个顶层写 `batch(db, steps)`（仅当存在 `calls` 时先做 1 次缺失 `blob` 与过期节点的只读查询 `batch`，严守 `packages/app` `/__db` 无外层事务嵌套红线）。
+- **[`packages/server/src/logbook.ts`](../packages/server/src/logbook.ts) 彻底只读化**：删除 `fileCalls` 回调、`pending: Call[]` 缓冲与 `action.kind` 特判；`Logbook` 仅消费事件流渲染终端输出与写入 `<data>/log/turns.jsonl`（0 字未落盘即报错的前置失败回合如常记录在 `turns.jsonl` 中）。
 
-#### 2. 共享下游子树重结算器（`reconcileSubtree`）
-将原先仅写在 `setField`（[`session.ts:1768-1774`](../packages/runtime/src/session.ts#L1768-L1774)）里的后代重算提炼为独立纯函数模块，供 `setField`、`runStage("record")`、`skipStage("record")`、`runStage("check")` 共用：
-
-```ts
-// packages/runtime/src/pipeline/subtree.ts
-export const settleDescendants = (
-  log: Log.Log<Turn>,
-  derived: Derived,
-  rootId: NodeId,
-): readonly NodeId[] => {
-  const affected = new Set<NodeId>([rootId])
-  for (const t of [...log.nodes.values()].sort((a, b) => a.id - b.id)) {
-    if (t.id !== rootId && (t.parent === null || !affected.has(t.parent))) continue
-    derived.at(Log.chain(log, t.parent)).settle(t)
-    affected.add(t.id)
-  }
-  return [...affected].filter((id) => id !== rootId)
-}
-```
-- **为什么历史节点重跑 `record` 在数据结构上天然安全**：
-  1. [`derived.ts:112-115`](../packages/runtime/src/derived.ts#L112-L115) 中 `settleFresh` 计算 `pre = { fields: b.s, world: tx.world }` 严格发生在 `tx.replay(t.changes)` 与 `rpg.settleReadouts(b.s, t.answers)` **之前**——因此对任意节点重跑 `record` 时读取的输入世界态 `pre` 永远不受该节点旧 `changes / answers` 污染；
-  2. [`world.ts:52`](../packages/runtime/src/world.ts#L52) 的 `applyChanges` 在重放下游历史节点的 `patch_entity` / `remove_entity` 时，若祖先重算后某 `entityId` 不再存在会自动幂等跳过（`if (c.kind !== "insert_entity" && !Object.hasOwn(rows, c.entityId)) continue`），绝不会因历史分支重基底而抛异常崩毁故事树；
-  3. 修改节点 $N$ 生成新 `Turn` 引用后，`settledFrom`（`WeakMap<Turn, ...>`）自动沿子树逐层失效重算，返回的 `invalidated` ID 列表经 [`library.ts:612`](../packages/server/src/library.ts#L612) 映射为 SSE `change.updated: TimelineNode[]`，客户端状态栏、字段差值与 `latest` 视图一次性自动对齐。
+#### 2. 先折叠子树后提交（`commitAmendment` + `settleDescendants`）
+提炼与 `setField`（[`session.ts:1766-1774`](../packages/runtime/src/session.ts#L1766-L1774)）完全一致的原子演进辅助函数：
+1. 在同步提交点对当前最新节点应用 Reducer：`const patch = reduce(turnOf(nodeId))`，生成纯内存候选 `[nextLog, rawChange] = Log.amend(held.log, nodeId, patch)`；
+2. 若该阶段声明了 `reconcileDescendants: true`（如 `record` 或 `check` 变更了 `fired`），**在调用 `held.commit` 落盘之前**先在候选树 `nextLog` 上按拓扑序遍历所有后代节点执行 `derived.at(Log.chain(nextLog, child.parent)).settle(child)`：
+   - [`derived.ts:112-115`](../packages/runtime/src/derived.ts#L112-L115) 计算 `pre` 位于 `t.changes` 与 `t.answers` 之前，重算节点自身输入态天然无自污染；
+   - [`world.ts:52`](../packages/runtime/src/world.ts#L52) `applyChanges` 对缺失实体 `patch/remove` 天然幂等跳过；
+   - 若折叠中抛出任何规则/Schema 异常，本次提交整体拒绝，`held.log` 与 SQLite 保持原状零脏写；
+3. 折叠通过后调用 `held.commit([nextLog, rawChange], callsMeta)` 落盘，并将受影响的后代节点 ID 作为 `invalidated` 随 `change` 事件广播。
 
 ---
 
-### 2.3 模块 2 & 3 · Effect 声明式管线与阶段描述符（`runtime/src/pipeline/`）
+### 2.3 模块 2 & 3 · 分段管线、兄弟重写与阶段实现（`runtime/src/pipeline/`）
 
-将原 `session.ts` 拆分为轻量门面 `session.ts`（仅负责装配路由与同步读投影）+ `pipeline/` 子目录（`runner.ts`、`calls.ts`、`stages/{lookup,decide,direct,narrate,check,polish,record,theater,passage}.ts`）。
+#### 1. 前置阶段：`decide` 守住规则边界，`lookup` / `direct` 就地降级（不设 `PreStageSpec`）
+前置阶段职责迥异，拒绝过度抽象：
+- **`lookup`（上下文增强，可降级）**：捕获 `ModelError | NoModel | ConnectionError`，**保留失败前工具步骤已成功读取的 `lookup.delivered` 与 `lookup.disclosures`**，记录 `initialStages.lookup = { status: "failed", error }`，继续流向 `decide`。
+- **`decide`（核心规则检定，不降级）**：卡片声明 `rules.actions.length > 0` 时，若 `decide` 模型调用失败，**直接让流报错终止**——此时尚未生成任何正文，无任何落盘损失，客户端自动将玩家输入与词条退回输入框（`fresh: true`），避免在无检定结果支撑下白跑整段失真 `narrate`。
+- **`direct`（编导简报增强，可降级）**：开启 `card.director && open.length > 0` 时，若模型调用失败，回退至默认简报 `{ must: [], may: openIds }`，记录 `initialStages.direct = { status: "failed", error }`，继续流向 `narrate`。
+- **前置重跑语义**：已落盘节点不设原地重跑前置阶段的动作；重抽前置阶段继续由 `swipe`（从 `lookup` 起建兄弟节点）与 `reword`（复用冻结前置快照从 `narrate` 起建兄弟节点）承担。
 
-#### 1. 统一可恢复错误边界与阶段级调用收集器（`calls.ts`）
+#### 2. 显式草稿目标的 `stage` 事件与 `narrate` / `edit` 即刻落盘
+为消除服务端 [`server/src/turn.ts`](../packages/server/src/turn.ts) 与客户端 [`client/src/store.ts`](../packages/client/src/store.ts) 中靠「`narrate` 紧跟 `check`」猜测重写草稿的脆弱耦合（同时区分兄弟重写与带 `note` 的子级 `passage` 叙述），在 `Event` 的 `stage` 分支上显式声明草稿挂载目标：
+
 ```ts
-// 所有模型与连接配置期可恢复错误（绝不漏捕 NoModel / ConnectionError）
-export type RecoverableStageError = ModelError | NoModel | ConnectionError
-
-export const isRecoverableStageError = (u: unknown): u is RecoverableStageError =>
-  u instanceof ModelError || u instanceof NoModel || u instanceof ConnectionError
-```
-每个阶段执行时挂载独立的调用收集上下文 `StageEmit`（包装外层流 `emit`：向流实时推送 `stage / exchange / delta / call` 事件的同时，将当次产生的 `CallEvent` 推入阶段局部数组 `calls: CallEvent[]`，确保无论阶段成功、报错还是被 `Fiber.interrupt` 中断，局部 `calls` 都能完整移交给 `TurnStore` 归档）。
-
-#### 2. 前置阶段组合子 `PreStageSpec`（非阻塞显式降级）
-```ts
-export interface PreStageSpec<Ctx, Out> {
-  readonly id: PreStageId
-  readonly applies: (ctx: Ctx) => boolean
-  readonly run: (ctx: Ctx, emit: StageEmit) => Effect.Effect<Out, RecoverableStageError>
-  /** 失败时基于局部已收集产物（如 lookup 已完成步骤）计算安全降级值 */
-  readonly fallback: (ctx: Ctx, error: RecoverableStageError) => Out
-}
-```
-各前置阶段降级契约（全部不中断流，直通 `narrate`）：
-- **`lookup`**：`decisionPass` 失败照常回退 LLM `native("lookup")`；若 LLM `lookup` 亦失败（含风控拒绝、预算耗尽、`NoModel`、`ConnectionError`），**保留失败前工具步骤已成功交付并冻结的 `lookup.delivered` 与 `lookup.disclosures`**，记 `stages.lookup = { status: "failed", error }`，继续进入 `decide`。
-- **`decide`**：卡片声明 `rules.actions.length > 0` 时运行；若模型调用失败，**一律降级为 `beats = []`（等效 `next: "end"`，零 beat 结算）**，记 `stages.decide = { status: "failed", error }`，继续进入 `gate → direct → narrate`（不设 RPG 强机制卡硬阻塞特例，把重抽决定权通过显式徽标交还玩家 `swipe`）。
-- **`direct`**：开启 `card.director && open.length > 0` 时运行；失败降级为代码默认简报 `{ must: [], may: openIds }`，记 `stages.direct = { status: "failed", error }`，冻结门槛条目后进入 `narrate`。
-- **前置阶段重入边界**：因 `lookup / decide / direct` 的产出是构造 `narrate` 提示词的前置输入，已落盘节点**不提供**原地重跑前置阶段的动作；重跑前置阶段由语义明确的树分支动作承担——`swipe`（从 `lookup` 起重建兄弟节点）与 `reword`（复用冻结的前置快照从 `narrate` 起重建兄弟节点）。
-
-#### 3. 核心阶段 `narrate` 与落盘分界点（`NarrateCommit`）
-`narrate` 负责流式生成（及可选的 `finishReason === "length" && M.prefill` 单次续写）：
-- **异常与截断抢救矩阵**：
-
-| 场景 | 已有非空白正文（`prose.trim().length > 0`） | 0 字正文（仅 reasoning 或空串） |
-| --- | --- | --- |
-| **正常完结（含 `prefill` 续写成功）** | 落盘 `end: "end"`（若开局已 `over` 则 `"over"`），继续跑后置阶段 | 按 `emptyReplyError` 整轮报错，**不落盘**，退回输入 |
-| **玩家在流式中点击 `Stop`** | 落盘已有正文，`end: "stopped"`，**所有待跑后置阶段直接标为 `"skipped"` 并立即结束整轮**（绝不背着玩家继续发请求） | 首字前 `Stop`：整轮撤回（`"withdrawn"`），**不落盘**，退回输入 |
-| **首段或续写段触发 `content-filter`** | 抢救已有正文落盘，`end: "truncated"`，`stages.narrate = { status: "failed", error }`，后续 `check/polish` 自动跳过（不拿残稿做守卫重写或润色） | 整轮报错，**不落盘**，退回输入 |
-| **`prefill` 第一段成功，第二段续写请求失败** | 抢救第一段完整正文落盘，`end: "truncated"`，`stages.narrate = { status: "failed", error }`（两段 `Call` 均归档至节点 Inspector），后续 `check/polish` 自动跳过 | （不成立：第一段非空才进 `prefill`） |
-
-- **原子落盘分界（`Commit #0`）**：`narrate` 返回非空正文瞬间，根据当前 `Assembly` 与卡片规则调用 `planPostStages(assembly, node)` 计算本轮适用的后置阶段集合（如 `check`、`polish`、`record`），将它们在 `node.stages` 中初始化为 `{ status: "pending" }`（若玩家已点 `Stop` 则直接初始化为 `{ status: "skipped" }`），随即执行 **`TurnStore.commit(Log.add(log, node), preAndNarrateCalls)`** 并向流发出首个 `{ kind: "change" }`。
-
-#### 4. 后置阶段描述符 `PostStageSpec`（正流程与单阶段重入 100% 复用）
-```ts
-export type StageRunMode = "initial" | "manual"
-
-export interface PostStageContext {
-  readonly assembly: Assembly
-  readonly derived: Derived
-  readonly log: () => Log.Log<Turn>
-  readonly nodeId: NodeId
-  readonly mode: StageRunMode
-  /** 仅 initial turn 的 check 自动重写使用，用于监听流式重写期间的玩家截停 */
-  readonly stopRewrite?: Effect.Effect<void>
+export interface DraftTarget {
+  readonly parent: NodeId | null
+  readonly input: Input
+  /** 若存在，表示本次 narrate 是对已落盘节点 replace 的守卫重写（客户端据此提取 prev 播放化灰动画） */
+  readonly replace?: NodeId
 }
 
-export interface PostStageOutcome {
-  readonly patch: Partial<Omit<Turn, "id" | "parent">>
-  readonly record: StageRecord
+// Event 分支更新：
+// | { kind: "stage"; phase: Phase; draft?: DraftTarget }
+```
+- **初轮 `narrate`**（`act / swipe / reword / 动态 greet` 首段）：发出 `{ kind: "stage", phase: "narrate", draft: { parent, input } }`；若触发 `prefill` 续写第二段则发出不带 `draft` 的 `{ kind: "stage", phase: "narrate" }`，客户端无缝追加文本而不重置缓冲。
+- **自动 `passage` 的子回合 `narrate`**：发出 `{ kind: "stage", phase: "narrate", draft: { parent: parentNodeId, input: { text: "" } } }`，客户端首次支持在父节点正下方实时流式展示过场草稿。
+- **`narrate` 截断抢救与落盘矩阵**：
+  - **正常完结**：`Log.add` 落盘 `end: "end"`（开局即终局则 `"over"`），继续执行后置管线。
+  - **玩家在吐字后按 `Stop`**：立即 `Log.add` 落盘已有正文，`end: "stopped"`，后续阶段全部留空，**整轮立即结束**。
+  - **吐出非空白正文后遇 `content-filter` 或 `prefill` 第二段续写报错**：抢救已有正文立即 `Log.add` 落盘，`end: "truncated"`，`stages.narrate = { status: "failed", error }`，跳过 `check` 与 `polish`（不拿残稿跑守卫重写或单句润色），继续尝试 `record` / `theater`（或允许玩家随时干预）。
+  - **0 字非空白正文即报错 / 首字前按 `Stop`**：不落盘任何节点，按报错退回输入或 `"withdrawn"` 处理。
+- **`edit` 玩家改稿即刻落盘**：`edit` 入场已持有玩家完整正文，**第 0 步直接 `Log.add` 落盘新兄弟节点**（显式清空 `stages` 与 `rawProse`），随后在其上顺序跑纯裁决 `check` 与 `record`——即便模型全挂，玩家手改的正文也 100% 落盘不丢。
+
+#### 3. 管线级兄弟自动重写（`check` 纯裁决 → `sibling: "rewrite"`）
+将自动纠偏重写从 `check` 内部剥离回 `TurnPipeline`，使 `check` 在初轮与手动 `runStage` 中**永远只是纯粹的裁决阶段**（输入 `turn.rawProse ?? proseOf(turn.reply)`，输出 `{ fired, violated }`）：
+1. 初稿落盘为 `Node 1`（`parent: P`）后，跑首轮 `check` 并落盘 `Node 1` 的 `{ fired, violated, stages.check: committed }`（若 `check` 模型报错则落盘 `stages.check: failed`，跳过重写直奔 `polish`）。
+2. 若非 `edit` 且发现 `violated.length > 0 || missedMust.length > 0`：
+   - 管线在 `parent: P` 下启动至多 1 次修正叙述，发出 `{ kind: "stage", phase: "narrate", draft: { parent: P, input: node1.input, replace: node1.id } }`；
+   - 客户端 `store.ts` 收到 `draft` 后设 `parent = P, prev = prose(node1)`，`drawn(line, draft)` 自动隐去 `Node 1` 并在原位播放 `dust` 旧稿化灰与新稿流式打字，**无需任何 `Draft.node` 新字段**；
+   - **重写三分支收敛**：
+     - **产出非空正文**：`Log.add` 落盘为新兄弟节点 **`Node 2`**（`sibling: "rewrite"`，`head` 移至 `Node 2`，`Node 1` 完好保留为 `1 / 2` 初稿版本供玩家随时切回），随后在 `Node 2` 上执行二次 `check → polish → record ∥ theater → passage`；
+     - **重写吐字前上游 0 字报错**：不创建 `Node 2`，通过无节点 `Change` 将失败的重写 `Call` 归档至 `Node 1` 名下，清空草稿露回 `Node 1`，**管线自动回退至 `Node 1` 继续跑完 `polish → record ∥ theater → passage`**；
+     - **玩家在重写吐字前按 `Stop`**：不创建 `Node 2`（如有已取消 `Call` 归档至 `Node 1`），清空草稿，**整轮直接停在 `Node 1` 结束，不再跑任何后续阶段**。
+
+#### 4. 节点补丁阶段 `PostStageSpec`（Reducer 提交）与 `theater` / `passage` 分离
+针对改写单节点自身的三个阶段（`check`、`polish`、`record`），定义基于 **Reducer** 的统一接口，彻底杜绝并发覆盖：
+
+```ts
+export interface PatchStageOutcome {
+  readonly reduce: (current: Turn) => Omit<Turn, "id" | "parent">
   readonly reconcileDescendants?: boolean
-  /** 如 record 结算后判定需新触发叶子节点 passage */
-  readonly enqueuePassage?: boolean
 }
 
-export interface PostStageSpec<Work = unknown> {
-  readonly id: PostStageId
-  readonly prepare: (ctx: PostStageContext, param?: { product?: ProductId }) => Option.Option<Work>
-  readonly execute: (work: Work, ctx: PostStageContext, emit: StageEmit) => Effect.Effect<PostStageOutcome, RecoverableStageError>
-  readonly skipPatch?: (turn: Turn) => { patch: Partial<Omit<Turn, "id" | "parent">>; reconcileDescendants?: boolean }
+export interface PatchStageSpec<Work = unknown> {
+  readonly id: PatchStageId // "check" | "polish" | "record"
+  readonly prepare: (assembly: Assembly, derived: Derived, log: Log.Log<Turn>, nodeId: NodeId) => Option.Option<Work>
+  readonly execute: (work: Work, emit: StageEmit) => Effect.Effect<PatchStageOutcome, RecoverableStageError>
+  readonly skip: (current: Turn) => PatchStageOutcome
 }
 ```
-
-五个后置阶段的具体行为契约：
-
-1. **`check`（守卫与线索核验）**：
-   - 适用条件：`guard.length > 0 || turn.opportunities.length > 0`（玩家 `stopped` 或 `truncated` 的残稿在初轮自动跳过）。
-   - 审查文本：始终读取 `turn.rawProse ?? proseOf(turn.reply)`（即使在 `polish` 之后手动重跑 `check`，也严格审查润色前的叙述原稿，保持 `#63` 契约一致）。
-   - **初轮（`mode === "initial"` 且非 `edit`）自动纠偏重写与已落盘节点的衔接**：
-     - 若首轮 `check` 发现 `violated` 或漏掉 `brief.must`，触发至多 1 次 `narrate(correction)`；
-     - 此时节点 `nodeId` 已在 `Commit #0` 落盘，服务端 `Draft` 投影携带 `{ node: nodeId, parent, input, text: "", prev: firstDraftText }`，客户端在时间线 `nodeId` 原位挂载 `<Draft>` 播放经典的旧稿化灰（`dust`）与流式重写；
-     - **零丢字兜底**：若 `narrate(correction)` 报错、空回或在首字前被玩家 `Stop`，直接丢弃失败的重写草稿，**已落盘的初稿与首轮 `check` 裁决完好无损保留在 `nodeId` 上**；若重写流式中途被玩家 `Stop` 或截断，则以重写已吐出的非空正文 `Log.amend` 更新 `nodeId` 并停下整轮；若重写正常完结则 `Log.amend` 覆盖 `reply` 并跑二次 `check`（二次 `check` 即使报错也只记 `stages.check = failed`，绝不回滚重写正文）。
-   - **手动重入（`mode === "manual"`，即 `runStage(node, "check")`）**：**仅重跑审查裁决**（更新 `fired` / `violated` 与 `stages.check`），**绝不自动重写正文**（改写正文归玩家显式发起的 `reword`）。若 `fired` 集合发生变化，触发 `reconcileDescendants` 刷新下游记忆计数。
-2. **`polish`（禁词扫描与单句润色）**：
-   - 扫描基准：`const baseText = turn.rawProse ?? proseOf(turn.reply)`，对当前生效 `layer().lexicon` 执行 `scan(baseText, lexicon)`。
-   - 初轮若 `targets.length === 0`，不发请求且不在 `stages` 中占键；手动 `runStage(node, "polish")` 时若当前禁词表已无命中（例如用户在写作台删掉了误杀禁词后点重跑润色），若此前有 `rawProse` 则自动还原回 `rawProse` 并置 `stages.polish = { status: "committed" }`（0 次模型调用完成净稿恢复！）。
-   - 有命中时调用模型执行 `splice`：若 `polished !== baseText`，写入 `reply`（替换首个 text part，保留 reasoning parts）并设 `rawProse: baseText`、`stages.polish = { status: "committed" }`；若失败则原稿纹丝不动，记 `stages.polish = { status: "failed", error }`。
-   - `skipStage(node, "polish")`：若存在 `rawProse` 则将 `reply` 还原为 `rawProse`、清空 `rawProse`，设 `stages.polish = { status: "skipped" }`。
-3. **`record`（世界事务与状态读数结算）**：
-   - **彻底解除阻塞**：删除 [`session.ts:780-787`](../packages/runtime/src/session.ts#L780-L787) 与 `demand`（`1782-1783`）中对祖先 `pending / failed` 的 `Rejected` 拦截，删除客户端 [`composer.tsx:56`](../packages/client/src/composer.tsx#L56) 的 `blocked()` 禁用锁。任何节点的 `record` 失败后，玩家可无阻碍继续进行后续回合，也可随时回头对任意节点（含已 `committed`、已 `skipped`、或已有十几个子孙回合的历史节点）执行 `runStage(node, "record")`。
-   - **幂等替换语义（修复现状追加 bug）**：成功提交时，以本次 `rec.changes`、`rec.answers` **整体替换**该节点原有的 `changes` 与 `answers`；对 `turn.products`，**仅保留 `role === "theater"` 的剧场产物键值，其余非剧场产物键值以本次 `rec.products` 整体替换**。
-   - **终局与过场判定边界**：仅当该节点当前仍是叶子节点（`Log.below(log, nodeId) === 0`）时，根据新状态更新 `end: "over"`（或在重算后不再满足 `over` 时恢复为 `"end"`）并检查是否触发新建 `passage`（`enqueuePassage: true`）；若该节点下方已有玩家后续回合，则只更新本节点数据并通过 `reconcileDescendants` 刷新整棵后代子树投影，绝不在历史节点下突然分叉出过场节点。
-4. **`theater`（自动小剧场与按需小剧场统一）**：
-   - 初轮正流程与 `record` 并发执行（`concurrency: 4`）；补齐对 `NoModel` 与 `ConnectionError` 的捕获。若全部成功则记 `stages.theater = { status: "committed" }`；若部分或全部失败，已成功的剧场照常写入 `turn.products`，失败项记入 `stages.theater = { status: "failed", error, failedProducts }`。
-   - 手动重入：`runStage(node, "theater", { product })` 指定 `product` 时即原 `demand`（按需生成/重生成单个剧场产物，无论开关 `on` 与否）；省略 `product` 时仅针对 `failedProducts`（或当前启用但尚未生成的自动剧场）精准补跑！
-5. **`passage`（区间摘要与自动过场）**：
-   - 同样解除对后续 `act` 的硬阻塞。
-   - 初轮在 `record` 结算触发后自动衔接；若区间 `digest` 失败或过场 `narrate` 0 字失败，父节点记 `stages.passage = { status: "failed", error }`（不再污染 `record` 的错误字段）。一旦过场子节点本身完成 `Log.add` 落盘，父节点的 `stages.passage` 立即标为 `"committed"`，后续由过场子节点自身的 `stages` 独立接管。
-   - 手动重入 `runStage(node, "passage")`：若尚无 `passage` 子节点则重新生成；若已有 `passage` 子节点但其中断则补齐收尾。
+- **`polish`**：始终扫描 `current.rawProse ?? proseOf(current.reply)`；Reducer 更新时仅替换 `reply` 文本与 `rawProse`、`stages.polish`，绝不触碰并发写入的 `products`；`skipStage(node, "polish")` 若有 `rawProse` 则还原 `reply` 并清掉 `rawProse`，标 `skipped`。
+- **`record`**：彻底解除祖先 `record` 未完成/失败对后续 `act` 的拦截；成功提交时 Reducer 以新 `rec.changes`、`rec.answers` **整体替换**旧值，`products` **保留 `current.products` 中的 `theater` 键值、整体替换非剧场键值**；仅当 `Log.children(log, nodeId).length === 0`（当前为无子节点的叶子）时重算 `end: "over" | "end"`；`reconcileDescendants: true` 在提交前重折叠整棵后代子树。
+- **`theater`（独立并发扇出形态 `runTheaters`）**：与 `record` 并发执行时，每个完成的剧场通过各自的同步 Reducer `{ ...cur, products: { ...cur.products, ...got } }` 增量落盘，互不覆盖；收尾汇总写入 `stages.theater`（全成记 `committed`，部分或全部失败记 `{ status: "failed", error, failedProducts }`）。手动 `runStage(node, "theater", product)` 指定 `product` 时按需重跑该单品（原 `demand`）；不传 `product` 时精准重跑 `failedProducts`（及已开启但缺省的自动剧场）。
+- **`passage`（独立尾部衍生形态 `runPassage`）**：
+  - **严格叶子约束**：`passage` 是追加新子节点而非原地补丁，**仅允许在无任何子节点的叶子节点（`Log.children(log, nodeId).length === 0`）上运行**。
+  - 若 `passage` 失败（记 `stages.passage = { status: "failed", error }`），玩家既可点重试（`runStage(node, "passage")`）或跳过（`skipStage(node, "passage")`），也可以直接在该节点下发送普通新回合 `act`——一旦节点产生任何子节点，该节点上的失败 `passage` 自然翻篇失效（UI 不再展示未完成提示，`runStage(node, "passage")` 直接返回 `Rejected("passage requires a leaf node")`），无需在 `act` 时回头修改父节点。
 
 ---
 
-### 2.4 模块 4 · 阶段感知 `TurnCoordinator` 与统一 `stop()` 状态机（`packages/server/src/turn.ts`）
+### 2.4 模块 4 · 单向入站信号 `TurnSignal` 与全阶段一键 `Stop`（`packages/server/src/turn.ts`）
 
-彻底删除 `session.ts` 内的 `attempts`、`afterScene`、`transitions` 三个全局 `Map` 以及 `cancelRecord`，由 [`packages/server/src/turn.ts`](../packages/server/src/turn.ts) 统一通过结构化句柄 `StageControl` 协调单故事在途运行：
+不向运行时注入复杂的反向回调对象，保持 [`server/src/turn.ts`](../packages/server/src/turn.ts) 从事件流单向 `track()` 推导 `phase / node / draft / narrating` 的简洁边界，仅把原本只有 `narrate` 监听的 `stop?: Stop` 升级为所有阶段共用的入站信号 `TurnSignal`（保持 CLI 与 GUI 在 `perform(s, a, signal)` 处严格对等）：
 
 ```ts
-// packages/runtime/src/pipeline/control.ts
-export type InterruptReason = "stopped" | "skipped"
+// packages/runtime/src/pipeline/signal.ts
+export type SignalAction =
+  | { readonly kind: "stop" }
+  | { readonly kind: "skip"; readonly node: NodeId; readonly stage: PostStageId }
 
-export interface StageControl {
-  /** narrate 流式吐出首个正文字符时置真 */
-  readonly markProseStarted: () => void
-  /** Commit #0 (Log.add) 完成时登记已落盘节点 ID 并清空前置草稿 */
-  readonly markNodeLanded: (nodeId: NodeId) => void
-  /** 登记当前正在执行的阶段（及可选子 Fiber 中断器），供 stop() / skipStage 精准中断 */
-  readonly enterStage: (phase: Phase | "passage", interruptStage: (reason: InterruptReason) => Effect.Effect<void>) => Effect.Effect<void>
-  /** 是否已被玩家按下全局 Stop（一旦置位，管线不再拉起任何后续未跑阶段） */
-  readonly isHalted: () => boolean
+export interface TurnSignal {
+  /** 是否已收到全局 Stop 指令 */
+  readonly isStopped: Effect.Effect<boolean>
+  /** 供 narrate 流 haltWhen 监听全局 Stop */
+  readonly onStop: Effect.Effect<void>
+  /** 供具体后置阶段 race：收到全局 Stop 或针对本 (node, stage) 的 skip 时立即完成并返回原因 */
+  readonly awaitStage: (node: NodeId, stage: PostStageId) => Effect.Effect<"stop" | "skip">
 }
 ```
 
-#### 全局统一的 `stop()` 决策表（零死角、点停即停）
+#### 全局统一的 `Stop` 与运行中 `skipStage` 行为表
 
-```mermaid
-stateDiagram-v2
-  [*] --> PreProse: 启动 act / swipe / reword / greet
-  PreProse --> Withdrawn: POST /stop (未落盘且未吐正文字符)
-  Withdrawn --> [*]: Fiber.interrupt 整条流 · 零落盘 · 输入退回 Composer
-
-  PreProse --> StreamingNarrate: 收到首个 text-delta
-  StreamingNarrate --> LandedStopped: POST /stop (截停流式正文)
-  LandedStopped --> [*]: 立即 Log.add(end="stopped", 后续阶段全标 skipped) · 整轮结束
-
-  StreamingNarrate --> PostStages: narrate 完成 → Commit #0 (Log.add 落盘!)
-  PostStages --> PostStages: check / check-rewrite / polish / record / theater / passage
-  PostStages --> HaltedInPost: POST /stop (中断当前活跃阶段子 Fiber)
-  HaltedInPost --> [*]: 当前阶段标 skipped + 归档已取消 Call · 剩余未跑阶段标 skipped · 已有正文与成果完好保留
-```
-
-| 玩家点击 `Stop` 时的在途位置 | `stop()` 返回值 | 服务端行为与落盘结果 | 客户端表现 |
+| 触发动作与在途位置 | 返回 / 响应 | 管线与存储行为 | 客户端表现 |
 | --- | --- | --- | --- |
-| **`lookup` / `decide` / `direct` / `narrate` 首字前** | `"withdrawn"` | 直接 `Fiber.interrupt` 整条管线；无节点写入 | 撤下 `<Draft>`，原输入词与挂载词条完整退回输入框 |
-| **`narrate` 已吐出正文字符（尚未 `Log.add`）** | `"halted"` | 置 `halted = true` 并中断 `narrate` 流；已有半截正文立即 `Log.add(end: "stopped")`，**本轮所有适用后置阶段直接写入 `status: "skipped"`，立即结束流（不再跑 `record`/`theater`）** | `<Draft>` 原地落定为带 `stopped` 标记的正式轮次，立即可打字下一轮 |
-| **已落盘节点的任意后置阶段（`check` / `check-rewrite` / `polish` / `record` / `theater` / `passage`）或手动 `runStage` 期间** | `"halted"` | 置 `halted = true` 并中断当前活跃阶段子 `Fiber`（外层收尾器不中断）；当前阶段原子落盘为 `status: "skipped"`（若是重入已 `committed` 阶段则保留原已提交数据不变），**未跑的后续阶段全部标 `skipped` 并立即结束流** | 停止按钮在**所有阶段全程可用**（移除 `composer.tsx` 的 `!settling` 限制），点击后立即停下，正文毫发无损 |
-| **故事在途运行某阶段时，收到针对该运行中阶段的 `skipStage`** | （SSE `change`） | 若仍有后续阶段需跑（如在 `check` 时只点跳过 `check`），仅以 `"skipped"` 中断当前阶段子 `Fiber`，管线平滑流向下一阶段（`polish` / `record`）！ | 精细单阶段跳过与全局 `Stop` 语义完美区分且共用同一套子 `Fiber` 中断机制 |
+| **`POST /stop`：未落盘且未吐出正文首字** | `{ stopped: "withdrawn" }` | `Fiber.interrupt` 整条运行 Fiber；零数据库写入 | 撤下 `<Draft>`，原输入词与词条退回输入框 |
+| **`POST /stop`：`narrate` 流式吐字中（未 `Log.add`）** | `{ stopped: "halted" }` | 触发 `signal.stop`；`narrate` 立即 `Log.add(end: "stopped")` 并归档前置与当次 `Call`；**后续阶段一律不跑、留空未标记，流立即正常收束** | 立即落定为 `stopped` 节点，占线锁瞬间解除，可立即点 `swipe / reword` 或继续输入 |
+| **`POST /stop`：已落盘后的任意阶段（`check` / 兄弟重写 / `polish` / `record` / `theater` / `passage` / `runStage`）** | `{ stopped: "halted" }` | 触发 `signal.stop`；中断当前活跃阶段调用，通过无节点 `Change` 归档已取消 `Call`；**节点 `Turn` 状态不做任何修改，未跑阶段一律不跑，流立即正常收束** | Composer 的 `Stop` 按钮在**全部阶段全程可点**（移除 `!settling` 限制），一按即停，已有正文与已提交成果毫发无损 |
+| **`POST /` `{ kind: "skipStage", node, stage }`（恰逢该阶段在途运行中）** | SSE `change` | 触发 `signal.skip(node, stage)`；仅中断该目标阶段（例如与 `theater` 并发的 `record` 被单独跳过，`theater` 不受干扰），落盘 `stages[stage] = { status: "skipped" }` + 已取消 `Call`，**管线继续推进后续阶段** | 单阶段跳过与整轮 `Stop` 共用同一信号原语且语义严丝合缝 |
 
 ---
 
 ### 2.5 Wire / API / Client / CLI 契约收敛（`api.ts`、`projection.ts`、`client/`、`cli/`）
 
-#### 1. 动作 Schema 统一（[`packages/runtime/src/session.ts`](../packages/runtime/src/session.ts) / `action.ts`）
-裁撤专用的 `retryRecord`、`skipRecord` 与独立的 `demand`，收敛为正交的树动作 + 阶段动作：
+#### 1. 编译期精确的 `Action` Schema（[`packages/runtime/src/session.ts`](../packages/runtime/src/session.ts)）
+裁撤 `retryRecord`、`skipRecord` 与独立 `demand`；将 `theater` 从通用分支拆出，使非法 `product` 组合在类型层与 Schema 层直接不可表达：
 
 ```ts
 export const StageAction = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("runStage"),
     node: NodeId,
-    stage: PostStageId, // "check" | "polish" | "record" | "theater" | "passage"
-    product: Schema.optionalKey(ProductId), // 仅 stage === "theater" 时可选指定单个剧场产物（原 demand）
+    stage: Schema.Literals(["check", "polish", "record", "passage"]),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("runStage"),
+    node: NodeId,
+    stage: Schema.Literal("theater"),
+    product: Schema.optionalKey(ProductId), // 传 product 为单品按需生成；不传为重跑失败/缺省自动剧场
   }),
   Schema.Struct({
     kind: Schema.Literal("skipStage"),
@@ -386,104 +321,92 @@ export const StageAction = Schema.Union([
   }),
 ])
 ```
-- **校验门禁**：若 `stage !== "theater"` 却传了 `product`，直接拒绝返回 400 `InvalidRequest`；若 `stage === "theater"` 且指定了未知或非 `theater` 角色的 `product`，返回 `Rejected`。
 
-#### 2. `TimelineNode`、`Draft` 与 `TavernApi` 投影更新（[`projection.ts`](../packages/runtime/src/projection.ts)、[`api.ts`](../packages/runtime/src/api.ts)）
-- **`TimelineNode`**：
-  - 删除被混用的 `settlementStatus` 与 `settlementError`；
-  - 新增 `stages?: StageMap` 与 `canUnpolish?: boolean`（即 `Boolean(n.turn.rawProse)`，无需把整段 `rawProse` 冗余塞进每条时间线节点载荷，详情或对照需要时再按需读取 `TurnDetail.rawProse`）；
-  - `end` 类型同步更新为 `TurnEnd`（`"end" | "over" | "stopped" | "truncated"`）。
-- **`Draft`（支持已落盘节点的原地 `check` 自动重写动画）**：
-  - `Draft` 新增可选字段 `node?: NodeId`；
-  - 当 `Draft.node === undefined`（初轮 `Log.add` 前）：客户端如现状将 `<Draft>` 渲染在时间线末尾；
-  - 当 `Draft.node !== undefined`（`Commit #0` 落盘后 `check` 触发唯一一次自动纠偏重写）：客户端在时间线渲染 `node.id === draft.node` 的槽位以 `<Draft>` 原位替代 `<Section>`，既保留旧稿化灰（`dust`）过渡，又在多标签页 `GET /nodes` + `GET /turn`（`attach`）重连时严格保证**绝不出现重复节点**。
-- **`timelineKey` 减法摘要复核**：`Turn` 自身的 `stages` 与 `rawProse` 属于节点数据而非 `CardView` 装配输入，[`assembly.ts`](../packages/runtime/src/assembly.ts) 的减法 `timelineKey` 无需变动即可天然兼容。
-
-#### 3. 客户端与 CLI 交互演进（保持克制、自解释的界面美学）
-遵循 `AGENTS.md` 前端克制原则（不堆砌说教提示框与卡片边框）：
-1. **彻底解锁输入框（[`composer.tsx`](../packages/client/src/composer.tsx)）**：
-   - 删除 `blocked()` 对 `pending / failed` 的输入框锁死；
-   - 删除 `stoppable` 对 `!settling(phase())` 的屏蔽——**只要 `busy()` 为真，Composer 右侧始终是可点击的 `Stop` 按钮**。
-2. **统一阶段状态条与按需操作入口（[`readings.tsx`](../packages/client/src/readings.tsx) / `prose.tsx` / `inspector.tsx`）**：
-   - 将原专职 `record` 的 `<Settlement>` 组件泛化为紧凑、数据驱动的阶段异常/运行胶囊（读取 `node.stages`）：
-     - 正在运行中的后置阶段（`status === "pending" && busy()`）：安静显示当前阶段进度与「跳过此步」（`skipStage`）；
-     - 存在 `status === "failed"` 的后置阶段（`check` / `polish` / `record` / `theater` / `passage`）：在同一行轻量展示失败阶段名、简明原因及对应的「重试」（`runStage`）与「跳过」（`skipStage`，已跳过后自动收起不留视觉噪音）；
-     - 前置阶段降级（`lookup` / `decide` / `direct` 为 `failed`）：不在阅读流正文下弹打断式警告框，而是在该轮次底栏的记录/详情胶囊与 Inspector 链路中以克制的警示色点出，供关心的玩家点开查看 `fault` 或点 `swipe` 重抽；
-     - 在节点操作菜单 / 记录面板中支持对已完成节点按需触发「重新润色 / 还原原稿」与「重新结算状态（`record`）」。
-3. **断线重连对账（[`client/src/turn.ts`](../packages/client/src/turn.ts)）**：
-   - `answered(a, was)` 中删除 `demand / retryRecord / skipRecord` 特判，统一收敛为比较目标节点的阶段状态或产物快照变化。
-4. **CLI 与终端日志词表（[`server/src/logbook/words.ts`](../packages/server/src/logbook/words.ts)、`cli/`）**：
-   - 更新中英双语动作名（`runStage` / `skipStage` 带目标阶段名，如 `重试 · 结算` / `Retry · record`），如黄金测试 `lifecycle.golden.txt` 涉及则同步刷新。
+#### 2. `TimelineNode`、`TurnDetail` 与客户端克制交互
+- **`TimelineNode` & `TurnDetail`**（[`projection.ts`](../packages/runtime/src/projection.ts)）：
+  - 移除 `settlementStatus` 与 `settlementError`，替换为 `stages?: StageMap` 与 `canUnpolish?: boolean`（`TurnDetail` 提供 `rawProse?: string`）；
+  - `end` 升级为 `TurnEnd`，`sibling` 升级为 `SiblingKind`（在客户端为 `"rewrite"` 补齐专属图标、多语言词条及文档术语说明）。
+- **客户端阅读器与输入区规则**：
+  1. **全时段可停、零输入硬锁**（[`composer.tsx`](../packages/client/src/composer.tsx)）：删除 `blocked()` 锁死逻辑与 `stoppable` 的 `!settling(phase())` 限制。
+  2. **阶段故障与按需重入胶囊**（[`readings.tsx`](../packages/client/src/readings.tsx)）：
+     - 对后置阶段 `status === "failed"`（且若为 `passage` 须满足该节点仍无子节点），轻量展示失败阶段名、错误摘要及「重试」（`runStage`）/「跳过」（`skipStage`）；
+     - 对前置降级（`lookup` / `direct` 为 `failed`），仅在轮次底栏详情/Inspector 链路中低调标示，不弹打断式横幅；
+     - **严格限定于 `head` 的安静补结算入口（消除卡片新增产物的历史噪音）**：当玩家在 `narrate` / `check` / `polish` 按 `Stop`（或因进程崩溃）导致 `stages.record === undefined` 时，**仅在当前阅读线末尾的 `head` 节点**（且当前 `storyCard` 存在启用的读数或非剧场产物规则时）于轮次操作栏安静提供一键「结算此轮」（`runStage(head, "record")`），绝不对历史旧节点做卡片产物倒推提示！
 
 ---
 
-## 三、全链路时序对照：生产典型故障场景演进
+## 三、全链路时序对照：生产典型故障与一键全停演进
 
 ```mermaid
 sequenceDiagram
   autonumber
   participant P as 玩家 (Client)
   participant C as TurnCoordinator
-  participant R as Pipeline / StageRunner
-  participant DB as SQLite (TurnStore)
+  participant R as TurnPipeline
+  participant DB as SQLite (Log.Store)
 
   P->>C: POST / { kind: "act", input }
-  C->>R: 启动回合 Scope
-  R->>R: lookup (成功) → decide (成功) → direct (503 超时 → 显式降级 {must:[], may:open})
-  R->>P: stage: narrate + 流式 delta...
-  Note over R,DB: 正文流式完成！立即跨过物理防丢字分界线
-  R->>DB: Commit #0: batch(INSERT node[stages.direct=failed, check/polish/record=pending] + INSERT calls)
-  R->>P: event: change (Node N 已安全落盘展示!)
+  C->>R: perform(session, act, signal)
+  R->>R: lookup (成功) → decide (成功) → direct (503 超时 → 就地降级 {must:[], may:open})
+  R->>P: stage: narrate (draft: {parent, input}) + 流式 delta...
+  Note over R,DB: 正文流式完成！立即跨过物理防丢字分界线 (不写任何 pending)
+  R->>DB: Commit #0: write(add Node 1 [stages:{direct:failed}], log, {node:1, calls:[lookup,decide,direct,narrate]})
+  R->>P: event: change (Node 1 已安全落盘!)
 
-  R->>R: PostStage: check (通过)
-  R->>DB: Commit #1: batch(UPDATE node[check=committed] + INSERT check call)
-  R->>P: event: change
+  R->>R: check(Node 1) → 发现违反守卫规则!
+  R->>DB: Commit #1: write(amend Node 1 [check:committed, violated], log, {node:1, calls:[check#1]})
+  R->>P: event: stage (narrate, draft: {parent, input, replace: 1}) -> 原位化灰流式写兄弟稿
+  R->>DB: Commit #2: write(add Node 2 [sibling:"rewrite"], log, {node:2, calls:[narrate#2]})
+  R->>P: event: change (Node 2 成为 head，Node 1 作为 1/2 初稿版本完整保留!)
 
-  R->>R: PostStage: polish (润色模型触发严苛风控拒绝!)
-  Note over R,DB: 捕获 ModelError，正文毫发无损！
-  R->>DB: Commit #2: batch(UPDATE node[polish=failed] + INSERT failed polish call)
-  R->>P: event: change (Node N 保留完整未润色正文 + polish 失败可重试胶囊)
+  R->>R: polish(Node 2) → 润色模型严苛风控拒绝!
+  R->>DB: Commit #3: write(amend Node 2 [polish:failed], log, {node:2, calls:[polish]})
+  R->>P: event: change (Node 2 正文毫发无损 + 显示 polish 重试/跳过胶囊)
 
-  R->>R: PostStage: record 慢速等待中...
-  P->>C: 玩家不愿干等，点击 Stop (POST /stop)
-  C->>R: 中断活跃 record 子 Fiber (halted = true)
-  R->>DB: Commit #3: batch(UPDATE node[record=skipped] + INSERT cancelled record call)
-  R->>P: event: change + event: end (整轮干净收束，玩家立刻可发下一轮；事后换好模型可随时点 runStage 重跑 polish / record)
+  R->>R: record(Node 2) 慢速运行中...
+  P->>C: 玩家按一次 Stop (POST /stop)
+  C->>R: signal.stop() → 立即中断活跃 record 调用
+  R->>DB: Commit #4: write({head: 2}, log, {node:2, calls:[cancelledRecord]}) (Node 2 状态不写伪标记)
+  R->>P: event: end (整轮瞬间停机解锁；head 旁留有安静的补结算与重润入口)
 ```
 
 ---
 
-## 四、建议的分阶段实施路径（PR Slicing，供后续排期参考）
+## 四、不断主干的三阶段 PR 切分计划（Non-Breaking 3-Slice Plan）
 
-为控制单次变更爆炸半径并保持每步主干全绿，后续实施可切为 2～3 个递进切片（也可视团队评审意见合并前两步）：
+为确保每一个合入 `main` 的 PR 均能独立通过全仓 `vp check`、`vp run verify`、`vp run verify:ui` 与 `packages/app` `bun run verify`：
 
-1. **Slice 1 · Schema `v18`、原子 `TurnStore` 与运行时声明式管线核心（`packages/runtime` + `packages/server` 存储/协调层）**：
-   - 落地 `stage-state.ts`、`Turn` 新 Schema（`stages` + `rawProse` + `TurnEnd`）、SQLite `v17 → v18` 单步迁移、`TurnStore`（节点 + `calls` 单批落盘，`Logbook` 剥离写库）；
-   - 拆出 `runtime/src/pipeline/` 子模块，实现前置降级、`narrate` 即刻落盘及截断抢救、后置 `PostStageSpec`、`reconcileSubtree` 下游失效重算、`StageAction`（`runStage / skipStage`）以及 `TurnCoordinator` 全阶段 `stop()`。
-2. **Slice 2 · 客户端与 CLI 适配（`packages/client` + `packages/server/src/cli*`）**：
-   - 解锁 `Composer` 输入框与全阶段 `Stop` 按钮；适配 `Draft.node` 原位重写化灰动画；将 `<Settlement>` 升级为通用阶段状态与重试/跳过交互；接入 `rawProse` 还原/重润与历史节点重算 `record` 入口。
+1. **PR 1 · 存储接缝统一归档 `Call` 与 `Logbook` 纯只读化（零 Schema 变更，`user_version` 保持 `v17`）**：
+   - 扩展 `Log.Store.write(change, log, meta?)`，在 `sqlite.ts` / `sqlite-calls.ts` 中实现节点更新与 `call` 追踪的单批事务写入（含无节点 `Change` 纯调用归档），将 `logbook.ts` 彻底改造为无数据库写副作用的纯流观察器；
+   - 验证 `packages/app` `/__db` 同步桥接预算与 `logbook.test.ts` / `data.test.ts` 全绿。
+2. **PR 2 · 核心分段管线、Schema `v18`、即刻落盘、兄弟重写与全阶段 `Stop`（`runtime` + `server` + `client/cli` 机械对齐）**：
+   - 落地 `stage-state.ts`、结果态 `StageMap`、`TurnEnd`（含 `"truncated"`）、`rawProse`、`sibling: "rewrite"` 及 SQLite `v17 → v18` 单步迁移（`backup` `v4`）；
+   - 拆解 `runtime/src/pipeline/`：`lookup`/`direct` 就地降级、`decide` 守规则、`narrate` 截断抢救矩阵与即刻 `Log.add`、`edit` 即刻 `Log.add`（剥离旧 `stages`/`rawProse`）、纯 `check` + 兄弟自动重写、显式 `stage.draft`、单向入站 `TurnSignal` 与一键全停 `Stop`；
+   - 同步完成 `StageAction`（`runStage` / `skipStage`）在 `api.ts`、`cli-host.ts` 与 `packages/client` 的类型及调用点对齐，放开 Composer 全阶段 `Stop` 按钮。
+3. **PR 3 · 解除输入硬锁、任意节点重入、子树预折叠广播与客户端阶段交互（`runtime` + `client`）**：
+   - 移除 `record` / `passage` 对后续 `act` 的硬阻塞与 Composer `blocked()` 锁；
+   - 完整开放 `check`、`polish`（`rawProse` 幂等重润与 `skipStage` 还原原稿）、`record`（Reducer 整体替换 + 提交前 `settleDescendants` + `invalidated` 广播 + 已提交节点重跑失败零损毁）、`theater`（单品按需生成与失败项补跑）及叶子约束 `passage` 的任意重入；
+   - 升级客户端阶段状态胶囊、`SiblingKind` `"rewrite"` 图标与仅限 `head` 的安静补结算入口，补齐 `@effect/vitest` 属性测试与 `@solidjs/diagnostics` 归因断言。
 
 ---
 
 ## 五、测试与机器可检验收契约（Interface-Level Verification）
 
-遵循 `#292`/`#296` 规范，全部在模块接缝上使用确定性 `Deferred` 闸门（严禁 `setTimeout`）与 `@effect/vitest`（`it.effect` / `it.prop`）建立验收测试：
+全部在模块接缝上使用确定性 `Deferred` 闸门（严禁 `setTimeout`）与 `@effect/vitest`（`it.effect` / `it.prop`）建立机器可检验收：
 
-1. **防丢字与非阻塞降级完备性（`packages/runtime/test/pipeline.test.ts`）**：
-   - **属性测试（`it.prop`）**：对含全阶段配置的卡片（`lookup + decide + direct + narrate + check + polish + record + theater + passage`），随机注入任意子集阶段的 `ModelError` / `NoModel` / `ConnectionError`（唯独保证 `narrate` 首段吐出非空文本），断言：**100% 组合下节点均成功落盘且 `prose(turn)` 非空保留**，所有失败阶段在 `turn.stages` 中精确标为 `"failed"`，且失败阶段与成功阶段的 `Call` 事件无一遗漏。
-   - **`narrate` 边界矩阵单测**：覆盖 0 字报错不落盘、`> 0` 字 `content-filter` 落盘为 `end: "truncated"`、`prefill` 第二段报错保留第一段为 `end: "truncated"`、`check` 自动重写报错/首字前点停完整保留初稿。
-2. **全阶段 `stop()` 与单写者取消矩阵（`packages/server/test/stop-matrix.test.ts`）**：
-   - 使用 `Deferred` 分别将回合精确挂起在 `lookup`、`decide`、`direct`、`narrate`（首字前 / 首字后）、`check`（初审 / 自动重写首字前 / 自动重写流式中 / 二审）、`polish`、`record`、`theater`、`passage` 共 **13 个挂起点**，逐一触发 `POST /stop`：
-     - 断言前 4 个首字前挂起点一律返回 `"withdrawn"`、零落盘；
-     - 断言后 9 个挂起点一律立即返回 `"halted"`、流在毫秒级收束（零死等超时）、已有正文完整落盘、当前与后续未跑阶段全部标为 `"skipped"` 且**绝不再发出任何后续模型请求**。
-3. **单阶段重入、幂等润色与历史子树重算（`packages/runtime/test/reentry.test.ts`）**：
-   - 在 5 轮长链故事的第 2 轮（已 `committed` 或 `failed`）执行 `runStage(2, "record")` 修改世界实体与字段，断言第 2 轮 `changes` 为替换而非累加、第 3～5 轮状态重算生效且 `change.invalidated` 精确包含 `[3, 4, 5]`，且不在第 2 轮下误生 `passage`；
-   - 对已 `committed` 的第 2 轮再次 `runStage(2, "record")` 并注入 500 错误，断言原已提交的 `changes` 与下游状态**零损毁保留**；
-   - 对同一节点连续执行 `polish → runStage("polish")（换禁词表）→ skipStage("polish") → runStage("polish")`，断言每次均基于原稿扫描、还原后与 `narrate` 初稿逐字相等。
-4. **SQLite `v18` 迁移与 `/__db` 同步桥接预算（`packages/server/test/data.test.ts`、`packages/app/test/page.test.ts`）**：
-   - 构造含 `v17` 全部 `settlementStatus / passageStatus / end:"cap"` 组合的数据库打开升级至 `v18`，断言 JSON 旧键彻底清零、`stages` 精确映射、Inspector 历史 `call` 记录跨 `Log.amend` 级联零丢失；
-   - 在 `packages/app/test/page.test.ts` 中断言单次落盘与单阶段重入无嵌套事务报错且满足同步桥接次数上限。
-5. **前端响应式与 UI 诊断（`packages/client` `vp run verify:ui`）**：
-   - 验证 `record` 或 `polish` 失败时输入框保持可输入并可正常发送下一轮；
-   - 验证 `check` 阶段与 `polish` 阶段 Composer 停止按钮全程可点；
-   - 验证 `Draft.node` 原位自动重写期间 `attach` 重连不产生双份节点，且 `@solidjs/diagnostics` 零告警。
+1. **防丢字、结果态纯洁性与降级边界（`packages/runtime/test/pipeline.test.ts`）**：
+   - **属性测试（`it.prop`）**：对全阶段卡片随机注入 `lookup`、`direct`、`check`、兄弟 `rewrite`、`polish`、`record`、`theater`、`passage` 任意子集的 `ModelError | NoModel | ConnectionError`（保持 `decide` 成功且 `narrate` 首段非空），断言：**100% 组合下节点均落盘且正文零丢失**，数据库 JSON 中**永不出现 `"pending"`**，`decide` 报错时零落盘并原样退回输入。
+   - **兄弟重写与 `edit` 边界单测**：覆盖 `check` 违规生成 `sibling: "rewrite"` 双版本保留初稿、重写 0 字上游报错回退 `Node 1` 跑完后续阶段、重写首字前按 `Stop` 直接停在 `Node 1`、以及开场/普通节点 `edit` 在模型全挂时仍成功落盘且不残留旧 `stages`/`rawProse`。
+2. **全阶段一键 `Stop` 与单阶段在途 `skipStage` 矩阵（`packages/server/test/stop-matrix.test.ts`）**：
+   - 用 `Deferred` 逐一挂起 `lookup`、`decide`、`direct`、`narrate`（首字前 / 首字后）、`check`、兄弟重写（首字前 / 流式中）、`polish`、`record`、`theater`、`passage` 及手动 `runStage`，触发 `POST /stop`：
+     - 首字前且未落盘点位一律返回 `"withdrawn"`、零落盘；
+     - 其余全部点位立即返回 `"halted"`、毫秒级结束流、未完成阶段在 `stages` 中保持留空、已取消 `Call` 经无节点 `Change` 完整归档至 SQLite `call` 表，且 **`Stop` 后绝不再发出任何后续模型请求**；
+     - 在并发 `record ∥ theater` 中发送 `skipStage(node, "record")`，断言仅 `record` 中断并标 `skipped`，`theater` 正常完结落盘。
+3. **历史重入、并发 Reducer 与子树预折叠原子性（`packages/runtime/test/reentry.test.ts`）**：
+   - 在多轮长链第 2 轮执行 `runStage(2, "record")`，断言 `changes` 为替换而非追加、后代节点状态全部重算对齐（返回精确 `invalidated`）、非叶子节点绝不误生 `passage`；
+   - 对已 `committed` 节点执行 `runStage` 注入报错或中途 `Stop`，断言原 `Turn` JSON 分毫不改、失败 `Call` 归入 `trace`；
+   - 验证 `polish → 换禁词表 runStage("polish") → skipStage("polish")` 往返后与 `narrate` 初稿逐字相等。
+4. **SQLite `v18` 迁移、桥接预算与前端 UI 诊断**：
+   - `v17 → v18` 全状态组合迁移单测（旧键清零、`pending` 归一留空、`call` 外键不因更新级联丢失）；
+   - `packages/app/test/page.test.ts` 无嵌套事务且满足 `/__db` 同步桥接次数上限；
+   - `packages/client` `vp run verify:ui` 验证全阶段 `Stop` 可点、输入框无硬锁、兄弟重写与 `passage` 流式草稿在 `attach` 下零重影，且 `@solidjs/diagnostics` 零告警。
