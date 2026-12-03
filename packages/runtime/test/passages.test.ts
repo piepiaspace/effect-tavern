@@ -242,14 +242,13 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   ]
   assert.ok(ld.at(longer).summary()?.text.includes("new epoch"))
   assert.ok(!ld.at(longer).summary()?.text.includes("day note"))
-  // Failed passage work uses the existing timeline recovery contract; skipping preserves the committed player record.
+  // A failed passage is the node's outcome; skipping it preserves the committed player record.
   assert.equal(R.timelineNode(pending).stages?.record?.status, "committed")
   failDigest = true
   await Effect.runPromise(outcome(R.act(r.id, { text: "another day" })))
   const failedPassage = R.log.head!
   assert.equal(R.timelineNode(failedPassage).stages?.passage?.status, "failed")
   assert.equal(R.log.nodes.get(failedPassage)!.stages?.record?.status, "committed")
-  await assert.rejects(Effect.runPromise(outcome(R.act(failedPassage, { text: "blocked" }))), /parent passage/)
   const beforeSkip = R.context(failedPassage).fields.clock
   R.skipStage(failedPassage, "passage")
   assert.equal(R.timelineNode(failedPassage).stages?.passage?.status, "skipped")

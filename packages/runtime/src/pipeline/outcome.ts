@@ -3,7 +3,8 @@ import type { RecordResult } from "../world.ts"
 import { setStage } from "../stage-state.ts"
 // What a stage's outcome does to its node, as pure functions of the node as it stands at the commit (session.ts
 // `patch`): record and theater run at once and both write `products`, so each reduces the current node and never
-// writes back a copy it read before the other committed.
+// writes back a copy it read before the other committed. A stage run again on a node (`runStage`) replaces what the
+// stage put there before; a stage declined after it committed (`skipStage`) takes it back.
 
 /** The prose of `reply` replaced: it is the text parts joined, so it goes back as the first and the others drop; the
  *  other parts (reasoning) stand. */
@@ -23,16 +24,26 @@ export const polishedTo = <B>(t: Turn<B>, text: string): Turn<B> => {
   return t.rawProse === undefined ? rest : { ...rest, reply: withProse(t.reply, raw) }
 }
 
-/** The node with a record's answer in: its products over the node's (a theater's that landed first stays), its changes
- *  after the node's, its readout answers, the record committed. */
-export const recordedTo = <B>(t: Turn<B>, rec: RecordResult): Turn<B> =>
+/** The node's polish taken back: the reply is the narrator's prose again, no `rawProse`, the polish declined. */
+export const unpolished = <B>(t: Turn<B>): Turn<B> =>
+  setStage(polishedTo(t, t.rawProse ?? textOf(t.reply)), "polish", { status: "skipped" })
+
+/** The node's products with nothing a record wrote: what is not a record's (`recorded` false: a theater's, one the card
+ *  no longer declares) stays, and a passage node's digest (its seed) is back where the record may have written over it. */
+const unrecorded = <B>(t: Turn<B>, recorded: (id: string) => boolean): Turn<B>["products"] => ({
+  ...Object.fromEntries(Object.entries(t.products).filter(([id]) => !recorded(id))),
+  ...Object.fromEntries(Object.entries(t.passageSeed?.products ?? {}).filter(([id]) => recorded(id))),
+})
+
+/** The node with a record's answer in, in place of any record before it: its products over the node's without the last
+ *  record's (a theater's stays), its changes and readout answers whole, the record committed. */
+export const recordedTo = <B>(t: Turn<B>, rec: RecordResult, recorded: (id: string) => boolean): Turn<B> =>
   setStage(
-    {
-      ...t,
-      products: { ...t.products, ...rec.products },
-      changes: [...t.changes, ...rec.changes],
-      answers: rec.answers,
-    },
+    { ...t, products: { ...unrecorded(t, recorded), ...rec.products }, changes: rec.changes, answers: rec.answers },
     "record",
     { status: "committed" },
   )
+
+/** The node's record taken back: no changes, no answers, none of its products, the record declined. */
+export const unrecordedTo = <B>(t: Turn<B>, recorded: (id: string) => boolean): Turn<B> =>
+  setStage({ ...t, products: unrecorded(t, recorded), changes: [], answers: {} }, "record", { status: "skipped" })

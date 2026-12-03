@@ -124,7 +124,6 @@ export interface ResourceEntryView {
 export interface PreviewDiagnostic {
   level: "info" | "warn" | "error"
   code:
-    | "passage_pending"
     | "terminal_node"
     | "deliver_needs_tools"
     | "hat_needs_tools"
@@ -1007,16 +1006,10 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const gateEvents = [...turnEvents, ...here.post]
   const s1Context = here.context(overriddenState, tx.world)
 
-  // Story facet: a failed settlement and a missing summary are facts on `story`; what refuses the next turn is a diagnostic
+  // Story facet: a failed settlement and a missing summary are facts on `story` (neither holds the next turn back);
+  // what refuses the next turn is a diagnostic
   const settlementFailed = !!story && basePath.some((t) => t.stages?.record?.status === "failed")
 
-  const leaf = basePath.at(-1)
-  if (story && leaf?.stages?.passage?.status === "failed")
-    diagnostics.push({
-      level: "warn",
-      code: "passage_pending",
-      message: "Parent passage must be completed before continuing.",
-    })
   if (story && basePath.at(-1)?.end === "over")
     diagnostics.push({ level: "warn", code: "terminal_node", message: "Terminal node cannot accept children." })
 

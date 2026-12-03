@@ -26,8 +26,10 @@ import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.
 // nodes are untouched, and lore dedupe keeps working because deliveries live on the nodes, not in the view.
 // Player actions on a node, each with its landing in the log tree (docs/card-reading-2.md §8 item 8): `swipe` and
 // `reword` (a sibling, from lookup / from narrate), `edit` (a sibling carrying the player's prose, landed at once, check
-// and record run over it), `setField` (effects on the node, folded last), `runStage` / `skipStage` (one stage of a node:
-// a record or passage again, a theater product asked for, a stage declined). An option is not an action either: the
+// and record run over it), `setField` (effects on the node, folded last), `runStage` / `skipStage` (one stage of any
+// node run again or declined: a stage that changes what the turns after it fold from folds them again before it commits,
+// as `setField` does, and says them invalidated). Nothing a stage left on the line holds a later turn back: a failed
+// record or passage is its node's outcome, retried, skipped or passed by. An option is not an action either: the
 // client fills the box with it and the player sends it as an act. Entry invocations ride on that input.
 // "Continue" is not a kind: with no output cap the model ends where it ends, and "go on" is an note turn. A run listens
 // to one inbound signal (pipeline/signal.ts). Stop ends the whole run wherever it is: before any node, nothing is
@@ -43,7 +45,7 @@ import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.
 // narrate part as it streams, `call` when a call returns (the request, the answer, the cost: what the inspector
 // shows), `change` when a node is saved or amended.
 // Errors: on the stream, a model failure is a `ModelError` and an action the story's state refuses now (empty input, a
-// terminal parent, a failed record or passage under it, a stage that cannot run on that node now, an id not invocable
+// terminal parent, a stage that cannot run on that node now, an id not invocable
 // here) is a `Rejected`. A stage that fails after the node landed is an outcome on the node, not a failed stream. An action the session refuses before any stream starts (an unknown product, a field outside its range) is
 // thrown from the call itself.
 // Named input is stored at submission. Siblings reuse the original input unless the player supplies new text.
@@ -95,8 +97,8 @@ import {
   type StageMap,
   type StageRecord,
 } from "./stage-state.ts"
-import { guard, skippable, unsignalled, untilStop, type TurnSignal } from "./pipeline/signal.ts"
-import { polishedTo, recordedTo } from "./pipeline/outcome.ts"
+import { guard, skippable, unsignalled, untilStop, type Guarded, type TurnSignal } from "./pipeline/signal.ts"
+import { polishedTo, recordedTo, unpolished, unrecordedTo } from "./pipeline/outcome.ts"
 import * as Log from "./log.ts"
 import { shown, checkBackground, type Resolved, type Rows } from "./layer.ts"
 import type { Disclosure } from "./lore.ts"
@@ -844,6 +846,60 @@ export const makeSession = ({
           }).pipe(Effect.andThen(Effect.fail(error)))
         }),
       )
+    /** The node's own fold and its descendants', in id order (a child after its parent), on `log`: what a commit that
+     *  changes what they fold from (a record again, a verdict that fired other reveals, a field set) checks on the
+     *  candidate log before it is written. A fold that throws throws here, and the caller commits nothing. The
+     *  descendants come back: the nodes the commit invalidates. Their stored beats may now resolve otherwise; that is
+     *  what changing a node under them means. */
+    const refold = (log: Log.Log<Turn>, nodeId: NodeId): NodeId[] => {
+      const inside = new Set([nodeId])
+      const after: NodeId[] = []
+      for (const t of [...log.nodes.values()].sort((a, b) => a.id - b.id)) {
+        if (t.id !== nodeId && (t.parent === null || !inside.has(t.parent))) continue
+        derived.at(Log.chain(log, t.parent)).settle(t)
+        inside.add(t.id)
+        if (t.id !== nodeId) after.push(t.id)
+      }
+      return after
+    }
+    /** A node amended to what `reduce` makes of it as it stands now (undefined: nothing to write), committed in one
+     *  synchronous step; with `fold`, only once the node and every descendant fold on the candidate log (`refold`), the
+     *  descendants then said invalidated. A fold that throws is a `Rejected` and leaves the log and the store as they
+     *  were. Under an action (`emit`), the commit files the calls it reported since its last filing. */
+    const amend = (
+      nodeId: NodeId,
+      reduce: (t: Turn) => { readonly node: Turn; readonly fold: boolean } | undefined,
+      emit?: Emit,
+    ): Change | undefined => {
+      const r = reduce(turnOf(nodeId))
+      if (!r) return undefined
+      const next = Log.replace(held.log, r.node)
+      let invalidated: NodeId[] = []
+      if (r.fold)
+        try {
+          invalidated = refold(next[0], nodeId)
+        } catch (cause) {
+          const why = cause instanceof Error ? cause.message : String(cause)
+          throw new Rejected({ message: `node ${nodeId}: the turns after it do not fold over this change (${why})` })
+        }
+      const c = change(emit ? commit(emit, next) : held.commit(next))
+      return invalidated.length ? { ...c, invalidated } : c
+    }
+    /** `amend` under an action: the change on its stream, a fold that throws the stream's failure. */
+    const amended = (
+      emit: Emit,
+      nodeId: NodeId,
+      reduce: (t: Turn) => { readonly node: Turn; readonly fold: boolean } | undefined,
+    ): Effect.Effect<void, Rejected> =>
+      Effect.suspend(() => {
+        try {
+          const c = amend(nodeId, reduce, emit)
+          return c ? emit({ kind: "change", ...c }) : Effect.void
+        } catch (cause) {
+          if (cause instanceof Rejected) return Effect.fail(cause)
+          throw cause
+        }
+      })
     /** A stage's outcome on its node, decided on the node as it stands at the commit (pipeline/outcome.ts): record and
      *  theater run at once and both write `products`, so each reduces the current node, never a copy read before the
      *  other committed. The calls the action reported since its last commit are filed with it. */
@@ -859,12 +915,49 @@ export const makeSession = ({
       held.commit(Log.replace(held.log, setStage(turnOf(nodeId), "passage", { status: "committed" })))
     const saveProducts = (emit: Emit, nodeId: NodeId, got: Turn["products"]) =>
       patch(emit, nodeId, (t) => ({ ...t, products: { ...t.products, ...got } }))
-    /** The story's end, decided on the node with its record in: `end: "over"` when the card's `over` holds there. */
+    /** Whether a product id is what a record writes: a product of the card now that is not a theater. */
+    const recorded = (id: string) => products().some((p) => p.id === id && p.role !== "theater")
+    /** The story's end, decided again on the node with its record as it is now, on a leaf only (a node with turns
+     *  after it keeps the end they were played under): `over` when the card's `over` holds there, back to `end` when
+     *  it no longer does. A passage that ended the story stays ended (the card's passage said so, not the record);
+     *  a stopped or truncated node becomes `over` when the story ended there, as it always did. */
     const closeScene = (node: Turn): Turn => {
-      if (!card.rules.over && !card.passages?.length) return node
+      if (!card.rules.over || Log.children(held.log, node.id).length) return node
       const settled = derived.at([...chain(node.parent), node])
-      return rpg.over(settled.state, settled.context()) ? { ...node, end: "over" } : node
+      if (rpg.over(settled.state, settled.context())) return node.end === "over" ? node : { ...node, end: "over" }
+      return node.end === "over" && !node.passage ? { ...node, end: "end" } : node
     }
+    /** A stage declined on the node as it stands (`skipStage`, at rest or aimed at the stage running): a stage with no
+     *  result is marked skipped; a committed polish gives the narrator's prose back; a committed record takes back its
+     *  changes, answers and products, the turns after it folded again. A committed check, theater or passage, and a
+     *  stage already skipped, have nothing to decline (undefined). */
+    const declined = (t: Turn, stage: PostStageId): { node: Turn; fold: boolean } | undefined => {
+      const was = t.stages?.[stage]?.status
+      if (was === "skipped") return undefined
+      if (was !== "committed") return { node: setStage(t, stage, { status: "skipped" }), fold: false }
+      if (stage === "polish") return { node: unpolished(t), fold: false }
+      if (stage === "record") return { node: closeScene(unrecordedTo(t, recorded)), fold: true }
+      return undefined
+    }
+    /** How a stage on a node ends there, by `guard`'s verdict: a Stop writes nothing; a skip is the stage declined
+     *  (`declined`); a failure is the stage's outcome on a node that holds no result of it, while a node that does (the
+     *  stage run again) stays byte for byte as it was and the failure is the stream's (the call is filed under the
+     *  node as the action exits); a value is `done`'s to commit. */
+    const concluded = <A, E extends TurnError>(
+      emit: Emit,
+      nodeId: NodeId,
+      stage: PostStageId,
+      g: Guarded<A, E>,
+      done: (a: A) => Effect.Effect<void, TurnError>,
+    ): Effect.Effect<Guarded<A, E>["kind"], TurnError> =>
+      Effect.gen(function* () {
+        if (g.kind === "skip") yield* amended(emit, nodeId, (t) => declined(t, stage))
+        else if (g.kind === "failed") {
+          if (turnOf(nodeId).stages?.[stage]?.status === "committed") return yield* Effect.fail(g.error)
+          yield* mark(emit, nodeId, stage, failed(g.error))
+        } else if (g.kind === "done") yield* done(g.value)
+        return g.kind
+      })
     /** The passage a settled node opens (the card's first whose `when` holds there): only on a leaf that is not the
      *  story's end, not a passage itself, and not an opening with no line. */
     const passageAt = (nodeId: NodeId): Passage | undefined => {
@@ -875,16 +968,37 @@ export const makeSession = ({
       return card.passages.find((p) => holds(p.when, context))
     }
 
-    /** What a turn decided before its prose, kept for the stages after it: check reads the open reveals, the brief and the
-     *  guard lines against the same state the narrator was given, and the rewrite narrates again over all of it. */
-    interface Frame {
-      readonly from: "lookup" | "narrate" | "check"
+    /** What check and polish read a node's prose against: its line, the state the narrator was given, the guard lines,
+     *  the reveals open to it and its brief. A turn decides them before its prose (`Frame`); a stage run again on a
+     *  node reads them back from what the node froze (`readingOf`). */
+    interface Reading {
       readonly input: Input
       readonly pre: Context
       readonly guard: readonly string[]
       readonly open: readonly (Disclosure & { text: string })[]
       readonly openIds: readonly string[]
       readonly brief: Brief
+    }
+    /** The guard lines expanded as the names stand now (an unnamed hole as written: what the director and check read,
+     *  and check's enum) and the reveals open, with their ids once each (`Literals(openIds)`: a duplicate must never
+     *  reach it). The one construction a turn and a stage run again share. */
+    const sight = (open: Reading["open"]): Pick<Reading, "guard" | "open" | "openIds"> => ({
+      guard: lines(card.guard, layer().names),
+      open,
+      openIds: [...new Set(open.map((d) => d.id))],
+    })
+    /** A landed node's reading: its line, brief and open reveals as it froze them, the state its fold gives before
+     *  its prose (`sceneContext`, the same the narrator was given). */
+    const readingOf = (t: Turn): Reading => ({
+      input: t.input,
+      pre: sceneContext(chain(t.parent), t).context,
+      ...sight(t.opportunities),
+      brief: t.brief,
+    })
+    /** What a turn decided before its prose, kept for the stages after it: check reads the open reveals, the brief and the
+     *  guard lines against the same state the narrator was given, and the rewrite narrates again over all of it. */
+    interface Frame extends Reading {
+      readonly from: "lookup" | "narrate" | "check"
       /** Where the prose streams: under the turn's parent, with its line (a passage's has none). */
       readonly target: DraftTarget
       /** The narrator over this frame (with a check's correction: the pipeline's rewrite). */
@@ -937,23 +1051,13 @@ export const makeSession = ({
         if (from !== "check" && !input.text.trim() && !input.note?.trim())
           return yield* new Rejected({ message: base ? `node ${base.id}: nothing to rerun` : "empty input" })
         const path = chain(parent)
+        // nothing a stage left on the line holds a turn back: a failed record or passage is the node's own outcome, and
+        // a failed passage is simply passed by once its node has a child
         if (parent !== null && turnOf(parent).end === "over")
           return yield* new Rejected({ message: "terminal node cannot accept children" })
-        // the lock stands only on what a node stores: a failed record on the line, a failed passage on its leaf
-        if (path.some((t) => t.stages?.record?.status === "failed"))
-          return yield* new Rejected({ message: "parent settlement must be completed or explicitly skipped" })
-        if (
-          !transition &&
-          parent !== null &&
-          turnOf(parent).stages?.passage?.status === "failed" &&
-          !Log.children(held.log, parent).length
-        )
-          return yield* new Rejected({ message: "parent passage must be completed before continuing" })
         const seed = transition ?? base?.passageSeed
         const viewPath = seed ? passageView(path, { ...seed, boundary: transition?.boundary ?? base?.boundary }) : path
         const here = derived.at(viewPath)
-        // the guard lines expanded, an unnamed hole as written: what the director and check read, and check's enum
-        const guard = lines(card.guard, layer().names)
         // a root's opening settles first, as the fold does (derived.ts `settleFresh`); its events reach this turn's gate
         const opening = start ?? base?.opening
         const { tx, o, fold } = (seed ? derived.at(path) : here).open(
@@ -1087,7 +1191,8 @@ export const makeSession = ({
         const open = reused ? base!.opportunities : gate.open.map((d) => ({ ...d, text: here.text(d) }))
         const told = (ds: readonly (Disclosure & { text: string })[]): Told[] =>
           ds.map(({ id, text }) => ({ id, text }))
-        const openIds = [...new Set(open.map((d) => d.id))] // Literals(openIds) below: a duplicate must never reach it
+        const seen = sight(open)
+        const { guard, openIds } = seen
         let brief: Brief = { must: [], may: openIds }
         if (from !== "lookup") brief = base!.brief
         else if (card.director && open.length) {
@@ -1337,86 +1442,96 @@ export const makeSession = ({
             )
           })
         const target: DraftTarget = { parent, input: transition ? { text: "" } : input }
-        const frame: Frame = { from, input, pre, guard, open, openIds, brief, target, narrate, land }
+        const frame: Frame = { from, input, pre, ...seen, brief, target, narrate, land }
         if (from === "check") return { id: yield* land(base!.reply, "end", stages, "edit"), frame }
         const n = yield* narrate(target)
         if (n.kind === "none") return undefined
         return { id: yield* land(n.parts, n.end, narrated(stages, n), base && SIBLING[from]), frame }
       })
 
-    /** check, a pure verdict on the node's prose before polish: the reveals it fired and the guard rules it broke,
-     *  committed on the node. Nothing to judge (no guard lines, nothing open), skipped or failed: no verdict. */
+    type Verdict = { readonly fired: readonly string[]; readonly violated: readonly string[] }
+    /** check, a pure verdict on the node's prose before polish (`rawProse` when polish changed it): the reveals it fired
+     *  and the guard rules it broke, committed on the node; when what it fired changed, the turns after the node fold
+     *  again before the commit. In a turn, nothing to judge (no guard lines, nothing open) asks nothing and writes
+     *  nothing; run again on a node (`again`), it is an empty verdict, committed. Skipped or failed: no verdict. */
     const checkStage = (
       emit: Emit,
       signal: TurnSignal,
       nodeId: NodeId,
-      { guard: rules, open, openIds, brief, pre, input }: Frame,
-    ): Effect.Effect<"stop" | { fired: readonly string[]; violated: readonly string[] } | undefined> =>
+      { guard: rules, open, openIds, brief, pre, input }: Reading,
+      again = false,
+    ): Effect.Effect<"stop" | Verdict | undefined, TurnError> =>
       Effect.gen(function* () {
-        if (!rules.length && !open.length) return undefined
+        const nothing = !rules.length && !open.length
+        if (nothing && !again) return undefined
         const t = turnOf(nodeId)
         const text = t.rawProse ?? proseOf(t.reply)
         // The decision model first, when there is one (decision.ts): it settles check only when every answer is clear.
         // Anything else (a middle answer, no probability, a failed or blocked call) runs the LLM check, whose verdict
         // stands whole. Its call is on the trace.
-        const { state, questions } = checkQuestions({
-          world: worldBlock(checkBackground(layer(), pre)),
-          draft: text,
-          rules,
-          open,
-        })
-        const fast = decisionPass(emit, "check", state, questions, (answers) => {
-          const v = checkVerdict(answers, rules, openIds, brief.must)
-          return {
-            lines: [...Object.entries(v.p.rules), ...Object.entries(v.p.open)].map(([label, p]) => ({ label, p })),
-            ...(v.pass && { value: { fired: v.fired, violated: [] as readonly string[] } }),
-          }
-        })
-        const llm = obj(
-          emit,
-          "check",
-          Check(openIds, rules),
-          ask(pre, input, {
-            stage: "check",
+        const judging = Effect.suspend((): Effect.Effect<Verdict, ModelError | NoModel | ConnectionError> => {
+          if (nothing) return Effect.succeed({ fired: [], violated: [] })
+          const { state, questions } = checkQuestions({
+            world: worldBlock(checkBackground(layer(), pre)),
+            draft: text,
             rules,
-            open: open.map(({ id, text }) => ({ id, text })),
-            must: brief.must,
-            prose: text,
-          }),
-        ).pipe(
-          Effect.map((c) => {
-            const r = c as { fired?: readonly string[]; violated?: readonly string[] }
-            return { fired: r.fired ?? [], violated: r.violated ?? [] }
-          }),
-        )
-        const g = yield* guard(signal, nodeId, "check", fast.pipe(Effect.flatMap((c) => (c ? Effect.succeed(c) : llm))))
-        if (g.kind === "stop") return "stop"
-        if (g.kind === "skip") return yield* Effect.as(mark(emit, nodeId, "check", { status: "skipped" }), undefined)
-        if (g.kind === "failed") return yield* Effect.as(mark(emit, nodeId, "check", failed(g.error)), undefined)
-        const c = g.value
-        yield* patch(emit, nodeId, (cur) =>
-          setStage(
-            {
-              ...cur,
-              fired: open.filter((d) => c.fired.includes(d.id)).map(({ id, layer }) => ({ id, layer })),
-              violated: [...c.violated],
-            },
+            open,
+          })
+          const fast = decisionPass(emit, "check", state, questions, (answers) => {
+            const v = checkVerdict(answers, rules, openIds, brief.must)
+            return {
+              lines: [...Object.entries(v.p.rules), ...Object.entries(v.p.open)].map(([label, p]) => ({ label, p })),
+              ...(v.pass && { value: { fired: v.fired, violated: [] as readonly string[] } }),
+            }
+          })
+          const llm = obj(
+            emit,
             "check",
-            { status: "committed" },
-          ),
-        )
-        return c
+            Check(openIds, rules),
+            ask(pre, input, {
+              stage: "check",
+              rules,
+              open: open.map(({ id, text }) => ({ id, text })),
+              must: brief.must,
+              prose: text,
+            }),
+          ).pipe(
+            Effect.map((c) => {
+              const r = c as { fired?: readonly string[]; violated?: readonly string[] }
+              return { fired: r.fired ?? [], violated: r.violated ?? [] }
+            }),
+          )
+          return fast.pipe(Effect.flatMap((c) => (c ? Effect.succeed(c) : llm)))
+        })
+        let verdict: Verdict | undefined
+        const g = yield* guard(signal, nodeId, "check", judging)
+        const kind = yield* concluded(emit, nodeId, "check", g, (c) => {
+          verdict = c
+          const fired = open.filter((d) => c.fired.includes(d.id)).map(({ id, layer }) => ({ id, layer }))
+          return amended(emit, nodeId, (cur) => ({
+            node: setStage({ ...cur, fired, violated: [...c.violated] }, "check", { status: "committed" }),
+            fold: JSON.stringify(cur.fired) !== JSON.stringify(fired),
+          }))
+        })
+        return kind === "stop" ? "stop" : verdict
       })
 
-    /** polish: code scans the prose for enabled lexicon entries; hit sentences go to one call keyed by target id, and
-     *  only the answers that differ from their sentence are spliced in. The narrator's prose stays as `rawProse` when it
-     *  changed. A failure leaves the prose as it was. */
-    const polishStage = (emit: Emit, signal: TurnSignal, nodeId: NodeId, frame: Frame) =>
+    /** polish: code scans the prose as the narrator wrote it (`rawProse` when an earlier polish changed it) for the
+     *  lexicon as it stands now; hit sentences go to one call keyed by target id, and only the answers that differ from
+     *  their sentence are spliced in. The narrator's prose stays as `rawProse` when it changed. In a turn, no hit asks
+     *  nothing and writes nothing; run again on a node (`again`), no hit gives the narrator's prose back, committed, with
+     *  no call. A failure leaves the prose as it was. */
+    const polishStage = (emit: Emit, signal: TurnSignal, nodeId: NodeId, reading: Reading, again = false) =>
       Effect.gen(function* () {
         const t = turnOf(nodeId)
         const text = t.rawProse ?? proseOf(t.reply)
         const targets = scan(text, layer().lexicon)
-        if (!targets.length) return undefined
+        const polished = (to: (cur: Turn) => string) =>
+          patch(emit, nodeId, (cur) => setStage(polishedTo(cur, to(cur)), "polish", { status: "committed" }))
+        if (!targets.length) {
+          if (again) yield* polished((cur) => cur.rawProse ?? proseOf(cur.reply))
+          return undefined
+        }
         const g = yield* guard(
           signal,
           nodeId,
@@ -1425,21 +1540,15 @@ export const makeSession = ({
             emit,
             "polish",
             Schema.Struct(Object.fromEntries(targets.map((t) => [t.id, Schema.String]))),
-            ask(frame.pre, frame.input, {
+            ask(reading.pre, reading.input, {
               stage: "polish",
               hints: targets.flatMap((t) => (t.hints.length ? [`${t.id}: ${t.hints.join("; ")}`] : [])),
               prose: marked(text, targets),
             }),
           ),
         )
-        if (g.kind === "stop") return "stop" as const
-        if (g.kind === "skip") return yield* Effect.as(mark(emit, nodeId, "polish", { status: "skipped" }), undefined)
-        if (g.kind === "failed") return yield* Effect.as(mark(emit, nodeId, "polish", failed(g.error)), undefined)
-        const out = g.value
-        yield* patch(emit, nodeId, (cur) =>
-          setStage(polishedTo(cur, splice(text, targets, out)), "polish", { status: "committed" }),
-        )
-        return undefined
+        const kind = yield* concluded(emit, nodeId, "polish", g, (out) => polished(() => splice(text, targets, out)))
+        return kind === "stop" ? ("stop" as const) : undefined
       })
 
     const whole = (t: Turn) => t.end === "end" || t.end === "over"
@@ -1480,14 +1589,21 @@ export const makeSession = ({
         yield* settle(emit, signal, at)
       })
 
-    /** The automatic theaters of a node's scene, at once: each that answers is kept on the node as it lands. */
-    const theaters = (emit: Emit, nodeId: NodeId, work: ReturnType<typeof recordWork>, scene: Turn) =>
+    /** Theaters of a node's scene, at once (`list`: the automatic ones of a turn, or those a rerun asks again): each
+     *  that answers is kept on the node as it lands. */
+    const theaters = (
+      emit: Emit,
+      nodeId: NodeId,
+      list: readonly Product[],
+      work: Pick<ReturnType<typeof sceneContext>, "view" | "context">,
+      scene: Turn,
+    ) =>
       Effect.gen(function* () {
         let ran = false
         const failedProducts: ProductId[] = []
         let error: string | undefined
         yield* Effect.forEach(
-          work.theaters,
+          list,
           (p) =>
             theater(emit, p, scene, work, "auto").pipe(
               Effect.flatMap((got) =>
@@ -1506,10 +1622,42 @@ export const makeSession = ({
         )
         return { ran, failedProducts, error }
       })
-    /** record ∥ theater on a landed node, then its passage when the settled scene opens one. A record that did not
-     *  commit (failed, skipped, stopped) opens no passage. `auto`: the automatic theaters run too (a turn's own settle,
-     *  not a record run again). */
-    const settle = (emit: Emit, signal: TurnSignal, nodeId: NodeId, auto = true): Effect.Effect<void, TurnError> =>
+    /** The theaters' outcome on the node: the products that failed, or committed. */
+    const theaterOutcome = (r: { failedProducts: readonly ProductId[]; error?: string | undefined }): StageRecord =>
+      r.failedProducts.length
+        ? { status: "failed", ...(r.error && { error: r.error }), failedProducts: [...r.failedProducts] }
+        : { status: "committed" }
+    /** The theaters run again on a node with no product named: those that failed there, and the automatic ones it
+     *  lacks (enabled since, or whose `when` did not hold then). Every one answering commits the stage; a node whose
+     *  theaters had committed stays as it was when one fails (what answered is kept), the failure the stream's. */
+    const theatersAgain = (emit: Emit, signal: TurnSignal, nodeId: NodeId) =>
+      Effect.gen(function* () {
+        const t = turnOf(nodeId)
+        const was = t.stages?.theater
+        const list = products().filter(
+          (p) =>
+            p.role === "theater" &&
+            (was?.failedProducts?.includes(p.id) || (p.on && p.trigger !== "demand" && !(p.id in t.products))),
+        )
+        if (!list.length && was?.status !== "failed")
+          return yield* new Rejected({ message: `node ${nodeId}: no theater to run again` })
+        const g = yield* guard(
+          signal,
+          nodeId,
+          "theater",
+          theaters(emit, nodeId, list, sceneContext(chain(t.parent), t), t),
+        )
+        if (g.kind === "done" && g.value.failedProducts.length && was?.status === "committed")
+          return yield* Effect.fail(modelError(new Error(g.value.error ?? "theater failed")))
+        yield* concluded(emit, nodeId, "theater", g, (r) => mark(emit, nodeId, "theater", theaterOutcome(r)))
+      })
+    const EMPTY_RECORD: RecordResult = { changes: [], products: {}, answers: {} }
+    /** record ∥ theater on a landed node, then its passage when the settled scene opens one on a leaf (one the player
+     *  declined there stays declined). A record that did not commit (failed, skipped, stopped) opens no passage. In a
+     *  turn, the automatic theaters run beside the record, and a card with nothing to ask closes the scene on what the
+     *  turn did; run again on a node (`again`), the record alone runs, over the node as it stands, and replaces what any
+     *  record before it left (nothing to ask: nothing recorded), the turns after it folded again before the commit. */
+    const settle = (emit: Emit, signal: TurnSignal, nodeId: NodeId, again = false): Effect.Effect<void, TurnError> =>
       Effect.gen(function* () {
         if (yield* signal.isStopped) return
         const node = turnOf(nodeId)
@@ -1518,63 +1666,45 @@ export const makeSession = ({
           work = recordWork(chain(node.parent), node)
         } catch (cause) {
           // the card's settlement context cannot be evaluated: the prose stands, the record failed
-          return yield* mark(
-            emit,
-            nodeId,
-            "record",
-            failed({ message: cause instanceof Error ? cause.message : String(cause) }),
-          )
+          const error = new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
+          return void (yield* concluded(emit, nodeId, "record", { kind: "failed", error }, () => Effect.void))
         }
-        const recording: Effect.Effect<{ kind: string }> =
-          work.picks.length || work.questions
+        const asks = work.picks.length > 0 || work.questions !== undefined
+        const recording: Effect.Effect<string, TurnError> =
+          asks || again
             ? guard(
                 signal,
                 nodeId,
                 "record",
-                record(emit, work.picks, work.context, work.view, work.pre, node, work.questions),
+                asks
+                  ? record(emit, work.picks, work.context, work.view, work.pre, node, work.questions)
+                  : Effect.succeed(EMPTY_RECORD),
               ).pipe(
-                Effect.tap((g) =>
-                  g.kind === "done"
-                    ? patch(emit, nodeId, (cur) => closeScene(recordedTo(cur, g.value)))
-                    : g.kind === "failed"
-                      ? mark(emit, nodeId, "record", failed(g.error))
-                      : g.kind === "skip"
-                        ? mark(emit, nodeId, "record", { status: "skipped" })
-                        : Effect.void,
+                Effect.flatMap((g) =>
+                  concluded(emit, nodeId, "record", g, (rec) =>
+                    amended(emit, nodeId, (cur) => ({ node: closeScene(recordedTo(cur, rec, recorded)), fold: true })),
+                  ),
                 ),
               )
             : Effect.suspend(() => {
-                // nothing to ask: the scene closes on what the turn did (a record failed before, now with nothing
-                // to ask, is done)
+                // nothing to ask: the scene closes on what the turn did
                 const cur = turnOf(nodeId)
-                const settled = cur.stages?.record ? setStage(cur, "record", { status: "committed" }) : cur
-                const closed = closeScene(settled)
-                return (closed === cur ? Effect.void : patch(emit, nodeId, () => closed)).pipe(
-                  Effect.as({ kind: "done" }),
-                )
+                const closed = closeScene(cur)
+                return (closed === cur ? Effect.void : patch(emit, nodeId, () => closed)).pipe(Effect.as("done"))
               })
         const playing =
-          auto && work.theaters.length
-            ? guard(signal, nodeId, "theater", theaters(emit, nodeId, work, node)).pipe(
-                Effect.tap((g) =>
-                  g.kind === "done"
-                    ? g.value.failedProducts.length
-                      ? mark(emit, nodeId, "theater", {
-                          status: "failed",
-                          ...(g.value.error && { error: g.value.error }),
-                          failedProducts: g.value.failedProducts,
-                        })
-                      : g.value.ran
-                        ? mark(emit, nodeId, "theater", { status: "committed" })
-                        : Effect.void
-                    : g.kind === "skip"
-                      ? mark(emit, nodeId, "theater", { status: "skipped" })
-                      : Effect.void,
+          !again && work.theaters.length
+            ? guard(signal, nodeId, "theater", theaters(emit, nodeId, work.theaters, work, node)).pipe(
+                Effect.flatMap((g) =>
+                  g.kind === "done" && !g.value.ran && !g.value.failedProducts.length
+                    ? Effect.void
+                    : concluded(emit, nodeId, "theater", g, (r) => mark(emit, nodeId, "theater", theaterOutcome(r))),
                 ),
               )
             : Effect.void
         const [rec] = yield* Effect.all([recording, playing], { concurrency: 2 })
-        if (rec.kind !== "done" || (yield* signal.isStopped)) return
+        if (rec !== "done" || (yield* signal.isStopped)) return
+        if (turnOf(nodeId).stages?.passage?.status === "skipped") return
         const p = passageAt(nodeId)
         if (p) yield* passage(emit, signal, nodeId, p)
       })
@@ -1654,9 +1784,7 @@ export const makeSession = ({
           } satisfies Transition
         })
         const d = yield* guard(signal, nodeId, "passage", digesting)
-        if (d.kind === "stop") return
-        if (d.kind === "skip") return yield* mark(emit, nodeId, "passage", { status: "skipped" })
-        if (d.kind === "failed") return yield* mark(emit, nodeId, "passage", failed(d.error))
+        if (d.kind !== "done") return void (yield* concluded(emit, nodeId, "passage", d, () => Effect.void))
         const transition = d.value
         if (!p.note?.trim()) {
           const closed = passageDone(nodeId)
@@ -1671,9 +1799,8 @@ export const makeSession = ({
           "passage",
           compose(emit, signal, nodeId, { text: "", note: p.note }, "lookup", undefined, p.do, transition),
         )
-        if (c.kind === "skip") return yield* mark(emit, nodeId, "passage", { status: "skipped" })
-        if (c.kind === "failed") return yield* mark(emit, nodeId, "passage", failed(c.error))
-        if (c.kind === "done" && c.value) yield* after(emit, signal, c.value)
+        if (c.kind !== "done") return void (yield* concluded(emit, nodeId, "passage", c, () => Effect.void))
+        if (c.value) yield* after(emit, signal, c.value)
       })
 
     /** A whole turn: its node, then everything after it. */
@@ -1791,8 +1918,15 @@ export const makeSession = ({
       sceneContext,
       theater,
       saveProducts,
+      theaterOutcome,
       turn,
+      readingOf,
+      checkStage,
+      polishStage,
+      theatersAgain,
       settle,
+      declined,
+      amend,
       passage,
       passageAt,
       sibling,
@@ -1842,72 +1976,93 @@ export const makeSession = ({
         signal,
       )
     },
-    /** One stage of a node run now (`StageAction`): its record again where none committed (on a turn with nothing after
-     *  it), its passage on a leaf, one theater product asked for (the answer kept on the node). check and polish run
-     *  only inside a turn. A record or passage that fails is an outcome on the node; a theater product that fails fails
-     *  the stream, the node as it was. */
+    /** One stage of a node run now (`StageAction`), on any node, whatever that stage left there and whatever follows the
+     *  node: check (a verdict alone, never a rewrite), polish (from the narrator's prose, against the lexicon now),
+     *  record (in place of any record before it, the turns after it folded again before the commit; a leaf's end
+     *  decided again and its passage opened), theater (one product asked for, or those that failed and the automatic
+     *  ones the node lacks), passage (on a leaf only). A stage that fails on a node holding no result of it is an
+     *  outcome on the node; on one that does, the node stays as it was and the failure is the stream's. A Stop writes
+     *  nothing; either way the calls are filed under the node. */
     runStage: (a: Extract<StageAction, { kind: "runStage" }>, signal: TurnSignal = unsignalled()): Events => {
       const S = now()
       const t = turnOf(a.node)
       const refuse = (message: string) => Stream.fail(new Rejected({ message }))
+      const run = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>) => emitting(body, rest(a.node), signal)
       switch (a.stage) {
-        case "record": {
-          const was = t.stages?.record?.status
-          if (was === "committed") return refuse(`node ${a.node}: settlement is already closed`)
-          if (was === "skipped") return refuse(`node ${a.node}: settlement was skipped`)
-          if (Log.children(held.log, a.node).length)
-            return refuse(`node ${a.node}: turns follow it; only a turn with none after it is settled again`)
-          return emitting((emit) => S.settle(emit, signal, a.node, false), rest(a.node), signal)
+        case "check":
+        case "polish": {
+          let reading: ReturnType<typeof S.readingOf>
+          try {
+            reading = S.readingOf(t)
+          } catch (cause) {
+            return refuse(
+              `node ${a.node}: its scene cannot be read (${cause instanceof Error ? cause.message : String(cause)})`,
+            )
+          }
+          return run((emit) =>
+            a.stage === "check"
+              ? S.checkStage(emit, signal, a.node, reading, true)
+              : S.polishStage(emit, signal, a.node, reading, true),
+          )
         }
+        case "record":
+          return run((emit) => S.settle(emit, signal, a.node, true))
         case "passage": {
           if (Log.children(held.log, a.node).length) return refuse("passage requires a leaf node")
-          if (t.stages?.passage?.status === "skipped") return refuse(`node ${a.node}: passage was skipped`)
-          if (t.stages?.record?.status === "failed")
-            return refuse("parent settlement must be completed or explicitly skipped")
           const p = S.passageAt(a.node)
           if (!p) return refuse(`node ${a.node}: no passage opens here`)
-          return emitting((emit) => S.passage(emit, signal, a.node, p), rest(a.node), signal)
+          return run((emit) => S.passage(emit, signal, a.node, p))
         }
         case "theater": {
-          if (a.product === undefined) return refuse("name the theater product to ask for")
-          if (t.stages?.record?.status === "failed")
-            return refuse("finish or skip settlement before requesting theater")
+          if (a.product === undefined) return run((emit) => S.theatersAgain(emit, signal, a.node))
           const p = S.products().find((x) => x.id === a.product)
           if (!p) return refuse(`${a.product}: not a product of this card`)
           if (p.role !== "theater") return refuse(`${a.product}: not a theater product`)
-          return emitting(
-            (emit) =>
-              Effect.gen(function* () {
-                const work = S.sceneContext(chain(t.parent), t)
-                const g = yield* guard(signal, a.node, "theater", S.theater(emit, p, t, work, "demand"))
-                if (g.kind === "failed") return yield* Effect.fail(g.error)
-                if (g.kind === "done") yield* S.saveProducts(emit, a.node, g.value)
-              }),
-            rest(a.node),
-            signal,
+          return run((emit) =>
+            Effect.gen(function* () {
+              const work = S.sceneContext(chain(t.parent), t)
+              const g = yield* guard(signal, a.node, "theater", S.theater(emit, p, t, work, "demand"))
+              if (g.kind === "failed") return yield* Effect.fail(g.error)
+              if (g.kind !== "done") return
+              yield* S.saveProducts(emit, a.node, g.value)
+              // one that had failed among the automatic theaters answered now: the stage follows
+              const was = turnOf(a.node).stages?.theater
+              if (was?.failedProducts?.includes(p.id) && p.id in g.value) {
+                const left = was.failedProducts.filter((id) => id !== p.id)
+                const error = left.length ? was.error : undefined
+                yield* emit({
+                  kind: "change",
+                  ...S.change(
+                    commit(
+                      emit,
+                      Log.replace(
+                        held.log,
+                        setStage(turnOf(a.node), "theater", S.theaterOutcome({ failedProducts: left, error })),
+                      ),
+                    ),
+                  ),
+                })
+              }
+            }),
           )
         }
-        case "check":
-        case "polish":
-          return refuse(`${a.stage} runs only as part of a turn`)
       }
     },
-    /** A stage declined on a node (`skipStage`) while nothing runs on it: its record where none committed (what lifts
-     *  the lock a failed one puts on the turns after it), its passage on a leaf. A running stage is skipped through the
-     *  run's signal instead (server turn.ts), and the run writes it. */
+    /** A stage declined on a node at rest (`skipStage`): a stage with no result is marked skipped; a committed polish
+     *  gives the narrator's prose back; a committed record is taken back, the turns after it folded again before the
+     *  commit; a passage only on a leaf that has one to decline. A running stage is skipped through the run's signal
+     *  instead (server turn.ts), and the run writes the same. */
     skipStage: (nodeId: NodeId, stage: PostStageId): Change => {
       const t = turnOf(nodeId)
       const S = now()
-      if (stage === "record") {
-        const was = t.stages?.record?.status
-        if (was === "committed" || was === "skipped") throw new Rejected({ message: "settlement is already closed" })
-      } else if (stage === "passage") {
+      if (stage === "passage") {
         if (Log.children(held.log, nodeId).length) throw new Rejected({ message: "passage requires a leaf node" })
-        const was = t.stages?.passage?.status
-        if (was === "skipped" || (was !== "failed" && !S.passageAt(nodeId)))
+        if (t.stages?.passage?.status !== "failed" && !S.passageAt(nodeId))
           throw new Rejected({ message: `node ${nodeId}: no passage to skip` })
-      } else throw new Rejected({ message: `${stage}: only a running ${stage} can be skipped` })
-      return S.change(held.commit(Log.replace(held.log, setStage(t, stage, { status: "skipped" }))))
+      }
+      const c = S.amend(nodeId, (cur) => S.declined(cur, stage))
+      if (!c) throw new Rejected({ message: `node ${nodeId}: no ${stage} to decline` })
+      return c
     },
     context: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).context(),
     /** The entries a turn under `nodeId` could look up, as catalog lines: unlocked, model-readable, not in the request
@@ -2047,15 +2202,7 @@ export const makeSession = ({
         throw cause
       }
       const adjust = [...(t.adjust ?? []), ...effects]
-      const amended = Log.amend(held.log, nodeId, { adjust })
-      const next = amended[0]
-      const affected = new Set([nodeId])
-      for (const t of [...next.nodes.values()].sort((a, b) => a.id - b.id)) {
-        if (t.id !== nodeId && (t.parent === null || !affected.has(t.parent))) continue
-        S.derived.at(Log.chain(next, t.parent)).settle(t)
-        affected.add(t.id)
-      }
-      return { ...S.change(held.commit(amended)), invalidated: [...affected].filter((id) => id !== nodeId) }
+      return { invalidated: [], ...S.amend(nodeId, (cur) => ({ node: { ...cur, adjust }, fold: true }))! }
     },
   }
 }

@@ -139,7 +139,6 @@ test("Successful writes followed by failure are discarded; prose was persisted b
   assert.deepEqual(failed.changes, [])
   assert.equal((S.context(failed.id).world.scene as any).place, "woods")
   assert.equal(saved!.nodes.at(-1)!.stages?.record?.status, "failed")
-  await assert.rejects(go(), /parent settlement/)
   const count = narrations
   replies = [{ text: "", toolCalls: [tool("patch_scene", { patch: { place: "recovered" } }), finish()] }]
   const retried = await Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: failed.id, stage: "record" })))
@@ -169,16 +168,15 @@ test("Successful writes followed by failure are discarded; prose was persisted b
   const newEntity = recreated.changes.find((c) => c.kind === "insert_entity")!
   assert.ok(newEntity.kind === "insert_entity" && newEntity.entityId !== id)
   assert.ok(!Object.hasOwn(S.context(recreated.id).world.people as object, id))
-  // Explicit skip keeps the node closed and cannot be overwritten by a rerun.
+  // A failed record is declined with a skip, and a record asked for again afterwards settles the node all the same.
   replies = []
   await go()
   const skipId = S.log.head!
   S.skipStage(skipId, "record")
   assert.equal(S.log.nodes.get(skipId)!.stages?.record?.status, "skipped")
-  await assert.rejects(
-    Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: skipId, stage: "record" }))),
-    /was skipped/,
-  )
+  replies = [{ text: "", toolCalls: [finish()] }]
+  const resettled = await Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: skipId, stage: "record" })))
+  assert.equal(resettled.stages?.record?.status, "committed")
   replies = [{ text: "", toolCalls: [finish()] }]
   await go()
   // Branches use only ancestor changes.

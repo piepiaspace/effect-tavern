@@ -808,7 +808,8 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
     }),
   )
   assert.ok(supersededPv.diagnostics.some((d) => d.code === "terminal_node"))
-  assert.ok(supersededPv.diagnostics.some((d) => d.code === "passage_pending"))
+  // a failed passage holds no turn back: nothing to diagnose
+  assert.ok(!supersededPv.diagnostics.some((d) => (d.code as string) === "passage_pending"))
   assert.ok(!supersededPv.diagnostics.some((d) => d.code === "unfilled_holes"))
   const secRes = supersededPv.resources.find((r) => r.resourceId === "card:archive")!
   assert.equal(supersededPv.fields.find((f) => f.path === "depth")?.value, 2)
