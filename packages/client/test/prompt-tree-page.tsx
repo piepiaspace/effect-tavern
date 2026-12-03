@@ -76,8 +76,6 @@ const storyPath = Array.from({ length: 4 }, (_, i) => ({
   violated: [],
   products: {},
   changes: [],
-  settlementStatus: "committed" as const,
-  settlementVersion: 0,
 }))
 const storyFor = (nodeId?: number | null) =>
   previewNarrate({

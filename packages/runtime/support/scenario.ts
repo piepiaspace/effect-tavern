@@ -7,6 +7,7 @@ import { makeCard, type Card } from "../src/card.ts"
 import { catalogsOf, resolve } from "../src/layer.ts"
 import { colSchema, shapeSchema, type Catalog, type Col, type Shape } from "../src/product.ts"
 import { makeSession } from "../src/session.ts"
+import { TurnEnd } from "../src/stage-state.ts"
 import { plain } from "./rows.ts"
 import { defaultAnswer, readStage } from "./script.ts"
 
@@ -15,7 +16,7 @@ const Expect = Schema.Struct({
   events: Schema.optionalKey(Schema.Array(Schema.String)),
   windows: Schema.optionalKey(Schema.Array(Schema.String)),
   lore: Schema.optionalKey(Schema.Array(Schema.String)),
-  end: Schema.optionalKey(Schema.Literals(["end", "over", "stopped"])),
+  end: Schema.optionalKey(TurnEnd),
   products: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
   world: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
 })
@@ -221,7 +222,10 @@ export const playScenario = async (
       for (const [phase, queue] of Object.entries(replies)) assert.equal(queue.length, 0, `unused ${phase} replies`)
       assert.notEqual(session.log.head, null, "turn was not committed")
       const node = session.node(session.log.head!)
-      assert.equal(node.turn.settlementStatus, "committed", node.turn.settlementError ?? "record did not commit")
+      // a stage that failed is an outcome on the node, not a failed stream: a scripted turn has none (a theater the
+      // script gives no answer stays the player's to ask for again, as in play)
+      const broke = Object.entries(node.turn.stages ?? {}).find(([k, r]) => k !== "theater" && r?.status === "failed")
+      assert.equal(broke, undefined, `${broke?.[0]} failed: ${broke?.[1]?.error ?? ""}`)
       rpg.validate(node.state)
       const actual = {
         state: node.state,

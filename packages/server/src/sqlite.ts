@@ -67,6 +67,7 @@ import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
 
 import { legacyStarter } from "./sqlite-starter.ts"
 import type { Change, Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
+import type { Filed } from "@effect-tavern/runtime/src/session.ts"
 import type { Facets } from "@effect-tavern/runtime/src/assembly.ts"
 import { Database } from "bun:sqlite"
 
@@ -315,6 +316,34 @@ const defaultPack = (db: Database) => {
   db.query("delete from pack where id = 'harness'").run()
   db.query("insert or replace into pack_default (id, pack) values (1, ?)").run(id)
 }
+/** v18 (#308): a node keeps its stages' outcomes (runtime stage-state.ts), never progress. The settlement fields go in
+ *  one step: a closed record that wrote something (changes, readout answers, products) is `stages.record` committed, a
+ *  skipped or failed one keeps that (its error with it), a passage's status moves to `stages.passage`; a `pending` left
+ *  by a crash is what it meant, nothing finished, and leaves no key. The old `end: "cap"` reads as an ordinary end. The
+ *  rows' keys are untouched, so their calls stay theirs. One statement list, no per-row round trip (the app's /__db). */
+const migrateTurnStages = `
+update node set json = json_set(json, '$.end', 'end') where json_extract(json, '$.end') = 'cap';
+update node set json = json_set(json, '$.stages', json(json_patch('{}', json_object(
+  'record', json(case json_extract(json, '$.settlementStatus')
+    when 'committed' then case when json_array_length(node.json, '$.changes') > 0
+        or (select count(*) from json_each(node.json, '$.answers')) > 0
+        or (select count(*) from json_each(node.json, '$.products')) > 0
+      then '{"status":"committed"}' end
+    when 'skipped' then '{"status":"skipped"}'
+    when 'failed' then json_object('status', 'failed', 'error', json_extract(json, '$.settlementError'))
+  end),
+  'passage', json(case json_extract(json, '$.passageStatus')
+    when 'committed' then '{"status":"committed"}'
+    when 'skipped' then '{"status":"skipped"}'
+    when 'failed' then json_object('status', 'failed', 'error', json_extract(json, '$.settlementError'))
+  end)))))
+  where json_extract(json, '$.settlementStatus') in ('committed', 'skipped', 'failed')
+    or json_extract(json, '$.passageStatus') in ('committed', 'skipped', 'failed');
+update node set json = json_remove(json, '$.stages') where json_extract(json, '$.stages') = '{}';
+update node set json = json_remove(json, '$.settlementStatus', '$.settlementVersion', '$.settlementAttempt',
+  '$.settlementError', '$.passageStatus')
+  where json_type(json, '$.settlementStatus') is not null or json_type(json, '$.passageStatus') is not null;
+`
 // Step i upgrades a library at version baseline + i in one transaction.
 const steps: readonly (string | ((db: Database) => void))[] = [
   // the decision model's connection (provider decision.ts), one row
@@ -340,6 +369,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migratePackSelection,
   migrateStarterTags,
   migrateExclusivePalette,
+  migrateTurnStages,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
@@ -812,8 +842,11 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     /** What a card's view stands on, in one batch (sqlite-view.ts): at a top-level read boundary, never inside a
      *  transaction. */
     viewRows: (ask: Parameters<typeof viewRows>[1]): ViewRows => viewRows(db, ask),
-    /** log.ts's Store over one story: read the tree whole, write each Change as rows in one transaction. */
-    store: <T extends Noded>(story: StoryId): Store<T> => ({
+    /** log.ts's Store over one story: read the tree whole, write each Change as rows in one transaction, with the calls
+     *  it files (session.ts `Filed`) in the same batch, after the node's row (sqlite-calls.ts `file`). The trace never
+     *  costs the node: when the calls cannot be prepared or the batch that carries them fails, the change is written
+     *  alone and `lost` hears why; a failure of the change itself is still thrown. */
+    store: <T extends Noded>(story: StoryId, lost?: (cause: unknown) => void): Store<T, Filed> => ({
       read: (): Snapshot<T> => {
         const s = q("select head, next from story where id = ?").get(story) as Row | null
         if (!s) throw new InvalidRequest({ message: `no story ${story}` })
@@ -826,7 +859,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           next: NodeId.make(Number(s["next"])),
         }
       },
-      write: (c: Change<T>, log: Log<T>) => {
+      write: (c: Change<T>, log: Log<T>, filed?: Filed) => {
         const steps = (c.dropped ?? []).map((id) => run("delete from node where story=? and id=?", story, id))
         if (c.node)
           // REPLACE deletes the row and cascades to the trace that an amendment must keep.
@@ -841,8 +874,22 @@ export const openSqlite = (file: string, onClose?: () => void) => {
             ),
           )
         steps.push(run("update story set head=?, next=?, updated=? where id=?", log.head, log.next, Date.now(), story))
-        if (c.dropped?.length) steps.push(...gcSteps())
-        batch(db, steps)
+        const gc = c.dropped?.length ? gcSteps() : []
+        let trace: Step[] = []
+        if (filed?.calls.length)
+          try {
+            trace = storyCalls(db, story).file(filed.node, filed.calls)
+          } catch (cause) {
+            lost?.(cause)
+          }
+        if (!trace.length) return void batch(db, [...steps, ...gc])
+        try {
+          batch(db, [...steps, ...trace, ...gc])
+        } catch (cause) {
+          // the batch rolled back whole: the change alone next, and what that throws is the change's own failure
+          batch(db, [...steps, ...gc])
+          lost?.(cause)
+        }
       },
     }),
     close: () => {

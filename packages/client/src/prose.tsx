@@ -203,7 +203,6 @@ const sameIllustrationBuckets = (
  *  rides after the last glyph, and an empty text with a tail is one empty paragraph holding it. */
 export const Prose = (props: { text: string; open?: boolean; tail?: JSX.Element; node?: Node }) => {
   const busy = read(working)
-  const unresolved = () => props.node?.settlementStatus === "pending" || props.node?.settlementStatus === "failed"
   const bs = createMemo(
     () => {
       const bs = blocks(props.text)
@@ -280,7 +279,7 @@ export const Prose = (props: { text: string; open?: boolean; tail?: JSX.Element;
                             type="button"
                             class="icon"
                             aria-label={t("readings.again")}
-                            disabled={busy() || unresolved()}
+                            disabled={busy()}
                             onClick={() => {
                               if (!props.node) return
                               dismiss()

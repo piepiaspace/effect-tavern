@@ -134,12 +134,7 @@ const sendLine = async (line: string) => {
 const waitTurnSettled = async (nodeId: number) => {
   const ok = await until(() => {
     const n = registry.get(log).nodes.get(NodeId.make(nodeId))
-    return (
-      Boolean(n) &&
-      n?.settlementStatus !== "pending" &&
-      !registry.get(working) &&
-      Boolean(document.getElementById(`node-${nodeId}`))
-    )
+    return Boolean(n) && !registry.get(working) && Boolean(document.getElementById(`node-${nodeId}`))
   }, 8000)
   check(ok, `turn node #${nodeId} settled in reader`)
   await quiet()
@@ -583,20 +578,20 @@ const runPhaseOne = async (isDesktop: boolean) => {
   })
 
   await sendLine("等晚潮上来，请那位夜渡客一同登船。")
-  // Wait for Turn 1 prose (`#node-1`) to commit with `settlementStatus: "pending"` BEFORE `record` finishes!
+  // Wait for Turn 1 prose (`#node-1`) to land BEFORE `record` finishes!
   check(
     await until(() => {
       const n1 = registry.get(log).nodes.get(NodeId.make(1))
-      return n1?.settlementStatus === "pending" && Boolean(document.getElementById("node-1"))
+      return n1 !== undefined && n1.stages?.record === undefined && Boolean(document.getElementById("node-1"))
     }, 5000),
-    "Turn 1 commits prose first with settlementStatus=pending before record finishes",
+    "Turn 1 lands its prose first, before record finishes",
   )
   check(!document.querySelector("#node-1 .illust"), "pending Turn 1 has zero illustrations before record settles")
 
   const scroller = document.querySelector<HTMLElement>(".scroll")!
   const sec2 = document.getElementById("node-1")!
   check(!hud(), "previous HUD retires while record is pending")
-  const paras2 = [...sec2.querySelectorAll<HTMLParagraphElement>("p")]
+  const paras2 = [...sec2.querySelectorAll<HTMLParagraphElement>(":scope > .md > p")]
   check(paras2.length === 3, `Turn 1 rendered 3 paragraphs (got ${paras2.length})`)
   // Place paragraph 1 near the top of `.scroll` so `scrollTop > 0` and `< maxScroll`
   const targetTop =
@@ -617,7 +612,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
 
   // Wait for `record` to commit dual portraits + held `misty_pier` illustration!
   check(
-    await until(() => registry.get(log).nodes.get(NodeId.make(1))?.settlementStatus === "committed", 5000),
+    await until(() => registry.get(log).nodes.get(NodeId.make(1))?.stages?.record?.status === "committed", 5000),
     "Turn 1 record settlement commits",
   )
   const heldState = await waitForMedia((s) => s.pending.length === 1)
@@ -760,7 +755,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
     await until(() => sec3.querySelector(".illust")?.getAttribute("data-state") === "ready"),
     "Turn 2 night_crossing .illust decodes to ready",
   )
-  const sec3Paras = [...sec3.querySelectorAll("p")]
+  const sec3Paras = [...sec3.querySelectorAll(":scope > .md > p")]
   check(
     sec3.querySelector(".illust")?.previousElementSibling === sec3Paras[1],
     "Turn 2 night_crossing renders after paragraph 2",

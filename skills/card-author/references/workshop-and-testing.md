@@ -63,7 +63,7 @@ steps:
       events: [won] # exact ordered match
       windows: ["secret#2"] # exact ordered match of open lore windows
       lore: ["secret#1", "secret#2"] # exact ordered match of confirmed disclosures
-      end: end # end | over | stopped
+      end: end # end | over | stopped | truncated
       products: { notes: 已到门口 } # deep-equal per listed product id
       world: { hut: { door: 开着 }, supplies: [{ name: 罐头, count: 2 }] }
 ```
@@ -71,7 +71,7 @@ steps:
 Rules:
 
 - Unknown keys fail strict decoding; every supplied stage queue must be consumed completely without running dry.
-- Every step asserts scalar bounds and `settlementStatus === "committed"`.
+- Every step asserts scalar bounds and that no stage of the turn but a theater failed (`stages.<stage>.status !== "failed"`).
 - In `replies.record`, one object answers all `record` calls of the turn: `theater`/`chronicle` take their value directly; `world` records replace whole; `world` tables insert each listed row with a host-assigned `entityId`.
 - In `expect.world`, records match partially by given keys; tables match exact row count in any order, comparing given columns and ignoring `entityId`.
 - Complete working example: [examples/status-view.scenario.yaml](../examples/status-view.scenario.yaml).

@@ -89,7 +89,7 @@ import {
   type Row,
   type Write,
 } from "./inspect.ts"
-import { KeyValues, Reading, Shaped } from "./readings.tsx"
+import { KeyValues, Reading, Shaped, StageFailure } from "./readings.tsx"
 import { Segment, WrapMark } from "./controls.tsx"
 import { RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
@@ -1066,6 +1066,18 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
         {(n) => (
           <>
             <section class="pane pipeline" aria-label={t("inspector.pipeline")}>
+              <For each={["lookup", "direct"] as const}>
+                {(stage) => (
+                  <Show when={n().stages?.[stage]?.status === "failed"}>
+                    <p class="dim">
+                      {t("readings.degraded", {
+                        stage: t(stage === "lookup" ? "settings.stageLookup" : "settings.stageDirect"),
+                      })}{" "}
+                      · <StageFailure code={n().stages?.[stage]?.code} />
+                    </p>
+                  </Show>
+                )}
+              </For>
               {/* arrow keys read along the chain; a press or Enter is what opens the detail's tab on a phone */}
               <Tree
                 class="chain"

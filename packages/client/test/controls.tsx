@@ -16,7 +16,18 @@ import { CheckpointControl } from "../src/checkpoint-control.tsx"
 import { ModelDialog } from "../src/models.tsx"
 import { DeliveryTool } from "../src/settings.tsx"
 import { InstallKeys, Sidebar } from "../src/side.tsx"
-import { cards, composition, locals, personas, providers, stories, tabs } from "../src/store.ts"
+import {
+  cards,
+  composition,
+  locals,
+  personas,
+  providers,
+  stories,
+  tabs,
+  log,
+  stage,
+  updateComposition,
+} from "../src/store.ts"
 import {
   ask,
   Confirm,
@@ -38,7 +49,7 @@ import { SIDE } from "../src/fold.ts"
 import { closable, mountBack } from "../src/back.ts"
 import { Swipe } from "../src/swipe.ts"
 import { onKey, open as openPage } from "../src/pages.ts"
-import { Demand, Sheet } from "../src/readings.tsx"
+import { Settlement, StageMenu, Demand, Sheet } from "../src/readings.tsx"
 import { ViewBlock } from "../src/view-shell.tsx"
 import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import type { CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
@@ -47,6 +58,7 @@ import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { PromptsTab } from "../src/prompts-tab.tsx"
 import { verifyWritingControls } from "./writing-controls.tsx"
+import * as Log from "@effect-tavern/runtime/src/log.ts"
 import { timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until, defects } from "./settle.ts"
 import "../src/app.css"
@@ -329,6 +341,19 @@ render(
       </Tick>
       <Stepper label="好感度" value={warmth()} min={-100} max={100} onChange={(n) => (setWarmth(n), (stepped = n))} />
       <footer class="actions">
+        <Settlement
+          node={{
+            ...timelineNode(1, null, "正文"),
+            stages: {
+              polish: { status: "failed", error: "private SDK message sk-example123" },
+              record: { status: "failed", code: "no-model" },
+              check: { status: "failed", code: "provider-no-key" },
+            },
+          }}
+        />
+        <StageMenu node={{ ...timelineNode(1, null, "正文"), canUnpolish: true }} n={1} />
+        <StageMenu node={timelineNode(3, null, "聊天")} n={3} />
+        <StageMenu node={{ ...timelineNode(4, null, "开场", ""), canUnpolish: true }} n={4} />
         <Demand node={timelineNode(1, null, "正文")} n={1} />
         <Demand node={timelineNode(2, 1, "正文")} n={2} />
       </footer>
@@ -615,10 +640,92 @@ const run = async () => {
   const demand = await agent.act({ steps: [{ ref: "第 2 轮的小剧场", action: "press", args: ["日记"] }] })
   check(demand.ok, `demand: ${demand.error?.message}`)
   check(
-    requests.some((b) => b.includes('"demand"') && b.includes('"node":2') && b.includes('"diary"')),
+    requests.some((b) => b.includes('"stage":"theater"') && b.includes('"node":2') && b.includes('"diary"')),
     `the menu's pick asked turn 2 for the theater: ${requests.join(" ")}`,
   )
 
+  await quiet()
+  const notices = Array.from(document.querySelectorAll(".settlement .detail"))
+  check(
+    notices.some((el) => el.textContent === t("app.stageInternalFailure")) &&
+      !notices.some((el) => el.textContent?.includes("sk-example123")),
+    "a legacy raw stage error stays out of the reader",
+  )
+  check(
+    notices.some((el) => el.querySelector("button")?.textContent === t("app.goDefaultModel")) &&
+      notices.some((el) => el.querySelector("button")?.textContent === t("app.goProviders")),
+    "stage failures route to model and provider settings",
+  )
+  for (const n of [3, 4])
+    check(
+      !document.querySelector(`[aria-label="${t("readings.stagesOf", { n })}"]`),
+      "static openings and free chat have no empty stage menu",
+    )
+  const restore = await agent.act({
+    steps: [{ ref: t("readings.stagesOf", { n: 1 }), action: "press", args: [t("readings.restoreProse")] }],
+  })
+  check(
+    restore.ok && requests.some((b) => b.includes('"kind":"skipStage"') && b.includes('"stage":"polish"')),
+    "restore sends skipStage for polish",
+  )
+  await quiet()
+  const priorLog = registry.get(log)
+  const priorCard = registry.get(card)!
+  const priorTabs = registry.get(tabs)
+  const note = {
+    id: ProductId.make("notes"),
+    label: "纪事",
+    role: "chronicle" as const,
+    on: true,
+    text: "Notes",
+    shape: { kind: "text" as const },
+    from: "card",
+    rawText: "Notes",
+  }
+  registry.set(card, { ...priorCard, layer: { ...priorCard.layer, products: [...priorCard.layer.products, note] } })
+  registry.set(tabs, {
+    active: 1,
+    list: [{ id: 1, story: StoryId.make(1), card: priorCard.id, page: "reader", under: [] }],
+  })
+  const missing = { ...timelineNode(1, null, "正文"), recordTargets: { products: ["notes"], readouts: [] } }
+  const noMatch = { ...timelineNode(3, 1, "正文"), recordTargets: { products: [], readouts: [] } }
+  const settleButton = () =>
+    Array.from(document.querySelectorAll<HTMLButtonElement>(".actions button")).find(
+      (b) => b.textContent === t("readings.settleTurn"),
+    )
+  registry.set(log, Log.of({ nodes: [missing, noMatch], head: noMatch.id }))
+  await quiet()
+  check(!settleButton(), "neither a historical turn nor a head with no questions offers settlement")
+  registry.set(log, Log.of({ nodes: [missing, noMatch], head: missing.id }))
+  await quiet()
+  check(settleButton()?.type === "button", "a head interrupted before its requested record offers settlement")
+  registry.set(card, priorCard)
+  await quiet()
+  check(!settleButton(), "disabling the requested record removes the head action")
+  registry.set(tabs, priorTabs)
+  const failed = {
+    ...timelineNode(1, null, "正文"),
+    stages: { record: { status: "failed" as const }, passage: { status: "failed" as const } },
+  }
+  registry.set(log, Log.of({ nodes: [failed], head: failed.id }))
+  updateComposition({ text: "继续" })
+  await quiet()
+  check(
+    document.querySelector<HTMLButtonElement>(".composer .send")?.disabled === false,
+    "a failed stage leaves the composer open",
+  )
+  for (const phase of ["lookup", "decide", "direct", "narrate", "check", "polish", "record"] as const) {
+    registry.set(stage, phase)
+    flush()
+    check(
+      document.querySelector(".composer .send")?.getAttribute("aria-label") === t("composer.stop"),
+      `Stop available during ${phase}`,
+    )
+  }
+  registry.set(stage, null)
+  registry.set(log, priorLog)
+  updateComposition({ text: "" })
+  await quiet()
   ask("删除密钥?", () => deleted++)
   await quiet()
   const box = document.querySelector(".confirm")?.getBoundingClientRect()

@@ -124,8 +124,8 @@ test("a checkpoint request reverts, pins or is refused", () => {
       tool: { name: tool.name, description: tool.description, param: tool.param },
       wrap: wrap && { traces: stripTraceRawText(wrap.traces), sections: wrap.sections, context: wrap.context },
     }
-    const node = tree.commit(L.add(tree.log, { parent: tree.log.head })).node!.id
-    calls.add(node, [trace, recordCall])
+    const node = tree.log.next
+    tree.commit(L.add(tree.log, { parent: tree.log.head }), { node, calls: [trace, recordCall] })
     const expected = JSON.parse(JSON.stringify([trace, recordCall]))
     const filed = calls.get(node)
     assert.deepEqual(filed, expected)

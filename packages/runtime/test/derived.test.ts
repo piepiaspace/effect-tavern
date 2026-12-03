@@ -25,8 +25,6 @@ const add = (path: readonly Turn[], t: Partial<Turn> = {}): Turn[] => [
   ...path,
   {
     changes: [],
-    settlementStatus: "committed",
-    settlementVersion: 0,
     deliveries: [],
     opportunities: [],
     id: NodeId.make(next++),

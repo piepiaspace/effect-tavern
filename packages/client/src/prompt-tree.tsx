@@ -1131,8 +1131,8 @@ export const PromptTreePage = () => {
                       <Show when={st().foldStart > 0 && !st().summarized}>
                         <span class="pill warn">{t("promptTree.missingSummary")}</span>
                       </Show>
-                      <Show when={st().settlementPending}>
-                        <span class="pill warn">{t("promptTree.settlementPending")}</span>
+                      <Show when={st().settlementFailed}>
+                        <span class="pill warn">{t("promptTree.settlementFailed")}</span>
                       </Show>
                     </div>
                   )}

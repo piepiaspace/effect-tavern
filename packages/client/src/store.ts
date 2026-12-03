@@ -2,8 +2,10 @@ import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The client's state as atoms, fed by the wire's events. The log tree lives in `log`, a replica of the server's
 // (src/log.ts: the same code, fed by the snapshot and by `change` events; head is where the reader is, and the server
-// keeps it). `draft` is the node being written: its prose grows by `delta`; a second draft (check failed) starts it over
-// and keeps the first as `prev`, greyed in place until the node lands. A failed turn keeps its draft as a ghost under `error`.
+// keeps it). `draft` is the node being written: its prose grows by `delta`; a narrate stage says where it streams (the
+// runtime's `DraftTarget`): a rewrite opens a new draft beside the first draft it stands in for (that prose greyed as
+// `prev` until the rewrite lands as its sibling), a passage one under the node it follows. A failed turn keeps its draft
+// as a ghost under `error`.
 import {
   isFreeChatCard,
   type CardView,
@@ -178,8 +180,13 @@ export const inputOf = (text: string, note: string): Input => ({
   ...(note && { note }),
 })
 export const stage = Atom.make<Phase | null>(null)
-/** The prose is done and the turn settles (check, polish, record): the queue plays out, nothing halts it any more. */
+/** The prose is done and the turn settles (check, polish, record): the queue plays out. */
 export const settling = (phase: Phase | null): boolean => phase === "check" || phase === "polish" || phase === "record"
+/** The node the turn in flight is on once it is on one (the last it landed, or the node a stage action is about): a
+ *  stage running there is the run's to say, never the node's (a node stores outcomes only). */
+export const runNode = Atom.make<Id | null>(null)
+/** The record running on `id` now. */
+export const recording = Atom.make((get) => (id: Id) => get(working) && get(stage) === "record" && get(runNode) === id)
 export const editing = Atom.make<Id | null>(null) // the node whose prose is a textarea in place (Edit), until sent or cancelled
 /** The player's own line back in the composer (Revise): which node and field, and the draft it displaced, restored on cancel. */
 export const revising = Atom.make<{
@@ -187,7 +194,7 @@ export const revising = Atom.make<{
   field: "text" | "note"
   previous: DraftModel
 } | null>(null)
-export const error = Atom.make<Failure | null>(null)
+export const error = Atom.make<(Failure & { node?: Id }) | null>(null)
 /** The turn's stream broke (the phone went to the background, the network dropped) and reading the story again failed
  *  too (turn.ts `reconnect`): the draft stays as it was, held, under a "connection lost" line with a retry. */
 export const lost = Atom.make(false)
@@ -247,6 +254,23 @@ export const tabs = Atom.make<Tabs>({
 export const activeOf = (s: Tabs): Tab => s.list.find((t) => t.id === s.active)!
 /** What the stage shows: the active tab's page, written through the tab (pages.ts). */
 export const page = Atom.make((get) => activeOf(get(tabs)).page)
+/** A missing record is actionable only on the visible reader's head. */
+export const unsettledHead = Atom.make((get) => {
+  if (get(page) !== "reader") return null
+  const tree = get(log)
+  const head = tree.head
+  if (head === null) return null
+  const node = tree.nodes.get(head)
+  const targets = node?.recordTargets
+  if (!targets || node.stages?.record) return null
+  const view = storyCard.current
+  return view?.rules?.readouts?.some((q) => targets.readouts.includes(q.id)) ||
+    view?.layer.products.some(
+      (p) => p.on && p.role !== "theater" && p.trigger !== "demand" && targets.products.includes(p.id),
+    )
+    ? head
+    : null
+})
 /** The card the sidebar's workspace layer is on (#117): the active tab's card, its story's card or one browsed from
  *  the shelf (its page shown, no story of it yet). One source for the workspace and the card view. */
 export const focus = Atom.make((get) => activeOf(get(tabs)).card).pipe(Atom.keepAlive)
@@ -473,8 +497,18 @@ export const running = (phase: Phase | null): void =>
 const applyNow = (e: Wire): void => {
   switch (e.kind) {
     case "streamEnd":
-      if (!registry.get(error)) registry.set(demanded, null)
+      // the stage goes first: a read below flushes, and a demand released while its stage still showed would read as
+      // a turn in flight and unmount the head's `latest` views
       registry.set(stage, null)
+      registry.set(runNode, null)
+      if (!registry.get(error)) {
+        registry.set(demanded, null)
+        // the run ended with a draft nothing landed (a stop that came before any prose): the line back in its box
+        if (registry.get(draft)) {
+          withdraw()
+          clearDraft()
+        }
+      }
       running(null)
       return
     case "attach":
@@ -485,23 +519,40 @@ const applyNow = (e: Wire): void => {
       resetPlay()
       registry.set(draft, e.draft)
       registry.set(stage, e.phase)
+      registry.set(runNode, e.node ?? null)
       running(e.phase)
       if (e.phase === "narrate") play.ended = false
       return
     case "stage": {
-      const prev = registry.get(stage)
       registry.set(stage, e.phase)
       running(e.phase)
-      // A narrate after check is a rewrite (first draft greys under it); a second narrate after narrate is a
-      // truncation continuation (session.ts prefill resume) and appends to the prose already written.
+      // A narrate names where its prose streams: the run's own opening draft (an act's line, its invocations) while
+      // nothing of the run has landed; else a new draft there (a rewrite beside the first draft it stands in for, that
+      // prose greyed as `prev`; a passage under the node it follows). A narrate with no target is a continuation
+      // (session.ts prefill resume) and appends to the prose already written.
       if (e.phase === "narrate") {
-        if (prev === "check") {
+        const target = e.draft
+        if (target) {
           resetPlay()
-          registry.update(draft, (d) => (d ? { ...d, text: "", prev: d.text || d.prev, thinking: undefined } : d))
-        } else if (prev !== "narrate") {
-          resetPlay()
+          const open = registry.get(draft)
+          if (open && registry.get(runNode) === null && target.replace === undefined)
+            registry.set(draft, { ...open, text: "", thinking: undefined })
+          else {
+            const replaced = target.replace === undefined ? undefined : registry.get(log).nodes.get(target.replace)
+            registry.set(draft, {
+              parent: target.parent,
+              input: target.input,
+              text: "",
+              ...(replaced && { prev: prose(replaced) }),
+            })
+          }
         }
         play.ended = false
+      } else if (settling(e.phase) && registry.get(draft) && !registry.get(error)) {
+        // a stage after the prose with a draft still open: a rewrite that failed before its first character, so its
+        // first draft stands and shows again
+        resetPlay()
+        registry.set(draft, null)
       }
       if (settling(e.phase)) play.ended = true // the prose is complete: the queue plays out
       return
@@ -520,8 +571,8 @@ const applyNow = (e: Wire): void => {
       if (id !== undefined || !registry.get(draft)) {
         // Later record amendments can already be queued behind this node.
         landDraft(!amended)
-        if (e.node?.settlementStatus === "pending") registry.set(stage, "record")
-        else if (!registry.get(openStreams)) {
+        if (id !== undefined && registry.get(openStreams)) registry.set(runNode, id)
+        if (!registry.get(openStreams)) {
           registry.set(stage, null)
           running(null)
         }
@@ -533,10 +584,15 @@ const applyNow = (e: Wire): void => {
       const phase =
         e.phase ??
         registry.get(stage) ??
-        (registry.get(latest)?.node.settlementStatus === "failed" ? "record" : undefined)
+        (registry.get(latest)?.node.stages?.record?.status === "failed" ? "record" : undefined)
       const { kind: _, phase: __, ...failure } = e
-      registry.set(error, { ...failure, ...(phase && { phase }) })
+      registry.set(error, {
+        ...failure,
+        ...(phase && { phase }),
+        ...(registry.get(runNode) !== null && { node: registry.get(runNode)! }),
+      })
       registry.set(stage, null)
+      registry.set(runNode, null)
       running(null)
       withdraw()
       return
@@ -557,6 +613,7 @@ const landDraft = (revision: boolean): void => {
 const clearTurn = (): void => {
   held = []
   registry.set(stage, null)
+  registry.set(runNode, null)
   registry.set(demanded, null)
 }
 /** A withdrawn draft leaves its revision in the composer. */

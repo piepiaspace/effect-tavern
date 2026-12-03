@@ -100,15 +100,7 @@ const scripts: Record<string, { action: Action; steps: Step[]; end?: "fail" | "i
   },
   stopped: {
     action: { kind: "act", input: { text: "go" } },
-    steps: [
-      stage("narrate"),
-      ...prose,
-      call("narrate", 2000, u(0, 0)),
-      change(9, "stopped"),
-      stage("record"),
-      call("record", 1500, u(2000, 200)),
-      change(9, "stopped"),
-    ],
+    steps: [stage("narrate"), ...prose, call("narrate", 2000, u(0, 0)), change(9, "stopped")],
   },
   withdrawn: {
     action: { kind: "act", input: { text: "never" } },
@@ -116,7 +108,7 @@ const scripts: Record<string, { action: Action; steps: Step[]; end?: "fail" | "i
     end: "interrupt",
   },
   demand: {
-    action: { kind: "demand", node: NodeId.make(7), product: ProductId.make("inner") },
+    action: { kind: "runStage", node: NodeId.make(7), stage: "theater", product: ProductId.make("inner") },
     steps: [stage("narrate"), call("narrate", 3000, u(0, 0), { fault })],
     end: "fail",
   },
@@ -218,28 +210,21 @@ const playAll = async (
       version: "0.9.2",
       model: "Anthropic / claude-haiku-5-5",
     })
-  const filed: [number, number][] = []
   for (const name of names) {
     now = T0
     const s = scripts[name]
-    const wrapped = await run(
-      logbook.turn(
-        StoryId.make(3),
-        card,
-        (node, calls) => void filed.push([node, calls.length]),
-      )(s.action, streamOf(s)),
-    )
+    const wrapped = await run(logbook.turn(StoryId.make(3), card)(s.action, streamOf(s)))
     now = T0
     const bare = await run(streamOf(s))
     assert.deepEqual(wrapped.seen, bare.seen, name)
     same(wrapped.exit, bare.exit)
   }
-  return { screen: screen as ReturnType<typeof recording>, filed }
+  return { screen: screen as ReturnType<typeof recording> }
 }
 
 test("transparent, and every action one entry", async () => {
   const d = join(dir, "one")
-  const { filed } = await playAll({ dir: d, level: "full" })
+  await playAll({ dir: d, level: "full" })
   const lines = readFileSync(join(d, "turns.jsonl"), "utf8").trim().split("\n")
   assert.equal(lines.length, Object.keys(scripts).length)
   const entries = lines.map((l) => JSON.parse(l))
@@ -255,14 +240,9 @@ test("transparent, and every action one entry", async () => {
             : "landed",
     ),
   )
-  // calls are filed under the node they landed, the rest at the end; a failed demand under the node it names
-  assert.deepEqual(filed.slice(0, 2), [
-    [7, 3],
-    [7, 1],
-  ])
+  // a failed demand's entry names the node it is about
   const demand = entries[Object.keys(scripts).indexOf("demand")]
   assert.equal(demand.node, 7)
-  assert.equal(filed.filter(([node, n]) => node === 7 && n === 1).length, 2) // record's call, then the demand's
   // the file's line
   const landed = entries[0]
   assert.deepEqual(Object.keys(landed), ["at", "story", "action", "end", "ms", "node", "usage", "calls"])
@@ -277,7 +257,7 @@ test("transparent, and every action one entry", async () => {
   assert.equal(failed.fault.status, 401)
   assert.equal(failed.fault.body, refused.responseBody)
   assert.equal(failed.calls.at(-1).fault.code, "upstream")
-  // record failed after its node landed: the node is the entry's, its call filed under it
+  // record failed after its node landed: the node is the entry's
   assert.equal(entries[Object.keys(scripts).indexOf("failed-record")].node, 10)
 })
 
@@ -294,11 +274,7 @@ test("a throwing screen, a throwing file, an unwritable directory: nothing chang
   logbook.host({ url: "http://x", data: "/d", version: "dev" })
   for (const s of Object.values(scripts)) {
     now = T0
-    const wrapped = await run(
-      logbook.turn(StoryId.make(1), card, () => {
-        throw new Error("disk full")
-      })(s.action, streamOf(s)),
-    )
+    const wrapped = await run(logbook.turn(StoryId.make(1), card)(s.action, streamOf(s)))
     now = T0
     const bare = await run(streamOf(s))
     assert.deepEqual(wrapped.seen, bare.seen)
@@ -366,7 +342,7 @@ test("A failed attempt can recover", async () => {
     const screen = recording({ columns: 48, live: true })
     const book = openLogbook({ screen, dir: d, level, guest: true })
     await run(
-      book.turn(StoryId.make(3), card, () => {})(
+      book.turn(StoryId.make(3), card)(
         { kind: "act", input: { text: "" } },
         Stream.fromIterable([request, response, call("check", 100, u(0, 0), { via: "decision" }).e, change(8).e]),
       ),
@@ -398,7 +374,7 @@ test("colour, and the live row on a terminal we own", async () => {
   now = T0
   const s = scripts["landed"]
   await run(
-    logbook.turn(StoryId.make(3), card, () => {})(
+    logbook.turn(StoryId.make(3), card)(
       s.action,
       streamOf(s).pipe(
         Stream.tap((e) =>
@@ -438,6 +414,15 @@ test("silent until the host is up; the banner without a model; a host that could
     "  停止  Ctrl+C",
     "",
   ])
+  // a node saved without its calls: one plain line, held like the rest until the host is up
+  const early = recording({ columns: 48 })
+  const quiet = openLogbook({ screen: early })
+  quiet.traceLost(new Error("database or disk is full\n  at somewhere"))
+  assert.equal(early.raw(), "")
+  quiet.host({ url: "http://127.0.0.1:7777", data: "/srv/tavern", version: "dev" })
+  assert.equal(early.shown().at(-1), "这一轮的调用记录没存进数据库 (database or disk is full)，正文照常保存")
+  logbook.traceLost("refused")
+  assert.equal(s.shown().at(-1), "这一轮的调用记录没存进数据库 (refused)，正文照常保存")
   const f = recording({ columns: 48 })
   openLogbook({ screen: f }).host({
     failed: Object.assign(new Error("listen EADDRINUSE: address already in use 127.0.0.1:7777"), {
@@ -475,9 +460,7 @@ test("A refused action (session.ts `Rejected`: empty input, a settlement already
       logbook.host({ url: "http://127.0.0.1:7777", data: dir, version: "0.0.0" })
       const said = screen.shown().length
       const refused: Events = Stream.fail(new Rejected({ message: "empty input" }))
-      const { exit } = await run(
-        logbook.turn(StoryId.make(1), card, () => {})({ kind: "act", input: { text: "" } }, refused),
-      )
+      const { exit } = await run(logbook.turn(StoryId.make(1), card)({ kind: "act", input: { text: "" } }, refused))
       assert.ok(Exit.isFailure(exit) && Cause.squash(exit.cause) instanceof Rejected)
       assert.equal(screen.shown().length, said)
       assert.equal(existsSync(join(dir, "turns.jsonl")), false)
@@ -630,9 +613,7 @@ test("The same lookup request before and after a terminal resize", async () => {
       attempt: 1,
       exchange: { kind: "request", url: "https://example.test", body },
     }
-    await run(
-      book.turn(StoryId.make(3), card, () => {})({ kind: "act", input: { text: "当然可以了" } }, Stream.make(request)),
-    )
+    await run(book.turn(StoryId.make(3), card)({ kind: "act", input: { text: "当然可以了" } }, Stream.make(request)))
     const rows = output.split("\n")
     assert.ok(rows.includes("[input]"))
     const prose = rows.slice(rows.indexOf("  <scene>") + 1, rows.indexOf("  </scene>"))
@@ -761,7 +742,7 @@ test("what ran and the Inspector's pills, from a turn's exchanges and calls", as
   })
   now = T0
   await run(
-    book.turn(StoryId.make(3), card, () => {})(
+    book.turn(StoryId.make(3), card)(
       { kind: "act", input: { text: "go" } },
       Stream.fromIterable([
         sent("check", 1),
@@ -842,10 +823,7 @@ test("a request partly unknown is still all there; a failed call's request is wh
     }
     const failed: Event = { ...request, exchange: { kind: "response", status: 400, ms: 5, error: "bad" } }
     await run(
-      book.turn(StoryId.make(3), card, () => {})(
-        { kind: "act", input: { text: "" } },
-        Stream.fromIterable([request, failed]),
-      ),
+      book.turn(StoryId.make(3), card)({ kind: "act", input: { text: "" } }, Stream.fromIterable([request, failed])),
     )
     const rows = m.shown()
     assert.ok(!rows.some((r) => r.includes("undefined")))
@@ -863,7 +841,7 @@ test("NO_COLOR on a TTY: no escape of any kind, the live row included", async ()
   const book = openLogbook({ screen, clock })
   book.host({ url: "http://127.0.0.1:7777", data: "/srv/tavern", version: "dev" })
   now = T0
-  await run(book.turn(StoryId.make(3), card, () => {})(scripts["landed"].action, streamOf(scripts["landed"])))
+  await run(book.turn(StoryId.make(3), card)(scripts["landed"].action, streamOf(scripts["landed"])))
   assert.ok(raw.length > 0)
   assert.ok(!raw.includes("\x1b"), JSON.stringify(raw))
   // with colour the same TTY redraws its live row
@@ -919,10 +897,10 @@ test("words table parity in zh and en (self-contained without importing packages
       swipe: "换一版",
       reword: "重写",
       edit: "编辑",
-      retryRecord: "重试",
-      demand: "小剧场",
+      runStage: "重试",
+      theater: "小剧场",
       greet: "开始",
-      skipRecord: "跳过结算",
+      skipStage: "跳过",
     },
     precheck: "预检",
     escalate: "转交",
@@ -945,10 +923,10 @@ test("words table parity in zh and en (self-contained without importing packages
       swipe: "Swipe",
       reword: "Reword",
       edit: "Edit",
-      retryRecord: "Retry",
-      demand: "Theater",
+      runStage: "Retry",
+      theater: "Theater",
       greet: "Begin",
-      skipRecord: "Skip settlement",
+      skipStage: "Skip",
     },
     precheck: "pre-check",
     escalate: "escalated",

@@ -58,7 +58,7 @@ export const viewNode = async (card: Card, at: At = {}): Promise<PreviewInput & 
     fields: card.rules.fields,
     names: view.layer.names,
     catalogs: view.catalogs,
-    head: node.settlementStatus !== "pending",
+    head: true,
     opening: at.scenario === undefined,
     where,
   }

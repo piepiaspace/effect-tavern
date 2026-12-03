@@ -509,7 +509,9 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   assert.equal("bgm" in S.projectTimeline(n2).media!, false)
   // Demand custom-ID theater product `scene_sketch` on n2: merges in binding order (`ferry_cg` then `scene_sketch`).
   sketchPlans.push([{ afterParagraph: 2, id: "night_crossing" }])
-  const dEvents = await collect(S.demand(n2.id, ProductId.make("scene_sketch")))
+  const dEvents = await collect(
+    S.runStage({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("scene_sketch") }),
+  )
   const n2AfterSketch = dEvents.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
   assert.deepEqual(S.projectTimeline(n2AfterSketch).media?.illustrations, [
     { productId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 1 },
@@ -518,7 +520,9 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   ])
   // Re-demand `scene_sketch` returning empty `[]`: `theater.scene_sketch` remains `[]`, while `media.illustrations` drops it.
   sketchPlans.push([])
-  const dEmptyEvents = await collect(S.demand(n2.id, ProductId.make("scene_sketch")))
+  const dEmptyEvents = await collect(
+    S.runStage({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("scene_sketch") }),
+  )
   const n2Cleared = dEmptyEvents.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
   assert.deepEqual(S.projectTimeline(n2Cleared).theater.scene_sketch, [])
   assert.deepEqual(S.projectTimeline(n2Cleared).media?.illustrations, [

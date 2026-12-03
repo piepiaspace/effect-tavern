@@ -105,7 +105,7 @@ test("(b) the server withdraws the stop (before the first character): the line a
   assert.deepEqual([registry.get(draft), registry.get(stage)], [null, null])
 })
 
-test("(c) the server halts it (after a character): the Record slot waits on the same stream, the stopped node lands", async () => {
+test("(c) the server halts it (after a character): nothing runs after it, the stopped node lands on the same stream", async () => {
   updateComposition({ text: "", note: "", noteOpen: false })
   updateComposition({ text: "go", note: "", noteOpen: false })
   turn.act()
@@ -114,20 +114,20 @@ test("(c) the server halts it (after a character): the Record slot waits on the 
   const was = registry.get(log).nodes.size
   stopping = "halted"
   await turn.stop()
-  assert.deepEqual([registry.get(stage), last().aborted], ["record", false])
+  assert.deepEqual([registry.get(stage), last().aborted], ["narrate", false])
   last().emit({ kind: "change", node: node(was, 1, "abc", "go"), head: NodeId.make(was) })
   assert.equal(registry.get(log).nodes.size, was + 1)
   assert.deepEqual([registry.get(draft), registry.get(stage), registry.get(error)], [null, null, null])
 })
 
-test("(d) record fails after the halt: its error comes down the stream, the ghost says so and the line comes back", async () => {
+test("(d) the run fails after the halt (its prose not saved): the error comes down the stream and the line comes back", async () => {
   updateComposition({ text: "lost", note: "", noteOpen: false })
   turn.act()
   last().emit({ kind: "stage", phase: "narrate" }, delta("abc"))
   playOut()
   await turn.stop()
-  last().emit({ kind: "error", message: "record failed" })
-  assert.equal(registry.get(error)?.message, "record failed")
+  last().emit({ kind: "error", message: "disk full" })
+  assert.equal(registry.get(error)?.message, "disk full")
   assert.equal(registry.get(composition).text, "lost")
   dismiss()
   updateComposition({ text: "", note: "", noteOpen: false })

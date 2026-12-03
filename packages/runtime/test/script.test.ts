@@ -367,7 +367,7 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (chronicle, auto th
   // Sunny branch (`weather = "clear"`): `scenes_cat` resolves to single survivor `["misty_pier"]` and `bgm_cat` to `["clear_water"]`.
   const sunnyRoot = S.greet({ text: "晴岸待渡。" }).node!
   const tSunny = await Effect.runPromise(outcome(S.act(sunnyRoot.id, { text: "上船" })))
-  assert.equal(tSunny.settlementStatus, "committed")
+  assert.equal(tSunny.stages?.record?.status, "committed")
   assert.deepEqual(tSunny.products.custom_cg, [{ afterParagraph: 1, id: "misty_pier" }])
   assert.deepEqual(tSunny.products.custom_score, [{ id: "clear_water" }])
   assert.deepEqual(tSunny.products.custom_auto_theater, [{ afterParagraph: 1, id: "misty_pier" }])
@@ -376,19 +376,27 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (chronicle, auto th
   assert.equal(tSunny.products.custom_demand_cg, undefined)
 
   // Demanding `custom_demand_cg` on the sunny node goes through `theater` (`object`) and picks `misty_pier`.
-  const demandedSunny = await Effect.runPromise(outcome(S.demand(tSunny.id, ProductId.make("custom_demand_cg"))))
+  const demandedSunny = await Effect.runPromise(
+    outcome(
+      S.runStage({ kind: "runStage", node: tSunny.id, stage: "theater", product: ProductId.make("custom_demand_cg") }),
+    ),
+  )
   assert.deepEqual(demandedSunny.products.custom_demand_cg, [{ afterParagraph: 1, id: "misty_pier" }])
 
   // Rain branch (`weather = "rain"`): `scenes_cat` resolves to `["rain_lantern", "misty_pier"]` (picks first: `rain_lantern`)
   // and `bgm_cat` resolves to single survivor `["night_rain"]`.
   const rainRoot = S.greet({ text: "江雨欲来。", do: [{ path: "weather", set: "rain" }] }).node!
   const tRain = await Effect.runPromise(outcome(S.act(rainRoot.id, { text: "听雨" })))
-  assert.equal(tRain.settlementStatus, "committed")
+  assert.equal(tRain.stages?.record?.status, "committed")
   assert.deepEqual(tRain.products.custom_cg, [{ afterParagraph: 1, id: "rain_lantern" }])
   assert.deepEqual(tRain.products.custom_score, [{ id: "night_rain" }])
   assert.deepEqual(tRain.products.custom_auto_theater, [{ afterParagraph: 1, id: "rain_lantern" }])
 
-  const demandedRain = await Effect.runPromise(outcome(S.demand(tRain.id, ProductId.make("custom_demand_cg"))))
+  const demandedRain = await Effect.runPromise(
+    outcome(
+      S.runStage({ kind: "runStage", node: tRain.id, stage: "theater", product: ProductId.make("custom_demand_cg") }),
+    ),
+  )
   assert.deepEqual(demandedRain.products.custom_demand_cg, [{ afterParagraph: 1, id: "rain_lantern" }])
 
   // Scenario override with explicit empty arrays `[]` is preserved across both `finish_record` and `demand`.
@@ -397,6 +405,10 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (chronicle, auto th
   assert.deepEqual(tQuiet.products.custom_cg, [])
   assert.deepEqual(tQuiet.products.custom_score, [])
   assert.deepEqual(tQuiet.products.custom_auto_theater, [])
-  const demandedQuiet = await Effect.runPromise(outcome(S.demand(tQuiet.id, ProductId.make("custom_demand_cg"))))
+  const demandedQuiet = await Effect.runPromise(
+    outcome(
+      S.runStage({ kind: "runStage", node: tQuiet.id, stage: "theater", product: ProductId.make("custom_demand_cg") }),
+    ),
+  )
   assert.deepEqual(demandedQuiet.products.custom_demand_cg, [])
 })

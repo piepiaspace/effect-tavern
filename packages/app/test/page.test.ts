@@ -12,6 +12,7 @@ import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { Database as PageDatabase } from "../web/sqlite.ts"
 import { storyCalls, traced } from "../../server/src/sqlite-calls.ts"
+import { batch } from "../../server/src/sqlite-batch.ts"
 import type { Call } from "../../server/src/turn.ts"
 import { runInNewContext } from "node:vm"
 import { beforeAll, test } from "vite-plus/test"
@@ -526,6 +527,9 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     body: JSON.stringify({ kind: "greet" }),
   })
   assert.match(await told.text(), /^event: change$/m)
+  // the library's migrations crossed the bridge in full, v18's stage outcomes (#308) among them, none nested in another
+  assert.equal(db.query("pragma user_version").values()[0][0], 18)
+  assert.ok(statements.some((s) => s.sql.includes("'$.stages'")))
 
   // The bridge budgets (docs/setting-lifecycle-sdd-brief.md §5.2), on a story with a pack and a persona of its own.
   const story = { ...json, "x-tavern-story": String(made.current) }
@@ -705,7 +709,8 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     const original = globalThis.XMLHttpRequest
     Object.assign(globalThis, { XMLHttpRequest: Metered })
     try {
-      const calls = storyCalls(new PageDatabase(":memory:"), StoryId.make(again.current))
+      const page = new PageDatabase(":memory:")
+      const calls = storyCalls(page, StoryId.make(again.current))
       const head = "共享的设定正文".repeat(30)
       const firstOnly = "第一轮独有的检查结果".repeat(12)
       const history: string[] = []
@@ -723,7 +728,8 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
         }
         const check: Call = { ...call, phase: "check", msgs: [], out: i === 1 ? firstOnly : head }
         sent.length = received.length = 0
-        calls.add(NodeId.make(i), [call, check])
+        // the store's filing (sqlite.ts `store`): one read, then its steps in the store's one write batch
+        batch(page, calls.file(NodeId.make(i), [call, check]))
         assert.equal(sent.length, 2, `write at node ${i}`)
         if (i > 1) assert.ok(!sent.some((body) => body.includes(head) || body.includes(history.at(-1)!)))
         history.push(prose)

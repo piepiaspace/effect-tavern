@@ -178,10 +178,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
       media: { ...view.media, illustrations: [{ product: "ferry_cg" }, { product: "player_custom_sketch" }] },
       layer: { ...view.layer, products: [...view.layer.products, { ...customSketch, from: "card" as const }] },
     }
-    const pendingTurn = {
-      ...timelineNode(20, 1, "第一段渡口晚风。\n\n第二段芦苇摇晃。"),
-      settlementStatus: "pending" as const,
-    }
+    const pendingTurn = timelineNode(20, 1, "第一段渡口晚风。\n\n第二段芦苇摇晃。")
     registry.set(card, sketchView)
     registry.set(stories, { current: StoryId.make(10), stories: [storyRow(10, "ferry")] })
     registry.set(log, L.of({ nodes: [n0, pendingTurn], head: NodeId.make(20) }))
@@ -207,12 +204,12 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     assert.equal(blockParses, 2)
     assert.equal(proseScope.readBuckets().size, 0)
 
-    // `settleRecord` amends node 20 with chronicle illustration; block text memo does NOT re-run!
+    // the record amends node 20 with chronicle illustration; block text memo does NOT re-run!
     apply({
       kind: "change",
       node: {
         ...pendingTurn,
-        settlementStatus: "committed",
+        stages: { record: { status: "committed" as const } },
         media: {
           illustrations: [{ productId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
         },
@@ -229,7 +226,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
       kind: "change",
       node: {
         ...pendingTurn,
-        settlementStatus: "committed",
+        stages: { record: { status: "committed" as const } },
         media: {
           illustrations: [
             { productId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 },

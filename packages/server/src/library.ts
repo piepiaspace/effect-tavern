@@ -32,8 +32,9 @@ import { InvalidRequest, NoStory } from "./errors.ts"
 // from the tables on every call the same way: a routing or provider edit is in force from the next request. A pair
 // that does not resolve (provider gone, disabled, no key, no endpoint) fails that request naming the provider. A stage
 // the row does not name runs on `model`, the environment's (dev.ts); `pinned` puts it over the row (MODEL=fake).
-// Every turn's stream passes through the `logbook` (logbook.ts), which files its calls under the node; a library given
-// none has a silent one (nothing is printed before a host says it is up).
+// Every turn's stream passes through the `logbook` (logbook.ts), which only reads it: the story's store files the
+// turn's calls with the nodes they belong to (sqlite.ts `store`). A library given none has a silent one (nothing is
+// printed before a host says it is up).
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import {
   FREE_CHAT_ID,
@@ -126,7 +127,7 @@ import {
 } from "./checkpoint.ts"
 import { deriveStanding, type CheckpointKind, type CheckpointMutation } from "@effect-tavern/runtime/src/storage.ts"
 import type { Origin } from "@effect-tavern/runtime/src/library.ts"
-import { Busy, makeTurn, type Call, type Out, type Turn } from "./turn.ts"
+import { Busy, makeTurn, type Out, type Turn } from "./turn.ts"
 import { SESSIONS, sessionCache } from "./session-cache.ts"
 
 type StoryPatch = typeof StoryPatchPayload.Type
@@ -574,7 +575,7 @@ export const library = ({
     const r = row(id)
     if (!r) throw new InvalidRequest({ message: `no story ${id}` })
     const cardId = cards.prepared(r.card).card.id
-    const store = data.store<Logged>(id)
+    const store = data.store<Logged>(id, logbook.traceLost)
     const session = makeSession({
       // the card as the shelf holds it now, and the player's rows as they stand: read on every request (runtime
       // session.ts `assemble`), so a workshop save or a pack toggle needs no new session
@@ -594,13 +595,12 @@ export const library = ({
       hat,
       policy,
     })
-    const filed = (node: NodeId, calls: readonly Call[]) => data.calls(id).add(node, calls)
     const title = () => {
       const r = row(id)
       return { card: r?.cardTitle ?? cards.prepared(cardId).card.title ?? cardId, story: r?.title ?? null }
     }
     // a turn's end may leave one idle session too many: it counts against the cap from then on
-    const turn = makeTurn(session, logbook.turn(id, title, filed), () => sessions.evict())
+    const turn = makeTurn(session, logbook.turn(id, title), () => sessions.evict())
     const opened = { session, turn, card: cardId }
     sessions.set(id, opened)
     return opened
@@ -1040,7 +1040,7 @@ export const library = ({
         const log = cached ? cached.session.log : Log.of(data.store<Logged>(req.storyId).read())
         if (!cached) {
           for (const t of log.nodes.values())
-            if (!t.settlementStatus || !t.changes || !t.deliveries || !t.opportunities)
+            if (!t.changes || !t.deliveries || !t.opportunities || "settlementStatus" in t || "passageStatus" in t)
               throw new Error(
                 "unsupported story format (requires transactions and delivery snapshots); export or migrate it before opening",
               )

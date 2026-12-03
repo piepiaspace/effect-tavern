@@ -35,12 +35,16 @@ export interface Change<T> {
 }
 /** Persistence at the log's seam: `read` the whole once, then `write` each Change as it is committed (an append for a
  *  row store; a snapshot store writes `log` whole and ignores the change). `log` is the log after the change: a row
- *  store keeps its `head` and `next` beside the nodes, so an id never comes back after a drop. */
-export interface Store<T extends Noded> {
+ *  store keeps its `head` and `next` beside the nodes, so an id never comes back after a drop. `meta` is what the
+ *  holder's owner files beside the change, in the same write (the runtime: the model calls a node owns); this file
+ *  never reads it. A change with no node and head where it is, the shape of a checkout to head, carries meta alone.
+ *  A store that keeps no meta takes any (`unknown`), so it stands wherever a store is asked for. */
+export interface Store<T extends Noded, M = unknown> {
   read: () => Snapshot<T> | undefined
-  write: (c: Change<T>, log: Log<T>) => void
+  write: (c: Change<T>, log: Log<T>, meta?: M) => void
 }
-type Written<T extends Noded> = [Log<T>, Change<T>]
+/** A write decided and not yet committed: the log after it, and the Change. */
+export type Written<T extends Noded> = [Log<T>, Change<T>]
 
 export const of = <T extends Noded>(s?: Snapshot<T>): Log<T> => ({
   nodes: new Map((s?.nodes ?? []).map((n) => [n.id, n])),
@@ -103,6 +107,12 @@ export const add = <T extends Noded>(log: Log<T>, node: Omit<T, "id">): Written<
 /** The node replaced in place: id, parent and head kept. */
 export const amend = <T extends Noded>(log: Log<T>, id: Id, patch: Partial<Omit<T, "id" | "parent">>): Written<T> =>
   write(log, { node: { ...get(log, id), ...patch }, head: log.head })
+/** The node replaced whole (a key it no longer has is gone): id, parent and head kept. */
+export const replace = <T extends Noded>(log: Log<T>, node: T): Written<T> => {
+  const was = get(log, node.id)
+  if (was.parent !== node.parent) throw new Error(`node ${node.id}: a replacement keeps its parent`)
+  return write(log, { node, head: log.head })
+}
 /** Head moves to the newest leaf under the node (a version's whole follow-up comes back); null empties the line. */
 export const checkout = <T extends Noded>(log: Log<T>, id: Id | null): Written<T> =>
   write(log, { head: id === null ? null : leaf(log, id) })
@@ -114,15 +124,16 @@ export const drop = <T extends Noded>(log: Log<T>, id: Id): Written<T> => {
   return write(log, { dropped, head })
 }
 
-/** The authority's holder: one value, each commit written to the store as its Change; no store = memory. */
-export const hold = <T extends Noded>(store?: Store<T>) => {
+/** The authority's holder: one value, each commit written to the store as its Change (with the meta it carries);
+ *  no store = memory. */
+export const hold = <T extends Noded, M = unknown>(store?: Store<T, M>) => {
   let log = of(store?.read())
   return {
     get log() {
       return log
     },
-    commit: ([next, c]: Written<T>): Change<T> => {
-      store?.write(c, next)
+    commit: ([next, c]: Written<T>, meta?: M): Change<T> => {
+      store?.write(c, next, meta)
       log = next
       return c
     },

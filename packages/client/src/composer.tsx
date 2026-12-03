@@ -22,8 +22,6 @@ import {
   path,
   registry,
   revising,
-  settling,
-  stage,
   storyCard,
   turnOf,
   working,
@@ -33,9 +31,6 @@ import { t } from "./i18n.ts"
 
 export const Composer = () => {
   const busy = read(working)
-  const phase = read(stage)
-  // Narrate halts the prose; record cancellation preserves the already saved node.
-  const stoppable = () => phase() === "record" || !settling(phase())
   const model = read(composition)
   const text = () => model().text
   const noteText = () => model().note
@@ -52,8 +47,6 @@ export const Composer = () => {
   const revise = read(revising)
   const selected = () => model().invocations
   const line = read(path)
-  const blocked = () =>
-    !revise() && line().some((n) => n.settlementStatus === "pending" || n.settlementStatus === "failed")
   const locate = () =>
     document.getElementById(`node-${revise()!.node}`)?.scrollIntoView({ block: "start", behavior: "instant" })
   // An empty line on a card with openings: the story starts from one of them (the card page), not from a typed root.
@@ -137,7 +130,7 @@ export const Composer = () => {
     </For>
   )
   const submit = (keep = false) => {
-    if (!filled() || busy() || waiting() || blocked()) return false
+    if (!filled() || busy() || waiting()) return false
     if (keep) turn.keep()
     else turn.act()
     return true
@@ -359,13 +352,13 @@ export const Composer = () => {
             </button>
           </Show>
           <Show
-            when={busy() && stoppable()}
+            when={busy()}
             fallback={
               <button
                 type="submit"
                 class="send"
                 aria-label={t("composer.send")}
-                disabled={!filled() || busy() || waiting() || blocked()}
+                disabled={!filled() || busy() || waiting()}
                 onPointerDown={keep}
               >
                 <Send />

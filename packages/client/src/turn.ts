@@ -1,12 +1,15 @@
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { ProductId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
+import type { PostStageId } from "@effect-tavern/runtime/src/stage-state.ts"
 import { emptyDraft, type DraftModel } from "./composition.ts"
-// The turn in flight (docs: GLOSSARY Turn / Stop, review/architecture-review-2026-10-30.html card 3): the eight actions by
+// The turn in flight (docs: GLOSSARY Turn / Stop, review/architecture-review-2026-10-30.html card 3): the actions by
 // node id, plus stop, attach and abandon. Each one sends through the wire and lets the stream land it (store.ts
-// `apply`); the ones that run the narrator (act, swipe, reword, edit, keep) first put a draft under the node's parent.
-// The turn is the server's: a stream is only this client reading it. Stop asks the server (`POST /stop`), which
-// decides: before the first character the turn is withdrawn (the line back in its box, the stream ends empty), after
-// it the prose halts and the `stopped` node comes down the same stream. Attach picks up a turn already in flight on a
+// `apply`); the ones a player's line or prose starts (act, swipe, reword, edit, keep) first put a draft under the
+// node's parent. The turn is the server's: a stream is only this client reading it. Stop asks the server (`POST
+// /stop`), which decides, and ends the whole turn in every stage: before the first character the turn is withdrawn
+// (the line back in its box, the stream ends empty), after it the prose halts and the `stopped` node comes down the
+// same stream, and a later stage is cut where it is (nothing after it runs). A skip of a stage running now
+// (`skipStage`) is not an action of its own: it goes to the turn in flight, which writes it on its own stream. Attach picks up a turn already in flight on a
 // story the client lands on (its draft, then its events). Abandon is the story switch's: the client stops reading and
 // drops the draft; the turn runs on, on the server, and is there to attach to when the player comes back.
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -29,9 +32,9 @@ import {
   prose,
   registry,
   revising,
+  runNode,
   running,
   settle,
-  stage,
   withdraw,
   working,
 } from "./store.ts"
@@ -55,10 +58,11 @@ export interface Transport {
 // then failed to attach must not make it the turn's "before"). One try:
 // when reading fails, or the re-attached stream breaks before its first event, the draft says the connection is lost,
 // with a retry (`lost`). Nothing here sends the action again.
-// An action with no draft (a demand, a record retried or skipped, an opening, a checkout, a field set) is read again
-// the same way: the server may have done it meanwhile, and what it did shows (`answered`). It has no draft to hold
-// the "connection lost" line, so it ends where its errors are drawn (`<Demand>`, the settlement's row): reading
-// failed is `connectionLost`, done neither nor running is `unfinished`. `lost` is a draft's alone.
+// An action with no draft (a theater product asked for, a record or passage run again or skipped, an opening, a
+// checkout, a field set) is read again the same way: the server may have done it meanwhile, and what it did shows
+// (`answered`). It has no draft to hold the "connection lost" line, so it ends where its errors are drawn (`<Demand>`,
+// the settlement's row): reading failed is `connectionLost`, done neither nor running is `unfinished`. `lost` is a
+// draft's alone.
 /** A node under `parent` that `was` did not hold: a turn's own node, landed. */
 const grew = (was: L.Log<Node>, parent: Id | null): boolean =>
   [...registry.get(log).nodes.values()].some((n) => n.parent === parent && !was.nodes.has(n.id))
@@ -68,11 +72,14 @@ const answered = (a: Action, was: L.Log<Node>): boolean => {
   const at = (l: L.Log<Node>) => ("node" in a && a.node !== null ? l.nodes.get(a.node) : undefined)
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
   switch (a.kind) {
-    case "demand": // its answer kept on the node (asked again, a new answer)
-      return !same(at(now)?.theater[a.product], at(was)?.theater[a.product])
-    case "retryRecord":
-    case "skipRecord":
-      return at(now)?.settlementStatus !== at(was)?.settlementStatus
+    case "runStage":
+      if (at(now)?.stageRevision !== at(was)?.stageRevision) return true
+      // a theater product: its answer kept on the node (asked again, a new answer); a record or a passage: its outcome
+      if (a.stage === "theater" && a.product !== undefined)
+        return !same(at(now)?.theater[a.product], at(was)?.theater[a.product])
+      return !same(at(now)?.stages, at(was)?.stages)
+    case "skipStage":
+      return !same(at(now)?.stages, at(was)?.stages)
     case "checkout":
       return now.head !== was.head
     case "setField":
@@ -155,7 +162,8 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
     quiet() // this stream is the story's now: a reconnect for an older one would attach to it a second time
     before = registry.get(log)
     asked = action
-    registry.set(demanded, action.kind === "demand" ? action.node : null)
+    registry.set(demanded, action.kind === "runStage" && action.stage === "theater" ? action.node : null)
+    registry.set(runNode, action.kind === "runStage" || action.kind === "skipStage" ? action.node : null)
     streams.push(send(action, ends))
   }
   /** A draft under `parent`, then the action. `text`: an edit's draft is the player's prose, shown while check and
@@ -232,21 +240,24 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
       )
       start(n.parent, input, { kind: "edit", node: n.id, input }, prose(n), submitted)
     },
-    retryRecord: (id: Id): void => {
+    /** Run one post stage on this node. */
+    runStage: (id: Id, stage: PostStageId): void => {
       registry.set(error, null)
-      registry.set(stage, "record")
-      go({ kind: "retryRecord", node: id })
+      go({ kind: "runStage", node: id, stage })
     },
-    skipRecord: (id: Id): void => {
+    /** A node's stage declined: while the turn in flight runs it, that stage alone is cut (the turn writes it and goes
+     *  on); otherwise it is written skipped now. */
+    skipStage: (id: Id, stage: PostStageId): void => {
       registry.set(error, null)
-      go({ kind: "skipRecord", node: id })
+      if (registry.get(working)) streams.push(send({ kind: "skipStage", node: id, stage }, {}))
+      else go({ kind: "skipStage", node: id, stage })
     },
     setField: (id: Id, effects: Extract<Action, { kind: "setField" }>["effects"]): void =>
       go({ kind: "setField", node: id, effects }),
     /** One product asked for over a node's scene: a record call, the answer kept on the node, no turn and no draft. */
     demand: (id: Id, product: ProductId): void => {
       registry.set(error, null)
-      go({ kind: "demand", node: id, product })
+      go({ kind: "runStage", node: id, stage: "theater", product })
     },
     stop: async (): Promise<void> => {
       if (!registry.get(working)) return
@@ -278,8 +289,7 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
       // the stream was lost: the stop got through, so the story is read again for what it did
       if (registry.get(lost)) return reconnect()
       if (late) cut() // it ended while the stop was on its way, and the turn was not withdrawn
-      // halted: what the server is doing with the cut prose; the node (or record's error) comes down the stream
-      if (how === "halted" && registry.get(draft)) registry.set(stage, "record")
+      // halted: the turn ends on the server at once; its stopped node, if the prose had begun, comes down the stream
     },
     /** Landing on a story: the turn already in flight there, if any, drawn as it stands and read to its end. */
     attach: (): void => {

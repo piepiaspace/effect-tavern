@@ -1,7 +1,7 @@
 import { type NodeId, isResourceId, type ResourceId, type StoryId } from "./ids.ts"
 // Public read contracts. The journal and complete path state never travel with a timeline.
 import type { Id } from "./log.ts"
-import type { Input } from "./journal.ts"
+import type { Input, RecordTargets } from "./journal.ts"
 import type { Phase } from "./session.ts"
 import type { Beat, Check, Rules, State } from "./card.ts"
 import type { DeliverySnapshot, Source } from "./context.ts"
@@ -39,8 +39,11 @@ export interface TimelineNode {
   heading?: string
   end: Turn<Beat>["end"]
   sibling?: Turn<Beat>["sibling"]
-  settlementStatus: Turn<Beat>["settlementStatus"]
-  settlementError?: string
+  stages?: Turn<Beat>["stages"] // the stages' outcomes (stage-state.ts); what runs now is the turn in flight's (`Attach`)
+  stageRevision?: number
+  recordTargets?: RecordTargets
+  hasOpportunities?: boolean
+  canUnpolish?: boolean // polish changed the prose: the narrator's own (`TurnDetail.rawProse`) can be restored
   deliverySummary: readonly Omit<DeliverySnapshot, "text" | "residency" | "superseded">[]
   changeSummary: { fields: number; checks: number; deliveries: number; products: number }
 }
@@ -60,6 +63,7 @@ export interface TurnDetail {
   beats: readonly Beat[]
   brief: Turn<Beat>["brief"]
   products: Record<string, unknown>
+  rawProse?: string // the narrator's prose, kept when polish changed it
 }
 export interface ActiveContextView {
   worldState: WorldState
@@ -116,11 +120,11 @@ export const timelineNode = (
   heading: n.heading,
   end: n.turn.end,
   sibling: n.turn.sibling,
-  settlementStatus:
-    n.turn.passageStatus === "pending" || n.turn.passageStatus === "failed" || n.turn.passageStatus === "skipped"
-      ? n.turn.passageStatus
-      : n.turn.settlementStatus,
-  settlementError: n.turn.settlementError,
+  ...(n.turn.stageRevision && { stageRevision: n.turn.stageRevision }),
+  ...(n.turn.stages && { stages: n.turn.stages }),
+  ...(!n.turn.stages?.record && n.turn.recordTargets && { recordTargets: n.turn.recordTargets }),
+  ...(n.turn.opportunities.length > 0 && { hasOpportunities: true }),
+  ...(n.turn.rawProse !== undefined && { canUnpolish: true }),
   deliverySummary: n.delivered.map(({ resourceId, title, source, revision }) => ({
     resourceId,
     title,
@@ -166,6 +170,7 @@ export const turnDetail = (n: Node, before: State, rules: Rules): TurnDetail => 
   beats: n.turn.beats,
   brief: n.turn.brief,
   products: n.turn.products,
+  ...(n.turn.rawProse !== undefined && { rawProse: n.turn.rawProse }),
 })
 
 export interface Draft {
@@ -176,7 +181,9 @@ export interface Draft {
   prev?: string
   fresh?: boolean // the line is nowhere else (an act): a client that attaches and sees it fail puts it back in the box
 }
-export type Attach = { kind: "attach"; phase: Phase | null; draft: Draft | null }
+/** A late subscriber's snapshot of the turn in flight: its stage, the node it is on once one is (what a stage running
+ *  there reads: the run, not the node, knows it runs), and the draft open. */
+export type Attach = { kind: "attach"; phase: Phase | null; node?: NodeId; draft: Draft | null }
 /** A turn failure on the reader. Internal defects carry a log reference. */
 export interface Failure {
   message: string

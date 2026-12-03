@@ -9,8 +9,6 @@ import { backup, disposition, markdown, type Exported } from "../src/export.ts"
 
 const turn = (id: number, parent: number | null, input: Turn["input"], reply: Turn["reply"]): Turn => ({
   changes: [],
-  settlementStatus: "committed",
-  settlementVersion: 0,
   deliveries: [],
   opportunities: [],
   id: NodeId.make(id),
@@ -102,7 +100,7 @@ test("a story exports as Markdown", () => {
   const snapshot = structuredClone(x.snapshot)
   assert.deepEqual(backup(x, at), {
     format: "effect-tavern/story",
-    version: 3,
+    version: 4,
     exported: "2026-10-28T12:00:00.000Z",
     card: { id: "wuxia", title: "竹林" },
     story: { id: 7, title: "竹林夜话", starred: true, updated: 1700000000000 },

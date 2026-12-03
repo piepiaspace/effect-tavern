@@ -25,11 +25,13 @@ Most stages run only when needed. A pure chat card usually needs just `narrate` 
 | `gate` | The card declares `lore` | Works out which lore is unlocked and what may be revealed this turn |
 | `direct` | The director is on and there is lore to reveal this turn | Separates what must be told from what may be, and sets the scene's tone |
 | `narrate` | Every turn | Writes the story |
-| `check` | There are prohibitions or required reveals | Checks the prose and triggers at most one rewrite |
+| `check` | There are prohibitions or required reveals | Judges the prose; a broken rule or a missed reveal has the turn written once more, kept as a new version beside the first |
 | `polish` | An enabled banned phrase matches | Rewrites only the matching sentences outside dialogue |
 | `record` | Every turn | Answers readouts, extracts products and updates the world state |
 
 </Disclosure>
+
+Once the prose is written it is saved, and nothing after it can lose it. A later stage that fails is marked on the turn and you can keep playing. Retry or skip the stage on that turn. Recalculating an earlier record updates the following turns, and you can retry a passage while its turn has no children. Stop ends the whole turn wherever it is: before any prose nothing is saved, after it the prose written so far stays and nothing more runs.
 
 `narrate` never sees raw field values. When state should affect the prose, conditional `fiction` bands describe it. `record` updates values and tables after the prose is written, so nothing is scraped from the story with regex.
 
@@ -48,7 +50,7 @@ Every turn is a node in a tree, and `head` marks where you are. Switching branch
 
 - `swipe` starts at `lookup`, with new retrieval, dice and prose.
 - `reword` keeps the retrieval and dice, and rewrites from `narrate`.
-- `edit` changes the input or prose, then checks and records it again.
+- `edit` changes the input or prose, saves it at once, then checks and records it again.
 
 Nodes store only inputs, random seeds, model output and changes. The current state is computed along the path from the root to `head`, so it always matches the branch you are on.
 

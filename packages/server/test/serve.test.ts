@@ -831,7 +831,7 @@ test("the HTTP API over a real listener", async () => {
 
 // A stop during the correction rewrite, before its first character (#58): the first draft already streamed, so the stop
 // halts the turn rather than withdrawing it, and the first draft stands as the `stopped` reply with its verdict.
-test("A stop during the correction rewrite, before its first character (#58): the first draft already streamed", async () => {
+test("A stop during the correction rewrite, before its first character (#58): the first draft stands as it landed", async () => {
   const drafts = {
     ...fake((o) => {
       const doc = readStage(o)
@@ -862,16 +862,19 @@ test("A stop during the correction rewrite, before its first character (#58): th
     })
     const reader = r.body!.getReader()
     let got = ""
-    const narrates = () => got.match(/event: stage\ndata: \{"kind":"stage","phase":"narrate"\}/g)?.length ?? 0
+    const narrates = () => got.match(/event: stage\ndata: \{"kind":"stage","phase":"narrate"/g)?.length ?? 0
     while (narrates() < 2) got += new TextDecoder().decode((await reader.read()).value) // the rewrite has begun
     assert.ok(!/SECOND/.test(got))
     assert.deepEqual(await (await fetch(`${base}/stop`, { method: "POST", headers })).json(), { stopped: "halted" })
     for (let r = await reader.read(); !r.done; r = await reader.read()) got += new TextDecoder().decode(r.value)
-    const stopped = (sse(got).at(-1)!.data as Extract<Event, { kind: "change" }>).node!
+    // the stop ends the run: no rewrite lands, the first draft keeps its verdict, nothing settles after it
+    const stopped = (sse(got).findLast((e) => e.event === "change")!.data as Extract<Event, { kind: "change" }>).node!
+    const kept = guarded.session(story).log.nodes.get(stopped.id)!
     assert.deepEqual(
-      [stopped.input.text, stopped.end, stopped.prose, guarded.session(story).log.nodes.get(stopped.id)!.violated],
-      ["go", "stopped", "FIRST DRAFT", ["R"]],
+      [stopped.input.text, stopped.end, stopped.prose, kept.violated, kept.stages?.record, kept.sibling],
+      ["go", "end", "FIRST DRAFT", ["R"], undefined, undefined],
     )
+    assert.equal(guarded.session(story).log.nodes.size, 1)
   } finally {
     server.close()
   }
@@ -1289,12 +1292,10 @@ test("End to end, one failure on three surfaces: record's provider answers 401",
         })
       ).text(),
     )
-    const error = events.at(-1)!
-    assert.deepEqual(
-      [error.event, error.data.code, (error.data as { phase?: string }).phase],
-      ["error", "upstream", "record"],
-    )
+    // a failed record is the node's outcome, not the turn's failure: the stream ends without an error event
+    assert.ok(events.every((e) => e.event !== "error"))
     const node = t.lib.session(story).log.head!
+    assert.equal(t.lib.session(story).log.nodes.get(node)!.stages?.record?.status, "failed")
     const stored = t.lib.trace(story, node) as { phase: string; model?: string; fault?: Record<string, unknown> }[]
     const failed = stored.find((c) => c.fault)!
     assert.equal(failed.phase, "record")

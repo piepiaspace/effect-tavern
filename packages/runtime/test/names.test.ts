@@ -174,8 +174,18 @@ test("A session: known and unknown names at each entry point", async () => {
   assert.ok(has(history, "HELD 玩家给的."))
   const n2 = nodeOf(second)
   // On-demand theater receives unresolved names literally.
-  assert.ok(has(doc(await collect(S.demand(n2.id, ProductId.make("gone"))), "record"), "TOWN-NO {{missing}}"))
-  const asked = await collect(S.demand(n2.id, ProductId.make("blk")))
+  assert.ok(
+    has(
+      doc(
+        await collect(S.runStage({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("gone") })),
+        "record",
+      ),
+      "TOWN-NO {{missing}}",
+    ),
+  )
+  const asked = await collect(
+    S.runStage({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("blk") }),
+  )
   assert.ok(has(doc(asked, "record"), "blk: BLOCK 依瑞丝"))
   assert.equal(nodeOf(asked).turn.products.blk, "DEMANDED")
   // Replay: the name that filled a told entry taken away, the old node keeps what it was told and nothing throws; the
@@ -251,7 +261,15 @@ test("A session: known and unknown names at each entry point", async () => {
       ],
     })
     const qn = nodeOf(await collect(Q.act(null, { text: "hi" })))
-    assert.ok(has(doc(await collect(Q.demand(qn.id, ProductId.make("q"))), "record"), "q: Q {{missing}}"))
+    assert.ok(
+      has(
+        doc(
+          await collect(Q.runStage({ kind: "runStage", node: qn.id, stage: "theater", product: ProductId.make("q") })),
+          "record",
+        ),
+        "q: Q {{missing}}",
+      ),
+    )
 
     // `{{user}}` has no fallback: no persona, no name, the static opening commits with the literal and the lists name it
     const hello = { greetings: [{ text: "早安，{{user}}" }] }

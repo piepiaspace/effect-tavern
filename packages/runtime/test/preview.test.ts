@@ -527,8 +527,6 @@ test("Resident face + unread section side by side & parts wholeMessage trace", a
     violated: [],
     products: {},
     changes: [],
-    settlementStatus: "committed",
-    settlementVersion: 0,
   })
   const pv = as(
     "story",
@@ -796,15 +794,13 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
           beats: [{ next: "descend", seed: 0 }],
           answers: {},
           end: "over",
-          passageStatus: "failed",
+          stages: { passage: { status: "failed" } },
           brief: { must: [], may: [] },
           reply: [{ type: "text", text: "Reply 1." }],
           fired: [],
           violated: [],
           products: {},
           changes: [],
-          settlementStatus: "committed",
-          settlementVersion: 0,
         },
       ],
       nodeId: NodeId.make(1),
@@ -812,7 +808,8 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
     }),
   )
   assert.ok(supersededPv.diagnostics.some((d) => d.code === "terminal_node"))
-  assert.ok(supersededPv.diagnostics.some((d) => d.code === "passage_pending"))
+  // a failed passage holds no turn back: nothing to diagnose
+  assert.ok(!supersededPv.diagnostics.some((d) => (d.code as string) === "passage_pending"))
   assert.ok(!supersededPv.diagnostics.some((d) => d.code === "unfilled_holes"))
   const secRes = supersededPv.resources.find((r) => r.resourceId === "card:archive")!
   assert.equal(supersededPv.fields.find((f) => f.path === "depth")?.value, 2)
@@ -1457,8 +1454,6 @@ test("#219 §3: lookup runs only on a turn with input (session.ts `hasInput`)", 
     violated: [],
     products: {},
     changes: [],
-    settlementStatus: "committed",
-    settlementVersion: 0,
   }
   const facets = (input: { text: string } | undefined) => [
     as(
