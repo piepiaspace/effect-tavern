@@ -422,6 +422,15 @@ test("silent until the host is up; the banner without a model; a host that could
     "  停止  Ctrl+C",
     "",
   ])
+  // a node saved without its calls: one plain line, held like the rest until the host is up
+  const early = recording({ columns: 48 })
+  const quiet = openLogbook({ screen: early })
+  quiet.traceLost(new Error("database or disk is full\n  at somewhere"))
+  assert.equal(early.raw(), "")
+  quiet.host({ url: "http://127.0.0.1:7777", data: "/srv/tavern", version: "dev" })
+  assert.equal(early.shown().at(-1), "这一轮的调用记录没存进数据库 (database or disk is full)，正文照常保存")
+  logbook.traceLost("refused")
+  assert.equal(s.shown().at(-1), "这一轮的调用记录没存进数据库 (refused)，正文照常保存")
   const f = recording({ columns: 48 })
   openLogbook({ screen: f }).host({
     failed: Object.assign(new Error("listen EADDRINUSE: address already in use 127.0.0.1:7777"), {

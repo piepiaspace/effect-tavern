@@ -575,7 +575,7 @@ export const library = ({
     const r = row(id)
     if (!r) throw new InvalidRequest({ message: `no story ${id}` })
     const cardId = cards.prepared(r.card).card.id
-    const store = data.store<Logged>(id)
+    const store = data.store<Logged>(id, logbook.traceLost)
     const session = makeSession({
       // the card as the shelf holds it now, and the player's rows as they stand: read on every request (runtime
       // session.ts `assemble`), so a workshop save or a pack toggle needs no new session

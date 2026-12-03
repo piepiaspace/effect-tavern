@@ -814,8 +814,10 @@ export const openSqlite = (file: string, onClose?: () => void) => {
      *  transaction. */
     viewRows: (ask: Parameters<typeof viewRows>[1]): ViewRows => viewRows(db, ask),
     /** log.ts's Store over one story: read the tree whole, write each Change as rows in one transaction, with the calls
-     *  it files (session.ts `Filed`) in the same batch, after the node's row (sqlite-calls.ts `file`). */
-    store: <T extends Noded>(story: StoryId): Store<T, Filed> => ({
+     *  it files (session.ts `Filed`) in the same batch, after the node's row (sqlite-calls.ts `file`). The trace never
+     *  costs the node: when the calls cannot be prepared or the batch that carries them fails, the change is written
+     *  alone and `lost` hears why; a failure of the change itself is still thrown. */
+    store: <T extends Noded>(story: StoryId, lost?: (cause: unknown) => void): Store<T, Filed> => ({
       read: (): Snapshot<T> => {
         const s = q("select head, next from story where id = ?").get(story) as Row | null
         if (!s) throw new InvalidRequest({ message: `no story ${story}` })
@@ -843,9 +845,22 @@ export const openSqlite = (file: string, onClose?: () => void) => {
             ),
           )
         steps.push(run("update story set head=?, next=?, updated=? where id=?", log.head, log.next, Date.now(), story))
-        if (filed) steps.push(...storyCalls(db, story).file(filed.node, filed.calls))
-        if (c.dropped?.length) steps.push(...gcSteps())
-        batch(db, steps)
+        const gc = c.dropped?.length ? gcSteps() : []
+        let trace: Step[] = []
+        if (filed?.calls.length)
+          try {
+            trace = storyCalls(db, story).file(filed.node, filed.calls)
+          } catch (cause) {
+            lost?.(cause)
+          }
+        if (!trace.length) return void batch(db, [...steps, ...gc])
+        try {
+          batch(db, [...steps, ...trace, ...gc])
+        } catch (cause) {
+          // the batch rolled back whole: the change alone next, and what that throws is the change's own failure
+          batch(db, [...steps, ...gc])
+          lost?.(cause)
+        }
       },
     }),
     close: () => {

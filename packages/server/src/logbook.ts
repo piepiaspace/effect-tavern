@@ -60,6 +60,8 @@ export const levels: readonly Level[] = ["full", "turn", "quiet"]
 
 export interface Logbook {
   defect: (detail: string) => void
+  /** A node was saved without its calls (sqlite.ts `store`): one line, the story goes on. */
+  traceLost: (cause: unknown) => void
   /** The server is up (the banner; from here on the logbook speaks), or it could not start (the failure's block). */
   host(fact: { url: string; data: string; version: string; model?: string } | { failed: unknown }): void
   /** One story's turns: wraps a turn's event stream, unchanged, observed from start to exit. `title` is read as each
@@ -281,6 +283,13 @@ export const openLogbook = (
 
   return {
     defect: (detail) => safe(() => say(detail.split("\n").map((line) => terminalText(line)))),
+    traceLost: (cause) =>
+      safe(() => {
+        const why = terminalText(String((cause as Error | null)?.message ?? cause).split("\n")[0] ?? "")
+        const line = w.host.traceBroken(why)
+        if (speaking) say([line])
+        else held.push(line)
+      }),
     host: (fact) =>
       safe(() => {
         if ("failed" in fact) return sayBlock([w.host.didNotStart], () => explain(fact.failed, lang), true)

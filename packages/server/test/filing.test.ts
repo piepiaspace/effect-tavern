@@ -48,7 +48,7 @@ const counting = <A>(f: () => A): [A, number] => {
   }
 }
 
-it("a node change and its calls are one write batch", () => {
+it("a node change and its calls are one write batch, and the trace never costs the node", () => {
   const dir = mkdtempSync(join(tmpdir(), "tavern-filing-"))
   try {
     const file = join(dir, "tavern.db")
@@ -65,25 +65,40 @@ it("a node change and its calls are one write batch", () => {
     )
     assert.equal(filed, 2) // one read (new blobs, expired nodes), then the node and its calls in one write
     assert.deepEqual(data.calls(story).get(NodeId.make(1)), [call("narrate", "b"), call("record", "b")])
-    // one batch: a call that cannot be written takes the node down with it
+    // the trace never costs the node: a call that cannot be written leaves the change saved alone, and `lost` hears why
     const raw = new Database(file)
     raw.exec("create trigger refuse before insert on call begin select raise(abort, 'refused'); end")
     raw.close()
-    assert.throws(
-      () =>
-        h.commit(L.add(h.log, { parent: NodeId.make(1), text: "c" }), {
-          node: NodeId.make(2),
-          calls: [call("narrate")],
-        }),
-      /refused/,
-    )
+    const heard: unknown[] = []
+    const guarded = L.hold(data.store<N>(story, (cause) => heard.push(cause)))
+    guarded.commit(L.add(guarded.log, { parent: NodeId.make(1), text: "c" }), {
+      node: NodeId.make(2),
+      calls: [call("narrate")],
+    })
     assert.deepEqual(
       data
         .store<N>(story)
         .read()!
         .nodes.map((n) => n.id),
-      [0, 1],
+      [0, 1, 2],
     )
+    assert.deepEqual(data.calls(story).get(NodeId.make(2)), [])
+    assert.equal(heard.length, 1)
+    assert.match(String(heard[0]), /refused/)
+    // the change's own failure is still thrown, and nobody is told the trace was lost
+    const again = new Database(file)
+    again.exec("drop trigger refuse")
+    again.exec("create trigger refuse before insert on node begin select raise(abort, 'no node'); end")
+    again.close()
+    assert.throws(
+      () =>
+        guarded.commit(L.add(guarded.log, { parent: NodeId.make(2), text: "d" }), {
+          node: NodeId.make(3),
+          calls: [call("narrate")],
+        }),
+      /no node/,
+    )
+    assert.equal(heard.length, 1)
     data.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })

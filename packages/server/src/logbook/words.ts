@@ -25,6 +25,7 @@ export interface Words {
     banner: { address: string; data: string; model: string; stop: string }
     didNotStart: string
     fileBroken: (dir: string, why: string) => string
+    traceBroken: (why: string) => string
   }
 }
 
@@ -61,6 +62,7 @@ export const words: Record<Lang, Words> = {
       banner: { address: "地址", data: "数据", model: "模型", stop: "停止" },
       didNotStart: "Effect Tavern 没有启动",
       fileBroken: (dir, why) => `日志文件写不进 ${dir} (${why})，故事照常进行`,
+      traceBroken: (why) => `这一轮的调用记录没存进数据库 (${why})，正文照常保存`,
     },
   },
   en: {
@@ -89,6 +91,7 @@ export const words: Record<Lang, Words> = {
       banner: { address: "address", data: "data", model: "model", stop: "stop" },
       didNotStart: "Effect Tavern did not start",
       fileBroken: (dir, why) => `cannot write the log file in ${dir} (${why}); stories go on`,
+      traceBroken: (why) => `this turn's call trace was not saved (${why}); the turn itself is saved`,
     },
   },
 }
