@@ -126,8 +126,8 @@ test("a host without a page serves the API alone", async () => {
     assert.throws(() => lib.drop(direct, node), Busy)
     assert.equal((await http(direct, "/", "POST", greeting)).status, 409)
     assert.equal((await http(direct, `/nodes/${node}`, "DELETE")).status, 409)
-    assert.throws(() => lib.submit(direct, { kind: "skipRecord", node: 999 }))
-    assert.equal((await http(direct, "/", "POST", { kind: "skipRecord", node: 999 })).status, 400)
+    assert.throws(() => lib.submit(direct, { kind: "skipStage", node: 999, stage: "record" }))
+    assert.equal((await http(direct, "/", "POST", { kind: "skipStage", node: 999, stage: "record" })).status, 400)
 
     const attachment = lib.attach(direct)!
     assert.equal(attachment.phase, "record")
@@ -141,10 +141,10 @@ test("a host without a page serves the API alone", async () => {
     assert.equal(lib.session(direct), installed)
     assert.equal(lib.session(direct).meta.title, "Next")
     assert.equal(lib.session(remote).meta.title, "Next")
-    const skipped = await collect(lib.submit(direct, { kind: "skipRecord", node }))
+    const skipped = await collect(lib.submit(direct, { kind: "skipStage", node, stage: "record" }))
     assert.equal(skipped[0]?.kind, "change")
     const finished = await done
-    assert.ok((await attached).some((e) => e.kind === "change" && e.node?.settlementStatus === "skipped"))
+    assert.ok((await attached).some((e) => e.kind === "change" && e.node?.stages?.record?.status === "skipped"))
     assert.ok(finished.every((e) => e.kind !== "change" || !e.node || !("turn" in e.node)))
     assert.equal(lib.session(direct).node(node).state.score, 9) // a projection folds on the card as it stands
     assert.equal(lib.session(direct).meta.title, "Next")
@@ -233,7 +233,7 @@ test("Hold one model response until the other branch has published its change on
                   ? t.products.forum
                   : slow === "settlement"
                     ? t.products.options
-                    : t.settlementStatus !== "pending"
+                    : t.stages?.record !== undefined
               )
                 ready.resolve()
             }),
@@ -244,13 +244,16 @@ test("Hold one model response until the other branch has published its change on
       assert.throws(() => lib.submit(id, act), Busy)
       const node = s.log.head!
       const before = s.log.nodes.get(node)!
-      if (slow === "settlement") assert.equal(before.settlementStatus, "pending")
+      if (slow === "settlement") assert.equal(before.stages?.record, undefined)
       else assert.equal(before.products.options, undefined)
       if (slow === "skip") {
-        await collect(lib.submit(id, { kind: "skipRecord", node }))
+        // the skip cuts the record alone: the theaters beside it go on to their answers
+        await collect(lib.submit(id, { kind: "skipStage", node, stage: "record" }))
+        assert.equal(s.log.nodes.get(node)!.stages?.record?.status, "skipped")
+        release.resolve()
         await ended
-        assert.equal(s.log.nodes.get(node)!.settlementStatus, "skipped")
-        assert.deepEqual(s.log.nodes.get(node)!.products, { forum: "F" })
+        assert.equal(s.log.nodes.get(node)!.stages?.record?.status, "skipped")
+        assert.deepEqual(s.log.nodes.get(node)!.products, { forum: "F", options: ["A"] })
         assert.equal(lib.attach(id), undefined)
         continue
       }
@@ -259,21 +262,20 @@ test("Hold one model response until the other branch has published its change on
         await ended
         const log = JSON.parse(readFileSync(join(dir, "turns.jsonl"), "utf8").trim())
         assert.equal(log.end, "landed")
-        if (slow === "stop-passage") {
-          assert.equal(s.log.nodes.get(node)!.passageStatus, "committed")
-          assert.equal(s.log.nodes.get(s.log.head!)!.parent, node)
-        }
+        // the stop ends the whole run: the theater still out is cut, and the passage never starts
+        assert.equal(s.log.nodes.get(node)!.stages?.passage, undefined)
+        assert.equal(s.log.head, node)
       }
       release.resolve()
       const events = await ended
       fail = false
       if (slow === "retry") {
-        assert.equal(s.log.nodes.get(node)!.settlementStatus, "failed")
+        assert.equal(s.log.nodes.get(node)!.stages?.record?.status, "failed")
         const before = requests.length
-        await collect(lib.submit(id, { kind: "retryRecord", node }))
+        await collect(lib.submit(id, { kind: "runStage", node, stage: "record" }))
         assert.deepEqual(requests.slice(before), ["settlement"])
       } else assert.ok(events.every((e) => e.kind !== "error"))
-      assert.equal(s.log.nodes.get(node)!.settlementStatus, "committed")
+      assert.equal(s.log.nodes.get(node)!.stages?.record?.status, "committed")
       if (slow === "stop" || slow === "stop-passage") {
         assert.equal(s.log.nodes.get(node)!.products.options, undefined)
         await collect(lib.submit(id, act))
@@ -281,7 +283,12 @@ test("Hold one model response until the other branch has published its change on
         if (slow === "failure") {
           assert.equal(s.log.nodes.get(node)!.products.forum, undefined)
           assert.ok(lib.trace(id, node).some((c) => c.product === "forum" && c.fault))
-          await collect(lib.submit(id, { kind: "demand", node, product: "forum" }))
+          assert.deepEqual(s.log.nodes.get(node)!.stages?.theater, {
+            status: "failed",
+            error: "scripted failure",
+            failedProducts: ["forum"],
+          })
+          await collect(lib.submit(id, { kind: "runStage", node, stage: "theater", product: "forum" }))
         }
         assert.deepEqual(s.log.nodes.get(node)!.products, { options: ["A"], forum: "F", notes: "N" })
       }

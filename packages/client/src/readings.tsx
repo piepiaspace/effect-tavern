@@ -14,7 +14,7 @@ import { read } from "./bridge.ts"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
 import { type DialogHandle, dialogHandle } from "./controls.tsx"
-import { Back, Change, Close, Clue, Die, Edit, Record, Reword, Swipe, Warning } from "./icons.tsx"
+import { Back, Change, Close, Clue, Die, Edit, Guarded, Record, Reword, Swipe, Warning } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { activePortraits, illustrationTheaterIds } from "./media.ts"
 import { close } from "./pages.ts"
@@ -38,10 +38,12 @@ import {
   dismiss,
   editing,
   error,
+  heldBy,
   type Id,
   latest,
   log,
   path,
+  recording,
   registry,
   stageNames,
   storyCard,
@@ -80,8 +82,9 @@ export const Failed = (props: { error: Failure }) => (
 
 const pct = (x: number) => `${Math.round(x * 100)}%`
 
-/** Which sibling action made a version (GLOSSARY sibling: swipe / reword / edit), as its icon; a plain act draws the
- *  fallback (nothing unless given). The reader's version list and the Timeline draw with it. */
+/** Which sibling action made a version (GLOSSARY sibling: swipe / reword / edit, and the pipeline's own rewrite when
+ *  check found the first draft broke a rule), as its icon; a plain act draws the fallback (nothing unless given). The
+ *  reader's version list and the Timeline draw with it. */
 export const SiblingKind = (props: { of: Node["sibling"]; class?: string; fallback?: JSX.Element }) => (
   <Switch fallback={props.fallback}>
     <Match when={props.of === "swipe"}>
@@ -92,6 +95,9 @@ export const SiblingKind = (props: { of: Node["sibling"]; class?: string; fallba
     </Match>
     <Match when={props.of === "edit"}>
       <Edit class={props.class} aria-label={t("common.edit")} />
+    </Match>
+    <Match when={props.of === "rewrite"}>
+      <Guarded class={props.class} aria-label={t("common.rewrite")} />
     </Match>
   </Switch>
 )
@@ -206,12 +212,11 @@ export const Settlement = (props: { node: Node }) => {
   const failed = read(error)
   const asked = read(demanded)
   const line = read(path)
-  const settling = () => props.node.settlementStatus === "pending" && busy()
-  const unresolved = () =>
-    (props.node.settlementStatus === "pending" || props.node.settlementStatus === "failed") && !settling()
-  const reason = () => (asked() === null && line().at(-1)?.id === props.node.id ? failed() : null)
+  const last = () => line().at(-1)?.id === props.node.id
+  const held = () => heldBy(props.node, last())
+  const reason = () => (asked() === null && last() ? failed() : null)
   return (
-    <Show when={unresolved()}>
+    <Show when={held()}>
       <aside class="settlement" role="alert">
         <Warning aria-hidden="true" />
         <div class="body">
@@ -232,16 +237,11 @@ export const Settlement = (props: { node: Node }) => {
             type="button"
             class="btn sm primary"
             disabled={busy()}
-            onClick={() => turn.retryRecord(props.node.id)}
+            onClick={() => turn.runStage(props.node.id, held()!)}
           >
             {t("common.retry")}
           </button>
-          <button
-            type="button"
-            class="btn sm"
-            disabled={busy() && props.node.settlementStatus !== "pending"}
-            onClick={() => turn.skipRecord(props.node.id)}
-          >
+          <button type="button" class="btn sm" disabled={busy()} onClick={() => turn.skipStage(props.node.id, held()!)}>
             {t("readings.skipRecord")}
           </button>
         </div>
@@ -543,7 +543,7 @@ export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet
   const busy = read(working)
   const failed = read(error)
   const asked = read(demanded)
-  const unresolved = () => props.node.settlementStatus === "pending" || props.node.settlementStatus === "failed"
+  const unresolved = () => props.node.stages?.record?.status === "failed"
   const demands = () =>
     demandable(view()?.layer?.products ?? [], props.node, view()?.media, view()?.catalogs, props.consumedIds)
   return (
@@ -643,7 +643,7 @@ export const Theater = (props: {
 }) => {
   const view = () => storyCard.current
   const busy = read(working)
-  const unresolved = () => props.node?.settlementStatus === "pending" || props.node?.settlementStatus === "failed"
+  const unresolved = () => props.node?.stages?.record?.status === "failed"
   const answered = () => {
     const illustIds = illustrationTheaterIds(view()?.media)
     const skip = props.consumedIds
@@ -680,20 +680,20 @@ export const Theater = (props: {
 }
 
 /** The Record pill under a turn and the sheet it opens: the turn's ledger (record.ts `record`), by the card's heading or
- *  the turn's number. While settlement is actively running on this node, the pill pulses with three dots and offers a
- *  quiet skip; an empty settled ledger has nothing to open (`marked`). The turn's own actions sit in the row beside it
- *  (`Demand`, `Rewrite`). */
+ *  the turn's number. While the turn in flight records this node, the pill pulses with three dots and offers a quiet
+ *  skip (the record alone is cut, the turn goes on); an empty settled ledger has nothing to open (`marked`). The turn's
+ *  own actions sit in the row beside it (`Demand`, `Rewrite`). */
 export const RecordSheet = (props: { node: Node; n: number }) => {
   const all = read(log)
   const view = () => storyCard.current
-  const busy = read(working)
   const dlg = dialogHandle()
-  const settling = () => props.node.settlementStatus === "pending" && busy()
+  const running = read(recording)
+  const settling = () => running()(props.node.id)
   return (
     <Switch>
       <Match when={settling()}>
         <TurnStatus kind="record" variant="pill" />
-        <button type="button" class="btn ghost sm" onClick={() => turn.skipRecord(props.node.id)}>
+        <button type="button" class="btn ghost sm" onClick={() => turn.skipStage(props.node.id, "record")}>
           {t("readings.skipRecord")}
         </button>
       </Match>

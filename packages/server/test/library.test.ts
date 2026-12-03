@@ -234,8 +234,8 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     const seen: string[] = [] // every narrate request, as text
     const slow = fake((o) => {
       const doc = readStage(o)
-      if (doc.phase === "record" && o.prompt.some((m) => fakeText(m).includes("lost"))) return { text: "not json" } // record fails
       if (doc.phase !== "narrate") return defaultAnswer(doc, canned)
+      if (o.prompt.some((m) => fakeText(m).includes("lost"))) throw new Error("narrator unavailable") // nothing written
       seen.push(o.prompt.map(fakeText).join("\n"))
       return { text: "hello world ".repeat(10), delay: 10 }
     })
@@ -296,7 +296,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
 
     // a failure nobody heard: kept for one attach with its draft, then gone
     const bad = Effect.runFork(Stream.runDrain(t.start({ kind: "act", input: { text: "lost" } })))
-    await Effect.runPromise(Fiber.interrupt(bad)) // gone before narrate is through, so before record fails
+    await Effect.runPromise(Fiber.interrupt(bad)) // gone before narrate fails
     // a card edit moves no session: the pending error stays for its attach, and every read is on the card as it stands
     const held = lib.session(p)
     lib.cards.install({ ...chat, title: "New edition" }, { via: "file" }, { replace: true })
@@ -307,10 +307,8 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     const failed = lib.attach(p)
     assert.equal(lib.session(p), held)
     assert.equal(lib.session(p).meta.title, "Final edition")
-    assert.equal(failed?.draft, null) // prose is already persisted; it is no longer an unsaved draft
-    const failedNode = lib.session(p).log.head!
-    assert.equal(lib.session(p).log.nodes.get(failedNode)!.settlementStatus, "failed")
-    lib.session(p).skipRecord(failedNode)
+    assert.equal(failed?.draft?.input.text, "lost") // nothing landed: the player's line is the draft to take back
+    assert.equal(lib.session(p).log.nodes.size, 3)
     const told = await Effect.runPromise(Stream.runCollect(failed.events))
     assert.deepEqual(
       told.map((e) => e.kind),
@@ -805,8 +803,7 @@ test("A hat's name is the player's handle on it in every menu: a write under a n
   ])
 })
 
-test("Cancelling or explicitly skipping a slow record preserves prose and broadcasts the final node before SSE clo", async () => {
-  // Cancelling or explicitly skipping a slow record preserves prose and broadcasts the final node before SSE closes.
+test("Stopping or skipping a slow record keeps the prose; a skip broadcasts the node before the stream closes", async () => {
   for (const skip of [false, true]) {
     let entered!: () => void
     const ready = new Promise<void>((r) => {
@@ -839,20 +836,20 @@ test("Cancelling or explicitly skipping a slow record preserves prose and broadc
     await ready
     const id = S.log.head!
     assert.equal(T.attach()!.draft, null)
-    if (skip) T.skip(id)
+    if (skip) await Effect.runPromise(Stream.runDrain(T.start({ kind: "skipStage", node: id, stage: "record" })))
     else assert.equal(T.stop(), "halted")
     const events = await done
-    assert.equal(S.log.nodes.get(id)!.settlementStatus, skip ? "skipped" : "failed")
-    assert.ok(
-      events.some((e) => e.kind === "change" && e.node?.turn.settlementStatus === (skip ? "skipped" : "failed")),
-    )
+    // a skip writes skipped; a stop cuts the record and writes nothing for it
+    assert.equal(S.log.nodes.get(id)!.stages?.record?.status, skip ? "skipped" : undefined)
+    if (skip) assert.ok(events.some((e) => e.kind === "change" && e.node?.turn.stages?.record?.status === "skipped"))
     assert.ok(filed.some((e: any) => e.phase === "record" && e.out.status === "cancelled")) // filed by the session's store
-    assert.equal(events.at(-1)?.kind, "change") // the client's final change files every call before the stream closes
+    // a skip ends on the change that writes it; a stop on the cut call, which the store has filed under the node
+    assert.equal(events.at(-1)?.kind, skip ? "change" : "call")
     assert.equal(T.busy, null)
   }
 })
 
-// A dynamic passage narrates after its parent has settled. Skip still targets only that pending parent.
+// A dynamic passage narrates after its parent has settled. A skip of the parent's passage cuts its narration.
 test("A dynamic passage narrates after its parent has settled", async () => {
   const S = makeSession({
     card: { ...chat, passages: [{ when: { all: [] }, note: "New chapter" }] },
@@ -866,25 +863,18 @@ test("A dynamic passage narrates after its parent has settled", async () => {
       T.start({ kind: "act", input: { text: "go" } }).pipe(
         Stream.tap((e) =>
           Effect.sync(() => {
-            const parent = S.log.head
-            if (
-              e.kind !== "stage" ||
-              e.phase !== "narrate" ||
-              parent === null ||
-              S.log.nodes.get(parent)?.passageStatus !== "pending"
-            )
-              return
-            assert.throws(() => T.skip(NodeId.make(parent + 1)), /active record attempt/)
-            T.skip(parent)
+            const parent = e.kind === "stage" && e.phase === "narrate" ? e.draft?.parent : undefined
+            if (parent === undefined || parent === null || skipped !== undefined) return
             skipped = parent
+            Effect.runFork(Stream.runDrain(T.start({ kind: "skipStage", node: parent, stage: "passage" })))
           }),
         ),
       ),
     ),
   )
   assert.ok(skipped !== undefined)
-  assert.equal(S.log.nodes.get(NodeId.make(skipped))?.passageStatus, "skipped")
-  assert.ok(events.some((e) => e.kind === "change" && e.node?.turn.passageStatus === "skipped"))
+  assert.equal(S.log.nodes.get(NodeId.make(skipped))?.stages?.passage?.status, "skipped")
+  assert.ok(events.some((e) => e.kind === "change" && e.node?.turn.stages?.passage?.status === "skipped"))
   assert.equal(T.busy, null)
   assert.equal(S.log.nodes.size, 1)
 })

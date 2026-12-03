@@ -342,11 +342,11 @@ test("A caller that hears a lost stream (`Ends`, #226): the transport failing is
   h = await run(async () => sse())
   assert.deepEqual([h.lost, h.got.map((e) => e.kind)], [[false], []])
   // a node that lands with its record still to run is the same turn: an end there is lost too
-  const pending = { id: 1, parent: 0, settlementStatus: "pending" }
+  const pending = { id: 1, parent: 0 }
   h = await run(async () => sse({ kind: "change", node: pending, head: 1 }))
   assert.deepEqual(h.lost, [true])
   // Both an immediately committed node and a later commit can still have theater calls in flight.
-  const commit = { kind: "change", node: { ...pending, settlementStatus: "committed" }, head: 1 }
+  const commit = { kind: "change", node: { ...pending, stages: { record: { status: "committed" } } }, head: 1 }
   for (const prior of [[], [{ kind: "change", node: pending, head: 1 }]]) {
     h = await run(async () => sse(...prior, commit))
     assert.deepEqual(h.lost, [true])

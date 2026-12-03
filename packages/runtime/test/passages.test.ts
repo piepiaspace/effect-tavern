@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 import { Effect, Fiber, Stream } from "effect"
 import { fake } from "@effect-tavern/provider"
 import { makeSession, outcome } from "../src/session.ts"
+import { makeSignal } from "../src/pipeline/signal.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import { assemble, prepareCard } from "../src/assembly.ts"
 import { makeDerived } from "../src/derived.ts"
@@ -47,7 +48,7 @@ test("A passage can fire after plain narration even when no record call is due",
   const ending = await Effect.runPromise(outcome(T.act(null, { text: "end" })))
   assert.equal(ending.end, "over")
   assert.equal(ending.passage, true)
-  assert.equal(T.log.nodes.get(ending.parent!)!.passageStatus, "committed")
+  assert.equal(T.log.nodes.get(ending.parent!)!.stages?.passage?.status, "committed")
 })
 
 test("a passage's text with a hole nothing fills commits with the literal (#170: names.ts)", async () => {
@@ -185,11 +186,13 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
       }),
   })
   const r0 = R.greet(dc.greetings[0])
-  await assert.rejects(Effect.runPromise(outcome(R.act(r0.head, { text: "old day" }))), /digest unavailable/)
+  // A failed digest is the passage's outcome on the node; the turn itself stands.
+  await Effect.runPromise(outcome(R.act(r0.head, { text: "old day" })))
   const pending = R.log.head!
-  assert.equal(R.log.nodes.get(pending)?.passageStatus, "failed")
+  assert.equal(R.log.nodes.get(pending)?.stages?.passage?.status, "failed")
+  assert.match(R.log.nodes.get(pending)?.stages?.passage?.error ?? "", /digest unavailable/)
   failDigest = false
-  const r = await Effect.runPromise(outcome(R.retryRecord(pending)))
+  const r = await Effect.runPromise(outcome(R.runStage({ kind: "runStage", node: pending, stage: "passage" })))
   assert.equal(records, 1)
   assert.equal(r.products.memory, "remembered day")
   assert.equal(R.log.nodes.size, 3)
@@ -240,18 +243,17 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   assert.ok(ld.at(longer).summary()?.text.includes("new epoch"))
   assert.ok(!ld.at(longer).summary()?.text.includes("day note"))
   // Failed passage work uses the existing timeline recovery contract; skipping preserves the committed player record.
-  assert.equal(R.timelineNode(pending).settlementStatus, "committed")
+  assert.equal(R.timelineNode(pending).stages?.record?.status, "committed")
   failDigest = true
-  await assert.rejects(Effect.runPromise(outcome(R.act(r.id, { text: "another day" }))), /digest unavailable/)
+  await Effect.runPromise(outcome(R.act(r.id, { text: "another day" })))
   const failedPassage = R.log.head!
-  assert.equal(R.timelineNode(failedPassage).settlementStatus, "failed")
-  assert.equal(R.timelineNode(failedPassage).settlementError, "passage did not complete")
-  assert.equal(R.log.nodes.get(failedPassage)!.settlementStatus, "committed")
+  assert.equal(R.timelineNode(failedPassage).stages?.passage?.status, "failed")
+  assert.equal(R.log.nodes.get(failedPassage)!.stages?.record?.status, "committed")
   await assert.rejects(Effect.runPromise(outcome(R.act(failedPassage, { text: "blocked" }))), /parent passage/)
   const beforeSkip = R.context(failedPassage).fields.clock
-  R.skipRecord(failedPassage)
-  assert.equal(R.timelineNode(failedPassage).settlementStatus, "skipped")
-  assert.equal(R.timelineNode(failedPassage).settlementError, undefined)
+  R.skipStage(failedPassage, "passage")
+  assert.equal(R.timelineNode(failedPassage).stages?.passage?.status, "skipped")
+  assert.equal(R.timelineNode(failedPassage).stages?.passage?.error, undefined)
   assert.equal(R.context(failedPassage).fields.clock, beforeSkip)
   failDigest = false
   await Effect.runPromise(outcome(R.act(failedPassage, { text: "continue after skip" })))
@@ -319,17 +321,14 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
       }),
   })
   const v0 = V.greet(dynamicCard.greetings[0])
-  await assert.rejects(
-    Effect.runPromise(outcome(V.act(v0.head, { text: "old input evidence" }))),
-    /opening unavailable/,
-  )
+  await Effect.runPromise(outcome(V.act(v0.head, { text: "old input evidence" })))
   const failedOpening = V.log.head!
-  assert.equal(V.timelineNode(failedOpening).settlementStatus, "failed")
+  assert.equal(V.timelineNode(failedOpening).stages?.passage?.status, "failed")
   assert.equal(V.log.nodes.size, 2)
   failOpening = false
-  const v = await Effect.runPromise(outcome(V.retryRecord(failedOpening)))
+  const v = await Effect.runPromise(outcome(V.runStage({ kind: "runStage", node: failedOpening, stage: "passage" })))
   assert.equal(v.passage, true)
-  assert.equal(V.timelineNode(failedOpening).settlementStatus, "committed")
+  assert.equal(V.timelineNode(failedOpening).stages?.passage?.status, "committed")
   assert.equal(V.log.nodes.size, 3)
   assert.deepEqual(V.context(v.id).world.scene, { place: "new-world-place" })
   for (const { phase, text } of openingPrompts) {
@@ -343,7 +342,7 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   assert.ok(openingPrompts.some((p) => p.phase === "lookup"))
   assert.ok(openingPrompts.some((p) => p.phase === "direct"))
   assert.ok(openingPrompts.some((p) => p.phase === "narrate" && p.text.includes("permanent evidence")))
-  // Skipping an in-flight digest cancels its result; finalization must not turn skipped back into failed.
+  // Skipping an in-flight digest through the run's signal cuts it; the run writes skipped and nothing else.
   let entered!: () => void
   let release!: () => void
   const ready = new Promise<void>((r) => {
@@ -368,14 +367,16 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   }
   const Q = makeSession({ card: dc, rows: () => ({}), model: () => slow })
   const q0 = Q.greet(dc.greetings[0])
-  const fiber = Effect.runFork(Stream.runCollect(Q.act(q0.head, { text: "day" })))
+  const qs = makeSignal()
+  const fiber = Effect.runFork(Stream.runCollect(Q.act(q0.head, { text: "day" }, qs.signal)))
   await ready
   const q = Q.log.head!
-  assert.equal(Q.timelineNode(q).settlementStatus, "pending")
-  Q.skipRecord(q)
+  assert.equal(Q.timelineNode(q).stages?.passage, undefined)
+  qs.send({ kind: "skip", node: q, stage: "passage" })
   release()
   await Effect.runPromise(Fiber.await(fiber))
-  assert.equal(Q.timelineNode(q).settlementStatus, "skipped")
+  assert.equal(Q.timelineNode(q).stages?.passage?.status, "skipped")
+  assert.equal(Q.timelineNode(q).stages?.record?.status, "committed")
   assert.equal(Q.log.nodes.size, 2)
   const C = makeSession({
     card: dynamicCard,
@@ -392,12 +393,12 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
       }),
   })
   const c0 = C.greet(dynamicCard.greetings[0])
-  await assert.rejects(Effect.runPromise(outcome(C.act(c0.head, { text: "day" }))), /opening record unavailable/)
+  await Effect.runPromise(outcome(C.act(c0.head, { text: "day" })))
   const child = C.log.nodes.get(C.log.head!)!
   assert.equal(child.passage, true)
-  assert.equal(C.timelineNode(child.id).settlementStatus, "failed")
-  assert.equal(C.timelineNode(child.parent!).settlementStatus, "committed")
-  C.skipRecord(child.id)
+  assert.equal(C.timelineNode(child.id).stages?.record?.status, "failed")
+  assert.equal(C.timelineNode(child.parent!).stages?.record?.status, "committed")
+  C.skipStage(child.id, "record")
   inOpening = false
   await Effect.runPromise(outcome(C.act(child.id, { text: "continue" })))
   // A passage's own settlement must never leak into its on-demand reconstruction of the digest or catalog.
@@ -439,7 +440,9 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
     assert.deepEqual(order, ["track", "digest", "track"])
     assert.equal(child.passage, true)
     for (const [i, id] of [child.parent!, child.id].entries()) {
-      await Effect.runPromise(outcome(T.demand(id, ProductId.make("track"))))
+      await Effect.runPromise(
+        outcome(T.runStage({ kind: "runStage", node: id, stage: "theater", product: ProductId.make("track") })),
+      )
       assert.deepEqual(prompts.at(-1), prompts[i])
       assert.ok(!JSON.stringify(prompts[i]).includes('"post"'))
     }

@@ -301,8 +301,7 @@ const Latest = () => {
   createEffect(
     () => {
       const curLog = all()
-      const { head, nodes } = curLog
-      const settled = head !== null && !working() && !open() && nodes.get(head)?.settlementStatus !== "pending"
+      const settled = curLog.head !== null && !working() && !open()
       return { curLog, settled }
     },
     ({ curLog, settled }, prev) => {
@@ -746,6 +745,9 @@ const Section = (props: { node: Node; n: number; last: boolean }) => {
         </Show>
         <Show when={props.node.end === "stopped"}>
           <span class="end">{t("app.stopped")}</span>
+        </Show>
+        <Show when={props.node.end === "truncated"}>
+          <span class="end">{t("app.truncated")}</span>
         </Show>
         <Rewrite rerun={!!lineOf(props.node) || !!props.node.input.invoke?.length} node={props.node.id} />
       </footer>

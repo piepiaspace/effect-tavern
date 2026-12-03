@@ -133,7 +133,7 @@ it("calls with no node change ride a node-less change under a node already there
   data.close()
 })
 
-it.effect("a turn that fails after its node landed files the failed call under that node", () =>
+it.effect("a record that fails after its node landed files the failed call under that node", () =>
   Effect.gen(function* () {
     const data = open(":memory:")
     shelf(data).install(chat, { via: "file" }, { replace: true })
@@ -149,12 +149,12 @@ it.effect("a turn that fails after its node landed files the failed call under t
     const events = yield* Stream.runCollect(
       lib.turn(story).start({ kind: "act", parent: null, input: { text: "lost" } }),
     )
-    assert.equal([...events].at(-1)?.kind, "error") // the turn's failure, the wire's last event
+    assert.ok([...events].every((e) => e.kind !== "error")) // a failed record is the node's outcome, not the turn's
     const node = lib.session(story).log.head!
-    assert.equal(lib.session(story).log.nodes.get(node)!.settlementStatus, "failed")
+    assert.equal(lib.session(story).log.nodes.get(node)!.stages?.record?.status, "failed")
     const calls = lib.calls(story).get(node)
     assert.ok(calls.some((c) => c.phase === "narrate" && !c.fault)) // the calls before the node, filed as it landed
-    assert.ok(calls.some((c) => c.phase === "record" && c.fault)) // the failed one, filed by the failed settlement
+    assert.ok(calls.some((c) => c.phase === "record" && c.fault)) // the failed one, filed with the outcome it wrote
     assert.deepEqual(Object.keys(lib.calls(story).list()), [String(node)])
     data.close()
   }),

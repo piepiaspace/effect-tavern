@@ -615,7 +615,7 @@ const run = async () => {
   const demand = await agent.act({ steps: [{ ref: "第 2 轮的小剧场", action: "press", args: ["日记"] }] })
   check(demand.ok, `demand: ${demand.error?.message}`)
   check(
-    requests.some((b) => b.includes('"demand"') && b.includes('"node":2') && b.includes('"diary"')),
+    requests.some((b) => b.includes('"stage":"theater"') && b.includes('"node":2') && b.includes('"diary"')),
     `the menu's pick asked turn 2 for the theater: ${requests.join(" ")}`,
   )
 

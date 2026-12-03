@@ -316,6 +316,34 @@ const defaultPack = (db: Database) => {
   db.query("delete from pack where id = 'harness'").run()
   db.query("insert or replace into pack_default (id, pack) values (1, ?)").run(id)
 }
+/** v18 (#308): a node keeps its stages' outcomes (runtime stage-state.ts), never progress. The settlement fields go in
+ *  one step: a closed record that wrote something (changes, readout answers, products) is `stages.record` committed, a
+ *  skipped or failed one keeps that (its error with it), a passage's status moves to `stages.passage`; a `pending` left
+ *  by a crash is what it meant, nothing finished, and leaves no key. The old `end: "cap"` reads as an ordinary end. The
+ *  rows' keys are untouched, so their calls stay theirs. One statement list, no per-row round trip (the app's /__db). */
+const migrateTurnStages = `
+update node set json = json_set(json, '$.end', 'end') where json_extract(json, '$.end') = 'cap';
+update node set json = json_set(json, '$.stages', json(json_patch('{}', json_object(
+  'record', json(case json_extract(json, '$.settlementStatus')
+    when 'committed' then case when json_array_length(node.json, '$.changes') > 0
+        or (select count(*) from json_each(node.json, '$.answers')) > 0
+        or (select count(*) from json_each(node.json, '$.products')) > 0
+      then '{"status":"committed"}' end
+    when 'skipped' then '{"status":"skipped"}'
+    when 'failed' then json_object('status', 'failed', 'error', json_extract(json, '$.settlementError'))
+  end),
+  'passage', json(case json_extract(json, '$.passageStatus')
+    when 'committed' then '{"status":"committed"}'
+    when 'skipped' then '{"status":"skipped"}'
+    when 'failed' then json_object('status', 'failed', 'error', json_extract(json, '$.settlementError'))
+  end)))))
+  where json_extract(json, '$.settlementStatus') in ('committed', 'skipped', 'failed')
+    or json_extract(json, '$.passageStatus') in ('committed', 'skipped', 'failed');
+update node set json = json_remove(json, '$.stages') where json_extract(json, '$.stages') = '{}';
+update node set json = json_remove(json, '$.settlementStatus', '$.settlementVersion', '$.settlementAttempt',
+  '$.settlementError', '$.passageStatus')
+  where json_type(json, '$.settlementStatus') is not null or json_type(json, '$.passageStatus') is not null;
+`
 // Step i upgrades a library at version baseline + i in one transaction.
 const steps: readonly (string | ((db: Database) => void))[] = [
   // the decision model's connection (provider decision.ts), one row
@@ -341,6 +369,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migratePackSelection,
   migrateStarterTags,
   migrateExclusivePalette,
+  migrateTurnStages,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {

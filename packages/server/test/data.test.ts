@@ -243,7 +243,7 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 17)
+    assert.equal(db.query("pragma user_version").values()[0][0], 18)
     assert.equal(db.query("select count(*) from checkpoint where kind='local'").values()[0][0], 0)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
@@ -1248,8 +1248,8 @@ test("Nodes written before Step 2/3 (holding `reply` and `products` without `set
   const opened = open(file)
   const snap = opened.store<Record<string, unknown> & L.Noded>(StoryId.make(1)).read()!
   const migrated = snap.nodes[0]
-  assert.equal(migrated["settlementStatus"], "committed")
-  assert.equal(migrated["settlementVersion"], 0)
+  assert.deepEqual(migrated["stages"], { record: { status: "committed" } })
+  assert.equal("settlementStatus" in migrated, false)
   assert.deepEqual(migrated["deliveries"], [])
   assert.deepEqual(migrated["opportunities"], [])
   assert.deepEqual(migrated["products"], { notes: "N" })
@@ -1299,7 +1299,7 @@ test("A late failure rolls back the whole baseline: DDL, player/base conversion,
   retried.close()
   const upgraded = new DatabaseSync(file)
   assert.equal(
-    upgraded.prepare("select json_extract(json, '$.settlementStatus') as s from node where id = 0").get()!.s,
+    upgraded.prepare("select json_extract(json, '$.stages.record.status') as s from node where id = 0").get()!.s,
     "committed",
   )
   assert.equal(upgraded.prepare("pragma foreign_key_check").all().length, 0)

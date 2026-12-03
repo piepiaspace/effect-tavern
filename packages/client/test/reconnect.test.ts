@@ -330,15 +330,15 @@ test("(i) actions with no draft (a demand, a record retried): never `lost`, whic
   const asideOn = registry.get(log).head!
   const recordOn = fresh()
   server = L.apply(server, {
-    node: { ...node(recordOn, asideOn, "unsettled"), settlementStatus: "failed" },
+    node: { ...node(recordOn, asideOn, "unsettled"), stages: { record: { status: "failed" } } },
     head: NodeId.make(recordOn),
   })
   registry.set(log, server)
-  await drawless(() => turn.demand(asideOn, ProductId.make("aside")), "demand")
+  await drawless(() => turn.demand(asideOn, ProductId.make("aside")), "runStage")
   assert.equal(registry.get(demanded), asideOn)
   reset()
   assert.equal(registry.get(demanded), null)
-  await drawless(() => turn.retryRecord(NodeId.make(recordOn)), "retryRecord")
+  await drawless(() => turn.runStage(NodeId.make(recordOn), "record"), "runStage")
   reset()
   // cut mid-stream, the server did nothing meanwhile (204, the timeline as it was): unfinished, in words
   turn.demand(asideOn, ProductId.make("aside"))
@@ -357,10 +357,10 @@ test("(i) actions with no draft (a demand, a record retried): never `lost`, whic
   last().emit({ kind: "stage", phase: "record" })
   assert.deepEqual([registry.get(demanded), registry.get(latestViewsReady)], [null, false])
   reset()
-  turn.retryRecord(NodeId.make(recordOn))
+  turn.runStage(NodeId.make(recordOn), "record")
   last().emit({
     kind: "change",
-    node: { ...node(recordOn, asideOn, "unsettled"), settlementStatus: "pending" },
+    node: node(recordOn, asideOn, "unsettled"),
     head: NodeId.make(recordOn),
   })
   last().cut()
@@ -384,19 +384,22 @@ test("(i) actions with no draft (a demand, a record retried): never `lost`, whic
   assert.deepEqual(registry.get(log).nodes.get(asideOn)?.theater, { aside: "a word" })
   assert.equal(registry.get(demanded), null)
   reset()
-  turn.retryRecord(NodeId.make(recordOn))
+  turn.runStage(NodeId.make(recordOn), "record")
   last().emit({
     kind: "change",
-    node: { ...node(recordOn, asideOn, "unsettled"), settlementStatus: "pending" },
+    node: node(recordOn, asideOn, "unsettled"),
     head: NodeId.make(recordOn),
   })
   last().cut()
-  server = L.apply(server, { node: node(recordOn, asideOn, "unsettled"), head: NodeId.make(recordOn) })
+  server = L.apply(server, {
+    node: { ...node(recordOn, asideOn, "unsettled"), stages: { record: { status: "committed" } } },
+    head: NodeId.make(recordOn),
+  })
   await settled()
   last().ends.idle?.()
   await settled()
   assert.deepEqual([registry.get(error), registry.get(lost), registry.get(working)], [null, false, false])
-  assert.equal(registry.get(log).nodes.get(NodeId.make(recordOn))?.settlementStatus, "committed")
+  assert.equal(registry.get(log).nodes.get(NodeId.make(recordOn))?.stages?.record?.status, "committed")
   assert.equal(sends(), 1)
   reset()
 })
@@ -461,7 +464,7 @@ test("(j) the real reader (wire.ts `listen`) under the turn", async () => {
   }
   // An already committed node can still receive a slower parallel theater after reconnect.
   await actReal("wait for theater")
-  const partial = { ...node(fresh(), registry.get(draft)!.parent, "landed"), settlementStatus: "committed" as const }
+  const partial = node(fresh(), registry.get(draft)!.parent, "landed")
   server = L.apply(server, { node: partial, head: partial.id })
   feed!.enqueue(frame({ kind: "stage", phase: "record" }))
   feed!.enqueue(frame({ kind: "change", node: partial, head: partial.id }))

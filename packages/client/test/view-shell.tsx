@@ -378,20 +378,24 @@ async function run() {
     const node1HudHost = () => document.querySelector<HTMLElement>("#node-1 .view-shell[data-view=ri_hud]")
     const node1Hud = () => node1HudHost()?.shadowRoot
     require(await until(
-      () => registry.get(log).nodes.get(NodeId.make(1))?.settlementStatus === "pending",
+      () =>
+        registry.get(log).nodes.get(NodeId.make(1)) !== undefined &&
+        registry.get(log).nodes.get(NodeId.make(1))?.stages?.record === undefined,
       5000,
-    ), "Turn 1 lands with pending record settlement")
+    ), "Turn 1 lands before its record settles")
     require(!node1HudHost(), "latest ri_hud waits until record settlement commits")
     require(document.querySelectorAll("#node-1 .product.theater").length ===
       0, "landed Turn 1 suppresses fallback .product.theater while pending")
 
     require(await until(
-      () => registry.get(log).nodes.get(NodeId.make(1))?.settlementStatus === "committed" && registry.get(working),
+      () =>
+        registry.get(log).nodes.get(NodeId.make(1))?.stages?.record?.status === "committed" && registry.get(working),
     ), "main record finishes before inner")
     require(!node1HudHost() &&
       !document.querySelector("#node-1 .product.theater"), "no partial HUD or fallback during parallel record")
     require(await until(
-      () => registry.get(log).nodes.get(NodeId.make(1))?.settlementStatus === "committed" && !registry.get(working),
+      () =>
+        registry.get(log).nodes.get(NodeId.make(1))?.stages?.record?.status === "committed" && !registry.get(working),
       5000,
     ), "Turn 1 record settlement commits")
     await quiet()
@@ -488,15 +492,18 @@ async function run() {
     ), "a turn view's fill button is disabled while a turn is in flight")
     const node2HudHost = () => document.querySelector<HTMLElement>("#node-2 .view-shell[data-view=ri_hud]")
     require(await until(
-      () => registry.get(log).nodes.get(NodeId.make(2))?.settlementStatus === "pending",
+      () =>
+        registry.get(log).nodes.get(NodeId.make(2)) !== undefined &&
+        registry.get(log).nodes.get(NodeId.make(2))?.stages?.record === undefined,
       5000,
-    ), "Turn 2 lands with pending record settlement")
+    ), "Turn 2 lands before its record settles")
     require(!node1HudHost() &&
       !document.querySelector(
         "#node-1 .product.theater",
       ), "Turn 1 shows no HUD and no fallback inner while Turn 2 records")
     require(await until(
-      () => registry.get(log).nodes.get(NodeId.make(2))?.settlementStatus === "committed" && !registry.get(working),
+      () =>
+        registry.get(log).nodes.get(NodeId.make(2))?.stages?.record?.status === "committed" && !registry.get(working),
       5000,
     ), "Turn 2 record settlement commits")
     await quiet()

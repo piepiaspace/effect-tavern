@@ -20,6 +20,7 @@ export { default as Tree } from "~icons/ph/tree-structure" // the Timeline: a st
 export { default as Probe } from "~icons/ph/list-magnifying-glass" // the Inspector: looking into the request, not a terminal
 export { default as Reword } from "~icons/ph/magic-wand"
 export { default as Edit } from "~icons/ph/note-pencil"
+export { default as Guarded } from "~icons/ph/shield-check" // a version the pipeline rewrote when check found the first broke a rule
 export { default as Write } from "~icons/ph/feather" // the Writing workbench (side.tsx, shell.tsx), distinct from Edit
 export { default as Clue } from "~icons/ph/magnifying-glass"
 export { default as Read } from "~icons/ph/book-open-text" // lookup's read of entries (inspector.tsx)

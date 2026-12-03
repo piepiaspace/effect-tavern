@@ -90,7 +90,7 @@ test("a command reaches its library in process or over a listener", async () => 
       await h.submit(story, { kind: "act", input: { text: "hello" } }, (e) => events.push(e))
       assert.ok(events.some((e) => e.kind === "delta"))
       const landed = events.findLast((e) => e.kind === "change")
-      assert.ok(landed?.kind === "change" && landed.node?.settlementStatus === "committed")
+      assert.ok(landed?.kind === "change" && landed.node?.stages?.record?.status === "committed")
       const { head, nodes } = await h.timeline(story)
       assert.equal(nodes.length, 1)
       assert.deepEqual(wired(await h.context(story, head)), wired(lib.session(story).activeContext(head)))

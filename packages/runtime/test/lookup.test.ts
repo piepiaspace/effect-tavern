@@ -270,15 +270,19 @@ test("Relabeling an entry or section keeps its delivered text resident", () => {
   }
 })
 
-test("Failed lookup leaves no journal deliveries or node; a later attempt can read the same revision", async () => {
+test("A failed lookup degrades in place: the turn lands with what it read before the failure, the stage failed", async () => {
   const f = fixture(entries, (_, n) => {
     if (n === 1) throw new Error("lookup transport failed")
     return n === 0 || n === 2 ? call("read_context", { refs: ["card:a"] }) : done
   })
-  await assert.rejects(f.go(f.S.act(f.g.id, { text: "find" })), /lookup transport failed/)
-  assert.equal(f.S.log.nodes.size, 1)
-  const retried = await f.go(f.S.act(f.g.id, { text: "find" }))
-  assert.equal(retried.deliveries[0].resourceId, "card:a")
+  const degraded = await f.go(f.S.act(f.g.id, { text: "find" }))
+  assert.equal(f.S.log.nodes.size, 2)
+  assert.equal(degraded.stages?.lookup?.status, "failed")
+  assert.match(degraded.stages?.lookup?.error ?? "", /lookup transport failed/)
+  assert.deepEqual(
+    degraded.deliveries.map((d) => d.resourceId),
+    ["card:a"],
+  )
 })
 
 const r = (id: string, text: string, patch: Partial<Resource> = {}): Resource => ({

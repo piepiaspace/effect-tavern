@@ -63,24 +63,32 @@ test("the path runs to head and follows a checkout", () => {
 
 let n = 0
 
-test("a second narrate directly after narrate is a truncation continuation (prefill resume), not a rewrite", () => {
+test("a narrate with no target is a continuation (prefill resume); a rewrite names the version it stands in for", () => {
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "!" } })
   while (registry.get(draft)!.text !== "hello!" && n++ < 200) tick()
   assert.deepEqual([registry.get(draft)!.text, registry.get(draft)!.prev], ["hello!", undefined])
+  // the first draft lands, check judges it, and the rewrite opens beside it with its prose greyed
+  apply({ kind: "change", node: node(3, 1, "hello!"), head: NodeId.make(3) })
   apply({ kind: "stage", phase: "check" })
-  apply({ kind: "stage", phase: "narrate" }) // the rewrite
-  assert.equal(registry.get(draft)!.text, "")
+  apply({
+    kind: "stage",
+    phase: "narrate",
+    draft: { parent: NodeId.make(1), input: { text: "x" }, replace: NodeId.make(3) },
+  })
+  n = 0
+  while (registry.get(draft)?.prev !== "hello!" && n++ < 200) tick()
+  assert.deepEqual([registry.get(draft)!.text, registry.get(draft)!.prev], ["", "hello!"])
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "again" } })
-  apply({ kind: "change", node: node(3, 1, "again"), head: NodeId.make(3) })
+  apply({ kind: "change", node: node(4, 1, "again"), head: NodeId.make(4) })
   assert.notEqual(registry.get(draft), null) // the node waits behind the queued graphemes
   n = 0
   while (registry.get(draft) !== null && n++ < 120) tick()
   assert.equal(registry.get(draft), null)
-  assert.equal(registry.get(log).nodes.size, 4)
+  assert.equal(registry.get(log).nodes.size, 5)
   assert.deepEqual(
     registry.get(path).map((n) => n.id),
-    [0, 1, 3],
+    [0, 1, 4],
   )
   tick() // a frame left over from before the node must not resurrect a draft
   assert.equal(registry.get(draft), null)
@@ -89,44 +97,53 @@ test("a second narrate directly after narrate is a truncation continuation (pref
 test("A stage that arrives while graphemes are still queued waits behind them", async () => {
   // A stage that arrives while graphemes are still queued waits behind them (the cursor and the Record slot never
   // overtake the prose); the rewrite waits too, so the whole first draft greys; the calls file under the node.
-  registry.set(draft, { parent: NodeId.make(3), input: { text: "y" }, text: "" })
+  registry.set(draft, { parent: NodeId.make(4), input: { text: "y" }, text: "" })
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "slow words" } })
+  apply({ kind: "change", node: node(5, 4, "slow words"), head: NodeId.make(5) })
   apply({ kind: "stage", phase: "check" })
   tick()
   assert.equal(registry.get(stage), "narrate")
-  apply({ kind: "stage", phase: "narrate" })
+  apply({
+    kind: "stage",
+    phase: "narrate",
+    draft: { parent: NodeId.make(4), input: { text: "y" }, replace: NodeId.make(5) },
+  })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "second" } })
-  apply({ kind: "change", node: node(4, 3, "second"), head: NodeId.make(4) })
+  apply({ kind: "change", node: node(6, 4, "second"), head: NodeId.make(6) })
   n = 0
-  while (registry.get(draft) && registry.get(draft)!.prev !== "slow words" && n++ < 200) tick()
+  while (registry.get(draft)?.prev !== "slow words" && n++ < 200) tick()
   assert.deepEqual([registry.get(draft)!.prev, registry.get(stage)], ["slow words", "narrate"])
   while (registry.get(draft) !== null && n++ < 400) tick()
-  assert.deepEqual([registry.get(draft), registry.get(log).head], [null, 4])
+  assert.deepEqual([registry.get(draft), registry.get(log).head], [null, 6])
   const { artifact } = await captureArtifact(
     () => {
       registry.set(draft, { parent: null, input: { text: "saved input" }, text: "saved prose", fresh: true })
       registry.set(composition, emptyDraft())
       const pending = node(99, null, "saved prose")
-      pending.settlementStatus = "pending"
+      registry.set(openStreams, 1)
       apply({ kind: "change", node: pending, head: NodeId.make(99) })
       while (frames.length) tick()
       assert.equal(registry.get(draft), null)
       assert.equal(registry.get(working), true)
+      apply({ kind: "stage", phase: "record" })
       assert.equal(registry.get(stage), "record")
-      registry.set(openStreams, 1)
-      apply({ kind: "change", node: { ...pending, settlementStatus: "committed" }, head: NodeId.make(99) })
+      apply({
+        kind: "change",
+        node: { ...pending, stages: { record: { status: "committed" } } },
+        head: NodeId.make(99),
+      })
       assert.equal(registry.get(working), true)
       assert.equal(registry.get(stage), "record")
       registry.set(openStreams, 0)
       apply({ kind: "streamEnd" })
       assert.equal(registry.get(stage), null)
       assert.equal(registry.get(working), false)
-      apply({ kind: "change", node: { ...pending, settlementStatus: "failed" }, head: NodeId.make(99) })
+      apply({ kind: "change", node: { ...pending, stages: { record: { status: "failed" } } }, head: NodeId.make(99) })
       apply({ kind: "error", message: "record failed" })
       assert.equal(registry.get(working), false)
       assert.equal(registry.get(composition).text, "") // persisted prose never returns its input to the composer
-      assert.equal(registry.get(log).nodes.get(NodeId.make(99))!.settlementStatus, "failed")
+      assert.equal(registry.get(log).nodes.get(NodeId.make(99))!.stages?.record?.status, "failed")
       assert.deepEqual(registry.get(error), { message: "record failed", phase: "record" })
     },
     { scenario: "saved-prose-settlement-failure" },
@@ -146,13 +163,13 @@ test("Record finishes while the prose is still playing out (a backgrounded tab):
   registry.set(draft, { parent: NodeId.make(100), input: { text: "late" }, text: "", fresh: true })
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "a long tail of prose" } })
-  const late = { ...node(101, 100, "a long tail of prose"), settlementStatus: "pending" as const }
+  const late = node(101, 100, "a long tail of prose")
   apply({ kind: "change", node: late, head: NodeId.make(101) })
   apply({ kind: "stage", phase: "record" })
-  apply({ kind: "change", node: { ...late, settlementStatus: "committed" }, head: NodeId.make(101) })
+  apply({ kind: "change", node: { ...late, stages: { record: { status: "committed" } } }, head: NodeId.make(101) })
   n = 0
   while (frames.length && n++ < 400) tick()
-  assert.equal(registry.get(log).nodes.get(NodeId.make(101))!.settlementStatus, "committed")
+  assert.equal(registry.get(log).nodes.get(NodeId.make(101))!.stages?.record?.status, "committed")
   assert.equal(registry.get(working), false)
 })
 
@@ -192,9 +209,13 @@ test("A dynamic passage narrates after its parent lands", () => {
   // A dynamic passage narrates after its parent lands. Its skip and stream end must take effect before another frame.
   apply({ kind: "attach", phase: "narrate", draft: null })
   apply({ kind: "delta", part: { type: "text-delta", id: "p", text: "尚未落地的过场" } })
-  apply({ kind: "change", head: NodeId.make(12), node: { ...node(12, 11, "次"), settlementStatus: "skipped" } })
+  apply({
+    kind: "change",
+    head: NodeId.make(12),
+    node: { ...node(12, 11, "次"), stages: { passage: { status: "skipped" } } },
+  })
   apply({ kind: "streamEnd" })
-  assert.equal(registry.get(log).nodes.get(NodeId.make(12))?.settlementStatus, "skipped")
+  assert.equal(registry.get(log).nodes.get(NodeId.make(12))?.stages?.passage?.status, "skipped")
   assert.equal(registry.get(working), false)
   assert.equal(frames.length, 0)
 })

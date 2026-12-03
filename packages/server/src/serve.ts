@@ -639,7 +639,11 @@ export const handle = (
         }
         const at = lib.attach(story)
         if (!at) return HttpServerResponse.empty({ status: 204 })
-        return streamResponse(at.events, ["attach", { phase: at.phase, draft: at.draft }], keepaliveMs)
+        return streamResponse(
+          at.events,
+          ["attach", { phase: at.phase, draft: at.draft, ...(at.node !== undefined && { node: at.node }) }],
+          keepaliveMs,
+        )
       }),
     ),
     HttpRouter.route("POST", "/cards", (request: HttpServerRequest.HttpServerRequest) =>

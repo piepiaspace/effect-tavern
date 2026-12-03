@@ -12,13 +12,14 @@ import {
   type Message,
   type FakeReply,
 } from "@effect-tavern/provider"
-import { Cause, Deferred, Effect, Stream } from "effect"
+import { Cause, Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import * as Log from "../src/log.ts"
 import type { Turn } from "../src/session.ts"
 import { prose } from "../src/journal.ts"
 import { CORRECTION } from "../src/request.ts"
 import { cardView, makeSession, outcome, perform, type Event } from "../src/session.ts"
+import { makeSignal } from "../src/pipeline/signal.ts"
 import { chat, full, recordingPlayer as player } from "./cards/index.ts"
 import { defaultAnswer, lookupAnswer, readStage } from "../support/script.ts"
 
@@ -282,17 +283,15 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     // prefix intact: the frame message, and the fiction block's text up to the band
     assert.equal(msgText(prompts("narrate").at(-1)![0]), standing)
     assert.ok(msgText(prompts("narrate").at(-1)![1]).startsWith(`<fiction>\n${full.fiction[0].text!}\n\n`))
-    // A stop that fires while check runs (the client closed after the whole first draft): the rewrite halts before its
-    // first character, the first draft stands as the stopped reply with its verdict, and no second check runs.
+    // A stop that comes while check runs ends the whole run: no rewrite, no record; the first draft stands as it landed.
     i = calls().length
     narrations.push("kill")
-    // Fired from inside the check call, not from the consumer: the body runs on its own fiber, and a stop taken off the
-    // `stage` event can land after the rewrite has already streamed.
-    const late = Deferred.makeUnsafe<void>()
-    onCheck.push(() => void Deferred.doneUnsafe(late, Effect.void))
-    const t5s = yield* go(S.act(t3.id, { text: "finish him" }, Deferred.await(late)))
-    assert.deepEqual(since(i), ["decide", "narrate", "check", "narrate", "record", "record"])
-    assert.deepEqual([t5s.end, t5s.violated, prose(t5s).endsWith("KILL")], ["stopped", [full.guard[0]], true])
+    // Fired from inside the check call, not from the consumer: the body runs on its own fiber.
+    const late = makeSignal()
+    onCheck.push(() => late.send({ kind: "stop" }))
+    const t5s = yield* go(S.act(t3.id, { text: "finish him" }, late.signal))
+    assert.deepEqual(since(i), ["decide", "narrate", "check"])
+    assert.deepEqual([t5s.end, t5s.stages?.record, prose(t5s).endsWith("KILL")], ["end", undefined, true])
     // nothing to run from: an act of nothing, an edit of nothing
     for (const ex of [yield* Effect.exit(go(S.act(t3.id, { text: "" }))), yield* Effect.exit(go(S.edit(t3.id, {})))])
       assert.ok(ex._tag === "Failure" && /empty input|nothing to edit/.test(String(Cause.squash(ex.cause))))
@@ -407,7 +406,9 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     assert.equal(S.node(ge.id).state.bond, 8)
 
     const size = S.log.nodes.size
-    const d = yield* go(S.demand(t3.id, ProductId.make("inner")))
+    const d = yield* go(
+      S.runStage({ kind: "runStage", node: t3.id, stage: "theater", product: ProductId.make("inner") }),
+    )
     assert.deepEqual(since(i), ["record"])
     const demanded = str(made().at(-1)!.msgs)
     assert.ok(demanded.includes(prose(t3)))
@@ -415,7 +416,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     assert.ok(/^INNER#\d+$/.test(d.products.inner as string) && d.products.notes !== undefined)
     // a record product demanded is still one record call
     i = calls().length
-    yield* go(S.demand(t3.id, ProductId.make("options")))
+    yield* go(S.runStage({ kind: "runStage", node: t3.id, stage: "theater", product: ProductId.make("options") }))
     assert.deepEqual(since(i), ["record"])
     assert.equal(S.log.nodes.size, size)
     assert.equal(S.node(t5.id).turn.products.inner, undefined)
@@ -461,16 +462,16 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     assert.deepEqual(S.node(p0.id).playerCatalog, [])
     const t10 = yield* go(S.act(p0.id, { text: "wait" }))
     // stop: the player halts the prose while it streams (the signal completes on the first delta). The text so far is the
-    // reply, check is skipped, record runs, the node says `stopped`; "go on" is an note child that reads the partial back.
+    // reply, nothing after narrate runs, the node says `stopped`; "go on" is an note child that reads the partial back.
     i = calls().length
     narrations.push("long")
-    const halt = yield* Deferred.make<void>()
+    const halt = makeSignal()
     const t12 = yield* go(
-      S.act(t10.id, { text: "wait" }, Deferred.await(halt)).pipe(
-        Stream.tap((e) => (e.kind === "delta" ? Deferred.succeed(halt, undefined) : Effect.void)),
+      S.act(t10.id, { text: "wait" }, halt.signal).pipe(
+        Stream.tap((e) => Effect.sync(() => e.kind === "delta" && halt.send({ kind: "stop" }))),
       ),
     )
-    assert.deepEqual(since(i), ["lookup", "decide", "narrate", "record", "record"])
+    assert.deepEqual(since(i), ["lookup", "decide", "narrate"])
     assert.equal(t12.end, "stopped")
     assert.ok(prose(t12).startsWith("PROSE#") && prose(t12).length < 100, prose(t12))
     assert.equal(made().findLast((e) => e.phase === "narrate")!.out, prose(t12)) // the narrate call reports what was kept
@@ -593,20 +594,19 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     // A stopped stream is not polished: halted past the floor, the hits in the kept prose stand.
     i = calls().length
     narrations.push("slop")
-    const enough = yield* Deferred.make<void>()
+    const enough = makeSignal()
     let streamed = ""
     const p4 = yield* go(
-      P.act(p1.id, { text: "hello" }, Deferred.await(enough)).pipe(
-        Stream.tap((e) => {
-          if (e.kind === "delta" && e.part.type === "text-delta") streamed += e.part.text
-          return /went white/.test(streamed) ? Deferred.succeed(enough, undefined) : Effect.void
-        }),
+      P.act(p1.id, { text: "hello" }, enough.signal).pipe(
+        Stream.tap((e) =>
+          Effect.sync(() => {
+            if (e.kind === "delta" && e.part.type === "text-delta") streamed += e.part.text
+            if (/went white/.test(streamed)) enough.send({ kind: "stop" })
+          }),
+        ),
       ),
     )
-    assert.deepEqual(
-      [since(i), p4.end, /went white/.test(prose(p4))],
-      [["narrate", "record", "record"], "stopped", true],
-    )
+    assert.deepEqual([since(i), p4.end, /went white/.test(prose(p4))], [["narrate"], "stopped", true])
 
     // An ancestor edit validates every branch before writing. Reopening keeps both the tree and the beat sequence.
     let saved: Log.Snapshot<Turn> | undefined

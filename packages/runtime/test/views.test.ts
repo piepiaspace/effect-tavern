@@ -11,8 +11,6 @@ function turn(id: number, parent: number | null, note: string): Turn<never> {
     input: { text: "continue" },
     products: { notes: note },
     changes: [],
-    settlementStatus: "committed",
-    settlementVersion: 0,
     deliveries: [],
     opportunities: [],
     read: [],

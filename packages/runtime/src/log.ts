@@ -107,6 +107,12 @@ export const add = <T extends Noded>(log: Log<T>, node: Omit<T, "id">): Written<
 /** The node replaced in place: id, parent and head kept. */
 export const amend = <T extends Noded>(log: Log<T>, id: Id, patch: Partial<Omit<T, "id" | "parent">>): Written<T> =>
   write(log, { node: { ...get(log, id), ...patch }, head: log.head })
+/** The node replaced whole (a key it no longer has is gone): id, parent and head kept. */
+export const replace = <T extends Noded>(log: Log<T>, node: T): Written<T> => {
+  const was = get(log, node.id)
+  if (was.parent !== node.parent) throw new Error(`node ${node.id}: a replacement keeps its parent`)
+  return write(log, { node, head: log.head })
+}
 /** Head moves to the newest leaf under the node (a version's whole follow-up comes back); null empties the line. */
 export const checkout = <T extends Noded>(log: Log<T>, id: Id | null): Written<T> =>
   write(log, { head: id === null ? null : leaf(log, id) })

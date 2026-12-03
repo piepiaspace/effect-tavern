@@ -6,14 +6,22 @@
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import type { Lang } from "../term/index.ts"
 
+/** What a turn's line calls the action: its kind, or "theater" for a theater product asked for on a node. */
+export type Doing = Action["kind"] | "theater"
+
 export interface Words {
   /** An action that is not an ordinary new turn, by the client's word for it. */
-  action: Partial<Record<Action["kind"], string>>
+  action: Partial<Record<Doing, string>>
   precheck: string
   escalate: string
   exhausted: string
   failed: string
   stopped: string
+  /** lookup or direct failed and the turn went on without it */
+  degraded: string
+  /** upstream cut the prose off; the part written was kept */
+  truncated: string
+  skipped: string
   booleanQuestion: string
   question: string
   breakpoint: string
@@ -41,16 +49,19 @@ export const words: Record<Lang, Words> = {
       swipe: "换一版",
       reword: "重写",
       edit: "编辑",
-      retryRecord: "重试",
-      demand: "小剧场",
+      runStage: "重试",
+      theater: "小剧场",
       greet: "开始",
-      skipRecord: "跳过结算",
+      skipStage: "跳过",
     },
     precheck: "预检",
     escalate: "转交",
     exhausted: "超出预算",
     failed: "失败",
     stopped: "已停止",
+    degraded: "失败，已跳过继续",
+    truncated: "正文被中途截断，已保留写出的部分",
+    skipped: "已跳过",
     booleanQuestion: "判断题",
     question: "决策问题",
     breakpoint: "断点",
@@ -70,16 +81,19 @@ export const words: Record<Lang, Words> = {
       swipe: "Swipe",
       reword: "Reword",
       edit: "Edit",
-      retryRecord: "Retry",
-      demand: "Theater",
+      runStage: "Retry",
+      theater: "Theater",
       greet: "Begin",
-      skipRecord: "Skip settlement",
+      skipStage: "Skip",
     },
     precheck: "pre-check",
     escalate: "escalated",
     exhausted: "over budget",
     failed: "failed",
     stopped: "stopped",
+    degraded: "failed, went on without it",
+    truncated: "prose cut off upstream; the part written was kept",
+    skipped: "skipped",
     booleanQuestion: "Yes/no question",
     question: "Decision question",
     breakpoint: "breakpoint",

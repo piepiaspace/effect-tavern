@@ -5,6 +5,7 @@ import assert from "node:assert/strict"
 import { fake, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Fiber, Stream } from "effect"
 import { makeSession, outcome, type Turn } from "../src/session.ts"
+import { makeSignal } from "../src/pipeline/signal.ts"
 import { initialWorld, recordTransaction, worldOn } from "../src/world.ts"
 import { checkValue } from "../src/author.ts"
 import { viewBindings } from "../src/view-bindings.ts"
@@ -62,8 +63,8 @@ test("Inactive record products, readouts and passages have the same persistence 
   for (const text of ["first", "second"]) {
     const node = await Effect.runPromise(outcome(T.act(T.log.head, { text })))
     assert.deepEqual(
-      writes.splice(0).map((c) => [c.node?.id, c.node?.settlementStatus, c.node?.settlementVersion]),
-      [[node.id, "committed", 0]],
+      writes.splice(0).map((c) => [c.node?.id, c.node?.stages]),
+      [[node.id, undefined]],
     )
   }
 })
@@ -114,7 +115,7 @@ test("Successful writes followed by failure are discarded; prose was persisted b
     },
   ]
   const a = await go()
-  assert.equal(a.settlementStatus, "committed")
+  assert.equal(a.stages?.record?.status, "committed")
   assert.deepEqual(a.products, { notes: "" })
   assert.equal(a.changes.length, 2)
   const entity = a.changes[0]
@@ -130,19 +131,20 @@ test("Successful writes followed by failure are discarded; prose was persisted b
   assert.deepEqual((S.context(a.id).world.people as any)[id], { name: "李鹤", stance: "警惕" })
   // Successful writes followed by failure are discarded; prose was persisted before record started.
   replies = [{ text: "", toolCalls: [tool("patch_scene", { patch: { place: "must not commit" } })] }]
-  await assert.rejects(go(), /scripted record failure/)
+  await go()
   const failed = S.log.nodes.get(S.log.head!)!
-  assert.equal(failed.settlementStatus, "failed")
+  assert.equal(failed.stages?.record?.status, "failed")
+  assert.match(failed.stages?.record?.error ?? "", /scripted record failure/)
   assert.ok(failed.reply.length)
   assert.deepEqual(failed.changes, [])
   assert.equal((S.context(failed.id).world.scene as any).place, "woods")
-  assert.equal(saved!.nodes.at(-1)!.settlementStatus, "failed")
+  assert.equal(saved!.nodes.at(-1)!.stages?.record?.status, "failed")
   await assert.rejects(go(), /parent settlement/)
   const count = narrations
   replies = [{ text: "", toolCalls: [tool("patch_scene", { patch: { place: "recovered" } }), finish()] }]
-  const retried = await Effect.runPromise(outcome(S.retryRecord(failed.id)))
+  const retried = await Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: failed.id, stage: "record" })))
   assert.equal(retried.id, failed.id)
-  assert.equal(retried.settlementStatus, "committed")
+  assert.equal(retried.stages?.record?.status, "committed")
   assert.equal(narrations, count)
   assert.equal((S.context(retried.id).world.scene as any).place, "recovered")
   // Missing insert columns fail schema validation and can be corrected without creating a partial entity.
@@ -167,13 +169,16 @@ test("Successful writes followed by failure are discarded; prose was persisted b
   const newEntity = recreated.changes.find((c) => c.kind === "insert_entity")!
   assert.ok(newEntity.kind === "insert_entity" && newEntity.entityId !== id)
   assert.ok(!Object.hasOwn(S.context(recreated.id).world.people as object, id))
-  // Explicit skip keeps the node closed and cannot be overwritten by retry.
+  // Explicit skip keeps the node closed and cannot be overwritten by a rerun.
   replies = []
-  await assert.rejects(go())
+  await go()
   const skipId = S.log.head!
-  S.skipRecord(skipId)
-  assert.equal(S.log.nodes.get(skipId)!.settlementStatus, "skipped")
-  await assert.rejects(Effect.runPromise(outcome(S.retryRecord(skipId))), /already closed/)
+  S.skipStage(skipId, "record")
+  assert.equal(S.log.nodes.get(skipId)!.stages?.record?.status, "skipped")
+  await assert.rejects(
+    Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: skipId, stage: "record" }))),
+    /was skipped/,
+  )
   replies = [{ text: "", toolCalls: [finish()] }]
   await go()
   // Branches use only ancestor changes.
@@ -183,7 +188,8 @@ test("Successful writes followed by failure are discarded; prose was persisted b
   assert.equal((S.context(branch.id).world.scene as any).place, "branch")
   assert.deepEqual((S.context(branch.id).world.people as any)[id], { name: "李鹤", stance: "警惕" })
   assert.equal((S.context(retried.id).world.scene as any).place, "recovered")
-  // An in-flight attempt cannot overwrite a skip. Cancelled attempts also persist failed status.
+  // A skip sent to the running record cuts it and writes skipped; an interrupted run writes nothing for it; a field set
+  // meanwhile on the node or its parent does not stop the record from landing on the node as it stands then.
   for (const mode of ["skip", "cancel", "adjust", "ancestor"]) {
     let entered!: () => void
     let release!: () => void
@@ -207,18 +213,22 @@ test("Successful writes followed by failure are discarded; prose was persisted b
     const T = makeSession({ card: chat, rows: () => ({}), model: () => slow })
     replies = [{ text: "", toolCalls: [finish()] }]
     const parent = mode === "ancestor" ? T.greet({ text: "opening" }).node!.id : null
+    const run = makeSignal()
     const fiber = Effect.runFork(
-      Stream.runCollect(T.act(parent === null ? null : NodeId.make(parent), { text: "wait" })),
+      Stream.runCollect(T.act(parent === null ? null : NodeId.make(parent), { text: "wait" }, run.signal)),
     )
     await ready
     const node = T.log.head!
-    assert.equal(T.log.nodes.get(node)!.settlementStatus, "pending")
-    if (mode === "skip") T.skipRecord(node)
+    assert.equal(T.log.nodes.get(node)!.stages?.record, undefined)
+    if (mode === "skip") run.send({ kind: "skip", node, stage: "record" })
     else if (mode === "cancel") await Effect.runPromise(Fiber.interrupt(fiber))
     else T.setField(mode === "ancestor" ? parent! : node, [{ path: "hp", set: 20 }])
     release()
     await Effect.runPromise(Fiber.await(fiber))
-    assert.equal(T.log.nodes.get(node)!.settlementStatus, mode === "skip" ? "skipped" : "failed")
+    assert.equal(
+      T.log.nodes.get(node)!.stages?.record?.status,
+      { skip: "skipped", cancel: undefined, adjust: "committed", ancestor: "committed" }[mode],
+    )
   }
   // The transaction rejects missing entities; finish requires correction or explicit withdrawal.
   {
@@ -418,7 +428,7 @@ test("Successful writes followed by failure are discarded; prose was persisted b
     assert.ok(asked[0].includes("bgm"))
     picks.push([]) // no pick
     const two = await turn(one.id)
-    assert.equal(two.settlementStatus, "committed")
+    assert.equal(two.stages?.record?.status, "committed")
     assert.deepEqual(two.products.bgm, [])
     // only `battle`, which does not hold: the product leaves the request, nothing is asked of it
     const N = makeSession({
@@ -428,7 +438,7 @@ test("Successful writes followed by failure are discarded; prose was persisted b
     })
     const callsBefore = asked.length
     const none = await Effect.runPromise(outcome(N.act(null, { text: "go" })))
-    assert.equal(none.settlementStatus, "committed")
+    assert.equal(none.stages?.record, undefined)
     assert.equal(asked.length, callsBefore)
     assert.ok(!("bgm" in none.products))
   }

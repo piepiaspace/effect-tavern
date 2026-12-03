@@ -263,7 +263,7 @@ export type PreviewNarrateResult = PreviewCut &
           foldStart: number
           summarized: boolean
           summaryRange?: { from: number; to: number }
-          settlementPending: boolean
+          settlementFailed: boolean
         }
       })
   )
@@ -867,8 +867,6 @@ const staticGreetingTurn = (
       violated: [],
       products: {},
       changes: [],
-      settlementStatus: "committed",
-      settlementVersion: 0,
     }
     return { turn }
   }
@@ -1009,11 +1007,11 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const gateEvents = [...turnEvents, ...here.post]
   const s1Context = here.context(overriddenState, tx.world)
 
-  // Story facet: a pending settlement and a missing summary are facts on `story`; what refuses the next turn is a diagnostic
-  const settlementPending =
-    !!story && basePath.some((t) => t.settlementStatus === "pending" || t.settlementStatus === "failed")
+  // Story facet: a failed settlement and a missing summary are facts on `story`; what refuses the next turn is a diagnostic
+  const settlementFailed = !!story && basePath.some((t) => t.stages?.record?.status === "failed")
 
-  if (story && basePath.some((t) => t.passageStatus === "pending" || t.passageStatus === "failed"))
+  const leaf = basePath.at(-1)
+  if (story && leaf?.stages?.passage?.status === "failed")
     diagnostics.push({
       level: "warn",
       code: "passage_pending",
@@ -1512,7 +1510,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         foldStart,
         summarized: sum !== undefined,
         ...(sum && { summaryRange: { from: sum.from, to: sum.to } }),
-        settlementPending,
+        settlementFailed,
       },
     }
   return {

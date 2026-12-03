@@ -37,7 +37,10 @@ import {
   type Title,
 } from "./logbook/lines.ts"
 import { turnsFile } from "./logbook/file.ts"
-import { words } from "./logbook/words.ts"
+import { words, type Doing } from "./logbook/words.ts"
+import type { StageMap } from "@effect-tavern/runtime/src/stage-state.ts"
+/** The action as a turn's line names it: a theater product asked for on a node is "theater". */
+const doing = (a: Action): Doing => (a.kind === "runStage" && a.stage === "theater" ? "theater" : a.kind)
 import { terminalText } from "./term/screen.ts"
 import {
   block,
@@ -85,7 +88,7 @@ const tilde = (path: string) => {
 interface Run {
   story: StoryId
   title: Title
-  action: Action["kind"]
+  action: Doing
   at: number
   phase?: Phase
   stageAt: number
@@ -273,8 +276,12 @@ export const openLogbook = (
         ...(failedAttempts.length && { failedAttempts }),
       }),
     )
-    if (fault && !("attempt" in fault)) {
-      sayBlock([], () => troubleOf(fault, lang))
+    // a stage that failed after its node landed fails no stream: its own call's fault says what happened and what next
+    const failedStage = !fault && Object.values(e.stages ?? {}).some((s) => s?.status === "failed")
+    const stageCall = failedStage ? e.calls.findLast((c) => c.fault && !c.via) : undefined
+    const shown = fault ?? (stageCall && callFaults.get(stageCall))
+    if (shown && !("attempt" in shown)) {
+      sayBlock([], () => troubleOf(shown, lang))
       if (record && level !== "full") say([record])
     }
     if (level !== "quiet" || e.end === "failed")
@@ -310,7 +317,7 @@ export const openLogbook = (
         const run: Run = {
           story,
           title,
-          action: action.kind,
+          action: doing(action),
           at: clock(),
           stageAt: clock(),
           written: 0,
@@ -360,6 +367,7 @@ export const openLogbook = (
         }
         let node: NodeId | undefined
         let stopped = false
+        let stages: StageMap | undefined
         let failedAt: Phase | undefined
         safe(() => {
           running.push(run)
@@ -382,21 +390,22 @@ export const openLogbook = (
           } else if (e.node) {
             node = e.node.id
             stopped = e.node.turn.end === "stopped"
+            stages = e.node.turn.stages
           }
         }
         const done = (exit: Exit.Exit<unknown, unknown>) => {
           const i = running.indexOf(run)
           if (i >= 0) running.splice(i, 1)
           timing()
-          // the entry's node: the last one the stream reported, or the one a retried record or a demand is about
-          const named = action.kind === "retryRecord" || action.kind === "demand" ? action.node : undefined
+          // the entry's node: the last one the stream reported, or the one a stage action is about
+          const named = action.kind === "runStage" || action.kind === "skipStage" ? action.node : undefined
           const at = node ?? named
           const interrupted = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
           const failed = Exit.isFailure(exit) && !interrupted
           const entry: Entry = {
             story,
             title,
-            action: action.kind,
+            action: doing(action),
             at: run.at,
             ms: clock() - run.at,
             end: failed
@@ -415,6 +424,7 @@ export const openLogbook = (
               ...((failedAt ?? run.phase) && { phase: failedAt ?? run.phase }),
               fault: factsOf(exit.cause),
             }),
+            ...(stages && { stages }),
           }
           // a refused action (session.ts `Rejected`) that called no model is the request's answer, not a turn to report
           const refused = failed && !calls.length && isRejected(Cause.squash(exit.cause))

@@ -527,6 +527,9 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     body: JSON.stringify({ kind: "greet" }),
   })
   assert.match(await told.text(), /^event: change$/m)
+  // the library's migrations crossed the bridge in full, v18's stage outcomes (#308) among them, none nested in another
+  assert.equal(db.query("pragma user_version").values()[0][0], 18)
+  assert.ok(statements.some((s) => s.sql.includes("'$.stages'")))
 
   // The bridge budgets (docs/setting-lifecycle-sdd-brief.md §5.2), on a story with a pack and a persona of its own.
   const story = { ...json, "x-tavern-story": String(made.current) }

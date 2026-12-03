@@ -27,7 +27,6 @@ const node = (over: Partial<TimelineNode> = {}): TimelineNode => ({
   prose: "",
   theater: {},
   end: "end",
-  settlementStatus: "committed",
   deliverySummary: [],
   changeSummary: { fields: 0, checks: 0, deliveries: 0, products: 0 },
   ...over,

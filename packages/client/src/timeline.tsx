@@ -138,6 +138,9 @@ export const Timeline = () => {
             <Match when={n().end === "stopped"}>
               <span class="badge stop">{t("timeline.stopBadge")}</span>
             </Match>
+            <Match when={n().end === "truncated"}>
+              <span class="badge stop">{t("timeline.truncBadge")}</span>
+            </Match>
           </Switch>
         </div>
         <div class="row2">
@@ -321,6 +324,9 @@ export const Timeline = () => {
                       <Show when={n().end === "stopped"}>
                         <span class="pill bad">{t("common.stopped")}</span>
                       </Show>
+                      <Show when={n().end === "truncated"}>
+                        <span class="pill bad">{t("common.truncated")}</span>
+                      </Show>
                     </h2>
                     <span class="acts">
                       <Show
@@ -412,6 +418,9 @@ export const Timeline = () => {
                           </span>
                           <Show when={s().end === "stopped"}>
                             <span class="pill bad">{t("common.stopped")}</span>
+                          </Show>
+                          <Show when={s().end === "truncated"}>
+                            <span class="pill bad">{t("common.truncated")}</span>
                           </Show>
                           <Show when={isHead(s().id)}>
                             <span class="badge head">HEAD</span>

@@ -22,8 +22,7 @@ import {
   path,
   registry,
   revising,
-  settling,
-  stage,
+  heldBy,
   storyCard,
   turnOf,
   working,
@@ -33,9 +32,6 @@ import { t } from "./i18n.ts"
 
 export const Composer = () => {
   const busy = read(working)
-  const phase = read(stage)
-  // Narrate halts the prose; record cancellation preserves the already saved node.
-  const stoppable = () => phase() === "record" || !settling(phase())
   const model = read(composition)
   const text = () => model().text
   const noteText = () => model().note
@@ -52,8 +48,8 @@ export const Composer = () => {
   const revise = read(revising)
   const selected = () => model().invocations
   const line = read(path)
-  const blocked = () =>
-    !revise() && line().some((n) => n.settlementStatus === "pending" || n.settlementStatus === "failed")
+  // a failed record on the line, or a failed passage at its end, holds the next turn until it is retried or skipped
+  const blocked = () => !revise() && line().some((n, i, all) => heldBy(n, i === all.length - 1) !== undefined)
   const locate = () =>
     document.getElementById(`node-${revise()!.node}`)?.scrollIntoView({ block: "start", behavior: "instant" })
   // An empty line on a card with openings: the story starts from one of them (the card page), not from a typed root.
@@ -359,7 +355,7 @@ export const Composer = () => {
             </button>
           </Show>
           <Show
-            when={busy() && stoppable()}
+            when={busy()}
             fallback={
               <button
                 type="submit"

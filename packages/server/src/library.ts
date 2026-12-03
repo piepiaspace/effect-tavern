@@ -1040,7 +1040,7 @@ export const library = ({
         const log = cached ? cached.session.log : Log.of(data.store<Logged>(req.storyId).read())
         if (!cached) {
           for (const t of log.nodes.values())
-            if (!t.settlementStatus || !t.changes || !t.deliveries || !t.opportunities)
+            if (!t.changes || !t.deliveries || !t.opportunities || "settlementStatus" in t)
               throw new Error(
                 "unsupported story format (requires transactions and delivery snapshots); export or migrate it before opening",
               )

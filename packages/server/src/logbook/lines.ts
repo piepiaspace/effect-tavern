@@ -13,11 +13,12 @@ import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // upstream error is never clipped. Every row is laid out plain and coloured after, so a cut never splits an escape.
 // Meaning never rests on colour: without it the same rows, the same glyphs, no escapes.
 import type { Usage } from "@effect-tavern/provider"
-import type { Action, Event, Phase } from "@effect-tavern/runtime/src/session.ts"
+import type { Event, Phase } from "@effect-tavern/runtime/src/session.ts"
+import type { StageMap } from "@effect-tavern/runtime/src/stage-state.ts"
 import { clip, width, wrap, wrapKept, type Facts, type Lang } from "../term/index.ts"
 import { terminalText } from "../term/screen.ts"
 import type { Reading, Said } from "./body.ts"
-import { words } from "./words.ts"
+import { words, type Doing } from "./words.ts"
 
 export type Call = Extract<Event, { kind: "call" }>
 export type End = "landed" | "stopped" | "withdrawn" | "failed"
@@ -34,7 +35,7 @@ export const titled = (t: Title, story: StoryId, dim: (s: string) => string = (s
 export interface Entry {
   story: StoryId
   title: Title
-  action: Action["kind"]
+  action: Doing
   /** When it started, epoch ms. */
   at: number
   ms: number
@@ -47,6 +48,8 @@ export interface Entry {
   /** A failed action: the stage it failed in, and what failed. */
   phase?: Phase
   fault?: Facts
+  /** The stage outcomes on the last node it reported: what degraded, was cut off, failed or was skipped on the way. */
+  stages?: StageMap
 }
 
 const pad = (n: number) => String(n).padStart(2, "0")
@@ -90,7 +93,7 @@ export const named = (
   lang: Lang,
   title: Title,
   story: StoryId,
-  action: Action["kind"],
+  action: Doing,
   dimmed: (s: string) => string = (s) => s,
 ): string => {
   const a = words[lang].action[action]
@@ -100,11 +103,7 @@ export const named = (
 
 /** The turn's name in at most `room` cells: whole and coloured (the story's number dim) when it fits, else cut plain
  *  (a cut never splits an escape, since the colour comes after it), or undefined when not even a few cells are left. */
-const fitName = (
-  o: { title: Title; story: StoryId; action?: Action["kind"] },
-  room: number,
-  p: Paint,
-): string | undefined => {
+const fitName = (o: { title: Title; story: StoryId; action?: Doing }, room: number, p: Paint): string | undefined => {
   const plain = named(p.lang, o.title, o.story, o.action ?? "act")
   if (width(plain) <= room) return named(p.lang, o.title, o.story, o.action ?? "act", (s) => dim(p, s))
   return room >= 8 ? clip(plain, room) : undefined
@@ -160,6 +159,14 @@ const pills = (e: Entry, lang: Lang): string[] => {
     if (c.via === "decision") out.push(`${c.phase} ${w.precheck}${o.verdict !== "pass" ? ` ${w.escalate}` : ""}`)
     else if (o.status === "budget_exhausted") out.push(`${c.phase} ${w.exhausted}`)
   }
+  // the node's own outcomes: a pre stage that degraded, prose cut off upstream, a later stage failed or skipped
+  const s = e.stages ?? {}
+  for (const k of ["lookup", "direct"] as const) if (s[k]?.status === "failed") out.push(`${k} ${w.degraded}`)
+  if (s.narrate?.status === "failed") out.push(w.truncated)
+  for (const k of ["check", "polish", "record", "theater", "passage"] as const) {
+    if (s[k]?.status === "failed") out.push(`${k} ${w.failed}`)
+    if (s[k]?.status === "skipped") out.push(`${k} ${w.skipped}`)
+  }
   if (e.end === "failed") out.push(e.phase ? `${e.phase} ${w.failed}` : w.failed)
   if (e.end === "stopped" || e.end === "withdrawn") out.push(w.stopped)
   return out
@@ -205,7 +212,7 @@ export const liveRow = (
   o: {
     story: StoryId
     title: Title
-    action: Action["kind"]
+    action: Doing
     phase?: Phase
     stageMs: number
     ms: number
@@ -228,7 +235,7 @@ export const waitLine = (
   t: number,
   title: Title,
   story: StoryId,
-  action: Action["kind"],
+  action: Doing,
   phase: Phase,
   ms: number,
   p: Paint,

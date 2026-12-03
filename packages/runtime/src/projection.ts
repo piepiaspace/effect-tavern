@@ -39,8 +39,7 @@ export interface TimelineNode {
   heading?: string
   end: Turn<Beat>["end"]
   sibling?: Turn<Beat>["sibling"]
-  settlementStatus: Turn<Beat>["settlementStatus"]
-  settlementError?: string
+  stages?: Turn<Beat>["stages"] // the stages' outcomes (stage-state.ts); what runs now is the turn in flight's (`Attach`)
   deliverySummary: readonly Omit<DeliverySnapshot, "text" | "residency" | "superseded">[]
   changeSummary: { fields: number; checks: number; deliveries: number; products: number }
 }
@@ -116,11 +115,7 @@ export const timelineNode = (
   heading: n.heading,
   end: n.turn.end,
   sibling: n.turn.sibling,
-  settlementStatus:
-    n.turn.passageStatus === "pending" || n.turn.passageStatus === "failed" || n.turn.passageStatus === "skipped"
-      ? n.turn.passageStatus
-      : n.turn.settlementStatus,
-  settlementError: n.turn.settlementError,
+  ...(n.turn.stages && { stages: n.turn.stages }),
   deliverySummary: n.delivered.map(({ resourceId, title, source, revision }) => ({
     resourceId,
     title,
@@ -176,7 +171,9 @@ export interface Draft {
   prev?: string
   fresh?: boolean // the line is nowhere else (an act): a client that attaches and sees it fail puts it back in the box
 }
-export type Attach = { kind: "attach"; phase: Phase | null; draft: Draft | null }
+/** A late subscriber's snapshot of the turn in flight: its stage, the node it is on once one is (what a stage running
+ *  there reads: the run, not the node, knows it runs), and the draft open. */
+export type Attach = { kind: "attach"; phase: Phase | null; node?: NodeId; draft: Draft | null }
 /** A turn failure on the reader. Internal defects carry a log reference. */
 export interface Failure {
   message: string

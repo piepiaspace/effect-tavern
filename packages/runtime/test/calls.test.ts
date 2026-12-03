@@ -5,9 +5,11 @@ import { HatId, NodeId, ProductId } from "../src/ids.ts"
 // with a director and a lexicon (every stage but direct goes out: nothing is open), then the same turn failing at each stage in turn, and a demand.
 import assert from "node:assert/strict"
 import { bind, fake, type FakeCall, type Model } from "@effect-tavern/provider"
-import { Cause, Deferred, Effect, Exit, Stream } from "effect"
+import { Cause, Effect, Exit, Stream } from "effect"
 import type { Hat } from "../src/fragment.ts"
 import { makeSession, type Event, type Phase } from "../src/session.ts"
+import { prose } from "../src/journal.ts"
+import { makeSignal } from "../src/pipeline/signal.ts"
 import { loadCard, chat, productsOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
@@ -55,9 +57,11 @@ const run = async (fail?: Phase, demand = false) => {
     const node = events.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
     events.length = 0
     current = scripted("record")
-    exit = await collect(S.demand(node.id, ProductId.make("inner")))
+    exit = await collect(
+      S.runStage({ kind: "runStage", node: node.id, stage: "theater", product: ProductId.make("inner") }),
+    )
   }
-  return { events, exit }
+  return { events, exit, S }
 }
 
 const calls = (es: readonly Event[]) => es.filter((e) => e.kind === "call")
@@ -106,27 +110,43 @@ test("the output ceiling every stage sends is the model entry's own, and none wh
   }
 })
 
-test("failed at each stage: the stage's call is the last event, with the fault, then the stream fails", async () => {
-  for (const [phase, demand] of [
-    ["lookup", false],
-    ["decide", false],
-    ["narrate", false],
-    ["check", false],
-    ["polish", false],
-    ["record", false],
-    ["record", true],
+// A stage before the prose that the turn cannot do without (decide, narrate) fails the stream with its call last; so
+// does a theater product asked for. Every other stage's failure is an outcome on the node (lookup degrades, check,
+// polish and record fail there) and the run goes on; its call carries the fault all the same.
+test("failed at each stage: the stage's call carries the fault; a stage the turn needs fails the stream", async () => {
+  for (const [phase, demand, fails] of [
+    ["lookup", false, false],
+    ["decide", false, true],
+    ["narrate", false, true],
+    ["check", false, false],
+    ["polish", false, false],
+    ["record", false, false],
+    ["record", true, true],
   ] as const) {
-    const { events, exit } = await run(phase, demand)
+    const { events, exit, S } = await run(phase, demand)
     const label = `${phase}${demand ? " (demand)" : ""}`
-    assert.ok(Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause), label)
     assert.equal(calls(events).length, stages(events).length, label)
+    if (!fails) {
+      assert.ok(Exit.isSuccess(exit), label)
+      assert.equal(S.log.nodes.get(S.log.head!)!.stages?.[phase]?.status, "failed", label)
+      assert.equal(
+        calls(events)
+          .filter((c) => c.fault)
+          .map((c) => c.phase)
+          .join(),
+        phase,
+        label,
+      )
+      continue
+    }
+    assert.ok(Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause), label)
     const failed = calls(events).filter((c) => c.fault)
     assert.equal(failed.length, 1, label)
     const [c] = failed
     assert.equal(c.phase, phase, label)
     assert.equal(c.fault!.code, "upstream", label)
     assert.equal(c.model, "mock-model-id", label)
-    // nothing of the failed stage runs after its call; record's settlement marks its node failed on the way out
+    // nothing runs after the failed call
     const after = events.slice(events.indexOf(c) + 1)
     assert.ok(
       after.every((e) => e.kind === "change"),
@@ -205,7 +225,8 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     assert.equal(call.usage.input, 120)
   }
 
-  // 1b. HTTP-200 content-filter mid-stream cutoff (`rawFinishReason: "SAFETY"` after 14 chars): names char count, no node saved
+  // 1b. HTTP-200 content-filter mid-stream cutoff (`rawFinishReason: "SAFETY"` after 14 chars): names char count; the
+  // part written lands as a truncated turn, its narrate failed with the reason, and the turn settles as any other
   {
     const partial = "The blade fell"
     const M = customNarrateModel({
@@ -226,8 +247,11 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     const S = makeSession({ card: chat, rows: () => productsOff, model: () => M })
     const root = S.greet({ text: "Opening." }).node!
     const { events, exit } = await collectEvents(S.act(root.id, { text: "Strike!" }))
-    assert.ok(Exit.isFailure(exit))
-    assert.equal(S.log.nodes.size, 1)
+    assert.ok(Exit.isSuccess(exit))
+    assert.equal(S.log.nodes.size, 2)
+    const cut = S.log.nodes.get(S.log.head!)!
+    assert.deepEqual([cut.end, prose(cut), cut.stages?.narrate?.status], ["truncated", partial, "failed"])
+    assert.match(cut.stages?.narrate?.error ?? "", /content-filter/)
     const [call] = calls(events)
     assert.equal(call.fault?.code, "upstream")
     assert.equal(call.fault?.status, 200)
@@ -268,7 +292,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
 
   // 2c. Player-initiated stop (`cut === true`) is NOT rejected by content-filter / empty-reply guard
   {
-    const halt = Effect.runSync(Deferred.make<void>())
+    const halt = makeSignal()
     const M = fake(() => ({ text: "First line. Second line. Third line.", delay: 10 }))
     const S = makeSession({
       card: chat,
@@ -277,8 +301,8 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     })
     const root = S.greet({ text: "Opening." }).node!
     const { exit } = await collectEvents(
-      S.act(root.id, { text: "Speak." }, Deferred.await(halt)).pipe(
-        Stream.tap((e) => (e.kind === "delta" ? Deferred.succeed(halt, undefined) : Effect.void)),
+      S.act(root.id, { text: "Speak." }, halt.signal).pipe(
+        Stream.tap((e) => Effect.sync(() => e.kind === "delta" && halt.send({ kind: "stop" }))),
       ),
     )
     assert.ok(Exit.isSuccess(exit))
@@ -433,7 +457,8 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
         .join(""),
       "月光洒在屋檐上。",
     )
-    // 3c. Unescaped quote (`call.invalid`) on normal completion fails turn cleanly without committing half-sentence
+    // 3c. Unescaped quote (`call.invalid`) on normal completion: the prose streamed before the broken argument is what
+    // was written, so it lands as a truncated turn with the reason on narrate, as any upstream cut after prose does
     const malformedToolModel = customNarrateModel({
       prefill: false,
       tools: true,
@@ -462,8 +487,10 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     })
     const malRoot = malformedSession.greet({ text: "Opening." }).node!
     const malTurn = await collectEvents(malformedSession.act(malRoot.id, { text: "Say hello." }))
-    assert.ok(Exit.isFailure(malTurn.exit))
-    assert.equal(malformedSession.log.nodes.size, 1)
+    assert.ok(Exit.isSuccess(malTurn.exit))
+    const malNode = malformedSession.log.nodes.get(NodeId.make(1))!
+    assert.deepEqual([malNode.end, prose(malNode)], ["truncated", "She said "])
+    assert.match(malNode.stages?.narrate?.error ?? "", /malformed narrative tool arguments/)
     const malCall = calls(malTurn.events).find((c) => c.phase === "narrate")!
     assert.match(malCall.fault?.message ?? "", /malformed narrative tool arguments/)
     assert.equal(malCall.usage.input, 120)
@@ -581,7 +608,9 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     })
     const r0 = checkSession.greet({ text: "Opening." }).node!
     const checkTurn = await collectEvents(checkSession.act(r0.id, { text: "Speak." }))
-    assert.ok(Exit.isFailure(checkTurn.exit))
+    // check's failure is an outcome on the node; the turn goes on
+    assert.ok(Exit.isSuccess(checkTurn.exit))
+    assert.equal(checkSession.log.nodes.get(NodeId.make(1))?.stages?.check?.status, "failed")
     const checkCall = calls(checkTurn.events).find((c) => c.phase === "check")!
     assert.match(checkCall.fault?.message ?? "", /PROHIBITED_CONTENT/)
     assert.equal(checkCall.usage.input, 12)
@@ -648,7 +677,8 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
 
     toolsEnabled = true
     const blockedCheck = await collectEvents(S.act(root.id, { text: "Speak." }))
-    assert.ok(Exit.isFailure(blockedCheck.exit))
+    assert.ok(Exit.isSuccess(blockedCheck.exit))
+    assert.equal(S.log.nodes.get(S.log.head!)?.stages?.check?.status, "failed")
     assert.match(
       calls(blockedCheck.events).find((c) => c.phase === "check")?.fault?.message ?? "",
       /hat tool handshake/,
