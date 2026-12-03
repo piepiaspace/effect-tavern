@@ -11,8 +11,8 @@ import { InvalidRequest } from "./errors.ts"
 // so far, the first draft a rewrite displaced; a `demand` has none, it only amends its node) then the live events,
 // no replay. A turn that fails with nobody subscribed keeps its failure for the next `attach`, which consumes it
 // (snapshot, then the `error`); a new action clears it. The action's stream passes through `observe` (the server's
-// logbook, which also files the calls under the node it lands), whoever listens. The broadcast is one Queue per
-// subscriber, private to the run.
+// logbook, a reader only: the session's store files the calls with their nodes), whoever listens. The broadcast is
+// one Queue per subscriber, private to the run.
 import type { Draft } from "@effect-tavern/runtime/src/projection.ts"
 export type { Draft } from "@effect-tavern/runtime/src/projection.ts"
 import { textOf } from "@effect-tavern/runtime/src/journal.ts"
@@ -29,7 +29,7 @@ import { Cause, Deferred, Effect, Fiber, Queue, Stream } from "effect"
 
 /** What a subscriber reads: the session's events, and the failure as a last element (the wire's `error` event). */
 export type Out = Event | { kind: "error"; phase: Phase; at: number; cause: Cause.Cause<unknown> }
-export type Call = Extract<Event, { kind: "call" }>
+export type { Call } from "@effect-tavern/runtime/src/session.ts"
 
 /** The phase an action is in before its first `stage`; a synchronous action (greet, checkout, setField) writes its node
  *  at once, the record's work. */

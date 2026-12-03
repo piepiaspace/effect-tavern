@@ -1,5 +1,7 @@
 import { NodeId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
-// Inspector traces for the most recently filed nodes across all branches of a story.
+// Inspector traces for the most recently filed nodes across all branches of a story. Calls are written by the story's
+// store (sqlite.ts `store`), in the batch that writes the node change they ride on; this module reads them and builds
+// the filing steps.
 import type { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { batch, rows, run, type BatchDatabase, type Step } from "./sqlite-batch.ts"
 import { gcSteps } from "./sqlite-queries.ts"
@@ -35,13 +37,17 @@ export function storyCalls(db: BatchDatabase, story: StoryId) {
   return {
     list: () => read(),
     get: (node: NodeId) => read(node)[node] ?? [],
-    add(node: NodeId, calls: readonly Call[]) {
-      if (!calls.length) return
+    /** The steps that file `calls` under `node`, for the caller's one write batch, after the node's own row: missing
+     *  blobs, the calls with their refs, and the eviction past `traced` (filing makes this node newest, including on an
+     *  amend; the newest traced - 1 other nodes keep theirs). One read batch first: which blobs are new, which nodes
+     *  expire. Every insert stands on the node's row: a node gone by then (a late filing after its story was removed)
+     *  files nothing. */
+    file(node: NodeId, calls: readonly Call[]): Step[] {
+      if (!calls.length) return []
       const packed = calls.map(dehydrateCall)
       const objects = new Map<ObjectId, string>()
       for (const call of packed) for (const [hash, body] of call.objects) objects.set(hash, body)
 
-      // Filing makes this node newest, including on an amend. Keep the newest traced - 1 other nodes.
       const [missing, expired] = batch(db, [
         rows(
           "select value from json_each(?) where value not in (select hash from blob)",
@@ -55,26 +61,39 @@ export function storyCalls(db: BatchDatabase, story: StoryId) {
         ),
       ]) as [{ rows: [ObjectId][] }, { rows: [NodeId][] }]
 
+      const standing = (s: string, n: string) => `exists (select 1 from node where story=${s} and id=${n})`
       const steps: Step[] = []
       const now = Date.now()
       for (const [hash] of missing.rows) {
         const body = objects.get(hash)!
         steps.push(
           run(
-            "insert into blob(hash,encoding,body,byte_len,created_at) values(?1,'utf8',?2,length(cast(?2 as blob)),?3)",
+            `insert into blob(hash,encoding,body,byte_len,created_at)
+             select ?1,'utf8',?2,length(cast(?2 as blob)),?3 where ${standing("?4", "?5")}`,
             hash,
             body,
             now,
+            story,
+            node,
           ),
         )
       }
       for (const { envelope, objects } of packed) {
-        steps.push(run("insert into call(story,node,json) values(?,?,?)", story, node, JSON.stringify(envelope)))
+        steps.push(
+          run(
+            `insert into call(story,node,json) select ?1,?2,?3 where ${standing("?1", "?2")}`,
+            story,
+            node,
+            JSON.stringify(envelope),
+          ),
+        )
         // call_ref has its own rowids. max(call.seq) stays fixed as each edge lands.
         if (objects.size)
           steps.push(
             run(
-              "insert into call_ref(seq,hash) select (select max(seq) from call),value from json_each(?)",
+              `insert into call_ref(seq,hash) select (select max(seq) from call),value from json_each(?3) where ${standing("?1", "?2")}`,
+              story,
+              node,
               JSON.stringify([...objects.keys()]),
             ),
           )
@@ -83,7 +102,7 @@ export function storyCalls(db: BatchDatabase, story: StoryId) {
         for (const [id] of expired.rows) steps.push(run("delete from call where story=? and node=?", story, id))
         steps.push(...gcSteps())
       }
-      batch(db, steps)
+      return steps
     },
   }
 }

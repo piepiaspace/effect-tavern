@@ -2,7 +2,8 @@ import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The logbook observes one story action from start to exit and forwards its events and exit unchanged.
 // Each turn that made a model call gets one JSONL entry. A failed or interrupted action is also recorded,
 // except for a Rejected action that made no call. Successful housekeeping actions leave the log quiet.
-// Inspector calls are filed under their nodes. The turn record holds usage and the complete failed attempts.
+// It writes no story data: the session's store files the Inspector calls with the nodes they belong to (session.ts
+// `Filed`). The turn record holds usage and the complete failed attempts.
 //
 // A standalone server starts printing at host(). A turn is named by its card and story titles (lines.ts `titled`),
 // read when it starts; the file keeps the story's id. Full mode shows each request before fetch and its reply as
@@ -63,11 +64,7 @@ export interface Logbook {
   host(fact: { url: string; data: string; version: string; model?: string } | { failed: unknown }): void
   /** One story's turns: wraps a turn's event stream, unchanged, observed from start to exit. `title` is read as each
    *  turn starts, so a renamed story or card is named anew. */
-  turn(
-    story: StoryId,
-    title: () => Title,
-    file: (node: NodeId, calls: readonly Call[]) => void,
-  ): (action: Action, events: Events) => Events
+  turn(story: StoryId, title: () => Title): (action: Action, events: Events) => Events
 }
 
 /** A step that must never reach the turn: whatever it throws stays here. */
@@ -294,7 +291,7 @@ export const openLogbook = (
         }
         say(held.splice(0))
       }),
-    turn: (story, titleOf, fileCalls) => (action, events) =>
+    turn: (story, titleOf) => (action, events) =>
       Stream.suspend(() => {
         let title: Title = { card: "?" }
         safe(() => {
@@ -352,16 +349,9 @@ export const openLogbook = (
           else if (x.error !== undefined)
             say([...head("←", facts, status, true), terminalText(x.error), ...(record ? [record] : [])])
         }
-        let pending: Call[] = []
         let node: NodeId | undefined
         let stopped = false
         let failedAt: Phase | undefined
-        const filing = (at: NodeId) => {
-          if (!pending.length) return
-          const batch = pending
-          pending = []
-          safe(() => fileCalls(at, batch))
-        }
         safe(() => {
           running.push(run)
           timing()
@@ -379,21 +369,19 @@ export const openLogbook = (
           } else if (e.kind === "call") {
             if (e.fault) callFaults.set(e, filedFault(e.fault, e.phase, failedAttempts))
             calls.push(e)
-            pending.push(e)
             if (e.fault && !e.via) failedAt = e.phase
           } else if (e.node) {
             node = e.node.id
             stopped = e.node.turn.end === "stopped"
-            filing(node)
           }
         }
         const done = (exit: Exit.Exit<unknown, unknown>) => {
           const i = running.indexOf(run)
           if (i >= 0) running.splice(i, 1)
           timing()
+          // the entry's node: the last one the stream reported, or the one a retried record or a demand is about
           const named = action.kind === "retryRecord" || action.kind === "demand" ? action.node : undefined
           const at = node ?? named
-          if (at !== undefined) filing(at)
           const interrupted = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
           const failed = Exit.isFailure(exit) && !interrupted
           const entry: Entry = {

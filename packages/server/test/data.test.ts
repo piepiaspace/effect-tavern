@@ -25,6 +25,7 @@ import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { canonicalJson, hashUtf8, type CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
 import { library } from "../src/library.ts"
 import type { Call } from "../src/turn.ts"
+import type { Filed } from "@effect-tavern/runtime/src/session.ts"
 import { open, traced } from "../src/data.ts"
 
 const v9Schema = readFileSync(new URL("fixtures/v9.sql", import.meta.url), "utf8")
@@ -40,6 +41,9 @@ type Row = Record<string, unknown>
 function call(phase: Call["phase"], out: unknown = null): Call {
   return { kind: "call", phase, out, msgs: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ms: 0 }
 }
+/** Calls filed under a node through the story's store with no node change: a node-less change, head where it is. */
+const fileUnder = <T extends L.Noded>(h: ReturnType<typeof L.hold<T, Filed>>, node: number, calls: Call[]) =>
+  h.commit([h.log, { head: h.log.head }], { node: NodeId.make(node), calls })
 
 // Previous releases allowed whitespace in player-owned IDs. Opening their library must preserve all references.
 test("Previous releases allowed whitespace in player-owned IDs", () => {
@@ -146,7 +150,9 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
       null,
     )
     assert.equal(old.query("pragma auto_vacuum").values()[0][0], 0)
-    old.exec("insert into story(id,card,updated) values(17,'old',0); insert into node(story,id,json) values(17,0,'{}')")
+    old.exec(
+      "insert into story(id,card,updated) values(17,'old',0); insert into node(story,id,json) values(17,0,'{\"id\":0,\"parent\":null}')",
+    )
     const legacyCall = call("record", "旧追踪")
     old.query("insert into call(story,node,json) values(17,0,?)").run(JSON.stringify(legacyCall))
     old.exec(`update card set facets='{}' where id='old';
@@ -164,7 +170,7 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
     const d = open(file)
     const mixed = d.calls(StoryId.make(17))
     const nextCall = call("narrate", "新追踪".repeat(100))
-    mixed.add(NodeId.make(0), [nextCall])
+    fileUnder(L.hold(d.store(StoryId.make(17))), 0, [nextCall])
     assert.deepEqual(mixed.get(NodeId.make(0)), [legacyCall, nextCall])
     assert.deepEqual(mixed.list(), { 0: [legacyCall, nextCall] })
     const lib = library({ data: d })
@@ -225,11 +231,12 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
     const body = canonicalJson(lib.cards.get(CardId.make("old")))
     const hash = hashUtf8(body)
     const tree = L.hold(d.store(story))
-    tree.commit(L.add(tree.log, { parent: null }))
-    d.calls(story).add(NodeId.make(0), [call("narrate", body)])
-    const branch = tree.commit(L.add(tree.log, { parent: NodeId.make(0) })).node!
+    tree.commit(L.add(tree.log, { parent: null }), { node: NodeId.make(0), calls: [call("narrate", body)] })
     const branchText = "被删的支线".repeat(30)
-    d.calls(story).add(branch.id, [call("narrate", [body, branchText])])
+    const branch = tree.commit(L.add(tree.log, { parent: NodeId.make(0) }), {
+      node: tree.log.next,
+      calls: [call("narrate", [body, branchText])],
+    }).node!
     tree.commit(L.drop(tree.log, branch.id))
     assert.deepEqual(d.calls(story).get(NodeId.make(0)), [call("narrate", body)])
     d.close()
@@ -656,12 +663,12 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
   )
   assert.equal(data.stories.get(StoryId.make(999)), undefined)
   const store = data.store<N>(story)
-  const h = L.hold<N>(store)
+  const h = L.hold(store)
   h.commit(L.add(h.log, { parent: null, text: "r" }))
   h.commit(L.add(h.log, { parent: NodeId.make(0), text: "c" }))
   h.commit(L.amend(h.log, NodeId.make(1), { text: "c'" }))
   h.commit(L.drop(h.log, NodeId.make(1)))
-  const back = L.hold<N>(data.store<N>(story))
+  const back = L.hold(data.store<N>(story))
   assert.deepEqual(L.snapshot(back.log), { nodes: [{ id: 0, parent: null, text: "r" }], head: 0, next: 2 })
   assert.equal(back.commit(L.add(back.log, { parent: NodeId.make(0), text: "d" })).node!.id, 2)
   assert.throws(() => data.store<N>(StoryId.make(99)).read(), /no story 99/)
@@ -678,10 +685,10 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
   back.commit(L.amend(back.log, NodeId.make(0), { reply: undefined }))
   // Calls: filed under a node in order, read back by node; gone with the node, and with the story.
   const trace = data.calls(story)
-  trace.add(NodeId.make(0), [call("narrate"), call("record")])
-  trace.add(NodeId.make(2), [call("lookup")])
-  back.commit(L.amend(back.log, NodeId.make(0), { text: "r'" })) // an amend updates the node in place (never cascades to its calls)
-  trace.add(NodeId.make(0), [call("record")]) // and appends its own call
+  fileUnder(back, 0, [call("narrate"), call("record")])
+  fileUnder(back, 2, [call("lookup")])
+  // an amend updates the node in place (never cascades to its calls), and appends the calls it carries
+  back.commit(L.amend(back.log, NodeId.make(0), { text: "r'" }), { node: NodeId.make(0), calls: [call("record")] })
   assert.deepEqual(trace.list(), {
     0: [call("narrate"), call("record"), call("record")],
     2: [call("lookup")],
@@ -692,20 +699,21 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
   // old node is recent again (its earlier calls already gone), taking the slot of the then-oldest.
   {
     const long = data.stories.create(CardId.make("trim"))
-    const t = L.hold<N>(data.store<N>(long))
+    const t = L.hold(data.store<N>(long))
     const calls = data.calls(long)
     const count = traced + 5
-    for (let i = 0; i < count; i++) {
-      const n = t.commit(L.add(t.log, { parent: i ? NodeId.make(i - 1) : null, text: String(i) })).node!
-      calls.add(n.id, [call("narrate", n.id), call("record", n.id)])
-    }
+    for (let i = 0; i < count; i++)
+      t.commit(L.add(t.log, { parent: i ? NodeId.make(i - 1) : null, text: String(i) }), {
+        node: t.log.next,
+        calls: [call("narrate", i), call("record", i)],
+      })
     const ids = (from: number) => Array.from({ length: count - from }, (_, k) => String(from + k))
     assert.deepEqual(Object.keys(calls.list()), ids(5))
     assert.deepEqual(calls.list()[NodeId.make(5)], [call("narrate", 5), call("record", 5)])
-    calls.add(NodeId.make(0), [call("narrate", "again")])
+    fileUnder(t, 0, [call("narrate", "again")])
     assert.deepEqual(Object.keys(calls.list()), ["0", ...ids(6)])
     assert.deepEqual(calls.list()[NodeId.make(0)], [call("narrate", "again")])
-    data.calls(story).add(NodeId.make(0), [call("narrate", "other story")]) // another story's trim leaves this one alone
+    fileUnder(back, 0, [call("narrate", "other story")]) // another story's trim leaves this one alone
     assert.equal(Object.keys(calls.list()).length, traced)
     data.stories.del(long)
   }
@@ -826,7 +834,7 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
   // A chip-only input is a player turn in both shelf counts and search result numbering.
   {
     const id = data.stories.create(CardId.make("chips"))
-    const h = L.hold<N>(data.store<N>(id))
+    const h = L.hold(data.store<N>(id))
     const g = h.commit(L.add(h.log, { parent: null, text: "greeting", input: { text: "" } })).node!
     const n = h.commit(
       L.add(h.log, {

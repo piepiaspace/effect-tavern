@@ -67,6 +67,7 @@ import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
 
 import { legacyStarter } from "./sqlite-starter.ts"
 import type { Change, Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
+import type { Filed } from "@effect-tavern/runtime/src/session.ts"
 import type { Facets } from "@effect-tavern/runtime/src/assembly.ts"
 import { Database } from "bun:sqlite"
 
@@ -812,8 +813,9 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     /** What a card's view stands on, in one batch (sqlite-view.ts): at a top-level read boundary, never inside a
      *  transaction. */
     viewRows: (ask: Parameters<typeof viewRows>[1]): ViewRows => viewRows(db, ask),
-    /** log.ts's Store over one story: read the tree whole, write each Change as rows in one transaction. */
-    store: <T extends Noded>(story: StoryId): Store<T> => ({
+    /** log.ts's Store over one story: read the tree whole, write each Change as rows in one transaction, with the calls
+     *  it files (session.ts `Filed`) in the same batch, after the node's row (sqlite-calls.ts `file`). */
+    store: <T extends Noded>(story: StoryId): Store<T, Filed> => ({
       read: (): Snapshot<T> => {
         const s = q("select head, next from story where id = ?").get(story) as Row | null
         if (!s) throw new InvalidRequest({ message: `no story ${story}` })
@@ -826,7 +828,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
           next: NodeId.make(Number(s["next"])),
         }
       },
-      write: (c: Change<T>, log: Log<T>) => {
+      write: (c: Change<T>, log: Log<T>, filed?: Filed) => {
         const steps = (c.dropped ?? []).map((id) => run("delete from node where story=? and id=?", story, id))
         if (c.node)
           // REPLACE deletes the row and cascades to the trace that an amendment must keep.
@@ -841,6 +843,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
             ),
           )
         steps.push(run("update story set head=?, next=?, updated=? where id=?", log.head, log.next, Date.now(), story))
+        if (filed) steps.push(...storyCalls(db, story).file(filed.node, filed.calls))
         if (c.dropped?.length) steps.push(...gcSteps())
         batch(db, steps)
       },

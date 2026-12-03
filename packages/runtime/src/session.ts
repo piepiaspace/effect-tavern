@@ -154,6 +154,13 @@ export type Event =
       wrap?: WrapTrace
     }
   | ({ kind: "change" } & Change) // the log moved: a node landed or was amended, nodes dropped, and where head is now
+/** A call as an action reports it: on the stream, and filed with the node it belongs to (`Filed`). */
+export type Call = Extract<Event, { kind: "call" }>
+/** What a commit files beside its change, in the same store write (log.ts `Store`'s meta): the calls an action reported
+ *  since its last filing, under the node they belong to. A node change takes them under its node; calls no node change
+ *  takes ride a node-less change (head where it is) under the node the action last reported, or the one it is about. */
+export type Filed = { readonly node: NodeId; readonly calls: readonly Call[] }
+export type Store = Log.Store<Turn, Filed>
 /** A product as a call asked for it: what its answer is called, how it is drawn, and whose it is (layer.ts `From`). */
 export type Asked = Pick<Product, "id" | "label" | "shape" | "role" | "surface"> & { from: string }
 export type TheaterMode = "auto" | "demand" | "interval"
@@ -165,7 +172,8 @@ export type Events = Stream.Stream<Event, TurnError>
 export type Change = Log.Change<Node> & { invalidated?: readonly NodeId[] }
 /** A stop signal: completes when the player halts the prose (a Deferred's await on the wire). Only narrate listens. */
 export type Stop = Effect.Effect<void>
-type Emit = ((e: Event) => Effect.Effect<void>) & { observe: (phase: Phase) => OnExchange }
+/** `take`: the calls reported since the last take, for the action's next commit to file. */
+type Emit = ((e: Event) => Effect.Effect<void>) & { observe: (phase: Phase) => OnExchange; take: () => Call[] }
 const NO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 /** A model's own id (ai-sdk's `modelId`), for the call's report; none when it carries none. */
 const nameOf = (m: unknown): string | undefined => {
@@ -300,10 +308,17 @@ export const outcome = <E>(events: Stream.Stream<Event, E>): Effect.Effect<Turn,
   )
 /** The events an action causes, as a stream: the body runs forked, emitting as it goes; the stream ends when it does.
  *  A defect in the body (an invalid action found mid-turn, such as an unavailable invocation) fails the stream too;
- *  swallowing it would leave the stream open forever. */
-const emitting = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>): Events =>
+ *  swallowing it would leave the stream open forever. The calls it reports are kept for its commits to file (`take`);
+ *  whatever none took goes to `rest` as the body exits, however it exits (an interrupt too), with the last node the
+ *  stream reported. */
+const emitting = (
+  body: (emit: Emit) => Effect.Effect<unknown, TurnError>,
+  rest: (calls: readonly Call[], last: NodeId | undefined) => void,
+): Events =>
   Stream.callback<Event, TurnError>((q) => {
     let serial = 0
+    const calls: Call[] = []
+    let last: NodeId | undefined
     const observe = (phase: Phase): OnExchange => {
       let attempt = 0
       return (exchange, model) => {
@@ -311,8 +326,16 @@ const emitting = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>): Even
         Queue.offerUnsafe(q, { kind: "exchange", phase, attempt, model, exchange })
       }
     }
-    const emit = Object.assign((e: Event) => Effect.asVoid(Queue.offer(q, e)), { observe })
-    return Effect.exit(body(emit)).pipe(
+    const emit = Object.assign(
+      (e: Event) =>
+        Effect.suspend(() => {
+          if (e.kind === "call") calls.push(e)
+          else if (e.kind === "change" && e.node) last = e.node.id
+          return Effect.asVoid(Queue.offer(q, e))
+        }),
+      { observe, take: () => calls.splice(0) },
+    )
+    return Effect.exit(body(emit).pipe(Effect.ensuring(Effect.sync(() => rest(calls.splice(0), last))))).pipe(
       Effect.andThen((x) => (x._tag === "Success" ? Queue.end(q) : Queue.failCause(q, x.cause))),
     )
   })
@@ -360,7 +383,7 @@ export const makeSession = ({
   /** The decision model, read per check like `model` (library.ts: the saved config when enabled); none = check runs on
    *  its language model alone. A throw here (a config missing its key) is a failed fast pass, not a failed turn. */
   decision?: (onExchange?: OnExchange) => DecisionModel | undefined
-  store?: Log.Store<Turn> // the log's persistence; none = in memory
+  store?: Store // the log's persistence, with the calls filed beside each node; none = in memory
   hat?: (id: string) => Hat | undefined // a connection's hat by id, read per request (library.ts); none = no hat
   // the fold boundary, a value or read on every fold (library.ts: the narrate model's window, so a routing edit is in
   // force from the next request); tests pass a small budget to fold short scripted prose
@@ -370,7 +393,7 @@ export const makeSession = ({
   const getPrepared = typeof card === "function" ? card : () => fixed!
   // The story's state, whatever card and rows a request stands on: the log, the beat seed, the memo core, and the
   // settlements, theaters and passages in flight. Everything else belongs to one request's assembly (`scope` below).
-  const held = Log.hold<Turn>(store)
+  const held = Log.hold<Turn, Filed>(store)
   for (const t of held.log.nodes.values())
     if (!t.settlementStatus || !t.changes || !t.deliveries || !t.opportunities)
       throw new Error(
@@ -378,6 +401,28 @@ export const makeSession = ({
       )
   const chain = (id: NodeId | null) => Log.chain(held.log, id)
   const turnOf = (id: NodeId) => Log.get(held.log, id)
+  /** An action's node change, with every call the action reported since its last filing filed under that node in the
+   *  same store write. A commit that is not the running action's (a skip, a field set, a checkout, a drop) goes to
+   *  `held.commit` itself and takes no action's calls. */
+  const commit = (emit: Emit, written: Log.Written<Turn>) => {
+    const node = written[1].node
+    const calls = node ? emit.take() : []
+    return held.commit(written, node && calls.length ? { node: node.id, calls } : undefined)
+  }
+  /** Calls no node change took, filed under `at` with a node-less change (head where it is): nothing on the stream. A
+   *  node no longer in the log files nothing; the store files nothing under a node its rows no longer hold (a late
+   *  finalizer after its story was removed). */
+  const file = (at: NodeId | undefined, calls: readonly Call[]) => {
+    if (at === undefined || !calls.length || !held.log.nodes.has(at)) return
+    held.commit([held.log, { head: held.log.head }], { node: at, calls })
+  }
+  /** What an action files of the calls left when it exits: under the last node its stream reported, or else `named`,
+   *  the node the action is about (a retried record, a demand). A turn that failed before any node landed files
+   *  nothing: its calls stay in the logbook's file. */
+  const rest =
+    (named?: NodeId) =>
+    (calls: readonly Call[], last: NodeId | undefined): void =>
+      file(last ?? named, calls)
   let seeds = [...held.log.nodes.values()].reduce((n, t) => t.beats.reduce((n, b) => Math.max(n, b.seed), n), seed)
   let policy: Policy | undefined // one read for a synchronous snapshot; never retained across requests
   const policyOf = () => (typeof P === "function" ? P() : P)
@@ -737,7 +782,7 @@ export const makeSession = ({
       )
     const saveProducts = (emit: Emit, nodeId: NodeId, got: Turn["products"]) => {
       const products = { ...turnOf(nodeId).products, ...got }
-      return emit({ kind: "change", ...change(held.commit(Log.amend(held.log, nodeId, { products }))) })
+      return emit({ kind: "change", ...change(commit(emit, Log.amend(held.log, nodeId, { products }))) })
     }
     // Decide the terminal / passage flags in the same write that closes settlement.
     // Once optional generation finishes or is cancelled, a pending passage can run.
@@ -1228,10 +1273,11 @@ export const makeSession = ({
           node.settlementStatus = "failed"
           node.settlementError = failure.message
         }
-        const c = held.commit(Log.add(held.log, node))
+        const c = commit(emit, Log.add(held.log, node))
         // Once the passage exists, its own settlement owns recovery. The parent is no longer blocked.
         if (transition && parent !== null) {
-          const completed = held.commit(
+          const completed = commit(
+            emit,
             Log.amend(held.log, parent, { passageStatus: "committed", settlementError: undefined }),
           )
           yield* emit({ kind: "change", ...change(completed) })
@@ -1297,7 +1343,8 @@ export const makeSession = ({
             parentObjects.every((p) => held.log.nodes.get(p.id) === p)
           )
         }
-        const started = held.commit(
+        const started = commit(
+          emit,
           Log.amend(held.log, nodeId, {
             settlementStatus: "pending",
             settlementVersion: version,
@@ -1323,7 +1370,7 @@ export const makeSession = ({
             settlementAttempt: undefined,
             settlementError: undefined,
           })
-          const c = held.commit(Log.amend(held.log, nodeId, closed))
+          const c = commit(emit, Log.amend(held.log, nodeId, closed))
           yield* emit({ kind: "change", ...change(c) })
           if (!prepared && closed.passageStatus === "pending") yield* pass(emit, nodeId)
         }).pipe(
@@ -1331,7 +1378,8 @@ export const makeSession = ({
             Effect.gen(function* () {
               attempts.delete(nodeId)
               if (held.log.nodes.get(nodeId)?.settlementAttempt === attempt) {
-                const c = held.commit(
+                const c = commit(
+                  emit,
                   Log.amend(held.log, nodeId, {
                     settlementStatus: "failed",
                     settlementAttempt: undefined,
@@ -1341,8 +1389,10 @@ export const makeSession = ({
                 yield* emit({ kind: "change", ...change(c) })
               } else {
                 const t = held.log.nodes.get(nodeId)
-                if (t?.settlementStatus === "skipped" && t.settlementVersion === version + 1)
-                  yield* emit({ kind: "change", node: project(t), head: held.log.head }) // files the cancelled call after the skip
+                if (t?.settlementStatus === "skipped" && t.settlementVersion === version + 1) {
+                  file(nodeId, emit.take()) // the cancelled call, under the node the skip closed
+                  yield* emit({ kind: "change", node: project(t), head: held.log.head })
+                }
               }
             }),
           ),
@@ -1351,14 +1401,16 @@ export const makeSession = ({
     const sibling = (nodeId: NodeId, from: "lookup" | "narrate" | "check", patch?: Partial<Turn>, stop?: Stop) => {
       const original = turnOf(nodeId)
       const base = { ...original, ...patch, input: original.input }
-      return emitting((emit) => turn(emit, base.parent, patch?.input ?? base.input, from, base, stop))
+      return emitting((emit) => turn(emit, base.parent, patch?.input ?? base.input, from, base, stop), rest())
     }
 
-    /** A greeting node: the card's opening as a root, with no player input; its `do` is the node's opening. */
+    /** A greeting node: the card's opening as a root, with no player input; its `do` is the node's opening. Under an
+     *  action (a passage's), `emit` files the action's calls under it. */
     const greet = (
       g: Greeting,
       parent: NodeId | null = null,
       transition?: Partial<Pick<Turn, "boundary" | "passage" | "end" | "products" | "changes">>,
+      emit?: Emit,
     ): Change => {
       const next = Log.add(held.log, {
         parent,
@@ -1385,7 +1437,7 @@ export const makeSession = ({
         }),
       })
       derived.at(chain(parent)).settle(next[1].node!)
-      return change(held.commit(next))
+      return change(emit ? commit(emit, next) : held.commit(next))
     }
 
     const pass = (emit: Emit, nodeId: NodeId): Effect.Effect<void, TurnError> =>
@@ -1393,13 +1445,17 @@ export const makeSession = ({
         if (transitions.has(nodeId)) return yield* new Rejected({ message: "passage is already running" })
         const cancel = yield* Deferred.make<void>()
         transitions.set(nodeId, cancel)
+        // what the node's own stages left unfiled (a theater that failed after its last commit) is the node's, not
+        // the passage's that lands next
+        file(nodeId, emit.take())
         return yield* Effect.gen(function* () {
           const path = chain(nodeId)
           const here = derived.at(path)
           const p = card.passages?.find((p) => holds(p.when, here.context()))
           if (!p) return
           if (turnOf(nodeId).passageStatus !== "pending") {
-            const pending = held.commit(
+            const pending = commit(
+              emit,
               Log.amend(held.log, nodeId, { passageStatus: "pending", settlementError: undefined }),
             )
             yield* emit({ kind: "change", ...change(pending) })
@@ -1447,9 +1503,10 @@ export const makeSession = ({
             }
             if (p.note?.trim())
               yield* turn(emit, nodeId, { text: "", note: p.note }, "lookup", undefined, undefined, p.do, transition)
-            else yield* emit({ kind: "change", ...greet(p, nodeId, transition) })
+            else yield* emit({ kind: "change", ...greet(p, nodeId, transition, emit) })
           }
-          const done = held.commit(
+          const done = commit(
+            emit,
             Log.amend(held.log, nodeId, { passageStatus: "committed", settlementError: undefined }),
           )
           yield* emit({ kind: "change", ...change(done) })
@@ -1461,7 +1518,8 @@ export const makeSession = ({
             Effect.gen(function* () {
               transitions.delete(nodeId)
               if (held.log.nodes.get(nodeId)?.passageStatus === "pending") {
-                const failed = held.commit(
+                const failed = commit(
+                  emit,
                   Log.amend(held.log, nodeId, { passageStatus: "failed", settlementError: "passage did not complete" }),
                 )
                 yield* emit({ kind: "change", ...change(failed) })
@@ -1605,14 +1663,16 @@ export const makeSession = ({
       const note = [g.note?.trim() && g.note, a.note?.trim() && a.note].filter(Boolean).join("\n\n")
       if (g.text?.trim() && !note)
         return Stream.succeed<Event>({ kind: "change", ...S.greet({ ...g, ...(opening.length && { do: opening }) }) })
-      return emitting((emit) =>
-        S.turn(emit, null, { text: "", note }, "lookup", undefined, stop, opening.length ? opening : undefined),
+      return emitting(
+        (emit) =>
+          S.turn(emit, null, { text: "", note }, "lookup", undefined, stop, opening.length ? opening : undefined),
+        rest(),
       )
     },
     cancelRecord,
     retryRecord: (nodeId: NodeId): Events => {
       const S = now()
-      return emitting((emit) => S.settleRecord(emit, nodeId))
+      return emitting((emit) => S.settleRecord(emit, nodeId), rest(nodeId))
     },
     skipRecord: (nodeId: NodeId, onCommit?: (change: Change) => void): Change => {
       const t = turnOf(nodeId)
@@ -1711,7 +1771,7 @@ export const makeSession = ({
     /** The player's turn: a child of `parent` (null for a root), every stage the card declares. */
     act: (parent: NodeId | null, input: Input, stop?: Stop): Events => {
       const S = now()
-      return emitting((emit) => S.turn(emit, parent, input, "lookup", undefined, stop))
+      return emitting((emit) => S.turn(emit, parent, input, "lookup", undefined, stop), rest())
     },
     // Siblings: the same input under the same parent, started at a later stage. Nothing of the original is reused
     // except what the stage order already fixed before the start point.
@@ -1734,13 +1794,18 @@ export const makeSession = ({
       // an opening (no line, no note): there is nothing for check or record to read the prose against, so the sibling
       // root is the greeting with the player's prose in its place, its effects kept, and no call is made
       if (!patch.input && !t.input.text && !t.input.note && !t.input.invoke?.length)
-        return emitting((emit) =>
-          emit({
-            kind: "change",
-            ...S.change(
-              held.commit(Log.add(held.log, { ...t, reply: [{ type: "text", text: patch.text! }], sibling: "edit" })),
-            ),
-          }),
+        return emitting(
+          (emit) =>
+            emit({
+              kind: "change",
+              ...S.change(
+                commit(
+                  emit,
+                  Log.add(held.log, { ...t, reply: [{ type: "text", text: patch.text! }], sibling: "edit" }),
+                ),
+              ),
+            }),
+          rest(),
         )
       return S.sibling(nodeId, "check", {
         ...(patch.text !== undefined && { reply: [{ type: "text", text: patch.text }] }),
@@ -1785,13 +1850,15 @@ export const makeSession = ({
       if (!p) return Stream.fail(new Rejected({ message: `${productId}: not a product of this card` }))
       if (p.role !== "theater")
         return Stream.fail(new Rejected({ message: "demand is only available for theater products" }))
-      return emitting((emit) =>
-        Effect.gen(function* () {
-          const up = chain(t.parent)
-          const work = S.sceneContext(up, t)
-          const got = yield* S.theater(emit, p, t, work, "demand")
-          yield* S.saveProducts(emit, nodeId, got)
-        }),
+      return emitting(
+        (emit) =>
+          Effect.gen(function* () {
+            const up = chain(t.parent)
+            const work = S.sceneContext(up, t)
+            const got = yield* S.theater(emit, p, t, work, "demand")
+            yield* S.saveProducts(emit, nodeId, got)
+          }),
+        rest(nodeId),
       )
     },
   }

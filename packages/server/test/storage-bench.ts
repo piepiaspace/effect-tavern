@@ -64,12 +64,13 @@ function measure(file: string, open: typeof openSqlite, turns: ReturnType<typeof
   const seeded = statSync(file).size
   db = open(file)
   let calls = db.calls(story)
+  const log = L.of(db.store(story).read())
   const add: number[] = [],
     get: number[] = []
   let halfway = 0
   for (const [node, turn] of turns.entries()) {
     const start = performance.now()
-    calls.add(NodeId.make(node), turn.calls)
+    db.store(story).write({ head: log.head }, log, { node: NodeId.make(node), calls: turn.calls }) // filed, no node change
     const written = performance.now()
     const restored = calls.get(NodeId.make(node))
     const read = performance.now()

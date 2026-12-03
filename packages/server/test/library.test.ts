@@ -19,7 +19,7 @@ import { LLMock } from "@copilotkit/aimock"
 import { fake, fakeText, type Model } from "@effect-tavern/provider"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { policyFor } from "@effect-tavern/runtime/src/history.ts"
-import { makeSession } from "@effect-tavern/runtime/src/session.ts"
+import { makeSession, type Call, type Store } from "@effect-tavern/runtime/src/session.ts"
 import { chat, loadCard, recordingPlayer as player } from "../../runtime/test/cards/index.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { Effect, Fiber, Stream } from "effect"
@@ -818,15 +818,12 @@ test("Cancelling or explicitly skipping a slow record preserves prose and broadc
       if (doc.phase === "record") return { ...answer, delay: 30 }
       return answer
     })
-    const S = makeSession({ card: chat, rows: () => ({}), model: () => M })
-    const filed: unknown[] = []
+    const filed: Call[] = []
+    const store: Store = { read: () => undefined, write: (_c, _log, meta) => void filed.push(...(meta?.calls ?? [])) }
+    const S = makeSession({ card: chat, rows: () => ({}), model: () => M, store })
     const T = makeTurn(
       S,
-      openLogbook().turn(
-        StoryId.make(1),
-        () => ({ card: "chat" }),
-        (_, calls) => filed.push(...calls),
-      ),
+      openLogbook().turn(StoryId.make(1), () => ({ card: "chat" })),
     )
     const done = Effect.runPromise(
       Stream.runCollect(
@@ -849,7 +846,7 @@ test("Cancelling or explicitly skipping a slow record preserves prose and broadc
     assert.ok(
       events.some((e) => e.kind === "change" && e.node?.turn.settlementStatus === (skip ? "skipped" : "failed")),
     )
-    assert.ok(filed.some((e: any) => e.phase === "record" && e.out.status === "cancelled"))
+    assert.ok(filed.some((e: any) => e.phase === "record" && e.out.status === "cancelled")) // filed by the session's store
     assert.equal(events.at(-1)?.kind, "change") // the client's final change files every call before the stream closes
     assert.equal(T.busy, null)
   }

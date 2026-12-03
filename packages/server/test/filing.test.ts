@@ -1,0 +1,146 @@
+import { it } from "@effect/vitest"
+import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
+// Calls filed at the store's seam (log.ts `Store` meta, session.ts `Filed`, sqlite.ts `store`): a node change and the
+// calls that ride on it are one write batch; calls with no node change ride a node-less change under a node already
+// there; a turn that fails after its node landed files its failed call under it; an amend keeps the node's trace; a
+// filing that arrives after its story is gone writes nothing and throws nothing.
+import { fake, fakeText } from "@effect-tavern/provider"
+import * as L from "@effect-tavern/runtime/src/log.ts"
+import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
+import { Database } from "bun:sqlite"
+import { Effect, Stream } from "effect"
+import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { chat, recordingPlayer as player } from "../../runtime/test/cards/index.ts"
+import { open } from "../src/data.ts"
+import { library } from "../src/library.ts"
+import { shelf } from "../src/shelf.ts"
+import type { Call } from "../src/turn.ts"
+
+interface N extends L.Noded {
+  text: string
+}
+const call = (phase: Call["phase"], out: unknown = null): Call => ({
+  kind: "call",
+  phase,
+  out,
+  msgs: [{ role: "user", content: "共享的请求".repeat(20) }],
+  usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  ms: 0,
+})
+/** Every write or read batch on a bun connection is one immediate transaction (sqlite-batch.ts `batch`). */
+const counting = <A>(f: () => A): [A, number] => {
+  const original = Object.getOwnPropertyDescriptor(Database.prototype, "transaction")!
+  let n = 0
+  Object.defineProperty(Database.prototype, "transaction", {
+    ...original,
+    value: function (this: Database, ...a: unknown[]) {
+      n++
+      return Reflect.apply(original.value as (...a: unknown[]) => unknown, this, a)
+    },
+  })
+  try {
+    return [f(), n]
+  } finally {
+    Object.defineProperty(Database.prototype, "transaction", original)
+  }
+}
+
+it("a node change and its calls are one write batch", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-filing-"))
+  try {
+    const file = join(dir, "tavern.db")
+    const data = open(file)
+    const story = data.stories.create(CardId.make("filed"))
+    const h = L.hold(data.store<N>(story))
+    const [, bare] = counting(() => h.commit(L.add(h.log, { parent: null, text: "a" })))
+    assert.equal(bare, 1) // no calls: the node's write alone
+    const [, filed] = counting(() =>
+      h.commit(L.add(h.log, { parent: NodeId.make(0), text: "b" }), {
+        node: NodeId.make(1),
+        calls: [call("narrate", "b"), call("record", "b")],
+      }),
+    )
+    assert.equal(filed, 2) // one read (new blobs, expired nodes), then the node and its calls in one write
+    assert.deepEqual(data.calls(story).get(NodeId.make(1)), [call("narrate", "b"), call("record", "b")])
+    // one batch: a call that cannot be written takes the node down with it
+    const raw = new Database(file)
+    raw.exec("create trigger refuse before insert on call begin select raise(abort, 'refused'); end")
+    raw.close()
+    assert.throws(
+      () =>
+        h.commit(L.add(h.log, { parent: NodeId.make(1), text: "c" }), {
+          node: NodeId.make(2),
+          calls: [call("narrate")],
+        }),
+      /refused/,
+    )
+    assert.deepEqual(
+      data
+        .store<N>(story)
+        .read()!
+        .nodes.map((n) => n.id),
+      [0, 1],
+    )
+    data.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it("calls with no node change ride a node-less change under a node already there, and an amend keeps them", () => {
+  const data = open(":memory:")
+  const story = data.stories.create(CardId.make("filed"))
+  const h = L.hold(data.store<N>(story))
+  h.commit(L.add(h.log, { parent: null, text: "a" }), { node: NodeId.make(0), calls: [call("narrate", "a")] })
+  const before = data.store<N>(story).read()
+  const c = h.commit([h.log, { head: h.log.head }], { node: NodeId.make(0), calls: [call("record", "late")] })
+  assert.deepEqual(c, { head: 0 })
+  assert.deepEqual(data.store<N>(story).read(), before) // the tree as it was
+  assert.deepEqual(data.calls(story).get(NodeId.make(0)), [call("narrate", "a"), call("record", "late")])
+  // an amend upserts the node in place: its trace stays, and the calls it carries join it
+  h.commit(L.amend(h.log, NodeId.make(0), { text: "a'" }))
+  h.commit(L.amend(h.log, NodeId.make(0), { text: "a''" }), { node: NodeId.make(0), calls: [call("check")] })
+  assert.equal(data.store<N>(story).read()!.nodes[0].text, "a''")
+  assert.deepEqual(
+    data
+      .calls(story)
+      .get(NodeId.make(0))
+      .map((c) => c.phase),
+    ["narrate", "record", "check"],
+  )
+  // a story removed under a late filing: nothing written, nothing thrown
+  data.stories.del(story)
+  h.commit([h.log, { head: h.log.head }], { node: NodeId.make(0), calls: [call("record", "after")] })
+  assert.deepEqual(data.calls(story).list(), {})
+  data.close()
+})
+
+it.effect("a turn that fails after its node landed files the failed call under that node", () =>
+  Effect.gen(function* () {
+    const data = open(":memory:")
+    shelf(data).install(chat, { via: "file" }, { replace: true })
+    data.packs.put(player.pack!)
+    const canned = { notes: "N1", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }
+    const M = fake((o) => {
+      const doc = readStage(o)
+      if (doc.phase === "record" && o.prompt.some((m) => fakeText(m).includes("lost"))) return { text: "not json" }
+      return defaultAnswer(doc, canned)
+    })
+    const lib = library({ data, model: () => M })
+    const story = lib.stories.create(chat.id)
+    const events = yield* Stream.runCollect(
+      lib.turn(story).start({ kind: "act", parent: null, input: { text: "lost" } }),
+    )
+    assert.equal([...events].at(-1)?.kind, "error") // the turn's failure, the wire's last event
+    const node = lib.session(story).log.head!
+    assert.equal(lib.session(story).log.nodes.get(node)!.settlementStatus, "failed")
+    const calls = lib.calls(story).get(node)
+    assert.ok(calls.some((c) => c.phase === "narrate" && !c.fault)) // the calls before the node, filed as it landed
+    assert.ok(calls.some((c) => c.phase === "record" && c.fault)) // the failed one, filed by the failed settlement
+    assert.deepEqual(Object.keys(lib.calls(story).list()), [String(node)])
+    data.close()
+  }),
+)
