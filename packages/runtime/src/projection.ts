@@ -40,6 +40,7 @@ export interface TimelineNode {
   end: Turn<Beat>["end"]
   sibling?: Turn<Beat>["sibling"]
   stages?: Turn<Beat>["stages"] // the stages' outcomes (stage-state.ts); what runs now is the turn in flight's (`Attach`)
+  stageRevision?: number
   canUnpolish?: boolean // polish changed the prose: the narrator's own (`TurnDetail.rawProse`) can be restored
   deliverySummary: readonly Omit<DeliverySnapshot, "text" | "residency" | "superseded">[]
   changeSummary: { fields: number; checks: number; deliveries: number; products: number }
@@ -117,6 +118,7 @@ export const timelineNode = (
   heading: n.heading,
   end: n.turn.end,
   sibling: n.turn.sibling,
+  ...(n.turn.stageRevision && { stageRevision: n.turn.stageRevision }),
   ...(n.turn.stages && { stages: n.turn.stages }),
   ...(n.turn.rawProse !== undefined && { canUnpolish: true }),
   deliverySummary: n.delivered.map(({ resourceId, title, source, revision }) => ({

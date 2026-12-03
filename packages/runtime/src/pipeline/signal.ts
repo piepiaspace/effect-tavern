@@ -4,7 +4,7 @@ import type { PostStageId } from "../stage-state.ts"
 // The one way into a running action (docs/turn-pipeline-sdd-brief.md §2.4): the player's Stop, and a skip aimed at one
 // stage of one node. The pipeline only listens; whoever runs the action (server turn.ts, a test) sends. Stop ends the
 // whole run wherever it is: narrate halts its stream and lands what it wrote, every other stage is interrupted and
-// writes nothing, and nothing after it starts. A skip interrupts that one stage (or meets it when it starts) and the
+// writes nothing, and nothing after it starts. A skip interrupts that one stage and the
 // pipeline writes `skipped` for it and goes on.
 
 export type SignalAction =
@@ -18,37 +18,33 @@ export interface TurnSignal {
   readonly stopped: () => boolean
   /** Completes once the player stops the run: what narrate's stream halts on. */
   readonly onStop: Effect.Effect<void>
-  /** Completes when the run is stopped or `stage` on `node` is skipped, saying which. */
-  readonly awaitStage: (node: NodeId, stage: PostStageId) => Effect.Effect<"stop" | "skip">
-  /** Completes when `stage` on `node` is skipped (a passage's narration, which a stop halts instead of cutting). */
+  /** Subscribe only while this stage is active. Leaving it removes its address from the running action. */
   readonly onSkip: (node: NodeId, stage: PostStageId) => Effect.Effect<void>
 }
 
-/** A signal and its sender, one per run. A skip sent before its stage starts meets the stage when it does. */
-export const makeSignal = (): { readonly signal: TurnSignal; readonly send: (a: SignalAction) => void } => {
+/** A signal and its sender, one per run. An unmatched skip can be refused immediately by the host. */
+export const makeSignal = (): { readonly signal: TurnSignal; readonly send: (a: SignalAction) => boolean } => {
   const stopped = Deferred.makeUnsafe<void>()
   const skips = new Map<string, Deferred.Deferred<void>>()
-  const skipOf = (node: NodeId, stage: PostStageId) => {
-    const key = `${node}:${stage}`
-    let d = skips.get(key)
-    if (!d) skips.set(key, (d = Deferred.makeUnsafe<void>()))
-    return d
-  }
   const onStop = Deferred.await(stopped)
   return {
     signal: {
       isStopped: Effect.sync(() => Deferred.isDoneUnsafe(stopped)),
       stopped: () => Deferred.isDoneUnsafe(stopped),
       onStop,
-      awaitStage: (node, stage) =>
-        Effect.raceFirst(
-          onStop.pipe(Effect.as("stop" as const)),
-          Deferred.await(skipOf(node, stage)).pipe(Effect.as("skip" as const)),
-        ),
-      onSkip: (node, stage) => Deferred.await(skipOf(node, stage)),
+      onSkip: (node, stage) =>
+        Effect.suspend(() => {
+          const key = `${node}:${stage}`
+          const d = Deferred.makeUnsafe<void>()
+          skips.set(key, d)
+          return Deferred.await(d).pipe(Effect.ensuring(Effect.sync(() => void skips.delete(key))))
+        }),
     },
     send: (a) => {
-      Deferred.doneUnsafe(a.kind === "stop" ? stopped : skipOf(a.node, a.stage), Effect.void)
+      const d = a.kind === "stop" ? stopped : skips.get(`${a.node}:${a.stage}`)
+      if (!d || Deferred.isDoneUnsafe(stopped)) return false
+      Deferred.doneUnsafe(d, Effect.void)
+      return true
     },
   }
 }
@@ -79,12 +75,10 @@ export const guard = <A, E, R>(
 ): Effect.Effect<Guarded<A, E>, never, R> =>
   Effect.gen(function* () {
     if (yield* signal.isStopped) return { kind: "stop" } as const
-    const g = yield* Effect.raceFirst(
-      settled(effect),
-      signal.awaitStage(node, stage).pipe(Effect.map((kind): Guarded<A, E> => ({ kind }))),
+    return yield* Effect.raceFirst(
+      signal.onStop.pipe(Effect.as({ kind: "stop" } as const)),
+      skippable(signal, node, stage, effect),
     )
-    // a failure once the run is stopped is the stop's: the model boundary refused the stage's call
-    return g.kind === "failed" && signal.stopped() ? ({ kind: "stop" } as const) : g
   })
 
 /** A stage cut only by its skip (a stop is the stage's own to handle: narrate lands what it wrote). */
@@ -94,7 +88,9 @@ export const skippable = <A, E, R>(
   stage: PostStageId,
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<Guarded<A, E>, never, R> =>
-  Effect.raceFirst(settled(effect), signal.onSkip(node, stage).pipe(Effect.as({ kind: "skip" } as const)))
+  Effect.raceFirst(signal.onSkip(node, stage).pipe(Effect.as({ kind: "skip" } as const)), settled(effect)).pipe(
+    Effect.map((g) => (g.kind === "failed" && signal.stopped() ? ({ kind: "stop" } as const) : g)),
+  )
 
 /** Work before any node lands (lookup, decide, direct): none once the run is stopped. */
 export const untilStop = <A, E, R>(

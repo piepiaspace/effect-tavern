@@ -470,3 +470,22 @@ const openingPrompts: { phase: string; text: string }[] = []
 
 // After a dynamic node lands, a record failure belongs to that node; skipping it must leave no blocked ancestor.
 let inOpening = false
+
+test("a filtered dynamic ending lands its fragment without checking or polishing it", async () => {
+  let streams = 0
+  const model = fake((o) => {
+    const d = readStage(o)
+    if (d.phase === "narrate" && ++streams === 2) return { text: "partial ending", finishReason: "content-filter" }
+    return defaultAnswer(d)
+  })
+  const session = makeSession({
+    card: { ...chat, guard: ["Check."], products: [], passages: [{ when: { all: [] }, note: "End it", end: true }] },
+    rows: () => ({}),
+    model: () => model,
+  })
+  const child = await Effect.runPromise(outcome(session.act(null, { text: "begin" })))
+  assert.deepEqual(
+    [child.passage, child.end, child.stages?.narrate?.status, child.stages?.check],
+    [true, "truncated", "failed", undefined],
+  )
+})

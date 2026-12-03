@@ -18,6 +18,7 @@ import { library, type PublicEvent } from "../src/library.ts"
 const card: Card = {
   ...full,
   director: true,
+  lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)),
   lexicon: [{ id: "phrase", pattern: "不是*而是", hint: "八股" }],
   products: [
     ...full.products!,
@@ -31,11 +32,21 @@ const SECOND = "第二稿：不是此处而是彼处。".repeat(24)
 const canned = { notes: "N", options: ["A", "B"], people: [], scene: { place: "P", present: [] } }
 
 /** Where a call is in the run: its phase, which narration (the first draft, the rewrite), which record-phase call. */
-type Point = "lookup" | "decide" | "narrate" | "check" | "rewrite" | "polish" | "record" | "theater" | "passage"
+type Point =
+  | "lookup"
+  | "direct"
+  | "decide"
+  | "narrate"
+  | "check"
+  | "rewrite"
+  | "polish"
+  | "record"
+  | "theater"
+  | "passage"
 const pointOf = (o: FakeCall, narrations: number): Point => {
   const d = readStage(o)
   if (d.phase === "narrate") return narrations > 1 ? "rewrite" : "narrate"
-  if (d.phase !== "record") return d.phase as Point
+  if (d.phase !== "record") return d.phase
   if (d.subject.includes("preceding story transcript")) return "passage"
   return d.tools.includes("finish_record") ? "record" : "theater"
 }
@@ -118,6 +129,7 @@ const collect = (s: Stream.Stream<PublicEvent>) => Effect.runPromise(Stream.runC
 const points: readonly { at: Point; after?: boolean; withdrawn: boolean }[] = [
   { at: "lookup", withdrawn: true },
   { at: "decide", withdrawn: true },
+  { at: "direct", withdrawn: true },
   { at: "narrate", withdrawn: true },
   { at: "narrate", after: true, withdrawn: false },
   { at: "check", withdrawn: false },
@@ -254,6 +266,10 @@ test("skipping the record while it runs beside a theater cuts the record alone; 
     const run = collect(lib.submit(id, { kind: "act", input: { text: "我拔剑。" } }))
     await Promise.all([record.entered, theater.entered])
     const turn = [...s.log.nodes.values()].filter((t) => t.parent === root).at(-1)!
+    assert.throws(() => lib.submit(id, { kind: "skipStage", node: [...s.log.nodes.keys()][0], stage: "record" }), {
+      _tag: "tavern/Busy",
+    })
+    assert.throws(() => lib.submit(id, { kind: "skipStage", node: turn.id, stage: "check" }), { _tag: "tavern/Busy" })
     const skipped = await collect(lib.submit(id, { kind: "skipStage", node: turn.id, stage: "record" }))
     assert.equal(skipped.at(-1)?.kind, "change")
     assert.equal(s.log.nodes.get(turn.id)!.stages?.record?.status, "skipped")

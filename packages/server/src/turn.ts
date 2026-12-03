@@ -80,7 +80,7 @@ interface Run {
   // landed, or the action is about a node already there (an edit lands the player's prose first, a stage run on a node)
   halts: boolean
   next: NodeId // the log's next id when the run began: a node of the run has landed once it moved
-  send: (a: SignalAction) => void
+  send: (a: SignalAction) => boolean
   fiber?: Fiber.Fiber<void>
   subs: Set<Queue.Queue<Out, Cause.Done>>
 }
@@ -137,14 +137,13 @@ export const makeTurn = (
    *  answers that write, or ends with the run when the stage was over before the skip reached it. */
   const skip = (r: Run, node: NodeId, stage: Extract<Action, { kind: "skipStage" }>["stage"]): Stream.Stream<Out> => {
     if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
-    const written = subscribe(r).pipe(
+    if (!r.send({ kind: "skip", node, stage })) throw new Busy()
+    return subscribe(r).pipe(
       Stream.filter(
         (e) => e.kind === "change" && e.node?.id === node && e.node.turn.stages?.[stage]?.status === "skipped",
       ),
       Stream.take(1),
     )
-    r.send({ kind: "skip", node, stage })
-    return written
   }
   return {
     /** The phase of the turn in flight, or null. */

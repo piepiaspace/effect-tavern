@@ -73,6 +73,7 @@ const answered = (a: Action, was: L.Log<Node>): boolean => {
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
   switch (a.kind) {
     case "runStage":
+      if (at(now)?.stageRevision !== at(was)?.stageRevision) return true
       // a theater product: its answer kept on the node (asked again, a new answer); a record or a passage: its outcome
       if (a.stage === "theater" && a.product !== undefined)
         return !same(at(now)?.theater[a.product], at(was)?.theater[a.product])
@@ -239,13 +240,13 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
       )
       start(n.parent, input, { kind: "edit", node: n.id, input }, prose(n), submitted)
     },
-    /** A node's record or passage run again (the one that failed, or never ran). */
-    runStage: (id: Id, stage: "record" | "passage"): void => {
+    /** Run one post stage on this node. */
+    runStage: (id: Id, stage: PostStageId): void => {
       registry.set(error, null)
       go({ kind: "runStage", node: id, stage })
     },
     /** A node's stage declined: while the turn in flight runs it, that stage alone is cut (the turn writes it and goes
-     *  on); otherwise it is written skipped now (what lifts a failed record's or passage's hold on the next turn). */
+     *  on); otherwise it is written skipped now. */
     skipStage: (id: Id, stage: PostStageId): void => {
       registry.set(error, null)
       if (registry.get(working)) streams.push(send({ kind: "skipStage", node: id, stage }, {}))

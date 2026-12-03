@@ -22,7 +22,6 @@ import {
   path,
   registry,
   revising,
-  heldBy,
   storyCard,
   turnOf,
   working,
@@ -48,8 +47,6 @@ export const Composer = () => {
   const revise = read(revising)
   const selected = () => model().invocations
   const line = read(path)
-  // a failed record on the line, or a failed passage at its end, holds the next turn until it is retried or skipped
-  const blocked = () => !revise() && line().some((n, i, all) => heldBy(n, i === all.length - 1) !== undefined)
   const locate = () =>
     document.getElementById(`node-${revise()!.node}`)?.scrollIntoView({ block: "start", behavior: "instant" })
   // An empty line on a card with openings: the story starts from one of them (the card page), not from a typed root.
@@ -133,7 +130,7 @@ export const Composer = () => {
     </For>
   )
   const submit = (keep = false) => {
-    if (!filled() || busy() || waiting() || blocked()) return false
+    if (!filled() || busy() || waiting()) return false
     if (keep) turn.keep()
     else turn.act()
     return true
@@ -361,7 +358,7 @@ export const Composer = () => {
                 type="submit"
                 class="send"
                 aria-label={t("composer.send")}
-                disabled={!filled() || busy() || waiting() || blocked()}
+                disabled={!filled() || busy() || waiting()}
                 onPointerDown={keep}
               >
                 <Send />

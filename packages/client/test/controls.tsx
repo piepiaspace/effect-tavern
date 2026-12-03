@@ -16,7 +16,18 @@ import { CheckpointControl } from "../src/checkpoint-control.tsx"
 import { ModelDialog } from "../src/models.tsx"
 import { DeliveryTool } from "../src/settings.tsx"
 import { InstallKeys, Sidebar } from "../src/side.tsx"
-import { cards, composition, locals, personas, providers, stories, tabs } from "../src/store.ts"
+import {
+  cards,
+  composition,
+  locals,
+  personas,
+  providers,
+  stories,
+  tabs,
+  log,
+  stage,
+  updateComposition,
+} from "../src/store.ts"
 import {
   ask,
   Confirm,
@@ -38,7 +49,7 @@ import { SIDE } from "../src/fold.ts"
 import { closable, mountBack } from "../src/back.ts"
 import { Swipe } from "../src/swipe.ts"
 import { onKey, open as openPage } from "../src/pages.ts"
-import { Demand, Sheet } from "../src/readings.tsx"
+import { Settlement, StageMenu, Demand, Sheet } from "../src/readings.tsx"
 import { ViewBlock } from "../src/view-shell.tsx"
 import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import type { CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
@@ -47,6 +58,7 @@ import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { PromptsTab } from "../src/prompts-tab.tsx"
 import { verifyWritingControls } from "./writing-controls.tsx"
+import * as Log from "@effect-tavern/runtime/src/log.ts"
 import { timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until, defects } from "./settle.ts"
 import "../src/app.css"
@@ -329,6 +341,10 @@ render(
       </Tick>
       <Stepper label="好感度" value={warmth()} min={-100} max={100} onChange={(n) => (setWarmth(n), (stepped = n))} />
       <footer class="actions">
+        <Settlement
+          node={{ ...timelineNode(1, null, "正文"), stages: { polish: { status: "failed", error: "fixture" } } }}
+        />
+        <StageMenu node={{ ...timelineNode(1, null, "正文"), canUnpolish: true }} n={1} />
         <Demand node={timelineNode(1, null, "正文")} n={1} />
         <Demand node={timelineNode(2, 1, "正文")} n={2} />
       </footer>
@@ -619,6 +635,39 @@ const run = async () => {
     `the menu's pick asked turn 2 for the theater: ${requests.join(" ")}`,
   )
 
+  await quiet()
+  const restore = await agent.act({
+    steps: [{ ref: t("readings.stagesOf", { n: 1 }), action: "press", args: [t("readings.restoreProse")] }],
+  })
+  check(
+    restore.ok && requests.some((b) => b.includes('"kind":"skipStage"') && b.includes('"stage":"polish"')),
+    "restore sends skipStage for polish",
+  )
+  await quiet()
+  const priorLog = registry.get(log)
+  const failed = {
+    ...timelineNode(1, null, "正文"),
+    stages: { record: { status: "failed" as const }, passage: { status: "failed" as const } },
+  }
+  registry.set(log, Log.of({ nodes: [failed], head: failed.id }))
+  updateComposition({ text: "继续" })
+  await quiet()
+  check(
+    document.querySelector<HTMLButtonElement>(".composer .send")?.disabled === false,
+    "a failed stage leaves the composer open",
+  )
+  for (const phase of ["lookup", "decide", "direct", "narrate", "check", "polish", "record"] as const) {
+    registry.set(stage, phase)
+    flush()
+    check(
+      document.querySelector(".composer .send")?.getAttribute("aria-label") === t("composer.stop"),
+      `Stop available during ${phase}`,
+    )
+  }
+  registry.set(stage, null)
+  registry.set(log, priorLog)
+  updateComposition({ text: "" })
+  await quiet()
   ask("删除密钥?", () => deleted++)
   await quiet()
   const box = document.querySelector(".confirm")?.getBoundingClientRect()

@@ -185,14 +185,6 @@ export const settling = (phase: Phase | null): boolean => phase === "check" || p
 /** The node the turn in flight is on once it is on one (the last it landed, or the node a stage action is about): a
  *  stage running there is the run's to say, never the node's (a node stores outcomes only). */
 export const runNode = Atom.make<Id | null>(null)
-/** What holds the turns after a node back (a stored outcome, never a stage running): its record failed, or its passage
- *  failed on a leaf (`leaf`: nothing follows it; on the reading line, the last node). Retry or skip lifts it. */
-export const heldBy = (n: Node, leaf: boolean): "record" | "passage" | undefined =>
-  n.stages?.record?.status === "failed"
-    ? "record"
-    : leaf && n.stages?.passage?.status === "failed"
-      ? "passage"
-      : undefined
 /** The record running on `id` now. */
 export const recording = Atom.make((get) => (id: Id) => get(working) && get(stage) === "record" && get(runNode) === id)
 export const editing = Atom.make<Id | null>(null) // the node whose prose is a textarea in place (Edit), until sent or cancelled
@@ -202,7 +194,7 @@ export const revising = Atom.make<{
   field: "text" | "note"
   previous: DraftModel
 } | null>(null)
-export const error = Atom.make<Failure | null>(null)
+export const error = Atom.make<(Failure & { node?: Id }) | null>(null)
 /** The turn's stream broke (the phone went to the background, the network dropped) and reading the story again failed
  *  too (turn.ts `reconnect`): the draft stays as it was, held, under a "connection lost" line with a retry. */
 export const lost = Atom.make(false)
@@ -262,6 +254,15 @@ export const tabs = Atom.make<Tabs>({
 export const activeOf = (s: Tabs): Tab => s.list.find((t) => t.id === s.active)!
 /** What the stage shows: the active tab's page, written through the tab (pages.ts). */
 export const page = Atom.make((get) => activeOf(get(tabs)).page)
+/** A missing record is actionable only on the visible reader's head. */
+export const unsettledHead = Atom.make((get) => {
+  if (get(page) !== "reader") return null
+  const tree = get(log)
+  const head = tree.head
+  if (head === null || tree.nodes.get(head)?.stages?.record) return null
+  const view = storyCard.current
+  return view?.rules?.readouts?.length || view?.layer.products.some((p) => p.role !== "theater" && p.on) ? head : null
+})
 /** The card the sidebar's workspace layer is on (#117): the active tab's card, its story's card or one browsed from
  *  the shelf (its page shown, no story of it yet). One source for the workspace and the card view. */
 export const focus = Atom.make((get) => activeOf(get(tabs)).card).pipe(Atom.keepAlive)
@@ -577,7 +578,11 @@ const applyNow = (e: Wire): void => {
         registry.get(stage) ??
         (registry.get(latest)?.node.stages?.record?.status === "failed" ? "record" : undefined)
       const { kind: _, phase: __, ...failure } = e
-      registry.set(error, { ...failure, ...(phase && { phase }) })
+      registry.set(error, {
+        ...failure,
+        ...(phase && { phase }),
+        ...(registry.get(runNode) !== null && { node: registry.get(runNode)! }),
+      })
       registry.set(stage, null)
       registry.set(runNode, null)
       running(null)

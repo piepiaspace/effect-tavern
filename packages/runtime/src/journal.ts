@@ -33,6 +33,7 @@ export interface Turn<B> {
   beats: readonly B[] // decide + seed, settled by code on replay
   answers: Readonly<Record<string, string>> // readout id → option id, chosen at record; settled by code on replay
   end: TurnEnd // stage-state.ts: stopped (the player halted the prose) and truncated (upstream cut it) keep the partial
+  beforeOver?: Exclude<TurnEnd, "over"> // how this leaf ended before a record made rules.over hold
   brief: Brief
   reply: readonly Part[] // the model's output as parts; the prose is `textOf(reply)` and non-authoritative
   fired: readonly Disclosure[] // reveals confirmed by check; count as delivered
@@ -43,6 +44,7 @@ export interface Turn<B> {
   // the narrator's prose before polish, kept only when polish changed it: `reply` is always the prose in force (search,
   // export and the next turns' history read it), and polish and check read `rawProse ?? textOf(reply)`
   rawProse?: string
+  stageRevision?: number // counts committed stage writes, including reruns that produced the same output
   stages?: StageMap // the stages' outcomes (stage-state.ts): never progress, never "pending"
   products: Readonly<Record<string, unknown>> // per-turn chronicle/theater outputs only; world writes live in changes
 }

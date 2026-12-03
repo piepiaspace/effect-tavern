@@ -20,6 +20,7 @@ import { defaultAnswer, readStage } from "../support/script.ts"
 const card = {
   ...full,
   director: true,
+  lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)),
   lexicon: [{ id: "phrase", pattern: "不是*而是", hint: "八股" }],
   passages: [{ when: { all: [] }, text: "次日。", digest: ["notes"] }],
 }
@@ -135,6 +136,8 @@ it.effect.prop(
         assert.equal(rewrite.rawProse ?? prose(rewrite), SECOND)
       }
       if (on("lookup")) assert.equal(first.stages?.lookup?.status, "failed")
+      assert.ok(first.opportunities.length)
+      assert.equal(first.stages?.direct?.status, on("direct") ? "failed" : undefined)
       if (on("check")) assert.equal(first.stages?.check?.status, "failed")
       else assert.equal(first.stages?.check?.status, "committed")
       if (on("polish")) assert.equal(turn.stages?.polish?.status, "failed")

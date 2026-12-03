@@ -16,7 +16,7 @@ Two orthogonal coordinates place any card:
 - **Player presence (`persona` frame slot):** Filled → `participant mode` (player inhabits a character; `thought` applies). Empty → `author mode` (player directs from outside; model writes everyone).
 - **Default input channel (`input`):** `"act"` (enters `transcript`) or `"note"` (feeds `direct` and `narrate` for that turn only).
 
-Turn spine: `lookup → decide → settle → gate → direct → narrate → check → polish → record`.
+Turn spine: `lookup → decide → settle → gate → direct → narrate → check → polish → record ∥ theater → passage`. A player may continue after a failed record or passage. Design later turns to read the state actually committed. A record rerun refolds descendants, and a passage can open only on a leaf.
 
 - **`narrate`** is the only stage that reads `fiction` and `transcript`. State reaches prose through `when`-gated `fiction` bands, never raw numbers.
 - **Separation of concerns:** Prompt framing belongs to the runtime (`request.ts` / `Hat`); post-prose rules belong to `guard` (`check`); slop rewrites belong to `lexicon` (`polish`); UI status bars, panels, and option buttons belong to `views` (`ViewShell`, never sent to any model).

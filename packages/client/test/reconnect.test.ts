@@ -401,6 +401,16 @@ test("(i) actions with no draft (a demand, a record retried): never `lost`, whic
   assert.deepEqual([registry.get(error), registry.get(lost), registry.get(working)], [null, false, false])
   assert.equal(registry.get(log).nodes.get(NodeId.make(recordOn))?.stages?.record?.status, "committed")
   assert.equal(sends(), 1)
+  // A second successful record may produce exactly the same visible state.
+  reset()
+  const same = server.nodes.get(NodeId.make(recordOn))!
+  turn.runStage(same.id, "record")
+  last().cut()
+  server = L.apply(server, { node: { ...same, stageRevision: 2 }, head: same.id })
+  await settled()
+  last().ends.idle?.()
+  await settled()
+  assert.equal(registry.get(error), null)
   reset()
 })
 

@@ -46,6 +46,7 @@ import {
   RecordSheet,
   sameIds,
   sameViews,
+  StageMenu,
   Settlement,
   Rewrite,
   SiblingKind,
@@ -749,6 +750,7 @@ const Section = (props: { node: Node; n: number; last: boolean }) => {
         <Show when={props.node.end === "truncated"}>
           <span class="end">{t("app.truncated")}</span>
         </Show>
+        <StageMenu node={props.node} n={props.n} />
         <Rewrite rerun={!!lineOf(props.node) || !!props.node.input.invoke?.length} node={props.node.id} />
       </footer>
       <Show when={props.last && !busy() && options().length}>
