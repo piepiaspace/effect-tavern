@@ -591,7 +591,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
   const scroller = document.querySelector<HTMLElement>(".scroll")!
   const sec2 = document.getElementById("node-1")!
   check(!hud(), "previous HUD retires while record is pending")
-  const paras2 = [...sec2.querySelectorAll<HTMLParagraphElement>("p")]
+  const paras2 = [...sec2.querySelectorAll<HTMLParagraphElement>(":scope > .md > p")]
   check(paras2.length === 3, `Turn 1 rendered 3 paragraphs (got ${paras2.length})`)
   // Place paragraph 1 near the top of `.scroll` so `scrollTop > 0` and `< maxScroll`
   const targetTop =
@@ -755,7 +755,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
     await until(() => sec3.querySelector(".illust")?.getAttribute("data-state") === "ready"),
     "Turn 2 night_crossing .illust decodes to ready",
   )
-  const sec3Paras = [...sec3.querySelectorAll("p")]
+  const sec3Paras = [...sec3.querySelectorAll(":scope > .md > p")]
   check(
     sec3.querySelector(".illust")?.previousElementSibling === sec3Paras[1],
     "Turn 2 night_crossing renders after paragraph 2",
