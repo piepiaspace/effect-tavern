@@ -114,7 +114,7 @@ const en: Dict = {
     persona: "Persona",
     record: "Record",
     reword: "Reword",
-    rewrite: "Auto rewrite",
+    rewrite: "Auto-corrected",
     save: "Save",
     settings: "Settings",
     showKey: "Show key",

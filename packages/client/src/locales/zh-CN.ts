@@ -113,7 +113,7 @@ const zh = {
     persona: "人设",
     record: "记录",
     reword: "重写",
-    rewrite: "自动重写",
+    rewrite: "自动修正",
     save: "保存",
     settings: "设置",
     showKey: "显示密钥",
