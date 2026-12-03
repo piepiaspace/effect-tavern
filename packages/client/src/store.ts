@@ -488,6 +488,10 @@ export const running = (phase: Phase | null): void =>
 const applyNow = (e: Wire): void => {
   switch (e.kind) {
     case "streamEnd":
+      // the stage goes first: a read below flushes, and a demand released while its stage still showed would read as
+      // a turn in flight and unmount the head's `latest` views
+      registry.set(stage, null)
+      registry.set(runNode, null)
       if (!registry.get(error)) {
         registry.set(demanded, null)
         // the run ended with a draft nothing landed (a stop that came before any prose): the line back in its box
@@ -496,8 +500,6 @@ const applyNow = (e: Wire): void => {
           clearDraft()
         }
       }
-      registry.set(stage, null)
-      registry.set(runNode, null)
       running(null)
       return
     case "attach":

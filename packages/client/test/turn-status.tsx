@@ -8,6 +8,7 @@ import { t } from "../src/i18n.ts"
 import { apply, clear, draft, error, lost, registry, stage } from "../src/store.ts"
 import { leadKind, settleKind, TurnStatus, type TurnStatusKind } from "../src/turn-status.tsx"
 import "../src/app.css"
+import { timelineNode } from "./fixtures.ts"
 
 const bridge = installDiagnosticsBridge()
 bridge.begin()
@@ -113,13 +114,16 @@ void (async () => {
       "truncation resume must not show rewriting status",
     )
 
-    // (b) Queued rewrite: check + narrate + new first char arrive while first draft is still draining
+    // (b) Queued rewrite: the first draft lands, then check + the rewrite's narrate (naming the version it stands in
+    // for) + its first char arrive while the first draft is still draining
     clear()
+    const firstDraft = timelineNode(0, null, "旧稿第一句", "重来")
     registry.set(draft, { parent: null, input: { text: "重来" }, text: "" })
     apply({ kind: "stage", phase: "narrate" })
     apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "旧稿第一句" } })
+    apply({ kind: "change", node: firstDraft, head: firstDraft.id })
     apply({ kind: "stage", phase: "check" })
-    apply({ kind: "stage", phase: "narrate" })
+    apply({ kind: "stage", phase: "narrate", draft: { parent: null, input: { text: "重来" }, replace: firstDraft.id } })
     apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "新稿重写" } })
     for (let i = 0; i < 120 && !registry.get(draft)?.prev; i++) await nextFrame()
     flush()
