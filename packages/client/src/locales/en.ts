@@ -3,6 +3,8 @@ import type { Dict } from "../i18n.ts"
 
 const en: Dict = {
   app: {
+    stageInternalFailure: "See the failed call in the turn details.",
+    stageUpstreamFailure: "The provider could not complete this stage.",
     internalFailure: "See the terminal log for story {story} at {time}.",
     noResponse: "No response received",
     connectionLost: "The connection dropped. The turn may still be running.",

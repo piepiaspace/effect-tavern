@@ -285,6 +285,7 @@ test("Hold one model response until the other branch has published its change on
           assert.ok(lib.trace(id, node).some((c) => c.product === "forum" && c.fault))
           assert.deepEqual(s.log.nodes.get(node)!.stages?.theater, {
             status: "failed",
+            code: "internal",
             error: "scripted failure",
             failedProducts: ["forum"],
           })

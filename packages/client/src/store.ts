@@ -259,9 +259,17 @@ export const unsettledHead = Atom.make((get) => {
   if (get(page) !== "reader") return null
   const tree = get(log)
   const head = tree.head
-  if (head === null || tree.nodes.get(head)?.stages?.record) return null
+  if (head === null) return null
+  const node = tree.nodes.get(head)
+  const targets = node?.recordTargets
+  if (!targets || node.stages?.record) return null
   const view = storyCard.current
-  return view?.rules?.readouts?.length || view?.layer.products.some((p) => p.role !== "theater" && p.on) ? head : null
+  return view?.rules?.readouts?.some((q) => targets.readouts.includes(q.id)) ||
+    view?.layer.products.some(
+      (p) => p.on && p.role !== "theater" && p.trigger !== "demand" && targets.products.includes(p.id),
+    )
+    ? head
+    : null
 })
 /** The card the sidebar's workspace layer is on (#117): the active tab's card, its story's card or one browsed from
  *  the shelf (its page shown, no story of it yet). One source for the workspace and the card view. */

@@ -14,6 +14,10 @@ export interface Input {
   note?: string // this-turn-only instruction, never rendered for past turns
   invoke?: readonly ResourceId[] // entries requested by the player this turn
 }
+export interface RecordTargets {
+  products: readonly string[]
+  readouts: readonly string[]
+}
 export interface Brief {
   must: readonly string[]
   may: readonly string[]
@@ -43,6 +47,7 @@ export interface Turn<B> {
   changes: readonly DomainChange[]
   // the narrator's prose before polish, kept only when polish changed it: `reply` is always the prose in force (search,
   // export and the next turns' history read it), and polish and check read `rawProse ?? textOf(reply)`
+  recordTargets?: RecordTargets // questions eligible on the scene the narrator saw, before any post-stage ran
   rawProse?: string
   stageRevision?: number // counts committed stage writes, including reruns that produced the same output
   stages?: StageMap // the stages' outcomes (stage-state.ts): never progress, never "pending"

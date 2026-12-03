@@ -15,7 +15,7 @@ import { callsFor, type ModelServices } from "./calls.ts"
 import { emitting, type Emit } from "./events.ts"
 import { narrationFor, narrated, type Landed } from "./stages/narration.ts"
 import { postStagesFor } from "./stages/post-stages.ts"
-import { sceneFor, type Transition, type Passage } from "./scene.ts"
+import { readScene, unreadable, sceneFor, type Transition, type Passage } from "./scene.ts"
 import type { StoryLog } from "./story.ts"
 import type { Turn, Change, TurnError, StageAction, Events } from "../session.ts"
 
@@ -95,7 +95,8 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
         work = recordWork(chain(node.parent), node)
       } catch (cause) {
         // the card's settlement context cannot be evaluated: the prose stands, the record failed
-        const error = new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
+        const error = unreadable(nodeId, cause)
+        if (again) return yield* error
         return void (yield* concluded(emit, nodeId, "record", { kind: "failed", error }, () => Effect.void))
       }
       const asks = work.picks.length > 0 || work.questions !== undefined
@@ -134,7 +135,7 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
       const [rec] = yield* Effect.all([recording, playing], { concurrency: 2 })
       if (rec !== "done" || (yield* signal.isStopped)) return
       if (turnOf(nodeId).stages?.passage?.status === "skipped") return
-      const p = passageAt(nodeId)
+      const p = yield* readScene(nodeId, () => passageAt(nodeId))
       if (p) yield* passage(emit, signal, nodeId, p)
     })
 
@@ -259,6 +260,10 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
     catalogs: scene.catalogs,
     named: scene.named,
     project: scene.project,
+    recordTargets: (path: readonly Turn[], t: Turn) => {
+      const { pre, context } = scene.sceneContext(path, t)
+      return scene.recordTargets(pre, context)
+    },
     change,
     amend: scene.amend,
     turn,
@@ -278,36 +283,34 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
       switch (a.stage) {
         case "check":
         case "polish": {
-          let reading: ReturnType<typeof scene.readingOf>
-          try {
-            reading = scene.readingOf(t)
-          } catch (cause) {
-            return refuse(
-              `node ${a.node}: its scene cannot be read (${cause instanceof Error ? cause.message : String(cause)})`,
-            )
-          }
           return run((emit) =>
-            a.stage === "check"
-              ? checkStage(emit, signal, a.node, reading, true)
-              : polishStage(emit, signal, a.node, reading, true),
+            Effect.gen(function* () {
+              const reading = yield* readScene(a.node, () => scene.readingOf(t))
+              if (a.stage === "check") yield* checkStage(emit, signal, a.node, reading, true)
+              else yield* polishStage(emit, signal, a.node, reading, true)
+            }),
           )
         }
         case "record":
           return run((emit) => settle(emit, signal, a.node, true))
         case "passage": {
           if (Log.children(held.log, a.node).length) return refuse("passage requires a leaf node")
-          const p = passageAt(a.node)
-          if (!p) return refuse(`node ${a.node}: no passage opens here`)
-          return run((emit) => passage(emit, signal, a.node, p))
-        }
-        case "theater": {
-          if (a.product === undefined) return run((emit) => theatersAgain(emit, signal, a.node))
-          const p = products().find((x) => x.id === a.product)
-          if (!p) return refuse(`${a.product}: not a product of this card`)
-          if (p.role !== "theater") return refuse(`${a.product}: not a theater product`)
           return run((emit) =>
             Effect.gen(function* () {
-              const work = scene.sceneContext(chain(t.parent), t)
+              const p = yield* readScene(a.node, () => passageAt(a.node))
+              if (!p) return yield* new Rejected({ message: `node ${a.node}: no passage opens here` })
+              yield* passage(emit, signal, a.node, p)
+            }),
+          )
+        }
+        case "theater": {
+          return run((emit) =>
+            Effect.gen(function* () {
+              const work = yield* readScene(a.node, () => scene.sceneContext(chain(t.parent), t))
+              if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, work)
+              const p = products().find((x) => x.id === a.product)
+              if (!p) return yield* new Rejected({ message: `${a.product}: not a product of this card` })
+              if (p.role !== "theater") return yield* new Rejected({ message: `${a.product}: not a theater product` })
               const g = yield* guard(signal, a.node, "theater", theater(emit, p, t, work, "demand"))
               if (g.kind === "failed") return yield* Effect.fail(g.error)
               if (g.kind === "skip") return yield* amended(emit, a.node, (cur) => scene.declined(cur, "theater"))
@@ -317,7 +320,11 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
                 const was = cur.stages?.theater
                 if (!was?.failedProducts?.includes(p.id) || !(p.id in g.value)) return next
                 const left = was.failedProducts.filter((id) => id !== p.id)
-                return setStage(next, "theater", theaterOutcome({ failedProducts: left, error: was.error }))
+                return setStage(
+                  next,
+                  "theater",
+                  left.length ? { ...was, failedProducts: left } : { status: "committed" },
+                )
               })
             }),
           )
@@ -332,8 +339,15 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
       const t = turnOf(nodeId)
       if (stage === "passage") {
         if (Log.children(held.log, nodeId).length) throw new Rejected({ message: "passage requires a leaf node" })
-        if (t.stages?.passage?.status !== "failed" && !passageAt(nodeId))
-          throw new Rejected({ message: `node ${nodeId}: no passage to skip` })
+        if (t.stages?.passage?.status !== "failed") {
+          let p: Passage | undefined
+          try {
+            p = passageAt(nodeId)
+          } catch (cause) {
+            throw unreadable(nodeId, cause)
+          }
+          if (!p) throw new Rejected({ message: `node ${nodeId}: no passage to skip` })
+        }
       }
       const c = scene.amend(nodeId, (cur) => scene.declined(cur, stage))
       if (!c) throw new Rejected({ message: `node ${nodeId}: no ${stage} to decline` })

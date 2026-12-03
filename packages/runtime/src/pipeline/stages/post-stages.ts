@@ -14,7 +14,7 @@ import { checkQuestions, checkVerdict } from "../../decision.ts"
 import type { Product } from "../../product.ts"
 import type { callsFor } from "../calls.ts"
 import type { Emit } from "../events.ts"
-import type { Scene, Reading } from "../scene.ts"
+import { failed, type Scene, type Reading } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 import type { Turn, TurnError } from "../../session.ts"
 
@@ -30,7 +30,7 @@ const Check = (open: readonly string[], rules: readonly string[]) => {
 }
 export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<typeof callsFor>) => {
   const { layer, products, sceneContext, theater, patch, amended, concluded, saveProducts, mark } = scene
-  const { chain, turnOf } = story
+  const { turnOf } = story
   const { ask, obj, decisionPass } = calls
   type Verdict = { readonly fired: readonly string[]; readonly violated: readonly string[] }
   /** check, a pure verdict on the node's prose before polish (`rawProse` when polish changed it): the reveals it fired
@@ -169,17 +169,15 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
           ),
         { concurrency: 4, discard: true },
       )
-      return { ran, failedProducts, error: failure?.message, failure, products }
+      return { ran, failedProducts, failure, products }
     })
   /** The theaters' outcome on the node: the products that failed, or committed. */
-  const theaterOutcome = (r: { failedProducts: readonly ProductId[]; error?: string | undefined }): StageRecord =>
-    r.failedProducts.length
-      ? { status: "failed", ...(r.error && { error: r.error }), failedProducts: [...r.failedProducts] }
-      : { status: "committed" }
+  const theaterOutcome = (r: { failedProducts: readonly ProductId[]; failure?: TurnError | undefined }): StageRecord =>
+    r.failure ? { ...failed(r.failure), failedProducts: [...r.failedProducts] } : { status: "committed" }
   /** The theaters run again on a node with no product named: those that failed there, and the automatic ones it
    *  lacks (enabled since, or whose `when` did not hold then). Every one answering commits the stage; a node whose
    *  theaters had committed stays as it was when one fails (what answered is kept), the failure the stream's. */
-  const theatersAgain = (emit: Emit, signal: TurnSignal, nodeId: NodeId) =>
+  const theatersAgain = (emit: Emit, signal: TurnSignal, nodeId: NodeId, work: ReturnType<typeof sceneContext>) =>
     Effect.gen(function* () {
       const t = turnOf(nodeId)
       const was = t.stages?.theater
@@ -196,10 +194,13 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         signal,
         nodeId,
         "theater",
-        theaters(emit, nodeId, list, sceneContext(chain(t.parent), t), t, was?.status === "committed"),
+        theaters(emit, nodeId, list, work, t, was?.status === "committed"),
       )
       yield* concluded(emit, nodeId, "theater", g, (r) => {
-        if (!r.ran && !r.failure) return Effect.void
+        if (!r.ran && !r.failure)
+          return was?.status === "failed"
+            ? patch(emit, nodeId, (cur) => setStage(cur, "theater", undefined))
+            : Effect.void
         if (was?.status !== "committed") return mark(emit, nodeId, "theater", theaterOutcome(r))
         if (r.failure) return Effect.fail(r.failure)
         return saveProducts(emit, nodeId, r.products)

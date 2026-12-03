@@ -1,6 +1,8 @@
 import { NodeId } from "../ids.ts"
 import { Rejected } from "../rejected.ts"
 import { ModelError, modelError } from "@effect-tavern/provider"
+import { mask, readFault } from "@effect-tavern/provider/src/fault.ts"
+import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Effect, Schema } from "effect"
 import type { Card, State } from "../card.ts"
 import { holds, expandState, type State as Paths } from "../cond.ts"
@@ -25,7 +27,18 @@ import type { Turn, Change, Asked, TurnError, TheaterMode } from "../session.ts"
 export type Transition = Partial<Pick<Turn, "boundary" | "passage" | "end" | "products" | "changes">>
 export type Passage = NonNullable<Card["passages"]>[number]
 /** A failed stage, as its node keeps it: the reason in a line (the call, in the node's trace, has the rest). */
-export const failed = (e: { readonly message: string }): StageRecord => ({ status: "failed", error: e.message })
+export const failed = (e: TurnError): StageRecord => {
+  const fault = readFault(e)
+  return { status: "failed", code: e instanceof NoModel ? e.code : fault.code, error: mask(fault.message) }
+}
+
+/** Action boundaries report an unreadable journal as a domain failure, before writing to it. */
+export const unreadable = (node: NodeId, cause: unknown) =>
+  new Rejected({
+    message: `node ${node}: its scene cannot be read (${cause instanceof Error ? cause.message : String(cause)})`,
+  })
+export const readScene = <T>(node: NodeId, read: () => T) =>
+  Effect.try({ try: read, catch: (cause) => unreadable(node, cause) })
 type Context = ReturnType<ReturnType<Derived["at"]>["context"]>
 /** What check and polish read a node's prose against: its line, the state the narrator was given, the guard lines,
  *  the reveals open to it and its brief. A turn decides them before its prose (`Frame`); a stage run again on a
@@ -167,19 +180,28 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
     const context = derived.at(view).context(pre.fields, pre.world)
     return { view, pre: pre.fields, context }
   }
-  const recordWork = (path: readonly Turn[], node: Turn) => {
-    const { view, pre, context } = sceneContext(path, node)
-    const picks = askedAt(
-      products().filter((p) => p.role !== "theater"),
+  const recordPicks = (context: Context) =>
+    withCatalogs(
+      askedAt(
+        products().filter((p) => p.role !== "theater"),
+        context,
+      ),
+      catalogs(),
       context,
     )
+  const recordTargets = (pre: State, context: Context) => ({
+    products: recordPicks(context).map((p) => p.id),
+    readouts: rpg.asked(pre, undefined, context).map((q) => q.id),
+  })
+  const recordWork = (path: readonly Turn[], node: Turn) => {
+    const { view, pre, context } = sceneContext(path, node)
     const names = layer().names
     const schema = rpg.readoutSchema(pre, names, context)
     return {
       view,
       pre,
       context,
-      picks: withCatalogs(picks, catalogs(), context),
+      picks: recordPicks(context),
       theaters: products().filter((p) => p.role === "theater" && p.on && p.trigger !== "demand"),
       questions: schema ? { schema, lines: rpg.questions(pre, names, context) } : undefined,
     }
@@ -370,6 +392,7 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
     patch,
     amended,
     recordWork,
+    recordTargets,
     record,
     concluded,
     declined,

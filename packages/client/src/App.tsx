@@ -629,7 +629,7 @@ const Options = (props: { items: readonly string[] }) => (
   </div>
 )
 
-const Section = (props: { node: Node; n: number; last: boolean }) => {
+const Section = (props: { node: Node; n: number; last: boolean; covered?: boolean }) => {
   const busy = read(working)
   const all = read(log)
   const edited = read(editing)
@@ -750,7 +750,9 @@ const Section = (props: { node: Node; n: number; last: boolean }) => {
         <Show when={props.node.end === "truncated"}>
           <span class="end">{t("app.truncated")}</span>
         </Show>
-        <StageMenu node={props.node} n={props.n} />
+        <Show when={!props.covered}>
+          <StageMenu node={props.node} n={props.n} />
+        </Show>
         <Rewrite rerun={!!lineOf(props.node) || !!props.node.input.invoke?.length} node={props.node.id} />
       </footer>
       <Show when={props.last && !busy() && options().length}>
@@ -780,7 +782,9 @@ const Reader = (props: { covered?: boolean }) => {
         <main>
           {/* keyed by id: a snapshot read back (after a stop) refreshes each section in place instead of rebuilding them */}
           <For each={shown()} keyed={(n) => n.id}>
-            {(n, i) => <Section node={n()} n={i() + 1} last={!open() && i() === shown().length - 1} />}
+            {(n, i) => (
+              <Section node={n()} n={i() + 1} covered={!!props.covered} last={!open() && i() === shown().length - 1} />
+            )}
           </For>
           <Show when={d()}>{(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} />}</Show>
         </main>
@@ -822,6 +826,7 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
 
 export const App = () => {
   const pg = drawnPage(read(page))
+  const covered = createMemo(() => pg() !== "reader")
   // one Escape rule for every page over the reader, and the system's back one step out of what is on top (back.ts)
   onSettled(() => {
     addEventListener("keydown", onKey)
@@ -834,7 +839,7 @@ export const App = () => {
   return (
     <Swipe enabled={!wide()} aria-label={t("side.swipe")}>
       <Shell loading={isPending(() => pg())}>
-        <Reader covered={pg() !== "reader"} />
+        <Reader covered={covered()} />
         {/* the pages fill the stage card over the reader (shell.css), each with its own head and Back; home has none */}
         <Show when={pg() === "home"}>
           <Home />

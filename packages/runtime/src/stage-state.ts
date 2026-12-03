@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { FaultCode } from "@effect-tavern/provider/src/fault.ts"
 import { ProductId } from "./ids.ts"
 // What a node keeps of its stages: outcomes only (docs/turn-pipeline-sdd-brief.md §2.1). A stage that has not run, ran
 // to an ordinary end with nothing to say, or was cut by a Stop or a crash leaves no key; what runs now is the running
@@ -19,6 +20,7 @@ export type StageStatus = typeof StageStatus.Type
 
 export const StageRecord = Schema.Struct({
   status: StageStatus,
+  code: Schema.optionalKey(Schema.Union([FaultCode, Schema.Literal("no-model")])),
   error: Schema.optionalKey(Schema.String), // a failed stage's short reason; the call (in the node's trace) has the rest
   failedProducts: Schema.optionalKey(Schema.Array(ProductId)), // theater: the automatic products that failed
 })

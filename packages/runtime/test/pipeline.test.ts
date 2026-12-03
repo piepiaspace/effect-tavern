@@ -140,6 +140,11 @@ it.effect.prop(
       assert.equal(first.stages?.direct?.status, on("direct") ? "failed" : undefined)
       if (on("check")) assert.equal(first.stages?.check?.status, "failed")
       else assert.equal(first.stages?.check?.status, "committed")
+      for (const stage of ["lookup", "direct", "check", "polish"] as const) {
+        const failed = (stage === "polish" ? turn : first).stages?.[stage]
+        if (faults[stage] === "no-model") assert.equal(failed?.code, "no-model")
+        if (faults[stage] === "connection") assert.equal(failed?.code, "provider-no-key")
+      }
       if (on("polish")) assert.equal(turn.stages?.polish?.status, "failed")
       else assert.notEqual(turn.stages?.polish?.status, "failed")
       assert.equal(turn.stages?.record?.status, on("record") ? "failed" : "committed")

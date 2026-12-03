@@ -229,6 +229,9 @@ export const makeSession = ({
       const node = timelineNode(n, derived.at(parents).state, card.rules, products(), media, (id) =>
         Object.hasOwn(titles, id) ? titles[id] : undefined,
       )
+      // Earlier journals only prove interruption when the narrator itself stopped.
+      if (!node.recordTargets && !node.stages?.record && node.end === "stopped")
+        node.recordTargets = pipeline.recordTargets(parents, n.turn)
       const applicable = views.filter((v) => !v.when || matches(v.when))
       const turnFields = views.some((v) => residency(v) === "turn")
       if (turnFields) node.fields = n.state
@@ -419,7 +422,7 @@ export const makeSession = ({
       if (patch.text === undefined && !patch.input)
         return Stream.fail(new Rejected({ message: `node ${nodeId}: nothing to edit` }))
       const S = now()
-      const { id: _, stages: __, rawProse: ___, stageRevision: _rev, ...t } = turnOf(nodeId)
+      const { id: _, stages: __, rawProse: ___, stageRevision: _rev, beforeOver, ...t } = turnOf(nodeId)
       // an opening (no line, no note): there is nothing for check or record to read the prose against, so the sibling
       // root is the greeting with the player's prose in its place, its effects kept, and no call is made
       if (!patch.input && !t.input.text && !t.input.note && !t.input.invoke?.length)
@@ -430,7 +433,15 @@ export const makeSession = ({
               ...S.change(
                 commit(
                   emit,
-                  Log.add(held.log, { ...t, reply: [{ type: "text", text: patch.text! }], sibling: "edit" }),
+                  Log.add(held.log, {
+                    ...t,
+                    end: beforeOver ?? t.end,
+                    changes: [],
+                    answers: {},
+                    products: t.passageSeed?.products ?? {},
+                    reply: [{ type: "text", text: patch.text! }],
+                    sibling: "edit",
+                  }),
                 ),
               ),
             }),

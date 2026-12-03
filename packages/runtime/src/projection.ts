@@ -1,7 +1,7 @@
 import { type NodeId, isResourceId, type ResourceId, type StoryId } from "./ids.ts"
 // Public read contracts. The journal and complete path state never travel with a timeline.
 import type { Id } from "./log.ts"
-import type { Input } from "./journal.ts"
+import type { Input, RecordTargets } from "./journal.ts"
 import type { Phase } from "./session.ts"
 import type { Beat, Check, Rules, State } from "./card.ts"
 import type { DeliverySnapshot, Source } from "./context.ts"
@@ -41,6 +41,8 @@ export interface TimelineNode {
   sibling?: Turn<Beat>["sibling"]
   stages?: Turn<Beat>["stages"] // the stages' outcomes (stage-state.ts); what runs now is the turn in flight's (`Attach`)
   stageRevision?: number
+  recordTargets?: RecordTargets
+  hasOpportunities?: boolean
   canUnpolish?: boolean // polish changed the prose: the narrator's own (`TurnDetail.rawProse`) can be restored
   deliverySummary: readonly Omit<DeliverySnapshot, "text" | "residency" | "superseded">[]
   changeSummary: { fields: number; checks: number; deliveries: number; products: number }
@@ -120,6 +122,8 @@ export const timelineNode = (
   sibling: n.turn.sibling,
   ...(n.turn.stageRevision && { stageRevision: n.turn.stageRevision }),
   ...(n.turn.stages && { stages: n.turn.stages }),
+  ...(!n.turn.stages?.record && n.turn.recordTargets && { recordTargets: n.turn.recordTargets }),
+  ...(n.turn.opportunities.length > 0 && { hasOpportunities: true }),
   ...(n.turn.rawProse !== undefined && { canUnpolish: true }),
   deliverySummary: n.delivered.map(({ resourceId, title, source, revision }) => ({
     resourceId,

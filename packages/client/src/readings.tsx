@@ -80,6 +80,15 @@ export const Failed = (props: { error: Failure }) => (
   </Switch>
 )
 
+export const StageFailure = (props: { code: string | undefined }) => (
+  <Show
+    when={props.code === "upstream"}
+    fallback={<Failed error={{ code: props.code ?? "internal", message: t("app.stageInternalFailure") }} />}
+  >
+    {t("app.stageUpstreamFailure")}
+  </Show>
+)
+
 const pct = (x: number) => `${Math.round(x * 100)}%`
 
 /** Which sibling action made a version (GLOSSARY sibling: swipe / reword / edit, and the pipeline's own rewrite when
@@ -227,7 +236,9 @@ export const Settlement = (props: { node: Node }) => {
             <Warning aria-hidden="true" />
             <div class="body">
               <p>{stageLabel(stage)}</p>
-              <p class="detail">{props.node.stages?.[stage]?.error}</p>
+              <p class="detail">
+                <StageFailure code={props.node.stages?.[stage]?.code} />
+              </p>
             </div>
             <div class="btns">
               <button
@@ -259,10 +270,25 @@ export const Settlement = (props: { node: Node }) => {
 export const StageMenu = (props: { node: Node; n: number }) => {
   const head = read(unsettledHead)
   const busy = read(working)
+  const check = () => props.node.hasOpportunities || !!storyCard.current?.guard || !!props.node.stages?.check
+  const polish = () =>
+    props.node.canUnpolish ||
+    !!props.node.stages?.polish ||
+    storyCard.current?.layer.lexicon?.some((e) => e.enabled !== false)
+  const record = () =>
+    !!props.node.stages?.record ||
+    !!storyCard.current?.rules?.readouts?.length ||
+    storyCard.current?.layer.products.some((p) => p.on && p.role !== "theater" && p.trigger !== "demand")
   return (
-    <Show when={!busy()}>
+    <Show
+      when={
+        !busy() &&
+        (props.node.input.text || props.node.input.note || props.node.input.invoke?.length) &&
+        (check() || polish() || record())
+      }
+    >
       <Show when={props.node.id === head()}>
-        <button class="btn ghost sm" onClick={() => turn.runStage(props.node.id, "record")}>
+        <button type="button" class="btn ghost sm" onClick={() => turn.runStage(props.node.id, "record")}>
           {t("readings.settleTurn")}
         </button>
       </Show>
@@ -277,20 +303,26 @@ export const StageMenu = (props: { node: Node; n: number }) => {
           <More />
         </MenuTrigger>
         <MenuContent class="popup-list" side="top" align="end" sideOffset={4}>
-          <MenuItem class="item" value="check">
-            {t("readings.recheck")}
-          </MenuItem>
-          <MenuItem class="item" value="polish">
-            {t("readings.repolish")}
-          </MenuItem>
+          <Show when={check()}>
+            <MenuItem class="item" value="check">
+              {t("readings.recheck")}
+            </MenuItem>
+          </Show>
+          <Show when={polish()}>
+            <MenuItem class="item" value="polish">
+              {t("readings.repolish")}
+            </MenuItem>
+          </Show>
           <Show when={props.node.canUnpolish}>
             <MenuItem class="item" value="restore">
               {t("readings.restoreProse")}
             </MenuItem>
           </Show>
-          <MenuItem class="item" value="record">
-            {t("readings.recalculate")}
-          </MenuItem>
+          <Show when={record()}>
+            <MenuItem class="item" value="record">
+              {t("readings.recalculate")}
+            </MenuItem>
+          </Show>
         </MenuContent>
       </Menu>
     </Show>

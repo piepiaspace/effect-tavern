@@ -2,6 +2,8 @@
 // src/i18n.ts reads it. One namespace per page or module, `common` for the words several share.
 const zh = {
   app: {
+    stageInternalFailure: "可在本轮详情中查看出错的调用。",
+    stageUpstreamFailure: "服务商未能完成此阶段。",
     internalFailure: "请查看故事 {story} 在 {time} 的终端日志。",
     noResponse: "未收到响应",
     connectionLost: "连接断开了，这一回合可能还在进行。",

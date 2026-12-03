@@ -131,11 +131,11 @@ type Narrated =
       readonly kind: "prose"
       readonly parts: Turn["reply"]
       readonly end: "end" | "stopped" | "truncated"
-      readonly error?: string
+      readonly error?: ModelError
     }
   | { readonly kind: "none" }
 export const narrated = (stages: StageMap, n: Extract<Narrated, { kind: "prose" }>): StageMap =>
-  n.end === "truncated" ? { ...stages, narrate: { status: "failed", ...(n.error && { error: n.error }) } } : stages
+  n.end === "truncated" ? { ...stages, narrate: n.error ? failed(n.error) : { status: "failed" } } : stages
 
 /** `from` is where a sibling starts: lookup (a swipe), narrate (a reword: lookup, beats and brief kept from `base`),
  *  check (an edit: the player's prose stands in for the narrator's, landed at once, check and record run over it). */
@@ -272,7 +272,7 @@ export const narrationFor = (
       // decide → settle: one beat at most, the input's one action. decide does not degrade: a turn whose action went
       // unjudged is not narrated (its failure fails the turn, nothing is written, the line goes back to its box)
       const beats: Beat[] = from !== "lookup" ? [...base!.beats] : []
-      let end: Turn["end"] = from !== "lookup" && base!.end === "over" ? "over" : "end"
+      let end: Turn["end"] = from !== "lookup" && base!.end === "over" && !base!.beforeOver ? "over" : "end"
       if (hasInput && card.rules.actions.length && from === "lookup") {
         if (rpg.over(s0, opened)) end = "over"
         else {
@@ -486,7 +486,7 @@ export const narrationFor = (
           if (first.error)
             return blank(first.parts)
               ? yield* Effect.fail(first.error)
-              : { kind: "prose", parts: first.parts, end: "truncated", error: first.error.message }
+              : { kind: "prose", parts: first.parts, end: "truncated", error: first.error }
           if (first.cut)
             return blank(first.parts) ? { kind: "none" } : { kind: "prose", parts: first.parts, end: "stopped" }
           if (first.finishReason !== "length" || !M.prefill || delivery)
@@ -514,7 +514,7 @@ export const narrationFor = (
             first.parts,
           ) // resume with the partial as prefix
           const parts = [...first.parts, ...second.parts]
-          if (second.error) return { kind: "prose", parts, end: "truncated", error: second.error.message }
+          if (second.error) return { kind: "prose", parts, end: "truncated", error: second.error }
           return { kind: "prose", parts, end: second.cut ? "stopped" : "end" }
         })
       const nodeOf = (
@@ -529,6 +529,7 @@ export const narrationFor = (
         deliveries,
         opportunities: open,
         beats,
+        recordTargets: scene.recordTargets(s1, pre),
         answers: {},
         brief,
         reply,
@@ -540,10 +541,6 @@ export const narrationFor = (
         ...(base?.boundary && { boundary: true as const }),
         ...transition,
         end: ended === "end" ? (transition?.end ?? end) : ended,
-        ...(ended === "end" &&
-          end === "over" &&
-          !transition?.end &&
-          (!base?.passage || base.beforeOver) && { beforeOver: "end" as const }),
         ...(seed && { passageSeed: { products: seed.products ?? {}, changes: seed.changes ?? [] } }),
         changes: [],
         products: seed?.products ?? {},

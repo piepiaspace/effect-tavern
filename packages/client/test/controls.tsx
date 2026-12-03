@@ -342,9 +342,18 @@ render(
       <Stepper label="好感度" value={warmth()} min={-100} max={100} onChange={(n) => (setWarmth(n), (stepped = n))} />
       <footer class="actions">
         <Settlement
-          node={{ ...timelineNode(1, null, "正文"), stages: { polish: { status: "failed", error: "fixture" } } }}
+          node={{
+            ...timelineNode(1, null, "正文"),
+            stages: {
+              polish: { status: "failed", error: "private SDK message sk-example123" },
+              record: { status: "failed", code: "no-model" },
+              check: { status: "failed", code: "provider-no-key" },
+            },
+          }}
         />
         <StageMenu node={{ ...timelineNode(1, null, "正文"), canUnpolish: true }} n={1} />
+        <StageMenu node={timelineNode(3, null, "聊天")} n={3} />
+        <StageMenu node={{ ...timelineNode(4, null, "开场", ""), canUnpolish: true }} n={4} />
         <Demand node={timelineNode(1, null, "正文")} n={1} />
         <Demand node={timelineNode(2, 1, "正文")} n={2} />
       </footer>
@@ -636,6 +645,22 @@ const run = async () => {
   )
 
   await quiet()
+  const notices = Array.from(document.querySelectorAll(".settlement .detail"))
+  check(
+    notices.some((el) => el.textContent === t("app.stageInternalFailure")) &&
+      !notices.some((el) => el.textContent?.includes("sk-example123")),
+    "a legacy raw stage error stays out of the reader",
+  )
+  check(
+    notices.some((el) => el.querySelector("button")?.textContent === t("app.goDefaultModel")) &&
+      notices.some((el) => el.querySelector("button")?.textContent === t("app.goProviders")),
+    "stage failures route to model and provider settings",
+  )
+  for (const n of [3, 4])
+    check(
+      !document.querySelector(`[aria-label="${t("readings.stagesOf", { n })}"]`),
+      "static openings and free chat have no empty stage menu",
+    )
   const restore = await agent.act({
     steps: [{ ref: t("readings.stagesOf", { n: 1 }), action: "press", args: [t("readings.restoreProse")] }],
   })
@@ -645,6 +670,39 @@ const run = async () => {
   )
   await quiet()
   const priorLog = registry.get(log)
+  const priorCard = registry.get(card)!
+  const priorTabs = registry.get(tabs)
+  const note = {
+    id: ProductId.make("notes"),
+    label: "纪事",
+    role: "chronicle" as const,
+    on: true,
+    text: "Notes",
+    shape: { kind: "text" as const },
+    from: "card",
+    rawText: "Notes",
+  }
+  registry.set(card, { ...priorCard, layer: { ...priorCard.layer, products: [...priorCard.layer.products, note] } })
+  registry.set(tabs, {
+    active: 1,
+    list: [{ id: 1, story: StoryId.make(1), card: priorCard.id, page: "reader", under: [] }],
+  })
+  const missing = { ...timelineNode(1, null, "正文"), recordTargets: { products: ["notes"], readouts: [] } }
+  const noMatch = { ...timelineNode(3, 1, "正文"), recordTargets: { products: [], readouts: [] } }
+  const settleButton = () =>
+    Array.from(document.querySelectorAll<HTMLButtonElement>(".actions button")).find(
+      (b) => b.textContent === t("readings.settleTurn"),
+    )
+  registry.set(log, Log.of({ nodes: [missing, noMatch], head: noMatch.id }))
+  await quiet()
+  check(!settleButton(), "neither a historical turn nor a head with no questions offers settlement")
+  registry.set(log, Log.of({ nodes: [missing, noMatch], head: missing.id }))
+  await quiet()
+  check(settleButton()?.type === "button", "a head interrupted before its requested record offers settlement")
+  registry.set(card, priorCard)
+  await quiet()
+  check(!settleButton(), "disabling the requested record removes the head action")
+  registry.set(tabs, priorTabs)
   const failed = {
     ...timelineNode(1, null, "正文"),
     stages: { record: { status: "failed" as const }, passage: { status: "failed" as const } },

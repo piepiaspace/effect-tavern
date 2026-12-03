@@ -89,7 +89,7 @@ import {
   type Row,
   type Write,
 } from "./inspect.ts"
-import { KeyValues, Reading, Shaped } from "./readings.tsx"
+import { KeyValues, Reading, Shaped, StageFailure } from "./readings.tsx"
 import { Segment, WrapMark } from "./controls.tsx"
 import { RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
@@ -1073,7 +1073,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                       {t("readings.degraded", {
                         stage: t(stage === "lookup" ? "settings.stageLookup" : "settings.stageDirect"),
                       })}{" "}
-                      · {n().stages?.[stage]?.error}
+                      · <StageFailure code={n().stages?.[stage]?.code} />
                     </p>
                   </Show>
                 )}
