@@ -50,11 +50,8 @@ export { Routing } from "@effect-tavern/runtime/src/session.ts"
 import {
   bind,
   capabilities,
-  compileNativeDecision,
-  compileLlmDecision,
   connection,
   ConnectionError,
-  decisionUrl,
   probeDecision,
   type CompileOptions,
   type DecisionConfig,
@@ -115,6 +112,7 @@ import { depots } from "./depot.ts"
 import { openLogbook, type Logbook } from "./logbook.ts"
 import type { Exported } from "./export.ts"
 import { names } from "./names.ts"
+import { decisionConnection, modelEntry } from "./connections.ts"
 import { outbound } from "./proxy-host.ts"
 import { readHttps } from "./remote.ts"
 import { Refused, shelf } from "./shelf.ts"
@@ -250,7 +248,7 @@ export const library = ({
     if (!p) throw new ConnectionError({ code: "provider-missing", message: `no provider ${id}` })
     return p
   }
-  const secretOf = (p: Provider) => data.secrets.list().find((s) => s.id === p.secret)
+  const secretOf = (id?: SecretId) => data.secrets.list().find((s) => s.id === id)
   const decision = (): DecisionConfig | undefined => data.decision.read() as DecisionConfig | undefined
   /** The hat id a routed phase wears: narrate + review stages (check, polish, record) only; an explicit null opts out
    *  of the main hat, undefined inherits it, and non-hat stages stay bare. */
@@ -261,30 +259,14 @@ export const library = ({
   }
   const routedEntry = (pair: Pair) => {
     const p = providerOf(pair.provider)
-    const m = p.models.find((x) => x.id === pair.model)
-    if (!m)
-      throw new ConnectionError({ code: "provider-no-model", message: `provider "${p.name}": no model ${pair.model}` })
-    return { p, m }
+    return { p, m: modelEntry(p, pair.model) }
   }
-  const connectDecision = (config: DecisionConfig, options: CompileOptions = {}) => {
-    if (config.mode === "native") {
-      const key = data.secrets.list().find((s) => s.id === config.secret)
-      return {
-        model: compileNativeDecision(config, key, { fetch: network(config), ...options }),
-        url: decisionUrl(config),
-      }
-    }
-    const { p, m } = routedEntry(config.target)
-    const c = connection(p, m, secretOf(p))
-    return {
-      model: compileLlmDecision(bind(c, { fetch: network(c), ...options })),
-      url: plan(c.format, c.endpoint, c.model).generate,
-    }
-  }
+  const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
+    decisionConnection(config, { providerOf, secretOf, network }).connect(options)
   /** A pair as the session runs it: the flattened connection, bound, wearing the routing's hat. */
   const resolve = (pair: Pair, hatId: string | undefined, onExchange?: CompileOptions["onExchange"]): Model => {
     const { p, m } = routedEntry(pair)
-    const conn = connection(p, m, secretOf(p))
+    const conn = connection(p, m, secretOf(p.secret))
     return bind(hatId !== undefined ? { ...conn, hat: hatId } : conn, { onExchange, fetch: network(conn) })
   }
   const model = (phase: Phase | "author", onExchange?: CompileOptions["onExchange"]): Model => {
@@ -338,7 +320,7 @@ export const library = ({
    *  own or a bare id, with the one fetch traced. */
   const probe = (id: string, m: ModelEntry) => {
     const p = providerOf(id)
-    return connection({ ...p, enabled: true }, m, secretOf(p))
+    return connection({ ...p, enabled: true }, m, secretOf(p.secret))
   }
   /** One request through `c` as a Probe: the fetch's trace (the last one, when ai-sdk retried; status 0 when nothing
    *  answered), or `url` with status 0 when it never got to a fetch. `code` is the first socket error code down the
@@ -1105,7 +1087,7 @@ export const library = ({
           entry = routedEntry(pair)
           // what a send would refuse (disabled, no endpoint, no key, a bad URL): the entry still says its format and
           // capabilities, and the refusal is a diagnostic
-          connection(entry.p, entry.m, secretOf(entry.p))
+          connection(entry.p, entry.m, secretOf(entry.p.secret))
         } catch (error) {
           if (!(error instanceof ConnectionError)) throw error
           routeError = error

@@ -6,6 +6,7 @@ import {
   object,
   runStageTools,
   ModelError,
+  modelError,
   type Message,
   type Model,
   type Usage,
@@ -27,12 +28,14 @@ import type { Line } from "../decision.ts"
 import type { Emit } from "./events.ts"
 import type { Event, Phase } from "../session.ts"
 
+const stoppedError = () => new Error("the run was stopped")
+
 /** `M` refusing every request once `stopped()`: the request never leaves. The refusal fails the stage's call, which
  *  the Stop has already cut (signal.ts `guard` reads a failure after a Stop as the Stop). */
 const unlessStopped = (M: Model, stopped: () => boolean): Model => {
   const sdk = M.model
   if (typeof sdk !== "object") return M
-  const refuse = () => Promise.reject(new Error("the run was stopped"))
+  const refuse = () => Promise.reject(stoppedError())
   const generate = sdk.doGenerate.bind(sdk) as (o: unknown) => Promise<unknown>
   const stream = sdk.doStream.bind(sdk) as (o: unknown) => Promise<unknown>
   const model: unknown = Object.assign(Object.create(sdk), {
@@ -41,6 +44,14 @@ const unlessStopped = (M: Model, stopped: () => boolean): Model => {
   })
   return { ...M, model: model as typeof sdk }
 }
+const running = (stopped: () => boolean) =>
+  Effect.suspend(() => (stopped() ? Effect.fail(modelError(stoppedError())) : Effect.void))
+const unlessStoppedDecision = (D: BoundDecision, stopped: () => boolean): BoundDecision => ({
+  mode: D.mode,
+  modelId: D.modelId,
+  decide: (state, questions, options) =>
+    running(stopped).pipe(Effect.andThen(() => D.decide(state, questions, options))),
+})
 export const NO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 /** A model's own id (ai-sdk's `modelId`), for the call's report; none when it carries none. */
 export const nameOf = (m: unknown): string | undefined => {
@@ -104,6 +115,12 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       Effect.tapError((e) => emit({ ...failedCall(phase, [], undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
     )
+  const resolveDecision = (phase: Phase, emit: Emit) =>
+    Effect.gen(function* () {
+      yield* running(emit.stopped)
+      const D = yield* configured(() => decisionFor?.(emit.observe(phase)))
+      return D && unlessStoppedDecision(D, emit.stopped)
+    })
   const ask = (state: Paths, input: Input, a: Ask) => (M: Model) => {
     const resolved = layer()
     const { frame, tail } = staged(resolved, state)
@@ -189,13 +206,14 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
     read: (answers: Readonly<Record<string, unknown>>) => { lines: Line[]; value?: V; delivered?: string[] },
   ) =>
     Effect.gen(function* () {
-      const config = yield* Effect.result(configured(() => decisionFor?.(emit.observe(phase))))
+      const active = running(emit.stopped)
+      const config = yield* Effect.result(resolveDecision(phase, emit))
+      yield* active
       const M = config._tag === "Success" ? config.success : undefined
       const error = config._tag === "Failure" ? config.failure.message : undefined
       const fault = config._tag === "Failure" ? readFault(config.failure) : undefined
-      if (emit.stopped() || M?.mode === "llm" || (!M && error === undefined)) return undefined
+      if (M?.mode === "llm" || (!M && error === undefined)) return undefined
       yield* emit({ kind: "stage", phase })
-      if (emit.stopped()) return undefined
       const t0 = Date.now()
       const r = M
         ? yield* M.decide(state, questions, { maxRetries: 0 }).pipe(
@@ -205,6 +223,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
             }),
           )
         : { error: error ?? "", fault }
+      yield* active
       const v = "ok" in r ? read(r.ok.answers) : undefined
       const model = M?.modelId
       yield* emit({
@@ -224,6 +243,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
         ...(model && { model }),
         ...("fault" in r && r.fault && { fault: r.fault }),
       })
+      yield* active
       return v?.value
     })
 
@@ -272,5 +292,5 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
         ),
       )
     })
-  return { ask, resolveModel, obj, native, decisionPass }
+  return { ask, resolveModel, resolveDecision, obj, native, decisionPass }
 }
