@@ -145,8 +145,10 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     list: readonly Product[],
     work: Pick<ReturnType<typeof sceneContext>, "view" | "context">,
     scene: Turn,
-    buffer = false,
-    gated = false, // the turn's automatic run only: a rerun is the player's ask and is never judged
+    {
+      buffer = false, // keep what answers for one commit instead of saving each as it lands
+      gated = false, // the turn's automatic run only: a rerun is the player's ask and is never judged
+    }: { buffer?: boolean; gated?: boolean } = {},
   ) =>
     Effect.gen(function* () {
       const products: Record<string, unknown> = {}
@@ -215,7 +217,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         signal,
         nodeId,
         "theater",
-        theaters(emit, nodeId, list, work, t, was?.status === "committed"),
+        theaters(emit, nodeId, list, work, t, { buffer: was?.status === "committed" }),
       )
       yield* concluded(emit, nodeId, "theater", g, (r) => {
         if (!r.ran && !r.failure)

@@ -124,7 +124,7 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
             })
       const playing =
         !again && work.theaters.length
-          ? guard(signal, nodeId, "theater", theaters(emit, nodeId, work.theaters, work, node, false, true)).pipe(
+          ? guard(signal, nodeId, "theater", theaters(emit, nodeId, work.theaters, work, node, { gated: true })).pipe(
               Effect.flatMap((g) =>
                 g.kind === "done" && !g.value.ran && !g.value.failedProducts.length
                   ? Effect.void

@@ -173,11 +173,12 @@ const satisfiable = (c: Cond, fields: ReadonlyMap<string, Field>): boolean => {
 const NEVER = (c: Cond) => "any" in c && c.any.length === 0 // `{ any: [] }`: the card's way of saying "not in play"
 
 // ───────── prose: the lexicon matcher (polish.ts) over the card's own text ─────────
-/** An entry's text: its layers, then its sections. */
+/** An entry's text: its face (title, summary, judge), its layers, then its sections. */
 const loreTexts = (entries: Card["lore"]): [string, string][] =>
   entries.flatMap((e) => [
     ...(e.title !== undefined ? [[`lore.${e.id}.title`, e.title] as [string, string]] : []),
     ...(e.summary !== undefined ? [[`lore.${e.id}.summary`, e.summary] as [string, string]] : []),
+    ...(e.judge !== undefined ? [[`lore.${e.id}.judge`, e.judge] as [string, string]] : []),
     ...(e.text !== undefined && (e.text.trim() || !e.sections?.length)
       ? [[`lore.${e.id}.text`, e.text] as [string, string]]
       : []),
@@ -252,7 +253,10 @@ const constStrings = (path: string, v: ConstValue): [string, string][] =>
 const named = (card: Card): [string, string][] => [
   ...texts(card),
   ...(card.views ?? []).flatMap((v) => constStrings("views." + v.id + ".consts", v.consts ?? {})),
-  ...(card.products ?? []).flatMap((p): [string, string][] => (p.text ? [[`products.${p.id}.text`, p.text]] : [])),
+  ...(card.products ?? []).flatMap((p): [string, string][] => [
+    ...(p.text ? [[`products.${p.id}.text`, p.text] as [string, string]] : []),
+    ...(p.judge ? [[`products.${p.id}.judge`, p.judge] as [string, string]] : []),
+  ]),
   ...card.guard.map((g, i): [string, string] => [`guard[${i}]`, g]),
   ...(card.rules.readouts ?? []).flatMap(readoutTexts),
 ]
@@ -437,7 +441,10 @@ const rules: Rule[] = [
           : []),
       ]),
       ...(card.rules.readouts ?? []).flatMap(readoutTexts),
-      ...(card.products ?? []).map((p): [string, string | undefined] => [`products.${p.id}.text`, p.text]),
+      ...(card.products ?? []).flatMap((p): [string, string | undefined][] => [
+        [`products.${p.id}.text`, p.text],
+        [`products.${p.id}.judge`, p.judge],
+      ]),
       ...(card.catalogs ?? []).flatMap((c) =>
         c.items.map((i): [string, string | undefined] => [`catalogs.${c.id}.items.${i.id}.label`, i.label]),
       ),
