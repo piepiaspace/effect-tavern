@@ -199,8 +199,20 @@ it.effect("decide: a native pre-check settles a clear beat in one call; anything
     const sent = yield* turn(fighting, llm.D, { next: "rest" })
     assert.deepEqual(decided(sent), ["decide"])
     assert.equal(llm.asked(), 0)
+    // no action available: `end` is the only answer, settled with no call at all
+    const shut: Card = {
+      ...fighting,
+      rules: { ...fighting.rules, actions: fighting.rules.actions.map((a) => ({ ...a, when: { any: [] } })) },
+    }
+    const idle = scripted({ next: choice("end", 0.95), intent: yes(0.1) })
+    const none = yield* turn(shut, idle.D, { next: "rest" })
+    assert.deepEqual([decided(none), none.t.beats, idle.asked()], [[], [], 0])
   }),
 )
+
+it("makeCard: no action takes decide's `end`", () => {
+  assert.throws(() => makeCard({ fields, actions: [{ id: "end", text: "End", do: [] }] }), /end is reserved/)
+})
 
 it("makeCard: a readout writes declared fields with values they hold; a score writes a number field", () => {
   const rules = (readout: unknown) => ({ fields, actions: [], readouts: [readout] }) as Card["rules"]

@@ -29,7 +29,15 @@ import { decideQuestions, decideSelect, lookupQuestions, lookupSelect } from "..
 import type { Emit } from "../events.ts"
 import type { StoryLog } from "../story.ts"
 import { failed, type Scene, type Reading, type Transition } from "../scene.ts"
-import { nameOf, failedCall, NO_USAGE, type ModelServices, type DeliveryMeta, type callsFor } from "../calls.ts"
+import {
+  nameOf,
+  failedCall,
+  NO_USAGE,
+  type Decided,
+  type ModelServices,
+  type DeliveryMeta,
+  type callsFor,
+} from "../calls.ts"
 import type { Turn, Event, TurnError, DraftTarget } from "../../session.ts"
 
 /** The call options a narrate request's hat asks for: the delivery tool as request.ts resolved it. */
@@ -233,7 +241,7 @@ export const narrationFor = (
         // else (no decision model, a failed or blocked call, an answer with no probability, entries left unasked) runs
         // the LLM loop with the view, taken after those reads, in its first request.
         const scene = path.length ? proseOf(path.at(-1)!.reply) : ""
-        const pass = (units: readonly Unit[], settles: boolean, semantic: boolean) => {
+        const pass = (units: readonly Unit[], settles: boolean, semantic: boolean, decided: Decided) => {
           const q = lookupQuestions({ scene, input, units })
           return decisionPass(
             emit,
@@ -243,11 +251,11 @@ export const narrationFor = (
             (answers) => {
               const s = lookupSelect(answers, units)
               const r = s.ids && lookup.read(s.ids) // read_context's own delivery: freeze, held, disclosures
-              if (!r || !r.ok) return { lines: s.lines.map(({ label, p }) => ({ label, p })) } // nothing was delivered
+              if (!r || !r.ok) return { lines: s.lines.map(({ read: _read, ...l }) => l) } // nothing was delivered
               const delivered = s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []
               return { lines: s.lines, ...(settles && { value: delivered }), delivered }
             },
-            { semantic },
+            { semantic, decided },
           )
         }
         const looking = Effect.gen(function* () {
@@ -258,9 +266,9 @@ export const narrationFor = (
           const judged = units.filter((u) => u.judge)
           const settled =
             !llm && first.complete
-              ? yield* pass(first.units, true, false)
+              ? yield* pass(first.units, true, false, decider)
               : judged.length
-                ? yield* pass(judged, judged.length === units.length, true)
+                ? yield* pass(judged, judged.length === units.length, true, decider)
                 : undefined
           if (settled !== undefined) return
           const view = lookup.catalog(input.text || input.note || "")
@@ -308,6 +316,8 @@ export const narrationFor = (
           const d = yield* untilStop(
             signal,
             Effect.gen(function* () {
+              // nothing available: `end` is the only answer, asked of no one
+              if (!menu.length) return { next: "end" }
               const fast = yield* decisionPass(emit, "decide", q.state, q.questions, (answers) =>
                 decideSelect(answers, menu),
               )

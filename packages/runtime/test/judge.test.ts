@@ -125,7 +125,7 @@ it.effect("native mode: one call over the whole catalog, a judged entry over HI,
       return Object.fromEntries(Object.keys(c.questions).map((k) => [k, yes(0.6)])) as ScriptedAnswers
     })
     const s = lookupSession([lore("a"), lore("j", JUDGE)], decision)
-    const { t } = yield* run(s.S, s.g.id)
+    const { t, calls } = yield* run(s.S, s.g.id)
     assert.equal(asked.length, 1)
     assert.equal(asked[0].length, 2)
     assert.equal(s.lookup.length, 0)
@@ -133,6 +133,11 @@ it.effect("native mode: one call over the whole catalog, a judged entry over HI,
       t.deliveries.map((d) => d.resourceId),
       ["card:a"],
     )
+    // the judged line carries its own threshold (HI); the plain one reads against lookup's own
+    assert.deepEqual((calls.find((c) => c.via === "decision")!.out as { lines: unknown }).lines, [
+      { label: "a title", p: 0.6, read: true },
+      { label: "j title", p: 0.6, band: [0.75, 0.75] },
+    ])
   }),
 )
 
@@ -176,7 +181,8 @@ it.effect("an automatic theater is skipped only on a clear no", () =>
         assert.ok(!calls.some((c) => c.product === "aside"))
         const row = calls.find((c) => c.via === "decision")!
         assert.equal(row.phase, "record")
-        assert.deepEqual((row.out as { lines: unknown }).lines, [{ label: "aside", p: 0.1 }])
+        // read against LO alone: the row says so (the inspector's default for a record row is LO and HI)
+        assert.deepEqual((row.out as { lines: unknown }).lines, [{ label: "aside", p: 0.1, band: [0.25, 0.25] }])
       }),
     )
     yield* Effect.forEach([0.6, 0.9], (p) =>
@@ -207,6 +213,38 @@ it.effect("an automatic theater is skipped only on a clear no", () =>
     )
     assert.deepEqual(errors, ["upstream down", "blocked:safety"])
     assert.equal((yield* theaterRun(undefined)).t.products.aside, "an aside")
+  }),
+)
+
+it.effect("a blank judge is no judge: nothing is asked and the theater generates", () =>
+  Effect.gen(function* () {
+    let asked = 0
+    const model = fake((o) => defaultAnswer(readStage(o), { aside: "an aside" }))
+    const S = makeSession({
+      card: {
+        ...chat,
+        products: [
+          {
+            id: ProductId.make("aside"),
+            role: "theater",
+            text: "aside",
+            shape: { kind: "text" },
+            on: true,
+            judge: " \n ",
+          },
+        ],
+      },
+      rows: () => ({}),
+      model: () => model,
+      decision: () =>
+        fakeDecision(() => {
+          asked++
+          return { aside: yes(0.05) }
+        }),
+    })
+    const { t, calls } = yield* run(S, S.log.head)
+    assert.deepEqual([asked, t.products.aside], [0, "an aside"])
+    assert.ok(!calls.some((c) => c.via === "decision"))
   }),
 )
 

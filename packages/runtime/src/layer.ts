@@ -2,7 +2,14 @@ import { PALETTE_TAGS, PALETTE_LIMIT } from "./palette.ts"
 export { PALETTE_TAGS, PALETTE_LIMIT } from "./palette.ts"
 import { CardId, PackId, PersonaId, StoredPackId, entryResourceId } from "./ids.ts"
 // Resolve the card and its single selected writing pack.
-import { entryFields, fixedPosition, checkContextPolicies, checkAssetIds, AssetValidationError } from "./lore.ts"
+import {
+  entryFields,
+  fixedPosition,
+  checkContextPolicies,
+  checkAssetIds,
+  AssetValidationError,
+  judgeMisplaced,
+} from "./lore.ts"
 import { Schema } from "effect"
 import { hasCardPersona, normalizeLore, readoutTexts, type CardPersona, type Card } from "./card.ts"
 import { Format, Fragment, Snippet, head, standingAt, type Slotted } from "./fragment.ts"
@@ -45,8 +52,7 @@ export const entryProblem = (e: PackEntry): string | undefined => {
   if (e.at === "tail" && !fixedPosition({ ...e, enabled: true }))
     return "tail requires an unsectioned, model-readable always entry"
   if (!e.text.trim() && !secs.length) return "entry text is empty"
-  if (e.judge !== undefined && (e.activation === "always" || e.access?.model === false))
-    return "judge needs a model-readable on_demand entry"
+  if (judgeMisplaced(e)) return "judge needs a model-readable on_demand entry"
   if (secs.length > 8) return `${secs.length} sections (ceiling 8)`
   const seen = new Set<string>()
   for (const s of secs) {
@@ -284,7 +290,10 @@ export const resolveWithTrace = (
   ]
   const asked = raw.map((p) => {
     const text = expand(p.text, names)
-    const q = p.judge === undefined ? p : { ...p, judge: expand(p.judge, names) }
+    // a blank judge is no judge: nothing to ask (as context.ts `loreResource` reads an entry's)
+    const { judge: raw, ...bare } = p
+    const judge = raw?.trim() ? expand(raw.trim(), names) : undefined
+    const q = judge === undefined ? bare : { ...bare, judge }
     return text === p.text ? q : { ...q, text, rawText: p.text }
   })
 

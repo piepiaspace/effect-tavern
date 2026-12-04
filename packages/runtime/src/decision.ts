@@ -88,7 +88,11 @@ export const lookupSelect = (
   units: readonly Unit[],
 ): { lines: Line[]; ids?: string[] } => {
   const asked = askedOf(units)
-  const lines: Line[] = asked.map((u, i) => ({ label: u.label, p: p(answers[`u${i}`]) }))
+  const lines: Line[] = asked.map((u, i) => ({
+    label: u.label,
+    p: p(answers[`u${i}`]),
+    ...(u.judge && { band: [HI, HI] as const }),
+  }))
   if (lines.some((l) => l.p === null)) return { lines }
   const picked = asked
     .map((_, i) => i)
@@ -119,7 +123,7 @@ export const theaterSkips = (
   answers: Readonly<Record<string, unknown>>,
   products: readonly { id: string; label?: string }[],
 ): { lines: Line[]; skip: string[] } => {
-  const lines = products.map((x) => ({ label: x.label ?? x.id, p: p(answers[x.id]) }))
+  const lines = products.map((x): Line => ({ label: x.label ?? x.id, p: p(answers[x.id]), band: [LO, LO] }))
   return { lines, skip: products.filter((_, i) => (lines[i].p ?? 1) < LO).map((x) => x.id) }
 }
 
@@ -193,8 +197,6 @@ export const checkVerdict = (
 // ───────── record: readouts settled without the tool loop (#314) ─────────
 const READOUT_ASK =
   "只按 <scene> 里已经写定的事作答，不按意图或接下来可能发生的事；<scene> 没有确立变化的，按没有变化作答。\n问题："
-const said = (input: { text?: string; note?: string }) =>
-  tag("input", [input.text, input.note && `Player note: ${input.note}`].filter(Boolean).join("\n"))
 /** A readout as record asks it (card.ts `shown`): its form, its question and each answer's id and text. */
 export interface ShownReadout {
   id: string
@@ -209,7 +211,7 @@ export const readoutQuestions = (o: {
   input: { text?: string; note?: string }
   asked: readonly ShownReadout[]
 }): { state: string; questions: Record<string, Question> } => ({
-  state: [said(o.input), tag("scene", o.scene)].join("\n\n"),
+  state: sceneState(o.scene, o.input),
   questions: Object.fromEntries(
     o.asked.map((q, i): [string, Question] => {
       const instructions = READOUT_ASK + q.text
@@ -232,6 +234,12 @@ export const readoutQuestions = (o: {
 })
 type Answered = { choice?: unknown; probabilities?: Record<string, unknown>; score?: unknown; scale?: unknown }
 const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null)
+/** A choice answer's option and that option's probability (null: none came back, as from an LLM-mode model). */
+const chosen = (a: unknown) => {
+  const n = a as Answered | undefined
+  const c = typeof n?.choice === "string" ? n.choice : undefined
+  return { c, x: c === undefined ? null : num(n?.probabilities?.[c]) }
+}
 /** The readouts' answers as the node stores them, when every one is clear: a choice taken at HI or above (an LLM's
  *  structured choice as it stands: it gives no probabilities), a boolean under LO or over HI, a score rounded to its
  *  level. Anything else (`answers` undefined) goes to record's tool loop, which asks them all. */
@@ -257,8 +265,7 @@ export const readoutSelect = (
         answer: q.options.some((x) => x.id === level) ? level : undefined,
       }
     }
-    const c = typeof a?.choice === "string" ? a.choice : undefined
-    const x = c === undefined ? null : num(a?.probabilities?.[c])
+    const { c, x } = chosen(a)
     const clear = c !== undefined && q.options.some((o) => o.id === c) && (mode === "llm" || (x ?? 0) >= HI)
     return {
       line: { label: q.text, p: x, band: [HI, HI], ...(c !== undefined && { choice: c }) },
@@ -291,7 +298,7 @@ export const decideQuestions = (o: {
   input: { text?: string; note?: string }
   menu: readonly MenuAction[]
 }): { state: string; questions: Record<string, Question> } => ({
-  state: [o.scene && tag("scene", o.scene), tag("state", o.state), said(o.input)].filter(Boolean).join("\n\n"),
+  state: [tag("state", o.state), sceneState(o.scene, o.input)].join("\n\n"),
   questions: {
     next: {
       type: "choice",
@@ -314,9 +321,7 @@ export const decideSelect = (
   answers: Readonly<Record<string, unknown>>,
   menu: readonly MenuAction[],
 ): { lines: Line[]; value?: { next: string; chance?: number } } => {
-  const n = answers["next"] as Answered | undefined
-  const c = typeof n?.choice === "string" ? n.choice : undefined
-  const x = c === undefined ? null : num(n?.probabilities?.[c])
+  const { c, x } = chosen(answers["next"])
   const intent = p(answers["intent"])
   const scores = menu.flatMap((a, i) => {
     if (a.judge === undefined) return []

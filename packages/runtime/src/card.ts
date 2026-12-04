@@ -12,7 +12,7 @@ import { CardId, EntityId } from "./ids.ts"
 // Ceilings (developer modules, same `settle` signature): parameterised actions over tables, formulas beyond one path
 // reference, dynamic entities, time. Fields are flat paths for now.
 import { Rejected } from "./rejected.ts"
-import { entryFields, fixedPosition, checkAssetIds, checkContextPolicies } from "./lore.ts"
+import { entryFields, fixedPosition, checkAssetIds, checkContextPolicies, judgeMisplaced } from "./lore.ts"
 import { Effect, Random, Schema } from "effect"
 import { fieldMeta } from "./field-meta.ts"
 import { Cond, holds, expandState, type State as Paths } from "./cond.ts"
@@ -184,6 +184,8 @@ export const rollOf = (seed: number) => Effect.runSync(Random.next.pipe(Random.w
 export const makeCard = (r: Rules) => {
   for (const f of r.fields)
     if (/^(fields|world|lore|meta|derived)(\.|$)/.test(f.path)) throw new Error(`${f.path}: reserved state namespace`)
+  // `end` is decide's answer for "no action": an action of that id could never be taken
+  if (r.actions.some((a) => a.id === "end")) throw new Error("rules.actions.end: end is reserved for taking no action")
   const fields = new Map(r.fields.map((f) => [f.path, f]))
   const initial: State = Object.fromEntries(r.fields.map((f) => [f.path, f.initial]))
   const fieldSchema = (f: typeof Field.Type) => {
@@ -289,7 +291,9 @@ export const makeCard = (r: Rules) => {
     available(s, context).map((a) => ({
       id: a.id,
       text: expandState(a.text, fieldContext(context, s)),
-      ...(a.roll && typeof a.roll === "object" && "judge" in a.roll && { judge: a.roll.judge }),
+      ...(a.roll &&
+        typeof a.roll === "object" &&
+        "judge" in a.roll && { judge: expandState(a.roll.judge, fieldContext(context, s)) }),
     }))
   const menu = (s: State, context: Paths = s) =>
     offered(s, context).map((a) => `${a.id}: ${a.text}${a.judge !== undefined ? ` (estimate chance: ${a.judge})` : ""}`)
@@ -379,12 +383,7 @@ export const LoreEntry = Schema.Struct({
       ((e.text !== undefined) !== (e.layers !== undefined) && e.layers?.length !== 0) ||
       "provide text or one or more layers, exclusively",
   ),
-  Schema.makeFilter(
-    (e) =>
-      e.judge === undefined ||
-      (e.activation !== "always" && e.access?.model !== false) ||
-      "judge needs a model-readable on_demand entry",
-  ),
+  Schema.makeFilter((e) => !judgeMisplaced(e) || "judge needs a model-readable on_demand entry"),
 )
 export const normalizeLore = (e: LoreEntry) => ({
   ...e,

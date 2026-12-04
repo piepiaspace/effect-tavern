@@ -38,6 +38,10 @@ export function fixedPosition(
   return entry.at ?? "head"
 }
 
+/** Where a `judge` can be asked: on a model-readable on_demand entry only (card lore and pack entries alike). */
+export const judgeMisplaced = (e: ContextPolicy & { judge?: string }) =>
+  e.judge !== undefined && (e.activation === "always" || e.access?.model === false)
+
 /** Reject the removed policy before decoding can strip unknown fields and change its meaning. */
 export const checkContextPolicies = (entries: unknown): void => {
   if (Array.isArray(entries))

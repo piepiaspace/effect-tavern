@@ -675,17 +675,18 @@ const ProductsTab = (props: {
                 <KindPick value={d().kind} onPick={(kind) => setEditing({ ...d(), kind })} />
                 <Show when={d().kind === "theater"}>
                   <TriggerPick value={d().trigger} onPick={(trigger) => setEditing({ ...d(), trigger })} />
-                  <Show when={d().trigger === "turn"}>
-                    <label class="mfield">
-                      <span>{t("packs.judge")}</span>
-                      <input
-                        class="field"
-                        enterkeyhint="done"
-                        value={d().judge ?? ""}
-                        onInput={(e) => setEditing({ ...d(), judge: e.currentTarget.value })}
-                      />
-                    </label>
-                  </Show>
+                </Show>
+                {/* an automatic one (a composer runs every turn): what pack.ts `editedProduct` keeps a judge on */}
+                <Show when={d().kind === "composer" || (d().kind === "theater" && d().trigger === "turn")}>
+                  <label class="mfield">
+                    <span>{t("packs.judge")}</span>
+                    <input
+                      class="field"
+                      enterkeyhint="done"
+                      value={d().judge ?? ""}
+                      onInput={(e) => setEditing({ ...d(), judge: e.currentTarget.value })}
+                    />
+                  </label>
                 </Show>
                 <label class="mfield">
                   <span>{t("packs.prompt")}</span>

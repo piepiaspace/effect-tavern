@@ -162,7 +162,7 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
       a.roll && typeof a.roll === "object" && "judge" in a.roll ? a.roll.judge : "",
     ]),
     ...(card?.rules.readouts ?? []).flatMap((q) => readoutTexts(q).map(([, t]) => t)),
-    ...(card?.products ?? []).map((p) => p.text ?? ""),
+    ...(card?.products ?? []).flatMap((p) => [p.text ?? "", p.judge ?? ""]),
   ].join("\n")
   const found = holes(text)
   for (const k of Object.keys(m.names)) if (!found.includes(k)) found.push(k)

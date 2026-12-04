@@ -16,7 +16,7 @@ import {
   type Question,
   type Fault,
 } from "@effect-tavern/provider"
-import { Effect, Schema } from "effect"
+import { Effect, Result, Schema } from "effect"
 import type { State as Paths } from "../cond.ts"
 import { staged, type Hat } from "../fragment.ts"
 import type { Input } from "../journal.ts"
@@ -52,6 +52,8 @@ const unlessStoppedDecision = (D: BoundDecision, stopped: () => boolean): BoundD
   decide: (state, questions, options) =>
     running(stopped).pipe(Effect.andThen(() => D.decide(state, questions, options))),
 })
+/** A stage's decision model as `resolveDecision` read it: none, one, or why there could be none. */
+export type Decided = Result.Result<BoundDecision | undefined, NoModel | ConnectionError | ModelError>
 export const NO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 /** A model's own id (ai-sdk's `modelId`), for the call's report; none when it carries none. */
 export const nameOf = (m: unknown): string | undefined => {
@@ -199,7 +201,8 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
    *  `read` turns the answers into the lines and, when they settle the stage, its value; `undefined` back (a failed
    *  or blocked call, a config that threw, an answer that does not settle) hands the stage to its language model.
    *  A pass runs on a native decision model only, as a pre-check a language model could make itself; `semantic`: the
-   *  pass asks what only it can (an author's `judge`, #314), and runs on an `llm` decision model too. */
+   *  pass asks what only it can (an author's `judge`, #314), and runs on an `llm` decision model too. A stage that read
+   *  the model's mode first hands its resolution over (`decided`). */
   const decisionPass = <V>(
     emit: Emit,
     phase: "lookup" | "decide" | "check" | "record",
@@ -209,11 +212,17 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       answers: Readonly<Record<string, unknown>>,
       mode: BoundDecision["mode"],
     ) => { lines: Line[]; value?: V; delivered?: string[] },
-    { semantic = false }: { semantic?: boolean } = {},
+    {
+      semantic = false,
+      decided, // the stage's decision model as it already resolved it, not resolved again
+    }: {
+      semantic?: boolean
+      decided?: Decided
+    } = {},
   ) =>
     Effect.gen(function* () {
       const active = running(emit.stopped)
-      const config = yield* Effect.result(resolveDecision(phase, emit))
+      const config = decided ?? (yield* Effect.result(resolveDecision(phase, emit)))
       yield* active
       const M = config._tag === "Success" ? config.success : undefined
       const error = config._tag === "Failure" ? config.failure.message : undefined
