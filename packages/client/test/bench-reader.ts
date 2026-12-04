@@ -87,8 +87,40 @@ interface E2ERow {
   nodes: number
   heapMB: number
   appendMs: number
+  checkoutMs: number
+  timelineMs: number
+  timelineCells: number
   scrollMaxFrameMs: number
   scrollLongTasks: number
+}
+
+interface MediaBenchRow {
+  turns: number
+  mediaCount: number
+  openMs: number
+  scriptMs: number
+  nodes: number
+  frames: number
+  canvases: number
+  imgs: number
+  heapMB: number
+  scrollMaxFrameMs: number
+  scrollLongTasks: number
+}
+
+interface StreamBenchRow {
+  baseTurns: number
+  frames: number
+  avgFrameMs: number
+  maxFrameMs: number
+  layoutCount: number
+  longTasks: number
+}
+
+interface ProfileReport {
+  rows: E2ERow[]
+  media: MediaBenchRow
+  stream: StreamBenchRow
 }
 
 interface BenchReport {
@@ -96,7 +128,7 @@ interface BenchReport {
   counts: number[]
   runs: number
   micro: MicroRow[]
-  e2e: Partial<Record<ProfileName, E2ERow[]>>
+  e2e: Partial<Record<ProfileName, ProfileReport>>
 }
 
 // ── Layer 1: Pure-JS micro-benchmarks ──
@@ -224,7 +256,35 @@ const connectCdp = async (wsUrl: string, profile: ProfileName, targetUrl: string
   let msgId = 0
   const pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>()
   ws.onmessage = (e) => {
-    const msg = JSON.parse(String(e.data)) as { id?: number; result?: Record<string, unknown>; error?: unknown }
+    const msg = JSON.parse(String(e.data)) as {
+      id?: number
+      method?: string
+      params?: Record<string, unknown>
+      sessionId?: string
+      result?: Record<string, unknown>
+      error?: unknown
+    }
+    if (msg.method === "Fetch.requestPaused" && msg.params) {
+      const requestId = msg.params["requestId"] as string
+      const req = msg.params["request"] as { url?: string } | undefined
+      const m = /scene-(\d+)\.svg/.exec(req?.url ?? "")
+      const body = Buffer.from(makeBenchSvg(m ? Number(m[1]) : 0), "utf8").toString("base64")
+      void send(
+        "Fetch.fulfillRequest",
+        {
+          requestId,
+          responseCode: 200,
+          responseHeaders: [
+            { name: "Content-Type", value: "image/svg+xml" },
+            { name: "Access-Control-Allow-Origin", value: "*" },
+            { name: "Cache-Control", value: "no-store" },
+          ],
+          body,
+        },
+        msg.sessionId,
+      )
+      return
+    }
     if (msg.id && pending.has(msg.id)) {
       const p = pending.get(msg.id)!
       pending.delete(msg.id)
@@ -259,6 +319,7 @@ const connectCdp = async (wsUrl: string, profile: ProfileName, targetUrl: string
     await call("Emulation.setCPUThrottlingRate", { rate: 4 })
   }
   await call("Emulation.setFocusEmulationEnabled", { enabled: true })
+  await call("Fetch.enable", { patterns: [{ urlPattern: "https://bench.invalid/media/*" }] })
   await call("Performance.enable")
   await call("Page.navigate", { url: targetUrl })
 
@@ -292,7 +353,7 @@ const connectCdp = async (wsUrl: string, profile: ProfileName, targetUrl: string
   return { call, evalJson, metrics, close: () => ws.close() }
 }
 
-const runE2EProfile = async (chrome: string, targetUrl: string, profile: ProfileName): Promise<E2ERow[]> => {
+const runE2EProfile = async (chrome: string, targetUrl: string, profile: ProfileName): Promise<ProfileReport> => {
   const browser = Bun.spawn([chrome, "--headless=new", "--disable-gpu", "--remote-debugging-port=0", "about:blank"], {
     stdout: "ignore",
     stderr: "pipe",
@@ -301,7 +362,19 @@ const runE2EProfile = async (chrome: string, targetUrl: string, profile: Profile
   try {
     const wsUrl = await readWsUrl(browser.stderr)
     cdp = await connectCdp(wsUrl, profile, targetUrl)
+    const gc = async () => {
+      try {
+        await cdp!.call("HeapProfiler.collectGarbage")
+      } catch {
+        // ignore if unsupported
+      }
+    }
     const rows: E2ERow[] = []
+
+    // Warmup lazy Timeline chunk once outside timed runs so timelineOpen measures render cost, not first dynamic import.
+    await cdp.evalJson("window.__bench.openStory(1)")
+    await cdp.evalJson("window.__bench.openTimeline()")
+    await cdp.evalJson("window.__bench.closeTimeline()")
 
     for (const n of counts) {
       // Warmup
@@ -316,9 +389,13 @@ const runE2EProfile = async (chrome: string, targetUrl: string, profile: Profile
       const nodesSamples: number[] = []
       const heapSamples: number[] = []
       const appendSamples: number[] = []
+      const checkoutSamples: number[] = []
+      const timelineSamples: number[] = []
+      const timelineCellsSamples: number[] = []
 
       for (let r = 0; r < runs; r++) {
         await cdp.evalJson("window.__bench.clear()")
+        await gc()
         const before = await cdp.metrics()
         const opened = await cdp.evalJson<{ openMs: number; sections: number }>(`window.__bench.openStory(${n})`)
         const after = await cdp.metrics()
@@ -330,6 +407,20 @@ const runE2EProfile = async (chrome: string, targetUrl: string, profile: Profile
         layoutCountSamples.push((after["LayoutCount"] ?? 0) - (before["LayoutCount"] ?? 0))
         nodesSamples.push(after["Nodes"] ?? 0)
         heapSamples.push((after["JSHeapUsedSize"] ?? 0) / (1024 * 1024))
+
+        if (n >= 25) {
+          const checked = await cdp.evalJson<{ checkoutMs: number; sections: number }>(
+            `window.__bench.checkoutBranch(${n})`,
+          )
+          checkoutSamples.push(checked.checkoutMs)
+
+          const tl = await cdp.evalJson<{ timelineMs: number; cells: number; svgPaths: number }>(
+            "window.__bench.openTimeline()",
+          )
+          timelineSamples.push(tl.timelineMs)
+          timelineCellsSamples.push(tl.cells)
+          await cdp.evalJson("window.__bench.closeTimeline()")
+        }
 
         const appended = await cdp.evalJson<{ appendMs: number; sections: number }>(`window.__bench.appendTurn(${n})`)
         appendSamples.push(appended.appendMs)
@@ -354,12 +445,67 @@ const runE2EProfile = async (chrome: string, targetUrl: string, profile: Profile
         nodes: Math.round(median(nodesSamples)),
         heapMB: median(heapSamples),
         appendMs: median(appendSamples),
+        checkoutMs: checkoutSamples.length ? median(checkoutSamples) : 0,
+        timelineMs: timelineSamples.length ? median(timelineSamples) : 0,
+        timelineCells: timelineCellsSamples.length ? Math.round(median(timelineCellsSamples)) : 0,
         scrollMaxFrameMs: scroll.maxFrameMs,
         scrollLongTasks: scroll.longTasks,
       })
     }
 
-    return rows
+    // ── Layer 3a: Heavy Media story (100 turns, 40 inline MediaFrame illustrations) ──
+    const mediaTurns = 100
+    const mediaCount = 40
+    await cdp.evalJson("window.__bench.clear()")
+    await gc()
+    const mBefore = await cdp.metrics()
+    const mOpened = await cdp.evalJson<{
+      openMs: number
+      sections: number
+      frames: number
+      canvases: number
+      imgs: number
+    }>(`window.__bench.openMediaStory(${mediaTurns}, ${mediaCount})`)
+    const mAfter = await cdp.metrics()
+    const mScroll = await cdp.evalJson<{
+      totalMs: number
+      maxFrameMs: number
+      longTasks: number
+      longTaskMaxMs: number
+    }>("window.__bench.scrollBurst(12)")
+    const media: MediaBenchRow = {
+      turns: mediaTurns,
+      mediaCount,
+      openMs: mOpened.openMs,
+      scriptMs: ((mAfter["ScriptDuration"] ?? 0) - (mBefore["ScriptDuration"] ?? 0)) * 1000,
+      nodes: Math.round(mAfter["Nodes"] ?? 0),
+      frames: mOpened.frames,
+      canvases: mOpened.canvases,
+      imgs: mOpened.imgs,
+      heapMB: (mAfter["JSHeapUsedSize"] ?? 0) / (1024 * 1024),
+      scrollMaxFrameMs: mScroll.maxFrameMs,
+      scrollLongTasks: mScroll.longTasks,
+    }
+
+    // ── Layer 3b: Streaming prose burst (24 frames on top of 200-turn or largest story) ──
+    const streamBase = counts.includes(200) ? 200 : counts[counts.length - 1]
+    await cdp.evalJson("window.__bench.clear()")
+    await cdp.evalJson(`window.__bench.openStory(${streamBase})`)
+    const sBefore = await cdp.metrics()
+    const streamed = await cdp.evalJson<{ totalMs: number; avgFrameMs: number; maxFrameMs: number; longTasks: number }>(
+      "window.__bench.streamBurst(24)",
+    )
+    const sAfter = await cdp.metrics()
+    const stream: StreamBenchRow = {
+      baseTurns: streamBase,
+      frames: 24,
+      avgFrameMs: streamed.avgFrameMs,
+      maxFrameMs: streamed.maxFrameMs,
+      layoutCount: Math.round((sAfter["LayoutCount"] ?? 0) - (sBefore["LayoutCount"] ?? 0)),
+      longTasks: streamed.longTasks,
+    }
+
+    return { rows, media, stream }
   } finally {
     cdp?.close()
     browser.kill()
@@ -379,30 +525,67 @@ const printReport = (report: BenchReport, base?: BenchReport) => {
     )
   }
 
-  for (const [profile, rows] of Object.entries(report.e2e) as [ProfileName, E2ERow[]][]) {
-    const baseRows = base?.e2e[profile]
+  for (const [profile, prof] of Object.entries(report.e2e) as [ProfileName, ProfileReport][]) {
+    const baseProf = base?.e2e[profile]
     console.log(`\n### Layer 2: Browser E2E — ${profile} (production build, median of ${report.runs} runs)\n`)
     console.log(
-      `| Turns | Open (ms) | Open P95 | Script (ms) | Recalc (ms) | Layout (ms / #) | Append (ms) | DOM Nodes | Heap (MB) | Scroll maxFrame / LT |`,
+      `| Turns | Open (ms) | Open P95 | Script (ms) | Layout (ms / #) | Append (ms) | Checkout (ms) | Timeline (ms / cells) | DOM Nodes | Heap (MB) | Scroll maxFrame / LT |`,
     )
-    console.log(`| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |`)
-    for (const r of rows) {
-      const b = baseRows?.find((x) => x.turns === r.turns)
+    console.log(`| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |`)
+    for (const r of prof.rows) {
+      const b = baseProf?.rows.find((x) => x.turns === r.turns)
       console.log(
         `| ${r.turns}` +
           ` | ${fmt(r.openMs)}${deltaStr(r.openMs, b?.openMs)}` +
           ` | ${fmt(r.openP95Ms)}` +
           ` | ${fmt(r.scriptMs)}${deltaStr(r.scriptMs, b?.scriptMs)}` +
-          ` | ${fmt(r.recalcMs)}` +
           ` | ${fmt(r.layoutMs)} / ${r.layoutCount}` +
           ` | ${fmt(r.appendMs)}${deltaStr(r.appendMs, b?.appendMs)}` +
+          ` | ${r.turns >= 25 ? `${fmt(r.checkoutMs)}${deltaStr(r.checkoutMs, b?.checkoutMs)}` : "—"}` +
+          ` | ${r.turns >= 25 ? `${fmt(r.timelineMs)}${deltaStr(r.timelineMs, b?.timelineMs)} / ${r.timelineCells}` : "—"}` +
           ` | ${r.nodes}${deltaStr(r.nodes, b?.nodes)}` +
           ` | ${fmt(r.heapMB)}` +
           ` | ${r.turns >= 25 ? `${fmt(r.scrollMaxFrameMs)}ms / ${r.scrollLongTasks}` : "—"} |`,
       )
     }
+
+    const m = prof.media
+    const bm = baseProf?.media
+    const s = prof.stream
+    const bs = baseProf?.stream
+    console.log(`\n### Layer 3: Heavy Media & Streaming — ${profile}\n`)
+    console.log(
+      `| Workload | Open / Avg (ms) | Script / Max (ms) | Frames / Canvases / Imgs | DOM Nodes / Layouts | Heap (MB) | Scroll / Stream LT |`,
+    )
+    console.log(`| :--- | ---: | ---: | ---: | ---: | ---: | ---: |`)
+    console.log(
+      `| Media (${m.turns}t / ${m.mediaCount} imgs)` +
+        ` | ${fmt(m.openMs)}${deltaStr(m.openMs, bm?.openMs)}` +
+        ` | ${fmt(m.scriptMs)}${deltaStr(m.scriptMs, bm?.scriptMs)}` +
+        ` | ${m.frames} / ${m.canvases} / ${m.imgs}` +
+        ` | ${m.nodes}${deltaStr(m.nodes, bm?.nodes)}` +
+        ` | ${fmt(m.heapMB)}` +
+        ` | ${fmt(m.scrollMaxFrameMs)}ms / ${m.scrollLongTasks} |`,
+    )
+    console.log(
+      `| Stream (${s.frames}f @ ${s.baseTurns}t)` +
+        ` | ${fmt(s.avgFrameMs)}${deltaStr(s.avgFrameMs, bs?.avgFrameMs)}` +
+        ` | ${fmt(s.maxFrameMs)}${deltaStr(s.maxFrameMs, bs?.maxFrameMs)}` +
+        ` | —` +
+        ` | ${s.layoutCount} layouts` +
+        ` | —` +
+        ` | ${s.longTasks} LT |`,
+    )
   }
   console.log("")
+}
+
+const makeBenchSvg = (idx: number): string => {
+  const hueA = (idx * 37) % 360
+  const hueB = (hueA + 55) % 360
+  const w = idx % 2 === 0 ? 1280 : 1024
+  const h = idx % 2 === 0 ? 720 : 768
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="hsl(${hueA},35%,22%)"/><stop offset="100%" stop-color="hsl(${hueB},40%,42%)"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/><circle cx="${Math.round(w * 0.65)}" cy="${Math.round(h * 0.35)}" r="${Math.round(h * 0.22)}" fill="hsl(${hueB},60%,70%)" fill-opacity="0.35"/><path d="M0 ${Math.round(h * 0.72)} Q ${Math.round(w * 0.3)} ${Math.round(h * 0.52)} ${Math.round(w * 0.6)} ${Math.round(h * 0.7)} T ${w} ${Math.round(h * 0.62)} L ${w} ${h} L 0 ${h} Z" fill="hsl(${hueA},25%,14%)"/></svg>`
 }
 
 // ── Main ──
@@ -424,7 +607,16 @@ if (!microOnly) {
   const built = await buildProductionHarness()
   const server = Bun.serve({
     port: 0,
-    fetch: () => new Response(Bun.file(built.html)),
+    fetch: (req) => {
+      const { pathname } = new URL(req.url)
+      const m = /^\/bench-media\/scene-(\d+)\.svg$/.exec(pathname)
+      if (m) {
+        return new Response(makeBenchSvg(Number(m[1])), {
+          headers: { "content-type": "image/svg+xml", "cache-control": "no-store" },
+        })
+      }
+      return new Response(Bun.file(built.html))
+    },
   })
   const targetUrl = `http://localhost:${server.port}/`
   try {

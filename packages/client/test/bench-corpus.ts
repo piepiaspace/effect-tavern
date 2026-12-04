@@ -2,7 +2,7 @@
 // Generates realistic long RP timelines with mixed CJK/English prose, single- and double-newline paragraphs,
 // emphasis beside CJK punctuation, occasional lists/quotes/rules, varied player bubbles + notes,
 // sibling branches (~15% of turns), change summaries (~40%), and theater products.
-import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, NodeId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
 import type { Snapshot } from "@effect-tavern/runtime/src/log.ts"
 import type { CardView, StoryRow } from "../src/store.ts"
@@ -80,21 +80,40 @@ export interface BenchStory {
   readonly turns: number
   readonly snapshot: Snapshot<TimelineNode>
   readonly nextAppendNode: TimelineNode
+  readonly altBranchHead: NodeId | null
+  readonly mediaCount: number
 }
 
-/** Build a deterministic story with `turns` nodes on the main reading line plus ~15% sibling branches. */
-export const buildBenchStory = (turns: number, storyNum = turns, seed = 290_000 + turns): BenchStory => {
+export interface BuildStoryOptions {
+  readonly mediaCount?: number
+  readonly withAltBranch?: boolean
+}
+
+/** Build a deterministic story with `turns` nodes on the main reading line, ~15% sibling branches,
+ *  an optional deep alternate branch for checkoutBranch benchmarks, and optional inline illustrations. */
+export const buildBenchStory = (
+  turns: number,
+  storyNum = turns,
+  seed = 290_000 + turns,
+  options: BuildStoryOptions = {},
+): BenchStory => {
   const rand = mulberry32(seed)
   const nodes: TimelineNode[] = []
   let nextId = 1
   let parent: NodeId | null = null
+  const mainLineIds: NodeId[] = []
+  const mediaCount = Math.min(options.mediaCount ?? 0, Math.max(0, turns - 1))
+  const mediaStep = mediaCount > 0 ? Math.max(1, Math.floor((turns - 1) / mediaCount)) : 0
+  let mediaPlaced = 0
 
   for (let i = 0; i < turns; i++) {
     const id = NodeId.make(nextId++)
+    mainLineIds.push(id)
     const input = makeInput(rand, i)
     const prose = makeProse(rand, i)
     const hasChanges = i > 0 && rand() < 0.4
     const hasTheater = i > 0 && rand() < 0.15
+    const attachMedia = mediaCount > 0 && i > 0 && mediaPlaced < mediaCount && i % mediaStep === 0
     const node: TimelineNode = {
       id,
       parent,
@@ -102,6 +121,20 @@ export const buildBenchStory = (turns: number, storyNum = turns, seed = 290_000 
       invocations: [],
       prose,
       theater: hasTheater ? { aside: `旁白注记 #${i}：江风转紧，灯影微晃。` } : {},
+      ...(attachMedia
+        ? {
+            media: {
+              illustrations: [
+                {
+                  productId: ProductId.make("illust"),
+                  catalog: "scenes",
+                  id: `scene-${mediaPlaced++}`,
+                  afterParagraph: 2,
+                },
+              ],
+            },
+          }
+        : {}),
       ...(i % 12 === 0 ? { heading: `第 ${Math.floor(i / 12) + 1} 幕 · 渡口夜雾` } : {}),
       end: "end",
       deliverySummary: [],
@@ -135,6 +168,31 @@ export const buildBenchStory = (turns: number, storyNum = turns, seed = 290_000 
   }
 
   const head = parent
+  // Optional deep alternate branch forked near the first quarter of the story (for checkoutBranch & Timeline tree depth).
+  let altBranchHead: NodeId | null = null
+  if (options.withAltBranch !== false && turns >= 25) {
+    const forkIdx = Math.max(1, Math.floor(turns * 0.25))
+    const altLen = Math.min(Math.floor(turns * 0.5), 150)
+    let altParent: NodeId | null = mainLineIds[forkIdx] ?? null
+    for (let j = 0; j < altLen; j++) {
+      const altId = NodeId.make(nextId++)
+      nodes.push({
+        id: altId,
+        parent: altParent,
+        input: makeInput(rand, turns + j + 1),
+        invocations: [],
+        prose: makeProse(rand, turns + j + 1),
+        theater: {},
+        end: "end",
+        ...(j === 0 ? { sibling: "swipe" as const } : {}),
+        deliverySummary: [],
+        changeSummary: { fields: 0, checks: 0, deliveries: 0, products: 0 },
+      })
+      altParent = altId
+    }
+    altBranchHead = altParent
+  }
+
   const appendId = NodeId.make(nextId++)
   const nextAppendNode: TimelineNode = {
     id: appendId,
@@ -153,6 +211,8 @@ export const buildBenchStory = (turns: number, storyNum = turns, seed = 290_000 
     turns,
     snapshot: { nodes, head, next: NodeId.make(nextId) },
     nextAppendNode,
+    altBranchHead,
+    mediaCount: mediaPlaced,
   }
 }
 
@@ -177,6 +237,19 @@ export const benchCardView = (): CardView =>
       actions: [],
     },
     fiction: [],
+    catalogs: [
+      {
+        id: "scenes",
+        kind: "illustration",
+        baseUrl: "https://bench.invalid/media/",
+        items: Array.from({ length: 64 }, (_, i) => ({
+          id: `scene-${i}`,
+          label: `渡口插画 #${i + 1}`,
+          variants: [`scene-${i}.svg`],
+          aspect: i % 2 === 0 ? "16 / 9" : "4 / 3",
+        })),
+      },
+    ],
     layer: {
       snippets: [],
       format: [],

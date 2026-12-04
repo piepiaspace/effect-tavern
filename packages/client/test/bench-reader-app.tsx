@@ -6,7 +6,19 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
 import { App } from "../src/App.tsx"
 import { reading } from "../src/reading.ts"
-import { apply, card, cards, log, registry, stories, tabs, type StoryRow } from "../src/store.ts"
+import {
+  apply,
+  card,
+  cards,
+  clear,
+  draft,
+  log,
+  registry,
+  stories,
+  tabs,
+  type Page,
+  type StoryRow,
+} from "../src/store.ts"
 import { BENCH_CARD_ID, benchCardView, benchStoryRows, buildBenchStory, type BenchStory } from "./bench-corpus.ts"
 import "../src/app.css"
 
@@ -87,15 +99,63 @@ if (typeof PerformanceObserver !== "undefined") {
   }
 }
 
+const ensureStoryRow = (story: BenchStory, label: string) => {
+  if (!rows.some((r) => r.id === story.storyId)) {
+    rows.push({
+      id: story.storyId,
+      card: BENCH_CARD_ID,
+      title: label,
+      starred: false,
+      pack: null,
+      persona: null,
+      updated: 1_700_000_000_000 + Number(story.storyId) * 1000,
+      turns: story.turns,
+      last: null,
+      busy: null,
+    })
+  }
+}
+
 const storyIdForCount = (count: number): BenchStory => {
   for (const s of storyMap.values()) {
-    if (s.turns === count) return s
+    if (s.turns === count && s.mediaCount === 0) return s
   }
   const extraId = storyMap.size + 1
   const created = buildBenchStory(count, extraId)
   storyMap.set(extraId, created)
+  ensureStoryRow(created, `基准故事 ${count} 轮`)
   return created
 }
+
+const mediaStoryFor = (turns: number, mediaCount: number): BenchStory => {
+  for (const s of storyMap.values()) {
+    if (s.turns === turns && s.mediaCount === mediaCount) return s
+  }
+  const extraId = storyMap.size + 1
+  const created = buildBenchStory(turns, extraId, 313_000 + turns * 100 + mediaCount, {
+    mediaCount,
+    withAltBranch: false,
+  })
+  storyMap.set(extraId, created)
+  ensureStoryRow(created, `多媒体故事 ${turns} 轮 (${mediaCount} 图)`)
+  return created
+}
+
+const setPage = (next: Page) => {
+  registry.update(tabs, (s) => ({
+    ...s,
+    list: s.list.map((t) => (t.id === s.active ? { ...t, page: next } : t)),
+  }))
+}
+
+const STREAM_CHUNKS = [
+  "江面上的雾气又浓了几分，",
+  "**“船老大还没吹哨，”**她侧过头听着远处水声，",
+  "指尖在栏杆的铁锈上轻轻一划。",
+  "\n\n*“再等半刻钟，”*你把提灯往石阶边挪了半尺，",
+  "橘黄的光晕在湿滑的青石板上拖出一道长影，",
+  "连同账本边缘那行几乎褪色的墨迹一起照亮。\n\n",
+]
 
 declare global {
   interface Window {
@@ -104,6 +164,19 @@ declare global {
       clear: () => Promise<void>
       openStory: (count: number) => Promise<{ openMs: number; sections: number }>
       appendTurn: (count: number) => Promise<{ appendMs: number; sections: number }>
+      checkoutBranch: (count: number) => Promise<{ checkoutMs: number; sections: number }>
+      openTimeline: () => Promise<{ timelineMs: number; cells: number; svgPaths: number }>
+      closeTimeline: () => Promise<void>
+      openMediaStory: (
+        turns: number,
+        mediaCount: number,
+      ) => Promise<{ openMs: number; sections: number; frames: number; canvases: number; imgs: number }>
+      streamBurst: (frames?: number) => Promise<{
+        totalMs: number
+        avgFrameMs: number
+        maxFrameMs: number
+        longTasks: number
+      }>
       scrollBurst: (steps?: number) => Promise<{
         totalMs: number
         maxFrameMs: number
@@ -120,10 +193,13 @@ window.__bench = {
     return Boolean(document.querySelector(".scroll"))
   },
   clear: async () => {
+    setPage("reader")
+    clear()
     await reading.activate(null)
     await twoFrames()
   },
   openStory: async (count: number) => {
+    setPage("reader")
     const target = storyIdForCount(count)
     const t0 = performance.now()
     await reading.activate(target.storyId)
@@ -141,6 +217,79 @@ window.__bench = {
     const appendMs = performance.now() - t0
     const sections = document.querySelectorAll("main > section").length
     return { appendMs, sections }
+  },
+  checkoutBranch: async (count: number) => {
+    const target = storyIdForCount(count)
+    if (target.altBranchHead === null || target.snapshot.head === null) {
+      return { checkoutMs: 0, sections: document.querySelectorAll("main > section").length }
+    }
+    const t0 = performance.now()
+    apply({ kind: "change", head: target.altBranchHead })
+    await twoFrames()
+    const checkoutMs = performance.now() - t0
+    const sections = document.querySelectorAll("main > section").length
+    // Restore original head for subsequent measurements
+    apply({ kind: "change", head: target.snapshot.head })
+    await twoFrames()
+    return { checkoutMs, sections }
+  },
+  openTimeline: async () => {
+    const t0 = performance.now()
+    setPage("timeline")
+    await twoFrames()
+    // Lazy Timeline chunk resolves asynchronously on first open; wait until `.timeline .plot` mounts
+    for (let i = 0; i < 30 && !document.querySelector(".timeline .plot"); i++) {
+      await nextFrame()
+    }
+    await nextFrame()
+    const timelineMs = performance.now() - t0
+    const cells = document.querySelectorAll(".timeline .cell").length
+    const svgPaths = document.querySelectorAll(".timeline .plot svg path").length
+    return { timelineMs, cells, svgPaths }
+  },
+  closeTimeline: async () => {
+    setPage("reader")
+    await twoFrames()
+  },
+  openMediaStory: async (turns: number, mediaCount: number) => {
+    setPage("reader")
+    const target = mediaStoryFor(turns, mediaCount)
+    const t0 = performance.now()
+    await reading.activate(target.storyId)
+    await twoFrames()
+    const openMs = performance.now() - t0
+    const sections = document.querySelectorAll("main > section").length
+    const frames = document.querySelectorAll(".media-frame").length
+    const canvases = document.querySelectorAll("canvas.media-field").length
+    const imgs = document.querySelectorAll("img.media-img").length
+    return { openMs, sections, frames, canvases, imgs }
+  },
+  streamBurst: async (frameCount = 24) => {
+    const head = registry.get(log).head
+    registry.set(draft, { parent: head, input: { text: "继续往前走。" }, text: "" })
+    apply({ kind: "stage", phase: "narrate" })
+    await twoFrames()
+    longTasks = 0
+    longTaskMaxMs = 0
+    observingLongTasks = true
+    let maxFrameMs = 0
+    const t0 = performance.now()
+    let prev = t0
+    for (let i = 0; i < frameCount; i++) {
+      const chunk = STREAM_CHUNKS[i % STREAM_CHUNKS.length]
+      registry.update(draft, (d) => (d ? { ...d, text: d.text + chunk } : d))
+      await nextFrame()
+      const now = performance.now()
+      const dt = now - prev
+      if (dt > maxFrameMs) maxFrameMs = dt
+      prev = now
+    }
+    await nextFrame()
+    observingLongTasks = false
+    const totalMs = performance.now() - t0
+    clear()
+    await twoFrames()
+    return { totalMs, avgFrameMs: totalMs / frameCount, maxFrameMs, longTasks }
   },
   scrollBurst: async (steps = 12) => {
     const scroller = document.querySelector<HTMLElement>(".scroll")!
