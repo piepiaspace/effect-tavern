@@ -229,12 +229,18 @@ export const Settings = () => {
 // ───────── 默认模型 ─────────
 /** Whether the turn uses the configured decision service (DecisionConfig.enabled). The arrow opens the Decision row on 模型服务;
  *  with no config saved the switch is off. A key is not required (a keyless service is legal), so it is not the test. */
-const PreCheck = (props: { onDecision: () => void }) => {
+const DecisionSettings = (props: { onDecision: () => void }) => {
   const dec = read(decision)
   return (
     <div class="row">
       {/* the word is the way to its model: one target, not a bare arrow */}
-      <button type="button" class="btn sm" title={t("settings.setUpDecision")} onClick={() => props.onDecision()}>
+      <button
+        type="button"
+        class="btn sm"
+        aria-label={t("settings.setUpDecision")}
+        title={t("settings.setUpDecision")}
+        onClick={() => props.onDecision()}
+      >
         {t("decision.title")}
         <Jump aria-hidden="true" />
       </button>
@@ -263,7 +269,7 @@ const Routing = (props: { onDecision: () => void }) => {
       <header class="detail-header">
         <h2>{t("settings.routing")}</h2>
         <span class="spacer" />
-        <PreCheck onDecision={props.onDecision} />
+        <DecisionSettings onDecision={props.onDecision} />
       </header>
       <div class="detail-scroll scroller">
         {/* the main model in the stage cards' own grid and grammar; 预检 covers lookup and check, so it is the page's,

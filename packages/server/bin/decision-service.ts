@@ -1,16 +1,7 @@
 import { ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Database } from "bun:sqlite"
-import {
-  bind,
-  compileLlmDecision,
-  compileNativeDecision,
-  connection,
-  type CompileOptions,
-  type DecisionConfig,
-  type Fetch,
-  type Provider,
-  type Secret,
-} from "@effect-tavern/provider"
+import type { CompileOptions, DecisionConfig, Fetch, Provider, Secret } from "@effect-tavern/provider"
+import { decisionConnection } from "../src/connections.ts"
 import { outbound } from "../src/proxy-host.ts"
 
 /** Calibration can read older libraries without migrating or opening the story for writes. */
@@ -23,36 +14,24 @@ export function decisionService(db: Database) {
     const key = db.query<{ name: string; json: string }, [string]>("select name,json from secret where id=?").get(id)
     return key ? { ...JSON.parse(key.json), id: SecretId.make(id), name: key.name } : undefined
   }
+  const providerOf = (id: ProviderId): Provider => {
+    const saved = db
+      .query<{ name: string; json: string }, [string]>("select name,json from provider where id=?")
+      .get(id)
+    if (!saved) throw new Error(`no provider ${id}`)
+    return { ...JSON.parse(saved.json), id: ProviderId.make(id), name: saved.name }
+  }
   const network = db.query("select 1 from sqlite_master where type = 'table' and name = 'network'").get()
   const setting = network ? db.query<{ json: string }, []>("select json from network where id = 1").get() : null
   const defaultProxy: string | false | null = setting ? JSON.parse(setting.json) : null
-  const route =
-    (proxy?: string | false): Fetch =>
+  const fetchFor =
+    ({ proxy }: Pick<Provider, "proxy">): Fetch =>
     (input, init) =>
       outbound(input, init, proxy ?? defaultProxy ?? undefined)
-  if (config.mode === "native") {
-    const fetch = route(config.proxy)
-    return {
-      name: `${config.driver} ${config.model}`,
-      fetch,
-      model: (extra?: CompileOptions) => compileNativeDecision(config, secretOf(config.secret), { fetch, ...extra }),
-    }
-  }
-  const { provider, model } = config.target
-  const saved = db
-    .query<{ name: string; json: string }, [string]>("select name,json from provider where id=?")
-    .get(provider)
-  if (!saved) throw new Error(`no provider ${provider}`)
-  const p: Provider = { ...JSON.parse(saved.json), id: ProviderId.make(provider), name: saved.name }
-  const fetch = route(p.proxy)
+  const service = decisionConnection(config, { providerOf, secretOf, network: fetchFor })
   return {
-    name: `${p.name} ${model}`,
-    fetch,
-    model: (extra?: CompileOptions) => {
-      const m = p.models.find((m) => m.id === model)
-      if (!m) throw new Error(`provider "${p.name}": no model ${model}`)
-      const c = connection(p, m, secretOf(p.secret))
-      return compileLlmDecision(bind(c, { fetch, ...extra }))
-    },
+    name: service.name,
+    fetch: service.fetch,
+    model: (options?: CompileOptions) => service.connect(options).model,
   }
 }

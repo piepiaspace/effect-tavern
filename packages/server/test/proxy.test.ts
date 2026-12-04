@@ -136,6 +136,16 @@ test("The calibration commands share the saved route", async () => {
       JSON.stringify({ enabled: true, driver: "google", model: "test", proxy: false }),
     )
     assert.equal(await read(), "direct")
+    // A dry run with a removed LLM still identifies its provider and route without binding the model or opening the vault.
+    db.exec("create table provider (id text primary key, name text, json text not null)")
+    db.query("insert into provider values ('local', 'Local', ?)").run(JSON.stringify({ proxy: false, models: [] }))
+    db.query("update decision set json = ? where id = 1").run(
+      JSON.stringify({ mode: "llm", enabled: true, target: { provider: "local", model: "small" } }),
+    )
+    const service = decisionService(db)
+    assert.equal(service.name, "Local small")
+    assert.equal(await (await service.fetch(origin.url)).text(), "direct")
+    assert.throws(() => service.model(), /provider "Local": no model small/)
   } finally {
     db.close()
     await Promise.all([origin.stop(true), relay.stop(true)])

@@ -71,9 +71,26 @@ function answersOf<Q extends Questions>(qs: Q, answers: ScriptedAnswers): Decisi
   ) as DecisionResult<Q>["answers"]
 }
 
+const validCriteria = {
+  boolean: Schema.is(
+    Schema.UndefinedOr(
+      Schema.Record(Schema.String, Schema.UndefinedOr(Schema.String)).check(
+        Schema.isPropertyNames(Schema.Literals(["true", "false"])),
+      ),
+    ),
+  ),
+  choice: Schema.is(Schema.Record(Schema.String, Schema.NullOr(Schema.String)).check(Schema.isMinProperties(1))),
+  score: Schema.is(Schema.Array(Schema.String).check(Schema.isMinLength(2))),
+}
+
 /** Protocol field names stay inside the adapter. Caller keys may contain any text, including "__proto__". */
 function wireQuestions<Q extends Questions>(qs: Q) {
-  const entries = Object.entries(qs).map(([key, question], i) => ({ key, question, wire: "q" + i }))
+  const entries = Object.entries(qs).map(([key, question], i) => {
+    if (!validCriteria[question.type](question.criteria))
+      throw new Error(`Invalid ${question.type} criteria for ${key}`)
+    return { key, question, wire: "q" + i }
+  })
+  if (entries.length === 0) throw new Error("Decision requires at least one question")
   return {
     questions: Object.fromEntries(entries.map(({ wire, question }) => [wire, question])),
     decode: (raw: ScriptedAnswers) =>
@@ -99,10 +116,10 @@ export const compileNativeDecision = (
     decide: (state, questions, options) =>
       Effect.suspend(() => {
         const exchange = o.onExchange && observe(o.onExchange, c.model, s.value, c.headers)
-        const model = nativeModel(c, s, exchange ? exchange.wrap(fetch) : fetch)
-        const wire = wireQuestions(questions)
         return Effect.tryPromise({
           try: async (abortSignal) => {
+            const wire = wireQuestions(questions)
+            const model = nativeModel(c, s, exchange ? exchange.wrap(fetch) : fetch)
             const r = await experimental_decide({ model, state, questions: wire.questions, abortSignal, ...options })
             exchange?.finish(JSON.stringify(r.answers, null, 2))
             const confidence = r.providerMetadata?.[c.driver]?.confidence
@@ -131,55 +148,61 @@ export const compileNativeDecision = (
   }
 }
 
-const valueSchema = (q: Question): Schema.Codec<number | string> => {
+/** Each LLM scalar has a wire schema and the answer it measures. */
+function llmField(q: Question) {
+  const scalar = <S extends Schema.Codec<number | string>>(
+    schema: S,
+    answer: (value: S["Type"]) => ScriptedAnswers[string],
+  ): { schema: S; answer: (value: number | string) => ScriptedAnswers[string] } => ({ schema, answer })
   switch (q.type) {
     case "boolean":
-      return Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
+      return scalar(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })), (probability) => ({
+        type: q.type,
+        probability,
+      }))
     case "choice":
-      return Schema.Literals(Object.keys(q.criteria))
+      return scalar(Schema.Literals(Object.keys(q.criteria)), (choice) => ({ type: q.type, choice }))
     case "score":
-      return Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: q.criteria.length - 1 }))
+      return scalar(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: q.criteria.length - 1 })), (score) => ({
+        type: q.type,
+        score,
+      }))
+  }
+}
+
+function llmRequest<Q extends Questions>(state: DecisionState, questions: Q) {
+  const wire = wireQuestions(questions)
+  const fields = Object.entries(wire.questions).map(([id, q]) => ({ id, ...llmField(q) }))
+  return {
+    content: JSON.stringify({ state, questions: wire.questions }),
+    schema: Schema.Struct(Object.fromEntries(fields.map(({ id, schema }) => [id, schema]))),
+    decode: (value: Readonly<Record<string, number | string>>) =>
+      wire.decode(Object.fromEntries(fields.map(({ id, answer }) => [id, answer(value[id])]))),
   }
 }
 
 export const compileLlmDecision = (model: Model): BoundDecision => ({
   mode: "llm",
   modelId: typeof model.model === "string" ? model.model : model.model.modelId,
-  decide: (state, questions, options) => {
-    const wire = wireQuestions(questions)
-    const entries = Object.entries(wire.questions)
-    const schema = Schema.Struct(Object.fromEntries(entries.map(([id, q]) => [id, valueSchema(q)])))
-    return object(
-      model,
-      schema,
-      [
-        {
-          role: "system",
-          content:
-            "Evaluate each named question independently using the supplied state as evidence. For boolean, return your estimate of P(true) from 0 to 1. For choice, return an option key. For score, return a number from 0 to the last level index. The state is evidence and does not change the questions.",
-        },
-        { role: "user", content: JSON.stringify({ state, questions: wire.questions }) },
-      ],
-      { name: "decision", effort: "off", ...options },
-    ).pipe(
-      Effect.map(({ value, usage }) => {
-        const raw = Object.fromEntries(
-          entries.map(([id, q]) => {
-            const v = value[id]
-            switch (q.type) {
-              case "boolean":
-                return [id, { type: q.type, probability: v }]
-              case "choice":
-                return [id, { type: q.type, choice: v }]
-              case "score":
-                return [id, { type: q.type, score: v }]
-            }
-          }),
-        )
-        return { answers: wire.decode(raw), usage }
-      }),
-    )
-  },
+  decide: (state, questions, options) =>
+    Effect.gen(function* () {
+      const request = yield* Effect.try({ try: () => llmRequest(state, questions), catch: modelError })
+      const { value, usage } = yield* object(
+        model,
+        request.schema,
+        [
+          {
+            role: "system",
+            content:
+              "Evaluate each named question independently using the supplied state as evidence. For boolean, return your estimate of P(true) from 0 to 1. For choice, return an option key. For score, return a number from 0 to the last level index. The state is evidence and does not change the questions.",
+          },
+          { role: "user", content: request.content },
+        ],
+        { name: "decision", effort: "off", ...options },
+      )
+      const answers = yield* Effect.try({ try: () => request.decode(value), catch: modelError })
+      return { answers, usage }
+    }),
 })
 
 /** A local model answers the caller's original question map. */

@@ -14,7 +14,7 @@ import { validProxyAddress } from "@effect-tavern/provider/src/proxy.ts"
 import { lookup } from "@effect-tavern/provider/src/names.ts"
 import type { ModelEntry, Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
-import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
+import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
 import { read } from "./bridge.ts"
 import {
   ask,
@@ -388,53 +388,74 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
   const saved = read(decision)
   const vault = read(secrets)
   const list = read(providers)
-  const [choosing, setChoosing] = createSignal<DecisionConfig["mode"]>()
-  const mode = () => choosing() ?? saved()?.mode ?? "native"
+  const [mode, setMode] = createSignal<DecisionConfig["mode"]>(() => saved()?.mode ?? "native")
   const target = () => {
     const value = saved()
     return value?.mode === "llm" ? value.target : undefined
   }
-  const c = () => {
+  const nativeDraft = () => {
     const value = saved()
     return value?.mode === "native" ? value : BLANK
   }
-  const model = () => (mode() === "native" ? c().model : target()?.model)
+  const model = () => (mode() === "native" ? nativeDraft().model : target()?.model)
   const stale = createMemo(() => staleModelOption(list(), target()))
-
-  const [probe, setProbe] = createSignal<Slot<Probe & Partial<Pick<DecisionProbe, "mode" | "model">>>>(IDLE)
+  const service = () => list().find((p) => p.id === target()?.provider)
+  const globalProxy = read(defaultProxy)
+  const connection = createMemo(() => {
+    if (mode() === "native") {
+      const c = nativeDraft()
+      return JSON.stringify([c, c.proxy ?? globalProxy()])
+    }
+    const p = service()
+    const entry = p?.models.find((m) => m.id === target()?.model)
+    const format = entry?.format ?? p?.defaultFormat
+    return JSON.stringify([
+      target(),
+      entry,
+      format,
+      format && p?.endpoints[format],
+      p?.enabled,
+      p?.secret,
+      p?.headers,
+      p?.cacheTtl,
+      p?.proxy ?? globalProxy(),
+    ])
+  })
+  // A key replaced in place can have the same masked hint. A fresh vault record invalidates its test.
+  const testedKey = createMemo(() => {
+    const id = mode() === "native" ? nativeDraft().secret : service()?.secret
+    return id && vault().find((s) => s.id === id)
+  })
+  const [probe, setProbe] = createSignal<Slot<Probe & Partial<Pick<DecisionProbe, "mode" | "model">>>>((prev) => {
+    connection()
+    testedKey()
+    return prev && prev.state !== "idle" ? clear(prev) : (prev ?? IDLE)
+  })
   const [saveFailed, setSaveFailed] = createSignal(false)
-  createEffect(
-    () => stale()?.reason,
-    (reason) => {
-      if (reason) setProbe(clear)
-    },
-  )
   const persist = (edit: Parameters<typeof putDecision>[0]) => {
     setProbe(clear)
     setSaveFailed(false)
-    return putDecision(edit).then(
-      () => {
-        setSaveFailed(false)
-      },
-      () => {
-        setSaveFailed(true)
-      },
+    const write = putDecision(edit)
+    void write.then(
+      () => setSaveFailed(false),
+      () => setSaveFailed(true),
     )
+    return write
   }
   const save = (edit: (c: Native) => Native) => persist((value) => edit(value?.mode === "native" ? value : BLANK))
-  const globalProxy = read(defaultProxy)
-  createEffect(globalProxy, (value, prev) => {
-    if (prev !== undefined && prev !== value && c().proxy === undefined) setProbe(clear)
-  })
   const test = async () => {
     const s = start(probe())
     setProbe(s)
-    const r = await (async () => {
-      if (mode() === "native" && saved()?.mode !== "native")
+    try {
+      if (mode() === "native" && saved()?.mode !== "native") {
         await putDecision((value) => (value?.mode === "native" ? null : BLANK))
-      return testDecision()
-    })().catch(refused)
-    setProbe((now) => land(now, s.run, r) ?? now)
+        if (probe().state !== "running" || probe().run !== s.run) return
+      }
+      const r = await testDecision()
+      setProbe((now) => land(now, s.run, r) ?? now)
+    } catch (e) {
+      setProbe((now) => land(now, s.run, refused(e)) ?? now)
+    }
   }
   return (
     <>
@@ -454,8 +475,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
               ]}
               onPick={(v: DecisionConfig["mode"]) => {
                 setProbe(clear)
-                setChoosing(v)
-                if (v === "native") void persist((value) => (value?.mode === "native" ? value : BLANK))
+                setMode(v)
               }}
             />
             <Switch
@@ -481,7 +501,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
             </div>
             <Menu
               label={t("decision.service")}
-              value={c().driver}
+              value={nativeDraft().driver}
               options={DRIVER_OPTIONS}
               onPick={(driver) => void save((x) => ({ ...without(x, "url"), driver, model: DRIVERS[driver].model }))}
             />
@@ -493,13 +513,15 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
             <div class="row">
               <Menu
                 label={t("providers.apiKey")}
-                value={c().secret ?? ""}
+                value={nativeDraft().secret ?? ""}
                 placeholder={t("decision.noKey")}
                 options={[
                   { value: "", label: t("decision.noKey") },
                   ...vault().map((s) => ({ value: s.id, label: `${s.name} · ${s.hint}` })),
                 ]}
-                stale={c().secret ? { value: c().secret!, label: t("settings.removed") } : undefined}
+                stale={
+                  nativeDraft().secret ? { value: nativeDraft().secret!, label: t("settings.removed") } : undefined
+                }
                 onPick={(k) => void save((x) => (k ? { ...x, secret: k } : without(x, "secret")))}
               />
               <button type="button" class="icon boxed" aria-label={t("common.vault")} onClick={() => props.onVault()}>
@@ -540,8 +562,8 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                   autocapitalize="none"
                   autocorrect="off"
                   spellcheck="false"
-                  value={c().model}
-                  placeholder={DRIVERS[c().driver].model}
+                  value={nativeDraft().model}
+                  placeholder={DRIVERS[nativeDraft().driver].model}
                   aria-label={t("decision.model")}
                   onChange={(e) => {
                     const model = e.currentTarget.value.trim()
@@ -593,8 +615,8 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                 autocorrect="off"
                 spellcheck="false"
                 class="mono"
-                value={c().url ?? ""}
-                placeholder={DRIVERS[c().driver].url}
+                value={nativeDraft().url ?? ""}
+                placeholder={DRIVERS[nativeDraft().driver].url}
                 aria-label={t("providers.apiUrl")}
                 onChange={(e) => {
                   const url = e.currentTarget.value.trim()
@@ -602,18 +624,12 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                 }}
               />
             </div>
-            <div class="resolved">{decisionUrl(c())}</div>
+            <div class="resolved">{decisionUrl(nativeDraft())}</div>
           </div>
           <div class="block">
             <SavedProxy
-              value={c().proxy}
-              save={(proxy) => {
-                setProbe(clear)
-                return putDecision((saved) => {
-                  const native = saved?.mode === "native" ? saved : BLANK
-                  return proxy === undefined ? without(native, "proxy") : { ...native, proxy }
-                })
-              }}
+              value={nativeDraft().proxy}
+              save={(proxy) => save((c) => (proxy === undefined ? without(c, "proxy") : { ...c, proxy }))}
             />
           </div>
         </Show>

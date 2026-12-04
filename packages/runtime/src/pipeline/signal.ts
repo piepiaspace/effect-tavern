@@ -100,7 +100,8 @@ export const untilStop = <A, E, R>(
   Effect.gen(function* () {
     if (yield* signal.isStopped) return Option.none()
     return yield* Effect.raceFirst(
-      effect.pipe(Effect.map(Option.some)),
+      // A stage may return its failure as a value. Stop still wins when both settle in the same turn.
+      effect.pipe(Effect.map((value) => (signal.stopped() ? Option.none<A>() : Option.some(value)))),
       signal.onStop.pipe(Effect.as(Option.none())),
     ).pipe(Effect.catch((e) => (signal.stopped() ? Effect.succeed(Option.none<A>()) : Effect.fail(e))))
   })
