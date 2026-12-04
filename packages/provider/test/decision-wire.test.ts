@@ -59,7 +59,7 @@ test("an LLM-mode decision round-trips in every wire format", async () => {
           : format === "gemini"
             ? sent.generationConfig.responseJsonSchema
             : sent.response_format.json_schema.schema
-      assert.deepEqual([...schema.required].sort(), ["q0", "q1", "q2"], format)
+      assert.deepEqual(schema.required, ["q0", "q1", "q2"], format)
       assert.deepEqual(schema.properties.q1.enum, ["attack", "end"], format)
     }
   } finally {
