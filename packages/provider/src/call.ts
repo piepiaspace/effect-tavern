@@ -226,7 +226,7 @@ export const settings = (format: Format, o: CallOptions, modelId?: string) => ({
   allowSystemInMessages: true, // the head and mid-history lore are system messages in the message list; ai 7 refuses them by default
   maxOutputTokens: o.maxOutputTokens,
   // No sampling parameters: the harness holds no opinion on them. Claude rejects temperature, Kimi K2.5+ accepts
-  // one fixed value only, and an unset field is never sent (docs/provider-reading.md §6.3).
+  // one fixed value only, and an unset field is never sent.
   providerOptions: mergeProviderOptions(
     format === "gemini" ? { google: { threshold: geminiThreshold(modelId) } } : undefined,
     o.effort ? effortOptions(format, o.effort, modelId) : undefined,

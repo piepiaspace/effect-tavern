@@ -1,4 +1,4 @@
-// The shelf's search (side.tsx, design/new-story-and-tags.md §5.2): the box split on whitespace, every term must hold.
+// The shelf's search (side.tsx): the box split on whitespace, every term must hold.
 // A plain word matches the folded title, summary or any of the player's words on the card (`Local.tags`, #133) by
 // substring; `#x` is exact, on one of those words or on a facet's word in the locale in force (`#作者`, `#检定`, `#多开场`); a leading `-` negates either kind. Pure over the
 // rows GET /cards gives; the facet words are read through `t()` when a term is tested, never held as a word table.

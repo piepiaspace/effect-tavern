@@ -1,4 +1,4 @@
-# 青空 理 (docs/card-reading.md §2.5): the MVU example card, remastered into prose chapters and conditional bands.
+# 青空 理: the MVU example card, remastered into prose chapters and conditional bands.
 # 地点 → frame (setting); "你是新来的牧师" → frame (persona). 角色信息 / NPC信息 → fiction prose fragments.
 # 变量分阶段-好感度 (seven named bands) → six fiction fragments with `when` on 好感度. 理.好感度 [-30,100]
 # → an int field (initial 0; openings 0 and 2 set 15 and 60), moved by a readout in record. <user>.与理的关系 (恋人 / 哥哥)

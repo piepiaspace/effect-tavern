@@ -1,4 +1,4 @@
-# Life of Pi (docs/life-of-pi-reading.md): remastered from the V3 export into Chinese prose chapters, layered timeline
+# Life of Pi: remastered from the V3 export into Chinese prose chapters, layered timeline
 # lore, per-day / cross-day fields, and post-record `passages` (#169).
 # Before #169 lands, `decodeCard` ignores `passages` and `残留` stays gated by `when: { any: [] }`, so the file already
 # validates and runs cleanly as a single-day card today.

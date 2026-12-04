@@ -1,4 +1,4 @@
-/* ───────── Settings: the player's settings page over the reader (docs/settings-prototype.html, on the tokens) ─────────
+/* ───────── Settings: the player's settings page over the reader (on the tokens) ─────────
    Desktop: three cards on the surface-0 canvas (nav, list, detail; two for the routing), each a fixed head, one
    scroller and a fixed foot, so a scrollbar never moves a width. A phone: the list or the detail under a bar of four
    icons. Menus are the snippets popover anchored under their trigger; dialogs are the confirm's surface and width rule. */

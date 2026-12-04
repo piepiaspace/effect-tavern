@@ -1,6 +1,6 @@
 // A connection is one immutable record: wire format, endpoint prefix, credential, model, and what the endpoint can do.
 // `compile` turns it into an ai-sdk model; nothing else in the harness knows which factory is behind it.
-// Three formats only (docs/provider-reading.md §6). Unset config fields are never sent.
+// Three formats only. Unset config fields are never sent.
 import { createAnthropic } from "@ai-sdk/anthropic"
 import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"

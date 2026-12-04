@@ -1,4 +1,4 @@
-// The workshop's reading of a card, and its way back (docs/unified-entry-brief.md §4.2):
+// The workshop's reading of a card, and its way back:
 // Tab 1 (卡面与开场): title, summary, player character (`card.hasPlayerCharacter`), default player persona (`card.persona`), and
 // openings (`card.greetings`).
 // Tab 2 (提示词): `card.fiction` and `card.lore` projected as `PromptItem[]` for the shared `PromptsTab`.

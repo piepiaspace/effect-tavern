@@ -1,4 +1,4 @@
-/* The client's design constants, in one place. Structure after Claude Desktop 2.0's token layer (docs/open-claude-ui-reading.md):
+/* The client's design constants, in one place. Structure after Claude Desktop 2.0's token layer:
    four surfaces on one gray ramp, alpha borders, near+far shadows, one radius ruler, spacing from the line, five durations.
    UI chrome stays neutral ink-on-paper so prose leads; `--brand` holds the vermilion amber reserved for brand marks and
    icon focal points only. Every color is written once with light-dark(); `color-scheme` on :root (or data-theme) picks

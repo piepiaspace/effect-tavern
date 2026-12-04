@@ -1,6 +1,6 @@
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { emptyDraft, type DraftModel } from "./composition.ts"
-// A Reading (docs/shell-brief-2.md, #123): everything the client holds of one story. The slots are the atoms the
+// A Reading (#123): everything the client holds of one story. The slots are the atoms the
 // components draw (the timeline, the card, the running prose, the typewriter's queue, the editor and the unified
 // composition) and the turn's streams; this module is the one list of which of them are a story's. One Reading is
 // in the slots, the rest are records: what the server does not hold of a story the player left (the half-typed line,

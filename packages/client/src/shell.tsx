@@ -1,4 +1,4 @@
-// The shell (#117, docs/sidebar-brief-1.md, the 10-31 spatial decision): three layers on the canvas. The ground is
+// The shell (#117): three layers on the canvas. The ground is
 // the install's chrome: a thin top strip (the sidebar's fold key at the far left, the tabs (tabs.ts), each naming its
 // card › story, with a dot while its story runs or after it landed unseen, and "+"; at the right end settings, theme
 // and language) and

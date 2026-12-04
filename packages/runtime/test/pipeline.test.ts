@@ -10,7 +10,7 @@ import * as Log from "../src/log.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { full, recordingPlayer } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
-// The staged pipeline (docs/turn-pipeline-sdd-brief.md §2.3, §五 1): once decide has answered and the narrator has
+// The staged pipeline: once decide has answered and the narrator has
 // written, every later stage's failure is an outcome on the node and never costs the prose; nothing a run writes says
 // "pending"; a failed decide writes nothing. Then the boundaries of the pipeline's one rewrite and of an edit.
 

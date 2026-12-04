@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { open } from "../src/data.ts"
-// v17 → v18 (sqlite.ts `migrateTurnStages`, docs/turn-pipeline-sdd-brief.md §五 4): every pair of the old settlement
+// v17 → v18 (sqlite.ts `migrateTurnStages`): every pair of the old settlement
 // and passage statuses becomes the node's stage outcomes, a running one ("pending") none; the five old keys and the
 // "cap" end are gone; the rest of the node and the calls filed under it stay as they were.
 

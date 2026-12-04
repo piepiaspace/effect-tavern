@@ -1,5 +1,4 @@
-// The Timeline: the session's log tree as a page over the reader, the Inspector's sibling (ported from
-// docs/timeline-prototype.html against docs/timeline-prototype-brief.md). Every branch and version as a
+// The Timeline: the session's log tree as a page over the reader, the Inspector's sibling. Every branch and version as a
 // station on a rail: a knot on the line, two lines of text beside it; src/lanes.ts places them and never reads head,
 // so head, the reading line and the draft are highlights over a picture that holds still. Two steps: a tap selects a
 // station and the right pane shows it (where a checkout would land, what is below it, its versions); the pane's

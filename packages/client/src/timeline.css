@@ -1,4 +1,4 @@
-/* ───────── Timeline: the log tree as a page over the reader (docs/timeline-prototype.html, on the tokens) ─────────
+/* ───────── Timeline: the log tree as a page over the reader (on the tokens) ─────────
    The page is an .inspect (inspector.css: top bar, panes, section heads, pills); this file adds the graph pane and the
    node pane's own pieces. The graph is a stage sized by timeline.tsx: thread bands and turn ticks, one SVG of rails
    and knots, and the stations (two lines each: id, kind, scene or status; then the player's line). No boxes: a station

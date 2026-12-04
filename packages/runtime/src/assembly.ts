@@ -17,7 +17,7 @@ import { tokens } from "./tokens.ts"
 import { compileCardViews } from "./view-template.ts"
 import type { CompiledView } from "./view-shell.ts"
 
-/** What a card is, read off its structure (design/new-story-and-tags.md §5.1): the harness's closed vocabulary (the
+/** What a card is, read off its structure: the harness's closed vocabulary (the
  *  player's own filing words are `Local.tags`, #133). `mode` is the default channel; each flag is whether the card has that mechanism (a
  *  visible field, an action, a readout, a lore entry, more than one opening); `tokens` is what the card's own text
  *  costs each turn, estimated (tokens.ts): the persona, fixed entries and fiction, as if all held. The keys are

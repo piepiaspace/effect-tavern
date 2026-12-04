@@ -80,7 +80,7 @@ export const loreResource = (
         : [],
   }
 }
-/** An entry's sections, one resource each (docs/sections-brief.md §2): visible with the entry, read on demand only,
+/** An entry's sections, one resource each: visible with the entry, read on demand only,
  *  never by the player, no disclosure. The entry's own resource stays loreResource's, byte for byte. */
 export const sectionResources = (
   entry: ContextPolicy & {
@@ -360,7 +360,7 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
         ...label(r),
         // Sections are listed only under a face the request already holds: an unread entry shows its face alone, and
         // its sections come back on its read (the tool result) or enter the catalog the turn after. The reading
-        // economy of sections (docs/sections-brief.md), and what keeps an encyclopedia card's catalog complete: the
+        // economy of sections, and what keeps an encyclopedia card's catalog complete: the
         // nikke sample is 227 units / 8,355 characters this way, 386 / 14,303 with every section listed.
         ...(unheld(r) ? {} : { resident: true as const, ...(xs.length ? { sections: xs.map(label) } : {}) }),
       }

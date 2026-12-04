@@ -1,6 +1,6 @@
 // Reading instrument for SillyTavern cards (#31), `tavern card unroll`: unroll a V2/V3 card into the document ST's
 // own assembly would produce, for a person or an agent to read. It reads a card and never writes one; it imports
-// nothing from src/. Assembly rules follow docs/card-reading.md §1.
+// nothing from src/.
 import { Console, Effect } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { here, Json } from "./cli.ts"

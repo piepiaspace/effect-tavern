@@ -95,7 +95,7 @@ export const cleanReferenceEntry = (
   }
 }
 
-/** What a player's product is for (docs/harness-neutralization-brief.md §4.2): 记忆摘要 (a chronicle), 输入建议 (a
+/** What a player's product is for: 记忆摘要 (a chronicle), 输入建议 (a
  *  theater list offered above the input box) or 小剧场 (any other theater). */
 export type ProductKind = "chronicle" | "composer" | "theater"
 export const PRODUCT_KINDS: readonly ProductKind[] = ["chronicle", "composer", "theater"]

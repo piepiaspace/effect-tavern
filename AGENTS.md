@@ -21,13 +21,14 @@ Full-stack harness for AI roleplay and interactive fiction — breaking SillyTav
 ## Working Pointers
 
 - **Fresh worktree or branch:** run `vp install --frozen-lockfile` first.
+- **Working notes & archive:** keep briefs, source-reading notes, prototypes, and one-off reviews out of this repo — put them in the local sibling archive repo `../effect-tavern-archive` (`docs/`, `design/`, `review/`).
 - **Frontend UI (`packages/client`):** build controls on `@ui-sdk` primitives — read `packages/client/node_modules/@ui-sdk/core/skills/ui-sdk/SKILL.md`.
 - **Solid 2.0 & diagnostics:** before writing Solid code or resolving reactivity/perf warnings, read `packages/client/node_modules/solid-js/skills/` (`solid-2.0`, `solid-2.0-cheatsheet`, `reactivity-diagnostics`) and `packages/client/node_modules/@solidjs/diagnostics/skills/agent-loops/SKILL.md`.
 - **Formal verification (exploratory):** for tricky state machines, races, or ordering invariants where model checking genuinely pays off, see `.agents/skills/formal-verification/SKILL.md` and `vp run verify:spec` (`packages/*/spec/*.tla` via `everystate`). Keep it selective — most changes belong in regular tests.
 
 ## References (Load On Demand)
 
-- **[docs/standards/client.md](docs/standards/client.md)** — Load when editing `packages/client` UI controls, i18n copy, styles, browser imports, or Solid diagnostics.
+- **[docs/standards/client.md](docs/standards/client.md)** — Load when editing `packages/client` UI controls, i18n copy, styles, or Solid diagnostics.
 - **[docs/standards/app.md](docs/standards/app.md)** — Load when touching `packages/app` or SQLite/host paths that run inside the desktop/mobile WebView app.
 - **[docs/standards/server.md](docs/standards/server.md)** — Load when editing `packages/server` storage migrations, shelf/depot/remote boundaries, or `tavern` CLI lifecycle.
 

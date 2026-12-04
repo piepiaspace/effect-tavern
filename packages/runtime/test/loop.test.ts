@@ -422,7 +422,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     assert.equal(S.node(t5.id).turn.products.inner, undefined)
     assert.equal(S.node(t3.id).turn.products.inner, d.products.inner) // the amended node is what the path sees
 
-    // ───────── Player actions on a node (docs/card-reading-2.md §8 item 8) ─────────
+    // ───────── Player actions on a node ─────────
     // edit: the player's prose stands as the reply of a sibling of t2; check and record run over it, narrate never does.
     // The edited text mentions the tattoo, so the reveal that was open at t2 fires from the player's own words.
     i = calls().length

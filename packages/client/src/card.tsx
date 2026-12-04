@@ -1,4 +1,4 @@
-// The card page, as the new-story page (design/new-story-and-tags.md §3, #120): the whole stage card. Left, the name,
+// The card page, as the new-story page (#120): the whole stage card. Left, the name,
 // the introduction, one row of chips (manifest.ts) and the prompt's size; with two openings or more, their list; then
 // the opening in the reader's measure, its size and the one action. Landed on when the story is empty, and from the
 // sidebar's new story; Escape or Back returns (the empty reader is a valid place to be: its composer waits for an

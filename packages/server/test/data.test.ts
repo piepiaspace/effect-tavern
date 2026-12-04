@@ -987,7 +987,7 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
   assert.deepEqual(data.locals.get("wuxia"), here)
   assert.deepEqual(data.locals.list(), [here])
   data.close()
-  // The player row of a library from before layer.ts (docs/packs-brief.md §九 §4, §十 §3): once, on open, into the overlay and a local
+  // The player row of a library from before layer.ts: once, on open, into the overlay and a local
   // row per card, a pack's `theaters` into its product patches; then the table is gone and a second open changes nothing.
   // The overlay then folds over the first-party pack (#239), the install's default; its asks go.
   {

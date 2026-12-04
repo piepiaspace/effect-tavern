@@ -118,7 +118,7 @@ test("the card commands author, check, preview and run a card", async () => {
       writeFileSync(join(dir, "bad.yml"), source)
       const result = await run("check", "bad.yml", "--json")
       assert.equal(result.exitCode, 1)
-      // docs/card-cli.md's contract: YAML and schema errors are both `schema` (a YAML one says so in its message).
+      // CLI contract: YAML and schema errors are both `schema` (a YAML one says so in its message).
       const [first] = JSON.parse(result.stdout).diagnostics
       assert.equal(first.rule, "schema")
       if (source === "foo: [") assert.match(first.message, /^the file is not valid YAML: /)

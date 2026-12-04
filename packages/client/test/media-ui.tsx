@@ -1,6 +1,6 @@
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { NodeId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
-// End-to-end browser verification of the PR 2 media experience (#228, docs/illustration-card-brief.md):
+// End-to-end browser verification of the PR 2 media experience (#228):
 // Runs in real headless Chrome at both desktop (`1280x800`, FINE) and mobile (`390x844`, COARSE) over a real
 // `@effect-tavern/server` in-memory `tavern()` handler + scripted `MODEL=fake` + Service Worker `/__media/*` transport.
 // Exercises `samples/ferry/ferry.yaml` import -> static CardPage Gallery (spoiler masks with zero URL prefetch, manual

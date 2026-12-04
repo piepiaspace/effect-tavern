@@ -1,5 +1,5 @@
 import type { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-// The tabs on the top strip (docs/shell-brief-2.md, #123), Cherry Studio's model: views many, data one. A tab is an
+// The tabs on the top strip (#123), Cherry Studio's model: views many, data one. A tab is an
 // address (store.ts `Tab`: a story or none, its card, its page stack, the reader's scroll); every tab reads the one
 // Reading in the slots (reading.ts), so a switch swaps the page stack and the scroll and then activates the tab's
 // story (the same story again is nothing). A tab with no story is a card's page (home under it) or home, and nothing

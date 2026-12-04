@@ -1,5 +1,5 @@
-// The readings a client draws, as data: one pure projection per panel, one element kind per data shape
-// (docs/client-design-brief-3.md §1). `record` is a turn's ledger: only what it changed, and its world products' new values. `status` is the
+// The readings a client draws, as data: one pure projection per panel, one element kind per data shape.
+// `record` is a turn's ledger: only what it changed, and its world products' new values. `status` is the
 // full table at a node, grouped by the fields' `group`. Both choose a field's element the same way (`reading`): an enum
 // is a step track, an int with both bounds a meter, anything else (an int bounded on one side, a number, a boolean) a
 // value row, so no field is lost: that row is where a missing display declaration shows itself concretely. A meter is
@@ -7,7 +7,7 @@
 // from min (hp 0..100), a scale is a point on an axis the card's fiction splits into stages (好感度 -30..100 with six
 // bands); the cuts come from the bands' `when`, and the card's `view` overrides the guess.
 // Beside the readings, the rest of what the chrome reads off a node, each its own pure function over the log, the card
-// view or the node (review/architecture-review-2026-10-30.html card 4: one module, no eager node object): the field
+// view or the node (one module, no eager node object): the field
 // rows alone, the Status dot and the pill's yes/no (`fields`, `fieldChanged`, `marked`), a product's kind (`kindOf`), the input line and its channel, the parent,
 // the versions, the scene.
 import { drawn, type Check, type Field, type Rules, type State } from "@effect-tavern/runtime/src/card.ts"
@@ -132,7 +132,7 @@ export const demandable = (
     .map((p) => ({ value: p.id, label: p.label ?? p.id }))
 }
 
-/** A product's kind (docs/theater-brief.md §1): one definition, the server's export reads it too. */
+/** A product's kind: one definition, the server's export reads it too. */
 export { kindOf }
 
 /** A value this turn: present, and not an empty list or table (`[]` is "no item this turn"); a text or record counts

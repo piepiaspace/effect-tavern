@@ -1,4 +1,4 @@
-// Phosphor Icons from Iconify's `ph` set, under the names the chrome uses (docs/client-design-brief-3.md §3). The bare
+// Phosphor Icons from Iconify's `ph` set, under the names the chrome uses. The bare
 // name is the regular weight, `-fill` the filled one. Sizes come from CSS (`.icon svg`, `.record svg`), nothing here.
 export { default as Swipe } from "~icons/ph/arrows-clockwise"
 export { default as Back } from "~icons/ph/arrow-left"

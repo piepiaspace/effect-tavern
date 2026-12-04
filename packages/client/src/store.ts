@@ -230,7 +230,7 @@ export type Page =
   | { inspect: Id }
 /** A preview can inspect a different story on the same tab. Back restores the address the preview covered. */
 export type PromptReturn = { page: "prompt-tree"; story: StoryId | null; card: CardId | null }
-/** A tab on the top strip (docs/shell-brief-2.md, #123): an address, not data. The story it reads (none: a card's
+/** A tab on the top strip (#123): an address, not data. The story it reads (none: a card's
  *  page, home), the card it is on (its story's card when it has one), its page and the pages under it, and the
  *  reader's scroll as it was left. Every tab reads the one Reading in the slots (reading.ts); tabs.ts is the one
  *  writer of the list. A tab with neither a story nor a card is a home tab (home at the bottom of its stack). */

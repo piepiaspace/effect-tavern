@@ -1,4 +1,4 @@
-/* ───────── Card: the new-story page over the reader (design/new-story-and-tags.md §3, on the tokens) ─────────
+/* ───────── Card: the new-story page over the reader (on the tokens) ─────────
    The page is the stage card. On a stage of 52rem or more, columns on its whole height: the name, the introduction,
    the chips and the prompt's size; with two openings or more (`.many`) their list; then the opening in a rounded well
    at the reader's measure and size, its size and the one action under it. The page never scrolls there: the

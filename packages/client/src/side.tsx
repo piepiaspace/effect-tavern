@@ -1,5 +1,5 @@
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
-// The sidebar (#117, docs/sidebar-brief-1.md): the install's navigation, cards → stories, and nothing of one story's
+// The sidebar (#117): the install's navigation, cards → stories, and nothing of one story's
 // (that is the reader's strip, shell.tsx). Two layers, one shown at a time, sliding sideways: the shelf (every card,
 // with a search; a card's row has a dot while a turn runs on any of its stories) and the workspace (one card: its
 // head, which opens its page; the player's filing words on it (`Local.tags`, #133) as wrapping chips right under the

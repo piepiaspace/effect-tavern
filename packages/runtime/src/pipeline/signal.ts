@@ -1,7 +1,7 @@
 import { Deferred, Effect, Option } from "effect"
 import type { NodeId } from "../ids.ts"
 import type { PostStageId } from "../stage-state.ts"
-// The one way into a running action (docs/turn-pipeline-sdd-brief.md §2.4): the player's Stop, and a skip aimed at one
+// The one way into a running action: the player's Stop, and a skip aimed at one
 // stage of one node. The pipeline only listens; whoever runs the action (server turn.ts, a test) sends. Stop ends the
 // whole run wherever it is: narrate halts its stream and lands what it wrote, every other stage is interrupted and
 // writes nothing, and nothing after it starts. A skip interrupts that one stage and the

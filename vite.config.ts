@@ -80,13 +80,11 @@ export default defineConfig({
     printWidth: 120,
     semi: false,
     ignorePatterns: [
-      "docs/**",
-      "review/**",
       "site/**",
       "packages/server/src/names.json",
       "packages/runtime/test/polish-corpus.json",
       "tools/oxlint/**",
-    ], // archived research, reviews, standalone Astro docs site, generated name table and polish corpus, and vendored lint rules stay verbatim
+    ], // standalone Astro docs site, generated name table and polish corpus, and vendored lint rules stay verbatim
   },
   lint: {
     ignorePatterns: ["**/dist/**", "site/**", "tools/oxlint/**"],
@@ -163,6 +161,17 @@ export default defineConfig({
       {
         files: ["packages/server/src/**"],
         rules: {
+          "tavern/no-env-outside-config": [
+            "error",
+            {
+              allow: [
+                "packages/server/src/cli/config.ts",
+                "packages/server/src/dev.ts",
+                "packages/server/src/proxy-host.ts",
+                "packages/server/src/term/screen.ts",
+              ],
+            },
+          ],
           "no-restricted-imports": [
             "error",
             {
@@ -240,6 +249,7 @@ export default defineConfig({
         files: ["packages/client/src/**"],
         rules: {
           "tavern/known-design-token": "error",
+          "tavern/no-raw-html-controls": "error",
           "no-restricted-imports": [
             "error",
             {

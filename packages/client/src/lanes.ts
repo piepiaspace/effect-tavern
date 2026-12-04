@@ -1,4 +1,4 @@
-// The log tree as threads of rows and lanes (docs/timeline-prototype.html's algorithm): a root is a thread, drawn
+// The log tree as threads of rows and lanes: a root is a thread, drawn
 // on its own; row = depth within the thread; the first unit under a parent continues its lane, every other unit
 // takes the first lane right of it that is free from that row on. A unit is one child with a subtree, or the childless
 // children that share a line (the versions of a turn no one read on from: a version cluster). Static: a function of

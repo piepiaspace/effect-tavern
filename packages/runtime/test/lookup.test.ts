@@ -383,7 +383,7 @@ test("The old version actually in the request is superseded, not mistaken for th
     assert.equal(ids("茉璃的过去")[0], "card:茉璃")
     assert.deepEqual(ids("潜艇 xyz"), [])
   }
-  // Sections (docs/sections-brief.md): an entry's appendices, read on demand; the face's snapshot never lists them.
+  // Sections: an entry's appendices, read on demand; the face's snapshot never lists them.
   {
     const mira = {
       id: "mira",

@@ -83,7 +83,7 @@ lore:
     offer: { event: 冲突:升级 }
 guard: []
 director: true
-# A world card's notes came back as scenery (docs/provider-reading.md §10). The fix is the question, not the mechanism:
+# A world card's notes came back as scenery. The fix is the question, not the mechanism:
 products:
   - id: notes
     role: chronicle

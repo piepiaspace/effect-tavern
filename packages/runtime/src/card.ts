@@ -26,8 +26,8 @@ import { Catalog, Product } from "./product.ts"
 const Num = Schema.Number
 const Scalar = Schema.Union([Num, Schema.Boolean, Schema.String])
 // `enum`: a discrete state (a route, a mode) that nothing derives from a number; `options` is its closed set and the
-// gate on every `set`. Strings exist only inside an enum: free text is never state (docs/card-reading-2.md §7).
-// Display declarations (docs/client-design-brief-3.md §2): what a client needs to draw a field that settlement never
+// gate on every `set`. Strings exist only inside an enum: free text is never state.
+// Display declarations: what a client needs to draw a field that settlement never
 // reads. `label` is the shown name (the path when absent); `group` names the Status section it sits in (the harness's
 // defaults are Body / People / World / Belongings, the client knows their icons; any other name is a plain section).
 export const FieldBand = Schema.Struct({ id: Schema.String, min: Schema.Finite, label: Schema.String })

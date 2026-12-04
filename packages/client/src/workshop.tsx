@@ -1,5 +1,5 @@
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
-// The workshop (docs/unified-entry-brief.md §4.2): where a card is written. Two pages. `Workshop` is its own list of
+// The workshop: where a card is written. Two pages. `Workshop` is its own list of
 // the install's cards with New at its head, on any tab; `ManuscriptPage` is one card open in a two-tab workbench:
 // Tab 1 (卡面与开场): title, one-line summary, default POV, default player persona, and openings.
 // Tab 2 (提示词): the shared `PromptsTab(source="card")` editing `card.lore` and `card.fiction`.

@@ -9,7 +9,7 @@ import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import { open } from "../src/data.ts"
 import { library, type PublicEvent } from "../src/library.ts"
-// The player's Stop at every point of a run (docs/turn-pipeline-sdd-brief.md §2.4, §五 2), and a skip of one stage
+// The player's Stop at every point of a run, and a skip of one stage
 // while another runs beside it. Each point is held by a gate on the model's call (no timers): the run is stopped there,
 // then the gate opens. Before any prose and any node the action is withdrawn and nothing is written; anywhere after,
 // it is halted: what was cut leaves no outcome, its call is filed under the node as cancelled, and no model is asked

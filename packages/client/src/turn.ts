@@ -2,7 +2,7 @@ import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { ProductId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import type { PostStageId } from "@effect-tavern/runtime/src/stage-state.ts"
 import { emptyDraft, type DraftModel } from "./composition.ts"
-// The turn in flight (docs: GLOSSARY Turn / Stop, review/architecture-review-2026-10-30.html card 3): the actions by
+// The turn in flight (GLOSSARY Turn / Stop): the actions by
 // node id, plus stop, attach and abandon. Each one sends through the wire and lets the stream land it (store.ts
 // `apply`); the ones a player's line or prose starts (act, swipe, reword, edit, keep) first put a draft under the
 // node's parent. The turn is the server's: a stream is only this client reading it. Stop asks the server (`POST

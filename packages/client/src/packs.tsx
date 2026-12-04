@@ -1,5 +1,5 @@
 import type { PackId } from "@effect-tavern/runtime/src/ids.ts"
-// Settings → 写作包 (docs/packs-brief.md §九 §7, §十, docs/harness-neutralization-brief.md §4): every pack is one row
+// Settings → 写作包: every pack is one row
 // shape (`Layer`) in one full-height workbench (提示词, 润色禁词, 小剧场, 快捷输入). One pack may
 // be the install's default (starred, as a persona is). Every edit is one `PUT /packs/<id>` and a re-read of the active
 // card.

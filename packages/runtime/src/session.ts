@@ -483,7 +483,7 @@ const InputSchema = Schema.Struct({
   note: Schema.optionalKey(Schema.String),
   invoke: Schema.optionalKey(Schema.Array(ResourceId)),
 })
-/** One stage of a node (docs/turn-pipeline-sdd-brief.md §2.5.1): run it (`runStage`; a theater names the product it
+/** One stage of a node: run it (`runStage`; a theater names the product it
  *  asks for) or decline it (`skipStage`). A product is representable on the theater member alone. */
 export const StageAction = Schema.Union([
   Schema.Struct({

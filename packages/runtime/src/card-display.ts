@@ -20,7 +20,7 @@ const cutsOf = (c: Cond | undefined, path: string): number[] =>
 export const cuts = (path: string, min: number, max: number, whens: readonly (Cond | undefined)[] = []): number[] =>
   [...new Set([0, ...whens.flatMap((w) => cutsOf(w, path))].filter((x) => x > min && x < max))].sort((a, b) => a - b)
 
-/** What a client draws a field as (docs/client-design-brief-3.md): an enum a step track; an int with both bounds a
+/** What a client draws a field as: an enum a step track; an int with both bounds a
  *  meter, either a gauge (a stock filled from min, `now / max`) or a scale (a point on an axis in stages, equal cells
  *  with a dot); anything else a value row. The meter is what `view` says, else a scale when the reach crosses below
  *  zero or the bands cut two or more stages, else a gauge. `cuts` are the stage thresholds, from the bands' `when`. */

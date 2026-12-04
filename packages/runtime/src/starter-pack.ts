@@ -24,7 +24,7 @@ export const createStarterPack = (id: PackId = "starter" as PackId): Layer => ({
   id,
   name: "基础写作包",
   // the player is 你, the narrator restates their line before the reaction and writes nothing they did not give
-  // (without the last, Haiku wrote the player's answer to the confession for them, docs/provider-reading.md §10)
+  // (without the last, Haiku wrote the player's answer to the confession for them)
   entries: [
     { id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" },
     {

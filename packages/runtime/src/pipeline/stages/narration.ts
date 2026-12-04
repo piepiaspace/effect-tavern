@@ -482,7 +482,7 @@ export const narrationFor = (
           const trace = stripTraceRawText(prep.traces)
           const blank = (parts: Turn["reply"]) => !proseOf(parts).trim()
           const first = yield* segment(prep.messages, delivery, prep, { trace, wireError: prep.wireError })
-          // the salvage (docs/turn-pipeline-sdd-brief.md §2.3.2): prose written stands, nothing written lands nothing
+          // the salvage: prose written stands, nothing written lands nothing
           if (first.error)
             return blank(first.parts)
               ? yield* Effect.fail(first.error)

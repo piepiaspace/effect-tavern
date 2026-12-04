@@ -8,7 +8,7 @@ import { plain } from "./markdown.ts"
 import { FLAGS, parse } from "./query.ts"
 import { fold } from "./stories.ts"
 
-/** A chip on the page's row (design/new-story-and-tags.md §5.1): the harness's word for what the card is, with the
+/** A chip on the page's row: the harness's word for what the card is, with the
  *  list it stands for (a tap opens it, card.tsx). */
 export interface Chip {
   label: string // a word of the chrome in the locale in force

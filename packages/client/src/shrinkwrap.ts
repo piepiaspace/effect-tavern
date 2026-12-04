@@ -1,4 +1,4 @@
-// The player's block shrink-wrapped (docs/pretext-reading.md §4's one use so far): a line that fills the column and
+// The player's block shrink-wrapped: a line that fills the column and
 // drops two characters onto a second row leaves the bubble wide and mostly empty at its right. pretext measures the
 // text off the DOM (`prepare` once per bubble, `measureLineStats` per probe, pure arithmetic after the first), so the
 // tightest width that keeps the line count the lane gave can be found by bisection and set on the bubble, and the

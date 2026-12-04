@@ -85,7 +85,7 @@ export default {
     { term: "时间线", translations: { en: "Timeline" } },
     { term: "检查器", translations: { en: "Inspector" } },
     { term: "人设", translations: { en: "Persona" }, forms: { en: ["persona"] } },
-    // the vocabulary (docs/copy-brief.md): one word per concept. The source is zh-CN, so a term is the Chinese word
+    // the vocabulary: one word per concept. The source is zh-CN, so a term is the Chinese word
     // and the check asks the English under it to hold the translation (or one of its forms, matched at a word's start)
     {
       term: "场外",

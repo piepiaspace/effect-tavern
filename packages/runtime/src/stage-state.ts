@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { FaultCode } from "@effect-tavern/provider/src/fault.ts"
 import { ProductId } from "./ids.ts"
-// What a node keeps of its stages: outcomes only (docs/turn-pipeline-sdd-brief.md §2.1). A stage that has not run, ran
+// What a node keeps of its stages: outcomes only. A stage that has not run, ran
 // to an ordinary end with nothing to say, or was cut by a Stop or a crash leaves no key; what runs now is the running
 // turn's (server turn.ts: the `stage` events and `attach`), never stored. runtime, server and client read this file.
 

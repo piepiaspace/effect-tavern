@@ -1,7 +1,9 @@
 import { eslintCompatPlugin } from "@oxlint/plugins"
 
 import { knownDesignToken } from "./rules/design-tokens.ts"
+import { noEnvOutsideConfig } from "./rules/no-env-outside-config.ts"
 import { noFixedSleepRule } from "./rules/no-fixed-sleep.ts"
+import { noRawHtmlControls } from "./rules/no-raw-html-controls.ts"
 
 import { documentedIdAssertion, documentedDefect, noDie, noOrDie, noYieldInLoop } from "./rules/effect.ts"
 import { noIdAssertion } from "./rules/no-id-assertion.ts"
@@ -12,7 +14,9 @@ export default eslintCompatPlugin({
   meta: { name: "tavern" },
   rules: {
     "known-design-token": knownDesignToken,
+    "no-env-outside-config": noEnvOutsideConfig,
     "no-fixed-sleep": noFixedSleepRule,
+    "no-raw-html-controls": noRawHtmlControls,
     "documented-defect": documentedDefect,
     "no-effect-die": noDie,
     "no-effect-or-die": noOrDie,

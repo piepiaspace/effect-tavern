@@ -1,5 +1,5 @@
 import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
-// The settings page (issue #33; docs/settings-prototype.html and its brief): the player's assets that hold across cards
+// The settings page (#33): the player's assets that hold across cards
 // and stories, in sections: the model providers (模型服务, providers.tsx), which model runs each stage (默认模型),
 // the hats (提示词模板 in the UI), the personas (玩家人设), the writing packs (packs.tsx) and the cards themselves with
 // the card libraries they can be taken from (卡片, cards.tsx). An install-wide configuration layer with its own

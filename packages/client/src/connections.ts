@@ -1,4 +1,4 @@
-// The pure half of the providers cluster (review/architecture-review-2026-10-30.html card 9): what the settings page
+// The pure half of the providers cluster: what the settings page
 // computes over a Provider before a write, with no state and no wire. A provider's model list against the service's
 // listing (the format rule: a listed model on another endpoint takes the listing's format unless the player set one),
 // one entry's format and capabilities, the request drawer's draft and its way back, and the routing pairs as the menus

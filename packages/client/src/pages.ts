@@ -1,5 +1,5 @@
 import type { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-// The page over the reader (review/architecture-review-2026-10-30.html card 8): the one owner of what a page is, over
+// The page over the reader: the one owner of what a page is, over
 // the active tab's page stack (tabs.ts holds the list; a tab switch swaps the stack, #123). Open pushes
 // the page it covers, so close returns there (Settings or Writing from the card page back to the card page, Inspect
 // from the Timeline back to the Timeline), the reader when nothing is under it; each page's load list runs on open. A

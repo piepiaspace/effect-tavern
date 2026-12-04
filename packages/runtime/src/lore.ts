@@ -124,7 +124,7 @@ export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {
     /** Derived per-entry state for `offer` to read as `lore.<id>.since` / `.shown`: turns since the entry last reached the
      *  narrator on this path (0 = this turn, Infinity = never) and how many turns it did. `perTurn` is the path's
      *  deliveries turn by turn, the current turn last. The ecosystem's sticky / cooldown / once-only event chains are
-     *  conditions over these two numbers (docs/card-reading-2.md §8 item 4). */
+     *  conditions over these two numbers. */
     counters: (perTurn: readonly (readonly Disclosure[])[]) =>
       Object.fromEntries(
         entries.map((e) => {
