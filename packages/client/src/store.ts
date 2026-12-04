@@ -394,13 +394,20 @@ export const discardQueuedProse = (): void => {
   held = []
   resetPlay()
 }
+let readerCovered = false
 const hiddenPage = () => typeof document !== "undefined" && document.hidden
+const suspended = () => hiddenPage() || readerCovered
+/** Suspend 60fps per-grapheme playout while the reader is covered by a full-stage page (Timeline, Settings, etc.). */
+export const setReaderCovered = (covered: boolean): void => {
+  readerCovered = covered
+  if (covered) flushHiddenProse()
+}
 const appendProse = (text: string) =>
   registry.update(draft, (d) => (d ? { ...d, text: d.text + text, thinking: undefined } : d))
 
 const enqueue = (chunk: string) => {
   if (!registry.get(draft)) return
-  if (hiddenPage()) {
+  if (suspended()) {
     appendProse(chunk)
     return
   }
@@ -475,16 +482,16 @@ export const apply = (e: Wire): void => {
     applyNow(e)
     return
   }
-  if (hiddenPage()) flushHiddenProse()
+  if (suspended()) flushHiddenProse()
   if (held.length || (play.queue.length && !flows(e))) held.push(e)
   else applyNow(e)
 }
 const drain = () => {
   while (held.length && (play.queue.length === 0 || flows(held[0]))) applyNow(held.shift()!)
 }
-/** Hidden pages may receive the entire SSE response without another animation frame. */
+/** Hidden or covered readers flush queued graphemes in one step without running the 60fps playout loop. */
 export const flushHiddenProse = () => {
-  if (!hiddenPage() || (!play.queue.length && !held.length && play.frame === undefined)) return
+  if (!suspended() || (!play.queue.length && !held.length && play.frame === undefined)) return
   if (play.queue.length) appendProse(play.queue.join(""))
   resetPlay(play.ended)
   drain()

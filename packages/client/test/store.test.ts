@@ -10,6 +10,7 @@ import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics"
 import assert from "node:assert/strict"
 import {
   flushHiddenProse,
+  setReaderCovered,
   apply,
   draft,
   log,
@@ -218,4 +219,23 @@ test("A dynamic passage narrates after its parent lands", () => {
   assert.equal(registry.get(log).nodes.get(NodeId.make(12))?.stages?.passage?.status, "skipped")
   assert.equal(registry.get(working), false)
   assert.equal(frames.length, 0)
+})
+
+test("a covered reader suspends 60fps grapheme playout and flushes deltas directly", () => {
+  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(12), input: { text: "go" }, text: "" } })
+  apply({ kind: "delta", part: { type: "text-delta", id: "c1", text: "一二三" } })
+  assert.equal(registry.get(draft)?.text, "")
+  assert.ok(frames.length > 0)
+  setReaderCovered(true)
+  assert.equal(registry.get(draft)?.text, "一二三")
+  assert.equal(frames.length, 0)
+  apply({ kind: "delta", part: { type: "text-delta", id: "c2", text: "四五" } })
+  assert.equal(registry.get(draft)?.text, "一二三四五")
+  assert.equal(frames.length, 0)
+  setReaderCovered(false)
+  apply({ kind: "delta", part: { type: "text-delta", id: "c3", text: "六" } })
+  assert.ok(frames.length > 0)
+  while (registry.get(draft)?.text !== "一二三四五六" && frames.length) tick()
+  assert.equal(registry.get(draft)?.text, "一二三四五六")
+  apply({ kind: "streamEnd" })
 })

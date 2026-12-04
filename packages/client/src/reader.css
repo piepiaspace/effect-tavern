@@ -48,6 +48,26 @@ body {
   display: flex;
   flex-direction: column;
 }
+/* Edge fade overlays over `.scroll` (replacing full-container `mask-image` so high-rate streaming and animations
+   avoid offscreen compositor mask passes while preserving identical top `--head` and bottom `--lift` fades, #313). */
+.panel::before,
+.panel::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.panel::before {
+  top: 0;
+  height: var(--head);
+  background: linear-gradient(to bottom, var(--surface-1) max(0px, var(--head) - var(--gap-turn)), transparent 100%);
+}
+.panel::after {
+  bottom: calc(var(--control) + 2 * var(--space-1) + var(--composer-foot));
+  height: max(min(var(--fade), var(--foot)), var(--lift) + var(--space-2));
+  background: linear-gradient(to top, var(--surface-1) var(--lift), transparent 100%);
+}
 .panel[data-covered="true"] {
   visibility: hidden;
   pointer-events: none;
@@ -61,23 +81,10 @@ body {
   overscroll-behavior: contain;
   scrollbar-gutter: stable; /* a classic scrollbar's width is reserved whether or not the story overflows: the column never shifts between stories */
   container-type: size;
-  /* a thin thumb at the column's edge, only while the pointer is over it (the mask fades its ends) */
+  /* a thin thumb at the column's edge, only while the pointer is over it */
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
   transition: scrollbar-color var(--dur-3) var(--ease);
-  /* the prose fades out over the column's padding at both ends, like the composer's text, instead of cutting
-     under the bar or the composer; the head is `--head` where the stage card sets one (the canvas: the reader's keys).
-     At the top the fade lives inside the turn gap above the head: a turn anchored at the head (App.tsx `anchor`) has
-     the turn before it ending a gap higher, wholly in the clear band, so not a sliver of its action row shows over
-     the new one; prose scrolled up still fades out over the gap, under the keys. At the foot the clear band rises with
-     the composer's box (`--lift`), so wide prose and the action row's outer keys never show beside a raised box */
-  mask-image: linear-gradient(
-    to bottom,
-    transparent max(0px, var(--head) - var(--gap-turn)),
-    #000 var(--head),
-    #000 calc(100% - max(min(var(--fade), var(--foot)), var(--lift) + var(--space-2))),
-    transparent calc(100% - var(--lift))
-  );
 }
 @media (hover: hover) and (pointer: fine) {
   .scroll:hover {
@@ -263,7 +270,7 @@ main > section:last-of-type {
     position: absolute;
     inset: auto 0 calc(var(--control) + 2 * var(--space-1) + var(--composer-foot) + var(--lift) + var(--space-3)) 0;
     margin: 0 auto;
-    z-index: 1;
+    z-index: 2;
   }
 }
 .view-boundary {
@@ -812,6 +819,7 @@ textarea::placeholder {
    that fade ends at rest, so the prose reads as going under the box */
 .composer {
   position: relative;
+  z-index: 2;
   height: calc(var(--control) + 2 * var(--space-1) + var(--composer-foot));
 }
 .composer .box {

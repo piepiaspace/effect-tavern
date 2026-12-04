@@ -8,7 +8,7 @@
 // weight of the ink say what is where; only the selected station sits on a surface.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
+import { createMemo, createProjection, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js"
 import { read } from "./bridge.ts"
 import { dialogHandle, Prompt } from "./controls.tsx"
 import { Back, Chat, Checkout, Probe, Stack, Trash } from "./icons.tsx"
@@ -34,8 +34,23 @@ const PAD = 10
 const BAND = 32
 const THREAD_GAP = 14
 const KNOT = { x: 7, y: 14 }
+const OVERSCAN = STEP * 6 // 420px above & below viewport (~6 rows)
+const HYSTERESIS = STEP * 2 // only shift the window once scroll eats 2 rows of overscan
 
 const textOf = (n: Node) => lineOf(n) || excerpt(prose(n))
+
+const createKeySelector = <K extends number | string>(source: () => K | null | undefined) => {
+  let prev: K | null | undefined = null
+  const map = createProjection<Record<PropertyKey, boolean>>((draft) => {
+    const next = source()
+    if (prev != null && prev !== next) delete draft[prev]
+    if (next != null) draft[next] = true
+    prev = next
+  }, {})
+  return (key: K) => Boolean(map[key])
+}
+
+const sameCells = (a: readonly Cell[], b: readonly Cell[]) => a.length === b.length && a.every((c, i) => c === b[i])
 
 export const Timeline = () => {
   const all = read(log)
@@ -75,9 +90,54 @@ export const Timeline = () => {
   const depth = (id: Id) => L.chain(all(), id).length
   const vs = createMemo(() => (sel() ? versions(all(), sel()!) : { list: [], index: -1, varied: false }))
   const told = createMemo(() => apart(vs().list.map((s) => plain(prose(s)))))
-  const isHead = (id: Id) => all().head === id
-  const isTarget = (id: Id) => target() === id && selected() !== id && !isHead(id)
+  const isSelected = createKeySelector(() => selected())
+  const isHead = createKeySelector(() => all().head)
+  const isTargetId = createKeySelector(() => target())
+  const isTarget = (id: Id) => isTargetId(id) && !isSelected(id) && !isHead(id)
   const lit = (c: Cell) => c.ids.length > 0 && c.ids.some((i) => onLine().has(i))
+
+  // Viewport culling: precompute deterministic pixel bounds per cell once per layout, then slice to the visible
+  // scroll window ± OVERSCAN. Initialize around `head` so the first frame mounts the head's neighborhood directly.
+  const cellBounds = createMemo(() => {
+    const g = geo()
+    const l = laid()
+    return l.cells.map((c) => {
+      const y = g.threads[c.thread].rows + c.row * STEP
+      const p = c.parent !== null ? l.at.get(c.parent) : undefined
+      const py = p ? g.threads[p.thread].rows + p.row * STEP : y
+      return { c, y, edgeMinY: Math.min(y, py), edgeMaxY: Math.max(y, py) + KNOT.y }
+    })
+  })
+  const initialRange = untrack(() => {
+    const h = all().head
+    const hc = h !== null ? laid().at.get(h) : undefined
+    const cy = hc ? geo().threads[hc.thread].rows + hc.row * STEP : 0
+    return { minY: Math.max(0, cy - 600 - OVERSCAN), maxY: cy + 600 + OVERSCAN }
+  })
+  const [viewRange, setViewRange] = createSignal(initialRange)
+  const visibleCells = createMemo(
+    () => {
+      const { minY, maxY } = viewRange()
+      const out: Cell[] = []
+      for (const item of cellBounds()) {
+        if (item.y + STEP >= minY && item.y <= maxY) out.push(item.c)
+      }
+      return out
+    },
+    { equals: sameCells },
+  )
+  const visibleEdges = createMemo(
+    () => {
+      const { minY, maxY } = viewRange()
+      const out: Cell[] = []
+      for (const item of cellBounds()) {
+        if (item.edgeMaxY >= minY && item.edgeMinY <= maxY) out.push(item.c)
+      }
+      return out
+    },
+    { equals: sameCells },
+  )
+  let graphEl: HTMLElement | undefined
 
   const scrollTo = (id: Id) => document.getElementById(`node-${id}`)?.scrollIntoView({ block: "start" })
   const checkout = (id: Id) => {
@@ -104,9 +164,42 @@ export const Timeline = () => {
     setSelected(registry.get(log).head)
   }
   onSettled(() => {
-    document
-      .querySelector(".timeline .cell[aria-current='true']")
-      ?.scrollIntoView({ block: "center", inline: "nearest" })
+    const el = graphEl
+    if (!el) return
+    const syncView = (force = false) => {
+      const top = el.scrollTop
+      const bottom = top + (el.clientHeight || 800)
+      const cur = untrack(viewRange)
+      if (!force && top >= cur.minY + HYSTERESIS && bottom <= cur.maxY - HYSTERESIS) return
+      setViewRange({ minY: Math.max(0, top - OVERSCAN), maxY: bottom + OVERSCAN })
+    }
+    const h = untrack(() => all().head)
+    const hc = h !== null ? untrack(() => laid().at.get(h)) : undefined
+    if (hc) {
+      const pos = untrack(() => xy(hc))
+      el.scrollTo({
+        top: Math.max(0, pos.y + STEP / 2 - el.clientHeight / 2),
+        left: Math.max(0, pos.x + LANE / 2 - el.clientWidth / 2),
+        behavior: "instant",
+      })
+    }
+    syncView(true)
+    let raf: number | undefined
+    const onScroll = () => {
+      if (raf !== undefined) return
+      raf = requestAnimationFrame(() => {
+        raf = undefined
+        syncView()
+      })
+    }
+    el.addEventListener("scroll", onScroll, { passive: true })
+    const ro = new ResizeObserver(() => syncView())
+    ro.observe(el)
+    return () => {
+      if (raf !== undefined) cancelAnimationFrame(raf)
+      el.removeEventListener("scroll", onScroll)
+      ro.disconnect()
+    }
   })
 
   const Single = (p: { c: Cell; id: Id }) => {
@@ -114,7 +207,7 @@ export const Timeline = () => {
     return (
       <button
         type="button"
-        class={{ cell: true, lit: onLine().has(p.id), selected: selected() === p.id }}
+        class={{ cell: true, lit: onLine().has(p.id), selected: isSelected(p.id) }}
         style={{ left: `${xy(p.c).x}px`, top: `${xy(p.c).y}px`, width: `${LANE}px` }}
         aria-current={isHead(p.id) ? "true" : undefined}
         aria-label={t("timeline.cellLabel", { n: p.c.row + 1, id: p.id })}
@@ -163,7 +256,7 @@ export const Timeline = () => {
     return (
       <button
         type="button"
-        class={{ cell: true, lit: lit(p.c), selected: p.c.ids.includes(selected()!) }}
+        class={{ cell: true, lit: lit(p.c), selected: p.c.ids.some(isSelected) }}
         style={{ left: `${xy(p.c).x}px`, top: `${xy(p.c).y}px`, width: `${LANE}px` }}
         aria-current={p.c.ids.some(isHead) ? "true" : undefined}
         aria-label={t("timeline.clusterLabel", { n: p.c.row + 1, k: p.c.ids.length })}
@@ -220,11 +313,11 @@ export const Timeline = () => {
         </span>
       </header>
       <div class="cols">
-        <section class="pane pipeline graph" aria-label={t("common.timeline")}>
+        <section class="pane pipeline graph" aria-label={t("common.timeline")} ref={(el) => (graphEl = el)}>
           <div class="plot" style={{ width: `${geo().width}px`, height: `${geo().height}px` }}>
             <svg width={geo().width} height={geo().height} aria-hidden="true">
               {/* each station: the rail up to its parent's knot (an elbow into a new lane just above the child), then its knot */}
-              <For each={laid().cells} keyed={(c) => c.ids.join()}>
+              <For each={visibleEdges()} keyed={(c) => c.ids.join()}>
                 {(c) => {
                   const b = () => knot(c())
                   const d = () => {
@@ -280,7 +373,17 @@ export const Timeline = () => {
                       {t("timeline.nodesN", { n: th().root === null ? 1 : L.below(all(), th().root!) + 1 })}
                     </span>
                   </div>
-                  <For each={Array.from({ length: th().rows }, (_, r) => r)} keyed={false}>
+                  <For
+                    each={(() => {
+                      const { minY, maxY } = viewRange()
+                      const base = geo().threads[i()].rows
+                      const start = Math.max(0, Math.floor((minY - base) / STEP))
+                      const end = Math.min(th().rows - 1, Math.ceil((maxY - base) / STEP))
+                      if (end < start) return []
+                      return Array.from({ length: end - start + 1 }, (_, k) => start + k)
+                    })()}
+                    keyed={false}
+                  >
                     {(r) => (
                       <span
                         class={{ tick: true, lit: line()[0]?.id === th().root && r() < line().length }}
@@ -293,7 +396,7 @@ export const Timeline = () => {
                 </>
               )}
             </For>
-            <For each={laid().cells} keyed={(c) => c.ids.join()}>
+            <For each={visibleCells()} keyed={(c) => c.ids.join()}>
               {(c) => (
                 <Switch fallback={<Single c={c()} id={c().ids[0]} />}>
                   <Match when={!c().ids.length}>

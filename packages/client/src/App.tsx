@@ -80,6 +80,7 @@ import {
   stories,
   revise,
   revising,
+  setReaderCovered,
   settling,
   stage,
   stageNames,
@@ -229,27 +230,72 @@ const hidden = () => {
   return last ? last.getBoundingClientRect().bottom - scroller().getBoundingClientRect().bottom : gap()
 }
 /** Tracks how far the composer's box rises above its one-line slot into `.scroll` (`--lift`), and hides any turn's
- *  action row the raised box reaches so outer keys never hang beside the narrower box on a wide stage. */
+ *  action row the raised box reaches so outer keys never hang beside the narrower box on a wide stage. Strictly
+ *  read-before-write: O(1) when the box sits at rest (`lift === 0`), and O(log N) binary search on the ordered
+ *  sections when raised, avoiding forced layouts across off-screen `content-visibility: auto` turns. */
+let lastLift = -1
+let lastFoot: string | null = null
+let coveredActions = new Set<HTMLElement>()
 const syncLift = () => {
   const s = scroller()
   const box = document.querySelector<HTMLElement>(".composer .box")
   if (!s || !box) return
+  // ── Read phase ──
   const sb = s.getBoundingClientRect().bottom
   const bt = box.getBoundingClientRect().top
   const lift = Math.max(0, Math.round(sb - bt))
-  s.style.setProperty("--lift", `${lift}px`)
-  s.parentElement?.style.setProperty("--lift", `${lift}px`)
-  // the section's box first: reading a row inside one far from the viewport lays out what `content-visibility` skips
-  const reached = (el: Element) => {
-    const r = el.getBoundingClientRect()
-    return r.bottom > bt - 6 && r.top < sb
+  const nextCovered: HTMLElement[] = []
+  if (lift > 0) {
+    const sections = s.firstElementChild?.children
+    if (sections && sections.length > 0) {
+      // Sections are strictly ordered top-to-bottom; binary-search the first section whose bottom clears `bt - 6`.
+      let lo = 0
+      let hi = sections.length
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (sections[mid].getBoundingClientRect().bottom <= bt - 6) lo = mid + 1
+        else hi = mid
+      }
+      for (let i = lo; i < sections.length; i++) {
+        const sec = sections[i]
+        const sr = sec.getBoundingClientRect()
+        if (sr.top >= sb) break
+        if (sr.bottom > bt - 6) {
+          const a = sec.querySelector<HTMLElement>(":scope > .actions")
+          if (a) {
+            const ar = a.getBoundingClientRect()
+            if (ar.bottom > bt - 6 && ar.top < sb) nextCovered.push(a)
+          }
+        }
+      }
+    }
   }
-  for (const a of s.querySelectorAll<HTMLElement>("main > section > .actions"))
-    a.toggleAttribute("data-covered", lift > 0 && reached(a.parentElement!) && reached(a))
+  // ── Write phase ──
+  if (lift !== lastLift) {
+    lastLift = lift
+    const v = `${lift}px`
+    s.style.setProperty("--lift", v)
+    s.parentElement?.style.setProperty("--lift", v)
+  }
+  if (nextCovered.length === 0) {
+    if (coveredActions.size > 0) {
+      for (const a of coveredActions) a.removeAttribute("data-covered")
+      coveredActions.clear()
+    }
+  } else {
+    const nextSet = new Set(nextCovered)
+    for (const a of coveredActions) {
+      if (!nextSet.has(a)) a.removeAttribute("data-covered")
+    }
+    for (const a of nextSet) {
+      if (!coveredActions.has(a)) a.setAttribute("data-covered", "")
+    }
+    coveredActions = nextSet
+  }
 }
 /** Clamps `--foot` when the whole story down to its last action row already fits in `.scroll` with at least 12px to
  *  spare, so the 40px reserve for a two-row composer never causes a ghost scroll on a single-screen opening. */
-const fit = () => {
+const applyFoot = () => {
   const s = scroller()
   const main = document.querySelector("main")
   if (!s || !main) return
@@ -258,20 +304,28 @@ const fit = () => {
     last && !main.querySelector(":scope > .draft")
       ? s.clientHeight - (last.getBoundingClientRect().bottom - main.getBoundingClientRect().top)
       : 0
-  if (room >= 12 && room < 40) s.style.setProperty("--foot", `${Math.floor(room)}px`)
-  else s.style.removeProperty("--foot")
-  syncLift()
+  const nextFoot = room >= 12 && room < 40 ? `${Math.floor(room)}px` : null
+  if (nextFoot !== lastFoot) {
+    lastFoot = nextFoot
+    if (nextFoot !== null) {
+      s.style.setProperty("--foot", nextFoot)
+      s.parentElement?.style.setProperty("--foot", nextFoot)
+    } else {
+      s.style.removeProperty("--foot")
+      s.parentElement?.style.removeProperty("--foot")
+    }
+  }
 }
 const anchor = () => {
   follow.on = true
   follow.touched = -Infinity
-  fit()
+  applyFoot()
   document.querySelector("main > section:last-of-type")?.scrollIntoView({ block: "start", behavior: "instant" })
   follow.ours = scroller().scrollTop
   syncLift()
 }
 const stick = () => {
-  fit()
+  applyFoot()
   scroller().scrollTo({ top: scroller().scrollHeight, behavior: "instant" })
   follow.ours = scroller().scrollTop
   syncLift()
@@ -376,14 +430,23 @@ const Latest = () => {
     document.addEventListener("selectionchange", onSelectionChange)
     let booted = false
     let lastMainHeight = 0
+    let syncFrame: number | undefined
+    const scheduleSync = () => {
+      if (syncFrame !== undefined) return
+      syncFrame = requestAnimationFrame(() => {
+        syncFrame = undefined
+        syncLift()
+        setAway(!follow.on && hidden() > 120)
+      })
+    }
     const onScroll = () => {
       if (selection) rememberSelection()
-      syncLift()
-      const g = gap()
-      setAway(hidden() > 120)
+      const s = scroller()
+      const g = s.scrollHeight - s.clientHeight - s.scrollTop
       const t = follow.ours
       follow.ours = null
-      if (t === null || Math.abs(scroller().scrollTop - t) > 2) follow.on = g <= 40
+      if (t === null || Math.abs(s.scrollTop - t) > 2) follow.on = g <= 40
+      scheduleSync()
     }
     const onInput = (e: Event) => {
       const t = e.target as HTMLElement
@@ -395,23 +458,27 @@ const Latest = () => {
     // turn (no draft and `head === settledHead`) or an active text selection never yank scroll: CSS overflow-anchor
     // keeps the visible prose paragraph stationary.
     const ro = new ResizeObserver(() => {
-      fit()
+      // Read phase first: avoid forcing synchronous layout after mutating `--foot` / `--lift`.
       const mainHeight = mainEl.offsetHeight
       const mainChanged = booted && mainHeight !== lastMainHeight
       lastMainHeight = mainHeight
       const head = all().head
       const amendedSettledTurn = booted && !open() && mainChanged && head !== null && head === settledHead
       booted = true
+      applyFoot()
       if (amendedSettledTurn) {
         follow.on = gap() <= 40
       } else if (follow.on && !hasSelection() && performance.now() - follow.touched >= 150) {
-        stick()
+        const s = scroller()
+        s.scrollTo({ top: s.scrollHeight, behavior: "instant" })
+        follow.ours = s.scrollTop
       }
+      syncLift()
       setAway(!follow.on && hidden() > 120)
     })
     ro.observe(mainEl)
     ro.observe(scroller())
-    const boxRo = new ResizeObserver(syncLift)
+    const boxRo = new ResizeObserver(scheduleSync)
     const box = document.querySelector(".composer .box")
     if (box) boxRo.observe(box)
     // a tab's scroll (tabs.ts): read when it is left; put back on the way in once the story has rendered (after the
@@ -421,17 +488,22 @@ const Latest = () => {
       void requestAnimationFrame(() => {
         follow.landing = false
         follow.checkout = null
-        fit()
-        scroller().scrollTop = top
-        follow.ours = scroller().scrollTop
+        applyFoot()
+        const s = scroller()
+        s.scrollTop = top
+        follow.ours = s.scrollTop
         follow.on = gap() <= 40
-        setAway(!follow.on && hidden() > 120)
         syncLift()
+        setAway(!follow.on && hidden() > 120)
       })
     const inputs = ["wheel", "touchmove", "keydown", "pointerdown"] as const
     scroller().addEventListener("scroll", onScroll, { passive: true })
     for (const e of inputs) addEventListener(e, onInput, { passive: true })
     return () => {
+      if (syncFrame !== undefined) cancelAnimationFrame(syncFrame)
+      lastLift = -1
+      lastFoot = null
+      coveredActions.clear()
       document.removeEventListener("selectionchange", onSelectionChange)
       mediaChanges.disconnect()
       ro.disconnect()
@@ -464,11 +536,22 @@ const Latest = () => {
  *  flash dust without explanation. Once the prose is done (check, polish, record) the cursor goes and the footer names
  *  the settling stage. A failed turn stays as a grey ghost with the error under it; its line is back in the box. No
  *  model to run it on: the error opens Settings on 默认模型. */
-export const Draft = (props: { d: DraftState; phase: Phase | null; error: Failure | null; lost?: boolean }) => {
-  onSettled(anchor)
+export const Draft = (props: {
+  d: DraftState
+  phase: Phase | null
+  error: Failure | null
+  lost?: boolean
+  covered?: boolean
+}) => {
+  onSettled(() => {
+    if (!props.covered) anchor()
+  })
   const done = () => settling(props.phase)
   const writing = () => !done() && !props.error && !props.lost // waiting on a retry is still
-  const hasProse = () => props.d.text.length > 0
+  // While covered by Timeline/Settings/etc., stop tracking `props.d.text` so streaming deltas skip Prose parsing and DOM layout
+  // until the reader is uncovered, where the full accumulated text lands in a single frame (#313).
+  const renderedText = createMemo<string>((prev) => (props.covered ? (prev ?? "") : props.d.text))
+  const hasProse = () => renderedText().length > 0
   const rewriting = () => writing() && hasProse() && Boolean(props.d.prev)
   return (
     <section class={{ draft: true, dead: props.error !== null }}>
@@ -493,7 +576,7 @@ export const Draft = (props: { d: DraftState; phase: Phase | null; error: Failur
             }
           >
             <Prose
-              text={props.d.text}
+              text={renderedText()}
               open={writing()}
               tail={
                 <Show when={writing() && hasProse()}>
@@ -856,6 +939,13 @@ const Reader = (props: { covered?: boolean }) => {
   const shown = createMemo(() => drawn(line(), parent() === undefined ? null : { parent: parent()! }), {
     equals: (a, b) => a.length === b.length && a.every((n, i) => n === b[i]),
   })
+  createEffect(
+    () => !!props.covered,
+    (isCovered) => {
+      setReaderCovered(isCovered)
+      return () => setReaderCovered(false)
+    },
+  )
   return (
     <div class="panel" data-covered={props.covered ? "true" : undefined} inert={props.covered}>
       <div class="scroll">
@@ -872,7 +962,9 @@ const Reader = (props: { covered?: boolean }) => {
               />
             )}
           </For>
-          <Show when={d()}>{(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} />}</Show>
+          <Show when={d()}>
+            {(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} covered={!!props.covered} />}
+          </Show>
         </main>
       </div>
       <Composer />
