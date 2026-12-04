@@ -40,6 +40,7 @@ import {
   type PromptSource,
 } from "./pack.ts"
 import type { Pack } from "./store.ts"
+import { coarse, openingFocus } from "./viewport.ts"
 import { settleAssetWrites } from "./wire.ts"
 
 type FilterMode = "all" | PromptMode
@@ -107,9 +108,9 @@ export const PromptsTab = (props: PromptsTabProps) => {
   const [activeLayerIdx, setActiveLayerIdx] = createSignal(0)
   const editor = dialogHandle()
 
-  let focusTitleFor: string | null = null
+  // a prompt just made opens on its title; under a finger the dialog takes the focus and a tap the field (viewport.ts)
+  const [fresh, setFresh] = createSignal(false)
   let focusSecFor: string | null = null
-  let titleInput: HTMLInputElement | undefined
   let secTitleInput: HTMLInputElement | undefined
 
   const source = (): PromptSource => props.source
@@ -240,15 +241,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
   onCleanup(() => {
     if (saveTimer !== undefined) flushSave()
   })
-
-  createEffect(
-    () => editingId(),
-    (id) => {
-      if (!id || focusTitleFor !== id) return
-      focusTitleFor = null
-      requestAnimationFrame(() => titleInput?.focus())
-    },
-  )
 
   createEffect(
     () => activeSecId(),
@@ -403,6 +395,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
     setEditingId(null)
     setActiveSecId(null)
     setActiveLayerIdx(0)
+    setFresh(false)
   }
 
   const createPrompt = () => {
@@ -421,7 +414,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
       playerAccess: p.access.player,
       sections: [],
     }
-    focusTitleFor = id
+    setFresh(true)
     if (filter() !== "all" && filter() !== "always") setFilter("all")
     setQuery("")
     setItems((list) => {
@@ -687,7 +680,10 @@ export const PromptsTab = (props: PromptsTabProps) => {
       </div>
 
       <Dialog controller={editor} onOpenChangeComplete={(open) => !open && onEditorClosed()}>
-        <DialogContent class="modal prompt-modal">
+        <DialogContent
+          class="modal prompt-modal"
+          initialFocus={openingFocus(fresh() ? ".prompt-title-input" : undefined, coarse())}
+        >
           <Show when={editingItem()}>
             {(item) => {
               const displayTitle = () => displayTitleOf(item())
@@ -976,7 +972,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
                         placeholder={t("prompts.titlePlaceholder")}
                         aria-label={t("prompts.titleLabel")}
                         value={item().title}
-                        ref={(el) => (titleInput = el)}
                         onInput={(e) => {
                           const v = e.currentTarget.value
                           updateItem(

@@ -53,8 +53,8 @@ const standingOf = (e: unknown): Standing => {
  *  the card as the shelf holds it by this page's last save and `rev` its revision, which the next save is written
  *  from. A write waits `DELAY` for the next one; saves go one after another, each of the manuscript as it is by then.
  *  A save that would change nothing is not sent, so a page nothing was typed on never saves. `busy` hears whether a write
- *  is waiting or under way. */
-const desk = (read: Card, at: string, say: (s: Standing) => void, busy: (on: boolean) => void) => {
+ *  is waiting or under way; `wrote`, each write the shelf took, the one moment its checkpoint standing can move. */
+const desk = (read: Card, at: string, say: (s: Standing) => void, busy: (on: boolean) => void, wrote: () => void) => {
   let manuscript = manuscriptOf(read)
   let shelf = read
   let rev = at
@@ -89,6 +89,7 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, busy: (on: boo
           shelf = next
           failed = false
           say({ is: "saved" })
+          wrote()
         } catch (e) {
           failed = true
           say(standingOf(e))
@@ -282,10 +283,13 @@ export const ManuscriptPage = () => {
   const [manuscript, setManuscript] = createSignal<Manuscript>(EMPTY)
   const [standing, setStanding] = createSignal<Standing>({ is: "clean" })
   const [busy, setBusy] = createSignal(false) // a write waiting or under way: aria-busy on the standing
+  // the checkpoint standing is read again after a write the shelf took, never on a save that sent nothing (#317)
+  const [checkpointTick, setCheckpointTick] = createSignal(0)
   type PageDesk = { id: CardId; desk?: Desk }
   let active: PageDesk | undefined
   const install = (owner: PageDesk, { card, rev }: Awaited<ReturnType<typeof wholeCard>>) => {
     if (active !== owner) return
+    const again = owner.desk !== undefined // read again (reread, a revert): the shelf moved under the page
     owner.desk = desk(
       card,
       rev,
@@ -295,20 +299,17 @@ export const ManuscriptPage = () => {
       (busy) => {
         if (active === owner) setBusy(busy)
       },
+      () => {
+        if (active === owner) setCheckpointTick((n) => n + 1)
+      },
     )
     setManuscript(owner.desk.manuscript())
     setPromptReload((n) => n + 1)
     setStanding({ is: "clean" })
     setBusy(false)
+    if (again) setCheckpointTick((n) => n + 1)
     setOpened({ id: owner.id, desk: owner.desk, card })
   }
-  const [checkpointTick, setCheckpointTick] = createSignal(0)
-  createEffect(
-    () => [standing(), busy()] as const,
-    ([, isBusy]) => {
-      if (!isBusy) setCheckpointTick((n) => n + 1)
-    },
-  )
   // the page is on a card (the tab's): read it whole; leaving it, for another card or another page, saves what is left
   createEffect(
     () => [at(), activeId()] as const,
