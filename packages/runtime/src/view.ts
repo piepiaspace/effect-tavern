@@ -8,7 +8,7 @@ import { fieldMeta } from "./field-meta.ts"
 // total is printed is `request()` itself, so what prints is what the call would send.
 import { unlocks, unlockPath, whenPaths, conditionChildren } from "./paths.ts"
 import type { Message } from "@effect-tavern/provider"
-import { drawn, makeCard, type Card, type State } from "./card.ts"
+import { drawn, makeCard, readoutOptions, type Card, type State } from "./card.ts"
 import { holds, lookup, reads, type Cond } from "./cond.ts"
 import { head, staged, standingAt, type HeadInput, type Hat } from "./fragment.ts"
 import { catalogsOf, resolveWithTrace, type Rows } from "./layer.ts"
@@ -290,7 +290,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
 
   // ───────── bands ↔ readouts ─────────
   const bands = rpg.asked(s, R.names, context).map((q) => {
-    const moved = [...new Set(q.options.flatMap((x) => x.do.flatMap((e) => ("path" in e ? [e.path] : []))))]
+    const options = readoutOptions(q)
+    const moved = [...new Set(options.flatMap((x) => x.do.flatMap((e) => ("path" in e ? [e.path] : []))))]
     const active = card.fiction.filter(
       (f) => f.when && reads(f.when).some((p) => moved.includes(p)) && head([f], { state: context }).length,
     )
@@ -303,7 +304,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
           )
         : [`  (no band on ${moved.join(", ")} holds)`]),
       `  readout: ${q.text}`,
-      ...q.options.map((x) => `    ${x.id}: ${x.text}  → ${x.do.map((e) => effect(e, labels(card.rules))).join(", ")}`),
+      ...options.map((x) => `    ${x.id}: ${x.text}  → ${x.do.map((e) => effect(e, labels(card.rules))).join(", ")}`),
     ].join("\n")
   })
 

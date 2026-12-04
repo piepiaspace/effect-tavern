@@ -21,6 +21,7 @@ import type { Derived } from "../derived.ts"
 import type { StoryLog } from "./story.ts"
 import type { Emit } from "./events.ts"
 import { failedCall, type callsFor } from "./calls.ts"
+import { readoutQuestions, readoutSelect, type ShownReadout } from "../decision.ts"
 import type { Turn, Change, Asked, TurnError, TheaterMode } from "../session.ts"
 
 /** What a passage turn carries from its digest into the node it lands. */
@@ -114,11 +115,16 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
     path: readonly Turn[],
     state: State,
     scene: Pick<Turn, "input" | "reply" | "deliveries">,
-    qs?: { schema: Schema.Top; lines: string[] }, // readouts on the post-settlement state, when the card declares any
+    qs?: { schema: Schema.Top; lines: string[]; asked: ShownReadout[] }, // readouts on the post-settlement state, when the card declares any
     interval = false,
   ) =>
     Effect.gen(function* () {
       if (!picks.length && !qs) return { changes: [], products: {}, answers: {} } satisfies RecordResult
+      // readouts alone: one decision call may settle them (`readoutPass`); products to write keep the tool loop
+      if (!picks.length && qs) {
+        const fast = yield* readoutPass(emit, qs.asked, state, context.world, scene)
+        if (fast) return fast
+      }
       const tx = recordTransaction(
         picks.map((p) => ({ ...p, text: expandState(p.text, context) })),
         context.world,
@@ -149,6 +155,35 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
         )
       return result.value as RecordResult
     })
+
+  /** The readouts answered by the decision model, when every answer is clear and settles on `state`: answers only,
+   *  no changes (derived.ts settles the answers on every fold, so writing their effects here would write them twice). */
+  const readoutPass = (
+    emit: Emit,
+    asked: readonly ShownReadout[],
+    state: State,
+    world: WorldState["world"],
+    scene: Pick<Turn, "input" | "reply">,
+  ) => {
+    const q = readoutQuestions({ scene: proseOf(scene.reply), input: scene.input, asked })
+    return calls.decisionPass(
+      emit,
+      "record",
+      q.state,
+      q.questions,
+      (answers, mode) => {
+        const s = readoutSelect(answers, asked, mode)
+        if (!s.answers) return { lines: s.lines }
+        try {
+          rpg.settleReadouts(state, s.answers, worldEffects(products(), catalogs(), structuredClone(world)).write)
+        } catch {
+          return { lines: s.lines } // out of a field's bounds: the tool loop answers again
+        }
+        return { lines: s.lines, value: { changes: [], products: {}, answers: s.answers } satisfies RecordResult }
+      },
+      { semantic: true },
+    )
+  }
 
   // An ungenerated passage contributes its digest and boundary to derived context, never to the transcript or log.
   const passageView = (path: readonly Turn[], seed: Partial<Turn>): readonly Turn[] => [
@@ -203,7 +238,9 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
       context,
       picks: recordPicks(context),
       theaters: products().filter((p) => p.role === "theater" && p.on && p.trigger !== "demand"),
-      questions: schema ? { schema, lines: rpg.questions(pre, names, context) } : undefined,
+      questions: schema
+        ? { schema, lines: rpg.questions(pre, names, context), asked: rpg.shown(pre, names, context) }
+        : undefined,
     }
   }
   const theater = (

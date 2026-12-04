@@ -1,7 +1,7 @@
 import { ProductId } from "./ids.ts"
 // Model outputs contain wiring only; pure application consumes decoded values.
 import { Schema } from "effect"
-import { type Card, Field, loreLayers } from "./card.ts"
+import { type Card, Field, loreLayers, type Readout } from "./card.ts"
 import { type Cond } from "./cond.ts"
 import { identifier } from "./lint.ts"
 import { Product, Col, type RecordShape } from "./product.ts"
@@ -29,10 +29,13 @@ export const mechanical = (card: Card) => {
         ...wiring,
         roll: roll && typeof roll === "object" && "judge" in roll ? { judged: true } : roll,
       })),
-      readouts: card.rules.readouts?.map(({ text: _t, options, ...wiring }) => ({
-        ...wiring,
-        options: options.map(({ text: _t, ...wiring }) => wiring),
-      })),
+      readouts: card.rules.readouts?.map(({ text: _t, ...q }) =>
+        q.kind === "boolean"
+          ? q
+          : q.kind === "score"
+            ? { ...q, levels: q.levels.length }
+            : { ...q, options: q.options.map(({ text: _t, ...wiring }) => wiring) },
+      ),
     },
     lore: card.lore.map(
       ({ text: _text, layers, title: _title, summary: _summary, judge: _judge, sections, ...wiring }) => ({
@@ -110,11 +113,36 @@ const Actions = Schema.Struct({
   miss: optional(Effects),
   do: optional(Effects),
 })
-const Readouts = Schema.Struct({
-  id: Token,
-  when: optional(Condition),
-  options: Schema.Array(Schema.Struct({ id: Token, do: Effects })),
-})
+// a score's levels are prose: the model names how many, the author writes them
+const Readouts = Schema.Union([
+  Schema.Struct({
+    kind: optional(Schema.Literal("choice")),
+    id: Token,
+    when: optional(Condition),
+    options: Schema.Array(Schema.Struct({ id: Token, do: Effects })),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("boolean"),
+    id: Token,
+    when: optional(Condition),
+    yes: optional(Effects),
+    no: optional(Effects),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("score"),
+    id: Token,
+    when: optional(Condition),
+    levels: Schema.Int.check(Schema.isGreaterThanOrEqualTo(2)),
+    into: optional(
+      Schema.Struct({
+        path: Token,
+        mode: Schema.Literals(["set", "add"]),
+        step: optional(Schema.Finite),
+        offset: optional(Schema.Finite),
+      }),
+    ),
+  }),
+])
 const Column = Schema.Struct({
   key: Token,
   type: Col.fields.type,
@@ -257,6 +285,14 @@ const merge = <T>(old: readonly T[], next: readonly T[], key: (v: T) => string):
   }
   return out
 }
+/** `merge` for items that replace their namesake whole, in place; new ones after. */
+const replace = <T extends { id: string }>(old: readonly T[], next: readonly T[]): T[] => {
+  merge([], next, (x) => x.id) // duplicates throw
+  return [
+    ...old.map((x) => next.find((y) => y.id === x.id) ?? x),
+    ...next.filter((y) => !old.some((x) => x.id === y.id)),
+  ]
+}
 export const applyCompile = (card: Card, output: CompileOutput): Card => {
   let result = card
   for (const slot of output.slots ?? []) result = place(result, slot, "")
@@ -276,14 +312,27 @@ export const applyCompile = (card: Card, output: CompileOutput): Card => {
       throw new Error("cannot remove authored judge")
     return { ...a, ...(roll !== undefined && { roll }), text: old?.text ?? "" } as Card["rules"]["actions"][number]
   })
-  const readouts = (output.readouts ?? []).map((q) => {
-    const old = card.rules.readouts?.find((x) => x.id === q.id)
+  // a readout is replaced whole: its form may change (choice → score); the author's text stays by id or level index
+  const readouts = (output.readouts ?? []).map((q): Readout => {
+    const was = card.rules.readouts?.find((x) => x.id === q.id)
+    const text = was?.text ?? ""
+    const same = was && (was.kind ?? "choice") === (q.kind ?? "choice") ? was : undefined // its other keys kept
+    if (q.kind === "boolean") return { ...(same as typeof q | undefined), ...q, text }
+    if (q.kind === "score")
+      return {
+        ...(same as Extract<Readout, { kind: "score" }> | undefined),
+        ...q,
+        text,
+        levels: Array.from({ length: q.levels }, (_, i) => (same?.kind === "score" && same.levels[i]) || ""),
+      }
+    const old = same ? (same as Extract<Readout, { options: unknown }>).options : []
     return {
+      ...(same as Extract<Readout, { options: unknown }> | undefined),
       ...q,
-      text: old?.text ?? "",
+      text,
       options: merge(
-        old?.options ?? [],
-        q.options.map((o) => ({ ...o, text: old?.options.find((x) => x.id === o.id)?.text ?? "" })),
+        old,
+        q.options.map((o) => ({ ...o, text: old.find((x) => x.id === o.id)?.text ?? "" })),
         (x) => x.id,
       ),
     }
@@ -294,7 +343,7 @@ export const applyCompile = (card: Card, output: CompileOutput): Card => {
       ...card.rules,
       fields: merge(card.rules.fields, output.fields ?? [], (x) => x.path),
       actions: merge(card.rules.actions, actions, (x) => x.id),
-      ...(output.readouts && { readouts: merge(card.rules.readouts ?? [], readouts, (x) => x.id) }),
+      ...(output.readouts && { readouts: replace(card.rules.readouts ?? [], readouts) }),
       ...(output.over && { over: output.over }),
     },
     ...(output.products && {

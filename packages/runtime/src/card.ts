@@ -74,15 +74,73 @@ export const Action = Schema.Struct({
   miss: Schema.optionalKey(Schema.Array(Effect_)),
   do: Schema.optionalKey(Schema.Array(Effect_)),
 })
-// A readout is a question asked AFTER the prose (record stage): the model picks one option, code applies its effects.
-// The model never sees the number; bands of the number are `when` fragments in the head. Same closed vocabulary as
-// actions, no die: a readout is a judgement about what the prose did, not a chance.
-export const Readout = Schema.Struct({
+// A readout is a question asked AFTER the prose (record stage): the model answers, code applies the effects of the
+// answer. The model never sees the number; bands of the number are `when` fragments in the head. Same closed
+// vocabulary as actions, no die: a readout is a judgement about what the prose did, not a chance. Three forms, one
+// answer on the node (`Answers`, a string): a choice's option id, a boolean's "true" / "false", a score's level index.
+const readoutHead = {
   id: Schema.String,
   text: Schema.String, // the question
   when: Schema.optionalKey(Cond), // asked only when it holds (on the post-settlement state)
+}
+export const ChoiceReadout = Schema.Struct({
+  kind: Schema.optionalKey(Schema.Literal("choice")), // the default
+  ...readoutHead,
   options: Schema.Array(Schema.Struct({ id: Schema.String, text: Schema.String, do: Schema.Array(Effect_) })),
 })
+export const BooleanReadout = Schema.Struct({
+  kind: Schema.Literal("boolean"),
+  ...readoutHead,
+  yes: Schema.optionalKey(Schema.Array(Effect_)),
+  no: Schema.optionalKey(Schema.Array(Effect_)),
+})
+/** Ordered anchors, answered by level index; `into` writes the level to a number field as `offset + level * step`. */
+export const ScoreReadout = Schema.Struct({
+  kind: Schema.Literal("score"),
+  ...readoutHead,
+  levels: Schema.Array(Schema.String).check(Schema.isMinLength(2)),
+  into: Schema.optionalKey(
+    Schema.Struct({
+      path: Schema.String,
+      mode: Schema.Literals(["set", "add"]),
+      step: Schema.optionalKey(Schema.Finite), // 1 when absent
+      offset: Schema.optionalKey(Schema.Finite), // 0 when absent
+    }),
+  ),
+})
+export const Readout = Schema.Union([ChoiceReadout, BooleanReadout, ScoreReadout])
+export type Readout = typeof Readout.Type
+/** A readout as its answers: each answer's id (what the node stores), its text (what the model reads beside it), its
+ *  effects and its place under `rules.readouts.<id>`. Every reader of a readout's answers goes through here. */
+export const readoutOptions = (q: Readout): { id: string; text: string; do: readonly Effect_[]; at: string }[] => {
+  if (q.kind === "boolean")
+    return [
+      { id: "true", text: "yes", do: q.yes ?? [], at: "yes" },
+      { id: "false", text: "no", do: q.no ?? [], at: "no" },
+    ]
+  if (q.kind === "score") {
+    const into = q.into
+    return q.levels.map((text, i) => {
+      const v = (into?.offset ?? 0) + i * (into?.step ?? 1)
+      return {
+        id: String(i),
+        text,
+        do: into ? [into.mode === "set" ? { path: into.path, set: v } : { path: into.path, add: v }] : [],
+        at: "into",
+      }
+    })
+  }
+  return q.options.map((o) => ({ ...o, at: `options.${o.id}.do` }))
+}
+/** The author's text of a readout, by its place: the question, then its options or levels. */
+export const readoutTexts = (q: Readout): [string, string][] => [
+  [`rules.readouts.${q.id}.text`, q.text],
+  ...(q.kind === "boolean"
+    ? []
+    : q.kind === "score"
+      ? q.levels.map((t, i): [string, string] => [`rules.readouts.${q.id}.levels[${i}]`, t])
+      : q.options.map((o): [string, string] => [`rules.readouts.${q.id}.options.${o.id}.text`, o.text])),
+]
 const aggregate = {
   id: Schema.String,
   label: Schema.optionalKey(Schema.String),
@@ -110,7 +168,8 @@ export interface Beat {
   chance?: number
   seed: number
 } // next = action id; chance only when the roll is a judge
-export type Answers = Record<string, string> // readout id → option id, as recorded on the node
+export type Answers = Record<string, string> // readout id → its answer (`readoutOptions` id), as recorded on the node
+type Effect_ = typeof Effect_.Type
 /** A judged beat as it settled: the chance it was rolled against, the roll (0..1, from the seed), and which side it fell on. */
 export interface Check {
   action: string
@@ -137,6 +196,22 @@ export const makeCard = (r: Rules) => {
     const lo = f.min === undefined ? undefined : Schema.isGreaterThanOrEqualTo(f.min)
     const hi = f.max === undefined ? undefined : Schema.isLessThanOrEqualTo(f.max)
     return lo && hi ? base.check(lo, hi) : lo ? base.check(lo) : hi ? base.check(hi) : base
+  }
+  // a readout writes only fields that exist, with values they can hold; a score writes a number
+  for (const q of r.readouts ?? []) {
+    if (q.kind === "score" && q.into && !["int", "number"].includes(fields.get(q.into.path)?.type ?? ""))
+      throw new Error(`rules.readouts.${q.id}.into: ${q.into.path} is not an int or number field`)
+    for (const o of readoutOptions(q))
+      for (const e of o.do) {
+        if (!("path" in e)) continue
+        const f = fields.get(e.path)
+        const at = `rules.readouts.${q.id}.${o.at}`
+        if (!f) throw new Error(`${at}: ${e.path} is not a field`)
+        if ("set" in e ? !Schema.is(fieldSchema(f))(e.set) : f.type !== "int" && f.type !== "number")
+          throw new Error(`${at}: ${e.path} cannot take ${"set" in e ? JSON.stringify(e.set) : "add"}`)
+        if ("add" in e && typeof e.add === "object" && !["int", "number"].includes(fields.get(e.add.path)?.type ?? ""))
+          throw new Error(`${at}: ${e.add.path} is not a number field`)
+      }
   }
   const stateSchema = Schema.Struct(Object.fromEntries(r.fields.map((f) => [f.path, fieldSchema(f)])))
   const validate = Schema.decodeUnknownSync(stateSchema)
@@ -209,31 +284,47 @@ export const makeCard = (r: Rules) => {
       : Schema.Struct({ next })
   }
 
+  /** The available actions as decide offers them: the text expanded, the judge where the die is the model's estimate. */
+  const offered = (s: State, context: Paths = s) =>
+    available(s, context).map((a) => ({
+      id: a.id,
+      text: expandState(a.text, fieldContext(context, s)),
+      ...(a.roll && typeof a.roll === "object" && "judge" in a.roll && { judge: a.roll.judge }),
+    }))
   const menu = (s: State, context: Paths = s) =>
-    available(s, context).map(
-      (a) =>
-        `${a.id}: ${expandState(a.text, fieldContext(context, s))}${a.roll && typeof a.roll === "object" && "judge" in a.roll ? ` (estimate chance: ${a.roll.judge})` : ""}`,
-    )
-  // Readouts: asked on the post-settlement state; the enum per question is the gate. Nothing asked → no schema.
-  // With `names`, the wording expanded; a hole nothing fills stays as written (names.ts).
-  const asked = (s: State, names?: Names, context: Paths = s) =>
+    offered(s, context).map((a) => `${a.id}: ${a.text}${a.judge !== undefined ? ` (estimate chance: ${a.judge})` : ""}`)
+  // Readouts: asked on the post-settlement state; the enum of answers per question is the gate. Nothing asked → no
+  // schema. With `names`, the wording expanded; a hole nothing fills stays as written (names.ts).
+  const asked = (s: State, names?: Names, context: Paths = s): Readout[] =>
     (r.readouts ?? [])
       .filter((q) => !q.when || holds(q.when, fieldContext(context, s)))
       .map((q) => {
         if (!names) return q
         const named = (t: string) => expand(t, names)
+        if (q.kind === "boolean") return { ...q, text: named(q.text) }
+        if (q.kind === "score") return { ...q, text: named(q.text), levels: q.levels.map(named) }
         return { ...q, text: named(q.text), options: q.options.map((o) => ({ ...o, text: named(o.text) })) }
       })
+  /** The asked readouts as a model reads them: the question and each answer's text, names and state expanded. */
+  const shown = (s: State, names?: Names, context: Paths = s) =>
+    asked(s, names, context).map((q) => {
+      const x = (t: string) => expandState(t, fieldContext(context, s))
+      return {
+        id: q.id,
+        kind: q.kind ?? ("choice" as const),
+        text: x(q.text),
+        options: readoutOptions(q).map((o) => ({ id: o.id, text: x(o.text) })),
+      }
+    })
   const readoutSchema = (s: State, names?: Names, context: Paths = s) => {
     const qs = asked(s, names, context)
     return qs.length
-      ? Schema.Struct(Object.fromEntries(qs.map((q) => [q.id, Schema.Literals(q.options.map((o) => o.id))])))
+      ? Schema.Struct(Object.fromEntries(qs.map((q) => [q.id, Schema.Literals(readoutOptions(q).map((o) => o.id))])))
       : undefined
   }
   const questions = (s: State, names?: Names, context: Paths = s) =>
-    asked(s, names, context).map(
-      (q) =>
-        `${q.id}: ${expandState(q.text, fieldContext(context, s))} [${q.options.map((o) => `${o.id}: ${expandState(o.text, fieldContext(context, s))}`).join(" | ")}]`,
+    shown(s, names, context).map(
+      (q) => `${q.id}: ${q.text} [${q.options.map((o) => `${o.id}: ${o.text}`).join(" | ")}]`,
     )
   const settleReadouts = (s: State, a: Answers, write?: WriteWorld) => {
     let out = { s, events: [] as string[] }
@@ -243,7 +334,7 @@ export const makeCard = (r: Rules) => {
       const qid = q.id
       if (!Object.hasOwn(a, qid)) continue
       const oid = a[qid]
-      const o = q.options.find((x) => x.id === oid)
+      const o = readoutOptions(q).find((x) => x.id === oid)
       if (!o) throw new Error(`${qid}=${oid}: not a readout option`)
       const res = apply(out.s, o.do, write)
       out = { s: res.s, events: [...out.events, ...res.events] }
@@ -259,8 +350,10 @@ export const makeCard = (r: Rules) => {
     settle,
     fold,
     decideSchema,
+    offered,
     menu,
     asked,
+    shown,
     readoutSchema,
     questions,
     settleReadouts,

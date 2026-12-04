@@ -197,6 +197,8 @@ const en: Dict = {
     settle: "Settle",
     reasoning: "Thinking",
     readouts: "Readouts",
+    decideNext: "Action",
+    decideIntent: "Clear intent",
   },
   lexicon: {
     noList: "No lexicon in the file",

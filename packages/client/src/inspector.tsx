@@ -7,6 +7,7 @@ import type { SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import { AsyncView } from "./async-view.tsx"
 import { fetchDetail, fetchTrace, fetchContext } from "./wire.ts"
 import { HI, LO, LOOKUP } from "@effect-tavern/runtime/src/decision.ts"
+import { readoutOptions } from "@effect-tavern/runtime/src/card.ts"
 import {
   createEffect,
   createMemo,
@@ -97,7 +98,7 @@ import { channelOf, fields, lineOf, versions, whens, type Element } from "./reco
 import { openSettings } from "./settings-navigation.ts"
 import { packs, activeOf, card, cards, isFreeChat, log, path, registry, tabs, type Id } from "./store.ts"
 import { close, editCard, open } from "./pages.ts"
-import { t } from "./i18n.ts"
+import { t, type Key } from "./i18n.ts"
 import { failureText } from "./failure.ts"
 
 // the input's channel in the harness's own words (the inspector speaks English like its stage names)
@@ -573,6 +574,8 @@ const Products = (props: { of: Readonly<Record<string, unknown>>; facts: Facts }
     )}
   </For>
 )
+/** decide's pre-check asks two questions of its own (runtime decision.ts `decideQuestions`); the rest are the card's. */
+const DECIDE_LINE: Record<string, Key> = { next: "inspector.decideNext", intent: "inspector.decideIntent" }
 /** The readouts' answers: each question's id and the option taken. */
 const Answers = (props: { of: Readonly<Record<string, string>> }) => (
   <Show when={Object.keys(props.of).length}>
@@ -639,22 +642,35 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
         <Match when={c().via === "decision"}>
           <div>
             <For each={precheck(c().out, props.row.phase).lines} keyed={false}>
-              {(l) => (
-                <div class={{ pline: true, read: !!l().read }}>
-                  <span class="lb">{l().label}</span>
-                  {/* lookup has one threshold: both ticks on it */}
-                  <span
-                    class="bar"
-                    style={
-                      props.row.phase === "lookup"
-                        ? { "--bar-p": l().p ?? 0, "--bar-lo": LOOKUP, "--bar-hi": LOOKUP }
-                        : { "--bar-p": l().p ?? 0, "--bar-lo": LO, "--bar-hi": HI }
-                    }
-                    data-none={l().p === null || undefined}
-                  />
-                  <span class="pv">{l().p === null ? "" : l().p!.toFixed(2)}</span>
-                </div>
-              )}
+              {(l) => {
+                // a line's own thresholds, else the stage's: lookup has one, both ticks on it; a score has none
+                const band = () =>
+                  l().band ?? (l().score ? [0, 0] : props.row.phase === "lookup" ? [LOOKUP, LOOKUP] : [LO, HI])
+                const fill = () => {
+                  const s = l().score
+                  return s ? s.value / s.scale : (l().p ?? 0)
+                }
+                return (
+                  <div class={{ pline: true, read: !!l().read }}>
+                    <span class="lb">
+                      <Show when={l().choice}>{(ch) => <span class="ch">{ch()}</span>}</Show>
+                      {DECIDE_LINE[l().label] && props.row.phase === "decide" ? t(DECIDE_LINE[l().label]) : l().label}
+                    </span>
+                    <span
+                      class="bar"
+                      style={{ "--bar-p": fill(), "--bar-lo": band()[0], "--bar-hi": band()[1] }}
+                      data-none={(l().p === null && !l().score) || undefined}
+                    />
+                    <span class="pv">
+                      {l().score
+                        ? `${Math.round(l().score!.value)}/${l().score!.scale}`
+                        : l().p === null
+                          ? ""
+                          : l().p!.toFixed(2)}
+                    </span>
+                  </div>
+                )
+              }}
             </For>
             <Show when={precheck(c().out, props.row.phase).error}>{(e) => <KeyValues of={{ error: e() }} />}</Show>
           </div>
@@ -1011,13 +1027,12 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
     product: (id) => view()?.layer.products.find((p) => p.id === id),
     fields: (answers) => {
       const r = view()?.rules
-      const paths = Object.entries(answers).flatMap(
-        ([q, o]) =>
-          r?.readouts
-            ?.find((x) => x.id === q)
-            ?.options.find((x) => x.id === o)
-            ?.do.flatMap((e) => ("path" in e ? [e.path] : [])) ?? [],
-      )
+      const paths = Object.entries(answers).flatMap(([q, o]) => {
+        const x = r?.readouts?.find((x) => x.id === q)
+        return (
+          (x ? readoutOptions(x) : []).find((x) => x.id === o)?.do.flatMap((e) => ("path" in e ? [e.path] : [])) ?? []
+        )
+      })
       return [...new Set(paths)].map((p) => r?.fields.find((f) => f.path === p)?.label ?? p)
     },
   }))

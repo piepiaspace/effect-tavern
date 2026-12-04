@@ -343,6 +343,12 @@ test("decide: the judged beat's action, toned by the roll, the roll / chance in 
     escalate: true,
     delivered: [],
   })
+  // a choice's option, a score on its scale and a line's own thresholds come through (#314); old rows read as before
+  const typed = [
+    { label: "warmth", p: 0.9, band: [0.75, 0.75] as const, choice: "close" },
+    { label: "tone", p: null, score: { value: 3.2, scale: 4 } },
+  ]
+  assert.deepEqual(precheck({ lines: typed, verdict: "pass" }, "record").lines, typed)
   // lookup's: the 12 highest, highest first, the delivered ones marked
   const many = Array.from({ length: 20 }, (_, i) => ({
     label: `e${i}`,

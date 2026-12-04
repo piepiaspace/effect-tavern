@@ -7,6 +7,7 @@
 // is strictly true for every card on the shelf. Pure data, no Solid, no DOM: test/manuscript.test.ts.
 import {
   loreLayers,
+  readoutTexts,
   staticLore,
   type Card,
   type CardPersona,
@@ -160,7 +161,7 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
       a.text,
       a.roll && typeof a.roll === "object" && "judge" in a.roll ? a.roll.judge : "",
     ]),
-    ...(card?.rules.readouts ?? []).flatMap((q) => [q.text, ...q.options.map((o) => o.text)]),
+    ...(card?.rules.readouts ?? []).flatMap((q) => readoutTexts(q).map(([, t]) => t)),
     ...(card?.products ?? []).map((p) => p.text ?? ""),
   ].join("\n")
   const found = holes(text)

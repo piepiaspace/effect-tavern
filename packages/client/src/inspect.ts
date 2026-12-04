@@ -11,6 +11,7 @@ import type { StageStep, StageEvent, StageBudget } from "@effect-tavern/provider
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
 import type { Asked, Event, Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { DomainChange } from "@effect-tavern/runtime/src/world.ts"
+import type { Line as DecisionLine } from "@effect-tavern/runtime/src/decision.ts"
 
 export type Call = Extract<Event, { kind: "call" }>
 export type Message = Call["msgs"][number]
@@ -72,7 +73,8 @@ export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolea
       of: {
         kind: "call",
         row,
-        nth: rs.slice(0, i).filter((x) => x.phase === row.phase).length,
+        // decide's nth reads the nth beat: a decision pre-check in front of its call is not one
+        nth: rs.slice(0, i).filter((x) => x.phase === row.phase && x.call.via !== "decision").length,
         ...(ords[i] !== undefined && row.draft === undefined && { ord: ords[i] }), // a draft's line has its number
       },
       ...(steps.length && {
@@ -493,26 +495,34 @@ export const polishPairs = (call: Call): { id: string; before?: string; after: s
     after: String(after),
   }))
 }
-/** The pre-check's reading (runtime decision.ts `decisionPass`, one shape for lookup and check): one line per question
- *  with its probability (null: none came back), and what lookup delivered. Lookup's lines are its whole catalog: only
- *  the highest-ranked show, each delivered one marked. */
+/** The pre-check's reading (runtime decision.ts `decisionPass`, one shape for every stage): one line per question
+ *  with its probability (null: none came back), the option a choice took, a score on its scale, the thresholds when
+ *  not the stage's own; and what lookup delivered. Lookup's lines are its whole catalog: only the highest-ranked show,
+ *  each delivered one marked. */
 export const precheck = (
   out: unknown,
   phase: string,
 ): {
-  lines: { label: string; p: number | null; read?: true }[]
+  lines: DecisionLine[]
   escalate: boolean
   delivered: string[]
   error?: string
 } => {
   const o = (out ?? {}) as {
-    lines?: { label: string; p: number | null; read?: true }[]
+    lines?: DecisionLine[]
     verdict?: string
     error?: string
     delivered?: string[]
   }
   const delivered = o.delivered ?? []
-  const lines = (o.lines ?? []).map((l) => ({ label: l.label, p: l.p ?? null, ...(l.read && { read: true as const }) }))
+  const lines = (o.lines ?? []).map(({ label, p, read, band, choice, score }): DecisionLine => ({
+    label,
+    p: p ?? null,
+    ...(read && { read: true as const }),
+    ...(band && { band }),
+    ...(choice !== undefined && { choice }),
+    ...(score && { score }),
+  }))
   return {
     // the runtime marks the delivered lines itself (by id: two units may share a title)
     lines: phase === "lookup" ? lines.sort((a, b) => (b.p ?? -1) - (a.p ?? -1)).slice(0, RANKED) : lines,

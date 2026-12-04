@@ -5,7 +5,7 @@ import { activeLore } from "./card.ts"
 // guaranteeing identical head (<standing_context>, <fiction>), hat, history, turn and tail output.
 import { signedOnly, wire, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
-import { makeCard, shownGreeting, type Beat, type Card, type Field, type State } from "./card.ts"
+import { makeCard, readoutOptions, shownGreeting, type Beat, type Card, type Field, type State } from "./card.ts"
 import { holds, lookup, type Cond, type State as Paths } from "./cond.ts"
 import {
   catalogBlock,
@@ -830,7 +830,8 @@ const eventOptions = (card: Card, rpg: ReturnType<typeof makeCard>, state: State
   for (const action of card.rules.actions) {
     for (const effects of action.roll === undefined ? [action.do] : [action.hit, action.miss]) collectEffects(effects)
   }
-  for (const readout of card.rules.readouts ?? []) for (const option of readout.options) collectEffects(option.do)
+  for (const readout of card.rules.readouts ?? [])
+    for (const option of readoutOptions(readout)) collectEffects(option.do)
   const collect = (c: Cond) => {
     if ("event" in c) events.add(c.event)
     else for (const [, child] of conditionChildren("", c)) collect(child)

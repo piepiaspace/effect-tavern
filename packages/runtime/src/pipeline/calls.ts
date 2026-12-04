@@ -202,11 +202,14 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
    *  pass asks what only it can (an author's `judge`, #314), and runs on an `llm` decision model too. */
   const decisionPass = <V>(
     emit: Emit,
-    phase: "lookup" | "check" | "record",
+    phase: "lookup" | "decide" | "check" | "record",
     state: string,
     questions: Record<string, Question>,
-    read: (answers: Readonly<Record<string, unknown>>) => { lines: Line[]; value?: V; delivered?: string[] },
-    options?: { semantic?: boolean },
+    read: (
+      answers: Readonly<Record<string, unknown>>,
+      mode: BoundDecision["mode"],
+    ) => { lines: Line[]; value?: V; delivered?: string[] },
+    { semantic = false }: { semantic?: boolean } = {},
   ) =>
     Effect.gen(function* () {
       const active = running(emit.stopped)
@@ -215,7 +218,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       const M = config._tag === "Success" ? config.success : undefined
       const error = config._tag === "Failure" ? config.failure.message : undefined
       const fault = config._tag === "Failure" ? readFault(config.failure) : undefined
-      if ((M?.mode === "llm" && !options?.semantic) || (!M && error === undefined)) return undefined
+      if ((M?.mode === "llm" && !semantic) || (!M && error === undefined)) return undefined
       yield* emit({ kind: "stage", phase })
       const t0 = Date.now()
       const r = M
@@ -227,7 +230,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
           )
         : { error: error ?? "", fault }
       yield* active
-      const v = "ok" in r ? read(r.ok.answers) : undefined
+      const v = "ok" in r && M ? read(r.ok.answers, M.mode) : undefined
       const model = M?.modelId
       yield* emit({
         kind: "call",
