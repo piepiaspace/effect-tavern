@@ -37,7 +37,7 @@ Build or revise cards in strict order:
 
 When editing an existing card or running Workshop tools (`compile` / `sort` / `review`):
 
-- **Preserve author prose verbatim** (`frame`, `fiction`, `lore`, `greetings`, `Action.text`, `Readout.text`, option `text`, `Chance.judge`) unless explicitly asked to rewrite.
+- **Preserve author prose verbatim** (`frame`, `fiction`, `lore`, `greetings`, `Action.text`, `Readout.text`, option `text`, score `levels`, `Chance.judge`) unless explicitly asked to rewrite.
 - **Leave newly created prose or rubric slots empty** when compiling mechanics (`empty-text` blocks install until filled).
 - **`sort` moves whole paragraphs** in source order without paraphrasing.
 
