@@ -326,6 +326,7 @@ test("judge (#314): kept on an on_demand entry and an automatic theater, dropped
   const entry = { id: "e", text: "T", judge: " 当试探时 " }
   assert.equal(cleanReferenceEntry(entry, "x")?.judge, "当试探时")
   assert.equal(cleanReferenceEntry({ ...entry, activation: "always" }, "x")?.judge, undefined)
+  assert.equal(cleanReferenceEntry({ ...entry, access: { model: false, player: true } }, "x")?.judge, undefined)
   const [item] = promptsOf({ id: PackId.make("p"), name: "P", entries: [{ id: "e", text: "T", judge: "J" }] })
   assert.equal(item.judge, "J")
   const changed = layerOf<Layer>({ id: PackId.make("p"), name: "P" }, [{ ...item, judge: "K", from: undefined }])

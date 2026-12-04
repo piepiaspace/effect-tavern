@@ -45,7 +45,8 @@ export const entryProblem = (e: PackEntry): string | undefined => {
   if (e.at === "tail" && !fixedPosition({ ...e, enabled: true }))
     return "tail requires an unsectioned, model-readable always entry"
   if (!e.text.trim() && !secs.length) return "entry text is empty"
-  if (e.judge !== undefined && e.activation === "always") return "judge needs an on_demand entry"
+  if (e.judge !== undefined && (e.activation === "always" || e.access?.model === false))
+    return "judge needs a model-readable on_demand entry"
   if (secs.length > 8) return `${secs.length} sections (ceiling 8)`
   const seen = new Set<string>()
   for (const s of secs) {

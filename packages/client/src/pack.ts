@@ -86,7 +86,7 @@ export const cleanReferenceEntry = (
     id,
     ...(title && { title }),
     ...(summary && { summary }),
-    ...(judge && mode !== "always" && { judge }),
+    ...(judge && mode === "auto" && { judge }),
     ...(e.tag && { tag: e.tag }),
     text: e.text,
     ...(at && { at }),

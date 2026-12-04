@@ -136,7 +136,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     })
 
   /** Theaters of a node's scene, at once (`list`: the automatic ones of a turn, or those a rerun asks again): each
-   *  that answers is kept on the node as it lands. Those with a `judge` whose `when` holds are asked first, together,
+   *  that answers is kept on the node as it lands. On the turn's own run (`gated`), those with a `judge` whose `when` holds are asked first, together,
    *  of the decision model (#314): one it reads as clearly unrelated to the scene is skipped; anything else (a middle
    *  or clear yes, no decision model, a failed or blocked call) generates. */
   const theaters = (
@@ -146,13 +146,14 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     work: Pick<ReturnType<typeof sceneContext>, "view" | "context">,
     scene: Turn,
     buffer = false,
+    gated = false, // the turn's automatic run only: a rerun is the player's ask and is never judged
   ) =>
     Effect.gen(function* () {
       const products: Record<string, unknown> = {}
       let ran = false
       const failedProducts: ProductId[] = []
       let failure: ModelError | NoModel | ConnectionError | undefined
-      const judged = list.filter((p) => p.judge && (!p.when || holds(p.when, work.context)))
+      const judged = gated ? list.filter((p) => p.judge && (!p.when || holds(p.when, work.context))) : []
       const q = judged.length
         ? theaterQuestions({ scene: proseOf(scene.reply), input: scene.input, products: judged })
         : undefined
