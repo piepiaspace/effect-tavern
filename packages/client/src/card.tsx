@@ -580,6 +580,7 @@ export const CardPage = () => {
                                   focus={item().focus}
                                   aspect={item().aspect}
                                   masked={item().masked}
+                                  lazy
                                   src={item().masked ? undefined : item().url}
                                   label={item().masked ? t("card.spoiler") : item().label}
                                   onUnmask={() =>

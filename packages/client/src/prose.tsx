@@ -212,7 +212,13 @@ const LiveBlock = (props: { text: string; open?: boolean; last: boolean; tail?: 
 
 /** The prose as blocks. `open`: the last block is still being written (its marks are mended for display); `tail`
  *  rides after the last glyph, and an empty text with a tail is one empty paragraph holding it. */
-export const Prose = (props: { text: string; open?: boolean; tail?: JSX.Element; node?: Node }) => {
+export const Prose = (props: {
+  text: string
+  open?: boolean
+  tail?: JSX.Element
+  node?: Node
+  lazyMedia?: boolean
+}) => {
   const busy = read(working)
   const bs = createMemo(
     () => {
@@ -279,6 +285,7 @@ export const Prose = (props: { text: string; open?: boolean; tail?: JSX.Element;
                       aspect={ill().aspect}
                       src={ill().url}
                       label={ill().label}
+                      lazy={props.lazyMedia}
                       lightbox
                     >
                       <Show when={ill().theaterProductId}>

@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web"
-import { createEffect, createMemo, createSignal, Match, onSettled, Show, Switch } from "solid-js"
+import { createEffect, createMemo, createSignal, Match, onSettled, Show, Switch, untrack } from "solid-js"
 import {
   createDialogController,
   Dialog,
@@ -11,6 +11,7 @@ import {
 import { Button } from "@ui-sdk/solid/button"
 import { Close, Eye, EyeOff } from "./icons.tsx"
 import { t } from "./i18n.ts"
+import { mediaScheduler, observeNearViewport } from "./media-scheduler.ts"
 
 export type MediaStatus = "loading" | "ready" | "error"
 type FrameState = MediaStatus | "masked"
@@ -329,12 +330,47 @@ export interface MediaFrameProps {
   readonly focus?: readonly [number, number] | undefined
   readonly aspect?: string | undefined
   readonly fit?: "cover" | "contain" | "natural"
+  readonly lazy?: boolean
   readonly as?: "figure" | "div" | "span"
   readonly id?: string
   readonly class?: JSX.ClassValue
   readonly style?: JSX.CSSProperties | string
   readonly onStatusChange?: (status: MediaStatus) => void
   readonly children?: JSX.Element
+}
+
+const FIELD_UNMOUNT_MS = 420 // covers `--media-reveal-dur` blur cross-fade before releasing the canvas backing store
+
+const DotField = (props: { readonly state: FrameState; readonly hasEye: boolean }) => {
+  let canvasEl: HTMLCanvasElement | undefined
+  let ctrl: DotFieldHandle | undefined
+  onSettled(() => {
+    if (!canvasEl) return
+    ctrl = mountDotField(
+      canvasEl,
+      untrack(() => props.state),
+      untrack(() => props.hasEye),
+    )
+    return () => {
+      ctrl?.dispose()
+      ctrl = undefined
+    }
+  })
+  createEffect(
+    () => props.state,
+    (s) => {
+      ctrl?.setState(s)
+    },
+  )
+  return (
+    <canvas
+      class="media-field"
+      aria-hidden="true"
+      ref={(el) => {
+        canvasEl = el
+      }}
+    />
+  )
 }
 
 export const MediaFrame = (props: MediaFrameProps) => {
@@ -368,24 +404,77 @@ export const MediaFrame = (props: MediaFrameProps) => {
   )
 
   const stateAttr = (): FrameState => (props.masked ? "masked" : status())
-  let fieldEl: HTMLCanvasElement | undefined
-  let fieldCtrl: DotFieldHandle | undefined
+  const [near, setNear] = createSignal(false)
+  const isNear = () => !props.lazy || near()
+  const [grantedUrl, setGrantedUrl] = createSignal<string | undefined>(undefined)
+  let hostEl: HTMLElement | undefined
+  let activeStartCancel: (() => void) | undefined
+  let activeCommitCancel: (() => void) | undefined
 
   onSettled(() => {
-    if (!fieldEl) return
-    fieldCtrl = mountDotField(fieldEl, stateAttr(), props.masked !== undefined)
-    return () => {
-      fieldCtrl?.dispose()
-      fieldCtrl = undefined
-    }
+    if (!props.lazy || !hostEl) return
+    return observeNearViewport(hostEl, setNear)
   })
 
+  // Frame-budgeted decode slot: only request a load slot when near the viewport and not yet cached/failed;
+  // scrolling out of range before the slot starts cancels the queued ticket immediately.
+  // Never writes signals synchronously inside the effect (avoids `[EFFECT_RELAY_TEAR]`).
   createEffect(
-    () => stateAttr(),
-    (s) => {
-      fieldCtrl?.setState(s)
+    () => {
+      const u = imgSrc()
+      const st = status()
+      if (!u || st === "error" || st === "ready" || decodedUrls.has(u) || !isNear()) return null
+      return u
+    },
+    (u) => {
+      if (activeCommitCancel) {
+        activeCommitCancel()
+        activeCommitCancel = undefined
+      }
+      if (activeStartCancel) {
+        activeStartCancel()
+        activeStartCancel = undefined
+      }
+      if (!u) return
+      const cancel = mediaScheduler.requestStart(() => {
+        if (activeStartCancel === cancel) setGrantedUrl(u)
+      })
+      activeStartCancel = cancel
+      return () => {
+        if (activeCommitCancel) {
+          activeCommitCancel()
+          activeCommitCancel = undefined
+        }
+        if (activeStartCancel === cancel) activeStartCancel = undefined
+        cancel()
+      }
     },
   )
+
+  // Mount the stochastic dot-field `<canvas>` only while visible and loading/masked; keep it alive purely via
+  // `fieldGen` / `retiredGen` during the 420ms blur cross-fade on `ready`/`error` (zero synchronous effect writes),
+  // then unmount to release its GPU backing store.
+  const wantsField = createMemo(() => isNear() && (stateAttr() === "loading" || stateAttr() === "masked"))
+  const fieldGen = createMemo<number>((prev = 0) => (wantsField() ? prev + 1 : prev))
+  const [retiredGen, setRetiredGen] = createSignal(0)
+  const showField = () =>
+    wantsField() ||
+    (fieldGen() > 0 && retiredGen() < fieldGen() && (stateAttr() === "ready" || stateAttr() === "error"))
+  createEffect(
+    () => (!wantsField() && fieldGen() > 0 && (stateAttr() === "ready" || stateAttr() === "error") ? fieldGen() : 0),
+    (gen) => {
+      if (!gen) return
+      const timer = setTimeout(() => setRetiredGen(gen), FIELD_UNMOUNT_MS)
+      return () => clearTimeout(timer)
+    },
+  )
+
+  const showImg = () => {
+    const u = imgSrc()
+    if (!u || status() === "error") return false
+    if (decodedUrls.has(u) || status() === "ready") return true
+    return isNear() && grantedUrl() === u
+  }
 
   const interactive = () => !props.masked && Boolean(props.lightbox || props.onActivate)
   const activate = () => {
@@ -397,16 +486,16 @@ export const MediaFrame = (props: MediaFrameProps) => {
     if (props.lightbox && s) openLightbox({ src: s, label: props.lightboxLabel ?? props.label })
   }
 
+  const bindHost = (el: HTMLElement) => {
+    hostEl = el
+  }
+
   const inner = () => (
     <>
-      <canvas
-        class="media-field"
-        aria-hidden="true"
-        ref={(el) => {
-          fieldEl = el
-        }}
-      />
-      <Show when={Boolean(imgSrc()) && status() !== "error"}>
+      <Show when={showField()}>
+        <DotField state={stateAttr()} hasEye={props.masked !== undefined} />
+      </Show>
+      <Show when={showImg()}>
         <img
           class="media-img"
           aria-hidden={props.masked ? "true" : undefined}
@@ -418,16 +507,37 @@ export const MediaFrame = (props: MediaFrameProps) => {
           onLoad={(e) => {
             const el = e.currentTarget
             const u = imgSrc()
-            if (u && el.getAttribute("src") === u) {
+            if (!u || el.getAttribute("src") !== u) return
+            const token = activeStartCancel
+            const commit = () => {
+              if (!el.isConnected || el.getAttribute("src") !== u) return
               failedUrls.delete(u)
               decodedUrls.add(u)
               pinDecodedImage(u)
               setStatus("ready")
             }
+            if (decodedUrls.has(u)) {
+              if (token) mediaScheduler.finishStart(token)
+              commit()
+              return
+            }
+            const decoded = typeof el.decode === "function" ? el.decode().catch(() => {}) : Promise.resolve()
+            void decoded.then(() => {
+              if (!el.isConnected || el.getAttribute("src") !== u) {
+                if (token) mediaScheduler.finishStart(token)
+                return
+              }
+              if (token) mediaScheduler.finishStart(token)
+              activeCommitCancel = mediaScheduler.requestCommit(() => {
+                activeCommitCancel = undefined
+                commit()
+              })
+            })
           }}
           onError={(e) => {
             const el = e.currentTarget
             const u = imgSrc()
+            if (activeStartCancel) mediaScheduler.finishStart(activeStartCancel)
             if (u && el.getAttribute("src") === u) {
               decodedUrls.delete(u)
               pinnedImages.delete(u)
@@ -467,6 +577,7 @@ export const MediaFrame = (props: MediaFrameProps) => {
     <Switch
       fallback={
         <div
+          ref={bindHost}
           id={props.id}
           class={["media-frame", props.class]}
           style={frameStyle()}
@@ -480,6 +591,7 @@ export const MediaFrame = (props: MediaFrameProps) => {
     >
       <Match when={props.as === "figure"}>
         <figure
+          ref={bindHost}
           id={props.id}
           class={["media-frame", props.class]}
           style={frameStyle()}
@@ -492,6 +604,7 @@ export const MediaFrame = (props: MediaFrameProps) => {
       </Match>
       <Match when={props.as === "span"}>
         <span
+          ref={bindHost}
           id={props.id}
           class={["media-frame", props.class]}
           style={frameStyle()}

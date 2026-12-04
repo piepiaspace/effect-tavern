@@ -879,7 +879,10 @@ const Section = (props: { node: Node; n: number; last: boolean; recent: boolean;
         node={props.node}
         revising={isRevising(props.node.id) ? revised()?.field : undefined}
       />
-      <Show when={isEditing(props.node.id)} fallback={<Prose text={prose(props.node)} node={props.node} />}>
+      <Show
+        when={isEditing(props.node.id)}
+        fallback={<Prose text={prose(props.node)} node={props.node} lazyMedia={!props.recent} />}
+      >
         <Editor text={prose(props.node)} onDone={done} />
       </Show>
       <Show when={props.node.stages}>
