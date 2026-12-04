@@ -17,6 +17,7 @@ const Expect = Schema.Struct({
   windows: Schema.optionalKey(Schema.Array(Schema.String)),
   lore: Schema.optionalKey(Schema.Array(Schema.String)),
   delivered: Schema.optionalKey(Schema.Array(Schema.String)),
+  resident: Schema.optionalKey(Schema.Array(Schema.String)),
   end: Schema.optionalKey(TurnEnd),
   products: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
   world: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
@@ -263,6 +264,7 @@ export const playScenario = async (
         windows: node.turn.opportunities.map((d) => `${d.id}#${d.layer}`),
         lore: [...node.turn.read, ...node.turn.fired].map((d) => `${d.id}#${d.layer}`),
         delivered: node.delivered.map((d) => d.resourceId),
+        resident: session.resident(node.id).map((d) => d.resourceId),
         products: node.turn.products,
       }
       const expected = check ? (step.expect ?? {}) : {}

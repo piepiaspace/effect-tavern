@@ -169,23 +169,22 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
     if (!items) continue
     const seen = new Set<string>()
     for (const [index, item] of items.entries()) {
-      const id = item.id.trim()
-      if (!id) {
+      if (!item.id.trim()) {
         diagnostics.push({
           rule: "asset-id",
           level: "error",
           path: `${field}[${index}].id`,
           message: `${field}[${index}]: empty id`,
         })
-      } else if (seen.has(id)) {
+      } else if (seen.has(item.id)) {
         diagnostics.push({
           rule: "asset-id",
           level: "error",
           path: `${field}[${index}].id`,
-          message: `${field}[${index}]: duplicate id ${id}`,
+          message: `${field}[${index}]: duplicate id ${item.id}`,
         })
       } else {
-        seen.add(id)
+        seen.add(item.id)
       }
     }
   }

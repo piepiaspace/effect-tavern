@@ -13,7 +13,7 @@ import { holds, lookup, reads, type Cond } from "./cond.ts"
 import { head, staged, standingAt, type HeadInput, type Hat } from "./fragment.ts"
 import { catalogsOf, resolveWithTrace, type Rows } from "./layer.ts"
 import { makeLore, namedLore } from "./lore.ts"
-import { lines, fill } from "./names.ts"
+import { expand, lines, fill } from "./names.ts"
 import { marked, scan } from "./polish.ts"
 import { prepareHat } from "./preview.ts"
 import { requestDetailed, type Ask } from "./request.ts"
@@ -233,7 +233,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
             stage,
             context: frozen.map(lookupContext.told),
             current: currentAt(R.products, world), // session.ts: sections listed for lookup only
-            catalog: catalogBlock(lookupContext.catalog(inputText)),
+            catalog: catalogBlock(lookupContext.catalog(expand(inputText || o.note || "", R.names))),
             ledger: [],
           }
         : stage === "check"

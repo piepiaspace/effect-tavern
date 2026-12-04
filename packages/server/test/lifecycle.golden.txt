@@ -534,6 +534,7 @@ Effect Tavern dev
 
 制卡与管理
   tavern card   卡片：检查、预览、测试、上架
+  tavern pack   写作包：检查、安装、导出、绑定
   tavern depot  卡库：添加、浏览、取卡
   tavern story  故事：新建、列出、导出、删除
   tavern play   在终端里玩一张卡
@@ -639,6 +640,8 @@ commands
 
 Making and managing
   tavern card   check, preview, test, shelve
+  tavern pack   writing packs: check, install,
+                export, bind
   tavern depot  card libraries: add, take
   tavern story  new, list, export, remove
   tavern play   play a card in the terminal

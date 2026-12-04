@@ -1,15 +1,12 @@
 /// <reference types="bun" />
-import { basename } from "node:path"
+import { basename, dirname, resolve } from "node:path"
+import { Schema } from "effect"
 import { PackId } from "../src/ids.ts"
-import { decodeLayer, entryProblem, type Layer } from "../src/layer.ts"
+import { decodeLayer, entryProblem, Layer } from "../src/layer.ts"
 import { checkPackValue, RESERVED_PACK_IDS, type PackCheckReport } from "../src/pack-check.ts"
 
-/** Parse a writing pack file (.pack.json, .json, .yaml, .yml). */
-export const parsePack = (text: string): unknown => {
-  const trimmed = text.trimStart()
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) return JSON.parse(text)
-  return Bun.YAML.parse(text)
-}
+/** Parse a writing pack file (.pack.json, .json, .yaml, .yml); YAML is a superset of JSON and supports flow mappings. */
+export const parsePack = (text: string): unknown => Bun.YAML.parse(text)
 
 /** Derive a safe fallback PackId from a filename when a UI-exported .pack.json omits `id`. */
 export const packIdFromFilename = (file: string): string => {
@@ -35,12 +32,32 @@ export const readPack = async (path: string | URL, options: { id?: string } = {}
   const id = options.id ?? (typeof obj.id === "string" ? obj.id : packIdFromFilename(String(path)))
   if (RESERVED_PACK_IDS.has(id)) throw new Error(`${id}: a reserved pack id`)
   if (id.includes("/")) throw new Error(`${id}: a pack id has no /`)
-  const decoded = decodeLayer({ ...obj, id: PackId.make(id) })
+  const candidate = { ...obj, id: PackId.make(id) }
+  Schema.decodeUnknownSync(Layer)(candidate, { onExcessProperty: "error" })
+  const decoded = decodeLayer(candidate)
   for (const [index, entry] of (decoded.entries ?? []).entries()) {
     const problem = entryProblem(entry)
     if (problem) throw new Error(`${String(path)} entries[${index}]: ${problem}`)
   }
   return decoded
+}
+
+/** Resolve the writing pack for a scenario: explicit CLI `--pack` overrides `scenario.pack` (resolved relative to the scenario file). */
+export const resolveScenarioPack = async (
+  value: unknown,
+  scenarioFile?: string,
+  overridePack?: string,
+): Promise<Layer | undefined> => {
+  if (overridePack) return readPack(overridePack)
+  const scenarioPack =
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    typeof (value as { pack?: unknown }).pack === "string"
+      ? (value as { pack: string }).pack
+      : undefined
+  if (!scenarioPack) return undefined
+  return readPack(scenarioFile ? resolve(dirname(scenarioFile), scenarioPack) : scenarioPack)
 }
 
 export const checkPack = (source: string, options: { fallbackId?: string } = {}): PackCheckReport => {

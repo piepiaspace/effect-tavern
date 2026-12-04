@@ -100,12 +100,13 @@ steps:
       windows: []
       lore: []
       # delivered: ["pack:noir/guide", "pack:noir/guide#rain"]
+      # resident: ["pack:noir/guide"]
       end: end
       products: {notes: 已到门口}
 ```
 
-`state`、`products` 按给出的键做深相等断言；`events`、`windows`、`lore`、`delivered` 按顺序精确匹配。
-`windows` 与 `lore` 使用 `id#层数`（当前回合开窗候选、以及 lookup/主动选择和 check 确认的披露）；`delivered` 断言本轮最终送达的资源快照 ID（如 `card:<entry>#<sec>`、`pack:<row>/<entry>#<sec>`）。
+`state`、`products` 按给出的键做深相等断言；`events`、`windows`、`lore`、`delivered`、`resident` 按顺序精确匹配。
+`windows` 与 `lore` 使用 `id#层数`（当前回合开窗候选、以及 lookup/主动选择和 check 确认的披露）；`delivered` 断言本轮新送达的资源快照 ID（如 `card:<entry>#<sec>`、`pack:<row>/<entry>#<sec>`），`resident` 断言本轮结束后仍驻留的资源快照 ID（覆盖跨轮 `permanent` / `window` 驻留）。
 `end` 对应实际回合结束原因（end/over/cap/stopped）。每步自动验证字段边界和 record 已提交；
 失败报告步骤序号并返回 1。相同 seed 和回答序列得到相同规则结果。
 

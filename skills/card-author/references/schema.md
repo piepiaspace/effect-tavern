@@ -14,7 +14,7 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 | `rules.readouts`                                                 | `record` (post-prose multiple choice), settled by code                                                                                                                   |
 | `rules.derived`                                                  | `Cond`, state interpolation, and `residency: latest` views (`derived.<id>`)                                                                                              |
 | `products` + `catalogs`                                          | `record`, including interval `digest` on passages                                                                                                                        |
-| `guard`                                                          | `check` only (fast `DecisionModel` pass when configured, then LLM `check`)                                                                                               |
+| `guard`                                                          | `direct` (when `director: true`) and `check` (fast `DecisionModel` pass when configured, then LLM `check`)                                                               |
 | `lexicon`                                                        | `polish` only (rewrites matched sentences outside dialogue)                                                                                                              |
 | `greetings`                                                      | Node `0` (`do` settles initial state/world/events; `note` triggers dynamic narration)                                                                                    |
 | `passages`                                                       | Post-`record` transition child node (first-match `when`; `do`, optional `digest` epoch `boundary`, optional `end`)                                                       |
@@ -29,7 +29,7 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 
 - Use `persona: { name?, text? }` for the default player identity. Set `hasPlayerCharacter: false` on ensemble/novel cards whose inputs direct the narrator.
 - **Unified `Entry` shape** (shared by card `lore` and writing-pack `entries`): `{ id, title?, summary?, text (or layers[] on card lore), sections?: [{ id, title?, text }], access?, activation?, residency?, at?, enabled? }`.
-  - Fixed head entries (`activation: "always"`, default `at: "head"`, single `text`, no `sections`) assemble into the shared `<standing_context>` prefix.
+  - Fixed head entries (`activation: "always"`, default `at: "head"`, `access.model !== false`) assemble their body into the shared `<standing_context>` prefix; any `sections` they declare remain available to `lookup`.
   - Fixed tail entries (`activation: "always"`, `at: "tail"`, unsectioned, `access.model !== false`) appear in `narrate` tail only.
   - Compound entries (`sections`, ceiling 8, unique `#`-free IDs) unlock their `#section` children (`card:<entry>#<sec>` / `pack:<pack>/<entry>#<sec>`) for `lookup` once the parent entry is readable or pinned.
 - **Writing packs (`Layer`, `.pack.json` / `.yaml`):** Each story selects at most one pack. Pack entries may declare a bounded palette `tag` (`perspective` ≤ 4, `echo` ≤ 2, `agency` ≤ 2, `length` ≤ 3; at most 1 enabled entry per tag). Validate offline with `tavern pack check <file>`.

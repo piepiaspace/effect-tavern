@@ -54,6 +54,7 @@ const samplePack = (): Layer => ({
       text: "先交代视线与光线。",
       access: { model: false, player: true },
       activation: "on_demand",
+      residency: "turn",
       sections: [{ id: "rain", title: "雨夜镜头", text: "水洼映出霓虹残影。" }],
     },
     {
@@ -114,7 +115,7 @@ test("checkPackValue reports valid pack, unfilled holes, and rejects invalid str
   assert.ok(badName.diagnostics.some((d) => d.level === "error" && d.path === "names.broken"))
 })
 
-test("checkPack parses YAML and JSON packs", () => {
+test("checkPack parses YAML, flow-style YAML, JSON packs and preserves raw ID uniqueness", () => {
   const yaml = `
 id: dusk
 name: 黄昏包
@@ -127,6 +128,13 @@ entries:
   assert.equal(r.id, "dusk")
   assert.equal(r.diagnostics.filter((d) => d.level === "error").length, 0)
   assert.equal(r.counts.enabledEntries, 1)
+
+  const flow = checkPack("{id: p, name: Sample, entries: [{id: 'A', text: 'x'}, {id: ' A ', text: 'y'}]}")
+  assert.equal(flow.id, "p")
+  assert.deepEqual(
+    flow.diagnostics.filter((d) => d.level === "error"),
+    [],
+  )
 })
 
 test("view supports pack/plain, check/polish stages, input/note, pin section unlock, and omitted trace", () => {
@@ -156,11 +164,37 @@ test("view supports pack/plain, check/polish stages, input/note, pin section unl
 
   const lookupPinned = view(card, { pack }, { stage: "lookup", pin: "pack:noir/guide", input: "雨夜镜头" })
   assert.ok(lookupPinned.text.includes("pack:noir/guide#rain"))
+
+  // Note-only lookup uses `input || note` with name expansion on large catalogs (> 256 resources).
+  const bigPack: Layer = {
+    id: PackId.make("big"),
+    name: "Big",
+    names: { target: "needle-word" },
+    entries: [
+      ...Array.from({ length: 260 }, (_, i) => ({ id: `e${i}`, title: `Entry ${i}`, text: `Body ${i}` })),
+      { id: "hit", title: "needle-word", summary: "needle-word cue", text: "Found." },
+    ],
+  }
+  const noteLookup = view(card, { pack: bigPack }, { stage: "lookup", note: "{{target}}" })
+  assert.ok(noteLookup.text.includes("pack:big/hit"))
 })
 
-test("runScenario supports mounting a writing pack and asserting delivered resource IDs including sections", async () => {
+test("runScenario supports mounting a writing pack and asserting delivered & cross-turn resident resource IDs", async () => {
   const card = sampleCard()
-  const pack = samplePack()
+  const pack: Layer = {
+    ...samplePack(),
+    entries: [
+      ...(samplePack().entries ?? []),
+      {
+        id: "oath",
+        title: "誓约",
+        text: "永不背弃约定。",
+        access: { model: true, player: true },
+        activation: "on_demand",
+        residency: "permanent",
+      },
+    ],
+  }
 
   const results = await runScenario(
     card,
@@ -168,13 +202,31 @@ test("runScenario supports mounting a writing pack and asserting delivered resou
       steps: [
         {
           text: "翻看镜头手册并查看雨夜镜头",
-          invoke: ["pack:noir/guide"],
+          invoke: ["pack:noir/guide", "pack:noir/oath"],
           replies: {
             lookup: [{ read: ["pack:noir/guide#rain", "card:ledger#smuggle"] }],
             narrate: ["雨点打在栈桥上，账本夹页露了出来。"],
           },
           expect: {
-            delivered: ["pack:noir/guide", "pack:noir/guide#rain", "card:ledger", "card:ledger#smuggle"],
+            delivered: [
+              "pack:noir/guide",
+              "pack:noir/oath",
+              "pack:noir/guide#rain",
+              "card:ledger",
+              "card:ledger#smuggle",
+            ],
+            resident: ["pack:noir/oath", "card:ledger", "card:ledger#smuggle"],
+            end: "end",
+          },
+        },
+        {
+          text: "继续前行",
+          replies: {
+            narrate: ["你沿着木栈桥走向灯塔。"],
+          },
+          expect: {
+            delivered: [],
+            resident: ["pack:noir/oath", "card:ledger", "card:ledger#smuggle"],
             end: "end",
           },
         },
@@ -182,11 +234,7 @@ test("runScenario supports mounting a writing pack and asserting delivered resou
     },
     { pack },
   )
-  assert.equal(results.length, 1)
-  assert.deepEqual(results[0].delivered, [
-    "pack:noir/guide",
-    "pack:noir/guide#rain",
-    "card:ledger",
-    "card:ledger#smuggle",
-  ])
+  assert.equal(results.length, 2)
+  assert.deepEqual(results[1].delivered, [])
+  assert.deepEqual(results[1].resident, ["pack:noir/oath", "card:ledger", "card:ledger#smuggle"])
 })

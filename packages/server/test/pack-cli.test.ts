@@ -73,7 +73,7 @@ test("tavern pack check, install, list, export, use, remove and card view/test w
     assert.equal(exp.code, 0)
     assert.ok(readFileSync(exportedPath, "utf8").includes("Noir Style"))
 
-    // 3. card install + pack use (bind, none, revert)
+    // 3. card install + pack use (bind, none, revert, and typed CLI error codes)
     const cardPath = join(dir, "dock.yaml")
     writeFileSync(
       cardPath,
@@ -93,6 +93,10 @@ rules:
 lore: []
 guard:
   - Never control the player.
+views:
+  - id: hud
+    residency: latest
+    html: "<div>OK</div>"
 `,
     )
     const cardInst = await runCli(["card", "install", cardPath], dir, data)
@@ -110,11 +114,23 @@ guard:
     assert.equal(revert.code, 0)
     assert.deepEqual(JSON.parse(revert.out), { card: "dock", pack: "default" })
 
+    const missingExport = await runCli(["pack", "export", "nope", "--json"], dir, data)
+    assert.equal(missingExport.code, 1)
+    assert.equal(JSON.parse(missingExport.err).error.code, "not-found")
+
+    const useConflict = await runCli(["pack", "use", "dock", "noir", "--none", "--json"], dir, data)
+    assert.equal(useConflict.code, 1)
+    assert.equal(JSON.parse(useConflict.err).error.code, "rejected")
+
     const rem = await runCli(["pack", "remove", "noir", "--json"], dir, data)
     assert.equal(rem.code, 0)
     assert.deepEqual(JSON.parse(rem.out), { id: "noir", removed: true })
 
-    // 4. card view with --pack, --plain, --stage check/polish, --input/--note
+    // 4. card view with --pack, --plain, excess property rejection, --stage check/polish, --input/--note
+    const typoPackPath = join(dir, "typo.pack.json")
+    writeFileSync(typoPackPath, JSON.stringify({ id: "typo", name: "Typo", entrys: [] }))
+    const typoView = await runCli(["card", "view", cardPath, "--pack", typoPackPath], dir, data)
+    assert.equal(typoView.code, 1)
     const viewed = await runCli(
       ["card", "view", cardPath, "--pack", packPath, "--stage", "check", "--prose", "Draft line.", "--json"],
       dir,
@@ -152,6 +168,11 @@ steps:
     const tested = await runCli(["card", "test", cardPath, scenarioPath], dir, data)
     assert.equal(tested.code, 0, tested.err)
     assert.ok(tested.out.includes("PASS 1 step(s)"))
+
+    // 6. card view --views --scenario uses the same scenario pack loader
+    const viewsPreview = await runCli(["card", "view", cardPath, "--views", "--scenario", scenarioPath], dir, data)
+    assert.equal(viewsPreview.code, 0, viewsPreview.err)
+    assert.ok(viewsPreview.out.includes("hud"))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -18,7 +18,13 @@ import { Here, Json } from "@effect-tavern/runtime/bin/cli.ts"
 import { packCheckCommand } from "@effect-tavern/runtime/bin/pack.ts"
 import { unrollCommand } from "@effect-tavern/runtime/bin/unroll.ts"
 import { checkCard, parseCard } from "@effect-tavern/runtime/support/author.ts"
-import { checkPack, packIdFromFilename, parsePack, printPack } from "@effect-tavern/runtime/support/pack.ts"
+import {
+  checkPack,
+  packIdFromFilename,
+  parsePack,
+  printPack,
+  resolveScenarioPack,
+} from "@effect-tavern/runtime/support/pack.ts"
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
@@ -35,6 +41,7 @@ import { already, showStatus, stop } from "../src/cli/lifecycle.ts"
 import { fail, screenOf } from "../src/cli/say.ts"
 import { update } from "../src/cli/update.ts"
 import type { CliHost } from "../src/cli-host.ts"
+import { InvalidRequest } from "../src/errors.ts"
 import { play } from "../src/play.ts"
 import { reachEffect } from "../src/reach.ts"
 import { startEffect, told } from "../src/start.ts"
@@ -229,7 +236,13 @@ const tree = (world: World) => {
         const scenario = at(file).replace(/\.ya?ml$/, "") + ".scenario.yaml"
         if (existsSync(scenario) && JSON.stringify(card.rules) !== JSON.stringify(result.candidate.rules)) {
           try {
-            const steps = await runScenario(result.candidate, Bun.YAML.parse(await Bun.file(scenario).text()))
+            const parsedScenario = Bun.YAML.parse(await Bun.file(scenario).text())
+            const scenarioPack = await resolveScenarioPack(parsedScenario, scenario)
+            const steps = await runScenario(
+              result.candidate,
+              parsedScenario,
+              scenarioPack ? { pack: scenarioPack } : undefined,
+            )
             note(`scenario: PASS ${steps.length} step(s)`)
           } catch (e) {
             note(`scenario: FAIL ${String(e)}`)
@@ -357,7 +370,7 @@ const tree = (world: World) => {
     hosted(async (host) => {
       const rows = await host.packs.list()
       const found = rows.find((r) => r.id === id)
-      if (!found) throw new Error(`no writing pack ${id}`)
+      if (!found) throw new Failed({ code: "not-found", message: `no writing pack ${id}` })
       const { default: _mark, ...clean } = found
       const fmt = Option.isSome(output) && /\.ya?ml$/i.test(output.value) ? "yaml" : "json"
       const text = printPack(clean, fmt)
@@ -386,7 +399,8 @@ const tree = (world: World) => {
     },
     ({ card, pack, none }) =>
       hosted(async (host, c) => {
-        if (none && Option.isSome(pack)) throw new Error("--none conflicts with specifying a pack id")
+        if (none && Option.isSome(pack))
+          throw new InvalidRequest({ message: "--none conflicts with specifying a pack id" })
         const target = none ? null : Option.isSome(pack) ? PackId.make(pack.value) : undefined
         await host.packs.bindCard(card, target)
         out(

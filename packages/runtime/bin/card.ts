@@ -1,11 +1,11 @@
 // Offline authoring commands (`tavern card init|check|view|test`, run by the tree in packages/server/bin/tavern.ts);
 // pure preview lives in src/view.ts, a view shell's in src/view-preview.ts. They read files against `Here` (cli.ts) and print through the tree's Console.
-import { basename, dirname, resolve } from "node:path"
+import { basename } from "node:path"
 import { Console, Effect, FileSystem, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { here, Json } from "./cli.ts"
 import { checkCard, readCard, scaffold, templates } from "../support/author.ts"
-import { readPack } from "../support/pack.ts"
+import { readPack, resolveScenarioPack } from "../support/pack.ts"
 import { runScenario } from "../support/scenario.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "../src/fragment.ts"
 import { stages, view } from "../src/view.ts"
@@ -150,22 +150,11 @@ const test = Command.make(
       const file = Option.isSome(scenario) ? yield* here(scenario.value) : undefined
       const source = file === undefined ? undefined : yield* (yield* FileSystem.FileSystem).readFileString(file)
       const value = yield* attempt(() => (source === undefined ? undefined : Bun.YAML.parse(source)))
-      const scenarioPack =
-        !Option.isSome(pack) &&
-        value &&
-        typeof value === "object" &&
-        !Array.isArray(value) &&
-        typeof (value as { pack?: unknown }).pack === "string"
-          ? (value as { pack: string }).pack
-          : undefined
-      const loadedPack = Option.isSome(pack)
-        ? yield* loadPack(pack.value)
-        : scenarioPack
-          ? yield* Effect.tryPromise({
-              try: () => readPack(file ? resolve(dirname(file), scenarioPack) : scenarioPack),
-              catch: (e) => (e instanceof Error ? e.message : String(e)),
-            })
-          : undefined
+      const overridePack = Option.isSome(pack) ? yield* here(pack.value) : undefined
+      const loadedPack = yield* Effect.tryPromise({
+        try: () => resolveScenarioPack(value, file, overridePack),
+        catch: (e) => (e instanceof Error ? e.message : String(e)),
+      })
       const results = yield* Effect.tryPromise({
         try: () => runScenario(c, value, loadedPack ? { pack: loadedPack } : undefined),
         catch: (e) => String(e),
@@ -338,12 +327,19 @@ const views = (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     let scenario: unknown
+    let scenarioPath: string | undefined
     if (Option.isSome(o.scenario)) {
       const name = o.scenario.value
-      const path = yield* here(name)
-      const source = yield* fs.readFileString(path).pipe(Effect.mapError((e) => `--scenario ${name}: ${e.message}`))
+      scenarioPath = yield* here(name)
+      const source = yield* fs
+        .readFileString(scenarioPath)
+        .pipe(Effect.mapError((e) => `--scenario ${name}: ${e.message}`))
       scenario = yield* attempt(() => Bun.YAML.parse(source))
     }
+    const scenarioPack = yield* Effect.tryPromise({
+      try: () => resolveScenarioPack(scenario, scenarioPath),
+      catch: (e) => (e instanceof Error ? e.message : String(e)),
+    })
     const input = yield* Effect.tryPromise({
       try: () =>
         viewNode(c, {
@@ -351,6 +347,7 @@ const views = (
           state: Option.getOrUndefined(o.state),
           step: Option.getOrUndefined(o.step),
           ...(scenario !== undefined && { scenario }),
+          ...(scenarioPack !== undefined && { pack: scenarioPack }),
         }),
       catch: (e) => (e instanceof Error ? e.message : String(e)),
     })

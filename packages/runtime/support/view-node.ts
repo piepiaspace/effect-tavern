@@ -2,6 +2,7 @@
 // model (scenario.ts), projected by the session's own `timelineNode` and drawn by `cardView`'s compiled views, layer and
 // catalogs. Nothing here re-derives the projection.
 import type { Card } from "../src/card.ts"
+import type { Layer } from "../src/layer.ts"
 import { cardView } from "../src/session.ts"
 import { overrides } from "../src/view.ts"
 import type { PreviewInput } from "../src/view-preview.ts"
@@ -13,6 +14,7 @@ export interface At {
   state?: Record<string, string> // fields set on the node read, as the player's 改数值 does
   scenario?: unknown // a scenario value (card test's format): its last step's node, or `step`'s
   step?: number // 1-based
+  pack?: Layer // optional writing pack mounted for the scenario run and view projection
 }
 
 export const viewNode = async (card: Card, at: At = {}): Promise<PreviewInput & { where: string }> => {
@@ -31,7 +33,7 @@ export const viewNode = async (card: Card, at: At = {}): Promise<PreviewInput & 
           ? `--step ${at.step}: the scenario has ${count} step(s); give 1 to ${count}`
           : "the scenario has no steps: a view is read on the node a step leaves",
       )
-    ;({ session } = await playScenario(card, at.scenario, { upTo, check: false }))
+    ;({ session } = await playScenario(card, at.scenario, { upTo, check: false, ...(at.pack && { pack: at.pack }) }))
     where = `after scenario step ${upTo} of ${count}`
   } else {
     if (at.step !== undefined) throw new Error("--step picks a step of a scenario: give --scenario with it")
@@ -50,7 +52,7 @@ export const viewNode = async (card: Card, at: At = {}): Promise<PreviewInput & 
   const effects = overrides(card, at.state)
   if (effects.length) session.setField(head, effects)
   const node = session.timelineNode(head)
-  const view = cardView(card, plain)
+  const view = cardView(card, at.pack ? { pack: at.pack } : plain)
   return {
     views: view.views ?? [],
     node,
