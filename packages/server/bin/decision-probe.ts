@@ -8,7 +8,7 @@
 import { decisionService } from "./decision-service.ts"
 import { Database } from "bun:sqlite"
 import { join } from "node:path"
-import { blocked, compileDecision, decide, type Question } from "@effect-tavern/provider"
+import { blocked, type Question } from "@effect-tavern/provider"
 import { checkQuestions, checkVerdict } from "@effect-tavern/runtime/src/decision.ts"
 import { resolve, checkBackground } from "@effect-tavern/runtime/src/layer.ts"
 import { worldBlock } from "@effect-tavern/runtime/src/request.ts"
@@ -21,8 +21,8 @@ const dir = args.find((a) => !a.includes(".")) ?? join(import.meta.dirname, "../
 const files = args.filter((a) => a.includes("."))
 
 const db = new Database(join(dir, "tavern.db"), { readonly: true })
-const { config, secret, fetch } = decisionService(db)
-const model = compileDecision(config, secret, { fetch })
+const service = decisionService(db)
+const model = service.model()
 
 const card = await readCard(join(import.meta.dirname, "../../../samples/life-of-pi/life-of-pi.yaml"))
 const layer = resolve(card, {})
@@ -119,7 +119,7 @@ const LADDER: [string, string][] = [
 const ask = (state: string, qs: Record<string, Question>) => {
   const t0 = performance.now()
   return Effect.runPromise(
-    decide(model, state, qs, { maxRetries: 0 }).pipe(
+    model.decide(state, qs, { maxRetries: 0 }).pipe(
       Effect.match({
         onSuccess: (r) => ({ answers: r.answers as Record<string, { choice?: string; probability?: number }> }),
         onFailure: (e) => ({ error: blocked(e) ? `blocked:${blocked(e)}` : `failed: ${e.message.slice(0, 80)}` }),
@@ -129,7 +129,7 @@ const ask = (state: string, qs: Record<string, Question>) => {
   )
 }
 
-console.log(`${config.driver} ${config.model} · Life of Pi: ${SCENES.length} scenes under the world, 7 questions each`)
+console.log(`${service.name} · Life of Pi: ${SCENES.length} scenes under the world, 7 questions each`)
 let right = 0
 let asked = 0
 const mark = (ok: boolean) => (asked++, ok ? (right++, "") : "✗")

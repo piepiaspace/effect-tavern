@@ -370,6 +370,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migrateStarterTags,
   migrateExclusivePalette,
   migrateTurnStages,
+  "update decision set json=json_set(json,'$.mode','native') where json_type(json,'$.mode') is null",
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {

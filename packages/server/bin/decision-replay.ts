@@ -13,7 +13,7 @@ import { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { decisionService } from "./decision-service.ts"
 import { Database } from "bun:sqlite"
 import { join } from "node:path"
-import { blocked, compileDecision, decide, type Question, type Trace } from "@effect-tavern/provider"
+import { blocked, type Question, type Trace } from "@effect-tavern/provider"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { resolve, checkBackground, type Layer, type Local, type Resolved } from "@effect-tavern/runtime/src/layer.ts"
 import { storyPersona } from "@effect-tavern/runtime/src/library.ts"
@@ -38,7 +38,7 @@ const db = new Database(join(dir, "tavern.db"), { readonly: true })
 const all = (sql: string) => db.query(sql).all() as Row[]
 const json = <T>(r: Row | null | undefined): T | undefined => (r ? (JSON.parse(r["json"] as string) as T) : undefined)
 
-const { config, secret, fetch } = decisionService(db)
+const service = decisionService(db)
 
 const cards = new Map<string, Card>()
 for (const r of all("select id, json from card"))
@@ -116,7 +116,7 @@ interface Run {
 }
 const runs: Run[] = []
 let trace: Trace | undefined
-const model = dry ? undefined : compileDecision(config, secret, { fetch, onTrace: (t) => (trace = t) })
+const model = dry ? undefined : service.model({ onTrace: (t) => (trace = t) })
 
 const ask = async (
   at: string,
@@ -129,7 +129,7 @@ const ask = async (
   trace = undefined
   const t0 = performance.now()
   const r = await Effect.runPromise(
-    decide(model, state, qs, { maxRetries: 0 }).pipe(
+    model.decide(state, qs, { maxRetries: 0 }).pipe(
       Effect.match({
         onSuccess: (ok) => ({ ok }),
         onFailure: (e) => ({ status: blocked(e) ? `blocked:${blocked(e)}` : `failed: ${e.message.slice(0, 80)}` }),
@@ -168,7 +168,7 @@ const ask = async (
   )
 }
 
-console.log(`${config.driver} ${config.model} · ${nodes.length} proses from ${dir}${dry ? " · DRY RUN" : ""}`)
+console.log(`${service.name} · ${nodes.length} proses from ${dir}${dry ? " · DRY RUN" : ""}`)
 const controlled = new Set<string>()
 for (const x of nodes) {
   const card = cards.get(x.card)

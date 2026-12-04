@@ -6,7 +6,7 @@
 // Streaming SSE routes (`POST /`, `GET /turn`), file downloads (`/stories/:id/export.{md,json}`,
 // `/cards/:id/export.yaml`) and raw text card uploads (`POST /cards`) live beside this contract
 // on native `HttpRouter` routes in serve.ts.
-import type { DecisionConfig as DecisionConfigType } from "@effect-tavern/provider/src/decision.ts"
+import type { DecisionConfig as DecisionConfigType, DecisionProbe } from "@effect-tavern/provider/src/decision.ts"
 import { DecisionConfig } from "@effect-tavern/provider/src/decision.ts"
 import type { Names as ModelNames } from "@effect-tavern/provider/src/names.ts"
 import type { ListedModel, Probe, Provider as ProviderType, SecretView } from "@effect-tavern/provider/src/providers.ts"
@@ -451,7 +451,7 @@ const SettingsGroup = HttpApiGroup.make("settings")
   .add(
     HttpApiEndpoint.post("testDecision", "/decision/test", {
       disableCodecs: true,
-      success: passthrough<Probe>(),
+      success: passthrough<DecisionProbe>(),
     }),
   )
   .add(

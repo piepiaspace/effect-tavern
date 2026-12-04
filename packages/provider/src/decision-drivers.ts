@@ -1,5 +1,5 @@
 import type { ModelId } from "./ids.ts"
-import type { DecisionConfig } from "./decision.ts"
+import type { NativeDecisionConfig } from "./decision.ts"
 
 /** Who serves it: each driver is one API shape, with the address and model a blank config falls back to, and the path
  *  its SDK appends to the address. */
@@ -30,5 +30,5 @@ export const DRIVERS = {
 export type Driver = keyof typeof DRIVERS
 
 /** The address a config's requests go to: what the settings page shows and a probe that never reached a fetch reports. */
-export const decisionUrl = (c: Pick<DecisionConfig, "driver" | "url">): string =>
+export const decisionUrl = (c: Pick<NativeDecisionConfig, "driver" | "url">): string =>
   `${(c.url?.trim() || DRIVERS[c.driver].url).replace(/\/+$/, "")}${DRIVERS[c.driver].path}`

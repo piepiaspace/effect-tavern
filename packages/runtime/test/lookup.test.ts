@@ -1,7 +1,7 @@
 import { test } from "vite-plus/test"
 import { PackId, ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
-import { fake, fakeDecision, type DecisionModel, type FakeCall, type FakeReply } from "@effect-tavern/provider"
+import { fake, fakeDecision, type BoundDecision, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import {
@@ -36,7 +36,7 @@ const lore = (id: string, body = `${id} body`): Card["lore"][number] => ({
 const fixture = (
   entries: Card["lore"],
   answer: (o: FakeCall, n: number) => FakeReply,
-  decision?: () => DecisionModel | undefined,
+  decision?: () => BoundDecision | undefined,
   opening = "opening",
 ) => {
   let n = 0
@@ -548,8 +548,9 @@ test("In the turn: a complete catalog settled by the decision model, no LLM look
   }
   const sent: { state: string; questions: string[] }[] = []
   const decision = fakeDecision((c) => {
-    const questions = Object.values(c.questions).map((q) => q.instructions as string)
-    sent.push({ state: c.state.map((p) => ("text" in p ? p.text : "")).join(""), questions })
+    const questions = Object.values(c.questions).map((q) => q.instructions)
+    assert.ok(typeof c.state === "string")
+    sent.push({ state: c.state, questions })
     // lookup: whatever is about Mira; check is not asked (chat has no guard and nothing open)
     return Object.fromEntries(
       Object.keys(c.questions).map((k, i) => [
@@ -609,7 +610,7 @@ test("Unlabeled faces and sections still use a single Decision pass, with author
       : { id: "atlas", text: body }
     const seen: string[] = []
     const decision = fakeDecision((c) => {
-      seen.push(c.questions.u0.instructions as string)
+      seen.push(c.questions.u0.instructions)
       return { u0: { type: "boolean", probability: 0.98 } }
     })
     const f = fixture(
@@ -762,11 +763,9 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
     q.asked.map((a) => a.resourceId),
     ["pack:craft/cinema", "pack:craft/bare", "pack:craft/outline#climax", "pack:craft/outline#transition"],
   )
-  assert.ok(
-    (q.questions.u0.instructions as string).includes("电影化场景调度 — 当对白存在潜台词博弈、视线交锋或留白张力时读取"),
-  )
-  assert.ok((q.questions.u1.instructions as string).endsWith(packs[1].text))
-  assert.ok((q.questions.u2.instructions as string).includes("高潮收束技法"))
+  assert.ok(q.questions.u0.instructions.includes("电影化场景调度 — 当对白存在潜台词博弈、视线交锋或留白张力时读取"))
+  assert.ok(q.questions.u1.instructions.endsWith(packs[1].text))
+  assert.ok(q.questions.u2.instructions.includes("高潮收束技法"))
 
   // Empty-body section containers: `always` and `auto` expose unread sections immediately without delivering an empty face;
   // `manual` stays invisible until `/` invoked, then unlocks its sections.

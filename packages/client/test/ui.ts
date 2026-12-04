@@ -447,6 +447,10 @@ const fixtures: FixtureEntry[] = [
       return { api: app(tavern({ data }).handler), close: () => data.close() }
     },
   ],
+  [
+    "test/decision-settings.tsx",
+    () => "decision model selection, missing targets and connection tests work in a browser",
+  ],
   ["test/proxy-page.tsx", () => "proxy validation, retry and clearing work through settings"],
   ["test/routing.tsx", (s) => `per-stage routing includes author, in ${s.length} writes`],
   ["test/cards.tsx", (s) => `the shelf and a card library work through the page, in ${s.length} requests`],

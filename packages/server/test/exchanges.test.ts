@@ -123,6 +123,7 @@ test("model exchanges are kept for the logbook and the trace", async () => {
     // A failed decision pre-check falls back to the language model and still lands.
     lib.cards.save(id, { ...lib.cards.get(id), guard: ["Retain the setting."] })
     lib.decision.write({
+      mode: "native",
       enabled: true,
       driver: "openai",
       model: ModelId.make("precheck"),
