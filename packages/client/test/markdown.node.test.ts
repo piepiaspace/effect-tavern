@@ -6,7 +6,7 @@ import remarkCjkFriendly from "remark-cjk-friendly"
 import remarkGfm from "remark-gfm"
 import remarkParse from "remark-parse"
 import { unified } from "unified"
-import { blocks, mend, parse, plain } from "../src/markdown.ts"
+import { blocks, excerpt, mend, parse, plain } from "../src/markdown.ts"
 
 const types = (block: string, open = false) => parse(open ? mend(block) : block).map((n) => n.type)
 const inlines = (block: string, open = false) => {
@@ -141,4 +141,14 @@ test("fast path matches unified + remark-gfm + remark-cjk-friendly exactly", () 
       `mismatch: ${s}`,
     )
   }
+})
+
+test("excerpt: single-pass plain-text prefix strips marks and stops at max chars", () => {
+  assert.equal(excerpt("**“您是……对吧？”**\n\n*嗓音比水更软*"), "“您是……对吧？” 嗓音比水更软")
+  assert.equal(
+    excerpt("# 标题\n\n- 第一条\n- 第二条\n\n---\n\n`code` ~~删掉~~ [链接](https://x.y) ![图](http://i)"),
+    "标题 第一条 第二条 code 删掉 链接 图",
+  )
+  assert.equal(excerpt("一二三四五六七八九十".repeat(20), 12), "一二三四五六七八九十一二")
+  assert.equal(excerpt(""), "")
 })

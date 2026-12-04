@@ -187,19 +187,24 @@ export const settling = (phase: Phase | null): boolean => phase === "check" || p
 export const runNode = Atom.make<Id | null>(null)
 /** The record running on `id` now. */
 export const recording = Atom.make((get) => (id: Id) => get(working) && get(stage) === "record" && get(runNode) === id)
+export const isRecordingNode = Atom.selector<Id>(() => (working() && stage() === "record" ? runNode() : null))
 export const editing = Atom.make<Id | null>(null) // the node whose prose is a textarea in place (Edit), until sent or cancelled
+export const isEditing = Atom.selector<Id>(() => editing())
 /** The player's own line back in the composer (Revise): which node and field, and the draft it displaced, restored on cancel. */
 export const revising = Atom.make<{
   node: Id
   field: "text" | "note"
   previous: DraftModel
 } | null>(null)
+export const isRevising = Atom.selector<Id>(() => revising()?.node ?? null)
 export const error = Atom.make<(Failure & { node?: Id }) | null>(null)
+export const isErrorNode = Atom.selector<Id>(() => error()?.node ?? null)
 /** The turn's stream broke (the phone went to the background, the network dropped) and reading the story again failed
  *  too (turn.ts `reconnect`): the draft stays as it was, held, under a "connection lost" line with a retry. */
 export const lost = Atom.make(false)
 /** The node of an active demand, kept on failure so its row can show the error. */
 export const demanded = Atom.make<Id | null>(null)
+export const isDemanded = Atom.selector<Id>(() => demanded())
 /** A turn in flight: a draft that is not the ghost of a failed one, or any stage running (a demand runs one with no
  *  draft, and two streams would interleave into one `apply` queue). What holds the composer, the story and a new root. */
 export const openStreams = Atom.make(0)
@@ -271,6 +276,7 @@ export const unsettledHead = Atom.make((get) => {
     ? head
     : null
 })
+export const isUnsettledHead = Atom.selector<Id>(() => unsettledHead())
 /** The card the sidebar's workspace layer is on (#117): the active tab's card, its story's card or one browsed from
  *  the shelf (its page shown, no story of it yet). One source for the workspace and the card view. */
 export const focus = Atom.make((get) => activeOf(get(tabs)).card).pipe(Atom.keepAlive)

@@ -129,6 +129,89 @@ export const parse = (block: string): RootContent[] => {
   return processor.parse(block).children
 }
 
+/** Fast single-pass plain-text prefix (stops at `max` visible chars) for station/list previews without full AST parse (#313). */
+export const excerpt = (text: string, max = 100): string => {
+  if (!text) return ""
+  let out = ""
+  let i = 0
+  const n = text.length
+  let atLineStart = true
+  let needSpace = false
+  while (i < n && out.length < max) {
+    const ch = text[i]
+    if (atLineStart) {
+      // Skip leading spaces/tabs and common block markers (#, >, -, *, +, 1., fences, thematic breaks)
+      while (i < n && (text[i] === " " || text[i] === "\t")) i++
+      if (i >= n) break
+      const rest = text.slice(i)
+      const fence = /^(?:`{3,}|~{3,})[^\n]*/.exec(rest)
+      if (fence) {
+        i += fence[0].length
+        atLineStart = false
+        continue
+      }
+      if (/^(?:[-*_][ \t]*){3,}(?:\r?\n|$)/.test(rest)) {
+        const nl = text.indexOf("\n", i)
+        i = nl < 0 ? n : nl + 1
+        continue
+      }
+      const prefix = /^(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+|\d+[.)][ \t]+)/.exec(rest)
+      if (prefix) {
+        i += prefix[0].length
+        continue
+      }
+      atLineStart = false
+      continue
+    }
+    if (ch === "\r" || ch === "\n") {
+      atLineStart = true
+      if (out.length) needSpace = true
+      i++
+      continue
+    }
+    if (ch === " " || ch === "\t") {
+      if (out.length) needSpace = true
+      i++
+      continue
+    }
+    // Skip inline emphasis / code / strikethrough markers (`*`, `_`, `` ` ``, `~~`)
+    if (ch === "*" || ch === "_" || ch === "`") {
+      i++
+      continue
+    }
+    if (ch === "~" && text[i + 1] === "~") {
+      i += 2
+      continue
+    }
+    // Unwrap `[label](url)` or `![alt](url)`
+    if ((ch === "[" || (ch === "!" && text[i + 1] === "[")) && text.indexOf("](", i) > i) {
+      const start = ch === "!" ? i + 2 : i + 1
+      const closeBracket = text.indexOf("](", start)
+      const closeParen = text.indexOf(")", closeBracket + 2)
+      if (closeBracket >= start && closeParen > closeBracket) {
+        const label = text.slice(start, closeBracket).replace(/[*_`]/g, "").trim()
+        if (label) {
+          if (needSpace) {
+            out += " "
+            needSpace = false
+          }
+          out += label.slice(0, max - out.length)
+        }
+        i = closeParen + 1
+        continue
+      }
+    }
+    if (needSpace) {
+      out += " "
+      needSpace = false
+      if (out.length >= max) break
+    }
+    out += ch
+    i++
+  }
+  return out.trim()
+}
+
 /** The text under the marks: what a one-line preview or a menu row shows. */
 export const plain = (text: string): string =>
   blocks(text)

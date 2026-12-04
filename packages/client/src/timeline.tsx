@@ -13,6 +13,7 @@ import { read } from "./bridge.ts"
 import { dialogHandle, Prompt } from "./controls.tsx"
 import { Back, Chat, Checkout, Probe, Stack, Trash } from "./icons.tsx"
 import { type Cell, DRAFT, layout } from "./lanes.ts"
+import { excerpt } from "./markdown.ts"
 import { plain, Prose } from "./prose.tsx"
 import { SiblingKind } from "./readings.tsx"
 import { apart, heading, lineOf, sceneOf, versions } from "./record.ts"
@@ -34,7 +35,7 @@ const BAND = 32
 const THREAD_GAP = 14
 const KNOT = { x: 7, y: 14 }
 
-const textOf = (n: Node) => lineOf(n) || plain(prose(n))
+const textOf = (n: Node) => lineOf(n) || excerpt(prose(n))
 
 export const Timeline = () => {
   const all = read(log)

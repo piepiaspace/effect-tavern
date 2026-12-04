@@ -12,9 +12,9 @@ import { type ComponentProps, createMemo, createSignal, For, Match, onSettled, S
 import { coarse, openingFocus, wide } from "./viewport.ts"
 import { read } from "./bridge.ts"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
+import { createMenuController, Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
 import { type DialogHandle, dialogHandle } from "./controls.tsx"
-import { Back, Change, Close, Clue, Die, Edit, More, Guarded, Record, Reword, Swipe, Warning } from "./icons.tsx"
+import { Back, Change, Close, Clue, Die, Edit, Guarded, More, Record, Reword, Swipe, Warning } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { activePortraits, illustrationTheaterIds } from "./media.ts"
 import { close } from "./pages.ts"
@@ -30,20 +30,22 @@ import {
   status,
   theater,
   whens,
+  type Declared,
   type Element,
 } from "./record.ts"
 import {
   card,
-  demanded,
   dismiss,
   editing,
   error,
   type Id,
+  isDemanded,
+  isErrorNode,
+  isRecordingNode,
+  isUnsettledHead,
   latest,
   log,
   path,
-  recording,
-  unsettledHead,
   registry,
   stageNames,
   storyCard,
@@ -267,18 +269,68 @@ export const Settlement = (props: { node: Node }) => {
   )
 }
 
-export const StageMenu = (props: { node: Node; n: number }) => {
-  const head = read(unsettledHead)
+const StageMenuPopup = (props: {
+  node: Node
+  n: number
+  check: boolean
+  polish: boolean
+  record: boolean
+  autoOpen?: boolean
+}) => {
+  const ctrl = createMenuController()
+  onSettled(() => {
+    if (props.autoOpen) void ctrl.open()
+  })
+  return (
+    <Menu
+      controller={ctrl}
+      presentation="auto"
+      onAction={(id) => {
+        if (id === "restore") turn.skipStage(props.node.id, "polish")
+        if (id === "check" || id === "polish" || id === "record") turn.runStage(props.node.id, id)
+      }}
+    >
+      <MenuTrigger class="icon" aria-label={t("readings.stagesOf", { n: props.n })}>
+        <More />
+      </MenuTrigger>
+      <MenuContent class="popup-list" side="top" align="end" sideOffset={4}>
+        <Show when={props.check}>
+          <MenuItem class="item" value="check">
+            {t("readings.recheck")}
+          </MenuItem>
+        </Show>
+        <Show when={props.polish}>
+          <MenuItem class="item" value="polish">
+            {t("readings.repolish")}
+          </MenuItem>
+        </Show>
+        <Show when={props.node.canUnpolish}>
+          <MenuItem class="item" value="restore">
+            {t("readings.restoreProse")}
+          </MenuItem>
+        </Show>
+        <Show when={props.record}>
+          <MenuItem class="item" value="record">
+            {t("readings.recalculate")}
+          </MenuItem>
+        </Show>
+      </MenuContent>
+    </Menu>
+  )
+}
+
+export const StageMenu = (props: { node: Node; n: number; lazy?: boolean }) => {
   const busy = read(working)
+  const [armed, setArmed] = createSignal(false)
   const check = () => props.node.hasOpportunities || !!storyCard.current?.guard || !!props.node.stages?.check
   const polish = () =>
     props.node.canUnpolish ||
     !!props.node.stages?.polish ||
-    storyCard.current?.layer.lexicon?.some((e) => e.enabled !== false)
+    !!storyCard.current?.layer.lexicon?.some((e) => e.enabled !== false)
   const record = () =>
     !!props.node.stages?.record ||
     !!storyCard.current?.rules?.readouts?.length ||
-    storyCard.current?.layer.products.some((p) => p.on && p.role !== "theater" && p.trigger !== "demand")
+    !!storyCard.current?.layer.products.some((p) => p.on && p.role !== "theater" && p.trigger !== "demand")
   return (
     <Show
       when={
@@ -287,44 +339,35 @@ export const StageMenu = (props: { node: Node; n: number }) => {
         (check() || polish() || record())
       }
     >
-      <Show when={props.node.id === head()}>
+      <Show when={isUnsettledHead(props.node.id)}>
         <button type="button" class="btn ghost sm" onClick={() => turn.runStage(props.node.id, "record")}>
           {t("readings.settleTurn")}
         </button>
       </Show>
-      <Menu
-        presentation="auto"
-        onAction={(id) => {
-          if (id === "restore") turn.skipStage(props.node.id, "polish")
-          if (id === "check" || id === "polish" || id === "record") turn.runStage(props.node.id, id)
-        }}
+      <Show
+        when={!props.lazy || armed()}
+        fallback={
+          <button
+            type="button"
+            class="icon"
+            aria-label={t("readings.stagesOf", { n: props.n })}
+            aria-haspopup="menu"
+            aria-expanded="false"
+            onClick={() => setArmed(true)}
+          >
+            <More />
+          </button>
+        }
       >
-        <MenuTrigger class="icon" aria-label={t("readings.stagesOf", { n: props.n })}>
-          <More />
-        </MenuTrigger>
-        <MenuContent class="popup-list" side="top" align="end" sideOffset={4}>
-          <Show when={check()}>
-            <MenuItem class="item" value="check">
-              {t("readings.recheck")}
-            </MenuItem>
-          </Show>
-          <Show when={polish()}>
-            <MenuItem class="item" value="polish">
-              {t("readings.repolish")}
-            </MenuItem>
-          </Show>
-          <Show when={props.node.canUnpolish}>
-            <MenuItem class="item" value="restore">
-              {t("readings.restoreProse")}
-            </MenuItem>
-          </Show>
-          <Show when={record()}>
-            <MenuItem class="item" value="record">
-              {t("readings.recalculate")}
-            </MenuItem>
-          </Show>
-        </MenuContent>
-      </Menu>
+        <StageMenuPopup
+          node={props.node}
+          n={props.n}
+          check={check()}
+          polish={polish()}
+          record={record()}
+          autoOpen={armed()}
+        />
+      </Show>
     </Show>
   )
 }
@@ -617,41 +660,75 @@ export const Rewrite = (props: {
  *  nothing to ask for, no button. Not a sibling action (the demand runs no narrate). A failed demand has no draft to
  *  carry its ghost: the reason shows after the menu in the row of the node that asked (store.ts `demanded`, set by the
  *  menu and by a theater block's dice alike), until the next action clears it. */
-export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet<string> }) => {
+const DemandMenu = (props: {
+  node: Node
+  n: number
+  demands: readonly { value: Declared["id"]; label: string }[]
+  busy: boolean
+  autoOpen?: boolean
+}) => {
+  const ctrl = createMenuController()
+  onSettled(() => {
+    if (props.autoOpen) void ctrl.open()
+  })
+  return (
+    <Menu
+      controller={ctrl}
+      presentation="auto"
+      onAction={(id) => {
+        dismiss()
+        const chosen = props.demands.find((product) => product.value === id)
+        if (chosen) turn.demand(props.node.id, chosen.value)
+      }}
+    >
+      <MenuTrigger class="btn" disabled={props.busy} aria-label={t("readings.asideOf", { n: props.n })}>
+        {t("readings.aside")}
+      </MenuTrigger>
+      <MenuContent class="popup-list" side="top" align="start" sideOffset={4}>
+        <For each={props.demands} keyed={(o) => o.value}>
+          {(o) => (
+            <MenuItem value={o().value} class="item">
+              <span class="name">
+                <span class="text">{o().label}</span>
+              </span>
+            </MenuItem>
+          )}
+        </For>
+      </MenuContent>
+    </Menu>
+  )
+}
+
+export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet<string>; lazy?: boolean }) => {
   const view = () => storyCard.current
   const busy = read(working)
   const failed = read(error)
-  const asked = read(demanded)
+  const [armed, setArmed] = createSignal(false)
   const demands = () =>
     demandable(view()?.layer?.products ?? [], props.node, view()?.media, view()?.catalogs, props.consumedIds)
   return (
     <>
       <Show when={demands().length}>
-        <Menu
-          presentation="auto"
-          onAction={(id) => {
-            dismiss()
-            const chosen = demands().find((product) => product.value === id)
-            if (chosen) turn.demand(props.node.id, chosen.value)
-          }}
+        <Show
+          when={!props.lazy || armed()}
+          fallback={
+            <button
+              type="button"
+              class="btn"
+              disabled={busy()}
+              aria-label={t("readings.asideOf", { n: props.n })}
+              aria-haspopup="menu"
+              aria-expanded="false"
+              onClick={() => setArmed(true)}
+            >
+              {t("readings.aside")}
+            </button>
+          }
         >
-          <MenuTrigger class="btn" disabled={busy()} aria-label={t("readings.asideOf", { n: props.n })}>
-            {t("readings.aside")}
-          </MenuTrigger>
-          <MenuContent class="popup-list" side="top" align="start" sideOffset={4}>
-            <For each={demands()} keyed={(o) => o.value}>
-              {(o) => (
-                <MenuItem value={o().value} class="item">
-                  <span class="name">
-                    <span class="text">{o().label}</span>
-                  </span>
-                </MenuItem>
-              )}
-            </For>
-          </MenuContent>
-        </Menu>
+          <DemandMenu node={props.node} n={props.n} demands={demands()} busy={busy()} autoOpen={armed()} />
+        </Show>
       </Show>
-      <Show when={(asked() === props.node.id || failed()?.node === props.node.id) && failed()}>
+      <Show when={(isDemanded(props.node.id) || isErrorNode(props.node.id)) && failed()}>
         {(f) => (
           <span class="failed">
             <Show when={f().phase}>{(p) => <span class="phase">{t(stageNames[p()])}</span>}</Show>
@@ -795,11 +872,9 @@ const RecordPill = (props: { node: Node; n: number }) => {
 }
 
 export const RecordSheet = (props: { node: Node; n: number }) => {
-  const running = read(recording)
-  const settling = () => running()(props.node.id)
   return (
     <Switch>
-      <Match when={settling()}>
+      <Match when={isRecordingNode(props.node.id)}>
         <TurnStatus kind="record" variant="pill" />
         <button type="button" class="btn ghost sm" onClick={() => turn.skipStage(props.node.id, "record")}>
           {t("readings.skipRecord")}

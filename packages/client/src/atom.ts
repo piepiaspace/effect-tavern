@@ -6,6 +6,7 @@ import {
   type Accessor,
   createEffect,
   createMemo,
+  createProjection,
   createRoot,
   createSignal,
   flush,
@@ -48,6 +49,26 @@ export const inRoot = <T>(fn: () => T): T => runWithOwner(root, fn)
 
 /** Memos already live for the page under the one root. */
 export const keepAlive = <T>(self: T): T => self
+
+/** O(1) per-key selection over a single active key (Solid 2's replacement for `createSelector`). */
+export const selector = <K extends number | string>(source: () => K | null | undefined): ((key: K) => boolean) => {
+  let map: Record<PropertyKey, boolean> | undefined
+  const init = () => {
+    if (!map) {
+      map = inRoot(() => {
+        let prev: K | null | undefined = null
+        return createProjection<Record<PropertyKey, boolean>>((draft) => {
+          const next = source()
+          if (prev != null && prev !== next) delete draft[prev]
+          if (next != null) draft[next] = true
+          prev = next
+        }, {})
+      })
+    }
+    return map
+  }
+  return (key: K) => Boolean(init()[key])
+}
 
 // A write is visible to reads after Solid's microtask flush. A non-reactive get after a write in the same tick (the
 // handlers, the wire's apply loop) flushes first, once for every write since the last flush: consecutive writes still
