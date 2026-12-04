@@ -2,6 +2,10 @@
 // block in flight mended, indented lines kept as prose, HTML and images as text, and the previews' plain text.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
+import remarkCjkFriendly from "remark-cjk-friendly"
+import remarkGfm from "remark-gfm"
+import remarkParse from "remark-parse"
+import { unified } from "unified"
 import { blocks, mend, parse, plain } from "../src/markdown.ts"
 
 const types = (block: string, open = false) => parse(open ? mend(block) : block).map((n) => n.type)
@@ -87,4 +91,54 @@ test("plain: the marks off, for a one-line preview; blocks, items and cells join
   )
   assert.equal(plain("| a | b |\n|---|---|\n| 1 | 2 |"), "a b 1 2")
   assert.equal(plain(""), "")
+})
+
+test("fast path matches unified + remark-gfm + remark-cjk-friendly exactly", () => {
+  const ref = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly).freeze()
+  ;(ref.data("micromarkExtensions") as unknown[]).push({ disable: { null: ["codeIndented"] } })
+  const shape = (ns: readonly unknown[]): unknown =>
+    ns.map((n) => {
+      const node = n as { type: string; value?: string; children?: readonly unknown[] }
+      return {
+        type: node.type,
+        ...(node.value !== undefined ? { value: node.value } : {}),
+        ...(node.children ? { children: shape(node.children) } : {}),
+      }
+    })
+  const cases = [
+    "普通中文段落，没有星号。",
+    "    缩进的普通段落   ",
+    "　　全角缩进保留",
+    "**“您是……新来的牧师先生，对吧？”**她问",
+    "*“昨夜三更有人来过，”*掌柜",
+    "她笑了**一下**，小小地，又*轻声*补充。",
+    "a*b*c and **bold** text",
+    'foo*"bar"*baz',
+    'foo**"bar"**baz',
+    '"**bold**" and (*italic*)',
+    "2 * 3 * 4",
+    "* 列表项",
+    "- 列表项",
+    "***",
+    "* * *",
+    "---",
+    "***粗斜***体",
+    "**嵌套 *斜体* 测试**",
+    "**未闭合的粗体",
+    "*未闭合的斜体",
+    "**a***b*",
+    "*a**b*",
+    "She says, **“Three miles east.”**",
+    "marked *overdue*.",
+    "hello *world*!",
+    "1. 有序列表",
+    "2026年，天气晴。",
+  ]
+  for (const s of cases) {
+    assert.deepEqual(
+      shape(parse(s)),
+      shape((ref.parse(s) as { children: readonly unknown[] }).children),
+      `mismatch: ${s}`,
+    )
+  }
 })

@@ -8,7 +8,7 @@ import { AsyncView } from "./async-view.tsx"
 import type { Shape } from "@effect-tavern/runtime/src/product.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { type JSX } from "@solidjs/web"
-import { type ComponentProps, createMemo, For, Match, Show, Switch } from "solid-js"
+import { type ComponentProps, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import { coarse, openingFocus, wide } from "./viewport.ts"
 import { read } from "./bridge.ts"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
@@ -760,10 +760,41 @@ export const Theater = (props: {
  *  the turn's number. While the turn in flight records this node, the pill pulses with three dots and offers a quiet
  *  skip (the record alone is cut, the turn goes on); an empty settled ledger has nothing to open (`marked`). The turn's
  *  own actions sit in the row beside it (`Demand`, `Rewrite`). */
-export const RecordSheet = (props: { node: Node; n: number }) => {
+const RecordModal = (props: { node: Node; n: number; onReady: (dlg: DialogHandle) => void }) => {
   const all = read(log)
   const view = () => storyCard.current
   const dlg = dialogHandle()
+  onSettled(() => {
+    props.onReady(dlg)
+    void dlg.open()
+  })
+  return (
+    <Sheet controller={dlg} heading={heading(view()?.heading, props.node, all()) ?? t("common.turnN", { n: props.n })}>
+      <TurnRecord node={props.node} />
+    </Sheet>
+  )
+}
+
+const RecordPill = (props: { node: Node; n: number }) => {
+  const [mounted, setMounted] = createSignal(false)
+  let dlg: DialogHandle | undefined
+  const open = () => {
+    if (!mounted()) setMounted(true)
+    else void dlg?.open()
+  }
+  return (
+    <>
+      <button class="record-pill" aria-label={t("common.record")} onClick={open}>
+        <Record aria-hidden="true" />
+      </button>
+      <Show when={mounted()}>
+        <RecordModal node={props.node} n={props.n} onReady={(handle) => (dlg = handle)} />
+      </Show>
+    </>
+  )
+}
+
+export const RecordSheet = (props: { node: Node; n: number }) => {
   const running = read(recording)
   const settling = () => running()(props.node.id)
   return (
@@ -775,15 +806,7 @@ export const RecordSheet = (props: { node: Node; n: number }) => {
         </button>
       </Match>
       <Match when={marked(props.node)}>
-        <button class="record-pill" aria-label={t("common.record")} onClick={() => void dlg.open()}>
-          <Record aria-hidden="true" />
-        </button>
-        <Sheet
-          controller={dlg}
-          heading={heading(view()?.heading, props.node, all()) ?? t("common.turnN", { n: props.n })}
-        >
-          <TurnRecord node={props.node} />
-        </Sheet>
+        <RecordPill node={props.node} n={props.n} />
       </Match>
     </Switch>
   )

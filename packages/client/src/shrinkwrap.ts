@@ -36,9 +36,12 @@ export const tight = (measure: (width: number) => Stats, max: number): number =>
 
 // ── the blocks on the page ──
 const blocks = new Set<HTMLElement>()
+const visible = new Set<HTMLElement>()
+const fitted = new WeakSet<HTMLElement>()
 const texts = new WeakMap<HTMLElement, { font: string; prepared: PreparedText }>()
 let column: HTMLElement | null = null
 let watching: ResizeObserver | undefined
+let observing: IntersectionObserver | undefined
 let available = 0 // the player's lane: the column's content width under the cap below, as last read
 /** The lane the player's block stands in at the column's right: this share of the column, and no wider than this
  *  many rem. reader.css `.spoke` writes the same cap as its max-width; the two change together. */
@@ -64,6 +67,7 @@ const kindOf = (bubble: HTMLElement) => {
  *  own words whatever the note's width, and the block is as wide as the wider of them. */
 const fit = (block: HTMLElement) => {
   if (available <= 0) return
+  fitted.add(block)
   for (const bubble of block.querySelectorAll<HTMLElement>(".said")) {
     // Inline tokens have their own padding and borders; let native layout measure mixed content.
     if (bubble.querySelector(".invocation")) {
@@ -89,23 +93,54 @@ const refit = () => {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
   const content = column.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
   available = Math.min(content * LANE.share, LANE.rem * rem)
-  for (const b of blocks) fit(b)
+  if (observing) {
+    // Only refit bubbles near the viewport immediately; off-screen ones refit as they approach it.
+    for (const b of blocks) fitted.delete(b)
+    for (const b of visible) fit(b)
+  } else {
+    for (const b of blocks) fit(b)
+  }
 }
 
-/** A player's block (`.spoke`, holding its `.said` bubbles) once it is in the document: fitted now and on every
- *  change of the column's width; returns what lets it go. */
+/** A player's block (`.spoke`, holding its `.said` bubbles) once it is in the document: fitted when near the viewport
+ *  and on every change of the column's width; returns what lets it go. */
 export const shrinkwrap = (block: HTMLElement): (() => void) => {
   blocks.add(block)
   if (!watching) {
     column = block.closest("main")
     if (column) {
+      const root = column.closest(".scroll")
+      if (root && typeof IntersectionObserver !== "undefined") {
+        observing = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              const el = entry.target as HTMLElement
+              if (entry.isIntersecting) {
+                visible.add(el)
+                if (!fitted.has(el)) fit(el)
+              } else {
+                visible.delete(el)
+              }
+            }
+          },
+          { root, rootMargin: "600px 0px" },
+        )
+      }
       watching = new ResizeObserver(refit)
       watching.observe(column) // fires once on observe: the first fit of every block registered by then
       void document.fonts?.ready.then(refit)
     }
-  } else fit(block)
+  }
+  if (observing) {
+    observing.observe(block)
+  } else if (available > 0) {
+    fit(block)
+  }
   return () => {
     blocks.delete(block)
+    visible.delete(block)
+    fitted.delete(block)
+    observing?.unobserve(block)
     for (const bubble of block.querySelectorAll<HTMLElement>(".said")) bubble.style.width = ""
   }
 }

@@ -203,12 +203,27 @@ export const parentOf = (log: L.Log<Node>, node: Node): Node | undefined =>
 
 /** A turn's versions: its parent's children in id order, where it stands among them, and whether they differ in the
  *  player's input (then a version is told apart by its line, otherwise by its prose). */
-export const versions = (log: L.Log<Node>, node: Node): { list: Node[]; index: number; varied: boolean } => {
-  const list = L.children(log, node.parent)
+export const versions = (
+  log: L.Log<Node>,
+  node: Node,
+  siblings?: readonly Node[],
+): { list: readonly Node[]; index: number; varied: boolean } => {
+  const list = siblings ?? L.children(log, node.parent)
+  if (list.length <= 1) {
+    return { list, index: list[0]?.id === node.id ? 0 : -1, varied: false }
+  }
+  const first = JSON.stringify(list[0].input)
+  let varied = false
+  for (let i = 1; i < list.length; i++) {
+    if (JSON.stringify(list[i].input) !== first) {
+      varied = true
+      break
+    }
+  }
   return {
     list,
     index: list.findIndex((s) => s.id === node.id),
-    varied: new Set(list.map((v) => JSON.stringify(v.input))).size > 1,
+    varied,
   }
 }
 

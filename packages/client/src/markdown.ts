@@ -7,7 +7,7 @@
 // code block), raw HTML is text (prose is the narrator's channel and is read back to the model; a status bar in HTML
 // belongs to products, never here), and an image is its alt text (a model's URL is a tracker). The block in flight
 // is mended first (remend, streamdown's): an unclosed `**` is closed on the display tree, never in the text.
-import type { Nodes, PhrasingContent, Root, RootContent } from "mdast"
+import type { Nodes, PhrasingContent, RootContent } from "mdast"
 import remarkCjkFriendly from "remark-cjk-friendly" // CommonMark's flanking rules fail beside CJK punctuation (**“对吧？”**她): fixed
 import remarkGfm from "remark-gfm"
 import remarkParse from "remark-parse"
@@ -23,13 +23,68 @@ extensions.push({ disable: { null: ["codeIndented"] } })
 
 // a fence opens on a run of three or more backticks (then no backtick on the line: ```a``` is inline code) or tildes
 const FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/
+// Any line that could start a non-paragraph CommonMark/GFM block (heading, blockquote, list, thematic break,
+// setext underline, HTML block, link/footnote definition, or fence). When no line in a multi-line cut matches
+// and there is no table pipe, CommonMark/GFM guarantees every line is a plain paragraph — skipping the pre-parse.
+const MAY_BE_BLOCK =
+  /^[ \t]*(?:[#>~`<[]|[-*+](?:[ \t]|$)|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|\d+[.)](?:[ \t]|$)|[=-]+[ \t]*$)/
+// Characters or tokens (other than `*`) that can trigger inline Markdown, HTML, entities, escapes, or GFM autolinks.
+const OTHER_INLINE_META = /[_`~\\[\]<>!&]|https?:|www\.|@/i
+const ASCII_ALNUM = /[A-Za-z0-9]/
+const ASCII_PUNCT = /[!"#$%&'()+,\-./:;<=>?@^`{|}~]/
+
+/** Fast-path a single-line plain paragraph that contains only non-nested `**strong**` / `*emphasis*` spans.
+ *  Returns `null` on any ambiguous case (3+ `*`, nesting, flanking edge cases, unclosed marks) so `unified` decides. */
+const parseSimpleStars = (s: string): PhrasingContent[] | null => {
+  const out: PhrasingContent[] = []
+  let i = 0
+  let textStart = 0
+  const n = s.length
+  while (i < n) {
+    if (s.charCodeAt(i) !== 42 /* * */) {
+      i++
+      continue
+    }
+    let run = 1
+    while (i + run < n && s.charCodeAt(i + run) === 42) run++
+    if (run > 2) return null // *** or longer: let unified handle nesting/rules
+    const openEnd = i + run
+    if (openEnd >= n || /\s/.test(s[openEnd])) return null
+    if (i > 0 && ASCII_PUNCT.test(s[openEnd]) && ASCII_ALNUM.test(s[i - 1])) return null
+
+    // Find the matching closing run of the same length, rejecting any `*` inside (no nesting).
+    let j = openEnd
+    while (j < n && s.charCodeAt(j) !== 42) j++
+    if (j >= n || j === openEnd) return null
+    let closeRun = 0
+    while (j + closeRun < n && s.charCodeAt(j + closeRun) === 42) closeRun++
+    if (closeRun !== run) return null
+    if (/\s/.test(s[j - 1])) return null
+    const closeEnd = j + closeRun
+    if (closeEnd < n && ASCII_PUNCT.test(s[j - 1]) && ASCII_ALNUM.test(s[closeEnd])) return null
+
+    if (i > textStart) out.push({ type: "text", value: s.slice(textStart, i) })
+    const inner: PhrasingContent[] = [{ type: "text", value: s.slice(openEnd, j) }]
+    out.push(run === 2 ? { type: "strong", children: inner } : { type: "emphasis", children: inner })
+    i = closeEnd
+    textStart = closeEnd
+  }
+  if (textStart < n) out.push({ type: "text", value: s.slice(textStart) })
+  return out
+}
+
 /** A cut's lines as paragraphs: prose written one newline per paragraph (a SillyTavern card, a web-novel model) reads
  *  with the same gap as prose written with blank lines, so a text mixing the two is not two densities. Only a cut that
  *  is paragraphs alone is split (a list, a table, a quote, a setext heading keep their lines), and a hard break (two
- *  trailing spaces or a backslash) stays the tight line, for verse.
- *  ponytail: a multi-line cut is parsed here and again per paragraph when drawn; cache by string if a long turn stutters */
-const lines = (cut: string): string[] =>
-  cut.includes("\n") && parse(cut).every((n) => n.type === "paragraph") ? cut.split(/(?<! {2}|\\)\n/) : [cut]
+ *  trailing spaces or a backslash) stays the tight line, for verse. */
+const lines = (cut: string): string[] => {
+  if (!cut.includes("\n")) return [cut]
+  const plainParagraphs =
+    !cut.includes("|") && cut.split("\n").every((l) => !MAY_BE_BLOCK.test(l))
+      ? true
+      : parse(cut).every((n) => n.type === "paragraph")
+  return plainParagraphs ? cut.split(/(?<! {2}|\\)\n/) : [cut]
+}
 
 /** A turn's text as blocks: cut at blank lines, and a cut of plain prose at each newline (`lines`), except inside a
  *  fence, which keeps its blank lines and closes at a run of its own character at least as long. */
@@ -61,8 +116,18 @@ export const blocks = (text: string): string[] => {
 export const mend = (block: string): string =>
   remend(block, { links: false, images: false, inlineKatex: false, katex: false })
 
-/** One block parsed: its mdast children. */
-export const parse = (block: string): RootContent[] => (processor.runSync(processor.parse(block)) as Root).children
+/** One block parsed: its mdast children. Plain single-line paragraphs (and simple non-nested `*`/`**` prose) skip unified. */
+export const parse = (block: string): RootContent[] => {
+  if (!block) return []
+  if (!block.includes("\n") && !block.includes("|") && !MAY_BE_BLOCK.test(block) && !OTHER_INLINE_META.test(block)) {
+    const trimmed = block.replace(/^[ \t]+|[ \t]+$/g, "")
+    if (!trimmed) return []
+    if (!trimmed.includes("*")) return [{ type: "paragraph", children: [{ type: "text", value: trimmed }] }]
+    const fast = parseSimpleStars(trimmed)
+    if (fast) return [{ type: "paragraph", children: fast }]
+  }
+  return processor.parse(block).children
+}
 
 /** The text under the marks: what a one-line preview or a menu row shows. */
 export const plain = (text: string): string =>

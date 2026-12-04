@@ -170,8 +170,6 @@ const block = (n: RootContent, tail?: Tail): JSX.Element => {
   }
 }
 
-const noneIllustrations: readonly ResolvedIllustration[] = []
-
 const sameIllustration = (a: ResolvedIllustration, b: ResolvedIllustration): boolean =>
   a.catalog === b.catalog &&
   a.id === b.id &&
@@ -197,6 +195,19 @@ const sameIllustrationBuckets = (
     }
   }
   return true
+}
+
+const StaticBlock = (props: { text: string }) => {
+  const ns = () => parse(props.text)
+  return <>{ns().length ? run(ns()) : block({ type: "paragraph", children: [] })}</>
+}
+
+const LiveBlock = (props: { text: string; open?: boolean; last: boolean; tail?: JSX.Element }) => {
+  // the same string in → the same nodes: a block that is no longer last, or no longer streaming, holds its DOM
+  const text = createMemo(() => (props.open && props.last ? mend(props.text) : props.text))
+  const nodes = createMemo(() => parse(text()))
+  const tail: Tail = () => (props.last ? props.tail : undefined)
+  return <>{nodes().length ? run(nodes(), tail) : block({ type: "paragraph", children: [] }, tail)}</>
 }
 
 /** The prose as blocks. `open`: the last block is still being written (its marks are mended for display); `tail`
@@ -243,60 +254,59 @@ export const Prose = (props: { text: string; open?: boolean; tail?: JSX.Element;
     },
     { equals: sameIllustrationBuckets },
   )
+  const hasTail = "tail" in props
   // `.md` scopes reader.css's block styles; display: contents, so the blocks stay the host's own flex children.
   // Selectable on a touch screen too, where the chrome around it is not (reader.css)
   return (
     <div class="md" data-selectable>
       <For each={bs()} keyed={false}>
-        {(b, i) => {
-          const isLast = createMemo(() => i === last())
-          // the same string in → the same nodes: a block that is no longer last, or no longer streaming, holds its DOM
-          const text = createMemo(() => (props.open && isLast() ? mend(b()) : b()))
-          const nodes = createMemo(() => parse(text()))
-          const tail: Tail = () => (isLast() ? props.tail : undefined)
-          return (
-            <>
-              {nodes().length ? run(nodes(), tail) : block({ type: "paragraph", children: [] }, tail)}
-              <For
-                each={byParagraph()?.get(i + 1) ?? noneIllustrations}
-                keyed={(ill) => `${ill.catalog}\0${ill.id}\0${ill.occurrence}`}
-              >
-                {(ill) => (
-                  <MediaFrame
-                    as="figure"
-                    class="illust"
-                    fit="natural"
-                    focus={ill().focus}
-                    aspect={ill().aspect}
-                    src={ill().url}
-                    label={ill().label}
-                    lightbox
-                  >
-                    <Show when={ill().theaterProductId}>
-                      {(productId) => (
-                        <span class="acts">
-                          <button
-                            type="button"
-                            class="icon"
-                            aria-label={t("readings.again")}
-                            disabled={busy()}
-                            onClick={() => {
-                              if (!props.node) return
-                              dismiss()
-                              turn.demand(props.node.id, productId())
-                            }}
-                          >
-                            <Die />
-                          </button>
-                        </span>
-                      )}
-                    </Show>
-                  </MediaFrame>
-                )}
-              </For>
-            </>
-          )
-        }}
+        {(b, i) => (
+          <>
+            {hasTail ? (
+              <LiveBlock text={b()} open={props.open} last={i === last()} tail={props.tail} />
+            ) : (
+              <StaticBlock text={b()} />
+            )}
+            <Show when={byParagraph()?.get(i + 1)}>
+              {(ills) => (
+                <For each={ills()} keyed={(ill) => `${ill.catalog}\0${ill.id}\0${ill.occurrence}`}>
+                  {(ill) => (
+                    <MediaFrame
+                      as="figure"
+                      class="illust"
+                      fit="natural"
+                      focus={ill().focus}
+                      aspect={ill().aspect}
+                      src={ill().url}
+                      label={ill().label}
+                      lightbox
+                    >
+                      <Show when={ill().theaterProductId}>
+                        {(productId) => (
+                          <span class="acts">
+                            <button
+                              type="button"
+                              class="icon"
+                              aria-label={t("readings.again")}
+                              disabled={busy()}
+                              onClick={() => {
+                                if (!props.node) return
+                                dismiss()
+                                turn.demand(props.node.id, productId())
+                              }}
+                            >
+                              <Die />
+                            </button>
+                          </span>
+                        )}
+                      </Show>
+                    </MediaFrame>
+                  )}
+                </For>
+              )}
+            </Show>
+          </>
+        )}
       </For>
     </div>
   )

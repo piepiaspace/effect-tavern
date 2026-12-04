@@ -286,6 +286,19 @@ export const path = Atom.make((get) => {
   const l = get(log)
   return l.head === null ? emptyPath : L.path(l)
 })
+/** Every parent's children indexed in one O(N) pass, sorted by id: `Section` reads siblings in O(1) instead of scanning the log. */
+export const childrenByParent = Atom.make((get): ReadonlyMap<Id | null, readonly Node[]> => {
+  const map = new Map<Id | null, Node[]>()
+  for (const n of get(log).nodes.values()) {
+    const bucket = map.get(n.parent)
+    if (bucket) bucket.push(n)
+    else map.set(n.parent, [n])
+  }
+  for (const bucket of map.values()) {
+    if (bucket.length > 1) bucket.sort((a, b) => a.id - b.id)
+  }
+  return map
+})
 /** What the reader draws of the reading line: all of it, or down to a draft's parent while the draft is written (a
  *  sibling of a past turn cuts the line there; a root's draft leaves nothing above). */
 export const drawn = (line: Node[], d: Pick<Draft, "parent"> | null): Node[] =>

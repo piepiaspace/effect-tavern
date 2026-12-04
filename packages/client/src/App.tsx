@@ -59,6 +59,7 @@ import { shrinkwrap } from "./shrinkwrap.ts"
 import { Swipe } from "./swipe.ts"
 import { gutter, wide } from "./viewport.ts"
 import {
+  childrenByParent,
   updateComposition,
   latestViewsReady,
   dismiss,
@@ -628,13 +629,82 @@ const Options = (props: { items: readonly string[] }) => (
   </div>
 )
 
+const VersionsPicker = (props: {
+  node: Node
+  siblings: readonly Node[]
+  index: number
+  varied: boolean
+  busy: boolean
+  onGo: (i: number) => void
+}) => {
+  const all = read(log)
+  // lazy: only the open versions list reads it, and a parse of every turn's prose would hold up a story's opening
+  const told = createMemo(() => apart(props.siblings.map((s) => plain(prose(s)))), { lazy: true })
+  const versionsPop = createPopoverController()
+  return (
+    <span class="siblings">
+      <button
+        class="icon"
+        aria-label={t("app.prevVersion")}
+        disabled={props.busy || props.index === 0}
+        onClick={() => props.onGo(props.index - 1)}
+      >
+        <Prev />
+      </button>
+      {/* the counter opens the list: which action made each version, its opening, how many nodes follow it */}
+      <Popover controller={versionsPop}>
+        <PopoverTrigger class="count" disabled={props.busy}>
+          {props.index + 1}/{props.siblings.length}
+        </PopoverTrigger>
+        <PopoverContent
+          id={`versions-${props.node.id}`}
+          class="versions"
+          aria-label={t("common.view")}
+          side="top"
+          align="center"
+          sideOffset={8}
+          collisionPadding={gutter()}
+        >
+          <For each={props.siblings} keyed={(s) => s.id}>
+            {(s, i) => (
+              <button
+                type="button"
+                class="version"
+                disabled={props.busy}
+                aria-current={s().id === props.node.id ? "true" : undefined}
+                onClick={() => {
+                  versionsPop.close()
+                  props.onGo(i())
+                }}
+              >
+                <SiblingKind of={s().sibling} class="kind" fallback={<span class="kind" />} />
+                <span class="first">{props.varied ? `${lineOf(s())} · ${told()[i()]}` : told()[i()]}</span>
+                <Show when={L.below(all(), s().id)}>{(n) => <span class="below">{n()}</span>}</Show>
+              </button>
+            )}
+          </For>
+        </PopoverContent>
+      </Popover>
+      <button
+        class="icon"
+        aria-label={t("app.nextVersion")}
+        disabled={props.busy || props.index === props.siblings.length - 1}
+        onClick={() => props.onGo(props.index + 1)}
+      >
+        <Next />
+      </button>
+    </span>
+  )
+}
+
 const Section = (props: { node: Node; n: number; last: boolean; covered?: boolean }) => {
   const busy = read(working)
   const all = read(log)
+  const byParent = read(childrenByParent)
   const edited = read(editing)
   const revised = read(revising)
   // versions that differ in the player's line are told apart by it; otherwise by the prose
-  const vs = createMemo(() => versions(all(), props.node), {
+  const vs = createMemo(() => versions(all(), props.node, byParent().get(props.node.parent)), {
     equals: (a, b) =>
       a.index === b.index &&
       a.varied === b.varied &&
@@ -644,10 +714,6 @@ const Section = (props: { node: Node; n: number; last: boolean; covered?: boolea
       ),
   })
   const siblings = () => vs().list
-  // lazy: only the open versions list reads it, and a parse of every turn's prose would hold up a story's opening
-  const told = createMemo(() => apart(siblings().map((s) => plain(prose(s)))), { lazy: true })
-  const versionsPop = createPopoverController()
-  const at = () => vs().index
   // the version's whole follow-up comes back: the server moves head to its newest leaf; the turn's top stays put when
   // already in view, or lands at the column's top when a long version had scrolled it past the head
   const go = (i: number) => {
@@ -690,58 +756,14 @@ const Section = (props: { node: Node; n: number; last: boolean; covered?: boolea
         <RecordSheet node={props.node} n={props.n} />
         <Demand node={props.node} n={props.n} consumedIds={consumedIds()} />
         <Show when={siblings().length > 1}>
-          <span class="siblings">
-            <button
-              class="icon"
-              aria-label={t("app.prevVersion")}
-              disabled={busy() || at() === 0}
-              onClick={() => go(at() - 1)}
-            >
-              <Prev />
-            </button>
-            {/* the counter opens the list: which action made each version, its opening, how many nodes follow it */}
-            <Popover controller={versionsPop}>
-              <PopoverTrigger class="count" disabled={busy()}>
-                {at() + 1}/{siblings().length}
-              </PopoverTrigger>
-              <PopoverContent
-                id={`versions-${props.node.id}`}
-                class="versions"
-                aria-label={t("common.view")}
-                side="top"
-                align="center"
-                sideOffset={8}
-                collisionPadding={gutter()}
-              >
-                <For each={siblings()} keyed={(s) => s.id}>
-                  {(s, i) => (
-                    <button
-                      type="button"
-                      class="version"
-                      disabled={busy()}
-                      aria-current={s().id === props.node.id ? "true" : undefined}
-                      onClick={() => {
-                        versionsPop.close()
-                        go(i())
-                      }}
-                    >
-                      <SiblingKind of={s().sibling} class="kind" fallback={<span class="kind" />} />
-                      <span class="first">{vs().varied ? `${lineOf(s())} · ${told()[i()]}` : told()[i()]}</span>
-                      <Show when={L.below(all(), s().id)}>{(n) => <span class="below">{n()}</span>}</Show>
-                    </button>
-                  )}
-                </For>
-              </PopoverContent>
-            </Popover>
-            <button
-              class="icon"
-              aria-label={t("app.nextVersion")}
-              disabled={busy() || at() === siblings().length - 1}
-              onClick={() => go(at() + 1)}
-            >
-              <Next />
-            </button>
-          </span>
+          <VersionsPicker
+            node={props.node}
+            siblings={siblings()}
+            index={vs().index}
+            varied={vs().varied}
+            busy={busy()}
+            onGo={go}
+          />
         </Show>
         <Show when={props.node.end === "stopped"}>
           <span class="end">{t("app.stopped")}</span>
