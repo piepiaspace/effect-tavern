@@ -960,12 +960,19 @@ test("Check's fast pass (#171): the saved decision model reaches a story's sessi
   const checked = traced.filter((c) => c.phase === "check")
   assert.equal((checked[0].out as { verdict: string }).verdict, "escalate")
   assert.ok(checked[1].msgs.length > 0)
+  lib.decision.write({ ...dec, enabled: true })
+  const missingKey = await checks(on.node)
+  assert.deepEqual(
+    missingKey.calls.map((c) => c.via),
+    ["decision", undefined],
+  )
+  assert.equal(missingKey.calls[0].fault?.code, "provider-no-key")
   lib.decision.write({
     enabled: true,
     mode: "llm",
     target: { provider: ProviderId.make("removed"), model: ModelId.make("small") },
   })
-  const stale = await checks(on.node)
+  const stale = await checks(missingKey.node)
   assert.ok(stale.calls.some((c) => !c.via))
   assert.ok(stale.calls.every((c) => c.via !== "decision"))
 })

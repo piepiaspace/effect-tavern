@@ -15,13 +15,11 @@ const writes: DecisionConfig[] = []
 let rejectWrite = false
 let pendingWrite: Promise<void> | undefined
 let pendingProbe: Promise<void> | undefined
-let calls = 0
 let probing = false
 globalThis.fetch = tracked(async (input, init) => {
   const path = new URL(input instanceof Request ? input.url : input.toString(), location.href).pathname
   if (path.endsWith("/decision/test")) {
     const config = registry.get(decision)
-    calls++
     probing = true
     await pendingProbe
     probing = false
@@ -75,11 +73,14 @@ async function run() {
   check(!writes[0], "Picking LLM mode alone cannot bind a model")
   await click('button.select[aria-label="' + t("decision.model") + '"]')
   await click(".popup-list .item", "Relay · small")
-  const config = registry.get(decision)
+  const picked = registry.get(decision)
   check(
-    config?.mode === "llm" && config.enabled && config.target.provider === "relay" && config.target.model === "small",
-    "Selecting a model enables the saved LLM connection",
+    picked?.mode === "llm" && !picked.enabled && picked.target.provider === "relay" && picked.target.model === "small",
+    "Selecting a model saves the LLM connection without auto-enabling it",
   )
+  await click('button[role="switch"][aria-label="' + t("decision.title") + '"]')
+  const config = registry.get(decision)
+  check(config?.mode === "llm" && config.enabled, "Flipping the switch enables the saved LLM connection")
   await click(".m-probe")
   check(
     document.querySelector(".resolved")?.textContent?.includes(t("decision.estimate")),
@@ -87,7 +88,11 @@ async function run() {
   )
   const modeButton = "[data-slot=segmented-control-item]"
   await click(modeButton, t("decision.native"))
-  check(writes.length === 1 && registry.get(decision) === config, "Browsing dedicated mode retains the enabled LLM")
+  check(writes.length === 2 && registry.get(decision) === config, "Browsing dedicated mode retains the enabled LLM")
+  check(
+    document.querySelector<HTMLButtonElement>(".m-probe")?.disabled,
+    "Connection test stays disabled while browsing an unsaved mode",
+  )
   await click(modeButton, t("decision.llm"))
   check(
     document.querySelector('button.select[aria-label="' + t("decision.model") + '"]')?.textContent.includes("small"),
@@ -145,35 +150,12 @@ async function run() {
   }
   await click("[data-slot=segmented-control-item]", t("decision.native"))
   check(
-    writes.length === 1 && registry.get(decision)?.mode === "llm",
+    writes.length === 2 && registry.get(decision)?.mode === "llm",
     "Opening dedicated settings sends no configuration write",
   )
-  const savingDefaults = Promise.withResolvers<void>()
-  pendingWrite = savingDefaults.promise
-  const before = calls
-  document.querySelector<HTMLButtonElement>(".m-probe")!.click()
-  check(await until(() => writes.at(-1)?.mode === "native"), "Testing a native draft started saving its defaults")
-  const llmTab = [...document.querySelectorAll<HTMLElement>(modeButton)].find(
-    (el) => el.textContent?.trim() === t("decision.llm"),
-  )!
-  llmTab.click()
   check(
-    await until(() => document.querySelector('button.select[aria-label="' + t("decision.model") + '"]')),
-    "Changing tabs while the save is pending returns to LLM settings",
-  )
-  savingDefaults.resolve()
-  await quiet()
-  check(
-    registry.get(decision)?.mode === "native" && calls === before && !document.querySelector(".m-probe.ok"),
-    "A committed native test setup resets the tab to its saved mode, and the abandoned probe sends no request",
-  )
-  registry.set(decision, config)
-  await quiet()
-  await click(modeButton, t("decision.native"))
-  await click(".m-probe")
-  check(
-    registry.get(decision)?.mode === "native" && document.querySelector(".m-probe.ok"),
-    "Explicitly testing the dedicated draft saves its defaults and reports that test",
+    document.querySelector<HTMLButtonElement>(".m-probe")?.disabled,
+    "Dedicated test stays disabled until a dedicated setting is saved",
   )
   const slow = Promise.withResolvers<void>()
   pendingWrite = slow.promise
@@ -195,8 +177,8 @@ async function run() {
   await quiet()
   const last = writes.at(-1)
   check(
-    last?.mode === "native" && last.url === "https://decision.test/v1" && last.model === "dedicated",
-    "Editing a second field retains the pending change",
+    last?.mode === "native" && !last.enabled && last.url === "https://decision.test/v1" && last.model === "dedicated",
+    "Editing a second field retains the pending change and preserves the disabled state",
   )
   await click(".m-probe")
   check(

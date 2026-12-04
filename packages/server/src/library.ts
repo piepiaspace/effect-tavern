@@ -585,11 +585,11 @@ export const library = ({
       decision: (onExchange): BoundDecision | undefined => {
         const c = decision()
         if (!c?.enabled) return undefined
-        if (c.mode === "native") return connectDecision(c, { onExchange }).model
-        // A consumer can inspect the connection mode without looking up its provider or reading the vault.
+        // Both native and LLM modes resolve lazily on decide(): inspecting mode or modelId never reads the vault,
+        // and broken connections report through the same ModelError surface regardless of mode.
         return {
           mode: c.mode,
-          modelId: c.target.model,
+          modelId: c.mode === "native" ? c.model.trim() : c.target.model,
           decide: (state, questions, options) =>
             Effect.suspend(() => {
               try {

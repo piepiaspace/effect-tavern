@@ -214,10 +214,13 @@ export const fakeDecision = (
   modelId: "scripted-decision",
   decide: (state, questions) =>
     Effect.try({
-      try: () => ({
-        answers: answersOf(questions, answer({ state, questions })),
-        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      }),
+      try: () => {
+        wireQuestions(questions)
+        return {
+          answers: answersOf(questions, answer({ state, questions })),
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        }
+      },
       catch: modelError,
     }),
 })

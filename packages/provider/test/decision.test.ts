@@ -146,7 +146,7 @@ test("an existing connection answers a mixed rubric in one request in each struc
   }
 })
 
-test("invalid decision rubrics fail through ModelError before either adapter sends a request", async () => {
+test("invalid decision rubrics fail through ModelError before any adapter sends a request", async () => {
   const native = wired(config("google"), () => Response.json({}))
   let sent = 0
   const llm = compileLlmDecision(
@@ -155,13 +155,17 @@ test("invalid decision rubrics fail through ModelError before either adapter sen
       return { text: "{}" }
     }),
   )
+  const scripted = fakeDecision(() => {
+    sent++
+    return {}
+  })
   const invalid: Questions[] = [
     {},
     { action: { type: "choice", instructions: "Choose", criteria: {} } },
     { odds: { type: "score", instructions: "Assess", criteria: JSON.parse('["one level"]') } },
     { guard: { type: "boolean", instructions: "Assess", criteria: JSON.parse('{"maybe":"unknown"}') } },
   ]
-  for (const model of [native.model, llm])
+  for (const model of [native.model, llm, scripted])
     for (const qs of invalid) {
       const err = await failure(model.decide("river", qs, { maxRetries: 0 }))
       assert.ok(err instanceof ModelError)

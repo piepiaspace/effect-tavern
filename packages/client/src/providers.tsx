@@ -442,15 +442,12 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
     )
     return write
   }
-  const save = (edit: (c: Native) => Native) => persist((value) => edit(value?.mode === "native" ? value : BLANK))
+  const save = (edit: (c: Native) => Native) =>
+    persist((value) => edit(value?.mode === "native" ? value : { ...BLANK, enabled: value?.enabled ?? false }))
   const test = async () => {
     const s = start(probe())
     setProbe(s)
     try {
-      if (mode() === "native" && saved()?.mode !== "native") {
-        await putDecision((value) => (value?.mode === "native" ? null : BLANK))
-        if (probe().state !== "running" || probe().run !== s.run) return
-      }
       const r = await testDecision()
       setProbe((now) => land(now, s.run, r) ?? now)
     } catch (e) {
@@ -483,7 +480,10 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
               on={mode() === saved()?.mode && !!saved()?.enabled}
               disabled={mode() === "llm" && !target()}
               onFlip={() => {
-                if (mode() === "native") void save((x) => ({ ...x, enabled: !x.enabled }))
+                if (mode() === "native")
+                  void persist((value) =>
+                    value?.mode === "native" ? { ...value, enabled: !value.enabled } : { ...BLANK, enabled: true },
+                  )
                 else void persist((value) => (value?.mode === "llm" ? { ...value, enabled: !value.enabled } : null))
               }}
             />
@@ -547,7 +547,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                   onPick={(key) =>
                     void persist((value) => ({
                       mode: "llm",
-                      enabled: value?.mode !== "llm" || value.enabled,
+                      enabled: value?.enabled ?? false,
                       target: pairOf(key),
                     }))
                   }
@@ -582,7 +582,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
               type="button"
               class={{ "m-probe": true, ok: !!result(probe())?.ok, bad: result(probe())?.ok === false }}
               aria-label={t("providers.probeOne", { model: model() ?? t("decision.title") })}
-              disabled={!model() || probe().state === "running"}
+              disabled={saved()?.mode !== mode() || !model() || probe().state === "running"}
               onClick={() => void test()}
             >
               {probe().state === "idle"

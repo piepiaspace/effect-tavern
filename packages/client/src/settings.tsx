@@ -272,8 +272,7 @@ const Routing = (props: { onDecision: () => void }) => {
         <DecisionSettings onDecision={props.onDecision} />
       </header>
       <div class="detail-scroll scroller">
-        {/* the main model in the stage cards' own grid and grammar; 预检 covers lookup and check, so it is the page's,
-            in its head, in both by-stage states */}
+        {/* the main model in the stage cards' own grid and grammar; Decision sits in the page header in both by-stage states */}
         <div class="cards-grid routing-grid">
           <div class="setting-card">
             <div class="stage-head">
