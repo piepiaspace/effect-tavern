@@ -147,26 +147,52 @@ export const createMediaScheduler = (options: MediaSchedulerOptions = {}): Media
 export const mediaScheduler = createMediaScheduler()
 
 // ── Shared viewport proximity gate ──
+// Bucket IntersectionObservers by nearest scroll root so `rootMargin` expands the actual scroll container
+// (per W3C IO spec, `rootMargin` only expands `root` and intermediate `overflow: auto/hidden` ancestors clip at 0px).
 const NEAR_MARGIN = "480px 0px"
 const listeners = new Map<Element, (near: boolean) => void>()
-let observer: IntersectionObserver | undefined
+const rootObservers = new WeakMap<Element, IntersectionObserver>()
+let viewportObserver: IntersectionObserver | undefined
 
-const ensureObserver = (): IntersectionObserver | undefined => {
-  if (observer || typeof IntersectionObserver === "undefined") return observer
-  observer = new IntersectionObserver(
+const findScrollRoot = (el: Element): Element | null => {
+  const readerScroll = el.closest(".scroll")
+  if (readerScroll) return readerScroll
+  let cur = el.parentElement
+  while (cur && cur !== document.documentElement) {
+    const oy = getComputedStyle(cur).overflowY
+    if (oy === "auto" || oy === "scroll" || oy === "overlay") return cur
+    cur = cur.parentElement
+  }
+  return null
+}
+
+const makeObserver = (root: Element | null): IntersectionObserver =>
+  new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
         listeners.get(entry.target)?.(entry.isIntersecting)
       }
     },
-    { rootMargin: NEAR_MARGIN },
+    { root, rootMargin: NEAR_MARGIN },
   )
-  return observer
+
+const observerFor = (root: Element | null): IntersectionObserver | undefined => {
+  if (typeof IntersectionObserver === "undefined") return undefined
+  if (!root) {
+    viewportObserver ??= makeObserver(null)
+    return viewportObserver
+  }
+  let io = rootObservers.get(root)
+  if (!io) {
+    io = makeObserver(root)
+    rootObservers.set(root, io)
+  }
+  return io
 }
 
-/** Observe whether `el` is within `NEAR_MARGIN` of the viewport. Falls back to `true` when IntersectionObserver is absent. */
+/** Observe whether `el` is within `NEAR_MARGIN` of its nearest scroll root. Falls back to `true` when IntersectionObserver is absent. */
 export const observeNearViewport = (el: Element, onChange: (near: boolean) => void): (() => void) => {
-  const io = ensureObserver()
+  const io = observerFor(findScrollRoot(el))
   if (!io) {
     onChange(true)
     return () => {}

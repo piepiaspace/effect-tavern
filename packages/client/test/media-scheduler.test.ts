@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "vite-plus/test"
-import { createMediaScheduler } from "../src/media-scheduler.ts"
+import { createMediaScheduler, observeNearViewport } from "../src/media-scheduler.ts"
 
 const fakeClock = () => {
   let nextId = 1
@@ -81,4 +81,56 @@ test("paces completionsPerFrame and honors cancelled commits", () => {
   assert.deepEqual(committed, [1, 3, 4])
   assert.equal(scheduler.stats().pendingCommits, 0)
   assert.equal(clock.pendingFrames(), 0)
+})
+
+test("observeNearViewport buckets IntersectionObservers by nearest scroll root with 480px rootMargin", () => {
+  const created: { root: Element | null | undefined; rootMargin: string | undefined; observed: Element[] }[] = []
+  const origIO = globalThis.IntersectionObserver
+  class FakeIO {
+    readonly observed: Element[] = []
+    constructor(_cb: IntersectionObserverCallback, init?: IntersectionObserverInit) {
+      created.push({
+        root: init?.root as Element | null | undefined,
+        rootMargin: init?.rootMargin,
+        observed: this.observed,
+      })
+    }
+    observe(el: Element) {
+      this.observed.push(el)
+    }
+    unobserve(el: Element) {
+      const idx = this.observed.indexOf(el)
+      if (idx >= 0) this.observed.splice(idx, 1)
+    }
+    disconnect() {}
+    takeRecords() {
+      return []
+    }
+  }
+  Object.defineProperty(globalThis, "IntersectionObserver", { value: FakeIO, configurable: true })
+  try {
+    const scroller = { nodeName: "DIV" } as unknown as Element
+    const el1 = {
+      closest: (sel: string) => (sel === ".scroll" ? scroller : null),
+      parentElement: null,
+    } as unknown as Element
+    const el2 = {
+      closest: (sel: string) => (sel === ".scroll" ? scroller : null),
+      parentElement: null,
+    } as unknown as Element
+
+    const stop1 = observeNearViewport(el1, () => {})
+    const stop2 = observeNearViewport(el2, () => {})
+    assert.equal(created.length, 1)
+    assert.equal(created[0].root, scroller)
+    assert.equal(created[0].rootMargin, "480px 0px")
+    assert.deepEqual(created[0].observed, [el1, el2])
+
+    stop1()
+    stop2()
+    assert.deepEqual(created[0].observed, [])
+  } finally {
+    if (origIO === undefined) Reflect.deleteProperty(globalThis, "IntersectionObserver")
+    else Object.defineProperty(globalThis, "IntersectionObserver", { value: origIO, configurable: true })
+  }
 })
