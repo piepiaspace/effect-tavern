@@ -111,6 +111,7 @@ export const cardPromptsOf = (card: Card): PromptItem[] => {
       enabled: e.enabled !== false,
       mode,
       hint: e.summary ?? "",
+      ...(e.judge && { judge: e.judge }),
       position: e.at === "tail" ? "tail" : "head",
       residency: p.residency,
       playerAccess: p.access.player,
@@ -149,6 +150,7 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
     ...m.prompts.flatMap((p) => [
       p.title,
       p.hint,
+      p.judge ?? "",
       ...(p.layers ?? [p.body]),
       ...p.sections.flatMap((s) => [s.title, s.body]),
     ]),
@@ -239,11 +241,13 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
       const layers = item.layers!.map((text, i) => (said(text) ? text : original[i]))
       const title = item.title.trim()
       const summary = item.hint.trim()
+      const judge = item.mode !== "always" && item.judge?.trim()
       const sections = cleanSections(item.sections)
       const entry: LoreEntry = {
         id: rawFrom.id,
         ...(title && { title }),
         ...(summary && { summary }),
+        ...(judge && { judge }),
         layers,
         ...(rawFrom.unlock !== undefined && { unlock: rawFrom.unlock }),
         ...(rawFrom.offer !== undefined && { offer: rawFrom.offer }),
@@ -265,6 +269,7 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
       id: from?.raw.id ?? item.id,
       ...(item.title.trim() && { title: item.title.trim() }),
       ...(item.hint.trim() && { summary: item.hint.trim() }),
+      ...(item.judge && { judge: item.judge }),
       text: item.body,
       ...(at && { at }),
       ...(item.sections.length > 0 && {

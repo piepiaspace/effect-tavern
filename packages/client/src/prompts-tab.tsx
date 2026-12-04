@@ -1038,6 +1038,35 @@ export const PromptsTab = (props: PromptsTabProps) => {
                             />
                           </div>
                         </div>
+                        <div
+                          class="prompt-hint-collapse"
+                          data-open={item().mode === "auto" ? "true" : "false"}
+                          aria-hidden={item().mode === "auto" ? "false" : "true"}
+                        >
+                          <div class="prompt-hint-inner">
+                            <input
+                              type="text"
+                              class="prompt-hint-input"
+                              enterkeyhint="done"
+                              tabindex={item().mode === "auto" ? 0 : -1}
+                              placeholder={t("prompts.judgeLabel")}
+                              aria-label={t("prompts.judgeLabel")}
+                              value={item().judge ?? ""}
+                              onInput={(e) => {
+                                const v = e.currentTarget.value
+                                updateItem(
+                                  item().id,
+                                  (draft) => {
+                                    draft.judge = v
+                                  },
+                                  "debounced",
+                                )
+                              }}
+                              onBlur={flushSave}
+                              onKeyDown={leaveInput}
+                            />
+                          </div>
+                        </div>
                       </Show>
 
                       <Show when={multiLayer()}>
