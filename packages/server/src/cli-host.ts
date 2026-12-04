@@ -2,7 +2,15 @@
 // in-process, or a running tavern over the network (reach.ts picks). All JSON endpoints are derived from the shared
 // `TavernApi` contract via `HttpApiClient.makeWith` over a `Wire`-backed `HttpClient`.
 import { type ApiPayload, TavernApi } from "@effect-tavern/runtime/src/api.ts"
-import { CardId, type NodeId, type StoryId, StoredPersonaId } from "@effect-tavern/runtime/src/ids.ts"
+import {
+  CardId,
+  type NodeId,
+  type PackId,
+  type StoryId,
+  StoredPackId,
+  StoredPersonaId,
+} from "@effect-tavern/runtime/src/ids.ts"
+import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Listing } from "@effect-tavern/runtime/src/library.ts"
 import type { ActiveContextView, Attach, TimelineNode, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
@@ -28,6 +36,13 @@ export interface CliHost {
   remove(card: string): Promise<void>
   /** The card as a card file's text. */
   source(card: string): Promise<string>
+  packs: {
+    list(): Promise<readonly (Layer & { default?: true })[]>
+    put(id: string, pack: Omit<Layer, "id"> & { default?: boolean }): Promise<readonly (Layer & { default?: true })[]>
+    remove(id: string): Promise<readonly (Layer & { default?: true })[]>
+    /** Bind one writing pack to a card (`null` disables writing pack on that card; `undefined` reverts to default). */
+    bindCard(card: string, pack: PackId | null | undefined): Promise<void>
+  }
   depots: {
     list(): Promise<readonly DepotRow[]>
     /** A directory only where the CLI opens the library itself: a server takes https alone. */
@@ -157,6 +172,20 @@ export const host = (wire: Wire): CliHost => {
       await runApi(api.cards.remove({ params: { id: card } }))
     },
     source: async (card) => (await rawRequest(`/cards/${encodeURIComponent(card)}/export.yaml`)).text(),
+    packs: {
+      list: () => runApi(api.packs.list()) as Promise<readonly (Layer & { default?: true })[]>,
+      put: (id, pack) =>
+        runApi(api.packs.put({ params: { id }, payload: pack })) as Promise<readonly (Layer & { default?: true })[]>,
+      remove: (id) => runApi(api.packs.remove({ params: { id } })) as Promise<readonly (Layer & { default?: true })[]>,
+      bindCard: async (card, pack) => {
+        await runApi(
+          api.cards.setLocalPack({
+            params: { id: card },
+            payload: pack === undefined ? {} : { pack: pack === null ? null : StoredPackId.make(pack) },
+          }),
+        )
+      },
+    },
     depots: {
       list: () => runApi(api.depots.list()),
       add: async (location) => {

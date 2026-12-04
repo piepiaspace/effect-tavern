@@ -11,26 +11,31 @@ import type { Message } from "@effect-tavern/provider"
 import { drawn, makeCard, type Card, type State } from "./card.ts"
 import { holds, lookup, reads, type Cond } from "./cond.ts"
 import { head, staged, standingAt, type HeadInput, type Hat } from "./fragment.ts"
-import { catalogsOf, resolve, type Rows } from "./layer.ts"
+import { catalogsOf, resolveWithTrace, type Rows } from "./layer.ts"
 import { makeLore, namedLore } from "./lore.ts"
 import { lines, fill } from "./names.ts"
+import { marked, scan } from "./polish.ts"
 import { prepareHat } from "./preview.ts"
 import { requestDetailed, type Ask } from "./request.ts"
 import { cond, effect, labels } from "./phrase.ts"
 import { catalogBlock, contextLookup, turnDeliveries, freeze, latest, resourcesAt, fedResources } from "./context.ts"
 import { floorAt, currentAt } from "./derived.ts"
+import type { OmittedItem } from "./trace.ts"
 
 import { evalDerived, initialWorld, worldEffects } from "./world.ts"
 import { feedsChronicle, withCatalogs, askedAt, productAsks } from "./product.ts"
 import { tokens } from "./tokens.ts"
 
-export const stages = ["narrate", "direct", "record", "lookup"] as const
+export const stages = ["narrate", "direct", "record", "lookup", "check", "polish"] as const
 export type Stage = (typeof stages)[number]
 export interface Options {
   state?: Record<string, string> // field path → value as typed (`--state bond=10`), set after the greeting
   greeting?: number // index into `greetings`; its `do` settles first
   events?: readonly string[]
   pin?: string
+  input?: string // player input text for lookup catalog matching and request assembly
+  note?: string // player note for request assembly
+  prose?: string // sample prose for check / polish / record preview
   stage?: Stage
   lore?: boolean // list every lore entry; by default the fully unlocked ones with no window are one count line
   hat?: Hat // a hat worn on the stage: its messages, and on narrate its delivery tool and wrap
@@ -45,8 +50,10 @@ export interface View {
   bands: string[] // the conditional fiction fragments whose `when` holds at this state
   windows: string[] // `<lore id>→<layer>`: the entries whose offer holds at this state (the greeting's events counted)
   asked: string[] // the readouts record would ask at this state
+  omitted: OmittedItem[] // entries/names omitted during layer resolution (`disabled`, `invalid`, ...)
+  holes: string[] // unfilled `{{hole}}` placeholders after name expansion
   sections: Section[]
-  doc: Message[] // request() for the stage at this state, empty input
+  doc: Message[] // request() for the stage at this state
   total: number
   text: string
 }
@@ -77,7 +84,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   // The state: initial, a greeting's opening, then the overrides as `set` effects (validated like any effect).
   const g = o.greeting === undefined ? undefined : card.greetings[o.greeting]
   if (o.greeting !== undefined && !g) throw new Error(`greeting ${o.greeting}: the card has ${card.greetings.length}`)
-  const R = resolve(card, rows)
+  const trace = resolveWithTrace(card, rows)
+  const R = trace.resolved
   const baseWorld = initialWorld(R.products, card.catalogs)
   const tx = worldEffects(R.products, card.catalogs ?? [], baseWorld)
   const opened = rpg.apply(rpg.initial, g?.do ?? [], tx.write)
@@ -208,6 +216,9 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const questions = qs.length ? qs : undefined // none active: no Questions line, as the session sends none
 
   // ───────── the document ─────────
+  const inputText = o.input ?? ""
+  const proseText = o.prose ?? ""
+  const polishTargets = stage === "polish" && proseText ? scan(proseText, R.lexicon, 0) : []
   const ask: Ask =
     stage === "direct"
       ? {
@@ -222,30 +233,44 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
             stage,
             context: frozen.map(lookupContext.told),
             current: currentAt(R.products, world), // session.ts: sections listed for lookup only
-            catalog: catalogBlock(lookupContext.catalog("")), // the view the session builds; no input to match
+            catalog: catalogBlock(lookupContext.catalog(inputText)),
             ledger: [],
           }
-        : stage === "record"
+        : stage === "check"
           ? {
               stage,
-              known: R.products.some(feedsChronicle) ? "Known: " : "",
-              current: currentAt(R.products, world, {}, true),
-              asks,
-              tools: true,
-              questions,
-              prose: "",
-            }
-          : {
-              stage,
-              fiction: head(fiction, { state: context }),
-              history: [],
-              summarized: false,
-              told: frozen,
-              current: currentAt(R.products, world),
-              outcome: events,
+              rules: lines(card.guard, R.names),
+              open: offered.map((d) => ({ id: d.id, text: d.text })),
               must: [],
-              may: offered.map((d) => ({ id: d.id, text: d.text })),
+              prose: proseText,
             }
+          : stage === "polish"
+            ? {
+                stage,
+                hints: polishTargets.flatMap((t) => (t.hints.length ? [`${t.id}: ${t.hints.join("; ")}`] : [])),
+                prose: polishTargets.length ? marked(proseText, polishTargets) : proseText,
+              }
+            : stage === "record"
+              ? {
+                  stage,
+                  known: R.products.some(feedsChronicle) ? "Known: " : "",
+                  current: currentAt(R.products, world, {}, true),
+                  asks,
+                  tools: true,
+                  questions,
+                  prose: proseText,
+                }
+              : {
+                  stage,
+                  fiction: head(fiction, { state: context }),
+                  history: [],
+                  summarized: false,
+                  told: frozen,
+                  current: currentAt(R.products, world),
+                  outcome: events,
+                  must: [],
+                  may: offered.map((d) => ({ id: d.id, text: d.text })),
+                }
   // a hat, when given, is worn as the session wears it (its names and delivery tool filled): narrate under its delivery
   // tool prints the tool, and under its wrap the description that carries the story context
   const worn = o.hat && prepareHat(o.hat, R.names)
@@ -254,7 +279,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       frame: at.frame,
       hasPlayerCharacter: card.hasPlayerCharacter,
       tail: at.tail,
-      input: { text: "" },
+      input: { text: inputText, ...(o.note !== undefined ? { note: o.note } : {}) },
     },
     ask,
     worn ? { hat: worn.hat, hatSources: worn.sources } : {},
@@ -282,8 +307,15 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ].join("\n")
   })
 
-  // a stage reads lore when its ask carries some: lookup's context, narrate's told / may, direct's Open line
+  // a stage reads lore when its ask carries some: lookup's context, narrate's told / may, direct's / check's Open line
   const readsLore = "context" in ask || "told" in ask || "open" in ask
+  const omittedLines = [
+    ...trace.omitted.map(
+      (item) =>
+        `${item.category} ${item.id} (${item.source.from})  ${item.reason}${item.detail ? ` — ${item.detail}` : ""}`,
+    ),
+    ...R.holes.map((hole) => `hole {{${hole}}}  unfilled_hole`),
+  ]
   const sections: Section[] = [
     {
       name: `head (${stage})`,
@@ -291,6 +323,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       text: frags.map((f) => f.text).join("\n"),
     },
     ...(readsLore ? [{ name: "lore", tokens: 0, text: lore.join("\n") }] : []),
+    ...(omittedLines.length ? [{ name: "omitted", tokens: 0, text: omittedLines.join("\n") }] : []),
     {
       name: "record",
       tokens: tokens([...asks, ...(questions ?? [])].join("\n")),
@@ -320,6 +353,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     bands: card.fiction.filter((f) => f.when && head([f], { state: context }).length).map((f) => f.id),
     windows: [...windows].map(([id, layer]) => `${id}→${layer}`),
     asked: rpg.asked(s, R.names, context).map((q) => q.id),
+    omitted: trace.omitted,
+    holes: R.holes,
     sections,
     doc,
     total,

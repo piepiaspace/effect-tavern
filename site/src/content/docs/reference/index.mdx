@@ -39,7 +39,7 @@ The first five commands work on local files and call no models. The last three u
 | `tavern card sort <card> <draft>` | Places a draft into the card, paragraph by paragraph |
 | `tavern card review <card>` | Checks the card for inconsistencies |
 
-With `view`, use `--stage` to choose a stage, `--state` to change field values, and `--hat` to load a hat file. With `compile` and `sort`, use `-o` to write the result to a new file.
+With `view`, use `--stage` (`narrate`, `direct`, `record`, `lookup`, `check`, `polish`) to choose a stage, `--pack` or `--plain` to switch the writing pack, `--input` / `--note` / `--prose` to supply sample text, `--state` to change field values, and `--hat` to load a hat file. With `test`, pass `--pack` (or `pack:` in `scenario.yaml`) and assert delivered resource IDs with `expect.delivered`. With `compile` and `sort`, use `-o` to write the result to a new file.
 
 A test scenario is a YAML file:
 
@@ -56,6 +56,19 @@ steps:
       end: end
       products: { notes: 已到门口 }
 ```
+
+## Writing packs
+
+Writing pack files (`.pack.json` or `.yaml`) can be checked offline and managed in your library.
+
+| Command | What it does |
+| --- | --- |
+| `tavern pack check <file>` | Checks schema, palette limits, entries, products, names and unfilled holes offline |
+| `tavern pack list` | Lists installed writing packs |
+| `tavern pack install <file>` | Validates and installs a writing pack. Add `--id` to override the ID or `--default` to make it the library default |
+| `tavern pack export <id> -o <file>` | Exports a writing pack as JSON (or YAML when `-o` ends in `.yaml`/`.yml`) |
+| `tavern pack remove <id>` | Removes a writing pack |
+| `tavern pack use <card> [pack]` | Binds a writing pack to a card, disables it with `--none`, or reverts to the library default when `pack` is omitted |
 
 ## Shelf and card libraries
 

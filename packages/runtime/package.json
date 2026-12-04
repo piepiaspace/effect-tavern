@@ -6,11 +6,13 @@
   "exports": {
     "./src/*": "./src/*",
     "./support/author.ts": "./support/author.ts",
+    "./support/pack.ts": "./support/pack.ts",
     "./support/rows.ts": "./support/rows.ts",
     "./support/scenario.ts": "./support/scenario.ts",
     "./support/script.ts": "./support/script.ts",
     "./bin/card.ts": "./bin/card.ts",
     "./bin/cli.ts": "./bin/cli.ts",
+    "./bin/pack.ts": "./bin/pack.ts",
     "./bin/unroll.ts": "./bin/unroll.ts"
   },
   "scripts": {

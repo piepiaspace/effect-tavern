@@ -5,32 +5,27 @@
 `bun run tavern card <command>`。所有命令均不打开库、不调用在线模型。文件路径支持 YAML（含 `.yml`）。
 
 ```sh
-bun run tavern card init my-card --template chat
+bun run tavern card init my-card --template rp
 bun run tavern card check my-card.yaml --json
-bun run tavern card view my-card.yaml --stage direct --state hp=2 --events won --persona '你是一位旅人。'
+bun run tavern card view my-card.yaml --stage direct --pack noir.pack.json --state hp=2 --events won --persona '你是一位旅人。'
 bun run tavern card view my-card.yaml --views --scenario my-card.scenario.yaml --html views.html
-bun run tavern card test my-card.yaml scenario.yaml
+bun run tavern card test my-card.yaml scenario.yaml --pack noir.pack.json
 ```
 
-`init` 在当前目录独占创建 `<id>.yaml`，已有文件会报错。四种最小脚手架只表达两个坐标，
-不预装战斗或好感机制；这些机制由作者添加：
+`init` 在当前目录独占创建 `<id>.yaml`，已有文件会报错。两种最小脚手架只表达玩家是否扮演角色，不预装战斗或好感机制；这些机制由作者添加：
 
-| 模板 | persona | 默认输入 |
+| 模板 | 玩家角色 | 说明 |
 | --- | --- | --- |
-| chat | 有 | act |
-| readout | 有 | note |
-| rpg | 无 | act |
-| world | 无 | note |
+| rp | 有（`persona`） | 玩家以角色身份进入故事，`{{user}}` 绑定人设名 |
+| novel | 无（`hasPlayerCharacter: false`） | 玩家从场外指导叙事 |
 
 `check` 依次检查 YAML、Card Schema、规则初值、静态 lint 和开场/请求预览。
 `--json` 的 stdout 是一个 JSON 对象，含 `diagnostics`、`fields`（含 drawn 规格）、
 `greetings`、`sections` 和 `total` Token 估算。error 返回 1，只有 warn 返回 0；
 YAML/Schema 错误使用 `schema`，文件读取失败使用 `io`。
 
-`view` 支持 `--stage narrate|direct|record|lookup`、`--greeting N`、重复的 `--state k=v`、
-`--events a,b`、`--pin id`（卡片也接受 `card:id`，Pack 使用 `pack:<row>/<entry>`）、`--persona text`、`--hat file.hat.json`（佩戴导出的帽子；narrate 打印其交付工具，工具封装时打印承载上下文的工具说明）和 `--json`。
-状态按初值 → 开场 do → 覆盖值计算；输出条件的每个子句、路径当前值、槽位来源，以及实际
-`request()` 分段和缓存断点。事件按运行时语义用于 lore offer；fiction/action 的 when 不读取事件。
+`view` 支持 `--stage narrate|direct|record|lookup|check|polish`、`--pack <文件>`（挂载单个 `.pack.json`/`.yaml` 写作包，与 `--plain` 空玩家层互斥；默认使用起步包 `starter`）、`--greeting N`、重复的 `--state k=v`、`--events a,b`、`--pin id`（卡片也接受 `card:id`，写作包使用 `pack:<row>/<entry>`）、`--input <文字>`（预览大目录检索匹配及 `--pin` 配合输入时的 `#sections` 解锁）、`--note <文字>`、`--prose <文字>`（为 `check` / `polish` / `record` 提供示例正文；`polish` 以零长度门槛扫描词表并输出 `<target>` 标记与 `<hints>`）、`--persona text`、`--hat file.hat.json`（佩戴导出的帽子；narrate 打印其交付工具，工具封装时打印承载上下文的工具说明）和 `--json`。
+状态按初值 → 开场 do → 覆盖值计算；输出条件的每个子句、路径当前值、槽位来源、`resolveWithTrace()` 的 `omitted` / `holes` 省略溯源（如 `disabled`、`invalid`、`unfilled_hole`），以及实际 `request()` 分段和缓存断点（含 `check` / `polish` 的 `<standing_context>` 共享缓存头）。事件按运行时语义用于 lore offer；fiction/action 的 when 不读取事件。
 `--pin` 是本轮主动选择已解锁且允许玩家访问的 lore，不绕过访问权限。
 
 预览没有历史、模型回复或历史披露；未披露 lore 的 since 为 Infinity、shown 为 0。narrate 默认把当前开窗列为 may，direct 展示导演的输入；
@@ -71,13 +66,13 @@ YAML/Schema 错误使用 `schema`，文件读取失败使用 `io`。
 构造的 https 地址；样式表里的 `<` 写成 CSS 转义 `\3c `，任何 CSS 都关不掉自己的 `<style>`
 （`packages/runtime/test/view-preview-hostile.test.ts`）。
 
-`--views` 与只影响阶段文档的 `--stage`、`--events`、`--pin`、`--persona`、`--lore`、`--hat` 互斥；
+`--views` 与只影响阶段文档的 `--stage`、`--events`、`--pin`、`--persona`、`--lore`、`--hat`、`--pack`、`--plain`、`--input`、`--note`、`--prose` 互斥；
 `--scenario`、`--step`、`--html` 只与 `--views` 同用。违反、步号越界、文件读不到、卡片没有视图时返回 1；命令行写错返回 2。
 
 ## 场景契约
 
 场景格式严格校验，多余键报错。省略场景文件时执行一轮默认 fake 模型冒烟测试。
-测试采用默认玩家层 `plain`（中文、options 开启）。每步 `replies` 按阶段提供回答队列：narrate 为字符串，record 为传给 `defaultAnswer` 的
+测试默认采用空玩家层 `plain`；可通过命令行 `--pack <文件>` 或场景顶层 `pack: <相对路径>` 挂载一个写作包（命令行优先）。每步 `replies` 按阶段提供回答队列：narrate 为字符串，lookup 可写 `{ read: ["card:id#sec", "pack:row/id#sec"] }` 或 `{ search: "关键词" }` 触发工具调用，record 为传给 `defaultAnswer` 的
 产品值及 `answers`，其余为阶段结构化 JSON。未指定阶段使用默认 fake 回答；指定的队列
 耗尽或没被完整消费都会失败。复杂自定义产品需在 record 回答中提供符合其 Schema 的值。
 没有真实模型调用；fake 调用的 Token 用量为零。
@@ -85,11 +80,14 @@ YAML/Schema 错误使用 `schema`，文件读取失败使用 `io`。
 ```yaml
 seed: 42             # 首个规则掷骰用 seed + 1，后续每次 +1；默认 0
 # greeting: 0       # 可选；省略时从规则初值直接开始
+# pack: ./noir.pack.json  # 可选；相对场景文件解析，命令行 --pack 覆盖
 steps:
   - text: 向前走
     # note: 推进剧情
-    # invoke: [card:secret]  # 遵守实际玩家访问权限
+    # invoke: [card:secret, pack:noir/guide]  # 遵守实际玩家访问权限
     replies:
+      # lookup:
+      #   - { read: ["pack:noir/guide#rain"] }
       narrate: ["你走到了门口。"]
       record:
         - notes: 已到门口
@@ -101,12 +99,13 @@ steps:
       events: []
       windows: []
       lore: []
+      # delivered: ["pack:noir/guide", "pack:noir/guide#rain"]
       end: end
       products: {notes: 已到门口}
 ```
 
-`state`、`products` 按给出的键做深相等断言；`events`、`windows`、`lore` 按顺序精确匹配。
-后两者使用 `id#层数`：windows 是当前回合开窗候选，lore 是 lookup/主动选择及 check 确认的披露。
+`state`、`products` 按给出的键做深相等断言；`events`、`windows`、`lore`、`delivered` 按顺序精确匹配。
+`windows` 与 `lore` 使用 `id#层数`（当前回合开窗候选、以及 lookup/主动选择和 check 确认的披露）；`delivered` 断言本轮最终送达的资源快照 ID（如 `card:<entry>#<sec>`、`pack:<row>/<entry>#<sec>`）。
 `end` 对应实际回合结束原因（end/over/cap/stopped）。每步自动验证字段边界和 record 已提交；
 失败报告步骤序号并返回 1。相同 seed 和回答序列得到相同规则结果。
 

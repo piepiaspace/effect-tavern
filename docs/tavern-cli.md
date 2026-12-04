@@ -43,6 +43,8 @@ tavern doctor     --verbose
 tavern card       init check view test unroll     一个文件，离线
                   install list export remove      书架
                   compile sort review             作者模型
+tavern pack       check                           一个文件，离线
+                  list install export remove use  写作包
 tavern depot      add list show pull remove
 tavern story      new list show export remove
 tavern play       <卡片|故事>
@@ -52,6 +54,17 @@ tavern play       <卡片|故事>
 `tavern --help` 与每个命令的 `--help` 用玩家的语言（中文；`TAVERN_LANG=en` 英文）、按 48 列排版，先列玩家的命令
 （启动、stop、status、update、doctor），再列制卡与管理的命令组；制卡命令的选项说明可以是英文。effect/cli 自带的
 `--wizard`、`--completions`、`--log-level` 不提供。
+
+## 写作包（`tavern pack`）
+
+写作包文件（`.pack.json` 或 `.yaml`）本身即声明式编辑面，CLI 只提供校验、进出库与单卡绑定：
+
+- `tavern pack check <文件>`：离线校验 JSON/YAML 语法、`Layer` Schema、四组调色盘上限与同组互斥（`perspective` / `echo` / `agency` / `length`）、条目结构（分节不超 8、ID 不含 `/` 或 `#`、`tail` 约束、空白正文）、写作包产物约束、非法 `names` 与未填 `{{hole}}` 告警，并估算常驻 Token；有错误返回 1，支持 `--json`。
+- `tavern pack list`：列出库里的写作包（标注默认包与条目数）。
+- `tavern pack install <文件> [--id <id>] [--default]`：先离线执行 `pack check`（有错误拒绝安装，不改库），通过后写入库；`--id` 覆盖包 ID，`--default` 设为库默认写作包。
+- `tavern pack export <id> [-o <文件>]`：导出已安装的写作包（默认 JSON；`-o *.yaml` / `.yml` 输出 YAML），剥离运行态 `default` 标记。
+- `tavern pack remove <id>`：删除写作包。
+- `tavern pack use <卡片> [写作包] [--none]`：为单张卡指定写作包；加 `--none` 关闭该卡的写作包；省略写作包则恢复跟随库默认。
 
 ## 酒馆的一生：启动、停止、状态、更新、检查
 

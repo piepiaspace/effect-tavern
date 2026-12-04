@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { PackId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The `tavern` command: one tree, the compiled binary's entry (package.json `compile`) and `bun run tavern` from
 // source. `tavern` shows help and `tavern start` serves. Settings come from cli/config.ts alone; a command
 // reaches its library by itself (src/reach.ts): the tavern at --server, else the running tavern that announced itself on
@@ -15,8 +15,10 @@ import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { BunServices } from "@effect/platform-bun"
 import { authorCommands } from "@effect-tavern/runtime/bin/card.ts"
 import { Here, Json } from "@effect-tavern/runtime/bin/cli.ts"
+import { packCheckCommand } from "@effect-tavern/runtime/bin/pack.ts"
 import { unrollCommand } from "@effect-tavern/runtime/bin/unroll.ts"
 import { checkCard, parseCard } from "@effect-tavern/runtime/support/author.ts"
+import { checkPack, packIdFromFilename, parsePack, printPack } from "@effect-tavern/runtime/support/pack.ts"
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
@@ -281,6 +283,128 @@ const tree = (world: World) => {
     ]),
   )
 
+  const packId = Argument.String("id").pipe(Argument.withDescription("installed writing pack id"))
+  const packOutput = Flag.String("output").pipe(
+    Flag.withAlias("o"),
+    Flag.withDescription("write pack JSON (or YAML for .yaml/.yml) to file instead of stdout"),
+    Flag.optional,
+  )
+  const packList = Command.make("list", {}, () =>
+    hosted(async (host, c) => {
+      const rows = await host.packs.list()
+      out(
+        c.json
+          ? JSON.stringify(rows)
+          : rows
+              .map((r) => `${r.id}\t${r.name}${r.default ? "\t(default)" : ""}\t${r.entries?.length ?? 0} entries`)
+              .join("\n"),
+      )
+    }),
+  ).pipe(Command.withDescription("List the writing packs installed in the library"))
+  const packInstall = Command.make(
+    "install",
+    {
+      file: Argument.String("file").pipe(Argument.withDescription("path to a .pack.json or .yaml writing pack file")),
+      id: Flag.String("id").pipe(Flag.withDescription("override the pack id when installing"), Flag.optional),
+      default: Flag.Boolean("default").pipe(
+        Flag.withDefault(false),
+        Flag.withDescription("mark this writing pack as the library's default"),
+      ),
+    },
+    ({ file, id: explicitId, default: asDefault }) =>
+      hosted(async (host, c) => {
+        const source = await Bun.file(at(file)).text()
+        const fallbackId = Option.isSome(explicitId) ? explicitId.value : packIdFromFilename(file)
+        const parsed = (() => {
+          try {
+            const v = parsePack(source)
+            return v && typeof v === "object" && !Array.isArray(v)
+              ? Option.isSome(explicitId)
+                ? { ...(v as Record<string, unknown>), id: explicitId.value }
+                : v
+              : v
+          } catch {
+            return undefined
+          }
+        })()
+        const report =
+          parsed === undefined ? checkPack(source, { fallbackId }) : checkPack(JSON.stringify(parsed), { fallbackId })
+        const errors = report.diagnostics.filter((d) => d.level === "error")
+        for (const d of report.diagnostics.filter((d) => d.level !== "error"))
+          note(`${d.level} ${d.rule} ${d.path}: ${d.message}${d.hint ? `\n  hint: ${d.hint}` : ""}`)
+        if (errors.length) {
+          throw new Failed({
+            code: "pack-invalid",
+            message: errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n"),
+            file,
+          })
+        }
+        const raw = parsed as Record<string, unknown>
+        const targetId = report.id ?? fallbackId
+        const { id: _ignored, default: _ignoredDefault, ...rest } = raw
+        await host.packs.put(targetId, {
+          ...(rest as Omit<Parameters<CliHost["packs"]["put"]>[1], "default">),
+          ...(asDefault ? { default: true } : {}),
+        })
+        out(
+          c.json
+            ? JSON.stringify({ id: targetId, installed: true, ...(asDefault ? { default: true } : {}) })
+            : `Installed ${targetId}${asDefault ? " (default)" : ""}`,
+        )
+      }),
+  ).pipe(Command.withDescription("Validate and install a writing pack from JSON or YAML"))
+  const packExport = Command.make("export", { id: packId, output: packOutput }, ({ id, output }) =>
+    hosted(async (host) => {
+      const rows = await host.packs.list()
+      const found = rows.find((r) => r.id === id)
+      if (!found) throw new Error(`no writing pack ${id}`)
+      const { default: _mark, ...clean } = found
+      const fmt = Option.isSome(output) && /\.ya?ml$/i.test(output.value) ? "yaml" : "json"
+      const text = printPack(clean, fmt)
+      if (Option.isSome(output)) await Bun.write(at(output.value), text)
+      else out(text.trimEnd())
+    }),
+  ).pipe(Command.withDescription("Export an installed writing pack as JSON (or YAML with -o *.yaml)"))
+  const packRemove = Command.make("remove", { id: packId }, ({ id }) =>
+    hosted(async (host, c) => {
+      await host.packs.remove(id)
+      out(c.json ? JSON.stringify({ id, removed: true }) : `Removed ${id}`)
+    }),
+  ).pipe(Command.withDescription("Remove an installed writing pack"))
+  const packUse = Command.make(
+    "use",
+    {
+      card: Argument.String("card").pipe(Argument.withDescription("installed card id")),
+      pack: Argument.String("pack").pipe(
+        Argument.withDescription("writing pack id to bind (omit to revert to library default)"),
+        Argument.optional,
+      ),
+      none: Flag.Boolean("none").pipe(
+        Flag.withDefault(false),
+        Flag.withDescription("disable writing packs on this card"),
+      ),
+    },
+    ({ card, pack, none }) =>
+      hosted(async (host, c) => {
+        if (none && Option.isSome(pack)) throw new Error("--none conflicts with specifying a pack id")
+        const target = none ? null : Option.isSome(pack) ? PackId.make(pack.value) : undefined
+        await host.packs.bindCard(card, target)
+        out(
+          c.json
+            ? JSON.stringify({ card, pack: target === undefined ? "default" : target })
+            : target === null
+              ? `${card}: writing pack disabled`
+              : target === undefined
+                ? `${card}: reverted to library default`
+                : `${card}: bound to ${target}`,
+        )
+      }),
+  ).pipe(Command.withDescription("Bind one writing pack to a card, disable it (--none), or revert to default"))
+  const pack = Command.make("pack").pipe(
+    Command.withDescription("Writing packs: check offline, list, install, export, remove, bind to a card"),
+    Command.withSubcommands([packCheckCommand, packList, packInstall, packExport, packRemove, packUse]),
+  )
+
   const depotId = Argument.String("library").pipe(Argument.withDescription("card library id (see depot list)"))
   const depot = Command.make("depot").pipe(
     Command.withDescription("Card libraries: add, list, browse, take a card from one, forget"),
@@ -511,7 +635,7 @@ const tree = (world: World) => {
 
   return Command.make("tavern").pipe(
     Command.withDescription("Effect Tavern command-line interface."),
-    Command.withSubcommands([serving, stopping, statusing, updating, doctoring, card, depot, story, playing]),
+    Command.withSubcommands([serving, stopping, statusing, updating, doctoring, card, pack, depot, story, playing]),
     Command.withGlobalFlags([Json, Data, Server]),
   )
 }

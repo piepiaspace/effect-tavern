@@ -1,15 +1,16 @@
 // Offline authoring commands (`tavern card init|check|view|test`, run by the tree in packages/server/bin/tavern.ts);
 // pure preview lives in src/view.ts, a view shell's in src/view-preview.ts. They read files against `Here` (cli.ts) and print through the tree's Console.
-import { basename } from "node:path"
+import { basename, dirname, resolve } from "node:path"
 import { Console, Effect, FileSystem, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { here, Json } from "./cli.ts"
 import { checkCard, readCard, scaffold, templates } from "../support/author.ts"
+import { readPack } from "../support/pack.ts"
 import { runScenario } from "../support/scenario.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "../src/fragment.ts"
 import { stages, view } from "../src/view.ts"
 import { previewPage, previewText, previewViews } from "../src/view-preview.ts"
-import { starter } from "../support/rows.ts"
+import { plain, starter } from "../support/rows.ts"
 import { viewNode } from "../support/view-node.ts"
 
 const card = Argument.String("card").pipe(Argument.withDescription("path to a .yaml card file"))
@@ -18,6 +19,13 @@ const load = (name: string) =>
     Effect.tryPromise({
       try: () => readCard(path),
       catch: (e) => (e as Error).message,
+    }),
+  )
+const loadPack = (name: string) =>
+  Effect.flatMap(here(name), (path) =>
+    Effect.tryPromise({
+      try: () => readPack(path),
+      catch: (e) => (e instanceof Error ? e.message : String(e)),
     }),
   )
 
@@ -131,14 +139,37 @@ const test = Command.make(
       Argument.optional,
       Argument.withDescription("optional scenario.yaml with scripted replies and state/event/lore assertions"),
     ),
+    pack: Flag.String("pack").pipe(
+      Flag.withDescription("mount a .pack.json or .yaml writing pack file for this test run"),
+      Flag.optional,
+    ),
   },
-  ({ card: name, scenario }) =>
+  ({ card: name, scenario, pack }) =>
     Effect.gen(function* () {
       const c = yield* load(name)
       const file = Option.isSome(scenario) ? yield* here(scenario.value) : undefined
       const source = file === undefined ? undefined : yield* (yield* FileSystem.FileSystem).readFileString(file)
       const value = yield* attempt(() => (source === undefined ? undefined : Bun.YAML.parse(source)))
-      const results = yield* Effect.tryPromise({ try: () => runScenario(c, value), catch: (e) => String(e) })
+      const scenarioPack =
+        !Option.isSome(pack) &&
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        typeof (value as { pack?: unknown }).pack === "string"
+          ? (value as { pack: string }).pack
+          : undefined
+      const loadedPack = Option.isSome(pack)
+        ? yield* loadPack(pack.value)
+        : scenarioPack
+          ? yield* Effect.tryPromise({
+              try: () => readPack(file ? resolve(dirname(file), scenarioPack) : scenarioPack),
+              catch: (e) => (e instanceof Error ? e.message : String(e)),
+            })
+          : undefined
+      const results = yield* Effect.tryPromise({
+        try: () => runScenario(c, value, loadedPack ? { pack: loadedPack } : undefined),
+        catch: (e) => String(e),
+      })
       yield* Console.log(`PASS ${results.length} step(s), zero model tokens`)
     }),
 ).pipe(Command.withDescription("Run deterministic zero-token smoke or scenario assertions against the fake model"))
@@ -152,7 +183,7 @@ export interface HostSheets {
 }
 
 const viewsOnly = ["scenario", "step", "html"] as const
-const stageOnly = ["events", "pin", "persona", "lore", "hat"] as const
+const stageOnly = ["events", "pin", "persona", "lore", "hat", "pack", "plain", "input", "note", "prose"] as const
 const show = (hostSheets: HostSheets) =>
   Command.make(
     "view",
@@ -168,6 +199,23 @@ const show = (hostSheets: HostSheets) =>
       ),
       persona: Flag.String("persona").pipe(
         Flag.withDescription("override player persona text for slot and request assembly preview"),
+        Flag.optional,
+      ),
+      pack: Flag.String("pack").pipe(
+        Flag.withDescription("a .pack.json or .yaml writing pack file to preview with the card"),
+        Flag.optional,
+      ),
+      plain: Flag.Boolean("plain").pipe(
+        Flag.withDescription("preview with an empty player layer instead of the default starter pack"),
+        Flag.withDefault(false),
+      ),
+      input: Flag.String("input").pipe(
+        Flag.withDescription("sample player input text for lookup catalog matching and request assembly"),
+        Flag.optional,
+      ),
+      note: Flag.String("note").pipe(Flag.withDescription("sample player note for request assembly"), Flag.optional),
+      prose: Flag.String("prose").pipe(
+        Flag.withDescription("sample narrator prose for check, polish, or record stage preview"),
         Flag.optional,
       ),
       state: Flag.KeyValuePair("state").pipe(
@@ -208,7 +256,21 @@ const show = (hostSheets: HostSheets) =>
     },
     (o) =>
       Effect.gen(function* () {
-        const { card: name, state, greeting, events, pin, persona, lore, hat } = o
+        const {
+          card: name,
+          state,
+          greeting,
+          events,
+          pin,
+          persona,
+          lore,
+          hat,
+          pack,
+          plain: usePlain,
+          input,
+          note,
+          prose,
+        } = o
         const json = yield* Json
         const c = yield* load(name)
         const given = (k: (typeof viewsOnly)[number] | (typeof stageOnly)[number]) => {
@@ -228,18 +290,24 @@ const show = (hostSheets: HostSheets) =>
           return yield* Effect.fail(
             `${stray.map((k) => `--${k}`).join(", ")} ${stray.length === 1 ? "goes" : "go"} with --views: add it to read the card's views`,
           )
+        if (usePlain && Option.isSome(pack))
+          return yield* Effect.fail("--plain conflicts with --pack: pass one or the other")
         const worn = Option.isSome(hat) ? yield* loadHat(hat.value) : undefined
+        const rows = usePlain ? plain : Option.isSome(pack) ? { pack: yield* loadPack(pack.value) } : starter
         const v = yield* Effect.try({
           try: () =>
             view(
               c,
-              { ...starter, ...(Option.isSome(persona) ? { persona: { name: "", text: persona.value } } : {}) },
+              { ...rows, ...(Option.isSome(persona) ? { persona: { name: "", text: persona.value } } : {}) },
               {
                 state: Option.getOrUndefined(state),
                 greeting: Option.getOrUndefined(greeting),
                 stage: Option.getOrElse(o.stage, () => "narrate" as const),
                 events: Option.getOrUndefined(events)?.split(",").filter(Boolean),
                 pin: Option.getOrUndefined(pin),
+                input: Option.getOrUndefined(input),
+                note: Option.getOrUndefined(note),
+                prose: Option.getOrUndefined(prose),
                 lore,
                 ...(worn && { hat: worn }),
               },

@@ -90,6 +90,16 @@ export const zh: Table = {
       kept: f.card ? `书架上原来的 ${f.card} 没有被改动。` : "书架上的卡片没有被改动。",
     }
   },
+  "pack-invalid": (f) => {
+    const lines = gateLines(f.message)
+    return {
+      what: lines.length ? `写作包没有安装：里面有 ${lines.length} 处要先改` : "不是可用的写作包",
+      lines,
+      ...(!lines.length && { why: "写作包没有通过检查。" }),
+      next: f.file ? `改好后再运行一次；逐条说明：tavern pack check ${f.file}` : "按上面几行改好写作包文件，再安装。",
+      kept: "库里原来的写作包没有被改动。",
+    }
+  },
   "cannot-reuse-story": () => ({ what: "无法用此存档开局", next: "回到卡片页，新建一局。" }),
   "card-changed": () => ({ what: "卡片在别处被改过了", next: "重新读取卡片，再改一次。" }),
   "no-depot": () => ({ what: "没有这个卡库", next: "到「设置」的「卡片」里看看已添加的卡库。" }),

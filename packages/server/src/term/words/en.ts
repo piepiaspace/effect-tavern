@@ -112,6 +112,21 @@ export const en: Table = {
         : "The cards on the shelf were left as they were.",
     }
   },
+  "pack-invalid": (f) => {
+    const lines = gateLines(f.message)
+    const n = lines.length
+    return {
+      what: n
+        ? `The writing pack was not installed: ${n} ${n === 1 ? "place needs" : "places need"} fixing`
+        : "Not a usable writing pack",
+      lines,
+      ...(!n && { why: "The writing pack did not pass the check." }),
+      next: f.file
+        ? `Fix those and run it again; line by line: tavern pack check ${f.file}`
+        : "Fix the lines above and install again.",
+      kept: "The writing packs in the library were left as they were.",
+    }
+  },
   "cannot-reuse-story": () => ({
     what: "This story cannot be reused for a card opening",
     next: "Open the card and start a new story.",

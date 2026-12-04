@@ -39,7 +39,7 @@ sidebar:
 | `tavern card sort <卡片> <草稿>` | 按段落把草稿放进卡片 |
 | `tavern card review <卡片>` | 检查前后是否一致 |
 
-`view` 可以用 `--stage` 选择阶段，用 `--state` 修改字段值，用 `--hat` 加载帽子文件。`compile` 和 `sort` 可以用 `-o` 把结果写入新文件。
+`view` 可以用 `--stage`（`narrate`、`direct`、`record`、`lookup`、`check`、`polish`）选择阶段，用 `--pack` 或 `--plain` 切换写作包，用 `--input` / `--note` / `--prose` 提供示例文本，用 `--state` 修改字段值，用 `--hat` 加载帽子文件。`test` 可以传 `--pack`（或在 `scenario.yaml` 里写 `pack:`），并用 `expect.delivered` 断言送达的资源 ID。`compile` 和 `sort` 可以用 `-o` 把结果写入新文件。
 
 测试场景是一份 YAML 文件：
 
@@ -56,6 +56,19 @@ steps:
       end: end
       products: { notes: 已到门口 }
 ```
+
+## 写作包
+
+写作包文件（`.pack.json` 或 `.yaml`）支持离线校验以及导入导出。
+
+| 命令 | 作用 |
+| --- | --- |
+| `tavern pack check <文件>` | 离线检查格式、调色盘上限、条目、产物、命名与未填占位符 |
+| `tavern pack list` | 列出已安装的写作包 |
+| `tavern pack install <文件>` | 校验并安装写作包；加 `--id` 覆盖 ID，加 `--default` 设为库默认 |
+| `tavern pack export <id> -o <文件>` | 导出写作包为 JSON（`-o` 以 `.yaml`/`.yml` 结尾时输出 YAML） |
+| `tavern pack remove <id>` | 移除写作包 |
+| `tavern pack use <卡片> [写作包]` | 为卡片指定写作包；加 `--none` 关闭，省略写作包则恢复跟随库默认 |
 
 ## 书架与卡库
 

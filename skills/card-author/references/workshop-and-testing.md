@@ -37,16 +37,19 @@ Uses model route `routing.stages.author` (falling back to `routing.default` / `M
 
 ## 3. Deterministic Zero-Token Testing (`scenario.yaml`)
 
-`bun run tavern card test <card> [scenario.yaml]` runs the full `Session` pipeline under `plain` player rows with zero LLM calls (omitting `scenario.yaml` runs a 1-turn smoke test).
+`bun run tavern card test <card> [scenario.yaml] [--pack <file>]` runs the full `Session` pipeline under `plain` (or the mounted writing pack from `--pack` / `scenario.yaml` `pack:`) with zero LLM calls (omitting `scenario.yaml` runs a 1-turn smoke test).
 
 ```yaml
 seed: 42 # first die uses seed + 1, incrementing per roll (default 0)
 greeting: 0 # 0-based greeting index; omit to start from raw field initials
+# pack: ./noir.pack.json # optional writing pack (relative to scenario file; --pack overrides)
 steps:
   - text: 向前走
     # note: 推进剧情
-    # invoke: [card:secret]
+    # invoke: [card:secret, pack:noir/guide]
     replies:
+      # lookup:
+      #   - { read: ["pack:noir/guide#rain", "card:secret#note"] }
       decide:
         - { next: win } # action id or "end"; add chance: 0.6 for { judge } rolls
       narrate:
@@ -63,6 +66,7 @@ steps:
       events: [won] # exact ordered match
       windows: ["secret#2"] # exact ordered match of open lore windows
       lore: ["secret#1", "secret#2"] # exact ordered match of confirmed disclosures
+      # delivered: ["pack:noir/guide", "pack:noir/guide#rain"] # exact ordered resource snapshot IDs
       end: end # end | over | stopped | truncated
       products: { notes: 已到门口 } # deep-equal per listed product id
       world: { hut: { door: 开着 }, supplies: [{ name: 罐头, count: 2 }] }

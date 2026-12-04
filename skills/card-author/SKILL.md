@@ -11,10 +11,10 @@ Use canonical terms from `GLOSSARY.md`: `stage`, `turn`, `slot`, `band`, `readou
 
 A card is declarative YAML/JSON validated by `Card` (`packages/runtime/src/card.ts`). Runtime stages derive from what the card declares: `rules.actions` enables `decide`; `lore` or `recall` enables `lookup`; `director: true` enables `direct`.
 
-Two orthogonal coordinates place any card:
+Two coordinates shape a card's default play mode:
 
-- **Player presence (`persona` frame slot):** Filled → `participant mode` (player inhabits a character; `thought` applies). Empty → `author mode` (player directs from outside; model writes everyone).
-- **Default input channel (`input`):** `"act"` (enters `transcript`) or `"note"` (feeds `direct` and `narrate` for that turn only).
+- **Player character (`persona` vs. `hasPlayerCharacter: false`):** Default (or `persona: { name?, text? }`) → `rp` (player inhabits a character; `{{user}}` binds `persona.name`). `hasPlayerCharacter: false` → `novel` (player directs from outside; model writes everyone).
+- **Standing instructions & writing pack:** Reusable standing instructions live in `lore` entries with `activation: "always"` and a single `text` body (`at: "head"` shared in `<standing_context>`, or `at: "tail"` on `narrate` only). Each story selects at most one writing pack (`tavern pack`) whose entries use the same `Entry` shape.
 
 Turn spine: `lookup → decide → settle → gate → direct → narrate → check → polish → record ∥ theater → passage`. A player may continue after a failed record or passage. Design later turns to read the state actually committed. A record rerun refolds descendants, and a passage can open only on a leaf.
 
@@ -31,7 +31,7 @@ Build or revise cards in strict order:
    - **Done when:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes.
 2. **Hat 2 — Novelist (Prose & Voice)**
    - Freeze the mechanism. Fill `frame`, `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
-   - **Done when:** `card check` passes (`empty-text`, `field-in-prose`, `inline-product`, `unfilled-name`), `card view` confirms prompt assembly across boundary states, and `card view --views --scenario <file> --html <out>` renders all views cleanly.
+   - **Done when:** `card check` passes (`empty-text`, `field-in-prose`, `inline-product`, `unfilled-name`), `card view` confirms prompt assembly across boundary states (including `--pack` / `--plain`, `--stage check|polish`, `--input` / `--note`, and `omitted` traces), and `card view --views --scenario <file> --html <out>` renders all views cleanly.
 
 ## 3. Author Prose Boundaries
 
@@ -51,7 +51,7 @@ Start from a working file rather than from scratch, and verify offline with zero
   ```sh
   skills/card-author/scripts/verify-card.sh <card.yaml> [scenario.yaml] [preview.html]
   ```
-- **CLI discovery:** Run `bun run tavern card --help` (and `<subcommand> --help`) for exact flags (`init`, `check`, `view`, `test`, `unroll`, `compile`, `sort`, `review`, `install`). All subcommands support `--json`.
+- **CLI discovery:** Run `bun run tavern card --help` and `bun run tavern pack --help` (and `<subcommand> --help`) for exact flags (`card init|check|view|test|unroll|compile|sort|review|install`, `pack check|list|install|export|remove|use`). All subcommands support `--json`.
 
 ## 5. References (Load On Demand)
 
