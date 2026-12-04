@@ -1,4 +1,4 @@
-import type { CardPersona, Field, LoreEntry } from "./card.ts"
+import type { CardPersona, Effect_, Field, LoreEntry, Readout } from "./card.ts"
 import type { Cond } from "./cond.ts"
 
 // the ints a comparison on `path` splits an axis at: `gte v` / `lt v` turn at v, `gt v` / `lte v` at v + 1
@@ -57,3 +57,35 @@ export const staticLore = (e: LoreEntry): boolean => {
 
 export const personaLabel = (p?: CardPersona): string =>
   p?.name?.trim() || (p?.text?.trim() ?? "").split(/(?<=[。！？!?])\s*|(?<=\.)(?:\s+|$)/)[0]
+
+/** A readout as its answers: each answer's id (what the node stores), its text (what the model reads beside it), its
+ *  effects and its place under `rules.readouts.<id>`. Every reader of a readout's answers goes through here. */
+export const readoutOptions = (q: Readout): { id: string; text: string; do: readonly Effect_[]; at: string }[] => {
+  if (q.kind === "boolean")
+    return [
+      { id: "true", text: "yes", do: q.yes ?? [], at: "yes" },
+      { id: "false", text: "no", do: q.no ?? [], at: "no" },
+    ]
+  if (q.kind === "score") {
+    const into = q.into
+    return q.levels.map((text, i) => {
+      const v = (into?.offset ?? 0) + i * (into?.step ?? 1)
+      return {
+        id: String(i),
+        text,
+        do: into ? [into.mode === "set" ? { path: into.path, set: v } : { path: into.path, add: v }] : [],
+        at: "into",
+      }
+    })
+  }
+  return q.options.map((o) => ({ ...o, at: `options.${o.id}.do` }))
+}
+/** The author's text of a readout, by its place: the question, then its options or levels. */
+export const readoutTexts = (q: Readout): [string, string][] => [
+  [`rules.readouts.${q.id}.text`, q.text],
+  ...(q.kind === "boolean"
+    ? []
+    : q.kind === "score"
+      ? q.levels.map((t, i): [string, string] => [`rules.readouts.${q.id}.levels[${i}]`, t])
+      : q.options.map((o): [string, string] => [`rules.readouts.${q.id}.options.${o.id}.text`, o.text])),
+]

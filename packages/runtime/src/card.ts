@@ -1,5 +1,14 @@
-import { loreLayers, staticLore, unlocked, closed } from "./card-display.ts"
-export { cuts, drawn, loreLayers, staticLore, personaLabel, type Drawn } from "./card-display.ts"
+import { loreLayers, staticLore, unlocked, closed, readoutOptions } from "./card-display.ts"
+export {
+  cuts,
+  drawn,
+  loreLayers,
+  staticLore,
+  personaLabel,
+  readoutOptions,
+  readoutTexts,
+  type Drawn,
+} from "./card-display.ts"
 import { CardId, EntityId } from "./ids.ts"
 // §22: the card as DATA. `Card` is the whole thing: persona, narrative POV, fiction fragments, greetings, rules, lore, guard lines.
 // Everything the loop needs is derived from it (a card with no actions has no decide stage; no lore, no lookup).
@@ -110,37 +119,6 @@ export const ScoreReadout = Schema.Struct({
 })
 export const Readout = Schema.Union([ChoiceReadout, BooleanReadout, ScoreReadout])
 export type Readout = typeof Readout.Type
-/** A readout as its answers: each answer's id (what the node stores), its text (what the model reads beside it), its
- *  effects and its place under `rules.readouts.<id>`. Every reader of a readout's answers goes through here. */
-export const readoutOptions = (q: Readout): { id: string; text: string; do: readonly Effect_[]; at: string }[] => {
-  if (q.kind === "boolean")
-    return [
-      { id: "true", text: "yes", do: q.yes ?? [], at: "yes" },
-      { id: "false", text: "no", do: q.no ?? [], at: "no" },
-    ]
-  if (q.kind === "score") {
-    const into = q.into
-    return q.levels.map((text, i) => {
-      const v = (into?.offset ?? 0) + i * (into?.step ?? 1)
-      return {
-        id: String(i),
-        text,
-        do: into ? [into.mode === "set" ? { path: into.path, set: v } : { path: into.path, add: v }] : [],
-        at: "into",
-      }
-    })
-  }
-  return q.options.map((o) => ({ ...o, at: `options.${o.id}.do` }))
-}
-/** The author's text of a readout, by its place: the question, then its options or levels. */
-export const readoutTexts = (q: Readout): [string, string][] => [
-  [`rules.readouts.${q.id}.text`, q.text],
-  ...(q.kind === "boolean"
-    ? []
-    : q.kind === "score"
-      ? q.levels.map((t, i): [string, string] => [`rules.readouts.${q.id}.levels[${i}]`, t])
-      : q.options.map((o): [string, string] => [`rules.readouts.${q.id}.options.${o.id}.text`, o.text])),
-]
 const aggregate = {
   id: Schema.String,
   label: Schema.optionalKey(Schema.String),
@@ -169,7 +147,7 @@ export interface Beat {
   seed: number
 } // next = action id; chance only when the roll is a judge
 export type Answers = Record<string, string> // readout id → its answer (`readoutOptions` id), as recorded on the node
-type Effect_ = typeof Effect_.Type
+export type Effect_ = typeof Effect_.Type
 /** A judged beat as it settled: the chance it was rolled against, the roll (0..1, from the seed), and which side it fell on. */
 export interface Check {
   action: string
