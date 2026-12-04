@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { decodeCard, rollOf, type Card } from "../src/card.ts"
+import { decodeCard, readoutOptions, rollOf, type Card } from "../src/card.ts"
 import type { Rows } from "../src/layer.ts"
 import { view } from "../src/view.ts"
 import { checkCard, scaffold } from "../support/author.ts"
@@ -289,7 +289,7 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   const candidate = applyCompile(base, wiring)
   assert.equal(candidate.fiction[0].text, base.fiction[0].text)
   assert.equal(candidate.rules.actions[0].text, "")
-  assert.equal(candidate.rules.readouts![0].options[0].text, "")
+  assert.equal(readoutOptions(candidate.rules.readouts![0])[0].text, "")
   assert.ok(
     checkCard(Bun.YAML.stringify(candidate))
       .diagnostics.filter((d) => d.level === "error")

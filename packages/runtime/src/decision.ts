@@ -10,7 +10,7 @@ export { LO, HI, LOOKUP } from "./decision-thresholds.ts"
 // This module is pure and the client reads its thresholds (inspector.tsx): it imports TYPES ONLY from the provider.
 // A value import here pulls the whole provider package, Node-only code included, into the browser (a white page,
 // #180); client test/imports.test.ts holds the line.
-import type { Question } from "@effect-tavern/provider"
+import type { DecisionMode, Question, ScoreQuestion } from "@effect-tavern/provider"
 import type { Unit } from "./context.ts"
 import { sectionTitle } from "./lore.ts"
 import { tag } from "./request.ts"
@@ -26,11 +26,16 @@ const OPEN_ASK =
   "只看 <draft> 里的正文，<world> 只是背景。正文是否向读者传达了下面这条设定的实质内容？转述或清楚的暗示都算，只是气氛相近不算。\n设定："
 
 /** One answered question as the trace row shows it: its label and its probability (null: none came back); `read`: a
- *  lookup unit the host then delivered (by id: two units may share a title). */
+ *  lookup unit the host then delivered (by id: two units may share a title); `band`: the thresholds it was read
+ *  against when they are not the stage's own; `choice`: the option a choice question took; `score`: a score's reading
+ *  on its scale. A row stored before these fields reads as before. */
 export interface Line {
   label: string
   p: number | null
   read?: true
+  band?: readonly [number, number]
+  choice?: string
+  score?: { readonly value: number; readonly scale: number }
 }
 
 /** The scene's prose ("" leaves the tag out), then `<input>`: the line and the note. */
@@ -183,4 +188,154 @@ export const checkVerdict = (
     }) &&
     must.every((id) => (at(id) ?? 0) > HI)
   return { pass, fired: openIds.filter((id) => (at(id) ?? 0) > HI), p: read }
+}
+
+// ───────── record: readouts settled without the tool loop (#314) ─────────
+const READOUT_ASK =
+  "只按 <scene> 里已经写定的事作答，不按意图或接下来可能发生的事；<scene> 没有确立变化的，按没有变化作答。\n问题："
+const said = (input: { text?: string; note?: string }) =>
+  tag("input", [input.text, input.note && `Player note: ${input.note}`].filter(Boolean).join("\n"))
+/** A readout as record asks it (card.ts `shown`): its form, its question and each answer's id and text. */
+export interface ShownReadout {
+  id: string
+  kind: "choice" | "boolean" | "score"
+  text: string
+  options: readonly { id: string; text: string }[]
+}
+/** The node's line and prose as state, and one question per asked readout (`r<i>`) in its own form: a choice over its
+ *  option ids, a boolean, a score over its levels. */
+export const readoutQuestions = (o: {
+  scene: string
+  input: { text?: string; note?: string }
+  asked: readonly ShownReadout[]
+}): { state: string; questions: Record<string, Question> } => ({
+  state: [said(o.input), tag("scene", o.scene)].join("\n\n"),
+  questions: Object.fromEntries(
+    o.asked.map((q, i): [string, Question] => {
+      const instructions = READOUT_ASK + q.text
+      if (q.kind === "boolean") return [`r${i}`, { type: "boolean", instructions }]
+      if (q.kind === "score")
+        return [
+          `r${i}`,
+          {
+            type: "score",
+            instructions,
+            criteria: q.options.map((x) => x.text) as unknown as ScoreQuestion["criteria"],
+          }, // a score has 2+ levels (card.ts)
+        ]
+      return [
+        `r${i}`,
+        { type: "choice", instructions, criteria: Object.fromEntries(q.options.map((x) => [x.id, x.text])) },
+      ]
+    }),
+  ),
+})
+type Answered = { choice?: unknown; probabilities?: Record<string, unknown>; score?: unknown; scale?: unknown }
+const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null)
+/** The readouts' answers as the node stores them, when every one is clear: a choice taken at HI or above (an LLM's
+ *  structured choice as it stands: it gives no probabilities), a boolean under LO or over HI, a score rounded to its
+ *  level. Anything else (`answers` undefined) goes to record's tool loop, which asks them all. */
+export const readoutSelect = (
+  answers: Readonly<Record<string, unknown>>,
+  asked: readonly ShownReadout[],
+  mode: DecisionMode,
+): { lines: Line[]; answers?: Record<string, string> } => {
+  const read = asked.map((q, i): { line: Line; answer?: string } => {
+    const a = answers[`r${i}`] as Answered | undefined
+    if (q.kind === "boolean") {
+      const x = p(a)
+      return {
+        line: { label: q.text, p: x },
+        answer: x === null ? undefined : x < LO ? "false" : x > HI ? "true" : undefined,
+      }
+    }
+    if (q.kind === "score") {
+      const v = num(a?.score)
+      const level = v === null ? undefined : String(Math.round(v))
+      return {
+        line: { label: q.text, p: null, ...(v !== null && { score: { value: v, scale: q.options.length - 1 } }) },
+        answer: q.options.some((x) => x.id === level) ? level : undefined,
+      }
+    }
+    const c = typeof a?.choice === "string" ? a.choice : undefined
+    const x = c === undefined ? null : num(a?.probabilities?.[c])
+    const clear = c !== undefined && q.options.some((o) => o.id === c) && (mode === "llm" || (x ?? 0) >= HI)
+    return {
+      line: { label: q.text, p: x, band: [HI, HI], ...(c !== undefined && { choice: c }) },
+      answer: clear ? c : undefined,
+    }
+  })
+  const lines = read.map((r) => r.line)
+  return read.every((r) => r.answer !== undefined)
+    ? { lines, answers: Object.fromEntries(asked.map((q, i) => [q.id, read[i].answer!])) }
+    : { lines }
+}
+
+// ───────── decide: one native call in front of the decide LLM (#314) ─────────
+const DECIDE_ASK = "<input> 本轮采取了下面哪一项行动？都没有采取的选 end。"
+const DECIDE_NONE = "没有采取以上任何行动"
+const INTENT_ASK = "<input> 是否明确表达了一个要采取的行动，而不是闲谈、提问或含糊的念头？"
+const CHANCE_ASK = "按 <state> 与 <scene> 的情境，下面这项行动成功的可能性有多大？\n"
+const CHANCE = ["几乎不可能", "不太可能", "五五开", "很可能", "几乎必然"] as const
+/** An available action as decide offers it: its id, its text, and its judge when the die is the model's estimate. */
+export interface MenuAction {
+  id: string
+  text: string
+  judge?: string
+}
+/** The parent's prose, the state and the line; one choice over the actions and `end` (`next`), whether the line is a
+ *  clear action at all (`intent`), and a five-anchor score per judged action (`c<i>`: its chance is score / 4). */
+export const decideQuestions = (o: {
+  scene: string
+  state: string
+  input: { text?: string; note?: string }
+  menu: readonly MenuAction[]
+}): { state: string; questions: Record<string, Question> } => ({
+  state: [o.scene && tag("scene", o.scene), tag("state", o.state), said(o.input)].filter(Boolean).join("\n\n"),
+  questions: {
+    next: {
+      type: "choice",
+      instructions: DECIDE_ASK,
+      criteria: { ...Object.fromEntries(o.menu.map((a) => [a.id, a.text])), end: DECIDE_NONE },
+    },
+    intent: { type: "boolean", instructions: INTENT_ASK },
+    ...Object.fromEntries(
+      o.menu.flatMap((a, i) =>
+        a.judge === undefined
+          ? []
+          : [[`c${i}`, { type: "score", instructions: `${CHANCE_ASK}${a.text}\n${a.judge}`, criteria: [...CHANCE] }]],
+      ),
+    ),
+  },
+})
+/** The beat the answers settle: `end` taken with `intent` under LO, or an action taken at HI or above with `intent`
+ *  over HI (a judged one with its chance, score / 4). Anything else (`value` undefined) goes to the decide LLM. */
+export const decideSelect = (
+  answers: Readonly<Record<string, unknown>>,
+  menu: readonly MenuAction[],
+): { lines: Line[]; value?: { next: string; chance?: number } } => {
+  const n = answers["next"] as Answered | undefined
+  const c = typeof n?.choice === "string" ? n.choice : undefined
+  const x = c === undefined ? null : num(n?.probabilities?.[c])
+  const intent = p(answers["intent"])
+  const scores = menu.flatMap((a, i) => {
+    if (a.judge === undefined) return []
+    const v = num((answers[`c${i}`] as Answered | undefined)?.score)
+    return [{ id: a.id, v }]
+  })
+  const lines: Line[] = [
+    { label: "next", p: x, band: [HI, HI], ...(c !== undefined && { choice: c }) },
+    { label: "intent", p: intent },
+    ...scores.map((s): Line => ({
+      label: s.id,
+      p: null,
+      ...(s.v !== null && { score: { value: s.v, scale: CHANCE.length - 1 } }),
+    })),
+  ]
+  if (intent === null || c === undefined) return { lines }
+  if (c === "end") return intent < LO ? { lines, value: { next: "end" } } : { lines }
+  if (!menu.some((a) => a.id === c) || (x ?? 0) < HI || intent <= HI) return { lines }
+  const judged = scores.find((s) => s.id === c)
+  if (!judged) return { lines, value: { next: c } }
+  return judged.v === null ? { lines } : { lines, value: { next: c, chance: judged.v / (CHANCE.length - 1) } }
 }

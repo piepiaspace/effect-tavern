@@ -25,7 +25,7 @@ import { expandInput } from "../../names.ts"
 import { prepareNarrate, stripTraceRawText } from "../../preview.ts"
 import type { DetailedRequest, Told } from "../../request.ts"
 import type { MessageTrace, WireErrorInfo } from "../../trace.ts"
-import { lookupQuestions, lookupSelect } from "../../decision.ts"
+import { decideQuestions, decideSelect, lookupQuestions, lookupSelect } from "../../decision.ts"
 import type { Emit } from "../events.ts"
 import type { StoryLog } from "../story.ts"
 import { failed, type Scene, type Reading, type Transition } from "../scene.ts"
@@ -297,19 +297,33 @@ export const narrationFor = (
       if (hasInput && card.rules.actions.length && from === "lookup") {
         if (rpg.over(s0, opened)) end = "over"
         else {
+          // a native decision model may settle it in one call (decision.ts `decideSelect`); the decide LLM otherwise
+          const menu = rpg.offered(s0, opened)
+          const q = decideQuestions({
+            scene: path.length ? proseOf(path.at(-1)!.reply) : "",
+            state: JSON.stringify(s0),
+            input,
+            menu,
+          })
           const d = yield* untilStop(
             signal,
-            obj(
-              emit,
-              "decide",
-              rpg.decideSchema(s0, opened),
-              ask(opened, input, {
-                stage: "decide",
-                ledger: here.ledger(),
-                state: JSON.stringify(s0),
-                menu: rpg.menu(s0, opened),
-              }),
-            ),
+            Effect.gen(function* () {
+              const fast = yield* decisionPass(emit, "decide", q.state, q.questions, (answers) =>
+                decideSelect(answers, menu),
+              )
+              if (fast) return fast
+              return yield* obj(
+                emit,
+                "decide",
+                rpg.decideSchema(s0, opened),
+                ask(opened, input, {
+                  stage: "decide",
+                  ledger: here.ledger(),
+                  state: JSON.stringify(s0),
+                  menu: rpg.menu(s0, opened),
+                }),
+              )
+            }),
           )
           if (Option.isNone(d)) return undefined
           if (d.value.next !== "end")

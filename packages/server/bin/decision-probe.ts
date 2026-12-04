@@ -13,6 +13,7 @@ import { checkQuestions, checkVerdict } from "@effect-tavern/runtime/src/decisio
 import { resolve, checkBackground } from "@effect-tavern/runtime/src/layer.ts"
 import { worldBlock } from "@effect-tavern/runtime/src/request.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
+import { readoutOptions } from "@effect-tavern/runtime/src/card.ts"
 import { readCard } from "@effect-tavern/runtime/support/author.ts"
 import { Effect } from "effect"
 
@@ -49,7 +50,7 @@ const questionsFor = (draft: string) => {
         {
           type: "choice",
           instructions: `只看 <draft> 里的正文，<world> 只是背景。${named(r.text)}？${EVIDENCE}`,
-          criteria: Object.fromEntries(r.options.map((o) => [o.id, named(o.text)])),
+          criteria: Object.fromEntries(readoutOptions(r).map((o) => [o.id, named(o.text)])),
         },
       ]),
     ),

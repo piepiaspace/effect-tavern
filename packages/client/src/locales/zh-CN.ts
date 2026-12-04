@@ -196,6 +196,8 @@ const zh = {
     settle: "结算",
     reasoning: "思考",
     readouts: "读数",
+    decideNext: "行动",
+    decideIntent: "意图明确",
   },
   lexicon: {
     noList: "文件里没有词表",

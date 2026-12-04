@@ -77,7 +77,16 @@ test("One turn where the guard line holds and `li` is open (a greeting at bond 8
   // clear pass: no LLM check, `fired` from the decision
   {
     const r = await turn(() => scripted({ g0: 0.03, o0: 0.92 }))
-    assert.deepEqual(r.phases, ["lookup:decision", "decide", "direct", "narrate", "check:decision", "record"])
+    // decide's pre-check goes unanswered here (no `next`): its LLM decides
+    assert.deepEqual(r.phases, [
+      "lookup:decision",
+      "decide:decision",
+      "decide",
+      "direct",
+      "narrate",
+      "check:decision",
+      "record",
+    ])
     assert.deepEqual([r.t.fired, r.t.violated], [[{ id: "li", layer: 3 }], []])
     const c = r.calls.findLast((c) => c.via)!
     assert.deepEqual(c.out, {
@@ -96,7 +105,16 @@ test("One turn where the guard line holds and `li` is open (a greeting at bond 8
   {
     llmCheck = { fired: [], violated: [] }
     const r = await turn(() => scripted({ g0: 0.03, o0: 0.5 }))
-    assert.deepEqual(r.phases, ["lookup:decision", "decide", "direct", "narrate", "check:decision", "check", "record"])
+    assert.deepEqual(r.phases, [
+      "lookup:decision",
+      "decide:decision",
+      "decide",
+      "direct",
+      "narrate",
+      "check:decision",
+      "check",
+      "record",
+    ])
     assert.equal((r.calls.findLast((c) => c.via)!.out as { verdict: string }).verdict, "escalate")
     assert.deepEqual([r.t.fired, r.t.violated], [[], []])
   }

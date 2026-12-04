@@ -4,7 +4,7 @@ import { CardId, PackId, PersonaId, StoredPackId, entryResourceId } from "./ids.
 // Resolve the card and its single selected writing pack.
 import { entryFields, fixedPosition, checkContextPolicies, checkAssetIds, AssetValidationError } from "./lore.ts"
 import { Schema } from "effect"
-import { hasCardPersona, normalizeLore, type CardPersona, type Card } from "./card.ts"
+import { hasCardPersona, normalizeLore, readoutTexts, type CardPersona, type Card } from "./card.ts"
 import { Format, Fragment, Snippet, head, standingAt, type Slotted } from "./fragment.ts"
 import type { State } from "./cond.ts"
 import { expand, nameOk, Names, unfilled } from "./names.ts"
@@ -409,7 +409,7 @@ export const resolveWithTrace = (
       ]),
     ...written.flatMap(entryTexts),
     ...card.guard,
-    ...(card.rules.readouts ?? []).flatMap((q) => [q.text, ...q.options.map((o) => o.text)]),
+    ...(card.rules.readouts ?? []).flatMap((q) => readoutTexts(q).map(([, t]) => t)),
     ...raw.flatMap((p) => [p.text, p.judge ?? ""]),
     ...allSnippets.flatMap((s) => [s.text, s.after ?? ""]),
   ]

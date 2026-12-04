@@ -10,7 +10,7 @@ import { unlocks, unlockPath, whenPaths } from "./paths.ts"
 import { fieldMeta } from "./field-meta.ts"
 import type { Card, Effect_, Field } from "./card.ts"
 import { type Cond, holds, reads, namespaceOf, stateNamespaces, STATE_HOLE } from "./cond.ts"
-import { hasCardPersona, normalizeLore } from "./card.ts"
+import { hasCardPersona, normalizeLore, readoutOptions, readoutTexts } from "./card.ts"
 import { mediaAspectError, mediaBaseUrlError, mediaFileError, mediaFocusError } from "./media.ts"
 import { colsAt, type Product, type Shape } from "./product.ts"
 import { HOLE, unfilled } from "./names.ts"
@@ -61,7 +61,7 @@ const effects = (card: Card): [string, Effect][] => {
       ...at(`rules.actions.${a.id}.do`, a.do),
     ]),
     ...(card.rules.readouts ?? []).flatMap((q) =>
-      q.options.flatMap((o) => at(`rules.readouts.${q.id}.options.${o.id}.do`, o.do)),
+      readoutOptions(q).flatMap((o) => at(`rules.readouts.${q.id}.${o.at}`, o.do)),
     ),
     ...card.greetings.flatMap((g, i) => at(`greetings[${i}].do`, g.do)),
     ...(card.passages ?? []).flatMap((g, i) => at(`passages[${i}].do`, g.do)),
@@ -254,10 +254,7 @@ const named = (card: Card): [string, string][] => [
   ...(card.views ?? []).flatMap((v) => constStrings("views." + v.id + ".consts", v.consts ?? {})),
   ...(card.products ?? []).flatMap((p): [string, string][] => (p.text ? [[`products.${p.id}.text`, p.text]] : [])),
   ...card.guard.map((g, i): [string, string] => [`guard[${i}]`, g]),
-  ...(card.rules.readouts ?? []).flatMap((q): [string, string][] => [
-    [`rules.readouts.${q.id}.text`, q.text],
-    ...q.options.map((o): [string, string] => [`rules.readouts.${q.id}.options.${o.id}.text`, o.text]),
-  ]),
+  ...(card.rules.readouts ?? []).flatMap(readoutTexts),
 ]
 
 // ───────── the rules ─────────
@@ -439,10 +436,7 @@ const rules: Rule[] = [
           ? [[`rules.actions.${a.id}.roll.judge`, a.roll.judge] as [string, string]]
           : []),
       ]),
-      ...(card.rules.readouts ?? []).flatMap((q): [string, string][] => [
-        [`rules.readouts.${q.id}.text`, q.text],
-        ...q.options.map((o): [string, string] => [`rules.readouts.${q.id}.options.${o.id}.text`, o.text]),
-      ]),
+      ...(card.rules.readouts ?? []).flatMap(readoutTexts),
       ...(card.products ?? []).map((p): [string, string | undefined] => [`products.${p.id}.text`, p.text]),
       ...(card.catalogs ?? []).flatMap((c) =>
         c.items.map((i): [string, string | undefined] => [`catalogs.${c.id}.items.${i.id}.label`, i.label]),
