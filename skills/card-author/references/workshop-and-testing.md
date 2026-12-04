@@ -60,7 +60,7 @@ steps:
         - notes: 已到门口 # chronicle/theater value by product id
           hut: { door: 开着, lit: false } # world record: full replacement
           supplies: [{ name: 罐头, count: 2 }] # world table: rows to insert
-          answers: { warmth: close } # readout_id: option_id
+          answers: { warmth: close, door: "true", tone: "3" } # readout_id: option id / "true" | "false" / level index
     expect:
       state: { hp: 2 } # partial deep-equal on post-turn scalar fields
       events: [won] # exact ordered match

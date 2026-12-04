@@ -11,7 +11,7 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 | `fiction` + `transcript`                                         | `narrate` only                                                                                                                                                           |
 | `lore` (`layers`, `sections`)                                    | `lookup` (catalog/search/read), `gate` / `direct` (windows), `narrate` (delivered text)                                                                                  |
 | `rules.actions`                                                  | `decide` (menu + `{ judge }` chance), `settle` (deterministic code)                                                                                                      |
-| `rules.readouts`                                                 | `record` (post-prose multiple choice), settled by code                                                                                                                   |
+| `rules.readouts`                                                 | `record` (post-prose choice / yes-no / scale), settled by code                                                                                                           |
 | `rules.derived`                                                  | `Cond`, state interpolation, and `residency: latest` views (`derived.<id>`)                                                                                              |
 | `products` + `catalogs`                                          | `record`, including interval `digest` on passages                                                                                                                        |
 | `guard`                                                          | `direct` (when `director: true`) and `check` (fast `DecisionModel` pass when configured, then LLM `check`)                                                               |
@@ -64,8 +64,12 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 - **`actions`**: `{ id, text, when?, roll?, hit?, miss?, do? }`.
   - `when` gates selection in `decide`; recorded beats replay by `action.id` + `seed`.
   - `roll`: number (`0..1`), `{ path }`, or `{ judge: "<rubric>" }`.
-- **`readouts`**: `{ id, text, when?, options: [{ id, text, do }] }`.
-  - `when` gates which readouts `record` asks; answered options settle in card declaration order.
+- **`readouts`**: three forms, each `{ id, text, when? }` plus:
+  - choice (`kind` omitted or `"choice"`): `options: [{ id, text, do }]`; the answer is the option `id`.
+  - `kind: "boolean"`: `yes?: Effect_[]`, `no?: Effect_[]`; the answer is `"true"` / `"false"`.
+  - `kind: "score"`: `levels: string[]` (2+ ordered anchors, low to high), `into?: { path, mode: "set" | "add", step?, offset? }`; the answer is the level index `"0".."K"`, and `into` writes `offset + level * step` (defaults `0` / `1`) to an `int` / `number` field (5 levels from `-2`: `offset: -2`).
+  - `when` gates which readouts `record` asks; answers settle in card declaration order. Loading the card rejects a readout effect on an undeclared field, a value the field cannot hold, or a score `into` that is not a number field.
+  - When a turn has no product to write, one decision-model call may answer every readout (a choice taken at ≥ 0.75, a yes-no under 0.25 or over 0.75, a score rounded to its level); anything unclear goes to `record`'s tool loop, which answers them all.
 - **`derived`** (optional): closed pure aggregations over top-level `role: world` tables (reads full table rows regardless of `TableShape.filter`; checked by `bad-derived`), exposed at **`derived.<id>`** in `Cond`, interpolation, and `latest` views:
   - `{ id, label?, op: "count", table, where? }` → `number`
   - `{ id, label?, op: "sum", table, column, where? }` → `number` (`column` must be `int`)
