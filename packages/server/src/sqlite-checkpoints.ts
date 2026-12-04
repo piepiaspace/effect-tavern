@@ -54,24 +54,30 @@ export function anchorSteps(
   ]
 }
 
-/** Seed a newly created pack without overwriting an editor's existing pin or storing an unused blob. */
-export function initialPackAnchor(id: string, obj: ReturnType<typeof checkpointObject>) {
+/** Seed a newly created asset without overwriting an editor's existing pin or storing an unused blob. */
+export function initialAnchor(kind: CheckpointKind, id: string, obj: ReturnType<typeof checkpointObject>) {
   return [
     run(
-      "insert or ignore into blob(hash,encoding,body,byte_len,created_at) select ?,'utf8',?,?,? where not exists(select 1 from checkpoint where kind='pack' and entity_id=?)",
+      "insert or ignore into blob(hash,encoding,body,byte_len,created_at) select ?,'utf8',?,?,? where not exists(select 1 from checkpoint where kind=? and entity_id=?)",
       obj.hash,
       obj.body,
       obj.size,
       Date.now(),
+      kind,
       id,
     ),
     run(
-      "insert or ignore into checkpoint(kind,entity_id,hash,origin_edited,updated_at) values('pack',?,?,0,null)",
+      "insert or ignore into checkpoint(kind,entity_id,hash,origin_edited,updated_at) values(?,?,?,0,null)",
+      kind,
       id,
       obj.hash,
     ),
   ]
 }
+
+/** Seed a newly created pack without overwriting an editor's existing pin or storing an unused blob. */
+export const initialPackAnchor = (id: string, obj: ReturnType<typeof checkpointObject>) =>
+  initialAnchor("pack", id, obj)
 const anchorTable = `create table checkpoint(kind text not null, entity_id text not null, hash text not null references blob(hash) on delete restrict,
   origin_edited integer not null, updated_at integer, primary key(kind,entity_id))`
 // v10-v13 accepted authoring fields on local rows and the custom POV on packs.
@@ -124,8 +130,10 @@ export function checkpointStore(db: Database) {
         )
         .get(kind, id)
       if (!row) return undefined
+      const raw = row.json === null ? undefined : JSON.parse(row.json)
       return {
         value: assetValue(kind, row),
+        raw,
         origin: row.origin ? (JSON.parse(row.origin) as Origin) : undefined,
         anchor: { hash: row.hash, updatedAt: row.updated_at, originEdited: !!row.origin_edited },
       }

@@ -322,15 +322,13 @@ export const handle = (
       .handle("put", ({ params, payload }) =>
         reply(() => {
           const id = routeId(PersonaId, params.id, lib.personas.list)
-          lib.personas.put({ id, ...payload })
-          return lib.personas.list()
+          return lib.personas.put({ id, ...payload })
         }),
       )
       .handle("remove", ({ params }) =>
         reply(() => {
           const id = routeId(PersonaId, params.id, lib.personas.list)
-          lib.personas.del(id)
-          return lib.personas.list()
+          return lib.personas.delAndList(id)
         }),
       ),
   )
@@ -341,8 +339,7 @@ export const handle = (
       .handle("put", ({ params, payload }) =>
         reply(() => {
           const id = routeId(HatId, params.id, lib.hats.list)
-          lib.hats.put({ id, ...payload })
-          return lib.hats.list()
+          return lib.hats.put({ id, ...payload })
         }),
       )
       .handle("remove", ({ params }) =>
@@ -374,15 +371,13 @@ export const handle = (
       .handle("put", ({ params, payload }) =>
         reply(() => {
           const id = routeId(PackId, params.id, lib.packs.list)
-          lib.packs.put({ ...payload, id })
-          return lib.packs.list()
+          return lib.packs.put({ ...payload, id })
         }),
       )
       .handle("remove", ({ params }) =>
         reply(() => {
           const id = routeId(PackId, params.id, lib.packs.list)
-          lib.packs.del(id)
-          return lib.packs.list()
+          return lib.packs.delAndList(id)
         }),
       ),
   )
@@ -473,9 +468,7 @@ export const handle = (
     h
       .handle("list", () => reply(() => lib.cards.list()))
       .handle("locals", () => reply(() => lib.locals.all()))
-      .handle("create", ({ payload }) =>
-        reply(() => ({ card: lib.cards.create(payload.title), cards: lib.cards.list() })),
-      )
+      .handle("create", ({ payload }) => reply(() => lib.cards.createWithList(payload.title)))
       .handle("freeChat", ({ payload }) =>
         reply(() => ({ card: lib.cards.ensureFreeChat(payload.title), cards: lib.cards.list() })),
       )
@@ -486,26 +479,10 @@ export const handle = (
         })),
       )
       .handle("view", ({ params }) => reply(() => lib.view(routeId(CardId, params.id)), 404))
-      .handle("remove", ({ params }) =>
-        reply(() => (lib.cards.remove(routeId(CardId, params.id)), lib.cards.list()), 404),
-      )
-      .handle("whole", ({ params }) =>
-        reply(() => {
-          const id = routeId(CardId, params.id)
-          if (!lib.cards.has(id)) return notFoundResponse(`no card ${id}`, "no-card")
-          return lib.cards.whole(id)
-        }),
-      )
+      .handle("remove", ({ params }) => reply(() => lib.cards.removeWithList(routeId(CardId, params.id)), 404))
+      .handle("whole", ({ params }) => reply(() => lib.cards.whole(routeId(CardId, params.id))))
       .handle("saveWhole", ({ params, payload }) =>
-        reply(() => {
-          const id = routeId(CardId, params.id)
-          if (!lib.cards.has(id)) return notFoundResponse(`no card ${id}`, "no-card")
-          return {
-            card: lib.cards.save(id, payload.card, payload.rev),
-            cards: lib.cards.list(),
-            rev: lib.cards.whole(id).rev,
-          }
-        }),
+        reply(() => lib.cards.saveWhole(routeId(CardId, params.id), payload.card, payload.rev)),
       )
       .handle("local", ({ params }) =>
         reply(() => {

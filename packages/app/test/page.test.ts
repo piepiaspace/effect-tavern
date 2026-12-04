@@ -409,6 +409,102 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   assert.equal((await (await revert(refusal.standing)).json()).standing.status, "clean")
   assert.equal((await (await api("/personas")).json()).find((p: { id: string }) => p.id === "race").name, "first")
   await api("/personas/race", { method: "DELETE" })
+  // Batched bridge crossings (#318): workshop autosave, checkpoint reads/pins, and asset editors stay within <=2 /__db calls.
+  const countBridge = async <T>(run: () => Promise<T>): Promise<[T, number]> => {
+    const start = bridgeRequests
+    const out = await run()
+    return [out, bridgeRequests - start]
+  }
+  const [createdCard, createCalls] = await countBridge(async () => {
+    const r = await api("/cards/new", { method: "POST", headers: json, body: JSON.stringify({ title: "未命名卡片" }) })
+    assert.equal(r.status, 200)
+    return (await r.json()) as { card: { id: string }; cards: { id: string }[] }
+  })
+  assert.equal(createCalls, 2)
+  const newCardId = createdCard.card.id
+  const [wholeNew, wholeCalls] = await countBridge(async () => {
+    const r = await api(`/cards/${newCardId}/whole`)
+    assert.equal(r.status, 200)
+    return (await r.json()) as { card: Record<string, unknown>; rev: string }
+  })
+  assert.equal(wholeCalls, 1)
+  const [savedNew, saveCalls] = await countBridge(async () => {
+    const r = await api(`/cards/${newCardId}/whole`, {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ card: { ...wholeNew.card, title: "改名后" }, rev: wholeNew.rev }),
+    })
+    assert.equal(r.status, 200)
+    return (await r.json()) as { card: { title: string }; cards: { id: string }[]; rev: string }
+  })
+  assert.equal(saveCalls, 2)
+  assert.equal(savedNew.card.title, "改名后")
+  const [cardCp, cardCpCalls] = await countBridge(async () => {
+    const r = await api(`/checkpoints/card/${newCardId}`)
+    assert.equal(r.status, 200)
+    return (await r.json()) as { standing: { status: string; workingHash: string; anchorHash: string }; rev: string }
+  })
+  assert.equal(cardCpCalls, 1)
+  assert.equal(cardCp.standing.status, "drifted")
+  const [pinnedCp, pinCalls] = await countBridge(async () => {
+    const r = await api(`/checkpoints/card/${newCardId}`, {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({
+        action: "pin",
+        expectedWorkingHash: cardCp.standing.workingHash,
+        expectedAnchorHash: cardCp.standing.anchorHash,
+        rev: cardCp.rev,
+      }),
+    })
+    assert.equal(r.status, 200)
+    return (await r.json()) as { standing: { status: string }; rev: string }
+  })
+  assert.equal(pinCalls, 2)
+  assert.equal(pinnedCp.standing.status, "clean")
+  assert.equal((await countBridge(() => api("/packs")))[1], 1)
+  assert.equal(
+    (
+      await countBridge(() =>
+        api("/packs/batch-pack", {
+          method: "PUT",
+          headers: json,
+          body: JSON.stringify({ name: "批处理包", entries: [] }),
+        }),
+      )
+    )[1],
+    1,
+  )
+  assert.equal((await countBridge(() => api("/packs/batch-pack", { method: "DELETE" })))[1], 1)
+  assert.equal((await countBridge(() => api("/personas")))[1], 1)
+  assert.equal(
+    (
+      await countBridge(() =>
+        api("/personas/batch-persona", {
+          method: "PUT",
+          headers: json,
+          body: JSON.stringify({ name: "批处理人设", text: "正文" }),
+        }),
+      )
+    )[1],
+    1,
+  )
+  assert.equal((await countBridge(() => api("/personas/batch-persona", { method: "DELETE" })))[1], 1)
+  assert.equal(
+    (
+      await countBridge(() =>
+        api("/hats/batch-hat", {
+          method: "PUT",
+          headers: json,
+          body: JSON.stringify({ name: "批处理帽子", text: "正文" }),
+        }),
+      )
+    )[1],
+    2,
+  )
+  await api("/hats/batch-hat", { method: "DELETE" })
+  assert.equal((await countBridge(() => api("/locals")))[1], 1)
+  assert.equal((await countBridge(() => api(`/cards/${newCardId}`, { method: "DELETE" })))[1], 2)
   // a card of awkward text through the page's `yaml` (not Bun.YAML): exported and installed over itself, it reads
   // back whole as the same card, as on the shelf (server test/shelf.test.ts)
   const sent = await api("/cards?replace=1", { method: "POST", headers: json, body: JSON.stringify(verbatim) })

@@ -29,7 +29,7 @@ import { preparedCache } from "./prepared-cache.ts"
  *  with. `card-exists` is the one a caller answers by asking again with `replace`. */
 import { Refused } from "./errors.ts"
 export { Refused } from "./errors.ts"
-const noCard = (id: string) => new Refused({ code: "no-card", message: `no card ${id}` })
+const noCard = (id: string) => new Refused({ code: "no-card", message: `no card ${id}`, status: 404 })
 
 /** A card with nothing in it: what the workshop's New puts on the shelf, under the name the shelf is to call it. */
 const blank = (id: string, title?: string): Card => ({
@@ -107,6 +107,48 @@ export const shelf = (
   }
   const put = (card: Card, origin: Origin, anchor = true): CardRow =>
     write(card, (f) => data.cards.put(card, f, origin, anchor))!
+  const putWithList = (card: Card, origin: Origin, anchor = true, gc = true): { card: CardRow; cards: CardRow[] } => {
+    let cards!: CardRow[]
+    const cardRow = write(card, (f) => {
+      const res = data.cards.putWithList(card, f, origin, anchor, gc)
+      cards = res.cards
+      return res.written
+    })!
+    return { card: cardRow, cards }
+  }
+  const saveCard = (id: CardId, value: unknown, was?: string, withList = false) => {
+    const saved = data.cards.snapshot(id)
+    if (!saved) throw noCard(id)
+    const origin: Origin = saved.origin ? JSON.parse(saved.origin) : { via: "file" }
+    if (origin.via === "builtin")
+      throw new Refused({ code: "card-invalid", message: `error schema id: ${id} is reserved` })
+    const raw = JSON.parse(saved.json)
+    const currentRev = cardRevision(raw)
+    if (was !== undefined && was !== currentRev)
+      throw new Refused({ code: "card-changed", message: `card ${id} has changed since it was read`, status: 409 })
+    const card = checkedCard(value)
+    if (card.id !== id)
+      throw new Refused({ code: "card-invalid", message: `error schema id: the card is ${card.id}, not ${id}` })
+    const prev = cache.get(id) ?? stored(id, saved.json)
+    if (JSON.stringify(card) === JSON.stringify(prev.card)) {
+      const had: CardRow = {
+        id,
+        title: prev.card.title ?? id,
+        ...(prev.card.summary ? { summary: prev.card.summary } : {}),
+        facets: prev.meta.facets,
+        origin,
+      }
+      return { card: had, rev: currentRev, cards: withList ? data.cards.list() : [] }
+    }
+    const nextOrigin = origin.via === "workshop" ? origin : { ...origin, edited: true }
+    const { id: _id, ...body } = card
+    const nextRev = cardRevision(body)
+    if (withList) {
+      const res = putWithList(card, nextOrigin, false, false)
+      return { card: res.card, rev: nextRev, cards: res.cards }
+    }
+    return { card: put(card, nextOrigin, false), rev: nextRev, cards: [] }
+  }
   return {
     /** The card of `id` changed by `change`, through the gate, retried over a concurrent write; the row as it now
      *  stands, also when `change` gives the card back untouched and nothing is written. */
@@ -136,6 +178,7 @@ export const shelf = (
     /** The bytes of the prepared cards no live session holds (prepared-cache.ts). */
     inactiveBytes: cache.inactiveBytes,
     revision: rev,
+    revisionOf: cardRevision,
     restore: (value: unknown, origin: Origin) => put(checkedCard(value), origin, false),
     has: (id: string) => row(id) !== undefined,
     /** A card's text (YAML or JSON) or its value, onto the shelf as `origin` says it came. An id already here is
@@ -176,6 +219,13 @@ export const shelf = (
       removing(id)
       data.cards.del(id)
     },
+    /** Same as `remove`, returning the updated shelf list in the same batch. */
+    removeWithList: (id: CardId): CardRow[] => {
+      if (!row(id)) throw noCard(id)
+      cache.delete(id)
+      removing(id)
+      return data.cards.delWithList(id)
+    },
     /** The card and its file text from a single read. */
     file: (id: CardId): { card: Card; text: string } => {
       const card = get(id)
@@ -191,25 +241,28 @@ export const shelf = (
       while (row(id))
       return put(checkedCard(blank(id, title?.trim())), { via: "workshop" })
     },
+    /** Same as `create`, returning the updated shelf list in the same batch (no redundant existence check). */
+    createWithList: (title?: string): { card: CardRow; cards: CardRow[] } => {
+      let id: string
+      do id = `card-${crypto.randomUUID().slice(0, 8)}`
+      while (row(id))
+      return putWithList(checkedCard(blank(id, title?.trim())), { via: "workshop" }, true, false)
+    },
     /** The card whole with its revision: what the workshop reads, and names again when it saves. */
-    whole: (id: CardId): { card: Card; rev: string } => ({ card: get(id), rev: rev(id) }),
+    whole: (id: CardId): { card: Card; rev: string } => {
+      const saved = data.cards.snapshot(id)
+      if (!saved) throw noCard(id)
+      const p = cache.get(id) ?? stored(id, saved.json)
+      return { card: p.card, rev: cardRevision(JSON.parse(saved.json)) }
+    },
     /** The workshop's save: the card whole, through the gate, over the card of this id. A card that arrived from
      *  elsewhere keeps where it came from and is marked `edited`; one that began here is the workshop's. A save that
      *  changes nothing writes nothing: the origin stands and no open session is moved. With `was`, the revision the
      *  caller read, a card that has changed since is `card-changed` and stands. */
-    save: (id: CardId, value: unknown, was?: string): CardRow => {
-      const had = row(id)
-      if (!had) throw noCard(id)
-      if (had.origin.via === "builtin")
-        throw new Refused({ code: "card-invalid", message: `error schema id: ${id} is reserved` })
-      if (was !== undefined && was !== rev(id))
-        throw new Refused({ code: "card-changed", message: `card ${id} has changed since it was read`, status: 409 })
-      const card = checkedCard(value)
-      if (card.id !== id)
-        throw new Refused({ code: "card-invalid", message: `error schema id: the card is ${card.id}, not ${id}` })
-      if (JSON.stringify(card) === JSON.stringify(get(id))) return had
-      return put(card, had.origin.via === "workshop" ? had.origin : { ...had.origin, edited: true }, false)
-    },
+    save: (id: CardId, value: unknown, was?: string): CardRow => saveCard(id, value, was, false).card,
+    /** Same as `save`, returning `{ card, cards, rev }` in two DB calls (one read, one write+list batch). */
+    saveWhole: (id: CardId, value: unknown, was?: string): { card: CardRow; cards: CardRow[]; rev: string } =>
+      saveCard(id, value, was, true),
   }
 }
 export type Shelf = ReturnType<typeof shelf>

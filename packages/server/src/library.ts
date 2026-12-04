@@ -445,7 +445,7 @@ export const library = ({
       throw new CheckpointRefused({ detail: { code: "no-checkpoint" } })
     }
     const object = checkpointObject(checkpointValue(kind, saved.value))
-    const rev = kind === "card" ? cards.revision(id) : undefined
+    const rev = kind === "card" ? cards.revisionOf(saved.raw) : undefined
     const state = { working: { hash: object.hash, originEdited: !!saved.origin?.edited }, anchor: saved.anchor, rev }
     const status = { standing: deriveStanding(object.hash, saved.anchor), ...(rev !== undefined && { rev }) }
     return { object, state, status, origin: saved.origin }
@@ -661,8 +661,12 @@ export const library = ({
         const decision = decideCheckpoint(state, request, Date.now())
         if (decision.code) throw new CheckpointRefused({ detail: decision })
         if (decision.action === "unchanged") return status
-        if (decision.action === "pin") data.checkpoints.pin(kind, id, object, !!origin?.edited, decision.updatedAt)
-        else revert(kind, id, data.checkpoints.body(decision.hash), origin, !!decision.originEdited)
+        if (decision.action === "pin") {
+          data.checkpoints.pin(kind, id, object, !!origin?.edited, decision.updatedAt)
+          const anchor = { hash: object.hash, updatedAt: decision.updatedAt, originEdited: !!origin?.edited }
+          return { standing: deriveStanding(object.hash, anchor), ...(state.rev !== undefined && { rev: state.rev }) }
+        }
+        revert(kind, id, data.checkpoints.body(decision.hash), origin, !!decision.originEdited)
         return readCheckpoint(kind, id).status
       },
     },
@@ -692,14 +696,9 @@ export const library = ({
     /** Each card preference write replaces its own fields. */
     locals: {
       read: localOf,
-      /** Every card on the shelf with its row, each as `read` answers it: two statements whatever the shelf holds
+      /** Every card on the shelf with its row, each as `read` answers it: one statement whatever the shelf holds
        *  (the app's library is a synchronous request a statement, #226). A row whose card is gone is left out. */
-      all: (): Record<string, Local> => {
-        const rows = new Map(data.locals.list().map((l) => [l.card, l]))
-        return Object.fromEntries(
-          cards.list().map((c) => [c.id, rows.get(c.id) ?? { id: "local", name: c.id, card: c.id }]),
-        )
-      },
+      all: (): Record<string, Local> => data.locals.all(),
       write: (card: CardId, value: unknown) => {
         const fields = readInput(decodeShelf, value)
         checkPersonaReference(fields.persona)
@@ -808,12 +807,13 @@ export const library = ({
       list: listHats,
       /** Written under a name no other hat holds (library.ts `uniqueAssetName`): a colliding one is numbered, the same
        *  hat rewritten keeps its own. A delivery tool name not every model accepts is refused in plain words. */
-      put: (h: Hat) => {
+      put: (h: Hat): Hat[] => {
+        const existing = data.hats.list()
         const hat = checkedHat(
           h,
-          Schema.is(HatId)(h.id) || !data.hats.list().some((old) => old.id === h.id) ? decodeHat : decodeStoredHat,
+          Schema.is(HatId)(h.id) || !existing.some((old) => old.id === h.id) ? decodeHat : decodeStoredHat,
         )
-        data.hats.put({ ...hat, name: uniqueAssetName(data.hats.list(), h.name, h.id) })
+        return data.hats.putAndList({ ...hat, name: uniqueAssetName(existing, h.name, h.id) }).map(normalizeHatDelivery)
       },
       del: (id: string) => {
         data.hats.del(id)
@@ -823,14 +823,11 @@ export const library = ({
     packs: {
       transfer: (body: unknown) => transferPack(data, body),
       /** By name, the install's default marked. */
-      list: (): (Layer & { default?: true })[] => {
-        const mark = data.packs.default()
-        return data.packs.list().map((p) => (p.id === mark ? { ...p, default: true } : p))
-      },
+      list: (): (Layer & { default?: true })[] => data.packs.listMarked(),
       /** Written; `default` true marks it the install's default, false clears the mark when it is this one's, absent
        *  leaves the mark as it is. A pack's id may not be a rank's name: `from` says which row an item came from; nor
        *  `base` or `harness`, the ranks of libraries before (sqlite.ts). */
-      put: (value: unknown) => {
+      put: (value: unknown): (Layer & { default?: true })[] => {
         const { default: mark, ...rest } = (value ?? {}) as { default?: unknown }
         const id = "id" in rest ? rest.id : undefined
         const existing = typeof id === "string" && !Schema.is(PackId)(id) && data.packs.get(id) !== undefined
@@ -839,7 +836,7 @@ export const library = ({
           throw new InvalidRequest({ message: `${r.id}: a reserved id` })
         if (r.id.includes("/"))
           throw new InvalidRequest({ message: `${r.id}: a pack id has no / (it prefixes the pack's entry ids)` })
-        data.packs.put(r, mark)
+        return data.packs.putAndList(r, mark)
       },
       /** A settings copy with its own checkpoint. */
       fork: (source: string, fallbackName?: string) =>
@@ -854,6 +851,7 @@ export const library = ({
           return { write: [copy], result: copy }
         }),
       del: data.packs.del,
+      delAndList: data.packs.delAndList,
     },
     /** The vault as the wire lists it: never a value (that is `value`, one key on request). A provider naming a deleted secret has no key. */
     secrets: {
@@ -1175,21 +1173,14 @@ export const library = ({
     },
     personas: {
       /** By name, the install's default marked. */
-      list: (): Persona[] => {
-        const mark = data.personas.fallback()
-        return data.personas.list().map((p) => (p.id === mark ? { ...p, default: true } : p))
-      },
+      list: (): Persona[] => data.personas.listMarked(),
       /** Written; `default` true marks it the install's default, false clears the mark when it is this one's, absent
        *  leaves the mark as it is. The first persona the install has takes the mark unless told not to. */
-      put: ({ default: mark, ...p }: Persona) => {
-        const first = data.personas.list().length === 0
-        data.personas.put(p)
-        if (mark ?? first) data.personas.mark(p.id)
-        else if (mark === false && data.personas.fallback() === p.id) data.personas.mark(null)
-      },
+      put: (p: Persona): Persona[] => data.personas.putAndList(p),
       /** Gone from the table, from the install's default, and from every story and card pick it was on: the card's own
        *  persona is back in force there, or the default on a card that follows it. */
       del: data.personas.del,
+      delAndList: data.personas.delAndList,
     },
   }
 }

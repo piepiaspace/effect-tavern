@@ -54,10 +54,25 @@ import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { migrateStructuredPersona, migrateUnifiedEntries, type LegacyFragment } from "./sqlite-entries.ts"
 import { migrateExclusivePalette, migratePackSelection, migrateStarterTags } from "./sqlite-pack-selection.ts"
 import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite-writing.ts"
-import { checkpointStore, migrateCheckpoints, upgradeCheckpointDates, anchorSteps } from "./sqlite-checkpoints.ts"
+import {
+  checkpointStore,
+  migrateCheckpoints,
+  upgradeCheckpointDates,
+  anchorSteps,
+  initialAnchor,
+} from "./sqlite-checkpoints.ts"
 
 import { storyCalls } from "./sqlite-calls.ts"
-import { packRow, personaRow, storyHead, storyRow, viewRows, type StoryHead, type ViewRows } from "./sqlite-view.ts"
+import {
+  objects,
+  packRow,
+  personaRow,
+  storyHead,
+  storyRow,
+  viewRows,
+  type StoryHead,
+  type ViewRows,
+} from "./sqlite-view.ts"
 export type { StoryHead, ViewRows } from "./sqlite-view.ts"
 export { traced } from "./sqlite-calls.ts"
 import { editPacks, writeLocal, localValue, patchStory, useCardPack, newStory, packSteps } from "./sqlite-pack-edits.ts"
@@ -135,6 +150,20 @@ function cardWrite({ id, ...card }: Card, json: string, projected: Facets, origi
   )
 }
 const cardColumns = "id, title, summary, facets, origin"
+const cardListSql = `select ${cardColumns} from card order by title`
+const packListMarkedSql =
+  "select p.id, p.name, p.json, case when d.pack = p.id then 1 else 0 end as is_default from pack p left join pack_default d on d.id = 1 order by p.name, p.id"
+const personaListMarkedSql =
+  "select p.id, p.name, p.json, case when d.persona = p.id then 1 else 0 end as is_default from persona p left join persona_default d on d.id = 1 order by p.name, p.id"
+const hatListSql = "select id, name, json from hat order by name, id"
+const markedPackRow = (r: Row): Layer & { default?: true } =>
+  r["is_default"] ? { ...packRow(r), default: true } : packRow(r)
+const markedPersonaRow = (r: Row): Persona => (r["is_default"] ? { ...personaRow(r), default: true } : personaRow(r))
+const hatRow = (r: Row): Hat => ({
+  ...(JSON.parse(r["json"] as string) as Hat),
+  id: HatId.make(r["id"] as string, { disableChecks: true }),
+  name: r["name"] as string,
+})
 const cardRow = (r: Row): CardRow => ({
   id: CardId.make(r["id"] as string, { disableChecks: true }),
   title: r["title"] as string,
@@ -550,21 +579,38 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     )
   const checkpoints = checkpointStore(db)
   const gc = (pages?: number) => void batch(db, gcSteps(pages))
+  const removeAssetSteps = (kind: "card" | "hat" | "pack" | "persona", id: string, related: Step[] = []): Step[] => [
+    ...related,
+    run(`delete from ${kind} where id=?`, id),
+    run("delete from checkpoint where entity_id=? and kind=?", id, kind),
+    ...gcSteps(),
+  ]
   const removeAsset = (kind: "card" | "hat" | "pack" | "persona", id: string, related: Step[] = []) => {
-    batch(db, [
-      ...related,
-      run(`delete from ${kind} where id=?`, id),
-      run("delete from checkpoint where entity_id=? and kind=?", id, kind),
-      ...gcSteps(),
-    ])
+    batch(db, removeAssetSteps(kind, id, related))
   }
+  const putNamedSteps = (kind: "hat" | "persona", id: string, name: string, json: string, value: unknown): Step[] => [
+    ...initialAnchor(kind, id, checkpointObject(checkpointValue(kind, value))),
+    run(`insert or replace into ${kind}(id,name,json) values(?,?,?)`, id, name, json),
+  ]
   const putNamed = (kind: "hat" | "persona", id: string, name: string, json: string, value: unknown) => {
-    if (q(`update ${kind} set name=?,json=? where id=?`).run(name, json, id).changes) return
-    batch(db, [
-      run(`insert into ${kind}(id,name,json) values(?,?,?)`, id, name, json),
-      ...anchorSteps(kind, id, checkpointObject(checkpointValue(kind, value))),
-    ])
+    batch(db, putNamedSteps(kind, id, name, json, value))
   }
+  const personaDelRelated = (id: string): Step[] => [
+    run("delete from persona_default where persona=?", id),
+    run("update story set persona=null,yields=1 where persona=?", id),
+    run("update local set json=json_remove(json,'$.persona') where json_extract(json,'$.persona')=?", id),
+    removeEmptyLocals(),
+  ]
+  const packDelRelated = (id: string): Step[] => [
+    run("delete from pack_default where pack=?", id),
+    run("update story set pack=null where pack=?", id),
+    run("update local set json=json_remove(json,'$.pack') where json_extract(json,'$.pack')=?", id),
+    removeEmptyLocals(),
+  ]
+  const cardDelRelated = (id: string): Step[] => [
+    run("delete from story where card=?", id),
+    run("delete from local where card=?", id),
+  ]
   return {
     checkpoints,
     gc,
@@ -584,19 +630,46 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         (q(`select ${localValue} as json from local l left join card c on c.id=l.card`).all() as Row[]).map((r) =>
           parse<Local>(r)!,
         ),
+      all: (): Record<string, Local> => {
+        const out: Record<string, Local> = {}
+        for (const r of q(
+          `select c.id, ${localValue} as json from card c left join local l on l.card = c.id order by c.title`,
+        ).all() as Row[]) {
+          const id = CardId.make(r["id"] as string, { disableChecks: true })
+          out[id] = parse<Local>(r) ?? { id: "local", name: id, card: id }
+        }
+        return out
+      },
       put: (l: Local) =>
         void q("insert or replace into local (card, json) values (?, ?)").run(l.card, JSON.stringify(l)),
     },
     personas: {
       list: (): Persona[] => (q("select id, name, json from persona order by name, id").all() as Row[]).map(personaRow),
+      listMarked: (): Persona[] => (q(personaListMarkedSql).all() as Row[]).map(markedPersonaRow),
       put: (p: Persona) => putNamed("persona", p.id, p.name, JSON.stringify(p.text), p),
-      del: (id: string) =>
-        removeAsset("persona", id, [
-          run("delete from persona_default where persona=?", id),
-          run("update story set persona=null,yields=1 where persona=?", id),
-          run("update local set json=json_remove(json,'$.persona') where json_extract(json,'$.persona')=?", id),
-          removeEmptyLocals(),
-        ]),
+      putAndList: ({ default: mark, ...p }: Persona): Persona[] => {
+        const steps: Step[] = []
+        if (mark === undefined)
+          steps.push(
+            run(
+              "insert or ignore into persona_default(id, persona) select 1, ? where not exists (select 1 from persona)",
+              p.id,
+            ),
+          )
+        steps.push(...putNamedSteps("persona", p.id, p.name, JSON.stringify(p.text), p))
+        if (mark === true) steps.push(run("insert or replace into persona_default(id, persona) values(1, ?)", p.id))
+        else if (mark === false) steps.push(run("delete from persona_default where id = 1 and persona = ?", p.id))
+        const list = batch(db, [...steps, rows(personaListMarkedSql)]).at(-1)
+        return objects(list).map(markedPersonaRow)
+      },
+      del: (id: string) => removeAsset("persona", id, personaDelRelated(id)),
+      delAndList: (id: string): Persona[] => {
+        const list = batch(db, [
+          ...removeAssetSteps("persona", id, personaDelRelated(id)),
+          rows(personaListMarkedSql),
+        ]).at(-1)
+        return objects(list).map(markedPersonaRow)
+      },
       /** The persona marked the install's default, or none. */
       fallback: (): PersonaId | null => {
         const row = db.query<{ persona: string }, []>("select persona from persona_default where id = 1").get()
@@ -614,12 +687,18 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         const { id, name, ...body } = hat
         putNamed("hat", id, name, JSON.stringify(body), hat)
       },
+      putAndList: (hat: Hat): Hat[] => {
+        const { id, name, ...body } = hat
+        const list = batch(db, [...putNamedSteps("hat", id, name, JSON.stringify(body), hat), rows(hatListSql)]).at(-1)
+        return objects(list).map(hatRow)
+      },
       del: (id: string) => removeAsset("hat", id),
     },
     packs: {
       edit: <T>(ids: string[], names: boolean, build: Parameters<typeof editPacks<T>>[3]) =>
         editPacks(db, ids, names, build),
       list: named<Layer>("pack", PackId).list,
+      listMarked: (): (Layer & { default?: true })[] => (q(packListMarkedSql).all() as Row[]).map(markedPackRow),
       get: (id: string): Layer | undefined => {
         const r = q("select id,name,json from pack where id=?").get(id) as Row | null
         return r ? packRow(r) : undefined
@@ -631,13 +710,19 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         if (mark === false) steps.push(run("delete from pack_default where pack=?", id))
         batch(db, steps)
       },
-      del: (id: string) =>
-        removeAsset("pack", id, [
-          run("delete from pack_default where pack=?", id),
-          run("update story set pack=null where pack=?", id),
-          run("update local set json=json_remove(json,'$.pack') where json_extract(json,'$.pack')=?", id),
-          removeEmptyLocals(),
-        ]),
+      putAndList: (pack: Layer, mark?: unknown): (Layer & { default?: true })[] => {
+        const { id } = pack
+        const steps = packSteps(pack)
+        if (mark === true) steps.push(run("insert or replace into pack_default(id,pack) values(1,?)", id))
+        if (mark === false) steps.push(run("delete from pack_default where pack=?", id))
+        const list = batch(db, [...steps, rows(packListMarkedSql)]).at(-1)
+        return objects(list).map(markedPackRow)
+      },
+      del: (id: string) => removeAsset("pack", id, packDelRelated(id)),
+      delAndList: (id: string): (Layer & { default?: true })[] => {
+        const list = batch(db, [...removeAssetSteps("pack", id, packDelRelated(id)), rows(packListMarkedSql)]).at(-1)
+        return objects(list).map(markedPackRow)
+      },
       /** The pack marked the install's default, or none. */
       default: (): PackId | null => {
         const row = db.query<{ pack: string }, []>("select pack from pack_default where id = 1").get()
@@ -704,7 +789,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       },
       /** The install's cards by id and title, with the summary, facets and origin `put` stored beside the json, the Card
        *  in the json column left unread. */
-      list: (): CardRow[] => (q(`select ${cardColumns} from card order by title`).all() as Row[]).map(cardRow),
+      list: (): CardRow[] => (q(cardListSql).all() as Row[]).map(cardRow),
       row: (id: string): CardRow | undefined => {
         const r = q(`select ${cardColumns} from card where id = ?`).get(id) as Row | null
         return r ? cardRow(r) : undefined
@@ -727,11 +812,32 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         batch(db, steps)
         return cardWritten(card, json, projected, origin)
       },
+      /** Same write as `put`, returning the updated shelf list in the same batch (one bridge crossing). */
+      putWithList: (
+        card: Card,
+        projected: Facets,
+        origin: Origin,
+        anchor = true,
+        gc = true,
+      ): { written: CardWritten; cards: CardRow[] } => {
+        const { id: _id, ...body } = card
+        const json = JSON.stringify(body)
+        const steps: Step[] = [cardWrite(card, json, projected, origin)]
+        if (anchor && origin.via !== "builtin") {
+          steps.push(...anchorSteps("card", card.id, checkpointObject(checkpointValue("card", card)), !!origin.edited))
+          if (gc) steps.push(...gcSteps())
+        }
+        const list = batch(db, [...steps, rows(cardListSql)]).at(-1)
+        return { written: cardWritten(card, json, projected, origin), cards: objects(list).map(cardRow) }
+      },
       /** One card's json column, parsed (decoded by the caller); none when the table has no such id. */
       get: (id: string): unknown => parse<unknown>(q("select json from card where id = ?").get(id) as Row | null),
       /** The card, its stories (with their nodes and calls via cascade), and the player's local row on it. */
-      del: (id: string) =>
-        removeAsset("card", id, [run("delete from story where card=?", id), run("delete from local where card=?", id)]),
+      del: (id: string) => removeAsset("card", id, cardDelRelated(id)),
+      delWithList: (id: string): CardRow[] => {
+        const list = batch(db, [...removeAssetSteps("card", id, cardDelRelated(id)), rows(cardListSql)]).at(-1)
+        return objects(list).map(cardRow)
+      },
     },
     depots: named<DepotRow>("depot", DepotId),
     /** Stories, a card's or every card's, newest first, each with its title (the player's, or none), its star, its turns and the
