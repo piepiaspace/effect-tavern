@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "rikyu": {
-      "type": "http",
-      "url": "https://rikyu.ai/mcp"
-    }
-  }
-}
