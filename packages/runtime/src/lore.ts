@@ -23,6 +23,7 @@ export const entryFields = {
   id: Schema.String,
   title: Schema.optionalKey(Schema.String),
   summary: Schema.optionalKey(Schema.String),
+  judge: Schema.optionalKey(Schema.String), // on_demand only: one line the decision model reads to surface it (#314)
   enabled: Schema.optionalKey(Schema.Boolean),
   at: Schema.optionalKey(Schema.Literals(["head", "tail"])),
   sections: Schema.optionalKey(Schema.Array(EntrySection)),
@@ -60,6 +61,7 @@ export interface Entry<S, C> extends ContextPolicy {
   source?: "card" | "pack"
   title?: string
   summary?: string
+  judge?: string
   id: string
   layers: readonly string[]
   sections?: readonly { id: string; title?: string; text: string }[] // lookup's on-demand appendices (context.ts `sectionResources`)
@@ -141,6 +143,7 @@ export const namedLore = <
   T extends {
     title?: string
     summary?: string
+    judge?: string
     layers: readonly string[]
     sections?: readonly { id: string; title?: string; text: string }[]
   },
@@ -153,6 +156,7 @@ export const namedLore = <
     layers: e.layers.map((text) => expand(text, names)),
     ...(e.title && { title: expand(e.title, names) }),
     ...(e.summary && { summary: expand(e.summary, names) }),
+    ...(e.judge && { judge: expand(e.judge, names) }),
     ...(e.sections && {
       sections: fill(e.sections, names).map((s) => ({
         ...s,

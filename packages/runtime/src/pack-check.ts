@@ -261,10 +261,11 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
     ...enabledEntries.flatMap((e) => [
       ...(e.title !== undefined ? [e.title] : []),
       ...(e.summary !== undefined ? [e.summary] : []),
+      ...(e.judge !== undefined ? [e.judge] : []),
       e.text,
       ...(e.sections ?? []).flatMap((s) => [...(s.title !== undefined ? [s.title] : []), s.text]),
     ]),
-    ...(pack.products ?? []).map((p) => p.text),
+    ...(pack.products ?? []).flatMap((p) => [p.text, p.judge ?? ""]),
     ...(pack.snippets ?? []).flatMap((s) => [s.text, s.after ?? ""]),
   ]
   const holes = unfilled(texts.join("\n"), validNames).filter((h) => h !== "user")

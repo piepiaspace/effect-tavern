@@ -28,7 +28,8 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 ### 1. Persona, Standing Entries & Writing Packs
 
 - Use `persona: { name?, text? }` for the default player identity. Set `hasPlayerCharacter: false` on ensemble/novel cards whose inputs direct the narrator.
-- **Unified `Entry` shape** (shared by card `lore` and writing-pack `entries`): `{ id, title?, summary?, text (or layers[] on card lore), sections?: [{ id, title?, text }], access?, activation?, residency?, at?, enabled? }`.
+- **Unified `Entry` shape** (shared by card `lore` and writing-pack `entries`): `{ id, title?, summary?, judge?, text (or layers[] on card lore), sections?: [{ id, title?, text }], access?, activation?, residency?, at?, enabled? }`.
+  - `judge` (on_demand only): one line the decision model reads to surface the entry; never matched literally or shown in the catalog.
   - Fixed head entries (`activation: "always"`, default `at: "head"`, `access.model !== false`) assemble their body into the shared `<standing_context>` prefix; any `sections` they declare remain available to `lookup`.
   - Fixed tail entries (`activation: "always"`, `at: "tail"`, unsectioned, `access.model !== false`) appear in `narrate` tail only.
   - Compound entries (`sections`, ceiling 8, unique `#`-free IDs) unlock their `#section` children (`card:<entry>#<sec>` / `pack:<pack>/<entry>#<sec>`) for `lookup` once the parent entry is readable or pinned.
@@ -92,7 +93,7 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 
 ### 6. `products` & `catalogs`
 
-- **`products`**: `{ id, label?, text, shape, role, initial?, fold?, when?, on?, trigger?, feed?, recall?, surface? }` (`on` defaults to `true`).
+- **`products`**: `{ id, label?, text, shape, role, initial?, fold?, when?, on?, trigger?, feed?, recall?, surface?, judge? }` (`on` defaults to `true`; `judge`: automatic theaters only, one line the decision model reads after `when` holds; a clear no skips that turn's call).
   - **Shapes:** `text` (`max?`), `list` (`max?`), `record` (`keys`: columns or `{ key, shape }` nested arbitrarily), `table` (`columns` of `text | int | boolean | enum`, `max?`, row `filter?`).
   - **Roles:**
     1. `world`: Current mutable world state (`WorldState.world`). Updated via sparse ops in `record` or deterministic `Effect_`. No `fold`, identifier `id`, no `entityId` column (host-assigned; `initial` for tables is `{ entityId: row }`, while `read_<table>`, `Current:`, and views see `{ entityId, ...columns }[]`). Supports `feed: true`, `recall: "<col>"`, and **`catalog` enum columns** (per-turn tool plans narrow writable columns/ops to currently live catalog items while preserving stored values).

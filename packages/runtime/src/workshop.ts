@@ -34,12 +34,14 @@ export const mechanical = (card: Card) => {
         options: options.map(({ text: _t, ...wiring }) => wiring),
       })),
     },
-    lore: card.lore.map(({ text: _text, layers, title: _title, summary: _summary, sections, ...wiring }) => ({
-      ...wiring,
-      ...(layers ? { layers: layers.map(() => "") } : { text: "" }),
-      sections: sections?.map(({ id }) => ({ id })),
-    })),
-    products: card.products?.map(({ text: _t, label: _l, initial: _i, ...wiring }) => wiring),
+    lore: card.lore.map(
+      ({ text: _text, layers, title: _title, summary: _summary, judge: _judge, sections, ...wiring }) => ({
+        ...wiring,
+        ...(layers ? { layers: layers.map(() => "") } : { text: "" }),
+        sections: sections?.map(({ id }) => ({ id })),
+      }),
+    ),
+    products: card.products?.map(({ text: _t, label: _l, initial: _i, judge: _j, ...wiring }) => wiring),
     catalogs: card.catalogs?.map(({ id, kind, items }) => ({
       id,
       ...(kind !== undefined && { kind }),

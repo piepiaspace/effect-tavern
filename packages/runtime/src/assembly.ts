@@ -177,6 +177,7 @@ const timelineProduct = <P extends Product & { from?: string; rawText?: string }
     label: _label,
     trigger: _trigger,
     surface: _surface,
+    judge: _judge,
     fold: _fold,
     feed: _feed,
     recall: _recall,
@@ -235,7 +236,7 @@ export const timelineKey = (card: Card, rows: Rows, resolved: Resolved = resolve
           card: {
             ...cardKept,
             lore: lore.map(
-              ({ title: _t, summary: _s, text: _x, layers: _l, sections: _c, ...kept }) => kept, // the gate's inputs stay
+              ({ title: _t, summary: _s, judge: _j, text: _x, layers: _l, sections: _c, ...kept }) => kept, // the gate's inputs stay
             ),
             products: timelineProducts(products, bound),
           },

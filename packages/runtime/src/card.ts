@@ -286,6 +286,7 @@ export const LoreEntry = Schema.Struct({
       ((e.text !== undefined) !== (e.layers !== undefined) && e.layers?.length !== 0) ||
       "provide text or one or more layers, exclusively",
   ),
+  Schema.makeFilter((e) => e.judge === undefined || e.activation !== "always" || "judge needs an on_demand entry"),
 )
 export const normalizeLore = (e: LoreEntry) => ({
   ...e,

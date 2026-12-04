@@ -433,7 +433,7 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   )
   assert.deepEqual(
     keys(full.products![0]),
-    keys(Product.fields).filter((k) => !["text", "label", "initial"].includes(k)),
+    keys(Product.fields).filter((k) => !["text", "label", "initial", "judge"].includes(k)),
   )
   const shape = full.products![0].shape
   assert.ok(shape.kind === "table")

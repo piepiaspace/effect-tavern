@@ -10,6 +10,7 @@ import {
   loreResource,
   uniqueDeliveries,
   type DeliverySnapshot,
+  type Unit,
 } from "../../context.ts"
 import { ModelError, modelError, streamed, type Message, type Model, type Usage } from "@effect-tavern/provider"
 import { Effect, Option, Schema, Stream } from "effect"
@@ -149,7 +150,7 @@ export const narrationFor = (
   const { card, rpg, derived, layer, layerTrace, packNames, L, products, change, passageDone, passageView, sight } =
     scene
   const { held, chain, turnOf, commit, nextSeed } = story
-  const { ask, resolveModel, obj, native, decisionPass } = calls
+  const { ask, resolveModel, resolveDecision, obj, native, decisionPass } = calls
   /** One turn up to its node: lookup and direct degrade in place (their failure is a stage outcome on the node, the turn
    *  goes on without them), decide fails the turn, narrate lands the node the moment it has prose. Nothing (undefined)
    *  when the run was stopped before any node. */
@@ -225,42 +226,62 @@ export const narrationFor = (
       const hasInput = !!(input.text || input.note || input.invoke?.length)
       const lookup = contextLookup(resources, latest([...resident, ...current, ...deliveries]))
       if (!reused && hasInput && lookup.readable().length) {
-        // One catalog view per turn (#168), two exclusive readers: a complete one goes to the decision model when there
-        // is one, and its answer settles lookup alone; anything else (no decision model, a failed or blocked call, an
-        // answer with no probability, an incomplete view) runs the LLM loop with the view in its first request.
-        const view = lookup.catalog(input.text || input.note || "")
-        const units = view.complete ? view.units : undefined
-        const q = units && lookupQuestions({ scene: path.length ? proseOf(path.at(-1)!.reply) : "", input, units })
+        // One catalog view per turn (#168), two exclusive readers: a complete one goes to a native decision model when
+        // there is one, and its answer settles lookup alone (an entry's `judge`, #314, asked in place of its title). On
+        // an llm decision model or an incomplete view, the unread entries with a `judge` go to the decision model
+        // alone first: what it surfaces is read, and it settles lookup when they are all there is to read. Anything
+        // else (no decision model, a failed or blocked call, an answer with no probability, entries left unasked) runs
+        // the LLM loop with the view, taken after those reads, in its first request.
+        const scene = path.length ? proseOf(path.at(-1)!.reply) : ""
+        const pass = (units: readonly Unit[], settles: boolean, semantic: boolean) => {
+          const q = lookupQuestions({ scene, input, units })
+          return decisionPass(
+            emit,
+            "lookup",
+            q.state,
+            q.questions,
+            (answers) => {
+              const s = lookupSelect(answers, units)
+              const r = s.ids && lookup.read(s.ids) // read_context's own delivery: freeze, held, disclosures
+              if (!r || !r.ok) return { lines: s.lines.map(({ label, p }) => ({ label, p })) } // nothing was delivered
+              const delivered = s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []
+              return { lines: s.lines, ...(settles && { value: delivered }), delivered }
+            },
+            { semantic },
+          )
+        }
         const looking = Effect.gen(function* () {
+          const decider = yield* Effect.result(resolveDecision("lookup", emit))
+          const llm = decider._tag === "Success" && decider.success?.mode === "llm"
+          const first = lookup.catalog(input.text || input.note || "")
+          const units = lookup.units()
+          const judged = units.filter((u) => u.judge)
           const settled =
-            units && q
-              ? yield* decisionPass(emit, "lookup", q.state, q.questions, (answers) => {
-                  const s = lookupSelect(answers, units)
-                  const r = s.ids && lookup.read(s.ids) // read_context's own delivery: freeze, held, disclosures
-                  if (!r || !r.ok) return { lines: s.lines.map(({ label, p }) => ({ label, p })) } // nothing was delivered
-                  const delivered = s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []
-                  return { lines: s.lines, value: delivered, delivered }
-                })
-              : undefined
-          if (settled === undefined)
-            yield* native(
-              emit,
-              "lookup",
-              ask(opened, input, {
-                stage: "lookup",
-                ledger: here.ledger(),
-                // lookup's own reading: an entry's unread sections listed under it; narrate's `told` stays bare
-                context: latest([...resident, ...deliveries]).map(lookup.told),
-                current: here.known(false, tx.world).current,
-                catalog: catalogBlock(view),
-              }),
-              {
-                tools: lookup.tools,
-                completion: { text: true },
-                budget: { maxSteps: 5, maxTotalOutputTokens: 8192, timeoutMs: 60000 },
-                call: { name: "lookup" },
-              },
-            )
+            !llm && first.complete
+              ? yield* pass(first.units, true, false)
+              : judged.length
+                ? yield* pass(judged, judged.length === units.length, true)
+                : undefined
+          if (settled !== undefined) return
+          const view = lookup.catalog(input.text || input.note || "")
+          yield* native(
+            emit,
+            "lookup",
+            ask(opened, input, {
+              stage: "lookup",
+              ledger: here.ledger(),
+              // lookup's own reading: an entry's unread sections listed under it; narrate's `told` stays bare
+              context: latest([...resident, ...deliveries, ...lookup.delivered]).map(lookup.told),
+              current: here.known(false, tx.world).current,
+              catalog: catalogBlock(view),
+            }),
+            {
+              tools: lookup.tools,
+              completion: { text: true },
+              budget: { maxSteps: 5, maxTotalOutputTokens: 8192, timeoutMs: 60000 },
+              call: { name: "lookup" },
+            },
+          )
         })
         const done = yield* untilStop(signal, Effect.result(looking))
         if (Option.isNone(done)) return undefined

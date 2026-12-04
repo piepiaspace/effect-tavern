@@ -10,7 +10,8 @@ import { polishedTo } from "../outcome.ts"
 import { checkBackground } from "../../layer.ts"
 import { marked, scan, splice } from "../../polish.ts"
 import { worldBlock } from "../../request.ts"
-import { checkQuestions, checkVerdict } from "../../decision.ts"
+import { checkQuestions, checkVerdict, theaterQuestions, theaterSkips } from "../../decision.ts"
+import { holds } from "../../cond.ts"
 import type { Product } from "../../product.ts"
 import type { callsFor } from "../calls.ts"
 import type { Emit } from "../events.ts"
@@ -135,7 +136,9 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     })
 
   /** Theaters of a node's scene, at once (`list`: the automatic ones of a turn, or those a rerun asks again): each
-   *  that answers is kept on the node as it lands. */
+   *  that answers is kept on the node as it lands. Those with a `judge` whose `when` holds are asked first, together,
+   *  of the decision model (#314): one it reads as clearly unrelated to the scene is skipped; anything else (a middle
+   *  or clear yes, no decision model, a failed or blocked call) generates. */
   const theaters = (
     emit: Emit,
     nodeId: NodeId,
@@ -149,8 +152,25 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       let ran = false
       const failedProducts: ProductId[] = []
       let failure: ModelError | NoModel | ConnectionError | undefined
+      const judged = list.filter((p) => p.judge && (!p.when || holds(p.when, work.context)))
+      const q = judged.length
+        ? theaterQuestions({ scene: proseOf(scene.reply), input: scene.input, products: judged })
+        : undefined
+      const skip = q
+        ? yield* decisionPass(
+            emit,
+            "record",
+            q.state,
+            q.questions,
+            (answers) => {
+              const r = theaterSkips(answers, judged)
+              return { lines: r.lines, value: r.skip }
+            },
+            { semantic: true },
+          )
+        : undefined
       yield* Effect.forEach(
-        list,
+        skip?.length ? list.filter((p) => !skip.includes(p.id)) : list,
         (p) =>
           theater(emit, p, scene, work, "auto").pipe(
             Effect.flatMap((got) => {
