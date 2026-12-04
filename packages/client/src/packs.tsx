@@ -562,6 +562,7 @@ const ProductsTab = (props: {
       label: p.label ?? p.id,
       trigger: p.trigger ?? "turn",
       text: p.text ?? "",
+      ...(p.judge && { judge: p.judge }),
     })
     void dlg.open()
   }
@@ -674,6 +675,17 @@ const ProductsTab = (props: {
                 <KindPick value={d().kind} onPick={(kind) => setEditing({ ...d(), kind })} />
                 <Show when={d().kind === "theater"}>
                   <TriggerPick value={d().trigger} onPick={(trigger) => setEditing({ ...d(), trigger })} />
+                  <Show when={d().trigger === "turn"}>
+                    <label class="mfield">
+                      <span>{t("packs.judge")}</span>
+                      <input
+                        class="field"
+                        enterkeyhint="done"
+                        value={d().judge ?? ""}
+                        onInput={(e) => setEditing({ ...d(), judge: e.currentTarget.value })}
+                      />
+                    </label>
+                  </Show>
                 </Show>
                 <label class="mfield">
                   <span>{t("packs.prompt")}</span>

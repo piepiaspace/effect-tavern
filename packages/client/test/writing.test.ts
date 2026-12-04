@@ -321,3 +321,17 @@ test("duplicate tail titles in the same pack receive unique IDs", () => {
     ["prompt-t1", "prompt-t2"],
   )
 })
+
+test("judge (#314): kept on an on_demand entry and an automatic theater, dropped where it cannot apply", () => {
+  const entry = { id: "e", text: "T", judge: " 当试探时 " }
+  assert.equal(cleanReferenceEntry(entry, "x")?.judge, "当试探时")
+  assert.equal(cleanReferenceEntry({ ...entry, activation: "always" }, "x")?.judge, undefined)
+  const [item] = promptsOf({ id: PackId.make("p"), name: "P", entries: [{ id: "e", text: "T", judge: "J" }] })
+  assert.equal(item.judge, "J")
+  const changed = layerOf<Layer>({ id: PackId.make("p"), name: "P" }, [{ ...item, judge: "K", from: undefined }])
+  assert.equal(changed.entries?.[0].judge, "K")
+  const theater = { id: ProductId.make("t"), role: "theater" as const, shape: { kind: "text" as const }, text: "T" }
+  const draft = { id: theater.id, isNew: false, kind: "theater" as const, label: "T", text: "T", judge: "J" }
+  assert.equal(editedProduct(theater, { ...draft, trigger: "turn" }).judge, "J")
+  assert.equal(editedProduct({ ...theater, judge: "J" }, { ...draft, trigger: "demand" }).judge, undefined)
+})

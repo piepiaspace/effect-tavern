@@ -69,6 +69,7 @@ export const cleanReferenceEntry = (
   if (!text && !sections.length) return undefined
   const title = e.title?.trim()
   const summary = e.summary?.trim()
+  const judge = e.judge?.trim()
   const id = cleanEntrySlug(e.id) || fallbackId
   const p = policy(source, e)
   const mode = entryModeOf(e, source)
@@ -85,6 +86,7 @@ export const cleanReferenceEntry = (
     id,
     ...(title && { title }),
     ...(summary && { summary }),
+    ...(judge && mode !== "always" && { judge }),
     ...(e.tag && { tag: e.tag }),
     text: e.text,
     ...(at && { at }),
@@ -122,10 +124,11 @@ export const packHoles = (p: Partial<Layer>): string[] => {
     ...entries.flatMap((x) => [
       x.title ?? "",
       x.summary ?? "",
+      x.judge ?? "",
       x.text,
       ...(x.sections ?? []).flatMap((s) => [s.title ?? "", s.text]),
     ]),
-    ...(p.products ?? []).map((x) => x.text ?? ""),
+    ...(p.products ?? []).flatMap((x) => [x.text ?? "", x.judge ?? ""]),
     ...(p.snippets ?? []).flatMap((x) => [x.text, x.after ?? ""]),
   ].join("\n")
   const found = holes(text)
@@ -161,10 +164,14 @@ export interface ProductEditDraft {
   label: string
   text: string
   trigger: "demand" | "turn"
+  judge?: string
 }
 
 export function editedProduct(original: Product | undefined, draft: ProductEditDraft): Product {
-  const fields = original && draft.kind === productKind(original) ? original : kindFields(draft.kind, draft.trigger)
+  const { judge: _, ...fields } =
+    original && draft.kind === productKind(original) ? original : kindFields(draft.kind, draft.trigger)
+  const auto = draft.kind === "composer" || (draft.kind === "theater" && draft.trigger === "turn")
+  const judge = auto && draft.judge?.trim()
   return {
     ...fields,
     id: draft.id,
@@ -172,6 +179,7 @@ export function editedProduct(original: Product | undefined, draft: ProductEditD
     text: draft.text.trim(),
     on: original ? original.on : false,
     ...(draft.kind === "theater" && { trigger: draft.trigger }),
+    ...(judge && { judge }),
   }
 }
 
@@ -200,6 +208,7 @@ export interface PromptItem {
   enabled: boolean
   mode: PromptMode
   hint: string
+  judge?: string
   position: PromptPosition
   residency: PromptResidency
   playerAccess: boolean
@@ -217,6 +226,7 @@ export const promptBaseline = (item: Omit<PromptItem, "id" | "from">): string =>
     item.enabled,
     item.mode,
     item.hint,
+    item.judge ?? "",
     item.tag ?? "",
     item.position,
     item.residency,
@@ -250,6 +260,7 @@ export const promptsOf = (pack: Layer & { default?: boolean }): PromptItem[] => 
       enabled: e.enabled !== false,
       mode,
       hint: e.summary ?? "",
+      ...(e.judge && { judge: e.judge }),
       position: e.at === "tail" ? "tail" : "head",
       residency: p.residency,
       playerAccess: p.access.player,
@@ -298,6 +309,7 @@ export const layerOf = <R extends Layer & { default?: boolean }>(
       id: item.from?.raw.id ?? item.id,
       ...(item.title.trim() && { title: item.title.trim() }),
       ...(item.hint.trim() && { summary: item.hint.trim() }),
+      ...(item.judge && { judge: item.judge }),
       ...(item.tag && { tag: item.tag }),
       text: item.body,
       ...(at && { at }),
