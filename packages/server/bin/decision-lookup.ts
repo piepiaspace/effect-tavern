@@ -15,7 +15,7 @@ import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { decisionService } from "./decision-service.ts"
 import { Database } from "bun:sqlite"
 import { join } from "node:path"
-import { blocked, compileDecision, decide } from "@effect-tavern/provider"
+import { blocked } from "@effect-tavern/provider"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Unit } from "@effect-tavern/runtime/src/context.ts"
 import { LOOKUP, lookupQuestions, lookupSelect } from "@effect-tavern/runtime/src/decision.ts"
@@ -64,8 +64,8 @@ const db = new Database(join(dir, "tavern.db"), { readonly: true })
 const all = (sql: string, ...xs: (string | number)[]) => db.query(sql).all(...xs) as Row[]
 const json = <T>(r: Row | null | undefined): T | undefined => (r ? (JSON.parse(r["json"] as string) as T) : undefined)
 
-const { config, secret, fetch } = decisionService(db)
-const model = dry ? undefined : compileDecision(config, secret, { fetch })
+const service = decisionService(db)
+const model = dry ? undefined : service.model()
 
 const cards = new Map<string, Card>()
 for (const r of all("select id, json from card"))
@@ -119,7 +119,7 @@ const ask = async (
   const parts = await Promise.all(
     chunks.map((qs) =>
       Effect.runPromise(
-        decide(model, state, Object.fromEntries(qs), { maxRetries: 0 }).pipe(
+        model.decide(state, Object.fromEntries(qs), { maxRetries: 0 }).pipe(
           Effect.match({
             onSuccess: (ok) => ({ ok }),
             onFailure: (e) => ({ status: blocked(e) ? `blocked:${blocked(e)}` : `failed: ${e.message.slice(0, 120)}` }),
@@ -159,7 +159,7 @@ const ask = async (
     )
 }
 
-console.log(`${config.driver} ${config.model} · ${cardFile ?? dir}${dry ? " · DRY RUN" : ""}`)
+console.log(`${service.name} · ${cardFile ?? dir}${dry ? " · DRY RUN" : ""}`)
 if (cardFile) {
   const card = await readCard(cardFile)
   const pool = makeSession({ card, rows: () => plain, model: idle }).readable(null)

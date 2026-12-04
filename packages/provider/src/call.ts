@@ -47,6 +47,7 @@ export type Effort = "off" | "low" | "medium" | "high" | "max"
 export interface CallOptions {
   /** Stage name; goes out as the schema name on `object` and is what a fake or a trace sees. */
   name?: string
+  maxRetries?: number
   maxOutputTokens?: number
   effort?: Effort
   deliver?: DeliverMode
@@ -225,6 +226,7 @@ export const geminiThreshold = (modelId?: string): "OFF" | "BLOCK_NONE" =>
 export const settings = (format: Format, o: CallOptions, modelId?: string) => ({
   allowSystemInMessages: true, // the head and mid-history lore are system messages in the message list; ai 7 refuses them by default
   maxOutputTokens: o.maxOutputTokens,
+  maxRetries: o.maxRetries,
   // No sampling parameters: the harness holds no opinion on them. Claude rejects temperature, Kimi K2.5+ accepts
   // one fixed value only, and an unset field is never sent.
   providerOptions: mergeProviderOptions(

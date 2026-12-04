@@ -12,7 +12,7 @@ import {
   type Model,
   type Part,
   type Usage,
-  type DecisionModel,
+  type BoundDecision,
   type Fault,
 } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
@@ -171,9 +171,8 @@ export const makeSession = ({
    *  from the next request. lookup and check can take a light model; record answers readouts (state judgement), not
    *  pure extraction: never route it down by default. */
   model: (phase: Phase, onExchange?: OnExchange) => Model
-  /** The decision model, read per check like `model` (library.ts: the saved config when enabled); none = check runs on
-   *  its language model alone. A throw here (a config missing its key) is a failed fast pass, not a failed turn. */
-  decision?: (onExchange?: OnExchange) => DecisionModel | undefined
+  /** The install's enabled Decision connection, resolved on demand with the caller's exchange observer. */
+  decision?: (onExchange?: OnExchange) => BoundDecision | undefined
   store?: Store // the log's persistence, with the calls filed beside each node; none = in memory
   hat?: (id: string) => Hat | undefined // a connection's hat by id, read per request (library.ts); none = no hat
   // the fold boundary, a value or read on every fold (library.ts: the narrate model's window, so a routing edit is in

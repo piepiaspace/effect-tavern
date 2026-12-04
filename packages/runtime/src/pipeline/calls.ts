@@ -1,7 +1,6 @@
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import {
   blocked,
-  decide,
   readFault,
   type OnExchange,
   object,
@@ -12,7 +11,7 @@ import {
   type Usage,
   type StageEvent,
   type StageOptions,
-  type DecisionModel,
+  type BoundDecision,
   type Question,
   type Fault,
 } from "@effect-tavern/provider"
@@ -82,7 +81,7 @@ type AskMeta = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode
 export type DeliveryMeta = Partial<Pick<Extract<Event, { kind: "call" }>, "deliver" | "tool" | "wrap">>
 export interface ModelServices {
   model: (phase: Phase, onExchange?: OnExchange) => Model
-  decision?: ((onExchange?: OnExchange) => DecisionModel | undefined) | undefined
+  decision?: ((onExchange?: OnExchange) => BoundDecision | undefined) | undefined
   hat?: ((id: string) => Hat | undefined) | undefined
 }
 export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, hat }: ModelServices) => {
@@ -194,11 +193,12 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       const M = config._tag === "Success" ? config.success : undefined
       const error = config._tag === "Failure" ? config.failure.message : undefined
       const fault = config._tag === "Failure" ? readFault(config.failure) : undefined
-      if (!M && error === undefined) return undefined
+      if (emit.stopped() || M?.mode === "llm" || (!M && error === undefined)) return undefined
       yield* emit({ kind: "stage", phase })
+      if (emit.stopped()) return undefined
       const t0 = Date.now()
       const r = M
-        ? yield* decide(M, state, questions, { maxRetries: 0 }).pipe(
+        ? yield* M.decide(state, questions, { maxRetries: 0 }).pipe(
             Effect.match({
               onSuccess: (ok) => ({ ok }),
               onFailure: (e) => ({ error: blocked(e) ? `blocked:${blocked(e)}` : e.message, fault: readFault(e) }),
@@ -206,7 +206,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
           )
         : { error: error ?? "", fault }
       const v = "ok" in r ? read(r.ok.answers) : undefined
-      const model = nameOf(M)
+      const model = M?.modelId
       yield* emit({
         kind: "call",
         phase,

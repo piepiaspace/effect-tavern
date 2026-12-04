@@ -976,7 +976,13 @@ test("Settings on the wire (what the library does with them is test/library.test
     assert.equal((await call("GET", "/decision")).body, null)
     assert.equal((await call("POST", "/decision/test")).status, 400) // nothing saved
     assert.equal((await call("PUT", "/decision", { enabled: true, driver: "cohere", model: "x" })).status, 400)
-    const dec = { enabled: false, driver: "google", model: "gemini-decision-1", url: "http://127.0.0.1:1/v1beta" }
+    const dec = {
+      mode: "native",
+      enabled: false,
+      driver: "google",
+      model: "gemini-decision-1",
+      url: "http://127.0.0.1:1/v1beta",
+    }
     assert.deepEqual((await call("PUT", "/decision", dec)).body, dec)
     assert.equal((await call("POST", "/decision/test")).status, 400) // no key
     assert.deepEqual((await call("PUT", "/decision", { ...dec, secret: made.id })).body, { ...dec, secret: made.id })
@@ -984,6 +990,40 @@ test("Settings on the wire (what the library does with them is test/library.test
     assert.equal(probe.url, "http://127.0.0.1:1/v1beta/decisions")
     assert.equal(probe.status, 0) // nothing answered: a finding, not a 400
     assert.equal(probe.ok, false)
+    const requests: { url: string; key: string | null }[] = []
+    const decisionRelay = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        requests.push({ url: new URL(req.url).pathname, key: req.headers.get("authorization") })
+        const body = (await req.json()) as { response_format: { json_schema: { schema: { required: string[] } } } }
+        const content = JSON.stringify(
+          Object.fromEntries(body.response_format.json_schema.schema.required.map((name) => [name, 0.98])),
+        )
+        return Response.json({
+          id: "response",
+          model: "m",
+          choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content } }],
+          usage: { prompt_tokens: 15, completion_tokens: 8, total_tokens: 23 },
+        })
+      },
+    })
+    try {
+      await call("PUT", "/providers/relay", {
+        ...relay,
+        models: [{ id: "m", capabilities: { structured: "schema" } }],
+        endpoints: { "openai-compatible": { url: decisionRelay.url.origin + "/v1" } },
+      })
+      const llm = { mode: "llm", target: pair, enabled: true }
+      assert.deepEqual((await call("PUT", "/decision", llm)).body, llm)
+      const result = (await call("POST", "/decision/test")).body
+      assert.equal(result.ok, true, result.error)
+      assert.equal(result.model, "m")
+      assert.equal(result.mode, "llm")
+      assert.deepEqual(requests, [{ url: "/v1/chat/completions", key: "Bearer " + VALUE }])
+    } finally {
+      await decisionRelay.stop(true)
+    }
     // the model-name table: the vendored baseline while the library has no fetched row
     assert.equal(
       ((await call("GET", "/models/names")).body as Record<string, { name: string }>)["meta/muse-spark-1.1"]?.name,

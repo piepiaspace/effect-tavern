@@ -1,7 +1,7 @@
 // The decision model in front of check (src/decision.ts, session.ts `check`): the verdict rule alone, then turns on the
 // self-check card with one guard line and `li` open, the decision model scripted (provider `fakeDecision`).
 import { test } from "vite-plus/test"
-import { ConnectionError, fake, fakeDecision, type DecisionModel } from "@effect-tavern/provider"
+import { ConnectionError, fake, fakeDecision, type BoundDecision } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import { checkQuestions, checkVerdict } from "../src/decision.ts"
@@ -57,7 +57,7 @@ test("One turn where the guard line holds and `li` is open (a greeting at bond 8
       : defaultAnswer(doc, { notes: "N", options: [], scene: { place: "P", present: [] }, people: [] })
   })
   /** One turn where the guard line holds and `li` is open (a greeting at bond 8 opens its window, as test/loop.test.ts t9). */
-  const turn = (decision?: () => DecisionModel | undefined) =>
+  const turn = (decision?: () => BoundDecision | undefined) =>
     Effect.runPromise(
       Effect.gen(function* () {
         const S = makeSession({ card: full, rows: () => player, model: () => model, decision })
@@ -122,10 +122,18 @@ test("One turn where the guard line holds and `li` is open (a greeting at bond 8
     }
   }
   // no decision model: the turn as before
-  for (const decision of [undefined, () => undefined]) {
+  let prechecks = 0
+  const llm = fakeDecision(() => {
+    prechecks++
+    return {}
+  }, "llm")
+  for (const decision of [undefined, () => undefined, () => llm]) {
     const r = await turn(decision)
-    assert.deepEqual(r.phases, ["lookup", "decide", "direct", "narrate", "check", "record"])
+    assert.ok(r.calls.every((c) => c.via !== "decision"))
+    assert.ok(r.calls.some((c) => c.phase === "lookup"))
+    assert.deepEqual(r.t.fired, [{ id: "li", layer: 3 }])
   }
+  assert.equal(prechecks, 0)
   await assert.rejects(
     turn(() => {
       throw new TypeError("decision configuration invariant")
@@ -136,11 +144,12 @@ test("One turn where the guard line holds and `li` is open (a greeting at bond 8
 
 const sent: { state: string; questions: string[] }[] = []
 
-const scripted = (answers: Record<string, number>): DecisionModel =>
+const scripted = (answers: Record<string, number>): BoundDecision =>
   fakeDecision((call) => {
+    assert.ok(typeof call.state === "string")
     sent.push({
-      state: call.state.map((p) => ("text" in p ? p.text : "")).join(""),
-      questions: Object.values(call.questions).map((q) => q.instructions as string),
+      state: call.state,
+      questions: Object.values(call.questions).map((q) => q.instructions),
     })
     // lookup's questions (`u<i>`) answered no: its pass settles with nothing to read, no LLM lookup
     return Object.fromEntries(

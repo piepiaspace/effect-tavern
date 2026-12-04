@@ -227,7 +227,7 @@ export const Settings = () => {
 }
 
 // ───────── 默认模型 ─────────
-/** 预检: whether lookup and check ask the decision model first (DecisionConfig.enabled). The arrow opens the Decision row on 模型服务;
+/** Whether the turn uses the configured decision service (DecisionConfig.enabled). The arrow opens the Decision row on 模型服务;
  *  with no config saved the switch is off. A key is not required (a keyless service is legal), so it is not the test. */
 const PreCheck = (props: { onDecision: () => void }) => {
   const dec = read(decision)
@@ -235,16 +235,15 @@ const PreCheck = (props: { onDecision: () => void }) => {
     <div class="row">
       {/* the word is the way to its model: one target, not a bare arrow */}
       <button type="button" class="btn sm" title={t("settings.setUpDecision")} onClick={() => props.onDecision()}>
-        {t("settings.precheck")}
+        {t("decision.title")}
         <Jump aria-hidden="true" />
       </button>
       <Switch
         on={!!dec()?.enabled}
         disabled={!dec()}
-        label={t("settings.precheck")}
+        label={t("decision.title")}
         onFlip={() => {
-          const c = dec()
-          if (c) void putDecision({ ...c, enabled: !c.enabled })
+          void putDecision((c) => c && { ...c, enabled: !c.enabled })
         }}
       />
     </div>

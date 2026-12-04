@@ -528,7 +528,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   })
   assert.match(await told.text(), /^event: change$/m)
   // the library's migrations crossed the bridge in full, v18's stage outcomes (#308) among them, none nested in another
-  assert.equal(db.query("pragma user_version").values()[0][0], 18)
+  assert.equal(db.query("pragma user_version").values()[0][0], 19)
   assert.ok(statements.some((s) => s.sql.includes("'$.stages'")))
 
   // The bridge budgets, on a story with a pack and a persona of its own.

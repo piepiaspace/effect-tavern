@@ -12,7 +12,7 @@ import {
   StoredPersonaId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import { readInput } from "./request-input.ts"
-import { mask, ModelError } from "@effect-tavern/provider"
+import { mask, modelError, ModelError } from "@effect-tavern/provider"
 import { diagnose, publicFailure } from "./failure.ts"
 import { InvalidRequest, NoStory } from "./errors.ts"
 // The library behind the wire: every card's stories and the player's personas. A story is a session over its rows in
@@ -50,14 +50,15 @@ export { Routing } from "@effect-tavern/runtime/src/session.ts"
 import {
   bind,
   capabilities,
-  compileDecision,
+  compileNativeDecision,
+  compileLlmDecision,
   connection,
   ConnectionError,
   decisionUrl,
   probeDecision,
   type CompileOptions,
   type DecisionConfig,
-  type DecisionModel,
+  type BoundDecision,
   listModels,
   plan,
   text,
@@ -251,7 +252,6 @@ export const library = ({
   }
   const secretOf = (p: Provider) => data.secrets.list().find((s) => s.id === p.secret)
   const decision = (): DecisionConfig | undefined => data.decision.read() as DecisionConfig | undefined
-  const decisionKey = (c: DecisionConfig) => data.secrets.list().find((s) => s.id === c.secret)
   /** The hat id a routed phase wears: narrate + review stages (check, polish, record) only; an explicit null opts out
    *  of the main hat, undefined inherits it, and non-hat stages stay bare. */
   const hatFor = (r: Routing, phase: Phase | "author"): string | undefined => {
@@ -265,6 +265,21 @@ export const library = ({
     if (!m)
       throw new ConnectionError({ code: "provider-no-model", message: `provider "${p.name}": no model ${pair.model}` })
     return { p, m }
+  }
+  const connectDecision = (config: DecisionConfig, options: CompileOptions = {}) => {
+    if (config.mode === "native") {
+      const key = data.secrets.list().find((s) => s.id === config.secret)
+      return {
+        model: compileNativeDecision(config, key, { fetch: network(config), ...options }),
+        url: decisionUrl(config),
+      }
+    }
+    const { p, m } = routedEntry(config.target)
+    const c = connection(p, m, secretOf(p))
+    return {
+      model: compileLlmDecision(bind(c, { fetch: network(c), ...options })),
+      url: plan(c.format, c.endpoint, c.model).generate,
+    }
   }
   /** A pair as the session runs it: the flattened connection, bound, wearing the routing's hat. */
   const resolve = (pair: Pair, hatId: string | undefined, onExchange?: CompileOptions["onExchange"]): Model => {
@@ -585,11 +600,24 @@ export const library = ({
         return rowsOf(cardId, personaOf(current?.persona, current?.yields), current?.pack)
       },
       model,
-      // check's fast pass (#171): the saved decision model while it is switched on; what it lacks throws on the turn's
-      // fast pass, which records it and falls back to the LLM check
-      decision: (onExchange) => {
+      decision: (onExchange): BoundDecision | undefined => {
         const c = decision()
-        return c?.enabled ? compileDecision(c, decisionKey(c), { onExchange, fetch: network(c) }) : undefined
+        if (!c?.enabled) return undefined
+        if (c.mode === "native") return connectDecision(c, { onExchange }).model
+        // A consumer can inspect the connection mode without looking up its provider or reading the vault.
+        return {
+          mode: c.mode,
+          modelId: c.target.model,
+          decide: (state, questions, options) =>
+            Effect.suspend(() => {
+              try {
+                return connectDecision(c, { onExchange }).model.decide(state, questions, options)
+              } catch (cause) {
+                if (!(cause instanceof ConnectionError)) throw cause
+                return Effect.fail(modelError(cause))
+              }
+            }),
+        }
       },
       store,
       hat,
@@ -938,30 +966,31 @@ export const library = ({
     },
     network: data.network,
     routing: { read: routing, write: data.routing.write },
-    /** The decision model's connection (provider decision.ts): its own row, not a provider and not a routing pair. */
+    /** The decision setting owns the native connection or points at an explicitly selected provider/model. */
     decision: {
       read: decision,
       write: (c: DecisionConfig) => data.decision.write(c),
       /** The model, when it is switched on and has what it needs; what is missing throws, naming it. */
-      model: (o?: CompileOptions): DecisionModel => {
+      model: (o?: CompileOptions): BoundDecision => {
         const c = decision()
         if (!c?.enabled) throw new InvalidRequest({ message: "decision model: not enabled" })
-        return compileDecision(c, decisionKey(c), { fetch: network(c), ...o })
+        return connectDecision(c, o).model
       },
       /** One minimal real request (a yes/no question about one word) as a Probe, enabled or not; a 400's worth of
        *  configuration (nothing saved, no key, no model) throws instead. */
-      test: async (): Promise<Probe> => {
+      test: async () => {
         const c = decision()
         if (!c) throw new InvalidRequest({ message: "decision model: not configured" })
         let trace: (t: Trace) => void = () => {}
-        const model = compileDecision(c, decisionKey(c), { fetch: network(c), onTrace: (t) => trace(t) })
-        return probed([], decisionUrl(c), async (onTrace) => {
+        const { model, url } = connectDecision(c, { onTrace: (t) => trace(t) })
+        const result = await probed([], url, async (onTrace) => {
           trace = onTrace
           const failed = await Effect.runPromise(
             probeDecision(model).pipe(Effect.match({ onFailure: (e) => e, onSuccess: () => undefined })),
           )
           if (failed) throw failed
         })
+        return { ...result, mode: model.mode, model: model.modelId }
       },
     },
     /** The model-name table in force (names.ts). */

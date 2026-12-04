@@ -28,7 +28,7 @@ import type { ActiveContextView, TurnDetail } from "@effect-tavern/runtime/src/p
 // The turn is the server's, not the response's: closing a stream only stops reading it. `POST /stop` is the stop
 // (before the first character the turn is withdrawn, after it the prose halts and the node comes down the same
 // stream); `GET /turn` picks up the turn in flight on a story the client lands on (204 when there is none).
-import type { DecisionConfig } from "@effect-tavern/provider/src/decision.ts"
+import type { DecisionConfig, DecisionProbe } from "@effect-tavern/provider/src/decision.ts"
 import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import type { Card, State } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -515,10 +515,17 @@ export const deleteSecret = async (id: string): Promise<void> =>
 export const putDefaultProxy = async (value: string | false | null): Promise<void> =>
   registry.set(defaultProxy, await got(call(`${base}/network/proxy`, json("PUT", value))))
 export const fetchDecision = async (): Promise<void> => registry.set(decision, await got(call(`${base}/decision`)))
-export const putDecision = async (c: DecisionConfig): Promise<void> =>
-  registry.set(decision, await got(call(`${base}/decision`, json("PUT", c))))
+const decisionWrites = serialWrites()
+export const putDecision = (edit: (saved: DecisionConfig | null) => DecisionConfig | null): Promise<void> =>
+  decisionWrites.run("decision", async () => {
+    const next = edit(registry.get(decision))
+    if (next) registry.set(decision, await got(call(`${base}/decision`, json("PUT", next))))
+  })
 /** One minimal real request through the saved config (POST /decision/test); a refusal is its configuration. */
-export const testDecision = (): Promise<Probe> => got(call(`${base}/decision/test`, { method: "POST" }))
+export const testDecision = async (): Promise<DecisionProbe> => {
+  await decisionWrites.settle()
+  return got(call(`${base}/decision/test`, { method: "POST" }))
+}
 export const fetchRouting = async (): Promise<void> => registry.set(routing, await got(call(`${base}/routing`)))
 let routingWrite: Promise<void> = Promise.resolve()
 /** Each click edits the route acknowledged by the previous write, even when several clicks arrive together. */
