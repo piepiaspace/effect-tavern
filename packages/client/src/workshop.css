@@ -64,11 +64,6 @@
   width: var(--icon-sm);
   height: var(--icon-sm);
 }
-.workshop-standing {
-  font-size: var(--text-footnote);
-  color: var(--ink-3);
-  white-space: nowrap;
-}
 /* the reader's thin hover-only bar (settings.css .scroller) */
 .workshop-body {
   flex: 1;

@@ -12,7 +12,7 @@ import { ImportCardDialog } from "../src/cards.tsx"
 import { Confirm } from "../src/controls.tsx"
 import { close, onKey, open } from "../src/pages.ts"
 import { page, type ShelfCard } from "../src/store.ts"
-import { ManuscriptPage, Workshop } from "../src/workshop.tsx"
+import { DELAY, ManuscriptPage, Workshop } from "../src/workshop.tsx"
 import { quiet, tracked, until, defects } from "./settle.ts"
 import "../src/app.css"
 
@@ -198,8 +198,12 @@ const type = async (name: string, value: string, nth = 0) => {
 const blocks = (part?: string) => [
   ...document.querySelectorAll<HTMLElement>(`${part ? `[aria-labelledby="workshop-${part}"] ` : ""}.workshop-block`),
 ]
+/** Every edit handed to the desk (a dialog hands its text over once it has closed), then the desk's own delay past
+ *  that, then every write it sent answered. */
 const settled = async () => {
-  await until(() => document.querySelector(".workshop-standing")?.getAttribute("aria-busy") !== "true")
+  await quiet()
+  const from = performance.now()
+  await until(() => performance.now() - from > DELAY)
   await quiet()
 }
 const last = () => saves.at(-1)!
@@ -244,7 +248,6 @@ const run = async () => {
       last().persona?.name === "沈青",
     `Tab 1 fields saved: ${JSON.stringify(last())}`,
   )
-  check(flat(document.querySelector(".workshop-standing")?.textContent) === "已保存", "the page says it is saved")
 
   // Add an opening, confirm empty opening is not saved until typed
   const beforeOpening = saves.length

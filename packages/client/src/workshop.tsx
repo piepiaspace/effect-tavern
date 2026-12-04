@@ -27,7 +27,7 @@ import { activeOf, cards, characterCards, focus, registry, tabs } from "./store.
 import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, wholeCard } from "./wire.ts"
 
 /** How long after the last keystroke the card is written. */
-const DELAY = 800
+export const DELAY = 800
 /** Where the card on the desk stands against the shelf. The last three are a save that did not go through. */
 type Standing =
   | { is: "clean" | "saving" | "saved" }
@@ -52,9 +52,9 @@ const standingOf = (e: unknown): Standing => {
  *  manuscript written into it, so what the page does not show cannot drift however many saves there are. `shelf` is
  *  the card as the shelf holds it by this page's last save and `rev` its revision, which the next save is written
  *  from. A write waits `DELAY` for the next one; saves go one after another, each of the manuscript as it is by then.
- *  A save that would change nothing is not sent, so a page nothing was typed on never saves. `busy` hears whether a write
- *  is waiting or under way; `wrote`, each write the shelf took, the one moment its checkpoint standing can move. */
-const desk = (read: Card, at: string, say: (s: Standing) => void, busy: (on: boolean) => void, wrote: () => void) => {
+ *  A save that would change nothing is not sent, so a page nothing was typed on never saves. `wrote` hears each write
+ *  the shelf took, the one moment its checkpoint standing can move. */
+const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => void) => {
   let manuscript = manuscriptOf(read)
   let shelf = read
   let rev = at
@@ -63,17 +63,12 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, busy: (on: boo
   let failed = false // the last save did not go through: the page says so until one does, or the text is the card again
   let letGone = false // the author gave this page's text up (the notice's way out): nothing more of it is written
   let running = 0 // saves queued or under way
-  const told = () => busy(timer !== undefined || running > 0)
   /** Now, not after the delay; true when the shelf holds what the page shows. `last`: on the way out of the window. */
   const save = (last = false): Promise<boolean> => {
     clearTimeout(timer)
     timer = undefined
-    if (letGone) {
-      told()
-      return Promise.resolve(true)
-    }
+    if (letGone) return Promise.resolve(true)
     running++
-    told()
     return (queue = queue
       .then(async () => {
         if (letGone) return true
@@ -98,7 +93,6 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, busy: (on: boo
       })
       .finally(() => {
         running--
-        told()
       }))
   }
   return {
@@ -108,7 +102,6 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, busy: (on: boo
       manuscript = next
       clearTimeout(timer)
       timer = setTimeout(() => void save(), DELAY)
-      told()
     },
     save,
     async flush() {
@@ -126,14 +119,12 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, busy: (on: boo
     pause: () => {
       clearTimeout(timer)
       timer = undefined
-      told()
     },
     /** The page's text given up: what is on the shelf stands, and a save still waiting writes nothing. */
     letGo: () => {
       letGone = true
       clearTimeout(timer)
       timer = undefined
-      told()
     },
   }
 }
@@ -282,7 +273,6 @@ export const ManuscriptPage = () => {
   const [opened, setOpened] = createSignal<{ id: CardId; desk: Desk | null; card: Card | null } | null>(null)
   const [manuscript, setManuscript] = createSignal<Manuscript>(EMPTY)
   const [standing, setStanding] = createSignal<Standing>({ is: "clean" })
-  const [busy, setBusy] = createSignal(false) // a write waiting or under way: aria-busy on the standing
   // the checkpoint standing is read again after a write the shelf took, never on a save that sent nothing (#317)
   const [checkpointTick, setCheckpointTick] = createSignal(0)
   type PageDesk = { id: CardId; desk?: Desk }
@@ -296,9 +286,6 @@ export const ManuscriptPage = () => {
       (state) => {
         if (active === owner) setStanding(state)
       },
-      (busy) => {
-        if (active === owner) setBusy(busy)
-      },
       () => {
         if (active === owner) setCheckpointTick((n) => n + 1)
       },
@@ -306,7 +293,6 @@ export const ManuscriptPage = () => {
     setManuscript(owner.desk.manuscript())
     setPromptReload((n) => n + 1)
     setStanding({ is: "clean" })
-    setBusy(false)
     if (again) setCheckpointTick((n) => n + 1)
     setOpened({ id: owner.id, desk: owner.desk, card })
   }
@@ -447,9 +433,6 @@ export const ManuscriptPage = () => {
           </TabsList>
         </Show>
         <span class="workshop-end">
-          <span class="workshop-standing" role="status" aria-busy={busy() ? "true" : "false"}>
-            {standing().is === "saving" ? t("workshop.saving") : standing().is === "saved" ? t("workshop.saved") : ""}
-          </span>
           <Show when={here()?.desk && at()}>
             {(id) => (
               <>

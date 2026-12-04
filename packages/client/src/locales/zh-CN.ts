@@ -574,8 +574,6 @@ const zh = {
     refused: "没有保存：这张卡过不了检查",
     reread: "重新读取",
     retry: "重试",
-    saved: "已保存",
-    saving: "保存中…",
     summary: "一句话简介",
     tabCard: "卡面与开场",
     tabs: "工坊分区",

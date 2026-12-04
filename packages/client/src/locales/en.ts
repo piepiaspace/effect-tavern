@@ -578,8 +578,6 @@ const en: Dict = {
     refused: "Not saved: this card does not pass the check",
     reread: "Read it again",
     retry: "Retry",
-    saved: "Saved",
-    saving: "Saving…",
     summary: "One-line summary",
     tabCard: "Card & openings",
     tabs: "Workshop sections",
