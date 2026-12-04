@@ -45,6 +45,7 @@ export const entryProblem = (e: PackEntry): string | undefined => {
   if (e.at === "tail" && !fixedPosition({ ...e, enabled: true }))
     return "tail requires an unsectioned, model-readable always entry"
   if (!e.text.trim() && !secs.length) return "entry text is empty"
+  if (e.judge !== undefined && e.activation === "always") return "judge needs an on_demand entry"
   if (secs.length > 8) return `${secs.length} sections (ceiling 8)`
   const seen = new Set<string>()
   for (const s of secs) {
@@ -282,7 +283,8 @@ export const resolveWithTrace = (
   ]
   const asked = raw.map((p) => {
     const text = expand(p.text, names)
-    return text === p.text ? p : { ...p, text, rawText: p.text }
+    const q = p.judge === undefined ? p : { ...p, judge: expand(p.judge, names) }
+    return text === p.text ? q : { ...q, text, rawText: p.text }
   })
 
   // ───────── entries, the quick inputs, the format keys, the lexicon ─────────
@@ -291,6 +293,7 @@ export const resolveWithTrace = (
   const entryTexts = (e: PackEntry): string[] => [
     ...(e.title !== undefined ? [e.title] : []),
     ...(e.summary !== undefined ? [e.summary] : []),
+    ...(e.judge !== undefined ? [e.judge] : []),
     e.text,
     ...(e.sections ?? []).flatMap((s) => [...(s.title !== undefined ? [s.title] : []), s.text]),
   ]
@@ -370,6 +373,7 @@ export const resolveWithTrace = (
     ...e,
     ...(e.title !== undefined && { title: expand(e.title, names) }),
     ...(e.summary !== undefined && { summary: expand(e.summary, names) }),
+    ...(e.judge !== undefined && { judge: expand(e.judge, names) }),
     text: expand(e.text, names),
     ...(e.sections && {
       sections: e.sections.map((s) => ({
@@ -398,13 +402,14 @@ export const resolveWithTrace = (
       .flatMap((e) => [
         ...(e.title ? [e.title] : []),
         ...(e.summary ? [e.summary] : []),
+        ...(e.judge ? [e.judge] : []),
         ...e.layers,
         ...(e.sections ?? []).flatMap((s) => [s.title ?? "", s.text]),
       ]),
     ...written.flatMap(entryTexts),
     ...card.guard,
     ...(card.rules.readouts ?? []).flatMap((q) => [q.text, ...q.options.map((o) => o.text)]),
-    ...raw.map((p) => p.text),
+    ...raw.flatMap((p) => [p.text, p.judge ?? ""]),
     ...allSnippets.flatMap((s) => [s.text, s.after ?? ""]),
   ]
   const standing: Slotted[] = []

@@ -27,6 +27,7 @@ export interface DeliverySnapshot {
 }
 export interface Resource extends DeliverySnapshot {
   summary?: string
+  judge?: string // an on_demand entry's surfacing criterion: the decision model's question, never matched or listed
   access: { model: boolean; player: boolean }
   activation: "always" | "on_demand"
   position?: "head" | "tail"
@@ -55,6 +56,7 @@ export const loreResource = (
     id: string
     title?: string
     summary?: string
+    judge?: string
     source?: "card" | "pack"
     position?: "head" | "tail"
     layers: readonly string[]
@@ -65,11 +67,13 @@ export const loreResource = (
   const text = entry.layers.slice(0, depth).join("\n\n")
   const title = entry.title?.trim() ?? ""
   const summary = entry.summary?.trim()
+  const judge = entry.judge?.trim()
   return {
     resourceId: entryResourceId(source, entry.id),
     revision: revision({ text, depth }),
     title,
     ...(summary ? { summary } : {}),
+    ...(judge ? { judge } : {}),
     text,
     source,
     ...policy(source, entry),
@@ -192,6 +196,7 @@ interface CatalogLabel {
   excerpt?: string // verbatim input to Decision when the author supplied neither title nor summary
 }
 export interface Unit extends CatalogLabel {
+  judge?: string // an unread face's author criterion (decision.ts asks it in place of the title)
   resident?: boolean
   sections?: readonly CatalogLabel[]
 }
@@ -362,7 +367,9 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
         // its sections come back on its read (the tool result) or enter the catalog the turn after. The reading
         // economy of sections, and what keeps an encyclopedia card's catalog complete: the
         // nikke sample is 227 units / 8,355 characters this way, 386 / 14,303 with every section listed.
-        ...(unheld(r) ? {} : { resident: true as const, ...(xs.length ? { sections: xs.map(label) } : {}) }),
+        ...(unheld(r)
+          ? r.judge && { judge: r.judge }
+          : { resident: true as const, ...(xs.length ? { sections: xs.map(label) } : {}) }),
       }
     })
   const catalog = (query: string): Catalog => {

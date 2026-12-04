@@ -87,6 +87,7 @@ export const Product = Schema.Struct({
   feed: Schema.optionalKey(Schema.Boolean), // default false: fold goes back to the model (Known / Current)
   recall: Schema.optionalKey(Schema.Union([Schema.Literal(true), Schema.String])), // list: true; table: the hook column
   surface: Schema.optionalKey(Schema.Literals(["theater", "composer"])), // theater only: drawn on the page (default) or offered above the input box
+  judge: Schema.optionalKey(Schema.String), // automatic theater only: one line the decision model reads; clearly false skips it (#314)
 })
 export type Product = typeof Product.Type
 export const feedsChronicle = (p: Product) => p.role === "chronicle" && !!p.on && !!p.feed
@@ -317,6 +318,8 @@ export const validate = <P extends Partial<Product> & { id: string }>(p: P): P &
   if (p.id === "answers") throw new Error("answers is reserved for rule readouts")
   if (p.surface === "composer" && (p.role !== "theater" || p.shape.kind !== "list"))
     throw new Error(`${p.id}: a composer product is a theater list`)
+  if (p.judge !== undefined && (p.role !== "theater" || p.trigger === "demand"))
+    throw new Error(`${p.id}: judge gates an automatic theater only`)
   if (p.surface === "composer" && p.trigger === "demand")
     throw new Error(`${p.id}: a composer product is never demanded`)
   if (

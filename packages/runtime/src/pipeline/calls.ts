@@ -197,13 +197,16 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
   /** The decision pass of one stage (decision.ts builds the questions): none (`undefined`, no row) when there is no
    *  decision model; otherwise the stage event, the call, and one trace row `{lines, verdict, error?, delivered?}`.
    *  `read` turns the answers into the lines and, when they settle the stage, its value; `undefined` back (a failed
-   *  or blocked call, a config that threw, an answer that does not settle) hands the stage to its language model. */
+   *  or blocked call, a config that threw, an answer that does not settle) hands the stage to its language model.
+   *  A pass runs on a native decision model only, as a pre-check a language model could make itself; `semantic`: the
+   *  pass asks what only it can (an author's `judge`, #314), and runs on an `llm` decision model too. */
   const decisionPass = <V>(
     emit: Emit,
-    phase: "lookup" | "check",
+    phase: "lookup" | "check" | "record",
     state: string,
     questions: Record<string, Question>,
     read: (answers: Readonly<Record<string, unknown>>) => { lines: Line[]; value?: V; delivered?: string[] },
+    options?: { semantic?: boolean },
   ) =>
     Effect.gen(function* () {
       const active = running(emit.stopped)
@@ -212,7 +215,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       const M = config._tag === "Success" ? config.success : undefined
       const error = config._tag === "Failure" ? config.failure.message : undefined
       const fault = config._tag === "Failure" ? readFault(config.failure) : undefined
-      if (M?.mode === "llm" || (!M && error === undefined)) return undefined
+      if ((M?.mode === "llm" && !options?.semantic) || (!M && error === undefined)) return undefined
       yield* emit({ kind: "stage", phase })
       const t0 = Date.now()
       const r = M
