@@ -53,6 +53,10 @@ it.effect("a judge stays out of literal matching and the catalog line; the quest
 it.effect("judge is allowed on on_demand entries and automatic theaters only", () =>
   Effect.sync(() => {
     assert.throws(() => decodeCard({ ...chat, lore: [{ ...lore("a", JUDGE), activation: "always" }] }), /on_demand/)
+    assert.throws(
+      () => decodeCard({ ...chat, lore: [{ ...lore("a", JUDGE), access: { model: false, player: true } }] }),
+      /model-readable/,
+    )
     decodeCard({ ...chat, lore: [lore("a", JUDGE)] })
     const theater: Product = { id: ProductId.make("aside"), role: "theater", text: "aside", shape: { kind: "text" } }
     validate({ ...theater, judge: JUDGE })
@@ -229,5 +233,38 @@ it.effect("every automatic theater skipped is not a failure", () =>
     })
     const { t } = yield* run(S, S.log.head)
     assert.deepEqual([t.products, t.stages?.theater], [{}, undefined])
+  }),
+)
+
+it.effect("a rerun of a theater its judge skipped generates it, with no decision call", () =>
+  Effect.gen(function* () {
+    let asked = 0
+    const model = fake((o) => defaultAnswer(readStage(o), { aside: "an aside" }))
+    const S = makeSession({
+      card: {
+        ...chat,
+        products: [
+          {
+            id: ProductId.make("aside"),
+            role: "theater",
+            text: "aside",
+            shape: { kind: "text" },
+            on: true,
+            judge: JUDGE,
+          },
+        ],
+      },
+      rows: () => ({}),
+      model: () => model,
+      decision: () =>
+        fakeDecision(() => {
+          asked++
+          return { aside: yes(0.1) }
+        }),
+    })
+    const { t } = yield* run(S, S.log.head)
+    assert.deepEqual([asked, t.products], [1, {}])
+    const again = yield* outcome(S.runStage({ kind: "runStage", stage: "theater", node: t.id }))
+    assert.deepEqual([asked, again.products.aside], [1, "an aside"])
   }),
 )

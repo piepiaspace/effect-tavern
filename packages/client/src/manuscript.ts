@@ -241,7 +241,7 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
       const layers = item.layers!.map((text, i) => (said(text) ? text : original[i]))
       const title = item.title.trim()
       const summary = item.hint.trim()
-      const judge = item.mode !== "always" && item.judge?.trim()
+      const judge = item.mode === "auto" && item.judge?.trim()
       const sections = cleanSections(item.sections)
       const entry: LoreEntry = {
         id: rawFrom.id,

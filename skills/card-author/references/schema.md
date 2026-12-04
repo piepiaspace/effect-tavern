@@ -29,7 +29,7 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 
 - Use `persona: { name?, text? }` for the default player identity. Set `hasPlayerCharacter: false` on ensemble/novel cards whose inputs direct the narrator.
 - **Unified `Entry` shape** (shared by card `lore` and writing-pack `entries`): `{ id, title?, summary?, judge?, text (or layers[] on card lore), sections?: [{ id, title?, text }], access?, activation?, residency?, at?, enabled? }`.
-  - `judge` (on_demand only): one line the decision model reads to surface the entry; never matched literally or shown in the catalog.
+  - `judge` (model-readable on_demand only): one line the decision model reads to surface the entry; never matched literally or shown in the catalog.
   - Fixed head entries (`activation: "always"`, default `at: "head"`, `access.model !== false`) assemble their body into the shared `<standing_context>` prefix; any `sections` they declare remain available to `lookup`.
   - Fixed tail entries (`activation: "always"`, `at: "tail"`, unsectioned, `access.model !== false`) appear in `narrate` tail only.
   - Compound entries (`sections`, ceiling 8, unique `#`-free IDs) unlock their `#section` children (`card:<entry>#<sec>` / `pack:<pack>/<entry>#<sec>`) for `lookup` once the parent entry is readable or pinned.
