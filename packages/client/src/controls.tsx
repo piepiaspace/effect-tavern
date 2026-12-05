@@ -4,7 +4,7 @@ import { Drawer as SdkDrawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/soli
 // detail card, a modal, the one delete confirm), and the small pure helpers the sections share. No state of a section
 // lives here.
 import { lookup } from "@effect-tavern/provider/src/names.ts"
-import { normalize, plan, UrlError, type Format, type UrlCode } from "@effect-tavern/provider/src/url.ts"
+import type { Format } from "@effect-tavern/provider/src/url.ts"
 import type { JSX } from "@solidjs/web"
 import { createSignal, For, Show } from "solid-js"
 import {
@@ -51,26 +51,6 @@ export const grouped = (ids: readonly string[]): [string, string[]][] => {
   const by = new Map<string, string[]>()
   for (const id of ids) by.set(groupOf(id), [...(by.get(groupOf(id)) ?? []), id])
   return [...by]
-}
-/** Why url.ts refuses a URL, by its code. */
-const REFUSED: Record<UrlCode, Key> = {
-  "url-empty": "providers.urlEmpty",
-  "url-invalid": "providers.urlInvalid",
-  "url-scheme": "providers.urlScheme",
-  "url-credentials": "providers.urlCredentials",
-  "url-fragment": "providers.urlFragment",
-  "url-query": "providers.urlQuery",
-  "url-operation": "providers.urlOperation",
-  "url-origin": "providers.urlOrigin",
-}
-/** The URL a format's endpoint will hit, or why the input is refused (worded by url.ts's code). */
-export const preview = (format: Format, url: string, exact: boolean | undefined, model = "{model}") => {
-  try {
-    return { ok: true, text: plan(format, normalize(format, url, exact ? "exact-prefix" : "infer"), model).stream }
-  } catch (e) {
-    if (!(e instanceof UrlError)) throw e
-    return { ok: false, text: t(REFUSED[e.code]) }
-  }
 }
 /** A key onto the clipboard (host.ts `copyText`, marked as a secret for clipboard managers), then `flash` for a
  *  moment, and only when it got there: a page with no clipboard to write to (plain http off localhost, a phone on

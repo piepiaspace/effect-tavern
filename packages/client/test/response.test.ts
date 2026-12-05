@@ -1,7 +1,6 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import { responseError, responseValue } from "../src/response.ts"
-import { PackTransferError } from "@effect-tavern/runtime/src/pack-assets.ts"
+import { isPackTransferError, responseError, responseValue } from "../src/response.ts"
 import { t } from "../src/i18n.ts"
 const busy = () => new Response(JSON.stringify({ message: "story is busy", code: "busy" }), { status: 409 })
 
@@ -33,7 +32,9 @@ test("a refused response carries its message and code", async () => {
       { status: 400 },
     ),
   )
-  assert.ok(transfer instanceof PackTransferError)
+  assert.ok(isPackTransferError(transfer))
+  assert.equal(transfer._tag, "tavern/PackTransferError")
+  assert.equal(transfer.code, "pack-transfer")
   assert.deepEqual(
     [transfer.reason, transfer.section, transfer.index, transfer.message],
     ["invalid-item", "format", 0, "format[0]: missing label"],

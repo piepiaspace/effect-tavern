@@ -42,7 +42,6 @@ import type {
   CheckpointMutation,
   CheckpointStanding,
 } from "@effect-tavern/runtime/src/storage.ts"
-import { IncompleteStream, readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import type { Call } from "./inspect.ts"
 import type { Hit } from "./stories.ts"
 import {
@@ -720,6 +719,101 @@ const watched = (body: ReadableStream<Uint8Array>, broke: () => void): ReadableS
     cancel: (why) => reader.cancel(why),
   })
 }
+/** Client-local SSE byte-stream decoder matching runtime/src/sse.ts without pulling Effect Schema into the bundle. */
+const isIncompleteStream = (e: unknown): boolean =>
+  e instanceof Error && "_tag" in e && e._tag === "tavern/IncompleteStream"
+
+const incompleteStreamError = (): Error & { _tag: "tavern/IncompleteStream" } =>
+  Object.assign(new Error("incomplete event stream"), { _tag: "tavern/IncompleteStream" as const })
+
+const readTurnEvents = async <E>(
+  body: ReadableStream<Uint8Array>,
+  emit: (event: E) => void,
+  signal?: AbortSignal,
+): Promise<boolean> => {
+  if (signal?.aborted) {
+    try {
+      await Promise.resolve(body.cancel()).catch(() => {})
+    } catch {}
+    return false
+  }
+  const reader = body.getReader()
+  let reading = false
+  let eof = false
+  let cancelling: Promise<void> | undefined
+  const cancel = () => {
+    if (!cancelling) {
+      try {
+        cancelling = Promise.resolve(reader.cancel()).catch(() => {})
+      } catch {
+        cancelling = Promise.resolve()
+      }
+    }
+    return cancelling
+  }
+  const onAbort = () => {
+    if (reading) void cancel()
+  }
+  signal?.addEventListener("abort", onAbort, { once: true })
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let ended = false
+  let event = ""
+  let data: string[] = []
+  const flushLines = () => {
+    let end: number
+    while (!signal?.aborted && (end = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, end).replace(/\r$/, "")
+      buffer = buffer.slice(end + 1)
+      if (!line) {
+        if (event === "end") {
+          ended = true
+          return
+        }
+        if (data.length) {
+          const parsed: unknown = JSON.parse(data.join("\n"))
+          const value =
+            event && parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+              ? { ...(parsed as Record<string, unknown>), kind: event }
+              : parsed
+          if (!signal?.aborted) emit(value as E)
+        }
+        event = ""
+        data = []
+      } else if (line.startsWith("event:")) {
+        event = line.slice(6).trim()
+      } else if (line.startsWith("data:")) {
+        data.push(line.slice(5).replace(/^ /, ""))
+      }
+    }
+  }
+  try {
+    for (;;) {
+      reading = true
+      const { value, done } = await reader.read()
+      reading = false
+      if (signal?.aborted) return false
+      if (done) {
+        eof = true
+        break
+      }
+      buffer += decoder.decode(value, { stream: true })
+      flushLines()
+      if (ended || signal?.aborted) return ended
+    }
+    buffer += decoder.decode()
+    flushLines()
+    if (signal?.aborted) return false
+    if (buffer.trim() || event || data.length) throw incompleteStreamError()
+    return false
+  } finally {
+    reading = false
+    signal?.removeEventListener("abort", onAbort)
+    if (!eof) await cancel()
+    reader.releaseLock()
+  }
+}
+
 /** Reads an SSE response into `emit` until it ends or is closed; a 204 is nothing to read. */
 export const listen = (
   open: (signal: AbortSignal) => Promise<Response>,
@@ -772,7 +866,7 @@ export const listen = (
       void fetchStories() // the open story's row: its size, its last line, its time
     } catch (e) {
       if (ac.signal.aborted || finished) return
-      if ((broken || e instanceof IncompleteStream) && ends.lost) return ends.lost(heard)
+      if ((broken || isIncompleteStream(e)) && ends.lost) return ends.lost(heard)
       finished = true
       emit({
         kind: "error",

@@ -172,15 +172,117 @@ const typeOnlyIds = (): Plugin => ({
   },
 })
 
+// Browser chunks never validate schemas at runtime (the server owns validation). Wrapping top-level
+// `const X = Schema.*` declarations in a pure IIFE lets Rolldown tree-shake unused schemas out of
+// runtime/provider helpers while preserving identical runtime semantics for any schema that is used.
+const wrapPureSchemas = (code: string): string | null => {
+  const wrapRange = (
+    src: string,
+    re: RegExp,
+    isClass: boolean,
+    build: (match: RegExpExecArray, expr: string) => { start: number; replacement: string },
+  ): string | null => {
+    let out = ""
+    let i = 0
+    let m: RegExpExecArray | null
+    while ((m = re.exec(src))) {
+      const exprStart = m.index + m[0].length - m[2].length
+      let p = exprStart
+      let depth = 0
+      let quote = ""
+      let escaped = false
+      let sawClassBody = false
+      while (p < src.length) {
+        const ch = src[p]
+        if (quote) {
+          if (escaped) escaped = false
+          else if (ch === "\\") escaped = true
+          else if (ch === quote) quote = ""
+        } else if (ch === "/" && src[p + 1] === "/") {
+          p = src.indexOf("\n", p + 2)
+          if (p < 0) {
+            p = src.length
+            break
+          }
+          if (!isClass && depth === 0) break
+        } else if (ch === "/" && src[p + 1] === "*") {
+          const end = src.indexOf("*/", p + 2)
+          p = end < 0 ? src.length : end + 1
+        } else if (ch === '"' || ch === "'" || ch === "`") {
+          quote = ch
+        } else if (ch === "(" || ch === "[" || ch === "{") {
+          if (isClass && ch === "{" && depth === 0) sawClassBody = true
+          depth++
+        } else if (ch === ")" || ch === "]" || ch === "}") {
+          depth--
+          if (isClass && sawClassBody && depth === 0) {
+            p++
+            break
+          }
+        } else if (!isClass && depth === 0 && (ch === ";" || ch === "\n")) {
+          break
+        }
+        p++
+      }
+      const expr = src.slice(exprStart, p)
+      const { start, replacement } = build(m, expr)
+      out += src.slice(i, start) + replacement
+      i = p
+      re.lastIndex = p
+    }
+    return i === 0 ? null : out + src.slice(i)
+  }
+  const constWrapped = wrapRange(
+    code,
+    /(?:^|\n)((?:export\s+)?const\s+[A-Za-z0-9_$]+\s*=\s*)(Schema\.|\{)/g,
+    false,
+    (m, expr) => {
+      if (m[2] === "{" && !expr.includes("Schema.")) {
+        return { start: m.index + m[0].length - m[2].length, replacement: expr }
+      }
+      return {
+        start: m.index + m[0].length - m[2].length,
+        replacement: `/*#__PURE__*/ (() => (${expr}))()`,
+      }
+    },
+  )
+  const mid = constWrapped ?? code
+  const classWrapped = wrapRange(
+    mid,
+    /(?:^|\n)(export\s+)?(class\s+([A-Za-z0-9_$]+)\s+extends\s+Schema\.)/g,
+    true,
+    (m, expr) => ({
+      start: m.index + (m[0].startsWith("\n") ? 1 : 0),
+      replacement: `${m[1] ?? ""}const ${m[3]} = /*#__PURE__*/ (() => (${expr}))()`,
+    }),
+  )
+  return classWrapped ?? constWrapped
+}
+const pureSchemas = (): Plugin => ({
+  name: "tavern-pure-schemas",
+  apply: "build",
+  transform(code, id) {
+    if (!/\/(?:runtime|provider)\/src\/[^/]+\.ts$/.test(id) || !code.includes("Schema.")) return null
+    const next = wrapPureSchemas(code)
+    return next ? { code: next, map: null } : null
+  },
+})
+
 export default defineConfig({
-  plugins: [solid(), Icons({ compiler: "solid", scale: 1, customCollections: { lobe } }), api(), typeOnlyIds()],
+  plugins: [
+    solid(),
+    Icons({ compiler: "solid", scale: 1, customCollections: { lobe } }),
+    api(),
+    typeOnlyIds(),
+    pureSchemas(),
+  ],
   // The reader receives a checked tree. Authoring parsers only run when a host compiles a template.
   build: {
     rolldownOptions: {
       treeshake: {
         moduleSideEffects: [
           {
-            test: /\/(?:runtime|provider)\/src\/(?:ids|card|layer|product|storage|context|fragment|providers|decision|fault|preview|view-template|request|world|projection)\.ts$/,
+            test: /\/(?:runtime|provider)\/src\/(?:ids|card|layer|product|storage|context|fragment|providers|decision|decision-types|fault|preview|view-template|view-shell|request|world|projection|lore|names|media|cond|canonical-json|pack-assets|pack-check|polish|workshop|rejected|sse|proxy|url|stage|stage-state|session|api)\.ts$/,
             sideEffects: false,
           },
         ],

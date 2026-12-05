@@ -13,7 +13,7 @@ import {
 import { validProxyAddress } from "@effect-tavern/provider/src/proxy.ts"
 import { lookup } from "@effect-tavern/provider/src/names.ts"
 import type { ModelEntry, Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
-import type { Format } from "@effect-tavern/provider/src/url.ts"
+import { normalize, plan, type Format, type UrlCode } from "@effect-tavern/provider/src/url.ts"
 import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
 import { read } from "./bridge.ts"
 import {
@@ -28,7 +28,6 @@ import {
   Name,
   newId,
   type Opener,
-  preview,
   Switch,
   Segment,
   ToList,
@@ -70,7 +69,7 @@ import {
 import { clear, createProbing, IDLE, land, refused, result, start, type Slot } from "./probe.ts"
 import { decision, defaultProxy, names, providers, registry, secrets } from "./store.ts"
 import { VaultDrawer } from "./vault.tsx"
-import { t } from "./i18n.ts"
+import { type Key as I18nKey, t } from "./i18n.ts"
 import {
   addSecret,
   deleteProvider,
@@ -84,6 +83,27 @@ import {
   putDefaultProxy,
   type Listed,
 } from "./wire.ts"
+
+const REFUSED: Record<UrlCode, I18nKey> = {
+  "url-empty": "providers.urlEmpty",
+  "url-invalid": "providers.urlInvalid",
+  "url-scheme": "providers.urlScheme",
+  "url-credentials": "providers.urlCredentials",
+  "url-fragment": "providers.urlFragment",
+  "url-query": "providers.urlQuery",
+  "url-operation": "providers.urlOperation",
+  "url-origin": "providers.urlOrigin",
+}
+const isUrlError = (e: unknown): e is Error & { _tag: "tavern/UrlError"; code: UrlCode } =>
+  e instanceof Error && "_tag" in e && e._tag === "tavern/UrlError" && "code" in e && typeof e.code === "string"
+const preview = (format: Format, url: string, exact: boolean | undefined, model = "{model}") => {
+  try {
+    return { ok: true, text: plan(format, normalize(format, url, exact ? "exact-prefix" : "infer"), model).stream }
+  } catch (e) {
+    if (!isUrlError(e)) throw e
+    return { ok: false, text: t(REFUSED[e.code]) }
+  }
+}
 
 const providerOf = (id: string) => registry.get(providers).find((p) => p.id === id)
 /** For handlers and snapshots (the registry, not a tracked read); JSX reads `vault()` itself. */

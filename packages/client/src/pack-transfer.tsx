@@ -3,15 +3,11 @@ import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { createPopoverController, Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createSignal, For, Show } from "solid-js"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
-import {
-  PackTransferError,
-  selectPackItems,
-  type PackSection,
-  type RenamedItem,
-} from "@effect-tavern/runtime/src/pack-assets.ts"
+import type { PackItems, PackSection, RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { blurField, dialogHandle, Menu, Modal } from "./controls.tsx"
 import { Change, Copy, Export } from "./icons.tsx"
 import { t, type Key } from "./i18n.ts"
+import { isPackTransferError } from "./response.ts"
 import { pendingPackWrite, saveFile, transferPackItems } from "./wire.ts"
 
 const sectionNames: Record<PackSection, Key> = {
@@ -23,7 +19,7 @@ const sectionNames: Record<PackSection, Key> = {
 }
 
 function failure(error: unknown) {
-  if (!(error instanceof PackTransferError)) return t("packs.transferFailed")
+  if (!isPackTransferError(error)) return t("packs.transferFailed")
   if (
     (error.reason === "invalid-item" || error.reason === "duplicate-id") &&
     error.section &&
@@ -178,7 +174,17 @@ export const ItemTransferActions = (props: {
     try {
       props.beforeTransfer?.()
       await pendingPackWrite()
-      const contents = selectPackItems(props.pack, { [props.section]: [props.itemId] })
+      const item = (props.pack[props.section] ?? []).find((entry) => entry.id === props.itemId)
+      if (!item) {
+        throw Object.assign(new Error(`Missing selected item in ${props.section}`), {
+          _tag: "tavern/PackTransferError" as const,
+          code: "pack-transfer" as const,
+          reason: "missing-item" as const,
+          section: props.section,
+          index: 0,
+        })
+      }
+      const contents: PackItems = { [props.section]: [item] }
       const base = (props.itemName?.trim() || props.pack.name || "item").replace(/[/\\:*?"<>|]+/g, "-")
       await saveFile(
         new Blob([JSON.stringify(contents, null, 2) + "\n"], { type: "application/json" }),
