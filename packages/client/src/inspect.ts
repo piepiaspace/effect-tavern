@@ -501,7 +501,11 @@ export const polishPairs = (
         const hitsMatch = attrs.match(/\bhits="([^"]*)"/)
         const tags = tagMatch?.[1] ? tagMatch[1].split(",").filter(Boolean) : []
         const judges = judgesMatch?.[1] ? unescapeAttr(judgesMatch[1]).split("、").filter(Boolean) : []
-        const hits = hitsMatch?.[1] ? unescapeAttr(hitsMatch[1]).split("、").filter(Boolean) : []
+        const hits = hitsMatch?.[1]
+          ? unescapeAttr(hitsMatch[1])
+              .split("、")
+              .filter((h) => Boolean(h) && !judges.includes(h))
+          : []
         return [id, { body, tags, judges, hits }] as const
       }),
     ),

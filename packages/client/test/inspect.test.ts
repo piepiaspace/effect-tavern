@@ -589,14 +589,14 @@ test("what each change wrote over what was there", () => {
   )
 })
 
-test("polishPairs extracts target tags, judges, and unescaped hits alongside before/after prose", () => {
+test("polishPairs extracts target tags, judges, and unescaped hits without duplicating judge names", () => {
   const c: Call = {
     ...call("polish"),
     msgs: [
       {
         role: "user",
         content:
-          '<draft><target id="hit-1" tags="density,echo" hits="完全、死死">原句一。</target><target id="hit-2" judges="结尾钩子" hits="a&gt;b">原句二。</target></draft>',
+          '<draft><target id="hit-1" tags="density,echo" hits="完全、死死">原句一。</target><target id="hit-2" judges="结尾钩子" hits="结尾钩子、a&gt;b">原句二。</target></draft>',
       },
     ],
     out: { "hit-1": "改句一。", "hit-2": "改句二。" },
