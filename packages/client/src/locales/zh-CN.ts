@@ -754,6 +754,7 @@ const zh = {
     tagFiller: "冗余填充",
     tagDensity: "高频过密",
     tagTone: "画风违和",
+    tagEcho: "跨轮复读",
     enabled: "启用",
     judgeLabel: "检查名称",
     judgeLabelPlaceholder: "例如：迎合式结尾钩子",

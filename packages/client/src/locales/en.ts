@@ -758,6 +758,7 @@ const en: Dict = {
     tagFiller: "Filler",
     tagDensity: "Overused",
     tagTone: "Off-tone",
+    tagEcho: "Echo",
     enabled: "Enabled",
     judgeLabel: "Check name",
     judgeLabelPlaceholder: "e.g. Trailing hook question",

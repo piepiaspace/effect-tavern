@@ -482,18 +482,37 @@ const written = (value: unknown, f: Pick<Facts, "product" | "fields">): string[]
     ]),
   ]
 }
-/** The polish targets: each sentence as sent (the request's marks, when the trace carries it) and as it came back. */
-export const polishPairs = (call: Call): { id: string; before?: string; after: string }[] => {
+const unescapeAttr = (s: string) =>
+  s
+    .replace(/&lt;/g, "<")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+
+/** The polish targets: each sentence as sent (the request's marks, tags and matched hits, when the trace carries it) and as it came back. */
+export const polishPairs = (
+  call: Call,
+): { id: string; before?: string; after: string; tags: string[]; hits: string[] }[] => {
   const sent = new Map(
     call.msgs.flatMap((m) =>
-      [...textOf(m).matchAll(/<target id="(hit-\d+)"[^>]*>(.*?)<\/target>/gs)].map(([, id, s]) => [id, s] as const),
+      [...textOf(m).matchAll(/<target id="(hit-\d+)"([^>]*)>(.*?)<\/target>/gs)].map(([, id, attrs, body]) => {
+        const tagMatch = attrs.match(/\btags="([^"]*)"/)
+        const hitsMatch = attrs.match(/\bhits="([^"]*)"/)
+        const tags = tagMatch?.[1] ? tagMatch[1].split(",").filter(Boolean) : []
+        const hits = hitsMatch?.[1] ? unescapeAttr(hitsMatch[1]).split("、").filter(Boolean) : []
+        return [id, { body, tags, hits }] as const
+      }),
     ),
   )
-  return Object.entries((call.out ?? {}) as Record<string, unknown>).map(([id, after]) => ({
-    id,
-    ...(sent.has(id) && { before: sent.get(id) }),
-    after: String(after),
-  }))
+  return Object.entries((call.out ?? {}) as Record<string, unknown>).map(([id, after]) => {
+    const meta = sent.get(id)
+    return {
+      id,
+      ...(meta !== undefined && { before: meta.body }),
+      after: String(after),
+      tags: meta?.tags ?? [],
+      hits: meta?.hits ?? [],
+    }
+  })
 }
 /** The pre-check's reading (runtime decision.ts `decisionPass`, one shape for every stage): one line per question
  *  with its probability (null: none came back), the option a choice took, a score on its scale, the thresholds when

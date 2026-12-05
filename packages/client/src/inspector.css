@@ -315,6 +315,17 @@
   gap: var(--space-1);
   line-height: 1.6;
 }
+.inspect .rewrite-meta {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.inspect .rewrite-hits {
+  font-size: var(--text-caption);
+  color: var(--ink-3);
+}
 .inspect .rewrite svg {
   flex: none;
   width: 12px;

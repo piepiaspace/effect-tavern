@@ -23,6 +23,14 @@ import {
 } from "solid-js"
 import { read } from "./bridge.ts"
 import { copyText } from "./host.ts"
+
+const POLISH_TAG_KEYS: Record<string, Key> = {
+  cliche: "polish.tagCliche",
+  filler: "polish.tagFiller",
+  density: "polish.tagDensity",
+  tone: "polish.tagTone",
+  echo: "polish.tagEcho",
+}
 import {
   Back,
   Card,
@@ -684,6 +692,23 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
           <For each={polishPairs(c())} keyed={false}>
             {(p) => (
               <div class="rewrite">
+                <Show when={p().tags.length > 0 || p().hits.length > 0}>
+                  <div class="rewrite-meta">
+                    <Show
+                      when={p().tags.length > 0}
+                      fallback={<For each={p().hits}>{(h) => <span class="pill plain">{h}</span>}</For>}
+                    >
+                      <For each={p().tags}>
+                        {(tag) => (
+                          <span class="pill plain">{POLISH_TAG_KEYS[tag] ? t(POLISH_TAG_KEYS[tag]) : tag}</span>
+                        )}
+                      </For>
+                      <Show when={p().hits.length > 0}>
+                        <span class="rewrite-hits">{p().hits.join("、")}</span>
+                      </Show>
+                    </Show>
+                  </div>
+                </Show>
                 <Show when={p().before}>
                   {(b) => (
                     <>
