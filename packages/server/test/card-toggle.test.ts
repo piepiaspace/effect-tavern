@@ -31,7 +31,7 @@ const card: Card = {
     // parked: an output format asked in the text passes the gate only while it is off (lint `inline-product`)
     { id: "backup", enabled: false, text: "在每轮末尾列出四个选项。" },
   ],
-  lexicon: [{ id: "sigh", pattern: "不由得*" }],
+  lexicon: [{ id: "sigh", pattern: "不由得.{0,8}" }],
 }
 
 const setup = () => {

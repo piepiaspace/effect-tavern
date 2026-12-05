@@ -5,24 +5,24 @@ import type { Layer } from "./layer.ts"
 
 /** The lexicon: three tiers distilled from live RP corpora (zero-tolerance clichés, sentence skeletons, density caps). */
 const lexicon = [
-  // 零容忍套路词与微表情
-  { id: "lex-1", pattern: "指节*白", hint: "套路微表情" },
-  { id: "lex-2", pattern: "喉结*滚动", hint: "套路微表情" },
-  { id: "lex-3", pattern: "嘴角*(勾起|挂着)*(弧度|笑)", hint: "套路微表情" },
-  { id: "lex-4", pattern: "眼底*闪过一丝", hint: "套路微表情" },
-  { id: "lex-5", pattern: "不易察觉", hint: "叙述者替读者察觉" },
-  { id: "lex-6", pattern: "深吸*一口气", hint: "填充动作" },
-  { id: "lex-7", pattern: "绷紧的弦", hint: "陈词比喻" },
-  { id: "lex-8", pattern: "石子*湖", hint: "陈词比喻" },
-  { id: "lex-9", pattern: "空气*凝固", hint: "陈词比喻" },
-  { id: "lex-10", pattern: "漏了一拍", hint: "陈词比喻" },
-  { id: "lex-11", pattern: "仿佛*静止", hint: "陈词比喻" },
-  { id: "lex-12", pattern: "不是*而是", hint: "先否定再肯定的八股句式" },
+  // 零容忍套路词与微表情（标准正则）
+  { id: "lex-1", label: "指节发白", pattern: "指节.{0,18}?白", tag: "cliche" as const },
+  { id: "lex-2", label: "喉结滚动", pattern: "喉结.{0,18}?滚动", tag: "cliche" as const },
+  { id: "lex-3", label: "嘴角勾笑", pattern: "嘴角.{0,18}?(勾起|挂着).{0,18}?(弧度|笑)", tag: "cliche" as const },
+  { id: "lex-4", label: "眼底闪过", pattern: "眼底.{0,18}?闪过一丝", tag: "cliche" as const },
+  { id: "lex-5", label: "不易察觉", pattern: "不易察觉", tag: "filler" as const },
+  { id: "lex-6", label: "深吸一口气", pattern: "深吸.{0,18}?一口气", tag: "filler" as const },
+  { id: "lex-7", label: "绷紧的弦", pattern: "绷紧的弦", tag: "cliche" as const },
+  { id: "lex-8", label: "石子落湖", pattern: "石子.{0,18}?湖", tag: "cliche" as const },
+  { id: "lex-9", label: "空气凝固", pattern: "空气.{0,18}?凝固", tag: "cliche" as const },
+  { id: "lex-10", label: "漏了一拍", pattern: "漏了一拍", tag: "cliche" as const },
+  { id: "lex-11", label: "仿佛静止", pattern: "仿佛.{0,18}?静止", tag: "cliche" as const },
+  { id: "lex-12", label: "不是而是", pattern: "不是.{0,18}?而是", tag: "cliche" as const },
   // 频次上限：单次自然，刷屏发腻
-  { id: "lex-13", pattern: "——", hint: "破折号过多，改用逗号或句号自然断句", max: 1.5 },
-  { id: "lex-14", pattern: "(仿佛|宛如|犹如)", hint: "比喻连接词过密", max: 2 },
-  { id: "lex-15", pattern: "(微微|轻轻|缓缓)", hint: "修饰副词过密", max: 3 },
-  { id: "lex-16", pattern: "(彻底|完全|死死)", hint: "程度副词过密", max: 2 },
+  { id: "lex-13", label: "破折号", pattern: "——", tag: "density" as const, max: 1.5 },
+  { id: "lex-14", label: "比喻连词", pattern: "(仿佛|宛如|犹如)", tag: "density" as const, max: 2 },
+  { id: "lex-15", label: "修饰副词", pattern: "(微微|轻轻|缓缓)", tag: "density" as const, max: 3 },
+  { id: "lex-16", label: "程度副词", pattern: "(彻底|完全|死死)", tag: "density" as const, max: 2 },
 ]
 
 const polish = {

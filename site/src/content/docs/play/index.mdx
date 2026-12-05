@@ -28,8 +28,8 @@ To add your own prompt to the palette, open **Settings → Writing packs → Pro
 
 Under **Settings → Writing packs → Polish**, configure post-prose local polishing. Clean turns make zero calls. When rules match, adjacent hit sentences in the same paragraph merge into one target and are rewritten in a single pass with the pack's standing style and tail instructions; untouched prose stays verbatim.
 
-- **Lexicon rules (banned phrases and frequency caps)**: Match literal phrases, intra-sentence wildcards `*` (up to 18 characters, never crossing sentence terminators), and literal alternations `(a|b)` such as `(仿佛|宛如|犹如)`. Dialogue inside quotes is skipped. Put an issue category or rewrite direction in **Note**, not a rigid word swap. **Always ban** triggers on any hit; **Frequency cap** triggers only when hits per 1,000 characters exceed the cap (for example, `1.5` for em-dashes).
-- **Cross-turn deduplication**: Enabled by default. Compares non-dialogue prose against the last 5 turns to catch repeated descriptive chunks while automatically whitelisting bound names and entry titles. Set `"polish": { "echo": false }` in the pack JSON to turn it off.
+- **Lexicon rules (banned phrases and frequency caps)**: Each rule has a readable **Rule name**, a standard JavaScript **Regular expression**, and one of four **Rewrite tags**. Write the pattern body without leading or trailing `/` slashes; plain text is already valid regex (such as `——`), and advanced patterns use standard JS RegExp syntax (`深吸了?一口气`, `(仿佛|宛如|犹如)`, `clenched.{0,8}white`). The engine runs globally (`g`) per non-dialogue segment inside each sentence, so `.` never crosses newlines, sentence boundaries, or dialogue quotes, while short inline scare-quotes remain visible. **Cliché** (`cliche`), **Filler** (`filler`), and **Off-tone** (`tone`) trigger on any match; **Overused** (`density`) triggers only when hits per 1,000 characters exceed `max` (for example, `1.5` for em-dashes). Expand **Test match** inside the rule modal to verify sample prose against the live scanner.
+- **Cross-turn deduplication**: Enabled by default. Compares non-dialogue prose against the last 5 turns to catch repeated descriptive chunks while automatically whitelisting bound names and entry titles. Toggle it in **More actions** or set `"polish": { "echo": false }` in the pack JSON.
 - **Semantic checks (optional)**: Run through the decision model to catch structural issues a pattern cannot express (trailing hook questions, forced moralizing endings, or dictating the player's feelings). Choose **Tail** (last two paragraphs only) or **Paragraph** (rewrites only offending paragraphs). Skipped silently when no decision model is configured; the starter pack ships three disabled examples you can turn on as needed.
 
 When authoring a pack JSON by hand, put rules under `lexicon` and `polish`:
@@ -37,8 +37,8 @@ When authoring a pack JSON by hand, put rules under `lexicon` and `polish`:
 ```json
 {
   "lexicon": [
-    { "id": "lex-1", "pattern": "嘴角*(勾起|挂着)*弧度", "hint": "stock micro-expression" },
-    { "id": "lex-2", "pattern": "(仿佛|宛如|犹如)", "hint": "too many similes", "max": 2 }
+    { "id": "lex-1", "label": "Smirk cliché", "pattern": "嘴角.{0,18}?(勾起|挂着).{0,18}?(弧度|笑)", "tag": "cliche" },
+    { "id": "lex-2", "label": "Simile density", "pattern": "(仿佛|宛如|犹如)", "tag": "density", "max": 2 }
   ],
   "polish": {
     "judges": [

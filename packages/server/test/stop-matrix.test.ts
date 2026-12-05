@@ -19,7 +19,7 @@ const card: Card = {
   ...full,
   director: true,
   lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)),
-  lexicon: [{ id: "phrase", pattern: "不是*而是", hint: "八股" }],
+  lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }],
   products: [
     ...full.products!,
     { id: ProductId.make("notes"), role: "chronicle", text: "Notes.", shape: { kind: "text" }, feed: true, on: true },

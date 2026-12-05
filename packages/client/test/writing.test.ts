@@ -22,7 +22,7 @@ import {
   withPackName,
 } from "../src/pack.ts"
 test("Only the effective persona supplies `user`; other names remain editable", () => {
-  assert.deepEqual(cleanLex({ id: "a", pattern: " 像 ", hint: " " }), { id: "a", pattern: "像" })
+  assert.deepEqual(cleanLex({ id: "a", pattern: " 像 ", tag: "density" }), { id: "a", pattern: "像", tag: "density" })
   assert.deepEqual(formatOf(draftOfFormat(fmt)), fmt)
   assert.deepEqual(snippetOf(draftOfSnippet(snip)), snip)
   assert.equal(formatOf(emptyDraft(false)), undefined)
@@ -35,7 +35,7 @@ test("Only the effective persona supplies `user`; other names remain editable", 
       { id: "f1", text: "多写{{char_place}}风物", activation: "always" },
       { id: "竹叶青", text: "烈酒" },
     ],
-    lexicon: [{ id: "l", pattern: "眸子", hint: "眼睛" }],
+    lexicon: [{ id: "l", pattern: "眸子", tag: "cliche" }],
     products: [
       {
         id: ProductId.make("reading"),
@@ -167,7 +167,7 @@ test("one order whether a key is filled or not: a field does not move when its n
       { id: "pacing", title: "节奏", text: "留白克制。", activation: "always" },
     ],
     products: declaredProducts,
-    lexicon: [{ id: "l", pattern: "指节*白", hint: "套路微表情" }],
+    lexicon: [{ id: "l", pattern: "指节.{0,12}?白", tag: "cliche" }],
   }
   const seedItems = promptsOf(seedPack)
   assert.equal(seedItems.length, 2)

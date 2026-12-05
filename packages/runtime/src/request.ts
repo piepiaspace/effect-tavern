@@ -25,7 +25,7 @@
 // breakpoint then: the tool definition precedes everything in every vendor's cache order and changes each turn.
 // The off-stage passes classify or extract (#167): `STAGE_ROLE` and a read-only `<standing_context>` as the cached head (check,
 // polish and record wear the hat's review.head after it; lookup, decide and direct wear nothing), one system message of
-// reference in tags (`<story_summary>`, `<ledger>`, `<recalled_context>`, `<rules>`, `<state>`, `<hints>`;
+// reference in tags (`<story_summary>`, `<ledger>`, `<recalled_context>`, `<rules>`, `<state>`, `<guide>`;
 // lookup's Available block and the Player note as lines), then one user message holding the
 // tagged material (`<input>`, `<draft>`, `<scene>`) followed after its closing tag by the stage's task: the same
 // message boundary on Anthropic, Gemini and OpenAI-compatible, never an assistant prefill or a bare story line that
@@ -98,7 +98,7 @@ export const RECORD_READOUT =
 /** Before the violation list, inside `<correction>`. */
 export const CORRECTION = "Revise the draft to fix the following rule violations:"
 export const POLISH =
-  'Each span marked <target> in <draft> has a prose issue listed in its hits and hints above. Rewrite each <target> so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each target by its id with plain text alone, no marks, and never continue <draft>.'
+  'Each span marked <target> in <draft> has one or more prose issues identified by its tags and hits, with the corresponding rewrite strategy listed in <guide> above. Rewrite each <target> so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each target by its id with plain text alone, no marks, and never continue <draft>.'
 /** A harness constant's source: built in, by its id. */
 const builtIn = (id: string): SourceRef => ({ kind: "harness", builtIn: true, path: `harness.${id}`, label: id })
 
@@ -172,7 +172,7 @@ export type Ask =
       must: readonly string[]
       prose: string
     }
-  | { stage: "polish"; hints: readonly string[]; prose: string } // prose with <target> marks
+  | { stage: "polish"; guide: readonly string[]; prose: string } // prose with <target> marks
   | {
       stage: "record"
       history?: readonly Msg[]
@@ -1083,7 +1083,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         omitted,
       }
     case "polish": {
-      // per-target hints and optional `<writing_tail>` after the shared head cache breakpoint, `<draft>` with `<target>` marks below
+      // deduplicated `<guide>` strategies and optional `<writing_tail>` after the shared head cache breakpoint, `<draft>` with `<target>` marks below
       const tailBlock = c.tail?.length
         ? (() => {
             const tw = writer()
@@ -1104,7 +1104,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       return {
         messages: [
           ...offstage(true),
-          ...reference(...tailBlock, ...lines("hints", a.hints)),
+          ...reference(...tailBlock, ...lines("guide", a.guide)),
           tagged("draft", a.prose, POLISH),
         ],
         traces: [],

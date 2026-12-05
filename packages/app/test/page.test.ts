@@ -626,7 +626,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   })
   assert.match(await told.text(), /^event: change$/m)
   // the library's migrations crossed the bridge in full, v18's stage outcomes (#308) and v21's FTS5 search (#321) among them, none nested in another
-  assert.equal(db.query("pragma user_version").values()[0][0], 21)
+  assert.equal(db.query("pragma user_version").values()[0][0], 22)
   assert.ok(statements.some((s) => s.sql.includes("'$.stages'")))
   assert.ok(statements.some((s) => s.sql.includes("node_fts")))
 

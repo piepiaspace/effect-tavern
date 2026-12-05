@@ -8,7 +8,17 @@ import { setStage, type StageRecord } from "../../stage-state.ts"
 import { guard, type TurnSignal } from "../signal.ts"
 import { polishedTo } from "../outcome.ts"
 import { checkBackground } from "../../layer.ts"
-import { FLOOR, marked, mergeTargets, scan, scanEcho, splice, type Target } from "../../polish.ts"
+import {
+  FLOOR,
+  guideOf,
+  marked,
+  mergeTargets,
+  scan,
+  scanEcho,
+  selectTargets,
+  splice,
+  type Target,
+} from "../../polish.ts"
 import { worldBlock } from "../../request.ts"
 import {
   checkQuestions,
@@ -212,7 +222,9 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
           }
         }
 
-        const targets = mergeTargets(text, [...keptZero, ...cappedTargets, ...echoTargets, ...judgeTargets])
+        const targets = selectTargets(
+          mergeTargets(text, [...keptZero, ...cappedTargets, ...echoTargets, ...judgeTargets]),
+        )
         if (!targets.length) return undefined
         const out = yield* obj(
           emit,
@@ -220,7 +232,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
           Schema.Struct(Object.fromEntries(targets.map((x) => [x.id, Schema.String]))),
           ask(reading.pre, reading.input, {
             stage: "polish",
-            hints: targets.flatMap((x) => (x.hints.length ? [`${x.id}: ${x.hints.join("; ")}`] : [])),
+            guide: guideOf(targets),
             prose: marked(text, targets),
           }),
         )

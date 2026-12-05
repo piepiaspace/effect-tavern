@@ -5,7 +5,8 @@ import { createSignal, flush, Show } from "solid-js"
 import { Draft } from "../src/App.tsx"
 import { read } from "../src/bridge.ts"
 import { t } from "../src/i18n.ts"
-import { apply, clear, draft, error, lost, registry, stage } from "../src/store.ts"
+import { RecordSheet } from "../src/readings.tsx"
+import { apply, clear, draft, error, lost, registry, runNode, running, stage } from "../src/store.ts"
 import { leadKind, settleKind, TurnStatus, type TurnStatusKind } from "../src/turn-status.tsx"
 import "../src/app.css"
 import { timelineNode } from "./fixtures.ts"
@@ -172,6 +173,34 @@ void (async () => {
     flush()
     check(alert() === null, "cleared: no connection-lost line")
     disposeDraft()
+
+    // 3. Landed node footer (RecordSheet) shows matching orb + skip action symmetrically across check, polish, and record
+    const landed = timelineNode(7, null, "落地正文", "行动")
+    const disposeFooter = render(() => <RecordSheet node={landed} n={1} />, root)
+    registry.set(runNode, landed.id)
+    for (const [phase, statusText, skipText] of [
+      ["check", t("app.phaseCheck"), t("readings.skipCheck")],
+      ["polish", t("app.phasePolish"), t("readings.skipPolish")],
+      ["record", t("app.phaseRecord"), t("readings.skipRecord")],
+    ] as const) {
+      running(phase)
+      registry.set(stage, phase)
+      flush()
+      const pill = root.querySelector<HTMLElement>('[role="status"].turn-status')
+      const skipBtn = root.querySelector<HTMLButtonElement>("button")
+      check(
+        pill?.textContent === statusText,
+        `landed ${phase}: expected status "${statusText}", got "${pill?.textContent}"`,
+      )
+      check(
+        skipBtn?.textContent === skipText,
+        `landed ${phase}: expected skip "${skipText}", got "${skipBtn?.textContent}"`,
+      )
+    }
+    running(null)
+    clear()
+    flush()
+    disposeFooter()
 
     const found = defects(bridge.end().diagnostics)
     if (found.length) failures.push(`solid diagnostics: ${found.map((d) => `${d.code}: ${d.message}`).join("; ")}`)

@@ -213,30 +213,34 @@ const prose = (card: Card, rule: string, lexicon: readonly PolishRule[], message
       level: "error" as const,
       path,
       message: `${message}: 「${t.slice(x.start, x.end)}」 (${x.hits.join("、")})`,
-      hint: x.hints[0] ?? hint,
+      hint,
     })),
   )
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 const DIGITS = "0123456789".split("")
 const COMPARE = ["大于", "小于", "高于", "低于", "超过", "不足", "达到", "不到", ">=", "<=", "≥", "≤", ">", "<"]
 const DIGIT_ALT = `(${DIGITS.join("|")})`
-const DIGIT_OR_COMPARE_ALT = `(${[...DIGITS, ...COMPARE].join("|")})`
+const DIGIT_OR_COMPARE_ALT = `(${[...DIGITS, ...COMPARE].map(escapeRe).join("|")})`
 /** The lexicon `field-in-prose` scans the card's prose with: each field next to a digit or a comparison (2 patterns per field, #320). */
 export const fieldLexicon = (fields: Card["rules"]["fields"]): PolishRule[] =>
-  fields.flatMap((f) => [{ pattern: `${f.path}*${DIGIT_OR_COMPARE_ALT}` }, { pattern: `${DIGIT_ALT}*${f.path}` }])
+  fields.flatMap((f) => [
+    { pattern: `${escapeRe(f.path)}.{0,18}?${DIGIT_OR_COMPARE_ALT}` },
+    { pattern: `${DIGIT_ALT}.{0,18}?${escapeRe(f.path)}` },
+  ])
 const STATUS = "state is a field the client draws, a record or table product, or the card's `heading`"
 const MENU = "options are the `options` product, asked in record after the prose"
 const TAIL = "what comes after the prose each turn is a product (record stage), never an ask in the text"
-const INLINE: PolishRule[] = [
+const INLINE: readonly { pattern: string; hint: string }[] = [
   { pattern: "状态栏", hint: STATUS },
   { pattern: "状态面板", hint: STATUS },
   { pattern: "status bar", hint: STATUS },
-  { pattern: "选项*菜单", hint: MENU },
-  { pattern: "列出*选项", hint: MENU },
-  { pattern: "给出*选项", hint: MENU },
-  { pattern: "提供*选项", hint: MENU },
-  { pattern: "回复*末尾", hint: TAIL },
-  { pattern: "回复*结尾", hint: TAIL },
-  { pattern: "每轮*末尾", hint: TAIL },
+  { pattern: "选项.{0,18}?菜单", hint: MENU },
+  { pattern: "列出.{0,18}?选项", hint: MENU },
+  { pattern: "给出.{0,18}?选项", hint: MENU },
+  { pattern: "提供.{0,18}?选项", hint: MENU },
+  { pattern: "回复.{0,18}?末尾", hint: TAIL },
+  { pattern: "回复.{0,18}?结尾", hint: TAIL },
+  { pattern: "每轮.{0,18}?末尾", hint: TAIL },
   { pattern: "end of each reply", hint: TAIL },
   { pattern: "end of every reply", hint: TAIL },
   { pattern: "end of each response", hint: TAIL },
@@ -1147,7 +1151,14 @@ const rules: Rule[] = [
       ]
     }),
   // Output formats asked in the text are products and `heading`.
-  (card) => prose(card, "inline-product", INLINE, "asks for an output format in the text", TAIL),
+  (card) =>
+    prose(
+      card,
+      "inline-product",
+      INLINE.map(({ pattern }) => ({ pattern })),
+      "asks for an output format in the text",
+      TAIL,
+    ),
 ]
 
 export const lint = (card: Card): Diagnostic[] => rules.flatMap((r) => r(card))

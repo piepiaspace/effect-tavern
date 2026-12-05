@@ -12,12 +12,13 @@ export const parseMax = (raw: string): number | undefined => {
 /** Display string for a lexicon entry's `max` cap: blank when zero-tolerance. */
 export const formatMax = (max: number | undefined): string => (max !== undefined && max > 0 ? String(max) : "")
 
-/** Normalize a lexicon entry from the editor: trim pattern and hint, drop blank hint, preserve `max` and `enabled`. */
+/** Normalize a lexicon entry from the editor: trim label & pattern, preserve `tag`, keep `max` only for `density`, and `enabled`. */
 export const cleanLex = (e: Entry): Entry => ({
   id: e.id,
+  ...(e.label?.trim() ? { label: e.label.trim() } : {}),
   pattern: e.pattern.trim(),
-  ...(e.hint?.trim() ? { hint: e.hint.trim() } : {}),
-  ...(e.max !== undefined ? { max: e.max } : {}),
+  ...(e.tag ? { tag: e.tag } : {}),
+  ...(e.max !== undefined && (e.tag === undefined || e.tag === "density") ? { max: e.max } : {}),
   ...(e.enabled !== undefined ? { enabled: e.enabled } : {}),
 })
 

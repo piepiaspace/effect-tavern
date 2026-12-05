@@ -7,6 +7,7 @@ import { entryProblem, Layer, PALETTE_LIMIT, PALETTE_TAGS, type PaletteTag } fro
 import type { Diagnostic } from "./lint.ts"
 import { checkContextPolicies } from "./lore.ts"
 import { nameOk, unfilled } from "./names.ts"
+import { isValidPattern } from "./polish.ts"
 import { validate } from "./product.ts"
 import { tokens } from "./tokens.ts"
 
@@ -191,6 +192,16 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
       } else {
         seen.add(item.id)
       }
+    }
+  }
+  for (const [index, item] of (pack.lexicon ?? []).entries()) {
+    if (!isValidPattern(item.pattern)) {
+      diagnostics.push({
+        rule: "lexicon-pattern",
+        level: "error",
+        path: `lexicon[${index}].pattern`,
+        message: `lexicon[${index}]: invalid regular expression`,
+      })
     }
   }
 

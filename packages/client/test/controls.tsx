@@ -1628,8 +1628,8 @@ const run = async () => {
     id: PackId.make("polish-fixture"),
     name: "润色测试包",
     lexicon: [
-      { id: "lex-a", pattern: "指节*白", hint: "套路微表情" },
-      { id: "lex-b", pattern: "(仿佛|宛如)", hint: "比喻过密", max: 2 },
+      { id: "lex-a", label: "指节发白", pattern: "指节.{0,12}?白", tag: "cliche" },
+      { id: "lex-b", label: "比喻连词", pattern: "(仿佛|宛如)", tag: "density", max: 2 },
     ],
     polish: {
       echo: true,
@@ -1659,6 +1659,60 @@ const run = async () => {
   const pickCap = await agent.act({ steps: [{ ref: t("polish.filterCapped"), action: "press" }] })
   await quiet()
   check(pickCap.ok && polishHost.querySelectorAll(".polish-row").length === 1, "capped filter shows only max>0 entries")
+  // Single source of truth: changing a capped (`density`) rule's tag to `filler` clears `max` and moves it to ban
+  const editLex = await agent.act({
+    steps: [
+      { ref: "比喻连词", action: "press" },
+      { ref: t("polish.tagLabel"), action: "setValue", args: [t("polish.tagFiller")] },
+      { ref: t("common.save"), action: "press" },
+    ],
+  })
+  await quiet()
+  check(
+    editLex.ok &&
+      (await until(() => {
+        const row = untrack(polishPack).lexicon?.find((e) => e.id === "lex-b")
+        return row?.tag === "filler" && row.max === undefined
+      })) &&
+      polishHost.querySelectorAll(".polish-row").length === 0,
+    "changing density tag to filler clears max and moves row out of capped filter",
+  )
+  // Reverse direction: open ban rule, verify collapsible live test highlights only narration hits (never dialogue/cross-sentence),
+  // then switch tag to `density` to populate default `max` and move it to capped
+  const pickBan = await agent.act({ steps: [{ ref: t("polish.filterBan"), action: "press" }] })
+  await quiet()
+  const testLex = await agent.act({
+    steps: [
+      { ref: "指节发白", action: "press" },
+      { ref: t("polish.testMatch"), action: "setOpen", args: [true] },
+      {
+        ref: t("polish.testSample"),
+        action: "setValue",
+        args: ["他指节泛白。她说：「指节发白。」他活动指节。天色泛白。"],
+      },
+    ],
+  })
+  await quiet()
+  const marks = [...document.querySelectorAll(".polish-test-mark")].map((el) => el.textContent)
+  check(
+    pickBan.ok && testLex.ok && marks.length === 1 && marks[0] === "指节泛白",
+    `in-place test editor highlights only the matched narration token (got ${JSON.stringify(marks)})`,
+  )
+  const promoteLex = await agent.act({
+    steps: [
+      { ref: t("polish.tagLabel"), action: "setValue", args: [t("polish.tagDensity")] },
+      { ref: t("common.save"), action: "press" },
+    ],
+  })
+  await quiet()
+  check(
+    promoteLex.ok &&
+      (await until(() => {
+        const row = untrack(polishPack).lexicon?.find((e) => e.id === "lex-a")
+        return row?.tag === "density" && row.max === 2
+      })),
+    "changing cliche tag to density sets default max and moves row to capped",
+  )
   const pickSem = await agent.act({ steps: [{ ref: t("polish.filterSemantic"), action: "press" }] })
   await quiet()
   check(

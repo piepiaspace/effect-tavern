@@ -9,11 +9,16 @@ import {
   Entry,
   type Rule,
   FLOOR,
+  guideOf,
+  isValidPattern,
   marked,
   mergeTargets,
+  migrateWildcardPattern,
   PolishConfig,
   scan,
   scanEcho,
+  scanPreview,
+  selectTargets,
   sentences,
   splice,
 } from "../src/polish.ts"
@@ -41,10 +46,10 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
   // The wildcard: `*` is a short run, so 指节发白 and 指节攥得发白 hit and a run past the ceiling does not.
   const t1 = scan(`${pad}他的指节攥得发白。指节${"长".repeat(20)}白。这不是怕，而是恨。`, lex)
   assert.deepEqual(
-    t1.map((t) => [t.id, t.hits, t.hints]),
+    t1.map((t) => [t.id, t.hits, t.tags]),
     [
-      ["hit-1", ["指节攥得发白"], ["stock image"]],
-      ["hit-2", ["不是怕，而是"], []],
+      ["hit-1", ["指节攥得发白"], ["cliche"]],
+      ["hit-2", ["不是怕，而是"], ["cliche"]],
     ],
   )
   const text = `${pad}他的指节攥得发白。`
@@ -69,7 +74,10 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
   assert.deepEqual(scan("他的指节发白。", lex), [])
   assert.deepEqual(scan(text, []), [])
   // The marks the call reads, and the splice: an echoed sentence is a pass-through, a changed one replaces its span only.
-  assert.equal(marked(text, [t]), `${pad}<target id="hit-1" hits="指节攥得发白">他的指节攥得发白。</target>`)
+  assert.equal(
+    marked(text, [t]),
+    `${pad}<target id="hit-1" tags="cliche" hits="指节攥得发白">他的指节攥得发白。</target>`,
+  )
   assert.equal(splice(text, [t], { "hit-1": "他的指节攥得发白。" }), text)
   assert.equal(splice(text, [t], { "hit-1": "他握紧了拳。" }), `${pad}他握紧了拳。`)
   // Safe deletion (#267): blank answer deletes a sentence or whole paragraph when the turn retains other prose,
@@ -88,18 +96,18 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
   assert.equal(splice(soloHead, [soloHeadT], { "hit-1": "" }), pad)
   const allTarget = "他的指节攥得发白。"
   assert.equal(
-    splice(allTarget, [{ id: "hit-1", start: 0, end: allTarget.length, hits: ["指节攥得发白"], hints: [] }], {
+    splice(allTarget, [{ id: "hit-1", start: 0, end: allTarget.length, hits: ["指节攥得发白"], tags: ["cliche"] }], {
       "hit-1": "",
     }),
     allTarget,
   )
-  // Entry schema: max (non-negative finite number) and enabled (boolean) are optional; negative/non-finite max fails.
+  // Entry schema: tag (closed enum), max (non-negative finite number) and enabled (boolean) are optional; negative/non-finite max fails.
   const decodeEntry = Schema.decodeUnknownSync(Entry)
   assert.deepEqual(decodeEntry({ id: "rule", pattern: "生理性" }), { id: "rule", pattern: "生理性" })
-  assert.deepEqual(decodeEntry({ id: "rule", pattern: "像", hint: "比喻过多", max: 3, enabled: true }), {
+  assert.deepEqual(decodeEntry({ id: "rule", pattern: "像", tag: "density", max: 3, enabled: true }), {
     id: "rule",
     pattern: "像",
-    hint: "比喻过多",
+    tag: "density",
     max: 3,
     enabled: true,
   })
@@ -110,13 +118,14 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
     enabled: false,
   })
   assert.deepEqual(decodeEntry({ id: "rule", pattern: "缓缓", max: 2.5 }), { id: "rule", pattern: "缓缓", max: 2.5 })
+  assert.throws(() => decodeEntry({ id: "rule", pattern: "像", tag: "custom" }))
   for (const bad of [-1, -0.1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])
     assert.throws(() => decodeEntry({ id: "rule", pattern: "像", max: bad }))
   // enabled: false disables an entry directly in scan; enabled: true or absent still scans.
-  assert.deepEqual(scan(text, [{ pattern: "指节*白", hint: "stock image", enabled: false }]), [])
-  assert.equal(scan(text, [{ pattern: "指节*白", hint: "stock image", enabled: true }]).length, 1)
+  assert.deepEqual(scan(text, [{ pattern: "指节.{0,18}?白", tag: "cliche", enabled: false }]), [])
+  assert.equal(scan(text, [{ pattern: "指节.{0,18}?白", tag: "cliche", enabled: true }]).length, 1)
   {
-    const simile: Rule = { pattern: "像", hint: "too many similes", max: 3 }
+    const simile: Rule = { pattern: "像", tag: "density", max: 3 }
     // 1000 chars: 3 hits -> 3 / 1.0 = 3 (at ceiling, not over); 4 hits -> keeps first 3, marks only excess (4th).
     const three = padTo("风像刀。雨像针。雪像盐。", 1000)
     assert.equal(three.length, 1000)
@@ -126,8 +135,8 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
     assert.equal(four.length, 1000)
     const hits4 = scan(four, [simile])
     assert.deepEqual(
-      hits4.map((h) => [h.id, four.slice(h.start, h.end), h.hits, h.hints]),
-      [["hit-1", "雪像盐。", ["像"], ["too many similes"]]],
+      hits4.map((h) => [h.id, four.slice(h.start, h.end), h.hits, h.tags]),
+      [["hit-1", "雪像盐。", ["像"], ["density"]]],
     )
 
     // Non-1000 length (500 chars, max: 4): allowed = floor(4 * 500 / 1000) = 2; 2 hits = ok, 3 hits marks only the 3rd.
@@ -139,6 +148,7 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
     const half3Hits = scan(half3, [{ pattern: "像", max: 4 }])
     assert.equal(half3Hits.length, 1)
     assert.equal(half3.slice(half3Hits[0].start, half3Hits[0].end), "雪像盐。")
+    assert.deepEqual(half3Hits[0].tags, ["density"])
 
     // Dialogue matches do not count toward max: 3 narration hits + 4 dialogue hits in 1000 chars stays at ceiling.
     const quoted = padTo("风像刀。雨像针。雪像盐。她说：「像风像雨像雾像云。」", 1000)
@@ -148,12 +158,12 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
     // Mixed lexicon: an under-ceiling entry does not pollute a sentence marked by a zero-tolerance entry.
     const mixed = padTo("风像刀，他指节发白。", 1000)
     assert.deepEqual(
-      scan(mixed, [simile, { pattern: "指节*白", hint: "stock image" }]).map((h) => [h.hits, h.hints]),
-      [[["指节发白"], ["stock image"]]],
+      scan(mixed, [simile, { pattern: "指节.{0,18}?白", tag: "cliche" }]).map((h) => [h.hits, h.tags]),
+      [[["指节发白"], ["cliche"]]],
     )
 
     // max: 0 behaves like absent max (zero tolerance); floor 0 handles short and empty prose cleanly.
-    assert.equal(scan(text, [{ pattern: "指节*白", max: 0 }]).length, 1)
+    assert.equal(scan(text, [{ pattern: "指节.{0,18}?白", max: 0 }]).length, 1)
     assert.deepEqual(scan("", [{ pattern: "像", max: 3 }], 0), [])
     assert.equal(scan("风像刀。", [{ pattern: "像", max: 3 }], 0).length, 1)
 
@@ -178,30 +188,30 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
     const 他 = { path: "他", type: "int", initial: 0 } as const // a field named so that prose is full of it
     const 你 = { path: "你", type: "int", initial: 0 } as const
     const slop: Rule[] = [
-      { pattern: "指节*白", hint: "套路微表情" },
-      { pattern: "喉结*滚动", hint: "套路微表情" },
-      { pattern: "嘴角*勾起", hint: "套路微表情" },
-      { pattern: "眼底*闪过一丝", hint: "套路微表情" },
-      { pattern: "不易察觉", hint: "叙述者替读者察觉" },
-      { pattern: "深吸一口气", hint: "填充动作" },
-      { pattern: "绷紧的弦", hint: "陈词比喻" },
-      { pattern: "石子*湖", hint: "陈词比喻" },
-      { pattern: "空气*凝固", hint: "陈词比喻" },
-      { pattern: "漏了一拍", hint: "陈词比喻" },
-      { pattern: "仿佛*静止", hint: "陈词比喻" },
-      { pattern: "不是*而是", hint: "先否定再肯定的八股句式" },
-      { pattern: "像", hint: "比喻过多", max: 3 },
+      { pattern: "指节.{0,18}?白", tag: "cliche" },
+      { pattern: "喉结.{0,18}?滚动", tag: "cliche" },
+      { pattern: "嘴角.{0,18}?勾起", tag: "cliche" },
+      { pattern: "眼底.{0,18}?闪过一丝", tag: "cliche" },
+      { pattern: "不易察觉", tag: "filler" },
+      { pattern: "深吸一口气", tag: "filler" },
+      { pattern: "绷紧的弦", tag: "cliche" },
+      { pattern: "石子.{0,18}?湖", tag: "cliche" },
+      { pattern: "空气.{0,18}?凝固", tag: "cliche" },
+      { pattern: "漏了一拍", tag: "cliche" },
+      { pattern: "仿佛.{0,18}?静止", tag: "cliche" },
+      { pattern: "不是.{0,18}?而是", tag: "cliche" },
+      { pattern: "像", tag: "density", max: 3 },
       { pattern: "仿佛", max: 1 },
-      { pattern: "的", hint: "的字", max: 40 },
+      { pattern: "的", tag: "density", max: 40 },
       { pattern: "了", max: 1000 }, // never over: counted, never marked
-      { pattern: "他*她" },
-      { pattern: "*的眼" },
-      { pattern: "*" }, // no literal: skipped
+      { pattern: "他.{0,18}?她" },
+      { pattern: ".{0,18}?的眼" },
+      { pattern: "[" }, // invalid regex: safely skipped
       { pattern: "状态栏", enabled: false },
       { pattern: "don’t" },
-      { pattern: "a*e" },
+      { pattern: "a.{0,18}?e" },
       { pattern: "。」" },
-      { pattern: "1*2" },
+      { pattern: "1.{0,18}?2" },
     ]
     const tricky = [
       "他说：「她说过『不是我，而是他』。」然后他的指节发白。“外‘内不是，而是’外”像刀。他看她。",
@@ -267,7 +277,7 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
       cases.map(([name, texts, lexicon, floor]) => [
         name,
         texts.flatMap((t, i) =>
-          scan(t, lexicon, floor).map((x) => `${i}:${x.start}-${x.end} ${x.hits.join("|")} # ${x.hints.join("|")}`),
+          scan(t, lexicon, floor).map((x) => `${i}:${x.start}-${x.end} ${x.hits.join("|")} # ${x.tags.join("|")}`),
         ),
       ]),
     )
@@ -289,10 +299,10 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
 
 test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTargets, scanEcho, and compact fieldLexicon", () => {
   const pad = "。".padStart(FLOOR, "雨")
-  // 1. Literal alternation `(a|b)` and widened `*` (up to 18 chars)
+  // 1. Standard RegExp patterns (alternation, quantifiers, character classes)
   const altRules: Rule[] = [
-    { pattern: "嘴角*(勾起|挂着)*弧度", hint: "套路微表情" },
-    { pattern: "不是*而是", hint: "八股句式" },
+    { pattern: "嘴角.{0,18}?(勾起|挂着).{0,18}?弧度", tag: "cliche" },
+    { pattern: "不是.{0,18}?而是", tag: "cliche" },
   ]
   const s1 = `${pad}她嘴角挂着一抹似笑非笑的弧度。这不是那种急切的、粗暴的套弄，而是慢慢逼近。`
   const h1 = scan(s1, altRules)
@@ -300,29 +310,30 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   assert.deepEqual(h1[0].hits, ["嘴角挂着一抹似笑非笑的弧度"])
   assert.deepEqual(h1[1].hits, ["不是那种急切的、粗暴的套弄，而是"])
 
-  // 1b. `*` never crosses sentence terminators, and short direct quotes after speech cues stay protected
-  assert.deepEqual(scan(`${pad}不是明天。而是今天。`, [{ pattern: "不是*而是" }]), [])
-  assert.deepEqual(scan(`${pad}他只回了一句“深吸一口气”便走了。`, [{ pattern: "深吸*一口气" }]), [])
+  // 1b. Per-sentence & dialogue isolation: `.*` never crosses sentence terminators or bridges across dialogue
+  assert.deepEqual(scan(`${pad}不是明天。而是今天。`, [{ pattern: "不是.*而是" }]), [])
+  assert.deepEqual(scan(`${pad}他指节「不要」发白。`, [{ pattern: "指节.*发白" }]), [])
+  assert.deepEqual(scan(`${pad}他只回了一句“深吸一口气”便走了。`, [{ pattern: "深吸了?一口气" }]), [])
 
   // 2. Short mid-sentence inline scare-quotes (“异常”, “被包裹”) remain visible to the scanner while real speech stays masked
   const scare = `${pad}那位“异常”的少女停在灯下，这感觉不是“被包裹”，而是被锁死。她说：“不是我，而是他。”`
-  const hScare = scan(scare, [{ pattern: "不是*而是" }, { pattern: "“异常”" }])
+  const hScare = scan(scare, [{ pattern: "不是.{0,18}?而是" }, { pattern: "“异常”" }])
   assert.equal(hScare.length, 1)
   assert.deepEqual(hScare[0].hits, ["不是“被包裹”，而是", "“异常”"])
 
   // 3. mergeTargets: merges adjacent hit sentences in the same paragraph, not across paragraphs or clean sentences
   const multi = `${pad}\n\n他眼底闪过一丝慌乱。他的指节捏得发白。\n\n她深吸一口气。窗外下着雨。空气仿佛凝固了。`
   const rawTargets = scan(multi, [
-    { pattern: "眼底*闪过一丝", hint: "微表情" },
-    { pattern: "指节*白", hint: "微表情" },
-    { pattern: "深吸*一口气", hint: "填充" },
-    { pattern: "空气*凝固", hint: "陈词" },
+    { pattern: "眼底.{0,18}?闪过一丝", tag: "cliche" },
+    { pattern: "指节.{0,18}?白", tag: "cliche" },
+    { pattern: "深吸.{0,4}?一口气", tag: "filler" },
+    { pattern: "空气.{0,18}?凝固", tag: "cliche" },
   ])
   assert.equal(rawTargets.length, 4)
   const merged = mergeTargets(multi, rawTargets)
   assert.equal(merged.length, 3)
   assert.equal(multi.slice(merged[0].start, merged[0].end), "他眼底闪过一丝慌乱。他的指节捏得发白。")
-  assert.deepEqual(merged[0].hints, ["微表情"])
+  assert.deepEqual(merged[0].tags, ["cliche"])
   assert.equal(multi.slice(merged[1].start, merged[1].end), "她深吸一口气。")
   assert.equal(multi.slice(merged[2].start, merged[2].end), "空气仿佛凝固了。")
 
@@ -366,7 +377,7 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
 
   // 7. Decision polish helpers: false-positive gate, tail judge, paragraph judge
   const gateText = `${pad}她深吸一口气，扎进水里。他指节捏得发白。`
-  const gateTargets = scan(gateText, [{ pattern: "深吸*一口气" }, { pattern: "指节*白" }])
+  const gateTargets = scan(gateText, [{ pattern: "深吸.{0,4}?一口气" }, { pattern: "指节.{0,18}?白" }])
   assert.equal(gateTargets.length, 2)
   const gq = polishGateQuestions({ prose: gateText, targets: gateTargets })
   assert.deepEqual(Object.keys(gq.questions), ["t0", "t1"])
@@ -404,13 +415,29 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   // 8. Regressions: nested quotes sentence split, wildcard inside alternation, blank pattern, English cross-sentence,
   //    adjacent whitelist masking & particle prefix in scanEcho, XML attribute escaping, and gate hint forwarding.
   assert.deepEqual(spans("他说：「她说：『走！』」他指节发白。"), ["他说：「她说：『走！』」", "他指节发白。"])
-  assert.equal(scan(`${pad}她倒吸了一口凉气。`, [{ pattern: "(深吸*一口气|倒吸*一口凉气)" }]).length, 1)
-  assert.deepEqual(scan(`${pad}这里 有 空格。`, [{ pattern: "* *" }]), [])
-  assert.deepEqual(scan(`${pad}First sentence. Second sentence.`, [{ pattern: "sentence*Second" }]), [])
+  assert.equal(scan(`${pad}她倒吸了一口凉气。`, [{ pattern: "(深吸.{0,4}?一口气|倒吸.{0,4}?一口凉气)" }]).length, 1)
+  assert.deepEqual(scan(`${pad}这里 有 空格。`, [{ pattern: "[" }]), [])
+  assert.deepEqual(scan(`${pad}First sentence. Second sentence.`, [{ pattern: "sentence.*Second" }]), [])
   const crossRewind = `${pad}Not a. Not b, but c.`
-  const crossHits = scan(crossRewind, [{ pattern: "Not*but" }])
+  const crossHits = scan(crossRewind, [{ pattern: "Not.{0,18}?but" }])
   assert.equal(crossHits.length, 1)
   assert.equal(crossRewind.slice(crossHits[0].start, crossHits[0].end), "Not b, but c.")
+
+  // 8b. Pattern validation, legacy wildcard migration helper, and token-level scanPreview
+  assert.equal(isValidPattern("深吸了?一口气"), true)
+  assert.equal(isValidPattern(""), false)
+  assert.equal(isValidPattern("[unclosed"), false)
+  assert.equal(migrateWildcardPattern("嘴角*(勾起|挂着)*(弧度|笑)"), "嘴角.{0,18}?(勾起|挂着).{0,18}?(弧度|笑)")
+  assert.equal(migrateWildcardPattern("(仿佛|宛如|犹如)"), "(仿佛|宛如|犹如)")
+  const preview = scanPreview("他指节泛白，低声说：「我指节发白。」他活动指节。天色泛白。", {
+    pattern: "指节.{0,12}?白",
+    tag: "cliche",
+  })
+  assert.equal(preview.map((p) => p.text).join(""), "他指节泛白，低声说：「我指节发白。」他活动指节。天色泛白。")
+  assert.deepEqual(
+    preview.filter((p) => p.hit).map((p) => p.text),
+    ["指节泛白"],
+  )
 
   const crlfTail = `${pad}\r\n\r\n他的指节攥得发白。`
   const [crlfT] = scan(crlfTail, lex)
@@ -429,18 +456,62 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   assert.ok(!adjEcho[0].hits.some((h) => h.includes("浅见诗织")))
 
   assert.equal(
-    marked("a", [{ id: "hit-1", start: 0, end: 1, hits: ['a"b&<c'], hints: [] }]),
+    marked("a", [{ id: "hit-1", start: 0, end: 1, hits: ['a"b&<c'], tags: [] }]),
     `<target id="hit-1" hits="a&quot;b&amp;&lt;c">a</target>`,
   )
 
   const hintedGate = polishGateQuestions({
     prose: `${pad}他掏出手机看了一眼。`,
-    targets: [{ id: "hit-1", start: pad.length, end: pad.length + 10, hits: ["手机"], hints: ["时代穿帮"] }],
+    targets: [{ id: "hit-1", start: pad.length, end: pad.length + 10, hits: ["手机"], tags: ["tone"] }],
   })
-  assert.ok((hintedGate.questions["t0"] as { instructions: string }).instructions.includes("时代穿帮"))
+  assert.ok((hintedGate.questions["t0"] as { instructions: string }).instructions.includes("时代或画风违和用语"))
+
+  // 9. Echo trims leading/trailing particles (`的`, `地`) so fragments like `严丝合缝地` or `的奶白色` are never emitted raw
+  const edgeHist = [
+    "她严丝合缝地贴上来，露出纤细的奶白色小腿。",
+    "两人严丝合缝地靠在一起，灯光落在大片的奶白色皮肤上。",
+    "呼吸严丝合缝地重合，裙摆下的奶白色长腿微颤。",
+  ]
+  const edgeCur = `${pad}她严丝合缝地贴近，裙摆下露出晃眼的奶白色长腿。`
+  const edgeEcho = scanEcho(edgeCur, edgeHist)
+  assert.equal(edgeEcho.length, 1)
+  assert.deepEqual(edgeEcho[0].hits, ["严丝合缝"])
+  assert.deepEqual(edgeEcho[0].tags, ["echo"])
+
+  // 10. guideOf deduplicates repeated tags once and appends unique judge notes
+  const guide = guideOf([
+    { id: "hit-1", start: 0, end: 5, hits: ["a"], tags: ["echo"] },
+    { id: "hit-2", start: 6, end: 10, hits: ["b"], tags: ["density", "echo"] },
+    { id: "hit-3", start: 11, end: 15, hits: ["c"], tags: ["echo"] },
+    { id: "hit-4", start: 16, end: 20, hits: ["结尾钩子"], tags: [], notes: ["结尾钩子：是否有反问？"] },
+  ])
+  assert.equal(guide.length, 3)
+  assert.ok(guide[0].startsWith("- density: "))
+  assert.ok(guide[1].startsWith("- echo: "))
+  assert.equal(guide[2], "- 结尾钩子：是否有反问？")
+
+  // 11. selectTargets caps over-budget turns by priority (judge > zero-tolerance > density/multi-echo > isolated echo) in document order
+  const many = [
+    { id: "hit-1", start: 0, end: 5, hits: ["水磨石地面"], tags: ["echo" as const] },
+    { id: "hit-2", start: 6, end: 10, hits: ["风衣", "婚戒", "高跟鞋"], tags: ["echo" as const] },
+    { id: "hit-3", start: 11, end: 15, hits: ["成熟人妻"], tags: ["echo" as const] },
+    { id: "hit-4", start: 16, end: 20, hits: ["深吸一口气"], tags: ["filler" as const] },
+    { id: "hit-5", start: 21, end: 25, hits: ["彻底"], tags: ["density" as const] },
+    { id: "hit-6", start: 26, end: 30, hits: ["结尾钩子"], tags: [], notes: ["结尾钩子：反问"] },
+  ]
+  const capped = selectTargets(many, 4)
+  assert.deepEqual(
+    capped.map((x) => [x.id, x.hits]),
+    [
+      ["hit-1", ["风衣", "婚戒", "高跟鞋"]],
+      ["hit-2", ["深吸一口气"]],
+      ["hit-3", ["彻底"]],
+      ["hit-4", ["结尾钩子"]],
+    ],
+  )
 })
 
-const lex = [{ pattern: "指节*白", hint: "stock image" }, { pattern: "不是*而是" }]
+const lex: Rule[] = [{ pattern: "指节.{0,18}?白", tag: "cliche" }, { pattern: "不是.{0,18}?而是" }]
 
 // max: hits allowed per 1000 characters of scanned prose; only strictly above max marks all hit sentences.
 const padTo = (s: string, len: number) => `${"雨".repeat(len - s.length - 1)}。${s}`

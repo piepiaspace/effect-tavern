@@ -140,9 +140,10 @@ function applyTransfer(data: Data, raw: unknown) {
           renamed.push({ section, before: item.id, after: id })
           next = { ...next, id }
         }
-        if (activeTags && "tag" in next && next.tag !== undefined && next.enabled !== false) {
-          if (activeTags.has(next.tag)) next = { ...next, enabled: false }
-          else activeTags.add(next.tag)
+        if (section === "entries" && activeTags && "tag" in next && next.tag !== undefined && next.enabled !== false) {
+          const entryTag = next.tag as Parameters<typeof activeTags.has>[0]
+          if (activeTags.has(entryTag)) next = { ...next, enabled: false }
+          else activeTags.add(entryTag)
         }
         return next
       })

@@ -560,7 +560,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     let polishing = {
       pack: {
         ...player.pack!,
-        lexicon: [{ id: "knuckles", pattern: "knuckles*white", hint: "stock image", enabled: true }],
+        lexicon: [{ id: "knuckles", pattern: "knuckles.{0,18}?white", tag: "cliche" as const, enabled: true }],
       },
     }
     const P = makeSession({
@@ -573,8 +573,11 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     const p1 = yield* go(P.act(null, { text: "hello" }))
     assert.deepEqual(since(i), ["narrate", "polish", "record", "record"])
     const asked = str(prompts("polish").at(-1)!)
-    assert.ok(asked.includes('<target id="hit-1" hits="knuckles went white">His knuckles went white.</target>'), asked)
-    assert.ok(asked.includes("hit-2: stock image") && !/A: |PROSE#\d+\n/.test(asked.split("\n")[0]))
+    assert.ok(
+      asked.includes('<target id="hit-1" tags="cliche" hits="knuckles went white">His knuckles went white.</target>'),
+      asked,
+    )
+    assert.ok(asked.includes("<guide>") && asked.includes("- cliche:") && !/A: |PROSE#\d+\n/.test(asked.split("\n")[0]))
     assert.ok(prose(p1).endsWith(" He clenched his fist. Rain fell. Her knuckles stayed white."), prose(p1))
     assert.ok(
       str(prompts("record").at(-1)!).includes("He clenched his fist.") &&

@@ -1,4 +1,5 @@
 // v14 → v16: materialize one pack choice and make each authored asset independently usable.
+import { migrateWildcardPattern, POLISH_TAGS, type PolishTag } from "@effect-tavern/runtime/src/polish.ts"
 import type { Database } from "bun:sqlite"
 import { Schema } from "effect"
 import { Product, validate } from "@effect-tavern/runtime/src/product.ts"
@@ -165,6 +166,83 @@ export function migrateStarterTags(db: Database) {
       db.query(step.sql).run(...(step.params ?? []))
     for (const step of gcSteps()) db.exec(step.sql)
   }
+}
+
+const VALID_POLISH_TAGS = new Set<string>(POLISH_TAGS)
+const inferPolishTag = (e: { tag?: unknown; hint?: unknown; max?: unknown }): PolishTag => {
+  if (typeof e.tag === "string" && VALID_POLISH_TAGS.has(e.tag)) return e.tag as PolishTag
+  const hint = typeof e.hint === "string" ? e.hint : ""
+  if ((typeof e.max === "number" && e.max > 0) || /过多|过密|频次/.test(hint)) return "density"
+  if (/填充|注水|察觉/.test(hint)) return "filler"
+  if (/画风|出戏|违和|时代|口吻/.test(hint)) return "tone"
+  return "cliche"
+}
+
+const STOCK_LEX_LABELS = new Map<string, string>([
+  ["lex-1", "指节发白"],
+  ["lex-2", "喉结滚动"],
+  ["lex-3", "嘴角勾笑"],
+  ["lex-4", "眼底闪过"],
+  ["lex-5", "不易察觉"],
+  ["lex-6", "深吸一口气"],
+  ["lex-7", "绷紧的弦"],
+  ["lex-8", "石子落湖"],
+  ["lex-9", "空气凝固"],
+  ["lex-10", "漏了一拍"],
+  ["lex-11", "仿佛静止"],
+  ["lex-12", "不是而是"],
+  ["lex-13", "破折号"],
+  ["lex-14", "比喻连词"],
+  ["lex-15", "修饰副词"],
+  ["lex-16", "程度副词"],
+])
+
+const rewriteLexicon = (json: string): Record<string, unknown> | undefined => {
+  const obj = JSON.parse(json) as { lexicon?: Record<string, unknown>[] }
+  if (!Array.isArray(obj.lexicon) || !obj.lexicon.length) return undefined
+  let changed = false
+  const next = obj.lexicon.map((raw) => {
+    if (!raw || typeof raw !== "object") return raw
+    const hasHint = "hint" in raw
+    const validTag = typeof raw["tag"] === "string" && VALID_POLISH_TAGS.has(raw["tag"])
+    if (!hasHint && validTag) return raw
+    changed = true
+    const { hint: _, ...rest } = raw
+    const rawPattern = typeof raw["pattern"] === "string" ? raw["pattern"] : undefined
+    const stockLabel =
+      raw["label"] === undefined && typeof raw["id"] === "string" ? STOCK_LEX_LABELS.get(raw["id"]) : undefined
+    return {
+      ...rest,
+      ...(stockLabel ? { label: stockLabel } : {}),
+      ...(rawPattern !== undefined ? { pattern: migrateWildcardPattern(rawPattern) } : {}),
+      tag: inferPolishTag(raw),
+    }
+  })
+  return changed ? { ...obj, lexicon: next } : undefined
+}
+
+/** v22: collapse free-text `lexicon[].hint` into the closed `PolishTag` enum on packs, cards, and their checkpoints. */
+export function migratePolishTags(db: Database) {
+  let touchedCheckpoint = false
+  for (const table of ["pack", "card"] as const) {
+    for (const row of db.query<{ id: string; json: string }, []>(`select id,json from ${table}`).all()) {
+      const next = rewriteLexicon(row.json)
+      if (next) db.query(`update ${table} set json=? where id=?`).run(JSON.stringify(next), row.id)
+    }
+    const pins = db
+      .query<{ entity_id: string; body: string; updated_at: number | null; origin_edited: number }, [string]>(
+        "select c.entity_id,b.body,c.updated_at,c.origin_edited from checkpoint c join blob b on b.hash=c.hash where c.kind=?",
+      )
+      .all(table)
+    for (const pin of pins) {
+      const next = rewriteLexicon(pin.body)
+      if (!next) continue
+      touchedCheckpoint = true
+      for (const step of anchorSteps(table, pin.entity_id, checkpointObject(next), !!pin.origin_edited, pin.updated_at))
+        db.query(step.sql).run(...(step.params ?? []))
+    }
+  }
+  if (touchedCheckpoint) for (const step of gcSteps()) db.exec(step.sql)
 }
 
 // v16 → v17: at most one enabled entry per palette tag in a pack (keep the first enabled entry per tag).

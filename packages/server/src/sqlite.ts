@@ -60,7 +60,12 @@ export { STORY_ROW } from "./sqlite-queries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { migrateStructuredPersona, migrateUnifiedEntries, type LegacyFragment } from "./sqlite-entries.ts"
-import { migrateExclusivePalette, migratePackSelection, migrateStarterTags } from "./sqlite-pack-selection.ts"
+import {
+  migrateExclusivePalette,
+  migratePackSelection,
+  migratePolishTags,
+  migrateStarterTags,
+} from "./sqlite-pack-selection.ts"
 import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite-writing.ts"
 import {
   checkpointStore,
@@ -424,6 +429,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   "update decision set json=json_set(json,'$.mode','native') where json_type(json,'$.mode') is null",
   migrateStoryIndexesAndSummary,
   migrateNodeSearch,
+  migratePolishTags,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {

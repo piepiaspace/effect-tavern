@@ -185,9 +185,8 @@ export const settling = (phase: Phase | null): boolean => phase === "check" || p
 /** The node the turn in flight is on once it is on one (the last it landed, or the node a stage action is about): a
  *  stage running there is the run's to say, never the node's (a node stores outcomes only). */
 export const runNode = Atom.make<Id | null>(null)
-/** The record running on `id` now. */
-export const recording = Atom.make((get) => (id: Id) => get(working) && get(stage) === "record" && get(runNode) === id)
-export const isRecordingNode = Atom.selector<Id>(() => (working() && stage() === "record" ? runNode() : null))
+/** The post-prose stage running on `id` now (`check`, `polish`, or `record`). */
+export const isSettlingNode = Atom.selector<Id>(() => (working() && settling(stage()) ? runNode() : null))
 export const editing = Atom.make<Id | null>(null) // the node whose prose is a textarea in place (Edit), until sent or cancelled
 export const isEditing = Atom.selector<Id>(() => editing())
 /** The player's own line back in the composer (Revise): which node and field, and the draft it displaced, restored on cancel. */

@@ -25,7 +25,7 @@ const ferry = validateCard(
 const card: Card = {
   ...ferry,
   products: ferry.products!.map((p) => (p.id === "inner" ? { ...p, on: true } : p)),
-  lexicon: [{ id: "sigh", pattern: "不由得*" }],
+  lexicon: [{ id: "sigh", pattern: "不由得.{0,8}" }],
 }
 const pin = ResourceId.make("pack:starter/pin")
 const rows: Rows = {
@@ -125,7 +125,7 @@ const lexiconMutation = (
   lexicon: NonNullable<Card["lexicon"]>,
 ): Card["lexicon"] => {
   if (m === "disable") return lexicon.map((e) => ({ ...e, enabled: false }))
-  if (m === "text") return lexicon.map((e) => ({ ...e, pattern: e.pattern + "了", hint: "删去" }))
+  if (m === "text") return lexicon.map((e) => ({ ...e, pattern: e.pattern + "了", tag: "filler" as const }))
   if (m === "add") return [...lexicon, { id: "chill", pattern: "不寒而栗" }]
   if (m === "drop") return []
   return lexicon

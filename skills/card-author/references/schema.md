@@ -119,7 +119,7 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
   - Reserved field names (`reserved-path`): `fields`, `world`, `lore`, `meta`, `derived`.
 - **`names`:** `{ user?, char?, [key]: string }` single-pass `{{key}}` expansion (`unfilled-name` warn, `unsupported-macro` error).
 - **`guard`:** `string[]` (post-prose checks in `check`).
-- **`lexicon`:** `[{ id, pattern, hint?, max?, enabled? }]` (scanned in `polish` outside dialogue; inline short `“…”` scare-quotes stay visible while speech stays masked).
+- **`lexicon`:** `[{ id, label?, pattern, tag?, max?, enabled? }]` (`label` is the human-readable rule name shown in UI; `pattern` is standard JS RegExp body without leading/trailing `/`, compiled with `g`, e.g. `深吸了?一口气` or `嘴角.{0,12}?(勾起|挂着)`; `tag` is `"cliche" | "filler" | "density" | "tone"`, with `max` used only for `"density"`; scanned per non-dialogue segment inside each sentence so `.` never crosses newlines, sentence bounds, or dialogue quotes while inline short `“…”` scare-quotes stay visible).
   - `pattern` supports literal text, `*` (intra-sentence wildcard up to 18 chars, never crosses `。！？!?…` or `\n`), and simple literal alternation `(a|b|c)` (e.g. `嘴角*(勾起|挂着)*弧度`, `(仿佛|宛如|犹如)`).
   - `max`: optional per-1,000-chars density cap; omit or `0` for zero-tolerance ban, positive number (e.g. `1.5`, `2`) to trigger only when density exceeds the cap.
   - `hint`: issue category or rewrite direction shown to the polish model (not a rigid A→B replacement). Pack rules override card rules with the same trimmed `pattern` (including `enabled: false`).

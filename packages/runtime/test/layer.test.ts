@@ -55,7 +55,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
     lore: [{ activation: "always" as const, id: "style", text: "CARD" }],
     fiction: [],
     names: { user: "C", a: "C", b: "C", c: "C", d: "C" },
-    lexicon: [{ id: "lex", pattern: "p", hint: "CARD" }],
+    lexicon: [{ id: "lex", pattern: "p", tag: "cliche" }],
   }
   const packA = row("A", {
     entries: [
@@ -65,7 +65,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
     names: { b: "A", c: "A", d: "A" },
     snippets: [{ id: "quick", name: "q", text: "A" }],
     format: [{ id: "format", label: "k", text: "A" }],
-    lexicon: [{ id: "lex", pattern: "p", hint: "A" }],
+    lexicon: [{ id: "lex", pattern: "p", tag: "filler" }],
   })
   {
     const starter = createStarterPack()
@@ -82,11 +82,11 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
     assert.deepEqual(selected.names, { a: "C", b: "A", c: "A", d: "local" })
     // pack overrides card on matching pattern `p`; distinct patterns from both layers are preserved
     assert.deepEqual(
-      selected.lexicon.map((e) => [e.pattern, e.from, e.hint]),
-      [["p", "A", "A"]],
+      selected.lexicon.map((e) => [e.pattern, e.from, e.tag]),
+      [["p", "A", "filler"]],
     )
     const distinct = resolve(card, {
-      pack: { ...packA, lexicon: [{ id: "lex2", pattern: "q", hint: "Q" }] },
+      pack: { ...packA, lexicon: [{ id: "lex2", pattern: "q", tag: "tone" }] },
     })
     assert.deepEqual(
       distinct.lexicon.map((e) => [e.pattern, e.from]),
@@ -106,8 +106,8 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
     const dupCard = {
       ...card,
       lexicon: [
-        { id: "c1", pattern: "p", hint: "H1" },
-        { id: "c2", pattern: "p", hint: "H2" },
+        { id: "c1", pattern: "p", tag: "cliche" as const },
+        { id: "c2", pattern: "p", tag: "filler" as const },
       ],
     }
     const overridden = resolve(dupCard, {

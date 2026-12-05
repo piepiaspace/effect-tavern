@@ -42,12 +42,13 @@ import {
   type Id,
   isDemanded,
   isErrorNode,
-  isRecordingNode,
+  isSettlingNode,
   isUnsettledHead,
   latest,
   log,
   path,
   registry,
+  stage,
   stageNames,
   storyCard,
   working,
@@ -55,7 +56,7 @@ import {
 import { turn } from "./turn.ts"
 import { TurnStatus } from "./turn-status.tsx"
 import { fetchContext, fetchDetail } from "./wire.ts"
-import { t } from "./i18n.ts"
+import { type Key, t } from "./i18n.ts"
 import { connectionCodes } from "@effect-tavern/provider/src/fault.ts"
 import type { Failure } from "@effect-tavern/runtime/src/projection.ts"
 import { failureText } from "./failure.ts"
@@ -878,13 +879,23 @@ const RecordPill = (props: { node: Node; n: number }) => {
   )
 }
 
+const SKIP_SETTLE: Record<"check" | "polish" | "record", Key> = {
+  check: "readings.skipCheck",
+  polish: "readings.skipPolish",
+  record: "readings.skipRecord",
+}
+
 export const RecordSheet = (props: { node: Node; n: number }) => {
+  const activeStage = (): "check" | "polish" | "record" => {
+    const s = stage()
+    return s === "check" || s === "polish" || s === "record" ? s : "record"
+  }
   return (
     <Switch>
-      <Match when={isRecordingNode(props.node.id)}>
-        <TurnStatus kind="record" variant="pill" />
-        <button type="button" class="btn ghost sm" onClick={() => turn.skipStage(props.node.id, "record")}>
-          {t("readings.skipRecord")}
+      <Match when={isSettlingNode(props.node.id)}>
+        <TurnStatus kind={activeStage()} variant="pill" />
+        <button type="button" class="btn ghost sm" onClick={() => turn.skipStage(props.node.id, activeStage())}>
+          {t(SKIP_SETTLE[activeStage()])}
         </button>
       </Match>
       <Match when={marked(props.node)}>

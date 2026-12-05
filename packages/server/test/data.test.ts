@@ -243,7 +243,7 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 21)
+    assert.equal(db.query("pragma user_version").values()[0][0], 22)
     assert.equal(db.query("select count(*) from checkpoint where kind='local'").values()[0][0], 0)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
@@ -410,7 +410,7 @@ test("A v13 working row, its independently pinned pack, and a failed upgrade ret
     assert.deepEqual(
       [rescue.lexicon, rescue.snippets, rescue.format],
       [
-        [{ ...lexicon[0], id: "lexicon-1" }],
+        [{ ...lexicon[0], id: "lexicon-1", tag: "cliche" }],
         [{ ...snippets[0], id: "snippets-1" }],
         [{ ...format[0], id: "format-1" }],
       ],
@@ -1050,7 +1050,7 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
           { ...inner, on: false },
           { id: "town", label: "T", text: "gossip", on: true, role: "theater", shape: { kind: "text" } },
         ],
-        lexicon: [...s.lexicon!, { id: `lexicon-${s.lexicon!.length + 1}`, pattern: "x", hint: "h" }],
+        lexicon: [...s.lexicon!, { id: `lexicon-${s.lexicon!.length + 1}`, pattern: "x", tag: "cliche" }],
         snippets: [...s.snippets!, { id: "snippets-6", name: "q", text: "Q" }],
         format: [...s.format!, { id: "format-6", label: "k", text: "K" }],
       })
@@ -1154,9 +1154,9 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
       ],
       lexicon: [
         ...s.lexicon!,
-        { id: `lexicon-${s.lexicon!.length + 1}`, pattern: "o" },
-        { id: `lexicon-${s.lexicon!.length + 2}`, pattern: "shared", hint: "BASE", max: 3, enabled: false },
-        { id: `lexicon-${s.lexicon!.length + 3}`, pattern: "b" },
+        { id: `lexicon-${s.lexicon!.length + 1}`, pattern: "o", tag: "cliche" },
+        { id: `lexicon-${s.lexicon!.length + 2}`, pattern: "shared", tag: "density", max: 3, enabled: false },
+        { id: `lexicon-${s.lexicon!.length + 3}`, pattern: "b", tag: "cliche" },
       ],
       snippets: [...s.snippets!, { id: "snippets-6", name: "q", text: "OVER" }],
       format: [...s.format!, { id: "format-6", label: "k", text: "K" }],
@@ -1479,9 +1479,9 @@ test("The default pack (#239)", () => {
     ],
     lexicon: [
       ...s.lexicon!.map((e) =>
-        e.pattern === "不是*而是" ? { id: "lexicon-12", pattern: e.pattern, hint: "MINE" } : e,
+        e.pattern === "不是.{0,18}?而是" ? { id: "lexicon-12", pattern: e.pattern, tag: "cliche" } : e,
       ),
-      { id: `lexicon-${s.lexicon!.length + 1}`, pattern: "新词" },
+      { id: `lexicon-${s.lexicon!.length + 1}`, pattern: "新词", tag: "cliche" },
     ],
     snippets: s.snippets!.map((x) =>
       x.name === "继续" ? { id: "snippets-2", name: "继续", text: "接着写。", note: true } : x,

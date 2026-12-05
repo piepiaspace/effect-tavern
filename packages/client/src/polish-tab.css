@@ -308,6 +308,104 @@
   gap: var(--space-2);
 }
 
+.polish-test {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.polish-test-trigger {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-half) 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: var(--text-caption);
+  cursor: pointer;
+}
+
+.polish-test-trigger:hover {
+  color: var(--ink);
+}
+
+.polish-test-caret {
+  width: 12px;
+  height: 12px;
+  transform: rotate(-90deg);
+  transition: transform 0.14s var(--ease);
+}
+
+.polish-test-trigger[aria-expanded="true"] .polish-test-caret {
+  transform: rotate(0deg);
+}
+
+.polish-test-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.polish-test-panel[hidden] {
+  display: none;
+}
+
+.polish-test-editor {
+  position: relative;
+  height: 84px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  overflow: hidden;
+}
+
+.polish-test-editor:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+}
+
+.polish-test-backdrop,
+.polish-test-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  font-family: inherit;
+  font-size: var(--text-footnote);
+  line-height: 1.55;
+  letter-spacing: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: break-word;
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  box-sizing: border-box;
+}
+
+.polish-test-backdrop {
+  pointer-events: none;
+  color: transparent;
+  user-select: none;
+}
+
+.polish-test-input {
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  outline: none;
+}
+
+.polish-test-mark {
+  background: var(--ok-soft);
+  color: transparent;
+  border-radius: var(--radius-sm);
+  padding: 0;
+}
+
 .polish-max-field input {
   width: 7rem;
   flex: none;

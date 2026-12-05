@@ -13,6 +13,7 @@ export { LO, HI, LOOKUP } from "./decision-thresholds.ts"
 import type { DecisionMode, Question, ScoreQuestion } from "@effect-tavern/provider"
 import type { Unit } from "./context.ts"
 import { sectionTitle } from "./lore.ts"
+import { POLISH_GUIDE, type BuiltinTag, type Target } from "./polish.ts"
 import { tag } from "./request.ts"
 export const TOP = 8 // read_context's per-call cap
 
@@ -351,7 +352,8 @@ export interface PolishSpanTarget {
   readonly start: number
   readonly end: number
   readonly hits: readonly string[]
-  readonly hints: readonly string[]
+  readonly tags: readonly BuiltinTag[]
+  readonly notes?: readonly string[]
 }
 export interface PolishJudgeRule {
   readonly id: string
@@ -382,7 +384,8 @@ export const polishGateQuestions = (o: {
     state: tag("draft", parts.join("")),
     questions: Object.fromEntries(
       o.targets.map((t, i) => {
-        const hintNote = t.hints?.length ? `（作者标注原因：${t.hints.join("；")}）` : ""
+        const reason = t.tags.map((tag) => POLISH_GUIDE[tag].split("：")[0]).join("；")
+        const hintNote = reason ? `（作者标注类别：${reason}）` : ""
         return [
           `t${i}`,
           {
@@ -459,7 +462,7 @@ export const polishTailTargets = (
   answers: Readonly<Record<string, unknown>>,
   judges: readonly PolishJudgeRule[],
   lastPara: { start: number; end: number } | undefined,
-): { lines: Line[]; value: { id: string; start: number; end: number; hits: string[]; hints: string[] }[] } => {
+): { lines: Line[]; value: Target[] } => {
   const lines: Line[] = judges.map((j, i) => ({
     label: j.label,
     p: p(answers[`j${i}`]),
@@ -476,7 +479,8 @@ export const polishTailTargets = (
         start: lastPara.start,
         end: lastPara.end,
         hits: fired.map((j) => j.label),
-        hints: fired.map((j) => `${j.label}：${j.judge}`),
+        tags: [],
+        notes: fired.map((j) => `${j.label}：${j.judge}`),
       },
     ],
   }
@@ -531,7 +535,7 @@ export const polishParagraphTargets = (
   answers: Readonly<Record<string, unknown>>,
   judges: readonly PolishJudgeRule[],
   paras: readonly { start: number; end: number }[],
-): { lines: Line[]; value: { id: string; start: number; end: number; hits: string[]; hints: string[] }[] } => {
+): { lines: Line[]; value: Target[] } => {
   const lines: Line[] = []
   const byPara = new Map<number, PolishJudgeRule[]>()
   judges.forEach((j, ji) => {
@@ -552,7 +556,8 @@ export const polishParagraphTargets = (
       start: paras[pi].start,
       end: paras[pi].end,
       hits: fired.map((j) => j.label),
-      hints: fired.map((j) => `${j.label}：${j.judge}`),
+      tags: [] as BuiltinTag[],
+      notes: fired.map((j) => `${j.label}：${j.judge}`),
     }))
   return { lines, value }
 }

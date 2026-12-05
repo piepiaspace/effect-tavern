@@ -18,7 +18,7 @@ const card = {
   ...base,
   director: true,
   hasPlayerCharacter: false,
-  lexicon: [{ id: "phrase", pattern: "不是*而是", hint: "八股" }],
+  lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }],
 }
 const canned = { notes: "N", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }
 /** What an Anthropic endpoint throws for a refused key, in the shape ai-sdk's `APICallError` carries it. */
@@ -639,7 +639,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       ...chat,
       names: { char: "Lin" },
       guard: ["Never break character."],
-      lexicon: [{ id: "phrase", pattern: "发白", hint: "avoid cliche" }],
+      lexicon: [{ id: "phrase", pattern: "发白", tag: "cliche" as const }],
       products: [
         {
           id: ProductId.make("notes"),

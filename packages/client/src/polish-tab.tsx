@@ -1,15 +1,26 @@
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
-import type { Entry, PolishConfig, PolishJudge, PolishScope } from "@effect-tavern/runtime/src/polish.ts"
+import {
+  defaultTag,
+  isValidPattern,
+  POLISH_TAGS,
+  scanPreview,
+  type Entry,
+  type PolishConfig,
+  type PolishJudge,
+  type PolishScope,
+  type PolishTag,
+} from "@effect-tavern/runtime/src/polish.ts"
 import { Button } from "@ui-sdk/solid/button"
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
 import { Input } from "@ui-sdk/solid/input"
 import { MenuCheckboxItem, MenuItemIndicator } from "@ui-sdk/solid/menu"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { blurField, dialogHandle, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
-import { t } from "./i18n.ts"
-import { Check, Close, Clue, Plus } from "./icons.tsx"
+import { blurField, dialogHandle, Menu, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { type Key, t } from "./i18n.ts"
+import { Caret, Check, Close, Clue, Plus } from "./icons.tsx"
 import type { Save } from "./layer-tabs.tsx"
 import { cleanJudge, cleanLex, cleanPolish, formatMax, parseMax } from "./lexicon.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
@@ -18,14 +29,20 @@ type PolishFilter = "all" | "ban" | "capped" | "semantic"
 const FILTERS: readonly PolishFilter[] = ["all", "ban", "capped", "semantic"]
 
 type RuleKind = "lexicon" | "judge"
-type CapMode = "ban" | "cap"
 
 interface LexSnapshot {
+  label: string
   pattern: string
-  hint: string
-  capMode: CapMode
+  tag: PolishTag
   max: string
   enabled: boolean
+}
+
+const TAG_LABEL: Record<PolishTag, Key> = {
+  cliche: "polish.tagCliche",
+  filler: "polish.tagFiller",
+  density: "polish.tagDensity",
+  tone: "polish.tagTone",
 }
 
 interface JudgeSnapshot {
@@ -69,6 +86,8 @@ export const PolishTab = (props: {
   const [editing, setEditing] = createSignal<EditorState | null>(null)
   const [formError, setFormError] = createSignal<string | null>(null)
   const [saving, setSaving] = createSignal(false)
+  const [testOpen, setTestOpen] = createSignal(false)
+  const [testSample, setTestSample] = createSignal("")
   const dlg = dialogHandle()
 
   let editorEpoch = 0
@@ -87,10 +106,14 @@ export const PolishTab = (props: {
     setFormError(null)
     setNotice(null)
     setSaving(false)
+    setTestOpen(false)
+    setTestSample("")
   })
 
+  let labelInput: HTMLInputElement | undefined
   let patternInput: HTMLInputElement | undefined
   let maxInput: HTMLInputElement | undefined
+  let testBackdrop: HTMLDivElement | undefined
   let judgeLabelInput: HTMLInputElement | undefined
   let judgeCriteriaInput: HTMLTextAreaElement | undefined
 
@@ -114,6 +137,8 @@ export const PolishTab = (props: {
     setNotice(null)
     setFormError(null)
     setSaving(false)
+    setTestOpen(false)
+    setTestSample("")
     if (filter() === "semantic") {
       setEditing({
         kind: "judge",
@@ -125,20 +150,20 @@ export const PolishTab = (props: {
         enabled: true,
       })
     } else {
-      const capMode: CapMode = filter() === "capped" ? "cap" : "ban"
+      const density = filter() === "capped"
       setEditing({
         kind: "lexicon",
         isNew: true,
         id: newId("lex"),
+        label: "",
         pattern: "",
-        hint: "",
-        capMode,
-        max: capMode === "cap" ? "2" : "",
+        tag: density ? "density" : "cliche",
+        max: density ? "2" : "",
         enabled: true,
       })
     }
     void dlg.open()
-    requestAnimationFrame(() => (filter() === "semantic" ? judgeLabelInput : patternInput)?.focus())
+    requestAnimationFrame(() => (filter() === "semantic" ? judgeLabelInput : labelInput)?.focus())
   }
 
   const openLexicon = (entry: Entry) => {
@@ -147,12 +172,14 @@ export const PolishTab = (props: {
     setNotice(null)
     setFormError(null)
     setSaving(false)
-    const capped = isCapped(entry)
+    setTestOpen(false)
+    setTestSample("")
+    const tag = defaultTag(entry)
     const snap: LexSnapshot = {
+      label: entry.label ?? "",
       pattern: entry.pattern,
-      hint: entry.hint ?? "",
-      capMode: capped ? "cap" : "ban",
-      max: capped ? formatMax(entry.max) : "",
+      tag,
+      max: tag === "density" ? formatMax(entry.max) || "2" : "",
       enabled: entry.enabled !== false,
     }
     setEditing({ kind: "lexicon", isNew: false, id: entry.id, initial: snap, ...snap })
@@ -195,13 +222,13 @@ export const PolishTab = (props: {
         kind: "lexicon",
         isNew: true,
         id: newId("lex"),
+        label: "",
         pattern: "",
-        hint: "",
-        capMode: "ban",
+        tag: "cliche",
         max: "",
         enabled: true,
       })
-      requestAnimationFrame(() => patternInput?.focus())
+      requestAnimationFrame(() => labelInput?.focus())
     }
   }
 
@@ -217,6 +244,11 @@ export const PolishTab = (props: {
         patternInput?.focus()
         return false
       }
+      if (!isValidPattern(pattern)) {
+        setFormError(t("polish.invalidPattern"))
+        patternInput?.focus()
+        return false
+      }
       const patternChanged = cur.isNew || !cur.initial || pattern !== cur.initial.pattern.trim()
       if (patternChanged && lex().some((e) => e.id !== cur.id && e.pattern.trim() === pattern)) {
         setFormError(t("polish.duplicatePattern"))
@@ -224,7 +256,7 @@ export const PolishTab = (props: {
         return false
       }
       let parsedMax: number | undefined
-      if (cur.capMode === "cap") {
+      if (cur.tag === "density") {
         parsedMax = parseMax(cur.max)
         if (parsedMax === undefined) {
           setFormError(t("polish.invalidMax"))
@@ -237,8 +269,9 @@ export const PolishTab = (props: {
         if (cur.isNew) {
           const entry = cleanLex({
             id: cur.id,
+            ...(cur.label.trim() ? { label: cur.label.trim() } : {}),
             pattern,
-            hint: cur.hint,
+            tag: cur.tag,
             ...(parsedMax !== undefined ? { max: parsedMax } : {}),
             ...(cur.enabled ? {} : { enabled: false }),
           })
@@ -258,15 +291,22 @@ export const PolishTab = (props: {
           await setLex((entries) =>
             entries.map((e) => {
               if (e.id !== cur.id) return e
+              const nextLabel =
+                !init || cur.label.trim() !== init.label.trim() ? cur.label.trim() || undefined : e.label
               const nextPattern = !init || pattern !== init.pattern.trim() ? pattern : e.pattern
-              const nextHint = !init || cur.hint.trim() !== init.hint.trim() ? cur.hint.trim() || undefined : e.hint
+              const nextTag = !init || cur.tag !== init.tag ? cur.tag : defaultTag(e)
               const nextMax =
-                !init || cur.capMode !== init.capMode || cur.max.trim() !== init.max.trim() ? parsedMax : e.max
+                nextTag === "density"
+                  ? !init || cur.tag !== init.tag || cur.max.trim() !== init.max.trim()
+                    ? parsedMax
+                    : e.max
+                  : undefined
               const nextEnabled = !init || cur.enabled !== init.enabled ? (cur.enabled ? undefined : false) : e.enabled
               return cleanLex({
                 id: e.id,
+                ...(nextLabel !== undefined ? { label: nextLabel } : {}),
                 pattern: nextPattern,
-                ...(nextHint !== undefined ? { hint: nextHint } : {}),
+                tag: nextTag,
                 ...(nextMax !== undefined ? { max: nextMax } : {}),
                 ...(nextEnabled !== undefined ? { enabled: nextEnabled } : {}),
               })
@@ -274,10 +314,10 @@ export const PolishTab = (props: {
           )
           if (epoch === editorEpoch) {
             const snap: LexSnapshot = {
+              label: cur.label,
               pattern: cur.pattern,
-              hint: cur.hint,
-              capMode: cur.capMode,
-              max: cur.max,
+              tag: cur.tag,
+              max: cur.tag === "density" ? cur.max : "",
               enabled: cur.enabled,
             }
             setEditing((prev) =>
@@ -416,9 +456,33 @@ export const PolishTab = (props: {
       if (f === "ban" && isCapped(e)) return false
       if (f === "capped" && !isCapped(e)) return false
       if (!needle) return true
-      return e.pattern.toLowerCase().includes(needle) || (e.hint ?? "").toLowerCase().includes(needle)
+      return (
+        (e.label ?? "").toLowerCase().includes(needle) ||
+        e.pattern.toLowerCase().includes(needle) ||
+        t(TAG_LABEL[defaultTag(e)]).toLowerCase().includes(needle) ||
+        defaultTag(e).includes(needle)
+      )
     })
   })
+
+  const testSegments = createMemo(
+    () => {
+      const cur = editing()
+      const sample = testSample()
+      if (!cur || cur.kind !== "lexicon" || !sample) return []
+      const pat = cur.pattern.trim()
+      if (!pat) return [{ text: sample, hit: false }]
+      const max = cur.tag === "density" ? parseMax(cur.max) : undefined
+      return scanPreview(sample, {
+        pattern: pat,
+        tag: cur.tag,
+        ...(max !== undefined ? { max } : {}),
+      })
+    },
+    {
+      equals: (a, b) => a.length === b.length && a.every((x, i) => x.text === b[i].text && x.hit === b[i].hit),
+    },
+  )
 
   const totalShown = () => shownJudges().length + shownLex().length
   const hasAny = () => lex().length > 0 || judges().length > 0
@@ -435,11 +499,6 @@ export const PolishTab = (props: {
   const kindOptions = (): readonly Option<RuleKind>[] => [
     { value: "lexicon", label: t("polish.kindLexicon") },
     { value: "judge", label: t("polish.kindJudge") },
-  ]
-
-  const capOptions = (): readonly Option<CapMode>[] => [
-    { value: "ban", label: t("polish.modeBan") },
-    { value: "cap", label: t("polish.modeCap") },
   ]
 
   const scopeOptions = (): readonly Option<PolishScope>[] => [
@@ -609,16 +668,18 @@ export const PolishTab = (props: {
                       {(x) => {
                         const off = () => x().enabled === false
                         const capped = () => isCapped(x())
+                        const label = () => x().label?.trim() || ""
+                        const title = () => label() || x().pattern
                         return (
                           <Button
                             class="polish-row"
-                            aria-label={x().pattern}
+                            aria-label={title()}
                             data-off={off() ? "true" : undefined}
                             data-pack-item={x().id}
                             onClick={() => openLexicon(x())}
                           >
-                            <span class="polish-row-primary mono">{x().pattern}</span>
-                            <span class="polish-row-note">{x().hint ?? ""}</span>
+                            <span class={{ "polish-row-primary": true, mono: !label() }}>{title()}</span>
+                            <span class="polish-row-note">{t(TAG_LABEL[defaultTag(x())])}</span>
                             <span class="polish-row-meta">
                               <Show
                                 when={capped()}
@@ -729,6 +790,19 @@ export const PolishTab = (props: {
                     return (
                       <>
                         <div class="mfield">
+                          <label for="polish-label">{t("polish.ruleLabel")}</label>
+                          <Input
+                            id="polish-label"
+                            ref={(el) => (labelInput = el)}
+                            class="field"
+                            type="text"
+                            enterkeyhint="next"
+                            value={lexCur().label}
+                            onValueChange={(v) => patch({ label: v })}
+                          />
+                        </div>
+
+                        <div class="mfield">
                           <label for="polish-pattern">{t("writing.pattern")}</label>
                           <Input
                             id="polish-pattern"
@@ -739,43 +813,31 @@ export const PolishTab = (props: {
                             autocapitalize="none"
                             autocorrect="off"
                             spellcheck="false"
-                            enterkeyhint="next"
-                            placeholder={t("writing.patternPlaceholder")}
+                            enterkeyhint="done"
                             value={lexCur().pattern}
                             onValueChange={(v) => patch({ pattern: v })}
                           />
                         </div>
 
                         <div class="mfield">
-                          <label for="polish-hint">{t("writing.hint")}</label>
-                          <Input
-                            id="polish-hint"
-                            class="field"
-                            type="text"
-                            enterkeyhint="done"
-                            placeholder={t("writing.hintPlaceholder")}
-                            value={lexCur().hint}
-                            onValueChange={(v) => patch({ hint: v })}
-                          />
-                        </div>
-
-                        <div class="mfield">
-                          <span>{t("polish.triggerMode")}</span>
-                          <Segment
-                            label={t("polish.triggerMode")}
-                            value={lexCur().capMode}
-                            options={capOptions()}
-                            onPick={(v) => {
-                              const capMode = v
+                          <span>{t("polish.tagLabel")}</span>
+                          <Menu
+                            label={t("polish.tagLabel")}
+                            value={lexCur().tag}
+                            options={POLISH_TAGS.map((value): Option<PolishTag> => ({
+                              value,
+                              label: t(TAG_LABEL[value]),
+                            }))}
+                            onPick={(tag) =>
                               patch({
-                                capMode,
-                                ...(capMode === "cap" && !lexCur().max.trim() ? { max: "2" } : {}),
+                                tag,
+                                ...(tag === "density" && !lexCur().max.trim() ? { max: "2" } : {}),
                               })
-                            }}
+                            }
                           />
                         </div>
 
-                        <Show when={lexCur().capMode === "cap"}>
+                        <Show when={lexCur().tag === "density"}>
                           <div class="mfield">
                             <label for="polish-max">{t("polish.maxLabel")}</label>
                             <div class="polish-max-field">
@@ -794,6 +856,34 @@ export const PolishTab = (props: {
                             </div>
                           </div>
                         </Show>
+
+                        <Collapsible open={testOpen()} onOpenChange={setTestOpen} class="polish-test">
+                          <CollapsibleTrigger class="polish-test-trigger">
+                            <Caret class="polish-test-caret" aria-hidden="true" />
+                            <span>{t("polish.testMatch")}</span>
+                          </CollapsibleTrigger>
+                          <CollapsiblePanel class="polish-test-panel">
+                            <div class="polish-test-editor">
+                              <div class="polish-test-backdrop" aria-hidden="true" ref={(el) => (testBackdrop = el)}>
+                                <For each={testSegments()}>
+                                  {(s) => (s.hit ? <mark class="polish-test-mark">{s.text}</mark> : s.text)}
+                                </For>
+                                {testSample().endsWith("\n") ? "\u200b" : ""}
+                              </div>
+                              <Textarea
+                                class="polish-test-input"
+                                aria-label={t("polish.testSample")}
+                                rows={3}
+                                maxlength={600}
+                                value={testSample()}
+                                onValueChange={setTestSample}
+                                onScroll={(e) => {
+                                  if (testBackdrop) testBackdrop.scrollTop = e.currentTarget.scrollTop
+                                }}
+                              />
+                            </div>
+                          </CollapsiblePanel>
+                        </Collapsible>
                       </>
                     )
                   }}

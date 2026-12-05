@@ -21,7 +21,7 @@ const card = {
   ...full,
   director: true,
   lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)),
-  lexicon: [{ id: "phrase", pattern: "不是*而是", hint: "八股" }],
+  lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }],
   passages: [{ when: { all: [] }, text: "次日。", digest: ["notes"] }],
 }
 const FIRST = "第一稿：不是这样而是那样。".repeat(24)

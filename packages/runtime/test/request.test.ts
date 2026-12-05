@@ -106,8 +106,8 @@ test("A recalled entry is additional material for the player's own message", () 
     check: { stage: "check", rules: ["B does not die"], open, must: ["li"], prose: "PROSE#2" },
     polish: {
       stage: "polish",
-      hints: ["hit-1: stock image"],
-      prose: 'A. <target id="hit-1" hits="指节发白">指节发白。</target>B.',
+      guide: ["- cliche: stock image"],
+      prose: 'A. <target id="hit-1" tags="cliche" hits="指节发白">指节发白。</target>B.',
     },
     record: {
       stage: "record",
@@ -299,16 +299,16 @@ test("A recalled entry is additional material for the player's own message", () 
       .map(text),
     ["<rules>\nB does not die\n</rules>", `<draft>\nPROSE#2\n</draft>\n\n${CHECK}`],
   )
-  // polish: per-target hints above (omitted when empty), marked <draft> + rewrite instruction as the user message
+  // polish: deduplicated guide above (omitted when empty), marked <draft> + rewrite instruction as the user message
   assert.deepEqual(line.polish.slice(offHead.length).map(text), [
-    "<hints>\nhit-1: stock image\n</hints>",
-    `<draft>\nA. <target id="hit-1" hits="指节发白">指节发白。</target>B.\n</draft>\n\n${POLISH}`,
+    "<guide>\n- cliche: stock image\n</guide>",
+    `<draft>\nA. <target id="hit-1" tags="cliche" hits="指节发白">指节发白。</target>B.\n</draft>\n\n${POLISH}`,
   ])
   assert.deepEqual(
-    request(c({ text: "x" }), { ...(asks.polish as Extract<Ask, { stage: "polish" }>), hints: [] })
+    request(c({ text: "x" }), { ...(asks.polish as Extract<Ask, { stage: "polish" }>), guide: [] })
       .slice(offHead.length)
       .map(text),
-    [`<draft>\nA. <target id="hit-1" hits="指节发白">指节发白。</target>B.\n</draft>\n\n${POLISH}`],
+    [`<draft>\nA. <target id="hit-1" tags="cliche" hits="指节发白">指节发白。</target>B.\n</draft>\n\n${POLISH}`],
   )
   // record: Known/Current above, <scene> followed by product asks, tools instruction, and readout Questions at the tail
   assert.deepEqual(line.record.slice(offHead.length).map(text), [
@@ -754,7 +754,7 @@ test("A recalled entry is additional material for the player's own message", () 
       { stage: "direct", ledger: [], rules: [], open: [], events: [] },
       bareNarrate,
       { stage: "check", rules: [], open: [], must: [], prose: "P" },
-      { stage: "polish", hints: [], prose: "P" },
+      { stage: "polish", guide: [], prose: "P" },
       { stage: "record", known: "", asks: [], prose: "P" },
     ]
     for (const common of [c(drawn), { frame: [], tail: [], input: { text: "x" } }])

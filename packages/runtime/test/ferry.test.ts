@@ -192,7 +192,7 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     const pack = {
       id: PackId.make("starter"),
       name: "基础写作包",
-      lexicon: [{ id: "breath", pattern: "深吸一口气", hint: "填充动作" }],
+      lexicon: [{ id: "breath", pattern: "深吸一口气", tag: "filler" as const }],
       products: [
         {
           id: ProductId.make("options"),

@@ -1,15 +1,37 @@
 // The polish engine (issues #3, #267, #320): code finds sentences/spans of a turn's prose that hit the lexicon or
 // repeat across recent turns, so one targeted call can rewrite those and nothing else. Pure: no model, no session.
-// A lexicon entry is a literal, a short wildcard (`*` = up to 18 non-newline, non-masked chars), or a simple literal
-// alternation (`嘴角*(勾起|挂着)`). Dialogue (inside 「」, 『』, “” or ‘’, nested by depth) is never scanned, while short
+// Each lexicon entry's `pattern` is a standard JS RegExp (plain text is valid RegExp), scanned per unmasked narration
+// segment inside each sentence so matches never cross sentence bounds or enter dialogue (「」, 『』, “”, ‘’). Short
 // mid-sentence scare-quotes (“异常”) remain visible. A hit marks its whole sentence with exact coordinates into the
 // prose, and adjacent hit sentences in the same paragraph can be merged into one `<target>` sentence group.
 import { Schema } from "effect"
 
+export const POLISH_TAGS = ["cliche", "filler", "density", "tone"] as const
+export const PolishTag = Schema.Literals(POLISH_TAGS)
+export type PolishTag = typeof PolishTag.Type
+
+export const BUILTIN_TAGS = [...POLISH_TAGS, "echo"] as const
+export type BuiltinTag = (typeof BUILTIN_TAGS)[number]
+
+/** Canonical rewrite instructions for each closed polish tag, deduplicated once into `<guide>`. */
+export const POLISH_GUIDE: Readonly<Record<BuiltinTag, string>> = {
+  cliche:
+    "套路表达、陈词比喻或八股句式：改用贴合当下情境与人物性格的具体细节或自然句式重写，勿换用其他常见套路微表情或陈词比喻。",
+  filler: "冗余填充动作或注水垫词：直接删去或并入相邻动作；若整句纯属注水、不含剧情事实或新信息，可返回空串。",
+  density: "修饰词或标点过密：直接删去多余修饰或改用自然标点断句，让句子更利落，勿替换为同类修饰词或连接词。",
+  tone: "时代或画风违和用语：替换为符合设定背景、世界观与叙述口吻的自然用语，保持原意与事实不变。",
+  echo: "近几轮反复出现过的描写词块：换用贴合当下动作的简练表达或直接略去，保留人称与设定事实。",
+}
+
+/** Resolve a lexicon rule's effective tag when omitted (`density` for frequency-capped rules, `cliche` otherwise). */
+export const defaultTag = (rule: { tag?: PolishTag | undefined; max?: number | undefined }): PolishTag =>
+  rule.tag ?? (rule.max !== undefined && rule.max > 0 ? "density" : "cliche")
+
 export const Entry = Schema.Struct({
   id: Schema.String,
+  label: Schema.optionalKey(Schema.String),
   pattern: Schema.String,
-  hint: Schema.optionalKey(Schema.String),
+  tag: Schema.optionalKey(PolishTag),
   max: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
   enabled: Schema.optionalKey(Schema.Boolean),
 })
@@ -36,16 +58,19 @@ export const PolishConfig = Schema.Struct({
 })
 export type PolishConfig = typeof PolishConfig.Type
 
-/** A span to polish: `text.slice(start, end)` is the sentence/group/paragraph, `hits` the matched runs, `hints` their hints. */
+/** A span to polish: `text.slice(start, end)` is the sentence/group/paragraph, `hits` the matched runs,
+ *  `tags` the closed rewrite strategy tags, and `notes` optional semantic judge criteria. */
 export interface Target {
   id: string
   start: number
   end: number
   hits: string[]
-  hints: string[]
+  tags: BuiltinTag[]
+  notes?: string[]
 }
 
 export const FLOOR = 200 // prose shorter than this is not worth a call (Story Oracle's cost gate)
+export const MAX_TARGETS = 8 // soft per-turn target budget so polish stays a fast, localized edit
 const RUN = 18 // `*` spans at most this many characters (within one line, never crossing dialogue mask)
 const HIDDEN = "\u0000" // a masked dialogue character: no pattern matches it, `*` does not cross it
 const CACHE_LIMIT = 512
@@ -232,30 +257,37 @@ export const parseProse = (text: string): ParsedProse => {
 export const sentences = (text: string): [number, number][] => parseProse(text).spans
 
 const escapeLiteral = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-
-/** Compile a wildcard + simple literal alternation pattern (`*`, `(a|b|c)`, `(a*b|c*d)`) to a global RegExp, with bounded cache (#320). */
-const compileCache = new Map<string, RegExp>()
-const WILDCARD = `[^${HIDDEN}\\n。！？!?…]{0,${RUN}}?`
 const ALT_GROUP = /\(([^()|]+(?:\|[^()|]+)+)\)/g
+const LEGACY_WILDCARD = `.{0,${RUN}}?`
 
-const compileLiteralWithWildcard = (segment: string): string => segment.split("*").map(escapeLiteral).join(WILDCARD)
-
-const compile = (pattern: string): RegExp => {
-  const cached = compileCache.get(pattern)
-  if (cached) return cached
-  // `*` never crosses dialogue mask, newlines, or sentence terminators so every hit stays within a single sentence
-  let source = ""
+/** Convert a legacy pre-v22 wildcard pattern (`*` + simple `(a|b)` alternation) into standard JS RegExp. */
+export const migrateWildcardPattern = (pattern: string): string => {
+  const convertSegment = (seg: string) => seg.split("*").map(escapeLiteral).join(LEGACY_WILDCARD)
+  let out = ""
   let last = 0
   ALT_GROUP.lastIndex = 0
   let m: RegExpExecArray | null
   while ((m = ALT_GROUP.exec(pattern)) !== null) {
-    if (m.index > last) source += compileLiteralWithWildcard(pattern.slice(last, m.index))
-    const branches = m[1].split("|").map(compileLiteralWithWildcard)
-    source += `(?:${branches.join("|")})`
+    if (m.index > last) out += convertSegment(pattern.slice(last, m.index))
+    out += `(${m[1].split("|").map(convertSegment).join("|")})`
     last = m.index + m[0].length
   }
-  if (last < pattern.length) source += compileLiteralWithWildcard(pattern.slice(last))
-  const re = new RegExp(source, "g")
+  if (last < pattern.length) out += convertSegment(pattern.slice(last))
+  return out
+}
+
+/** Compile a standard JS RegExp pattern with bounded cache; returns `null` for empty or invalid syntax. */
+const compileCache = new Map<string, RegExp | null>()
+
+const compile = (pattern: string): RegExp | null => {
+  if (!pattern.trim()) return null
+  if (compileCache.has(pattern)) return compileCache.get(pattern)!
+  let re: RegExp | null
+  try {
+    re = new RegExp(pattern, "g")
+  } catch {
+    re = null
+  }
   if (compileCache.size >= CACHE_LIMIT) {
     const oldest = compileCache.keys().next().value
     if (oldest !== undefined) compileCache.delete(oldest)
@@ -264,43 +296,111 @@ const compile = (pattern: string): RegExp => {
   return re
 }
 
+/** Whether `pattern` is a non-empty, syntactically valid JS RegExp. */
+export const isValidPattern = (pattern: string): boolean => compile(pattern) !== null
+
+export interface PreviewSegment {
+  readonly text: string
+  readonly hit: boolean
+}
+
+/** Exact full-text highlight segments for a single rule against sample prose: preserves every character 1:1 for
+ *  in-place backdrop highlighting, marking only matched tokens inside sentences flagged by `scan` (respecting
+ *  dialogue masking, inline scare-quotes, and optional `max` density caps). */
+export const scanPreview = (text: string, rule: Rule): PreviewSegment[] => {
+  if (!text) return []
+  const re = compile(rule.pattern)
+  if (!re) return [{ text, hit: false }]
+  const targets = scan(text, [rule], 0)
+  if (!targets.length) return [{ text, hit: false }]
+  const { masked } = parseProse(text)
+  const parts: PreviewSegment[] = []
+  let cursor = 0
+  for (const t of targets) {
+    if (t.start > cursor) parts.push({ text: text.slice(cursor, t.start), hit: false })
+    const raw = text.slice(t.start, t.end)
+    const slice = masked.slice(t.start, t.end)
+    let pos = 0
+    while (pos < slice.length) {
+      if (slice.charCodeAt(pos) === 0) {
+        let end = pos + 1
+        while (end < slice.length && slice.charCodeAt(end) === 0) end++
+        parts.push({ text: raw.slice(pos, end), hit: false })
+        pos = end
+        continue
+      }
+      let segEnd = pos + 1
+      while (segEnd < slice.length && slice.charCodeAt(segEnd) !== 0) segEnd++
+      const seg = slice.slice(pos, segEnd)
+      re.lastIndex = 0
+      let at = 0
+      let m: RegExpExecArray | null
+      while ((m = re.exec(seg)) !== null) {
+        if (m[0].length === 0) {
+          re.lastIndex++
+          continue
+        }
+        if (m.index > at) parts.push({ text: raw.slice(pos + at, pos + m.index), hit: false })
+        parts.push({ text: raw.slice(pos + m.index, pos + m.index + m[0].length), hit: true })
+        at = m.index + m[0].length
+      }
+      if (at < seg.length) parts.push({ text: raw.slice(pos + at, segEnd), hit: false })
+      pos = segEnd
+    }
+    cursor = t.end
+  }
+  if (cursor < text.length) parts.push({ text: text.slice(cursor), hit: false })
+  return parts
+}
+
 /** The sentences of `text` that hit `lexicon` outside dialogue, as targets `hit-1`, `hit-2`, … in document order.
- *  Single-pass per active rule over the masked prose, linearly merged into sentence spans (#320).
- *  When a rule has a density ceiling `max` (hits per 1000 chars) and exceeds it, the first `floor(max * len / 1000)`
- *  natural occurrences are kept untouched and only the excess occurrences are marked. */
+ *  Each active rule's standard RegExp runs on the dialogue-free narration segments of each sentence span, so matches
+ *  never cross sentence boundaries or enter dialogue. When a rule has a density ceiling `max` (hits per 1000 chars)
+ *  and exceeds it, the first `floor(max * len / 1000)` natural occurrences are kept untouched. */
 export const scan = (text: string, lexicon: readonly Rule[], floor = FLOOR): Target[] => {
   if (text.length < floor) return []
-  const rules = lexicon.filter((e) => e.enabled !== false && e.pattern.replace(/\*/g, "").trim())
+  const rules = lexicon.filter((e) => e.enabled !== false && e.pattern.trim())
   if (!rules.length) return []
 
   const { spans, masked } = parseProse(text)
   if (!spans.length) return []
 
-  const bySpan = new Map<number, { hits: string[]; hints: string[] }>()
+  // Extract dialogue-free narration segments per sentence span without `split(HIDDEN)` (which allocates millions of
+  // empty strings on dialogue-heavy prose, #254).
+  const segmentsBySpan: string[][] = spans.map(([start, end]) => {
+    const segs: string[] = []
+    let pos = start
+    while (pos < end) {
+      while (pos < end && masked.charCodeAt(pos) === 0) pos++
+      if (pos >= end) break
+      let segEnd = pos + 1
+      while (segEnd < end && masked.charCodeAt(segEnd) !== 0) segEnd++
+      segs.push(masked.slice(pos, segEnd))
+      pos = segEnd
+    }
+    return segs
+  })
+
+  const bySpan = new Map<number, { hits: string[]; tags: BuiltinTag[] }>()
 
   for (const rule of rules) {
     const re = compile(rule.pattern)
-    re.lastIndex = 0
-    // Single-pass scan into sorted sentence spans, rewinding across cross-sentence boundaries so later sentences still match
+    if (!re) continue
     const valid: { sIdx: number; text: string }[] = []
-    let sIdx = 0
-    let m: RegExpExecArray | null
-    while ((m = re.exec(masked)) !== null) {
-      if (m[0].length === 0) {
-        re.lastIndex++
-        continue
+    for (let sIdx = 0; sIdx < segmentsBySpan.length; sIdx++) {
+      const segs = segmentsBySpan[sIdx]
+      for (let j = 0; j < segs.length; j++) {
+        const seg = segs[j]
+        re.lastIndex = 0
+        let m: RegExpExecArray | null
+        while ((m = re.exec(seg)) !== null) {
+          if (m[0].length === 0) {
+            re.lastIndex++
+            continue
+          }
+          valid.push({ sIdx, text: m[0] })
+        }
       }
-      while (sIdx < spans.length && spans[sIdx][1] <= m.index) sIdx++
-      if (sIdx >= spans.length) break
-      if (m.index < spans[sIdx][0]) {
-        re.lastIndex = spans[sIdx][0]
-        continue
-      }
-      if (m.index + m[0].length > spans[sIdx][1]) {
-        re.lastIndex = m.index + 1
-        continue
-      }
-      valid.push({ sIdx, text: m[0] })
     }
     if (!valid.length) continue
 
@@ -310,15 +410,16 @@ export const scan = (text: string, lexicon: readonly Rule[], floor = FLOOR): Tar
       startAt = Math.floor((rule.max * text.length) / 1000)
     }
 
+    const tag = defaultTag(rule)
     for (let k = startAt; k < valid.length; k++) {
       const { sIdx: idx, text: hitText } = valid[k]
       let bucket = bySpan.get(idx)
       if (!bucket) {
-        bucket = { hits: [], hints: [] }
+        bucket = { hits: [], tags: [] }
         bySpan.set(idx, bucket)
       }
       bucket.hits.push(hitText)
-      if (rule.hint && !bucket.hints.includes(rule.hint)) bucket.hints.push(rule.hint)
+      if (!bucket.tags.includes(tag)) bucket.tags.push(tag)
     }
   }
 
@@ -328,20 +429,26 @@ export const scan = (text: string, lexicon: readonly Rule[], floor = FLOOR): Tar
     const bucket = bySpan.get(i)
     if (!bucket) continue
     const [start, end] = spans[i]
-    out.push({ id: `hit-${out.length + 1}`, start, end, hits: bucket.hits, hints: bucket.hints })
+    out.push({ id: `hit-${out.length + 1}`, start, end, hits: bucket.hits, tags: bucket.tags })
   }
   return out
 }
 
+const cloneTarget = (t: Target, id: string): Target => ({
+  id,
+  start: t.start,
+  end: t.end,
+  hits: [...t.hits],
+  tags: [...t.tags],
+  ...(t.notes?.length ? { notes: [...t.notes] } : {}),
+})
+
 /** Merge adjacent or overlapping targets within the same paragraph (no newline between them, only whitespace or overlap)
  *  into sentence-group targets so the polish model can restructure rhythm cleanly without splitting related slop (#267). */
 export const mergeTargets = (text: string, targets: readonly Target[]): Target[] => {
-  if (targets.length <= 1)
-    return targets.map((t, i) => ({ ...t, id: `hit-${i + 1}`, hits: [...t.hits], hints: [...t.hints] }))
+  if (targets.length <= 1) return targets.map((t, i) => cloneTarget(t, `hit-${i + 1}`))
   const sorted = [...targets].sort((a, b) => a.start - b.start || b.end - a.end)
-  const merged: Target[] = [
-    { id: "hit-1", start: sorted[0].start, end: sorted[0].end, hits: [...sorted[0].hits], hints: [...sorted[0].hints] },
-  ]
+  const merged: Target[] = [cloneTarget(sorted[0], "hit-1")]
   for (let i = 1; i < sorted.length; i++) {
     const prev = merged[merged.length - 1]
     const cur = sorted[i]
@@ -350,24 +457,57 @@ export const mergeTargets = (text: string, targets: readonly Target[]): Target[]
     if (overlap || (!gap.includes("\n") && gap.trim() === "")) {
       if (cur.end > prev.end) prev.end = cur.end
       for (const h of cur.hits) if (!prev.hits.includes(h)) prev.hits.push(h)
-      for (const h of cur.hints) if (!prev.hints.includes(h)) prev.hints.push(h)
+      for (const tag of cur.tags) if (!prev.tags.includes(tag)) prev.tags.push(tag)
+      if (cur.notes?.length) {
+        prev.notes ??= []
+        for (const n of cur.notes) if (!prev.notes.includes(n)) prev.notes.push(n)
+      }
     } else {
-      merged.push({
-        id: `hit-${merged.length + 1}`,
-        start: cur.start,
-        end: cur.end,
-        hits: [...cur.hits],
-        hints: [...cur.hints],
-      })
+      merged.push(cloneTarget(cur, `hit-${merged.length + 1}`))
     }
   }
   return merged
 }
 
-// High-frequency Chinese functional particles: a repeated phrase must contain at least 2 content chars outside this set
-// so grammar skeletons (`的时候`, `了一下`, `了过来`) are never flagged as imagery/epithet echo.
+const targetTier = (t: Target): number => {
+  if (t.notes?.length) return 4
+  if (t.tags.some((tag) => tag === "cliche" || tag === "filler" || tag === "tone")) return 3
+  if (t.tags.includes("density") || t.hits.length >= 2) return 2
+  return 1
+}
+
+/** Cap a turn's targets to the highest-value `limit` spans (judges > zero-tolerance > density/multi-hit echo > isolated echo),
+ *  returning them in document order so polish stays a fast localized edit rather than a full-turn rewrite. */
+export const selectTargets = (targets: readonly Target[], limit = MAX_TARGETS): Target[] => {
+  if (targets.length <= limit) return targets.map((t, i) => cloneTarget(t, `hit-${i + 1}`))
+  const ranked = targets.map((t, index) => ({ t, index, tier: targetTier(t), hits: t.hits.length }))
+  ranked.sort((a, b) => b.tier - a.tier || b.hits - a.hits || a.index - b.index)
+  const kept = ranked.slice(0, limit).sort((a, b) => a.index - b.index)
+  return kept.map((x, i) => cloneTarget(x.t, `hit-${i + 1}`))
+}
+
+/** Deduplicated rewrite guide lines for the `<guide>` block: one line per active built-in tag plus any semantic judge notes. */
+export const guideOf = (targets: readonly Target[]): string[] => {
+  const activeTags = new Set<BuiltinTag>()
+  const notes: string[] = []
+  for (const t of targets) {
+    for (const tag of t.tags) activeTags.add(tag)
+    if (t.notes) {
+      for (const n of t.notes) if (!notes.includes(n)) notes.push(n)
+    }
+  }
+  const lines: string[] = []
+  for (const tag of BUILTIN_TAGS) {
+    if (activeTags.has(tag)) lines.push(`- ${tag}: ${POLISH_GUIDE[tag]}`)
+  }
+  for (const n of notes) lines.push(`- ${n}`)
+  return lines
+}
+
+// High-frequency Chinese functional particles: trimmed from echo phrase boundaries and excluded from content count
+// so grammar skeletons (`的时候`, `了一下`) and edge fragments (`的奶白色`, `严丝合缝地`) are never emitted raw.
 const PARTICLES = new Set(
-  "的了着过在是不有这那他她它我你一上下里来去到把被让给对和与就也都很太又还而但可会能要已自无只才却将仍正最更从向往为因以之于其所并或且若如",
+  "的得地了着过在是不有这那他她它我你一上下里来去到把被让给对和与就也都很太又还而但可会能要已自无只才却将仍正最更从向往为因以之于其所并或且若如",
 )
 const contentChars = (s: string): number => {
   let n = 0
@@ -375,7 +515,6 @@ const contentChars = (s: string): number => {
   return n
 }
 
-const ECHO_HINT = "近几轮反复出现过的描写词块，请换一种贴合当下动作的表达或直接略去"
 const CJK_RUN = /[\u4e00-\u9fff]{4,}/g
 
 export interface EchoOptions {
@@ -471,9 +610,13 @@ export const scanEcho = (text: string, history: readonly string[], options: Echo
         if (seen >= minTurns) end++
         else break
       }
-      const phrase = run.slice(i, end)
-      if (contentChars(phrase) >= 2) {
-        const absStart = runStart + i
+      let trimStart = i
+      let trimEnd = end
+      while (trimStart < trimEnd && PARTICLES.has(run[trimStart])) trimStart++
+      while (trimEnd > trimStart && PARTICLES.has(run[trimEnd - 1])) trimEnd--
+      const phrase = run.slice(trimStart, trimEnd)
+      if (phrase.length >= minLen && contentChars(phrase) >= 2) {
+        const absStart = runStart + trimStart
         while (sIdx < spans.length && spans[sIdx][1] <= absStart) sIdx++
         if (sIdx < spans.length && absStart >= spans[sIdx][0]) {
           let list = bySpan.get(sIdx)
@@ -496,21 +639,21 @@ export const scanEcho = (text: string, history: readonly string[], options: Echo
     const hits = bySpan.get(i)
     if (!hits) continue
     const [start, end] = spans[i]
-    out.push({ id: `hit-${out.length + 1}`, start, end, hits, hints: [ECHO_HINT] })
+    out.push({ id: `hit-${out.length + 1}`, start, end, hits, tags: ["echo"] })
   }
   return out
 }
 
 const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")
 
-/** The prose as polish reads it: every target span wrapped in `<target id hits>`. */
+/** The prose as polish reads it: every target span wrapped in `<target id tags hits>`. */
 export const marked = (text: string, targets: readonly Target[]) => {
   const parts: string[] = []
   let at = 0
   for (const t of targets) {
     parts.push(
       text.slice(at, t.start),
-      `<target id="${t.id}" hits="${escapeAttr(t.hits.join("、"))}">`,
+      `<target id="${t.id}"${t.tags.length ? ` tags="${t.tags.join(",")}"` : ""} hits="${escapeAttr(t.hits.join("、"))}">`,
       text.slice(t.start, t.end),
       "</target>",
     )

@@ -33,7 +33,7 @@ const sampleCard = () =>
       },
     ],
     guard: ["不得替玩家做决定。"],
-    lexicon: [{ id: "cliche", pattern: "仿佛*一般", hint: "去掉陈词滥调" }],
+    lexicon: [{ id: "cliche", pattern: "仿佛.{0,18}?一般", tag: "cliche" }],
   })
 
 const samplePack = (): Layer => ({
@@ -172,7 +172,8 @@ test("view supports pack/plain, check/polish stages, input/note, pin section unl
   const polishView = view(card, { pack }, { stage: "polish", prose: "灯火仿佛梦境一般摇晃。" })
   assert.ok(polishView.text.includes("<standing_context>"))
   assert.ok(polishView.text.includes("<target"))
-  assert.ok(polishView.text.includes("去掉陈词滥调"))
+  assert.ok(polishView.text.includes("<guide>"))
+  assert.ok(polishView.text.includes("- cliche:"))
 
   const lookupPinned = view(card, { pack }, { stage: "lookup", pin: "pack:noir/guide", input: "雨夜镜头" })
   assert.ok(lookupPinned.text.includes("pack:noir/guide#rain"))
