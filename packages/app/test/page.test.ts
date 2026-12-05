@@ -382,7 +382,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   assert.equal(bridgeRequests - beforeMove, 2) // read the two bodies, then commit both changes in one batch
   const afterMove = (await (await api("/packs")).json()) as { id: string; entries?: { id: string }[] }[]
   assert.ok(!afterMove.find((p) => p.id === "starter")?.entries?.some((e) => e.id === "language"))
-  assert.equal(afterMove.find((p) => p.id === target.id)?.entries?.length, 13)
+  assert.equal(afterMove.find((p) => p.id === target.id)?.entries?.length, target.entries.length + 1)
   // A second editor saves after the first editor fetched its standing.
   const path = "/checkpoints/persona/race"
   const putPersona = (name: string) =>

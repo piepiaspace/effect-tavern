@@ -70,7 +70,21 @@ export const legacyStarter = {
   name: "基础写作包",
   switches: { pov: "second", echo: true, agency: "strict" },
   switchSentences: Object.fromEntries(legacySentences.map(([id, , text]) => [id, text])),
-  entries: [{ id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" }],
+  entries: [
+    { id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" },
+    {
+      id: "narration",
+      title: "叙事",
+      text: "设定中的外貌、身材、三围、数值、性格标签与身份词，应通过动作、视线、对话与感官细节自然带出，不要像念档案一样照抄或直报这些原词；不同人物的言行、情绪与应对方式应从各自的性格与处境长出来，避免千人一面或脸谱化。",
+      activation: "always",
+    },
+    {
+      id: "intimacy",
+      title: "亲密描写",
+      text: "亲密与情色场景应放慢节奏，留足试探、前戏、气息交缠与事后温存的余地，不要仓促跳过铺垫或一笔带过；描写重在亲昵、缠绵、色气与感官愉悦，避免粗暴发泄或夸张失真的高潮反应；不同角色在情事中的态度、主动程度与身体姿态应贴合其性格与关系，各有分寸，不要千篇一律。",
+      activation: "always",
+    },
+  ],
   products: [
     {
       id: "options",

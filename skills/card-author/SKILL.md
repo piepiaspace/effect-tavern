@@ -30,7 +30,7 @@ Build or revise cards in strict order:
    - Set coordinates (`persona` + `input`), `rules.fields` (with `bands` where staged), `actions` vs. `readouts`, `rules.derived`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` conditions, `greetings` (`do`/`note`), `passages`, `products`, `catalogs`, `media`, and `views`.
    - **Done when:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes.
 2. **Hat 2 — Novelist (Prose & Voice)**
-   - Freeze the mechanism. Fill `frame`, `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
+   - Freeze the mechanism. Load [references/prose-craft.md](references/prose-craft.md) for prose, authenticity, and standing-instruction discipline. Fill `frame`, `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
    - **Done when:** `card check` passes (`empty-text`, `field-in-prose`, `inline-product`, `unfilled-name`), `card view` confirms prompt assembly across boundary states (including `--pack` / `--plain`, `--stage check|polish`, `--input` / `--note`, and `omitted` traces), and `card view --views --scenario <file> --html <out>` renders all views cleanly.
 
 ## 3. Author Prose Boundaries
@@ -57,5 +57,6 @@ Start from a working file rather than from scratch, and verify offline with zero
 
 - **[references/schema.md](references/schema.md)** — Load when mapping concepts to `Card` fields, `Field.bands`/`meta`, `rules.derived`, world `Effect_` ops, `lore`/`sections`/`ContextPolicy`, `products`/`catalogs`, `Cond`, or static lint codes.
 - **[references/views.md](references/views.md)** — Load when writing or debugging `views` (`ViewShell`): data scope, `residency`/`consumes`, directives, HTML/CSS whitelist, patterns, and preview loop.
+- **[references/prose-craft.md](references/prose-craft.md)** — Load during Hat 2 (Novelist) when writing card prose, `greetings`, or standing voice/pacing instructions: authenticity, committing to a premise's internal logic, and collaborative vs. wishful prompts.
 - **[references/pitfalls.md](references/pitfalls.md)** — Load when designing `readouts`, multi-opening state, `frame` vs. `fiction` placement, or surveying live-verified fixture cards.
 - **[references/workshop-and-testing.md](references/workshop-and-testing.md)** — Load when porting a SillyTavern V2/V3 card (`unroll` → `sort`), running Workshop CLI commands, or authoring `scenario.yaml` assertions.

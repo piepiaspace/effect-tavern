@@ -1040,6 +1040,7 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
       assert.deepEqual(overlay, {
         ...s,
         entries: [
+          ...s.entries!.filter((e) => e.tag === undefined && e.id !== "language"),
           migratedEntry("language", "L"),
           migratedEntry("style", "S"),
           ...switchEntries(s, ["pov.first", "echo.false", "agency.free"]),
@@ -1145,7 +1146,7 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
         { id: "town", text: "gossip", role: "theater", shape: { kind: "text" } },
       ],
       entries: [
-        s.entries![0],
+        ...s.entries!.filter((e) => e.tag === undefined),
         { id: "e", text: "E." },
         migratedEntry("a", "OVER-A"),
         migratedEntry("s", "BASE-S"),
@@ -1205,12 +1206,14 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
 const routing = { default: { provider: "p", model: "m" }, stages: { lookup: { provider: "p", model: "n" } } }
 
 function switchEntries(starter: ReturnType<typeof createStarterPack>, enabled: string[]) {
-  return starter.entries!.slice(1).map((entry) => {
-    const item = { ...entry }
-    if (enabled.includes(item.id)) delete item.enabled
-    else item.enabled = false
-    return item
-  })
+  return starter
+    .entries!.filter((entry) => entry.tag !== undefined)
+    .map((entry) => {
+      const item = { ...entry }
+      if (enabled.includes(item.id)) delete item.enabled
+      else item.enabled = false
+      return item
+    })
 }
 
 // Nodes written before Step 2/3 (holding `reply` and `products` without `settlementStatus`/`changes`/`deliveries`/`opportunities`)
@@ -1468,6 +1471,7 @@ test("The default pack (#239)", () => {
   assert.deepEqual(custom.packs.list()[0], {
     ...s,
     entries: [
+      ...s.entries!.filter((e) => e.tag === undefined && e.id !== "language"),
       migratedEntry("language", "L"),
       migratedEntry("voice", "V"),
       ...switchEntries(s, ["pov.third", "echo.true", "agency.strict", "verbosity.concise"]),

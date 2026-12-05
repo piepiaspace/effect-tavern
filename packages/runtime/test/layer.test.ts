@@ -20,6 +20,7 @@ import {
   checkBackground,
   decodeLayer,
   PackPaletteError,
+  PALETTE_LIMIT,
   PALETTE_TAGS,
   resolve,
   resolveWithTrace,
@@ -137,30 +138,32 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
         ],
       )
     }
-    assert.equal(resolve(chat, { pack: starter }).standing.length, 4)
-    assert.equal(starter.entries?.filter((e) => e.enabled === false).length, 8)
     assert.deepEqual(
-      starter.entries.map((e) => e.tag),
-      [
-        undefined,
-        ...Array(4).fill("perspective"),
-        ...Array(2).fill("echo"),
-        ...Array(2).fill("agency"),
-        ...Array(3).fill("length"),
-      ],
+      resolve(chat, {
+        pack: row("p", {
+          entries: [
+            { id: "on", text: "ON", activation: "always" },
+            { id: "off", text: "OFF", activation: "always", enabled: false },
+          ],
+        }),
+      }).standing.map((m) => m.text),
+      ["ON"],
     )
     assert.deepEqual(decodeLayer(starter), starter)
     for (const tag of PALETTE_TAGS) {
+      const limit = PALETTE_LIMIT[tag]
+      const entries = Array.from({ length: limit + 1 }, (_, i) => ({
+        id: `e${i}`,
+        text: `E${i}`,
+        tag,
+        enabled: false,
+      }))
       assert.throws(
-        () =>
-          decodeLayer({
-            ...starter,
-            entries: [...starter.entries!, { id: "extra", text: "Extra", tag, enabled: false }],
-          }),
+        () => decodeLayer({ id: "p", name: "P", entries }),
         (error) =>
           error instanceof PackPaletteError &&
           error.code === "pack-palette-full" &&
-          error.index === 12 &&
+          error.index === limit &&
           error.tag === tag,
       )
     }
