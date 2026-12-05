@@ -24,12 +24,12 @@ import {
 import { read } from "./bridge.ts"
 import { copyText } from "./host.ts"
 
-const POLISH_TAG_KEYS: Record<string, Key> = {
-  cliche: "polish.tagCliche",
-  filler: "polish.tagFiller",
-  density: "polish.tagDensity",
-  tone: "polish.tagTone",
-  echo: "polish.tagEcho",
+const POLISH_TAG_STYLE: Record<string, { key: Key; tone: string }> = {
+  cliche: { key: "polish.tagCliche", tone: "warn" },
+  filler: { key: "polish.tagFiller", tone: "bad" },
+  density: { key: "polish.tagDensity", tone: "density" },
+  tone: { key: "polish.tagTone", tone: "tone" },
+  echo: { key: "polish.tagEcho", tone: "ok" },
 }
 import {
   Back,
@@ -696,12 +696,13 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
                   <div class="rewrite-meta">
                     <Show
                       when={p().tags.length > 0}
-                      fallback={<For each={p().hits}>{(h) => <span class="pill plain">{h}</span>}</For>}
+                      fallback={<For each={p().hits}>{(h) => <span class="pill judge">{h}</span>}</For>}
                     >
                       <For each={p().tags}>
-                        {(tag) => (
-                          <span class="pill plain">{POLISH_TAG_KEYS[tag] ? t(POLISH_TAG_KEYS[tag]) : tag}</span>
-                        )}
+                        {(tag) => {
+                          const s = POLISH_TAG_STYLE[tag]
+                          return <span class={["pill", s?.tone ?? "plain"]}>{s ? t(s.key) : tag}</span>
+                        }}
                       </For>
                       <Show when={p().hits.length > 0}>
                         <span class="rewrite-hits">{p().hits.join("、")}</span>
