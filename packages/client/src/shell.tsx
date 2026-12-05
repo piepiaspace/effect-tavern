@@ -70,7 +70,9 @@ const store = (key: string, value: string) => {
 }
 let phoneDrawer: { open: () => unknown } | undefined
 /** Opens the phone's drawer, for a way to it from outside the strip (a swipe, swipe.ts); nothing on the canvas. */
-export const openDrawer = (): void => void (wide() ? undefined : phoneDrawer?.open())
+export const openDrawer = (): void => {
+  if (!wide()) phoneDrawer?.open()
+}
 export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   const pg = read(page)
   const view = read(card)

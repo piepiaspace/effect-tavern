@@ -213,7 +213,9 @@ test("the desktop shows both panes: a detail is no step of its own", async () =>
   setPane("list")
   flush()
   open("settings")
-  const unguard = guardClose("settings", () => void guarded++)
+  const unguard = guardClose("settings", () => {
+    guarded++
+  })
   stepBack()
   assert.deepEqual([guarded, registry.get(page)], [1, "settings"], "the guard ran, and closing is its to do")
   unguard()

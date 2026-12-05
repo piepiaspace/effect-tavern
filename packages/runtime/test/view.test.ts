@@ -40,7 +40,9 @@ beforeAll(async () => {
   S.setField(root, [{ path: "局势", set: 8 }])
   await Effect.runPromise(
     Stream.runForEach(S.act(root, { text: "", note: "继续" }), (e) =>
-      Effect.sync(() => void (e.kind === "call" && !e.product && calls.set(e.phase, e.msgs))),
+      Effect.sync(() => {
+        if (e.kind === "call" && !e.product) calls.set(e.phase, e.msgs)
+      }),
     ),
   )
 })
@@ -95,7 +97,9 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
   calls.clear()
   await Effect.runPromise(
     Stream.runForEach(G.act(G.greet(gated.greetings[0]).node!.id, { text: "", note: "继续" }), (e) =>
-      Effect.sync(() => void (e.kind === "call" && !e.product && calls.set(e.phase, e.msgs))),
+      Effect.sync(() => {
+        if (e.kind === "call" && !e.product) calls.set(e.phase, e.msgs)
+      }),
     ),
   )
   const quiet = view(gated, player, { stage: "record" }).doc.map(text)
@@ -286,7 +290,10 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
           note: "继续",
           invoke: [ResourceId.make("card:manual")],
         }),
-        (e) => Effect.sync(() => void (e.kind === "call" && !e.product && calls.set(e.phase, e.msgs))),
+        (e) =>
+          Effect.sync(() => {
+            if (e.kind === "call" && !e.product) calls.set(e.phase, e.msgs)
+          }),
       ),
     )
     for (const stage of ["lookup", "record"] as const) {

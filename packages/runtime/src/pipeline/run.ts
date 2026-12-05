@@ -97,7 +97,7 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
         // the card's settlement context cannot be evaluated: the prose stands, the record failed
         const error = unreadable(nodeId, cause)
         if (again) return yield* error
-        return void (yield* concluded(emit, nodeId, "record", { kind: "failed", error }, () => Effect.void))
+        return yield* concluded(emit, nodeId, "record", { kind: "failed", error }, () => Effect.void)
       }
       const asks = work.picks.length > 0 || work.questions !== undefined
       const recording: Effect.Effect<string, TurnError> =
@@ -214,7 +214,7 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
         } satisfies Transition
       })
       const d = yield* guard(signal, nodeId, "passage", digesting)
-      if (d.kind !== "done") return void (yield* concluded(emit, nodeId, "passage", d, () => Effect.void))
+      if (d.kind !== "done") return yield* concluded(emit, nodeId, "passage", d, () => Effect.void)
       const transition = d.value
       if (!p.note?.trim()) {
         const closed = passageDone(nodeId)
@@ -229,7 +229,7 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
         "passage",
         compose(emit, signal, nodeId, { text: "", note: p.note }, "lookup", undefined, p.do, transition),
       )
-      if (c.kind !== "done") return void (yield* concluded(emit, nodeId, "passage", c, () => Effect.void))
+      if (c.kind !== "done") return yield* concluded(emit, nodeId, "passage", c, () => Effect.void)
       if (c.value) yield* after(emit, signal, c.value)
     })
 

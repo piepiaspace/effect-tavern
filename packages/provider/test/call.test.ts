@@ -418,7 +418,7 @@ test("narrativeDecoder() incremental JSON prefix decoding", () => {
   }
 
   // Explicit \uXXXX and split surrogate pair \uD83D\uDE80 across arbitrary 1-char boundaries
-  const explicitUnicode = '{"text":"A\\u4f60\\u597dB\\uD83D\\uDE80C\\n\\\"end\\\""}'
+  const explicitUnicode = '{"text":"A\\u4f60\\u597dB\\uD83D\\uDE80C\\n\\"end\\""}'
   {
     const decode = narrativeDecoder()
     let out = ""

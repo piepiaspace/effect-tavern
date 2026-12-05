@@ -24,8 +24,12 @@ const reading = createReading({
     registry.set(log, L.of({ nodes: [], head: null }))
   },
   fetchCard: async () => registry.set(card, { id: CardId.make("c"), greetings: [] } as unknown as CardView),
-  attach: () => void attached++,
-  abandon: () => void abandoned++,
+  attach: () => {
+    attached++
+  },
+  abandon: () => {
+    abandoned++
+  },
 })
 const line = (text: string) => ({ ...emptyDraft(), text })
 
@@ -119,7 +123,9 @@ test("Ownership starts before loading succeeds: retries and leaving a failed loa
       fetchCard: async () => {
         if (fail && failure === "card") throw new Error("offline")
       },
-      attach: () => void attaches++,
+      attach: () => {
+        attaches++
+      },
       abandon: () => {},
     })
     await assert.rejects(r.activate(StoryId.make(100)), /offline/)

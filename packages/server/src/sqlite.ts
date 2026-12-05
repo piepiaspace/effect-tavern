@@ -676,10 +676,10 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         return row ? PersonaId.make(row.persona, { disableChecks: true }) : null
       },
       /** Marked (`id`), or cleared (null). */
-      mark: (id: string | null) =>
-        void (id === null
-          ? q("delete from persona_default").run()
-          : q("insert or replace into persona_default (id, persona) values (1, ?)").run(id)),
+      mark: (id: string | null) => {
+        if (id === null) q("delete from persona_default").run()
+        else q("insert or replace into persona_default (id, persona) values (1, ?)").run(id)
+      },
     },
     hats: {
       list: named<Hat>("hat", HatId).list,
@@ -729,10 +729,10 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         return row ? PackId.make(row.pack, { disableChecks: true }) : null
       },
       /** Marked (`id`), or cleared (null). */
-      mark: (id: string | null) =>
-        void (id === null
-          ? q("delete from pack_default").run()
-          : q("insert or replace into pack_default (id, pack) values (1, ?)").run(id)),
+      mark: (id: string | null) => {
+        if (id === null) q("delete from pack_default").run()
+        else q("insert or replace into pack_default (id, pack) values (1, ?)").run(id)
+      },
     },
     secrets: named<Secret>("secret", SecretId),
     providers: named<Provider>("provider", ProviderId),

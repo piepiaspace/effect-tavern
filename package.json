@@ -6,10 +6,11 @@
       "packages/*"
     ],
     "catalog": {
-      "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-      "vite-plus": "1.8.0",
+      "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0",
+      "vite-plus": "1.9.0",
       "vitest": "5.1.2",
-      "@effect/vitest": "4.2.0"
+      "@effect/vitest": "4.2.0",
+      "typescript": "7.1.1-rc"
     }
   },
   "scripts": {
@@ -24,28 +25,19 @@
     "docs:check": "cd site && bunx --bun nimbus-docs check && bun --bun run typecheck && bun --bun run build && bunx --bun nimbus-docs check && bun --bun run check:rendered"
   },
   "devDependencies": {
-    "@effect/tsgo": "0.74.1",
-    "@oxlint/plugins": "1.94.0",
+    "@effect/tsgo": "0.76.0",
+    "@oxlint/plugins": "1.96.0",
     "eslint-plugin-solid": "0.20.1",
     "remark-cjk-friendly": "2.3.3",
     "remark-gfm": "4.0.1",
     "remark-mdx": "3.1.1",
     "remark-parse": "11.0.0",
-    "typescript": "7.0.2",
+    "typescript": "catalog:",
     "unified": "11.0.5",
     "vite-plus": "catalog:"
   },
   "overrides": {
-    "@vitest/browser": "5.1.2",
-    "@vitest/browser-preview": "5.1.2",
-    "@vitest/mocker": "5.1.2",
-    "@vitest/pretty-format": "5.1.2",
-    "@vitest/snapshot": "5.1.2",
-    "@vitest/spy": "5.1.2",
-    "@vitest/ui": "5.1.2",
-    "@vitest/utils": "5.1.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vitest": "5.1.2"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.0"
   },
   "engines": {
     "bun": ">=1.4.5"

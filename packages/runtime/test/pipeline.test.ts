@@ -223,7 +223,9 @@ test("a Stop before the rewrite's first word ends the run on the first draft", a
   const phases: string[] = []
   const exit = await Effect.runPromiseExit(
     Stream.runForEach(S.act(root.id, { text: "我拔剑。" }, stop.signal), (e) =>
-      Effect.sync(() => void (e.kind === "call" && phases.push(e.phase))),
+      Effect.sync(() => {
+        if (e.kind === "call") phases.push(e.phase)
+      }),
     ),
   )
   assert.ok(Exit.isSuccess(exit))

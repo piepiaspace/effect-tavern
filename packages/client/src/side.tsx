@@ -193,7 +193,9 @@ export const Sidebar = (props: {
   }
   const tagPop = () => (props.inDrawer ? "tags-drawer" : "tags-side") // the drawer and the desktop sidebar may both be mounted
   let leaves = 0
-  onSettled(() => () => void leaves++) // a drawer closed by hand meanwhile: its pick must not close the next one
+  onSettled(() => () => {
+    leaves++
+  }) // a drawer closed by hand meanwhile: its pick must not close the next one
   /** A way out of the sidebar. The phone's drawer covers the whole stage, so it stays until the page it leads to can be
    *  drawn (pages.ts `reached`) and what is under it never shows on the way; it stays open too when `go` fails. A
    *  desktop's peek covers nothing that matters: it folds at once. */

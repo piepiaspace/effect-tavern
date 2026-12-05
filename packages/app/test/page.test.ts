@@ -218,7 +218,9 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
         id: "",
         text: "",
         style: { cssText: "" },
-        setAttribute: (k: string, v: string) => void (k === "role" && (el.role = v)),
+        setAttribute: (k: string, v: string) => {
+          if (k === "role") el.role = v
+        },
         set textContent(t: string) {
           el.text = t
         },
