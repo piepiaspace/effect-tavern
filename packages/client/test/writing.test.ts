@@ -5,16 +5,7 @@ import { PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { type Layer } from "@effect-tavern/runtime/src/layer.ts"
 import assert from "node:assert/strict"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf } from "../src/inserts.ts"
-import {
-  cleanJudge,
-  cleanLex,
-  cleanPolish,
-  formatMax,
-  mergeLexicon,
-  parseLexicon,
-  parseMax,
-  serializeLexicon,
-} from "../src/lexicon.ts"
+import { cleanJudge, cleanLex, cleanPolish, formatMax, parseMax } from "../src/lexicon.ts"
 import {
   cardNameKeys,
   cleanEntrySlug,
@@ -30,18 +21,7 @@ import {
   type ReferenceEntry,
   withPackName,
 } from "../src/pack.ts"
-// Same pattern and display name remain independent assets.
-const entries = [
-  { id: "a", pattern: "像", max: 1, enabled: false },
-  { id: "b", pattern: "像" },
-]
 test("Only the effective persona supplies `user`; other names remain editable", () => {
-  assert.deepEqual(parseLexicon(serializeLexicon(entries)), { entries })
-  assert.ok("error" in parseLexicon(serializeLexicon([entries[0], entries[0]])))
-  assert.ok("error" in parseLexicon("nope"))
-  const copied = mergeLexicon(entries, entries)
-  assert.equal(copied.length, 4)
-  assert.equal(new Set(copied.map((e) => e.id)).size, 4)
   assert.deepEqual(cleanLex({ id: "a", pattern: " 像 ", hint: " " }), { id: "a", pattern: "像" })
   assert.deepEqual(formatOf(draftOfFormat(fmt)), fmt)
   assert.deepEqual(snippetOf(draftOfSnippet(snip)), snip)

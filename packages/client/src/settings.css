@@ -1868,11 +1868,6 @@
   border-radius: var(--radius-sm);
   font-size: var(--text-caption);
 }
-.pack-row .d-name,
-.frag-bar .d-name {
-  font-weight: 550;
-  font-size: var(--text-footnote);
-}
 .name-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1914,7 +1909,6 @@
   color: var(--ink-3);
 }
 /* The edit button covers the row around the independently focusable switch. */
-.pack-row,
 .prod-item {
   position: relative;
   user-select: none;
@@ -1928,40 +1922,8 @@
   position: absolute;
   inset: 0;
 }
-.pack-row .switch,
 .prod-item .switch {
   position: relative;
-}
-.pack-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 38px;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius);
-  background: var(--alpha-1);
-  cursor: default;
-  transition: background var(--dur-2) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .pack-row:hover {
-    background: var(--alpha-2);
-  }
-}
-.pack-row:active {
-  background: var(--alpha-2);
-}
-.pack-row[data-off="true"] .row-text {
-  opacity: 0.45;
-}
-.pack-row .row-text {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--text-footnote);
-  color: var(--ink-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .settings .btn.danger {
   color: var(--danger);

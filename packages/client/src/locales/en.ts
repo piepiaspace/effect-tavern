@@ -200,10 +200,6 @@ const en: Dict = {
     decideNext: "Action",
     decideIntent: "Clear intent",
   },
-  lexicon: {
-    noList: "No lexicon in the file",
-    notJson: "Not a JSON file",
-  },
   manager: {
     all: "All",
     allStories: "All stories",
@@ -604,8 +600,6 @@ const en: Dict = {
 
     fromCard: "From card “{name}”",
 
-    addKey: "Add format key",
-    addSnippet: "Add snippet",
     afterCaret: "After the caret",
     beforeCaret: "Before the caret",
     caret: "Caret after insert",
@@ -622,10 +616,8 @@ const en: Dict = {
     hint: "Note",
     hintPlaceholder: "Issue category or note",
     import: "Import",
-    importN: "Imported {n}",
     inStory: "In story",
     insertText: "Inserted text",
-    keysN: "{n|key|keys}",
     kindComposer: "Input suggestions",
     kindContext: "Memory summary",
     kindTheater: "Theater",
@@ -778,7 +770,6 @@ const en: Dict = {
     invalidMax: "Enter a number greater than 0",
     judgeLabelRequired: "Enter a check name",
     judgeCriteriaRequired: "Enter a check criterion",
-    exportFailed: "Could not export the lexicon.",
   },
   invoke: {
     mode: "Reading mode",

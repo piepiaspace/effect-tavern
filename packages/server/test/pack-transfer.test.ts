@@ -106,6 +106,20 @@ test("a pack exports and imports with its assets", async () => {
     await check(importing({ products: [{ ...source.products[0], role: "world" }] }), "invalid-item", "products", 0)
     await check(importing({ entries: [{ id: "empty", text: "" }] }), "invalid-item", "entries", 0)
     await check(importing({ lexicon: [...source.lexicon, ...source.lexicon] }), "duplicate-id", "lexicon", 1)
+    await check(importing({ polish: { judges: [{ id: "j-bad", label: "x" }] } }), "invalid-item", "judges", 0)
+    await check(
+      importing({
+        polish: {
+          judges: [
+            { id: "j-dup", label: "a", judge: "x" },
+            { id: "j-dup", label: "b", judge: "y" },
+          ],
+        },
+      }),
+      "duplicate-id",
+      "judges",
+      1,
+    )
     // Full pack import to a new pack preserves polish config (echo + judges)
     const withPolish = transferPack(data, {
       action: "import",

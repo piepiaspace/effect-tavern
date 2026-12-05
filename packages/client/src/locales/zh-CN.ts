@@ -199,10 +199,6 @@ const zh = {
     decideNext: "行动",
     decideIntent: "意图明确",
   },
-  lexicon: {
-    noList: "文件里没有词表",
-    notJson: "不是 JSON 文件",
-  },
   manager: {
     all: "全部",
     allStories: "全部故事",
@@ -600,8 +596,6 @@ const zh = {
 
     fromCard: "来自卡片《{name}》",
 
-    addKey: "添加格式键",
-    addSnippet: "添加片段",
     afterCaret: "光标后",
     beforeCaret: "光标前",
     caret: "插入后光标",
@@ -618,10 +612,8 @@ const zh = {
     hint: "说明",
     hintPlaceholder: "问题归类或说明",
     import: "导入",
-    importN: "导入 {n} 条",
     inStory: "场内",
     insertText: "插入内容",
-    keysN: "{n} 个",
     kindComposer: "输入建议",
     kindContext: "记忆摘要",
     kindTheater: "小剧场",
@@ -774,7 +766,6 @@ const zh = {
     invalidMax: "请填写大于 0 的数字",
     judgeLabelRequired: "请填写检查名称",
     judgeCriteriaRequired: "请填写检查判据",
-    exportFailed: "未能导出词表。",
   },
   invoke: {
     mode: "读取模式",

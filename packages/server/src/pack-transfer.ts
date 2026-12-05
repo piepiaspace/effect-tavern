@@ -32,7 +32,7 @@ export function transferPack(data: Data, raw: unknown) {
       throw new PackTransferError({
         reason: error.reason,
         message: error.message,
-        section: packSections.find((s) => s === error.field),
+        section: error.field === "polish.judges" ? "judges" : packSections.find((s) => s === error.field),
         index: error.index,
       })
     if (Schema.isSchemaError(error)) throw new PackTransferError({ reason: "invalid-request", message: error.message })
@@ -62,8 +62,9 @@ function importPack(body: unknown): Layer {
   } catch (error) {
     if (!Schema.isSchemaError(error)) throw error
     const path = SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues[0]?.path
-    const section = packSections.find((s) => s === path?.[0])
-    const index = path?.[1]
+    const isJudge = path?.[0] === "polish" && path?.[1] === "judges"
+    const section = isJudge ? ("judges" as const) : packSections.find((s) => s === path?.[0])
+    const index = isJudge ? path?.[2] : path?.[1]
     throw new PackTransferError({
       reason: section ? "invalid-item" : "invalid-file",
       message: error.message,

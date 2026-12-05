@@ -618,7 +618,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                 <TabTransferMenu
                   pack={packProps().pack}
                   sections={["entries"]}
-                  canExport={(packProps().pack.entries?.length ?? 0) > 0}
+                  canExport={(packProps().pack.entries?.length ?? 0) > 0 || items.some((item) => !isEmptyPrompt(item))}
                   fileTag="prompts"
                   beforeTransfer={flushSave}
                   onImported={(id, renamed) => packProps().onTransferred?.(id, renamed)}

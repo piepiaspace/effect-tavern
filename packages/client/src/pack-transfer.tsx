@@ -186,8 +186,10 @@ export const TabTransferMenu = (props: {
         target: props.pack.id,
       })
       props.onImported?.(result.id, result.renamed)
-      const slots = slotNotice(result.renamed)
-      if (slots) props.onNotice?.({ text: slots })
+      if (!props.onImported) {
+        const slots = slotNotice(result.renamed)
+        if (slots) props.onNotice?.({ text: slots })
+      }
     } catch (e) {
       props.onNotice?.({
         text: e instanceof SyntaxError ? t("packs.invalidFile") : failure(e),
@@ -287,7 +289,7 @@ export const ItemTransferActions = (props: {
   section: PackTransferSection
   itemId: string
   itemName?: string
-  beforeTransfer?: () => void
+  beforeTransfer?: () => boolean | void | Promise<boolean | void>
   onCopied?: (targetId: string, renamed: readonly RenamedItem[]) => void
   onMoved?: (targetId: string, renamed: readonly RenamedItem[]) => void
   onError?: (message: string) => void
@@ -304,7 +306,7 @@ export const ItemTransferActions = (props: {
     setBusy(true)
     setError("")
     try {
-      props.beforeTransfer?.()
+      if ((await props.beforeTransfer?.()) === false) return
       await pendingPackWrite()
       let contents: PackItems
       if (props.section === "judges") {
@@ -352,7 +354,7 @@ export const ItemTransferActions = (props: {
     setBusy(true)
     setError("")
     try {
-      props.beforeTransfer?.()
+      if ((await props.beforeTransfer?.()) === false) return
       await pendingPackWrite()
       const result = await transferPackItems({
         action,

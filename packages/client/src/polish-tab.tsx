@@ -205,9 +205,9 @@ export const PolishTab = (props: {
     }
   }
 
-  const saveEditor = async () => {
+  const persistEditor = async (): Promise<boolean> => {
     const cur = editing()
-    if (!cur || saving()) return
+    if (!cur || saving()) return false
     const epoch = editorEpoch
     setFormError(null)
     if (cur.kind === "lexicon") {
@@ -215,13 +215,13 @@ export const PolishTab = (props: {
       if (!pattern) {
         setFormError(t("polish.patternRequired"))
         patternInput?.focus()
-        return
+        return false
       }
       const patternChanged = cur.isNew || !cur.initial || pattern !== cur.initial.pattern.trim()
       if (patternChanged && lex().some((e) => e.id !== cur.id && e.pattern.trim() === pattern)) {
         setFormError(t("polish.duplicatePattern"))
         patternInput?.focus()
-        return
+        return false
       }
       let parsedMax: number | undefined
       if (cur.capMode === "cap") {
@@ -229,7 +229,7 @@ export const PolishTab = (props: {
         if (parsedMax === undefined) {
           setFormError(t("polish.invalidMax"))
           maxInput?.focus()
-          return
+          return false
         }
       }
       setSaving(true)
@@ -273,9 +273,10 @@ export const PolishTab = (props: {
             }),
           )
         }
-        if (epoch === editorEpoch) dlg.close()
+        return true
       } catch {
         if (epoch === editorEpoch) setFormError(t("writing.saveFailed"))
+        return false
       } finally {
         if (epoch === editorEpoch) setSaving(false)
       }
@@ -285,12 +286,12 @@ export const PolishTab = (props: {
       if (!label) {
         setFormError(t("polish.judgeLabelRequired"))
         judgeLabelInput?.focus()
-        return
+        return false
       }
       if (!judge) {
         setFormError(t("polish.judgeCriteriaRequired"))
         judgeCriteriaInput?.focus()
-        return
+        return false
       }
       setSaving(true)
       try {
@@ -327,13 +328,19 @@ export const PolishTab = (props: {
             }),
           }))
         }
-        if (epoch === editorEpoch) dlg.close()
+        return true
       } catch {
         if (epoch === editorEpoch) setFormError(t("writing.saveFailed"))
+        return false
       } finally {
         if (epoch === editorEpoch) setSaving(false)
       }
     }
+  }
+
+  const saveEditor = async () => {
+    const epoch = editorEpoch
+    if ((await persistEditor()) && epoch === editorEpoch) dlg.close()
   }
 
   const removeEditing = async () => {
@@ -644,6 +651,7 @@ export const PolishTab = (props: {
                       section={cur().kind === "lexicon" ? "lexicon" : "judges"}
                       itemId={cur().id}
                       itemName={itemName()}
+                      beforeTransfer={persistEditor}
                       onCopied={(_, renamed) => props.onTransferred?.(props.pack.id, renamed)}
                       onMoved={(_, renamed) => {
                         editorEpoch++

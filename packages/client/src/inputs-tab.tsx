@@ -106,13 +106,13 @@ export const InputsTab = (props: {
     return e ? (e.snippet ? snippetOf(e.draft) : formatOf(e.draft)) : undefined
   }
 
-  const persistDraft = () => {
+  const persistDraft = async (): Promise<boolean> => {
     const e = editing()
     const v = made()
-    if (!e || !v) return Promise.resolve()
-    return e.snippet
-      ? setSnips((list) => placed(list, v as Snippet, e.isNew))
-      : setKeys((list) => placed(list, v as Format, e.isNew))
+    if (!e || !v) return false
+    if (e.snippet) await setSnips((list) => placed(list, v as Snippet, e.isNew))
+    else await setKeys((list) => placed(list, v as Format, e.isNew))
+    return true
   }
 
   const saveEditor = async () => {
@@ -377,7 +377,7 @@ export const InputsTab = (props: {
                 section={e().snippet ? "snippets" : "format"}
                 itemId={e().draft.id}
                 itemName={e().draft.label}
-                beforeTransfer={() => void persistDraft()}
+                beforeTransfer={persistDraft}
                 onCopied={(_, renamed) => props.onTransferred?.(props.pack.id, renamed)}
                 onMoved={(_, renamed) => {
                   editorEpoch++

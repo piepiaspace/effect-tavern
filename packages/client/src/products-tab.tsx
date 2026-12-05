@@ -10,7 +10,7 @@ import { blurField, dialogHandle, Modal, newId, type Option, Segment, Switch } f
 import { t } from "./i18n.ts"
 import { Close, Clue, Plus } from "./icons.tsx"
 import type { Save } from "./layer-tabs.tsx"
-import { editedProduct, KIND_LABEL, productKind, type ProductEditDraft } from "./pack.ts"
+import { editedProduct, KIND_LABEL, productKind, type ProductEditDraft, type ProductKind } from "./pack.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
 
 type TheaterFilter = "all" | "demand" | "turn"
@@ -96,10 +96,10 @@ export const ProductsTab = (props: {
     void dlg.open()
   }
 
-  const persistDraft = () => {
+  const persistDraft = async (): Promise<boolean> => {
     const d = editing()
-    if (!d || !d.label.trim() || !d.text.trim()) return Promise.resolve()
-    return props.onSave((pack) => {
+    if (!d || !d.label.trim() || !d.text.trim()) return false
+    await props.onSave((pack) => {
       const list = pack.products ?? []
       const base = editedProduct(
         list.find((p) => p.id === d.id),
@@ -108,6 +108,7 @@ export const ProductsTab = (props: {
       const item: Product = { ...base, on: d.on }
       return { ...pack, products: d.isNew ? [...list, item] : list.map((p) => (p.id === d.id ? item : p)) }
     })
+    return true
   }
 
   const saveEditor = async () => {
@@ -119,7 +120,7 @@ export const ProductsTab = (props: {
     try {
       await persistDraft()
       if (epoch === editorEpoch) {
-        if (d.kind === "theater" && filter() !== "all" && filter() !== d.trigger) setFilter("all")
+        if (filter() !== "all" && (d.kind !== "theater" || filter() !== d.trigger)) setFilter("all")
         if (query().trim()) setQuery("")
         dlg.close()
       }
@@ -189,6 +190,12 @@ export const ProductsTab = (props: {
 
   const filterLabel = (f: TheaterFilter) =>
     f === "all" ? t("polish.filterAll") : f === "demand" ? t("packs.onDemand") : t("packs.everyTurn")
+
+  const kindOptions = (): readonly Option<ProductKind>[] => [
+    { value: "theater", label: t(KIND_LABEL.theater) },
+    { value: "composer", label: t(KIND_LABEL.composer) },
+    { value: "chronicle", label: t(KIND_LABEL.chronicle) },
+  ]
 
   const triggerOptions = (): readonly Option<"demand" | "turn">[] => [
     { value: "demand", label: t("packs.onDemand") },
@@ -376,7 +383,7 @@ export const ProductsTab = (props: {
                     section="products"
                     itemId={d().id}
                     itemName={d().label}
-                    beforeTransfer={() => void persistDraft()}
+                    beforeTransfer={persistDraft}
                     onCopied={(_, renamed) => props.onTransferred?.(props.pack.id, renamed)}
                     onMoved={(_, renamed) => {
                       editorEpoch++
@@ -407,6 +414,17 @@ export const ProductsTab = (props: {
               }}
             >
               <div class="modal-body">
+                <Show when={d().isNew}>
+                  <div class="mfield">
+                    <span>{t("packs.kind")}</span>
+                    <Segment
+                      label={t("packs.kind")}
+                      value={d().kind}
+                      options={kindOptions()}
+                      onPick={(kind) => setEditing({ ...d(), kind })}
+                    />
+                  </div>
+                </Show>
                 <div class="mfield">
                   <label for="product-label">{t("writing.name")}</label>
                   <Input
