@@ -53,11 +53,6 @@ interface Session {
 }
 const api = (): Plugin => ({
   name: "tavern-api",
-  // The SSR runner imports the desktop resolver scripts as text, like Bun's binary build.
-  async load(id) {
-    if (id.endsWith("/systemproxy/macos.jxa") || id.endsWith("/systemproxy/windows.ps1"))
-      return "export default " + JSON.stringify(await readFile(id, "utf8"))
-  },
   configureServer(server) {
     const entry = resolve(import.meta.dirname, "../server/src/dev.ts")
     const dataRoot = resolve(

@@ -76,3 +76,64 @@ func TestLookupCache(t *testing.T) {
 		t.Fatalf("expected 3 lookup calls after expiry, got %d", calls)
 	}
 }
+
+func TestFirstSupported(t *testing.T) {
+	for _, tc := range []struct {
+		list []string
+		want string
+	}{
+		{[]string{"direct://"}, ""},
+		{[]string{"direct://", "http://proxy.test:8080"}, ""},
+		{[]string{"socks4://old.test:1080", "socks://proxy.test:1080"}, "socks5://proxy.test:1080"},
+		{[]string{"http://user:pass@proxy.test:8080"}, "http://user:pass@proxy.test:8080"},
+		{[]string{"socks5h://proxy.test:1080"}, "socks5h://proxy.test:1080"},
+		{[]string{"ftp://proxy.test:21"}, ""},
+		{nil, ""},
+	} {
+		got := firstSupported(tc.list)
+		if (got == nil && tc.want != "") || (got != nil && got.String() != tc.want) {
+			t.Errorf("firstSupported(%v) = %v, want %q", tc.list, got, tc.want)
+		}
+	}
+}
+
+func TestWinStatic(t *testing.T) {
+	httpsTarget, _ := url.Parse("https://api.example.com/v1")
+	httpTarget, _ := url.Parse("http://api.example.com/v1")
+	localTarget, _ := url.Parse("http://intranet/v1")
+	cidrTarget, _ := url.Parse("https://10.2.3.4/v1")
+	subTarget, _ := url.Parse("https://sub.corp.test/v1")
+
+	for _, tc := range []struct {
+		proxy, bypass string
+		target        *url.URL
+		want          string
+	}{
+		{"127.0.0.1:7890", "", httpsTarget, "http://127.0.0.1:7890"},
+		{"http=127.0.0.1:8080;https=127.0.0.1:8443", "", httpsTarget, "http://127.0.0.1:8443"},
+		{"http=127.0.0.1:8080;https=127.0.0.1:8443", "", httpTarget, "http://127.0.0.1:8080"},
+		{"socks=127.0.0.1:1080", "", httpsTarget, "socks5://127.0.0.1:1080"},
+		{"127.0.0.1:7890", "<local>", localTarget, ""},
+		{"127.0.0.1:7890", "<local>", httpTarget, "http://127.0.0.1:7890"},
+		{"127.0.0.1:7890", "10.0.0.0/8", cidrTarget, ""},
+		{"127.0.0.1:7890", "*.corp.test", subTarget, ""},
+		{"127.0.0.1:7890", ".corp.test", subTarget, ""},
+		{"", "", httpsTarget, ""},
+	} {
+		got := winStatic(tc.proxy, tc.bypass, tc.target)
+		if (got == nil && tc.want != "") || (got != nil && got.String() != tc.want) {
+			t.Errorf("winStatic(%q, %q, %s) = %v, want %q", tc.proxy, tc.bypass, tc.target, got, tc.want)
+		}
+	}
+}
+
+func TestLiveLookup(t *testing.T) {
+	u, _ := url.Parse("https://example.com/")
+	got, err := Lookup(context.Background(), u)
+	if err != nil {
+		t.Fatalf("Lookup(%s) returned error: %v", u, err)
+	}
+	if got != nil && got.Host == "" {
+		t.Fatalf("Lookup(%s) returned malformed URL: %v", u, got)
+	}
+}

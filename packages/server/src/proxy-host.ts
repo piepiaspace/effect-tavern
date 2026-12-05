@@ -1,44 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks"
-import { execFile } from "node:child_process"
 import { BlockList, connect, isIP, type Socket } from "node:net"
-import { promisify } from "node:util"
 import { Agent, Dispatcher, fetch as routedFetch, ProxyAgent, Socks5ProxyAgent } from "undici/index.js"
-import mac from "../../systemproxy/macos.jxa" with { type: "text" }
-import windows from "../../systemproxy/windows.ps1" with { type: "text" }
-
-const run = promisify(execFile)
-async function osProxy(url: URL) {
-  const opts = { timeout: 5000, windowsHide: true }
-  if (process.platform === "darwin")
-    return (await run("/usr/bin/osascript", ["-l", "JavaScript", "-e", mac, url.href], opts)).stdout.trim()
-  if (process.platform === "win32")
-    return (
-      await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", windows], {
-        ...opts,
-        env: { ...process.env, TAVERN_PROXY_TARGET: url.href },
-      })
-    ).stdout.trim()
-  if (process.platform === "linux") {
-    const { stdout } = await run(
-      "gdbus",
-      [
-        "call",
-        "--session",
-        "--dest",
-        "org.freedesktop.portal.Desktop",
-        "--object-path",
-        "/org/freedesktop/portal/desktop",
-        "--method",
-        "org.freedesktop.portal.ProxyResolver.Lookup",
-        url.href,
-      ],
-      opts,
-    )
-    const first = /'([^']+)'/.exec(stdout)?.[1]
-    return first === "direct://" ? "" : (first ?? "")
-  }
-  return ""
-}
+import { lookupSystemProxy } from "./system-proxy.ts"
 
 function bypass(url: URL, exceptions: string) {
   const host = url.hostname.replace(/^\[|\]$/g, "")
@@ -80,7 +43,7 @@ export function environmentProxy(url: URL, env: Record<string, string | undefine
   return value ? (value.includes("://") ? value : "http://" + value) : undefined
 }
 
-const cache = new Map<string, { until: number; value: Promise<string> }>()
+const cache = new Map<string, { until: number; value: string }>()
 async function system(url: URL) {
   const env = environmentProxy(url, process.env)
   if (env !== undefined) return env
@@ -89,10 +52,16 @@ async function system(url: URL) {
   let entry = cache.get(key)
   if (!entry || Date.now() >= entry.until) {
     if (cache.size >= 128) cache.clear()
-    entry = { until: Date.now() + 30_000, value: osProxy(url).catch(() => "") }
+    let value = ""
+    try {
+      value = lookupSystemProxy(url)
+    } catch {
+      value = ""
+    }
+    entry = { until: Date.now() + 30_000, value }
     cache.set(key, entry)
   }
-  const address = await entry.value
+  const address = entry.value
   if (address === "pac") throw new Error("Automatic proxy settings require a manual proxy address in Tavern")
   return address || false
 }
