@@ -435,8 +435,10 @@ const Latest = () => {
       if (syncFrame !== undefined) return
       syncFrame = requestAnimationFrame(() => {
         syncFrame = undefined
+        // Read hidden() before syncLift() writes `--lift` / `data-covered` to avoid a forced layout.
+        const isAway = !follow.on && hidden() > 120
         syncLift()
-        setAway(!follow.on && hidden() > 120)
+        setAway(isAway)
       })
     }
     const onScroll = () => {
@@ -459,6 +461,7 @@ const Latest = () => {
     // keeps the visible prose paragraph stationary.
     const ro = new ResizeObserver(() => {
       // Read phase first: avoid forcing synchronous layout after mutating `--foot` / `--lift`.
+      const s = scroller()
       const mainHeight = mainEl.offsetHeight
       const mainChanged = booted && mainHeight !== lastMainHeight
       lastMainHeight = mainHeight
@@ -469,12 +472,13 @@ const Latest = () => {
       if (amendedSettledTurn) {
         follow.on = gap() <= 40
       } else if (follow.on && !hasSelection() && performance.now() - follow.touched >= 150) {
-        const s = scroller()
         s.scrollTo({ top: s.scrollHeight, behavior: "instant" })
         follow.ours = s.scrollTop
       }
+      // Read hidden() before syncLift() mutates `--lift` / `data-covered`.
+      const isAway = !follow.on && hidden() > 120
       syncLift()
-      setAway(!follow.on && hidden() > 120)
+      setAway(isAway)
     })
     ro.observe(mainEl)
     ro.observe(scroller())

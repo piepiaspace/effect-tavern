@@ -27,17 +27,31 @@ export interface Layout {
 }
 
 export const layout = <T extends L.Noded>(log: L.Log<T>, line: (n: T) => string, draftParent?: L.Id | null): Layout => {
-  const parents = new Set([...log.nodes.values()].map((n) => n.parent))
+  const childrenByParent = new Map<L.Id | null, T[]>()
+  for (const n of log.nodes.values()) {
+    let list = childrenByParent.get(n.parent)
+    if (!list) {
+      list = []
+      childrenByParent.set(n.parent, list)
+    }
+    list.push(n)
+  }
+  for (const list of childrenByParent.values()) {
+    if (list.length > 1) list.sort((a, b) => a.id - b.id)
+  }
   const units = (parent: L.Id): L.Id[][] => {
+    const kids = childrenByParent.get(parent)
+    if (!kids) return []
     const out: L.Id[][] = []
     const by = new Map<string, L.Id[]>()
-    for (const k of L.children(log, parent)) {
-      if (parents.has(k.id)) out.push([k.id])
+    for (const k of kids) {
+      if (childrenByParent.has(k.id)) out.push([k.id])
       else {
-        let u = by.get(line(k))
+        const key = line(k)
+        let u = by.get(key)
         if (!u) {
           u = []
-          by.set(line(k), u)
+          by.set(key, u)
           out.push(u)
         }
         u.push(k.id)
@@ -46,22 +60,24 @@ export const layout = <T extends L.Noded>(log: L.Log<T>, line: (n: T) => string,
     return out
   }
   const threads: Thread[] = []
+  const threadIdx = new Map<Thread, number>()
   const cells: Cell[] = []
   const at = new Map<L.Id | typeof DRAFT, Cell>()
   const open = (root: L.Id | null): Thread => {
     const t: Thread = { root, rows: 0, lanes: 0 }
+    threadIdx.set(t, threads.length)
     threads.push(t)
     return t
   }
   const place = (t: Thread, ids: L.Id[], parent: L.Id | null, row: number, lane: number) => {
-    const c: Cell = { ids, parent, thread: threads.indexOf(t), row, lane }
+    const c: Cell = { ids, parent, thread: threadIdx.get(t)!, row, lane }
     cells.push(c)
     for (const id of ids) at.set(id, c)
     if (!ids.length) at.set(DRAFT, c)
     t.rows = Math.max(t.rows, row + 1)
     t.lanes = Math.max(t.lanes, lane + 1)
   }
-  for (const r of L.children(log, null)) {
+  for (const r of childrenByParent.get(null) ?? []) {
     const t = open(r.id)
     const end: number[] = [] // per lane, the last row it holds
     // ponytail: a lane frees from the row after its branch ends and is never reused above a later branch, so wide

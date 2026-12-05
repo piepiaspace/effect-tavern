@@ -35,6 +35,7 @@ import {
 } from "./record.ts"
 import {
   card,
+  childrenByParent,
   dismiss,
   editing,
   error,
@@ -224,14 +225,14 @@ const stageLabel = (stage: (typeof postStages)[number]) =>
 
 export const Settlement = (props: { node: Node }) => {
   const busy = read(working)
-  const all = read(log)
+  const byParent = read(childrenByParent)
   return (
     <For each={postStages}>
       {(stage) => (
         <Show
           when={
             props.node.stages?.[stage]?.status === "failed" &&
-            (stage !== "passage" || !Array.from(all().nodes.values()).some((n) => n.parent === props.node.id))
+            (stage !== "passage" || !byParent().get(props.node.id)?.length)
           }
         >
           <aside class="settlement">
@@ -413,21 +414,27 @@ export const Reading = (props: { el: Element }) => (
         const gain = () => el().now > el().was
         const loss = () => el().now < el().was
         const at = (x: number) => ((x - el().min) / (el().max - el().min)) * 100
-        const edges = () => [el().min, ...el().cuts, el().max]
-        const cells = () =>
-          edges()
-            .slice(0, -1)
-            .map((a, i): [number, number] => [a, edges()[i + 1]])
-        // the cell holding x: lower edge in, upper edge out, but the last cell takes max
-        const cellOf = (x: number) =>
-          Math.max(
-            0,
-            cells().findIndex(([a, b], i) => x >= a && (x < b || i === cells().length - 1)),
-          )
+        const cells = createMemo<[number, number][]>(() => {
+          const e = el()
+          const edges = [e.min, ...e.cuts, e.max]
+          const out: [number, number][] = []
+          for (let i = 0; i < edges.length - 1; i++) out.push([edges[i], edges[i + 1]])
+          return out
+        })
+        // the cell holding now: lower edge in, upper edge out, but the last cell takes max
+        const activeCell = createMemo(() => {
+          const list = cells()
+          const x = el().now
+          const idx = list.findIndex(([a, b], i) => x >= a && (x < b || i === list.length - 1))
+          return Math.max(0, idx)
+        })
         const within = (x: number, [a, b]: [number, number]) => ((x - a) / (b - a)) * 100
         // the numbers under the track: a gauge's at their place on the axis, a scale's at the cell boundaries
-        const marks = () =>
-          el().cuts.map((c, i) => ({ c, left: el().scale ? ((i + 1) / cells().length) * 100 : at(c) }))
+        const marks = createMemo(() => {
+          const e = el()
+          const len = cells().length
+          return e.cuts.map((c, i) => ({ c, left: e.scale ? ((i + 1) / len) * 100 : at(c) }))
+        })
         return (
           <div
             class={{ meter: true, scale: el().scale, gauge: !el().scale }}
@@ -467,7 +474,7 @@ export const Reading = (props: { el: Element }) => (
               <div class="track">
                 <For each={cells()} keyed={([a, b]) => `${a}:${b}`}>
                   {(cell, i) => (
-                    <span class="cell" data-here={i() === cellOf(el().now)}>
+                    <span class="cell" data-here={i() === activeCell()}>
                       <Show when={el().was !== el().now && hi() > cell()[0] && lo() < cell()[1]}>
                         <i
                           class="stroke"
@@ -479,7 +486,7 @@ export const Reading = (props: { el: Element }) => (
                           }}
                         />
                       </Show>
-                      <Show when={i() === cellOf(el().now)}>
+                      <Show when={i() === activeCell()}>
                         <i
                           class="dot"
                           data-gain={gain()}

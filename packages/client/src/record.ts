@@ -179,7 +179,12 @@ export const status = (
   for (const f of rules.fields) {
     if (f.hidden) continue
     const v = state[f.path]
-    groups.set(f.group, [...(groups.get(f.group) ?? []), reading(f, v, v, whens)])
+    let bucket = groups.get(f.group)
+    if (!bucket) {
+      bucket = []
+      groups.set(f.group, bucket)
+    }
+    bucket.push(reading(f, v, v, whens))
   }
   return [...groups].filter(([, items]) => items.length).map(([group, items]) => (group ? { group, items } : { items }))
 }
@@ -201,6 +206,17 @@ export const channelOf = (node: Node): "act" | "note" | "both" | "invoke" | "gre
 export const parentOf = (log: L.Log<Node>, node: Node): Node | undefined =>
   node.parent === null ? undefined : log.nodes.get(node.parent)
 
+const sameInput = (a: Node["input"], b: Node["input"]): boolean => {
+  if (a === b) return true
+  if (a.text !== b.text || a.note !== b.note) return false
+  const ai = a.invoke
+  const bi = b.invoke
+  if (ai === bi) return true
+  if (!ai || !bi || ai.length !== bi.length) return false
+  for (let i = 0; i < ai.length; i++) if (ai[i] !== bi[i]) return false
+  return true
+}
+
 /** A turn's versions: its parent's children in id order, where it stands among them, and whether they differ in the
  *  player's input (then a version is told apart by its line, otherwise by its prose). */
 export const versions = (
@@ -212,10 +228,10 @@ export const versions = (
   if (list.length <= 1) {
     return { list, index: list[0]?.id === node.id ? 0 : -1, varied: false }
   }
-  const first = JSON.stringify(list[0].input)
+  const first = list[0].input
   let varied = false
   for (let i = 1; i < list.length; i++) {
-    if (JSON.stringify(list[i].input) !== first) {
+    if (!sameInput(list[i].input, first)) {
       varied = true
       break
     }

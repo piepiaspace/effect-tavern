@@ -286,7 +286,7 @@ export const Timeline = () => {
         <span class="nid">{t("common.draft")}</span>
         <span class="where">{p.c.parent === null ? "root" : `#${p.c.parent}`}</span>
       </div>
-      <div class="row2">{d()?.input.text || d()?.input.note || plain(d()?.text ?? "") || t("timeline.writing")}</div>
+      <div class="row2">{d()?.input.text || d()?.input.note || excerpt(d()?.text ?? "") || t("timeline.writing")}</div>
     </div>
   )
 

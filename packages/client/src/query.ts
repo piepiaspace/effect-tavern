@@ -135,6 +135,22 @@ export const spare = (tags: TagsMap | undefined, card: string, q: string): strin
   const f = fold(q.trim())
   return [...new Set(Object.values(tags ?? {}).flat())].filter((w) => !mine.has(w) && fold(w).includes(f))
 }
+const mapTags = (
+  tags: TagsMap | undefined,
+  f: (words: readonly string[]) => readonly string[],
+): Record<string, string[]> | undefined => {
+  if (!tags) return undefined
+  const next: Record<string, string[]> = {}
+  let count = 0
+  for (const [card, ws] of Object.entries(tags)) {
+    const words = [...new Set(f(ws).map((w) => w.trim()))].filter(Boolean).slice(0, MAX_TAGS)
+    if (words.length) {
+      next[card] = words
+      count++
+    }
+  }
+  return count ? next : undefined
+}
 /** Every card's `from` becomes `to` (trimmed; no duplicate where `to` is already on; an empty `to` changes nothing). */
 export const renameTag = (
   tags: TagsMap | undefined,
@@ -144,19 +160,11 @@ export const renameTag = (
   const w = to.trim()
   if (!w || w === from || !tags)
     return tags ? Object.fromEntries(Object.entries(tags).map(([k, v]) => [k, [...v]])) : undefined
-  return Object.keys(tags).reduce<Record<string, string[]> | undefined>(
-    (q, c) => retag(q, c, (ws) => ws.map((x) => (x === from ? w : x))),
-    Object.fromEntries(Object.entries(tags).map(([k, v]) => [k, [...v]])),
-  )
+  return mapTags(tags, (ws) => ws.map((x) => (x === from ? w : x)))
 }
 /** `word` off every card; an emptied list and an emptied map go as `retag` drops them. */
 export const dropTag = (tags: TagsMap | undefined, word: string): Record<string, string[]> | undefined =>
-  !tags
-    ? undefined
-    : Object.keys(tags).reduce<Record<string, string[]> | undefined>(
-        (q, c) => retag(q, c, (ws) => ws.filter((x) => x !== word)),
-        Object.fromEntries(Object.entries(tags).map(([k, v]) => [k, [...v]])),
-      )
+  mapTags(tags, (ws) => ws.filter((x) => x !== word))
 /** Every word with the number of cards carrying it, most cards first, then by word: the tag manager's one order. */
 export const tagCounts = (tags: TagsMap | undefined): [string, number][] => {
   const n = new Map<string, number>()

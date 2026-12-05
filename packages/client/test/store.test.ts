@@ -200,9 +200,16 @@ test("a hidden page shows streamed text at once", () => {
   page.hidden = false
   apply({ kind: "delta", part: { type: "text-delta", id: "b", text: "丙" } })
   tick()
-  tick()
   assert.equal(registry.get(draft)?.text, "甲乙丙")
-  assert.ok(frames.length, "the foreground narrator keeps sampling gaps until its prose ends")
+  assert.equal(
+    frames.length,
+    0,
+    "the foreground narrator parks idle when the queue drains instead of spinning 60fps rAF",
+  )
+  apply({ kind: "delta", part: { type: "text-delta", id: "c", text: "丁" } })
+  assert.ok(frames.length > 0, "a new delta restarts the foreground narrator loop")
+  while (frames.length) tick()
+  assert.equal(registry.get(draft)?.text, "甲乙丙丁")
   Reflect.deleteProperty(globalThis, "document")
 })
 

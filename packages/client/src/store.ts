@@ -362,6 +362,7 @@ const MAX_DT = 100 // ms; a tab coming back from the background must not dump th
 const SUSTAINED_MIN = 1000 // ms; floor under the rate's denominator (a first burst must not divide by ~0)
 const play = {
   queue: [] as string[],
+  head: 0,
   total: 0, // graphemes since the first chunk
   first: -1, // when the first chunk came
   last: 0, // last arrival
@@ -373,10 +374,12 @@ const play = {
   frame: undefined as number | undefined,
   ended: true, // nothing more to play: the loop stops when the queue is empty
 }
+const queued = () => play.queue.length - play.head
 const resetPlay = (ended = true) => {
   if (play.frame !== undefined) cancelAnimationFrame(play.frame)
   Object.assign(play, {
     queue: [],
+    head: 0,
     total: 0,
     first: -1,
     last: 0,
@@ -414,7 +417,7 @@ const enqueue = (chunk: string) => {
   const chars = Array.from(segmenter.segment(chunk), (x) => x.segment)
   if (chars.length === 0) return
   const now = performance.now()
-  play.queue.push(...chars)
+  for (let i = 0; i < chars.length; i++) play.queue.push(chars[i])
   if (play.first < 0) play.first = now
   play.total += chars.length
   const prev = play.last
@@ -436,11 +439,9 @@ const tick = () => {
   play.frame = undefined
   drain()
   const q = play.queue
-  if (q.length === 0) {
-    if (!play.ended) {
-      if (play.last === 0) play.last = performance.now() // idling before the first token: that gap is the startup stall
-      play.frame ??= requestAnimationFrame(tick)
-    }
+  const pending = queued()
+  if (pending === 0) {
+    if (!play.ended && play.last === 0) play.last = performance.now() // idling before the first token: that gap is the startup stall
     return
   }
   const now = performance.now()
@@ -452,7 +453,7 @@ const tick = () => {
     const rate = (play.total / Math.max(now - play.first, SUSTAINED_MIN)) * 1000
     play.stall *= Math.exp(-dt / 1000 / RELEASE)
     const target = rate * Math.min(CAP, Math.max(FLOOR, play.stall))
-    const adjusted = play.ended ? rate : rate + (q.length - target) / RELAX
+    const adjusted = play.ended ? rate : rate + (pending - target) / RELAX
     if (adjusted > 0) {
       play.credit += (adjusted * dt) / 1000
       count = Math.floor(play.credit)
@@ -461,12 +462,23 @@ const tick = () => {
       count = 1 // drained below the cushion during a stall: keep dribbling rather than freeze
       play.credit = 0
     }
-    if (q.length - count > BACKLOG) count = q.length - BACKLOG
+    if (pending - count > BACKLOG) count = pending - BACKLOG
   }
   play.at = now
-  count = Math.min(count, q.length)
-  if (count > 0) appendProse(q.splice(0, count).join(""))
-  play.frame ??= requestAnimationFrame(tick)
+  count = Math.min(count, pending)
+  if (count > 0) {
+    const text = q.slice(play.head, play.head + count).join("")
+    play.head += count
+    if (play.head >= q.length) {
+      play.queue = []
+      play.head = 0
+    } else if (play.head >= 1024 && play.head * 2 >= q.length) {
+      play.queue = q.slice(play.head)
+      play.head = 0
+    }
+    appendProse(text)
+  }
+  if (queued() > 0 || held.length > 0) play.frame ??= requestAnimationFrame(tick)
 }
 
 // An event that arrives while graphemes are still queued waits behind them, so the stage, the rewrite, the node and an
@@ -483,16 +495,16 @@ export const apply = (e: Wire): void => {
     return
   }
   if (suspended()) flushHiddenProse()
-  if (held.length || (play.queue.length && !flows(e))) held.push(e)
+  if (held.length || (queued() > 0 && !flows(e))) held.push(e)
   else applyNow(e)
 }
 const drain = () => {
-  while (held.length && (play.queue.length === 0 || flows(held[0]))) applyNow(held.shift()!)
+  while (held.length && (queued() === 0 || flows(held[0]))) applyNow(held.shift()!)
 }
 /** Hidden or covered readers flush queued graphemes in one step without running the 60fps playout loop. */
 export const flushHiddenProse = () => {
-  if (!suspended() || (!play.queue.length && !held.length && play.frame === undefined)) return
-  if (play.queue.length) appendProse(play.queue.join(""))
+  if (!suspended() || (queued() === 0 && !held.length && play.frame === undefined)) return
+  if (queued() > 0) appendProse(play.head === 0 ? play.queue.join("") : play.queue.slice(play.head).join(""))
   resetPlay(play.ended)
   drain()
 }

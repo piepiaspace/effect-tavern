@@ -205,24 +205,67 @@ export const PromptTreePage = () => {
       : undefined
   })
 
+  // Narrow memo over request-affecting fields so selection / message-expand edits skip `buildPreviewRequest` and `JSON.stringify`.
+  const requestInputs = createMemo(
+    () => {
+      const m = mem()
+      return {
+        tab: tabId(),
+        owner: m.owner,
+        hatId: m.hatId,
+        cardId: m.cardId,
+        mode: m.mode,
+        storyId: m.storyId,
+        nodeId: m.nodeId,
+        greetingIndex: m.greetingIndex,
+        fields: m.fields,
+        events: m.events,
+        assumedReads: m.assumedReads,
+        inputText: m.inputText,
+        inputNote: m.inputNote,
+        inputInvoke: m.inputInvoke,
+        live: liveLog(),
+        m,
+      }
+    },
+    {
+      equals: (a, b) =>
+        a.tab === b.tab &&
+        a.owner === b.owner &&
+        a.hatId === b.hatId &&
+        a.cardId === b.cardId &&
+        a.mode === b.mode &&
+        a.storyId === b.storyId &&
+        a.nodeId === b.nodeId &&
+        a.greetingIndex === b.greetingIndex &&
+        a.fields === b.fields &&
+        a.events === b.events &&
+        a.assumedReads === b.assumedReads &&
+        a.inputText === b.inputText &&
+        a.inputNote === b.inputNote &&
+        a.inputInvoke === b.inputInvoke &&
+        a.live === b.live,
+    },
+  )
+
   // Fetch preview whenever the preview request parameters change.
   // Layout and selection edits leave the request key unchanged.
   const requestEntry = createMemo(
     () => {
-      const m = mem()
+      const { tab, owner, hatId, cardId, mode, storyId, live, m } = requestInputs()
       const body = buildPreviewRequest(m)
       // Keep the outline mounted across edits within the same tab, owner, template, card, mode, and story
       // (including branch node, greeting, fields, events, and input). Switching any of those clears the outline so
       // unrelated or author-only data never lingers.
       const context = JSON.stringify({
-        tab: tabId(),
-        owner: m.owner,
-        hat: m.hatId,
-        card: m.cardId,
-        mode: m.mode,
-        story: m.storyId,
+        tab,
+        owner,
+        hat: hatId,
+        card: cardId,
+        mode,
+        story: storyId,
       })
-      return { body, context, key: JSON.stringify([context, body, liveLog()]) }
+      return { body, context, key: JSON.stringify([context, body, live]) }
     },
     { equals: (a, b) => a.key === b.key },
   )
