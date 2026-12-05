@@ -77,8 +77,16 @@ export const excerpt = (text: string, max = 100): string => {
       const lineEnd = nl < 0 ? n : nl
       const closeBracket = text.indexOf("]", start)
       if (closeBracket >= start && closeBracket + 1 < lineEnd && text[closeBracket + 1] === "(") {
-        const closeParen = text.indexOf(")", closeBracket + 2)
-        if (closeParen > closeBracket + 1 && closeParen < lineEnd) {
+        let j = closeBracket + 2
+        let depth = 1
+        while (j < lineEnd && depth > 0) {
+          const c = text[j]
+          if (c === " " || c === "\t") break
+          if (c === "(") depth++
+          else if (c === ")") depth--
+          j++
+        }
+        if (depth === 0 && j > closeBracket + 3) {
           const label = text.slice(start, closeBracket).replace(/[*_`]/g, "").trim()
           if (label) {
             if (needSpace) {
@@ -87,7 +95,7 @@ export const excerpt = (text: string, max = 100): string => {
             }
             out += label.slice(0, max - out.length)
           }
-          i = closeParen + 1
+          i = j
           continue
         }
       }

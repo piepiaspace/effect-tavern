@@ -281,25 +281,26 @@ export const scan = (text: string, lexicon: readonly Rule[], floor = FLOOR): Tar
   for (const rule of rules) {
     const re = compile(rule.pattern)
     re.lastIndex = 0
-    const matches: { index: number; text: string }[] = []
+    // Single-pass scan into sorted sentence spans, rewinding across cross-sentence boundaries so later sentences still match
+    const valid: { sIdx: number; text: string }[] = []
+    let sIdx = 0
     let m: RegExpExecArray | null
     while ((m = re.exec(masked)) !== null) {
       if (m[0].length === 0) {
         re.lastIndex++
         continue
       }
-      matches.push({ index: m.index, text: m[0] })
-    }
-    if (!matches.length) continue
-
-    // Linear two-pointer merge of sorted match indices into sorted sentence spans, dropping any cross-sentence match
-    const valid: { sIdx: number; text: string }[] = []
-    let sIdx = 0
-    for (const hit of matches) {
-      while (sIdx < spans.length && spans[sIdx][1] <= hit.index) sIdx++
+      while (sIdx < spans.length && spans[sIdx][1] <= m.index) sIdx++
       if (sIdx >= spans.length) break
-      if (hit.index < spans[sIdx][0] || hit.index + hit.text.length > spans[sIdx][1]) continue
-      valid.push({ sIdx, text: hit.text })
+      if (m.index < spans[sIdx][0]) {
+        re.lastIndex = spans[sIdx][0]
+        continue
+      }
+      if (m.index + m[0].length > spans[sIdx][1]) {
+        re.lastIndex = m.index + 1
+        continue
+      }
+      valid.push({ sIdx, text: m[0] })
     }
     if (!valid.length) continue
 
@@ -580,6 +581,7 @@ export const splice = (
   let result = parts.join("")
 
   // Collapse orphaned blank lines where whole-paragraph targets were deleted, without touching unrelated whitespace.
+  const isBreak = (code: number) => code === 0x0a || code === 0x0d
   for (let i = deletedAt.length - 1; i >= 0; i--) {
     const pos = Math.min(deletedAt[i], result.length)
     const prevNl = pos > 0 ? result.lastIndexOf("\n", pos - 1) : -1
@@ -589,15 +591,15 @@ export const splice = (
     if (result.slice(ls, le).trim()) continue
     if (ls === 0) {
       let end = le
-      while (end < result.length && result.charCodeAt(end) === 0x0a) end++
+      while (end < result.length && isBreak(result.charCodeAt(end))) end++
       result = result.slice(end)
     } else if (le === result.length) {
       let start = ls
-      while (start > 0 && result.charCodeAt(start - 1) === 0x0a) start--
+      while (start > 0 && isBreak(result.charCodeAt(start - 1))) start--
       result = result.slice(0, start)
     } else {
       let end = le
-      while (end < result.length && result.charCodeAt(end) === 0x0a) end++
+      while (end < result.length && isBreak(result.charCodeAt(end))) end++
       result = result.slice(0, ls) + result.slice(end)
     }
   }

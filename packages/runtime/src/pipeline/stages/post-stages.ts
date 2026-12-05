@@ -141,7 +141,10 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
             ...Object.values(resolved.names),
             ...resolved.entries.flatMap((e) => (e.title ? [e.title] : [])),
             ...resolved.standing.flatMap((s) => (s.label ? [s.label] : [])),
-            ...card.lore.flatMap((e) => (e.title ? [named(e.title)] : [])),
+            ...card.lore.flatMap((e) => [
+              ...(e.title ? [named(e.title)] : []),
+              ...(e.sections ?? []).flatMap((s) => (s.title ? [named(s.title)] : [])),
+            ]),
           ]
           echoTargets = scanEcho(text, ancestors, { whitelist })
         }

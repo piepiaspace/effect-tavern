@@ -407,6 +407,14 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   assert.equal(scan(`${pad}她倒吸了一口凉气。`, [{ pattern: "(深吸*一口气|倒吸*一口凉气)" }]).length, 1)
   assert.deepEqual(scan(`${pad}这里 有 空格。`, [{ pattern: "* *" }]), [])
   assert.deepEqual(scan(`${pad}First sentence. Second sentence.`, [{ pattern: "sentence*Second" }]), [])
+  const crossRewind = `${pad}Not a. Not b, but c.`
+  const crossHits = scan(crossRewind, [{ pattern: "Not*but" }])
+  assert.equal(crossHits.length, 1)
+  assert.equal(crossRewind.slice(crossHits[0].start, crossHits[0].end), "Not b, but c.")
+
+  const crlfTail = `${pad}\r\n\r\n他的指节攥得发白。`
+  const [crlfT] = scan(crlfTail, lex)
+  assert.equal(splice(crlfTail, [crlfT], { "hit-1": "" }), pad)
 
   const adjHist = [
     "浅见诗织银紫色的竖瞳看着你，他的那双银紫眼眸很亮。",

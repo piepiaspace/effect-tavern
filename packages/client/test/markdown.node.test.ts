@@ -233,6 +233,7 @@ test("excerpt: single-pass plain-text prefix strips marks and stops at max chars
   assert.equal(excerpt(""), "")
   // Bracketed label without `](url)` on the same line must not swallow prose until a later link
   assert.equal(excerpt("[状态栏]\n中间正文。\n[查看](https://example.com)"), "[状态栏] 中间正文。 查看")
+  assert.equal(excerpt("[词条](https://en.wikipedia.org/wiki/Foo_(bar)) 后续文字"), "词条 后续文字")
 })
 
 test("markdown regressions: bare GFM URLs, CJK underscore, parseSimpleStars parity, and bracketed prose lines", () => {

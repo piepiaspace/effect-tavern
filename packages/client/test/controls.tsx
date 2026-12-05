@@ -1649,8 +1649,10 @@ const run = async () => {
   await quiet()
   for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
   check(
-    !!polishHost.querySelector('[data-pack-item="lex-a"]') && !!polishHost.querySelector('[data-pack-item="lex-b"]'),
-    "PolishTab preserves data-pack-item on lexicon rows",
+    !!polishHost.querySelector('[data-pack-item="lex-a"]') &&
+      !!polishHost.querySelector('[data-pack-item="lex-b"]') &&
+      !!polishHost.querySelector('[data-pack-item="j-1"]'),
+    "PolishTab preserves data-pack-item on lexicon and judge rows",
   )
   const pickCap = await agent.act({ steps: [{ ref: t("polish.filterCapped"), action: "press" }] })
   await quiet()
@@ -1664,6 +1666,10 @@ const run = async () => {
   // Click the semantic judge row via Agent Bridge to open the focused edit modal, switch scope to paragraph, and save
   const openRow = await agent.act({ steps: [{ ref: "结尾钩子", action: "press" }] })
   await quiet()
+  check(
+    !!document.querySelector('.polish-modal-form button[type="submit"]'),
+    "PolishTab modal Save renders type=submit for Enter-key form submission",
+  )
   const scopePara = await agent.act({
     steps: [
       { ref: t("polish.judgeScope"), action: "setValue", args: [t("polish.scopeParagraph")] },

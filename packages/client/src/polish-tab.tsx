@@ -618,6 +618,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                             class="polish-row"
                             aria-label={j().label || t("polish.judgeLabel")}
                             data-off={off() ? "true" : undefined}
+                            data-pack-item={j().id}
                             onClick={() => openJudge(j())}
                           >
                             <span class="polish-row-primary">{j().label || t("polish.judgeLabel")}</span>
@@ -667,7 +668,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                                 when={capped()}
                                 fallback={
                                   <Show when={filter() === "all"}>
-                                    <span class="polish-meta-ban" aria-label={t("polish.maxBan")}>
+                                    <span class="polish-meta-ban" role="img" aria-label={t("polish.maxBan")}>
                                       ∅
                                     </span>
                                   </Show>
@@ -891,7 +892,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                 <Button class="btn sm ghost" disabled={saving()} onClick={() => dlg.close()}>
                   {t("common.cancel")}
                 </Button>
-                <Button class="btn sm primary" disabled={saving()} onClick={() => void saveEditor()}>
+                <Button type="submit" class="btn sm primary" disabled={saving()}>
                   {t("common.save")}
                 </Button>
               </div>
