@@ -248,11 +248,6 @@
   white-space: nowrap;
 }
 
-.polish-meta-off {
-  font-size: var(--text-caption);
-  color: var(--ink-3);
-}
-
 .polish-meta-tag {
   font-size: var(--text-caption);
   color: var(--ink-2);

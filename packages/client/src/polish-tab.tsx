@@ -556,9 +556,6 @@ export const PolishTab = (props: {
                             <span class="polish-row-primary">{j().label || t("polish.judgeLabel")}</span>
                             <span class="polish-row-note">{j().judge}</span>
                             <span class="polish-row-meta">
-                              <Show when={off()}>
-                                <span class="polish-meta-off">{t("polish.disabled")}</span>
-                              </Show>
                               <span class="polish-meta-tag">{scope()}</span>
                             </span>
                           </Button>
@@ -593,9 +590,6 @@ export const PolishTab = (props: {
                             <span class="polish-row-primary mono">{x().pattern}</span>
                             <span class="polish-row-note">{x().hint ?? ""}</span>
                             <span class="polish-row-meta">
-                              <Show when={off()}>
-                                <span class="polish-meta-off">{t("polish.disabled")}</span>
-                              </Show>
                               <Show
                                 when={capped()}
                                 fallback={

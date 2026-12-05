@@ -307,9 +307,6 @@ export const ProductsTab = (props: {
                             <span class="polish-row-primary">{p().label ?? p().id}</span>
                             <span class="polish-row-note">{p().text ?? ""}</span>
                             <span class="polish-row-meta">
-                              <Show when={off()}>
-                                <span class="polish-meta-off">{t("polish.disabled")}</span>
-                              </Show>
                               <span class="polish-meta-tag">{kindLabel()}</span>
                             </span>
                           </Button>
@@ -343,9 +340,6 @@ export const ProductsTab = (props: {
                             <span class="polish-row-primary">{p().label ?? p().id}</span>
                             <span class="polish-row-note">{p().text ?? ""}</span>
                             <span class="polish-row-meta">
-                              <Show when={off()}>
-                                <span class="polish-meta-off">{t("polish.disabled")}</span>
-                              </Show>
                               <span class="polish-meta-tag">
                                 {p().trigger === "demand" ? t("packs.onDemand") : t("packs.everyTurn")}
                               </span>

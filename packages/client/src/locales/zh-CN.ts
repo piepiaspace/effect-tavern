@@ -759,7 +759,6 @@ const zh = {
     modeBan: "绝对禁用",
     modeCap: "频次上限",
     enabled: "启用",
-    disabled: "已停用",
     judgeLabel: "检查名称",
     judgeLabelPlaceholder: "例如：迎合式结尾钩子",
     judgeCriteria: "检查判据",

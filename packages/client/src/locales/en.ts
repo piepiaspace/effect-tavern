@@ -763,7 +763,6 @@ const en: Dict = {
     modeBan: "Always ban",
     modeCap: "Frequency cap",
     enabled: "Enabled",
-    disabled: "Disabled",
     judgeLabel: "Check name",
     judgeLabelPlaceholder: "e.g. Trailing hook question",
     judgeCriteria: "Check criterion",
