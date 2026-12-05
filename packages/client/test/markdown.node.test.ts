@@ -2,10 +2,10 @@
 // block in flight mended, indented lines kept as prose, HTML and images as text, and the previews' plain text.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import remarkCjkFriendly from "remark-cjk-friendly"
-import remarkGfm from "remark-gfm"
-import remarkParse from "remark-parse"
-import { unified } from "unified"
+import { fromMarkdown } from "mdast-util-from-markdown"
+import { gfmFromMarkdown } from "mdast-util-gfm"
+import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly"
+import { gfm } from "micromark-extension-gfm"
 import { blocks, excerpt, mend, parse, plain } from "../src/markdown.ts"
 
 const types = (block: string, open = false) => parse(open ? mend(block) : block).map((n) => n.type)
@@ -93,9 +93,11 @@ test("plain: the marks off, for a one-line preview; blocks, items and cells join
   assert.equal(plain(""), "")
 })
 
-test("fast path matches unified + remark-gfm + remark-cjk-friendly exactly", () => {
-  const ref = unified().use(remarkParse).use(remarkGfm).use(remarkCjkFriendly).freeze()
-  ;(ref.data("micromarkExtensions") as unknown[]).push({ disable: { null: ["codeIndented"] } })
+test("fast path matches mdast-util-from-markdown + gfm + cjk-friendly exactly", () => {
+  const refOptions = {
+    extensions: [gfm(), cjkFriendlyExtension(), { disable: { null: ["codeIndented"] } }],
+    mdastExtensions: [gfmFromMarkdown()],
+  }
   const shape = (ns: readonly unknown[]): unknown =>
     ns.map((n) => {
       const node = n as { type: string; value?: string; children?: readonly unknown[] }
@@ -135,12 +137,67 @@ test("fast path matches unified + remark-gfm + remark-cjk-friendly exactly", () 
     "2026年，天气晴。",
   ]
   for (const s of cases) {
-    assert.deepEqual(
-      shape(parse(s)),
-      shape((ref.parse(s) as { children: readonly unknown[] }).children),
-      `mismatch: ${s}`,
-    )
+    assert.deepEqual(shape(parse(s)), shape(fromMarkdown(s, refOptions).children), `mismatch: ${s}`)
   }
+})
+
+test("mend: fences, inline code, emphasis/strikethrough, CJK boundaries, and non-openers", () => {
+  // Fenced code blocks
+  assert.equal(mend("```js\nlet a = 1"), "```js\nlet a = 1\n```")
+  assert.equal(mend("```js\nlet a = 1\n```"), "```js\nlet a = 1\n```")
+  assert.equal(mend("~~~py\nx = 1"), "~~~py\nx = 1\n~~~")
+  assert.equal(mend("````md\n```\ncode"), "````md\n```\ncode\n````")
+  assert.equal(mend("```js\n**not bold"), "```js\n**not bold\n```") // inline marks inside open fence untouched
+
+  // Inline code spans
+  assert.equal(mend("`code"), "`code`")
+  assert.equal(mend("``code ` here"), "``code ` here``")
+  assert.equal(mend("``code`"), "``code` ``")
+  assert.equal(mend("`closed` and `open"), "`closed` and `open`")
+  assert.equal(mend("foo `"), "foo `") // empty trailing backtick not turned into ``
+
+  // Emphasis, strong, nested, and CJK boundaries
+  assert.equal(mend("**“对吧？”"), "**“对吧？”**")
+  assert.deepEqual(inlines("**“对吧？”", true), ["strong"])
+  assert.equal(mend("**她坐在木椅 "), "**她坐在木椅** ")
+  assert.deepEqual(inlines("**她坐在木椅 ", true), ["strong"])
+  assert.equal(mend("***粗斜"), "***粗斜***")
+  assert.equal(mend("***粗斜**"), "***粗斜***")
+  assert.equal(mend("***粗斜*"), "***粗斜***")
+  assert.equal(mend("**粗 *斜"), "**粗 *斜***")
+  assert.equal(mend("**bold `code"), "**bold `code`**")
+  assert.equal(mend("_italic"), "_italic_")
+  assert.equal(mend("__bold"), "__bold__")
+  assert.equal(mend("___both"), "___both___")
+
+  // Strikethrough
+  assert.equal(mend("~~删除"), "~~删除~~")
+  assert.deepEqual(inlines("~~删除", true), ["delete"])
+  assert.equal(mend("20~25度之间"), "20~25度之间")
+
+  // Non-openers, list bullets, snake_case, escapes, thematic breaks
+  assert.equal(mend("* "), "* ")
+  assert.equal(mend("* 列表项"), "* 列表项")
+  assert.equal(mend("- *斜体"), "- *斜体*")
+  assert.equal(mend("foo_bar_baz"), "foo_bar_baz")
+  assert.equal(mend("foo_bar"), "foo_bar")
+  assert.equal(mend("\\*escaped"), "\\*escaped")
+  assert.equal(mend("a * b"), "a * b")
+  assert.equal(mend("***"), "***")
+  assert.equal(mend("* * *"), "* * *")
+  assert.equal(mend("___"), "___")
+  assert.equal(mend("**"), "**")
+  assert.equal(mend("*"), "*")
+  assert.equal(mend("**a***b*"), "**a***b*")
+  assert.equal(mend("*a**b*"), "*a**b*")
+})
+
+test("blocks: parser-free block detection handles tables, setext headings, and HTML blocks vs inline HTML", () => {
+  assert.deepEqual(blocks("标题\n==="), ["标题\n==="])
+  assert.deepEqual(blocks("<div>\n块\n</div>"), ["<div>\n块\n</div>"])
+  assert.deepEqual(blocks("<b>一</b>\n<b>二</b>"), ["<b>一</b>", "<b>二</b>"])
+  assert.deepEqual(blocks("a | b\nc | d"), ["a | b", "c | d"])
+  assert.deepEqual(blocks("a | b\n- | -\n1 | 2"), ["a | b\n- | -\n1 | 2"])
 })
 
 test("excerpt: single-pass plain-text prefix strips marks and stops at max chars", () => {

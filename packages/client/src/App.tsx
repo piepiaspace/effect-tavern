@@ -35,7 +35,7 @@ import { copyText } from "./host.ts"
 import { Home } from "./home.tsx"
 import { imeController } from "./ime.ts"
 import { Back, Check, Close, Copy, Down, Edit, Insert, Next, Prev, Warning } from "./icons.tsx"
-import { blocks } from "./markdown.ts"
+import { blocks } from "./markdown-blocks.ts"
 import { plain, Prose } from "./prose.tsx"
 import {
   claimedNodeProducts,
