@@ -231,4 +231,18 @@ test("excerpt: single-pass plain-text prefix strips marks and stops at max chars
   )
   assert.equal(excerpt("一二三四五六七八九十".repeat(20), 12), "一二三四五六七八九十一二")
   assert.equal(excerpt(""), "")
+  // Bracketed label without `](url)` on the same line must not swallow prose until a later link
+  assert.equal(excerpt("[状态栏]\n中间正文。\n[查看](https://example.com)"), "[状态栏] 中间正文。 查看")
+})
+
+test("markdown regressions: bare GFM URLs, CJK underscore, parseSimpleStars parity, and bracketed prose lines", () => {
+  assert.equal(
+    mend("Visit https://en.wikipedia.org/wiki/Foo_(bar)_baz"),
+    "Visit https://en.wikipedia.org/wiki/Foo_(bar)_baz",
+  )
+  assert.equal(mend("__“对吧？”__她"), "__“对吧？”__她")
+  assert.deepEqual(inlines("She said*—wait—*no"), ["text:She said*—wait—*no"])
+  assert.deepEqual(inlines("a**“quote”**b"), ["text:a**“quote”**b"])
+  assert.deepEqual(blocks("[地点：酒馆]\n雨下得很大。\n灯火昏黄。"), ["[地点：酒馆]", "雨下得很大。", "灯火昏黄。"])
+  assert.deepEqual(blocks("[ref]: https://example.com\n第二行"), ["[ref]: https://example.com\n第二行"])
 })

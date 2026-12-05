@@ -43,13 +43,11 @@ func cloneURL(u *url.URL) *url.URL {
 	return &copy
 }
 
-func cacheKey(goos string, target *url.URL) string {
+func cacheKey(_ string, target *url.URL) string {
 	if target == nil {
 		return ""
 	}
-	if goos == "darwin" {
-		return target.Scheme + "://" + target.Host
-	}
+	// All desktop platforms (including darwin PAC evaluation) can route differently by path.
 	return target.String()
 }
 

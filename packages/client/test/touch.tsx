@@ -145,9 +145,9 @@ const run = async () => {
   await quiet()
   check(matchMedia(coarse ? "(pointer: coarse)" : "(pointer: fine)").matches, "the browser says which pointer it has")
 
-  // text: the chrome is not selectable on a touch screen; what is read is
+  // text: UI chrome is unselectable on both desktop and touch; what is read (`data-selectable`) is
   const tag = document.querySelector(".composer .tag")
-  check(tag && (coarse ? selects(tag) === "none" : selects(tag) !== "none"), shown("the composer's tag", tag))
+  check(tag && selects(tag) === "none", shown("the composer's tag", tag))
   const read = [
     ["a paragraph of prose", document.querySelector(".scroll section .md + p, .scroll section p")],
     ["the prose's fence", document.querySelector(".scroll section pre code")],

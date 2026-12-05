@@ -13,10 +13,7 @@ import (
 func TestCacheKeyByPlatform(t *testing.T) {
 	u1, _ := url.Parse("https://api.example.com/public")
 	u2, _ := url.Parse("https://api.example.com/private")
-	if cacheKey("darwin", u1) != cacheKey("darwin", u2) {
-		t.Fatalf("darwin should key by origin: %q vs %q", cacheKey("darwin", u1), cacheKey("darwin", u2))
-	}
-	for _, goos := range []string{"windows", "linux"} {
+	for _, goos := range []string{"darwin", "windows", "linux"} {
 		if cacheKey(goos, u1) == cacheKey(goos, u2) {
 			t.Fatalf("%s must distinguish paths on same host: %q", goos, cacheKey(goos, u1))
 		}

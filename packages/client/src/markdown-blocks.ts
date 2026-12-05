@@ -8,7 +8,7 @@ export const FENCE_CLOSE = /^ {0,3}[`~]+\s*$/
 // Any line that could start a non-paragraph CommonMark/GFM block (heading, blockquote, list, thematic break,
 // setext underline, HTML block, link/footnote definition, or fence).
 export const MAY_BE_BLOCK =
-  /^[ \t]*(?:[#>~`<[]|[-*+](?:[ \t]|$)|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$|\d+[.)](?:[ \t]|$)|[=-]+[ \t]*$)/
+  /^[ \t]*(?:[#>~`<]|\[[^\n\]]+\]:|[-*+](?:[ \t]|$)|(?:\*[ \t]*){3,}$|(?:-[ \t]*){3,}$|(?:_[ \t]*){3,}$|\d+[.)](?:[ \t]|$)|[=-]+[ \t]*$)/
 
 const EXCERPT_FENCE = /(?:`{3,}|~{3,})[^\n]*/y
 const EXCERPT_HR = /(?:[-*_][ \t]*){3,}(?:\r?\n|$)/y
@@ -70,22 +70,26 @@ export const excerpt = (text: string, max = 100): string => {
       i += 2
       continue
     }
-    // Unwrap `[label](url)` or `![alt](url)`
-    if ((ch === "[" || (ch === "!" && text[i + 1] === "[")) && text.indexOf("](", i) > i) {
+    // Unwrap `[label](url)` or `![alt](url)` within the current line only
+    if (ch === "[" || (ch === "!" && text[i + 1] === "[")) {
       const start = ch === "!" ? i + 2 : i + 1
-      const closeBracket = text.indexOf("](", start)
-      const closeParen = text.indexOf(")", closeBracket + 2)
-      if (closeBracket >= start && closeParen > closeBracket) {
-        const label = text.slice(start, closeBracket).replace(/[*_`]/g, "").trim()
-        if (label) {
-          if (needSpace) {
-            out += " "
-            needSpace = false
+      const nl = text.indexOf("\n", start)
+      const lineEnd = nl < 0 ? n : nl
+      const closeBracket = text.indexOf("]", start)
+      if (closeBracket >= start && closeBracket + 1 < lineEnd && text[closeBracket + 1] === "(") {
+        const closeParen = text.indexOf(")", closeBracket + 2)
+        if (closeParen > closeBracket + 1 && closeParen < lineEnd) {
+          const label = text.slice(start, closeBracket).replace(/[*_`]/g, "").trim()
+          if (label) {
+            if (needSpace) {
+              out += " "
+              needSpace = false
+            }
+            out += label.slice(0, max - out.length)
           }
-          out += label.slice(0, max - out.length)
+          i = closeParen + 1
+          continue
         }
-        i = closeParen + 1
-        continue
       }
     }
     if (needSpace) {

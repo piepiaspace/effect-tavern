@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -139,6 +140,10 @@ func serveDB(w http.ResponseWriter, r *http.Request) {
 	}
 	dbMu.Lock()
 	defer dbMu.Unlock()
+	if dbConn == nil {
+		fail(http.StatusServiceUnavailable, errors.New("database closed"))
+		return
+	}
 	ctx := context.Background()
 	var result any
 	var err error
@@ -193,8 +198,11 @@ func dbSingle(ctx context.Context, c dbStep) (any, error) {
 	}
 	switch c.Mode {
 	case "exec":
-		// exec runs multi-statement SQL, pragmas, DDL, or vacuum; drop cached statements first so none pin schema/vacuum.
-		clearPreparedLocked()
+		// exec runs multi-statement SQL, pragmas, DDL, or vacuum; drop cached statements first so none pin schema/vacuum,
+		// except routine `pragma incremental_vacuum` which never alters schema and runs during turn GC.
+		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(c.SQL)), "pragma incremental_vacuum") {
+			clearPreparedLocked()
+		}
 		res, err := dbConn.ExecContext(ctx, c.SQL, c.Params...)
 		if err != nil {
 			return nil, err

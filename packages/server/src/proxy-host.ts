@@ -108,26 +108,40 @@ function httpAgent(url: URL) {
   return httpProxy.agent
 }
 
-const socksContext = new AsyncLocalStorage<{
+type SocksRequestContext = {
   signal?: AbortSignal | null
   sockets: Set<Socket>
   cleanups: Array<() => void>
-}>()
-const socksProxies = new Map<string, Socks5ProxyAgent>()
+}
+const socksContext = new AsyncLocalStorage<SocksRequestContext>()
+const socksProxies = new Map<string, { agent: Socks5ProxyAgent; queued: SocksRequestContext[] }>()
 function socksAgent(url: URL) {
-  let agent = socksProxies.get(url.href)
-  if (!agent) {
+  let entry = socksProxies.get(url.href)
+  if (!entry) {
     if (socksProxies.size >= 8) {
       const oldest = socksProxies.keys().next().value!
       void socksProxies
         .get(oldest)
-        ?.close()
+        ?.agent.close()
         .catch(() => {})
       socksProxies.delete(oldest)
     }
-    agent = new Socks5ProxyAgent(url, {
+    const queued: SocksRequestContext[] = []
+    const takeQueued = (): SocksRequestContext | undefined => {
+      while (queued.length) {
+        const next = queued.shift()!
+        if (!next.signal?.aborted) return next
+      }
+      return undefined
+    }
+    const agent = new Socks5ProxyAgent(url, {
       connect: ({ hostname, port }, callback) => {
-        const ctx = socksContext.getStore()
+        const store = socksContext.getStore()
+        if (store) {
+          const idx = queued.indexOf(store)
+          if (idx >= 0) queued.splice(idx, 1)
+        }
+        const ctx = store ?? takeQueued()
         // Own the TCP socket even before the SOCKS peer answers its greeting.
         const socket = connect({
           host: hostname.replace(/^\[|\]$/g, ""),
@@ -159,9 +173,10 @@ function socksAgent(url: URL) {
         })
       },
     })
-    socksProxies.set(url.href, agent)
+    entry = { agent, queued }
+    socksProxies.set(url.href, entry)
   }
-  return agent
+  return entry
 }
 
 // Fetch owns redirects (method, replayable body, credentials). Its dispatcher
@@ -182,9 +197,15 @@ class Routes extends Dispatcher {
       if (!proxy) return direct.dispatch(options, handler)
       const url = new URL(proxy.replace(/^socks(?:5h)?:\/\//i, "socks5://"))
       if (url.protocol !== "socks5:") return httpAgent(url).dispatch(options, handler)
-      return socksContext.run({ signal: this.signal, sockets: this.sockets, cleanups: this.cleanups }, () =>
-        socksAgent(url).dispatch(options, handler),
-      )
+      const entry = socksAgent(url)
+      const ctx: SocksRequestContext = { signal: this.signal, sockets: this.sockets, cleanups: this.cleanups }
+      const unqueue = () => {
+        const idx = entry.queued.indexOf(ctx)
+        if (idx >= 0) entry.queued.splice(idx, 1)
+      }
+      entry.queued.push(ctx)
+      this.cleanups.push(unqueue)
+      return socksContext.run(ctx, () => entry.agent.dispatch(options, handler))
     }
     void send().catch((err) => handler.onError?.(err))
     return false

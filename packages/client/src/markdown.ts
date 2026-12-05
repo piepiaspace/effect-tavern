@@ -28,6 +28,7 @@ const OTHER_INLINE_META = /[_`~\\[\]<>!&]|https?:|www\.|@/i
 const ASCII_ALNUM = /[A-Za-z0-9]/
 const ASCII_PUNCT = /[!"#$%&'()+,\-./:;<=>?@^`{|}~]/
 const UNICODE_PUNCT = /[\p{P}\p{S}]/u
+const CJK_CHAR = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
 
 /** Fast-path a single-line plain paragraph that contains only non-nested `**strong**` / `*emphasis*` spans.
  *  Returns `null` on any ambiguous case (3+ `*`, nesting, flanking edge cases, unclosed marks) so `fromMarkdown` decides. */
@@ -45,8 +46,11 @@ const parseSimpleStars = (s: string): PhrasingContent[] | null => {
     while (i + run < n && s.charCodeAt(i + run) === 42) run++
     if (run > 2) return null // *** or longer: let fromMarkdown handle nesting/rules
     const openEnd = i + run
-    if (openEnd >= n || /\s/.test(s[openEnd])) return null
-    if (i > 0 && ASCII_PUNCT.test(s[openEnd]) && ASCII_ALNUM.test(s[i - 1])) return null
+    const beforeOpen = prevCodePoint(s, i)
+    const afterOpen = nextCodePoint(s, openEnd)
+    if (afterOpen === "" || /\s/.test(afterOpen)) return null
+    if (beforeOpen !== "" && !/\s/.test(beforeOpen) && !UNICODE_PUNCT.test(beforeOpen) && UNICODE_PUNCT.test(afterOpen))
+      return null
 
     // Find the matching closing run of the same length, rejecting any `*` inside (no nesting).
     let j = openEnd
@@ -55,9 +59,17 @@ const parseSimpleStars = (s: string): PhrasingContent[] | null => {
     let closeRun = 0
     while (j + closeRun < n && s.charCodeAt(j + closeRun) === 42) closeRun++
     if (closeRun !== run) return null
-    if (/\s/.test(s[j - 1])) return null
     const closeEnd = j + closeRun
-    if (closeEnd < n && ASCII_PUNCT.test(s[j - 1]) && ASCII_ALNUM.test(s[closeEnd])) return null
+    const beforeClose = prevCodePoint(s, j)
+    const afterClose = nextCodePoint(s, closeEnd)
+    if (beforeClose === "" || /\s/.test(beforeClose)) return null
+    if (
+      afterClose !== "" &&
+      !/\s/.test(afterClose) &&
+      !UNICODE_PUNCT.test(afterClose) &&
+      UNICODE_PUNCT.test(beforeClose)
+    )
+      return null
 
     if (i > textStart) out.push({ type: "text", value: s.slice(textStart, i) })
     const inner: PhrasingContent[] = [{ type: "text", value: s.slice(openEnd, j) }]
@@ -160,6 +172,8 @@ const MEND_HEADING = /#{1,6}[ \t]+/y
 const MEND_LIST = /(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/y
 const MEND_AUTOLINK =
   /<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*(?:>|$)|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*>)/y
+const MEND_BARE_URL = /(?:https?:\/\/|www\.)[^\s<>]+/iy
+const MEND_BARE_URL_BEFORE = /[\s([{"'“「『（【]/
 
 const prevCodePoint = (s: string, i: number): string => {
   if (i <= 0) return ""
@@ -370,6 +384,17 @@ export const mend = (block: string): string => {
         continue
       }
     }
+    if (
+      (ch === "h" || ch === "H" || ch === "w" || ch === "W") &&
+      (i === 0 || MEND_BARE_URL_BEFORE.test(block[i - 1]))
+    ) {
+      MEND_BARE_URL.lastIndex = i
+      const bare = MEND_BARE_URL.exec(block)
+      if (bare) {
+        i += bare[0].length
+        continue
+      }
+    }
     if (ch === "*" || ch === "_" || ch === "~") {
       let run = 1
       while (i + run < n && block[i + run] === ch) run++
@@ -392,10 +417,11 @@ export const mend = (block: string): string => {
         const afterWs = after === "" || /\s/.test(after)
         const beforePunct = !beforeWs && UNICODE_PUNCT.test(before)
         const afterPunct = !afterWs && UNICODE_PUNCT.test(after)
+        const afterCjk = !afterWs && CJK_CHAR.test(after)
         const leftFlanking = !afterWs && (!afterPunct || beforeWs || beforePunct)
-        const rightFlanking = !beforeWs && (!beforePunct || afterWs || afterPunct)
+        const rightFlanking = !beforeWs && (!beforePunct || afterWs || afterPunct || afterCjk)
         canOpen = leftFlanking && (!rightFlanking || beforePunct)
-        canClose = rightFlanking && (!leftFlanking || afterPunct)
+        canClose = rightFlanking && (!leftFlanking || afterPunct || afterCjk)
       }
 
       let rem = run

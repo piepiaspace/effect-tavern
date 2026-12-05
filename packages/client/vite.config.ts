@@ -187,6 +187,19 @@ const wrapPureSchemas = (code: string): string | null => {
       let quote = ""
       let escaped = false
       let sawClassBody = false
+      const regexAllowedBefore = (idx: number): boolean => {
+        let j = idx - 1
+        while (j >= 0 && /\s/.test(src[j])) j--
+        if (j < 0) return true
+        const prev = src[j]
+        if ("([{:;,=!?&|^~+-*%<>".includes(prev)) return true
+        let k = j
+        while (k >= 0 && /[A-Za-z0-9_$]/.test(src[k])) k--
+        const word = src.slice(k + 1, j + 1)
+        return (
+          word === "return" || word === "case" || word === "typeof" || word === "void" || word === "in" || word === "of"
+        )
+      }
       while (p < src.length) {
         const ch = src[p]
         if (quote) {
@@ -203,6 +216,22 @@ const wrapPureSchemas = (code: string): string | null => {
         } else if (ch === "/" && src[p + 1] === "*") {
           const end = src.indexOf("*/", p + 2)
           p = end < 0 ? src.length : end + 1
+        } else if (ch === "/" && regexAllowedBefore(p)) {
+          // Skip regex literal so quotes/brackets inside `/.../` do not corrupt brace/paren balancing.
+          p++
+          let inClass = false
+          while (p < src.length) {
+            const rc = src[p]
+            if (rc === "\\") {
+              p += 2
+              continue
+            }
+            if (rc === "[") inClass = true
+            else if (rc === "]") inClass = false
+            else if (rc === "/" && !inClass) break
+            else if (rc === "\n") break
+            p++
+          }
         } else if (ch === '"' || ch === "'" || ch === "`") {
           quote = ch
         } else if (ch === "(" || ch === "[" || ch === "{") {
@@ -277,7 +306,7 @@ export default defineConfig({
       treeshake: {
         moduleSideEffects: [
           {
-            test: /\/(?:runtime|provider)\/src\/(?:ids|card|layer|product|storage|context|fragment|providers|decision|decision-types|fault|preview|view-template|view-shell|request|world|projection|lore|names|media|cond|canonical-json|pack-assets|pack-check|polish|workshop|rejected|sse|proxy|url|stage|stage-state|session|api)\.ts$/,
+            test: /\/(?:runtime|provider)\/src\/(?:ids|card|layer|product|storage|context|fragment|providers|decision|decision-types|decision-thresholds|decision-drivers|fault|preview|view-template|view-shell|request|world|projection|lore|names|media|cond|canonical-json|pack-assets|pack-check|polish|starter-pack|workshop|rejected|sse|sse-stream|proxy|url|stage|stage-state|session|api)\.ts$/,
             sideEffects: false,
           },
         ],

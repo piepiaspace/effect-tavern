@@ -444,7 +444,17 @@ function lookupWindows(target: URL): string {
     // 0: dwAccessType (u32 + 4 pad), 8: lpszProxy, 16: lpszProxyBypass
     const info = new ArrayBuffer(24)
     const infoView = new DataView(info)
-    if (w.WinHttpGetProxyForUrl(w.session, ptr(targetBuf), ptr(new Uint8Array(opts)), ptr(new Uint8Array(info)))) {
+    const optsBytes = new Uint8Array(opts)
+    const infoBytes = new Uint8Array(info)
+    // Pin FFI buffers across the blocking WinHTTP call so JSC GC cannot reclaim `pacBuf` while `opts` holds its raw ptr.
+    _winHttpPin = [pacBuf, targetBuf, optsBytes, infoBytes]
+    let ok = false
+    try {
+      ok = Boolean(w.WinHttpGetProxyForUrl(w.session, ptr(targetBuf), ptr(optsBytes), ptr(infoBytes)))
+    } finally {
+      _winHttpPin = null
+    }
+    if (ok) {
       const accessType = infoView.getUint32(0, true)
       const autoProxy = takeWinUTF16(w, infoView.getBigUint64(8, true))
       const autoBypass = takeWinUTF16(w, infoView.getBigUint64(16, true))
@@ -455,6 +465,8 @@ function lookupWindows(target: URL): string {
 
   return parseWindowsStaticProxy(proxy, bypass, target)
 }
+
+let _winHttpPin: unknown = null
 
 // ---------------------------------------------------------------------------
 // Linux (libgio-2.0.so.0)
