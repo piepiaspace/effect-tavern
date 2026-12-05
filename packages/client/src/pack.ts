@@ -130,6 +130,7 @@ export const packHoles = (p: Partial<Layer>): string[] => {
     ]),
     ...(p.products ?? []).flatMap((x) => [x.text ?? "", x.judge ?? ""]),
     ...(p.snippets ?? []).flatMap((x) => [x.text, x.after ?? ""]),
+    ...(p.polish?.judges ?? []).flatMap((j) => [j.label, j.judge]),
   ].join("\n")
   const found = holes(text)
   for (const k of Object.keys(p.names ?? {})) if (!found.includes(k)) found.push(k)

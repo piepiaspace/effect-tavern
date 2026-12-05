@@ -1,7 +1,7 @@
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { Entry, PolishConfig, PolishJudge, PolishScope } from "@effect-tavern/runtime/src/polish.ts"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { blurField, dialogHandle, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
@@ -26,54 +26,83 @@ const FILTERS: readonly PolishFilter[] = ["all", "ban", "capped", "semantic"]
 type RuleKind = "lexicon" | "judge"
 type CapMode = "ban" | "cap"
 
+interface LexSnapshot {
+  pattern: string
+  hint: string
+  capMode: CapMode
+  max: string
+  enabled: boolean
+}
+
+interface JudgeSnapshot {
+  label: string
+  judge: string
+  scope: PolishScope
+  enabled: boolean
+}
+
 type EditorState =
-  | {
+  | ({
       kind: "lexicon"
       isNew: boolean
       id: string
-      pattern: string
-      hint: string
-      capMode: CapMode
-      max: string
-      enabled: boolean
-    }
-  | {
+      initial?: LexSnapshot
+    } & LexSnapshot)
+  | ({
       kind: "judge"
       isNew: boolean
       id: string
-      label: string
-      judge: string
-      scope: PolishScope
-      enabled: boolean
-    }
+      initial?: JudgeSnapshot
+    } & JudgeSnapshot)
 
 const isCapped = (e: Entry) => e.max !== undefined && e.max > 0
 
 export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
-  const packId = () => props.pack.id
+  // Equality-checked memo: same-ID pack updates after an async save must NOT wipe an open draft or notice.
+  const packId = createMemo(() => props.pack.id)
   const lex = (): readonly Entry[] => props.pack.lexicon ?? []
   const polish = (): PolishConfig | undefined => props.pack.polish
   const judges = (): readonly PolishJudge[] => polish()?.judges ?? []
 
   const [filter, setFilter] = createSignal<PolishFilter>("all")
   const [query, setQuery] = createSignal("")
-  const [notice, setNotice] = createSignal<{ text: string; error?: boolean } | null>(() => (packId(), null))
-  const [editing, setEditing] = createSignal<EditorState | null>(() => (packId(), null))
+  const [notice, setNotice] = createSignal<{ text: string; error?: boolean } | null>(null)
+  const [editing, setEditing] = createSignal<EditorState | null>(null)
+  const [formError, setFormError] = createSignal<string | null>(null)
+  const [saving, setSaving] = createSignal(false)
   const dlg = dialogHandle()
+
+  // Reset transient state and close the modal only when switching to a genuinely different pack.
+  let prevPackId: string | undefined
+  createEffect(packId, (id) => {
+    if (prevPackId === undefined) {
+      prevPackId = id
+      return
+    }
+    if (id === prevPackId) return
+    prevPackId = id
+    dlg.close()
+    setEditing(null)
+    setFormError(null)
+    setNotice(null)
+    setSaving(false)
+  })
 
   let file!: HTMLInputElement
   let patternInput: HTMLInputElement | undefined
+  let maxInput: HTMLInputElement | undefined
   let judgeLabelInput: HTMLInputElement | undefined
+  let judgeCriteriaInput: HTMLTextAreaElement | undefined
 
   const setLex = (edit: (entries: readonly Entry[]) => readonly Entry[]) =>
-    void props.onSave((p) => {
+    props.onSave((p) => {
       const next = edit(p.lexicon ?? [])
       const { lexicon: _, ...rest } = p
       return next.length ? { ...rest, lexicon: [...next] } : rest
     })
 
   const setPolish = (edit: (cur: PolishConfig | undefined) => PolishConfig | undefined) =>
-    void props.onSave((p) => {
+    props.onSave((p) => {
       const next = cleanPolish(edit(p.polish))
       const { polish: _, ...rest } = p
       return next ? { ...rest, polish: next } : rest
@@ -82,6 +111,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
   const openNew = () => {
     blurField()
     setNotice(null)
+    setFormError(null)
     if (filter() === "semantic") {
       setEditing({
         kind: "judge",
@@ -112,38 +142,37 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
   const openLexicon = (entry: Entry) => {
     blurField()
     setNotice(null)
+    setFormError(null)
     const capped = isCapped(entry)
-    setEditing({
-      kind: "lexicon",
-      isNew: false,
-      id: entry.id,
+    const snap: LexSnapshot = {
       pattern: entry.pattern,
       hint: entry.hint ?? "",
       capMode: capped ? "cap" : "ban",
       max: capped ? formatMax(entry.max) : "",
       enabled: entry.enabled !== false,
-    })
+    }
+    setEditing({ kind: "lexicon", isNew: false, id: entry.id, initial: snap, ...snap })
     void dlg.open()
   }
 
   const openJudge = (item: PolishJudge) => {
     blurField()
     setNotice(null)
-    setEditing({
-      kind: "judge",
-      isNew: false,
-      id: item.id,
+    setFormError(null)
+    const snap: JudgeSnapshot = {
       label: item.label,
       judge: item.judge,
       scope: item.scope ?? "paragraph",
       enabled: item.enabled !== false,
-    })
+    }
+    setEditing({ kind: "judge", isNew: false, id: item.id, initial: snap, ...snap })
     void dlg.open()
   }
 
   const switchNewKind = (kind: RuleKind) => {
     const cur = editing()
     if (!cur || !cur.isNew || cur.kind === kind) return
+    setFormError(null)
     if (kind === "judge") {
       setEditing({
         kind: "judge",
@@ -170,81 +199,167 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
     }
   }
 
-  const saveEditor = () => {
+  const saveEditor = async () => {
     const cur = editing()
-    if (!cur) return
+    if (!cur || saving()) return
+    setFormError(null)
     if (cur.kind === "lexicon") {
       const pattern = cur.pattern.trim()
       if (!pattern) {
+        setFormError(t("polish.patternRequired"))
         patternInput?.focus()
         return
       }
-      const parsedMax = cur.capMode === "cap" ? parseMax(cur.max) : undefined
-      const entry = cleanLex({
-        id: cur.id,
-        pattern,
-        hint: cur.hint,
-        ...(parsedMax !== undefined ? { max: parsedMax } : {}),
-        ...(cur.enabled ? {} : { enabled: false }),
-      })
-      setLex((entries) => (cur.isNew ? [entry, ...entries] : entries.map((e) => (e.id === entry.id ? entry : e))))
-      if (cur.isNew) {
-        if (
-          (filter() === "capped" && !isCapped(entry)) ||
-          (filter() === "ban" && isCapped(entry)) ||
-          filter() === "semantic"
-        )
-          setFilter("all")
-        if (query().trim()) setQuery("")
+      if (lex().some((e) => e.id !== cur.id && e.pattern.trim() === pattern)) {
+        setFormError(t("polish.duplicatePattern"))
+        patternInput?.focus()
+        return
+      }
+      let parsedMax: number | undefined
+      if (cur.capMode === "cap") {
+        parsedMax = parseMax(cur.max)
+        if (parsedMax === undefined) {
+          setFormError(t("polish.invalidMax"))
+          maxInput?.focus()
+          return
+        }
+      }
+      setSaving(true)
+      try {
+        if (cur.isNew) {
+          const entry = cleanLex({
+            id: cur.id,
+            pattern,
+            hint: cur.hint,
+            ...(parsedMax !== undefined ? { max: parsedMax } : {}),
+            ...(cur.enabled ? {} : { enabled: false }),
+          })
+          await setLex((entries) => [entry, ...entries])
+          if (
+            (filter() === "capped" && !isCapped(entry)) ||
+            (filter() === "ban" && isCapped(entry)) ||
+            filter() === "semantic"
+          )
+            setFilter("all")
+          if (query().trim()) setQuery("")
+        } else {
+          // Field-level diff merge onto latest committed row so rapid sequential saves never clobber earlier edits.
+          const init = cur.initial
+          await setLex((entries) =>
+            entries.map((e) => {
+              if (e.id !== cur.id) return e
+              const nextPattern = !init || pattern !== init.pattern.trim() ? pattern : e.pattern
+              const nextHint = !init || cur.hint.trim() !== init.hint.trim() ? cur.hint.trim() || undefined : e.hint
+              const nextMax =
+                !init || cur.capMode !== init.capMode || cur.max.trim() !== init.max.trim() ? parsedMax : e.max
+              const nextEnabled = !init || cur.enabled !== init.enabled ? (cur.enabled ? undefined : false) : e.enabled
+              return cleanLex({
+                id: e.id,
+                pattern: nextPattern,
+                ...(nextHint !== undefined ? { hint: nextHint } : {}),
+                ...(nextMax !== undefined ? { max: nextMax } : {}),
+                ...(nextEnabled !== undefined ? { enabled: nextEnabled } : {}),
+              })
+            }),
+          )
+        }
+        dlg.close()
+      } catch {
+        setFormError(t("writing.saveFailed"))
+      } finally {
+        setSaving(false)
       }
     } else {
       const label = cur.label.trim()
       const judge = cur.judge.trim()
-      if (!label && !judge) {
+      if (!label) {
+        setFormError(t("polish.judgeLabelRequired"))
         judgeLabelInput?.focus()
         return
       }
-      const item = cleanJudge({
-        id: cur.id,
-        label: label || judge.slice(0, 16),
-        judge,
-        scope: cur.scope,
-        ...(cur.enabled ? {} : { enabled: false }),
-      })
-      setPolish((p) => ({
-        ...p,
-        judges: cur.isNew ? [...(p?.judges ?? []), item] : (p?.judges ?? []).map((j) => (j.id === item.id ? item : j)),
-      }))
-      if (cur.isNew) {
-        if (filter() === "ban" || filter() === "capped") setFilter("all")
-        if (query().trim()) setQuery("")
+      if (!judge) {
+        setFormError(t("polish.judgeCriteriaRequired"))
+        judgeCriteriaInput?.focus()
+        return
+      }
+      setSaving(true)
+      try {
+        if (cur.isNew) {
+          const item = cleanJudge({
+            id: cur.id,
+            label,
+            judge,
+            scope: cur.scope,
+            ...(cur.enabled ? {} : { enabled: false }),
+          })
+          await setPolish((p) => ({ ...p, judges: [...(p?.judges ?? []), item] }))
+          if (filter() === "ban" || filter() === "capped") setFilter("all")
+          if (query().trim()) setQuery("")
+        } else {
+          const init = cur.initial
+          await setPolish((p) => ({
+            ...p,
+            judges: (p?.judges ?? []).map((j) => {
+              if (j.id !== cur.id) return j
+              const nextLabel = !init || label !== init.label.trim() ? label : j.label
+              const nextJudge = !init || judge !== init.judge.trim() ? judge : j.judge
+              const nextScope = !init || cur.scope !== init.scope ? cur.scope : j.scope
+              const nextEnabled = !init || cur.enabled !== init.enabled ? (cur.enabled ? undefined : false) : j.enabled
+              return cleanJudge({
+                id: j.id,
+                label: nextLabel,
+                judge: nextJudge,
+                ...(nextScope !== undefined ? { scope: nextScope } : {}),
+                ...(nextEnabled !== undefined ? { enabled: nextEnabled } : {}),
+              })
+            }),
+          }))
+        }
+        dlg.close()
+      } catch {
+        setFormError(t("writing.saveFailed"))
+      } finally {
+        setSaving(false)
       }
     }
-    dlg.close()
   }
 
-  const removeEditing = () => {
+  const removeEditing = async () => {
     const cur = editing()
-    if (!cur || cur.isNew) return
-    if (cur.kind === "lexicon") {
-      setLex((entries) => entries.filter((e) => e.id !== cur.id))
-    } else {
-      setPolish((p) => ({
-        ...p,
-        judges: (p?.judges ?? []).filter((j) => j.id !== cur.id),
-      }))
+    if (!cur || cur.isNew || saving()) return
+    setFormError(null)
+    setSaving(true)
+    try {
+      if (cur.kind === "lexicon") {
+        await setLex((entries) => entries.filter((e) => e.id !== cur.id))
+      } else {
+        await setPolish((p) => ({
+          ...p,
+          judges: (p?.judges ?? []).filter((j) => j.id !== cur.id),
+        }))
+      }
+      dlg.close()
+    } catch {
+      setFormError(t("writing.saveFailed"))
+    } finally {
+      setSaving(false)
     }
-    dlg.close()
   }
 
   const onFile = async (f: File) => {
     const r = parseLexicon(await f.text())
     if ("error" in r) return setNotice({ text: r.error, error: true })
-    setLex((entries) => {
-      const merged = mergeLexicon(entries, r.entries)
-      setNotice({ text: t("writing.importN", { n: merged.length - entries.length }) })
-      return merged
-    })
+    let addedCount = 0
+    try {
+      await setLex((entries) => {
+        const merged = mergeLexicon(entries, r.entries)
+        addedCount = merged.length - entries.length
+        return merged
+      })
+      setNotice({ text: t("writing.importN", { n: addedCount }) })
+    } catch {
+      setNotice({ text: t("writing.saveFailed"), error: true })
+    }
   }
 
   const exportFile = () => {
@@ -435,16 +550,10 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
             fallback={
               <div class="polish-empty">
                 <p>{t("writing.lexiconEmpty")}</p>
-                <div class="polish-empty-actions">
-                  <button type="button" class="btn" onClick={openNew}>
-                    <Plus aria-hidden="true" />
-                    <span>{t("polish.add")}</span>
-                  </button>
-                  <button type="button" class="btn ghost" onClick={() => file.click()}>
-                    <Import aria-hidden="true" />
-                    <span>{t("writing.import")}</span>
-                  </button>
-                </div>
+                <button type="button" class="btn ghost" onClick={() => file.click()}>
+                  <Import aria-hidden="true" />
+                  <span>{t("writing.import")}</span>
+                </button>
               </div>
             }
           >
@@ -544,7 +653,11 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
         title={modalTitle()}
         narrow
         controller={dlg}
-        onClose={() => setEditing(null)}
+        onClose={() => {
+          setEditing(null)
+          setFormError(null)
+          setSaving(false)
+        }}
         extra={
           <Show when={editing()}>
             {(cur) => (
@@ -561,9 +674,10 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
           {(cur) => (
             <form
               class="polish-modal-form"
+              novalidate
               onSubmit={(e) => {
                 e.preventDefault()
-                saveEditor()
+                void saveEditor()
               }}
             >
               <div class="modal-body">
@@ -583,8 +697,10 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                   when={cur().kind === "lexicon" ? (cur() as Extract<EditorState, { kind: "lexicon" }>) : undefined}
                 >
                   {(lexCur) => {
-                    const patch = (p: Partial<Extract<EditorState, { kind: "lexicon" }>>) =>
+                    const patch = (p: Partial<Extract<EditorState, { kind: "lexicon" }>>) => {
+                      setFormError(null)
                       setEditing((prev) => (prev && prev.kind === "lexicon" ? { ...prev, ...p } : prev))
+                    }
                     return (
                       <>
                         <div class="mfield">
@@ -640,6 +756,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                             <div class="polish-max-field">
                               <input
                                 id="polish-max"
+                                ref={(el) => (maxInput = el)}
                                 class="field mono"
                                 type="text"
                                 inputmode="decimal"
@@ -659,8 +776,10 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
 
                 <Show when={cur().kind === "judge" ? (cur() as Extract<EditorState, { kind: "judge" }>) : undefined}>
                   {(jCur) => {
-                    const patch = (p: Partial<Extract<EditorState, { kind: "judge" }>>) =>
+                    const patch = (p: Partial<Extract<EditorState, { kind: "judge" }>>) => {
+                      setFormError(null)
                       setEditing((prev) => (prev && prev.kind === "judge" ? { ...prev, ...p } : prev))
+                    }
                     return (
                       <>
                         <div class="mfield">
@@ -697,7 +816,10 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                               required
                               placeholder={t("polish.judgeCriteriaPlaceholder")}
                               value={jCur().judge}
-                              ref={autosize(() => jCur().judge)}
+                              ref={(el) => {
+                                judgeCriteriaInput = el
+                                autosize(() => jCur().judge)(el)
+                              }}
                               onInput={(e) => patch({ judge: e.currentTarget.value })}
                             />
                           </div>
@@ -706,19 +828,32 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                     )
                   }}
                 </Show>
+
+                <Show when={formError()}>
+                  {(msg) => (
+                    <p class="tag warn polish-form-error" role="alert">
+                      {msg()}
+                    </p>
+                  )}
+                </Show>
               </div>
 
               <div class="modal-foot">
                 <Show when={!cur().isNew}>
-                  <button type="button" class="btn sm ghost danger" onClick={removeEditing}>
+                  <button
+                    type="button"
+                    class="btn sm ghost danger"
+                    disabled={saving()}
+                    onClick={() => void removeEditing()}
+                  >
                     {t("common.delete")}
                   </button>
                 </Show>
                 <span class="spacer" />
-                <button type="button" class="btn sm ghost" onClick={() => dlg.close()}>
+                <button type="button" class="btn sm ghost" disabled={saving()} onClick={() => dlg.close()}>
                   {t("common.cancel")}
                 </button>
-                <button type="submit" class="btn sm primary">
+                <button type="submit" class="btn sm primary" disabled={saving()}>
                   {t("common.save")}
                 </button>
               </div>

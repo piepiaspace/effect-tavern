@@ -34,14 +34,14 @@ export const cleanJudge = (j: PolishJudge): PolishJudge => ({
   ...(j.enabled === false ? { enabled: false } : {}),
 })
 
-/** Normalize pack-level polish config: omit empty fields and return undefined when nothing is configured. */
+/** Normalize pack-level polish config: preserve explicit boolean `echo` (including `false`), omit empty judges. */
 export const cleanPolish = (cfg: PolishConfig | undefined): PolishConfig | undefined => {
   if (!cfg) return undefined
-  const echo = cfg.echo === true ? true : undefined
+  const echo = typeof cfg.echo === "boolean" ? cfg.echo : undefined
   const judges = cfg.judges?.map(cleanJudge).filter((j) => j.label || j.judge)
-  if (!echo && (!judges || judges.length === 0)) return undefined
+  if (echo === undefined && (!judges || judges.length === 0)) return undefined
   return {
-    ...(echo ? { echo } : {}),
+    ...(echo !== undefined ? { echo } : {}),
     ...(judges && judges.length > 0 ? { judges } : {}),
   }
 }

@@ -114,7 +114,7 @@
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: var(--text-footnote);
+  font-size: var(--text-field);
   outline: none;
 }
 
@@ -324,8 +324,13 @@
 }
 
 .polish-judge-well textarea {
+  field-sizing: content;
   min-height: 6.5rem;
   max-height: 14rem;
+}
+
+.polish-form-error {
+  align-self: flex-start;
 }
 
 /* ── Responsive stacking on narrow viewports ── */

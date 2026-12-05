@@ -371,9 +371,10 @@ test("polish helpers: parseMax/formatMax, cleanJudge and cleanPolish normalize c
     enabled: false,
   })
   assert.equal(cleanPolish(undefined), undefined)
-  assert.equal(cleanPolish({ echo: false, judges: [] }), undefined)
-  assert.equal(cleanPolish({ echo: false, judges: [{ id: "j", label: " ", judge: " " }] }), undefined)
+  assert.deepEqual(cleanPolish({ echo: false, judges: [] }), { echo: false })
+  assert.deepEqual(cleanPolish({ echo: false, judges: [{ id: "j", label: " ", judge: " " }] }), { echo: false })
   assert.deepEqual(cleanPolish({ echo: true, judges: [] }), { echo: true })
+  assert.equal(cleanPolish({ judges: [] }), undefined)
   assert.deepEqual(
     cleanPolish({
       echo: false,
@@ -382,6 +383,6 @@ test("polish helpers: parseMax/formatMax, cleanJudge and cleanPolish normalize c
         { id: "j2", label: " ", judge: " " },
       ],
     }),
-    { judges: [{ id: "j1", label: "钩子", judge: "检查", scope: "tail" }] },
+    { echo: false, judges: [{ id: "j1", label: "钩子", judge: "检查", scope: "tail" }] },
   )
 })
