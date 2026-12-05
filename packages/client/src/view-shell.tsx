@@ -99,6 +99,7 @@ export const ViewBlock = (props: Props) => {
     return nodes.map((n) => {
       if (typeof n === "string") return n
       const a = n.attrs
+      const tag = n.tag
       const directive = contentDirective(a)
       const loop = directive === "each" ? ++loopSequence : 0
       const get = (key: string) => readPath(data(), a[key])
@@ -142,12 +143,15 @@ export const ViewBlock = (props: Props) => {
           return (
             <For each={Array.isArray(items()) ? (items() as unknown[]) : []} keyed={false}>
               {(item, i) => {
-                return branch(
-                  n.children,
-                  () => rowScope(data(), alias, item(), i),
-                  () => rowAliases(aliases(), alias, a["data-each"], i),
-                  "row-" + loop + "-" + i + "-",
+                const row = createMemo(() =>
+                  branch(
+                    n.children,
+                    () => rowScope(data(), alias, item(), i),
+                    () => rowAliases(aliases(), alias, a["data-each"], i),
+                    "row-" + loop + "-" + i + "-",
+                  ),
                 )
+                return <>{row()}</>
               }}
             </For>
           )
@@ -158,7 +162,7 @@ export const ViewBlock = (props: Props) => {
       // sends; live only on the latest turn, with no turn in flight, with words at its path, and with a name to be
       // found by: its accessible name is computed from the same template and data it renders.
       // A ui-sdk part, so the agent bridge can press it.
-      if (n.tag === "button") {
+      if (tag === "button") {
         const fill = () => scalar(get("data-fill")) ?? ""
         const named = () => accessibleName(n, data()) !== ""
         return (
@@ -176,7 +180,7 @@ export const ViewBlock = (props: Props) => {
       }
       return (
         <Show when={visibleElement(a, data()) && (!a["data-media"] || media())}>
-          <Dynamic component={n.tag as "div"} {...attributes()}>
+          <Dynamic component={tag as "div"} {...attributes()}>
             {body()}
           </Dynamic>
         </Show>
