@@ -265,7 +265,7 @@ const Routing = (props: { onDecision: () => void }) => {
   const hatChoices = createMemo(() => hatOptions(hatList()))
   const stale = (pair: Pair | undefined) => staleModelOption(list(), pair)
   const staleHat = (id: string | null | undefined) => staleHatOption(hatList(), id)
-  const noteToaster = createToaster({ duration: 6000 })
+  const noteToaster = createToaster({ duration: 3800 })
   const applyRoute = (edit: Parameters<typeof putRouting>[0], stage?: Parameters<typeof stageNotes>[3]) => {
     const cur = route()
     const next = edit(cur)
@@ -376,7 +376,7 @@ const Routing = (props: { onDecision: () => void }) => {
           </Show>
         </div>
       </div>
-      <ToastRegion toaster={noteToaster} class="routing-toasts">
+      <ToastRegion toaster={noteToaster} class="routing-toasts" aria-label={t("settings.routing")}>
         {() => (
           <Toast class="routing-toast">
             <ToastDescription class="routing-toast-body" />
