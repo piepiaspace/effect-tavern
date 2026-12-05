@@ -17,6 +17,7 @@ import { hatEntryActive, hatToolName, hatWraps, type Hat, type HatEntry } from "
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/solid/slider"
+import { createToaster, Toast, ToastClose, ToastDescription, ToastRegion } from "@ui-sdk/solid/toast"
 import { Dynamic, type JSX } from "@solidjs/web"
 import {
   createContext,
@@ -264,6 +265,17 @@ const Routing = (props: { onDecision: () => void }) => {
   const hatChoices = createMemo(() => hatOptions(hatList()))
   const stale = (pair: Pair | undefined) => staleModelOption(list(), pair)
   const staleHat = (id: string | null | undefined) => staleHatOption(hatList(), id)
+  const noteToaster = createToaster({ duration: 6000 })
+  const applyRoute = (edit: Parameters<typeof putRouting>[0], stage?: Parameters<typeof stageNotes>[3]) => {
+    const cur = route()
+    const next = edit(cur)
+    const before = stage ? stageNotes(list(), hatList(), cur, stage) : mainNotes(list(), hatList(), cur)
+    const after = stage ? stageNotes(list(), hatList(), next, stage) : mainNotes(list(), hatList(), next)
+    void putRouting(edit)
+    for (const n of after) {
+      if (!before.includes(n)) noteToaster.info({ id: `hat-note-${n}`, description: noteText(n) })
+    }
+  }
   return (
     <section class="detail-card" aria-label={t("settings.routing")}>
       <header class="detail-header">
@@ -285,7 +297,7 @@ const Routing = (props: { onDecision: () => void }) => {
                 value={route().default && pairKey(route().default!)}
                 options={pairs()}
                 stale={stale(route().default)}
-                onPick={(k) => void putRouting(withDefaultPair(pairOf(k)))}
+                onPick={(k) => applyRoute(withDefaultPair(pairOf(k)))}
               />
             </div>
             <div class="stage-hat" data-active={route().hat ? "" : undefined}>
@@ -296,13 +308,12 @@ const Routing = (props: { onDecision: () => void }) => {
                 value={route().hat ?? ""}
                 options={[{ value: "", label: t("settings.noHat") }, ...hatChoices()]}
                 stale={staleHat(route().hat)}
-                onPick={(v) => void putRouting(withMainHat(v || undefined))}
+                onPick={(v) => applyRoute(withMainHat(v || undefined))}
               />
             </div>
             <For each={mainConflicts(list(), hatList(), route())}>
               {(c) => <div class="warn">{conflictText(c)}</div>}
             </For>
-            <For each={mainNotes(list(), hatList(), route())}>{(n) => <div class="note">{noteText(n)}</div>}</For>
           </div>
           <FoldThreshold value={route().foldThreshold} onChange={(v) => putRouting(withFoldThreshold(v))} />
         </div>
@@ -331,7 +342,7 @@ const Routing = (props: { onDecision: () => void }) => {
                           placeholder={t("settings.followMain")}
                           options={[{ value: "", label: t("settings.followMain") }, ...pairs()]}
                           stale={stale(route().stages?.[stage()])}
-                          onPick={(k) => void putRouting(withStagePair(stage(), k ? pairOf(k) : undefined))}
+                          onPick={(k) => applyRoute(withStagePair(stage(), k ? pairOf(k) : undefined), stage())}
                         />
                       </div>
                       <Show when={isHatStage(stage())}>
@@ -350,15 +361,12 @@ const Routing = (props: { onDecision: () => void }) => {
                               ...hatChoices(),
                             ]}
                             stale={staleHat(route().stageHats?.[stage() as HatStage])}
-                            onPick={(v) => void putRouting(withStageHat(stage() as HatStage, v))}
+                            onPick={(v) => applyRoute(withStageHat(stage() as HatStage, v), stage())}
                           />
                         </div>
                       </Show>
                       <For each={stageConflicts(list(), hatList(), route(), stage())}>
                         {(c) => <div class="warn">{conflictText(c)}</div>}
-                      </For>
-                      <For each={stageNotes(list(), hatList(), route(), stage())}>
-                        {(n) => <div class="note">{noteText(n)}</div>}
                       </For>
                     </div>
                   )
@@ -368,6 +376,16 @@ const Routing = (props: { onDecision: () => void }) => {
           </Show>
         </div>
       </div>
+      <ToastRegion toaster={noteToaster} class="routing-toasts">
+        {() => (
+          <Toast class="routing-toast">
+            <ToastDescription class="routing-toast-body" />
+            <ToastClose class="icon routing-toast-close" aria-label={t("common.dismiss")}>
+              <Close aria-hidden="true" />
+            </ToastClose>
+          </Toast>
+        )}
+      </ToastRegion>
     </section>
   )
 }

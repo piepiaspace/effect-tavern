@@ -663,7 +663,7 @@ export const PolishTab = (props: {
                       <span class="mono">{shownLex().length}</span>
                     </div>
                   </Show>
-                  <div class="polish-list">
+                  <div class="polish-lex-grid">
                     <For each={shownLex()} keyed={(x) => x.id}>
                       {(x) => {
                         const off = () => x().enabled === false
@@ -672,25 +672,16 @@ export const PolishTab = (props: {
                         const title = () => label() || x().pattern
                         return (
                           <Button
-                            class="polish-row"
+                            class="polish-row polish-lex-row"
                             aria-label={title()}
                             data-off={off() ? "true" : undefined}
                             data-pack-item={x().id}
                             onClick={() => openLexicon(x())}
                           >
                             <span class={{ "polish-row-primary": true, mono: !label() }}>{title()}</span>
-                            <span class="polish-row-note">{t(TAG_LABEL[defaultTag(x())])}</span>
                             <span class="polish-row-meta">
-                              <Show
-                                when={capped()}
-                                fallback={
-                                  <Show when={filter() === "all"}>
-                                    <span class="polish-meta-ban" role="img" aria-label={t("polish.maxBan")}>
-                                      ∅
-                                    </span>
-                                  </Show>
-                                }
-                              >
+                              <span class="polish-row-note">{t(TAG_LABEL[defaultTag(x())])}</span>
+                              <Show when={capped()}>
                                 <span class="polish-meta-tag mono">
                                   {formatMax(x().max)}
                                   {t("polish.maxUnit")}

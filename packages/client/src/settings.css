@@ -2153,3 +2153,53 @@
   overflow-wrap: anywhere;
   font-size: var(--text-caption);
 }
+
+/* transient routing notices (wrap / gemini unstreamed) so stage cards keep uniform grid height */
+.routing-toasts {
+  position: fixed;
+  inset-inline: var(--space-4);
+  bottom: calc(var(--space-5) + var(--safe-bottom));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+
+.routing-toasts ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+.routing-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: 34rem;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface-3);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--text-footnote);
+  line-height: 1.55;
+}
+
+.routing-toast-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.routing-toast-close {
+  flex: none;
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-2)) 0 0;
+  color: var(--ink-3);
+}
