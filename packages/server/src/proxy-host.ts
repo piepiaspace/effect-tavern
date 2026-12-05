@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import { execFile } from "node:child_process"
 import { BlockList, connect, isIP, type Socket } from "node:net"
 import { promisify } from "node:util"
@@ -84,7 +85,7 @@ async function system(url: URL) {
   const env = environmentProxy(url, process.env)
   if (env !== undefined) return env
   if (process.platform !== "win32" && process.platform !== "darwin" && process.platform !== "linux") return false
-  const key = process.platform === "darwin" ? url.origin : url.href
+  const key = url.origin
   let entry = cache.get(key)
   if (!entry || Date.now() >= entry.until) {
     if (cache.size >= 128) cache.clear()
@@ -109,11 +110,67 @@ function httpAgent(url: URL) {
   return httpProxy.agent
 }
 
+const socksContext = new AsyncLocalStorage<{
+  signal?: AbortSignal | null
+  sockets: Set<Socket>
+  cleanups: Array<() => void>
+}>()
+const socksProxies = new Map<string, Socks5ProxyAgent>()
+function socksAgent(url: URL) {
+  let agent = socksProxies.get(url.href)
+  if (!agent) {
+    if (socksProxies.size >= 8) {
+      const oldest = socksProxies.keys().next().value!
+      void socksProxies
+        .get(oldest)
+        ?.close()
+        .catch(() => {})
+      socksProxies.delete(oldest)
+    }
+    agent = new Socks5ProxyAgent(url, {
+      connect: ({ hostname, port }, callback) => {
+        const ctx = socksContext.getStore()
+        // Own the TCP socket even before the SOCKS peer answers its greeting.
+        const socket = connect({
+          host: hostname.replace(/^\[|\]$/g, ""),
+          port: Number(port),
+        })
+        const onAbort = () => socket.destroy()
+        const release = () => {
+          ctx?.sockets.delete(socket)
+          ctx?.signal?.removeEventListener("abort", onAbort)
+        }
+        if (ctx) {
+          if (ctx.signal?.aborted) {
+            socket.destroy()
+          } else {
+            ctx.sockets.add(socket)
+            ctx.signal?.addEventListener("abort", onAbort, { once: true })
+            ctx.cleanups.push(release)
+          }
+        }
+        const failed = (err: Error) => {
+          release()
+          callback(err, null)
+        }
+        socket.once("error", failed)
+        socket.once("close", release)
+        socket.once("connect", () => {
+          socket.off("error", failed)
+          callback(null, socket)
+        })
+      },
+    })
+    socksProxies.set(url.href, agent)
+  }
+  return agent
+}
+
 // Fetch owns redirects (method, replayable body, credentials). Its dispatcher
 // sees each new destination independently, including a cross-origin redirect.
 class Routes extends Dispatcher {
-  readonly agents: Dispatcher[] = []
   readonly sockets = new Set<Socket>()
+  readonly cleanups: Array<() => void> = []
   constructor(
     readonly route: (target: URL) => Promise<string | false>,
     readonly signal?: AbortSignal | null,
@@ -127,26 +184,9 @@ class Routes extends Dispatcher {
       if (!proxy) return direct.dispatch(options, handler)
       const url = new URL(proxy.replace(/^socks(?:5h)?:\/\//i, "socks5://"))
       if (url.protocol !== "socks5:") return httpAgent(url).dispatch(options, handler)
-      const agent = new Socks5ProxyAgent(url, {
-        connect: ({ hostname, port }, callback) => {
-          // Own the TCP socket even before the SOCKS peer answers its greeting.
-          const socket = connect({
-            host: hostname.replace(/^\[|\]$/g, ""),
-            port: Number(port),
-            signal: this.signal ?? undefined,
-          })
-          this.sockets.add(socket)
-          const failed = (err: Error) => callback(err, null)
-          socket.once("error", failed)
-          socket.once("close", () => this.sockets.delete(socket))
-          socket.once("connect", () => {
-            socket.off("error", failed)
-            callback(null, socket)
-          })
-        },
-      })
-      this.agents.push(agent)
-      return agent.dispatch(options, handler)
+      return socksContext.run({ signal: this.signal, sockets: this.sockets, cleanups: this.cleanups }, () =>
+        socksAgent(url).dispatch(options, handler),
+      )
     }
     void send().catch((err) => handler.onError?.(err))
     return false
@@ -177,7 +217,7 @@ export async function fetchVia(
     // A dual-stack connection refusal can have an empty aggregate message.
     throw cause instanceof AggregateError && !cause.message ? (cause.errors[0] ?? cause) : cause
   } finally {
-    for (const agent of dispatcher.agents) void agent.close().catch(() => {})
+    for (const cleanup of dispatcher.cleanups) cleanup()
   }
 }
 

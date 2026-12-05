@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -19,7 +20,59 @@ var mac string
 //go:embed windows.ps1
 var windows string
 
+const cacheTTL = 30 * time.Second
+const maxCacheEntries = 128
+
+type cacheEntry struct {
+	until time.Time
+	proxy *url.URL
+	err   error
+}
+
+var (
+	cacheMu  sync.Mutex
+	cache    = map[string]cacheEntry{}
+	lookupFn = lookupUncached
+)
+
+func cloneURL(u *url.URL) *url.URL {
+	if u == nil {
+		return nil
+	}
+	copy := *u
+	return &copy
+}
+
 func Lookup(ctx context.Context, target *url.URL) (*url.URL, error) {
+	key := ""
+	if target != nil {
+		key = target.Scheme + "://" + target.Host
+	}
+	now := time.Now()
+	cacheMu.Lock()
+	if entry, ok := cache[key]; ok && now.Before(entry.until) {
+		cacheMu.Unlock()
+		return cloneURL(entry.proxy), entry.err
+	}
+	cacheMu.Unlock()
+
+	proxy, err := lookupFn(ctx, target)
+	if ctx.Err() == nil {
+		cacheMu.Lock()
+		if len(cache) >= maxCacheEntries {
+			clear(cache)
+		}
+		cache[key] = cacheEntry{
+			until: time.Now().Add(cacheTTL),
+			proxy: cloneURL(proxy),
+			err:   err,
+		}
+		cacheMu.Unlock()
+	}
+	return proxy, err
+}
+
+func lookupUncached(ctx context.Context, target *url.URL) (*url.URL, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var cmd *exec.Cmd
