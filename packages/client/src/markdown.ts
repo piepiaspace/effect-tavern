@@ -12,9 +12,9 @@ import { fromMarkdown, type Options } from "mdast-util-from-markdown"
 import { gfmFromMarkdown } from "mdast-util-gfm"
 import { cjkFriendlyExtension } from "micromark-extension-cjk-friendly" // CommonMark's flanking rules fail beside CJK punctuation (**“对吧？”**她): fixed
 import { gfm } from "micromark-extension-gfm"
-import { blocks, excerpt, FENCE, FENCE_CLOSE, MAY_BE_BLOCK } from "./markdown-blocks.ts"
+import { excerpt, FENCE, FENCE_CLOSE, MAY_BE_BLOCK } from "./markdown-blocks.ts"
 
-export { blocks, excerpt }
+export { excerpt }
 export type { PhrasingContent, RootContent }
 
 // micromark's own switch for a construct: no indented code (the fenced kind stays)
@@ -69,10 +69,186 @@ const parseSimpleStars = (s: string): PhrasingContent[] | null => {
   return out
 }
 
+const LINES_CACHE_MAX = 64
+const linesCache = new Map<string, readonly string[]>()
+
+/** A cut's lines as paragraphs: prose written one newline per paragraph (a SillyTavern card, a web-novel model) reads
+ *  with the same gap as prose written with blank lines, so a text mixing the two is not two densities. Only a cut that
+ *  is paragraphs alone is split (a list, a table, a quote, a setext heading keep their lines), and a hard break (two
+ *  trailing spaces or a backslash) stays the tight line, for verse. */
+const lines = (cut: string): readonly string[] => {
+  if (!cut.includes("\n")) return [cut]
+  const cached = linesCache.get(cut)
+  if (cached) return cached
+  let plainParagraphs = !cut.includes("|")
+  if (plainParagraphs) {
+    let pos = 0
+    while (pos <= cut.length) {
+      const nl = cut.indexOf("\n", pos)
+      const line = nl < 0 ? cut.slice(pos) : cut.slice(pos, nl)
+      if (MAY_BE_BLOCK.test(line)) {
+        plainParagraphs = false
+        break
+      }
+      if (nl < 0) break
+      pos = nl + 1
+    }
+  }
+  const result =
+    plainParagraphs || parse(cut).every((n) => n.type === "paragraph") ? cut.split(/(?<! {2}|\\)\n/) : [cut]
+  if (linesCache.size >= LINES_CACHE_MAX) linesCache.clear()
+  linesCache.set(cut, result)
+  return result
+}
+
+// Incremental streaming cache for `blocks()`: when `text` grows by appending after the last committed blank line
+// outside any fence (`prefixLen`), earlier blocks cannot change, so only the trailing slice is scanned.
+let lastBlocksText = ""
+let lastBlocksPrefixLen = 0
+let lastBlocksPrefix: string[] = []
+let lastBlocksResult: string[] = []
+
+/** A turn's text as blocks: cut at blank lines, and a cut of plain prose at each newline (`lines`), except inside a
+ *  fence, which keeps its blank lines and closes at a run of its own character at least as long. */
+export const blocks = (text: string): string[] => {
+  if (text === lastBlocksText) return lastBlocksResult.slice()
+  const reusePrefix = lastBlocksPrefixLen > 0 && text.length > lastBlocksText.length && text.startsWith(lastBlocksText)
+  const out = reusePrefix ? lastBlocksPrefix.slice() : []
+  let prefixLen = reusePrefix ? lastBlocksPrefixLen : 0
+  let prefixCount = out.length
+  let cur: string[] = []
+  let fence: string | undefined
+  let pos = prefixLen
+  const n = text.length
+  while (pos <= n) {
+    const nl = text.indexOf("\n", pos)
+    const lineEnd = nl < 0 ? n : nl > pos && text.charCodeAt(nl - 1) === 13 /* \r */ ? nl - 1 : nl
+    const line = text.slice(pos, lineEnd)
+    const m = FENCE.exec(line)?.slice(1).find(Boolean)
+    if (fence) {
+      cur.push(line)
+      if (m && m[0] === fence[0] && m.length >= fence.length && FENCE_CLOSE.test(line)) fence = undefined
+    } else if (!line.trim()) {
+      if (cur.length) {
+        for (const b of lines(cur.join("\n"))) out.push(b)
+        cur = []
+      }
+      if (nl >= 0) {
+        prefixLen = nl + 1
+        prefixCount = out.length
+      }
+    } else {
+      if (m) fence = m
+      cur.push(line)
+    }
+    if (nl < 0) break
+    pos = nl + 1
+  }
+  if (cur.length) {
+    for (const b of lines(cur.join("\n"))) out.push(b)
+  }
+  lastBlocksText = text
+  lastBlocksPrefixLen = prefixLen
+  lastBlocksPrefix = prefixLen > 0 ? out.slice(0, prefixCount) : []
+  lastBlocksResult = out
+  return out.slice()
+}
+
 const MEND_THEMATIC_BREAK = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/
 const MEND_QUOTE = />[ \t]?/y
 const MEND_HEADING = /#{1,6}[ \t]+/y
 const MEND_LIST = /(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)/y
+const MEND_AUTOLINK =
+  /<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*(?:>|$)|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*>)/y
+
+const prevCodePoint = (s: string, i: number): string => {
+  if (i <= 0) return ""
+  const lo = s.charCodeAt(i - 1)
+  if (lo >= 0xdc00 && lo <= 0xdfff && i >= 2) {
+    const hi = s.charCodeAt(i - 2)
+    if (hi >= 0xd800 && hi <= 0xdbff) return s.slice(i - 2, i)
+  }
+  return s[i - 1]
+}
+
+const nextCodePoint = (s: string, i: number): string => {
+  if (i >= s.length) return ""
+  const hi = s.charCodeAt(i)
+  if (hi >= 0xd800 && hi <= 0xdbff && i + 1 < s.length) {
+    const lo = s.charCodeAt(i + 1)
+    if (lo >= 0xdc00 && lo <= 0xdfff) return s.slice(i, i + 2)
+  }
+  return s[i]
+}
+
+/** Starting at `(` after `]`, scan a CommonMark link destination (+ optional title) and return the index after the
+ *  closing `)`, or `s.length` while streaming an unclosed destination, so URLs containing `*`/`_`/`~` are not mended. */
+const skipLinkDest = (s: string, start: number): number => {
+  const n = s.length
+  let j = start + 1
+  while (j < n && (s[j] === " " || s[j] === "\t" || s[j] === "\n" || s[j] === "\r")) j++
+  if (j >= n) return n
+  if (s[j] === "<") {
+    j++
+    while (j < n) {
+      if (s[j] === "\\" && j + 1 < n) {
+        j += 2
+        continue
+      }
+      if (s[j] === ">") {
+        j++
+        break
+      }
+      if (s[j] === "\n" || s[j] === "<") return start + 1
+      j++
+    }
+  } else {
+    let parens = 0
+    while (j < n) {
+      const c = s[j]
+      if (c === "\\" && j + 1 < n) {
+        j += 2
+        continue
+      }
+      if (c === "(") {
+        parens++
+        j++
+        continue
+      }
+      if (c === ")") {
+        if (parens === 0) return j + 1
+        parens--
+        j++
+        continue
+      }
+      if (c === " " || c === "\t" || c === "\n" || c === "\r") break
+      j++
+    }
+  }
+  while (j < n && (s[j] === " " || s[j] === "\t" || s[j] === "\n" || s[j] === "\r")) j++
+  if (j >= n) return n
+  if (s[j] === ")") return j + 1
+  const quote = s[j]
+  if (quote === '"' || quote === "'" || quote === "(") {
+    const endQuote = quote === "(" ? ")" : quote
+    j++
+    while (j < n) {
+      if (s[j] === "\\" && j + 1 < n) {
+        j += 2
+        continue
+      }
+      if (s[j] === endQuote) {
+        j++
+        break
+      }
+      j++
+    }
+    while (j < n && (s[j] === " " || s[j] === "\t" || s[j] === "\n" || s[j] === "\r")) j++
+    if (j >= n) return n
+    if (s[j] === ")") return j + 1
+  }
+  return start + 1
+}
 
 interface OpenDelim {
   char: "*" | "_" | "~"
@@ -88,6 +264,7 @@ export const mend = (block: string): string => {
   const stack: OpenDelim[] = []
   let codeSpan: { len: number; endPos: number } | null = null
   let fence: string | undefined
+  let openBrackets = 0
   let i = 0
   let atLineStart = true
 
@@ -105,12 +282,14 @@ export const mend = (block: string): string => {
       if (m) {
         fence = m
         stack.length = 0
+        openBrackets = 0
         i = nl < 0 ? n : nl + 1
         continue
       }
       while (i < lineEnd && (block[i] === " " || block[i] === "\t")) i++
       if (i < lineEnd && MEND_THEMATIC_BREAK.test(block.slice(i, lineEnd))) {
         stack.length = 0
+        openBrackets = 0
         i = nl < 0 ? n : nl + 1
         continue
       }
@@ -125,12 +304,14 @@ export const mend = (block: string): string => {
       const h = MEND_HEADING.exec(block)
       if (h && i + h[0].length <= lineEnd) {
         stack.length = 0
+        openBrackets = 0
         i += h[0].length
       } else {
         MEND_LIST.lastIndex = i
         const l = MEND_LIST.exec(block)
         if (l && i + l[0].length <= lineEnd) {
           stack.length = 0
+          openBrackets = 0
           i += l[0].length
         }
       }
@@ -167,11 +348,33 @@ export const mend = (block: string): string => {
       i += 2
       continue
     }
+    if (ch === "[") {
+      openBrackets++
+      i++
+      continue
+    }
+    if (ch === "]" && openBrackets > 0) {
+      openBrackets--
+      if (i + 1 < n && block[i + 1] === "(") {
+        i = skipLinkDest(block, i + 1)
+        continue
+      }
+      i++
+      continue
+    }
+    if (ch === "<") {
+      MEND_AUTOLINK.lastIndex = i
+      const auto = MEND_AUTOLINK.exec(block)
+      if (auto) {
+        i += auto[0].length
+        continue
+      }
+    }
     if (ch === "*" || ch === "_" || ch === "~") {
       let run = 1
       while (i + run < n && block[i + run] === ch) run++
-      const before = i > 0 ? block[i - 1] : ""
-      const after = i + run < n ? block[i + run] : ""
+      const before = prevCodePoint(block, i)
+      const after = nextCodePoint(block, i + run)
       let canOpen = false
       let canClose = false
       if (ch === "~") {

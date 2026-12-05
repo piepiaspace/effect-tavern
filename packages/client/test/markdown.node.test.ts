@@ -192,12 +192,35 @@ test("mend: fences, inline code, emphasis/strikethrough, CJK boundaries, and non
   assert.equal(mend("*a**b*"), "*a**b*")
 })
 
-test("blocks: parser-free block detection handles tables, setext headings, and HTML blocks vs inline HTML", () => {
+test("blocks: delegates ambiguous cuts to parse() for exact CommonMark/GFM parity", () => {
   assert.deepEqual(blocks("标题\n==="), ["标题\n==="])
   assert.deepEqual(blocks("<div>\n块\n</div>"), ["<div>\n块\n</div>"])
   assert.deepEqual(blocks("<b>一</b>\n<b>二</b>"), ["<b>一</b>", "<b>二</b>"])
   assert.deepEqual(blocks("a | b\nc | d"), ["a | b", "c | d"])
   assert.deepEqual(blocks("a | b\n- | -\n1 | 2"), ["a | b\n- | -\n1 | 2"])
+  // CommonMark only allows `1.` to interrupt a paragraph, not `2.`
+  assert.deepEqual(blocks("第一行\n2. 第二行"), ["第一行", "2. 第二行"])
+  assert.deepEqual(blocks("第一行\n1. 第二行"), ["第一行\n1. 第二行"])
+  // With `codeIndented` disabled, `    > 第一行\n续行` parses as a blockquote
+  assert.deepEqual(blocks("    > 第一行\n续行"), ["    > 第一行\n续行"])
+  assert.deepEqual(blocks("第一行\n___"), ["第一行\n___"])
+})
+
+test("mend: preserves Markdown links, autolinks, streaming URLs, and emoji surrogate boundaries", () => {
+  assert.deepEqual(parse(mend("[链接](https://host.test/foo*bar)")), parse("[链接](https://host.test/foo*bar)"))
+  assert.deepEqual(parse(mend("[链接](https://host.test/foo_bar_baz)")), parse("[链接](https://host.test/foo_bar_baz)"))
+  assert.deepEqual(
+    parse(mend('[链接](https://en.wikipedia.org/wiki/Foo_(bar)*baz "title *here*")')),
+    parse('[链接](https://en.wikipedia.org/wiki/Foo_(bar)*baz "title *here*")'),
+  )
+  assert.deepEqual(parse(mend("[链接](<https://host.test/foo *bar>)")), parse("[链接](<https://host.test/foo *bar>)"))
+  assert.deepEqual(parse(mend("<https://host.test/foo*bar>")), parse("<https://host.test/foo*bar>"))
+  assert.equal(mend("[链接](https://host.test/foo*bar"), "[链接](https://host.test/foo*bar")
+  assert.equal(mend("<https://host.test/foo*bar"), "<https://host.test/foo*bar")
+  assert.deepEqual(parse(mend("__你好__🙂")), parse("__你好__🙂"))
+  assert.deepEqual(parse(mend("**你好**🙂")), parse("**你好**🙂"))
+  assert.deepEqual(parse(mend("🙂__你好__🙂")), parse("🙂__你好__🙂"))
+  assert.equal(mend("__你好__🙂"), "__你好__🙂")
 })
 
 test("excerpt: single-pass plain-text prefix strips marks and stops at max chars", () => {

@@ -21,7 +21,7 @@ import {
 } from "@effect-tavern/runtime/src/media.ts"
 import type { Catalog, Product } from "@effect-tavern/runtime/src/product.ts"
 import { createMemo, createRoot, runWithOwner, type Accessor } from "solid-js"
-import { blocks } from "./markdown-blocks.ts"
+import { blocks } from "./markdown.ts"
 import { path, storyCard } from "./store.ts"
 
 export {
