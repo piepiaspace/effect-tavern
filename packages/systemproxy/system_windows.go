@@ -75,22 +75,22 @@ type proxyInfo struct {
 	proxyBypass *uint16
 }
 
-func systemLookup(target *url.URL) *url.URL {
+func systemLookup(target *url.URL) (*url.URL, error) {
 	w := winhttp.get(loadWinHTTP)
 	if w == nil {
-		return nil
+		return nil, nil
 	}
 	var cfg ieProxyConfig
 	if ok, _, _ := w.ieConfig.Call(uintptr(unsafe.Pointer(&cfg))); ok == 0 {
-		return nil
+		return nil, nil
 	}
 	pac, proxy, bypass := w.take(cfg.autoConfigURL), w.take(cfg.proxy), w.take(cfg.proxyBypass)
 	if cfg.autoDetect != 0 || pac != "" {
 		if p, ok := w.auto(target, cfg.autoDetect != 0, pac); ok {
-			return p
+			return p, nil
 		}
 	}
-	return winStatic(proxy, bypass, target)
+	return winStatic(proxy, bypass, target), nil
 }
 
 func (w *winHTTP) auto(target *url.URL, detect bool, pac string) (*url.URL, bool) {

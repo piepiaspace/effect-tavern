@@ -1,5 +1,6 @@
 import { CString, dlopen, FFIType, type Pointer, ptr, read } from "bun:ffi"
 import { BlockList, isIP } from "node:net"
+import { SYSTEM_PROXY_WORKER_SOURCE } from "./system-proxy-worker.ts"
 
 const CF_STRING_ENCODING_UTF8 = 0x08000100
 const CF_NUMBER_SINT32_TYPE = 3
@@ -49,10 +50,17 @@ export function normalizeProxyUri(raw: string): { proxy: string; direct: boolean
 }
 
 export function firstSupportedProxy(list: ReadonlyArray<string>): string {
-  for (const item of list) {
+  let firstUnsupported = ""
+  for (const raw of list) {
+    const item = raw.trim()
+    if (!item) continue
     const { proxy, direct } = normalizeProxyUri(item)
     if (direct) return ""
     if (proxy) return proxy
+    if (!firstUnsupported) firstUnsupported = item
+  }
+  if (firstUnsupported) {
+    throw new Error(`unsupported system proxy: ${firstUnsupported}`)
   }
   return ""
 }
@@ -74,16 +82,23 @@ function matchGlob(pattern: string, value: string): boolean {
   return false
 }
 
-export function isWindowsBypassed(list: string, rawHost: string): boolean {
-  const host = rawHost
+export function isWindowsBypassed(list: string, target: URL): boolean {
+  const host = target.hostname
     .toLowerCase()
     .replace(/^\[|\]$/g, "")
     .replace(/\.$/, "")
   if (!host) return false
+  const targetScheme = target.protocol.replace(/:$/, "").toLowerCase()
+  const targetPort = target.port || (targetScheme === "https" ? "443" : targetScheme === "http" ? "80" : "")
   const hostFamily = isIP(host)
   for (const rawEntry of splitWindowsList(list.toLowerCase())) {
     const schemeSep = rawEntry.indexOf("://")
-    let entry = schemeSep >= 0 ? rawEntry.slice(schemeSep + 3) : rawEntry
+    let entry = rawEntry
+    if (schemeSep >= 0) {
+      const entryScheme = rawEntry.slice(0, schemeSep)
+      if (entryScheme !== targetScheme) continue
+      entry = rawEntry.slice(schemeSep + 3)
+    }
     if (entry === "<local>") {
       if (hostFamily === 0 && !host.includes(".")) return true
       continue
@@ -106,7 +121,10 @@ export function isWindowsBypassed(list: string, rawHost: string): boolean {
       continue
     }
     const portMatch = /^(\[[^\]]+\]|[^:]+):(\d+)$/.exec(entry)
-    if (portMatch) entry = portMatch[1]!
+    if (portMatch) {
+      if (portMatch[2] !== targetPort) continue
+      entry = portMatch[1]!
+    }
     entry = entry.replace(/^\[|\]$/g, "")
     if (entry.startsWith(".")) entry = "*" + entry
     if (matchGlob(entry, host)) return true
@@ -143,7 +161,7 @@ export function parseWindowsProxyList(list: string, scheme: string): string {
 }
 
 export function parseWindowsStaticProxy(proxy: string, bypass: string, target: URL): string {
-  if (!proxy || isWindowsBypassed(bypass, target.hostname)) return ""
+  if (!proxy || isWindowsBypassed(bypass, target)) return ""
   return parseWindowsProxyList(proxy, target.protocol.replace(/:$/, ""))
 }
 
@@ -502,5 +520,110 @@ export function lookupSystemProxy(target: URL | string): string {
   if (process.platform === "darwin") return lookupDarwin(url)
   if (process.platform === "win32") return lookupWindows(url)
   if (process.platform === "linux") return lookupLinux(url)
+  return ""
+}
+
+const LOOKUP_TIMEOUT_MS = 5_000
+
+type WorkerLookupResult =
+  | { kind: "direct" }
+  | { kind: "darwin" }
+  | { kind: "windows"; proxy: string; bypass: string }
+  | { kind: "linux"; uris: Array<string> }
+
+interface WorkerResponse {
+  id: number
+  ok: boolean
+  result?: WorkerLookupResult
+  error?: string
+}
+
+interface PendingLookup {
+  resolve: (result: WorkerLookupResult) => void
+  reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
+export function createWorkerLookupRunner(createWorker: () => Worker) {
+  let proxyWorker: Worker | null = null
+  let nextLookupId = 1
+  const pendingLookups = new Map<number, PendingLookup>()
+
+  function resetProxyWorker(reason: Error) {
+    const active = proxyWorker
+    proxyWorker = null
+    if (active) {
+      active.onmessage = null
+      active.onerror = null
+      active.terminate()
+    }
+    for (const [, pending] of pendingLookups) {
+      clearTimeout(pending.timer)
+      pending.reject(reason)
+    }
+    pendingLookups.clear()
+  }
+
+  function ensureProxyWorker(): Worker {
+    if (proxyWorker) return proxyWorker
+    const worker = createWorker()
+    ;(worker as Worker & { unref?: () => void }).unref?.()
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      const { id, ok, result, error } = event.data
+      const pending = pendingLookups.get(id)
+      if (!pending) return
+      pendingLookups.delete(id)
+      clearTimeout(pending.timer)
+      if (ok) pending.resolve(result ?? { kind: "direct" })
+      else pending.reject(new Error(error ?? "system proxy lookup failed"))
+    }
+    worker.onerror = (event) => {
+      const message = event instanceof ErrorEvent && event.message ? event.message : "system proxy worker error"
+      resetProxyWorker(new Error(message))
+    }
+    proxyWorker = worker
+    return worker
+  }
+
+  return function run(target: URL, timeoutMs = LOOKUP_TIMEOUT_MS): Promise<WorkerLookupResult> {
+    const worker = ensureProxyWorker()
+    const id = nextLookupId++
+    return new Promise<WorkerLookupResult>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        resetProxyWorker(new Error("system proxy lookup timed out"))
+      }, timeoutMs)
+      pendingLookups.set(id, { resolve, reject, timer })
+      worker.postMessage({ id, url: target.href })
+    })
+  }
+}
+
+let workerBlobUrl: string | null = null
+const defaultWorkerRunner = createWorkerLookupRunner(() => {
+  if (!workerBlobUrl) {
+    workerBlobUrl = URL.createObjectURL(new Blob([SYSTEM_PROXY_WORKER_SOURCE], { type: "application/javascript" }))
+  }
+  return new Worker(workerBlobUrl)
+})
+
+function resolveWorkerResult(result: WorkerLookupResult, target: URL): string {
+  if (result.kind === "windows") return parseWindowsStaticProxy(result.proxy, result.bypass, target)
+  if (result.kind === "linux") return firstSupportedProxy(result.uris)
+  if (result.kind === "darwin") return lookupDarwin(target)
+  return ""
+}
+
+export async function lookupSystemProxyInWorker(target: URL | string, timeoutMs = LOOKUP_TIMEOUT_MS): Promise<string> {
+  const url = typeof target === "string" ? new URL(target) : target
+  const result = await defaultWorkerRunner(url, timeoutMs)
+  return resolveWorkerResult(result, url)
+}
+
+export async function lookupSystemProxyAsync(target: URL | string, timeoutMs = LOOKUP_TIMEOUT_MS): Promise<string> {
+  const url = typeof target === "string" ? new URL(target) : target
+  if (process.platform === "darwin") return lookupDarwin(url)
+  if (process.platform === "win32" || process.platform === "linux") {
+    return lookupSystemProxyInWorker(url, timeoutMs)
+  }
   return ""
 }

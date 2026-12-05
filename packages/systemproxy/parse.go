@@ -1,6 +1,7 @@
 package systemproxy
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
 	"net/url"
@@ -9,17 +10,28 @@ import (
 
 // firstSupported returns the first proxy of list, as "http://host:port",
 // "socks5://host:port" or "direct://", that Go's transport can use, or
-// nil for a direct connection: "direct://" comes first, or no proxy
-// can be used.
-func firstSupported(list []string) *url.URL {
-	for _, s := range list {
+// nil, nil for a direct connection: list is empty or "direct://" comes first.
+// When list is non-empty and contains only unsupported schemes (with no
+// "direct://"), it returns an error instead of silently falling back to direct.
+func firstSupported(list []string) (*url.URL, error) {
+	var firstUnsupported string
+	for _, raw := range list {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
 		if p, direct := proxyURL(s); direct {
-			return nil
+			return nil, nil
 		} else if p != nil {
-			return p
+			return p, nil
+		} else if firstUnsupported == "" {
+			firstUnsupported = s
 		}
 	}
-	return nil
+	if firstUnsupported != "" {
+		return nil, fmt.Errorf("unsupported system proxy: %s", firstUnsupported)
+	}
+	return nil, nil
 }
 
 // proxyURL parses one proxy of a list. It returns nil for a proxy Go's
@@ -76,7 +88,7 @@ func winProxy(list, scheme string) *url.URL {
 
 // winStatic returns the proxy of a proxy list and bypass list for target.
 func winStatic(proxy, bypass string, target *url.URL) *url.URL {
-	if proxy == "" || winBypassed(bypass, target.Hostname()) {
+	if proxy == "" || winBypassed(bypass, target) {
 		return nil
 	}
 	return winProxy(proxy, target.Scheme)
@@ -96,19 +108,36 @@ func winEntry(s, scheme string) *url.URL {
 	return p
 }
 
-// winBypassed reports whether a Windows bypass list sends host direct:
-// entries separated by semicolons or spaces, each a host name or an IP
+// winBypassed reports whether a Windows bypass list sends target direct:
+// entries separated by semicolons or spaces, each optionally prefixed with
+// "scheme://" and/or suffixed with ":port", matching a host name or an IP
 // address with * wildcards ("*.example.com", "10.*"), a domain with a
 // leading dot (".example.com"), an address prefix ("10.0.0.0/8"), or
 // <local>, the host names without a dot.
-func winBypassed(list, host string) bool {
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
+func winBypassed(list string, target *url.URL) bool {
+	if target == nil {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(target.Hostname(), "."))
 	if host == "" {
 		return false
 	}
+	targetScheme := strings.ToLower(target.Scheme)
+	targetPort := target.Port()
+	if targetPort == "" {
+		switch targetScheme {
+		case "https":
+			targetPort = "443"
+		case "http":
+			targetPort = "80"
+		}
+	}
 	ip, ipErr := netip.ParseAddr(host)
 	for _, e := range splitList(strings.ToLower(list)) {
-		if _, rest, ok := strings.Cut(e, "://"); ok {
+		if scheme, rest, ok := strings.Cut(e, "://"); ok {
+			if scheme != targetScheme {
+				continue
+			}
 			e = rest
 		}
 		switch {
@@ -122,8 +151,11 @@ func winBypassed(list, host string) bool {
 				return true
 			}
 		default:
-			if h, _, err := net.SplitHostPort(e); err == nil {
-				e = h // the port is not checked
+			if h, port, err := net.SplitHostPort(e); err == nil {
+				if port != "" && port != targetPort {
+					continue
+				}
+				e = h
 			}
 			e = strings.Trim(e, "[]")
 			if strings.HasPrefix(e, ".") {

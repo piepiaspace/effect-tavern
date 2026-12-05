@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import { BlockList, connect, isIP, type Socket } from "node:net"
 import { Agent, Dispatcher, fetch as routedFetch, ProxyAgent, Socks5ProxyAgent } from "undici/index.js"
-import { lookupSystemProxy } from "./system-proxy.ts"
+import { lookupSystemProxyAsync } from "./system-proxy.ts"
 
 function bypass(url: URL, exceptions: string) {
   const host = url.hostname.replace(/^\[|\]$/g, "")
@@ -43,28 +43,57 @@ export function environmentProxy(url: URL, env: Record<string, string | undefine
   return value ? (value.includes("://") ? value : "http://" + value) : undefined
 }
 
-const cache = new Map<string, { until: number; value: string }>()
-async function system(url: URL) {
-  const env = environmentProxy(url, process.env)
-  if (env !== undefined) return env
-  if (process.platform !== "win32" && process.platform !== "darwin" && process.platform !== "linux") return false
-  const key = process.platform === "darwin" ? url.origin : url.href
-  let entry = cache.get(key)
-  if (!entry || Date.now() >= entry.until) {
-    if (cache.size >= 128) cache.clear()
-    let value = ""
-    try {
-      value = lookupSystemProxy(url)
-    } catch {
-      value = ""
+type SystemCacheEntry = { until: number; value: string; error?: undefined } | { until: number; error: Error }
+
+export function createSystemProxyResolver(
+  lookup: (url: URL) => Promise<string>,
+  platform: NodeJS.Platform = process.platform,
+  ttlMs = 30_000,
+  getEnv: () => Record<string, string | undefined> = () => process.env,
+) {
+  const cache = new Map<string, SystemCacheEntry>()
+  const inFlight = new Map<string, Promise<string>>()
+
+  return async (url: URL): Promise<string | false> => {
+    const env = environmentProxy(url, getEnv())
+    if (env !== undefined) return env
+    if (platform !== "win32" && platform !== "darwin" && platform !== "linux") return false
+    const key = platform === "darwin" ? url.origin : url.href
+    const cached = cache.get(key)
+    let address: string
+    if (cached && Date.now() < cached.until) {
+      if (cached.error) throw cached.error
+      address = cached.value
+    } else {
+      let pending = inFlight.get(key)
+      if (!pending) {
+        pending = lookup(url)
+          .then((value) => {
+            if (cache.size >= 128) cache.clear()
+            cache.set(key, { until: Date.now() + ttlMs, value })
+            return value
+          })
+          .catch((error: unknown) => {
+            const err = error instanceof Error ? error : new Error(String(error))
+            if (err.message.startsWith("unsupported system proxy:")) {
+              if (cache.size >= 128) cache.clear()
+              cache.set(key, { until: Date.now() + ttlMs, error: err })
+            }
+            throw err
+          })
+          .finally(() => {
+            inFlight.delete(key)
+          })
+        inFlight.set(key, pending)
+      }
+      address = await pending
     }
-    entry = { until: Date.now() + 30_000, value }
-    cache.set(key, entry)
+    if (address === "pac") throw new Error("Automatic proxy settings require a manual proxy address in Tavern")
+    return address || false
   }
-  const address = entry.value
-  if (address === "pac") throw new Error("Automatic proxy settings require a manual proxy address in Tavern")
-  return address || false
 }
+
+const system = createSystemProxyResolver(lookupSystemProxyAsync)
 
 const direct = new Agent()
 // Most installations use one HTTP proxy. Keep its connections warm; switching

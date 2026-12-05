@@ -42,14 +42,14 @@ func bind(lib uintptr, fn any, name string) bool {
 	return true
 }
 
-func systemLookup(target *url.URL) *url.URL {
+func systemLookup(target *url.URL) (*url.URL, error) {
 	g := gio.get(loadGIO)
 	if g == nil {
-		return nil
+		return nil, nil
 	}
 	r := g.resolver() // not owned
 	if r == 0 {
-		return nil
+		return nil, nil
 	}
 	var gerr uintptr
 	list := g.lookup(r, target.String(), 0, &gerr)
@@ -57,7 +57,7 @@ func systemLookup(target *url.URL) *url.URL {
 		if gerr != 0 {
 			g.errorFree(gerr)
 		}
-		return nil
+		return nil, nil
 	}
 	defer g.strfreev(list)
 	var proxies []string

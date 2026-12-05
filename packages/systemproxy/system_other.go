@@ -4,4 +4,4 @@ package systemproxy
 
 import "net/url"
 
-func systemLookup(*url.URL) *url.URL { return nil }
+func systemLookup(*url.URL) (*url.URL, error) { return nil, nil }

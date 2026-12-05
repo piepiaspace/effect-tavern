@@ -2,8 +2,10 @@ package systemproxy
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -77,22 +79,117 @@ func TestLookupCache(t *testing.T) {
 	}
 }
 
+func TestLookupCancellation(t *testing.T) {
+	orig := lookupFn
+	t.Cleanup(func() {
+		lookupFn = orig
+		cacheMu.Lock()
+		clear(cache)
+		cacheMu.Unlock()
+	})
+	cacheMu.Lock()
+	clear(cache)
+	cacheMu.Unlock()
+
+	release := make(chan struct{})
+	defer close(release)
+	started := make(chan struct{})
+	lookupFn = func(_ context.Context, _ *url.URL) (*url.URL, error) {
+		close(started)
+		<-release
+		return url.Parse("http://proxy.test:7890")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-started
+		cancel()
+	}()
+
+	u, _ := url.Parse("https://blocked.example.com/v1")
+	start := time.Now()
+	got, err := Lookup(ctx, u)
+	elapsed := time.Since(start)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got proxy=%v err=%v", got, err)
+	}
+	if got != nil {
+		t.Fatalf("expected nil proxy on cancellation, got %v", got)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("Lookup did not return promptly on cancel: took %v", elapsed)
+	}
+}
+
 func TestFirstSupported(t *testing.T) {
 	for _, tc := range []struct {
-		list []string
-		want string
+		list    []string
+		want    string
+		wantErr string
 	}{
-		{[]string{"direct://"}, ""},
-		{[]string{"direct://", "http://proxy.test:8080"}, ""},
-		{[]string{"socks4://old.test:1080", "socks://proxy.test:1080"}, "socks5://proxy.test:1080"},
-		{[]string{"http://user:pass@proxy.test:8080"}, "http://user:pass@proxy.test:8080"},
-		{[]string{"socks5h://proxy.test:1080"}, "socks5h://proxy.test:1080"},
-		{[]string{"ftp://proxy.test:21"}, ""},
-		{nil, ""},
+		{[]string{"direct://"}, "", ""},
+		{[]string{"direct://", "http://proxy.test:8080"}, "", ""},
+		{[]string{"socks4://proxy.test:1080", "direct://"}, "", ""},
+		{[]string{"socks4://proxy.test:1080"}, "", "unsupported system proxy: socks4://proxy.test:1080"},
+		{[]string{"socks4://old.test:1080", "socks://proxy.test:1080"}, "socks5://proxy.test:1080", ""},
+		{[]string{"http://user:pass@proxy.test:8080"}, "http://user:pass@proxy.test:8080", ""},
+		{[]string{"socks5h://proxy.test:1080"}, "socks5h://proxy.test:1080", ""},
+		{[]string{"ftp://proxy.test:21"}, "", "unsupported system proxy: ftp://proxy.test:21"},
+		{nil, "", ""},
+		{[]string{}, "", ""},
 	} {
-		got := firstSupported(tc.list)
+		got, err := firstSupported(tc.list)
+		if tc.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("firstSupported(%v) err = %v, want substring %q", tc.list, err, tc.wantErr)
+			}
+			if got != nil {
+				t.Errorf("firstSupported(%v) = %v, want nil on error", tc.list, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("firstSupported(%v) unexpected error: %v", tc.list, err)
+			continue
+		}
 		if (got == nil && tc.want != "") || (got != nil && got.String() != tc.want) {
 			t.Errorf("firstSupported(%v) = %v, want %q", tc.list, got, tc.want)
+		}
+	}
+}
+
+func TestWinBypassedSchemeAndPort(t *testing.T) {
+	mustURL := func(raw string) *url.URL {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatalf("url.Parse(%q): %v", raw, err)
+		}
+		return u
+	}
+	for _, tc := range []struct {
+		list   string
+		target string
+		want   bool
+	}{
+		{"http://api.test:8080", "http://api.test:8080/path", true},
+		{"http://api.test:8080", "https://api.test:9443/path", false},
+		{"http://api.test:8080", "https://api.test:8080/path", false},
+		{"http://api.test:8080", "http://api.test:9443/path", false},
+		{"http://api.test:80", "http://api.test/path", true},
+		{"https://api.test:443", "https://api.test/path", true},
+		{"api.test:8443", "https://api.test:8443/path", true},
+		{"api.test:8443", "https://api.test/path", false},
+		{"[::1]:8080", "http://[::1]:8080/path", true},
+		{"[::1]:8080", "http://[::1]:9090/path", false},
+		{"[::1]", "http://[::1]:9090/path", true},
+		{"::1", "http://[::1]:9090/path", true},
+		{"fd00::/8", "https://[fd12::1]/path", true},
+		{"http://intranet.test:8080;<-loopback>", "http://intranet.test:8080/v1", true},
+		{"http://intranet.test:8080;<-loopback>", "https://intranet.test/v1", false},
+	} {
+		got := winBypassed(tc.list, mustURL(tc.target))
+		if got != tc.want {
+			t.Errorf("winBypassed(%q, %q) = %v, want %v", tc.list, tc.target, got, tc.want)
 		}
 	}
 }

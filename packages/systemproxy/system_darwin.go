@@ -158,10 +158,10 @@ func loadCF() *cfAPI {
 	return a
 }
 
-func systemLookup(target *url.URL) *url.URL {
+func systemLookup(target *url.URL) (*url.URL, error) {
 	a := cf()
 	if a == nil {
-		return nil
+		return nil, nil
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -170,22 +170,22 @@ func systemLookup(target *url.URL) *url.URL {
 
 	s := a.stringCreate(0, target.String(), cfStringEncodingUTF8)
 	if s == 0 {
-		return nil
+		return nil, nil
 	}
 	u := a.urlCreate(0, s, 0)
 	a.release(s)
 	if u == 0 {
-		return nil
+		return nil, nil
 	}
 	defer a.release(u)
 	settings := a.copySettings()
 	if settings == 0 {
-		return nil
+		return nil, nil
 	}
 	defer a.release(settings)
 	list := a.copyProxies(u, settings)
 	if list == 0 {
-		return nil
+		return nil, nil
 	}
 	defer a.release(list)
 	return firstSupported(a.proxies(list, u))
