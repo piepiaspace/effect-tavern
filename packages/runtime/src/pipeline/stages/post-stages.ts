@@ -124,15 +124,10 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       const polished = (to: (cur: Turn) => string) =>
         patch(emit, nodeId, (cur) => setStage(polishedTo(cur, to(cur)), "polish", { status: "committed" }))
 
-      let lexTargets = scan(text, resolved.lexicon)
-      // Optional native-only false-positive gate: filters out clearly literal/natural lexicon hits (p < LO).
-      if (lexTargets.length) {
-        const gq = polishGateQuestions({ prose: text, targets: lexTargets })
-        const gated = yield* decisionPass(emit, "polish", gq.state, gq.questions, (answers) =>
-          polishGateFilter(answers, lexTargets),
-        )
-        if (gated !== undefined) lexTargets = gated
-      }
+      const zeroRules = resolved.lexicon.filter((e) => !e.max)
+      const cappedRules = resolved.lexicon.filter((e) => e.max !== undefined && e.max > 0)
+      const zeroTargets = scan(text, zeroRules)
+      const cappedTargets = scan(text, cappedRules)
 
       // Cross-turn repetition (Echo) detector: enabled by default unless explicitly set to false.
       let echoTargets: Target[] = []
@@ -151,52 +146,71 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         }
       }
 
-      // Optional semantic polish judges (BoundDecision, silent fallback if unconfigured or blocked).
-      const activeJudges = (resolved.polish?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim())
-      const judgeTargets: Target[] = []
-      if (activeJudges.length && text.length >= FLOOR) {
-        const tailJudges = activeJudges.filter((j) => j.scope === "tail")
-        const paraJudges = activeJudges.filter((j) => j.scope !== "tail")
-        if (tailJudges.length) {
-          const tq = polishTailQuestions({ prose: text, judges: tailJudges })
-          if (tq.lastPara) {
-            const got = yield* decisionPass(
-              emit,
-              "polish",
-              tq.state,
-              tq.questions,
-              (answers) => polishTailTargets(answers, tailJudges, tq.lastPara),
-              { semantic: true },
-            )
-            if (got?.length) judgeTargets.push(...got)
-          }
-        }
-        if (paraJudges.length) {
-          const pq = polishParagraphQuestions({ prose: text, judges: paraJudges })
-          if (pq.paras.length) {
-            const got = yield* decisionPass(
-              emit,
-              "polish",
-              pq.state,
-              pq.questions,
-              (answers) => polishParagraphTargets(answers, paraJudges, pq.paras),
-              { semantic: true },
-            )
-            if (got?.length) judgeTargets.push(...got)
-          }
-        }
-      }
+      const activeJudges =
+        text.length >= FLOOR ? (resolved.polish?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim()) : []
 
-      const targets = mergeTargets(text, [...lexTargets, ...echoTargets, ...judgeTargets])
-      if (!targets.length) {
+      // Pure zero-call fast path when nothing deterministic hit and no semantic judges are enabled.
+      if (!zeroTargets.length && !cappedTargets.length && !echoTargets.length && !activeJudges.length) {
         if (again) yield* polished((cur) => cur.rawProse ?? proseOf(cur.reply))
         return undefined
       }
-      const g = yield* guard(
-        signal,
-        nodeId,
-        "polish",
-        obj(
+
+      // Wrap all Decision passes and the final Polish LLM call inside one guard so Skip/Stop interrupt cleanly.
+      const work = Effect.gen(function* () {
+        let keptZero = zeroTargets
+        // Native-only false-positive gate applies ONLY to zero-tolerance lexicon hits; frequency-capped rules stay.
+        if (keptZero.length) {
+          const gq = polishGateQuestions({ prose: text, targets: keptZero })
+          const gated = yield* decisionPass(emit, "polish", gq.state, gq.questions, (answers) =>
+            polishGateFilter(answers, keptZero),
+          )
+          if (gated !== undefined) keptZero = gated
+        }
+
+        const judgeTargets: Target[] = []
+        if (activeJudges.length) {
+          const tailJudges = activeJudges.filter((j) => j.scope === "tail")
+          const paraJudges = activeJudges.filter((j) => j.scope !== "tail")
+          const judgePasses: Effect.Effect<readonly Target[] | undefined, ModelError | NoModel | ConnectionError>[] = []
+          if (tailJudges.length) {
+            const tq = polishTailQuestions({ prose: text, judges: tailJudges })
+            if (tq.lastPara) {
+              judgePasses.push(
+                decisionPass(
+                  emit,
+                  "polish",
+                  tq.state,
+                  tq.questions,
+                  (answers) => polishTailTargets(answers, tailJudges, tq.lastPara),
+                  { semantic: true },
+                ),
+              )
+            }
+          }
+          if (paraJudges.length) {
+            const pq = polishParagraphQuestions({ prose: text, judges: paraJudges })
+            if (pq.paras.length) {
+              judgePasses.push(
+                decisionPass(
+                  emit,
+                  "polish",
+                  pq.state,
+                  pq.questions,
+                  (answers) => polishParagraphTargets(answers, paraJudges, pq.paras),
+                  { semantic: true },
+                ),
+              )
+            }
+          }
+          if (judgePasses.length) {
+            const results = yield* Effect.all(judgePasses, { concurrency: 2 })
+            for (const got of results) if (got?.length) judgeTargets.push(...got)
+          }
+        }
+
+        const targets = mergeTargets(text, [...keptZero, ...cappedTargets, ...echoTargets, ...judgeTargets])
+        if (!targets.length) return undefined
+        const out = yield* obj(
           emit,
           "polish",
           Schema.Struct(Object.fromEntries(targets.map((x) => [x.id, Schema.String]))),
@@ -205,9 +219,15 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
             hints: targets.flatMap((x) => (x.hints.length ? [`${x.id}: ${x.hints.join("; ")}`] : [])),
             prose: marked(text, targets),
           }),
-        ),
-      )
-      const kind = yield* concluded(emit, nodeId, "polish", g, (out) => polished(() => splice(text, targets, out)))
+        )
+        return { targets, out }
+      })
+
+      const g = yield* guard(signal, nodeId, "polish", work)
+      const kind = yield* concluded(emit, nodeId, "polish", g, (res) => {
+        if (res) return polished(() => splice(text, res.targets, res.out))
+        return again ? polished((cur) => cur.rawProse ?? proseOf(cur.reply)) : Effect.void
+      })
       return kind === "stop" ? ("stop" as const) : undefined
     })
 

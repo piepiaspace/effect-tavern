@@ -32,6 +32,7 @@ const polish = {
       id: "judge-hook",
       label: "迎合式结尾钩子",
       scope: "tail" as const,
+      enabled: false,
       judge:
         "结尾是否存在刻意迎合玩家的互动式反问、二选一选项或游戏化预告（如「好不好？」「不知道下一个会是谁呢？」）？",
     },
@@ -39,12 +40,14 @@ const polish = {
       id: "judge-ending",
       label: "结尾强行升华",
       scope: "tail" as const,
+      enabled: false,
       judge: "结尾是否存在强行抒情升华、空泛哲理总结或预告式套话（如「或许这就是……」「一切才刚刚开始」）？",
     },
     {
       id: "judge-mindread",
       label: "替玩家下心理结论",
       scope: "paragraph" as const,
+      enabled: false,
       judge:
         "叙述者是否越权替玩家角色（你/我）直接下心理定论或灌输情绪（如「你心里很清楚」「一股莫名的不安涌上心头」）？",
     },

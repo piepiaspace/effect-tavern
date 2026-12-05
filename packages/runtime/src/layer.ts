@@ -424,6 +424,7 @@ export const resolveWithTrace = (
     ...(card.rules.readouts ?? []).flatMap((q) => readoutTexts(q).map(([, t]) => t)),
     ...raw.flatMap((p) => [p.text, p.judge ?? ""]),
     ...allSnippets.flatMap((s) => [s.text, s.after ?? ""]),
+    ...(pack?.polish?.judges ?? []).flatMap((j) => [j.label, j.judge]),
   ]
   const standing: Slotted[] = []
   const tailEntries: typeof frameEntries = []
@@ -459,27 +460,30 @@ export const resolveWithTrace = (
       products: asked,
       entries,
       lexicon: (() => {
+        const packPatterns = new Set((pack?.lexicon ?? []).map((e) => e.pattern.trim()).filter(Boolean))
         const out: Item<LexiconEntry>[] = []
-        const byPattern = new Map<string, number>()
         for (const e of card.lexicon ?? []) {
           const key = e.pattern.trim()
-          if (key) byPattern.set(key, out.length)
+          if (key && packPatterns.has(key)) continue
           out.push({ ...e, from: "card" })
         }
         if (pack) {
-          for (const e of pack.lexicon ?? []) {
-            const key = e.pattern.trim()
-            const prev = key ? byPattern.get(key) : undefined
-            if (prev !== undefined) out[prev] = { ...e, from: pack.id }
-            else {
-              if (key) byPattern.set(key, out.length)
-              out.push({ ...e, from: pack.id })
-            }
-          }
+          for (const e of pack.lexicon ?? []) out.push({ ...e, from: pack.id })
         }
         return out
       })(),
-      ...(pack?.polish && { polish: pack.polish }),
+      ...(pack?.polish && {
+        polish: {
+          ...pack.polish,
+          ...(pack.polish.judges && {
+            judges: pack.polish.judges.map((j) => ({
+              ...j,
+              label: expand(j.label, names),
+              judge: expand(j.judge, names),
+            })),
+          }),
+        },
+      }),
       snippets: quick,
       format: pack?.format?.map((item) => ({ ...item, from: pack.id })) ?? [],
       names,

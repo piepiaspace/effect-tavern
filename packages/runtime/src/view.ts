@@ -14,7 +14,7 @@ import { head, staged, standingAt, type HeadInput, type Hat } from "./fragment.t
 import { catalogsOf, resolveWithTrace, type Rows } from "./layer.ts"
 import { makeLore, namedLore } from "./lore.ts"
 import { expand, lines, fill } from "./names.ts"
-import { marked, scan } from "./polish.ts"
+import { marked, mergeTargets, scan } from "./polish.ts"
 import { prepareHat } from "./preview.ts"
 import { requestDetailed, type Ask } from "./request.ts"
 import { cond, effect, labels } from "./phrase.ts"
@@ -218,7 +218,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   // ───────── the document ─────────
   const inputText = o.input ?? ""
   const proseText = o.prose ?? ""
-  const polishTargets = stage === "polish" && proseText ? scan(proseText, R.lexicon, 0) : []
+  const polishTargets = stage === "polish" && proseText ? mergeTargets(proseText, scan(proseText, R.lexicon, 0)) : []
   const ask: Ask =
     stage === "direct"
       ? {

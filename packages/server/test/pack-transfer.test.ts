@@ -106,6 +106,22 @@ test("a pack exports and imports with its assets", async () => {
     await check(importing({ products: [{ ...source.products[0], role: "world" }] }), "invalid-item", "products", 0)
     await check(importing({ entries: [{ id: "empty", text: "" }] }), "invalid-item", "entries", 0)
     await check(importing({ lexicon: [...source.lexicon, ...source.lexicon] }), "duplicate-id", "lexicon", 1)
+    // Full pack import to a new pack preserves polish config (echo + judges)
+    const withPolish = transferPack(data, {
+      action: "import",
+      target: null,
+      name: "With Polish",
+      file: {
+        lexicon: source.lexicon,
+        polish: { echo: true, judges: [{ id: "j-1", label: "钩子", judge: "是否有反问？", scope: "tail" }] },
+      },
+    })
+    const savedPolish = data.packs.list().find((p) => p.id === withPolish.id)
+    assert.deepEqual(savedPolish?.polish, {
+      echo: true,
+      judges: [{ id: "j-1", label: "钩子", judge: "是否有反问？", scope: "tail" }],
+    })
+    data.packs.del(withPolish.id)
     const moving = { action: "move", source: imported.id, target: "a", selection: { entries: ["one", "missing"] } }
     await check(moving, "missing-item", "entries", 1)
     await check({ ...moving, selection: {} }, "empty-selection")

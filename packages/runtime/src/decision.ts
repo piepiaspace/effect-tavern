@@ -481,12 +481,28 @@ export const polishTailTargets = (
 
 const MAX_JUDGE_PARAS = 12
 
-/** Paragraph-scoped semantic polish checks: asks per paragraph in one batch call so only offending paragraphs are rewritten. */
+/** Group paragraphs into at most `MAX_JUDGE_PARAS` contiguous chunks so long turns never silently drop trailing paragraphs. */
+const chunkParagraphs = (prose: string): { start: number; end: number; text: string }[] => {
+  const all = paragraphSpans(prose)
+  if (all.length <= MAX_JUDGE_PARAS) return all
+  const chunks: { start: number; end: number; text: string }[] = []
+  for (let i = 0; i < MAX_JUDGE_PARAS; i++) {
+    const from = Math.floor((i * all.length) / MAX_JUDGE_PARAS)
+    const to = Math.floor(((i + 1) * all.length) / MAX_JUDGE_PARAS)
+    if (from >= to) continue
+    const start = all[from].start
+    const end = all[to - 1].end
+    chunks.push({ start, end, text: prose.slice(start, end) })
+  }
+  return chunks
+}
+
+/** Paragraph-scoped semantic polish checks: asks per paragraph (or contiguous chunk when >12 paragraphs) in one batch call. */
 export const polishParagraphQuestions = (o: {
   prose: string
   judges: readonly PolishJudgeRule[]
 }): { state: string; questions: Record<string, Question>; paras: { start: number; end: number }[] } => {
-  const paras = paragraphSpans(o.prose).slice(0, MAX_JUDGE_PARAS)
+  const paras = chunkParagraphs(o.prose)
   const numbered = paras.map((x, i) => `<p id="p${i + 1}">\n${x.text}\n</p>`).join("\n\n")
   const entries: [string, Question][] = []
   o.judges.forEach((j, ji) => {

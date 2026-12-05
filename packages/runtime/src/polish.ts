@@ -96,16 +96,18 @@ const isScareBreak = (code: number) =>
   code === 0xff1b || // ；
   code === 0x3b // ;
 
-/** Detect short mid-sentence inline scare/label quotes (`“异常”`, `“杀伤力”`) that are emphasis rather than speech:
- *  not at paragraph start, not immediately after a speech colon, 1..8 chars before closing `”`, no internal punctuation. */
+const SPEECH_CUE = new Set("说道问喊叫句回念写吐答唱笑叹骂呼称")
+
+/** Detect short mid-sentence inline scare/label quotes (`“异常”`, `“被包裹”`) that are emphasis rather than speech:
+ *  not at paragraph start, not after a speech colon or speech cue char, 1..4 chars before closing `”`, no internal punctuation. */
 const inlineScareEnd = (text: string, i: number, lineStart: number): number => {
   if (text.charCodeAt(i) !== 0x201c) return -1
   let prev = i - 1
   while (prev >= lineStart && isSpace(text.charCodeAt(prev))) prev--
   if (prev < lineStart) return -1 // starts the paragraph -> treat as dialogue
   const prevCode = text.charCodeAt(prev)
-  if (prevCode === 0xff1a || prevCode === 0x3a) return -1 // preceded by ： or : -> speech
-  const limit = Math.min(text.length, i + 10) // opening + up to 8 chars + closing
+  if (prevCode === 0xff1a || prevCode === 0x3a || SPEECH_CUE.has(text[prev])) return -1 // preceded by ： / : / speech cue -> speech
+  const limit = Math.min(text.length, i + 6) // opening + up to 4 chars + closing
   for (let j = i + 1; j < limit; j++) {
     const code = text.charCodeAt(j)
     if (code === 0x201d) return j > i + 1 ? j : -1
@@ -249,7 +251,8 @@ const compilePart = (segment: string): string => {
 const compile = (pattern: string): RegExp => {
   const cached = compileCache.get(pattern)
   if (cached) return cached
-  const source = pattern.split("*").map(compilePart).join(`[^${HIDDEN}\\n]{0,${RUN}}?`)
+  // `*` never crosses dialogue mask, newlines, or sentence terminators so every hit stays within a single sentence
+  const source = pattern.split("*").map(compilePart).join(`[^${HIDDEN}\\n。！？!?…]{0,${RUN}}?`)
   const re = new RegExp(source, "g")
   if (compileCache.size >= CACHE_LIMIT) {
     const oldest = compileCache.keys().next().value
@@ -428,11 +431,15 @@ export const scanEcho = (text: string, history: readonly string[], options: Echo
         i++
         continue
       }
-      // Extend while subsequent 4-grams still appear in >= minTurns turns
+      // Extend while the full contiguous candidate actually appears in >= minTurns distinct history turns
       let end = i + minLen
       while (end < run.length) {
         const nextG = run.slice(end - minLen + 1, end + 1)
-        if (popcount(gramMask.get(nextG) ?? 0) >= minTurns) end++
+        if (popcount(gramMask.get(nextG) ?? 0) < minTurns) break
+        const cand = run.slice(i, end + 1)
+        let seen = 0
+        for (const h of maskedHist) if (h.includes(cand)) seen++
+        if (seen >= minTurns) end++
         else break
       }
       const phrase = run.slice(i, end)
@@ -491,33 +498,45 @@ export const splice = (
   { allowDelete = true }: { allowDelete?: boolean } = {},
 ) => {
   if (!targets.length) return text
-  // Pre-compute per-paragraph deletion safety: a blank answer is allowed only when the paragraph won't become empty.
+  // Fast path: skip paragraph scanning completely when no target requests deletion (strict O(N) forward pass, #320).
+  const hasBlank = allowDelete && targets.some((t) => out[t.id] !== undefined && !out[t.id].trim())
   const canDelete = new Set<string>()
-  if (allowDelete) {
-    const byPara = new Map<number, Target[]>()
-    for (const t of targets) {
-      const pStart = text.lastIndexOf("\n", t.start - 1) + 1
-      let list = byPara.get(pStart)
-      if (!list) {
-        list = []
-        byPara.set(pStart, list)
+  if (hasBlank) {
+    // Single forward O(N) sweep over paragraph boundaries for all targets
+    let pStart = 0
+    let pEnd = text.indexOf("\n")
+    if (pEnd < 0) pEnd = text.length
+    let idx = 0
+    while (idx < targets.length) {
+      while (pEnd < text.length && targets[idx].start > pEnd) {
+        pStart = pEnd + 1
+        pEnd = text.indexOf("\n", pStart)
+        if (pEnd < 0) pEnd = text.length
       }
-      list.push(t)
-    }
-    for (const [pStart, list] of byPara) {
-      const pEndIdx = text.indexOf("\n", list[list.length - 1].end)
-      const pEnd = pEndIdx < 0 ? text.length : pEndIdx
-      let rem = ""
+      const list: Target[] = []
+      while (idx < targets.length && targets[idx].start <= pEnd) {
+        list.push(targets[idx])
+        idx++
+      }
+      if (!list.some((t) => out[t.id] !== undefined && !out[t.id].trim())) continue
+      const paraEnd = list[list.length - 1].end > pEnd ? text.indexOf("\n", list[list.length - 1].end) : pEnd
+      const end = paraEnd < 0 ? text.length : paraEnd
+      let hasContent = false
       let at = pStart
       for (const t of list) {
-        rem += text.slice(at, t.start)
+        if (text.slice(at, t.start).trim()) {
+          hasContent = true
+          break
+        }
         const v = out[t.id]
-        if (v === undefined) rem += text.slice(t.start, t.end)
-        else if (v.trim()) rem += v
+        if (v === undefined ? text.slice(t.start, t.end).trim() : v.trim()) {
+          hasContent = true
+          break
+        }
         at = t.end
       }
-      rem += text.slice(at, pEnd)
-      if (rem.trim().length > 0) {
+      if (!hasContent && text.slice(at, end).trim()) hasContent = true
+      if (hasContent) {
         for (const t of list) if (out[t.id] !== undefined && !out[t.id].trim()) canDelete.add(t.id)
       }
     }

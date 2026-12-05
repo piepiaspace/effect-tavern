@@ -163,9 +163,14 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
     }
   }
 
-  // Asset ID uniqueness & non-emptiness across all collections.
-  for (const field of ["entries", "lexicon", "snippets", "format", "products"] as const) {
-    const items = pack[field]
+  // Asset ID uniqueness & non-emptiness across all collections (including polish.judges).
+  const idCollections: readonly [string, readonly { id: string }[] | undefined][] = [
+    ...(["entries", "lexicon", "snippets", "format", "products"] as const).map(
+      (field): [string, readonly { id: string }[] | undefined] => [field, pack[field]],
+    ),
+    ["polish.judges", pack.polish?.judges],
+  ]
+  for (const [field, items] of idCollections) {
     if (!items) continue
     const seen = new Set<string>()
     for (const [index, item] of items.entries()) {

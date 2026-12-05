@@ -102,6 +102,30 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       disabled.lexicon.map((e) => [e.pattern, e.from, e.enabled]),
       [["p", "A", false]],
     )
+    // Duplicate patterns in card are all overridden by pack, and polish.judges expands names & records holes
+    const dupCard = {
+      ...card,
+      lexicon: [
+        { id: "c1", pattern: "p", hint: "H1" },
+        { id: "c2", pattern: "p", hint: "H2" },
+      ],
+    }
+    const overridden = resolve(dupCard, {
+      pack: {
+        ...packA,
+        lexicon: [{ id: "lex-off", pattern: "p", enabled: false }],
+        polish: {
+          judges: [{ id: "j1", label: "{{b}}检查", judge: "是否误称{{b}}与{{missing}}？", scope: "tail" }],
+        },
+      },
+    })
+    assert.deepEqual(
+      overridden.lexicon.map((e) => [e.id, e.from, e.enabled]),
+      [["lex-off", "A", false]],
+    )
+    assert.equal(overridden.polish?.judges?.[0].label, "A检查")
+    assert.equal(overridden.polish?.judges?.[0].judge, "是否误称A与{{missing}}？")
+    assert.ok(overridden.holes.includes("missing"))
     for (const id of ["card", "local", "harness"]) {
       const layer = resolve(card, { pack: { ...packA, id: PackId.make(id) } })
       assert.deepEqual(

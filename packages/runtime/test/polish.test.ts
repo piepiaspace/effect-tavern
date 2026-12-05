@@ -288,6 +288,10 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   assert.deepEqual(h1[0].hits, ["嘴角挂着一抹似笑非笑的弧度"])
   assert.deepEqual(h1[1].hits, ["不是那种急切的、粗暴的套弄，而是"])
 
+  // 1b. `*` never crosses sentence terminators, and short direct quotes after speech cues stay protected
+  assert.deepEqual(scan(`${pad}不是明天。而是今天。`, [{ pattern: "不是*而是" }]), [])
+  assert.deepEqual(scan(`${pad}他只回了一句“深吸一口气”便走了。`, [{ pattern: "深吸*一口气" }]), [])
+
   // 2. Short mid-sentence inline scare-quotes (“异常”, “被包裹”) remain visible to the scanner while real speech stays masked
   const scare = `${pad}那位“异常”的少女停在灯下，这感觉不是“被包裹”，而是被锁死。她说：“不是我，而是他。”`
   const hScare = scan(scare, [{ pattern: "不是*而是" }, { pattern: "“异常”" }])
@@ -322,6 +326,11 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   assert.equal(cur.slice(echo[0].start, echo[0].end), "浅见诗织走进来，银紫色的竖瞳扫过桌面。")
   assert.ok(echo[0].hits.some((h) => h.includes("银紫色的竖瞳")))
   assert.ok(!echo[0].hits.some((h) => h.includes("浅见诗织")))
+
+  // 4b. Echo never fabricates a contiguous substring that never appeared contiguously in history
+  const splitHist = ["银紫竖瞳。紫竖瞳光。", "银紫竖瞳。紫竖瞳光。", "银紫竖瞳。紫竖瞳光。"]
+  const splitEcho = scanEcho(`${pad}银紫竖瞳光。`, splitHist)
+  assert.ok(!splitEcho.some((x) => x.hits.includes("银紫竖瞳光")))
 
   // 5. Compact fieldLexicon (#320): 2 patterns per field instead of 34
   const fl = fieldLexicon([
@@ -372,6 +381,13 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   )
   assert.equal(pOut.value.length, 1)
   assert.equal(multiPara.slice(pOut.value[0].start, pOut.value[0].end), "第二段也没问题。")
+
+  // 7b. >12 paragraphs are chunked into 12 contiguous blocks so trailing paragraphs are never dropped
+  const longProse = Array.from({ length: 15 }, (_, i) => `第${i + 1}段正文。`).join("\n\n")
+  const longQ = polishParagraphQuestions({ prose: longProse, judges: paraJudges })
+  assert.equal(longQ.paras.length, 12)
+  assert.equal(longQ.paras[longQ.paras.length - 1].end, longProse.length)
+  assert.ok(longQ.state.includes("第15段正文。"))
 })
 
 const lex = [{ pattern: "指节*白", hint: "stock image" }, { pattern: "不是*而是" }]

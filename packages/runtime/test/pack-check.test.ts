@@ -113,6 +113,18 @@ test("checkPackValue reports valid pack, unfilled holes, and rejects invalid str
 
   const badName = checkPackValue({ id: "x", name: "X", names: { broken: "a\nb" } })
   assert.ok(badName.diagnostics.some((d) => d.level === "error" && d.path === "names.broken"))
+
+  const dupJudge = checkPackValue({
+    id: "x",
+    name: "X",
+    polish: {
+      judges: [
+        { id: "j", label: "一", judge: "判据一" },
+        { id: "j", label: "二", judge: "判据二" },
+      ],
+    },
+  })
+  assert.ok(dupJudge.diagnostics.some((d) => d.rule === "asset-id" && d.path === "polish.judges[1].id"))
 })
 
 test("checkPack parses YAML, flow-style YAML, JSON packs and preserves raw ID uniqueness", () => {

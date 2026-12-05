@@ -84,6 +84,7 @@ function applyTransfer(data: Data, raw: unknown) {
     let incoming: PackItems
     let source: Layer | undefined
     let names: Layer["names"]
+    let incomingPolish: Layer["polish"]
     let destination: Layer
     if (op.action === "import") {
       if (!op.file || typeof op.file !== "object" || Array.isArray(op.file))
@@ -102,6 +103,7 @@ function applyTransfer(data: Data, raw: unknown) {
       }
       incoming = imported
       names = imported.names
+      incomingPolish = imported.polish
       destination = op.target === null ? { id: imported.id, name: nameFor(op.name.trim()) } : target
     } else {
       source = origin
@@ -147,6 +149,38 @@ function applyTransfer(data: Data, raw: unknown) {
         Object.assign(remaining, { [section]: source![section]!.filter((item) => !ids.has(item.id)) })
     }
     if (names) Object.assign(added, { names: { ...names, ...destination.names } })
+    if (incomingPolish) {
+      if (op.action === "import" && op.target === null) {
+        Object.assign(added, { polish: incomingPolish })
+      } else {
+        const curJudges = destination.polish?.judges ?? []
+        const used = new Set(curJudges.map((j) => j.id))
+        const incomingJudges = incomingPolish.judges ?? []
+        const incomingIds = new Set(incomingJudges.map((j) => j.id))
+        const mergedJudges = [
+          ...curJudges,
+          ...incomingJudges.map((j) => {
+            if (!used.has(j.id)) {
+              used.add(j.id)
+              return j
+            }
+            let id: string
+            do {
+              id = crypto.randomUUID()
+            } while (used.has(id) || incomingIds.has(id))
+            used.add(id)
+            return { ...j, id }
+          }),
+        ]
+        const echo = destination.polish?.echo ?? incomingPolish.echo
+        Object.assign(added, {
+          polish: {
+            ...(echo !== undefined && { echo }),
+            ...(mergedJudges.length > 0 && { judges: mergedJudges }),
+          },
+        })
+      }
+    }
     const write = [checkedPack(added, destination.entries?.length)]
     if (op.action === "move") write.push(decodeLayer(remaining))
     return { write, result: { id: destination.id, renamed } }
