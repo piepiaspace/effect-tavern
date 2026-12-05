@@ -746,7 +746,6 @@ const zh = {
     filterBan: "禁词",
     filterCapped: "限频",
     filterSemantic: "语义",
-    echo: "跨轮复读",
     judges: "语义检查",
     kindLexicon: "词表规则",
     kindJudge: "语义检查",

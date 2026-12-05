@@ -306,6 +306,8 @@ export const Modal = (props: {
   narrow?: boolean
   /** the whole screen on a phone, a tall sheet beside it: a text read and written at length */
   full?: boolean
+  /** optional header control placed before the close button (e.g. an enable Switch) */
+  extra?: JSX.Element
   controller: DialogHandle
   onClose?: () => void
   children: JSX.Element
@@ -314,6 +316,7 @@ export const Modal = (props: {
     <DialogContent class={{ modal: true, narrow: !!props.narrow, full: !!props.full }}>
       <div class="modal-head">
         <DialogTitle render={(part) => <h3 {...part} />}>{props.title}</DialogTitle>
+        {props.extra}
         <DialogClose class="icon sm" aria-label={t("common.close")}>
           <Close />
         </DialogClose>

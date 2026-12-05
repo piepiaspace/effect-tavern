@@ -1652,10 +1652,6 @@ const run = async () => {
     !!polishHost.querySelector('[data-pack-item="lex-a"]') && !!polishHost.querySelector('[data-pack-item="lex-b"]'),
     "PolishTab preserves data-pack-item on lexicon rows",
   )
-  const echoPill = polishHost.querySelector<HTMLButtonElement>(".polish-echo-pill")!
-  echoPill.click()
-  await quiet()
-  check(untrack(polishPack).polish?.echo === undefined, "toggling echo pill off clears polish.echo")
   const capFilter = [...polishHost.querySelectorAll<HTMLButtonElement>(".polish-filter-btn")][2]
   capFilter.click()
   await quiet()

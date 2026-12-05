@@ -2,6 +2,7 @@ import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { Entry, PolishConfig, PolishJudge, PolishScope } from "@effect-tavern/runtime/src/polish.ts"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
 import { createMemo, createSignal, For, Show } from "solid-js"
+import { autosize } from "./autosize.ts"
 import { blurField, dialogHandle, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Close, Clue, Export, Import, More, Plus } from "./icons.tsx"
@@ -52,7 +53,6 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
   const packId = () => props.pack.id
   const lex = (): readonly Entry[] => props.pack.lexicon ?? []
   const polish = (): PolishConfig | undefined => props.pack.polish
-  const echoOn = () => polish()?.echo === true
   const judges = (): readonly PolishJudge[] => polish()?.judges ?? []
 
   const [filter, setFilter] = createSignal<PolishFilter>("all")
@@ -78,11 +78,6 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
       const { polish: _, ...rest } = p
       return next ? { ...rest, polish: next } : rest
     })
-
-  const toggleEcho = () => {
-    blurField()
-    setPolish((cur) => ({ ...cur, echo: cur?.echo !== true }))
-  }
 
   const openNew = () => {
     blurField()
@@ -376,15 +371,6 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
           </label>
 
           <div class="polish-toolbar-actions">
-            <button
-              type="button"
-              class="polish-echo-pill"
-              aria-pressed={echoOn() ? "true" : "false"}
-              onClick={toggleEcho}
-            >
-              <span class="polish-echo-dot" aria-hidden="true" />
-              <span>{t("polish.echo")}</span>
-            </button>
             <button type="button" class="btn polish-add-btn" onClick={openNew}>
               <Plus aria-hidden="true" />
               <span>{t("polish.add")}</span>
@@ -526,9 +512,21 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                               <Show when={off()}>
                                 <span class="polish-meta-off">{t("polish.disabled")}</span>
                               </Show>
-                              <span class={{ "polish-meta-tag": true, mono: capped() }}>
-                                {capped() ? `${formatMax(x().max)}${t("polish.maxUnit")}` : t("polish.maxBan")}
-                              </span>
+                              <Show
+                                when={capped()}
+                                fallback={
+                                  <Show when={filter() === "all"}>
+                                    <span class="polish-meta-ban" aria-label={t("polish.maxBan")}>
+                                      ∅
+                                    </span>
+                                  </Show>
+                                }
+                              >
+                                <span class="polish-meta-tag mono">
+                                  {formatMax(x().max)}
+                                  {t("polish.maxUnit")}
+                                </span>
+                              </Show>
                             </span>
                           </button>
                         )
@@ -542,7 +540,23 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
         </div>
       </div>
 
-      <Modal title={modalTitle()} narrow controller={dlg} onClose={() => setEditing(null)}>
+      <Modal
+        title={modalTitle()}
+        narrow
+        controller={dlg}
+        onClose={() => setEditing(null)}
+        extra={
+          <Show when={editing()}>
+            {(cur) => (
+              <Switch
+                label={t("polish.enabled")}
+                on={cur().enabled}
+                onFlip={() => setEditing((prev) => (prev ? { ...prev, enabled: !prev.enabled } : prev))}
+              />
+            )}
+          </Show>
+        }
+      >
         <Show when={editing()}>
           {(cur) => (
             <form
@@ -638,15 +652,6 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                             </div>
                           </div>
                         </Show>
-
-                        <div class="polish-modal-toggle">
-                          <span>{t("polish.enabled")}</span>
-                          <Switch
-                            label={t("polish.enabled")}
-                            on={lexCur().enabled}
-                            onFlip={() => patch({ enabled: !lexCur().enabled })}
-                          />
-                        </div>
                       </>
                     )
                   }}
@@ -685,24 +690,17 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
 
                         <div class="mfield">
                           <label for="polish-judge-criteria">{t("polish.judgeCriteria")}</label>
-                          <textarea
-                            id="polish-judge-criteria"
-                            class="field"
-                            rows={3}
-                            required
-                            placeholder={t("polish.judgeCriteriaPlaceholder")}
-                            value={jCur().judge}
-                            onInput={(e) => patch({ judge: e.currentTarget.value })}
-                          />
-                        </div>
-
-                        <div class="polish-modal-toggle">
-                          <span>{t("polish.enabled")}</span>
-                          <Switch
-                            label={t("polish.enabled")}
-                            on={jCur().enabled}
-                            onFlip={() => patch({ enabled: !jCur().enabled })}
-                          />
+                          <div class="field-well polish-judge-well">
+                            <textarea
+                              id="polish-judge-criteria"
+                              rows={3}
+                              required
+                              placeholder={t("polish.judgeCriteriaPlaceholder")}
+                              value={jCur().judge}
+                              ref={autosize(() => jCur().judge)}
+                              onInput={(e) => patch({ judge: e.currentTarget.value })}
+                            />
+                          </div>
                         </div>
                       </>
                     )

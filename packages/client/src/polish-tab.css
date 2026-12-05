@@ -134,56 +134,6 @@
   gap: var(--space-2);
 }
 
-/* Quiet echo status pill: replaces a heavy full-width toggle bar */
-.polish-echo-pill {
-  flex: none;
-  height: var(--control);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--ink-3);
-  font-size: var(--text-footnote);
-  font-weight: 500;
-  white-space: nowrap;
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-  transition:
-    color var(--dur-2) var(--ease),
-    background var(--dur-2) var(--ease),
-    box-shadow var(--dur-2) var(--ease);
-}
-
-.polish-echo-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ink-3);
-  opacity: 0.45;
-  transition:
-    background var(--dur-2) var(--ease),
-    opacity var(--dur-2) var(--ease);
-}
-
-.polish-echo-pill[aria-pressed="true"] {
-  color: var(--ink);
-  background: var(--alpha-1);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-}
-
-.polish-echo-pill[aria-pressed="true"] .polish-echo-dot {
-  background: var(--primary);
-  opacity: 1;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .polish-echo-pill:hover {
-    color: var(--ink);
-    background: var(--alpha-1);
-  }
-}
-
 .polish-add-btn {
   flex: none;
 }
@@ -309,6 +259,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.polish-meta-ban {
+  font-size: var(--text-caption);
+  color: var(--ink-3);
+  opacity: 0.65;
+}
+
 /* ── Empty & no-match states ── */
 .polish-empty {
   display: flex;
@@ -367,14 +323,9 @@
   color: var(--ink-3);
 }
 
-.polish-modal-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding-top: var(--space-1);
-  font-size: var(--text-footnote);
-  color: var(--ink-2);
+.polish-judge-well textarea {
+  min-height: 6.5rem;
+  max-height: 14rem;
 }
 
 /* ── Responsive stacking on narrow viewports ── */

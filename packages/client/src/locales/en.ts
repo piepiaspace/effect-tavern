@@ -750,7 +750,6 @@ const en: Dict = {
     filterBan: "Banned phrases",
     filterCapped: "Capped",
     filterSemantic: "Semantic",
-    echo: "Cross-turn dedup",
     judges: "Semantic checks",
     kindLexicon: "Lexicon rule",
     kindJudge: "Semantic check",

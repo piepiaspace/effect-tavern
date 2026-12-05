@@ -134,9 +134,9 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         if (gated !== undefined) lexTargets = gated
       }
 
-      // Optional cross-turn repetition (Echo) detector: compares against up to 5 recent ancestor turns.
+      // Cross-turn repetition (Echo) detector: enabled by default unless explicitly set to false.
       let echoTargets: Target[] = []
-      if (resolved.polish?.echo && text.length >= FLOOR) {
+      if (resolved.polish?.echo !== false && text.length >= FLOOR) {
         const ancestors = chain(t.parent)
           .slice(-5)
           .map((n) => proseOf(n.reply))
