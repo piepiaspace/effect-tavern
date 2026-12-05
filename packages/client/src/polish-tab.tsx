@@ -2,11 +2,10 @@ import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { Entry, PolishConfig, PolishJudge, PolishScope } from "@effect-tavern/runtime/src/polish.ts"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { autosize } from "./autosize.ts"
-import { blurField, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { blurField, dialogHandle, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Close, Clue, Export, Import, More, Plus } from "./icons.tsx"
-import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
+import type { Save } from "./layer-tabs.tsx"
 import {
   cleanJudge,
   cleanLex,
@@ -20,83 +19,34 @@ import {
 } from "./lexicon.ts"
 import { saveFile } from "./wire.ts"
 
-type LexFilter = "all" | "enabled" | "capped"
-const FILTERS: readonly LexFilter[] = ["all", "enabled", "capped"]
+type PolishFilter = "all" | "ban" | "capped" | "semantic"
+const FILTERS: readonly PolishFilter[] = ["all", "ban", "capped", "semantic"]
 
-interface LexDraft {
-  pattern: string
-  hint: string
-  max: string
-  enabled: boolean
-}
+type RuleKind = "lexicon" | "judge"
+type CapMode = "ban" | "cap"
 
-interface JudgeDraft {
-  label: string
-  judge: string
-  scope: PolishScope
-  enabled: boolean
-}
+type EditorState =
+  | {
+      kind: "lexicon"
+      isNew: boolean
+      id: string
+      pattern: string
+      hint: string
+      capMode: CapMode
+      max: string
+      enabled: boolean
+    }
+  | {
+      kind: "judge"
+      isNew: boolean
+      id: string
+      label: string
+      judge: string
+      scope: PolishScope
+      enabled: boolean
+    }
 
-const InlineInput = (props: {
-  value: string
-  placeholder?: string
-  label: string
-  class?: string
-  inputmode?: "text" | "decimal"
-  mono?: boolean
-  code?: boolean
-  packItem?: string
-  onCommit: (value: string) => string | void
-}) => {
-  const [draft, setDraft] = createSignal(() => props.value)
-  return (
-    <input
-      class={[props.class, { mono: !!props.mono }]}
-      type="text"
-      inputmode={props.inputmode}
-      autocapitalize={props.code ? "none" : undefined}
-      autocorrect={props.code ? "off" : undefined}
-      spellcheck={props.code ? "false" : undefined}
-      enterkeyhint="done"
-      placeholder={props.placeholder}
-      aria-label={props.label}
-      data-pack-item={props.packItem}
-      value={draft()}
-      onInput={(e) => setDraft(e.currentTarget.value)}
-      onChange={() => {
-        const kept = props.onCommit(draft())
-        if (kept !== undefined) setDraft(kept)
-      }}
-      onKeyDown={leaveInput}
-    />
-  )
-}
-
-const InlineArea = (props: {
-  value: string
-  placeholder?: string
-  label: string
-  class?: string
-  onCommit: (value: string) => string | void
-}) => {
-  const [draft, setDraft] = createSignal(() => props.value)
-  return (
-    <textarea
-      class={props.class}
-      rows={1}
-      placeholder={props.placeholder}
-      aria-label={props.label}
-      value={draft()}
-      ref={autosize(draft)}
-      onInput={(e) => setDraft(e.currentTarget.value)}
-      onChange={() => {
-        const kept = props.onCommit(draft())
-        if (kept !== undefined) setDraft(kept)
-      }}
-      onKeyDown={leaveArea}
-    />
-  )
-}
+const isCapped = (e: Entry) => e.max !== undefined && e.max > 0
 
 export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
   const packId = () => props.pack.id
@@ -105,13 +55,15 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
   const echoOn = () => polish()?.echo === true
   const judges = (): readonly PolishJudge[] => polish()?.judges ?? []
 
-  const [filter, setFilter] = createSignal<LexFilter>("all")
+  const [filter, setFilter] = createSignal<PolishFilter>("all")
   const [query, setQuery] = createSignal("")
-  const [draft, setDraft] = createSignal<LexDraft | null>(() => (packId(), null))
-  const [judgeDraft, setJudgeDraft] = createSignal<JudgeDraft | null>(() => (packId(), null))
   const [notice, setNotice] = createSignal<{ text: string; error?: boolean } | null>(() => (packId(), null))
+  const [editing, setEditing] = createSignal<EditorState | null>(() => (packId(), null))
+  const dlg = dialogHandle()
 
   let file!: HTMLInputElement
+  let patternInput: HTMLInputElement | undefined
+  let judgeLabelInput: HTMLInputElement | undefined
 
   const setLex = (edit: (entries: readonly Entry[]) => readonly Entry[]) =>
     void props.onSave((p) => {
@@ -127,73 +79,167 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
       return next ? { ...rest, polish: next } : rest
     })
 
-  const editEntry = (id: string, patch: Partial<Entry>) =>
-    setLex((entries) => entries.map((e) => (e.id === id ? cleanLex({ ...e, ...patch }) : e)).filter((e) => e.pattern))
-
-  const removeEntry = (id: string) => setLex((entries) => entries.filter((entry) => entry.id !== id))
-
   const toggleEcho = () => {
     blurField()
     setPolish((cur) => ({ ...cur, echo: cur?.echo !== true }))
   }
 
-  const editJudge = (id: string, patch: Partial<PolishJudge>) =>
-    setPolish((cur) => ({
-      ...cur,
-      judges: (cur?.judges ?? []).map((j) => (j.id === id ? cleanJudge({ ...j, ...patch }) : j)),
-    }))
-
-  const removeJudge = (id: string) => {
-    blurField()
-    setPolish((cur) => ({
-      ...cur,
-      judges: (cur?.judges ?? []).filter((j) => j.id !== id),
-    }))
-  }
-
-  const startDraft = () => {
+  const openNew = () => {
     blurField()
     setNotice(null)
-    setDraft({ pattern: "", hint: "", max: "", enabled: true })
+    if (filter() === "semantic") {
+      setEditing({
+        kind: "judge",
+        isNew: true,
+        id: newId("judge"),
+        label: "",
+        judge: "",
+        scope: "tail",
+        enabled: true,
+      })
+    } else {
+      const capMode: CapMode = filter() === "capped" ? "cap" : "ban"
+      setEditing({
+        kind: "lexicon",
+        isNew: true,
+        id: newId("lex"),
+        pattern: "",
+        hint: "",
+        capMode,
+        max: capMode === "cap" ? "2" : "",
+        enabled: true,
+      })
+    }
+    void dlg.open()
+    requestAnimationFrame(() => (filter() === "semantic" ? judgeLabelInput : patternInput)?.focus())
   }
 
-  const commitDraft = () => {
-    const d = draft()
-    if (!d) return
-    setDraft(null)
-    const pattern = d.pattern.trim()
-    if (!pattern) return
-    const max = parseMax(d.max)
-    const entry = cleanLex({
-      id: newId("lex"),
-      pattern,
-      hint: d.hint,
-      ...(max !== undefined ? { max } : {}),
-      ...(d.enabled ? {} : { enabled: false }),
-    })
-    if ((filter() === "capped" && max === undefined) || (filter() === "enabled" && !d.enabled)) setFilter("all")
-    if (query().trim()) setQuery("")
-    setLex((entries) => [entry, ...entries])
-  }
-
-  const startJudgeDraft = () => {
+  const openLexicon = (entry: Entry) => {
     blurField()
-    setJudgeDraft({ label: "", judge: "", scope: "tail", enabled: true })
+    setNotice(null)
+    const capped = isCapped(entry)
+    setEditing({
+      kind: "lexicon",
+      isNew: false,
+      id: entry.id,
+      pattern: entry.pattern,
+      hint: entry.hint ?? "",
+      capMode: capped ? "cap" : "ban",
+      max: capped ? formatMax(entry.max) : "",
+      enabled: entry.enabled !== false,
+    })
+    void dlg.open()
   }
 
-  const commitJudgeDraft = () => {
-    const d = judgeDraft()
-    if (!d) return
-    setJudgeDraft(null)
-    if (!d.label.trim() && !d.judge.trim()) return
-    const next = cleanJudge({
-      id: newId("judge"),
-      label: d.label,
-      judge: d.judge,
-      scope: d.scope,
-      ...(d.enabled ? {} : { enabled: false }),
+  const openJudge = (item: PolishJudge) => {
+    blurField()
+    setNotice(null)
+    setEditing({
+      kind: "judge",
+      isNew: false,
+      id: item.id,
+      label: item.label,
+      judge: item.judge,
+      scope: item.scope ?? "paragraph",
+      enabled: item.enabled !== false,
     })
-    setPolish((cur) => ({ ...cur, judges: [...(cur?.judges ?? []), next] }))
+    void dlg.open()
+  }
+
+  const switchNewKind = (kind: RuleKind) => {
+    const cur = editing()
+    if (!cur || !cur.isNew || cur.kind === kind) return
+    if (kind === "judge") {
+      setEditing({
+        kind: "judge",
+        isNew: true,
+        id: newId("judge"),
+        label: "",
+        judge: "",
+        scope: "tail",
+        enabled: true,
+      })
+      requestAnimationFrame(() => judgeLabelInput?.focus())
+    } else {
+      setEditing({
+        kind: "lexicon",
+        isNew: true,
+        id: newId("lex"),
+        pattern: "",
+        hint: "",
+        capMode: "ban",
+        max: "",
+        enabled: true,
+      })
+      requestAnimationFrame(() => patternInput?.focus())
+    }
+  }
+
+  const saveEditor = () => {
+    const cur = editing()
+    if (!cur) return
+    if (cur.kind === "lexicon") {
+      const pattern = cur.pattern.trim()
+      if (!pattern) {
+        patternInput?.focus()
+        return
+      }
+      const parsedMax = cur.capMode === "cap" ? parseMax(cur.max) : undefined
+      const entry = cleanLex({
+        id: cur.id,
+        pattern,
+        hint: cur.hint,
+        ...(parsedMax !== undefined ? { max: parsedMax } : {}),
+        ...(cur.enabled ? {} : { enabled: false }),
+      })
+      setLex((entries) => (cur.isNew ? [entry, ...entries] : entries.map((e) => (e.id === entry.id ? entry : e))))
+      if (cur.isNew) {
+        if (
+          (filter() === "capped" && !isCapped(entry)) ||
+          (filter() === "ban" && isCapped(entry)) ||
+          filter() === "semantic"
+        )
+          setFilter("all")
+        if (query().trim()) setQuery("")
+      }
+    } else {
+      const label = cur.label.trim()
+      const judge = cur.judge.trim()
+      if (!label && !judge) {
+        judgeLabelInput?.focus()
+        return
+      }
+      const item = cleanJudge({
+        id: cur.id,
+        label: label || judge.slice(0, 16),
+        judge,
+        scope: cur.scope,
+        ...(cur.enabled ? {} : { enabled: false }),
+      })
+      setPolish((p) => ({
+        ...p,
+        judges: cur.isNew ? [...(p?.judges ?? []), item] : (p?.judges ?? []).map((j) => (j.id === item.id ? item : j)),
+      }))
+      if (cur.isNew) {
+        if (filter() === "ban" || filter() === "capped") setFilter("all")
+        if (query().trim()) setQuery("")
+      }
+    }
+    dlg.close()
+  }
+
+  const removeEditing = () => {
+    const cur = editing()
+    if (!cur || cur.isNew) return
+    if (cur.kind === "lexicon") {
+      setLex((entries) => entries.filter((e) => e.id !== cur.id))
+    } else {
+      setPolish((p) => ({
+        ...p,
+        judges: (p?.judges ?? []).filter((j) => j.id !== cur.id),
+      }))
+    }
+    dlg.close()
   }
 
   const onFile = async (f: File) => {
@@ -213,38 +259,73 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
   }
 
   const counts = createMemo(() => {
-    let enabled = 0
+    let ban = 0
     let capped = 0
-    const all = lex()
-    for (const e of all) {
-      if (e.enabled !== false) enabled++
-      if (e.max !== undefined && e.max > 0) capped++
+    for (const e of lex()) {
+      if (isCapped(e)) capped++
+      else ban++
     }
-    return { all: all.length, enabled, capped }
+    const semantic = judges().length
+    return { all: ban + capped + semantic, ban, capped, semantic }
   })
 
-  const shown = createMemo(() => {
+  const shownJudges = createMemo(() => {
     const f = filter()
+    if (f === "ban" || f === "capped") return []
+    const needle = query().trim().toLowerCase()
+    if (!needle) return judges()
+    return judges().filter((j) => j.label.toLowerCase().includes(needle) || j.judge.toLowerCase().includes(needle))
+  })
+
+  const shownLex = createMemo(() => {
+    const f = filter()
+    if (f === "semantic") return []
     const needle = query().trim().toLowerCase()
     return lex().filter((e) => {
-      if (f === "enabled" && e.enabled === false) return false
-      if (f === "capped" && !(e.max !== undefined && e.max > 0)) return false
+      if (f === "ban" && isCapped(e)) return false
+      if (f === "capped" && !isCapped(e)) return false
       if (!needle) return true
       return e.pattern.toLowerCase().includes(needle) || (e.hint ?? "").toLowerCase().includes(needle)
     })
   })
 
-  const filterLabel = (f: LexFilter) =>
-    f === "all" ? t("polish.filterAll") : f === "enabled" ? t("polish.filterEnabled") : t("polish.filterCapped")
+  const totalShown = () => shownJudges().length + shownLex().length
+  const hasAny = () => lex().length > 0 || judges().length > 0
+
+  const filterLabel = (f: PolishFilter) =>
+    f === "all"
+      ? t("polish.filterAll")
+      : f === "ban"
+        ? t("polish.filterBan")
+        : f === "capped"
+          ? t("polish.filterCapped")
+          : t("polish.filterSemantic")
+
+  const kindOptions = (): readonly Option<RuleKind>[] => [
+    { value: "lexicon", label: t("polish.kindLexicon") },
+    { value: "judge", label: t("polish.kindJudge") },
+  ]
+
+  const capOptions = (): readonly Option<CapMode>[] => [
+    { value: "ban", label: t("polish.modeBan") },
+    { value: "cap", label: t("polish.modeCap") },
+  ]
 
   const scopeOptions = (): readonly Option<PolishScope>[] => [
     { value: "tail", label: t("polish.scopeTail") },
     { value: "paragraph", label: t("polish.scopeParagraph") },
   ]
 
+  const modalTitle = () => {
+    const cur = editing()
+    if (!cur) return ""
+    if (cur.isNew) return t("polish.newRule")
+    return cur.kind === "lexicon" ? t("polish.editLexicon") : t("polish.editJudge")
+  }
+
   return (
     <section class="wpanel polish-panel" role="tabpanel" aria-label={t("packs.lexicon")}>
-      <div class="polish-toolbar">
+      <search class="polish-toolbar">
         <div class="polish-toolbar-in">
           <div class="polish-filters" role="group" aria-label={t("polish.filterLabel")}>
             <For each={FILTERS}>
@@ -267,11 +348,15 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
             <input
               type="search"
               enterkeyhint="search"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
               placeholder={t("writing.searchEntries")}
               aria-label={t("writing.searchLexicon")}
               value={query()}
               onInput={(e) => setQuery(e.currentTarget.value)}
               onKeyDown={(e) => {
+                if (e.isComposing || e.keyCode === 229) return
                 if (e.key !== "Escape") return
                 e.preventDefault()
                 setQuery("")
@@ -291,7 +376,16 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
           </label>
 
           <div class="polish-toolbar-actions">
-            <button type="button" class="btn polish-add-btn" disabled={!!draft()} onClick={startDraft}>
+            <button
+              type="button"
+              class="polish-echo-pill"
+              aria-pressed={echoOn() ? "true" : "false"}
+              onClick={toggleEcho}
+            >
+              <span class="polish-echo-dot" aria-hidden="true" />
+              <span>{t("polish.echo")}</span>
+            </button>
+            <button type="button" class="btn polish-add-btn" onClick={openNew}>
               <Plus aria-hidden="true" />
               <span>{t("polish.add")}</span>
             </button>
@@ -323,7 +417,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
             </Menu>
           </div>
         </div>
-      </div>
+      </search>
 
       <input
         type="file"
@@ -337,328 +431,303 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
         }}
       />
 
-      <div class="polish-scroll scroller">
-        <div class="polish-column">
+      <div class="polish-body scroller">
+        <div class="polish-body-in">
           <Show when={notice()}>
             {(n) => (
-              <div class="polish-notice" role={n().error ? "alert" : "status"}>
-                <span class={{ tag: true, warn: n().error }}>{n().text}</span>
-                <button type="button" class="icon sm" aria-label={t("common.close")} onClick={() => setNotice(null)}>
-                  <Close aria-hidden="true" />
-                </button>
-              </div>
+              <p
+                class={{ tag: true, warn: n().error, wrap: !n().error, "polish-notice": true }}
+                role={n().error ? "alert" : "status"}
+              >
+                {n().text}
+              </p>
             )}
           </Show>
 
-          <div class="polish-mech">
-            <div class="polish-mech-row">
-              <span class="polish-mech-label">{t("polish.echo")}</span>
-              <Switch on={echoOn()} label={t("polish.echo")} onFlip={toggleEcho} />
-            </div>
-
-            <div class="polish-judges">
-              <div class="polish-judges-head">
-                <span class="polish-mech-label">{t("polish.judges")}</span>
-                <Show when={judges().length > 0}>
-                  <span class="polish-mech-count mono">{judges().length}</span>
-                </Show>
-                <span class="spacer" />
-                <button
-                  type="button"
-                  class="btn sm ghost polish-add-judge"
-                  disabled={!!judgeDraft()}
-                  onClick={startJudgeDraft}
-                >
-                  <Plus aria-hidden="true" />
-                  <span>{t("polish.addJudge")}</span>
-                </button>
+          <Show
+            when={hasAny()}
+            fallback={
+              <div class="polish-empty">
+                <p>{t("writing.lexiconEmpty")}</p>
+                <div class="polish-empty-actions">
+                  <button type="button" class="btn" onClick={openNew}>
+                    <Plus aria-hidden="true" />
+                    <span>{t("polish.add")}</span>
+                  </button>
+                  <button type="button" class="btn ghost" onClick={() => file.click()}>
+                    <Import aria-hidden="true" />
+                    <span>{t("writing.import")}</span>
+                  </button>
+                </div>
               </div>
-
-              <Show when={judges().length > 0 || judgeDraft()}>
-                <div class="polish-judge-list">
-                  <For each={judges()} keyed={(j) => j.id}>
-                    {(j) => (
-                      <div class="polish-judge-row" data-disabled={j().enabled === false ? "true" : "false"}>
-                        <div class="polish-judge-top">
-                          <Switch
-                            on={j().enabled !== false}
-                            label={t("polish.toggleJudge", { name: j().label.trim() || t("prompts.untitled") })}
-                            onFlip={() => editJudge(j().id, { enabled: j().enabled === false ? undefined : false })}
-                          />
-                          <InlineInput
-                            class="polish-inline-input polish-judge-name"
-                            value={j().label}
-                            placeholder={t("polish.judgeLabelPlaceholder")}
-                            label={t("polish.judgeLabel")}
-                            onCommit={(v) => {
-                              const trimmed = v.trim()
-                              editJudge(j().id, { label: trimmed })
-                              return trimmed
-                            }}
-                          />
-                          <Segment
-                            small
-                            value={j().scope ?? "paragraph"}
-                            options={scopeOptions()}
-                            label={t("polish.judgeScope")}
-                            onPick={(scope) => editJudge(j().id, { scope })}
-                          />
-                          <button
-                            type="button"
-                            class="icon sm polish-del-btn"
-                            aria-label={t("polish.deleteJudge")}
-                            onClick={() => removeJudge(j().id)}
-                          >
-                            <Close aria-hidden="true" />
-                          </button>
-                        </div>
-                        <div class="polish-judge-body">
-                          <InlineArea
-                            class="polish-inline-area"
-                            value={j().judge}
-                            placeholder={t("polish.judgeCriteriaPlaceholder")}
-                            label={t("polish.judgeCriteria")}
-                            onCommit={(v) => {
-                              const trimmed = v.trim()
-                              editJudge(j().id, { judge: trimmed })
-                              return trimmed
-                            }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </For>
-
-                  <Show when={judgeDraft()}>
-                    {(d) => (
-                      <div
-                        class="polish-judge-row polish-draft-row"
-                        onFocusOut={(e) => {
-                          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitJudgeDraft()
-                        }}
-                      >
-                        <div class="polish-judge-top">
-                          <Switch
-                            on={d().enabled}
-                            label={t("polish.toggleJudge", { name: d().label.trim() || t("prompts.untitled") })}
-                            onFlip={() => setJudgeDraft((cur) => (cur ? { ...cur, enabled: !cur.enabled } : null))}
-                          />
-                          <input
-                            class="polish-inline-input polish-judge-name"
-                            type="text"
-                            enterkeyhint="done"
-                            placeholder={t("polish.judgeLabelPlaceholder")}
-                            aria-label={t("polish.judgeLabel")}
-                            value={d().label}
-                            ref={(el) => requestAnimationFrame(() => el.focus())}
-                            onInput={(e) =>
-                              setJudgeDraft((cur) => (cur ? { ...cur, label: e.currentTarget.value } : null))
-                            }
-                            onKeyDown={leaveInput}
-                          />
-                          <Segment
-                            small
-                            value={d().scope}
-                            options={scopeOptions()}
-                            label={t("polish.judgeScope")}
-                            onPick={(scope) => setJudgeDraft((cur) => (cur ? { ...cur, scope } : null))}
-                          />
-                          <button
-                            type="button"
-                            class="icon sm polish-del-btn"
-                            aria-label={t("writing.discard")}
-                            onClick={() => setJudgeDraft(null)}
-                          >
-                            <Close aria-hidden="true" />
-                          </button>
-                        </div>
-                        <div class="polish-judge-body">
-                          <textarea
-                            class="polish-inline-area"
-                            rows={1}
-                            placeholder={t("polish.judgeCriteriaPlaceholder")}
-                            aria-label={t("polish.judgeCriteria")}
-                            value={d().judge}
-                            ref={autosize(() => d().judge)}
-                            onInput={(e) =>
-                              setJudgeDraft((cur) => (cur ? { ...cur, judge: e.currentTarget.value } : null))
-                            }
-                            onKeyDown={leaveArea}
-                          />
-                        </div>
-                      </div>
-                    )}
+            }
+          >
+            <Show when={totalShown() > 0} fallback={<p class="polish-no-match">{t("writing.noLexiconMatch")}</p>}>
+              <Show when={shownJudges().length > 0}>
+                <div class="polish-section">
+                  <Show when={filter() === "all" && shownLex().length > 0}>
+                    <div class="polish-section-head">
+                      <span>{t("polish.judges")}</span>
+                      <span class="mono">{shownJudges().length}</span>
+                    </div>
                   </Show>
+                  <div class="polish-list">
+                    <For each={shownJudges()} keyed={(j) => j.id}>
+                      {(j) => {
+                        const off = () => j().enabled === false
+                        const scope = () => (j().scope === "tail" ? t("polish.scopeTail") : t("polish.scopeParagraph"))
+                        return (
+                          <button
+                            type="button"
+                            class="polish-row"
+                            data-off={off() ? "true" : undefined}
+                            onClick={() => openJudge(j())}
+                          >
+                            <span class="polish-row-primary">{j().label || t("polish.judgeLabel")}</span>
+                            <span class="polish-row-note">{j().judge}</span>
+                            <span class="polish-row-meta">
+                              <Show when={off()}>
+                                <span class="polish-meta-off">{t("polish.disabled")}</span>
+                              </Show>
+                              <span class="polish-meta-tag">{scope()}</span>
+                            </span>
+                          </button>
+                        )
+                      }}
+                    </For>
+                  </div>
                 </div>
               </Show>
-            </div>
-          </div>
 
-          <div class="polish-lex">
-            <Show
-              when={lex().length > 0 || draft()}
-              fallback={
-                <div class="polish-empty">
-                  <p>{t("writing.lexiconEmpty")}</p>
-                  <div class="polish-empty-actions">
-                    <button type="button" class="btn" onClick={startDraft}>
-                      <Plus aria-hidden="true" />
-                      <span>{t("polish.add")}</span>
-                    </button>
-                    <button type="button" class="btn ghost" onClick={() => file.click()}>
-                      <Import aria-hidden="true" />
-                      <span>{t("writing.import")}</span>
-                    </button>
+              <Show when={shownLex().length > 0}>
+                <div class="polish-section">
+                  <Show when={filter() === "all" && shownJudges().length > 0}>
+                    <div class="polish-section-head">
+                      <span>{t("polish.kindLexicon")}</span>
+                      <span class="mono">{shownLex().length}</span>
+                    </div>
+                  </Show>
+                  <div class="polish-list">
+                    <For each={shownLex()} keyed={(x) => x.id}>
+                      {(x) => {
+                        const off = () => x().enabled === false
+                        const capped = () => isCapped(x())
+                        return (
+                          <button
+                            type="button"
+                            class="polish-row"
+                            data-off={off() ? "true" : undefined}
+                            data-pack-item={x().id}
+                            onClick={() => openLexicon(x())}
+                          >
+                            <span class="polish-row-primary mono">{x().pattern}</span>
+                            <span class="polish-row-note">{x().hint ?? ""}</span>
+                            <span class="polish-row-meta">
+                              <Show when={off()}>
+                                <span class="polish-meta-off">{t("polish.disabled")}</span>
+                              </Show>
+                              <span class={{ "polish-meta-tag": true, mono: capped() }}>
+                                {capped() ? `${formatMax(x().max)}${t("polish.maxUnit")}` : t("polish.maxBan")}
+                              </span>
+                            </span>
+                          </button>
+                        )
+                      }}
+                    </For>
                   </div>
                 </div>
-              }
-            >
-              <div class="polish-lex-head" aria-hidden="true">
-                <span />
-                <span>{t("polish.colPattern")}</span>
-                <span>{t("writing.hint")}</span>
-                <span class="polish-col-max">{t("polish.colMax")}</span>
-                <span />
-              </div>
-
-              <Show when={draft()}>
-                {(d) => (
-                  <div
-                    class="polish-lex-row polish-draft-row"
-                    onFocusOut={(e) => {
-                      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitDraft()
-                    }}
-                  >
-                    <div class="polish-lex-switch">
-                      <Switch
-                        on={d().enabled}
-                        label={t("polish.toggleEntry", { name: d().pattern.trim() || t("prompts.untitled") })}
-                        onFlip={() => setDraft((cur) => (cur ? { ...cur, enabled: !cur.enabled } : null))}
-                      />
-                    </div>
-                    <input
-                      class="polish-inline-input polish-pattern mono"
-                      type="text"
-                      autocapitalize="none"
-                      autocorrect="off"
-                      spellcheck="false"
-                      enterkeyhint="done"
-                      placeholder={t("writing.patternPlaceholder")}
-                      aria-label={t("writing.pattern")}
-                      value={d().pattern}
-                      ref={(el) => requestAnimationFrame(() => el.focus())}
-                      onInput={(e) => setDraft((cur) => (cur ? { ...cur, pattern: e.currentTarget.value } : null))}
-                      onKeyDown={leaveInput}
-                    />
-                    <input
-                      class="polish-inline-input polish-hint"
-                      type="text"
-                      enterkeyhint="done"
-                      placeholder={t("writing.hintPlaceholder")}
-                      aria-label={t("writing.hint")}
-                      value={d().hint}
-                      onInput={(e) => setDraft((cur) => (cur ? { ...cur, hint: e.currentTarget.value } : null))}
-                      onKeyDown={leaveInput}
-                    />
-                    <div class="polish-max-cell">
-                      <input
-                        class="polish-inline-input polish-max mono"
-                        type="text"
-                        inputmode="decimal"
-                        enterkeyhint="done"
-                        placeholder={t("polish.maxBan")}
-                        aria-label={t("polish.maxLabel")}
-                        value={d().max}
-                        onInput={(e) => setDraft((cur) => (cur ? { ...cur, max: e.currentTarget.value } : null))}
-                        onKeyDown={leaveInput}
-                      />
-                      <Show when={parseMax(d().max) !== undefined}>
-                        <span class="polish-max-unit">{t("polish.maxUnit")}</span>
-                      </Show>
-                    </div>
-                    <button
-                      type="button"
-                      class="icon sm polish-del-btn polish-lex-del"
-                      aria-label={t("writing.discard")}
-                      onClick={() => setDraft(null)}
-                    >
-                      <Close aria-hidden="true" />
-                    </button>
-                  </div>
-                )}
-              </Show>
-
-              <For each={shown()} keyed={(x) => x.id}>
-                {(x) => (
-                  <div class="polish-lex-row" data-disabled={x().enabled === false ? "true" : "false"}>
-                    <div class="polish-lex-switch">
-                      <Switch
-                        on={x().enabled !== false}
-                        label={t("polish.toggleEntry", { name: x().pattern })}
-                        onFlip={() => editEntry(x().id, { enabled: x().enabled === false ? undefined : false })}
-                      />
-                    </div>
-                    <InlineInput
-                      class="polish-inline-input polish-pattern"
-                      mono
-                      code
-                      packItem={x().id}
-                      label={t("writing.pattern")}
-                      value={x().pattern}
-                      onCommit={(v) => {
-                        const trimmed = v.trim()
-                        editEntry(x().id, { pattern: trimmed })
-                        return trimmed
-                      }}
-                    />
-                    <InlineInput
-                      class="polish-inline-input polish-hint"
-                      label={t("writing.hint")}
-                      placeholder={t("writing.hintPlaceholder")}
-                      value={x().hint ?? ""}
-                      onCommit={(v) => {
-                        const trimmed = v.trim()
-                        editEntry(x().id, { hint: trimmed })
-                        return trimmed
-                      }}
-                    />
-                    <div class="polish-max-cell">
-                      <InlineInput
-                        class="polish-inline-input polish-max"
-                        mono
-                        inputmode="decimal"
-                        label={t("polish.maxLabel")}
-                        placeholder={t("polish.maxBan")}
-                        value={formatMax(x().max)}
-                        onCommit={(v) => {
-                          const parsed = parseMax(v)
-                          editEntry(x().id, { max: parsed })
-                          return formatMax(parsed)
-                        }}
-                      />
-                      <Show when={x().max !== undefined && x().max! > 0}>
-                        <span class="polish-max-unit">{t("polish.maxUnit")}</span>
-                      </Show>
-                    </div>
-                    <button
-                      type="button"
-                      class="icon sm polish-del-btn polish-lex-del"
-                      aria-label={t("writing.deleteEntry")}
-                      onClick={() => removeEntry(x().id)}
-                    >
-                      <Close aria-hidden="true" />
-                    </button>
-                  </div>
-                )}
-              </For>
-
-              <Show when={lex().length > 0 && !shown().length && !draft()}>
-                <p class="polish-no-match">{t("writing.noLexiconMatch")}</p>
               </Show>
             </Show>
-          </div>
+          </Show>
         </div>
       </div>
+
+      <Modal title={modalTitle()} narrow controller={dlg} onClose={() => setEditing(null)}>
+        <Show when={editing()}>
+          {(cur) => (
+            <form
+              class="polish-modal-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                saveEditor()
+              }}
+            >
+              <div class="modal-body">
+                <Show when={cur().isNew}>
+                  <div class="mfield">
+                    <span>{t("polish.ruleType")}</span>
+                    <Segment
+                      label={t("polish.ruleType")}
+                      value={cur().kind}
+                      options={kindOptions()}
+                      onPick={(v) => switchNewKind(v)}
+                    />
+                  </div>
+                </Show>
+
+                <Show
+                  when={cur().kind === "lexicon" ? (cur() as Extract<EditorState, { kind: "lexicon" }>) : undefined}
+                >
+                  {(lexCur) => {
+                    const patch = (p: Partial<Extract<EditorState, { kind: "lexicon" }>>) =>
+                      setEditing((prev) => (prev && prev.kind === "lexicon" ? { ...prev, ...p } : prev))
+                    return (
+                      <>
+                        <div class="mfield">
+                          <label for="polish-pattern">{t("writing.pattern")}</label>
+                          <input
+                            id="polish-pattern"
+                            ref={(el) => (patternInput = el)}
+                            class="field mono"
+                            type="text"
+                            required
+                            autocapitalize="none"
+                            autocorrect="off"
+                            spellcheck="false"
+                            enterkeyhint="next"
+                            placeholder={t("writing.patternPlaceholder")}
+                            value={lexCur().pattern}
+                            onInput={(e) => patch({ pattern: e.currentTarget.value })}
+                          />
+                        </div>
+
+                        <div class="mfield">
+                          <label for="polish-hint">{t("writing.hint")}</label>
+                          <input
+                            id="polish-hint"
+                            class="field"
+                            type="text"
+                            enterkeyhint="done"
+                            placeholder={t("writing.hintPlaceholder")}
+                            value={lexCur().hint}
+                            onInput={(e) => patch({ hint: e.currentTarget.value })}
+                          />
+                        </div>
+
+                        <div class="mfield">
+                          <span>{t("polish.triggerMode")}</span>
+                          <Segment
+                            label={t("polish.triggerMode")}
+                            value={lexCur().capMode}
+                            options={capOptions()}
+                            onPick={(v) => {
+                              const capMode = v
+                              patch({
+                                capMode,
+                                ...(capMode === "cap" && !lexCur().max.trim() ? { max: "2" } : {}),
+                              })
+                            }}
+                          />
+                        </div>
+
+                        <Show when={lexCur().capMode === "cap"}>
+                          <div class="mfield">
+                            <label for="polish-max">{t("polish.maxLabel")}</label>
+                            <div class="polish-max-field">
+                              <input
+                                id="polish-max"
+                                class="field mono"
+                                type="text"
+                                inputmode="decimal"
+                                enterkeyhint="done"
+                                placeholder="2"
+                                value={lexCur().max}
+                                onInput={(e) => patch({ max: e.currentTarget.value })}
+                              />
+                              <span class="polish-max-suffix">{t("polish.maxUnit")}</span>
+                            </div>
+                          </div>
+                        </Show>
+
+                        <div class="polish-modal-toggle">
+                          <span>{t("polish.enabled")}</span>
+                          <Switch
+                            label={t("polish.enabled")}
+                            on={lexCur().enabled}
+                            onFlip={() => patch({ enabled: !lexCur().enabled })}
+                          />
+                        </div>
+                      </>
+                    )
+                  }}
+                </Show>
+
+                <Show when={cur().kind === "judge" ? (cur() as Extract<EditorState, { kind: "judge" }>) : undefined}>
+                  {(jCur) => {
+                    const patch = (p: Partial<Extract<EditorState, { kind: "judge" }>>) =>
+                      setEditing((prev) => (prev && prev.kind === "judge" ? { ...prev, ...p } : prev))
+                    return (
+                      <>
+                        <div class="mfield">
+                          <label for="polish-judge-label">{t("polish.judgeLabel")}</label>
+                          <input
+                            id="polish-judge-label"
+                            ref={(el) => (judgeLabelInput = el)}
+                            class="field"
+                            type="text"
+                            required
+                            enterkeyhint="next"
+                            placeholder={t("polish.judgeLabelPlaceholder")}
+                            value={jCur().label}
+                            onInput={(e) => patch({ label: e.currentTarget.value })}
+                          />
+                        </div>
+
+                        <div class="mfield">
+                          <span>{t("polish.judgeScope")}</span>
+                          <Segment
+                            label={t("polish.judgeScope")}
+                            value={jCur().scope}
+                            options={scopeOptions()}
+                            onPick={(v) => patch({ scope: v })}
+                          />
+                        </div>
+
+                        <div class="mfield">
+                          <label for="polish-judge-criteria">{t("polish.judgeCriteria")}</label>
+                          <textarea
+                            id="polish-judge-criteria"
+                            class="field"
+                            rows={3}
+                            required
+                            placeholder={t("polish.judgeCriteriaPlaceholder")}
+                            value={jCur().judge}
+                            onInput={(e) => patch({ judge: e.currentTarget.value })}
+                          />
+                        </div>
+
+                        <div class="polish-modal-toggle">
+                          <span>{t("polish.enabled")}</span>
+                          <Switch
+                            label={t("polish.enabled")}
+                            on={jCur().enabled}
+                            onFlip={() => patch({ enabled: !jCur().enabled })}
+                          />
+                        </div>
+                      </>
+                    )
+                  }}
+                </Show>
+              </div>
+
+              <div class="modal-foot">
+                <Show when={!cur().isNew}>
+                  <button type="button" class="btn sm ghost danger" onClick={removeEditing}>
+                    {t("common.delete")}
+                  </button>
+                </Show>
+                <span class="spacer" />
+                <button type="button" class="btn sm ghost" onClick={() => dlg.close()}>
+                  {t("common.cancel")}
+                </button>
+                <button type="submit" class="btn sm primary">
+                  {t("common.save")}
+                </button>
+              </div>
+            </form>
+          )}
+        </Show>
+      </Modal>
     </section>
   )
 }

@@ -1650,30 +1650,31 @@ const run = async () => {
   for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
   check(
     !!polishHost.querySelector('[data-pack-item="lex-a"]') && !!polishHost.querySelector('[data-pack-item="lex-b"]'),
-    "PolishTab preserves data-pack-item on lexicon pattern inputs",
+    "PolishTab preserves data-pack-item on lexicon rows",
   )
-  const echoSwitch = polishHost.querySelector<HTMLButtonElement>(
-    `.polish-mech-row button[aria-label="${t("polish.echo")}"]`,
-  )!
-  echoSwitch.click()
+  const echoPill = polishHost.querySelector<HTMLButtonElement>(".polish-echo-pill")!
+  echoPill.click()
   await quiet()
-  check(untrack(polishPack).polish?.echo === undefined, "toggling echo off clears polish.echo")
-  const entrySwitch = polishHost.querySelector<HTMLButtonElement>(
-    `.polish-lex-row button[aria-label="${t("polish.toggleEntry", { name: "指节*白" })}"]`,
-  )!
-  entrySwitch.click()
-  await quiet()
-  check(untrack(polishPack).lexicon?.[0].enabled === false, "toggling a lexicon entry sets enabled=false")
+  check(untrack(polishPack).polish?.echo === undefined, "toggling echo pill off clears polish.echo")
   const capFilter = [...polishHost.querySelectorAll<HTMLButtonElement>(".polish-filter-btn")][2]
   capFilter.click()
   await quiet()
-  check(polishHost.querySelectorAll(".polish-lex-row").length === 1, "capped filter shows only max>0 entries")
+  check(polishHost.querySelectorAll(".polish-row").length === 1, "capped filter shows only max>0 entries")
+  const semFilter = [...polishHost.querySelectorAll<HTMLButtonElement>(".polish-filter-btn")][3]
+  semFilter.click()
+  await quiet()
+  check(polishHost.querySelectorAll(".polish-row").length === 1, "semantic filter shows only semantic judges")
+  // Click the semantic judge row to open the focused edit modal, switch scope to paragraph, and save
+  polishHost.querySelector<HTMLButtonElement>(".polish-row")!.click()
+  await quiet()
   const scopePara = await agent.act({
     steps: [{ ref: t("polish.judgeScope"), action: "setValue", args: [t("polish.scopeParagraph")] }],
   })
+  document.querySelector<HTMLButtonElement>('.polish-modal-form button[type="submit"]')!.click()
+  await quiet()
   check(
     scopePara.ok && (await until(() => untrack(polishPack).polish?.judges?.[0].scope === "paragraph")),
-    "semantic judge scope segment updates to paragraph",
+    "semantic judge modal updates scope to paragraph",
   )
   const openMore = await agent.act({ steps: [{ ref: t("polish.more"), action: "setOpen", args: [true] }] })
   await quiet()
