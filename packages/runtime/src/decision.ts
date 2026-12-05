@@ -344,3 +344,196 @@ export const decideSelect = (
   if (!judged) return { lines, value: { next: c } }
   return judged.v === null ? { lines } : { lines, value: { next: c, chance: judged.v / (CHANCE.length - 1) } }
 }
+
+// ───────── polish: false-positive gate & optional semantic judges (#267 / #314) ─────────
+export interface PolishSpanTarget {
+  readonly id: string
+  readonly start: number
+  readonly end: number
+  readonly hits: readonly string[]
+  readonly hints: readonly string[]
+}
+export interface PolishJudgeRule {
+  readonly id: string
+  readonly label: string
+  readonly judge: string
+  readonly scope?: "tail" | "paragraph"
+}
+
+const POLISH_GATE_CRITERIA = {
+  true: "属于高频套路修辞、刻板微表情、抽象煽情或无意义填充动作，删改后更自然。",
+  false: "属于具体物理动作、字面事实或贴合当下场景的自然描写，不应误判为套路。",
+} as const
+
+/** False-positive gate for lexicon hits (native decision only): asks whether each hit in `<draft>` is genuinely
+ *  cliché/slop rather than natural physical or literal usage. */
+export const polishGateQuestions = (o: {
+  prose: string
+  targets: readonly PolishSpanTarget[]
+}): { state: string; questions: Record<string, Question> } => {
+  const parts: string[] = []
+  let at = 0
+  o.targets.forEach((t, i) => {
+    parts.push(o.prose.slice(at, t.start), `<t id="t${i}">`, o.prose.slice(t.start, t.end), "</t>")
+    at = t.end
+  })
+  parts.push(o.prose.slice(at))
+  return {
+    state: tag("draft", parts.join("")),
+    questions: Object.fromEntries(
+      o.targets.map((t, i) => [
+        `t${i}`,
+        {
+          type: "boolean",
+          instructions: `结合 <draft> 的上下文，判断 <t id="t${i}"> 中的「${t.hits.join("、")}」是否属于套路化、空洞或生硬的网文/AI陈词滥调（而不是贴合具体物理动作或语境的自然写法）？`,
+          criteria: POLISH_GATE_CRITERIA,
+        },
+      ]),
+    ),
+  }
+}
+
+/** Keeps every target except those clearly natural (`p < LO`); middle, high, or missing probability stays. */
+export const polishGateFilter = <T extends PolishSpanTarget>(
+  answers: Readonly<Record<string, unknown>>,
+  targets: readonly T[],
+): { lines: Line[]; value: T[] } => {
+  const lines: Line[] = targets.map((t, i) => ({
+    label: t.hits.join("、"),
+    p: p(answers[`t${i}`]),
+    band: [LO, LO] as const,
+  }))
+  const value = targets.filter((_, i) => {
+    const prob = lines[i].p
+    return prob === null || prob >= LO
+  })
+  return { lines, value }
+}
+
+export const paragraphSpans = (text: string): { start: number; end: number; text: string }[] => {
+  const out: { start: number; end: number; text: string }[] = []
+  const re = /[^\n]+/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text)) !== null) {
+    if (m[0].trim()) out.push({ start: m.index, end: m.index + m[0].length, text: m[0] })
+  }
+  return out
+}
+
+const POLISH_JUDGE_CRITERIA = {
+  true: "确实存在上述问题。",
+  false: "不存在上述问题（或仅出现在人物台词内、或属于具体扎实的描写）。",
+} as const
+
+/** Tail-scoped semantic polish checks: sends only the last 2 paragraphs (fast, bypasses mid-turn NSFW blocks). */
+export const polishTailQuestions = (o: {
+  prose: string
+  judges: readonly PolishJudgeRule[]
+}): { state: string; questions: Record<string, Question>; lastPara: { start: number; end: number } | undefined } => {
+  const paras = paragraphSpans(o.prose)
+  const lastPara = paras[paras.length - 1]
+  const tail = paras
+    .slice(-2)
+    .map((x) => x.text)
+    .join("\n\n")
+  return {
+    state: tag("draft", tail),
+    lastPara: lastPara ? { start: lastPara.start, end: lastPara.end } : undefined,
+    questions: Object.fromEntries(
+      o.judges.map((j, i) => [
+        `j${i}`,
+        {
+          type: "boolean",
+          instructions: `只评判 <draft> 的结尾部分（忽略对话引号内人物说的话）：${j.judge}`,
+          criteria: POLISH_JUDGE_CRITERIA,
+        },
+      ]),
+    ),
+  }
+}
+
+export const polishTailTargets = (
+  answers: Readonly<Record<string, unknown>>,
+  judges: readonly PolishJudgeRule[],
+  lastPara: { start: number; end: number } | undefined,
+): { lines: Line[]; value: { id: string; start: number; end: number; hits: string[]; hints: string[] }[] } => {
+  const lines: Line[] = judges.map((j, i) => ({
+    label: j.label,
+    p: p(answers[`j${i}`]),
+    band: [HI, HI] as const,
+  }))
+  if (!lastPara) return { lines, value: [] }
+  const fired = judges.filter((_, i) => (lines[i].p ?? 0) > HI)
+  if (!fired.length) return { lines, value: [] }
+  return {
+    lines,
+    value: [
+      {
+        id: "hit-1",
+        start: lastPara.start,
+        end: lastPara.end,
+        hits: fired.map((j) => j.label),
+        hints: fired.map((j) => `${j.label}：${j.judge}`),
+      },
+    ],
+  }
+}
+
+const MAX_JUDGE_PARAS = 12
+
+/** Paragraph-scoped semantic polish checks: asks per paragraph in one batch call so only offending paragraphs are rewritten. */
+export const polishParagraphQuestions = (o: {
+  prose: string
+  judges: readonly PolishJudgeRule[]
+}): { state: string; questions: Record<string, Question>; paras: { start: number; end: number }[] } => {
+  const paras = paragraphSpans(o.prose).slice(0, MAX_JUDGE_PARAS)
+  const numbered = paras.map((x, i) => `<p id="p${i + 1}">\n${x.text}\n</p>`).join("\n\n")
+  const entries: [string, Question][] = []
+  o.judges.forEach((j, ji) => {
+    paras.forEach((_, pi) => {
+      entries.push([
+        `j${ji}_p${pi}`,
+        {
+          type: "boolean",
+          instructions: `只评判 <p id="p${pi + 1}"> 这一段（其余段落仅作上下文，忽略对话引号内人物说的话）：${j.judge}`,
+          criteria: POLISH_JUDGE_CRITERIA,
+        },
+      ])
+    })
+  })
+  return {
+    state: tag("draft", numbered),
+    questions: Object.fromEntries(entries),
+    paras: paras.map(({ start, end }) => ({ start, end })),
+  }
+}
+
+export const polishParagraphTargets = (
+  answers: Readonly<Record<string, unknown>>,
+  judges: readonly PolishJudgeRule[],
+  paras: readonly { start: number; end: number }[],
+): { lines: Line[]; value: { id: string; start: number; end: number; hits: string[]; hints: string[] }[] } => {
+  const lines: Line[] = []
+  const byPara = new Map<number, PolishJudgeRule[]>()
+  judges.forEach((j, ji) => {
+    paras.forEach((_, pi) => {
+      const prob = p(answers[`j${ji}_p${pi}`])
+      lines.push({ label: `${j.label}#p${pi + 1}`, p: prob, band: [HI, HI] as const })
+      if ((prob ?? 0) > HI) {
+        const list = byPara.get(pi)
+        if (list) list.push(j)
+        else byPara.set(pi, [j])
+      }
+    })
+  })
+  const value = [...byPara.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([pi, fired], n) => ({
+      id: `hit-${n + 1}`,
+      start: paras[pi].start,
+      end: paras[pi].end,
+      hits: fired.map((j) => j.label),
+      hints: fired.map((j) => `${j.label}：${j.judge}`),
+    }))
+  return { lines, value }
+}

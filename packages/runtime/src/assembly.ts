@@ -221,6 +221,7 @@ export const timelineKey = (card: Card, rows: Rows, resolved: Resolved = resolve
     frame: _frame,
     tail: _tail,
     lexicon: _lexicon,
+    polish: _polish,
     snippets: _snippets,
     format: _format,
     dropped: _dropped,

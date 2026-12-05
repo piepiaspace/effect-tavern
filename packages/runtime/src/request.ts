@@ -98,7 +98,7 @@ export const RECORD_READOUT =
 /** Before the violation list, inside `<correction>`. */
 export const CORRECTION = "Revise the draft to fix the following rule violations:"
 export const POLISH =
-  "Each sentence marked <target> in <draft> uses wording the reader has seen too often: the words in its hits, and what its hint above names. Rewrite each <target> sentence so it no longer does, keeping its meaning, person, register, length and its seams with the sentences around it. Return a sentence unchanged if it already reads naturally. Answer each target by its id with the sentence alone, no marks, and never continue <draft>."
+  'Each span marked <target> in <draft> has a prose issue listed in its hits and hints above. Rewrite each <target> so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each target by its id with plain text alone, no marks, and never continue <draft>.'
 /** A harness constant's source: built in, by its id. */
 const builtIn = (id: string): SourceRef => ({ kind: "harness", builtIn: true, path: `harness.${id}`, label: id })
 
@@ -1082,12 +1082,35 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         traces: [],
         omitted,
       }
-    case "polish": // per-target hints above (when any), `<draft>` with `<target>` marks and the rewrite instruction below
+    case "polish": {
+      // per-target hints and optional `<writing_tail>` after the shared head cache breakpoint, `<draft>` with `<target>` marks below
+      const tailBlock = c.tail?.length
+        ? (() => {
+            const tw = writer()
+            block(
+              tw,
+              "writing_tail",
+              c.tail.map((m) => ({
+                text: m.text,
+                element: "item",
+                title: itemTitle(m),
+                kind: "tail",
+                source: m.source ?? { kind: "local", label: "tail", rawText: m.text },
+              })),
+            )
+            return [tw.text()]
+          })()
+        : []
       return {
-        messages: [...offstage(true), ...reference(...lines("hints", a.hints)), tagged("draft", a.prose, POLISH)],
+        messages: [
+          ...offstage(true),
+          ...reference(...tailBlock, ...lines("hints", a.hints)),
+          tagged("draft", a.prose, POLISH),
+        ],
         traces: [],
         omitted,
       }
+    }
     case "record":
       return {
         messages: [

@@ -270,6 +270,7 @@ const foldIn = (o: Asked, r: Asked): Asked => {
       "lexicon",
       list(o.lexicon, r.lexicon, (x) => x.pattern),
     ),
+    ...(o.polish !== undefined && { polish: o.polish }),
     ...set(
       "snippets",
       list(o.snippets, r.snippets, (x) => x.name),

@@ -3,21 +3,53 @@ import type { PackId, ProductId } from "./ids.ts"
 // rename or delete. Its words are a player's, never the harness's: the harness ships no product, quick input or fragment.
 import type { Layer } from "./layer.ts"
 
-/** The lexicon: a dozen stock phrases of Chinese web fiction for the polish stage (src/polish.ts). */
+/** The lexicon: three tiers distilled from live RP corpora (zero-tolerance clichés, sentence skeletons, density caps). */
 const lexicon = [
+  // 零容忍套路词与微表情
   { id: "lex-1", pattern: "指节*白", hint: "套路微表情" },
   { id: "lex-2", pattern: "喉结*滚动", hint: "套路微表情" },
-  { id: "lex-3", pattern: "嘴角*勾起", hint: "套路微表情" },
+  { id: "lex-3", pattern: "嘴角*(勾起|挂着)*弧度", hint: "套路微表情" },
   { id: "lex-4", pattern: "眼底*闪过一丝", hint: "套路微表情" },
   { id: "lex-5", pattern: "不易察觉", hint: "叙述者替读者察觉" },
-  { id: "lex-6", pattern: "深吸一口气", hint: "填充动作" },
+  { id: "lex-6", pattern: "深吸*一口气", hint: "填充动作" },
   { id: "lex-7", pattern: "绷紧的弦", hint: "陈词比喻" },
   { id: "lex-8", pattern: "石子*湖", hint: "陈词比喻" },
   { id: "lex-9", pattern: "空气*凝固", hint: "陈词比喻" },
   { id: "lex-10", pattern: "漏了一拍", hint: "陈词比喻" },
   { id: "lex-11", pattern: "仿佛*静止", hint: "陈词比喻" },
   { id: "lex-12", pattern: "不是*而是", hint: "先否定再肯定的八股句式" },
+  // 频次上限：单次自然，刷屏发腻
+  { id: "lex-13", pattern: "——", hint: "破折号过多，改用逗号或句号自然断句", max: 1.5 },
+  { id: "lex-14", pattern: "(仿佛|宛如|犹如)", hint: "比喻连接词过密", max: 2 },
+  { id: "lex-15", pattern: "(微微|轻轻|缓缓)", hint: "修饰副词过密", max: 3 },
+  { id: "lex-16", pattern: "(彻底|完全|死死)", hint: "程度副词过密", max: 2 },
 ]
+
+const polish = {
+  echo: true,
+  judges: [
+    {
+      id: "judge-hook",
+      label: "迎合式结尾钩子",
+      scope: "tail" as const,
+      judge:
+        "结尾是否存在刻意迎合玩家的互动式反问、二选一选项或游戏化预告（如「好不好？」「不知道下一个会是谁呢？」）？",
+    },
+    {
+      id: "judge-ending",
+      label: "结尾强行升华",
+      scope: "tail" as const,
+      judge: "结尾是否存在强行抒情升华、空泛哲理总结或预告式套话（如「或许这就是……」「一切才刚刚开始」）？",
+    },
+    {
+      id: "judge-mindread",
+      label: "替玩家下心理结论",
+      scope: "paragraph" as const,
+      judge:
+        "叙述者是否越权替玩家角色（你/我）直接下心理定论或灌输情绪（如「你心里很清楚」「一股莫名的不安涌上心头」）？",
+    },
+  ],
+}
 
 // oxlint-disable-next-line tavern/no-id-assertion -- the built-in pack name is a nonempty trimmed literal.
 export const createStarterPack = (id: PackId = "starter" as PackId): Layer => ({
@@ -158,4 +190,5 @@ export const createStarterPack = (id: PackId = "starter" as PackId): Layer => ({
     { id: "format-5", label: "《》", text: "《", after: "》" },
   ],
   lexicon,
+  polish,
 })

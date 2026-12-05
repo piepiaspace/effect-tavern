@@ -218,12 +218,11 @@ const prose = (card: Card, rule: string, lexicon: readonly PolishRule[], message
   )
 const DIGITS = "0123456789".split("")
 const COMPARE = ["大于", "小于", "高于", "低于", "超过", "不足", "达到", "不到", ">=", "<=", "≥", "≤", ">", "<"]
-/** The lexicon `field-in-prose` scans the card's prose with: each field next to a digit or a comparison. */
+const DIGIT_ALT = `(${DIGITS.join("|")})`
+const DIGIT_OR_COMPARE_ALT = `(${[...DIGITS, ...COMPARE].join("|")})`
+/** The lexicon `field-in-prose` scans the card's prose with: each field next to a digit or a comparison (2 patterns per field, #320). */
 export const fieldLexicon = (fields: Card["rules"]["fields"]): PolishRule[] =>
-  fields.flatMap((f) => [
-    ...[...DIGITS, ...COMPARE].map((w) => ({ pattern: `${f.path}*${w}` })),
-    ...DIGITS.map((d) => ({ pattern: `${d}*${f.path}` })),
-  ])
+  fields.flatMap((f) => [{ pattern: `${f.path}*${DIGIT_OR_COMPARE_ALT}` }, { pattern: `${DIGIT_ALT}*${f.path}` }])
 const STATUS = "state is a field the client draws, a record or table product, or the card's `heading`"
 const MENU = "options are the `options` product, asked in record after the prose"
 const TAIL = "what comes after the prose each turn is a product (record stage), never an ask in the text"

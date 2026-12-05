@@ -5,7 +5,26 @@ import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import type { Card } from "../src/card.ts"
 import { fieldLexicon } from "../src/lint.ts"
-import { Entry, type Rule, FLOOR, marked, scan, sentences, splice } from "../src/polish.ts"
+import {
+  Entry,
+  type Rule,
+  FLOOR,
+  marked,
+  mergeTargets,
+  PolishConfig,
+  scan,
+  scanEcho,
+  sentences,
+  splice,
+} from "../src/polish.ts"
+import {
+  polishGateFilter,
+  polishGateQuestions,
+  polishParagraphQuestions,
+  polishParagraphTargets,
+  polishTailQuestions,
+  polishTailTargets,
+} from "../src/decision.ts"
 import { readCard } from "../support/author.ts"
 import { cardNames, loadCard } from "./cards/index.ts"
 
@@ -53,8 +72,13 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
   assert.equal(marked(text, [t]), `${pad}<target id="hit-1" hits="指节攥得发白">他的指节攥得发白。</target>`)
   assert.equal(splice(text, [t], { "hit-1": "他的指节攥得发白。" }), text)
   assert.equal(splice(text, [t], { "hit-1": "他握紧了拳。" }), `${pad}他握紧了拳。`)
-  assert.equal(splice(text, [t], { "hit-1": "" }), text) // a blank answer keeps the sentence: a rewrite may not delete
-  assert.equal(splice(text, [t], { "hit-1": "  \n" }), text)
+  // Safe deletion (#267): blank answer deletes a sentence when the paragraph retains other text, but keeps it if it is the sole sentence.
+  assert.equal(splice(text, [t], { "hit-1": "" }), pad)
+  assert.equal(splice(text, [t], { "hit-1": "  \n" }), pad)
+  assert.equal(splice(text, [t], { "hit-1": "" }, { allowDelete: false }), text)
+  const solo = `${pad}\n\n他的指节攥得发白。`
+  const [soloT] = scan(solo, lex)
+  assert.equal(splice(solo, [soloT], { "hit-1": "" }), solo) // never empties an entire paragraph
   // Entry schema: max (non-negative finite number) and enabled (boolean) are optional; negative/non-finite max fails.
   const decodeEntry = Schema.decodeUnknownSync(Entry)
   assert.deepEqual(decodeEntry({ id: "rule", pattern: "生理性" }), { id: "rule", pattern: "生理性" })
@@ -249,6 +273,105 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
       [["状态栏在第二句。", ["状态栏"]]],
     )
   }
+})
+
+test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTargets, scanEcho, and compact fieldLexicon", () => {
+  const pad = "。".padStart(FLOOR, "雨")
+  // 1. Literal alternation `(a|b)` and widened `*` (up to 18 chars)
+  const altRules: Rule[] = [
+    { pattern: "嘴角*(勾起|挂着)*弧度", hint: "套路微表情" },
+    { pattern: "不是*而是", hint: "八股句式" },
+  ]
+  const s1 = `${pad}她嘴角挂着一抹似笑非笑的弧度。这不是那种急切的、粗暴的套弄，而是慢慢逼近。`
+  const h1 = scan(s1, altRules)
+  assert.equal(h1.length, 2)
+  assert.deepEqual(h1[0].hits, ["嘴角挂着一抹似笑非笑的弧度"])
+  assert.deepEqual(h1[1].hits, ["不是那种急切的、粗暴的套弄，而是"])
+
+  // 2. Short mid-sentence inline scare-quotes (“异常”, “被包裹”) remain visible to the scanner while real speech stays masked
+  const scare = `${pad}那位“异常”的少女停在灯下，这感觉不是“被包裹”，而是被锁死。她说：“不是我，而是他。”`
+  const hScare = scan(scare, [{ pattern: "不是*而是" }, { pattern: "“异常”" }])
+  assert.equal(hScare.length, 1)
+  assert.deepEqual(hScare[0].hits, ["不是“被包裹”，而是", "“异常”"])
+
+  // 3. mergeTargets: merges adjacent hit sentences in the same paragraph, not across paragraphs or clean sentences
+  const multi = `${pad}\n\n他眼底闪过一丝慌乱。他的指节捏得发白。\n\n她深吸一口气。窗外下着雨。空气仿佛凝固了。`
+  const rawTargets = scan(multi, [
+    { pattern: "眼底*闪过一丝", hint: "微表情" },
+    { pattern: "指节*白", hint: "微表情" },
+    { pattern: "深吸*一口气", hint: "填充" },
+    { pattern: "空气*凝固", hint: "陈词" },
+  ])
+  assert.equal(rawTargets.length, 4)
+  const merged = mergeTargets(multi, rawTargets)
+  assert.equal(merged.length, 3)
+  assert.equal(multi.slice(merged[0].start, merged[0].end), "他眼底闪过一丝慌乱。他的指节捏得发白。")
+  assert.deepEqual(merged[0].hints, ["微表情"])
+  assert.equal(multi.slice(merged[1].start, merged[1].end), "她深吸一口气。")
+  assert.equal(multi.slice(merged[2].start, merged[2].end), "空气仿佛凝固了。")
+
+  // 4. scanEcho: detects repeated descriptive phrases across recent turns, ignores whitelisted entity names & dialogue
+  const hist = [
+    "浅见诗织转过身，银紫色的竖瞳在灯下微亮，动作严丝合缝。",
+    "浅见诗织没有说话，那双银紫色的竖瞳静静看着你，配合得严丝合缝。",
+    "浅见诗织抬起眼，银紫色的竖瞳毫无波澜，神情严丝合缝。",
+  ]
+  const cur = `${pad}浅见诗织走进来，银紫色的竖瞳扫过桌面。她说：「银紫色的竖瞳和严丝合缝。」`
+  const echo = scanEcho(cur, hist, { whitelist: ["浅见诗织"] })
+  assert.equal(echo.length, 1)
+  assert.equal(cur.slice(echo[0].start, echo[0].end), "浅见诗织走进来，银紫色的竖瞳扫过桌面。")
+  assert.ok(echo[0].hits.some((h) => h.includes("银紫色的竖瞳")))
+  assert.ok(!echo[0].hits.some((h) => h.includes("浅见诗织")))
+
+  // 5. Compact fieldLexicon (#320): 2 patterns per field instead of 34
+  const fl = fieldLexicon([
+    { path: "hp", type: "number", initial: 10 },
+    { path: "gold", type: "number", initial: 0 },
+  ])
+  assert.equal(fl.length, 4)
+
+  // 6. PolishConfig schema
+  const decodeConfig = Schema.decodeUnknownSync(PolishConfig)
+  assert.deepEqual(
+    decodeConfig({
+      echo: true,
+      judges: [{ id: "j1", label: "结尾钩子", judge: "结尾是否有反问？", scope: "tail" }],
+    }),
+    {
+      echo: true,
+      judges: [{ id: "j1", label: "结尾钩子", judge: "结尾是否有反问？", scope: "tail" }],
+    },
+  )
+
+  // 7. Decision polish helpers: false-positive gate, tail judge, paragraph judge
+  const gateText = `${pad}她深吸一口气，扎进水里。他指节捏得发白。`
+  const gateTargets = scan(gateText, [{ pattern: "深吸*一口气" }, { pattern: "指节*白" }])
+  assert.equal(gateTargets.length, 2)
+  const gq = polishGateQuestions({ prose: gateText, targets: gateTargets })
+  assert.deepEqual(Object.keys(gq.questions), ["t0", "t1"])
+  const filtered = polishGateFilter({ t0: { probability: 0.05 }, t1: { probability: 0.65 } }, gateTargets)
+  assert.equal(filtered.value.length, 1)
+  assert.deepEqual(filtered.value[0].hits, ["指节捏得发白"])
+
+  const multiPara = "第一段很干净。\n\n第二段也没问题。\n\n第三段：不知道下次会是谁呢？"
+  const tailJudges = [{ id: "j-hook", label: "迎合钩子", judge: "结尾是否有互动反问？", scope: "tail" as const }]
+  const tq = polishTailQuestions({ prose: multiPara, judges: tailJudges })
+  assert.ok(!tq.state.includes("第一段"))
+  assert.ok(tq.state.includes("第三段"))
+  const tOut = polishTailTargets({ j0: { probability: 0.95 } }, tailJudges, tq.lastPara)
+  assert.equal(tOut.value.length, 1)
+  assert.equal(multiPara.slice(tOut.value[0].start, tOut.value[0].end), "第三段：不知道下次会是谁呢？")
+
+  const paraJudges = [{ id: "j-mind", label: "越权心理", judge: "是否替玩家下心理结论？", scope: "paragraph" as const }]
+  const pq = polishParagraphQuestions({ prose: multiPara, judges: paraJudges })
+  assert.equal(Object.keys(pq.questions).length, 3)
+  const pOut = polishParagraphTargets(
+    { j0_p0: { probability: 0.02 }, j0_p1: { probability: 0.92 }, j0_p2: { probability: 0.05 } },
+    paraJudges,
+    pq.paras,
+  )
+  assert.equal(pOut.value.length, 1)
+  assert.equal(multiPara.slice(pOut.value[0].start, pOut.value[0].end), "第二段也没问题。")
 })
 
 const lex = [{ pattern: "指节*白", hint: "stock image" }, { pattern: "不是*而是" }]

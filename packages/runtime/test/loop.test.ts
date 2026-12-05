@@ -87,7 +87,7 @@ function script(o: FakeCall): FakeReply {
         delay = 1
       }
       if (how === "slop") {
-        out += `.${" The road winds on.".repeat(12)} His knuckles went white. Her knuckles stayed white.`
+        out += `.${" The road winds on.".repeat(12)} His knuckles went white. Rain fell. Her knuckles stayed white.`
         delay = 1
       }
       break
@@ -575,7 +575,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     const asked = str(prompts("polish").at(-1)!)
     assert.ok(asked.includes('<target id="hit-1" hits="knuckles went white">His knuckles went white.</target>'), asked)
     assert.ok(asked.includes("hit-2: stock image") && !/A: |PROSE#\d+\n/.test(asked.split("\n")[0]))
-    assert.ok(prose(p1).endsWith(" He clenched his fist. Her knuckles stayed white."), prose(p1))
+    assert.ok(prose(p1).endsWith(" He clenched his fist. Rain fell. Her knuckles stayed white."), prose(p1))
     assert.ok(
       str(prompts("record").at(-1)!).includes("He clenched his fist.") &&
         !/went white/.test(str(prompts("record").at(-1)!)),

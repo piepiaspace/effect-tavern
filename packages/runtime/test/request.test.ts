@@ -420,9 +420,11 @@ test("A recalled entry is additional material for the player's own message", () 
     assert.deepEqual(marks(worn(s)), [offHead.length], s)
   }
   for (const s of stages) assert.equal(/HAT-SYS|HS-|TAIL-/.test(doc(worn(s))), s === "narrate", s)
-  // lookup, decide, direct wear nothing, and no stage but narrate reads a tail fragment
+  // lookup, decide, direct wear nothing; check & record omit tail fragments while polish receives <writing_tail> after the head breakpoint (#267)
   for (const s of ["lookup", "decide", "direct"] as const) assert.deepEqual(worn(s), line[s], s)
-  for (const s of ["check", "polish", "record"] as const) assert.ok(!doc(worn(s)).includes("PLAYER-TAIL"), s)
+  for (const s of ["check", "record"] as const) assert.ok(!doc(worn(s)).includes("PLAYER-TAIL"), s)
+  assert.ok(doc(worn("polish")).includes("<writing_tail>"), "polish reads <writing_tail>")
+  assert.ok(doc(worn("polish")).includes("PLAYER-TAIL"), "polish includes tail fragment after head breakpoint")
   // The authored head on the wire: wire() relabels the mid-head system messages the vendor refuses as user and moves
   // nothing (anthropic refuses one only after an assistant turn, gemini after any non-system message).
   for (const [format, relabelled] of [

@@ -80,9 +80,27 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       ["CARD", "A", "VOICE-A"],
     )
     assert.deepEqual(selected.names, { a: "C", b: "A", c: "A", d: "local" })
+    // pack overrides card on matching pattern `p`; distinct patterns from both layers are preserved
     assert.deepEqual(
-      selected.lexicon.map((e) => e.from),
-      ["card", "A"],
+      selected.lexicon.map((e) => [e.pattern, e.from, e.hint]),
+      [["p", "A", "A"]],
+    )
+    const distinct = resolve(card, {
+      pack: { ...packA, lexicon: [{ id: "lex2", pattern: "q", hint: "Q" }] },
+    })
+    assert.deepEqual(
+      distinct.lexicon.map((e) => [e.pattern, e.from]),
+      [
+        ["p", "card"],
+        ["q", "A"],
+      ],
+    )
+    const disabled = resolve(card, {
+      pack: { ...packA, lexicon: [{ id: "lex-off", pattern: "p", enabled: false }] },
+    })
+    assert.deepEqual(
+      disabled.lexicon.map((e) => [e.pattern, e.from, e.enabled]),
+      [["p", "A", false]],
     )
     for (const id of ["card", "local", "harness"]) {
       const layer = resolve(card, { pack: { ...packA, id: PackId.make(id) } })

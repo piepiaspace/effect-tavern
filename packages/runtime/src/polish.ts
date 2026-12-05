@@ -1,8 +1,9 @@
-// The polish scan (issue #3): code finds the sentences of a turn's prose that hit the lexicon, so one targeted call can
-// rewrite those and nothing else. Pure: no model, no session. A lexicon entry is a literal or a simple wildcard (`*` =
-// a short run: `不是*而是`, `指节*白`); dialogue (inside 「」, 『』, “” or ‘’, nested by depth) is never scanned, since slop
-// in speech is how people talk, and a standalone 『心声』 or ‘aside’ is speech too (#63). A hit marks its whole sentence,
-// with exact coordinates into the prose, so replay and the Inspector reproduce it.
+// The polish engine (issues #3, #267, #320): code finds sentences/spans of a turn's prose that hit the lexicon or
+// repeat across recent turns, so one targeted call can rewrite those and nothing else. Pure: no model, no session.
+// A lexicon entry is a literal, a short wildcard (`*` = up to 18 non-newline, non-masked chars), or a simple literal
+// alternation (`嘴角*(勾起|挂着)`). Dialogue (inside 「」, 『』, “” or ‘’, nested by depth) is never scanned, while short
+// mid-sentence scare-quotes (“异常”) remain visible. A hit marks its whole sentence with exact coordinates into the
+// prose, and adjacent hit sentences in the same paragraph can be merged into one `<target>` sentence group.
 import { Schema } from "effect"
 
 export const Entry = Schema.Struct({
@@ -14,7 +15,28 @@ export const Entry = Schema.Struct({
 })
 export type Entry = typeof Entry.Type
 export type Rule = Omit<Entry, "id">
-/** A sentence to polish: `text.slice(start, end)` is the sentence, `hits` the matched runs, `hints` their entries' hints. */
+
+export const PolishScope = Schema.Literals(["tail", "paragraph"])
+export type PolishScope = typeof PolishScope.Type
+
+/** Optional semantic check run via BoundDecision (#314 / #267) when a decision model is configured. */
+export const PolishJudge = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  judge: Schema.String,
+  scope: Schema.optionalKey(PolishScope),
+  enabled: Schema.optionalKey(Schema.Boolean),
+})
+export type PolishJudge = typeof PolishJudge.Type
+
+/** Pack-level polish configuration beyond the lexicon table. */
+export const PolishConfig = Schema.Struct({
+  echo: Schema.optionalKey(Schema.Boolean),
+  judges: Schema.optionalKey(Schema.Array(PolishJudge)),
+})
+export type PolishConfig = typeof PolishConfig.Type
+
+/** A span to polish: `text.slice(start, end)` is the sentence/group/paragraph, `hits` the matched runs, `hints` their hints. */
 export interface Target {
   id: string
   start: number
@@ -24,135 +46,497 @@ export interface Target {
 }
 
 export const FLOOR = 200 // prose shorter than this is not worth a call (Story Oracle's cost gate)
-const RUN = 12 // ponytail: `*` spans at most this many characters; per-entry when a pattern needs longer
-const STOP = /[。！？!?…]/
-const OPEN = /[「『“‘]/
-const CLOSE = /[」』”’]/
-/** Whether `cs[i]` closes a quote: any closer but ’ before a letter, which is an apostrophe (don’t, rock ’n’ roll)
- *  and would otherwise end a “…” early and lay the rest of the speech open to the scan. */
-const closing = (cs: ArrayLike<string>, i: number) =>
-  CLOSE.test(cs[i] ?? "") && !(cs[i] === "’" && /\p{L}/u.test(cs[i + 1] ?? ""))
+const RUN = 18 // `*` spans at most this many characters (within one line, never crossing dialogue mask)
 const HIDDEN = "\u0000" // a masked dialogue character: no pattern matches it, `*` does not cross it
+const CACHE_LIMIT = 512
 
-/** Sentence spans [start, end): a terminator run (and the closing quotes after it) ends one outside dialogue; inside it,
- *  a closing quote right after a terminator does (「走吧。」 ends there); a line break always does. Leading blanks are
- *  not part of a sentence. ASCII `.` ends one only before a blank or the end, so 3.5 stays whole. */
-export const sentences = (text: string): [number, number][] => {
-  const out: [number, number][] = []
+const isStop = (code: number) =>
+  code === 0x3002 || // 。
+  code === 0xff01 || // ！
+  code === 0xff1f || // ？
+  code === 0x21 || // !
+  code === 0x3f || // ?
+  code === 0x2026 // …
+
+const isOpen = (code: number) =>
+  code === 0x300c || // 「
+  code === 0x300e || // 『
+  code === 0x201c || // “
+  code === 0x2018 // ‘
+
+const isCloseCode = (code: number) =>
+  code === 0x300d || // 」
+  code === 0x300f || // 』
+  code === 0x201d || // ”
+  code === 0x2019 // ’
+
+const isSpace = (code: number) => code === 0x20 || code === 0x09 || code === 0x0d || code === 0x0a || code === 0x3000
+
+const LETTER = /\p{L}/u
+
+/** Whether `cs[i]` closes a quote: any closer except ’ before a letter, which is an apostrophe (don’t, rock ’n’ roll)
+ *  and would otherwise end a “…” early and lay the rest of the speech open to the scan. */
+const closing = (text: string, i: number) => {
+  if (i >= text.length) return false
+  const code = text.charCodeAt(i)
+  if (!isCloseCode(code)) return false
+  if (code === 0x2019 && i + 1 < text.length && LETTER.test(text[i + 1])) return false
+  return true
+}
+
+const isScareBreak = (code: number) =>
+  isStop(code) ||
+  isOpen(code) ||
+  code === 0x0a ||
+  code === 0xff0c || // ，
+  code === 0x2c || // ,
+  code === 0x2e || // .
+  code === 0xff1a || // ：
+  code === 0x3a || // :
+  code === 0xff1b || // ；
+  code === 0x3b // ;
+
+/** Detect short mid-sentence inline scare/label quotes (`“异常”`, `“杀伤力”`) that are emphasis rather than speech:
+ *  not at paragraph start, not immediately after a speech colon, 1..8 chars before closing `”`, no internal punctuation. */
+const inlineScareEnd = (text: string, i: number, lineStart: number): number => {
+  if (text.charCodeAt(i) !== 0x201c) return -1
+  let prev = i - 1
+  while (prev >= lineStart && isSpace(text.charCodeAt(prev))) prev--
+  if (prev < lineStart) return -1 // starts the paragraph -> treat as dialogue
+  const prevCode = text.charCodeAt(prev)
+  if (prevCode === 0xff1a || prevCode === 0x3a) return -1 // preceded by ： or : -> speech
+  const limit = Math.min(text.length, i + 10) // opening + up to 8 chars + closing
+  for (let j = i + 1; j < limit; j++) {
+    const code = text.charCodeAt(j)
+    if (code === 0x201d) return j > i + 1 ? j : -1
+    if (isScareBreak(code)) return -1
+  }
+  return -1
+}
+
+export interface ParsedProse {
+  readonly spans: [number, number][]
+  readonly masked: string
+}
+
+/** Single-pass quote-depth state machine: computes both sentence spans [start, end) and the dialogue-masked string
+ *  (same length in UTF-16 code units so offsets align). Replaces the separate `sentences()` + `mask()` loops (#320). */
+export const parseProse = (text: string): ParsedProse => {
+  const spans: [number, number][] = []
+  const maskParts: string[] = []
+  const len = text.length
   let start = 0
+  let lineStart = 0
   let depth = 0
-  const push = (end: number) => {
-    while (start < end && /\s/.test(text[start])) start++
-    if (start < end) out.push([start, end])
+  let copyFrom = 0
+  let hiddenFrom = -1
+  let scareEnd = -1
+
+  const flushMask = (end: number) => {
+    if (hiddenFrom >= 0) {
+      maskParts.push(HIDDEN.repeat(end - hiddenFrom))
+      hiddenFrom = -1
+      copyFrom = end
+    } else if (end > copyFrom) {
+      maskParts.push(text.slice(copyFrom, end))
+      copyFrom = end
+    }
+  }
+
+  const pushSpan = (end: number) => {
+    while (start < end && isSpace(text.charCodeAt(start))) start++
+    if (start < end) spans.push([start, end])
     start = end
   }
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (c === "\n") {
-      push(i)
-      depth = 0 // an unclosed quote ends with its paragraph
+
+  for (let i = 0; i < len; i++) {
+    const code = text.charCodeAt(i)
+    if (code === 0x0a) {
+      flushMask(i + 1)
+      pushSpan(i)
+      depth = 0
+      scareEnd = -1
+      lineStart = i + 1
       continue
     }
-    if (OPEN.test(c)) depth++
-    else if (closing(text, i)) {
-      depth = Math.max(0, depth - 1)
-      if (depth === 0 && i > 0 && STOP.test(text[i - 1])) {
-        while (closing(text, i + 1)) i++
-        push(i + 1)
+
+    // Inline scare-quote (`“异常”`): unmasked and does not alter dialogue depth
+    if (depth === 0 && i === scareEnd) {
+      scareEnd = -1
+      continue
+    }
+    if (depth === 0 && scareEnd < 0 && code === 0x201c) {
+      const end = inlineScareEnd(text, i, lineStart)
+      if (end > 0) {
+        scareEnd = end
+        continue
       }
-    } else if (depth === 0 && (STOP.test(c) || (c === "." && /\s|^$/.test(text[i + 1] ?? "")))) {
-      while (STOP.test(text[i + 1] ?? "")) i++
+    }
+
+    let isMasked: boolean
+    if (isOpen(code)) {
+      depth++
+      isMasked = true
+    } else if (closing(text, i)) {
+      const wasIn = depth > 0
+      if (wasIn) depth--
+      isMasked = wasIn
+      if (isMasked && hiddenFrom < 0) {
+        if (i > copyFrom) maskParts.push(text.slice(copyFrom, i))
+        hiddenFrom = i
+      } else if (!isMasked && hiddenFrom >= 0) {
+        maskParts.push(HIDDEN.repeat(i - hiddenFrom))
+        hiddenFrom = -1
+        copyFrom = i
+      }
+      if (depth === 0 && i > 0 && isStop(text.charCodeAt(i - 1))) {
+        while (closing(text, i + 1)) {
+          i++
+          // any consecutive closing quotes outside depth stay unmasked or masked as appropriate
+        }
+        pushSpan(i + 1)
+      }
+      continue
+    } else {
+      isMasked = depth > 0
+    }
+
+    if (isMasked && hiddenFrom < 0) {
+      if (i > copyFrom) maskParts.push(text.slice(copyFrom, i))
+      hiddenFrom = i
+    } else if (!isMasked && hiddenFrom >= 0) {
+      maskParts.push(HIDDEN.repeat(i - hiddenFrom))
+      hiddenFrom = -1
+      copyFrom = i
+    }
+
+    if (depth === 0 && (isStop(code) || (code === 0x2e && (i + 1 >= len || isSpace(text.charCodeAt(i + 1)))))) {
+      while (i + 1 < len && isStop(text.charCodeAt(i + 1))) i++
       while (closing(text, i + 1)) i++
-      push(i + 1)
+      pushSpan(i + 1)
     }
   }
-  push(text.length)
+
+  flushMask(len)
+  pushSpan(len)
+  return { spans, masked: maskParts.length === 1 ? maskParts[0] : maskParts.join("") }
+}
+
+/** Sentence spans [start, end) of `text`. */
+export const sentences = (text: string): [number, number][] => parseProse(text).spans
+
+const escapeLiteral = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+/** Compile a wildcard + simple literal alternation pattern (`*`, `(a|b|c)`) to a global RegExp, with bounded cache (#320). */
+const compileCache = new Map<string, RegExp>()
+const ALT_GROUP = /\(([^()*|]+(?:\|[^()*|]+)+)\)/g
+
+const compilePart = (segment: string): string => {
+  let out = ""
+  let last = 0
+  ALT_GROUP.lastIndex = 0
+  let m: RegExpExecArray | null
+  while ((m = ALT_GROUP.exec(segment)) !== null) {
+    if (m.index > last) out += escapeLiteral(segment.slice(last, m.index))
+    const branches = m[1].split("|").map(escapeLiteral)
+    out += `(?:${branches.join("|")})`
+    last = m.index + m[0].length
+  }
+  if (last < segment.length) out += escapeLiteral(segment.slice(last))
   return out
 }
 
-/** The text with every dialogue code unit (quotes included) masked, same length in code units as `sentences` counts,
- *  so offsets still line up (an emoji in speech is two). Narration is copied in slices and each masked run is appended
- *  once, not character by character: prose that is mostly speech would otherwise cost a concatenation per code unit. */
-const mask = (text: string) => {
-  let depth = 0
-  let out = ""
-  let from = 0 // where the text not yet appended begins
-  let hidden = -1 // where the masked run being read began, or -1 outside one
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]
-    if (c === "\n") depth = 0
-    const masked = OPEN.test(c) ? (depth++, true) : closing(text, i) && depth > 0 ? (depth--, true) : depth > 0
-    if (masked && hidden < 0) {
-      out += text.slice(from, i)
-      hidden = i
-    } else if (!masked && hidden >= 0) {
-      out += HIDDEN.repeat(i - hidden)
-      from = i
-      hidden = -1
-    }
+const compile = (pattern: string): RegExp => {
+  const cached = compileCache.get(pattern)
+  if (cached) return cached
+  const source = pattern.split("*").map(compilePart).join(`[^${HIDDEN}\\n]{0,${RUN}}?`)
+  const re = new RegExp(source, "g")
+  if (compileCache.size >= CACHE_LIMIT) {
+    const oldest = compileCache.keys().next().value
+    if (oldest !== undefined) compileCache.delete(oldest)
   }
-  return hidden >= 0 ? out + HIDDEN.repeat(text.length - hidden) : out + text.slice(from)
+  compileCache.set(pattern, re)
+  return re
 }
-const compile = (pattern: string) =>
-  new RegExp(
-    pattern
-      .split("*")
-      .map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-      .join(`[^${HIDDEN}]{0,${RUN}}?`),
-    "g",
-  )
 
-/** The sentences of `text` that hit `lexicon` outside dialogue, as targets `hit-1`, `hit-2`, … in document order. None
- *  when the prose is under the floor or the lexicon is empty; lint scans card text with floor 0. Entries with
- *  `enabled: false` are skipped; an entry with `max` counts its matches across the masked prose and marks sentences only
- *  when `count / (text.length / 1000) > max`. */
+/** The sentences of `text` that hit `lexicon` outside dialogue, as targets `hit-1`, `hit-2`, … in document order.
+ *  Single-pass per active rule over the masked prose, linearly merged into sentence spans (#320). */
 export const scan = (text: string, lexicon: readonly Rule[], floor = FLOOR): Target[] => {
   if (text.length < floor) return []
   const rules = lexicon.filter((e) => e.enabled !== false && e.pattern.replace(/\*/g, ""))
   if (!rules.length) return []
-  const masked = mask(text)
-  // a pattern found nowhere in the masked prose is found in none of its sentences: only the others are run per sentence
-  const res = rules.map((e) => ({ e, re: compile(e.pattern) })).filter(({ re }) => masked.search(re) >= 0)
-  if (!res.length) return []
-  const spans = sentences(text)
-  const count = (re: RegExp) =>
-    spans.reduce((n, [start, end]) => n + (masked.slice(start, end).match(re)?.length ?? 0), 0)
-  const active = res.filter(({ e, re }) => e.max === undefined || count(re) * 1000 > e.max * text.length)
-  const out: Target[] = []
-  for (const [start, end] of spans) {
-    const s = masked.slice(start, end)
-    const hits: string[] = []
-    const hints: string[] = []
-    for (const { e, re } of active) {
-      const ms = s.match(re)
-      if (!ms) continue
-      for (const m of ms) hits.push(m)
-      if (e.hint && !hints.includes(e.hint)) hints.push(e.hint)
+
+  const { spans, masked } = parseProse(text)
+  if (!spans.length) return []
+
+  const bySpan = new Map<number, { hits: string[]; hints: string[] }>()
+
+  for (const rule of rules) {
+    const re = compile(rule.pattern)
+    re.lastIndex = 0
+    const matches: { index: number; text: string }[] = []
+    let m: RegExpExecArray | null
+    while ((m = re.exec(masked)) !== null) {
+      if (m[0].length === 0) {
+        re.lastIndex++
+        continue
+      }
+      matches.push({ index: m.index, text: m[0] })
     }
-    if (hits.length) out.push({ id: `hit-${out.length + 1}`, start, end, hits, hints })
+    if (!matches.length) continue
+    if (rule.max !== undefined && matches.length * 1000 <= rule.max * text.length) continue
+
+    // Linear two-pointer merge of sorted match indices into sorted sentence spans
+    let sIdx = 0
+    for (const hit of matches) {
+      while (sIdx < spans.length && spans[sIdx][1] <= hit.index) sIdx++
+      if (sIdx >= spans.length) break
+      if (hit.index < spans[sIdx][0]) continue
+      let bucket = bySpan.get(sIdx)
+      if (!bucket) {
+        bucket = { hits: [], hints: [] }
+        bySpan.set(sIdx, bucket)
+      }
+      bucket.hits.push(hit.text)
+      if (rule.hint && !bucket.hints.includes(rule.hint)) bucket.hints.push(rule.hint)
+    }
+  }
+
+  if (!bySpan.size) return []
+  const out: Target[] = []
+  for (let i = 0; i < spans.length; i++) {
+    const bucket = bySpan.get(i)
+    if (!bucket) continue
+    const [start, end] = spans[i]
+    out.push({ id: `hit-${out.length + 1}`, start, end, hits: bucket.hits, hints: bucket.hints })
   }
   return out
 }
 
-/** The prose as polish reads it: every target sentence wrapped in `<target id hits>`. */
-export const marked = (text: string, targets: readonly Target[]) => {
-  let out = ""
-  let at = 0
-  for (const t of targets) {
-    out += `${text.slice(at, t.start)}<target id="${t.id}" hits="${t.hits.join("、")}">${text.slice(t.start, t.end)}</target>`
-    at = t.end
+/** Merge adjacent or overlapping targets within the same paragraph (no newline between them, only whitespace or overlap)
+ *  into sentence-group targets so the polish model can restructure rhythm cleanly without splitting related slop (#267). */
+export const mergeTargets = (text: string, targets: readonly Target[]): Target[] => {
+  if (targets.length <= 1)
+    return targets.map((t, i) => ({ ...t, id: `hit-${i + 1}`, hits: [...t.hits], hints: [...t.hints] }))
+  const sorted = [...targets].sort((a, b) => a.start - b.start || b.end - a.end)
+  const merged: Target[] = [
+    { id: "hit-1", start: sorted[0].start, end: sorted[0].end, hits: [...sorted[0].hits], hints: [...sorted[0].hints] },
+  ]
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = merged[merged.length - 1]
+    const cur = sorted[i]
+    const overlap = cur.start <= prev.end
+    const gap = overlap ? "" : text.slice(prev.end, cur.start)
+    if (overlap || (!gap.includes("\n") && gap.trim() === "")) {
+      if (cur.end > prev.end) prev.end = cur.end
+      for (const h of cur.hits) if (!prev.hits.includes(h)) prev.hits.push(h)
+      for (const h of cur.hints) if (!prev.hints.includes(h)) prev.hints.push(h)
+    } else {
+      merged.push({
+        id: `hit-${merged.length + 1}`,
+        start: cur.start,
+        end: cur.end,
+        hits: [...cur.hits],
+        hints: [...cur.hints],
+      })
+    }
   }
-  return out + text.slice(at)
+  return merged
 }
 
-/** The prose with each answered target replaced by its answer. An echo is a pass-through; a blank answer keeps the
- *  sentence (a rewrite may not delete: polish is not re-checked, so a clue or a guard the sentence carried would go
- *  silently; a kept sentence at worst keeps its slop). */
-export const splice = (text: string, targets: readonly Target[], out: Readonly<Record<string, string>>) => {
-  let s = text
-  for (const t of [...targets].reverse()) {
-    const v = out[t.id]
-    if (v !== undefined && v.trim() && v !== text.slice(t.start, t.end)) s = s.slice(0, t.start) + v + s.slice(t.end)
+// High-frequency Chinese functional particles: a repeated phrase must contain at least 2 content chars outside this set
+// so grammar skeletons (`的时候`, `了一下`, `了过来`) are never flagged as imagery/epithet echo.
+const PARTICLES = new Set(
+  "的了着过在是不有这那他她它我你一上下里来去到把被让给对和与就也都很太又还而但可会能要已自无只才却将仍正最更从向往为因以之于其所并或且若如",
+)
+const contentChars = (s: string): number => {
+  let n = 0
+  for (const ch of s) if (!PARTICLES.has(ch)) n++
+  return n
+}
+
+const ECHO_HINT = "近几轮反复出现过的描写词块，请换一种贴合当下动作的表达或直接略去"
+const CJK_RUN = /[\u4e00-\u9fff]{4,}/g
+
+export interface EchoOptions {
+  /** Number of recent ancestor turns to compare against (default 5). */
+  window?: number
+  /** Minimum distinct history turns a phrase must have appeared in before flagging (default 3). */
+  minTurns?: number
+  /** Minimum CJK phrase length in characters (default 4). */
+  minLen?: number
+  /** Minimum prose length floor (default FLOOR). */
+  floor?: number
+  /** Entity names (card names, persona name, lore titles) excluded from echo detection. */
+  whitelist?: readonly string[]
+}
+
+/** Cross-turn repetition (Echo) detector: finds CJK descriptive phrases (>= 4 chars) in `text` outside dialogue that
+ *  already appeared in at least `minTurns` of the last `window` turns, excluding known entity names. Pure & ~1ms. */
+export const scanEcho = (text: string, history: readonly string[], options: EchoOptions = {}): Target[] => {
+  const { window = 5, minTurns = 3, minLen = 4, floor = FLOOR, whitelist = [] } = options
+  if (text.length < floor || history.length < minTurns) return []
+  const recent = history.slice(-window)
+  if (recent.length < minTurns) return []
+
+  const { spans, masked } = parseProse(text)
+  if (!spans.length) return []
+
+  const safeTerms = whitelist.map((s) => s.trim()).filter((s) => s.length >= 2)
+  const isWhitelisted = (phrase: string) =>
+    safeTerms.some((term) => phrase === term || term.includes(phrase) || (term.length >= 3 && phrase.includes(term)))
+
+  // Build 4-gram -> bitmask of recent turns (max 30 turns fits in a 32-bit int)
+  const gramMask = new Map<string, number>()
+  const maskedHist = recent.map((h) => parseProse(h).masked)
+  for (let t = 0; t < maskedHist.length; t++) {
+    const bit = 1 << t
+    const h = maskedHist[t]
+    CJK_RUN.lastIndex = 0
+    let m: RegExpExecArray | null
+    while ((m = CJK_RUN.exec(h)) !== null) {
+      const run = m[0]
+      for (let i = 0; i <= run.length - minLen; i++) {
+        const g = run.slice(i, i + minLen)
+        gramMask.set(g, (gramMask.get(g) ?? 0) | bit)
+      }
+    }
   }
-  return s
+
+  const popcount = (n: number) => {
+    let c = 0
+    while (n) {
+      n &= n - 1
+      c++
+    }
+    return c
+  }
+
+  // Scan masked current text for maximal repeated substrings appearing in >= minTurns history turns
+  const bySpan = new Map<number, string[]>()
+  let sIdx = 0
+  CJK_RUN.lastIndex = 0
+  let m: RegExpExecArray | null
+  while ((m = CJK_RUN.exec(masked)) !== null) {
+    const run = m[0]
+    const runStart = m.index
+    let i = 0
+    while (i <= run.length - minLen) {
+      const g = run.slice(i, i + minLen)
+      const mask = gramMask.get(g) ?? 0
+      if (popcount(mask) < minTurns) {
+        i++
+        continue
+      }
+      // Extend while subsequent 4-grams still appear in >= minTurns turns
+      let end = i + minLen
+      while (end < run.length) {
+        const nextG = run.slice(end - minLen + 1, end + 1)
+        if (popcount(gramMask.get(nextG) ?? 0) >= minTurns) end++
+        else break
+      }
+      const phrase = run.slice(i, end)
+      if (contentChars(phrase) >= 2 && !isWhitelisted(phrase)) {
+        const absStart = runStart + i
+        while (sIdx < spans.length && spans[sIdx][1] <= absStart) sIdx++
+        if (sIdx < spans.length && absStart >= spans[sIdx][0]) {
+          let list = bySpan.get(sIdx)
+          if (!list) {
+            list = []
+            bySpan.set(sIdx, list)
+          }
+          if (!list.includes(phrase)) list.push(phrase)
+        }
+      }
+      i = end
+    }
+  }
+
+  if (!bySpan.size) return []
+  const out: Target[] = []
+  for (let i = 0; i < spans.length; i++) {
+    const hits = bySpan.get(i)
+    if (!hits) continue
+    const [start, end] = spans[i]
+    out.push({ id: `hit-${out.length + 1}`, start, end, hits, hints: [ECHO_HINT] })
+  }
+  return out
+}
+
+/** The prose as polish reads it: every target span wrapped in `<target id hits>`. */
+export const marked = (text: string, targets: readonly Target[]) => {
+  const parts: string[] = []
+  let at = 0
+  for (const t of targets) {
+    parts.push(
+      text.slice(at, t.start),
+      `<target id="${t.id}" hits="${t.hits.join("、")}">`,
+      text.slice(t.start, t.end),
+      "</target>",
+    )
+    at = t.end
+  }
+  parts.push(text.slice(at))
+  return parts.join("")
+}
+
+/** The prose with each answered target replaced by its answer, in a single forward O(N) pass (#320).
+ *  An echo is a pass-through. When `allowDelete` is true (default, #267), an explicit blank answer `""` deletes the
+ *  target ONLY if its paragraph retains other non-whitespace content; deleting the sole content of a paragraph safely
+ *  falls back to keeping the original text. */
+export const splice = (
+  text: string,
+  targets: readonly Target[],
+  out: Readonly<Record<string, string>>,
+  { allowDelete = true }: { allowDelete?: boolean } = {},
+) => {
+  if (!targets.length) return text
+  // Pre-compute per-paragraph deletion safety: a blank answer is allowed only when the paragraph won't become empty.
+  const canDelete = new Set<string>()
+  if (allowDelete) {
+    const byPara = new Map<number, Target[]>()
+    for (const t of targets) {
+      const pStart = text.lastIndexOf("\n", t.start - 1) + 1
+      let list = byPara.get(pStart)
+      if (!list) {
+        list = []
+        byPara.set(pStart, list)
+      }
+      list.push(t)
+    }
+    for (const [pStart, list] of byPara) {
+      const pEndIdx = text.indexOf("\n", list[list.length - 1].end)
+      const pEnd = pEndIdx < 0 ? text.length : pEndIdx
+      let rem = ""
+      let at = pStart
+      for (const t of list) {
+        rem += text.slice(at, t.start)
+        const v = out[t.id]
+        if (v === undefined) rem += text.slice(t.start, t.end)
+        else if (v.trim()) rem += v
+        at = t.end
+      }
+      rem += text.slice(at, pEnd)
+      if (rem.trim().length > 0) {
+        for (const t of list) if (out[t.id] !== undefined && !out[t.id].trim()) canDelete.add(t.id)
+      }
+    }
+  }
+
+  const parts: string[] = []
+  let at = 0
+  for (const t of targets) {
+    parts.push(text.slice(at, t.start))
+    const v = out[t.id]
+    if (v === undefined) {
+      parts.push(text.slice(t.start, t.end))
+    } else if (!v.trim()) {
+      parts.push(canDelete.has(t.id) ? "" : text.slice(t.start, t.end))
+    } else {
+      parts.push(v)
+    }
+    at = t.end
+  }
+  parts.push(text.slice(at))
+  return parts.join("")
 }

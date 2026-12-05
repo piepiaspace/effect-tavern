@@ -15,7 +15,7 @@ import { hasCardPersona, normalizeLore, readoutTexts, type CardPersona, type Car
 import { Format, Fragment, Snippet, head, standingAt, type Slotted } from "./fragment.ts"
 import type { State } from "./cond.ts"
 import { expand, nameOk, Names, unfilled } from "./names.ts"
-import { Entry as LexiconEntry } from "./polish.ts"
+import { Entry as LexiconEntry, PolishConfig } from "./polish.ts"
 import { Product, validate, type Catalog } from "./product.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
 const paletteTag = Schema.Literals(PALETTE_TAGS)
@@ -28,6 +28,7 @@ export const Layer = Schema.Struct({
   products: Schema.optionalKey(Schema.Array(Product)),
   entries: Schema.optionalKey(Schema.Array(PackEntry)), // indexed as `<row>/<entry>`: one layer, no Cond
   lexicon: Schema.optionalKey(Schema.Array(LexiconEntry)),
+  polish: Schema.optionalKey(PolishConfig),
   snippets: Schema.optionalKey(Schema.Array(Snippet)),
   format: Schema.optionalKey(Schema.Array(Format)),
   names: Schema.optionalKey(Names),
@@ -110,6 +111,7 @@ const readLayer = (value: unknown, decode: typeof decodeRow): Layer => {
   const row = decode(value)
   for (const field of ["entries", "lexicon", "snippets", "format", "products"] as const)
     checkAssetIds(field, row[field])
+  if (row.polish?.judges) checkAssetIds("polish.judges", row.polish.judges)
   for (const [index, p] of (row.products ?? []).entries()) {
     try {
       if (
@@ -167,6 +169,7 @@ export interface Resolved {
   products: ResolvedProduct[]
   entries: Item<PackEntry>[] // the lookup index's player-layer entries
   lexicon: Item<LexiconEntry>[]
+  polish?: PolishConfig | undefined
   snippets: Item<Snippet>[]
   format: Item<Format>[]
   names: Names
@@ -455,10 +458,28 @@ export const resolveWithTrace = (
       tail: tailEntries.map((x) => x.item),
       products: asked,
       entries,
-      lexicon: [
-        ...(card.lexicon ?? []).map((e) => ({ ...e, from: "card" })),
-        ...(pack?.lexicon?.map((e) => ({ ...e, from: pack.id })) ?? []),
-      ],
+      lexicon: (() => {
+        const out: Item<LexiconEntry>[] = []
+        const byPattern = new Map<string, number>()
+        for (const e of card.lexicon ?? []) {
+          const key = e.pattern.trim()
+          if (key) byPattern.set(key, out.length)
+          out.push({ ...e, from: "card" })
+        }
+        if (pack) {
+          for (const e of pack.lexicon ?? []) {
+            const key = e.pattern.trim()
+            const prev = key ? byPattern.get(key) : undefined
+            if (prev !== undefined) out[prev] = { ...e, from: pack.id }
+            else {
+              if (key) byPattern.set(key, out.length)
+              out.push({ ...e, from: pack.id })
+            }
+          }
+        }
+        return out
+      })(),
+      ...(pack?.polish && { polish: pack.polish }),
       snippets: quick,
       format: pack?.format?.map((item) => ({ ...item, from: pack.id })) ?? [],
       names,

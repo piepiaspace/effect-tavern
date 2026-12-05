@@ -8,9 +8,20 @@ import { setStage, type StageRecord } from "../../stage-state.ts"
 import { guard, type TurnSignal } from "../signal.ts"
 import { polishedTo } from "../outcome.ts"
 import { checkBackground } from "../../layer.ts"
-import { marked, scan, splice } from "../../polish.ts"
+import { FLOOR, marked, mergeTargets, scan, scanEcho, splice, type Target } from "../../polish.ts"
 import { worldBlock } from "../../request.ts"
-import { checkQuestions, checkVerdict, theaterQuestions, theaterSkips } from "../../decision.ts"
+import {
+  checkQuestions,
+  checkVerdict,
+  polishGateFilter,
+  polishGateQuestions,
+  polishParagraphQuestions,
+  polishParagraphTargets,
+  polishTailQuestions,
+  polishTailTargets,
+  theaterQuestions,
+  theaterSkips,
+} from "../../decision.ts"
 import { holds } from "../../cond.ts"
 import type { Product } from "../../product.ts"
 import type { callsFor } from "../calls.ts"
@@ -31,7 +42,7 @@ const Check = (open: readonly string[], rules: readonly string[]) => {
 }
 export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<typeof callsFor>) => {
   const { layer, products, sceneContext, theater, patch, amended, concluded, saveProducts, mark } = scene
-  const { turnOf } = story
+  const { turnOf, chain } = story
   const { ask, obj, decisionPass } = calls
   type Verdict = { readonly fired: readonly string[]; readonly violated: readonly string[] }
   /** check, a pure verdict on the node's prose before polish (`rawProse` when polish changed it): the reveals it fired
@@ -101,17 +112,82 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     })
 
   /** polish: code scans the prose as the narrator wrote it (`rawProse` when an earlier polish changed it) for the
-   *  lexicon as it stands now; hit sentences go to one call keyed by target id, and only the answers that differ from
-   *  their sentence are spliced in. The narrator's prose stays as `rawProse` when it changed. In a turn, no hit asks
-   *  nothing and writes nothing; run again on a node (`again`), no hit gives the narrator's prose back, committed, with
-   *  no call. A failure leaves the prose as it was. */
+   *  lexicon as it stands now, optional cross-turn echo, and optional semantic judges; adjacent hits in the same
+   *  paragraph are merged into sentence-group `<target>` spans, sent in one call keyed by target id, and spliced in.
+   *  The narrator's prose stays as `rawProse` when it changed. In a turn, no hit asks nothing and writes nothing; run
+   *  again on a node (`again`), no hit gives the narrator's prose back, committed, with no call. */
   const polishStage = (emit: Emit, signal: TurnSignal, nodeId: NodeId, reading: Reading, again = false) =>
     Effect.gen(function* () {
       const t = turnOf(nodeId)
       const text = t.rawProse ?? proseOf(t.reply)
-      const targets = scan(text, layer().lexicon)
+      const resolved = layer()
       const polished = (to: (cur: Turn) => string) =>
         patch(emit, nodeId, (cur) => setStage(polishedTo(cur, to(cur)), "polish", { status: "committed" }))
+
+      let lexTargets = scan(text, resolved.lexicon)
+      // Optional native-only false-positive gate: filters out clearly literal/natural lexicon hits (p < LO).
+      if (lexTargets.length) {
+        const gq = polishGateQuestions({ prose: text, targets: lexTargets })
+        const gated = yield* decisionPass(emit, "polish", gq.state, gq.questions, (answers) =>
+          polishGateFilter(answers, lexTargets),
+        )
+        if (gated !== undefined) lexTargets = gated
+      }
+
+      // Optional cross-turn repetition (Echo) detector: compares against up to 5 recent ancestor turns.
+      let echoTargets: Target[] = []
+      if (resolved.polish?.echo && text.length >= FLOOR) {
+        const ancestors = chain(t.parent)
+          .slice(-5)
+          .map((n) => proseOf(n.reply))
+          .filter(Boolean)
+        if (ancestors.length) {
+          const whitelist = [
+            ...Object.values(resolved.names),
+            ...resolved.entries.flatMap((e) => (e.title ? [e.title] : [])),
+            ...resolved.standing.flatMap((s) => (s.label ? [s.label] : [])),
+          ]
+          echoTargets = scanEcho(text, ancestors, { whitelist })
+        }
+      }
+
+      // Optional semantic polish judges (BoundDecision, silent fallback if unconfigured or blocked).
+      const activeJudges = (resolved.polish?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim())
+      const judgeTargets: Target[] = []
+      if (activeJudges.length && text.length >= FLOOR) {
+        const tailJudges = activeJudges.filter((j) => j.scope === "tail")
+        const paraJudges = activeJudges.filter((j) => j.scope !== "tail")
+        if (tailJudges.length) {
+          const tq = polishTailQuestions({ prose: text, judges: tailJudges })
+          if (tq.lastPara) {
+            const got = yield* decisionPass(
+              emit,
+              "polish",
+              tq.state,
+              tq.questions,
+              (answers) => polishTailTargets(answers, tailJudges, tq.lastPara),
+              { semantic: true },
+            )
+            if (got?.length) judgeTargets.push(...got)
+          }
+        }
+        if (paraJudges.length) {
+          const pq = polishParagraphQuestions({ prose: text, judges: paraJudges })
+          if (pq.paras.length) {
+            const got = yield* decisionPass(
+              emit,
+              "polish",
+              pq.state,
+              pq.questions,
+              (answers) => polishParagraphTargets(answers, paraJudges, pq.paras),
+              { semantic: true },
+            )
+            if (got?.length) judgeTargets.push(...got)
+          }
+        }
+      }
+
+      const targets = mergeTargets(text, [...lexTargets, ...echoTargets, ...judgeTargets])
       if (!targets.length) {
         if (again) yield* polished((cur) => cur.rawProse ?? proseOf(cur.reply))
         return undefined
@@ -123,10 +199,10 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         obj(
           emit,
           "polish",
-          Schema.Struct(Object.fromEntries(targets.map((t) => [t.id, Schema.String]))),
+          Schema.Struct(Object.fromEntries(targets.map((x) => [x.id, Schema.String]))),
           ask(reading.pre, reading.input, {
             stage: "polish",
-            hints: targets.flatMap((t) => (t.hints.length ? [`${t.id}: ${t.hints.join("; ")}`] : [])),
+            hints: targets.flatMap((x) => (x.hints.length ? [`${x.id}: ${x.hints.join("; ")}`] : [])),
             prose: marked(text, targets),
           }),
         ),
