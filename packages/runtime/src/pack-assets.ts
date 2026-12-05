@@ -3,9 +3,11 @@ import type { Layer } from "./layer.ts"
 
 export const packSections = ["entries", "products", "lexicon", "snippets", "format"] as const
 export type PackSection = (typeof packSections)[number]
-export type PackSelection = Partial<Record<PackSection, readonly string[]>>
-export type PackItems = Pick<Layer, PackSection>
-export type RenamedItem = { section: PackSection; before: string; after: string }
+export const packTransferSections = [...packSections, "judges"] as const
+export type PackTransferSection = (typeof packTransferSections)[number]
+export type PackSelection = Partial<Record<PackTransferSection, readonly string[]>>
+export type PackItems = Pick<Layer, PackSection | "polish">
+export type RenamedItem = { section: PackTransferSection; before: string; after: string }
 export const transferReasons = [
   "invalid-request",
   "invalid-file",
@@ -22,7 +24,7 @@ export type TransferReason = (typeof transferReasons)[number]
 export class PackTransferError extends Schema.TaggedError<PackTransferError>()("tavern/PackTransferError", {
   reason: Schema.Literals(transferReasons),
   message: Schema.String,
-  section: Schema.optional(Schema.Literals(packSections)),
+  section: Schema.optional(Schema.Literals(packTransferSections)),
   index: Schema.optional(Schema.Number),
 }) {
   readonly code = "pack-transfer" as const
@@ -46,6 +48,21 @@ export function selectPackItems(pack: Layer, selection: PackSelection): PackItem
       })
     }
     Object.assign(selected, { [section]: items })
+  }
+  const judgeIds = new Set(selection.judges)
+  if (judgeIds.size) {
+    const judges = (pack.polish?.judges ?? []).filter((item) => judgeIds.has(item.id))
+    if (judges.length !== judgeIds.size) {
+      const present = new Set(judges.map((item) => item.id))
+      const index = selection.judges!.findIndex((id) => !present.has(id))
+      throw new PackTransferError({
+        reason: "missing-item",
+        message: "Missing selected item in judges",
+        section: "judges",
+        index,
+      })
+    }
+    Object.assign(selected, { polish: { judges } })
   }
   if (!Object.keys(selected).length)
     throw new PackTransferError({ reason: "empty-selection", message: "Select at least one item" })

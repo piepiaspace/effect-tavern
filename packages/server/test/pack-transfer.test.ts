@@ -155,6 +155,29 @@ test("a pack exports and imports with its assets", async () => {
     assert.deepEqual(data.packs.list(), both)
     transferPack(data, { action: "move", source: pickup.id, target: full.id, selection: { entries: ["plain"] } })
     assert.deepEqual(data.packs.get(pickup.id)?.entries, [echo])
+
+    // Per-item copy and move of polish.judges (#322)
+    const j1 = { id: "j-1", label: "钩子", judge: "是否有反问？", scope: "tail" as const }
+    const j2 = { id: "j-2", label: "越权心理", judge: "是否替玩家下结论？", scope: "paragraph" as const }
+    data.packs.put({ id: PackId.make("p-src"), name: "P Src", polish: { echo: true, judges: [j1, j2] } })
+    data.packs.put({ id: PackId.make("p-dst"), name: "P Dst", polish: { judges: [j1] } })
+    const copiedJudge = transferPack(data, {
+      action: "copy",
+      source: "p-src",
+      target: "p-dst",
+      selection: { judges: ["j-1"] },
+    })
+    assert.equal(copiedJudge.renamed.length, 1)
+    assert.equal(copiedJudge.renamed[0].section, "judges")
+    assert.equal(data.packs.get(PackId.make("p-dst"))?.polish?.judges?.length, 2)
+    transferPack(data, {
+      action: "move",
+      source: "p-src",
+      target: "p-dst",
+      selection: { judges: ["j-2"] },
+    })
+    assert.deepEqual(data.packs.get(PackId.make("p-src"))?.polish, { echo: true, judges: [j1] })
+    assert.equal(data.packs.get(PackId.make("p-dst"))?.polish?.judges?.length, 3)
   } finally {
     data.close()
   }

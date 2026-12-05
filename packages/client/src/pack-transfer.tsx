@@ -1,22 +1,30 @@
 import { Button } from "@ui-sdk/solid/button"
 import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
+import { Menu as SdkMenu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ui-sdk/solid/menu"
 import { createPopoverController, Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
+import { type JSX } from "@solidjs/web"
 import { createSignal, For, Show } from "solid-js"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
-import type { PackItems, PackSection, RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
+import type { PackItems, PackTransferSection, RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { blurField, dialogHandle, Menu, Modal } from "./controls.tsx"
-import { Change, Copy, Export } from "./icons.tsx"
+import { Change, Copy, Export, Import, More } from "./icons.tsx"
 import { t, type Key } from "./i18n.ts"
 import { isPackTransferError } from "./response.ts"
 import { pendingPackWrite, saveFile, transferPackItems } from "./wire.ts"
 
-const sectionNames: Record<PackSection, Key> = {
+const sectionNames: Record<PackTransferSection, Key> = {
   entries: "prompts.tab",
   products: "packs.tabProducts",
   lexicon: "packs.lexicon",
+  judges: "polish.judges",
   snippets: "writing.snippets",
   format: "composer.formatKeys",
 }
+
+/** Accept either a standard `.pack.json` object or a legacy `lexicon.json` Entry array. */
+const normalizeImportedPack = (body: unknown): unknown => (Array.isArray(body) ? { lexicon: body } : body)
+
+const safeFileBase = (raw: string, fallback: string) => (raw.trim() || fallback).replace(/[/\\:*?"<>|]+/g, "-")
 
 function failure(error: unknown) {
   if (!isPackTransferError(error)) return t("packs.transferFailed")
@@ -66,7 +74,8 @@ export const PackImport = (props: {
   const openFile = async (f: File) => {
     setFileError(false)
     try {
-      const body: unknown = JSON.parse(await f.text())
+      const parsed: unknown = JSON.parse(await f.text())
+      const body = normalizeImportedPack(parsed)
       const name =
         body !== null && typeof body === "object" && "name" in body && typeof body.name === "string"
           ? body.name.trim()
@@ -149,10 +158,133 @@ export const PackImport = (props: {
   )
 }
 
+export const TabTransferMenu = (props: {
+  pack: Layer
+  sections: readonly PackTransferSection[]
+  canExport: boolean
+  fileTag: string
+  extra?: JSX.Element
+  beforeTransfer?: () => void
+  onImported?: (id: string, renamed: readonly RenamedItem[]) => void
+  onNotice?: (notice: { text: string; error?: boolean }) => void
+}) => {
+  let fileInput!: HTMLInputElement
+  const [busy, setBusy] = createSignal(false)
+
+  const importFile = async (f: File) => {
+    if (busy()) return
+    setBusy(true)
+    try {
+      const parsed: unknown = JSON.parse(await f.text())
+      const body = normalizeImportedPack(parsed)
+      props.beforeTransfer?.()
+      await pendingPackWrite()
+      const result = await transferPackItems({
+        action: "import",
+        file: body,
+        name: props.pack.name,
+        target: props.pack.id,
+      })
+      props.onImported?.(result.id, result.renamed)
+      const slots = slotNotice(result.renamed)
+      if (slots) props.onNotice?.({ text: slots })
+    } catch (e) {
+      props.onNotice?.({
+        text: e instanceof SyntaxError ? t("packs.invalidFile") : failure(e),
+        error: true,
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const exportTab = async () => {
+    if (busy()) return
+    setBusy(true)
+    try {
+      props.beforeTransfer?.()
+      await pendingPackWrite()
+      const contents: PackItems = {}
+      for (const section of props.sections) {
+        if (section === "judges") {
+          const judges = props.pack.polish?.judges
+          const echo = props.pack.polish?.echo
+          if (judges?.length || echo !== undefined) {
+            Object.assign(contents, {
+              polish: {
+                ...(echo !== undefined && { echo }),
+                ...(judges?.length ? { judges } : {}),
+              },
+            })
+          }
+        } else {
+          const items = props.pack[section]
+          if (items?.length) Object.assign(contents, { [section]: items })
+        }
+      }
+      const base = safeFileBase(props.pack.name, "pack")
+      await saveFile(
+        new Blob([JSON.stringify(contents, null, 2) + "\n"], { type: "application/json" }),
+        `${base}-${props.fileTag}.pack.json`,
+      )
+    } catch {
+      props.onNotice?.({ text: t("packs.exportFailed"), error: true })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <SdkMenu
+        presentation="auto"
+        onAction={(id) => {
+          blurField()
+          if (id === "import") fileInput.click()
+          if (id === "export") void exportTab()
+        }}
+      >
+        <MenuTrigger class="icon polish-more-btn" aria-label={t("polish.more")} disabled={busy()}>
+          <More aria-hidden="true" />
+        </MenuTrigger>
+        <MenuContent class="popup-list framed" side="bottom" align="end" sideOffset={4}>
+          <Show when={props.extra}>
+            {props.extra}
+            <MenuSeparator class="popup-sep" />
+          </Show>
+          <MenuItem class="item" value="import">
+            <span class="name">
+              <Import aria-hidden="true" />
+              <span class="text">{t("writing.import")}</span>
+            </span>
+          </MenuItem>
+          <MenuItem class="item" value="export" disabled={!props.canExport}>
+            <span class="name">
+              <Export aria-hidden="true" />
+              <span class="text">{t("common.export")}</span>
+            </span>
+          </MenuItem>
+        </MenuContent>
+      </SdkMenu>
+      <input
+        type="file"
+        accept=".json,application/json"
+        hidden
+        ref={(el) => (fileInput = el)}
+        onChange={(e) => {
+          const f = e.currentTarget.files?.[0]
+          e.currentTarget.value = ""
+          if (f) void importFile(f)
+        }}
+      />
+    </>
+  )
+}
+
 export const ItemTransferActions = (props: {
   pack: Layer
   packs: readonly Layer[]
-  section: PackSection
+  section: PackTransferSection
   itemId: string
   itemName?: string
   beforeTransfer?: () => void
@@ -174,18 +306,33 @@ export const ItemTransferActions = (props: {
     try {
       props.beforeTransfer?.()
       await pendingPackWrite()
-      const item = (props.pack[props.section] ?? []).find((entry) => entry.id === props.itemId)
-      if (!item) {
-        throw Object.assign(new Error(`Missing selected item in ${props.section}`), {
-          _tag: "tavern/PackTransferError" as const,
-          code: "pack-transfer" as const,
-          reason: "missing-item" as const,
-          section: props.section,
-          index: 0,
-        })
+      let contents: PackItems
+      if (props.section === "judges") {
+        const item = (props.pack.polish?.judges ?? []).find((entry) => entry.id === props.itemId)
+        if (!item) {
+          throw Object.assign(new Error("Missing selected item in judges"), {
+            _tag: "tavern/PackTransferError" as const,
+            code: "pack-transfer" as const,
+            reason: "missing-item" as const,
+            section: "judges" as const,
+            index: 0,
+          })
+        }
+        contents = { polish: { judges: [item] } }
+      } else {
+        const item = (props.pack[props.section] ?? []).find((entry) => entry.id === props.itemId)
+        if (!item) {
+          throw Object.assign(new Error(`Missing selected item in ${props.section}`), {
+            _tag: "tavern/PackTransferError" as const,
+            code: "pack-transfer" as const,
+            reason: "missing-item" as const,
+            section: props.section,
+            index: 0,
+          })
+        }
+        contents = { [props.section]: [item] }
       }
-      const contents: PackItems = { [props.section]: [item] }
-      const base = (props.itemName?.trim() || props.pack.name || "item").replace(/[/\\:*?"<>|]+/g, "-")
+      const base = safeFileBase(props.itemName ?? "", props.pack.name || "item")
       await saveFile(
         new Blob([JSON.stringify(contents, null, 2) + "\n"], { type: "application/json" }),
         `${base}.pack.json`,

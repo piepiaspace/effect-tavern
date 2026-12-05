@@ -57,6 +57,8 @@ import { card, page, registry, type CardView, type StoryRow } from "../src/store
 import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { PolishTab } from "../src/polish-tab.tsx"
+import { ProductsTab } from "../src/products-tab.tsx"
+import { InputsTab } from "../src/inputs-tab.tsx"
 import { PromptsTab } from "../src/prompts-tab.tsx"
 import { verifyWritingControls } from "./writing-controls.tsx"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
@@ -1695,6 +1697,94 @@ const run = async () => {
   await quiet()
   closePolish()
   polishHost.remove()
+
+  // ProductsTab & InputsTab (#322): unified directory, modal, Segment controls, and TabTransferMenu
+  const prodHost = document.createElement("div")
+  document.body.append(prodHost)
+  const [prodPack, setProdPack] = createSignal<import("../src/store.ts").Pack>({
+    id: PackId.make("prod-fixture"),
+    name: "产物测试包",
+    products: [
+      {
+        id: ProductId.make("th-1"),
+        label: "小剧场",
+        role: "theater",
+        shape: { kind: "text" },
+        text: "写一段小剧场",
+        trigger: "demand",
+      },
+    ],
+    format: [{ id: "fmt-1", label: "「」", text: "「", after: "」" }],
+    snippets: [{ id: "sn-1", name: "继续", text: "继续描写。" }],
+  })
+  const closeProd = render(
+    () => (
+      <ProductsTab
+        pack={prodPack()}
+        packs={[prodPack()]}
+        onSave={(edit) => {
+          setProdPack(edit)
+          return Promise.resolve()
+        }}
+      />
+    ),
+    prodHost,
+  )
+  await quiet()
+  for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
+  check(!!prodHost.querySelector('[data-pack-item="th-1"]'), "ProductsTab preserves data-pack-item")
+  const openProd = await agent.act({ steps: [{ ref: t("packs.editTheater", { name: "小剧场" }), action: "press" }] })
+  await quiet()
+  const setTurn = await agent.act({
+    steps: [
+      { ref: t("packs.trigger"), action: "setValue", args: [t("packs.everyTurn")] },
+      { ref: t("common.save"), action: "press" },
+    ],
+  })
+  await quiet()
+  check(
+    openProd.ok && setTurn.ok && (await until(() => untrack(prodPack).products?.[0].trigger === "turn")),
+    "ProductsTab modal updates trigger via Segment and saves",
+  )
+  closeProd()
+  prodHost.remove()
+
+  const inpHost = document.createElement("div")
+  document.body.append(inpHost)
+  const closeInp = render(
+    () => (
+      <InputsTab
+        pack={prodPack()}
+        packs={[prodPack()]}
+        onSave={(edit) => {
+          setProdPack(edit)
+          return Promise.resolve()
+        }}
+      />
+    ),
+    inpHost,
+  )
+  await quiet()
+  for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
+  check(
+    !!inpHost.querySelector('[data-pack-item="fmt-1"]') && !!inpHost.querySelector('[data-pack-item="sn-1"]'),
+    "InputsTab preserves data-pack-item on format and snippet rows",
+  )
+  const openSnip = await agent.act({ steps: [{ ref: "继续", action: "press" }] })
+  await quiet()
+  const setNote = await agent.act({
+    steps: [
+      { ref: t("writing.channelLabel"), action: "setValue", args: [t("composer.noteTag")] },
+      { ref: t("common.save"), action: "press" },
+    ],
+  })
+  await quiet()
+  check(
+    openSnip.ok && setNote.ok && (await until(() => untrack(prodPack).snippets?.[0].note === true)),
+    "InputsTab modal updates snippet channel via Segment and saves",
+  )
+  closeInp()
+  inpHost.remove()
 
   const stand = document.createElement("div")
   document.body.append(stand)

@@ -12,7 +12,7 @@ import type { Data } from "./data.ts"
 import { MissingPack } from "./sqlite-pack-edits.ts"
 
 const ids = Schema.optionalKey(Schema.Array(Schema.String))
-const selection = Schema.Struct({ entries: ids, products: ids, lexicon: ids, snippets: ids, format: ids })
+const selection = Schema.Struct({ entries: ids, products: ids, lexicon: ids, snippets: ids, format: ids, judges: ids })
 const Transfer = Schema.Union([
   Schema.Struct({ action: Schema.Literals(["copy", "move"]), source: Schema.String, target: Schema.String, selection }),
   Schema.Struct({
@@ -109,6 +109,7 @@ function applyTransfer(data: Data, raw: unknown) {
       source = origin
       destination = target
       incoming = selectPackItems(source, op.selection)
+      incomingPolish = incoming.polish
     }
     const renamed: RenamedItem[] = []
     const added = { ...destination }
@@ -169,6 +170,7 @@ function applyTransfer(data: Data, raw: unknown) {
               id = crypto.randomUUID()
             } while (used.has(id) || incomingIds.has(id))
             used.add(id)
+            renamed.push({ section: "judges", before: j.id, after: id })
             return { ...j, id }
           }),
         ]
@@ -179,6 +181,19 @@ function applyTransfer(data: Data, raw: unknown) {
             ...(mergedJudges.length > 0 && { judges: mergedJudges }),
           },
         })
+        if (op.action === "move" && incomingJudges.length && source?.polish?.judges) {
+          const leftJudges = source.polish.judges.filter((j) => !incomingIds.has(j.id))
+          if (leftJudges.length || source.polish.echo !== undefined) {
+            Object.assign(remaining, {
+              polish: {
+                ...(source.polish.echo !== undefined && { echo: source.polish.echo }),
+                ...(leftJudges.length > 0 && { judges: leftJudges }),
+              },
+            })
+          } else {
+            delete remaining.polish
+          }
+        }
       }
     }
     const write = [checkedPack(added, destination.entries?.length)]

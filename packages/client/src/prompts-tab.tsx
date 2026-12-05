@@ -26,7 +26,7 @@ import { Caret, Close, Clue, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
 import { isConstrainedFiction as isConstrainedFragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
-import { ItemTransferActions } from "./pack-transfer.tsx"
+import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
 import {
   layerOf,
   MAX_ENTRY_SECTIONS,
@@ -608,10 +608,27 @@ export const PromptsTab = (props: PromptsTabProps) => {
             </Show>
           </label>
 
-          <button type="button" class="btn prompt-add-btn" disabled={!ready()} onClick={createPrompt}>
-            <Plus aria-hidden="true" />
-            <span>{t("prompts.add")}</span>
-          </button>
+          <div class="polish-toolbar-actions">
+            <button type="button" class="btn prompt-add-btn" disabled={!ready()} onClick={createPrompt}>
+              <Plus aria-hidden="true" />
+              <span>{t("prompts.add")}</span>
+            </button>
+            <Show when={props.source === "pack" ? props : undefined}>
+              {(packProps) => (
+                <TabTransferMenu
+                  pack={packProps().pack}
+                  sections={["entries"]}
+                  canExport={(packProps().pack.entries?.length ?? 0) > 0}
+                  fileTag="prompts"
+                  beforeTransfer={flushSave}
+                  onImported={(id, renamed) => packProps().onTransferred?.(id, renamed)}
+                  onNotice={(n) => {
+                    if (n.error) setSaveError(n.text)
+                  }}
+                />
+              )}
+            </Show>
+          </div>
         </div>
       </div>
 

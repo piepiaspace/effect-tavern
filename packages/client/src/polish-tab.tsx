@@ -1,35 +1,18 @@
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
+import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import type { Entry, PolishConfig, PolishJudge, PolishScope } from "@effect-tavern/runtime/src/polish.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
-import {
-  Menu,
-  MenuCheckboxItem,
-  MenuContent,
-  MenuItem,
-  MenuItemIndicator,
-  MenuSeparator,
-  MenuTrigger,
-} from "@ui-sdk/solid/menu"
+import { MenuCheckboxItem, MenuItemIndicator } from "@ui-sdk/solid/menu"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { blurField, dialogHandle, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { Check, Close, Clue, Export, Import, More, Plus } from "./icons.tsx"
+import { Check, Close, Clue, Plus } from "./icons.tsx"
 import type { Save } from "./layer-tabs.tsx"
-import {
-  cleanJudge,
-  cleanLex,
-  cleanPolish,
-  FILE,
-  formatMax,
-  mergeLexicon,
-  parseLexicon,
-  parseMax,
-  serializeLexicon,
-} from "./lexicon.ts"
-import { saveFile } from "./wire.ts"
+import { cleanJudge, cleanLex, cleanPolish, formatMax, parseMax } from "./lexicon.ts"
+import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
 
 type PolishFilter = "all" | "ban" | "capped" | "semantic"
 const FILTERS: readonly PolishFilter[] = ["all", "ban", "capped", "semantic"]
@@ -68,7 +51,12 @@ type EditorState =
 
 const isCapped = (e: Entry) => e.max !== undefined && e.max > 0
 
-export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
+export const PolishTab = (props: {
+  pack: Layer
+  packs?: readonly Layer[]
+  onSave: Save
+  onTransferred?: (id: string, renamed: readonly RenamedItem[]) => void
+}) => {
   // Equality-checked memo: same-ID pack updates after an async save must NOT wipe an open draft or notice.
   const packId = createMemo(() => props.pack.id)
   const lex = (): readonly Entry[] => props.pack.lexicon ?? []
@@ -101,7 +89,6 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
     setSaving(false)
   })
 
-  let file!: HTMLInputElement
   let patternInput: HTMLInputElement | undefined
   let maxInput: HTMLInputElement | undefined
   let judgeLabelInput: HTMLInputElement | undefined
@@ -372,28 +359,6 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
     }
   }
 
-  const onFile = async (f: File) => {
-    const r = parseLexicon(await f.text())
-    if ("error" in r) return setNotice({ text: r.error, error: true })
-    let addedCount = 0
-    try {
-      await setLex((entries) => {
-        const merged = mergeLexicon(entries, r.entries)
-        addedCount = merged.length - entries.length
-        return merged
-      })
-      setNotice({ text: t("writing.importN", { n: addedCount }) })
-    } catch {
-      setNotice({ text: t("writing.saveFailed"), error: true })
-    }
-  }
-
-  const exportFile = () => {
-    void saveFile(new Blob([serializeLexicon(lex())], { type: "application/json" }), FILE).catch(() =>
-      setNotice({ text: t("polish.exportFailed"), error: true }),
-    )
-  }
-
   const counts = createMemo(() => {
     let ban = 0
     let capped = 0
@@ -515,18 +480,12 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
               <Plus aria-hidden="true" />
               <span>{t("polish.add")}</span>
             </Button>
-            <Menu
-              presentation="auto"
-              onAction={(id) => {
-                blurField()
-                if (id === "import") file.click()
-                if (id === "export") exportFile()
-              }}
-            >
-              <MenuTrigger class="icon polish-more-btn" aria-label={t("polish.more")}>
-                <More aria-hidden="true" />
-              </MenuTrigger>
-              <MenuContent class="popup-list framed" side="bottom" align="end" sideOffset={4}>
+            <TabTransferMenu
+              pack={props.pack}
+              sections={["lexicon", "judges"]}
+              canExport={hasAny()}
+              fileTag="polish"
+              extra={
                 <MenuCheckboxItem
                   class="item"
                   value="echo"
@@ -543,36 +502,13 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                     <Check />
                   </MenuItemIndicator>
                 </MenuCheckboxItem>
-                <MenuSeparator class="popup-sep" />
-                <MenuItem class="item" value="import">
-                  <span class="name">
-                    <Import aria-hidden="true" />
-                    <span class="text">{t("writing.import")}</span>
-                  </span>
-                </MenuItem>
-                <MenuItem class="item" value="export" disabled={!lex().length}>
-                  <span class="name">
-                    <Export aria-hidden="true" />
-                    <span class="text">{t("common.export")}</span>
-                  </span>
-                </MenuItem>
-              </MenuContent>
-            </Menu>
+              }
+              onImported={(id, renamed) => props.onTransferred?.(id, renamed)}
+              onNotice={(n) => setNotice(n)}
+            />
           </div>
         </div>
       </search>
-
-      <input
-        type="file"
-        accept=".json,application/json"
-        hidden
-        ref={(el) => (file = el)}
-        onChange={(e) => {
-          const f = e.currentTarget.files?.[0]
-          e.currentTarget.value = ""
-          if (f) void onFile(f)
-        }}
-      />
 
       <div class="polish-body scroller">
         <div class="polish-body-in">
@@ -592,10 +528,6 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
             fallback={
               <div class="polish-empty">
                 <p>{t("writing.lexiconEmpty")}</p>
-                <Button class="btn ghost" onClick={() => file.click()}>
-                  <Import aria-hidden="true" />
-                  <span>{t("writing.import")}</span>
-                </Button>
               </div>
             }
           >
@@ -704,13 +636,37 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
         }}
         extra={
           <Show when={editing()}>
-            {(cur) => (
-              <Switch
-                label={t("polish.enabled")}
-                on={cur().enabled}
-                onFlip={() => setEditing((prev) => (prev ? { ...prev, enabled: !prev.enabled } : prev))}
-              />
-            )}
+            {(cur) => {
+              const itemName = () => {
+                const c = cur()
+                return c.kind === "lexicon" ? c.pattern : c.label
+              }
+              return (
+                <>
+                  <Show when={!cur().isNew}>
+                    <ItemTransferActions
+                      pack={props.pack}
+                      packs={props.packs ?? []}
+                      section={cur().kind === "lexicon" ? "lexicon" : "judges"}
+                      itemId={cur().id}
+                      itemName={itemName()}
+                      onCopied={(_, renamed) => props.onTransferred?.(props.pack.id, renamed)}
+                      onMoved={(_, renamed) => {
+                        editorEpoch++
+                        dlg.close()
+                        props.onTransferred?.(props.pack.id, renamed)
+                      }}
+                      onError={(msg) => setFormError(msg)}
+                    />
+                  </Show>
+                  <Switch
+                    label={t("polish.enabled")}
+                    on={cur().enabled}
+                    onFlip={() => setEditing((prev) => (prev ? { ...prev, enabled: !prev.enabled } : prev))}
+                  />
+                </>
+              )
+            }}
           </Show>
         }
       >
