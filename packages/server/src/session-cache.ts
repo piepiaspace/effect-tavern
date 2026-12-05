@@ -17,10 +17,16 @@ export const sessionCache = <K, V>({
   dropped?: (v: V) => void // after it left, evicted or deleted
 }) => {
   const held = new Map<K, V>() // insertion order is recency
-  const idle = () => [...held.values()].filter((v) => !pinned(v)).length
+  const idle = () => {
+    let n = 0
+    for (const v of held.values()) if (!pinned(v)) n++
+    return n
+  }
   /** Down to `capacity` idle sessions, the least recently used first; pinned ones stay whatever their age. */
   const evict = () => {
+    if (held.size <= capacity) return
     let n = idle()
+    if (n <= capacity) return
     const out: V[] = []
     for (const [k, v] of held) {
       if (n <= capacity) break

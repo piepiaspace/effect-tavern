@@ -47,7 +47,7 @@ import type {
 export type { StoredStory as StoryRow, Hit, Persona } from "@effect-tavern/runtime/src/library.ts"
 import type { Names } from "@effect-tavern/provider/src/names.ts"
 import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
-import { STORY_LIST, STORY_ROW, gcSteps } from "./sqlite-queries.ts"
+import { STORY_LIST, STORY_ROW, gcHashesSteps, gcSteps } from "./sqlite-queries.ts"
 export { STORY_ROW } from "./sqlite-queries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
@@ -373,6 +373,29 @@ update node set json = json_remove(json, '$.settlementStatus', '$.settlementVers
   '$.settlementError', '$.passageStatus')
   where json_type(json, '$.settlementStatus') is not null or json_type(json, '$.passageStatus') is not null;
 `
+const migrateStoryIndexesAndSummary = (db: Database) => {
+  const cols = new Set((db.query("select name from pragma_table_info('story')").all() as Row[]).map((r) => r["name"]))
+  if (!cols.has("turns")) db.exec("alter table story add column turns integer not null default 0")
+  if (!cols.has("last_input")) db.exec("alter table story add column last_input text")
+  db.exec(`
+create index if not exists story_card_updated on story(card, updated desc, id desc);
+create index if not exists story_updated_id on story(updated desc, id desc);
+create index if not exists story_persona on story(persona);
+create index if not exists story_pack on story(pack);
+with recursive line(story, id, parent, text, note, invocations) as (
+  select s.id, n.id, n.parent, json_extract(n.json, '$.input.text'), json_extract(n.json, '$.input.note'), json_array_length(json_extract(n.json, '$.input.invoke'))
+    from story s join node n on n.story = s.id and n.id = s.head
+  union all
+  select l.story, n.id, n.parent, json_extract(n.json, '$.input.text'), json_extract(n.json, '$.input.note'), json_array_length(json_extract(n.json, '$.input.invoke'))
+    from node n join line l on n.story = l.story and n.id = l.parent),
+turns_calc as (
+  select story, count(*) as turns, max(id) as last_id from line
+    where text != '' or note is not null or invocations > 0 group by story)
+update story set
+  turns = coalesce((select t.turns from turns_calc t where t.story = story.id), 0),
+  last_input = (select json_extract(n.json, '$.input') from turns_calc t join node n on n.story = story.id and n.id = t.last_id where t.story = story.id);
+`)
+}
 // Step i upgrades a library at version baseline + i in one transaction.
 const steps: readonly (string | ((db: Database) => void))[] = [
   // the decision model's connection (provider decision.ts), one row
@@ -400,6 +423,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migrateExclusivePalette,
   migrateTurnStages,
   "update decision set json=json_set(json,'$.mode','native') where json_type(json,'$.mode') is null",
+  migrateStoryIndexesAndSummary,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
@@ -545,7 +569,9 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     const version = db.query<{ user_version: number }, []>("pragma user_version").get()!.user_version
     if (version > latest) throw new LibraryNewer({ version, supported: latest })
     if (version === 0) db.exec("pragma auto_vacuum=incremental")
-    db.exec("pragma journal_mode = wal; pragma foreign_keys = on;")
+    db.exec(
+      "pragma journal_mode = wal; pragma synchronous = normal; pragma temp_store = memory; pragma busy_timeout = 5000; pragma foreign_keys = on;",
+    )
     upgrade(db, version)
   } catch (e) {
     db.close()
@@ -569,10 +595,45 @@ export const openSqlite = (file: string, onClose?: () => void) => {
             name: r["name"] as string,
           }) as T,
       ),
+    get: (id: string): T | undefined => {
+      const r = q(`select id, name, json from ${table} where id = ?`).get(id) as Row | null
+      return r
+        ? ({
+            ...parse<object>(r)!,
+            id: idSchema.make(r["id"] as string, { disableChecks: true }),
+            name: r["name"] as string,
+          } as T)
+        : undefined
+    },
     put: ({ id, name, ...rest }: T) =>
       void q(`insert or replace into ${table} (id, name, json) values (?, ?, ?)`).run(id, name, JSON.stringify(rest)),
     del: (id: T["id"]) => void q(`delete from ${table} where id = ?`).run(id),
   })
+  const storySummary = <T extends Noded>(log: Log<T>): { turns: number; lastInput: string | null } => {
+    let turns = 0
+    let lastId = -1
+    let lastInput: unknown = undefined
+    for (
+      let n = log.head === null ? undefined : log.nodes.get(log.head);
+      n;
+      n = n.parent === null ? undefined : log.nodes.get(n.parent)
+    ) {
+      const input = (n as { input?: { text?: unknown; note?: unknown; invoke?: unknown } }).input
+      if (!input || typeof input !== "object") continue
+      const isTurn =
+        (typeof input.text === "string" && input.text !== "") ||
+        (input.note !== undefined && input.note !== null) ||
+        (Array.isArray(input.invoke) && input.invoke.length > 0)
+      if (isTurn) {
+        turns++
+        if (n.id > lastId) {
+          lastId = n.id
+          lastInput = input
+        }
+      }
+    }
+    return { turns, lastInput: lastInput === undefined ? null : JSON.stringify(lastInput) }
+  }
   const removeEmptyLocals = () =>
     run(
       "delete from local where not exists (select 1 from json_each(local.json) where key not in ('id','name','card'))",
@@ -646,6 +707,10 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     personas: {
       list: (): Persona[] => (q("select id, name, json from persona order by name, id").all() as Row[]).map(personaRow),
       listMarked: (): Persona[] => (q(personaListMarkedSql).all() as Row[]).map(markedPersonaRow),
+      get: (id: string): Persona | undefined => {
+        const r = q("select id, name, json from persona where id = ?").get(id) as Row | null
+        return r ? personaRow(r) : undefined
+      },
       put: (p: Persona) => putNamed("persona", p.id, p.name, JSON.stringify(p.text), p),
       putAndList: ({ default: mark, ...p }: Persona): Persona[] => {
         const steps: Step[] = []
@@ -683,6 +748,10 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     },
     hats: {
       list: named<Hat>("hat", HatId).list,
+      get: (id: string): Hat | undefined => {
+        const r = q("select id, name, json from hat where id = ?").get(id) as Row | null
+        return r ? hatRow(r) : undefined
+      },
       put: (hat: Hat) => {
         const { id, name, ...body } = hat
         putNamed("hat", id, name, JSON.stringify(body), hat)
@@ -796,9 +865,13 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       },
       /** A card written whole, with its facets (session.ts `facets`, the caller's reading) and its origin as projections
        *  beside the json, so the shelf's rows never decode a card. Answers what it stored (`CardWritten`). */
-      put: (card: Card, projected: Facets, origin: Origin, anchor = true): CardWritten => {
-        const { id: _id, ...body } = card
-        const json = JSON.stringify(body)
+      put: (card: Card, projected: Facets, origin: Origin, anchor = true, preJson?: string): CardWritten => {
+        const json =
+          preJson ??
+          (() => {
+            const { id: _id, ...body } = card
+            return JSON.stringify(body)
+          })()
         const write = cardWrite(card, json, projected, origin)
         if (!anchor) {
           q(write.sql).run(...write.params!)
@@ -806,8 +879,12 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         }
         const steps = [write]
         if (origin.via !== "builtin") {
-          steps.push(...anchorSteps("card", card.id, checkpointObject(checkpointValue("card", card)), !!origin.edited))
-          if (q("select 1 from card where id=?").get(card.id)) steps.push(...gcSteps())
+          const obj = checkpointObject(checkpointValue("card", card))
+          const prev = q("select hash from checkpoint where kind='card' and entity_id=?").get(card.id) as {
+            hash: string
+          } | null
+          steps.push(...anchorSteps("card", card.id, obj, !!origin.edited))
+          if (prev && prev.hash !== obj.hash) steps.push(...gcHashesSteps([prev.hash]))
         }
         batch(db, steps)
         return cardWritten(card, json, projected, origin)
@@ -819,9 +896,14 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         origin: Origin,
         anchor = true,
         gc = true,
+        preJson?: string,
       ): { written: CardWritten; cards: CardRow[] } => {
-        const { id: _id, ...body } = card
-        const json = JSON.stringify(body)
+        const json =
+          preJson ??
+          (() => {
+            const { id: _id, ...body } = card
+            return JSON.stringify(body)
+          })()
         const steps: Step[] = [cardWrite(card, json, projected, origin)]
         if (anchor && origin.via !== "builtin") {
           steps.push(...anchorSteps("card", card.id, checkpointObject(checkpointValue("card", card)), !!origin.edited))
@@ -980,8 +1062,26 @@ export const openSqlite = (file: string, onClose?: () => void) => {
               JSON.stringify(c.node),
             ),
           )
-        steps.push(run("update story set head=?, next=?, updated=? where id=?", log.head, log.next, Date.now(), story))
-        const gc = c.dropped?.length ? gcSteps() : []
+        const { turns, lastInput } = storySummary(log)
+        steps.push(
+          run(
+            "update story set head=?, next=?, updated=?, turns=?, last_input=? where id=?",
+            log.head,
+            log.next,
+            Date.now(),
+            turns,
+            lastInput,
+            story,
+          ),
+        )
+        const droppedHashes = c.dropped?.length
+          ? (
+              q(
+                "select distinct r.hash from call c join call_ref r on r.seq=c.seq where c.story=? and c.node in (select value from json_each(?))",
+              ).all(story, JSON.stringify(c.dropped)) as { hash: string }[]
+            ).map((r) => r.hash)
+          : []
+        const gc = gcHashesSteps(droppedHashes)
         let trace: Step[] = []
         if (filed?.calls.length)
           try {

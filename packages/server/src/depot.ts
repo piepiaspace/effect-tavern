@@ -126,7 +126,7 @@ const looksLikeCard = (text: string): boolean => {
 
 export const depots = ({ data, shelf, fetch }: { data: Data; shelf: Shelf; fetch?: Fetch }) => {
   const row = (id: DepotId): DepotRow => {
-    const r = data.depots.list().find((d) => d.id === id)
+    const r = data.depots.get(id)
     if (!r) throw new Refused({ code: "no-depot", message: `no card library ${id}`, status: 404 })
     return r
   }

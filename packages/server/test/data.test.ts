@@ -243,7 +243,7 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 19)
+    assert.equal(db.query("pragma user_version").values()[0][0], 20)
     assert.equal(db.query("select count(*) from checkpoint where kind='local'").values()[0][0], 0)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
@@ -266,7 +266,7 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
     db.query("insert into blob values(?,'utf8',?,?,0)").run(pinnedHash, pinnedPersona, Buffer.byteLength(pinnedPersona))
     db.query("update checkpoint set hash=?, updated_at=456 where kind='persona' and entity_id='p'").run(pinnedHash)
     db.query("update persona set name='Working name' where id='p'").run()
-    db.exec("alter table story drop column pack; pragma user_version=11")
+    db.exec("drop index if exists story_pack; alter table story drop column pack; pragma user_version=11")
     db.close()
     const edited = open(file)
     const checkpoints = library({ data: edited }).checkpoints
@@ -378,7 +378,7 @@ test("A v13 working row, its independently pinned pack, and a failed upgrade ret
     db.query("insert into blob values(?,'utf8',?,?,0)").run(hash, dead, Buffer.byteLength(dead))
     db.query("insert into checkpoint values('local','story',?,0,9)").run(hash)
     db.exec(
-      "alter table story drop column pack; pragma user_version=13; create trigger fail_rescue before insert on pack begin select raise(abort,'fail rescue'); end",
+      "drop index if exists story_pack; alter table story drop column pack; pragma user_version=13; create trigger fail_rescue before insert on pack begin select raise(abort,'fail rescue'); end",
     )
     db.close()
     assert.throws(() => open(file), /fail rescue/)
@@ -526,7 +526,7 @@ test("A v14 file with real pins upgrades both copies", () => {
         { id: "broken", text: "  列出所有选项，并显示状态栏。  ", role: "theater", shape: { kind: "bad" } },
       ],
     })
-    db.exec("alter table story drop column pack; pragma user_version=14")
+    db.exec("drop index if exists story_pack; alter table story drop column pack; pragma user_version=14")
     db.close()
     const data = open(file)
     const libraryAfter = library({ data })

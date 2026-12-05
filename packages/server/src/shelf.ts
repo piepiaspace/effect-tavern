@@ -53,7 +53,8 @@ const checkedCard = (value: unknown): Card => {
     })
   return card
 }
-const cardRevision = (stored: unknown): string => bytesToHex(sha1(utf8ToBytes(JSON.stringify(stored))))
+const hashJson = (json: string): string => bytesToHex(sha1(utf8ToBytes(json)))
+const cardRevision = (stored: unknown): string => hashJson(JSON.stringify(stored))
 
 export const shelf = (
   data: Data,
@@ -80,8 +81,8 @@ export const shelf = (
     return stored(id, saved.json)
   }
   /** A card read from the table, prepared and kept, weighed by its json. */
-  const stored = (id: CardId, json: string): PreparedCard => {
-    const p = prepareCard(decodeCard({ ...JSON.parse(json), id }), json.length)
+  const stored = (id: CardId, json: string, parsed?: Record<string, unknown>): PreparedCard => {
+    const p = prepareCard(decodeCard({ ...(parsed ?? JSON.parse(json)), id }), json.length)
     cache.set(id, p)
     return p
   }
@@ -105,12 +106,18 @@ export const shelf = (
     cache.set(card.id, { ...p, bytes: written.bytes })
     return written.row
   }
-  const put = (card: Card, origin: Origin, anchor = true): CardRow =>
-    write(card, (f) => data.cards.put(card, f, origin, anchor))!
-  const putWithList = (card: Card, origin: Origin, anchor = true, gc = true): { card: CardRow; cards: CardRow[] } => {
+  const put = (card: Card, origin: Origin, anchor = true, preJson?: string): CardRow =>
+    write(card, (f) => data.cards.put(card, f, origin, anchor, preJson))!
+  const putWithList = (
+    card: Card,
+    origin: Origin,
+    anchor = true,
+    gc = true,
+    preJson?: string,
+  ): { card: CardRow; cards: CardRow[] } => {
     let cards!: CardRow[]
     const cardRow = write(card, (f) => {
-      const res = data.cards.putWithList(card, f, origin, anchor, gc)
+      const res = data.cards.putWithList(card, f, origin, anchor, gc, preJson)
       cards = res.cards
       return res.written
     })!
@@ -122,15 +129,25 @@ export const shelf = (
     const origin: Origin = saved.origin ? JSON.parse(saved.origin) : { via: "file" }
     if (origin.via === "builtin")
       throw new Refused({ code: "card-invalid", message: `error schema id: ${id} is reserved` })
-    const raw = JSON.parse(saved.json)
-    const currentRev = cardRevision(raw)
-    if (was !== undefined && was !== currentRev)
+    let raw: Record<string, unknown> | undefined
+    const getRaw = () => (raw ??= JSON.parse(saved.json) as Record<string, unknown>)
+    let currentRev: string | undefined
+    const getCurrentRev = () => (currentRev ??= cardRevision(getRaw()))
+    if (was !== undefined && was !== getCurrentRev())
       throw new Refused({ code: "card-changed", message: `card ${id} has changed since it was read`, status: 409 })
     const card = checkedCard(value)
     if (card.id !== id)
       throw new Refused({ code: "card-invalid", message: `error schema id: the card is ${card.id}, not ${id}` })
-    const prev = cache.get(id) ?? stored(id, saved.json)
-    if (JSON.stringify(card) === JSON.stringify(prev.card)) {
+    const { id: _id, ...body } = card
+    const nextJson = JSON.stringify(body)
+    const prev = cache.get(id) ?? stored(id, saved.json, raw)
+    const unchanged =
+      nextJson === saved.json ||
+      (() => {
+        const { id: _prevId, ...prevBody } = prev.card
+        return nextJson === JSON.stringify(prevBody)
+      })()
+    if (unchanged) {
       const had: CardRow = {
         id,
         title: prev.card.title ?? id,
@@ -138,16 +155,15 @@ export const shelf = (
         facets: prev.meta.facets,
         origin,
       }
-      return { card: had, rev: currentRev, cards: withList ? data.cards.list() : [] }
+      return { card: had, rev: getCurrentRev(), cards: withList ? data.cards.list() : [] }
     }
     const nextOrigin = origin.via === "workshop" ? origin : { ...origin, edited: true }
-    const { id: _id, ...body } = card
-    const nextRev = cardRevision(body)
+    const nextRev = hashJson(nextJson)
     if (withList) {
-      const res = putWithList(card, nextOrigin, false, false)
+      const res = putWithList(card, nextOrigin, false, false, nextJson)
       return { card: res.card, rev: nextRev, cards: res.cards }
     }
-    return { card: put(card, nextOrigin, false), rev: nextRev, cards: [] }
+    return { card: put(card, nextOrigin, false, nextJson), rev: nextRev, cards: [] }
   }
   return {
     /** The card of `id` changed by `change`, through the gate, retried over a concurrent write; the row as it now

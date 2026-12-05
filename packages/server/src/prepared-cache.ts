@@ -17,15 +17,22 @@ export const preparedCache = ({
   live: (id: CardId) => boolean
 }) => {
   const held = new Map<CardId, PreparedCard>() // insertion order is recency
+  let totalBytes = 0
   /** The weight of the cards no live session holds. */
-  const inactiveBytes = () => [...held].reduce((n, [id, p]) => (live(id) ? n : n + p.bytes), 0)
+  const inactiveBytes = () => {
+    let n = 0
+    for (const [id, p] of held) if (!live(id)) n += p.bytes
+    return n
+  }
   /** Down to the budget, the least recently read inactive card first. */
   const trim = () => {
+    if (totalBytes <= budget) return
     let bytes = inactiveBytes()
     for (const [id, p] of held) {
       if (bytes <= budget) return
       if (live(id)) continue
       held.delete(id)
+      totalBytes -= p.bytes
       bytes -= p.bytes
     }
   }
@@ -39,11 +46,21 @@ export const preparedCache = ({
       return p
     },
     set: (id: CardId, p: PreparedCard) => {
-      held.delete(id)
+      const prev = held.get(id)
+      if (prev) {
+        totalBytes -= prev.bytes
+        held.delete(id)
+      }
       held.set(id, p)
+      totalBytes += p.bytes
       trim()
     },
-    delete: (id: CardId) => void held.delete(id),
+    delete: (id: CardId) => {
+      const prev = held.get(id)
+      if (!prev) return
+      held.delete(id)
+      totalBytes -= prev.bytes
+    },
     trim,
     inactiveBytes,
     has: (id: CardId) => held.has(id),

@@ -626,7 +626,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   })
   assert.match(await told.text(), /^event: change$/m)
   // the library's migrations crossed the bridge in full, v18's stage outcomes (#308) among them, none nested in another
-  assert.equal(db.query("pragma user_version").values()[0][0], 19)
+  assert.equal(db.query("pragma user_version").values()[0][0], 20)
   assert.ok(statements.some((s) => s.sql.includes("'$.stages'")))
 
   // The bridge budgets, on a story with a pack and a persona of its own.
@@ -668,11 +668,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     const { story: row, ...rest } = (await patched.json()) as { story: { id: number; title: string | null } }
     assert.deepEqual([row.id, Object.keys(rest)], [made.current, []])
     const lines = statements.filter((s) => /with recursive line/i.test(s.sql))
-    assert.deepEqual(
-      lines.map((s) => s.params),
-      [[null, made.current]],
-      "only this story's line is walked",
-    )
+    assert.deepEqual(lines, [], "materialized story summary needs no recursive line walk")
   }
   const patched = (await (await api("/stories")).json()) as {
     stories: { id: number; title: string | null; starred: boolean; pack: string | null; persona: string | null }[]

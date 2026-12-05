@@ -4,7 +4,7 @@ import type { Origin } from "@effect-tavern/runtime/src/library.ts"
 import { type CheckpointKind, type ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { batch, run } from "./sqlite-batch.ts"
-import { gcSteps } from "./sqlite-queries.ts"
+import { gcHashesSteps } from "./sqlite-queries.ts"
 
 type HistoricalKind = CheckpointKind | "local"
 interface AssetRow {
@@ -140,7 +140,21 @@ export function checkpointStore(db: Database) {
     },
     body: (hash: ObjectId): unknown =>
       JSON.parse(db.query<{ body: string }, [string]>("select body from blob where hash=?").get(hash)!.body),
-    pin: (kind: CheckpointKind, id: string, obj: ReturnType<typeof checkpointObject>, edited: boolean, at: number) =>
-      batch(db, [...anchorSteps(kind, id, obj, edited, at), ...gcSteps()]),
+    pin: (
+      kind: CheckpointKind,
+      id: string,
+      obj: ReturnType<typeof checkpointObject>,
+      edited: boolean,
+      at: number,
+      prevHash?: ObjectId,
+    ) => {
+      const prev =
+        prevHash ??
+        db
+          .query<{ hash: ObjectId }, [string, string]>("select hash from checkpoint where kind=? and entity_id=?")
+          .get(kind, id)?.hash
+      const gc = prev && prev !== obj.hash ? gcHashesSteps([prev]) : []
+      batch(db, [...anchorSteps(kind, id, obj, edited, at), ...gc])
+    },
   }
 }

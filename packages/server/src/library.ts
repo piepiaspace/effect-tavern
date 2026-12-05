@@ -224,10 +224,16 @@ export const library = ({
   // The open stories (session-cache.ts): a session reads its card and rows on every request, so a card edit or a pack
   // toggle reaches it with no reopening, and a turn in flight keeps the assembly it began on (runtime session.ts). Idle
   // ones are bounded; a story with a turn in flight or an unheard failure is pinned.
+  const liveCards = new Map<CardId, number>()
   const sessions = sessionCache<StoryId, { session: Session; turn: Turn; card: CardId }>({
     capacity: sessionCap,
     pinned: (s) => s.turn.busy !== null || s.turn.pendingFailure,
-    dropped: () => cards.trim(),
+    dropped: (s) => {
+      const n = (liveCards.get(s.card) ?? 0) - 1
+      if (n <= 0) liveCards.delete(s.card)
+      else liveCards.set(s.card, n)
+      cards.trim()
+    },
   })
   // The install's cards (shelf.ts), each prepared once per version and kept while a session is on it. A card removed
   // takes the open sessions on it along: a turn in flight is aborted before its stories are deleted.
@@ -239,16 +245,16 @@ export const library = ({
         sessions.delete(id)
       }
     },
-    live: (card) => [...sessions.values()].some((s) => s.card === card),
+    live: (card) => liveCards.has(card),
     ...(preparedBytes !== undefined && { budget: preparedBytes }),
   })
   const routing = (): Routing => (data.routing.read() as Routing | undefined) ?? {}
   const providerOf = (id: string): Provider => {
-    const p = data.providers.list().find((x) => x.id === id)
+    const p = data.providers.get(id)
     if (!p) throw new ConnectionError({ code: "provider-missing", message: `no provider ${id}` })
     return p
   }
-  const secretOf = (id?: SecretId) => data.secrets.list().find((s) => s.id === id)
+  const secretOf = (id?: SecretId) => (id === undefined ? undefined : data.secrets.get(id))
   const decision = (): DecisionConfig | undefined => data.decision.read() as DecisionConfig | undefined
   /** The hat id a routed phase wears: narrate + review stages (check, polish, record) only; an explicit null opts out
    *  of the main hat, undefined inherits it, and non-hat stages stay bare. */
@@ -281,12 +287,7 @@ export const library = ({
   const policy = () => {
     const r = pinned ? {} : routing()
     const pair = r.stages?.narrate ?? r.default
-    const m =
-      pair &&
-      data.providers
-        .list()
-        .find((x) => x.id === pair.provider)
-        ?.models.find((x) => x.id === pair.model)
+    const m = pair && data.providers.get(pair.provider)?.models.find((x) => x.id === pair.model)
     return policyFor(m?.contextTokens, r.foldThreshold)
   }
   /** The routing row without the pairs `keep` refuses; written only when something went. */
@@ -394,7 +395,7 @@ export const library = ({
     defaultPack: () => data.packs.default(),
     defaultPersona: () => data.personas.fallback(),
     pack: (id) => data.packs.get(id),
-    persona: (id) => data.personas.list().find((p) => p.id === id),
+    persona: (id) => data.personas.get(id),
   })
   const fetchedPicks = (r: ViewRows): Picks => ({
     local: () => r.local,
@@ -406,7 +407,7 @@ export const library = ({
   const personaOf = (
     id: string | null | undefined,
     yields = false,
-    find: Picks["persona"] = (id) => data.personas.list().find((p) => p.id === id),
+    find: Picks["persona"] = (id) => data.personas.get(id),
   ) => storyPersona(id, yields, find)
   /** New stories copy the card's explicit pick, or snapshot the default persona. */
   const personaFor = (
@@ -418,7 +419,10 @@ export const library = ({
       ? { id: pick, yields: false }
       : { id: hasCardPersona(card) || card.hasPlayerCharacter === false ? null : fallback(), yields: true }
   const listHats = (): Hat[] => data.hats.list().map(normalizeHatDelivery)
-  const hat = (id: string) => listHats().find((h) => h.id === id)
+  const hat = (id: string) => {
+    const found = data.hats.get(id)
+    return found ? normalizeHatDelivery(found) : undefined
+  }
   /** The player's rows on a card, as `resolve` takes them: read on every request, a session keeps none. */
   const rowsOf = (
     card: CardId,
@@ -483,8 +487,7 @@ export const library = ({
   const storedOnly = (id: PersonaId | null | undefined): id is PersonaId =>
     typeof id === "string" && !Schema.is(PersonaId)(id)
   const checkPersonaReference = (id: PersonaId | null | undefined) => {
-    if (storedOnly(id) && !data.personas.list().some((p) => p.id === id))
-      throw new InvalidRequest({ message: "Invalid persona ID" })
+    if (storedOnly(id) && !data.personas.get(id)) throw new InvalidRequest({ message: "Invalid persona ID" })
   }
   const decodeShelf = Schema.decodeUnknownSync(
     Schema.Struct({ tags: LocalSchema.fields.tags, persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)) }),
@@ -612,6 +615,7 @@ export const library = ({
     // a turn's end may leave one idle session too many: it counts against the cap from then on
     const turn = makeTurn(session, logbook.turn(id, title), () => sessions.evict())
     const opened = { session, turn, card: cardId }
+    liveCards.set(cardId, (liveCards.get(cardId) ?? 0) + 1)
     sessions.set(id, opened)
     return opened
   }
@@ -650,7 +654,7 @@ export const library = ({
       const r = routing()
       const pair = r.default ?? r.stages?.narrate
       if (!pair) return undefined
-      const p = data.providers.list().find((x) => x.id === pair.provider)
+      const p = data.providers.get(pair.provider)
       return `${p?.name || pair.provider} / ${pair.model}`
     },
     author: author(() => model("author")),
@@ -662,7 +666,7 @@ export const library = ({
         if (decision.code) throw new CheckpointRefused({ detail: decision })
         if (decision.action === "unchanged") return status
         if (decision.action === "pin") {
-          data.checkpoints.pin(kind, id, object, !!origin?.edited, decision.updatedAt)
+          data.checkpoints.pin(kind, id, object, !!origin?.edited, decision.updatedAt, state.anchor?.hash)
           const anchor = { hash: object.hash, updatedAt: decision.updatedAt, originEdited: !!origin?.edited }
           return { standing: deriveStanding(object.hash, anchor), ...(state.rev !== undefined && { rev: state.rev }) }
         }
@@ -773,7 +777,7 @@ export const library = ({
       export: (id: StoryId): Exported | undefined => {
         const story = data.stories.list(undefined, id)[0]
         if (!story) return undefined
-        const found = cards.list().find((c) => c.id === story.card)
+        const found = data.cards.row(story.card)
         return {
           card: found ?? { id: story.card, title: story.card },
           story,
@@ -865,14 +869,14 @@ export const library = ({
       /** A name or type changed, and the value when one is given (a retyped key); the hint follows it, and so does
        *  the type when the caller gave none: the key says what it is. */
       set: (id: SecretId, s: { name: string; type?: Secret["type"]; value?: string }) => {
-        const old = data.secrets.list().find((x) => x.id === id)
+        const old = data.secrets.get(id)
         if (!old) throw new InvalidRequest({ message: `no secret ${id}` })
         const type = s.type ?? (s.value !== undefined ? secretType(s.value) : old.type)
         data.secrets.put({ ...old, name: s.name, type, ...(s.value !== undefined && { value: s.value }) })
       },
       del: data.secrets.del,
       /** The one key that leaves: GET /secrets/<id>/value, the owner's reveal or copy. */
-      value: (id: SecretId): string | undefined => data.secrets.list().find((x) => x.id === id)?.value,
+      value: (id: SecretId): string | undefined => data.secrets.get(id)?.value,
     },
     providers: {
       list: data.providers.list,

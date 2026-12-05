@@ -559,7 +559,7 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   const session = lib.session(story)
   for (let i = 0; i < 100; i++) session.greet({ text: "opening" })
   const read = data.routing.read,
-    list = data.providers.list,
+    getProvider = data.providers.get,
     stories = data.stories.list
   let routes = 0,
     providers = 0
@@ -567,9 +567,9 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
     routes++
     return read()
   }
-  data.providers.list = () => {
+  data.providers.get = (id) => {
     providers++
-    return list()
+    return getProvider(id)
   }
   data.stories.list = () => {
     throw new Error("recursive listing not needed")
@@ -583,7 +583,7 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   session.snapshot()
   assert.deepEqual([routes, providers], [2, 1]) // the next snapshot reads the changed route
   data.routing.read = read
-  data.providers.list = list
+  data.providers.get = getProvider
   data.stories.list = stories
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
   const pinned = library({ data: stocked(data, chat), model, pinned: true })

@@ -4,7 +4,7 @@ import { NodeId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // the filing steps.
 import type { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { batch, rows, run, type BatchDatabase, type Step } from "./sqlite-batch.ts"
-import { gcSteps } from "./sqlite-queries.ts"
+import { gcHashesSteps } from "./sqlite-queries.ts"
 import { dehydrateCall, hydrateCall } from "./stored-call.ts"
 import type { Call } from "./turn.ts"
 
@@ -48,7 +48,7 @@ export function storyCalls(db: BatchDatabase, story: StoryId) {
       const objects = new Map<ObjectId, string>()
       for (const call of packed) for (const [hash, body] of call.objects) objects.set(hash, body)
 
-      const [missing, expired] = batch(db, [
+      const [missing, expired, expiredHashes] = batch(db, [
         rows(
           "select value from json_each(?) where value not in (select hash from blob)",
           JSON.stringify([...objects.keys()]),
@@ -59,7 +59,17 @@ export function storyCalls(db: BatchDatabase, story: StoryId) {
           node,
           traced - 1,
         ),
-      ]) as [{ rows: [ObjectId][] }, { rows: [NodeId][] }]
+        rows(
+          `select distinct r.hash from call c join call_ref r on r.seq=c.seq
+           where c.story=? and c.node in (
+             select node from call where story=? and node<>? group by node order by max(seq) desc limit -1 offset ?
+           )`,
+          story,
+          story,
+          node,
+          traced - 1,
+        ),
+      ]) as [{ rows: [ObjectId][] }, { rows: [NodeId][] }, { rows: [ObjectId][] }]
 
       const standing = (s: string, n: string) => `exists (select 1 from node where story=${s} and id=${n})`
       const steps: Step[] = []
@@ -100,7 +110,7 @@ export function storyCalls(db: BatchDatabase, story: StoryId) {
       }
       if (expired.rows.length) {
         for (const [id] of expired.rows) steps.push(run("delete from call where story=? and node=?", story, id))
-        steps.push(...gcSteps())
+        steps.push(...gcHashesSteps(expiredHashes.rows.map(([hash]) => hash)))
       }
       return steps
     },

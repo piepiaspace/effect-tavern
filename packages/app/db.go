@@ -31,10 +31,39 @@ type dbCall struct {
 }
 
 var (
-	dbMu   sync.Mutex
-	db     *sql.DB
-	dbConn *sql.Conn
+	dbMu    sync.Mutex
+	db      *sql.DB
+	dbConn  *sql.Conn
+	dbStmts map[string]*sql.Stmt
 )
+
+const maxPreparedStmts = 256
+
+func clearPreparedLocked() {
+	for _, stmt := range dbStmts {
+		stmt.Close()
+	}
+	dbStmts = nil
+}
+
+func prepareLocked(ctx context.Context, query string) (*sql.Stmt, error) {
+	if dbStmts == nil {
+		dbStmts = make(map[string]*sql.Stmt)
+	}
+	if stmt, ok := dbStmts[query]; ok {
+		return stmt, nil
+	}
+	if len(dbStmts) >= maxPreparedStmts {
+		clearPreparedLocked()
+		dbStmts = make(map[string]*sql.Stmt)
+	}
+	stmt, err := dbConn.PrepareContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	dbStmts[query] = stmt
+	return stmt, nil
+}
 
 func openDB() {
 	path := os.Getenv("TAVERN_DB") // tests: a library of their own
@@ -53,12 +82,16 @@ func openDB() {
 	if dbConn, err = db.Conn(context.Background()); err != nil {
 		log.Fatal(err)
 	}
+	if _, err = dbConn.ExecContext(context.Background(), "pragma synchronous = normal; pragma temp_store = memory; pragma busy_timeout = 5000;"); err != nil {
+		log.Fatal(err)
+	}
 }
 
 // closeDB on quit: the last connection's close checkpoints the WAL into the file.
 func closeDB() {
 	dbMu.Lock()
 	defer dbMu.Unlock()
+	clearPreparedLocked()
 	if dbConn != nil {
 		dbConn.Close()
 		dbConn = nil
@@ -159,7 +192,9 @@ func dbSingle(ctx context.Context, c dbStep) (any, error) {
 		c.Params[i] = param(p)
 	}
 	switch c.Mode {
-	case "exec", "run":
+	case "exec":
+		// exec runs multi-statement SQL, pragmas, DDL, or vacuum; drop cached statements first so none pin schema/vacuum.
+		clearPreparedLocked()
 		res, err := dbConn.ExecContext(ctx, c.SQL, c.Params...)
 		if err != nil {
 			return nil, err
@@ -167,8 +202,24 @@ func dbSingle(ctx context.Context, c dbStep) (any, error) {
 		n, _ := res.RowsAffected()
 		id, _ := res.LastInsertId()
 		return map[string]int64{"changes": n, "lastInsertRowid": id}, nil
+	case "run":
+		stmt, err := prepareLocked(ctx, c.SQL)
+		if err != nil {
+			return nil, err
+		}
+		res, err := stmt.ExecContext(ctx, c.Params...)
+		if err != nil {
+			return nil, err
+		}
+		n, _ := res.RowsAffected()
+		id, _ := res.LastInsertId()
+		return map[string]int64{"changes": n, "lastInsertRowid": id}, nil
 	case "rows":
-		rows, err := dbConn.QueryContext(ctx, c.SQL, c.Params...)
+		stmt, err := prepareLocked(ctx, c.SQL)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := stmt.QueryContext(ctx, c.Params...)
 		if err != nil {
 			return nil, err
 		}

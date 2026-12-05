@@ -5,27 +5,40 @@ import type { Call } from "./turn.ts"
 
 export const BlobEncoding = Schema.Literals(["utf8", "deflate-b64"])
 const MIN_BLOB_BYTES = 128
+const OBJECT_ID_RE = /^[0-9a-f]{64}$/
 const utf8 = new TextEncoder()
 const isRecord = (v: unknown): v is Schema.JsonObject => v !== null && typeof v === "object" && !Array.isArray(v)
-// Rows are parsed JSON. Validate envelope fields here and visit their children once in decode.
-const record = Schema.declare(isRecord)
-const TextBlobRef = Schema.Struct({ $text: ObjectId })
-function exact<S extends Schema.Constraint>(schema: S, keys: number) {
-  const matches = Schema.is(schema)
-  return <T extends Schema.Json>(value: T): value is T & S["Type"] =>
-    isRecord(value) && Object.keys(value).length === keys && matches(value)
+const hasExactKeys = (obj: Schema.JsonObject, count: number): boolean => {
+  let n = 0
+  for (const key in obj) if (Object.hasOwn(obj, key) && ++n > count) return false
+  return n === count
 }
-const isTextRef = exact(TextBlobRef, 1)
-const isSlices = exact(Schema.Struct({ $slices: Schema.declare(Array.isArray) }), 1)
-const isEscaped = exact(Schema.Struct({ $esc: record }), 1)
-const isStoredCall = exact(Schema.Struct({ $v: Schema.Literal(1), call: record }), 2)
-const mapFields = (object: Schema.JsonObject, f: (v: Schema.Json, key: string) => Schema.Json): Schema.JsonObject =>
-  Object.fromEntries(Object.entries(object).map(([key, value]) => [key, f(value, key)]))
+const isTextRef = (v: Schema.Json): v is { readonly $text: string } =>
+  isRecord(v) && typeof v.$text === "string" && OBJECT_ID_RE.test(v.$text) && hasExactKeys(v, 1)
+const isSlices = (v: Schema.Json): v is { readonly $slices: readonly Schema.Json[] } =>
+  isRecord(v) && Array.isArray(v.$slices) && hasExactKeys(v, 1)
+const isEscaped = (v: Schema.Json): v is { readonly $esc: Schema.JsonObject } =>
+  isRecord(v) && isRecord(v.$esc) && hasExactKeys(v, 1)
+const isStoredCall = (v: Schema.Json): v is { readonly $v: 1; readonly call: Schema.JsonObject } =>
+  isRecord(v) && v.$v === 1 && isRecord(v.call) && hasExactKeys(v, 2)
+
+function setField(obj: Record<string, Schema.Json>, key: string, value: Schema.Json) {
+  if (key === "__proto__")
+    Object.defineProperty(obj, key, { value, enumerable: true, writable: true, configurable: true })
+  else obj[key] = value
+}
+
+function toJsonValue(v: unknown): unknown {
+  if (v !== null && typeof v === "object" && typeof (v as { toJSON?: unknown }).toJSON === "function")
+    return (v as { toJSON: () => unknown }).toJSON()
+  return v
+}
 
 export function dehydrateCall(call: Call) {
-  const json: Schema.JsonObject = JSON.parse(JSON.stringify(call))
   const objects = new Map<ObjectId, string>()
-  const text = (s: string): string | typeof TextBlobRef.Type => {
+  const text = (s: string): string | { readonly $text: ObjectId } => {
+    // Each UTF-16 code unit encodes to at most 3 UTF-8 bytes.
+    if (s.length * 3 < MIN_BLOB_BYTES) return s
     // A lone surrogate would be replaced by U+FFFD during UTF-8 encoding.
     if (!wellFormedText(s)) return s
     const bytes = utf8.encode(s)
@@ -35,7 +48,7 @@ export function dehydrateCall(call: Call) {
     return { $text: id }
   }
   const slices = (description: string, sections: NonNullable<Call["wrap"]>["sections"]) => {
-    const parts: (string | typeof TextBlobRef.Type)[] = []
+    const parts: (string | { readonly $text: ObjectId })[] = []
     let cursor = 0
     for (const {
       body: { start, end },
@@ -55,18 +68,39 @@ export function dehydrateCall(call: Call) {
     if (cursor < description.length) parts.push(text(description.slice(cursor)))
     return { $slices: parts }
   }
-  function encode(value: Schema.Json): Schema.Json {
+  function encode(raw: unknown): Schema.Json {
+    const value = toJsonValue(raw)
     if (typeof value === "string") return text(value)
-    if (Array.isArray(value)) return value.map(encode)
-    if (!isRecord(value)) return value
-    const fields = mapFields(value, (v, key) =>
-      value === json.tool && key === "description" && typeof v === "string" && call.wrap
-        ? slices(v, call.wrap.sections)
-        : encode(v),
-    )
-    return ["$text", "$esc", "$slices"].some((key) => Object.hasOwn(value, key)) ? { $esc: fields } : fields
+    if (typeof value === "number") return Number.isFinite(value) ? value : null
+    if (typeof value === "boolean" || value === null) return value
+    if (Array.isArray(value)) {
+      const out: Schema.Json[] = []
+      for (let i = 0; i < value.length; i++) {
+        const item = toJsonValue(value[i])
+        out.push(item === undefined || typeof item === "function" || typeof item === "symbol" ? null : encode(item))
+      }
+      return out
+    }
+    if (!isRecord(value)) return null
+    const fields: Record<string, Schema.Json> = {}
+    let escaped = false
+    const isTool = value === (call.tool as unknown) && call.wrap !== undefined
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue
+      const v = toJsonValue(value[key])
+      if (v === undefined || typeof v === "function" || typeof v === "symbol") continue
+      if (key === "$text" || key === "$esc" || key === "$slices") escaped = true
+      setField(
+        fields,
+        key,
+        isTool && key === "description" && typeof v === "string" && call.wrap
+          ? slices(v, call.wrap.sections)
+          : encode(v),
+      )
+    }
+    return escaped ? { $esc: fields } : fields
   }
-  const envelope = { $v: 1, call: encode(json) } as const
+  const envelope = { $v: 1, call: encode(call) } as const
   return { envelope, objects }
 }
 
@@ -78,12 +112,23 @@ export function hydrateCall(row: Schema.Json, objects: ReadonlyMap<ObjectId, str
   function resolve(ref: Schema.Json): string {
     if (typeof ref === "string") return ref
     if (!isTextRef(ref)) throw new Error("Invalid stored text reference")
-    const body = objects.get(ref.$text)
+    const body = objects.get(ObjectId.make(ref.$text, { disableChecks: true }))
     if (body === undefined) throw new Error(`Missing stored text ${ref.$text}`)
     return body
   }
+  function decodeObject(obj: Schema.JsonObject): Schema.JsonObject {
+    const out: Record<string, Schema.Json> = {}
+    for (const key in obj) {
+      if (Object.hasOwn(obj, key)) setField(out, key, decode(obj[key]))
+    }
+    return out
+  }
   function decode(value: Schema.Json): Schema.Json {
-    if (Array.isArray(value)) return value.map(decode)
+    if (Array.isArray(value)) {
+      const out: Schema.Json[] = []
+      for (let i = 0; i < value.length; i++) out.push(decode(value[i]))
+      return out
+    }
     if (!isRecord(value)) return value
     if (Object.hasOwn(value, "$text")) return resolve(value)
     if (Object.hasOwn(value, "$slices")) {
@@ -92,9 +137,9 @@ export function hydrateCall(row: Schema.Json, objects: ReadonlyMap<ObjectId, str
     }
     if (Object.hasOwn(value, "$esc")) {
       if (!isEscaped(value)) throw new Error("Invalid escaped object")
-      return mapFields(value.$esc, decode)
+      return decodeObject(value.$esc)
     }
-    return mapFields(value, decode)
+    return decodeObject(value)
   }
   const call = decode(row.call)
   if (!isRecord(call) || call.kind !== "call") throw new Error("Invalid stored call root")
