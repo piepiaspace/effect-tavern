@@ -272,6 +272,18 @@ export const PolishTab = (props: {
               })
             }),
           )
+          if (epoch === editorEpoch) {
+            const snap: LexSnapshot = {
+              pattern: cur.pattern,
+              hint: cur.hint,
+              capMode: cur.capMode,
+              max: cur.max,
+              enabled: cur.enabled,
+            }
+            setEditing((prev) =>
+              prev && prev.kind === "lexicon" && prev.id === cur.id ? { ...prev, initial: snap } : prev,
+            )
+          }
         }
         return true
       } catch {
@@ -327,6 +339,17 @@ export const PolishTab = (props: {
               })
             }),
           }))
+          if (epoch === editorEpoch) {
+            const snap: JudgeSnapshot = {
+              label: cur.label,
+              judge: cur.judge,
+              scope: cur.scope,
+              enabled: cur.enabled,
+            }
+            setEditing((prev) =>
+              prev && prev.kind === "judge" && prev.id === cur.id ? { ...prev, initial: snap } : prev,
+            )
+          }
         }
         return true
       } catch {
