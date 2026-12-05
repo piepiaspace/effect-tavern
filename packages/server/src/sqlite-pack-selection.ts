@@ -1,5 +1,6 @@
 // v14 → v16: materialize one pack choice and make each authored asset independently usable.
 import { migrateWildcardPattern, POLISH_TAGS, type PolishTag } from "@effect-tavern/runtime/src/polish.ts"
+import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import type { Database } from "bun:sqlite"
 import { Schema } from "effect"
 import { Product, validate } from "@effect-tavern/runtime/src/product.ts"
@@ -172,30 +173,17 @@ const VALID_POLISH_TAGS = new Set<string>(POLISH_TAGS)
 const inferPolishTag = (e: { tag?: unknown; hint?: unknown; max?: unknown }): PolishTag => {
   if (typeof e.tag === "string" && VALID_POLISH_TAGS.has(e.tag)) return e.tag as PolishTag
   const hint = typeof e.hint === "string" ? e.hint : ""
-  if ((typeof e.max === "number" && e.max > 0) || /过多|过密|频次/.test(hint)) return "density"
+  if (typeof e.max === "number" && e.max > 0) return "density"
   if (/填充|注水|察觉/.test(hint)) return "filler"
   if (/画风|出戏|违和|时代|口吻/.test(hint)) return "tone"
   return "cliche"
 }
 
-const STOCK_LEX_LABELS = new Map<string, string>([
-  ["lex-1", "指节发白"],
-  ["lex-2", "喉结滚动"],
-  ["lex-3", "嘴角勾笑"],
-  ["lex-4", "眼底闪过"],
-  ["lex-5", "不易察觉"],
-  ["lex-6", "深吸一口气"],
-  ["lex-7", "绷紧的弦"],
-  ["lex-8", "石子落湖"],
-  ["lex-9", "空气凝固"],
-  ["lex-10", "漏了一拍"],
-  ["lex-11", "仿佛静止"],
-  ["lex-12", "不是而是"],
-  ["lex-13", "破折号"],
-  ["lex-14", "比喻连词"],
-  ["lex-15", "修饰副词"],
-  ["lex-16", "程度副词"],
-])
+const STOCK_LEX = new Map(
+  (createStarterPack().lexicon ?? []).flatMap((e) =>
+    e.label ? [[e.id, { label: e.label, pattern: e.pattern }] as const] : [],
+  ),
+)
 
 const rewriteLexicon = (json: string): Record<string, unknown> | undefined => {
   const obj = JSON.parse(json) as { lexicon?: Record<string, unknown>[] }
@@ -209,12 +197,14 @@ const rewriteLexicon = (json: string): Record<string, unknown> | undefined => {
     changed = true
     const { hint: _, ...rest } = raw
     const rawPattern = typeof raw["pattern"] === "string" ? raw["pattern"] : undefined
+    const migratedPattern = rawPattern !== undefined ? migrateWildcardPattern(rawPattern) : undefined
+    const stock = typeof raw["id"] === "string" ? STOCK_LEX.get(raw["id"]) : undefined
     const stockLabel =
-      raw["label"] === undefined && typeof raw["id"] === "string" ? STOCK_LEX_LABELS.get(raw["id"]) : undefined
+      raw["label"] === undefined && stock && stock.pattern === migratedPattern ? stock.label : undefined
     return {
       ...rest,
       ...(stockLabel ? { label: stockLabel } : {}),
-      ...(rawPattern !== undefined ? { pattern: migrateWildcardPattern(rawPattern) } : {}),
+      ...(migratedPattern !== undefined ? { pattern: migratedPattern } : {}),
       tag: inferPolishTag(raw),
     }
   })

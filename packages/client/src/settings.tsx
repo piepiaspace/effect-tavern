@@ -26,6 +26,7 @@ import {
   createSignal,
   flush,
   For,
+  onCleanup,
   onSettled,
   Show,
   untrack,
@@ -266,11 +267,18 @@ const Routing = (props: { onDecision: () => void }) => {
   const stale = (pair: Pair | undefined) => staleModelOption(list(), pair)
   const staleHat = (id: string | null | undefined) => staleHatOption(hatList(), id)
   const noteToaster = createToaster({ duration: 3800 })
+  onCleanup(() => noteToaster.dismiss())
+  const effectiveNotes = (r: ReturnType<typeof route>, stage?: Parameters<typeof stageNotes>[3]) =>
+    stage
+      ? stageNotes(list(), hatList(), r, stage)
+      : r.stages
+        ? stageNotes(list(), hatList(), r, "narrate")
+        : mainNotes(list(), hatList(), r)
   const applyRoute = (edit: Parameters<typeof putRouting>[0], stage?: Parameters<typeof stageNotes>[3]) => {
     const cur = route()
     const next = edit(cur)
-    const before = stage ? stageNotes(list(), hatList(), cur, stage) : mainNotes(list(), hatList(), cur)
-    const after = stage ? stageNotes(list(), hatList(), next, stage) : mainNotes(list(), hatList(), next)
+    const before = effectiveNotes(cur, stage)
+    const after = effectiveNotes(next, stage)
     void putRouting(edit)
     for (const n of after) {
       if (!before.includes(n)) noteToaster.info({ id: `hat-note-${n}`, description: noteText(n) })
@@ -321,7 +329,7 @@ const Routing = (props: { onDecision: () => void }) => {
           <div class="block-title">
             <h3>{t("settings.byStage")}</h3>
             <div class="right">
-              <Switch on={!!route().stages} label={t("settings.byStage")} onFlip={() => void putRouting(flipByStage)} />
+              <Switch on={!!route().stages} label={t("settings.byStage")} onFlip={() => applyRoute(flipByStage)} />
             </div>
           </div>
           <Show when={route().stages}>
@@ -376,7 +384,7 @@ const Routing = (props: { onDecision: () => void }) => {
           </Show>
         </div>
       </div>
-      <ToastRegion toaster={noteToaster} class="routing-toasts" aria-label={t("settings.routing")}>
+      <ToastRegion toaster={noteToaster} class="routing-toasts" aria-label={t("settings.routingNotices")}>
         {() => (
           <Toast class="routing-toast">
             <ToastDescription class="routing-toast-body" />

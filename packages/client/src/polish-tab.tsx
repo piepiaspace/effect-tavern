@@ -19,7 +19,7 @@ import { Textarea } from "@ui-sdk/solid/textarea"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { blurField, dialogHandle, Menu, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
-import { type Key, t } from "./i18n.ts"
+import { t } from "./i18n.ts"
 import { Caret, Check, Close, Clue, Plus } from "./icons.tsx"
 import type { Save } from "./layer-tabs.tsx"
 import { cleanJudge, cleanLex, cleanPolish, formatMax, parseMax } from "./lexicon.ts"
@@ -38,11 +38,17 @@ interface LexSnapshot {
   enabled: boolean
 }
 
-const TAG_LABEL: Record<PolishTag, Key> = {
-  cliche: "polish.tagCliche",
-  filler: "polish.tagFiller",
-  density: "polish.tagDensity",
-  tone: "polish.tagTone",
+const tagLabel = (tag: PolishTag): string => {
+  switch (tag) {
+    case "cliche":
+      return t("polish.tagCliche")
+    case "filler":
+      return t("polish.tagFiller")
+    case "density":
+      return t("polish.tagDensity")
+    case "tone":
+      return t("polish.tagTone")
+  }
 }
 
 interface JudgeSnapshot {
@@ -66,7 +72,7 @@ type EditorState =
       initial?: JudgeSnapshot
     } & JudgeSnapshot)
 
-const isCapped = (e: Entry) => e.max !== undefined && e.max > 0
+const isCapped = (e: Entry) => defaultTag(e) === "density"
 
 export const PolishTab = (props: {
   pack: Layer
@@ -295,12 +301,7 @@ export const PolishTab = (props: {
                 !init || cur.label.trim() !== init.label.trim() ? cur.label.trim() || undefined : e.label
               const nextPattern = !init || pattern !== init.pattern.trim() ? pattern : e.pattern
               const nextTag = !init || cur.tag !== init.tag ? cur.tag : defaultTag(e)
-              const nextMax =
-                nextTag === "density"
-                  ? !init || cur.tag !== init.tag || cur.max.trim() !== init.max.trim()
-                    ? parsedMax
-                    : e.max
-                  : undefined
+              const nextMax = nextTag === "density" ? parsedMax : undefined
               const nextEnabled = !init || cur.enabled !== init.enabled ? (cur.enabled ? undefined : false) : e.enabled
               return cleanLex({
                 id: e.id,
@@ -429,41 +430,56 @@ export const PolishTab = (props: {
     }
   }
 
-  const counts = createMemo(() => {
-    let ban = 0
-    let capped = 0
-    for (const e of lex()) {
-      if (isCapped(e)) capped++
-      else ban++
-    }
-    const semantic = judges().length
-    return { all: ban + capped + semantic, ban, capped, semantic }
-  })
+  const counts = createMemo(
+    () => {
+      let ban = 0
+      let capped = 0
+      for (const e of lex()) {
+        if (isCapped(e)) capped++
+        else ban++
+      }
+      const semantic = judges().length
+      return { all: ban + capped + semantic, ban, capped, semantic }
+    },
+    {
+      equals: (a, b) => a.all === b.all && a.ban === b.ban && a.capped === b.capped && a.semantic === b.semantic,
+    },
+  )
 
-  const shownJudges = createMemo(() => {
-    const f = filter()
-    if (f === "ban" || f === "capped") return []
-    const needle = query().trim().toLowerCase()
-    if (!needle) return judges()
-    return judges().filter((j) => j.label.toLowerCase().includes(needle) || j.judge.toLowerCase().includes(needle))
-  })
+  const shownJudges = createMemo(
+    () => {
+      const f = filter()
+      if (f === "ban" || f === "capped") return []
+      const needle = query().trim().toLowerCase()
+      if (!needle) return judges()
+      return judges().filter((j) => j.label.toLowerCase().includes(needle) || j.judge.toLowerCase().includes(needle))
+    },
+    {
+      equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
+    },
+  )
 
-  const shownLex = createMemo(() => {
-    const f = filter()
-    if (f === "semantic") return []
-    const needle = query().trim().toLowerCase()
-    return lex().filter((e) => {
-      if (f === "ban" && isCapped(e)) return false
-      if (f === "capped" && !isCapped(e)) return false
-      if (!needle) return true
-      return (
-        (e.label ?? "").toLowerCase().includes(needle) ||
-        e.pattern.toLowerCase().includes(needle) ||
-        t(TAG_LABEL[defaultTag(e)]).toLowerCase().includes(needle) ||
-        defaultTag(e).includes(needle)
-      )
-    })
-  })
+  const shownLex = createMemo(
+    () => {
+      const f = filter()
+      if (f === "semantic") return []
+      const needle = query().trim().toLowerCase()
+      return lex().filter((e) => {
+        if (f === "ban" && isCapped(e)) return false
+        if (f === "capped" && !isCapped(e)) return false
+        if (!needle) return true
+        return (
+          (e.label ?? "").toLowerCase().includes(needle) ||
+          e.pattern.toLowerCase().includes(needle) ||
+          tagLabel(defaultTag(e)).toLowerCase().includes(needle) ||
+          defaultTag(e).includes(needle)
+        )
+      })
+    },
+    {
+      equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
+    },
+  )
 
   const testSegments = createMemo(
     () => {
@@ -670,17 +686,21 @@ export const PolishTab = (props: {
                         const capped = () => isCapped(x())
                         const label = () => x().label?.trim() || ""
                         const title = () => label() || x().pattern
+                        const accessibleTitle = () =>
+                          label() && lex().filter((e) => (e.label?.trim() || "") === label()).length > 1
+                            ? `${label()} (${x().pattern})`
+                            : title()
                         return (
                           <Button
                             class="polish-row polish-lex-row"
-                            aria-label={title()}
+                            aria-label={accessibleTitle()}
                             data-off={off() ? "true" : undefined}
                             data-pack-item={x().id}
                             onClick={() => openLexicon(x())}
                           >
                             <span class={{ "polish-row-primary": true, mono: !label() }}>{title()}</span>
                             <span class="polish-row-meta">
-                              <span class="polish-row-note">{t(TAG_LABEL[defaultTag(x())])}</span>
+                              <span class="polish-row-note">{tagLabel(defaultTag(x()))}</span>
                               <Show when={capped()}>
                                 <span class="polish-meta-tag mono">
                                   {formatMax(x().max)}
@@ -715,7 +735,7 @@ export const PolishTab = (props: {
             {(cur) => {
               const itemName = () => {
                 const c = cur()
-                return c.kind === "lexicon" ? c.pattern : c.label
+                return c.kind === "lexicon" ? c.label.trim() || c.pattern : c.label
               }
               return (
                 <>
@@ -817,7 +837,7 @@ export const PolishTab = (props: {
                             value={lexCur().tag}
                             options={POLISH_TAGS.map((value): Option<PolishTag> => ({
                               value,
-                              label: t(TAG_LABEL[value]),
+                              label: tagLabel(value),
                             }))}
                             onPick={(tag) =>
                               patch({
@@ -865,7 +885,7 @@ export const PolishTab = (props: {
                                 class="polish-test-input"
                                 aria-label={t("polish.testSample")}
                                 rows={3}
-                                maxlength={600}
+                                maxlength={4000}
                                 value={testSample()}
                                 onValueChange={setTestSample}
                                 onScroll={(e) => {

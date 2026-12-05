@@ -119,10 +119,11 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
   - Reserved field names (`reserved-path`): `fields`, `world`, `lore`, `meta`, `derived`.
 - **`names`:** `{ user?, char?, [key]: string }` single-pass `{{key}}` expansion (`unfilled-name` warn, `unsupported-macro` error).
 - **`guard`:** `string[]` (post-prose checks in `check`).
-- **`lexicon`:** `[{ id, label?, pattern, tag?, max?, enabled? }]` (`label` is the human-readable rule name shown in UI; `pattern` is standard JS RegExp body without leading/trailing `/`, compiled with `g`, e.g. `深吸了?一口气` or `嘴角.{0,12}?(勾起|挂着)`; `tag` is `"cliche" | "filler" | "density" | "tone"`, with `max` used only for `"density"`; scanned per non-dialogue segment inside each sentence so `.` never crosses newlines, sentence bounds, or dialogue quotes while inline short `“…”` scare-quotes stay visible).
-  - `pattern` supports literal text, `*` (intra-sentence wildcard up to 18 chars, never crosses `。！？!?…` or `\n`), and simple literal alternation `(a|b|c)` (e.g. `嘴角*(勾起|挂着)*弧度`, `(仿佛|宛如|犹如)`).
-  - `max`: optional per-1,000-chars density cap; omit or `0` for zero-tolerance ban, positive number (e.g. `1.5`, `2`) to trigger only when density exceeds the cap.
-  - `hint`: issue category or rewrite direction shown to the polish model (not a rigid A→B replacement). Pack rules override card rules with the same trimmed `pattern` (including `enabled: false`).
+- **`lexicon`:** `[{ id, label?, pattern, tag?, max?, enabled? }]`
+  - `label`: optional human-readable rule name shown in UI (falls back to `pattern`).
+  - `pattern`: standard JS RegExp body without leading/trailing `/`, compiled with `g` (e.g. `深吸了?一口气`, `嘴角.{0,12}?(勾起|挂着)`, `(仿佛|宛如|犹如)`). Scanned per non-dialogue segment inside each sentence so `.` never crosses newlines, sentence bounds, or dialogue quotes while inline short `“…”` scare-quotes stay visible.
+  - `tag`: closed rewrite strategy `"cliche" | "filler" | "density" | "tone"` (default `"cliche"`, or `"density"` when `max > 0`). Pack rules override card rules with the same trimmed `pattern` (including `enabled: false`).
+  - `max`: per-1,000-chars density cap, used only with `tag: "density"` (positive number, e.g. `1.5`, `2`).
 - **Writing pack `polish` (pack `Layer` only):** `{ echo?: boolean, judges?: [{ id, label, judge, scope?: "tail" | "paragraph", enabled? }] }`.
   - `echo`: cross-turn repetition detector over the last 5 turns (default `true`; set `echo: false` to disable). Automatically whitelists `names` and standing/lore titles.
   - `judges`: optional semantic checks run via `BoundDecision` (silent no-op when unconfigured or blocked). `scope: "tail"` inspects only the last 2 paragraphs; `scope: "paragraph"` (default) pinpoints offending paragraphs (chunked to at most 12 blocks). Supports `{{name}}` expansion.

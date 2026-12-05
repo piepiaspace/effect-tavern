@@ -589,20 +589,27 @@ test("what each change wrote over what was there", () => {
   )
 })
 
-test("polishPairs extracts target tags and hits alongside before/after prose", () => {
+test("polishPairs extracts target tags, judges, and unescaped hits alongside before/after prose", () => {
   const c: Call = {
     ...call("polish"),
     msgs: [
       {
         role: "user",
         content:
-          '<draft><target id="hit-1" tags="density,echo" hits="完全、死死">原句一。</target><target id="hit-2" hits="结尾钩子">原句二。</target></draft>',
+          '<draft><target id="hit-1" tags="density,echo" hits="完全、死死">原句一。</target><target id="hit-2" judges="结尾钩子" hits="a&gt;b">原句二。</target></draft>',
       },
     ],
     out: { "hit-1": "改句一。", "hit-2": "改句二。" },
   }
   assert.deepEqual(polishPairs(c), [
-    { id: "hit-1", before: "原句一。", after: "改句一。", tags: ["density", "echo"], hits: ["完全", "死死"] },
-    { id: "hit-2", before: "原句二。", after: "改句二。", tags: [], hits: ["结尾钩子"] },
+    {
+      id: "hit-1",
+      before: "原句一。",
+      after: "改句一。",
+      tags: ["density", "echo"],
+      judges: [],
+      hits: ["完全", "死死"],
+    },
+    { id: "hit-2", before: "原句二。", after: "改句二。", tags: [], judges: ["结尾钩子"], hits: ["a>b"] },
   ])
 })

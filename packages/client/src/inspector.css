@@ -2,7 +2,7 @@
    Two cards on the canvas, like the reader's desktop: the turn as a chain, and the picked line's detail. The page
    never scrolls; each card does. The chain is lines, not boxes: one line high each, a hairline under a parent's glyph
    for what it holds, so the whole turn reads at once and nothing that opens moves it. Dense: UI at footnote size,
-   numbers tabular and mono, status red / amber, nothing else colored. The top bar, the panes and their phone switch,
+   numbers tabular and mono, semantic role pills from tokens.css (status & polish tags). The top bar, the panes and their phone switch,
    the pills and the section heads are the Timeline's and the prompt tree's too; what is this page's own sits under
    .trace. */
 .inspect {
@@ -60,13 +60,13 @@
   font-weight: 600;
 }
 .inspect .pill.density {
-  background: light-dark(rgb(37 99 235 / 0.12), rgb(96 165 250 / 0.16));
-  color: light-dark(#1d4ed8, #93c5fd);
+  background: var(--info-soft);
+  color: var(--info);
   font-weight: 600;
 }
 .inspect .pill.tone {
-  background: light-dark(rgb(124 58 237 / 0.12), rgb(167 139 250 / 0.16));
-  color: light-dark(#6d28d9, #c4b5fd);
+  background: var(--violet-soft);
+  color: var(--violet);
   font-weight: 600;
 }
 .inspect .pill.judge {

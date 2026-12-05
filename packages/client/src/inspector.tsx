@@ -24,12 +24,21 @@ import {
 import { read } from "./bridge.ts"
 import { copyText } from "./host.ts"
 
-const POLISH_TAG_STYLE: Record<string, { key: Key; tone: string }> = {
-  cliche: { key: "polish.tagCliche", tone: "warn" },
-  filler: { key: "polish.tagFiller", tone: "bad" },
-  density: { key: "polish.tagDensity", tone: "density" },
-  tone: { key: "polish.tagTone", tone: "tone" },
-  echo: { key: "polish.tagEcho", tone: "ok" },
+const polishTagDisplay = (tag: string): { label: string; tone: string } | undefined => {
+  switch (tag) {
+    case "cliche":
+      return { label: t("polish.tagCliche"), tone: "warn" }
+    case "filler":
+      return { label: t("polish.tagFiller"), tone: "bad" }
+    case "density":
+      return { label: t("polish.tagDensity"), tone: "density" }
+    case "tone":
+      return { label: t("polish.tagTone"), tone: "tone" }
+    case "echo":
+      return { label: t("polish.tagEcho"), tone: "ok" }
+    default:
+      return undefined
+  }
 }
 import {
   Back,
@@ -692,21 +701,17 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
           <For each={polishPairs(c())} keyed={false}>
             {(p) => (
               <div class="rewrite">
-                <Show when={p().tags.length > 0 || p().hits.length > 0}>
+                <Show when={p().tags.length > 0 || p().judges.length > 0 || p().hits.length > 0}>
                   <div class="rewrite-meta">
-                    <Show
-                      when={p().tags.length > 0}
-                      fallback={<For each={p().hits}>{(h) => <span class="pill judge">{h}</span>}</For>}
-                    >
-                      <For each={p().tags}>
-                        {(tag) => {
-                          const s = POLISH_TAG_STYLE[tag]
-                          return <span class={["pill", s?.tone ?? "plain"]}>{s ? t(s.key) : tag}</span>
-                        }}
-                      </For>
-                      <Show when={p().hits.length > 0}>
-                        <span class="rewrite-hits">{p().hits.join("、")}</span>
-                      </Show>
+                    <For each={p().tags}>
+                      {(tag) => {
+                        const s = polishTagDisplay(tag)
+                        return s ? <span class={["pill", s.tone]}>{s.label}</span> : null
+                      }}
+                    </For>
+                    <For each={p().judges}>{(j) => <span class="pill judge">{j}</span>}</For>
+                    <Show when={p().hits.length > 0}>
+                      <span class="rewrite-hits">{p().hits.join("、")}</span>
                     </Show>
                   </div>
                 </Show>
@@ -716,13 +721,17 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
                       <del>
                         <Marked text={b()} q={props.q} />
                       </del>
-                      <Change aria-hidden="true" />
+                      <Show when={p().after.trim()}>
+                        <Change aria-hidden="true" />
+                      </Show>
                     </>
                   )}
                 </Show>
-                <span>
-                  <Marked text={p().after} q={props.q} />
-                </span>
+                <Show when={p().after.trim()} fallback={<span class="pill soft">{t("polish.deleted")}</span>}>
+                  <span>
+                    <Marked text={p().after} q={props.q} />
+                  </span>
+                </Show>
               </div>
             )}
           </For>

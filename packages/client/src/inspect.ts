@@ -484,22 +484,25 @@ const written = (value: unknown, f: Pick<Facts, "product" | "fields">): string[]
 }
 const unescapeAttr = (s: string) =>
   s
+    .replace(/&gt;/g, ">")
     .replace(/&lt;/g, "<")
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, "&")
 
-/** The polish targets: each sentence as sent (the request's marks, tags and matched hits, when the trace carries it) and as it came back. */
+/** The polish targets: each sentence as sent (the request's marks, tags, judge names and matched hits, when the trace carries it) and as it came back. */
 export const polishPairs = (
   call: Call,
-): { id: string; before?: string; after: string; tags: string[]; hits: string[] }[] => {
+): { id: string; before?: string; after: string; tags: string[]; judges: string[]; hits: string[] }[] => {
   const sent = new Map(
     call.msgs.flatMap((m) =>
       [...textOf(m).matchAll(/<target id="(hit-\d+)"([^>]*)>(.*?)<\/target>/gs)].map(([, id, attrs, body]) => {
         const tagMatch = attrs.match(/\btags="([^"]*)"/)
+        const judgesMatch = attrs.match(/\bjudges="([^"]*)"/)
         const hitsMatch = attrs.match(/\bhits="([^"]*)"/)
         const tags = tagMatch?.[1] ? tagMatch[1].split(",").filter(Boolean) : []
+        const judges = judgesMatch?.[1] ? unescapeAttr(judgesMatch[1]).split("、").filter(Boolean) : []
         const hits = hitsMatch?.[1] ? unescapeAttr(hitsMatch[1]).split("、").filter(Boolean) : []
-        return [id, { body, tags, hits }] as const
+        return [id, { body, tags, judges, hits }] as const
       }),
     ),
   )
@@ -510,6 +513,7 @@ export const polishPairs = (
       ...(meta !== undefined && { before: meta.body }),
       after: String(after),
       tags: meta?.tags ?? [],
+      judges: meta?.judges ?? [],
       hits: meta?.hits ?? [],
     }
   })

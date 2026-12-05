@@ -11,6 +11,7 @@ import { type JSX } from "@solidjs/web"
 import { type ComponentProps, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import { coarse, openingFocus, wide } from "./viewport.ts"
 import { read } from "./bridge.ts"
+import { Button } from "@ui-sdk/solid/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
 import { type DialogHandle, dialogHandle } from "./controls.tsx"
@@ -894,9 +895,9 @@ export const RecordSheet = (props: { node: Node; n: number }) => {
     <Switch>
       <Match when={isSettlingNode(props.node.id)}>
         <TurnStatus kind={activeStage()} variant="pill" />
-        <button type="button" class="btn ghost sm" onClick={() => turn.skipStage(props.node.id, activeStage())}>
+        <Button class="btn ghost sm" onClick={() => turn.skipStage(props.node.id, activeStage())}>
           {t(SKIP_SETTLE[activeStage()])}
-        </button>
+        </Button>
       </Match>
       <Match when={marked(props.node)}>
         <RecordPill node={props.node} n={props.n} />

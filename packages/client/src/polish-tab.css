@@ -186,7 +186,7 @@
 
 .polish-lex-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
   gap: var(--space-2);
 }
 
@@ -359,15 +359,17 @@
   cursor: pointer;
 }
 
-.polish-test-trigger:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .polish-test-trigger:hover {
+    color: var(--ink);
+  }
 }
 
 .polish-test-caret {
   width: 12px;
   height: 12px;
   transform: rotate(-90deg);
-  transition: transform 0.14s var(--ease);
+  transition: transform var(--dur-2) var(--ease);
 }
 
 .polish-test-trigger[aria-expanded="true"] .polish-test-caret {
@@ -407,7 +409,7 @@
   padding: var(--space-2) var(--space-3);
   border: 0;
   font-family: inherit;
-  font-size: var(--text-footnote);
+  font-size: var(--text-field);
   line-height: 1.55;
   letter-spacing: 0;
   white-space: pre-wrap;

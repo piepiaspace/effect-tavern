@@ -21,6 +21,8 @@ const runtime = new Set([
   "--segmented-control-indicator-left",
   "--segmented-control-indicator-width",
   "--segmented-control-indicator-height",
+  "--toast-swipe-x",
+  "--toast-swipe-y",
 ])
 const missing = [...used].filter(([t]) => !defined.has(t) && !runtime.has(t))
 test("every token used is defined and spacing stays on the rulers", () => {

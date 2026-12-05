@@ -14,7 +14,7 @@ import { hasCardPersona, normalizeLore, readoutOptions, readoutTexts } from "./c
 import { mediaAspectError, mediaBaseUrlError, mediaFileError, mediaFocusError } from "./media.ts"
 import { colsAt, type Product, type Shape } from "./product.ts"
 import { HOLE, unfilled } from "./names.ts"
-import { type Rule as PolishRule, scan } from "./polish.ts"
+import { isValidPattern, type Rule as PolishRule, scan } from "./polish.ts"
 
 const dupes = (ids: readonly string[]) => [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))]
 export const identifier = /^[\p{L}\p{N}_:.\-{}]+$/u
@@ -206,14 +206,20 @@ const texts = (card: Card): [string, string][] => [
     ...(g.note ? [[`${g.path}.note`, g.note] as [string, string]] : []),
   ]),
 ]
-const prose = (card: Card, rule: string, lexicon: readonly PolishRule[], message: string, hint: string): Diagnostic[] =>
+const prose = (
+  card: Card,
+  rule: string,
+  lexicon: readonly PolishRule[],
+  message: string,
+  hint: string | ((hits: readonly string[]) => string),
+): Diagnostic[] =>
   texts(card).flatMap(([path, t]) =>
     scan(t, lexicon, 0).map((x) => ({
       rule,
       level: "error" as const,
       path,
       message: `${message}: 「${t.slice(x.start, x.end)}」 (${x.hits.join("、")})`,
-      hint,
+      hint: typeof hint === "function" ? hint(x.hits) : hint,
     })),
   )
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -1157,7 +1163,21 @@ const rules: Rule[] = [
       "inline-product",
       INLINE.map(({ pattern }) => ({ pattern })),
       "asks for an output format in the text",
-      TAIL,
+      (hits) => INLINE.find((entry) => hits.some((h) => new RegExp(entry.pattern).test(h)))?.hint ?? TAIL,
+    ),
+  // Lexicon entries must hold syntactically valid JS regular expressions.
+  (card) =>
+    (card.lexicon ?? []).flatMap((entry, i) =>
+      isValidPattern(entry.pattern)
+        ? []
+        : [
+            {
+              rule: "lexicon-pattern",
+              level: "error" as const,
+              path: `lexicon[${i}].pattern`,
+              message: `invalid regular expression: ${entry.pattern}`,
+            },
+          ],
     ),
 ]
 

@@ -287,7 +287,6 @@
 }
 .seg-pill-item[data-checked] {
   color: var(--ink);
-  font-weight: 600;
 }
 
 /* the family glyph before a model id: mono at the secondary ink, in the letter circle's slot */

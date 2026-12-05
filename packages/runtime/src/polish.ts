@@ -299,6 +299,29 @@ const compile = (pattern: string): RegExp | null => {
 /** Whether `pattern` is a non-empty, syntactically valid JS RegExp. */
 export const isValidPattern = (pattern: string): boolean => compile(pattern) !== null
 
+const forEachNarrationSegment = (
+  masked: string,
+  start: number,
+  end: number,
+  onHidden: ((from: number, to: number) => void) | undefined,
+  onSegment: (from: number, to: number) => void,
+) => {
+  let pos = start
+  while (pos < end) {
+    if (masked.charCodeAt(pos) === 0) {
+      let hEnd = pos + 1
+      while (hEnd < end && masked.charCodeAt(hEnd) === 0) hEnd++
+      onHidden?.(pos, hEnd)
+      pos = hEnd
+      continue
+    }
+    let segEnd = pos + 1
+    while (segEnd < end && masked.charCodeAt(segEnd) !== 0) segEnd++
+    onSegment(pos, segEnd)
+    pos = segEnd
+  }
+}
+
 export interface PreviewSegment {
   readonly text: string
   readonly hit: boolean
@@ -318,35 +341,28 @@ export const scanPreview = (text: string, rule: Rule): PreviewSegment[] => {
   let cursor = 0
   for (const t of targets) {
     if (t.start > cursor) parts.push({ text: text.slice(cursor, t.start), hit: false })
-    const raw = text.slice(t.start, t.end)
-    const slice = masked.slice(t.start, t.end)
-    let pos = 0
-    while (pos < slice.length) {
-      if (slice.charCodeAt(pos) === 0) {
-        let end = pos + 1
-        while (end < slice.length && slice.charCodeAt(end) === 0) end++
-        parts.push({ text: raw.slice(pos, end), hit: false })
-        pos = end
-        continue
-      }
-      let segEnd = pos + 1
-      while (segEnd < slice.length && slice.charCodeAt(segEnd) !== 0) segEnd++
-      const seg = slice.slice(pos, segEnd)
-      re.lastIndex = 0
-      let at = 0
-      let m: RegExpExecArray | null
-      while ((m = re.exec(seg)) !== null) {
-        if (m[0].length === 0) {
-          re.lastIndex++
-          continue
+    forEachNarrationSegment(
+      masked,
+      t.start,
+      t.end,
+      (from, to) => parts.push({ text: text.slice(from, to), hit: false }),
+      (from, to) => {
+        const seg = masked.slice(from, to)
+        re.lastIndex = 0
+        let at = 0
+        let m: RegExpExecArray | null
+        while ((m = re.exec(seg)) !== null) {
+          if (m[0].length === 0) {
+            re.lastIndex++
+            continue
+          }
+          if (m.index > at) parts.push({ text: text.slice(from + at, from + m.index), hit: false })
+          parts.push({ text: text.slice(from + m.index, from + m.index + m[0].length), hit: true })
+          at = m.index + m[0].length
         }
-        if (m.index > at) parts.push({ text: raw.slice(pos + at, pos + m.index), hit: false })
-        parts.push({ text: raw.slice(pos + m.index, pos + m.index + m[0].length), hit: true })
-        at = m.index + m[0].length
-      }
-      if (at < seg.length) parts.push({ text: raw.slice(pos + at, segEnd), hit: false })
-      pos = segEnd
-    }
+        if (at < seg.length) parts.push({ text: text.slice(from + at, to), hit: false })
+      },
+    )
     cursor = t.end
   }
   if (cursor < text.length) parts.push({ text: text.slice(cursor), hit: false })
@@ -369,15 +385,7 @@ export const scan = (text: string, lexicon: readonly Rule[], floor = FLOOR): Tar
   // empty strings on dialogue-heavy prose, #254).
   const segmentsBySpan: string[][] = spans.map(([start, end]) => {
     const segs: string[] = []
-    let pos = start
-    while (pos < end) {
-      while (pos < end && masked.charCodeAt(pos) === 0) pos++
-      if (pos >= end) break
-      let segEnd = pos + 1
-      while (segEnd < end && masked.charCodeAt(segEnd) !== 0) segEnd++
-      segs.push(masked.slice(pos, segEnd))
-      pos = segEnd
-    }
+    forEachNarrationSegment(masked, start, end, undefined, (from, to) => segs.push(masked.slice(from, to)))
     return segs
   })
 
@@ -644,16 +652,18 @@ export const scanEcho = (text: string, history: readonly string[], options: Echo
   return out
 }
 
-const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")
+const escapeAttr = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 
-/** The prose as polish reads it: every target span wrapped in `<target id tags hits>`. */
+/** The prose as polish reads it: every target span wrapped in `<target id tags judges hits>`. */
 export const marked = (text: string, targets: readonly Target[]) => {
   const parts: string[] = []
   let at = 0
   for (const t of targets) {
+    const judges = t.notes?.length ? t.notes.map((n) => n.split("：")[0]).filter(Boolean) : []
     parts.push(
       text.slice(at, t.start),
-      `<target id="${t.id}"${t.tags.length ? ` tags="${t.tags.join(",")}"` : ""} hits="${escapeAttr(t.hits.join("、"))}">`,
+      `<target id="${t.id}"${t.tags.length ? ` tags="${t.tags.join(",")}"` : ""}${judges.length ? ` judges="${escapeAttr(judges.join("、"))}"` : ""} hits="${escapeAttr(t.hits.join("、"))}">`,
       text.slice(t.start, t.end),
       "</target>",
     )
