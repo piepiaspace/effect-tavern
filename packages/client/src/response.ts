@@ -1,18 +1,10 @@
-import type { PackSection, TransferReason } from "@effect-tavern/runtime/src/pack-assets.ts"
+import {
+  packSections,
+  transferReasons,
+  type PackSection,
+  type TransferReason,
+} from "@effect-tavern/runtime/src/pack-assets.ts"
 import { t } from "./i18n.ts"
-
-const PACK_SECTIONS: readonly PackSection[] = ["entries", "products", "lexicon", "snippets", "format"]
-const TRANSFER_REASONS: readonly TransferReason[] = [
-  "invalid-request",
-  "invalid-file",
-  "palette-full",
-  "invalid-item",
-  "duplicate-id",
-  "missing-pack",
-  "same-pack",
-  "empty-selection",
-  "missing-item",
-]
 
 export interface PackTransferFailure extends Error {
   readonly _tag: "tavern/PackTransferError"
@@ -46,8 +38,8 @@ export const responseError = async (response: Response): Promise<Error & { code?
   if (body && typeof body === "object" && "code" in body && typeof body.code === "string") {
     error.code = body.code
     if (body.code === "pack-transfer" && "reason" in body) {
-      const reason = TRANSFER_REASONS.find((r) => r === body.reason)
-      const section = "section" in body ? PACK_SECTIONS.find((s) => s === body.section) : undefined
+      const reason = transferReasons.find((r) => r === body.reason)
+      const section = "section" in body ? packSections.find((s) => s === body.section) : undefined
       const index =
         "index" in body && typeof body.index === "number" && Number.isSafeInteger(body.index) && body.index >= 0
           ? body.index

@@ -16,7 +16,7 @@ import { untrack } from "solid-js"
 import { registry } from "./atom.ts"
 import * as Atom from "./atom.ts"
 import { reading } from "./reading.ts"
-import { kindOf, tierOf } from "./stage-sync.ts"
+import { kindOf, PAGE_TIER, tierOf } from "./stage-sync.ts"
 import {
   activeOf,
   card,
@@ -187,20 +187,9 @@ export const shed = (card: CardId, deletedStories: readonly StoryId[] = []): voi
   })
 }
 
-const PAGES = new Set([
-  "home",
-  "reader",
-  "card",
-  "workshop",
-  "manuscript",
-  "timeline",
-  "settings",
-  "writing",
-  "status",
-  "prompt-tree",
-])
+// PAGE_TIER names every string page; "inspect" is its kind for the object page.
 const isPage = (p: unknown): p is Page =>
-  (typeof p === "string" && PAGES.has(p)) ||
+  (typeof p === "string" && p !== "inspect" && Object.hasOwn(PAGE_TIER, p)) ||
   (typeof p === "object" && p !== null && typeof (p as { inspect?: unknown }).inspect === "number")
 const stackOf = (u: unknown, allowHome: boolean): Tab["under"] => {
   if (!Array.isArray(u)) return []
