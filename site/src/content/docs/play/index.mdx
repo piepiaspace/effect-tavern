@@ -8,7 +8,7 @@ sidebar:
     label: Play
 ---
 
-A writing pack holds prompts, chronicle and theater products, banned phrases, snippets, format keys and name bindings. Each story uses one pack, or none.
+A writing pack holds prompts, chronicle and theater products, polish rules, snippets, format keys and name bindings. Each story uses one pack, or none.
 
 ## Choose a pack
 
@@ -24,9 +24,38 @@ To add your own prompt to the palette, open **Settings → Writing packs → Pro
   Changes apply from the next turn. To adjust a single story, duplicate the pack and switch that story to the copy.
 </Aside>
 
+## Polish rules
+
+Under **Settings → Writing packs → Polish**, configure post-prose local polishing. Clean turns make zero calls. When rules match, adjacent hit sentences in the same paragraph merge into one target and are rewritten in a single pass with the pack's standing style and tail instructions; untouched prose stays verbatim.
+
+- **Lexicon rules (banned phrases and frequency caps)**: Match literal phrases, intra-sentence wildcards `*` (up to 18 characters, never crossing sentence terminators), and literal alternations `(a|b)` such as `(仿佛|宛如|犹如)`. Dialogue inside quotes is skipped. Put an issue category or rewrite direction in **Note**, not a rigid word swap. **Always ban** triggers on any hit; **Frequency cap** triggers only when hits per 1,000 characters exceed the cap (for example, `1.5` for em-dashes).
+- **Cross-turn deduplication**: Enabled by default. Compares non-dialogue prose against the last 5 turns to catch repeated descriptive chunks while automatically whitelisting bound names and entry titles. Set `"polish": { "echo": false }` in the pack JSON to turn it off.
+- **Semantic checks (optional)**: Run through the decision model to catch structural issues a pattern cannot express (trailing hook questions, forced moralizing endings, or dictating the player's feelings). Choose **Tail** (last two paragraphs only) or **Paragraph** (rewrites only offending paragraphs). Skipped silently when no decision model is configured; the starter pack ships three disabled examples you can turn on as needed.
+
+When authoring a pack JSON by hand, put rules under `lexicon` and `polish`:
+
+```json
+{
+  "lexicon": [
+    { "id": "lex-1", "pattern": "嘴角*(勾起|挂着)*弧度", "hint": "stock micro-expression" },
+    { "id": "lex-2", "pattern": "(仿佛|宛如|犹如)", "hint": "too many similes", "max": 2 }
+  ],
+  "polish": {
+    "judges": [
+      {
+        "id": "judge-hook",
+        "label": "Trailing hook question",
+        "scope": "tail",
+        "judge": "Does the ending ask a contrived interactive question or A/B choice to prompt the player?"
+      }
+    ]
+  }
+}
+```
+
 ## Packs and cards
 
-Content from the card and the pack works together. In the same position, card entries come first. If both define a product with the same ID, the card's version is used.
+Content from the card and the pack works together. In the same position, card entries come first. If both define a product with the same ID, the card's version is used. If both define a lexicon rule with the same pattern, the pack overrides the card (you can set `enabled: false` in the pack to silence a card's rule).
 
 Names come from the card, then the pack, then the names you set for that card, with later ones taking priority. `{{user}}` always uses the active persona's name.
 
