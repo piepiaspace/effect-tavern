@@ -679,6 +679,7 @@ const zh = {
     untitledSection: "未命名分节",
     lexicon: "润色",
     tabProducts: "衍生产物",
+    builtInProducts: "内置能力",
     addTheater: "添加产物",
     editTheater: "编辑「{name}」",
     noProducts: "还没有衍生产物",

@@ -683,6 +683,7 @@ const en: Dict = {
     untitledSection: "Untitled section",
     lexicon: "Polish",
     tabProducts: "Outputs",
+    builtInProducts: "Built-in",
     addTheater: "Add output",
     editTheater: "Edit “{name}”",
     noProducts: "No outputs yet",
