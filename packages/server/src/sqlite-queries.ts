@@ -2,11 +2,16 @@
 import { run, type Step } from "./sqlite-batch.ts"
 export const STORY_ROW =
   "select s.id, s.card, s.persona, s.pack, s.yields, s.title, c.title as cardTitle from story s left join card c on c.id = s.card where s.id = ?"
-/** Stories (`?1` a card, or every card's when null; `?2` one story alone, or all) as sqlite.ts `stories.list` tells. */
-export const STORY_LIST = `select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.updated, s.turns, s.last_input as last
-   from story s
-   where (?1 is null or s.card = ?1) and (?2 is null or s.id = ?2)
-   order by s.updated desc, s.id desc`
+const STORY_LIST_COLS =
+  "select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.updated, s.turns, s.last_input as last from story s"
+/** All stories in display order (uses `story_updated_id`). */
+export const STORY_LIST = `${STORY_LIST_COLS} order by s.updated desc, s.id desc`
+/** One card's stories in display order (uses `story_card_updated`). */
+export const STORY_LIST_BY_CARD = `${STORY_LIST_COLS} where s.card = ? order by s.updated desc, s.id desc`
+/** One story row by primary key (uses `story` PK). */
+export const STORY_LIST_BY_ID = `${STORY_LIST_COLS} where s.id = ?`
+/** One story row constrained to a card (uses `story` PK). */
+export const STORY_LIST_BY_CARD_AND_ID = `${STORY_LIST_COLS} where s.id = ? and s.card = ?`
 
 export const unreachable =
   "not exists (select 1 from checkpoint where hash = blob.hash) and not exists (select 1 from call_ref where hash = blob.hash)"

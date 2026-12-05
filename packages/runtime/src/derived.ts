@@ -334,16 +334,19 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       const e = lore[i]
       const baseFloor = prefix.floors[i]
       const floor = extraObserve ? Math.max(baseFloor, floorAt(e.unlock, atScope)) : baseFloor
-      if (extraIds?.has(e.id)) {
-        loreState[e.id] = { since: 0, shown: (prefix.shown.get(e.id) ?? 0) + 1, floor }
-      } else {
-        const lastIdx = prefix.lastIndex.get(e.id)
-        loreState[e.id] = {
-          since: lastIdx !== undefined ? path.length - lastIdx : Infinity,
-          shown: prefix.shown.get(e.id) ?? 0,
-          floor,
-        }
-      }
+      const val = extraIds?.has(e.id)
+        ? { since: 0, shown: (prefix.shown.get(e.id) ?? 0) + 1, floor }
+        : (() => {
+            const lastIdx = prefix.lastIndex.get(e.id)
+            return {
+              since: lastIdx !== undefined ? path.length - lastIdx : Infinity,
+              shown: prefix.shown.get(e.id) ?? 0,
+              floor,
+            }
+          })()
+      if (e.id === "__proto__")
+        Object.defineProperty(loreState, e.id, { value: val, enumerable: true, configurable: true, writable: true })
+      else loreState[e.id] = val
     }
     return { ...atScope, lore: loreState }
   }

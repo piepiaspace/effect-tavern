@@ -166,7 +166,10 @@ export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {
       const out: Record<string, { since: number; shown: number }> = {}
       for (const e of entries) {
         const cur = stats.get(e.id)
-        out[e.id] = cur ? { since: lastTurn - cur.last, shown: cur.shown } : { since: Infinity, shown: 0 }
+        const val = cur ? { since: lastTurn - cur.last, shown: cur.shown } : { since: Infinity, shown: 0 }
+        if (e.id === "__proto__")
+          Object.defineProperty(out, e.id, { value: val, enumerable: true, configurable: true, writable: true })
+        else out[e.id] = val
       }
       return out
     },

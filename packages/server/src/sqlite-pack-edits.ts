@@ -7,7 +7,7 @@ import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import { batch, requireRow, rows, run, type Step } from "./sqlite-batch.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { initialPackAnchor } from "./sqlite-checkpoints.ts"
-import { STORY_LIST } from "./sqlite-queries.ts"
+import { STORY_LIST_BY_ID } from "./sqlite-queries.ts"
 import { objects, storyRow } from "./sqlite-view.ts"
 import type { StoredStory } from "@effect-tavern/runtime/src/library.ts"
 
@@ -102,7 +102,7 @@ export function patchStory(
         id,
       ),
     )
-  const read = batch(db, [...steps, rows(STORY_LIST, null, id)]).at(-1)
+  const read = batch(db, [...steps, rows(STORY_LIST_BY_ID, id)]).at(-1)
   const [row] = objects(read)
   return row && storyRow(row)
 }

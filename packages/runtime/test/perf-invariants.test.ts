@@ -176,3 +176,40 @@ test("derived incremental gated() stays accurate across multi-turn paths, amendm
   assert.equal(A2.mechanicsKey, A1.mechanicsKey)
   assert.deepEqual(D2.at(path).gated().lore.li, { since: 3, shown: 1, floor: 1 })
 })
+
+test("derived gated() and lore.counters() preserve own-property lookup for __proto__ lore ID", () => {
+  const card = {
+    ...full,
+    lore: [
+      {
+        id: "__proto__",
+        title: "Proto",
+        layers: ["layer 1"],
+        unlock: [{ all: [] }],
+      },
+    ],
+  }
+  const A = assemble(prepareCard(card, 0), {})
+  const D = derivedFor(makeTurnMemoCore(), A, () => ({ budget: 1000, keep: 2, block: 2 }))
+  const gated = D.at([]).gated()
+  assert.equal(Object.hasOwn(gated.lore, "__proto__"), true)
+  assert.deepEqual(gated.lore["__proto__"], { since: Infinity, shown: 0, floor: 1 })
+})
+
+test("session.assembly() hits cache when rows() returns fresh JSON-cloned objects", () => {
+  const prepared = prepareCard(full, 0)
+  const session = makeSession({
+    card: () => prepared,
+    rows: () => ({
+      pack: JSON.parse(JSON.stringify({ id: PackId.make("starter"), name: "Starter" })),
+      local: JSON.parse(JSON.stringify({ id: "local", name: "t", card: CardId.make(full.id) })),
+      persona: JSON.parse(JSON.stringify({ id: PersonaId.make("p"), name: "P", text: "hi" })),
+    }),
+    model: () => {
+      throw new Error("unused")
+    },
+  })
+  const first = session.assembly()
+  const second = session.assembly()
+  assert.strictEqual(second, first)
+})

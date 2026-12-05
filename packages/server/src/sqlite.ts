@@ -47,7 +47,15 @@ import type {
 export type { StoredStory as StoryRow, Hit, Persona } from "@effect-tavern/runtime/src/library.ts"
 import type { Names } from "@effect-tavern/provider/src/names.ts"
 import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
-import { STORY_LIST, STORY_ROW, gcHashesSteps, gcSteps } from "./sqlite-queries.ts"
+import {
+  STORY_LIST,
+  STORY_LIST_BY_CARD,
+  STORY_LIST_BY_CARD_AND_ID,
+  STORY_LIST_BY_ID,
+  STORY_ROW,
+  gcHashesSteps,
+  gcSteps,
+} from "./sqlite-queries.ts"
 export { STORY_ROW } from "./sqlite-queries.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
@@ -940,8 +948,17 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       },
       /** The card's rows (every card's when `card` is absent), or the one of them `only` names (none when that is
        *  another card's or no story): the walk starts from that story's head alone, so one row costs one line. */
-      list: (card?: string, only?: StoryId): StoryRow[] =>
-        (q(STORY_LIST).all(card ?? null, only ?? null) as Row[]).map(storyRow),
+      list: (card?: string, only?: StoryId): StoryRow[] => {
+        const result =
+          only !== undefined
+            ? card !== undefined
+              ? q(STORY_LIST_BY_CARD_AND_ID).all(only, card)
+              : q(STORY_LIST_BY_ID).all(only)
+            : card !== undefined
+              ? q(STORY_LIST_BY_CARD).all(card)
+              : q(STORY_LIST).all()
+        return (result as Row[]).map(storyRow)
+      },
       /** A name the player gave, or none; `updated` untouched, so a rename never reorders the list. */
       title: (id: StoryId, title: string | null) => void q("update story set title = ? where id = ?").run(title, id),
       /** Starred or not; `updated` untouched like a rename. The client puts the starred first. */

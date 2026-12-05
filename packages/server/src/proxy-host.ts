@@ -85,7 +85,7 @@ async function system(url: URL) {
   const env = environmentProxy(url, process.env)
   if (env !== undefined) return env
   if (process.platform !== "win32" && process.platform !== "darwin" && process.platform !== "linux") return false
-  const key = url.origin
+  const key = process.platform === "darwin" ? url.origin : url.href
   let entry = cache.get(key)
   if (!entry || Date.now() >= entry.until) {
     if (cache.size >= 128) cache.clear()

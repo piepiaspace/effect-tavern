@@ -43,11 +43,18 @@ func cloneURL(u *url.URL) *url.URL {
 	return &copy
 }
 
-func Lookup(ctx context.Context, target *url.URL) (*url.URL, error) {
-	key := ""
-	if target != nil {
-		key = target.Scheme + "://" + target.Host
+func cacheKey(goos string, target *url.URL) string {
+	if target == nil {
+		return ""
 	}
+	if goos == "darwin" {
+		return target.Scheme + "://" + target.Host
+	}
+	return target.String()
+}
+
+func Lookup(ctx context.Context, target *url.URL) (*url.URL, error) {
+	key := cacheKey(runtime.GOOS, target)
 	now := time.Now()
 	cacheMu.Lock()
 	if entry, ok := cache[key]; ok && now.Before(entry.until) {
