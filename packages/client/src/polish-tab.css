@@ -1,0 +1,523 @@
+/* Settings → 写作包 → 润色 workbench (polish-tab.tsx):
+   Clean editorial surface matching PromptsTab: single-row toolbar, borderless mechanisms strip, hairline lexicon table. */
+
+.polish-panel {
+  gap: 0;
+  padding: 0;
+}
+
+/* ── Top toolbar: mirrors .prompt-toolbar ── */
+.polish-toolbar {
+  flex: none;
+  background: var(--surface-1);
+  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
+}
+
+.polish-toolbar-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  max-width: var(--measure-max);
+  margin-inline: auto;
+  padding: var(--space-3) var(--space-4);
+}
+
+.polish-filters {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.polish-filter-btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+  border-radius: 0;
+  color: var(--ink-3);
+  font-size: var(--text-body);
+  font-weight: 450;
+  white-space: nowrap;
+  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 transparent;
+  transition:
+    color var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .polish-filter-btn:hover {
+    color: var(--ink);
+  }
+}
+
+.polish-filter-btn[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 550;
+  box-shadow: inset 0 -1.5px 0 var(--ink);
+}
+
+.polish-filter-count {
+  font-size: var(--text-caption);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+
+.polish-filter-btn[aria-pressed="true"] .polish-filter-count {
+  opacity: 1;
+}
+
+.polish-search {
+  flex: 1 1 11rem;
+  min-width: 0;
+  box-sizing: border-box;
+  height: var(--control);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--ink-3);
+  box-shadow:
+    inset 0 0 0 var(--hairline) var(--line),
+    var(--shadow-1);
+  transition:
+    color var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease),
+    background var(--dur-2) var(--ease);
+}
+
+.polish-search:focus-within {
+  color: var(--ink-2);
+  background: var(--surface-3);
+  box-shadow:
+    inset 0 0 0 var(--hairline) var(--line-strong),
+    var(--shadow-1);
+}
+
+.polish-search > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.polish-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-footnote);
+  outline: none;
+}
+
+.polish-search input::placeholder {
+  color: var(--ink-3);
+}
+
+.polish-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.polish-search-clear {
+  flex: none;
+  margin-right: calc(-1 * var(--space-1));
+  color: var(--ink-3);
+}
+
+.polish-toolbar-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.polish-add-btn {
+  flex: none;
+  border-radius: var(--radius-pill);
+}
+
+.polish-more-btn {
+  color: var(--ink-2);
+}
+
+.polish-more-btn[data-open] {
+  color: var(--ink);
+  background: var(--ghost-hover);
+}
+
+/* ── Main scrollable canvas ── */
+.polish-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--space-4) calc(var(--space-6) + var(--safe-bottom));
+}
+
+.polish-column {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: var(--measure-max);
+  margin-inline: auto;
+}
+
+@media (min-width: 72rem) {
+  .pack-detail-card .polish-toolbar-in {
+    padding: var(--space-3) var(--space-6);
+  }
+  .pack-detail-card .polish-scroll {
+    padding: 0 var(--space-6) calc(var(--space-6) + var(--safe-bottom));
+  }
+}
+
+.polish-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
+}
+
+/* ── Compact Polish Mechanisms Strip ── */
+.polish-mech {
+  display: flex;
+  flex-direction: column;
+  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
+}
+
+.polish-mech-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 44px;
+  padding: var(--space-2) 0;
+}
+
+.polish-mech-label {
+  font-size: var(--text-body);
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.polish-mech-count {
+  font-size: var(--text-caption);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.polish-judges {
+  display: flex;
+  flex-direction: column;
+  box-shadow: inset 0 var(--hairline) 0 var(--line);
+}
+
+.polish-judges-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-2) 0;
+}
+
+.polish-judges-head .spacer {
+  flex: 1;
+}
+
+.polish-add-judge {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.polish-judge-list {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--space-2);
+}
+
+.polish-judge-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  box-shadow: inset 0 var(--hairline) 0 var(--line);
+  transition: opacity var(--dur-2) var(--ease);
+}
+
+.polish-judge-row[data-disabled="true"] .polish-judge-name,
+.polish-judge-row[data-disabled="true"] .polish-judge-body {
+  opacity: 0.45;
+}
+
+.polish-judge-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.polish-judge-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.polish-judge-body {
+  padding-left: calc(var(--control-lg) + var(--space-4));
+  padding-right: calc(var(--control-sm) + var(--space-3));
+}
+
+/* ── Shared borderless inline inputs ── */
+.polish-inline-input,
+.polish-inline-area {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-field);
+  outline: none;
+  transition:
+    background var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
+}
+
+.polish-inline-input {
+  height: var(--control-sm);
+  padding: 0 var(--space-2);
+  margin-inline: calc(-1 * var(--space-2));
+}
+
+.polish-inline-area {
+  display: block;
+  padding: var(--space-1) var(--space-2);
+  margin-inline: calc(-1 * var(--space-2));
+  color: var(--ink-2);
+  font-size: var(--text-footnote);
+  line-height: var(--leading-body);
+  resize: none;
+  field-sizing: content;
+  max-height: 8rem;
+}
+
+.polish-inline-input::placeholder,
+.polish-inline-area::placeholder {
+  color: var(--ink-3);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .polish-inline-input:hover:not(:focus),
+  .polish-inline-area:hover:not(:focus) {
+    background: var(--alpha-1);
+  }
+}
+
+.polish-inline-input:focus,
+.polish-inline-area:focus {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+}
+
+.polish-draft-row .polish-inline-input,
+.polish-draft-row .polish-inline-area {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+}
+
+.polish-draft-row .polish-inline-input:focus,
+.polish-draft-row .polish-inline-area:focus {
+  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+}
+
+.polish-del-btn {
+  color: var(--ink-3);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .polish-del-btn:hover {
+    color: var(--danger);
+  }
+}
+
+/* ── Borderless Lexicon Table ── */
+.polish-lex {
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--space-2);
+}
+
+.polish-lex-head,
+.polish-lex-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1.35fr) minmax(0, 2fr) 6rem var(--control-sm);
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+}
+
+.polish-lex-head {
+  padding-block: var(--space-2);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  color: var(--ink-3);
+  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
+}
+
+.polish-col-max {
+  text-align: right;
+}
+
+.polish-lex-row {
+  padding-block: var(--space-2);
+  border-radius: var(--radius);
+  box-shadow: inset 0 var(--hairline) 0 var(--line);
+  transition: background var(--dur-2) var(--ease);
+}
+
+.polish-lex-head + .polish-lex-row {
+  box-shadow: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .polish-lex-row:hover {
+    background: var(--ghost-hover);
+  }
+}
+
+.polish-lex-row[data-disabled="true"] .polish-pattern,
+.polish-lex-row[data-disabled="true"] .polish-hint,
+.polish-lex-row[data-disabled="true"] .polish-max-cell {
+  opacity: 0.42;
+}
+
+.polish-lex-switch {
+  display: flex;
+  align-items: center;
+}
+
+.polish-pattern {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.polish-hint {
+  color: var(--ink-2);
+  font-size: var(--text-footnote);
+}
+
+.polish-max-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-half);
+  min-width: 0;
+}
+
+.polish-max {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-footnote);
+  color: var(--ink-2);
+  margin-inline: 0;
+}
+
+.polish-max-unit {
+  flex: none;
+  font-size: var(--text-caption);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+/* ── Airy empty & no-match states ── */
+.polish-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-7) 0;
+  text-align: center;
+  color: var(--ink-3);
+  font-size: var(--text-footnote);
+}
+
+.polish-empty p {
+  margin: 0;
+}
+
+.polish-empty-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.polish-no-match {
+  margin: 0;
+  padding: var(--space-6) 0;
+  text-align: center;
+  color: var(--ink-3);
+  font-size: var(--text-footnote);
+}
+
+/* ── Responsive stacking (< 42rem) ── */
+@media (width < 42rem) {
+  .polish-toolbar-in {
+    gap: var(--space-3);
+  }
+  .polish-search {
+    order: 3;
+    flex-basis: 100%;
+    height: var(--control-lg);
+  }
+  .polish-toolbar-actions {
+    margin-left: auto;
+  }
+  .polish-judge-top {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .polish-judge-body {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .polish-lex-head {
+    display: none;
+  }
+  .polish-lex-row {
+    grid-template-columns: 42px minmax(0, 1fr) 5.5rem var(--control-sm);
+    grid-template-areas:
+      "sw pat max del"
+      "sw hint hint del";
+    gap: var(--space-1) var(--space-2);
+    padding-block: var(--space-3);
+  }
+  .polish-lex-switch {
+    grid-area: sw;
+    align-self: start;
+    padding-top: var(--space-half);
+  }
+  .polish-pattern {
+    grid-area: pat;
+  }
+  .polish-hint {
+    grid-area: hint;
+  }
+  .polish-max-cell {
+    grid-area: max;
+  }
+  .polish-lex-del {
+    grid-area: del;
+    align-self: start;
+  }
+}

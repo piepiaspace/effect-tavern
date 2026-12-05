@@ -56,6 +56,7 @@ import type { CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
 import { card, page, registry, type CardView, type StoryRow } from "../src/store.ts"
 import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
+import { PolishTab } from "../src/polish-tab.tsx"
 import { PromptsTab } from "../src/prompts-tab.tsx"
 import { verifyWritingControls } from "./writing-controls.tsx"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
@@ -1618,6 +1619,73 @@ const run = async () => {
   check(add.ok && (await until(() => untrack(voice).entries?.[2].tag === "echo")), "the free slot can be reused")
   closePrompts()
   promptHost.remove()
+
+  const polishHost = document.createElement("div")
+  document.body.append(polishHost)
+  const [polishPack, setPolishPack] = createSignal<import("../src/store.ts").Pack>({
+    id: PackId.make("polish-fixture"),
+    name: "润色测试包",
+    lexicon: [
+      { id: "lex-a", pattern: "指节*白", hint: "套路微表情" },
+      { id: "lex-b", pattern: "(仿佛|宛如)", hint: "比喻过密", max: 2 },
+    ],
+    polish: {
+      echo: true,
+      judges: [{ id: "j-1", label: "结尾钩子", scope: "tail", judge: "结尾是否存在反问？" }],
+    },
+  })
+  const closePolish = render(
+    () => (
+      <PolishTab
+        pack={polishPack()}
+        onSave={(edit) => {
+          setPolishPack(edit)
+          return Promise.resolve()
+        }}
+      />
+    ),
+    polishHost,
+  )
+  await quiet()
+  for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
+  check(
+    !!polishHost.querySelector('[data-pack-item="lex-a"]') && !!polishHost.querySelector('[data-pack-item="lex-b"]'),
+    "PolishTab preserves data-pack-item on lexicon pattern inputs",
+  )
+  const echoSwitch = polishHost.querySelector<HTMLButtonElement>(
+    `.polish-mech-row button[aria-label="${t("polish.echo")}"]`,
+  )!
+  echoSwitch.click()
+  await quiet()
+  check(untrack(polishPack).polish?.echo === undefined, "toggling echo off clears polish.echo")
+  const entrySwitch = polishHost.querySelector<HTMLButtonElement>(
+    `.polish-lex-row button[aria-label="${t("polish.toggleEntry", { name: "指节*白" })}"]`,
+  )!
+  entrySwitch.click()
+  await quiet()
+  check(untrack(polishPack).lexicon?.[0].enabled === false, "toggling a lexicon entry sets enabled=false")
+  const capFilter = [...polishHost.querySelectorAll<HTMLButtonElement>(".polish-filter-btn")][2]
+  capFilter.click()
+  await quiet()
+  check(polishHost.querySelectorAll(".polish-lex-row").length === 1, "capped filter shows only max>0 entries")
+  const scopePara = await agent.act({
+    steps: [{ ref: t("polish.judgeScope"), action: "setValue", args: [t("polish.scopeParagraph")] }],
+  })
+  check(
+    scopePara.ok && (await until(() => untrack(polishPack).polish?.judges?.[0].scope === "paragraph")),
+    "semantic judge scope segment updates to paragraph",
+  )
+  const openMore = await agent.act({ steps: [{ ref: t("polish.more"), action: "setOpen", args: [true] }] })
+  await quiet()
+  check(
+    openMore.ok &&
+      [...document.querySelectorAll('[role="menuitem"]')].some((m) => m.textContent?.includes(t("writing.import"))),
+    "PolishTab More menu opens with Import and Export items",
+  )
+  await agent.act({ steps: [{ ref: t("polish.more"), action: "setOpen", args: [false] }] })
+  await quiet()
+  closePolish()
+  polishHost.remove()
 
   const stand = document.createElement("div")
   document.body.append(stand)

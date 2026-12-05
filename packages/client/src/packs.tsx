@@ -7,16 +7,14 @@ import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import type { Format, Snippet } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Layer } from "@effect-tavern/runtime/src/layer.ts"
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
-import type { Entry } from "@effect-tavern/runtime/src/polish.ts"
 import type { Product } from "@effect-tavern/runtime/src/product.ts"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { ItemTransferActions, PackImport, slotNotice } from "./pack-transfer.tsx"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Modal, Name, newId, Switch, ToList, type Pane, dialogHandle } from "./controls.tsx"
-import { Clue, Close, Export, Import, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
+import { Export, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf, type InsertDraft } from "./inserts.ts"
-import { cleanLex, FILE, mergeLexicon, parseLexicon, serializeLexicon } from "./lexicon.ts"
 import {
   editedProduct,
   KIND_LABEL,
@@ -29,6 +27,7 @@ import {
 } from "./pack.ts"
 import { cards, cardTitle, isFreeChat, locals, packs, type Pack } from "./store.ts"
 import { KindPick, leaveInput, TriggerPick, type Save } from "./layer-tabs.tsx"
+import { PolishTab } from "./polish-tab.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { type Key, t } from "./i18n.ts"
 import { deletePack, forkPack, pendingPackWrite, putPack, saveFile } from "./wire.ts"
@@ -291,7 +290,7 @@ export const Packs = (props: Pane) => {
                     )}
                   </Show>
                   <Show when={tab() === "lexicon"}>
-                    <LexiconTab pack={p()} onSave={save} />
+                    <PolishTab pack={p()} onSave={save} />
                   </Show>
                   <Show when={tab() === "products"}>
                     <ProductsTab
@@ -316,206 +315,6 @@ export const Packs = (props: Pane) => {
         </Show>
       </section>
     </>
-  )
-}
-
-const LexiconTab = (props: { pack: Layer; onSave: Save }) => {
-  const lex = (): readonly Entry[] => props.pack.lexicon ?? []
-  const setLex = (edit: (entries: readonly Entry[]) => readonly Entry[]) =>
-    void props.onSave((p) => {
-      const next = edit(p.lexicon ?? [])
-      const { lexicon: _, ...rest } = p
-      return next.length ? { ...rest, lexicon: [...next] } : rest
-    })
-  const edit = (id: string, patch: Partial<Entry>) =>
-    setLex((entries) => entries.map((e) => (e.id === id ? cleanLex({ ...e, ...patch }) : e)).filter((e) => e.pattern))
-  const remove = (id: string) => setLex((entries) => entries.filter((entry) => entry.id !== id))
-
-  const [q, setQ] = createSignal("")
-  const [searching, setSearching] = createSignal(false)
-  const shown = () => {
-    const s = q().trim()
-    return lex().filter((e) => !s || e.pattern.includes(s) || (e.hint ?? "").includes(s))
-  }
-  const [draft, setDraft] = createSignal<{ pattern: string; hint: string } | null>(null)
-  const commitDraft = () => {
-    const d = draft()
-    if (!d) return
-    setDraft(null)
-    if (d.pattern.trim()) setLex((entries) => [cleanLex({ id: newId("lex"), ...d }), ...entries])
-  }
-  let file!: HTMLInputElement
-  const [notice, setNotice] = createSignal<string | null>(null)
-  const onFile = async (f: File) => {
-    const r = parseLexicon(await f.text())
-    if ("error" in r) return setNotice(r.error)
-    setLex((entries) => {
-      const merged = mergeLexicon(entries, r.entries)
-      setNotice(t("writing.importN", { n: merged.length - entries.length }))
-      return merged
-    })
-  }
-  const exportFile = () => {
-    void saveFile(new Blob([serializeLexicon(lex())], { type: "application/json" }), FILE).catch((e: unknown) =>
-      setNotice(e instanceof Error ? e.message : String(e)),
-    )
-  }
-  return (
-    <section class="wpanel" role="tabpanel" aria-label={t("packs.lexicon")}>
-      <div class="block-title lex-title">
-        <h3>{t("writing.lexicon")}</h3>
-        <span class="tag mono">{t("common.entries", { n: lex().length })}</span>
-        <label class="inline-search" data-open={searching() || !!q() ? "true" : "false"}>
-          <Clue aria-hidden="true" />
-          <input
-            type="search"
-            enterkeyhint="search"
-            placeholder={t("writing.searchEntries")}
-            aria-label={t("writing.searchLexicon")}
-            value={q()}
-            onFocus={() => setSearching(true)}
-            onBlur={() => setSearching(false)}
-            onInput={(e) => setQ(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") return
-              e.preventDefault()
-              setQ("")
-              e.currentTarget.blur()
-            }}
-          />
-        </label>
-        <div class="right">
-          <Show when={notice()}>{(n) => <span class="tag">{n()}</span>}</Show>
-          <button type="button" class="btn sm ghost" onClick={() => file.click()}>
-            <Import /> <span>{t("writing.import")}</span>
-          </button>
-          <button type="button" class="btn sm ghost" disabled={!lex().length} onClick={exportFile}>
-            <Export /> <span>{t("common.export")}</span>
-          </button>
-          <button
-            type="button"
-            class="btn sm"
-            disabled={!!draft()}
-            onClick={() => (setNotice(null), setDraft({ pattern: "", hint: "" }))}
-          >
-            <Plus /> <span>{t("writing.addEntry")}</span>
-          </button>
-        </div>
-      </div>
-      <input
-        type="file"
-        accept=".json,application/json"
-        hidden
-        ref={(el) => (file = el)}
-        onChange={(e) => {
-          const f = e.currentTarget.files?.[0]
-          e.currentTarget.value = ""
-          if (f) void onFile(f)
-        }}
-      />
-      <Show
-        when={lex().length || draft()}
-        fallback={
-          <div class="lex-empty">
-            <div class="empty-card">
-              <p>{t("writing.lexiconEmpty")}</p>
-              <button type="button" class="btn" onClick={() => file.click()}>
-                <Import /> <span>{t("writing.importFile")}</span>
-              </button>
-            </div>
-          </div>
-        }
-      >
-        <div class="lex-wrap">
-          <div class="lex-head">
-            <span>{t("writing.lexicon")}</span>
-            <span>{t("writing.hint")}</span>
-            <span />
-          </div>
-          <div class="lex-list scroller fade">
-            <Show when={draft()}>
-              {(d) => (
-                <div
-                  class="lex-row"
-                  onFocusOut={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) commitDraft()
-                  }}
-                >
-                  <input
-                    class="field"
-                    autocapitalize="none"
-                    autocorrect="off"
-                    spellcheck="false"
-                    enterkeyhint="done"
-                    placeholder={t("writing.patternPlaceholder")}
-                    aria-label={t("writing.pattern")}
-                    value={d().pattern}
-                    ref={(el) => requestAnimationFrame(() => el.focus())}
-                    onInput={(e) => setDraft({ ...d(), pattern: e.currentTarget.value })}
-                    onKeyDown={leaveInput}
-                  />
-                  <input
-                    class="field"
-                    enterkeyhint="done"
-                    placeholder={t("writing.hintPlaceholder")}
-                    aria-label={t("writing.hint")}
-                    value={d().hint}
-                    onInput={(e) => setDraft({ ...d(), hint: e.currentTarget.value })}
-                    onKeyDown={leaveInput}
-                  />
-                  <button
-                    type="button"
-                    class="icon sm"
-                    aria-label={t("writing.discard")}
-                    onClick={() => setDraft(null)}
-                  >
-                    <Close />
-                  </button>
-                </div>
-              )}
-            </Show>
-            <For each={shown()} keyed={(x) => x.id}>
-              {(x) => (
-                <div class="lex-row">
-                  <input
-                    class="field"
-                    autocapitalize="none"
-                    autocorrect="off"
-                    spellcheck="false"
-                    enterkeyhint="done"
-                    aria-label={t("writing.pattern")}
-                    data-pack-item={x().id}
-                    value={x().pattern}
-                    onChange={(e) => edit(x().id, { pattern: e.currentTarget.value })}
-                    onKeyDown={leaveInput}
-                  />
-                  <input
-                    class="field"
-                    enterkeyhint="done"
-                    placeholder={t("writing.hintPlaceholder")}
-                    aria-label={t("writing.hint")}
-                    value={x().hint ?? ""}
-                    onChange={(e) => edit(x().id, { hint: e.currentTarget.value })}
-                    onKeyDown={leaveInput}
-                  />
-                  <button
-                    type="button"
-                    class="icon sm"
-                    aria-label={t("writing.deleteEntry")}
-                    onClick={() => remove(x().id)}
-                  >
-                    <Close />
-                  </button>
-                </div>
-              )}
-            </For>
-            <Show when={q().trim() && !shown().length}>
-              <p class="none">{t("writing.noLexiconMatch")}</p>
-            </Show>
-          </div>
-        </div>
-      </Show>
-    </section>
   )
 }
 

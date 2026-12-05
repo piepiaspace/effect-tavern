@@ -5,7 +5,16 @@ import { PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { type Layer } from "@effect-tavern/runtime/src/layer.ts"
 import assert from "node:assert/strict"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf } from "../src/inserts.ts"
-import { cleanLex, mergeLexicon, parseLexicon, serializeLexicon } from "../src/lexicon.ts"
+import {
+  cleanJudge,
+  cleanLex,
+  cleanPolish,
+  formatMax,
+  mergeLexicon,
+  parseLexicon,
+  parseMax,
+  serializeLexicon,
+} from "../src/lexicon.ts"
 import {
   cardNameKeys,
   cleanEntrySlug,
@@ -335,4 +344,44 @@ test("judge (#314): kept on an on_demand entry and an automatic theater, dropped
   const draft = { id: theater.id, isNew: false, kind: "theater" as const, label: "T", text: "T", judge: "J" }
   assert.equal(editedProduct(theater, { ...draft, trigger: "turn" }).judge, "J")
   assert.equal(editedProduct({ ...theater, judge: "J" }, { ...draft, trigger: "demand" }).judge, undefined)
+})
+
+test("polish helpers: parseMax/formatMax, cleanJudge and cleanPolish normalize cleanly", () => {
+  assert.equal(parseMax(""), undefined)
+  assert.equal(parseMax("   "), undefined)
+  assert.equal(parseMax("0"), undefined)
+  assert.equal(parseMax("-2"), undefined)
+  assert.equal(parseMax("abc"), undefined)
+  assert.equal(parseMax("1.5"), 1.5)
+  assert.equal(parseMax(" 2 "), 2)
+  assert.equal(formatMax(undefined), "")
+  assert.equal(formatMax(0), "")
+  assert.equal(formatMax(1.5), "1.5")
+
+  assert.deepEqual(cleanJudge({ id: "j1", label: " 结尾钩子 ", judge: " 检查结尾 ", scope: "tail", enabled: true }), {
+    id: "j1",
+    label: "结尾钩子",
+    judge: "检查结尾",
+    scope: "tail",
+  })
+  assert.deepEqual(cleanJudge({ id: "j2", label: " 越权 ", judge: " 替玩家定论 ", enabled: false }), {
+    id: "j2",
+    label: "越权",
+    judge: "替玩家定论",
+    enabled: false,
+  })
+  assert.equal(cleanPolish(undefined), undefined)
+  assert.equal(cleanPolish({ echo: false, judges: [] }), undefined)
+  assert.equal(cleanPolish({ echo: false, judges: [{ id: "j", label: " ", judge: " " }] }), undefined)
+  assert.deepEqual(cleanPolish({ echo: true, judges: [] }), { echo: true })
+  assert.deepEqual(
+    cleanPolish({
+      echo: false,
+      judges: [
+        { id: "j1", label: " 钩子 ", judge: " 检查 ", scope: "tail" },
+        { id: "j2", label: " ", judge: " " },
+      ],
+    }),
+    { judges: [{ id: "j1", label: "钩子", judge: "检查", scope: "tail" }] },
+  )
 })

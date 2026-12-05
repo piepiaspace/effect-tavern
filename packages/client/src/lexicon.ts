@@ -1,8 +1,20 @@
-import type { Entry } from "@effect-tavern/runtime/src/polish.ts"
+import type { Entry, PolishConfig, PolishJudge } from "@effect-tavern/runtime/src/polish.ts"
 import { newId } from "./id.ts"
 import { t } from "./i18n.ts"
 
 export const FILE = "lexicon.json"
+
+/** Parse a per-1k-chars frequency cap input: blank or <= 0 means zero-tolerance (omitted). */
+export const parseMax = (raw: string): number | undefined => {
+  const s = raw.trim()
+  if (!s) return undefined
+  const n = Number(s)
+  if (!Number.isFinite(n) || n <= 0) return undefined
+  return n
+}
+
+/** Display string for a lexicon entry's `max` cap: blank when zero-tolerance. */
+export const formatMax = (max: number | undefined): string => (max !== undefined && max > 0 ? String(max) : "")
 
 /** Normalize a lexicon entry from the editor: trim pattern and hint, drop blank hint, preserve `max` and `enabled`. */
 export const cleanLex = (e: Entry): Entry => ({
@@ -12,6 +24,27 @@ export const cleanLex = (e: Entry): Entry => ({
   ...(e.max !== undefined ? { max: e.max } : {}),
   ...(e.enabled !== undefined ? { enabled: e.enabled } : {}),
 })
+
+/** Normalize a semantic polish judge entry: trim label and criteria, preserve explicit scope and disabled state. */
+export const cleanJudge = (j: PolishJudge): PolishJudge => ({
+  id: j.id,
+  label: j.label.trim(),
+  judge: j.judge.trim(),
+  ...(j.scope ? { scope: j.scope } : {}),
+  ...(j.enabled === false ? { enabled: false } : {}),
+})
+
+/** Normalize pack-level polish config: omit empty fields and return undefined when nothing is configured. */
+export const cleanPolish = (cfg: PolishConfig | undefined): PolishConfig | undefined => {
+  if (!cfg) return undefined
+  const echo = cfg.echo === true ? true : undefined
+  const judges = cfg.judges?.map(cleanJudge).filter((j) => j.label || j.judge)
+  if (!echo && (!judges || judges.length === 0)) return undefined
+  return {
+    ...(echo ? { echo } : {}),
+    ...(judges && judges.length > 0 ? { judges } : {}),
+  }
+}
 
 /** The entries in a file's text, or why it is not a lexicon. */
 export const parseLexicon = (text: string): { entries: Entry[] } | { error: string } => {

@@ -488,63 +488,6 @@
   font-size: var(--text-footnote);
 }
 
-/* lexicon table (used in packs.tsx) */
-.lex-title {
-  flex-wrap: wrap;
-  row-gap: var(--space-2);
-}
-.lex-wrap {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-card);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-  overflow: hidden;
-  transition: opacity var(--dur-3) var(--ease);
-}
-.lex-head,
-.lex-row {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) var(--control-sm);
-  align-items: center;
-  gap: var(--space-2);
-}
-.lex-head {
-  flex: none;
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-caption);
-  color: var(--ink-3);
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
-}
-.lex-list {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding-inline: var(--space-3);
-}
-.lex-row {
-  flex: none;
-}
-.lex-row .field {
-  box-sizing: border-box;
-  height: var(--control);
-  padding: 0 var(--space-3);
-  font-size: var(--text-field);
-}
-.lex-empty {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  place-items: center;
-}
-.lex-empty .empty-card p {
-  margin: 0;
-}
-
 /* quick inputs (used in packs.tsx) */
 .input-card {
   flex: none;
