@@ -275,13 +275,19 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
    *  descendants come back: the nodes the commit invalidates. Their stored beats may now resolve otherwise; that is
    *  what changing a node under them means. */
   const refold = (log: Log.Log<Turn>, nodeId: NodeId): NodeId[] => {
-    const inside = new Set([nodeId])
+    type Settled = ReturnType<Derived["settleTurn"]>
+    const settledById = new Map<NodeId, Settled>()
     const after: NodeId[] = []
     for (const t of [...log.nodes.values()].sort((a, b) => a.id - b.id)) {
-      if (t.id !== nodeId && (t.parent === null || !inside.has(t.parent))) continue
-      derived.at(Log.chain(log, t.parent)).settle(t)
-      inside.add(t.id)
-      if (t.id !== nodeId) after.push(t.id)
+      if (t.id === nodeId) {
+        settledById.set(t.id, derived.at(Log.chain(log, t.parent)).settle(t))
+        continue
+      }
+      if (t.parent === null) continue
+      const parentSettled = settledById.get(t.parent)
+      if (!parentSettled) continue
+      settledById.set(t.id, derived.settleTurn(parentSettled.s, t, parentSettled.world))
+      after.push(t.id)
     }
     return after
   }

@@ -119,6 +119,122 @@ export const worldValue = (p: Pick<Product, "shape">, value: unknown): unknown =
     ? Object.entries((value ?? {}) as Record<string, Row>).map(([entityId, data]) => ({ entityId, ...data }))
     : value
 
+export interface CompiledWorldProduct {
+  readonly id: string
+  readonly shape: Shape
+  readonly replace?: (v: unknown) => unknown
+  readonly patch?: (v: unknown) => unknown
+  readonly put?: (v: unknown) => unknown
+}
+export type WorldValidators = ReadonlyMap<string, CompiledWorldProduct>
+
+const makeDecoder = (s: Schema.Top) => {
+  const fn = Schema.decodeUnknownSync(s as Schema.Codec<unknown>)
+  return (v: unknown) => fn(v, { onExcessProperty: "error" })
+}
+
+const compileWorldProduct = (
+  p: Pick<Product, "id" | "role" | "shape">,
+  catalogs: readonly Catalog[],
+): CompiledWorldProduct => {
+  const shape = resolveShape(p.shape, catalogs)!
+  if (shape.kind === "table") {
+    let putFn: ((v: unknown) => unknown) | undefined
+    let patchFn: ((v: unknown) => unknown) | undefined
+    return {
+      id: p.id,
+      shape,
+      get put() {
+        return (putFn ??= makeDecoder(
+          Schema.Struct(Object.fromEntries(shape.columns.map((c) => [c.key, colSchema(c)]))),
+        ))
+      },
+      get patch() {
+        return (patchFn ??= makeDecoder(
+          Schema.Struct(Object.fromEntries(shape.columns.map((c) => [c.key, Schema.optionalKey(colSchema(c))]))),
+        ))
+      },
+    }
+  }
+  let replaceFn: ((v: unknown) => unknown) | undefined
+  let patchFn: ((v: unknown) => unknown) | undefined
+  return {
+    id: p.id,
+    shape,
+    get replace() {
+      return (replaceFn ??= makeDecoder(shapeSchema(shape)))
+    },
+    ...(shape.kind === "record"
+      ? {
+          get patch() {
+            return (patchFn ??= makeDecoder(shapeSchema(shape, true)))
+          },
+        }
+      : {}),
+  }
+}
+
+export const compileWorldValidators = (
+  products: readonly Pick<Product, "id" | "role" | "shape">[],
+  catalogs: readonly Catalog[],
+): WorldValidators => {
+  const map = new Map<string, CompiledWorldProduct>()
+  for (const p of products) {
+    if (p.role === "world") map.set(p.id, compileWorldProduct(p, catalogs))
+  }
+  return map
+}
+
+function worldChangeWith(
+  compiled: CompiledWorldProduct | undefined,
+  e: WorldEffect,
+  world?: World,
+  strict = false,
+): DomainChange | undefined {
+  if (!compiled) throw new Rejected({ message: e.world + ": unknown world product" })
+  const { id, shape } = compiled
+  const limit = (s: Shape, value: unknown) => {
+    if (!withinLimit(s, value)) throw new Rejected({ message: e.world + ": exceeds declared limit" })
+  }
+  const prev = world?.[id]
+  if ("replace" in e) {
+    if (shape.kind === "table") throw new Rejected({ message: id + ": replace needs a text, list or record" })
+    compiled.replace!(e.replace)
+    limit(shape, e.replace)
+    return { kind: "replace", product: id, value: e.replace, prev }
+  }
+  if ("patch" in e && !Object.keys(e.patch).length) throw new Rejected({ message: id + ": empty patch" })
+  if (e.entityId === undefined) {
+    if (shape.kind !== "record" || !("patch" in e))
+      throw new Rejected({ message: id + ": patch requires a record or an entityId" })
+    compiled.patch!(e.patch)
+    const before = (prev ?? {}) as Row
+    limit(shape, mergeRecord(shape, before, e.patch))
+    return { kind: "patch_record", product: id, patch: e.patch, prev: before }
+  }
+  const entityId = e.entityId
+  if (!entityId.trim() || ["__proto__", "constructor", "prototype"].includes(entityId))
+    throw new Rejected({ message: id + ": invalid entity ID" })
+  if (shape.kind !== "table") throw new Rejected({ message: id + ": entity operations require a table" })
+  const rows = (prev ?? {}) as Record<string, Row>
+  const exists = Object.hasOwn(rows, entityId)
+  if ("put" in e) compiled.put!(e.put)
+  else if ("patch" in e) compiled.patch!(e.patch)
+  if ("put" in e) {
+    if (exists) return { kind: "patch_entity", collection: id, entityId, patch: e.put, prev: rows[entityId] }
+    if (world && shape.max !== undefined && Object.keys(rows).length >= shape.max)
+      throw new Rejected({ message: id + ": collection is full" })
+    return { kind: "insert_entity", collection: id, entityId, data: e.put }
+  }
+  if (!exists) {
+    if (strict) throw new Rejected({ message: entityId + ": entity does not exist" })
+    return undefined
+  }
+  return "patch" in e
+    ? { kind: "patch_entity", collection: id, entityId, patch: e.patch, prev: rows[entityId] }
+    : { kind: "remove_entity", collection: id, entityId, prev: rows[entityId] }
+}
+
 /** Compile one authored effect against the full declaration.  During lint the entity set is unknown. */
 export function worldChange(
   products: readonly Pick<Product, "id" | "role" | "shape">[],
@@ -128,75 +244,33 @@ export function worldChange(
   strict = false,
 ): DomainChange | undefined {
   const p = products.find((p) => p.id === e.world && p.role === "world")
-  if (!p) throw new Rejected({ message: e.world + ": unknown world product" })
-  const shape = resolveShape(p.shape, catalogs)!
-  const limit = (s: Shape, value: unknown) => {
-    if (!withinLimit(s, value)) throw new Rejected({ message: e.world + ": exceeds declared limit" })
-  }
-  const prev = world?.[p.id]
-  if ("replace" in e) {
-    if (shape.kind === "table") throw new Rejected({ message: p.id + ": replace needs a text, list or record" })
-    decode(shapeSchema(shape), e.replace)
-    limit(shape, e.replace)
-    return { kind: "replace", product: p.id, value: e.replace, prev }
-  }
-  if ("patch" in e && !Object.keys(e.patch).length) throw new Rejected({ message: p.id + ": empty patch" })
-  if (e.entityId === undefined) {
-    if (shape.kind !== "record" || !("patch" in e))
-      throw new Rejected({ message: p.id + ": patch requires a record or an entityId" })
-    decode(shapeSchema(shape, true), e.patch)
-    const before = (prev ?? {}) as Row
-    limit(shape, mergeRecord(shape, before, e.patch))
-    return { kind: "patch_record", product: p.id, patch: e.patch, prev: before }
-  }
-  const entityId = e.entityId
-  if (!entityId.trim() || ["__proto__", "constructor", "prototype"].includes(entityId))
-    throw new Rejected({ message: p.id + ": invalid entity ID" })
-  if (shape.kind !== "table") throw new Rejected({ message: p.id + ": entity operations require a table" })
-  const rows = (prev ?? {}) as Record<string, Row>
-  const exists = Object.hasOwn(rows, entityId)
-  if ("put" in e || "patch" in e) {
-    const partial = "patch" in e
-    const columns = Object.fromEntries(
-      shape.columns.map((c) => [c.key, partial ? Schema.optionalKey(colSchema(c)) : colSchema(c)]),
-    )
-    decode(Schema.Struct(columns), partial ? e.patch : e.put)
-  }
-  if ("put" in e) {
-    if (exists) return { kind: "patch_entity", collection: p.id, entityId, patch: e.put, prev: rows[entityId] }
-    if (world && shape.max !== undefined && Object.keys(rows).length >= shape.max)
-      throw new Rejected({ message: p.id + ": collection is full" })
-    return { kind: "insert_entity", collection: p.id, entityId, data: e.put }
-  }
-  if (!exists) {
-    if (strict) throw new Rejected({ message: entityId + ": entity does not exist" })
-    return undefined
-  }
-  return "patch" in e
-    ? { kind: "patch_entity", collection: p.id, entityId, patch: e.patch, prev: rows[entityId] }
-    : { kind: "remove_entity", collection: p.id, entityId, prev: rows[entityId] }
+  return worldChangeWith(p ? compileWorldProduct(p, catalogs) : undefined, e, world, strict)
 }
 
 /** Private working state of one pure fold. Only effective writes enter the node projection. */
-export function worldEffects(products: readonly Product[], catalogs: readonly Catalog[], base: World, strict = false) {
+export function worldEffects(
+  products: readonly Product[],
+  catalogs: readonly Catalog[],
+  base: World,
+  strict = false,
+  validators?: WorldValidators,
+) {
   let world = base
   const changes: DomainChange[] = []
+  const byId = validators ?? compileWorldValidators(products, catalogs)
   const replay = (entries: readonly DomainChange[]) => {
     // A card edit can drop a product its stories wrote. Nothing reads it any more, so its entries stay in the journal
     // and out of the world (they count again if it comes back): one of them must not keep the whole story from opening.
-    const kept = entries.filter((c) => {
-      const id = "product" in c ? c.product : c.collection
-      return products.some((p) => p.id === id && p.role === "world")
-    })
+    const kept = entries.filter((c) => byId.has("product" in c ? c.product : c.collection))
     world = applyChanges(world, kept, (c) => {
       // A journal entry already passed selection. Validate its payload against the declaration,
       // independently of the current candidate set or the table's rebased capacity.
-      if (c.kind === "replace") worldChange(products, catalogs, { world: c.product, replace: c.value })
-      else if (c.kind === "patch_record") worldChange(products, catalogs, { world: c.product, patch: c.patch })
+      if (c.kind === "replace") worldChangeWith(byId.get(c.product), { world: c.product, replace: c.value })
+      else if (c.kind === "patch_record") worldChangeWith(byId.get(c.product), { world: c.product, patch: c.patch })
       else if (c.kind === "insert_entity")
-        worldChange(products, catalogs, { world: c.collection, entityId: c.entityId, put: c.data })
+        worldChangeWith(byId.get(c.collection), { world: c.collection, entityId: c.entityId, put: c.data })
       else if (c.kind === "patch_entity")
-        worldChange(products, catalogs, { world: c.collection, entityId: c.entityId, patch: c.patch })
+        worldChangeWith(byId.get(c.collection), { world: c.collection, entityId: c.entityId, patch: c.patch })
       changes.push(c)
     })
   }
@@ -207,7 +281,7 @@ export function worldEffects(products: readonly Product[], catalogs: readonly Ca
     changes,
     replay,
     write: (e: WorldEffect) => {
-      const c = worldChange(products, catalogs, e, world, strict)
+      const c = worldChangeWith(byId.get(e.world), e, world, strict)
       if (c) world = applyChanges(world, [c], (effective) => changes.push(effective))
     },
   }

@@ -35,20 +35,26 @@ export interface Resource extends DeliverySnapshot {
   product?: string
   of?: ResourceId // a section's entry resource (`card:<entry>` or `pack:<row>/<entry>`); never frozen into the snapshot
 }
+const encoder = new TextEncoder()
+const sha256Hex = (text: string): string => {
+  if (typeof Bun !== "undefined" && typeof Bun.CryptoHasher === "function")
+    return new Bun.CryptoHasher("sha256").update(text).digest("hex")
+  return bytesToHex(sha256(encoder.encode(text)))
+}
+const loreRevCache = new WeakMap<readonly string[], Map<number, { text: string; rev: string }>>()
+const sectionRevCache = new WeakMap<{ readonly text: string }, { text: string; rev: string }>()
+const packResourcesCache = new WeakMap<PackEntry, readonly Resource[]>()
+
 export const revision = (value: unknown): string =>
-  bytesToHex(
-    sha256(
-      new TextEncoder().encode(
-        JSON.stringify(value, (_, v) =>
-          v && typeof v === "object" && !Array.isArray(v)
-            ? Object.fromEntries(
-                Object.keys(v)
-                  .sort()
-                  .map((k) => [k, v[k]]),
-              )
-            : v,
-        ),
-      ),
+  sha256Hex(
+    JSON.stringify(value, (_, v) =>
+      v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(
+            Object.keys(v)
+              .sort()
+              .map((k) => [k, v[k]]),
+          )
+        : v,
     ),
   )
 export const loreResource = (
@@ -65,12 +71,22 @@ export const loreResource = (
 ): Resource => {
   const source = entry.source ?? "card"
   const text = entry.layers.slice(0, depth).join("\n\n")
+  let byDepth = loreRevCache.get(entry.layers)
+  let cached = byDepth?.get(depth)
+  if (!cached || cached.text !== text) {
+    cached = { text, rev: revision({ text, depth }) }
+    if (!byDepth) {
+      byDepth = new Map()
+      loreRevCache.set(entry.layers, byDepth)
+    }
+    byDepth.set(depth, cached)
+  }
   const title = entry.title?.trim() ?? ""
   const summary = entry.summary?.trim()
   const judge = entry.judge?.trim()
   return {
     resourceId: entryResourceId(source, entry.id),
-    revision: revision({ text, depth }),
+    revision: cached.rev,
     title,
     ...(summary ? { summary } : {}),
     ...(judge ? { judge } : {}),
@@ -100,9 +116,14 @@ export const sectionResources = (
     ? []
     : (entry.sections ?? []).map((x) => {
         const explicitTitle = x.title?.trim()
+        let cached = sectionRevCache.get(x)
+        if (!cached || cached.text !== x.text) {
+          cached = { text: x.text, rev: revision({ text: x.text }) }
+          sectionRevCache.set(x, cached)
+        }
         return {
           resourceId: entryResourceId(source, entry.id, x.id),
-          revision: revision({ text: x.text }),
+          revision: cached.rev,
           title: explicitTitle ?? "",
           text: x.text,
           source,
@@ -229,7 +250,19 @@ export const catalogBlock = (c: Catalog) =>
       ].join("\n")
 
 export const contextLookup = (resources: readonly Resource[], injected: readonly DeliverySnapshot[]) => {
-  const byId: ReadonlyMap<string, Resource> = new Map(resources.map((r) => [r.resourceId, r]))
+  const byId = new Map<string, Resource>()
+  const sectionsByParent = new Map<string, Resource[]>()
+  for (const r of resources) {
+    byId.set(r.resourceId, r)
+    if (r.of !== undefined) {
+      let list = sectionsByParent.get(r.of)
+      if (!list) {
+        list = []
+        sectionsByParent.set(r.of, list)
+      }
+      list.push(r)
+    }
+  }
   const emptyModelFace = (r: Resource) => r.source !== "memory" && !r.of && r.access.model && !r.text.trim()
   const preheld = resources.filter((r) => inStandingHead(r) || emptyModelFace(r))
   const held = new Map([...injected, ...preheld].map((s) => [s.resourceId, s]))
@@ -244,7 +277,10 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
     return !!parent && accessible(parent)
   }
   /** An entry's sections not in this request: its directory, on the lookup side only (§3), never in a snapshot. */
-  const sectionsOf = (id: string) => resources.filter((x) => x.of === id && open(x) && unheld(x))
+  const sectionsOf = (id: string) => {
+    const list = sectionsByParent.get(id)
+    return list ? list.filter((x) => open(x) && unheld(x)) : []
+  }
   const directory = (xs: readonly Resource[]) =>
     xs.map((x) => ({ resourceId: x.resourceId, title: x.title.slice(0, 160) }))
   /** The search units: an entry (never a section) whose own face is unread, or that still has an unread section. */
@@ -417,29 +453,33 @@ export const resourcesAt = ({
     if (!depth) return []
     return [loreResource(e, depth), ...sectionResources(e, depth)]
   })
-  entries.push(
-    ...packs.flatMap((e) => {
+  for (const e of packs) {
+    let cached = packResourcesCache.get(e)
+    if (!cached) {
       const packEntry = { ...e, source: "pack" as const, position: fixedPosition(e), layers: [e.text] }
-      return [loreResource(packEntry, 1), ...sectionResources(packEntry, 1)]
-    }),
-  )
+      cached = [loreResource(packEntry, 1), ...sectionResources(packEntry, 1)]
+      packResourcesCache.set(e, cached)
+    }
+    entries.push(...cached)
+  }
   const ps = products.filter((p) => p.on && p.recall !== undefined)
   const memory: Resource[] = ps.flatMap((p) => {
     const value = p.role === "world" ? worldValue(p, s.world[p.id]) : chronicle[p.id]
     if (!Array.isArray(value)) return []
     return value.flatMap((item): Resource[] => {
       if (p.shape.kind === "table" && p.shape.filter && !holds(p.shape.filter, item)) return []
+      const rev = revision(item)
       const identity =
         p.role === "world" && p.shape.kind === "table"
           ? item.entityId
           : typeof p.fold === "object"
             ? item[p.fold.key]
-            : revision(item)
+            : rev
       const text = itemText(item)
       return [
         {
           resourceId: memoryResourceId(p.id, String(identity)),
-          revision: revision(item),
+          revision: rev,
           title: p.shape.kind === "table" ? String(item[p.recall as string]) : String(item),
           text,
           source: "memory",

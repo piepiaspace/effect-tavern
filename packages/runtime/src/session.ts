@@ -278,8 +278,46 @@ export const makeSession = ({
 
     return { ...pipeline, moveHead, expandedWorld, toTimeline }
   }
+  let cachedAssembly:
+    | {
+        prepared: PreparedCard
+        pack: Rows["pack"]
+        local: Rows["local"]
+        persona: Rows["persona"]
+        onFlags: readonly (boolean | undefined)[] | undefined
+        value: Assembly
+      }
+    | undefined
+  const sameFlags = (a: readonly (boolean | undefined)[] | undefined, b: readonly { on?: boolean }[] | undefined) => {
+    if (!a) return !b
+    if (!b || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i].on) return false
+    return true
+  }
   /** The request's assembly: the card's latest version under the player's rows as they stand now. */
-  const assembly = () => assemble(getPrepared(), rows())
+  const assembly = () => {
+    const prepared = getPrepared()
+    const r = rows()
+    if (
+      cachedAssembly &&
+      cachedAssembly.prepared === prepared &&
+      cachedAssembly.pack === r.pack &&
+      cachedAssembly.local === r.local &&
+      cachedAssembly.persona === r.persona &&
+      (!fixed || sameFlags(cachedAssembly.onFlags, fixed.card.products))
+    )
+      return cachedAssembly.value
+    const value = assemble(prepared, r)
+    cachedAssembly = {
+      prepared,
+      pack: r.pack,
+      local: r.local,
+      persona: r.persona,
+      onFlags: fixed?.card.products?.map((p) => p.on),
+      value,
+    }
+    return value
+  }
   const now = () => scope(assembly())
 
   return {

@@ -33,6 +33,7 @@ import { deliveredIn, deliveredOn, textOf as proseOf, type Turn as TurnOf } from
 import { key, type Disclosure } from "./lore.ts"
 import { feedsChronicle, fold, render, type Product, type Catalog } from "./product.ts"
 import {
+  compileWorldValidators,
   worldEffects,
   type DomainChange,
   evalDerived,
@@ -99,8 +100,9 @@ const makeMechanics = (rpg: Rpg, products: readonly Product[], catalogs: readonl
     return { derived }
   }
   const initial = initialWorld(world, catalogs)
+  const validators = compileWorldValidators(world, catalogs)
   const open = (s: State, w: World, opening: Turn["opening"], seed?: Turn["passageSeed"]) => {
-    const tx = worldEffects(world, catalogs, w)
+    const tx = worldEffects(world, catalogs, w, false, validators)
     tx.replay(seed?.changes ?? [])
     const o = rpg.apply(s, opening ?? [], tx.write)
     return { o, tx, fold: (beats: readonly Beat[]) => rpg.fold(o.s, beats, tx.write) }
@@ -139,7 +141,16 @@ const makeMechanics = (rpg: Rpg, products: readonly Product[], catalogs: readonl
     settledFrom.set(t, { from: s, world: w, out })
     return out
   }
-  return { initial, aggregates, open, settleTurn }
+  interface GatePrefix {
+    readonly prev: GatePrefix | undefined
+    readonly settled: ReturnType<typeof settleFresh> | undefined
+    readonly floors: readonly number[]
+    readonly lastIndex: ReadonlyMap<string, number>
+    readonly shown: ReadonlyMap<string, number>
+    readonly len: number
+  }
+  const gateTables = new WeakMap<object, { base: GatePrefix; byTurn: WeakMap<Turn, GatePrefix> }>()
+  return { initial, aggregates, open, settleTurn, gateTables }
 }
 /** The settlement of turns under one set of mechanics (the rules, the world products, the catalogs): pure functions of
  *  their inputs, memoized by Turn object and by world. Every assembly with the same `mechanicsKey` shares one. */
@@ -182,7 +193,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
   const { products, entries } = assembly.resolved
   const lore = prepared.activeLore // the card's own: the entries with a Cond floor (a pack's entry has none)
   const L = assembly.lore // card lore only: a pack's delivery must not advance a same-named story disclosure
-  const { initial, aggregates, open, settleTurn } = core.settledFor(mechanicsKey, rpg, products, catalogs)
+  const { initial, aggregates, open, settleTurn, gateTables } = core.settledFor(mechanicsKey, rpg, products, catalogs)
   const { costs, summaries } = core
   // A turn's cost in the narrator's transcript (input, prose, the lore delivered with it), memoized: a turn is immutable.
   const costIn = (t: Turn) => {
@@ -222,6 +233,78 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
     }
     return out
   }
+  const scope = (fields: State, world: World) => ({
+    fields,
+    world,
+    ...aggregates(world),
+    meta: fieldMeta(rpg.rules.fields, fields),
+  })
+  const observeFloors = (prevFloors: readonly number[], fields: State, world: World): readonly number[] => {
+    const snapshot = scope(fields, world)
+    let next: number[] | undefined
+    for (let i = 0; i < lore.length; i++) {
+      const f = floorAt(lore[i].unlock, snapshot)
+      if (f > prevFloors[i]) {
+        if (!next) next = prevFloors.slice()
+        next[i] = f
+      }
+    }
+    return next ?? prevFloors
+  }
+  const gateTable = () => {
+    let table = gateTables.get(lore)
+    if (!table) {
+      const initScope = scope(rpg.initial, initial)
+      const baseFloors = lore.map((e) => floorAt(e.unlock, initScope))
+      table = {
+        base: {
+          prev: undefined,
+          settled: undefined,
+          floors: baseFloors,
+          lastIndex: new Map(),
+          shown: new Map(),
+          len: 0,
+        },
+        byTurn: new WeakMap(),
+      }
+      gateTables.set(lore, table)
+    }
+    return table
+  }
+  const gatePrefix = (path: readonly Turn[], along: readonly Settled[]) => {
+    const table = gateTable()
+    let cur = table.base
+    for (let i = 0; i < path.length; i++) {
+      const t = path[i]
+      const o = along[i]
+      const hit = table.byTurn.get(t)
+      if (hit && hit.prev === cur && hit.settled === o) {
+        cur = hit
+        continue
+      }
+      let floors = observeFloors(cur.floors, o.pre.fields, o.pre.world)
+      floors = observeFloors(floors, o.s, o.world)
+      const ds = deliveredIn(t)
+      let lastIndex = cur.lastIndex
+      let shown = cur.shown
+      if (ds.length) {
+        const nextLast = new Map(cur.lastIndex)
+        const nextShown = new Map(cur.shown)
+        const turnIdx = cur.len
+        for (const d of ds) {
+          if (nextLast.get(d.id) !== turnIdx) {
+            nextLast.set(d.id, turnIdx)
+            nextShown.set(d.id, (nextShown.get(d.id) ?? 0) + 1)
+          }
+        }
+        lastIndex = nextLast
+        shown = nextShown
+      }
+      cur = { prev: cur, settled: o, floors, lastIndex, shown, len: cur.len + 1 }
+      table.byTurn.set(t, cur)
+    }
+    return cur
+  }
   /** The state the lore gate reads: the card state (the path's end, or `s` when the turn has settled past it) plus,
    *  under `lore.<id>`, each entry's derived counters (since / shown, for `offer`; `extra` is this turn's deliveries,
    *  counted as shown now) and its floor: the deepest layer `unlock` has held for at ANY state along the path. The
@@ -233,47 +316,47 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
     extra: readonly Disclosure[] = [],
     s?: State,
     atWorld?: World,
+    preSettled?: readonly Settled[],
   ): WorldState & Paths => {
-    const scope = (fields: State, world: World) => ({
-      fields,
-      world,
-      ...aggregates(world),
-      meta: fieldMeta(rpg.rules.fields, fields),
-    })
-    const floors = new Map<string, number>()
-    const observe = (fields: State, world: World) => {
-      if (!lore.length) return
-      const snapshot = scope(fields, world)
-      for (const e of lore) floors.set(e.id, Math.max(floors.get(e.id) ?? 0, floorAt(e.unlock, snapshot)))
+    const along = preSettled ?? settledAlong(path)
+    const lastSettled = along.at(-1)
+    const baseFields = lastSettled?.s ?? rpg.initial
+    const baseWorld = lastSettled?.world ?? initial
+    const at = s ?? baseFields
+    const world = atWorld ?? baseWorld
+    const atScope = scope(at, world)
+    if (!lore.length) return { ...atScope, lore: {} }
+    const prefix = gatePrefix(path, along)
+    const extraObserve = at !== baseFields || world !== baseWorld
+    const extraIds = extra.length ? new Set(extra.map((d) => d.id)) : undefined
+    const loreState: Record<string, { since: number; shown: number; floor: number }> = {}
+    for (let i = 0; i < lore.length; i++) {
+      const e = lore[i]
+      const baseFloor = prefix.floors[i]
+      const floor = extraObserve ? Math.max(baseFloor, floorAt(e.unlock, atScope)) : baseFloor
+      if (extraIds?.has(e.id)) {
+        loreState[e.id] = { since: 0, shown: (prefix.shown.get(e.id) ?? 0) + 1, floor }
+      } else {
+        const lastIdx = prefix.lastIndex.get(e.id)
+        loreState[e.id] = {
+          since: lastIdx !== undefined ? path.length - lastIdx : Infinity,
+          shown: prefix.shown.get(e.id) ?? 0,
+          floor,
+        }
+      }
     }
-    observe(rpg.initial, initial)
-    const along = settledAlong(path)
-    for (const o of along) {
-      observe(o.pre.fields, o.pre.world)
-      observe(o.s, o.world)
-    }
-    const at = s ?? along.at(-1)?.s ?? rpg.initial
-    const world = atWorld ?? along.at(-1)?.world ?? initial
-    if (s || atWorld) observe(at, world)
-    const counters = L.counters([...path.map(deliveredIn), extra])
-    return {
-      ...scope(at, world),
-      lore: Object.fromEntries(
-        lore.map((e) => [
-          e.id,
-          {
-            ...(counters[e.id] ?? { since: Infinity, shown: 0 }),
-            floor: floors.get(e.id)!,
-          },
-        ]),
-      ),
-    }
+    return { ...atScope, lore: loreState }
   }
 
   /** Only unlocked text becomes a resource. Memory identities come from committed entities,
    * never the turn where a field happened to change. */
-  const resourcesOn = (path: readonly Turn[], at?: State, world?: World): Resource[] => {
-    const s = gated(path, [], at, world)
+  const resourcesOn = (
+    path: readonly Turn[],
+    at?: State,
+    world?: World,
+    preSettled?: readonly Settled[],
+  ): Resource[] => {
+    const s = gated(path, [], at, world, preSettled)
     const I = L
     const seen = deliveredOn(path)
     return resourcesAt({
@@ -289,20 +372,13 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
     })
   }
 
-  const resident = (path: readonly Turn[], start: number) => {
+  const resident = (path: readonly Turn[], start: number, rs: readonly Resource[] = resourcesOn(path)) => {
     // Live fixed entries already have a place in the request. Only recalled resources carry a snapshot forward.
-    const recalled = new Set(
-      resourcesOn(path)
-        .filter((r) => !r.position)
-        .map((r) => r.resourceId),
-    )
+    const recalled = new Set(rs.filter((r) => !r.position).map((r) => r.resourceId))
     return residentOn(path, start).filter((s) => recalled.has(s.resourceId))
   }
-  const currentResources = (path: readonly Turn[]) => fedResources(resourcesOn(path), products)
-  const playerCatalog = (path: readonly Turn[]) =>
-    resourcesOn(path)
-      .filter((r) => r.access.player)
-      .map(catalogEntry)
+  const currentResources = (rs: readonly Resource[]) => fedResources(rs, products)
+  const playerCatalog = (rs: readonly Resource[]) => rs.filter((r) => r.access.player).map(catalogEntry)
   // One delivery per layer per turn: a sibling's base.read already holds the invoked and window's lower layers.
   const once = (ds: readonly Disclosure[]) => [...new Map(ds.map((d) => [key(d), d])).values()]
 
@@ -324,6 +400,8 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
     const retained = () => (window ??= readWindow())
     let all: ReturnType<typeof settledAlong> | undefined // walked once per handle: a node() reads four facts off it
     const along = () => (all ??= settledAlong(path))
+    let pathResources: Resource[] | undefined
+    const ownResources = () => (pathResources ??= resourcesOn(path, undefined, undefined, along()))
     const last = () =>
       along().at(-1) ?? {
         s: rpg.initial,
@@ -353,28 +431,29 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
         return last().post
       },
       open: (opening: Turn["opening"], seed?: Turn["passageSeed"]) => open(last().s, last().world, opening, seed),
-      context: (fields: State = last().s, world?: World) => gated(path, [], fields, world),
-      gated: (extra?: readonly Disclosure[], s?: State) => gated(path, extra, s),
-      resources: (fields?: State, world?: World) => resourcesOn(path, fields, world),
-      resident: () => resident(path, retained().absolute),
-      currentResources: () => currentResources(path).map((r) => freeze(r)),
-      playerCatalog: () => playerCatalog(path),
+      context: (fields: State = last().s, world?: World) => gated(path, [], fields, world, along()),
+      gated: (extra?: readonly Disclosure[], s?: State) => gated(path, extra, s, undefined, along()),
+      resources: (fields?: State, world?: World) =>
+        fields === undefined && world === undefined ? ownResources() : resourcesOn(path, fields, world, along()),
+      resident: () => resident(path, retained().absolute, ownResources()),
+      currentResources: () => currentResources(ownResources()).map((r) => freeze(r)),
+      playerCatalog: () => playerCatalog(ownResources()),
       /** What a lookup under this path reads from (context.ts `contextLookup`), outside a turn. */
-      lookup: () =>
-        contextLookup(resourcesOn(path), [...resident(path, retained().absolute), ...currentResources(path)]),
+      lookup: () => {
+        const rs = ownResources()
+        return contextLookup(rs, [...resident(path, retained().absolute, rs), ...currentResources(rs)])
+      },
       /** How many leading turns the fold covers. */
       fold: () => retained().start,
       summary: () => retained().summary,
       history: () => narratorHistory(path, retained().summary, retained().start),
+      ledger: () => {
+        const settled = along()
+        const eventsByTurn = new Map<Turn, readonly string[]>()
+        for (let i = 0; i < path.length; i++) eventsByTurn.set(path[i], settled[i].events)
+        return ledger(path, (t) => eventsByTurn.get(t)!, retained().summary, retained().start, retained().chronicles)
+      },
       known: (recall = false, world = last().world) => known(path, world, recall),
-      ledger: () =>
-        ledger(
-          path,
-          (t) => along()[path.indexOf(t)].events,
-          retained().summary,
-          retained().start,
-          retained().chronicles,
-        ),
       text,
       /** A candidate turn settled on top of the path (setField's adjusted node, demand's `pre`). */
       settle: (t: Turn) => settleTurn(last().s, t, last().world),
@@ -392,7 +471,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
           events: settled.events,
           checks: settled.checks,
           delivered: t.deliveries,
-          playerCatalog: withCatalog ? playerCatalog(path) : [],
+          playerCatalog: withCatalog ? playerCatalog(ownResources()) : [],
         }
       },
       /** The gate of the turn being made on this path: its settled state and beat events, what it read before the gate
@@ -411,7 +490,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
         before: readonly Disclosure[]
       }) => {
         const before = once(given)
-        const g1 = gated(path, before, state, world)
+        const g1 = gated(path, before, state, world, along())
         const ds1 = deliveredOn(path, before)
         const I = L
         const offered = I.offers(g1, ds1, [...events, ...last().post]).map(({ id, layer }) => ({ id, layer }))
@@ -423,7 +502,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       },
     }
   }
-  return { at }
+  return { at, settleTurn }
 }
 export type Derived = ReturnType<typeof derivedFor>
 

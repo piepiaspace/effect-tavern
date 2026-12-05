@@ -52,14 +52,16 @@ export const readTurnEvents = async <E = TurnStreamEvent>(
   let event = ""
   let data: string[] = []
   const flushLines = () => {
+    let pos = 0
     let end: number
-    while (!signal?.aborted && (end = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, end).replace(/\r$/, "")
-      buffer = buffer.slice(end + 1)
+    while (!signal?.aborted && (end = buffer.indexOf("\n", pos)) >= 0) {
+      const lineEnd = end > pos && buffer.charCodeAt(end - 1) === 13 ? end - 1 : end
+      const line = buffer.slice(pos, lineEnd)
+      pos = end + 1
       if (!line) {
         if (event === "end") {
           ended = true
-          return
+          break
         }
         if (data.length) {
           const parsed: unknown = JSON.parse(data.join("\n"))
@@ -74,9 +76,10 @@ export const readTurnEvents = async <E = TurnStreamEvent>(
       } else if (line.startsWith("event:")) {
         event = line.slice(6).trim()
       } else if (line.startsWith("data:")) {
-        data.push(line.slice(5).replace(/^ /, ""))
+        data.push(line.charCodeAt(5) === 32 ? line.slice(6) : line.slice(5))
       }
     }
+    if (pos > 0) buffer = buffer.slice(pos)
   }
   try {
     for (;;) {

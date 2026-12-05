@@ -268,13 +268,13 @@ const items = (
   p: Pick<Product, "shape" | "fold">,
   vs: readonly unknown[],
 ): Array<{ at: number; i: number; item: unknown }> => {
-  const all = vs.flatMap((v, at) => (v === undefined ? [] : (v as unknown[]).map((item, i) => ({ at, i, item }))))
   const f = p.fold ?? (p.shape.kind === "list" ? "append" : "latest")
-  if (f === "append") return all
   if (f === "latest") {
     const last = vs.findLastIndex((v) => v !== undefined)
-    return all.filter((x) => x.at === last)
+    return last < 0 ? [] : (vs[last] as unknown[]).map((item, i) => ({ at: last, i, item }))
   }
+  const all = vs.flatMap((v, at) => (v === undefined ? [] : (v as unknown[]).map((item, i) => ({ at, i, item }))))
+  if (f === "append") return all
   const map = new Map<string, (typeof all)[number]>()
   for (const x of all) {
     const row = x.item as Row

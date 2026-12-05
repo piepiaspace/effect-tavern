@@ -46,11 +46,21 @@ export interface Store<T extends Noded, M = unknown> {
 /** A write decided and not yet committed: the log after it, and the Change. */
 export type Written<T extends Noded> = [Log<T>, Change<T>]
 
-export const of = <T extends Noded>(s?: Snapshot<T>): Log<T> => ({
-  nodes: new Map((s?.nodes ?? []).map((n) => [n.id, n])),
-  head: s?.head ?? null,
-  next: nextId(Math.max(s?.next ?? 0, ...(s?.nodes ?? []).map((n) => n.id + 1))),
-})
+export const of = <T extends Noded>(s?: Snapshot<T>): Log<T> => {
+  const nodes = new Map<Id, T>()
+  let maxNext = s?.next ?? 0
+  if (s?.nodes) {
+    for (const n of s.nodes) {
+      nodes.set(n.id, n)
+      if (n.id + 1 > maxNext) maxNext = n.id + 1
+    }
+  }
+  return {
+    nodes,
+    head: s?.head ?? null,
+    next: nextId(maxNext),
+  }
+}
 export const snapshot = <T extends Noded>(log: Log<T>): Snapshot<T> => ({
   nodes: [...log.nodes.values()],
   head: log.head,
@@ -91,6 +101,10 @@ export const leaf = <T extends Noded>(log: Log<T>, id: Id): Id => under(log, id)
 
 // ───────── Writes: each decides a Change and returns the log after it; `apply` is the only mutation ─────────
 export const apply = <T extends Noded>(log: Log<T>, c: Change<T>): Log<T> => {
+  if (!c.node && !c.dropped?.length) {
+    if (c.head !== null && !log.nodes.has(c.head)) throw missing(c.head)
+    return { nodes: log.nodes, head: c.head, next: log.next }
+  }
   const nodes = new Map(log.nodes)
   for (const id of c.dropped ?? []) nodes.delete(id)
   if (c.node) {
@@ -119,8 +133,12 @@ export const checkout = <T extends Noded>(log: Log<T>, id: Id | null): Written<T
 /** The node and everything under it leave; head inside the drop falls to the newest surviving leaf, or null. */
 export const drop = <T extends Noded>(log: Log<T>, id: Id): Written<T> => {
   const dropped = under(log, id).map((n) => n.id)
-  const top = Math.max(-1, ...[...log.nodes.keys()].filter((k) => !dropped.includes(k)))
-  const head = log.head !== null && dropped.includes(log.head) ? (top < 0 ? null : nextId(top)) : log.head
+  const droppedSet = new Set<Id>(dropped)
+  let top = -1
+  for (const k of log.nodes.keys()) {
+    if (!droppedSet.has(k) && k > top) top = k
+  }
+  const head = log.head !== null && droppedSet.has(log.head) ? (top < 0 ? null : nextId(top)) : log.head
   return write(log, { dropped, head })
 }
 

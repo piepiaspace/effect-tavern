@@ -99,11 +99,21 @@ export function checkAssetIds(field: string, rows?: readonly { id: string }[]) {
 
 export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {
   const byId = new Map(entries.map((e) => [e.id, e]))
-  const deepest = (told: readonly Disclosure[], id: string) =>
-    Math.max(0, ...told.filter((d) => d.id === id).map((d) => d.layer))
+  const deepest = (told: readonly Disclosure[], id: string) => {
+    let max = 0
+    for (const d of told) if (d.id === id && d.layer > max) max = d.layer
+    return max
+  }
+  const maxLayerById = (told: readonly Disclosure[]) => {
+    const map = new Map<string, number>()
+    for (const d of told) {
+      const prev = map.get(d.id) ?? 0
+      if (d.layer > prev) map.set(d.id, d.layer)
+    }
+    return map
+  }
   const current = (e: Entry<S, C>, s: S, told: readonly Disclosure[]) =>
     Math.min(e.layers.length, Math.max(e.unlock?.(s) ?? 0, deepest(told, e.id)))
-  const visible = (s: S, told: readonly Disclosure[]) => entries.filter((e) => current(e, s, told) >= 1)
   /** Layers up to current the window does not hold, shallowest first. */
   const unread = (e: Entry<S, C>, s: S, told: readonly Disclosure[], held: readonly Disclosure[]): Disclosure[] => {
     const seen = new Set(held.map(key))
@@ -121,23 +131,45 @@ export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {
       return e && current(e, s, told) > 0 ? unread(e, s, told, held) : undefined
     },
     /** Next layer of each visible entry whose window is open; never deeper than one step. Feeds the brief as `may`. */
-    offers: (s: S, told: readonly Disclosure[], ctx: C) =>
-      visible(s, told)
-        .filter((e) => (e.access?.model ?? true) && e.offer?.(s, ctx) && current(e, s, told) < e.layers.length)
-        .map((e) => ({ id: e.id, layer: current(e, s, told) + 1, text: e.layers[current(e, s, told)] })),
+    offers: (s: S, told: readonly Disclosure[], ctx: C) => {
+      const maxLayer = maxLayerById(told)
+      const out: { id: string; layer: number; text: string }[] = []
+      for (const e of entries) {
+        const cur = Math.min(e.layers.length, Math.max(e.unlock?.(s) ?? 0, maxLayer.get(e.id) ?? 0))
+        if (cur >= 1 && cur < e.layers.length && (e.access?.model ?? true) && e.offer?.(s, ctx)) {
+          out.push({ id: e.id, layer: cur + 1, text: e.layers[cur] })
+        }
+      }
+      return out
+    },
     /** Current authored layer text. History and reword read journal snapshots, never this live lookup. */
     text: (d: Disclosure) => byId.get(d.id)?.layers[d.layer - 1] ?? "",
     /** Derived per-entry state for `offer` to read as `lore.<id>.since` / `.shown`: turns since the entry last reached the
      *  narrator on this path (0 = this turn, Infinity = never) and how many turns it did. `perTurn` is the path's
      *  deliveries turn by turn, the current turn last. The ecosystem's sticky / cooldown / once-only event chains are
      *  conditions over these two numbers. */
-    counters: (perTurn: readonly (readonly Disclosure[])[]) =>
-      Object.fromEntries(
-        entries.map((e) => {
-          const turns = perTurn.flatMap((ds, i) => (ds.some((d) => d.id === e.id) ? [i] : []))
-          return [e.id, { since: turns.length ? perTurn.length - 1 - turns.at(-1)! : Infinity, shown: turns.length }]
-        }),
-      ),
+    counters: (perTurn: readonly (readonly Disclosure[])[]) => {
+      const stats = new Map<string, { last: number; shown: number }>()
+      for (let i = 0; i < perTurn.length; i++) {
+        const ds = perTurn[i]
+        if (!ds.length) continue
+        for (const d of ds) {
+          const cur = stats.get(d.id)
+          if (!cur) stats.set(d.id, { last: i, shown: 1 })
+          else if (cur.last !== i) {
+            cur.last = i
+            cur.shown++
+          }
+        }
+      }
+      const lastTurn = perTurn.length - 1
+      const out: Record<string, { since: number; shown: number }> = {}
+      for (const e of entries) {
+        const cur = stats.get(e.id)
+        out[e.id] = cur ? { since: lastTurn - cur.last, shown: cur.shown } : { since: Infinity, shown: 0 }
+      }
+      return out
+    },
   }
 }
 export type Lore<S, C> = ReturnType<typeof makeLore<S, C>>

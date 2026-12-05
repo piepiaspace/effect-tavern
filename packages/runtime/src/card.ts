@@ -204,6 +204,7 @@ export const makeCard = (r: Rules) => {
   const available = (s: State, context: Paths = s) =>
     r.actions.filter((a) => !a.when || holds(a.when, fieldContext(context, s)))
   const apply = (s: State, effects: readonly (typeof Effect_.Type)[], write?: WriteWorld) => {
+    if (!effects.length) return { s, events: [] }
     const out = { ...s }
     const events: string[] = []
     for (const e of effects) {

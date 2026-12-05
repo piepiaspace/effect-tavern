@@ -5,9 +5,37 @@
 // 1.25 and anything else, spaces included, 0.3 (理's half-YAML fragment, 1154 Han and 693 other: 1650 estimated,
 // 1616 counted). An exact count is a connection's capability (Anthropic and Gemini have an endpoint), to stand in for
 // this where it exists.
-const CJK = /\p{Script=Han}|[　-〿＀-￯]/u
+// Equivalent to `/\p{Script=Han}|[\u3000-\u303F\uFF00-\uFFEF]/u`: Han script + CJK punctuation + fullwidth forms.
+const isCjk = (cp: number): boolean => {
+  if (cp < 0x2e80) return false
+  if (cp <= 0xffff) {
+    if (cp >= 0x4e00 && cp <= 0x9fff) return true
+    if (cp >= 0x3000 && cp <= 0x303f) return true
+    if (cp >= 0xff00 && cp <= 0xffef) return true
+    if (cp >= 0x3400 && cp <= 0x4dbf) return true
+    if (cp <= 0x2fd5) return (cp >= 0x2e80 && cp <= 0x2e99) || (cp >= 0x2e9b && cp <= 0x2ef3) || cp >= 0x2f00
+    return (cp >= 0xf900 && cp <= 0xfa6d) || (cp >= 0xfa70 && cp <= 0xfad9)
+  }
+  return (
+    (cp >= 0x20000 && cp <= 0x2a6df) ||
+    (cp >= 0x2a700 && cp <= 0x2b81d) ||
+    (cp >= 0x2b820 && cp <= 0x2cead) ||
+    (cp >= 0x2ceb0 && cp <= 0x2ebe0) ||
+    (cp >= 0x2ebf0 && cp <= 0x2ee5d) ||
+    (cp >= 0x2f800 && cp <= 0x2fa1d) ||
+    (cp >= 0x30000 && cp <= 0x3134a) ||
+    (cp >= 0x31350 && cp <= 0x33479) ||
+    (cp >= 0x16fe2 && cp <= 0x16fe3) ||
+    (cp >= 0x16ff0 && cp <= 0x16ff6)
+  )
+}
+
 export const tokens = (text: string): number => {
   let n = 0
-  for (const ch of text) n += CJK.test(ch) ? 1.25 : 0.3
+  for (let i = 0; i < text.length; i++) {
+    const cp = text.codePointAt(i)!
+    if (cp > 0xffff) i++
+    n += isCjk(cp) ? 1.25 : 0.3
+  }
   return Math.round(n)
 }
