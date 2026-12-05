@@ -8,7 +8,7 @@ const lexicon = [
   // 零容忍套路词与微表情
   { id: "lex-1", pattern: "指节*白", hint: "套路微表情" },
   { id: "lex-2", pattern: "喉结*滚动", hint: "套路微表情" },
-  { id: "lex-3", pattern: "嘴角*(勾起|挂着)*弧度", hint: "套路微表情" },
+  { id: "lex-3", pattern: "嘴角*(勾起|挂着)*(弧度|笑)", hint: "套路微表情" },
   { id: "lex-4", pattern: "眼底*闪过一丝", hint: "套路微表情" },
   { id: "lex-5", pattern: "不易察觉", hint: "叙述者替读者察觉" },
   { id: "lex-6", pattern: "深吸*一口气", hint: "填充动作" },

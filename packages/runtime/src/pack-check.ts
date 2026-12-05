@@ -272,6 +272,7 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
     ]),
     ...(pack.products ?? []).flatMap((p) => [p.text, p.judge ?? ""]),
     ...(pack.snippets ?? []).flatMap((s) => [s.text, s.after ?? ""]),
+    ...(pack.polish?.judges ?? []).filter((j) => j.enabled !== false).flatMap((j) => [j.label, j.judge]),
   ]
   const holes = unfilled(texts.join("\n"), validNames).filter((h) => h !== "user")
   for (const hole of holes) {

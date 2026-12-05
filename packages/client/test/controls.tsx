@@ -1652,32 +1652,38 @@ const run = async () => {
     !!polishHost.querySelector('[data-pack-item="lex-a"]') && !!polishHost.querySelector('[data-pack-item="lex-b"]'),
     "PolishTab preserves data-pack-item on lexicon rows",
   )
-  const capFilter = [...polishHost.querySelectorAll<HTMLButtonElement>(".polish-filter-btn")][2]
-  capFilter.click()
+  const pickCap = await agent.act({ steps: [{ ref: t("polish.filterCapped"), action: "press" }] })
   await quiet()
-  check(polishHost.querySelectorAll(".polish-row").length === 1, "capped filter shows only max>0 entries")
-  const semFilter = [...polishHost.querySelectorAll<HTMLButtonElement>(".polish-filter-btn")][3]
-  semFilter.click()
-  await quiet()
-  check(polishHost.querySelectorAll(".polish-row").length === 1, "semantic filter shows only semantic judges")
-  // Click the semantic judge row to open the focused edit modal, switch scope to paragraph, and save
-  polishHost.querySelector<HTMLButtonElement>(".polish-row")!.click()
-  await quiet()
-  const scopePara = await agent.act({
-    steps: [{ ref: t("polish.judgeScope"), action: "setValue", args: [t("polish.scopeParagraph")] }],
-  })
-  document.querySelector<HTMLButtonElement>('.polish-modal-form button[type="submit"]')!.click()
+  check(pickCap.ok && polishHost.querySelectorAll(".polish-row").length === 1, "capped filter shows only max>0 entries")
+  const pickSem = await agent.act({ steps: [{ ref: t("polish.filterSemantic"), action: "press" }] })
   await quiet()
   check(
-    scopePara.ok && (await until(() => untrack(polishPack).polish?.judges?.[0].scope === "paragraph")),
+    pickSem.ok && polishHost.querySelectorAll(".polish-row").length === 1,
+    "semantic filter shows only semantic judges",
+  )
+  // Click the semantic judge row via Agent Bridge to open the focused edit modal, switch scope to paragraph, and save
+  const openRow = await agent.act({ steps: [{ ref: "结尾钩子", action: "press" }] })
+  await quiet()
+  const scopePara = await agent.act({
+    steps: [
+      { ref: t("polish.judgeScope"), action: "setValue", args: [t("polish.scopeParagraph")] },
+      { ref: t("common.save"), action: "press" },
+    ],
+  })
+  await quiet()
+  check(
+    openRow.ok && scopePara.ok && (await until(() => untrack(polishPack).polish?.judges?.[0].scope === "paragraph")),
     "semantic judge modal updates scope to paragraph",
   )
   const openMore = await agent.act({ steps: [{ ref: t("polish.more"), action: "setOpen", args: [true] }] })
   await quiet()
   check(
     openMore.ok &&
-      [...document.querySelectorAll('[role="menuitem"]')].some((m) => m.textContent?.includes(t("writing.import"))),
-    "PolishTab More menu opens with Import and Export items",
+      [...document.querySelectorAll('[role="menuitem"]')].some((m) => m.textContent?.includes(t("writing.import"))) &&
+      [...document.querySelectorAll('[role="menuitemcheckbox"]')].some((m) =>
+        m.textContent?.includes(t("polish.echo")),
+      ),
+    "PolishTab More menu opens with Echo toggle, Import, and Export items",
   )
   await agent.act({ steps: [{ ref: t("polish.more"), action: "setOpen", args: [false] }] })
   await quiet()

@@ -741,6 +741,7 @@ const zh = {
   polish: {
     add: "添加",
     more: "更多操作",
+    echo: "跨轮复读检测",
     filterLabel: "筛选规则",
     filterAll: "全部",
     filterBan: "禁词",

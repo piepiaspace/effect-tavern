@@ -191,12 +191,16 @@ export const parseProse = (text: string): ParsedProse => {
         hiddenFrom = -1
         copyFrom = i
       }
-      if (depth === 0 && i > 0 && isStop(text.charCodeAt(i - 1))) {
-        while (closing(text, i + 1)) {
-          i++
-          // any consecutive closing quotes outside depth stay unmasked or masked as appropriate
+      if (wasIn && depth === 0) {
+        let prev = i - 1
+        while (prev >= lineStart && isCloseCode(text.charCodeAt(prev))) prev--
+        if (prev >= lineStart && isStop(text.charCodeAt(prev))) {
+          while (closing(text, i + 1)) {
+            i++
+            // any consecutive closing quotes outside depth stay unmasked or masked as appropriate
+          }
+          pushSpan(i + 1)
         }
-        pushSpan(i + 1)
       }
       continue
     } else {
@@ -229,30 +233,28 @@ export const sentences = (text: string): [number, number][] => parseProse(text).
 
 const escapeLiteral = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
-/** Compile a wildcard + simple literal alternation pattern (`*`, `(a|b|c)`) to a global RegExp, with bounded cache (#320). */
+/** Compile a wildcard + simple literal alternation pattern (`*`, `(a|b|c)`, `(a*b|c*d)`) to a global RegExp, with bounded cache (#320). */
 const compileCache = new Map<string, RegExp>()
-const ALT_GROUP = /\(([^()*|]+(?:\|[^()*|]+)+)\)/g
+const WILDCARD = `[^${HIDDEN}\\n。！？!?…]{0,${RUN}}?`
+const ALT_GROUP = /\(([^()|]+(?:\|[^()|]+)+)\)/g
 
-const compilePart = (segment: string): string => {
-  let out = ""
-  let last = 0
-  ALT_GROUP.lastIndex = 0
-  let m: RegExpExecArray | null
-  while ((m = ALT_GROUP.exec(segment)) !== null) {
-    if (m.index > last) out += escapeLiteral(segment.slice(last, m.index))
-    const branches = m[1].split("|").map(escapeLiteral)
-    out += `(?:${branches.join("|")})`
-    last = m.index + m[0].length
-  }
-  if (last < segment.length) out += escapeLiteral(segment.slice(last))
-  return out
-}
+const compileLiteralWithWildcard = (segment: string): string => segment.split("*").map(escapeLiteral).join(WILDCARD)
 
 const compile = (pattern: string): RegExp => {
   const cached = compileCache.get(pattern)
   if (cached) return cached
   // `*` never crosses dialogue mask, newlines, or sentence terminators so every hit stays within a single sentence
-  const source = pattern.split("*").map(compilePart).join(`[^${HIDDEN}\\n。！？!?…]{0,${RUN}}?`)
+  let source = ""
+  let last = 0
+  ALT_GROUP.lastIndex = 0
+  let m: RegExpExecArray | null
+  while ((m = ALT_GROUP.exec(pattern)) !== null) {
+    if (m.index > last) source += compileLiteralWithWildcard(pattern.slice(last, m.index))
+    const branches = m[1].split("|").map(compileLiteralWithWildcard)
+    source += `(?:${branches.join("|")})`
+    last = m.index + m[0].length
+  }
+  if (last < pattern.length) source += compileLiteralWithWildcard(pattern.slice(last))
   const re = new RegExp(source, "g")
   if (compileCache.size >= CACHE_LIMIT) {
     const oldest = compileCache.keys().next().value
@@ -263,10 +265,12 @@ const compile = (pattern: string): RegExp => {
 }
 
 /** The sentences of `text` that hit `lexicon` outside dialogue, as targets `hit-1`, `hit-2`, … in document order.
- *  Single-pass per active rule over the masked prose, linearly merged into sentence spans (#320). */
+ *  Single-pass per active rule over the masked prose, linearly merged into sentence spans (#320).
+ *  When a rule has a density ceiling `max` (hits per 1000 chars) and exceeds it, the first `floor(max * len / 1000)`
+ *  natural occurrences are kept untouched and only the excess occurrences are marked. */
 export const scan = (text: string, lexicon: readonly Rule[], floor = FLOOR): Target[] => {
   if (text.length < floor) return []
-  const rules = lexicon.filter((e) => e.enabled !== false && e.pattern.replace(/\*/g, ""))
+  const rules = lexicon.filter((e) => e.enabled !== false && e.pattern.replace(/\*/g, "").trim())
   if (!rules.length) return []
 
   const { spans, masked } = parseProse(text)
@@ -287,20 +291,32 @@ export const scan = (text: string, lexicon: readonly Rule[], floor = FLOOR): Tar
       matches.push({ index: m.index, text: m[0] })
     }
     if (!matches.length) continue
-    if (rule.max !== undefined && matches.length * 1000 <= rule.max * text.length) continue
 
-    // Linear two-pointer merge of sorted match indices into sorted sentence spans
+    // Linear two-pointer merge of sorted match indices into sorted sentence spans, dropping any cross-sentence match
+    const valid: { sIdx: number; text: string }[] = []
     let sIdx = 0
     for (const hit of matches) {
       while (sIdx < spans.length && spans[sIdx][1] <= hit.index) sIdx++
       if (sIdx >= spans.length) break
-      if (hit.index < spans[sIdx][0]) continue
-      let bucket = bySpan.get(sIdx)
+      if (hit.index < spans[sIdx][0] || hit.index + hit.text.length > spans[sIdx][1]) continue
+      valid.push({ sIdx, text: hit.text })
+    }
+    if (!valid.length) continue
+
+    let startAt = 0
+    if (rule.max !== undefined) {
+      if (valid.length * 1000 <= rule.max * text.length) continue
+      startAt = Math.floor((rule.max * text.length) / 1000)
+    }
+
+    for (let k = startAt; k < valid.length; k++) {
+      const { sIdx: idx, text: hitText } = valid[k]
+      let bucket = bySpan.get(idx)
       if (!bucket) {
         bucket = { hits: [], hints: [] }
-        bySpan.set(sIdx, bucket)
+        bySpan.set(idx, bucket)
       }
-      bucket.hits.push(hit.text)
+      bucket.hits.push(hitText)
       if (rule.hint && !bucket.hints.includes(rule.hint)) bucket.hints.push(rule.hint)
     }
   }
@@ -382,16 +398,28 @@ export const scanEcho = (text: string, history: readonly string[], options: Echo
   const recent = history.slice(-window)
   if (recent.length < minTurns) return []
 
-  const { spans, masked } = parseProse(text)
+  const { spans, masked: rawMasked } = parseProse(text)
   if (!spans.length) return []
 
-  const safeTerms = whitelist.map((s) => s.trim()).filter((s) => s.length >= 2)
-  const isWhitelisted = (phrase: string) =>
-    safeTerms.some((term) => phrase === term || term.includes(phrase) || (term.length >= 3 && phrase.includes(term)))
+  // Mask whitelisted entity names into HIDDEN directly (longest-first, preserving UTF-16 offsets) so names are never
+  // flagged and never swallow adjacent repeated descriptive phrases.
+  const safeTerms = [...new Set(whitelist.map((s) => s.trim()).filter((s) => s.length >= 2))].sort(
+    (a, b) => b.length - a.length,
+  )
+  const maskTerms = (s: string): string => {
+    if (!safeTerms.length) return s
+    let out = s
+    for (const term of safeTerms) {
+      if (!out.includes(term)) continue
+      out = out.split(term).join(HIDDEN.repeat(term.length))
+    }
+    return out
+  }
+  const masked = maskTerms(rawMasked)
 
   // Build 4-gram -> bitmask of recent turns (max 30 turns fits in a 32-bit int)
   const gramMask = new Map<string, number>()
-  const maskedHist = recent.map((h) => parseProse(h).masked)
+  const maskedHist = recent.map((h) => maskTerms(parseProse(h).masked))
   for (let t = 0; t < maskedHist.length; t++) {
     const bit = 1 << t
     const h = maskedHist[t]
@@ -443,7 +471,7 @@ export const scanEcho = (text: string, history: readonly string[], options: Echo
         else break
       }
       const phrase = run.slice(i, end)
-      if (contentChars(phrase) >= 2 && !isWhitelisted(phrase)) {
+      if (contentChars(phrase) >= 2) {
         const absStart = runStart + i
         while (sIdx < spans.length && spans[sIdx][1] <= absStart) sIdx++
         if (sIdx < spans.length && absStart >= spans[sIdx][0]) {
@@ -454,8 +482,10 @@ export const scanEcho = (text: string, history: readonly string[], options: Echo
           }
           if (!list.includes(phrase)) list.push(phrase)
         }
+        i = end
+      } else {
+        i++
       }
-      i = end
     }
   }
 
@@ -470,6 +500,8 @@ export const scanEcho = (text: string, history: readonly string[], options: Echo
   return out
 }
 
+const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")
+
 /** The prose as polish reads it: every target span wrapped in `<target id hits>`. */
 export const marked = (text: string, targets: readonly Target[]) => {
   const parts: string[] = []
@@ -477,7 +509,7 @@ export const marked = (text: string, targets: readonly Target[]) => {
   for (const t of targets) {
     parts.push(
       text.slice(at, t.start),
-      `<target id="${t.id}" hits="${t.hits.join("、")}">`,
+      `<target id="${t.id}" hits="${escapeAttr(t.hits.join("、"))}">`,
       text.slice(t.start, t.end),
       "</target>",
     )
@@ -489,8 +521,8 @@ export const marked = (text: string, targets: readonly Target[]) => {
 
 /** The prose with each answered target replaced by its answer, in a single forward O(N) pass (#320).
  *  An echo is a pass-through. When `allowDelete` is true (default, #267), an explicit blank answer `""` deletes the
- *  target ONLY if its paragraph retains other non-whitespace content; deleting the sole content of a paragraph safely
- *  falls back to keeping the original text. */
+ *  target (including whole-paragraph targets) as long as the turn retains other non-whitespace prose, collapsing any
+ *  orphaned blank line left behind; deleting the entire turn safely falls back to keeping the original text. */
 export const splice = (
   text: string,
   targets: readonly Target[],
@@ -498,64 +530,76 @@ export const splice = (
   { allowDelete = true }: { allowDelete?: boolean } = {},
 ) => {
   if (!targets.length) return text
-  // Fast path: skip paragraph scanning completely when no target requests deletion (strict O(N) forward pass, #320).
   const hasBlank = allowDelete && targets.some((t) => out[t.id] !== undefined && !out[t.id].trim())
-  const canDelete = new Set<string>()
+  let allowAllBlanks = false
   if (hasBlank) {
-    // Single forward O(N) sweep over paragraph boundaries for all targets
-    let pStart = 0
-    let pEnd = text.indexOf("\n")
-    if (pEnd < 0) pEnd = text.length
-    let idx = 0
-    while (idx < targets.length) {
-      while (pEnd < text.length && targets[idx].start > pEnd) {
-        pStart = pEnd + 1
-        pEnd = text.indexOf("\n", pStart)
-        if (pEnd < 0) pEnd = text.length
+    let at = 0
+    for (const t of targets) {
+      if (text.slice(at, t.start).trim()) {
+        allowAllBlanks = true
+        break
       }
-      const list: Target[] = []
-      while (idx < targets.length && targets[idx].start <= pEnd) {
-        list.push(targets[idx])
-        idx++
+      const v = out[t.id]
+      if (v === undefined ? text.slice(t.start, t.end).trim() : v.trim()) {
+        allowAllBlanks = true
+        break
       }
-      if (!list.some((t) => out[t.id] !== undefined && !out[t.id].trim())) continue
-      const paraEnd = list[list.length - 1].end > pEnd ? text.indexOf("\n", list[list.length - 1].end) : pEnd
-      const end = paraEnd < 0 ? text.length : paraEnd
-      let hasContent = false
-      let at = pStart
-      for (const t of list) {
-        if (text.slice(at, t.start).trim()) {
-          hasContent = true
-          break
-        }
-        const v = out[t.id]
-        if (v === undefined ? text.slice(t.start, t.end).trim() : v.trim()) {
-          hasContent = true
-          break
-        }
-        at = t.end
-      }
-      if (!hasContent && text.slice(at, end).trim()) hasContent = true
-      if (hasContent) {
-        for (const t of list) if (out[t.id] !== undefined && !out[t.id].trim()) canDelete.add(t.id)
-      }
+      at = t.end
     }
+    if (!allowAllBlanks && text.slice(at).trim()) allowAllBlanks = true
   }
 
   const parts: string[] = []
+  const deletedAt: number[] = []
   let at = 0
+  let outLen = 0
   for (const t of targets) {
-    parts.push(text.slice(at, t.start))
+    const before = text.slice(at, t.start)
+    parts.push(before)
+    outLen += before.length
     const v = out[t.id]
     if (v === undefined) {
-      parts.push(text.slice(t.start, t.end))
+      const orig = text.slice(t.start, t.end)
+      parts.push(orig)
+      outLen += orig.length
     } else if (!v.trim()) {
-      parts.push(canDelete.has(t.id) ? "" : text.slice(t.start, t.end))
+      if (allowAllBlanks) {
+        deletedAt.push(outLen)
+      } else {
+        const orig = text.slice(t.start, t.end)
+        parts.push(orig)
+        outLen += orig.length
+      }
     } else {
       parts.push(v)
+      outLen += v.length
     }
     at = t.end
   }
   parts.push(text.slice(at))
-  return parts.join("")
+  let result = parts.join("")
+
+  // Collapse orphaned blank lines where whole-paragraph targets were deleted, without touching unrelated whitespace.
+  for (let i = deletedAt.length - 1; i >= 0; i--) {
+    const pos = Math.min(deletedAt[i], result.length)
+    const prevNl = pos > 0 ? result.lastIndexOf("\n", pos - 1) : -1
+    const ls = prevNl < 0 ? 0 : prevNl + 1
+    const nextNl = result.indexOf("\n", pos)
+    const le = nextNl < 0 ? result.length : nextNl
+    if (result.slice(ls, le).trim()) continue
+    if (ls === 0) {
+      let end = le
+      while (end < result.length && result.charCodeAt(end) === 0x0a) end++
+      result = result.slice(end)
+    } else if (le === result.length) {
+      let start = ls
+      while (start > 0 && result.charCodeAt(start - 1) === 0x0a) start--
+      result = result.slice(0, start)
+    } else {
+      let end = le
+      while (end < result.length && result.charCodeAt(end) === 0x0a) end++
+      result = result.slice(0, ls) + result.slice(end)
+    }
+  }
+  return result
 }

@@ -361,8 +361,8 @@ export interface PolishJudgeRule {
 }
 
 const POLISH_GATE_CRITERIA = {
-  true: "属于高频套路修辞、刻板微表情、抽象煽情或无意义填充动作，删改后更自然。",
-  false: "属于具体物理动作、字面事实或贴合当下场景的自然描写，不应误判为套路。",
+  true: "违反作者规则或属于高频套路修辞、刻板微表情、抽象煽情、无意义填充动作，删改后更自然。",
+  false: "未违反作者规则，属于具体物理动作、字面事实或贴合当下场景的自然描写，不应误判。",
 } as const
 
 /** False-positive gate for lexicon hits (native decision only): asks whether each hit in `<draft>` is genuinely
@@ -381,14 +381,17 @@ export const polishGateQuestions = (o: {
   return {
     state: tag("draft", parts.join("")),
     questions: Object.fromEntries(
-      o.targets.map((t, i) => [
-        `t${i}`,
-        {
-          type: "boolean",
-          instructions: `结合 <draft> 的上下文，判断 <t id="t${i}"> 中的「${t.hits.join("、")}」是否属于套路化、空洞或生硬的网文/AI陈词滥调（而不是贴合具体物理动作或语境的自然写法）？`,
-          criteria: POLISH_GATE_CRITERIA,
-        },
-      ]),
+      o.targets.map((t, i) => {
+        const hintNote = t.hints?.length ? `（作者标注原因：${t.hints.join("；")}）` : ""
+        return [
+          `t${i}`,
+          {
+            type: "boolean",
+            instructions: `结合 <draft> 的上下文，判断 <t id="t${i}"> 中的「${t.hits.join("、")}」${hintNote}是否确实违反规则或属于套路化、空洞生硬的写法（而不是贴合具体物理动作或语境的自然写法）？`,
+            criteria: POLISH_GATE_CRITERIA,
+          },
+        ]
+      }),
     ),
   }
 }

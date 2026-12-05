@@ -72,13 +72,27 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
   assert.equal(marked(text, [t]), `${pad}<target id="hit-1" hits="指节攥得发白">他的指节攥得发白。</target>`)
   assert.equal(splice(text, [t], { "hit-1": "他的指节攥得发白。" }), text)
   assert.equal(splice(text, [t], { "hit-1": "他握紧了拳。" }), `${pad}他握紧了拳。`)
-  // Safe deletion (#267): blank answer deletes a sentence when the paragraph retains other text, but keeps it if it is the sole sentence.
+  // Safe deletion (#267): blank answer deletes a sentence or whole paragraph when the turn retains other prose,
+  // collapsing orphaned blank lines, and keeps the original only if deleting would empty the entire turn.
   assert.equal(splice(text, [t], { "hit-1": "" }), pad)
   assert.equal(splice(text, [t], { "hit-1": "  \n" }), pad)
   assert.equal(splice(text, [t], { "hit-1": "" }, { allowDelete: false }), text)
-  const solo = `${pad}\n\n他的指节攥得发白。`
-  const [soloT] = scan(solo, lex)
-  assert.equal(splice(solo, [soloT], { "hit-1": "" }), solo) // never empties an entire paragraph
+  const soloTail = `${pad}\n\n他的指节攥得发白。`
+  const [soloTailT] = scan(soloTail, lex)
+  assert.equal(splice(soloTail, [soloTailT], { "hit-1": "" }), pad)
+  const soloMid = `${pad}\n\n他的指节攥得发白。\n\n窗外起风了。`
+  const [soloMidT] = scan(soloMid, lex)
+  assert.equal(splice(soloMid, [soloMidT], { "hit-1": "" }), `${pad}\n\n窗外起风了。`)
+  const soloHead = `他的指节攥得发白。\n\n${pad}`
+  const [soloHeadT] = scan(soloHead, lex)
+  assert.equal(splice(soloHead, [soloHeadT], { "hit-1": "" }), pad)
+  const allTarget = "他的指节攥得发白。"
+  assert.equal(
+    splice(allTarget, [{ id: "hit-1", start: 0, end: allTarget.length, hits: ["指节攥得发白"], hints: [] }], {
+      "hit-1": "",
+    }),
+    allTarget,
+  )
   // Entry schema: max (non-negative finite number) and enabled (boolean) are optional; negative/non-finite max fails.
   const decodeEntry = Schema.decodeUnknownSync(Entry)
   assert.deepEqual(decodeEntry({ id: "rule", pattern: "生理性" }), { id: "rule", pattern: "生理性" })
@@ -103,7 +117,7 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
   assert.equal(scan(text, [{ pattern: "指节*白", hint: "stock image", enabled: true }]).length, 1)
   {
     const simile: Rule = { pattern: "像", hint: "too many similes", max: 3 }
-    // 1000 chars: 3 hits -> 3 / 1.0 = 3 (at ceiling, not over); 4 hits -> 4 / 1.0 = 4 > 3 (marks every hit sentence).
+    // 1000 chars: 3 hits -> 3 / 1.0 = 3 (at ceiling, not over); 4 hits -> keeps first 3, marks only excess (4th).
     const three = padTo("风像刀。雨像针。雪像盐。", 1000)
     assert.equal(three.length, 1000)
     assert.deepEqual(scan(three, [simile]), [])
@@ -113,20 +127,18 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
     const hits4 = scan(four, [simile])
     assert.deepEqual(
       hits4.map((h) => [h.id, four.slice(h.start, h.end), h.hits, h.hints]),
-      [
-        ["hit-1", "风像刀，也像刃。", ["像", "像"], ["too many similes"]],
-        ["hit-2", "雨像针。", ["像"], ["too many similes"]],
-        ["hit-3", "雪像盐。", ["像"], ["too many similes"]],
-      ],
+      [["hit-1", "雪像盐。", ["像"], ["too many similes"]]],
     )
 
-    // Non-1000 length (500 chars, max: 4): 2 hits = 4/1000 (not over), 3 hits = 6/1000 (over).
+    // Non-1000 length (500 chars, max: 4): allowed = floor(4 * 500 / 1000) = 2; 2 hits = ok, 3 hits marks only the 3rd.
     const half2 = padTo("风像刀。雨像针。", 500)
     assert.equal(half2.length, 500)
     assert.deepEqual(scan(half2, [{ pattern: "像", max: 4 }]), [])
     const half3 = padTo("风像刀。雨像针。雪像盐。", 500)
     assert.equal(half3.length, 500)
-    assert.equal(scan(half3, [{ pattern: "像", max: 4 }]).length, 3)
+    const half3Hits = scan(half3, [{ pattern: "像", max: 4 }])
+    assert.equal(half3Hits.length, 1)
+    assert.equal(half3.slice(half3Hits[0].start, half3Hits[0].end), "雪像盐。")
 
     // Dialogue matches do not count toward max: 3 narration hits + 4 dialogue hits in 1000 chars stays at ceiling.
     const quoted = padTo("风像刀。雨像针。雪像盐。她说：「像风像雨像雾像云。」", 1000)
@@ -388,6 +400,36 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   assert.equal(longQ.paras.length, 12)
   assert.equal(longQ.paras[longQ.paras.length - 1].end, longProse.length)
   assert.ok(longQ.state.includes("第15段正文。"))
+
+  // 8. Regressions: nested quotes sentence split, wildcard inside alternation, blank pattern, English cross-sentence,
+  //    adjacent whitelist masking & particle prefix in scanEcho, XML attribute escaping, and gate hint forwarding.
+  assert.deepEqual(spans("他说：「她说：『走！』」他指节发白。"), ["他说：「她说：『走！』」", "他指节发白。"])
+  assert.equal(scan(`${pad}她倒吸了一口凉气。`, [{ pattern: "(深吸*一口气|倒吸*一口凉气)" }]).length, 1)
+  assert.deepEqual(scan(`${pad}这里 有 空格。`, [{ pattern: "* *" }]), [])
+  assert.deepEqual(scan(`${pad}First sentence. Second sentence.`, [{ pattern: "sentence*Second" }]), [])
+
+  const adjHist = [
+    "浅见诗织银紫色的竖瞳看着你，他的那双银紫眼眸很亮。",
+    "浅见诗织银紫色的竖瞳微微一缩，他的那双银紫眼眸没移开。",
+    "浅见诗织银紫色的竖瞳垂下，他的那双银紫眼眸暗了些。",
+  ]
+  const adjCur = `${pad}浅见诗织银紫色的竖瞳扫过来，他的那双银紫眼眸静静凝视。`
+  const adjEcho = scanEcho(adjCur, adjHist, { whitelist: ["浅见诗织"] })
+  assert.equal(adjEcho.length, 1)
+  assert.ok(adjEcho[0].hits.some((h) => h.includes("银紫色的竖瞳")))
+  assert.ok(adjEcho[0].hits.some((h) => h.includes("银紫眼眸")))
+  assert.ok(!adjEcho[0].hits.some((h) => h.includes("浅见诗织")))
+
+  assert.equal(
+    marked("a", [{ id: "hit-1", start: 0, end: 1, hits: ['a"b&<c'], hints: [] }]),
+    `<target id="hit-1" hits="a&quot;b&amp;&lt;c">a</target>`,
+  )
+
+  const hintedGate = polishGateQuestions({
+    prose: `${pad}他掏出手机看了一眼。`,
+    targets: [{ id: "hit-1", start: pad.length, end: pad.length + 10, hits: ["手机"], hints: ["时代穿帮"] }],
+  })
+  assert.ok((hintedGate.questions["t0"] as { instructions: string }).instructions.includes("时代穿帮"))
 })
 
 const lex = [{ pattern: "指节*白", hint: "stock image" }, { pattern: "不是*而是" }]

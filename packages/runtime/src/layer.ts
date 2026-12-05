@@ -424,7 +424,7 @@ export const resolveWithTrace = (
     ...(card.rules.readouts ?? []).flatMap((q) => readoutTexts(q).map(([, t]) => t)),
     ...raw.flatMap((p) => [p.text, p.judge ?? ""]),
     ...allSnippets.flatMap((s) => [s.text, s.after ?? ""]),
-    ...(pack?.polish?.judges ?? []).flatMap((j) => [j.label, j.judge]),
+    ...(pack?.polish?.judges ?? []).filter((j) => j.enabled !== false).flatMap((j) => [j.label, j.judge]),
   ]
   const standing: Slotted[] = []
   const tailEntries: typeof frameEntries = []

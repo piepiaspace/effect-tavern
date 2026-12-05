@@ -41,7 +41,7 @@ const Check = (open: readonly string[], rules: readonly string[]) => {
       : Schema.Struct(violated)
 }
 export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<typeof callsFor>) => {
-  const { layer, products, sceneContext, theater, patch, amended, concluded, saveProducts, mark } = scene
+  const { card, named, layer, products, sceneContext, theater, patch, amended, concluded, saveProducts, mark } = scene
   const { turnOf, chain } = story
   const { ask, obj, decisionPass } = calls
   type Verdict = { readonly fired: readonly string[]; readonly violated: readonly string[] }
@@ -141,6 +141,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
             ...Object.values(resolved.names),
             ...resolved.entries.flatMap((e) => (e.title ? [e.title] : [])),
             ...resolved.standing.flatMap((s) => (s.label ? [s.label] : [])),
+            ...card.lore.flatMap((e) => (e.title ? [named(e.title)] : [])),
           ]
           echoTargets = scanEcho(text, ancestors, { whitelist })
         }

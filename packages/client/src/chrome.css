@@ -672,6 +672,23 @@ button.record-pill:active {
   width: 14px;
   height: 14px;
 }
+.popup-list .tick {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-2);
+}
+.popup-list .tick[data-unchecked] {
+  visibility: hidden;
+}
+.popup-list .popup-sep {
+  height: var(--hairline);
+  margin: var(--space-1) var(--space-2);
+  background: var(--line);
+}
 /* a select's list is a frame round a scroller of rows, never a scroller itself: on a phone the frame is the sheet
    @ui-sdk slides in, whose driver holds an inner scroller still until the sheet is at full height and then hands it
    the finger (sheet-scroll-snap.ts). A sheet that scrolls itself is a scroll layer moved on the compositor, and iOS

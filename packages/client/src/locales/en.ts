@@ -745,6 +745,7 @@ const en: Dict = {
   polish: {
     add: "Add",
     more: "More actions",
+    echo: "Cross-turn echo check",
     filterLabel: "Filter rules",
     filterAll: "All",
     filterBan: "Banned phrases",

@@ -486,7 +486,7 @@ const written = (value: unknown, f: Pick<Facts, "product" | "fields">): string[]
 export const polishPairs = (call: Call): { id: string; before?: string; after: string }[] => {
   const sent = new Map(
     call.msgs.flatMap((m) =>
-      [...textOf(m).matchAll(/<target id="(hit-\d+)"[^>]*>(.*?)<\/target>/g)].map(([, id, s]) => [id, s] as const),
+      [...textOf(m).matchAll(/<target id="(hit-\d+)"[^>]*>(.*?)<\/target>/gs)].map(([, id, s]) => [id, s] as const),
     ),
   )
   return Object.entries((call.out ?? {}) as Record<string, unknown>).map(([id, after]) => ({

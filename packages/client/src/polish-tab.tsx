@@ -1,11 +1,22 @@
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { Entry, PolishConfig, PolishJudge, PolishScope } from "@effect-tavern/runtime/src/polish.ts"
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
+import { Button } from "@ui-sdk/solid/button"
+import { Input } from "@ui-sdk/solid/input"
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuItem,
+  MenuItemIndicator,
+  MenuSeparator,
+  MenuTrigger,
+} from "@ui-sdk/solid/menu"
+import { Textarea } from "@ui-sdk/solid/textarea"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { blurField, dialogHandle, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { Close, Clue, Export, Import, More, Plus } from "./icons.tsx"
+import { Check, Close, Clue, Export, Import, More, Plus } from "./icons.tsx"
 import type { Save } from "./layer-tabs.tsx"
 import {
   cleanJudge,
@@ -72,6 +83,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
   const [saving, setSaving] = createSignal(false)
   const dlg = dialogHandle()
 
+  let editorEpoch = 0
   // Reset transient state and close the modal only when switching to a genuinely different pack.
   let prevPackId: string | undefined
   createEffect(packId, (id) => {
@@ -81,6 +93,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
     }
     if (id === prevPackId) return
     prevPackId = id
+    editorEpoch++
     dlg.close()
     setEditing(null)
     setFormError(null)
@@ -109,9 +122,11 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
     })
 
   const openNew = () => {
+    editorEpoch++
     blurField()
     setNotice(null)
     setFormError(null)
+    setSaving(false)
     if (filter() === "semantic") {
       setEditing({
         kind: "judge",
@@ -140,9 +155,11 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
   }
 
   const openLexicon = (entry: Entry) => {
+    editorEpoch++
     blurField()
     setNotice(null)
     setFormError(null)
+    setSaving(false)
     const capped = isCapped(entry)
     const snap: LexSnapshot = {
       pattern: entry.pattern,
@@ -156,9 +173,11 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
   }
 
   const openJudge = (item: PolishJudge) => {
+    editorEpoch++
     blurField()
     setNotice(null)
     setFormError(null)
+    setSaving(false)
     const snap: JudgeSnapshot = {
       label: item.label,
       judge: item.judge,
@@ -202,6 +221,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
   const saveEditor = async () => {
     const cur = editing()
     if (!cur || saving()) return
+    const epoch = editorEpoch
     setFormError(null)
     if (cur.kind === "lexicon") {
       const pattern = cur.pattern.trim()
@@ -210,7 +230,8 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
         patternInput?.focus()
         return
       }
-      if (lex().some((e) => e.id !== cur.id && e.pattern.trim() === pattern)) {
+      const patternChanged = cur.isNew || !cur.initial || pattern !== cur.initial.pattern.trim()
+      if (patternChanged && lex().some((e) => e.id !== cur.id && e.pattern.trim() === pattern)) {
         setFormError(t("polish.duplicatePattern"))
         patternInput?.focus()
         return
@@ -235,13 +256,15 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
             ...(cur.enabled ? {} : { enabled: false }),
           })
           await setLex((entries) => [entry, ...entries])
-          if (
-            (filter() === "capped" && !isCapped(entry)) ||
-            (filter() === "ban" && isCapped(entry)) ||
-            filter() === "semantic"
-          )
-            setFilter("all")
-          if (query().trim()) setQuery("")
+          if (epoch === editorEpoch) {
+            if (
+              (filter() === "capped" && !isCapped(entry)) ||
+              (filter() === "ban" && isCapped(entry)) ||
+              filter() === "semantic"
+            )
+              setFilter("all")
+            if (query().trim()) setQuery("")
+          }
         } else {
           // Field-level diff merge onto latest committed row so rapid sequential saves never clobber earlier edits.
           const init = cur.initial
@@ -263,11 +286,11 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
             }),
           )
         }
-        dlg.close()
+        if (epoch === editorEpoch) dlg.close()
       } catch {
-        setFormError(t("writing.saveFailed"))
+        if (epoch === editorEpoch) setFormError(t("writing.saveFailed"))
       } finally {
-        setSaving(false)
+        if (epoch === editorEpoch) setSaving(false)
       }
     } else {
       const label = cur.label.trim()
@@ -293,8 +316,10 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
             ...(cur.enabled ? {} : { enabled: false }),
           })
           await setPolish((p) => ({ ...p, judges: [...(p?.judges ?? []), item] }))
-          if (filter() === "ban" || filter() === "capped") setFilter("all")
-          if (query().trim()) setQuery("")
+          if (epoch === editorEpoch) {
+            if (filter() === "ban" || filter() === "capped") setFilter("all")
+            if (query().trim()) setQuery("")
+          }
         } else {
           const init = cur.initial
           await setPolish((p) => ({
@@ -315,11 +340,11 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
             }),
           }))
         }
-        dlg.close()
+        if (epoch === editorEpoch) dlg.close()
       } catch {
-        setFormError(t("writing.saveFailed"))
+        if (epoch === editorEpoch) setFormError(t("writing.saveFailed"))
       } finally {
-        setSaving(false)
+        if (epoch === editorEpoch) setSaving(false)
       }
     }
   }
@@ -327,6 +352,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
   const removeEditing = async () => {
     const cur = editing()
     if (!cur || cur.isNew || saving()) return
+    const epoch = editorEpoch
     setFormError(null)
     setSaving(true)
     try {
@@ -338,11 +364,11 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
           judges: (p?.judges ?? []).filter((j) => j.id !== cur.id),
         }))
       }
-      dlg.close()
+      if (epoch === editorEpoch) dlg.close()
     } catch {
-      setFormError(t("writing.saveFailed"))
+      if (epoch === editorEpoch) setFormError(t("writing.saveFailed"))
     } finally {
-      setSaving(false)
+      if (epoch === editorEpoch) setSaving(false)
     }
   }
 
@@ -440,22 +466,22 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
           <div class="polish-filters" role="group" aria-label={t("polish.filterLabel")}>
             <For each={FILTERS}>
               {(f) => (
-                <button
-                  type="button"
+                <Button
                   class="polish-filter-btn"
+                  aria-label={filterLabel(f)}
                   aria-pressed={filter() === f ? "true" : "false"}
                   onClick={() => (blurField(), setFilter(f))}
                 >
                   <span>{filterLabel(f)}</span>
                   <span class="polish-filter-count mono">{counts()[f]}</span>
-                </button>
+                </Button>
               )}
             </For>
           </div>
 
           <label class="polish-search">
             <Clue aria-hidden="true" />
-            <input
+            <Input
               type="search"
               enterkeyhint="search"
               autocapitalize="none"
@@ -464,7 +490,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
               placeholder={t("writing.searchEntries")}
               aria-label={t("writing.searchLexicon")}
               value={query()}
-              onInput={(e) => setQuery(e.currentTarget.value)}
+              onValueChange={(v) => setQuery(v)}
               onKeyDown={(e) => {
                 if (e.isComposing || e.keyCode === 229) return
                 if (e.key !== "Escape") return
@@ -474,22 +500,21 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
               }}
             />
             <Show when={query().length > 0}>
-              <button
-                type="button"
+              <Button
                 class="icon sm polish-search-clear"
                 aria-label={t("prompts.clearSearch")}
                 onClick={() => setQuery("")}
               >
                 <Close aria-hidden="true" />
-              </button>
+              </Button>
             </Show>
           </label>
 
           <div class="polish-toolbar-actions">
-            <button type="button" class="btn polish-add-btn" onClick={openNew}>
+            <Button class="btn polish-add-btn" onClick={openNew}>
               <Plus aria-hidden="true" />
               <span>{t("polish.add")}</span>
-            </button>
+            </Button>
             <Menu
               presentation="auto"
               onAction={(id) => {
@@ -502,6 +527,23 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                 <More aria-hidden="true" />
               </MenuTrigger>
               <MenuContent class="popup-list framed" side="bottom" align="end" sideOffset={4}>
+                <MenuCheckboxItem
+                  class="item"
+                  value="echo"
+                  checked={polish()?.echo !== false}
+                  onCheckedChange={(checked) => {
+                    blurField()
+                    void setPolish((p) => ({ ...p, echo: checked }))
+                  }}
+                >
+                  <span class="name">
+                    <span class="text">{t("polish.echo")}</span>
+                  </span>
+                  <MenuItemIndicator keepMounted class="tick" aria-hidden="true">
+                    <Check />
+                  </MenuItemIndicator>
+                </MenuCheckboxItem>
+                <MenuSeparator class="popup-sep" />
                 <MenuItem class="item" value="import">
                   <span class="name">
                     <Import aria-hidden="true" />
@@ -550,10 +592,10 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
             fallback={
               <div class="polish-empty">
                 <p>{t("writing.lexiconEmpty")}</p>
-                <button type="button" class="btn ghost" onClick={() => file.click()}>
+                <Button class="btn ghost" onClick={() => file.click()}>
                   <Import aria-hidden="true" />
                   <span>{t("writing.import")}</span>
-                </button>
+                </Button>
               </div>
             }
           >
@@ -572,9 +614,9 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                         const off = () => j().enabled === false
                         const scope = () => (j().scope === "tail" ? t("polish.scopeTail") : t("polish.scopeParagraph"))
                         return (
-                          <button
-                            type="button"
+                          <Button
                             class="polish-row"
+                            aria-label={j().label || t("polish.judgeLabel")}
                             data-off={off() ? "true" : undefined}
                             onClick={() => openJudge(j())}
                           >
@@ -586,7 +628,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                               </Show>
                               <span class="polish-meta-tag">{scope()}</span>
                             </span>
-                          </button>
+                          </Button>
                         )
                       }}
                     </For>
@@ -608,9 +650,9 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                         const off = () => x().enabled === false
                         const capped = () => isCapped(x())
                         return (
-                          <button
-                            type="button"
+                          <Button
                             class="polish-row"
+                            aria-label={x().pattern}
                             data-off={off() ? "true" : undefined}
                             data-pack-item={x().id}
                             onClick={() => openLexicon(x())}
@@ -637,7 +679,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                                 </span>
                               </Show>
                             </span>
-                          </button>
+                          </Button>
                         )
                       }}
                     </For>
@@ -654,6 +696,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
         narrow
         controller={dlg}
         onClose={() => {
+          editorEpoch++
           setEditing(null)
           setFormError(null)
           setSaving(false)
@@ -705,7 +748,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                       <>
                         <div class="mfield">
                           <label for="polish-pattern">{t("writing.pattern")}</label>
-                          <input
+                          <Input
                             id="polish-pattern"
                             ref={(el) => (patternInput = el)}
                             class="field mono"
@@ -717,20 +760,20 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                             enterkeyhint="next"
                             placeholder={t("writing.patternPlaceholder")}
                             value={lexCur().pattern}
-                            onInput={(e) => patch({ pattern: e.currentTarget.value })}
+                            onValueChange={(v) => patch({ pattern: v })}
                           />
                         </div>
 
                         <div class="mfield">
                           <label for="polish-hint">{t("writing.hint")}</label>
-                          <input
+                          <Input
                             id="polish-hint"
                             class="field"
                             type="text"
                             enterkeyhint="done"
                             placeholder={t("writing.hintPlaceholder")}
                             value={lexCur().hint}
-                            onInput={(e) => patch({ hint: e.currentTarget.value })}
+                            onValueChange={(v) => patch({ hint: v })}
                           />
                         </div>
 
@@ -754,7 +797,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                           <div class="mfield">
                             <label for="polish-max">{t("polish.maxLabel")}</label>
                             <div class="polish-max-field">
-                              <input
+                              <Input
                                 id="polish-max"
                                 ref={(el) => (maxInput = el)}
                                 class="field mono"
@@ -763,7 +806,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                                 enterkeyhint="done"
                                 placeholder="2"
                                 value={lexCur().max}
-                                onInput={(e) => patch({ max: e.currentTarget.value })}
+                                onValueChange={(v) => patch({ max: v })}
                               />
                               <span class="polish-max-suffix">{t("polish.maxUnit")}</span>
                             </div>
@@ -784,7 +827,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                       <>
                         <div class="mfield">
                           <label for="polish-judge-label">{t("polish.judgeLabel")}</label>
-                          <input
+                          <Input
                             id="polish-judge-label"
                             ref={(el) => (judgeLabelInput = el)}
                             class="field"
@@ -793,7 +836,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                             enterkeyhint="next"
                             placeholder={t("polish.judgeLabelPlaceholder")}
                             value={jCur().label}
-                            onInput={(e) => patch({ label: e.currentTarget.value })}
+                            onValueChange={(v) => patch({ label: v })}
                           />
                         </div>
 
@@ -810,7 +853,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                         <div class="mfield">
                           <label for="polish-judge-criteria">{t("polish.judgeCriteria")}</label>
                           <div class="field-well polish-judge-well">
-                            <textarea
+                            <Textarea
                               id="polish-judge-criteria"
                               rows={3}
                               required
@@ -820,7 +863,7 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
                                 judgeCriteriaInput = el
                                 autosize(() => jCur().judge)(el)
                               }}
-                              onInput={(e) => patch({ judge: e.currentTarget.value })}
+                              onValueChange={(v) => patch({ judge: v })}
                             />
                           </div>
                         </div>
@@ -840,22 +883,17 @@ export const PolishTab = (props: { pack: Layer; onSave: Save }) => {
 
               <div class="modal-foot">
                 <Show when={!cur().isNew}>
-                  <button
-                    type="button"
-                    class="btn sm ghost danger"
-                    disabled={saving()}
-                    onClick={() => void removeEditing()}
-                  >
+                  <Button class="btn sm ghost danger" disabled={saving()} onClick={() => void removeEditing()}>
                     {t("common.delete")}
-                  </button>
+                  </Button>
                 </Show>
                 <span class="spacer" />
-                <button type="button" class="btn sm ghost" disabled={saving()} onClick={() => dlg.close()}>
+                <Button class="btn sm ghost" disabled={saving()} onClick={() => dlg.close()}>
                   {t("common.cancel")}
-                </button>
-                <button type="submit" class="btn sm primary" disabled={saving()}>
+                </Button>
+                <Button class="btn sm primary" disabled={saving()} onClick={() => void saveEditor()}>
                   {t("common.save")}
-                </button>
+                </Button>
               </div>
             </form>
           )}
