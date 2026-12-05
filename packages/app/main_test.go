@@ -43,6 +43,79 @@ func TestCloseDBLifecycle(t *testing.T) {
 	closeDB() // idempotent
 }
 
+func TestDBSearchFTS5Trigram(t *testing.T) {
+	t.Setenv("TAVERN_DB", filepath.Join(t.TempDir(), "tavern.db"))
+	openDB()
+	defer closeDB()
+	call := func(body string, status int) string {
+		t.Helper()
+		w := httptest.NewRecorder()
+		serveDB(w, httptest.NewRequest("POST", "/__db", strings.NewReader(body)))
+		if w.Code != status {
+			t.Fatalf("status %d: %s", w.Code, w.Body.String())
+		}
+		return w.Body.String()
+	}
+	schema := `
+		pragma foreign_keys = on;
+		create table story (id integer primary key);
+		create table node (story integer not null references story(id) on delete cascade, id integer not null, primary key (story, id));
+		create table node_text (
+			id integer primary key,
+			story integer not null,
+			node integer not null,
+			text text not null default '',
+			note text not null default '',
+			prose text not null default '',
+			is_turn integer not null default 0,
+			unique(story, node),
+			foreign key (story, node) references node(story, id) on delete cascade
+		);
+		create virtual table node_fts using fts5(text, note, prose, content='node_text', content_rowid='id', tokenize='trigram');
+		create trigger node_text_ai after insert on node_text begin
+			insert into node_fts(rowid, text, note, prose) values (new.id, new.text, new.note, new.prose);
+		end;
+		create trigger node_text_ad after delete on node_text begin
+			insert into node_fts(node_fts, rowid, text, note, prose) values ('delete', old.id, old.text, old.note, old.prose);
+		end;
+		create trigger node_text_au after update on node_text
+		when old.text is not new.text or old.note is not new.note or old.prose is not new.prose begin
+			insert into node_fts(node_fts, rowid, text, note, prose) values ('delete', old.id, old.text, old.note, old.prose);
+			insert into node_fts(rowid, text, note, prose) values (new.id, new.text, new.note, new.prose);
+		end;
+		insert into story values (1);
+		insert into node values (1, 0);
+		insert into node_text (story, node, text, prose, is_turn) values (1, 0, '雨夜刀客', '竹林深处见故人', 1);
+	`
+	req, _ := json.Marshal(map[string]any{"mode": "exec", "sql": schema})
+	call(string(req), 200)
+
+	// Trigram CJK match works in modernc.org/sqlite
+	matchReq, _ := json.Marshal(map[string]any{
+		"mode":   "rows",
+		"sql":    "select nt.story, nt.node from node_fts join node_text nt on nt.id = node_fts.rowid where node_fts match ?",
+		"params": []any{`"竹林深"`},
+	})
+	if body := call(string(matchReq), 200); !strings.Contains(body, `[[1,0]]`) {
+		t.Fatalf("expected trigram hit, got %s", body)
+	}
+
+	// Update + cascade delete keep FTS5 integrity-check (rank=1) clean
+	updateReq, _ := json.Marshal(map[string]any{
+		"mode": "batch",
+		"steps": []map[string]any{
+			{"mode": "run", "sql": "update node_text set prose = ? where story = 1 and node = 0", "params": []any{"修订后的竹林深处"}},
+			{"mode": "exec", "sql": "insert into node_fts(node_fts, rank) values('integrity-check', 1)"},
+			{"mode": "run", "sql": "delete from story where id = 1"},
+			{"mode": "exec", "sql": "insert into node_fts(node_fts, rank) values('integrity-check', 1)"},
+		},
+	})
+	call(string(updateReq), 200)
+	if body := call(string(matchReq), 200); !strings.Contains(body, `"rows":[]`) {
+		t.Fatalf("expected empty after cascade delete, got %s", body)
+	}
+}
+
 func TestExternal(t *testing.T) {
 	for raw, want := range map[string]bool{
 		"https://example.com/a":     true,

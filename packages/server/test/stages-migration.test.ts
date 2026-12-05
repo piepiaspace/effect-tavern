@@ -89,7 +89,7 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
 
     open(file).close()
     const after = new Database(file)
-    assert.equal(after.query("pragma user_version").values()[0][0], 20)
+    assert.equal(after.query("pragma user_version").values()[0][0], 21)
     const rows = after.query("select id, json from node where story = 1 order by id").all() as {
       id: number
       json: string

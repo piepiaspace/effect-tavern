@@ -625,9 +625,10 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     body: JSON.stringify({ kind: "greet" }),
   })
   assert.match(await told.text(), /^event: change$/m)
-  // the library's migrations crossed the bridge in full, v18's stage outcomes (#308) among them, none nested in another
-  assert.equal(db.query("pragma user_version").values()[0][0], 20)
+  // the library's migrations crossed the bridge in full, v18's stage outcomes (#308) and v21's FTS5 search (#321) among them, none nested in another
+  assert.equal(db.query("pragma user_version").values()[0][0], 21)
   assert.ok(statements.some((s) => s.sql.includes("'$.stages'")))
+  assert.ok(statements.some((s) => s.sql.includes("node_fts")))
 
   // The bridge budgets, on a story with a pack and a persona of its own.
   const story = { ...json, "x-tavern-story": String(made.current) }
@@ -672,6 +673,13 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   }
   const patched = (await (await api("/stories")).json()) as {
     stories: { id: number; title: string | null; starred: boolean; pack: string | null; persona: string | null }[]
+  }
+  // GET /stories/search: single /__db crossing for both >=3-char FTS5 and 1-char scan paths
+  for (const q of ["雨夜", "竹林深"]) {
+    before = bridgeRequests
+    const searched = await api(`/stories/search?q=${encodeURIComponent(q)}`)
+    assert.equal(searched.status, 200, q)
+    assert.equal(bridgeRequests - before, 1, `search(${q}) must cross /__db once`)
   }
   const mine = patched.stories.find((s) => s.id === made.current)!
   assert.deepEqual([mine.title, mine.starred, mine.pack, mine.persona], ["渡口", true, "starter", "wanderer"])

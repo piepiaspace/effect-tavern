@@ -85,6 +85,8 @@ export type { StoryHead, ViewRows } from "./sqlite-view.ts"
 export { traced } from "./sqlite-calls.ts"
 import { editPacks, writeLocal, localValue, patchStory, useCardPack, newStory, packSteps } from "./sqlite-pack-edits.ts"
 import { batch, run, rows, type Step } from "./sqlite-batch.ts"
+import { isTurnInput, migrateNodeSearch, searchStories, upsertNodeTextStep } from "./sqlite-search.ts"
+export { fold } from "./sqlite-search.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
 
@@ -291,18 +293,6 @@ const known = <T>(n: T): T => {
  *  line and the input of the last of them (what the manager previews), the time. */
 /** A search hit on a story: the earliest turn on the head's line whose player line, note or prose holds the query
  *  (`turn` 0 is the greeting's prose), a snippet of that field around the first match, and how many nodes hit. */
-/** ASCII case folded, exactly what SQLite's lower() does: the query and the text fold the same way on both sides,
- *  and a fold never changes a string's length (JS's toLowerCase can: İ becomes two code units), so an index found
- *  in the folded text is an index in the text. */
-export const fold = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerCase())
-/** A window of `text` around the first `q` (both folded), with ellipses where cut. */
-const snippet = (text: string, q: string, before = 30, after = 90): string => {
-  const i = fold(text).indexOf(q)
-  if (i < 0) return text.slice(0, before + after)
-  const start = Math.max(0, i - before)
-  const end = Math.min(text.length, i + q.length + after)
-  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`
-}
 
 /** A library stamped by a newer program than this one (`user_version` past `latest`): never opened, never downgraded. */
 import { LibraryNewer } from "./errors.ts"
@@ -432,6 +422,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migrateTurnStages,
   "update decision set json=json_set(json,'$.mode','native') where json_type(json,'$.mode') is null",
   migrateStoryIndexesAndSummary,
+  migrateNodeSearch,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
@@ -626,13 +617,8 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       n;
       n = n.parent === null ? undefined : log.nodes.get(n.parent)
     ) {
-      const input = (n as { input?: { text?: unknown; note?: unknown; invoke?: unknown } }).input
-      if (!input || typeof input !== "object") continue
-      const isTurn =
-        (typeof input.text === "string" && input.text !== "") ||
-        (input.note !== undefined && input.note !== null) ||
-        (Array.isArray(input.invoke) && input.invoke.length > 0)
-      if (isTurn) {
+      const input = (n as { input?: unknown }).input
+      if (isTurnInput(input)) {
         turns++
         if (n.id > lastId) {
           lastId = n.id
@@ -998,51 +984,9 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       /** The card's stories (every card's when it is absent) whose head's line holds `q` in a player's line, a note or the prose (the text parts of
        *  the reply), one Hit per story: the earliest hit node on the line (a snippet of the field that hit, the
        *  line first, then the note, then the prose), numbered by the turns up to it, and the count of hit nodes.
-       *  ASCII case folds (`fold`, SQLite's lower()); a blank query hits nothing. The prose is gathered from the
-       *  reply's parts in SQL (`json_each`), so no node's JSON is parsed here; the turn number is a running count
-       *  over the line (a window), one pass. */
-      search: (card: string | undefined, query: string): Hit[] => {
-        const needle = fold(query.trim())
-        if (!needle) return []
-        const rows = q(
-          `with recursive line(story, id, parent, text, note, invocations, prose) as (
-             select s.id, n.id, n.parent, json_extract(n.json, '$.input.text'), json_extract(n.json, '$.input.note'), json_array_length(json_extract(n.json, '$.input.invoke')),
-               (select group_concat(json_extract(p.value, '$.text'), '') from json_each(n.json, '$.reply') p
-                  where json_extract(p.value, '$.type') = 'text')
-               from story s join node n on n.story = s.id and n.id = s.head where (?1 is null or s.card = ?1)
-             union all
-             select l.story, n.id, n.parent, json_extract(n.json, '$.input.text'), json_extract(n.json, '$.input.note'), json_array_length(json_extract(n.json, '$.input.invoke')),
-               (select group_concat(json_extract(p.value, '$.text'), '') from json_each(n.json, '$.reply') p
-                  where json_extract(p.value, '$.type') = 'text')
-               from node n join line l on n.story = l.story and n.id = l.parent),
-           numbered as (
-             select story, id, text, note, prose,
-               count(*) filter (where text != '' or note is not null or invocations > 0) over (partition by story order by id) as turn
-             from line)
-           select story, id, text, note, prose, turn from numbered
-           where instr(lower(text), ?2) > 0 or instr(lower(coalesce(note, '')), ?2) > 0 or instr(lower(coalesce(prose, '')), ?2) > 0
-           order by story, id`,
-        ).all(card ?? null, needle) as Row[]
-        const hits = new Map<StoryId, Hit>()
-        for (const r of rows) {
-          const id = StoryId.make(Number(r["story"]))
-          const seen = hits.get(id)
-          if (seen) {
-            seen.count++
-            continue
-          }
-          const text = (r["text"] as string | null) ?? ""
-          const note = (r["note"] as string | null) ?? ""
-          const prose = (r["prose"] as string | null) ?? ""
-          const [kind, field]: [Hit["kind"], string] = fold(text).includes(needle)
-            ? ["input", text]
-            : fold(note).includes(needle)
-              ? ["note", note]
-              : ["reply", prose]
-          hits.set(id, { id, turn: r["turn"] as number, kind, text: snippet(field, needle), count: 1 })
-        }
-        return [...hits.values()]
-      },
+       *  ASCII case folds (`fold`, SQLite's lower()); a blank query hits nothing. Uses FTS5 trigram recall over
+       *  `node_text` for >=3-codepoint NUL-free queries and `node_text` direct scan for shorter/NUL queries. */
+      search: (card: string | undefined, query: string): Hit[] => searchStories(db, card, query),
     },
     calls: (story: StoryId) => storyCalls(db, story),
     /** What a card's view stands on, in one batch (sqlite-view.ts): at a top-level read boundary, never inside a
@@ -1078,6 +1022,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
               c.node.parent,
               JSON.stringify(c.node),
             ),
+            upsertNodeTextStep(story, c.node.id, c.node),
           )
         const { turns, lastInput } = storySummary(log)
         steps.push(
