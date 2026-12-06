@@ -612,7 +612,7 @@ const run = async () => {
   registry.set(hats, [...beforeSwap, swapHat])
   openSettings("templates", swapHat.id)
   await quiet()
-  const firstArgs = () => document.querySelector<HTMLTextAreaElement>("textarea.msg-tool-input")!
+  const firstArgs = () => document.querySelector<HTMLTextAreaElement>("textarea.hat-tool-input")!
   firstArgs().value = "{"
   firstArgs().dispatchEvent(new InputEvent("input", { bubbles: true }))
   await quiet()

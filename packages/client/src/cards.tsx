@@ -144,7 +144,7 @@ export const ImportCardDialog = () => (
     controller={importer}
     onClose={() => ((onImportedCard = undefined), settleImport())}
   >
-    <div class="modal-body import-card flex flex-col gap-4 p-4">
+    <div class="modal-body import-card">
       {/* a file dropped or picked is imported at once and never held: the zone is a way in, not a list */}
       <FileInput
         accept={coarse() || isAndroid() ? undefined : ACCEPT}

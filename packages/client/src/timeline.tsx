@@ -506,7 +506,7 @@ export const Timeline = () => {
                       {(s, i) => (
                         <button
                           type="button"
-                          class="flex flex-none items-center gap-2 rounded-base px-2 py-1 text-left [font:inherit] [&_svg]:size-[11px] [&>svg]:flex-none text-ink-2 hover:bg-alpha-1 hover:text-ink active:bg-alpha-2 active:text-ink aria-[current=true]:bg-alpha-2 aria-[current=true]:text-ink"
+                          class="flex flex-none items-center gap-2 rounded-base px-2 py-1 text-left [font:inherit] [&_svg]:size-[11px] [&>svg]:flex-none text-ink-2 not-aria-[current=true]:hover:bg-alpha-1 hover:text-ink active:bg-alpha-2 active:text-ink aria-[current=true]:bg-alpha-2 aria-[current=true]:text-ink"
                           aria-current={s().id === n().id ? "true" : undefined}
                           onClick={() => setSelected(s().id)}
                         >

@@ -14,7 +14,14 @@ import { focus, stories, type StoryRow, working } from "./store.ts"
 import { searchStories, starStory } from "./wire.ts"
 import { t } from "./i18n.ts"
 
-const ACT_ICON = ["icon", "size-6", "[@media(hover:none),(pointer:coarse)]:size-[44px]", "[&_svg]:size-[14px]"] as const
+const ACT_ICON = [
+  "icon",
+  "size-6",
+  "text-ink-3",
+  "hover:enabled:text-ink",
+  "[@media(hover:none),(pointer:coarse)]:size-[44px]",
+  "[&_svg]:size-[14px]",
+] as const
 
 /** `text` with every `q` in a `<mark>`. */
 const Mark = (props: { text: string; q: string }) => (
@@ -280,7 +287,7 @@ export const Manager = (props: {
                         </button>
                         <button
                           type="button"
-                          class={[...ACT_ICON, "danger", "hover:enabled:text-danger"]}
+                          class={[...ACT_ICON, "danger", "hover:enabled:bg-danger-soft", "hover:enabled:text-danger"]}
                           aria-label={t("common.delete")}
                           disabled={busy()}
                           onClick={() => props.onDelete([s()])}

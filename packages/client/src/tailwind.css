@@ -4,7 +4,13 @@
 @import "tailwindcss/theme.css" layer(tokens);
 @import "tailwindcss/utilities.css" layer(utilities);
 @source not "../test";
-@custom-variant hover (@media (hover: hover) and (pointer: fine));
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
 
 @theme inline reference {
   /* Lock unbridged namespaces so stray default Tailwind tokens (e.g. bg-red-500, rounded-md, text-sm) never leak in. */

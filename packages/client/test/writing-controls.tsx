@@ -503,7 +503,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       last().path === "/cards/blank/toggle" && last().body.id === "notes" && asset.products![0].on,
       "shelf switch writes to its card",
     )
-    await act(t("packs.tabProducts"), "setValue", t("writing.filterActive"))
+    await act(t("prompts.filterLabel"), "setValue", t("writing.filterActive"))
     check(
       host.querySelectorAll(".wprod-row").length === 2 && !host.querySelector(".wprod-pager"),
       "active filter counts only the two enabled outputs",
@@ -522,7 +522,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
         host.querySelectorAll(".wprod-row").length === 1,
       "pack toggle refreshes active filter",
     )
-    await act(t("packs.tabProducts"), "setValue", t("prompts.filterAll"))
+    await act(t("prompts.filterLabel"), "setValue", t("prompts.filterAll"))
     await choose(t("writing.noPack"))
     check(
       saved.pack === null && storyRow.pack === null && saved.tags?.[0] === "原标签",

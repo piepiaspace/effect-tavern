@@ -388,7 +388,7 @@ const run = async () => {
   await quiet()
   el<HTMLDetailsElement>(".hat-tool-def").open = true
   change(el<HTMLInputElement>(".hat-tool-name"), "invalid tool")
-  change(el<HTMLTextAreaElement>("textarea.msg-tool-input"), "{")
+  change(el<HTMLTextAreaElement>("textarea.hat-tool-input"), "{")
   await click(t("checkpoint.title"))
   check(
     el<HTMLButtonElement>(".checkpoint-actions button").disabled &&
@@ -400,7 +400,7 @@ const run = async () => {
   check(
     requestsTo("checkpoints/hat/tools", "POST")[0]?.status === 200 &&
       el<HTMLInputElement>(".hat-tool-name").value === "story_tool" &&
-      el<HTMLTextAreaElement>("textarea.msg-tool-input").value === "{}",
+      el<HTMLTextAreaElement>("textarea.hat-tool-input").value === "{}",
     "Revert restores the tool name and JSON even when only the local fields had changed",
   )
 

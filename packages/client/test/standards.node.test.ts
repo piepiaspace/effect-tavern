@@ -3,7 +3,8 @@
 // guardrails (no redundant box-sizing, touch-safe :hover gating, and no self-box geometry shift on :hover).
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join, resolve } from "node:path"
+import { compile } from "tailwindcss"
 import { test } from "vite-plus/test"
 
 const clientDir = join(import.meta.dirname, "..")
@@ -18,10 +19,15 @@ const stripCommentsKeepLines = (css: string) => css.replaceAll(/\/\*[\s\S]*?\*\/
 
 interface CssRule {
   header: string
+  fullSelector: string
   line: number
   mediaStack: string[]
   decls: { prop: string; value: string; line: number; exempt: boolean }[]
 }
+
+/** Combine parent and child selectors across CSS nesting (replacing `&` or joining with descendant space). */
+const joinNested = (parent: string, child: string): string =>
+  !parent ? child : child.includes("&") ? child.replaceAll("&", parent) : `${parent} ${child}`
 
 /** Lightweight brace-stack CSS rule walker supporting native nesting and @media blocks. */
 const walkCssRules = (raw: string): CssRule[] => {
@@ -60,7 +66,9 @@ const walkCssRules = (raw: string): CssRule[] => {
       const isMedia = /^@media\b/i.test(header)
       const isAt = header.startsWith("@")
       const mediaStack = stack.filter((s) => s.isMedia).map((s) => s.header)
-      const rule = isAt ? undefined : { header, line: bufStartLine, mediaStack, decls: [] }
+      const parentSel = stack.findLast((s) => s.rule)?.rule?.fullSelector ?? ""
+      const fullSelector = isAt ? "" : joinNested(parentSel, header)
+      const rule = isAt ? undefined : { header, fullSelector, line: bufStartLine, mediaStack, decls: [] }
       if (rule) rules.push(rule)
       stack.push({ header, isMedia, rule })
       buf = ""
@@ -81,6 +89,9 @@ const walkCssRules = (raw: string): CssRule[] => {
   }
   return rules
 }
+
+/** True when a selector contains a positive :hover pseudo-class (excluding :not(...:hover...)). */
+const hasPositiveHover = (s: string): boolean => /:hover\b/.test(s.replaceAll(/:not\([^)]*\)/g, ""))
 
 /** True when a comma-separated selector list has at least one branch whose subject (after the last combinator) matches :hover. */
 const hasSelfHoverSubject = (selector: string): boolean => {
@@ -111,10 +122,10 @@ const hasSelfHoverSubject = (selector: string): boolean => {
     }
     const subject = branch.slice(lastComb + 1)
     if (/::[a-z-]+/i.test(subject)) return false
-    if (/:hover\b/.test(subject)) {
+    if (hasPositiveHover(subject)) {
       // Unwrap :is(...) / :where(...) if :hover is inside it.
       const m = subject.match(/^:(?:is|where)\((.+)\)(.*)$/)
-      if (m) return splitTop(m[1]).some(branchSelfHovers) || /:hover\b/.test(m[2])
+      if (m) return splitTop(m[1]).some(branchSelfHovers) || hasPositiveHover(m[2])
       return true
     }
     return false
@@ -208,7 +219,7 @@ test("all :hover rules in client stylesheets sit inside @media (hover: hover)", 
   for (const rel of listSrc(".css")) {
     const raw = readFileSync(join(srcDir, rel), "utf8")
     for (const rule of walkCssRules(raw)) {
-      if (!/:hover\b/.test(rule.header)) continue
+      if (!hasPositiveHover(rule.header)) continue
       const inHoverMedia = rule.mediaStack.some((m) => /\bhover\s*:\s*hover\b/.test(m))
       const inReducedMotion = rule.mediaStack.some((m) => /\bprefers-reduced-motion\s*:\s*reduce\b/.test(m))
       if (!inHoverMedia && !inReducedMotion) hits.push(`${rel}:${rule.line} ${rule.header}`)
@@ -222,12 +233,29 @@ test("no self-box geometry shift on :hover (prevents edge death-flickering)", ()
   for (const rel of listSrc(".css")) {
     const raw = readFileSync(join(srcDir, rel), "utf8")
     for (const rule of walkCssRules(raw)) {
-      if (!hasSelfHoverSubject(rule.header)) continue
+      if (!hasSelfHoverSubject(rule.fullSelector)) continue
       for (const d of rule.decls) {
         if (d.exempt || !HOVER_GEOMETRY_PROPS.has(d.prop) || isIdentityGeometry(d.prop, d.value)) continue
-        hits.push(`${rel}:${d.line} ${rule.header} { ${d.prop}: ${d.value} }`)
+        hits.push(`${rel}:${d.line} ${rule.fullSelector} { ${d.prop}: ${d.value} }`)
       }
     }
   }
   assert.deepEqual(hits, [], `self-box geometry shift on :hover:\n${hits.join("\n")}`)
+})
+
+test("tailwind.css compiles hover:, group-hover/*, and text-field with fine-pointer gating and zero !important", async () => {
+  const entry = join(srcDir, "tailwind.css")
+  const compiled = await compile(readFileSync(entry, "utf8"), {
+    base: srcDir,
+    loadStylesheet: async (id, base) => {
+      const target = id.startsWith("tailwindcss/") ? resolve(clientDir, "node_modules", id) : resolve(base, id)
+      return { path: target, base: dirname(target), content: readFileSync(target, "utf8") }
+    },
+  })
+  const out = compiled.build(["hover:opacity-100", "group-hover/card:opacity-100", "text-field"])
+  assert.match(out, /@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)/, "hover: must gate on fine pointer")
+  assert.match(out, /\.hover\\:opacity-100:hover\b/, "hover: must emit :hover pseudo-class")
+  assert.match(out, /:where\(\.group\\\/card\):hover\b/, "group-hover/card: must compile with :hover")
+  assert.match(out, /\.text-field\s*\{[^}]*font-size:\s*var\(--text-field\)/, "text-field must compile to font-size")
+  assert.doesNotMatch(out, /!\s*important\b/i, "compiled Tailwind utilities must not contain !important")
 })
