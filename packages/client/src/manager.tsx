@@ -14,12 +14,14 @@ import { focus, stories, type StoryRow, working } from "./store.ts"
 import { searchStories, starStory } from "./wire.ts"
 import { t } from "./i18n.ts"
 
+const ACT_ICON = ["icon", "size-6", "[@media(hover:none),(pointer:coarse)]:size-[44px]", "[&_svg]:size-[14px]"] as const
+
 /** `text` with every `q` in a `<mark>`. */
 const Mark = (props: { text: string; q: string }) => (
   <For each={pieces(props.text, props.q)} keyed={false}>
     {(p) => (
       <Show when={p().hit} fallback={p().text}>
-        <mark>{p().text}</mark>
+        <mark class="px-half rounded-sm bg-warn-soft text-ink font-semibold">{p().text}</mark>
       </Show>
     )}
   </For>
@@ -134,9 +136,12 @@ export const Manager = (props: {
         </Show>
       }
     >
-      <div class="manager" data-selecting={selecting() ? "" : undefined}>
-        <div class="search">
-          <div class="input-box sm">
+      <div
+        class="manager group/mgr flex-1 min-h-0 flex flex-col gap-3 pt-1 px-4 pb-[calc(var(--space-4)+var(--safe-bottom))]"
+        data-selecting={selecting() ? "" : undefined}
+      >
+        <div class="flex-none flex items-center gap-2">
+          <div class="input-box sm flex-1 min-w-0">
             <Clue aria-hidden="true" />
             <input
               type="search"
@@ -157,7 +162,10 @@ export const Manager = (props: {
             onPick={setFilter}
           />
         </div>
-        <div class="list scroller" role="list">
+        <div
+          class="scroller flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-2 -mx-2 py-1 px-2 max-h-[calc(7*40px+6*var(--space-2))] snap-y snap-proximity"
+          role="list"
+        >
           <For each={list()} keyed={(s) => s.id}>
             {(s) => {
               const hit = () => hits().get(s().id)
@@ -165,7 +173,7 @@ export const Manager = (props: {
               const checked = () => picked().has(s().id)
               return (
                 <div
-                  class="tile card"
+                  class="tile card group/card flex-none snap-start grid grid-cols-[minmax(0,1fr)] group-data-[selecting]/mgr:grid-cols-[auto_minmax(0,1fr)] gap-x-3 items-center has-[.preview]:items-start min-h-[40px] py-2 has-[.preview]:py-3 px-3 cursor-default [-webkit-touch-callout:none]"
                   role="listitem"
                   aria-current={s().id === lib()?.current ? "true" : undefined}
                   data-checked={checked() ? "" : undefined}
@@ -204,20 +212,48 @@ export const Manager = (props: {
                     props.onOpen(s())
                   }}
                 >
-                  <span class="box" aria-hidden="true">
+                  <span
+                    class="hidden group-data-[selecting]/mgr:inline-grid group-has-[.preview]/card:mt-1 size-4 rounded-sm bg-surface-3 shadow-[inset_0_0_0_1.5px_var(--line-strong)] text-primary-ink place-items-center [transition:background_var(--dur-2)_var(--ease),box-shadow_var(--dur-2)_var(--ease)] group-data-[checked]/card:bg-primary group-data-[checked]/card:shadow-none [&_svg]:size-[11px] [&_svg]:opacity-0 [&_svg]:scale-75 [&_svg]:[transition:opacity_var(--dur-2)_var(--ease),scale_var(--dur-2)_var(--ease)] group-data-[checked]/card:[&_svg]:opacity-100 group-data-[checked]/card:[&_svg]:scale-100"
+                    aria-hidden="true"
+                  >
                     <Check />
                   </span>
-                  <div class="body">
-                    <div class="top">
-                      <span class={{ name: true, unnamed: s().title === null }}>
+                  <div class="min-w-0 flex flex-col gap-half">
+                    <div class="min-w-0 min-h-6 flex items-center gap-2 [@media(hover:none),(pointer:coarse)]:flex-wrap">
+                      <span
+                        class={[
+                          "flex-1 min-w-0 truncate [@media(hover:none),(pointer:coarse)]:basis-24",
+                          s().id === lib()?.current
+                            ? "font-medium text-primary"
+                            : s().title === null
+                              ? "font-normal text-ink-2"
+                              : "font-normal",
+                        ]}
+                      >
                         <Mark text={s().title ?? t("stories.newStory")} q={q()} />
                       </span>
-                      <span class={{ turns: true, zero: s().turns === 0 }}>#{s().turns}</span>
-                      <span class="meta">{ago(s().updated)}</span>
-                      <span class="acts" onClick={(e) => e.stopPropagation()}>
+                      <span
+                        class={[
+                          "flex-none font-mono text-caption",
+                          s().turns === 0 ? "font-normal text-ink-3" : "font-medium text-ink-2",
+                        ]}
+                      >
+                        #{s().turns}
+                      </span>
+                      <span class="flex-none text-caption text-ink-3 tabular-nums whitespace-nowrap">
+                        {ago(s().updated)}
+                      </span>
+                      <span
+                        class={{
+                          "flex-none inline-flex gap-half opacity-0 translate-y-[2px] pointer-events-none [transition:opacity_var(--dur-3)_var(--ease),translate_var(--dur-3)_var(--ease)] [@media(hover:none),(pointer:coarse)]:ml-auto [@media(hover:none),(pointer:coarse)]:gap-2": true,
+                          "group-focus-within/card:opacity-100 group-focus-within/card:translate-y-0 group-focus-within/card:pointer-events-auto group-hover/card:opacity-100 group-hover/card:translate-y-0 group-hover/card:pointer-events-auto [@media(hover:none),(pointer:coarse)]:opacity-100 [@media(hover:none),(pointer:coarse)]:translate-y-0 [@media(hover:none),(pointer:coarse)]:pointer-events-auto":
+                            !selecting(),
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <button
                           type="button"
-                          class="icon star"
+                          class={[...ACT_ICON, "aria-pressed:text-warn"]}
                           aria-label={s().starred ? t("manager.unstar") : t("manager.star")}
                           aria-pressed={s().starred ? "true" : "false"}
                           onClick={() => void starStory(s().id, !s().starred)}
@@ -228,7 +264,7 @@ export const Manager = (props: {
                         </button>
                         <button
                           type="button"
-                          class="icon"
+                          class={[...ACT_ICON]}
                           aria-label={t("manager.rename")}
                           onClick={() => props.onRename(s())}
                         >
@@ -236,7 +272,7 @@ export const Manager = (props: {
                         </button>
                         <button
                           type="button"
-                          class="icon"
+                          class={[...ACT_ICON]}
                           aria-label={t("common.export")}
                           onClick={() => props.onExport(s())}
                         >
@@ -244,7 +280,7 @@ export const Manager = (props: {
                         </button>
                         <button
                           type="button"
-                          class="icon danger"
+                          class={[...ACT_ICON, "danger", "hover:enabled:text-danger"]}
                           aria-label={t("common.delete")}
                           disabled={busy()}
                           onClick={() => props.onDelete([s()])}
@@ -258,7 +294,7 @@ export const Manager = (props: {
                       fallback={
                         <Show when={line()}>
                           {(l) => (
-                            <div class="preview">
+                            <div class="preview text-footnote leading-[1.45] text-ink-2">
                               <Mark text={l()} q={q()} />
                             </div>
                           )}
@@ -266,8 +302,8 @@ export const Manager = (props: {
                       }
                     >
                       {(h) => (
-                        <div class="preview">
-                          <span class="where">
+                        <div class="preview text-footnote leading-[1.45] text-ink-2">
+                          <span class="inline-flex items-center h-[var(--tag)] px-1 mr-1 rounded-sm bg-warn-soft text-warn text-caption font-semibold align-baseline">
                             {turnLabel(h())} · {kindLabel(h().kind)}
                           </span>
                           <Mark text={h().text} q={q()} />
@@ -280,7 +316,7 @@ export const Manager = (props: {
             }}
           </For>
           <Show when={!list().length}>
-            <div class="empty">
+            <div class="my-1 p-4 rounded-card bg-alpha-1 flex flex-col items-center gap-2 text-center text-ink-3 text-footnote">
               <span>
                 {q().trim()
                   ? t("manager.noMatch", { q: q().trim() })

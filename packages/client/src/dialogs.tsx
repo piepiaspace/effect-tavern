@@ -38,6 +38,16 @@ const sameTags = (a: Readonly<Record<string, readonly string[]>>, b: Readonly<Re
   )
 }
 
+const sheetBody = "flex-1 min-h-0 flex flex-col gap-3 pt-1 px-4 pb-[calc(var(--space-4)+var(--safe-bottom))]"
+const sheetEmpty =
+  "my-1 p-4 rounded-card bg-alpha-1 flex flex-col items-center gap-2 text-center text-ink-3 text-footnote"
+const pickerItem =
+  "tile group flex-none grid grid-cols-[minmax(0,1fr)_auto] gap-y-half gap-x-2 items-center w-full min-h-[40px] py-2 px-3 border-0 text-inherit [font:inherit] text-left focus-visible:shadow-[var(--shadow-1),inset_0_0_0_1px_var(--line-strong)] focus-visible:outline-[length:var(--hairline)] focus-visible:outline-solid focus-visible:outline-transparent"
+const pickerName = "min-w-0 truncate font-normal group-data-[selected]:font-medium group-data-[selected]:text-primary"
+const pickerCheck =
+  "col-start-2 row-start-1 group-has-[.bio]:row-[1/span_2] size-[15px] text-ink invisible group-data-[selected]:visible"
+const pickerBio = "bio col-start-1 truncate text-caption text-ink-3"
+
 const manager = dialogHandle()
 const picker = dialogHandle()
 const rename = dialogHandle()
@@ -269,11 +279,11 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
         onExport={openExport}
       />
       <Sheet controller={tagman} heading={t("tags.manage")} onOpenChange={(open) => open && setEditing(null)}>
-        <div class="manager tagman">
+        <div class={["manager", "tagman", sheetBody]}>
           <Show
             when={counts().length}
             fallback={
-              <div class="empty">
+              <div class={sheetEmpty}>
                 <span>{t("tags.empty")}</span>
               </div>
             }
@@ -281,13 +291,13 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
             <div class="tagman-chips scroller" role="list">
               <For each={counts()} keyed={([w]) => w}>
                 {(row) => (
-                  <span class="chip" role="listitem">
+                  <span class="chip bg-surface-2 hairline" role="listitem">
                     <Show
                       when={editing() === row()[0]}
                       fallback={
                         <button
                           type="button"
-                          class="word"
+                          class="word text-ink font-medium hover:underline hover:underline-offset-[3px]"
                           aria-label={`${row()[0]} · ${t("tags.rename")}`}
                           onClick={() => setEditing(row()[0])}
                         >
@@ -296,7 +306,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                       }
                     >
                       <input
-                        class="field"
+                        class="field min-w-12 max-w-40 py-half px-1 text-footnote [@media(hover:none),(pointer:coarse)]:text-prose"
                         enterkeyhint="done"
                         value={row()[0]}
                         size={Math.max(row()[0].length + 2, 4)}
@@ -319,12 +329,15 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                         }}
                       />
                     </Show>
-                    <span class="count" title={t("tags.cards", { n: row()[1] })}>
+                    <span
+                      class="font-mono text-caption tabular-nums text-ink-3"
+                      title={t("tags.cards", { n: row()[1] })}
+                    >
                       {row()[1]}
                     </span>
                     <button
                       type="button"
-                      class="del"
+                      class="del rounded-pill text-ink-3 hover:bg-alpha-2 hover:text-danger active:bg-alpha-2 active:text-danger"
                       aria-label={`${row()[0]} · ${t("common.delete")}`}
                       onClick={() => applyDropTag(row()[0])}
                     >
@@ -355,7 +368,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           when={enabled()}
           fallback={<div class="py-8 px-4 text-center text-ink-3 text-footnote">{t("card.modeAuthor")}</div>}
         >
-          <div class="picker">
+          <div class={`picker ${sheetBody}`}>
             <div class="input-box sm">
               <Clue aria-hidden="true" />
               <input
@@ -369,13 +382,13 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
             <Show
               when={showFollow() || showNone() || hits().length}
               fallback={
-                <div class="empty">
+                <div class={sheetEmpty}>
                   <span>{t("side.noPersonaMatch", { q: q().trim() })}</span>
                 </div>
               }
             >
               <Listbox
-                class="list scroller"
+                class="scroller flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-2 -mx-2 py-1 px-2"
                 aria-label={t("side.pickPersona")}
                 activation="manual"
                 loop
@@ -388,26 +401,26 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                 }}
               >
                 <Show when={showFollow()}>
-                  <ListboxItem value={FOLLOW} class="tile item">
-                    <span class="name">{t("side.followDefault")}</span>
-                    <Check class="check" aria-hidden="true" />
-                    <Show when={fallback()}>{(label) => <span class="bio">{label()}</span>}</Show>
+                  <ListboxItem value={FOLLOW} class={pickerItem}>
+                    <span class={pickerName}>{t("side.followDefault")}</span>
+                    <Check class={pickerCheck} aria-hidden="true" />
+                    <Show when={fallback()}>{(label) => <span class={pickerBio}>{label()}</span>}</Show>
                   </ListboxItem>
                 </Show>
                 <Show when={showNone()}>
-                  <ListboxItem value={NONE} class="tile item">
-                    <span class="name">{t("side.noPersona")}</span>
-                    <Check class="check" aria-hidden="true" />
+                  <ListboxItem value={NONE} class={pickerItem}>
+                    <span class={pickerName}>{t("side.noPersona")}</span>
+                    <Check class={pickerCheck} aria-hidden="true" />
                   </ListboxItem>
                 </Show>
                 <For each={hits()} keyed={(p) => p.id}>
                   {(p) => {
                     const bio = () => p().name.trim() && p().text.trim().split("\n")[0]
                     return (
-                      <ListboxItem value={p().id} class="tile item">
-                        <span class="name">{personaDisplayName(p())}</span>
-                        <Check class="check" aria-hidden="true" />
-                        <Show when={bio()}>{(b) => <span class="bio">{b()}</span>}</Show>
+                      <ListboxItem value={p().id} class={pickerItem}>
+                        <span class={pickerName}>{personaDisplayName(p())}</span>
+                        <Check class={pickerCheck} aria-hidden="true" />
+                        <Show when={bio()}>{(b) => <span class={pickerBio}>{b()}</span>}</Show>
                       </ListboxItem>
                     )
                   }}

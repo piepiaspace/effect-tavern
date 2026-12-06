@@ -495,7 +495,7 @@ export const Providers = (props: Pane) => {
           </For>
         </div>
         {/* not a provider: a second kind of model, under its own heading, never in the list above or a stage's menu */}
-        <div class="master-fixed flex flex-col py-2 px-3">
+        <div class="flex flex-col py-2 px-3 min-[72rem]:hairline-t">
           <SavedProxy global value={proxy()} save={(v) => putDefaultProxy(v ?? null)} />
           <button
             type="button"
@@ -503,7 +503,7 @@ export const Providers = (props: Pane) => {
             aria-selected={onDecision() ? "true" : "false"}
             onClick={() => props.onPick(DECISION)}
           >
-            <span class="avatar decision-badge" aria-hidden="true">
+            <span class="avatar rounded-base bg-alpha-1 hairline [&>svg]:size-[15px]" aria-hidden="true">
               <DecisionGlyph driver={driver()} />
             </span>
             <span class="p-name">{t("decision.title")}</span>
@@ -898,14 +898,14 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
                 <h3>{t("providers.apiKey")}</h3>
                 {/* connectivity results: a tag per distinct listing URL in the title row, so the controls below never move */}
                 <Show when={reach().state !== "idle"}>
-                  <div class="right probes flex-wrap justify-end">
+                  <div class="right flex-wrap justify-end">
                     <Show when={result(reach())} fallback={<span class="tag">…</span>}>
                       {(probes) => (
                         <For each={probes()} keyed={false}>
                           {(pr) => {
                             const v = () => verdict(pr())
                             return (
-                              <span class={{ tag: true, ok: v().tone === "ok", bad: v().tone === "bad" }}>
+                              <span class={["tag", "max-w-72", "truncate", v().tone]}>
                                 <Show when={probes().length > 1}>
                                   <span class="mr-1 text-ink-3 font-normal">
                                     {pr()
@@ -991,7 +991,11 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
             <div class="flex flex-col gap-2">
               <div class="block-title">
                 <h3>{t("providers.apiUrl")}</h3>
-                <button type="button" class="link" onClick={() => open("endpoint")}>
+                <button
+                  type="button"
+                  class="py-half px-1 rounded-sm text-footnote text-ink-2 hover:bg-ghost-hover hover:text-ink active:bg-ghost-active active:text-ink"
+                  onClick={() => open("endpoint")}
+                >
                   {t("providers.addEndpoint")}
                 </button>
                 <div class="right">
@@ -1287,10 +1291,10 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
                 </For>
                 <button
                   type="button"
-                  class="dashed w-full h-[var(--control)] inline-flex items-center justify-center gap-1 border border-dashed border-line-strong text-ink-2 text-footnote"
+                  class="w-full h-control inline-flex items-center justify-center gap-1 border border-dashed border-line-strong text-ink-2 text-footnote hover:bg-ghost-hover active:bg-ghost-active"
                   onClick={() => edit((x) => ({ ...x, headers: [...x.headers, ["", ""]] }))}
                 >
-                  <Plus /> <span>{t("providers.addHeader")}</span>
+                  <Plus class="size-3.5" /> <span>{t("providers.addHeader")}</span>
                 </button>
               </div>
             </div>
@@ -1516,7 +1520,7 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
               />
             </label>
           </div>
-          <div class="endpoints flex flex-col gap-3 pt-3">
+          <div class="flex flex-col gap-3 pt-3 hairline-t">
             <span class="label text-ink-2">{t("providers.endpoints")}</span>
             <EndpointFormats
               defaultFormat={draft().def}

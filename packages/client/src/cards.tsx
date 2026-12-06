@@ -99,10 +99,7 @@ const [importing, setImporting] = createSignal(false)
 let importBusy = false
 let onImportedCard: ((card: ShelfCard) => void) | undefined
 
-const settleImport = () => {
-  setAsking(null)
-  setRefusedImport(null)
-}
+const settleImport = () => (setAsking(null), setRefusedImport(null))
 const bringCard = (card: Arrival, replace = false) => {
   if (importBusy) return
   settleImport()
@@ -124,10 +121,7 @@ const bringCard = (card: Arrival, replace = false) => {
         void importer.open()
       },
     )
-    .finally(() => {
-      importBusy = false
-      setImporting(false)
-    })
+    .finally(() => ((importBusy = false), setImporting(false)))
 }
 const importFromFile = (f: File) =>
   void f.text().then((text) => bringCard({ name: f.name, run: (r) => importCard(text, r) }))
@@ -148,12 +142,9 @@ export const ImportCardDialog = () => (
     title={t("cards.importFile")}
     narrow
     controller={importer}
-    onClose={() => {
-      onImportedCard = undefined
-      settleImport()
-    }}
+    onClose={() => ((onImportedCard = undefined), settleImport())}
   >
-    <div class="modal-body import-card">
+    <div class="modal-body import-card flex flex-col gap-4 p-4">
       {/* a file dropped or picked is imported at once and never held: the zone is a way in, not a list */}
       <FileInput
         accept={coarse() || isAndroid() ? undefined : ACCEPT}
@@ -172,11 +163,11 @@ export const ImportCardDialog = () => (
           })
         }}
       >
-        <FileInputDropzone class="dropzone">
-          <Import aria-hidden="true" />
-          <p>{t("cards.dropFile")}</p>
+        <FileInputDropzone class="dropzone flex flex-col items-center gap-2 py-6 px-4 rounded-card hairline bg-surface-2 text-ink-2 text-center data-[dragging]:bg-ghost-hover data-[dragging]:not-data-[drag-reject]:shadow-[inset_0_0_0_2px_var(--ink-3)] data-[drag-reject]:shadow-[inset_0_0_0_2px_var(--warn)]">
+          <Import class="size-6 text-ink-3" aria-hidden="true" />
+          <p class="m-0">{t("cards.dropFile")}</p>
           <FileInputTrigger class="btn sm">{t("cards.chooseFile")}</FileInputTrigger>
-          <p class="hint mono">{ACCEPT.join(" ")}</p>
+          <p class="hint mono m-0 text-caption text-ink-3">{ACCEPT.join(" ")}</p>
         </FileInputDropzone>
       </FileInput>
       <div class="field-group">
@@ -211,11 +202,11 @@ export const ImportCardDialog = () => (
       </div>
       {/* a heavy card takes the gate a few seconds: said once the wait is long enough to want a word */}
       <Show when={importing()}>
-        <p class="hint late">{t("cards.importing")}</p>
+        <p class="hint late m-0 text-footnote text-ink-3">{t("cards.importing")}</p>
       </Show>
       <Show when={asking()}>
         {(card) => (
-          <div class="setting-card none asking" role="alert">
+          <div class="setting-card none asking flex-row items-center justify-between text-inherit" role="alert">
             <span>{t("cards.confirmReplace", { name: card().name })}</span>
             <button type="button" class="btn xs" disabled={importing()} onClick={() => bringCard(card(), true)}>
               {t("cards.replace")}
@@ -330,11 +321,11 @@ export const Cards = (props: Pane) => {
             )}
           </For>
         </div>
-        <div class="master-foot cards-foot field-group">
+        <div class="master-foot cards-foot field-group items-start">
           <label class="label" for="card-library-address">
             {t("cards.addLibrary")}
           </label>
-          <div class="row">
+          <div class="row self-stretch">
             <div class="input-box sm grow">
               <input
                 id="card-library-address"
@@ -350,19 +341,24 @@ export const Cards = (props: Pane) => {
                 onKeyDown={(e) => e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && void add()}
               />
             </div>
-            <button type="button" class="btn sm" disabled={!url().trim()} onClick={() => void add()}>
+            <button
+              type="button"
+              class="btn sm flex-none h-control-sm"
+              disabled={!url().trim()}
+              onClick={() => void add()}
+            >
               {t("common.add")}
             </button>
           </div>
           <Show when={refusedUrl()}>
             {(m) => (
-              <div class="row refused-url" role="alert">
+              <div class="row self-stretch flex-wrap" role="alert">
                 <span class="tag warn">{m().text}</span>
                 <Show when={m().isCard}>
                   {(at) => (
                     <button
                       type="button"
-                      class="btn xs"
+                      class="btn xs flex-none h-auto"
                       onClick={() => (setUrl(""), setRefusedUrl(null), importFromLink(at()))}
                     >
                       {t("cards.importThis")}
@@ -387,13 +383,13 @@ export const Cards = (props: Pane) => {
                   <Import aria-hidden="true" /> <span>{t("cards.importFile")}</span>
                 </button>
               </header>
-              <div class="detail-scroll scroller">
+              <div class="detail-scroll scroller gap-3">
                 <Refusal note={note()} />
                 <For each={installed()} keyed={(c) => c.id} fallback={<div class="empty">{t("cards.empty")}</div>}>
                   {(c) => (
-                    <div class="setting-card card-row">
-                      <div class="row">
-                        <span class="card-name">{c().title}</span>
+                    <div class="setting-card card-row gap-2 py-3 px-4">
+                      <div class="row flex-wrap">
+                        <span class="card-name flex-initial min-w-12 font-semibold truncate">{c().title}</span>
                         <span class="tag clip">{originOf(c().origin)}</span>
                         <Show when={c().origin.version}>{(v) => <span class="tag mono">{v()}</span>}</Show>
                         <Show when={c().origin.edited}>
@@ -401,7 +397,7 @@ export const Cards = (props: Pane) => {
                         </Show>
                         <span class="spacer" />
                         <a
-                          class="icon sm"
+                          class="icon sm no-underline [-webkit-touch-callout:none]"
                           href={cardFile(c().id)}
                           download
                           onClick={(e) => void onDownload(e)?.then(done, fail)}
@@ -418,7 +414,7 @@ export const Cards = (props: Pane) => {
                           <Trash />
                         </button>
                       </div>
-                      <Show when={c().summary}>{(s) => <p class="hint">{s()}</p>}</Show>
+                      <Show when={c().summary}>{(s) => <p class="hint m-0 text-footnote text-ink-3">{s()}</p>}</Show>
                     </div>
                   )}
                 </For>
@@ -449,8 +445,8 @@ export const Cards = (props: Pane) => {
                   <Trash />
                 </button>
               </header>
-              <div class="detail-scroll scroller">
-                <p class="hint mono location">{d().location}</p>
+              <div class="detail-scroll scroller gap-3">
+                <p class="hint mono m-0 text-footnote text-ink-3 wrap-anywhere">{d().location}</p>
                 <Refusal note={note()} />
                 <Show when={view()?.failed}>
                   <div class="setting-card none" role="alert">
@@ -462,7 +458,7 @@ export const Cards = (props: Pane) => {
                 </Show>
                 {/* shown only when the read is slow enough to want a word (settings.css `.late`) */}
                 <Show when={!view()?.view && !view()?.failed}>
-                  <p class="hint late">{t("common.loading")}</p>
+                  <p class="hint late m-0 text-footnote text-ink-3">{t("common.loading")}</p>
                 </Show>
                 <Show when={view()?.view}>
                   {(v) => (
@@ -472,9 +468,9 @@ export const Cards = (props: Pane) => {
                       fallback={<div class="empty">{t("cards.libraryEmpty")}</div>}
                     >
                       {(e) => (
-                        <div class="setting-card card-row">
-                          <div class="row">
-                            <span class="card-name">{e().title}</span>
+                        <div class="setting-card card-row gap-2 py-3 px-4">
+                          <div class="row flex-wrap">
+                            <span class="card-name flex-initial min-w-12 font-semibold truncate">{e().title}</span>
                             <Show when={e().creator}>{(c) => <span class="tag clip">{c()}</span>}</Show>
                             <Show when={e().version}>{(ver) => <span class="tag mono">{ver()}</span>}</Show>
                             <Show when={e().edited}>
@@ -490,7 +486,9 @@ export const Cards = (props: Pane) => {
                               {t(TAKE[e().state])}
                             </button>
                           </div>
-                          <Show when={e().summary}>{(sum) => <p class="hint">{sum()}</p>}</Show>
+                          <Show when={e().summary}>
+                            {(s) => <p class="hint m-0 text-footnote text-ink-3">{s()}</p>}
+                          </Show>
                         </div>
                       )}
                     </For>
@@ -519,7 +517,9 @@ const Refusal = (props: { note: Note | null }) => (
     {(n) => (
       <div class="setting-card none refusal" role="alert">
         <span>{n().text}</span>
-        <Show when={n().lines}>{(l) => <pre class="mono">{l()}</pre>}</Show>
+        <Show when={n().lines}>
+          {(l) => <pre class="mono mt-2 mb-0 whitespace-pre-wrap wrap-anywhere text-caption">{l()}</pre>}
+        </Show>
       </div>
     )}
   </Show>

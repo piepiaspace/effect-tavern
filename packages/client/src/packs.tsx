@@ -123,7 +123,7 @@ export const Packs = (props: Pane) => {
             )}
           </For>
         </div>
-        <div class="master-foot pack-foot">
+        <div class="master-foot pack-foot flex items-center gap-2">
           <button type="button" class="btn" onClick={() => void create()}>
             <Plus /> <span>{t("packs.newPack")}</span>
           </button>
@@ -150,8 +150,8 @@ export const Packs = (props: Pane) => {
             const holes = () => packHoles(p())
             const save: Save = (edit) => savePack(p().id, edit)
             return (
-              <Tabs class="pack-tabs" value={tab()} onValueChange={(v) => v && (blurField(), setTab(v))}>
-                <header class="detail-header pack-detail-header">
+              <Tabs class="pack-tabs contents" value={tab()} onValueChange={(v) => v && (blurField(), setTab(v))}>
+                <header class="detail-header pack-detail-header flex-wrap">
                   <ToList onBack={() => (blurField(), props.onBack())} />
                   <Name
                     value={p().name}
@@ -258,7 +258,7 @@ export const Packs = (props: Pane) => {
                   </div>
                 </Show>
 
-                <TabsPanel value="prompts" class="pack-tab-body">
+                <TabsPanel value="prompts" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
                   <Show when={tab() === "prompts" && p().id} keyed>
                     {(id) => (
                       <PromptsTab
@@ -273,7 +273,7 @@ export const Packs = (props: Pane) => {
                     )}
                   </Show>
                 </TabsPanel>
-                <TabsPanel value="lexicon" class="pack-tab-body">
+                <TabsPanel value="lexicon" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
                   <Show when={tab() === "lexicon"}>
                     <PolishTab
                       pack={p()}
@@ -283,7 +283,7 @@ export const Packs = (props: Pane) => {
                     />
                   </Show>
                 </TabsPanel>
-                <TabsPanel value="products" class="pack-tab-body">
+                <TabsPanel value="products" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
                   <Show when={tab() === "products"}>
                     <ProductsTab
                       pack={p()}
@@ -293,7 +293,7 @@ export const Packs = (props: Pane) => {
                     />
                   </Show>
                 </TabsPanel>
-                <TabsPanel value="inputs" class="pack-tab-body">
+                <TabsPanel value="inputs" class="pack-tab-body flex flex-col flex-1 min-h-0 [[hidden]]:hidden">
                   <Show when={tab() === "inputs"}>
                     <InputsTab
                       pack={p()}

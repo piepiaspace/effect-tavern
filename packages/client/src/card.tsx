@@ -419,7 +419,7 @@ export const CardPage = () => {
                       <li
                         id={`opening-${x().i}`}
                         role="option"
-                        class="version flex-none flex-col items-stretch gap-1 p-3 rounded-base text-footnote cursor-default"
+                        class="version flex-none flex-col items-stretch gap-1 p-3 rounded-base text-footnote cursor-default hairline aria-selected:hairline-strong"
                         aria-selected={x().i === at() ? "true" : "false"}
                         onClick={() => setAt(x().i)}
                       >

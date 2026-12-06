@@ -612,7 +612,7 @@ export const PromptTreePage = () => {
       </label>
       <textarea
         id={props.id}
-        class="pt-textarea"
+        class="pt-textarea hairline"
         rows="2"
         enterkeyhint="enter"
         placeholder={t("promptTree.inputPlaceholder")}
@@ -621,7 +621,7 @@ export const PromptTreePage = () => {
       />
       <input
         type="text"
-        class="pt-input"
+        class="pt-input hairline"
         aria-label={t("promptTree.playerNote")}
         placeholder={t("promptTree.notePlaceholder")}
         enterkeyhint="done"
@@ -958,7 +958,7 @@ export const PromptTreePage = () => {
                               !res().simulatedRead &&
                               !res().playerInvoked
                             return (
-                              <div class="pt-res-card" data-rid={res().resourceId}>
+                              <div class="pt-res-card hairline" data-rid={res().resourceId}>
                                 <div class="flex items-center flex-wrap gap-1">
                                   <span class="font-semibold text-ink">{res().title || t("prompts.untitled")}</span>
                                   <span class={{ tag: true, mono: true, ok: delivered() }}>
@@ -1077,7 +1077,7 @@ export const PromptTreePage = () => {
                         </For>
                         <input
                           type="text"
-                          class="pt-input"
+                          class="pt-input hairline"
                           aria-label={t("promptTree.events")}
                           placeholder={t("promptTree.eventPlaceholder")}
                           autocapitalize="none"
@@ -1169,7 +1169,7 @@ export const PromptTreePage = () => {
 
                 <Show when={mem().storyId !== undefined}>
                   <div class="pt-group flex flex-col gap-1">
-                    <div class="flex items-center justify-between gap-2 min-h-[var(--control-sm)] select-none">
+                    <div class="flex items-center justify-between gap-2 min-h-control-sm select-none">
                       <span class={LABEL}>{t("promptTree.branchNode")}</span>
                     </div>
                     <div class="scroller flex flex-col gap-1 max-h-72 overflow-y-auto overscroll-contain [scrollbar-gutter:auto]">
@@ -1240,7 +1240,7 @@ export const PromptTreePage = () => {
 
             <Show when={opening()?.fields.length}>
               <div class="pt-group flex flex-col gap-1">
-                <div class="flex items-center justify-between gap-2 min-h-[var(--control-sm)] select-none">
+                <div class="flex items-center justify-between gap-2 min-h-control-sm select-none">
                   <span class={LABEL}>{t("promptTree.fields")}</span>
                   <button
                     type="button"
@@ -1319,7 +1319,7 @@ export const PromptTreePage = () => {
                           <Show when={f().type === "enum" && !f().options?.length}>
                             <input
                               type="text"
-                              class="pt-input"
+                              class="pt-input hairline"
                               aria-label={f().label}
                               autocapitalize="none"
                               autocorrect="off"

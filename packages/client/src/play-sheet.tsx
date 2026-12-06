@@ -67,6 +67,12 @@ export const openPlaySheet = (): void => void current?.open()
 /** Closes it, for a way out of the reader taken from over it (the persona picker's 管理人设). */
 export const closePlaySheet = (): void => void current?.close()
 
+const playLbl = "inline-flex items-center gap-1 text-footnote font-semibold text-ink-2"
+const playRow =
+  "play-row flex items-center w-full min-h-control-lg px-3 gap-3 rounded-base bg-alpha-1 text-left hover:enabled:bg-alpha-2 active:enabled:bg-alpha-2"
+const playRowLbl = `flex-none ${playLbl} [&_svg]:size-[13px] [&_svg]:text-ink-3`
+const playRowVal = "val flex-1 min-w-0 truncate text-right text-ink text-footnote font-semibold"
+
 export const PlaySheet = (props: { card: string; story: string; unnamed: boolean }) => {
   const sheet = dialogHandle()
   current = sheet
@@ -113,16 +119,16 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
       controller={sheet}
       fit
       heading={
-        <span class="play-names">
-          <span class="c">{props.card}</span>
-          <span class="sep" aria-hidden="true">
+        <span>
+          <span class="text-ink-2 font-medium">{props.card}</span>
+          <span class="text-ink-3" aria-hidden="true">
             {" › "}
           </span>
-          <span class={{ s: true, unnamed: props.unnamed }}>{props.story}</span>
+          <span class={props.unnamed ? "text-ink-2 font-medium" : undefined}>{props.story}</span>
         </span>
       }
       footer={
-        <footer class="play-foot">
+        <footer class="flex flex-wrap justify-between gap-1 [&_svg]:size-[13px]">
           <button
             type="button"
             class="btn ghost"
@@ -157,14 +163,18 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
         </footer>
       }
     >
-      <div class="play scroller">
+      <div class="play scroller flex-initial min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-3 pt-1 px-4 pb-4">
         <Show when={portraits().length}>
-          <div class="play-portraits" role="region" aria-label={t("play.portraits")}>
+          <div
+            class="play-portraits grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2 pb-3 hairline-b"
+            role="region"
+            aria-label={t("play.portraits")}
+          >
             <For each={portraits()} keyed={(p) => p.id}>
               {(p) => (
-                <div class="play-portrait">
+                <div class="play-portrait flex items-center gap-2 min-w-0 p-1 rounded-card bg-alpha-1">
                   <MediaFrame
-                    class="play-portrait-frame"
+                    class="play-portrait-frame flex-none size-[44px] aspect-square rounded-base bg-surface-2 [&>.media-img]:object-[50%_20%] [&>.media-fallback]:p-1 [&>.media-fallback]:text-caption [&>.media-fallback]:leading-tight"
                     src={p().url}
                     focus={p().focus}
                     aspect={p().aspect}
@@ -173,10 +183,12 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
                     lightboxLabel={p().label}
                     lightbox
                   />
-                  <div class="play-portrait-meta">
-                    <span class="play-portrait-slot">{p().slotLabel || p().label}</span>
+                  <div class="flex flex-col flex-1 min-w-0 gap-half">
+                    <span class="play-portrait-slot truncate text-body font-semibold text-ink">
+                      {p().slotLabel || p().label}
+                    </span>
                     <Show when={p().slotLabel && p().itemLabel && p().itemLabel !== p().slotLabel}>
-                      <span class="play-portrait-item">{p().itemLabel}</span>
+                      <span class="play-portrait-item truncate text-caption text-ink-2">{p().itemLabel}</span>
                     </Show>
                   </div>
                 </div>
@@ -184,9 +196,9 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
             </For>
           </div>
         </Show>
-        <div class="play-route">
-          <div class="play-field">
-            <span class="lbl">{byStage() ? t("play.narrateModel") : t("settings.mainModel")}</span>
+        <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-1">
+            <span class={playLbl}>{byStage() ? t("play.narrateModel") : t("settings.mainModel")}</span>
             <Menu
               label={byStage() ? t("play.narrateModel") : t("settings.mainModel")}
               placeholder={t("settings.unset")}
@@ -211,8 +223,8 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
               }
             />
           </div>
-          <div class="play-field">
-            <span class="lbl">
+          <div class="flex flex-col gap-1">
+            <span class={playLbl}>
               {byStage() ? t("settings.stageHat", { stage: narrateLabel() }) : t("settings.mainHat")}
             </span>
             <Menu
@@ -232,34 +244,35 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
               onPick={(v) => void putRouting(byStage() ? withStageHat("narrate", v) : withMainHat(v || undefined))}
             />
           </div>
-          <For each={conflicts()}>{(c) => <div class="warn">{conflictText(c)}</div>}</For>
-          <For each={notes()}>{(n) => <div class="note">{noteText(n)}</div>}</For>
+          <For each={conflicts()}>
+            {(c) => (
+              <div class="warn py-2 px-3 rounded-base text-footnote bg-warn-soft text-warn">{conflictText(c)}</div>
+            )}
+          </For>
+          <For each={notes()}>
+            {(n) => <div class="py-2 px-3 rounded-base text-footnote bg-alpha-1 text-ink-2">{noteText(n)}</div>}
+          </For>
         </div>
-        <div class="play-story">
-          <button
-            type="button"
-            class="play-row"
-            disabled={busy() || !canPickPersona(view(), at())}
-            onClick={openPicker}
-          >
-            <span class="lbl">
+        <div class="play-story flex flex-col gap-2 pt-3 hairline-t">
+          <button type="button" class={playRow} disabled={busy() || !canPickPersona(view(), at())} onClick={openPicker}>
+            <span class={playRowLbl}>
               <User aria-hidden="true" />
               <span>{t("common.persona")}</span>
             </span>
-            <span class="val">{personaLine(people(), view(), at())}</span>
+            <span class={playRowVal}>{personaLine(people(), view(), at())}</span>
           </button>
           <button
             type="button"
-            class="play-row"
+            class={playRow}
             disabled={at() === null}
             aria-label={freeChat() ? t("writing.freeChatTitle") : undefined}
             onClick={() => leave(() => open("writing"))}
           >
-            <span class="lbl">
+            <span class={playRowLbl}>
               <Write aria-hidden="true" />
               <span>{freeChat() ? t("side.freeChatWriting") : t("side.writing")}</span>
             </span>
-            <span class="val">{writingLine(view()?.pack, allPacks())}</span>
+            <span class={playRowVal}>{writingLine(view()?.pack, allPacks())}</span>
           </button>
         </div>
       </div>

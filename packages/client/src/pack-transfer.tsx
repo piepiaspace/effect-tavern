@@ -400,8 +400,15 @@ export const ItemTransferActions = (props: {
           >
             <Copy aria-hidden="true" />
           </PopoverTrigger>
-          <PopoverContent class="pack-transfer-pop" align="end" sideOffset={6} collisionPadding={12}>
-            <PopoverTitle class="pack-transfer-pop-title">{t("packs.copyToPack")}</PopoverTitle>
+          <PopoverContent
+            class="pack-transfer-pop flex flex-col gap-1 w-[min(15rem,calc(100vw-2rem))] max-h-[min(18rem,50dvh)] p-2 overflow-x-hidden overflow-y-auto overscroll-contain"
+            align="end"
+            sideOffset={6}
+            collisionPadding={12}
+          >
+            <PopoverTitle class="m-0 py-1 px-2 text-caption font-semibold text-ink-3">
+              {t("packs.copyToPack")}
+            </PopoverTitle>
             <Listbox
               class="writing-picks"
               aria-label={t("packs.destination")}
@@ -419,7 +426,7 @@ export const ItemTransferActions = (props: {
             </Listbox>
             <Show when={error()}>
               {(msg) => (
-                <p class="pack-transfer-error" role="alert">
+                <p class="m-0 py-1 px-2 text-caption text-danger" role="alert">
                   {msg()}
                 </p>
               )}
@@ -435,8 +442,15 @@ export const ItemTransferActions = (props: {
           >
             <Change aria-hidden="true" />
           </PopoverTrigger>
-          <PopoverContent class="pack-transfer-pop" align="end" sideOffset={6} collisionPadding={12}>
-            <PopoverTitle class="pack-transfer-pop-title">{t("packs.moveToPack")}</PopoverTitle>
+          <PopoverContent
+            class="pack-transfer-pop flex flex-col gap-1 w-[min(15rem,calc(100vw-2rem))] max-h-[min(18rem,50dvh)] p-2 overflow-x-hidden overflow-y-auto overscroll-contain"
+            align="end"
+            sideOffset={6}
+            collisionPadding={12}
+          >
+            <PopoverTitle class="m-0 py-1 px-2 text-caption font-semibold text-ink-3">
+              {t("packs.moveToPack")}
+            </PopoverTitle>
             <Listbox
               class="writing-picks"
               aria-label={t("packs.destination")}
@@ -454,7 +468,7 @@ export const ItemTransferActions = (props: {
             </Listbox>
             <Show when={error()}>
               {(msg) => (
-                <p class="pack-transfer-error" role="alert">
+                <p class="m-0 py-1 px-2 text-caption text-danger" role="alert">
                   {msg()}
                 </p>
               )}

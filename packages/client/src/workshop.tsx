@@ -219,7 +219,7 @@ export const Workshop = () => {
 /** One section on the Card & openings tab: its heading with an optional + action over its content. */
 const Part = (props: { id: string; title: string; add?: string; onAdd?: () => void; children: JSX.Element }) => (
   <section aria-labelledby={props.id}>
-    <div class="workshop-head flex items-center justify-between min-h-[var(--control-sm)] pl-1">
+    <div class="workshop-head flex items-center justify-between min-h-control-sm pl-1">
       <h2 id={props.id}>{props.title}</h2>
       <Show when={props.add && props.onAdd}>
         <button type="button" class="icon sm" aria-label={props.add} onClick={() => props.onAdd?.()}>

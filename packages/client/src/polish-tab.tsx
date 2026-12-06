@@ -562,7 +562,7 @@ export const PolishTab = (props: {
                   : title()
               return (
                 <Button
-                  class="polish-row polish-lex-row"
+                  class="polish-row polish-lex-row hairline hover:hairline-strong"
                   aria-label={accessibleTitle()}
                   data-off={off() ? "true" : undefined}
                   data-pack-item={x().id}

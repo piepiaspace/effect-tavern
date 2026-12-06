@@ -20,7 +20,7 @@ export const ROW_CLS = {
 
 export const PROMPT_CLS = {
   empty: "m-0 py-12 text-center text-ink-3 text-footnote",
-  palBox: "prompt-palette-box my-3 rounded-[calc(var(--radius)+var(--space-2))] bg-alpha-1 overflow-hidden",
+  palBox: "prompt-palette-box my-3 rounded-[calc(var(--radius)+var(--space-2))] bg-alpha-1 hairline overflow-hidden",
   palHead:
     "prompt-palette-head w-full flex items-center gap-3 min-h-[44px] py-2 px-4 rounded-none text-ink text-start cursor-pointer",
   palTrig:
@@ -28,20 +28,21 @@ export const PROMPT_CLS = {
   palCard: "prompt-palette-card rounded-base bg-surface-2 overflow-hidden",
   caret: "prompt-palette-caret flex-none w-[14px] h-[14px] text-ink-3",
   secTab: "prompt-sec-tab truncate py-1 rounded-none text-footnote max-w-[12rem]",
-  secRail: "prompt-sec-rail flex items-center flex-wrap gap-y-1 gap-x-4 py-2",
+  secRail: "prompt-sec-rail flex items-center flex-wrap gap-y-1 gap-x-4 py-2 hairline-b",
   hint: "prompt-hint-input block w-full py-2 border-0 bg-transparent text-footnote leading-body resize-none",
   editor:
     "prompt-editor-textarea scroller flex-1 min-h-0 w-full pt-1 pb-6 border-0 bg-transparent text-ink text-field leading-prose resize-none outline-none wrap-anywhere",
   canvas:
-    "prompt-modal-canvas flex flex-col flex-1 min-h-0 w-full max-w-[var(--measure)] mx-auto pt-6 px-6 pb-[calc(var(--space-5)+var(--safe-bottom))]",
+    "prompt-modal-canvas flex flex-col flex-1 min-h-0 w-full max-w-measure mx-auto pt-6 px-6 pb-[calc(var(--space-5)+var(--safe-bottom))]",
   pop: "prompt-pop flex flex-col gap-3 p-4 origin-top-right",
   popGroup: "prompt-pop-group flex flex-col gap-2",
   popLabel: "text-caption font-semibold text-ink-2",
   grab: "flex-none w-9 h-1 mt-2 mx-auto rounded-pill bg-alpha-3 min-[72rem]:hidden",
-  peek: "prompt-peek flex items-center gap-2 py-2 px-3 rounded-base bg-surface-1",
+  peek: "prompt-peek flex items-center gap-2 py-2 px-3 rounded-base bg-surface-1 hairline",
   peekDot: "prompt-peek-dot flex-none w-1.5 h-1.5 rounded-pill",
   peekMeta: "prompt-peek-meta flex-none text-caption text-ink-3 tabular-nums whitespace-nowrap mono",
-  modalHead: "prompt-modal-head flex items-center flex-none gap-2 min-h-[46px] px-4 min-[72rem]:gap-3 min-[72rem]:px-6",
+  modalHead:
+    "prompt-modal-head flex items-center flex-none gap-2 min-h-[46px] px-4 hairline-b min-[72rem]:gap-3 min-[72rem]:px-6",
   titleIn:
     "prompt-title-input w-full py-1 border-0 bg-transparent text-ink text-title font-semibold leading-tight tracking-[-0.02em] outline-none",
   secTitle:
@@ -139,16 +140,16 @@ export function usePackEditor<T>(packId: () => string, options?: { onReset?: () 
 
 const TOOLBAR_CLASSES = {
   polish: {
-    toolbar: "polish-toolbar flex-none bg-surface-1",
-    toolbarIn: "polish-toolbar-in flex flex-wrap items-center max-w-[var(--measure-max)] mx-auto",
+    toolbar: "polish-toolbar flex-none bg-surface-1 hairline-b",
+    toolbarIn: "polish-toolbar-in flex flex-wrap items-center max-w-measure-max mx-auto",
     filterBtn: "polish-filter-btn inline-flex items-baseline gap-1 py-1 rounded-none whitespace-nowrap",
     filterCount: "polish-filter-count text-caption text-ink-3 tabular-nums",
     search: "polish-search",
     addBtn: "flex-none",
   },
   prompt: {
-    toolbar: "prompt-toolbar flex-none bg-surface-1",
-    toolbarIn: "prompt-toolbar-in flex flex-wrap items-center max-w-[var(--measure-max)] mx-auto",
+    toolbar: "prompt-toolbar flex-none bg-surface-1 hairline-b",
+    toolbarIn: "prompt-toolbar-in flex flex-wrap items-center max-w-measure-max mx-auto",
     filterBtn: "prompt-filter-btn inline-flex items-baseline gap-1 py-1 rounded-none whitespace-nowrap",
     filterCount: "prompt-filter-count text-caption text-ink-3 tabular-nums",
     search: "prompt-search",
@@ -275,7 +276,7 @@ export const PackDirectory = <F extends string>(props: {
     />
 
     <div class="scroller flex-1 min-h-0">
-      <div class="flex flex-col max-w-[var(--measure-max)] mx-auto pt-3 px-4 pb-8 max-[42rem]:px-3 max-[42rem]:pb-6 gap-6">
+      <div class="flex flex-col max-w-measure-max mx-auto pt-3 px-4 pb-8 max-[42rem]:px-3 max-[42rem]:pb-6 gap-6">
         <Show when={props.notice}>
           {(n) => (
             <p

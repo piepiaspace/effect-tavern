@@ -232,13 +232,34 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
         title={badgeTitle()}
       >
         <Anchor aria-hidden="true" />
-        <span class="checkpoint-dot" aria-hidden="true" />
+        <span
+          class="checkpoint-dot pointer-events-none absolute size-[5px] rounded-pill bg-ink shadow-[0_0_0_var(--space-half)_var(--surface-1)]"
+          aria-hidden="true"
+        />
       </PopoverTrigger>
-      <PopoverContent class="checkpoint-pop" align="end" sideOffset={6} collisionPadding={12}>
+      <PopoverContent
+        class="checkpoint-pop flex min-w-56 max-w-[min(20rem,calc(100vw-2*var(--space-4)))] flex-col gap-2 p-3"
+        align="end"
+        sideOffset={6}
+        collisionPadding={12}
+      >
         <PopoverTitle class="sr-only">{t("checkpoint.title")}</PopoverTitle>
-        <Show when={!confirming()} fallback={<div class="checkpoint-head">{t("checkpoint.confirmPrompt")}</div>}>
-          <div class="checkpoint-head" data-status={standing()?.status}>
-            <span class="checkpoint-pill-dot" aria-hidden="true" />
+        <Show
+          when={!confirming()}
+          fallback={
+            <div class="flex items-center gap-2 text-footnote font-[550] leading-tight text-ink">
+              {t("checkpoint.confirmPrompt")}
+            </div>
+          }
+        >
+          <div
+            class="flex items-center gap-2 text-footnote font-[550] leading-tight text-ink"
+            data-status={standing()?.status}
+          >
+            <span
+              class={["size-[6px] flex-none rounded-pill", standing()?.status === "drifted" ? "bg-ink" : "bg-ink-3"]}
+              aria-hidden="true"
+            />
             <span>
               {local() === "invalid"
                 ? t("checkpoint.unsaved")
@@ -249,11 +270,11 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
           </div>
         </Show>
         <Show when={standing()?.status === "clean" && local() === "clean" && !reloadPending()}>
-          <p class="checkpoint-hint">{t("checkpoint.cleanHint")}</p>
+          <p class="m-0 text-caption leading-body text-ink-3">{t("checkpoint.cleanHint")}</p>
         </Show>
         <Show when={reloadPending()}>
-          <div class="checkpoint-actions">
-            <button type="button" class="btn sm" disabled={busy()} onClick={() => void retryReload()}>
+          <div class="checkpoint-actions flex items-center gap-2">
+            <button type="button" class="btn sm flex-1" disabled={busy()} onClick={() => void retryReload()}>
               {t("checkpoint.retryReload")}
             </button>
           </div>
@@ -262,10 +283,10 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
           <Show
             when={confirming()}
             fallback={
-              <div class="checkpoint-actions">
+              <div class="checkpoint-actions flex items-center gap-2">
                 <button
                   type="button"
-                  class="btn sm"
+                  class="btn sm flex-1"
                   disabled={busy() || local() !== "clean"}
                   onClick={() => void mutate("pin")}
                 >
@@ -274,7 +295,7 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
                 </button>
                 <button
                   type="button"
-                  class="btn sm ghost"
+                  class="btn sm ghost flex-1"
                   disabled={busy()}
                   onClick={() => {
                     setAlert(null)
@@ -287,11 +308,16 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
               </div>
             }
           >
-            <div class="checkpoint-actions">
-              <button type="button" class="btn sm" disabled={busy()} onClick={() => setConfirming(false)}>
+            <div class="checkpoint-actions flex items-center gap-2">
+              <button type="button" class="btn sm flex-1" disabled={busy()} onClick={() => setConfirming(false)}>
                 {t("common.cancel")}
               </button>
-              <button type="button" class="btn sm danger" disabled={busy()} onClick={() => void mutate("revert")}>
+              <button
+                type="button"
+                class="btn sm danger flex-1"
+                disabled={busy()}
+                onClick={() => void mutate("revert")}
+              >
                 <Restore aria-hidden="true" />
                 <span>{t("checkpoint.confirmRevert")}</span>
               </button>
@@ -300,7 +326,10 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
         </Show>
         <Show when={alert()}>
           {(message) => (
-            <p class="checkpoint-alert" role="alert">
+            <p
+              class="checkpoint-alert m-0 overflow-hidden rounded-base bg-warn-soft px-3 py-2 text-caption leading-body text-warn"
+              role="alert"
+            >
               {message()}
             </p>
           )}

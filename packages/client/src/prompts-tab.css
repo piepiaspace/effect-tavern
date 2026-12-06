@@ -1,9 +1,5 @@
 /* Settings → 写作包 → 提示词 workbench (prompts-tab.tsx) + shared workbench toolbar with polish-tab.css. */
 
-.prompt-toolbar,
-.polish-toolbar {
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
-}
 .prompt-toolbar-in,
 .polish-toolbar-in {
   gap: var(--space-3) var(--space-4);
@@ -125,9 +121,6 @@
   text-align: right;
 }
 
-.prompt-palette-box {
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-}
 .prompt-palette-head,
 .prompt-palette-card-trigger {
   transition: background var(--dur-1) var(--ease);
@@ -222,7 +215,6 @@
 }
 
 .prompt-peek {
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
   transition: opacity var(--dur-2) var(--ease);
   &[data-disabled="true"] :is(.prompt-peek-main, .prompt-peek-meta) {
     opacity: 0.5;
@@ -234,9 +226,6 @@
   &[data-on="true"] {
     background: var(--ok);
   }
-}
-.prompt-modal-head {
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
 }
 .prompt-sec-tab {
   color: var(--ink-3);
@@ -328,9 +317,6 @@
     color: var(--ink);
     box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line-strong);
   }
-}
-.prompt-sec-rail {
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
 }
 .prompt-sec-add {
   color: var(--ink-3);

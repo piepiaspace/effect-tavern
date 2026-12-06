@@ -399,7 +399,7 @@ const Routing = (props: { onDecision: () => void }) => {
       </div>
       <ToastRegion toaster={noteToaster} class="routing-toasts" aria-label={t("settings.routingNotices")}>
         {() => (
-          <Toast class="routing-toast">
+          <Toast class="routing-toast pointer-events-auto flex items-start gap-3 max-w-[34rem] py-3 px-4 rounded-card bg-surface-3 text-ink shadow-pop text-footnote leading-[1.55]">
             <ToastDescription class="flex-1 min-w-0" />
             <ToastClose class="icon flex-none -mt-1 -mr-2" aria-label={t("common.dismiss")}>
               <Close aria-hidden="true" />
@@ -453,7 +453,7 @@ const FoldThreshold = (props: { value: number | undefined; onChange: (v: number 
             value={pct()}
             onValueCommit={(v) => v !== null && commit(v)}
           >
-            <NumberInputGroup class="threshold-num inline-flex items-center h-[26px] px-2 rounded-base bg-alpha-1">
+            <NumberInputGroup class="threshold-num inline-flex items-center h-[26px] px-2 rounded-base bg-alpha-1 hairline focus-within:shadow-[inset_0_0_0_1.5px_var(--ring)]">
               <NumberInputControl
                 class="mono w-[3ch] p-0 border-0 bg-transparent text-ink text-footnote tabular-nums text-right outline-none"
                 aria-label={t("settings.foldThreshold")}
@@ -869,7 +869,7 @@ const Templates = (props: Pane) => {
             }}
           </For>
         </div>
-        <div class="master-foot pack-foot">
+        <div class="master-foot pack-foot flex items-center gap-2">
           <button type="button" class="btn" onClick={() => void create()}>
             <Plus /> <span>{t("settings.newHatShort")}</span>
           </button>
@@ -990,7 +990,7 @@ const Templates = (props: Pane) => {
                   </Show>
                   <For each={conflicts()}>{(c) => <div class="warn">{conflictText(c)}</div>}</For>
                   <For each={notes()}>{(n) => <div class="note">{noteText(n)}</div>}</For>
-                  <div class="hat-deliver flex flex-col rounded-card bg-surface-2">
+                  <div class="hat-deliver flex flex-col rounded-card bg-surface-2 hairline">
                     <div class="hat-deliver-bar flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
                       <h3 class="text-body font-semibold">{t("settings.hatDeliver")}</h3>
                       <Segment
@@ -1199,7 +1199,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
   )
   return (
     <div class="flex flex-col">
-      <div class="hat-tool-choice flex items-center justify-between gap-3 py-2 min-h-[44px]">
+      <div class="hat-tool-choice flex items-center justify-between gap-3 py-2 min-h-[44px] hairline-t">
         <h3 class="text-body font-semibold">{t("settings.hatToolChoice")}</h3>
         <Segment
           small
@@ -1212,7 +1212,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
           onPick={(v) => props.onSave(withDeliver(props.hat, v))}
         />
       </div>
-      <div class="hat-wrap flex items-center justify-between gap-3 py-3">
+      <div class="hat-wrap flex items-center justify-between gap-3 py-3 hairline-t">
         <div class="flex flex-col gap-0.5 min-w-0">
           <div class="flex items-center gap-2">
             <h3 class="text-body font-semibold">{t("settings.hatWrap")}</h3>
@@ -1224,7 +1224,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
         </div>
         <Switch on={wraps()} label={t("settings.hatWrap")} onFlip={() => props.onSave(withWrap(props.hat, !wraps()))} />
       </div>
-      <details class="hat-tool-def">
+      <details class="hat-tool-def hairline-t">
         <summary class="hat-tool-summary flex items-center gap-2 min-h-10 py-2 cursor-pointer">
           <Next class="hat-tool-chev flex-none size-3.5 text-ink-3" aria-hidden="true" />
           <span class="text-footnote font-semibold text-ink-2">{t("settings.hatToolDef")}</span>
@@ -1314,7 +1314,6 @@ const MessageFields = (props: {
 }) => {
   const inline = () => props.mode === "inline"
   const labelCls = () => (inline() ? "msg-sublabel" : "hat-field-label")
-  const toolInputCls = () => (inline() ? "msg-tool-input" : "hat-tool-input")
 
   return (
     <>
@@ -1345,8 +1344,8 @@ const MessageFields = (props: {
         {props.barExtra}
       </div>
       <Show when={props.reasoningOpen}>
-        <div class={inline() ? "msg-sub flex flex-col" : "hat-modal-sub flex flex-col gap-1 py-2 px-4 bg-alpha-1"}>
-          <span class={labelCls()}>{t("settings.reasoning")}</span>
+        <div class={inline() ? "flex flex-col hairline-t" : "hat-modal-sub flex flex-col gap-1 py-2 px-4 bg-alpha-1"}>
+          <span class={inline() ? "msg-sublabel pt-2 px-3" : "hat-field-label"}>{t("settings.reasoning")}</span>
           <textarea
             ref={(el) => {
               props.onReasonRef?.(el)
@@ -1387,7 +1386,7 @@ const MessageFields = (props: {
               <span class={labelCls()}>{t("settings.toolName")}</span>
               <input
                 type="text"
-                class={[toolInputCls(), "mono"]}
+                class="hat-tool-input mono"
                 placeholder="read_file"
                 autocapitalize="none"
                 autocorrect="off"
@@ -1411,7 +1410,7 @@ const MessageFields = (props: {
               </span>
               <textarea
                 ref={autosize(() => props.toolInput)}
-                class={{ [toolInputCls()]: true, mono: true, invalid: !props.toolInputOk }}
+                class={{ "hat-tool-input": true, mono: true, invalid: !props.toolInputOk }}
                 rows="1"
                 autocapitalize="none"
                 autocorrect="off"
@@ -1424,8 +1423,8 @@ const MessageFields = (props: {
               />
             </label>
           </div>
-          <label class={inline() ? "msg-sub flex flex-col" : "flex flex-col gap-1 min-w-0 flex-1 min-h-0 pt-2"}>
-            <span class={inline() ? "msg-sublabel" : "hat-field-label px-4"}>{t("settings.toolResult")}</span>
+          <label class={inline() ? "flex flex-col hairline-t" : "flex flex-col gap-1 min-w-0 flex-1 min-h-0 pt-2"}>
+            <span class={inline() ? "msg-sublabel pt-2 px-3" : "hat-field-label px-4"}>{t("settings.toolResult")}</span>
             <textarea
               ref={(el) => {
                 if (inline()) autosize(() => props.text)(el)

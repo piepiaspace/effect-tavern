@@ -24,18 +24,21 @@ import { turn } from "./turn.ts"
 import { dropNodes } from "./wire.ts"
 import { t } from "./i18n.ts"
 
-// px: a station's width (its height is the CSS's), the gap between lanes, the row step, the turn ruler, the padding, a thread's
-// band, and where the knot sits in the station
-const LANE = 136
-const GAP = 10
-const STEP = 70
-const RULER = 40
-const PAD = 10
-const BAND = 32
-const THREAD_GAP = 14
+// px: station width, lane gap, row step, turn ruler, padding, thread band, thread gap, and knot offset
+const [LANE, GAP, STEP, RULER, PAD, BAND, THREAD_GAP] = [136, 10, 70, 40, 10, 32, 14]
 const KNOT = { x: 7, y: 14 }
-const OVERSCAN = STEP * 6 // 420px above & below viewport (~6 rows)
-const HYSTERESIS = STEP * 2 // only shift the window once scroll eats 2 rows of overscan
+const [OVERSCAN, HYSTERESIS] = [STEP * 6, STEP * 2] // 420px overscan (~6 rows); shift after eating 2 rows
+const CELL = "absolute flex h-[46px] flex-col justify-center gap-half rounded-base py-1 pr-2 pl-4 text-left"
+const CELL_ROW1 = "flex min-w-0 items-center gap-1 font-mono text-caption leading-[1.2]"
+const CELL_ROW2 = "truncate text-footnote leading-[1.35]"
+const CELL_WHERE = "min-w-0 flex-1 truncate font-sans text-ink-3"
+const cellClass = (sel: boolean, isLit: boolean) => [
+  CELL,
+  sel
+    ? "z-[1] bg-alpha-2 text-ink hairline-strong"
+    : [isLit ? "text-ink" : "text-ink-3", "hover:bg-alpha-1", "hover:text-ink", "active:bg-alpha-2", "active:text-ink"],
+]
+const nidClass = (sel: boolean) => ({ "flex-none font-semibold": true, "rounded-sm bg-ink px-1 text-surface-1": sel })
 
 const textOf = (n: Node) => lineOf(n) || excerpt(prose(n))
 
@@ -62,9 +65,7 @@ export const Timeline = () => {
   const [selected, setSelected] = createSignal<Id | null>(registry.get(log).head)
   const [pane, setPane] = createSignal<"pipeline" | "node">("pipeline") // the inspector's names: its pane switch is inherited
   const onLine = createMemo(() => new Set(line().map((n) => n.id)))
-  const laid = createMemo(() => {
-    return layout(all(), lineOf, parent())
-  })
+  const laid = createMemo(() => layout(all(), lineOf, parent()))
   // pixel geometry: threads stacked, each under its band with its own rows
   const geo = createMemo(() => {
     let y = PAD
@@ -115,28 +116,18 @@ export const Timeline = () => {
     return { minY: Math.max(0, cy - 600 - OVERSCAN), maxY: cy + 600 + OVERSCAN }
   })
   const [viewRange, setViewRange] = createSignal(initialRange)
-  const visibleCells = createMemo(
-    () => {
-      const { minY, maxY } = viewRange()
-      const out: Cell[] = []
-      for (const item of cellBounds()) {
-        if (item.y + STEP >= minY && item.y <= maxY) out.push(item.c)
-      }
-      return out
-    },
-    { equals: sameCells },
-  )
-  const visibleEdges = createMemo(
-    () => {
-      const { minY, maxY } = viewRange()
-      const out: Cell[] = []
-      for (const item of cellBounds()) {
-        if (item.edgeMaxY >= minY && item.edgeMinY <= maxY) out.push(item.c)
-      }
-      return out
-    },
-    { equals: sameCells },
-  )
+  const sliceBounds = (pick: (b: ReturnType<typeof cellBounds>[number], minY: number, maxY: number) => boolean) =>
+    createMemo(
+      () => {
+        const { minY, maxY } = viewRange()
+        return cellBounds()
+          .filter((b) => pick(b, minY, maxY))
+          .map((b) => b.c)
+      },
+      { equals: sameCells },
+    )
+  const visibleCells = sliceBounds((b, minY, maxY) => b.y + STEP >= minY && b.y <= maxY)
+  const visibleEdges = sliceBounds((b, minY, maxY) => b.edgeMaxY >= minY && b.edgeMinY <= maxY)
   let graphEl: HTMLElement | undefined
 
   const scrollTo = (id: Id) => document.getElementById(`node-${id}`)?.scrollIntoView({ block: "start" })
@@ -207,38 +198,37 @@ export const Timeline = () => {
     return (
       <button
         type="button"
-        class={{ cell: true, lit: onLine().has(p.id), selected: isSelected(p.id) }}
+        class={cellClass(isSelected(p.id), onLine().has(p.id))}
         style={{ left: `${xy(p.c).x}px`, top: `${xy(p.c).y}px`, width: `${LANE}px` }}
         aria-current={isHead(p.id) ? "true" : undefined}
         aria-label={t("timeline.cellLabel", { n: p.c.row + 1, id: p.id })}
         onClick={() => setSelected(p.id)}
       >
-        <div class="row1">
-          <span class="nid">#{p.id}</span>
+        <div class={CELL_ROW1}>
+          <span class={nidClass(isSelected(p.id))}>#{p.id}</span>
           <Show when={n().sibling}>
-            <span class="how">
+            <span class="inline-flex flex-none items-center text-ink-3 [&_svg]:size-[11px]">
               <SiblingKind of={n().sibling} />
             </span>
           </Show>
-          <span class="where">{sceneOf(view()?.heading, all(), n()) ?? ""}</span>
+          <span class={CELL_WHERE}>{sceneOf(view()?.heading, all(), n()) ?? ""}</span>
           <Switch>
             <Match when={isHead(p.id)}>
-              <span class="tag solid">HEAD</span>
+              <span class="tag solid h-auto px-1">HEAD</span>
             </Match>
             <Match when={isTarget(p.id)}>
-              <span class="tag ok">→leaf</span>
+              <span class="tag ok h-auto px-1">→leaf</span>
             </Match>
-            <Match when={n().end === "stopped"}>
-              <span class="tag bad">{t("timeline.stopBadge")}</span>
-            </Match>
-            <Match when={n().end === "truncated"}>
-              <span class="tag bad">{t("timeline.truncBadge")}</span>
+            <Match when={n().end === "stopped" || n().end === "truncated"}>
+              <span class="tag bad h-auto px-1">
+                {t(n().end === "stopped" ? "timeline.stopBadge" : "timeline.truncBadge")}
+              </span>
             </Match>
           </Switch>
         </div>
-        <div class="row2">
+        <div class={CELL_ROW2}>
           <Show when={n().input.note && n().input.text}>
-            <span class="tag">{t("timeline.notePill")}</span>
+            <span class="tag mr-1 h-auto px-1">{t("timeline.notePill")}</span>
           </Show>
           {textOf(n())}
         </div>
@@ -256,37 +246,39 @@ export const Timeline = () => {
     return (
       <button
         type="button"
-        class={{ cell: true, lit: lit(p.c), selected: p.c.ids.some(isSelected) }}
+        class={cellClass(p.c.ids.some(isSelected), lit(p.c))}
         style={{ left: `${xy(p.c).x}px`, top: `${xy(p.c).y}px`, width: `${LANE}px` }}
         aria-current={p.c.ids.some(isHead) ? "true" : undefined}
         aria-label={t("timeline.clusterLabel", { n: p.c.row + 1, k: p.c.ids.length })}
         onClick={() => setSelected(shown().id)}
       >
-        <div class="row1">
-          <span class="nid">#{shown().id}</span>
-          <span class="of">
+        <div class={CELL_ROW1}>
+          <span class={nidClass(p.c.ids.some(isSelected))}>#{shown().id}</span>
+          <span class="flex-none text-ink-3">
             {at() + 1}/{p.c.ids.length}
           </span>
-          <span class="where" />
+          <span class={CELL_WHERE} />
           <Show when={p.c.ids.some(isHead)}>
-            <span class="tag solid">HEAD</span>
+            <span class="tag solid h-auto px-1">HEAD</span>
           </Show>
         </div>
-        <div class="row2">{textOf(shown())}</div>
+        <div class={CELL_ROW2}>{textOf(shown())}</div>
       </button>
     )
   }
   const DraftCell = (p: { c: Cell }) => (
     <div
-      class="cell draft"
+      class={[CELL, "italic", "text-ink-2"]}
       style={{ left: `${xy(p.c).x}px`, top: `${xy(p.c).y}px`, width: `${LANE}px` }}
       aria-label={t("timeline.draftLabel")}
     >
-      <div class="row1">
-        <span class="nid">{t("common.draft")}</span>
-        <span class="where">{p.c.parent === null ? "root" : `#${p.c.parent}`}</span>
+      <div class={CELL_ROW1}>
+        <span class="flex-none font-semibold">{t("common.draft")}</span>
+        <span class={CELL_WHERE}>{p.c.parent === null ? "root" : `#${p.c.parent}`}</span>
       </div>
-      <div class="row2">{d()?.input.text || d()?.input.note || excerpt(d()?.text ?? "") || t("timeline.writing")}</div>
+      <div class={CELL_ROW2}>
+        {d()?.input.text || d()?.input.note || excerpt(d()?.text ?? "") || t("timeline.writing")}
+      </div>
     </div>
   )
 
@@ -358,18 +350,19 @@ export const Timeline = () => {
               {(th, i) => (
                 <>
                   <div
-                    class={{ band: true, active: th().root !== null && onLine().has(th().root!) }}
+                    class="absolute inline-flex h-[22px] items-center justify-between gap-2 overflow-hidden whitespace-nowrap border-0 border-b-[length:var(--hairline)] border-solid border-b-line px-half font-mono text-caption text-ink-2 data-[active]:border-b-line-strong data-[active]:font-semibold data-[active]:text-ink"
+                    data-active={th().root !== null && onLine().has(th().root!) ? "" : undefined}
                     style={{
                       left: `${RULER + PAD}px`,
                       top: `${geo().threads[i()].top}px`,
                       width: `${Math.max(260, th().lanes * (LANE + GAP) - GAP)}px`,
                     }}
                   >
-                    <span>{th().root === null ? t("common.draft") : `#${th().root}`}</span>
+                    <span class="flex-none">{th().root === null ? t("common.draft") : `#${th().root}`}</span>
                     <Show when={th().root !== null && heading(view()?.heading, node(th().root!)!, all())}>
-                      {(h) => <span class="title">{h()}</span>}
+                      {(h) => <span class="min-w-0 flex-1 truncate">{h()}</span>}
                     </Show>
-                    <span class="dim">
+                    <span class="dim flex-none font-normal">
                       {t("timeline.nodesN", { n: th().root === null ? 1 : L.below(all(), th().root!) + 1 })}
                     </span>
                   </div>
@@ -379,14 +372,14 @@ export const Timeline = () => {
                       const base = geo().threads[i()].rows
                       const start = Math.max(0, Math.floor((minY - base) / STEP))
                       const end = Math.min(th().rows - 1, Math.ceil((maxY - base) / STEP))
-                      if (end < start) return []
-                      return Array.from({ length: end - start + 1 }, (_, k) => start + k)
+                      return end < start ? [] : Array.from({ length: end - start + 1 }, (_, k) => start + k)
                     })()}
                     keyed={false}
                   >
                     {(r) => (
                       <span
-                        class={{ tick: true, lit: line()[0]?.id === th().root && r() < line().length }}
+                        class="absolute left-0 flex h-[46px] w-10 items-center justify-center font-mono text-caption text-ink-3 data-[lit]:font-semibold data-[lit]:text-ink-2"
+                        data-lit={line()[0]?.id === th().root && r() < line().length ? "" : undefined}
                         style={{ top: `${geo().threads[i()].rows + r() * STEP}px` }}
                       >
                         T{r() + 1}
@@ -414,9 +407,9 @@ export const Timeline = () => {
           <Show when={sel()} fallback={<p class="dim">{t("timeline.noneSelected")}</p>}>
             {(n) => (
               <>
-                <div class="nodehead">
-                  <div class="nodebar">
-                    <h2>
+                <div class="flex flex-col gap-2 border-0 border-b-[length:var(--hairline)] border-solid border-b-line pb-3">
+                  <div class="flex items-center justify-between gap-2">
+                    <h2 class="m-0 inline-flex items-center gap-2 text-heading font-semibold text-ink">
                       {t("common.turnN", { n: depth(n().id) })} <span class="v">#{n().id}</span>
                       <Show when={isHead(n().id)}>
                         <span class="tag solid">HEAD</span>
@@ -424,26 +417,32 @@ export const Timeline = () => {
                       <Show when={!isHead(n().id) && onLine().has(n().id)}>
                         <span class="tag ok">{t("timeline.onLine")}</span>
                       </Show>
-                      <Show when={n().end === "stopped"}>
-                        <span class="tag bad">{t("common.stopped")}</span>
-                      </Show>
-                      <Show when={n().end === "truncated"}>
-                        <span class="tag bad">{t("common.truncated")}</span>
+                      <Show when={n().end === "stopped" || n().end === "truncated"}>
+                        <span class="tag bad">{t(n().end === "stopped" ? "common.stopped" : "common.truncated")}</span>
                       </Show>
                     </h2>
-                    <span class="acts">
+                    <span class="acts inline-flex items-center gap-1">
                       <Show
                         when={all().head !== target()}
-                        fallback={<span class="at">{t("timeline.atNode", { id: target() ?? "" })}</span>}
+                        fallback={
+                          <span class="px-1 font-mono text-caption text-ink-3">
+                            {t("timeline.atNode", { id: target() ?? "" })}
+                          </span>
+                        }
                       >
-                        <button type="button" class="checkout" disabled={busy()} onClick={() => checkout(n().id)}>
+                        <button
+                          type="button"
+                          class="inline-flex h-7 items-center gap-1 rounded-pill bg-ink px-3 font-mono text-caption font-semibold text-surface-1 [&_svg]:size-[13px]"
+                          disabled={busy()}
+                          onClick={() => checkout(n().id)}
+                        >
                           <Checkout aria-hidden="true" />
                           {t("timeline.checkoutNode", { id: target() ?? "" })}
                         </button>
                       </Show>
                       <button
                         type="button"
-                        class="icon"
+                        class="icon size-7 text-ink-2 [&_svg]:size-[15px]"
                         aria-label={t("timeline.openInReader")}
                         disabled={busy() && !onLine().has(n().id)}
                         onClick={() => openInReader(n().id)}
@@ -452,7 +451,7 @@ export const Timeline = () => {
                       </button>
                       <button
                         type="button"
-                        class="icon"
+                        class="icon size-7 text-ink-2 [&_svg]:size-[15px]"
                         aria-label={t("side.inspector")}
                         onClick={() => inspect(n().id)}
                       >
@@ -460,7 +459,7 @@ export const Timeline = () => {
                       </button>
                       <button
                         type="button"
-                        class="icon"
+                        class="icon size-7 text-ink-2 [&_svg]:size-[15px]"
                         aria-label={t("promptTree.afterNode")}
                         title={t("promptTree.afterNode")}
                         onClick={() => previewFromPlay({ nodeId: n().id })}
@@ -469,7 +468,7 @@ export const Timeline = () => {
                       </button>
                       <button
                         type="button"
-                        class="icon danger"
+                        class="icon size-7 text-ink-2 [&_svg]:size-[15px] hover:enabled:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] hover:enabled:text-danger active:enabled:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] active:enabled:text-danger"
                         aria-label={t("timeline.dropSubtree")}
                         disabled={busy()}
                         onClick={() => void confirm.open()}
@@ -478,14 +477,14 @@ export const Timeline = () => {
                       </button>
                     </span>
                   </div>
-                  <div class="facts">
+                  <div class="flex flex-wrap items-center gap-1 font-mono text-caption text-ink-3 [&>span+span]:before:content-['·_']">
                     <Show when={n().parent !== null}>
                       <span>
-                        {t("timeline.parent")} <b>#{n().parent}</b>
+                        {t("timeline.parent")} <b class="font-semibold text-ink-2">#{n().parent}</b>
                       </span>
                     </Show>
                     <Show when={n().sibling || vs().list.length > 1}>
-                      <span class="kind">
+                      <span class="inline-flex items-center gap-half">
                         <SiblingKind of={n().sibling} />
                         <Show when={vs().list.length > 1}>
                           {vs().index + 1}/{vs().list.length}
@@ -502,33 +501,34 @@ export const Timeline = () => {
                 {/* the turn's versions, over what is read: picking one changes everything under it. A row is told from
                     the others by its reply, from the sentence where they part; by its line too where the lines differ */}
                 <Show when={vs().list.length > 1}>
-                  <div class="vlist">
+                  <div class="flex max-h-64 flex-none flex-col gap-half overflow-y-auto overscroll-contain [scrollbar-width:thin]">
                     <For each={vs().list} keyed={(s) => s.id}>
                       {(s, i) => (
                         <button
                           type="button"
-                          class="vrow"
+                          class="flex flex-none items-center gap-2 rounded-base px-2 py-1 text-left [font:inherit] [&_svg]:size-[11px] [&>svg]:flex-none text-ink-2 hover:bg-alpha-1 hover:text-ink active:bg-alpha-2 active:text-ink aria-[current=true]:bg-alpha-2 aria-[current=true]:text-ink"
                           aria-current={s().id === n().id ? "true" : undefined}
                           onClick={() => setSelected(s().id)}
                         >
                           <span class="v">#{s().id}</span>
-                          <SiblingKind of={s().sibling} fallback={<span />} />
-                          <span class="text">
+                          <SiblingKind of={s().sibling} fallback={<span class="w-[11px] flex-none" />} />
+                          <span class="min-w-0 flex-1 truncate text-body">
                             <Show when={vs().varied}>
-                              <b>{lineOf(s())}</b>
+                              <b class="mr-2 font-semibold">{lineOf(s())}</b>
                             </Show>
                             {told()[i()]}
                           </span>
-                          <Show when={s().end === "stopped"}>
-                            <span class="tag bad">{t("common.stopped")}</span>
-                          </Show>
-                          <Show when={s().end === "truncated"}>
-                            <span class="tag bad">{t("common.truncated")}</span>
+                          <Show when={s().end === "stopped" || s().end === "truncated"}>
+                            <span class="tag bad">
+                              {t(s().end === "stopped" ? "common.stopped" : "common.truncated")}
+                            </span>
                           </Show>
                           <Show when={isHead(s().id)}>
                             <span class="tag solid">HEAD</span>
                           </Show>
-                          <Show when={L.below(all(), s().id)}>{(k) => <span class="meta">+{k()}</span>}</Show>
+                          <Show when={L.below(all(), s().id)}>
+                            {(k) => <span class="font-mono text-ink-3">+{k()}</span>}
+                          </Show>
                         </button>
                       )}
                     </For>
@@ -549,7 +549,7 @@ export const Timeline = () => {
                     </Show>
                   </div>
                 </Show>
-                <div class="prose">
+                <div class="flex flex-col gap-[var(--gap-item)] text-prose leading-prose text-ink">
                   <Prose text={prose(n())} />
                 </div>
               </>

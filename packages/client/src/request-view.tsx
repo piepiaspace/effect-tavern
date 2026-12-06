@@ -210,7 +210,9 @@ export const SourceDetailCard = (props: {
         </div>
       </Show>
       <Show when={props.excerpt !== undefined}>
-        <pre class="rv-excerpt scroller">{hasRawDiff() && showRaw() ? props.source.rawText : props.excerpt}</pre>
+        <pre class="rv-excerpt scroller hairline">
+          {hasRawDiff() && showRaw() ? props.source.rawText : props.excerpt}
+        </pre>
       </Show>
     </div>
   )
@@ -296,7 +298,7 @@ export const RequestView = (props: RequestViewProps) => {
             when={p.source}
             fallback={
               <div class="flex flex-col pt-2 px-3 pb-3 gap-2">
-                <pre class="rv-excerpt scroller">{p.text}</pre>
+                <pre class="rv-excerpt scroller hairline">{p.text}</pre>
               </div>
             }
           >
@@ -519,7 +521,7 @@ export const RequestView = (props: RequestViewProps) => {
           context sits inside its description, between the description's own wording */}
       <Show when={tool()}>
         {(parts) => (
-          <section class="rv-tool flex flex-col gap-1 p-1 rounded-card" aria-label={t("promptTree.toolZone")}>
+          <section class="rv-tool flex flex-col gap-1 hairline-strong" aria-label={t("promptTree.toolZone")}>
             <header class="flex items-center flex-wrap gap-2 py-1 px-2 select-none">
               <span class="text-ink-2 text-caption font-semibold">{t("promptTree.toolZone")}</span>
               <span class="tag strong mono">{parts().name}</span>
