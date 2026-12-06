@@ -67,18 +67,6 @@
   transition:
     opacity var(--media-reveal-dur) var(--media-reveal-ease),
     filter var(--media-reveal-dur) var(--media-reveal-ease);
-  &[data-loading] {
-    animation: media-field-pulse 1.4s ease-in-out infinite;
-  }
-}
-@keyframes media-field-pulse {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-  50% {
-    opacity: 1;
-  }
 }
 .media-img {
   position: relative;
@@ -318,7 +306,6 @@
   :is(.media-field, .media-img, .media-mask, .media-frame[data-state="masked"] > .media-mask) {
     filter: none;
     transition: none;
-    animation: none;
   }
   .media-frame:has(> .media-peek:active) > .media-mask {
     scale: none;
