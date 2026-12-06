@@ -24,7 +24,8 @@
   },
   "updates": {
     "publicKey": "Bksyszg4I/PeK8SDznGN8IOUT/e5uTEt/H4Ro2JI5AY=",
-    "url": "https://github.com/piepiaspace/effect-tavern/releases/download/app-updates"
+    "url": "https://github.com/piepiaspace/effect-tavern/releases/download/app-updates",
+    "deltas": 1
   },
   "linux": {
     "formats": ["deb"]

@@ -11,7 +11,7 @@ permissions:
 
 # One build, every channel. release/targets.ts is the table: every binary, the runner that builds it and its asset
 # name (stamped into it, so `tavern update` fetches its own build). All of them build at once, one job each (the two macOS ones share a mac); the
-# release, the Homebrew formula and the image start when the last one lands. Script installs (install.sh, install.ps1)
+# image builds straight from the Linux artifacts once `build` lands, while the release and Homebrew formula start when the apps land too. Script installs (install.sh, install.ps1)
 # and `tavern update` read the GitHub release; Homebrew and the image carry the same binaries. The formula goes to
 # piepiaspace/homebrew-tavern through a deploy key (secret HOMEBREW_TAP_KEY); the image to ghcr.io with the
 # workflow's own token. The standalone app (packages/app, MyGo) builds beside them, one job per platform, into the same
@@ -42,6 +42,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+          no-cache: ${{ contains(matrix.runner, 'macos') }}
       - run: bun install --frozen-lockfile
       - name: Build the page
         working-directory: packages/client
@@ -86,7 +87,7 @@ jobs:
           - { name: windows-x64, runner: blacksmith-2vcpu-ubuntu-2604, platform: windows/amd64 }
           - { name: windows-arm64, runner: blacksmith-2vcpu-ubuntu-2604, platform: windows/arm64 }
           - { name: linux, runner: blacksmith-2vcpu-ubuntu-2604, platform: "linux/amd64,linux/arm64" }
-          - { name: android, runner: blacksmith-2vcpu-ubuntu-2604, platform: android/arm64 }
+          - { name: android, runner: blacksmith-4vcpu-ubuntu-2604, platform: android/arm64 }
     defaults:
       run:
         working-directory: packages/app
@@ -95,13 +96,16 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+      # Tag refs cannot read caches written by earlier tags, and Blacksmith Linux runners already provide transparent
+      # GOCACHEPROG; disabling setup-go cache avoids guaranteed misses, 4-way save races on Linux, and dead 470 MB uploads on macOS.
       - uses: actions/setup-go@v7
         with:
           go-version-file: packages/app/go.mod
-          cache-dependency-path: packages/app/go.sum
+          cache: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
+          no-cache: ${{ contains(matrix.runner, 'macos') }}
       - run: bun install --frozen-lockfile
       # web/build.ts runs vp in packages/client
       - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
@@ -197,9 +201,6 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.5
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -223,7 +224,7 @@ jobs:
           # move them once no install older than 0.12 is left
           gh release create "$GITHUB_REF_NAME" dist/* install.sh install.ps1 --notes-file notes.md
       # archives and deltas first, the manifests last, so an app never reads a manifest whose files are missing; then
-      # keep the archives of the last 3 versions (the next build makes its deltas from them) and only this version's deltas
+      # keep the latest archive (the next build makes its 1 delta from it, matching updates.deltas in mygo.json) and only this version's deltas
       - name: App updates
         env:
           GH_TOKEN: ${{ github.token }}
@@ -234,20 +235,36 @@ jobs:
           gh release upload app-updates updates/update-*.json --clobber
           current=${GITHUB_REF_NAME#v}
           gh release view app-updates --json assets -q '.assets[].name' > names
-          keep=$(sed -n 's/^effect-tavern-\([0-9.]*\)-[a-z].*\.tar\.gz$/\1/p' names | sort -uV | tail -3)
+          keep=$(sed -n 's/^effect-tavern-\([0-9.]*\)-[a-z].*\.tar\.gz$/\1/p' names | sort -uV | tail -1)
+          to_delete=()
           while read -r n; do
             case $n in
               *.delta) v=${n#*-to-}; v=${v%%-*}; [ "$v" = "$current" ] && continue ;;
               *.tar.gz) v=${n#effect-tavern-}; v=${v%%-*}; echo "$keep" | grep -qx "$v" && continue ;;
               *) continue ;;
             esac
-            gh release delete-asset app-updates "$n" -y
+            to_delete+=("$n")
           done < names
+          if [ "${#to_delete[@]}" -gt 0 ]; then
+            printf '%s\0' "${to_delete[@]}" | xargs -0 -n 1 -P 8 -I {} gh release delete-asset app-updates "{}" -y
+          fi
 
-  distribute:
+  docker:
+    needs: build
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/distribute.yml
+    with:
+      tag: ${{ github.ref_name }}
+      run-homebrew: false
+      run-docker: true
+      docker-from-artifacts: true
+
+  homebrew:
     needs: publish
     uses: ./.github/workflows/distribute.yml
     with:
       tag: ${{ github.ref_name }}
+      run-homebrew: true
+      run-docker: false
     secrets:
       HOMEBREW_TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
