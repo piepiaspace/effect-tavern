@@ -144,6 +144,11 @@
     font-size: var(--text-caption);
     line-height: 1.2;
   }
+  /* a node cell is 46px: its tags are a line tall */
+  .cell .tag {
+    height: auto;
+    padding: 0 var(--space-1);
+  }
   .nid {
     flex: none;
     font-weight: 600;
@@ -173,30 +178,10 @@
     font-family: var(--font-sans);
     color: var(--ink-3);
   }
-  .badge {
-    flex: none;
-    margin-left: auto;
-    padding: 0 var(--space-1);
-    border-radius: var(--radius-pill);
-    font-size: var(--text-caption);
-    font-weight: 600;
-    &.head {
-      background: var(--ink);
-      color: var(--surface-1);
-    }
-    &.target {
-      background: var(--ok-soft);
-      color: var(--ok);
-    }
-    &.stop {
-      background: color-mix(in srgb, var(--danger) 12%, transparent);
-      color: var(--danger);
-    }
-  }
   .row2 {
     font-size: var(--text-footnote);
     line-height: 1.35;
-    .pill {
+    .tag {
       margin-right: var(--space-1);
     }
   }
@@ -221,11 +206,6 @@
       font-weight: 600;
       color: var(--ink);
     }
-  }
-  .pill.solid {
-    background: var(--ink);
-    color: var(--surface-1);
-    font-weight: 600;
   }
   .acts {
     display: inline-flex;
@@ -298,9 +278,9 @@
     gap: var(--gap-item);
   }
   .vlist {
-    flex: none;
     display: flex;
     flex-direction: column;
+    flex: none;
     gap: var(--space-half);
     max-height: 16rem;
     overflow-y: auto;
@@ -308,9 +288,9 @@
     scrollbar-width: thin;
   }
   .vrow {
-    flex: none;
     display: flex;
     align-items: center;
+    flex: none;
     gap: var(--space-2);
     padding: var(--space-1) var(--space-2);
     border-radius: var(--radius);
@@ -334,9 +314,6 @@
         margin-right: var(--space-2);
         font-weight: 600;
       }
-    }
-    .badge {
-      margin-left: 0;
     }
     .meta {
       font-family: var(--font-mono);

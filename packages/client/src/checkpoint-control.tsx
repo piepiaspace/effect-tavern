@@ -291,12 +291,7 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
               <button type="button" class="btn sm" disabled={busy()} onClick={() => setConfirming(false)}>
                 {t("common.cancel")}
               </button>
-              <button
-                type="button"
-                class="btn sm checkpoint-danger"
-                disabled={busy()}
-                onClick={() => void mutate("revert")}
-              >
+              <button type="button" class="btn sm danger" disabled={busy()} onClick={() => void mutate("revert")}>
                 <Restore aria-hidden="true" />
                 <span>{t("checkpoint.confirmRevert")}</span>
               </button>

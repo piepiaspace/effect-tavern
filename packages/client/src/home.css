@@ -8,7 +8,7 @@
   overflow: hidden;
   background: var(--surface-1);
   color: var(--ink-3);
-  @media (min-width: 72rem) {
+  @media (width >= 72rem) {
     inset: 0;
   }
 }
@@ -21,7 +21,7 @@
     linear-gradient(to bottom, var(--alpha-1) var(--hairline), transparent var(--hairline));
   background-size: 48px 48px;
   background-position: center center;
-  mask-image: radial-gradient(ellipse 68% 58% at 50% 42%, rgb(0 0 0 / 0.85) 0%, transparent 78%);
+  mask-image: radial-gradient(ellipse 68% 58% at 50% 42%, rgb(0 0 0 / 85%) 0%, transparent 78%);
   opacity: 0.72;
   &::after {
     content: "";
@@ -33,29 +33,28 @@
   }
 }
 .home-stage {
-  position: relative;
-  z-index: 1;
   flex: 1;
   min-height: 0;
-  overflow-x: clip;
-  overflow-y: auto;
+  position: relative;
+  z-index: 1;
+  overflow: clip auto;
   overscroll-behavior: contain;
   display: grid;
   place-items: center;
   padding: var(--space-6) max(var(--space-5), var(--safe-right)) var(--space-4) max(var(--space-5), var(--safe-left));
 }
 .home-mark {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
   width: 100%;
   max-width: var(--measure);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   gap: var(--space-5);
   margin-bottom: 1.5svh;
   .home-brand {
-    margin: 0;
     display: flex;
     align-items: center;
+    margin: 0;
     justify-content: center;
     line-height: 1;
   }
@@ -70,8 +69,8 @@
 /* Projector Rosette mechanism */
 .home-mech {
   display: flex;
-  flex-direction: column;
   align-items: center;
+  flex-direction: column;
   gap: var(--space-3);
   &[data-shape="square"] .home-emblem-wrap {
     height: 76%;
@@ -211,7 +210,7 @@
 .home-nav-next {
   right: clamp(var(--space-3), 6cqi, var(--space-7));
 }
-@media (max-height: 36rem) {
+@media (height <= 36rem) {
   .home-stage {
     padding: var(--space-3) max(var(--space-4), var(--safe-right)) var(--space-2) max(var(--space-4), var(--safe-left));
   }
@@ -408,8 +407,8 @@
 /* Brand lockup & smoke canvas */
 .home-head {
   display: flex;
-  flex-direction: column;
   align-items: center;
+  flex-direction: column;
   gap: var(--space-3);
   text-align: center;
 }
@@ -420,7 +419,7 @@
   gap: var(--space-3);
   color: light-dark(#1a1917, #f0efe9);
   opacity: 0.92;
-  filter: drop-shadow(0 1px 0 light-dark(rgb(255 255 255 / 0.88), rgb(0 0 0 / 0.65)));
+  filter: drop-shadow(0 1px 0 light-dark(rgb(255 255 255 / 88%), rgb(0 0 0 / 65%)));
 }
 .home-lockup-mark,
 .home-lockup-word {
@@ -459,6 +458,8 @@
   gap: var(--space-3);
 }
 .home-card {
+  display: inline-flex;
+  align-items: center;
   min-width: 10.5rem;
   height: auto;
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
@@ -467,8 +468,6 @@
   color: var(--ink);
   font-size: var(--text-body);
   font-weight: 500;
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-3);
   box-shadow:
     var(--shadow-1),
@@ -476,7 +475,6 @@
   transition:
     background var(--dur-2) var(--ease),
     box-shadow var(--dur-3) var(--ease),
-    translate var(--dur-3) var(--ease),
     scale var(--dur-1) var(--ease);
   &:active {
     scale: 0.985;
@@ -518,7 +516,7 @@
     translate var(--dur-3) var(--ease);
   transition-timing-function: var(--ease), var(--ease-spring);
 }
-@media (max-width: 36rem) and (min-height: 36.0625rem) {
+@media (width <= 36rem) and (height >= 36.0625rem) {
   .home-first,
   .home-actions {
     flex-direction: column;
@@ -537,6 +535,8 @@
   flex: none;
   height: calc(var(--control) + 2 * var(--space-2) + var(--composer-foot));
   .home-box {
+    display: flex;
+    flex-direction: column;
     position: absolute;
     inset: auto var(--composer-side) var(--composer-foot);
     max-width: var(--measure);
@@ -545,8 +545,6 @@
     border-radius: var(--radius-card);
     box-shadow: var(--shadow-composer);
     padding: var(--space-2);
-    display: flex;
-    flex-direction: column;
     transition:
       box-shadow var(--dur-3) var(--ease),
       translate var(--dur-3) var(--ease);
@@ -599,7 +597,6 @@
     box-shadow:
       var(--shadow-2),
       inset 0 0 0 var(--hairline) var(--line-strong);
-    translate: 0 -1px;
     .home-card-icon {
       background: var(--alpha-2);
       color: var(--ink);
@@ -612,7 +609,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   :is(
-    .home-card:hover,
     .home-card:hover .home-card-arrow,
     .home-nav-prev:hover svg,
     .home-nav-next:hover svg,

@@ -131,8 +131,7 @@
 .prompt-peek-title,
 .prompt-peek-crumb,
 .prompt-peek-gist,
-.prompt-sec-tab,
-.prompt-pop-pill {
+.prompt-sec-tab {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -150,7 +149,7 @@
   max-width: var(--measure-max);
   margin-inline: auto;
 }
-@media (min-width: 72rem) {
+@media (width >= 72rem) {
   .pack-detail-card {
     .prompt-toolbar-in {
       padding: var(--space-3) var(--space-6);
@@ -198,10 +197,10 @@
   transition: opacity var(--dur-2) var(--ease);
 }
 .prompt-row-text {
-  flex: 1;
-  min-width: 0;
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-width: 0;
   gap: var(--space-half);
 }
 .prompt-row-title {
@@ -241,9 +240,9 @@
   color: var(--ink-2);
 }
 .prompt-row-switch {
-  flex: none;
   display: flex;
   align-items: center;
+  flex: none;
 }
 
 .prompt-palette-box {
@@ -285,11 +284,11 @@
   white-space: nowrap;
 }
 .prompt-palette-active {
+  display: flex;
+  align-items: center;
   flex: 1;
   min-width: 0;
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-1);
 }
 .prompt-palette-caret {
@@ -395,7 +394,7 @@
   &:is([data-starting-style], [data-ending-style], [data-closed])::backdrop {
     opacity: 0;
   }
-  @media (min-width: 72rem) {
+  @media (width >= 72rem) {
     &:is([data-starting-style], [data-ending-style], [data-closed]) {
       opacity: 0;
       scale: 0.97;
@@ -421,7 +420,7 @@
   margin: var(--space-2) auto 0;
   border-radius: var(--radius-pill);
   background: var(--alpha-3);
-  @media (min-width: 72rem) {
+  @media (width >= 72rem) {
     display: none;
   }
 }
@@ -429,7 +428,7 @@
 .prompt-peek-wrap {
   flex: none;
   padding: var(--space-2) var(--space-4) 0;
-  @media (min-width: 72rem) {
+  @media (width >= 72rem) {
     padding: var(--space-3) var(--space-5) 0;
   }
 }
@@ -458,10 +457,10 @@
   }
 }
 .prompt-peek-main {
-  flex: 1;
-  min-width: 0;
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-width: 0;
   gap: var(--space-half);
 }
 .prompt-peek-top {
@@ -502,24 +501,18 @@
 }
 
 .prompt-modal-head {
-  flex: none;
   display: flex;
   align-items: center;
+  flex: none;
   gap: var(--space-2);
   min-height: 46px;
   padding: 0 var(--space-4);
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
-  @media (min-width: 72rem) {
+  @media (width >= 72rem) {
     gap: var(--space-3);
     padding: 0 var(--space-5);
   }
 }
-.prompt-mode-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-.prompt-mode-tab,
 .prompt-sec-tab {
   padding: var(--space-1) 0;
   border-radius: 0;
@@ -529,18 +522,15 @@
   transition:
     color var(--dur-2) var(--ease),
     box-shadow var(--dur-2) var(--ease);
-}
-.prompt-mode-tab {
-  font-weight: 500;
-  white-space: nowrap;
-  &[aria-pressed="true"] {
+  font-weight: 450;
+  max-width: 12rem;
+  &:is([aria-pressed="true"], [aria-checked="true"]) {
     color: var(--ink);
     font-weight: 600;
     box-shadow: inset 0 -1.5px 0 var(--ink);
   }
-  &:disabled {
-    opacity: 0.35;
-    cursor: default;
+  &.untitled {
+    font-style: italic;
   }
 }
 .prompt-modal-status {
@@ -569,10 +559,10 @@
 }
 
 .prompt-modal-canvas {
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
   width: 100%;
   max-width: var(--measure);
   margin-inline: auto;
@@ -583,9 +573,9 @@
   }
 }
 .prompt-modal-top {
-  flex: none;
   display: flex;
   flex-direction: column;
+  flex: none;
   gap: var(--space-2);
 }
 .prompt-title-input {
@@ -607,8 +597,8 @@
 }
 .prompt-tag-field {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
   .select.sm {
     flex: 0 1 auto;
@@ -672,7 +662,8 @@
   &::placeholder {
     color: var(--ink-3);
   }
-  &:focus {
+  &:focus-visible {
+    outline: var(--hairline) solid transparent;
     color: var(--ink);
     box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line-strong);
   }
@@ -680,23 +671,11 @@
 
 .prompt-sec-rail {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
   padding: var(--space-2) 0;
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
-}
-.prompt-sec-tab {
-  font-weight: 450;
-  max-width: 12rem;
-  &:is([aria-pressed="true"], [aria-checked="true"]) {
-    color: var(--ink);
-    font-weight: 600;
-    box-shadow: inset 0 -1.5px 0 var(--ink);
-  }
-  &.untitled {
-    font-style: italic;
-  }
 }
 .prompt-sec-add {
   display: inline-flex;
@@ -724,16 +703,16 @@
 }
 
 .prompt-editor-stage {
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
   padding-top: var(--space-3);
 }
 .prompt-sec-editor-bar {
-  flex: none;
   display: flex;
   align-items: center;
+  flex: none;
   gap: var(--space-2);
   padding-bottom: var(--space-2);
 }
@@ -842,49 +821,8 @@
   font-size: var(--text-caption);
   color: var(--ink-3);
 }
-.prompt-pop-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-.prompt-pop-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-1);
-}
-.prompt-pop-pill {
-  height: 28px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius);
-  background: var(--alpha-1);
-  color: var(--ink-2);
-  font-size: var(--text-caption);
-  font-weight: 500;
-  transition:
-    background var(--dur-1) var(--ease),
-    color var(--dur-1) var(--ease);
-  &[aria-pressed="true"] {
-    background: var(--primary);
-    color: var(--primary-ink);
-    font-weight: 600;
-    &.is-mute {
-      background: var(--warn-soft);
-      color: var(--warn);
-    }
-  }
-  &:disabled {
-    cursor: default;
-  }
-}
-
 @media (hover: hover) and (pointer: fine) {
-  :is(
-    .prompt-filter-btn,
-    .polish-filter-btn,
-    .prompt-mode-tab:not(:disabled),
-    .prompt-sec-tab,
-    .prompt-sec-add:not(:disabled)
-  ):hover {
+  :is(.prompt-filter-btn, .polish-filter-btn, .prompt-sec-tab, .prompt-sec-add:not(:disabled)):hover {
     color: var(--ink);
   }
   :is(.prompt-row-wrap, .prompt-palette-head, .prompt-palette-card-trigger):hover {
@@ -892,9 +830,5 @@
   }
   .prompt-del-btn:hover {
     color: var(--danger);
-  }
-  .prompt-pop-pill:hover:not(:disabled) {
-    background: var(--alpha-2);
-    color: var(--ink);
   }
 }

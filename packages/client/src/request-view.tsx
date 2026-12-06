@@ -110,6 +110,9 @@ const wireErrorText = (err: WireErrorInfo, deliver?: "text" | "tool"): string =>
   return deliver === "tool" ? t("promptTree.diagDeliverNoPrefill") : t("promptTree.diagPrefillDisallowed")
 }
 
+// what a role or a source kind reads as among the tag tones
+const TONE: Partial<Record<string, string>> = { user: "ok", assistant: "warn", tool: "strong", card: "ok", hat: "warn" }
+
 const SourceKindGlyph = (props: { kind: SourceKind; title?: string }) => (
   <span class="rv-kind-ico" data-kind={props.kind} title={props.title ?? kindLabel(props.kind)}>
     <Dynamic component={SOURCE_GLYPH[props.kind]} aria-hidden="true" />
@@ -143,7 +146,7 @@ export const SourceDetailCard = (props: {
   return (
     <div class="rv-detail">
       <div class="rv-detail-head">
-        <span class="rv-kind-pill" data-kind={props.source.kind}>
+        <span class={["tag", TONE[props.source.kind]]}>
           <SourceKindGlyph kind={props.source.kind} />
           <span>{kindLabel(props.source.kind)}</span>
         </span>
@@ -334,37 +337,26 @@ export const RequestView = (props: RequestViewProps) => {
                 <span class="rv-zone mono">
                   {tr().zone === tr().subzone ? tr().zone : `${tr().zone} · ${tr().subzone}`}
                 </span>
-                <Show
-                  when={rewritten()}
-                  fallback={
-                    <span class="rv-role" data-role={tr().role}>
-                      {tr().role}
-                    </span>
-                  }
-                >
+                <Show when={rewritten()} fallback={<span class={["tag", "mono", TONE[tr().role]]}>{tr().role}</span>}>
                   <span class="rv-role-rewrite" title={t("promptTree.roleRewritten")}>
-                    <span class="rv-role" data-role={tr().role}>
-                      {tr().role}
-                    </span>
+                    <span class={["tag", "mono", TONE[tr().role]]}>{tr().role}</span>
                     <span class="rv-arrow" aria-hidden="true">
                       →
                     </span>
-                    <span class="rv-role" data-role={tr().wiredRole}>
-                      {tr().wiredRole}
-                    </span>
+                    <span class={["tag", "mono", TONE[tr().wiredRole ?? ""]]}>{tr().wiredRole}</span>
                   </span>
                 </Show>
                 <Show when={conflict()}>
-                  <span class="rv-badge bad">{t("promptTree.prefillConflict")}</span>
+                  <span class="tag bad">{t("promptTree.prefillConflict")}</span>
                 </Show>
                 <Show when={tr().partSummary?.reasoningCount}>
-                  {(n) => <span class="rv-badge">{t("promptTree.reasoningParts", { n: n() })}</span>}
+                  {(n) => <span class="tag">{t("promptTree.reasoningParts", { n: n() })}</span>}
                 </Show>
                 <Show when={tr().partSummary?.toolCallCount}>
-                  {(n) => <span class="rv-badge">{t("promptTree.toolCallParts", { n: n() })}</span>}
+                  {(n) => <span class="tag">{t("promptTree.toolCallParts", { n: n() })}</span>}
                 </Show>
                 <Show when={tr().partSummary?.toolResultCount}>
-                  {(n) => <span class="rv-badge">{t("promptTree.toolResultParts", { n: n() })}</span>}
+                  {(n) => <span class="tag">{t("promptTree.toolResultParts", { n: n() })}</span>}
                 </Show>
                 <span class="rv-spacer" />
                 <span class="rv-chars mono">{fmt(text().length || tr().chars)}c</span>
@@ -447,7 +439,7 @@ export const RequestView = (props: RequestViewProps) => {
                               <span class="rv-span-label">{sourceLabel(sp().source)}</span>
                               <Show when={sp().source.whenText}>
                                 {(w) => (
-                                  <span class="rv-cond ok" title={w()}>
+                                  <span class="tag clip ok mono" title={w()}>
                                     ✓ {w()}
                                   </span>
                                 )}
@@ -524,7 +516,7 @@ export const RequestView = (props: RequestViewProps) => {
           <section class={{ "rv-tool": true, wrapped: !!props.wrap }} aria-label={t("promptTree.toolZone")}>
             <header class="rv-tool-head">
               <span class="rv-tool-title">{t("promptTree.toolZone")}</span>
-              <span class="rv-tool-name mono">{parts().name}</span>
+              <span class="tag strong mono">{parts().name}</span>
               <Show when={props.wrap}>
                 <WrapMark />
               </Show>

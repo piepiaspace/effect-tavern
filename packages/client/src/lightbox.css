@@ -35,11 +35,11 @@
   }
   &[data-state="ready"] > .media-img {
     opacity: 1;
-    filter: blur(0px);
+    filter: blur(0);
   }
   &[data-state="masked"] > .media-mask {
     opacity: 1;
-    filter: blur(0px);
+    filter: blur(0);
     visibility: visible;
     transition:
       opacity var(--media-reveal-dur) var(--media-reveal-ease),
@@ -66,7 +66,7 @@
   pointer-events: none;
   color: var(--media-dot);
   opacity: 1;
-  filter: blur(0px);
+  filter: blur(0);
   transition:
     opacity var(--media-reveal-dur) var(--media-reveal-ease),
     filter var(--media-reveal-dur) var(--media-reveal-ease),
@@ -256,9 +256,9 @@
   line-height: var(--leading-body);
 }
 .lightbox-bar {
-  flex: none;
   display: flex;
   align-items: center;
+  flex: none;
   justify-content: space-between;
   gap: var(--space-2);
   min-height: var(--control-lg);

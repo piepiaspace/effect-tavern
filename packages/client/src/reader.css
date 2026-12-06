@@ -73,8 +73,7 @@ body {
 .scroll {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden auto;
   overflow-anchor: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -242,7 +241,7 @@ section {
   /* WebKit 17.5 / macOS 14.5 fallback without CSS Anchor Positioning */
   @supports not (position-area: top) {
     position: absolute;
-    inset: auto 0 calc(var(--control) + 2 * var(--space-1) + var(--composer-foot) + var(--lift) + var(--space-3)) 0;
+    inset: auto 0 calc(var(--control) + 2 * var(--space-1) + var(--composer-foot) + var(--lift) + var(--space-3));
     margin: 0 auto;
     z-index: 2;
   }
@@ -290,13 +289,13 @@ p {
   em {
     font-style: italic;
     font-synthesis-style: none;
-    color: color-mix(in oklab, currentColor 72%, var(--surface-1));
+    color: color-mix(in oklab, currentcolor 72%, var(--surface-1));
   }
   strong {
     font-weight: 600;
   }
   del {
-    color: color-mix(in oklab, currentColor 60%, var(--surface-1));
+    color: color-mix(in oklab, currentcolor 60%, var(--surface-1));
   }
   :is(ul, ol) {
     margin: 0;
@@ -312,7 +311,7 @@ p {
     display: flex;
     flex-direction: column;
     gap: var(--gap-item);
-    color: color-mix(in oklab, currentColor 80%, var(--surface-1));
+    color: color-mix(in oklab, currentcolor 80%, var(--surface-1));
   }
   hr {
     width: 6rem;
@@ -388,7 +387,8 @@ p {
   border-radius: var(--radius);
   background: var(--alpha-1);
   outline: none;
-  &:focus {
+  &:focus-visible {
+    outline: var(--hairline) solid transparent;
     box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
   }
 }
@@ -680,7 +680,7 @@ main > section:focus-within > :is(.actions, .theater) .acts {
 :is(button, a, [role="button"], summary) {
   touch-action: manipulation;
 }
-:is(button, [role="button"], summary, a.chip) {
+:is(button, [role="button"], summary, a.btn) {
   -webkit-touch-callout: none;
 }
 button {
@@ -698,6 +698,16 @@ button {
     opacity: 0.35;
     cursor: default;
   }
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+a.btn {
+  color: inherit;
+  border-radius: var(--radius);
+  text-decoration: none;
+  cursor: default;
   &:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
@@ -801,7 +811,7 @@ button {
     gap: var(--space-1);
     padding: 0 0 0 var(--space-2);
     border-radius: var(--radius);
-    background: light-dark(rgb(20 20 20 / 0.03), rgb(255 255 255 / 0.035));
+    background: light-dark(rgb(20 20 20 / 3%), rgb(255 255 255 / 3.5%));
     font-size: var(--text-footnote);
     color: var(--ink-2);
     &.closed {
@@ -879,14 +889,8 @@ button {
     width: 12px;
     height: 12px;
   }
-  &.state {
-    background: none;
-    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-    color: var(--ink);
-  }
 }
-button.chip:active:not(:disabled),
-a.chip:active {
+button.chip:active:not(:disabled) {
   background: var(--alpha-2);
   scale: 0.97;
 }
@@ -924,7 +928,7 @@ a.chip:active {
   color: var(--primary-ink);
   display: grid;
   place-items: center;
-  &:active:not(:disabled):not([data-springing]) {
+  &:active:not(:disabled, [data-springing]) {
     scale: 0.94;
   }
   &:disabled {
@@ -940,9 +944,9 @@ a.chip:active {
 
 .compose-input {
   display: flex;
+  align-items: center;
   flex: 1;
   flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-1);
   min-width: 0;
   .invocation {
@@ -966,7 +970,6 @@ a.chip:active {
     text-align: start;
     .hint {
       white-space: normal;
-      line-clamp: 2;
     }
   }
   .dim {
@@ -1020,7 +1023,8 @@ a.chip:active {
     &::placeholder {
       color: var(--ink-3);
     }
-    &:focus {
+    &:focus-visible {
+      outline: var(--hairline) solid transparent;
       box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
     }
   }

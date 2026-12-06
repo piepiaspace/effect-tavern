@@ -190,21 +190,12 @@ export const Settings = () => {
           <Back />
         </button>
         <span class="title">{title()}</span>
-        <div class="tabs" role="tablist" aria-label={t("common.settings")}>
-          <For each={SECTIONS} keyed={(s) => s[0]}>
-            {(s) => (
-              <button
-                type="button"
-                role="tab"
-                aria-label={t(s()[1])}
-                aria-selected={at() === s()[0] ? "true" : "false"}
-                onClick={() => switchTo(s()[0])}
-              >
-                <Dynamic component={s()[2]} aria-hidden="true" />
-              </button>
-            )}
-          </For>
-        </div>
+        <Segment
+          label={t("common.settings")}
+          value={at()}
+          options={SECTIONS.map(([value, key, icon]) => ({ value, label: t(key), icon }))}
+          onPick={switchTo}
+        />
       </header>
       <Show when={at() === "providers"}>
         <Providers {...paneOf("providers")} />
@@ -1235,7 +1226,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
         <summary class="hat-tool-summary">
           <Next class="hat-tool-chev" aria-hidden="true" />
           <span class="hat-tool-def-label">{t("settings.hatToolDef")}</span>
-          <code class="hat-tool-pill mono">{hatToolName(props.hat) ?? NARRATIVE_TOOL}</code>
+          <code class="tag mono hat-tool-pill">{hatToolName(props.hat) ?? NARRATIVE_TOOL}</code>
         </summary>
         <div class="hat-tool-body">
           <div class={{ "msg-capsule": true, "hat-tool-card": true, conflict: !nameOk() }}>

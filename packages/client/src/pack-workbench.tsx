@@ -224,7 +224,7 @@ export const PackDirectory = <F extends string>(props: {
   noMatchText?: string
   children: JSX.Element
 }) => (
-  <section class="wpanel polish-panel" role="tabpanel" aria-label={props.label}>
+  <section class="wpanel polish-panel" aria-label={props.label}>
     <PackToolbar
       filters={props.filters}
       filter={props.filter}

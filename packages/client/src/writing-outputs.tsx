@@ -12,7 +12,7 @@ import {
 } from "@ui-sdk/solid/carousel"
 import { createMemo, createProjection, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { dialogHandle, Modal, Switch } from "./controls.tsx"
+import { dialogHandle, Modal, Switch, Segment } from "./controls.tsx"
 import { Next, Prev } from "./icons.tsx"
 import { t } from "./i18n.ts"
 import { KIND_LABEL, productKind } from "./pack.ts"
@@ -91,22 +91,19 @@ export function OutputsSection(props: {
           </span>
         </div>
         <Show when={products.length}>
-          <div class="woutputs-filter" role="group" aria-label={t("packs.tabProducts")}>
-            <For each={[false, true]}>
-              {(enabled) => (
-                <Button
-                  class="wfilter-pill"
-                  aria-pressed={onlyActive() === enabled ? "true" : "false"}
-                  onClick={() => {
-                    setOnlyActive(enabled)
-                    setPage(1)
-                  }}
-                >
-                  {enabled ? t("writing.filterActive") : t("prompts.filterAll")}
-                </Button>
-              )}
-            </For>
-          </div>
+          <Segment
+            small
+            label={t("packs.tabProducts")}
+            value={onlyActive() ? "active" : "all"}
+            options={[
+              { value: "all", label: t("prompts.filterAll") },
+              { value: "active", label: t("writing.filterActive") },
+            ]}
+            onPick={(v) => {
+              setOnlyActive(v === "active")
+              setPage(1)
+            }}
+          />
         </Show>
       </div>
       <Show

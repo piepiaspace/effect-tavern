@@ -66,9 +66,9 @@
     text-overflow: ellipsis;
   }
   .title-actions {
-    flex: none;
     display: inline-flex;
     align-items: center;
+    flex: none;
     gap: var(--space-half);
     color: var(--ink-2);
   }
@@ -89,32 +89,13 @@
   .chips {
     margin: 0;
     padding: 0;
-    list-style: none;
+    list-style: "";
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    > li {
-      flex: none;
-      padding: var(--space-half) var(--space-2);
-      border-radius: var(--radius-pill);
-      background: var(--alpha-1);
-      color: var(--ink-2);
-      font-size: var(--text-footnote);
-      font-weight: 500;
+    .chip {
+      padding: 0 var(--space-2);
       white-space: nowrap;
-    }
-    li {
-      &:has(> button) {
-        padding: 0;
-      }
-      > button {
-        padding: var(--space-half) var(--space-2);
-        border-radius: inherit;
-        &:active {
-          background: var(--alpha-2);
-          color: var(--ink);
-        }
-      }
     }
   }
   .spec-pop {
@@ -133,7 +114,7 @@
     ul {
       margin: 0;
       padding: 0;
-      list-style: none;
+      list-style: "";
       display: flex;
       flex-direction: column;
       gap: var(--space-half);
@@ -166,9 +147,9 @@
     }
   }
   .openings-head {
-    flex: none;
     display: flex;
     align-items: center;
+    flex: none;
     gap: var(--space-1);
     min-height: var(--control-sm);
     color: var(--ink-3);
@@ -200,16 +181,16 @@
   .openings {
     margin: 0;
     padding: 0;
-    list-style: none;
+    list-style: "";
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    overflow-x: hidden;
-    overflow-y: auto;
+    overflow: hidden auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
     outline: none;
     &:focus-visible {
+      outline: 2px solid transparent;
       box-shadow: 0 0 0 2px var(--line-strong);
       border-radius: var(--radius);
     }
@@ -262,16 +243,6 @@
       white-space: normal;
       line-height: 1.55;
     }
-    .tag {
-      flex: none;
-      padding: var(--space-half) var(--space-1);
-      border-radius: var(--radius-sm);
-      background: var(--alpha-1);
-      box-shadow: inset 0 0 0 var(--hairline) var(--line);
-      font-size: var(--text-caption);
-      font-weight: 500;
-      color: var(--ink-2);
-    }
     .est {
       flex: none;
       font-size: var(--text-caption);
@@ -292,12 +263,13 @@
       overflow: hidden;
     }
     .wscroll {
+      display: flex;
+      flex-direction: column;
       flex: 1;
       min-height: 0;
       width: 100%;
       max-width: var(--measure);
-      overflow-y: auto;
-      overflow-x: hidden;
+      overflow: hidden auto;
       overscroll-behavior: contain;
       padding: var(--space-3) 0 var(--fade);
       mask-image: linear-gradient(
@@ -307,8 +279,6 @@
         #000 calc(100% - var(--fade)),
         transparent
       );
-      display: flex;
-      flex-direction: column;
       gap: var(--gap-item);
       font-size: var(--text-prose);
       line-height: var(--leading-prose);
@@ -386,9 +356,9 @@
     gap: var(--space-2);
   }
   .gallery-head {
-    flex: none;
     display: flex;
     align-items: center;
+    flex: none;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--space-2);
@@ -409,21 +379,20 @@
     font-variant-numeric: tabular-nums;
   }
   .gallery-reveal {
-    margin-left: auto;
     display: inline-flex;
     align-items: center;
+    margin-left: auto;
     gap: var(--space-2);
     color: var(--ink-2);
     font-size: var(--text-footnote);
   }
   .gallery-scroll {
-    flex: 1;
-    min-height: 0;
     display: flex;
     flex-direction: column;
+    flex: 1;
+    min-height: 0;
     gap: var(--space-5);
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden auto;
     overscroll-behavior: contain;
     padding: var(--space-2) 0 var(--space-3);
     mask-image: linear-gradient(
@@ -453,10 +422,10 @@
     align-items: start;
   }
   .gallery-tile {
-    margin: 0;
-    min-width: 0;
     display: flex;
     flex-direction: column;
+    margin: 0;
+    min-width: 0;
     gap: var(--space-1);
     &[data-state="masked"] > .gallery-caption {
       opacity: 0;
@@ -572,8 +541,7 @@
       display: grid;
       grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr);
-      column-gap: var(--space-6);
-      row-gap: var(--space-5);
+      gap: var(--space-5) var(--space-6);
       padding: calc(var(--space-6) + var(--safe-top)) max(var(--space-6), var(--safe-right))
         calc(var(--space-6) + var(--safe-bottom)) max(var(--space-6), var(--safe-left));
       &.many .about {
@@ -615,7 +583,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .manifest {
-    .chips li > button:hover {
+    .chips button.chip:hover {
       background: var(--alpha-2);
       color: var(--ink);
     }

@@ -7,9 +7,9 @@
   }
 }
 .polish-toolbar-actions {
-  flex: none;
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: var(--space-2);
 }
 .polish-more-btn {
@@ -18,17 +18,16 @@
   height: var(--control);
   color: var(--ink-2);
 }
-
 .polish-body {
   flex: 1;
   min-height: 0;
 }
 .polish-body-in {
+  display: flex;
+  flex-direction: column;
   max-width: var(--measure-max);
   margin-inline: auto;
   padding: var(--space-3) var(--space-4) var(--space-6);
-  display: flex;
-  flex-direction: column;
   gap: var(--space-5);
 }
 .polish-notice,
@@ -135,8 +134,8 @@
 
 .polish-empty {
   display: flex;
-  flex-direction: column;
   align-items: center;
+  flex-direction: column;
   justify-content: center;
   gap: var(--space-3);
   padding: var(--space-6) var(--space-4);
@@ -191,9 +190,9 @@
   display: none;
 }
 .polish-test-trigger {
-  align-self: flex-start;
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
   gap: var(--space-1);
   padding: var(--space-half) 0;
   border: 0;
@@ -236,9 +235,9 @@
   line-height: 1.55;
   letter-spacing: 0;
   white-space: pre-wrap;
-  word-break: break-word;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   overflow-y: scroll;
+  overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 .polish-test-backdrop {

@@ -20,7 +20,7 @@ import {
   untrack,
 } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { ask, blurField, dialogHandle, Menu, newId, type Option, Switch } from "./controls.tsx"
+import { ask, blurField, dialogHandle, Menu, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Close, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
@@ -562,7 +562,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
   }
 
   return (
-    <section class="wpanel prompt-panel" ref={panelEl} role="tabpanel" aria-label={t("prompts.tab")}>
+    <section class="wpanel prompt-panel" ref={panelEl} aria-label={t("prompts.tab")}>
       <PackToolbar
         variant="prompt"
         filters={FILTERS}
@@ -738,44 +738,39 @@ export const PromptsTab = (props: PromptsTabProps) => {
                   </div>
 
                   <header class="prompt-modal-head">
-                    <div
-                      class="prompt-mode-tabs"
-                      role="group"
-                      aria-label={t("invoke.mode")}
-                      title={modeLocked() || lockedToAlways() ? t("prompts.modeLockHint") : undefined}
-                    >
-                      <For each={MODES}>
-                        {(m) => (
-                          <button
-                            type="button"
-                            class="prompt-mode-tab"
-                            aria-pressed={item().mode === m ? "true" : "false"}
-                            disabled={modeLocked() ? m !== item().mode : lockedToAlways() && m !== "always"}
-                            onClick={() => {
-                              blurField()
-                              updateItem(item().id, (draft) => {
-                                const prev = draft.mode
-                                draft.mode = m
-                                if (m !== "always") draft.narrationOnly = false
-                                if (m === "manual") {
-                                  draft.residency = "turn"
-                                  draft.playerAccess = true
-                                } else if (m === "auto") {
-                                  if (prev === "manual") draft.residency = "window"
-                                  if (prev !== "auto")
-                                    draft.playerAccess = policy(source(), { activation: "on_demand" }).access.player
-                                } else {
-                                  if (draft.residency === "turn") draft.residency = "window"
-                                  draft.playerAccess = false
-                                }
-                              })
-                            }}
-                          >
-                            {modeLabel(m)}
-                          </button>
-                        )}
-                      </For>
-                    </div>
+                    <Segment
+                      small
+                      label={t("invoke.mode")}
+                      value={item().mode}
+                      options={MODES.map((m) => {
+                        const off = modeLocked() ? m !== item().mode : lockedToAlways() && m !== "always"
+                        return {
+                          value: m,
+                          label: modeLabel(m),
+                          disabled: off,
+                          title: off ? t("prompts.modeLockHint") : undefined,
+                        }
+                      })}
+                      onPick={(m) => {
+                        blurField()
+                        const onDemandAccess = policy(source(), { activation: "on_demand" }).access.player
+                        updateItem(item().id, (draft) => {
+                          const prev = draft.mode
+                          draft.mode = m
+                          if (m !== "always") draft.narrationOnly = false
+                          if (m === "manual") {
+                            draft.residency = "turn"
+                            draft.playerAccess = true
+                          } else if (m === "auto") {
+                            if (prev === "manual") draft.residency = "window"
+                            if (prev !== "auto") draft.playerAccess = onDemandAccess
+                          } else {
+                            if (draft.residency === "turn") draft.residency = "window"
+                            draft.playerAccess = false
+                          }
+                        })
+                      }}
+                    />
 
                     <span class="spacer" />
 
@@ -792,24 +787,17 @@ export const PromptsTab = (props: PromptsTabProps) => {
                               <div class="prompt-pop-head">
                                 <span class="prompt-pop-label">{t("invoke.residency")}</span>
                               </div>
-                              <div class="prompt-pop-pills" role="group" aria-label={t("invoke.residency")}>
-                                <For each={residencyOptions()}>
-                                  {(r) => (
-                                    <button
-                                      type="button"
-                                      class="prompt-pop-pill"
-                                      aria-pressed={item().residency === r ? "true" : "false"}
-                                      onClick={() =>
-                                        updateItem(item().id, (draft) => {
-                                          draft.residency = r
-                                        })
-                                      }
-                                    >
-                                      {residencyLabel(r)}
-                                    </button>
-                                  )}
-                                </For>
-                              </div>
+                              <Segment
+                                small
+                                label={t("invoke.residency")}
+                                value={item().residency}
+                                options={residencyOptions().map((r) => ({ value: r, label: residencyLabel(r) }))}
+                                onPick={(r) =>
+                                  updateItem(item().id, (draft) => {
+                                    draft.residency = r
+                                  })
+                                }
+                              />
                             </div>
                           </Show>
 
@@ -855,36 +843,23 @@ export const PromptsTab = (props: PromptsTabProps) => {
                                   <span class="prompt-pop-hint">{t("prompts.sectionsLockHint")}</span>
                                 </Show>
                               </div>
-                              <div class="prompt-pop-pills" role="group" aria-label={t("prompts.positionLabel")}>
-                                <button
-                                  type="button"
-                                  class="prompt-pop-pill"
-                                  disabled={hasSections()}
-                                  aria-pressed={item().position === "head" ? "true" : "false"}
-                                  onClick={() =>
-                                    updateItem(item().id, (draft) => {
-                                      draft.position = "head"
-                                    })
-                                  }
-                                >
-                                  {t("prompts.positionHead")}
-                                </button>
-                                <button
-                                  type="button"
-                                  class="prompt-pop-pill"
-                                  disabled={hasSections()}
-                                  aria-pressed={item().position === "tail" ? "true" : "false"}
-                                  onClick={() => {
-                                    setActiveSecId(null)
-                                    updateItem(item().id, (draft) => {
-                                      draft.position = "tail"
-                                      draft.mode = "always"
-                                    })
-                                  }}
-                                >
-                                  {t("prompts.positionTail")}
-                                </button>
-                              </div>
+                              <Segment
+                                small
+                                label={t("prompts.positionLabel")}
+                                value={item().position}
+                                options={(["head", "tail"] as const).map((p) => ({
+                                  value: p,
+                                  label: t(p === "head" ? "prompts.positionHead" : "prompts.positionTail"),
+                                  disabled: hasSections(),
+                                }))}
+                                onPick={(p) => {
+                                  if (p === "tail") setActiveSecId(null)
+                                  updateItem(item().id, (draft) => {
+                                    draft.position = p
+                                    if (p === "tail") draft.mode = "always"
+                                  })
+                                }}
+                              />
                             </div>
                           </Show>
                         </PopoverContent>

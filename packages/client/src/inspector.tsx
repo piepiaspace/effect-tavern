@@ -197,7 +197,7 @@ const Pills = (props: { pills: readonly Pill[] }) => {
   return (
     <For each={props.pills} keyed={false}>
       {(p) => (
-        <span class={{ pill: true, [p().tone ?? "plain"]: true }} title={p().hint}>
+        <span class={{ tag: true, [p().tone ?? "plain"]: true }} title={p().hint}>
           {p().text ?? word(p())}
         </span>
       )}
@@ -507,7 +507,7 @@ const Writes = (props: { of: readonly Write[]; facts: Facts }) => (
             <div class="write">
               <Show when={group().writes.length > 1 || w().entity}>
                 <p class="verb">
-                  <span class="pill">{verb(w().verb)}</span> {w().entity}
+                  <span class="tag">{verb(w().verb)}</span> {w().entity}
                 </p>
               </Show>
               <Show when={w().deltas}>
@@ -686,10 +686,10 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
                     <For each={p().tags}>
                       {(tag) => {
                         const s = polishTagDisplay(tag)
-                        return s ? <span class={["pill", s.tone]}>{s.label}</span> : null
+                        return s ? <span class={["tag", s.tone]}>{s.label}</span> : null
                       }}
                     </For>
-                    <For each={p().judges}>{(j) => <span class="pill judge">{j}</span>}</For>
+                    <For each={p().judges}>{(j) => <span class="tag strong">{j}</span>}</For>
                     <Show when={p().hits.length > 0}>
                       <span class="rewrite-hits">{p().hits.join("、")}</span>
                     </Show>
@@ -707,7 +707,7 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
                     </>
                   )}
                 </Show>
-                <Show when={p().after.trim()} fallback={<span class="pill soft">{t("polish.deleted")}</span>}>
+                <Show when={p().after.trim()} fallback={<span class="tag soft">{t("polish.deleted")}</span>}>
                   <span>
                     <Marked text={p().after} q={props.q} />
                   </span>
@@ -912,10 +912,10 @@ const Detail = (props: {
               <Show when={(props.node.input.text && props.node.input.note) || props.node.input.invoke?.length}>
                 <div class="pills">
                   <Show when={props.node.input.text && props.node.input.note}>
-                    <span class="pill">note: {props.node.input.note}</span>
+                    <span class="tag">note: {props.node.input.note}</span>
                   </Show>
                   <For each={props.node.invocations} keyed={(i) => i.resourceId}>
-                    {(item) => <span class="pill">{item().title || t("prompts.untitled")}</span>}
+                    {(item) => <span class="tag">{item().title || t("prompts.untitled")}</span>}
                   </For>
                 </div>
               </Show>
@@ -937,7 +937,7 @@ const Detail = (props: {
                 <Part icon={Status} title={t("inspector.state")}>
                   <Show when={props.node.events.length}>
                     <div class="pills">
-                      <For each={props.node.events}>{(e) => <span class="pill">{e}</span>}</For>
+                      <For each={props.node.events}>{(e) => <span class="tag">{e}</span>}</For>
                     </div>
                   </Show>
                   <div class="record">

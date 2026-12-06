@@ -898,7 +898,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
   await press(t("common.timeline"))
   check(await until(() => registry.get(page) === "timeline"), "Timeline page opens")
   await quiet()
-  const nodeTab = [...document.querySelectorAll<HTMLButtonElement>('.timeline [role="tab"]')].find((tab) =>
+  const nodeTab = [...document.querySelectorAll<HTMLButtonElement>('.timeline [role="radio"]')].find((tab) =>
     tab.textContent?.includes(t("common.node")),
   )
   nodeTab?.click()

@@ -538,7 +538,7 @@ async function run() {
     const named = (name: string) => steps().filter((el) => el.querySelector(".nm")?.textContent?.trim() === name)
     require(await until(() => named("理的心声2").length === 1), "Inspector numbers the second inner call")
     const choices = named("行动建议1")[0]
-    require(choices?.querySelector(".sum .pill")?.textContent?.trim() === "2", "Inspector shows the list count")
+    require(choices?.querySelector(".sum .tag")?.textContent?.trim() === "2", "Inspector shows the list count")
     choices.click()
     require(await until(
       () => document.querySelector(".inspect .dscroll .items li")?.textContent === "递上热茶",

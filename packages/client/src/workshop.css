@@ -45,9 +45,9 @@
   margin-top: var(--space-2);
 }
 .workshop-end {
-  margin-left: auto;
   display: flex;
   align-items: center;
+  margin-left: auto;
   gap: var(--space-2);
   min-width: 0;
   .icon.sm {
@@ -70,10 +70,10 @@
   }
 }
 .workshop-none {
-  min-height: 60%;
   display: flex;
-  flex-direction: column;
   align-items: center;
+  flex-direction: column;
+  min-height: 60%;
   justify-content: center;
   gap: var(--space-3);
   color: var(--ink-3);
@@ -88,11 +88,11 @@
   gap: var(--space-2);
 }
 .workshop-list {
-  list-style: none;
-  margin: 0 auto;
-  padding: 0;
   display: flex;
   flex-direction: column;
+  list-style: "";
+  margin: 0 auto;
+  padding: 0;
   gap: var(--space-2);
 }
 .workshop-item {
@@ -104,12 +104,12 @@
   }
 }
 .workshop-card {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
   text-align: left;
   padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
-  display: flex;
-  flex-direction: column;
   gap: var(--space-1);
   .title {
     font-weight: 600;
@@ -119,13 +119,12 @@
     font-size: var(--text-footnote);
     color: var(--ink-2);
     overflow-wrap: anywhere;
-    line-clamp: 2;
   }
 }
 .workshop-item-actions {
-  flex: none;
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: var(--space-half);
   color: var(--ink-3);
   opacity: 0;
@@ -177,7 +176,8 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    &:focus {
+    &:focus-visible {
+      outline: var(--hairline) solid transparent;
       background: var(--surface-2);
       box-shadow: inset 0 0 0 var(--hairline) var(--line);
     }
@@ -185,7 +185,7 @@
   section {
     margin-top: var(--space-6);
     > ul {
-      list-style: none;
+      list-style: "";
       margin: var(--space-2) 0 0;
       padding: 0;
       border-radius: var(--radius-card);
@@ -235,10 +235,10 @@
   }
 }
 .workshop-open {
-  flex: 1;
-  min-width: 0;
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-width: 0;
   gap: var(--space-half);
   padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
   text-align: left;
@@ -280,6 +280,8 @@
   outline: none;
 }
 .workshop-notice {
+  display: flex;
+  flex-direction: column;
   flex: none;
   width: min(44rem, calc(100% - 2 * var(--space-5)));
   max-height: 30%;
@@ -289,8 +291,6 @@
   padding: var(--space-3);
   border-radius: var(--radius);
   background: var(--danger-soft);
-  display: flex;
-  flex-direction: column;
   align-items: flex-start;
   gap: var(--space-2);
   .row {
@@ -325,7 +325,7 @@
     opacity: 1;
   }
 }
-@media (max-width: 40rem) {
+@media (width <= 40rem) {
   .workshop-body {
     padding-inline: max(var(--space-3), var(--safe-left)) max(var(--space-3), var(--safe-right));
   }

@@ -14,42 +14,22 @@
   :is(.dim, .meta) {
     color: var(--ink-3);
   }
-  :is(.meta, .metrics, .pill, .role, .kv, .rows th) {
+  :is(.meta, .metrics, .tag, .role, .kv, .rows th) {
     font-family: var(--font-mono);
   }
   :is(.top, .sechead .lbl) {
     user-select: none;
     -webkit-user-select: none;
   }
-  :is(.pill, .top h1, .pline .lb) {
+  :is(.tag, .top h1, .pline .lb) {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    flex: none;
-    padding: var(--space-half) var(--space-1);
-    border-radius: var(--radius-sm);
-    background: var(--alpha-1);
-    color: var(--ink-2);
-    font-size: var(--text-caption);
+  .tag {
     max-width: 100%;
-    &:is(.ok, .bad, .warn, .density, .tone, .judge) {
+    &:is(.density, .tone) {
       font-weight: 600;
-    }
-    &.ok {
-      background: var(--ok-soft);
-      color: var(--ok);
-    }
-    &.bad {
-      background: color-mix(in srgb, var(--danger) 12%, transparent);
-      color: var(--danger);
-    }
-    &.warn {
-      background: var(--warn-soft);
-      color: var(--warn);
     }
     &.density {
       background: var(--info-soft);
@@ -58,15 +38,6 @@
     &.tone {
       background: var(--violet-soft);
       color: var(--violet);
-    }
-    &.judge {
-      background: var(--alpha-2);
-      color: var(--ink);
-    }
-    &.soft {
-      background: none;
-      box-shadow: inset 0 0 0 var(--hairline) var(--line);
-      color: var(--ink-3);
     }
   }
 
@@ -121,27 +92,8 @@
     border-radius: var(--radius-pill);
     background: var(--alpha-1);
   }
-  .seg {
-    display: inline-flex;
-    padding: var(--space-half);
-    border-radius: var(--radius);
-    background: var(--alpha-1);
-    button {
-      height: var(--control-sm);
-      padding: 0 var(--space-2);
-      border-radius: calc(var(--radius) - var(--space-half));
-      color: var(--ink-2);
-      font-weight: 500;
-      white-space: nowrap;
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-1);
-      &[aria-selected="true"] {
-        background: var(--surface-3);
-        color: var(--ink);
-        box-shadow: var(--shadow-1);
-      }
-    }
+  .panes {
+    flex: none;
   }
 
   .cols {
@@ -152,8 +104,7 @@
   }
   .pane {
     min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden auto;
     overscroll-behavior: contain;
     padding: var(--fade) max(var(--space-4), var(--safe-right)) calc(var(--fade) + var(--safe-bottom))
       max(var(--space-4), var(--safe-left));
@@ -300,9 +251,9 @@
     }
   }
   .rewrite-meta {
-    flex: 1 0 100%;
     display: flex;
     align-items: center;
+    flex: 1 0 100%;
     flex-wrap: wrap;
     gap: var(--space-1);
   }
@@ -400,7 +351,7 @@
     }
   }
 
-  @media (min-width: 64rem) {
+  @media (width >= 64rem) {
     .top {
       padding-inline: var(--space-4) var(--space-5);
       h1 {
@@ -410,7 +361,7 @@
     .sums {
       display: inline-flex;
     }
-    .seg {
+    .panes {
       display: none;
     }
     .cols {
@@ -429,10 +380,10 @@
     }
   }
   /* Canvas background waits for shell's 72rem breakpoint; tablets keep page surface with hairline card border (#226). */
-  @media (min-width: 72rem) {
+  @media (width >= 72rem) {
     background: var(--surface-0);
   }
-  @media (min-width: 64rem) and (width < 72rem) {
+  @media (width >= 64rem) and (width < 72rem) {
     .pane {
       box-shadow:
         var(--shadow-1),
@@ -807,9 +758,6 @@
     color: var(--danger);
     overflow-wrap: anywhere;
   }
-  .panes {
-    flex: none;
-  }
   @media (width < 64rem) {
     .top {
       height: auto;
@@ -852,10 +800,7 @@
       width: 36px;
     }
   }
-  @media (min-width: 64rem) {
-    .panes {
-      display: none;
-    }
+  @media (width >= 64rem) {
     .cols {
       grid-template-columns: minmax(22rem, 5fr) minmax(0, 7fr);
     }

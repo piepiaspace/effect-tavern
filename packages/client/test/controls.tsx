@@ -63,6 +63,7 @@ import * as Log from "@effect-tavern/runtime/src/log.ts"
 import { timelineNode } from "./fixtures.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
+import { Check, Plus } from "../src/icons.tsx"
 import "../src/app.css"
 
 const fixture = createBrowserFixture()
@@ -201,6 +202,7 @@ let approve = false
 const agent = createAgent({ allow: (step) => !step.confirm || approve })
 const [format, setFormat] = createSignal<"openai" | "anthropic" | "gemini">("openai")
 const [deliver, setDeliver] = createSignal<"text" | "tool">("text")
+const [sectionPicked, setSectionPicked] = createSignal<"a" | "b">("a")
 const [stream, setStream] = createSignal(false)
 const [tickOn, setTickOn] = createSignal(false)
 const [warmth, setWarmth] = createSignal(15)
@@ -209,6 +211,7 @@ let deleted = 0
 // what reached the app, read by the checks outside any tracked scope
 let picked = "openai"
 let delivered = "text"
+let section = "a"
 let flipped = false
 let ticked = false
 let heldPicked = false
@@ -320,6 +323,16 @@ render(
           { value: "tool", label: "工具调用" },
         ]}
         onPick={(v) => (setDeliver(v), (delivered = v))}
+      />
+      {/* drawn as icons (the settings sections on a phone): each item is still named by its text */}
+      <Segment
+        label="设置分区"
+        value={sectionPicked()}
+        options={[
+          { value: "a", label: "模型", icon: Check },
+          { value: "b", label: "写作包", icon: Plus },
+        ]}
+        onPick={(v) => (setSectionPicked(v), (section = v))}
       />
       <DeliveryTool
         hat={wave()}
@@ -503,12 +516,14 @@ const run = async () => {
     steps: [
       { ref: "接口格式", action: "setValue", args: ["Gemini"] },
       { ref: "正文交付", action: "setValue", args: ["工具调用"] },
+      { ref: "设置分区", action: "setValue", args: ["写作包"] },
       { ref: "流式输出", action: "setChecked", args: [true] },
     ],
   })
   check(set.ok, `select, segment and switch: ${set.error?.message}`)
   check(picked === "gemini", `the select's pick reached the app: ${picked}`)
   check(delivered === "tool", `the segment's pick reached the app: ${delivered}`)
+  check(section === "b", `an icon segment is picked by its item's text: ${section}`)
   check(flipped, "the switch's flip reached the app")
 
   // the delivery tool: tool choice and the wrap's switch are reached by their labels, and their flips are written; the
@@ -1148,7 +1163,7 @@ const run = async () => {
   await quiet()
   const exportOpen = () => !!document.querySelector(".confirm")?.textContent?.includes("导出「雨夜」")
   const exportAs = async (words: string) => {
-    ;[...document.querySelectorAll<HTMLAnchorElement>(".confirm a.chip")]
+    ;[...document.querySelectorAll<HTMLAnchorElement>(".confirm a.btn")]
       .find((a) => a.innerText.trim() === words)!
       .click()
     await quiet()

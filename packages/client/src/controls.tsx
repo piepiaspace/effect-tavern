@@ -5,7 +5,7 @@ import { Drawer as SdkDrawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/soli
 // lives here.
 import { lookup } from "@effect-tavern/provider/src/names.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
-import type { JSX } from "@solidjs/web"
+import { Dynamic, type JSX } from "@solidjs/web"
 import { For, Show } from "solid-js"
 import {
   AlertDialog,
@@ -66,6 +66,8 @@ export const copyKey = async (value: string | Promise<string>, flash: (on: boole
 export interface Option<T extends string> {
   value: T
   label: string
+  icon?: (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
+  title?: string
   disabled?: boolean
   glyph?: string // a model id: its family glyph leads the row
   wrap?: boolean // a template that wraps (#220): its mark follows the name
@@ -156,8 +158,20 @@ export const Segment = <T extends string>(props: {
     <SegmentedControlIndicator class="seg-pill-ind" />
     <For each={props.options} keyed={(o) => o.value}>
       {(o) => (
-        <SegmentedControlItem value={o().value} class="seg-pill-item">
-          {o().label}
+        <SegmentedControlItem
+          value={o().value}
+          class={{ "seg-pill-item": true, glyph: !!o().icon }}
+          disabled={o().disabled}
+          title={o().title}
+        >
+          <Show when={o().icon} fallback={o().label}>
+            {(icon) => (
+              <>
+                <Dynamic component={icon()} aria-hidden="true" />
+                <span class="sr-only">{o().label}</span>
+              </>
+            )}
+          </Show>
         </SegmentedControlItem>
       )}
     </For>
@@ -349,8 +363,8 @@ export const Confirm = () => (
         <>
           <AlertDialogTitle render={(part) => <p {...part} />}>{state.payload?.text}</AlertDialogTitle>
           <div class="row">
-            <AlertDialogClose class="chip state">{t("common.cancel")}</AlertDialogClose>
-            <AlertDialogClose class="chip danger" value="confirm" data-agent-confirm={state.payload?.text}>
+            <AlertDialogClose class="btn">{t("common.cancel")}</AlertDialogClose>
+            <AlertDialogClose class="btn primary danger" value="confirm" data-agent-confirm={state.payload?.text}>
               {t(state.payload?.action ?? "common.delete")}
             </AlertDialogClose>
           </div>

@@ -1,4 +1,5 @@
 import type { PackId } from "@effect-tavern/runtime/src/ids.ts"
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 // Settings → 写作包: every pack is one row
 // shape (`Layer`) in one full-height workbench (提示词, 润色禁词, 小剧场, 快捷输入). One pack may
 // be the install's default (starred, as a persona is). Every edit is one `PUT /packs/<id>` and a re-read of the active
@@ -149,7 +150,7 @@ export const Packs = (props: Pane) => {
             const holes = () => packHoles(p())
             const save: Save = (edit) => savePack(p().id, edit)
             return (
-              <>
+              <Tabs class="pack-tabs" value={tab()} onValueChange={(v) => v && (blurField(), setTab(v))}>
                 <header class="detail-header pack-detail-header">
                   <ToList onBack={() => (blurField(), props.onBack())} />
                   <Name
@@ -159,20 +160,11 @@ export const Packs = (props: Pane) => {
                   />
                   <For each={onCards(p().id)}>{(c) => <span class="tag clip">{c}</span>}</For>
                   <span class="spacer" />
-                  <nav class="wtabs" role="tablist" aria-label={t("writing.sections")}>
+                  <TabsList class="wtabs" aria-label={t("writing.sections")}>
                     <For each={PACK_TABS} keyed={(row) => row[0]}>
-                      {(row) => (
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={tab() === row()[0] ? "true" : "false"}
-                          onClick={() => (blurField(), setTab(row()[0]))}
-                        >
-                          {t(row()[1])}
-                        </button>
-                      )}
+                      {(row) => <TabsTab value={row()[0]}>{t(row()[1])}</TabsTab>}
                     </For>
-                  </nav>
+                  </TabsList>
                   <button
                     type="button"
                     class="btn sm ghost"
@@ -264,8 +256,8 @@ export const Packs = (props: Pane) => {
                   </div>
                 </Show>
 
-                <div class="pack-tab-body">
-                  <Show when={tab() === "prompts" && p().id} keyed>
+                <TabsPanel value="prompts" class="pack-tab-body">
+                  <Show when={p().id} keyed>
                     {(id) => (
                       <PromptsTab
                         source="pack"
@@ -278,32 +270,32 @@ export const Packs = (props: Pane) => {
                       />
                     )}
                   </Show>
-                  <Show when={tab() === "lexicon"}>
-                    <PolishTab
-                      pack={p()}
-                      packs={list()}
-                      onSave={save}
-                      onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
-                    />
-                  </Show>
-                  <Show when={tab() === "products"}>
-                    <ProductsTab
-                      pack={p()}
-                      packs={list()}
-                      onSave={save}
-                      onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
-                    />
-                  </Show>
-                  <Show when={tab() === "inputs"}>
-                    <InputsTab
-                      pack={p()}
-                      packs={list()}
-                      onSave={save}
-                      onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
-                    />
-                  </Show>
-                </div>
-              </>
+                </TabsPanel>
+                <TabsPanel value="lexicon" class="pack-tab-body">
+                  <PolishTab
+                    pack={p()}
+                    packs={list()}
+                    onSave={save}
+                    onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
+                  />
+                </TabsPanel>
+                <TabsPanel value="products" class="pack-tab-body">
+                  <ProductsTab
+                    pack={p()}
+                    packs={list()}
+                    onSave={save}
+                    onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
+                  />
+                </TabsPanel>
+                <TabsPanel value="inputs" class="pack-tab-body">
+                  <InputsTab
+                    pack={p()}
+                    packs={list()}
+                    onSave={save}
+                    onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
+                  />
+                </TabsPanel>
+              </Tabs>
             )
           }}
         </Show>
