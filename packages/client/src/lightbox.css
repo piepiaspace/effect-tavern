@@ -10,7 +10,6 @@
   background: var(--alpha-1);
   box-shadow: inset 0 0 0 var(--hairline) var(--line);
   transition:
-    transform var(--dur-2) var(--ease),
     background-color var(--dur-2) var(--ease),
     box-shadow var(--dur-2) var(--ease);
   &:has(> :is(.media-hit, .media-peek):focus-visible) {
@@ -45,6 +44,7 @@
     transition:
       opacity var(--media-reveal-dur) var(--media-reveal-ease),
       filter var(--media-reveal-dur) var(--media-reveal-ease),
+      transform var(--dur-2) var(--ease),
       scale var(--dur-1) var(--ease),
       visibility 0s;
   }
@@ -69,7 +69,8 @@
   filter: blur(0px);
   transition:
     opacity var(--media-reveal-dur) var(--media-reveal-ease),
-    filter var(--media-reveal-dur) var(--media-reveal-ease);
+    filter var(--media-reveal-dur) var(--media-reveal-ease),
+    transform var(--dur-2) var(--ease);
 }
 .media-img {
   position: relative;
@@ -286,18 +287,18 @@
 
 @media (hover: hover) and (pointer: fine) {
   .media-frame:has(> :is(.media-hit, .media-peek):hover) {
-    transform: translateY(-2px);
     box-shadow:
       inset 0 0 0 var(--hairline) var(--line-strong),
-      var(--shadow-1);
+      var(--shadow-2);
   }
   .media-frame[data-state="masked"]:has(> .media-peek:hover) {
     background: var(--alpha-2);
-  }
-  .media-frame:has(> :is(.media-hit, .media-peek):active) {
-    transform: translateY(0) scale(0.992);
+    > .media-field {
+      transform: scale(1.025);
+    }
   }
   .media-frame:has(> .media-peek:hover) .media-mask {
+    transform: translateY(-1px);
     > .eye-closed {
       opacity: 0;
       scale: 0.86;
