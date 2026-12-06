@@ -9,7 +9,7 @@ import type { Node } from "./derived.ts"
 import type { Turn } from "./journal.ts"
 import type { NodeMedia } from "./media.ts"
 import type { Product } from "./product.ts"
-import { deepMerge, type DomainChange, type WorldState } from "./world.ts"
+import { type DomainChange, type WorldState } from "./world.ts"
 import type { Event } from "./session.ts"
 import type { Change } from "./log.ts"
 
@@ -163,7 +163,7 @@ export const turnDetail = (n: Node, before: State, rules: Rules): TurnDetail => 
           : c.kind === "remove_entity"
             ? [c.prev]
             : c.kind === "patch_record"
-              ? deepMerge(c.prev, c.patch)
+              ? c.patch
               : c.value,
   })),
   events: n.events,

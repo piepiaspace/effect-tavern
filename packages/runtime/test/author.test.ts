@@ -476,7 +476,10 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   )
   const shape = full.products![0].shape
   assert.ok(shape.kind === "table")
-  assert.deepEqual(keys(shape.columns[0]), keys(Col.fields))
+  assert.deepEqual(
+    keys(shape.columns[0]),
+    keys(Col.fields).filter((k) => k !== "label"),
+  )
   for (const patch of [{ fold: { key: "two words" } }, { recall: "two words" }])
     assert.throws(() => decodeCompile({ bindings: [], products: [{ ...full.products![0], ...patch }] }))
   const detailed: Card = {
@@ -503,6 +506,23 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
         label: "PRIVATE PRODUCT",
         shape: { kind: "text" },
         initial: "PRIVATE INITIAL",
+      },
+      {
+        id: ProductId.make("scene"),
+        role: "world",
+        text: "PRIVATE SCENE",
+        label: "PRIVATE SCENE LABEL",
+        shape: {
+          kind: "record",
+          keys: [
+            { key: "place", label: "PRIVATE PLACE", type: "text" },
+            {
+              key: "bag",
+              label: "PRIVATE BAG",
+              shape: { kind: "table", columns: [{ key: "item", label: "PRIVATE ITEM", type: "text" }] },
+            },
+          ],
+        },
       },
     ],
     catalogs: [
@@ -533,6 +553,41 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   }
   const projected = mechanical(detailed)
   assert.ok(!JSON.stringify(projected).includes("PRIVATE"))
+  // Recompiling an existing product preserves author-written column and record-key labels by key path.
+  const recompiled = applyCompile(detailed, {
+    bindings: [],
+    products: [
+      {
+        id: "scene",
+        role: "world",
+        shape: {
+          kind: "record",
+          keys: [
+            { key: "place", type: "text" },
+            { key: "time", type: "text" },
+            {
+              key: "bag",
+              shape: {
+                kind: "table",
+                columns: [
+                  { key: "item", type: "text" },
+                  { key: "count", type: "int" },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    ],
+  })
+  const recompiledScene = recompiled.products?.find((p) => p.id === "scene")
+  assert.ok(recompiledScene?.shape.kind === "record")
+  assert.equal(recompiledScene.shape.keys[0].label, "PRIVATE PLACE")
+  assert.equal(recompiledScene.shape.keys[1].label, undefined)
+  assert.equal(recompiledScene.shape.keys[2].label, "PRIVATE BAG")
+  assert.ok("shape" in recompiledScene.shape.keys[2] && recompiledScene.shape.keys[2].shape.kind === "table")
+  assert.equal(recompiledScene.shape.keys[2].shape.columns[0].label, "PRIVATE ITEM")
+  assert.equal(recompiledScene.shape.keys[2].shape.columns[1].label, undefined)
   assert.deepEqual(projected.rules.fields[0].options, ["text"])
   assert.deepEqual(projected.lore[0].unlock, { path: "mode", is: "text" })
   assert.deepEqual(projected.catalogs, [

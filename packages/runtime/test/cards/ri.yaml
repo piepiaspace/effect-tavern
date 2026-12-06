@@ -234,7 +234,7 @@ rules:
   fields:
     - path: 好感度
       label: 好感度
-      group: People
+      group: 人物
       type: int
       min: -30
       max: 100
@@ -415,10 +415,10 @@ products:
     shape:
       kind: record
       keys:
-        - { key: place, type: enum, options: [教堂, 小镇街道, 面包房, 市场, 诊所, 池边] }
-        - { key: time, type: enum, options: [清晨, 午后, 黄昏, 夜晚] }
-        - { key: attire, type: enum, options: [圣女礼装, 米色针织私服, 淡粉约会连衣裙] }
-        - { key: note, type: text }
+        - { key: place, label: 地点, type: enum, options: [教堂, 小镇街道, 面包房, 市场, 诊所, 池边] }
+        - { key: time, label: 时段, type: enum, options: [清晨, 午后, 黄昏, 夜晚] }
+        - { key: attire, label: 着装, type: enum, options: [圣女礼装, 米色针织私服, 淡粉约会连衣裙] }
+        - { key: note, label: 氛围摘记, type: text }
     initial:
       place: 教堂
       time: 午后
@@ -434,9 +434,9 @@ products:
     shape:
       kind: record
       keys:
-        - { key: expression, type: enum, catalog: ri_expressions }
-        - { key: mood, type: text }
-        - { key: whisper, type: text }
+        - { key: expression, label: 神态, type: enum, catalog: ri_expressions }
+        - { key: mood, label: 心绪, type: text }
+        - { key: whisper, label: 私语, type: text }
     text: |-
       这一幕里{{char}}的神态与心底私语：expression 选最贴合她此刻表情的插图；mood 用两到四个字概括她眼下的神态或心绪（如“耳尖微红”“强装镇定”“满心欢喜”）；whisper 是她藏在心底、没有说出口的真实想法，简短一两句，保持她温柔又容易害羞的口吻。
   - id: options

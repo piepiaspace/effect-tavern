@@ -13,8 +13,54 @@ import {
 } from "./card.ts"
 import type { Cond } from "./cond.ts"
 import { identifier } from "./lint.ts"
-import { Col, Product, type RecordShape } from "./product.ts"
+import { Col, Product, type RecordShape, type Shape as ProductShape } from "./product.ts"
 import { residency } from "./view-shell.ts"
+
+const stripShapeLabels = (s: ProductShape): ProductShape => {
+  if (s.kind === "table") return { ...s, columns: s.columns.map(({ label: _l, ...c }) => c) }
+  if (s.kind === "record") {
+    return {
+      kind: "record",
+      keys: s.keys.map((k) => {
+        const { label: _l, ...rest } = k
+        return "shape" in rest
+          ? { ...rest, shape: stripShapeLabels(rest.shape) as Exclude<ProductShape, { kind: "text" }> }
+          : rest
+      }),
+    }
+  }
+  return s
+}
+
+const preserveShapeLabels = (prev: ProductShape | undefined, next: ProductShape): ProductShape => {
+  if (!prev || prev.kind !== next.kind) return next
+  if (next.kind === "table" && prev.kind === "table") {
+    return {
+      ...next,
+      columns: next.columns.map((c) => {
+        const label = prev.columns.find((x) => x.key === c.key)?.label
+        return label !== undefined ? { ...c, label } : c
+      }),
+    }
+  }
+  if (next.kind === "record" && prev.kind === "record") {
+    return {
+      kind: "record",
+      keys: next.keys.map((k) => {
+        const old = prev.keys.find((x) => x.key === k.key)
+        const labeled = old?.label !== undefined ? { ...k, label: old.label } : k
+        if ("shape" in labeled && old && "shape" in old) {
+          return {
+            ...labeled,
+            shape: preserveShapeLabels(old.shape, labeled.shape) as Exclude<ProductShape, { kind: "text" }>,
+          }
+        }
+        return labeled
+      }),
+    }
+  }
+  return next
+}
 
 /** The model sees wiring and empty prose slots; authored values are only sent through an explicit selection. */
 export const mechanical = (card: Card) => {
@@ -53,7 +99,10 @@ export const mechanical = (card: Card) => {
         sections: sections?.map(({ id }) => ({ id })),
       }),
     ),
-    products: card.products?.map(({ text: _t, label: _l, initial: _i, judge: _j, ...wiring }) => wiring),
+    products: card.products?.map(({ text: _t, label: _l, initial: _i, judge: _j, shape, ...wiring }) => ({
+      ...wiring,
+      shape: stripShapeLabels(shape),
+    })),
     catalogs: card.catalogs?.map(({ id, kind, items }) => ({
       id,
       ...(kind !== undefined && { kind }),
@@ -347,11 +396,15 @@ export const applyCompile = (card: Card, output: CompileOutput): Card => {
     ...(output.products && {
       products: merge(
         card.products ?? [],
-        output.products.map((p) => ({
-          ...p,
-          id: ProductId.make(p.id),
-          text: card.products?.find((x) => x.id === p.id)?.text ?? "",
-        })),
+        output.products.map((p) => {
+          const prev = card.products?.find((x) => x.id === p.id)
+          return {
+            ...p,
+            id: ProductId.make(p.id),
+            text: prev?.text ?? "",
+            shape: preserveShapeLabels(prev?.shape, p.shape),
+          }
+        }),
         (x) => x.id,
       ),
     }),
