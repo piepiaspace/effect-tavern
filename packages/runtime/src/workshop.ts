@@ -101,9 +101,15 @@ const Effects = Schema.Array(
     Schema.Struct({ event: Token }),
   ]),
 )
-const Fields = Field.mapFields(Struct.omit(["label", "group", "bands"])).check(tokensOnly)
+const Fields = Field.mapFields((f) => ({
+  ...Struct.omit(f, ["label", "group", "bands"]),
+  path: Token,
+  initial: Scalar,
+  options: optional(Schema.Array(Token)),
+})).check(tokensOnly)
 const Actions = Action.mapFields((f) => ({
   ...Struct.omit(f, ["text"]),
+  id: Token,
   roll: optional(
     Schema.Union([Schema.Number, Schema.Struct({ path: Token }), Schema.Struct({ judged: Schema.Literal(true) })]),
   ),
@@ -115,12 +121,27 @@ const Actions = Action.mapFields((f) => ({
 const Readouts = Schema.Union([
   ChoiceReadout.mapFields((f) => ({
     ...Struct.omit(f, ["text"]),
+    id: Token,
     options: Schema.Array(Schema.Struct({ id: Token, do: Effects })),
   })),
-  BooleanReadout.mapFields((f) => ({ ...Struct.omit(f, ["text"]), yes: optional(Effects), no: optional(Effects) })),
+  BooleanReadout.mapFields((f) => ({
+    ...Struct.omit(f, ["text"]),
+    id: Token,
+    yes: optional(Effects),
+    no: optional(Effects),
+  })),
   ScoreReadout.mapFields((f) => ({
     ...Struct.omit(f, ["text"]),
+    id: Token,
     levels: Schema.Int.check(Schema.isGreaterThanOrEqualTo(2)),
+    into: optional(
+      Schema.Struct({
+        path: Token,
+        mode: Schema.Literals(["set", "add"]),
+        step: optional(Schema.Finite),
+        offset: optional(Schema.Finite),
+      }),
+    ),
   })),
 ]).check(tokensOnly)
 // initial can contain arbitrary authored prose; it stays author-owned alongside text and label.
