@@ -312,6 +312,10 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   )
   assert.throws(() => decodeCompile({ ...wiring, fields: [{ ...wiring.fields[0], path: "two words" }] }))
   assert.deepEqual(decodeCompile({ bindings: [], text: "injected" }), { bindings: [] })
+  // The JSON Schema sent to the model must carry identifier `pattern` constraints (not only runtime filters).
+  const compileJson = JSON.stringify(Schema.toJsonSchemaDocument(CompileOutput))
+  assert.match(compileJson, /"path":\{[^}]*"pattern"/)
+  assert.match(compileJson, /"id":\{[^}]*"pattern"/)
   assert.equal(
     applySort(
       base,
