@@ -72,6 +72,18 @@ export interface HomeFigure {
   createRig: (artworkSvg: SVGSVGElement, hairlineSvg: SVGSVGElement) => FigureRig
 }
 
+/** Parse a static SVG asset string once and return a factory that clones a live SVG node on each mount. */
+export const svgArtwork = (raw: string): (() => JSX.Element) => {
+  let template: Node | undefined
+  return () => {
+    if (!template) {
+      const doc = new DOMParser().parseFromString(raw, "image/svg+xml")
+      template = document.importNode(doc.documentElement, true)
+    }
+    return template.cloneNode(true)
+  }
+}
+
 /** Shared precision hairline drafting overlay parameterized by a figure's HairlineSpec. */
 export const HairlineFrame = (props: {
   spec: HairlineSpec
