@@ -1,6 +1,7 @@
 // Build the isolated acceptance fixture without starting or touching a dev server.
 import { build } from "vite-plus"
 import solid from "@solidjs/vite-plugin"
+import tailwindcss from "@tailwindcss/vite"
 import Icons from "unplugin-icons/vite"
 import { FileSystemIconLoader } from "unplugin-icons/loaders"
 import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises"
@@ -10,6 +11,7 @@ const outDir = await mkdtemp(join(tmpdir(), "tavern-ui-"))
 await build({
   configFile: false,
   plugins: [
+    tailwindcss(),
     solid(
       ["test/gallery-dev.tsx", "test/inspector.tsx"].includes(process.argv[2] ?? "")
         ? { dev: true }

@@ -350,7 +350,7 @@ const Routing = (props: { onDecision: () => void }) => {
           />
           <FoldThreshold value={route().foldThreshold} onChange={(v) => putRouting(withFoldThreshold(v))} />
         </div>
-        <div class="block">
+        <div class="flex flex-col gap-2">
           <div class="block-title">
             <h3>{t("settings.byStage")}</h3>
             <div class="right">
@@ -1630,7 +1630,7 @@ const SlotEditor = (props: {
         </div>
       }
     >
-      <div class="block">
+      <div class="flex flex-col gap-2">
         <div class="block-title">
           <h3>{props.label}</h3>
           <span class="tag mono">{props.said.length}</span>
@@ -1780,7 +1780,7 @@ const Personas = (props: Pane) => {
                 </button>
               </header>
               <div class="detail-scroll scroller">
-                <div class="block grow">
+                <div class="flex flex-col gap-2 flex-1">
                   <div class="block-title">
                     <h3>{t("settings.personaText")}</h3>
                     <div class="right">

@@ -566,7 +566,7 @@ export const Sidebar = (props: {
             <Show
               when={!freeChat()}
               fallback={
-                <div class="cardhead static">
+                <div class="cardhead is-static">
                   <h1>{cardTitle(card() ?? at(), shelf())}</h1>
                 </div>
               }

@@ -382,10 +382,10 @@
   text-align: left;
   flex: none;
   transition: background var(--dur-2) var(--ease);
-  &.static {
+  &.is-static {
     cursor: default;
   }
-  &:active:not(:disabled, .static) {
+  &:active:not(:disabled, .is-static) {
     background: var(--ghost-active);
   }
   h1 {
@@ -897,7 +897,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :is(.strip button.crumb, .strip-portraits, .cardhead:not(:disabled, .static)):hover {
+  :is(.strip button.crumb, .strip-portraits, .cardhead:not(:disabled, .is-static)):hover {
     background: var(--ghost-hover);
   }
   :is(.side-top-end .icon:not(:disabled), .workspace-tags .chip .word):hover {

@@ -1,0 +1,75 @@
+/* Thin Tailwind v4 adapter: theme + utilities only (no Preflight — tokens.css and components own base resets).
+   Tokens stay single-sourced in tokens.css; @theme inline bridges them into Tailwind utilities so light-dark()
+   and @media overrides resolve dynamically at runtime. */
+@import "tailwindcss/theme.css" layer(tokens);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source not "../test";
+
+@theme inline {
+  /* Surfaces */
+  --color-surface-0: var(--surface-0);
+  --color-surface-1: var(--surface-1);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+
+  /* Ink */
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+
+  /* Alpha / borders / fills */
+  --color-alpha-1: var(--alpha-1);
+  --color-alpha-2: var(--alpha-2);
+  --color-alpha-3: var(--alpha-3);
+  --color-alpha-4: var(--alpha-4);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fill: var(--fill);
+  --color-fill-hover: var(--fill-hover);
+  --color-ghost-hover: var(--ghost-hover);
+  --color-ghost-active: var(--ghost-active);
+
+  /* Roles */
+  --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
+  --color-brand: var(--brand);
+  --color-danger: var(--danger);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-soft: var(--danger-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-ok-wash: var(--ok-wash);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-violet: var(--violet);
+  --color-violet-soft: var(--violet-soft);
+
+  /* Typography */
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --text-caption: var(--text-caption);
+  --text-footnote: var(--text-footnote);
+  --text-body: var(--text-body);
+  --text-heading: var(--text-heading);
+  --text-prose: var(--text-prose);
+  --text-title: var(--text-title);
+  --text-hero: var(--text-hero);
+  --leading-tight: var(--leading-tight);
+  --leading-body: var(--leading-body);
+  --leading-prose: var(--leading-prose);
+
+  /* Radius */
+  --radius-sm: var(--radius-sm);
+  --radius-base: var(--radius);
+  --radius-card: var(--radius-card);
+  --radius-dialog: var(--radius-dialog);
+  --radius-pill: var(--radius-pill);
+
+  /* Shadows */
+  --shadow-1: var(--shadow-1);
+  --shadow-2: var(--shadow-2);
+  --shadow-3: var(--shadow-3);
+  --shadow-pop: var(--shadow-pop);
+}

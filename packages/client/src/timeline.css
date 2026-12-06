@@ -48,7 +48,7 @@
       stroke-dasharray: 2 2;
     }
   }
-  .ring {
+  .node-ring {
     fill: none;
     stroke: var(--ink);
     stroke-width: 1.5;

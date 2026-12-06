@@ -626,7 +626,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
         <h2>{t("decision.title")}</h2>
       </header>
       <div class="detail-scroll scroller">
-        <div class="block">
+        <div class="flex flex-col gap-2">
           <div class="row">
             <Segment
               label={t("decision.mode")}
@@ -660,7 +660,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
           </Show>
         </div>
         <Show when={mode() === "native"}>
-          <div class="block">
+          <div class="flex flex-col gap-2">
             <div class="block-title">
               <h3>{t("decision.service")}</h3>
             </div>
@@ -671,7 +671,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
               onPick={(driver) => void save((x) => ({ ...without(x, "url"), driver, model: DRIVERS[driver].model }))}
             />
           </div>
-          <div class="block">
+          <div class="flex flex-col gap-2">
             <div class="block-title">
               <h3>{t("providers.apiKey")}</h3>
             </div>
@@ -695,7 +695,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
             </div>
           </div>
         </Show>
-        <div class="block">
+        <div class="flex flex-col gap-2">
           <div class="block-title">
             <h3>{t("decision.model")}</h3>
           </div>
@@ -754,7 +754,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
           <Show when={result(probe())?.ok === false && result(probe())}>{(pr) => <ProbeError probe={pr()} />}</Show>
         </div>
         <Show when={mode() === "native"}>
-          <div class="block">
+          <div class="flex flex-col gap-2">
             <div class="block-title">
               <h3>{t("providers.apiUrl")}</h3>
             </div>
@@ -771,7 +771,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
             </div>
             <div class="resolved">{decisionUrl(nativeDraft())}</div>
           </div>
-          <div class="block">
+          <div class="flex flex-col gap-2">
             <SavedProxy
               value={nativeDraft().proxy}
               save={(proxy) => save((c) => (proxy === undefined ? without(c, "proxy") : { ...c, proxy }))}
@@ -886,7 +886,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
             />
           </header>
           <div class="detail-scroll scroller">
-            <div class="block">
+            <div class="flex flex-col gap-2">
               <div class="block-title">
                 <h3>{t("providers.apiKey")}</h3>
                 {/* connectivity results: a tag per distinct listing URL in the title row, so the controls below never move */}
@@ -981,7 +981,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
               </Show>
             </div>
 
-            <div class="block">
+            <div class="flex flex-col gap-2">
               <div class="block-title">
                 <h3>{t("providers.apiUrl")}</h3>
                 <button type="button" class="link" onClick={() => open("endpoint")}>
@@ -1016,7 +1016,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
               </div>
             </div>
 
-            <div class="block">
+            <div class="flex flex-col gap-2">
               <div class="block-title">
                 <h3>{t("providers.models")}</h3>
                 <button

@@ -340,11 +340,11 @@ export const Timeline = () => {
                             <circle class="dot draft" r={3.5} />
                           </Match>
                           <Match when={c().ids.some(isHead)}>
-                            <circle class="ring" r={6.5} />
+                            <circle class="node-ring" r={6.5} />
                             <circle class="dot lit" r={3.5} />
                           </Match>
                           <Match when={c().ids.some(isTarget)}>
-                            <circle class="ring target" r={6} />
+                            <circle class="node-ring target" r={6} />
                             <circle class="dot target" r={3} />
                           </Match>
                         </Switch>

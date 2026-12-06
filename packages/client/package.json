@@ -30,9 +30,11 @@
     "@lobehub/icons-static-svg": "1.102.0",
     "@solidjs/diagnostics": "2.0.4",
     "@solidjs/vite-plugin": "3.0.1",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "1.4.5",
     "@types/mdast": "4.0.4",
     "@x18n/cli": "0.1.14",
+    "tailwindcss": "^4.3.5",
     "typescript": "catalog:",
     "unplugin-icons": "24.0.0"
   }

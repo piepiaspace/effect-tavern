@@ -1,4 +1,5 @@
 import solid from "@solidjs/vite-plugin"
+import tailwindcss from "@tailwindcss/vite"
 import { readFile, stat } from "node:fs/promises"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -294,6 +295,7 @@ const pureSchemas = (): Plugin => ({
 
 export default defineConfig({
   plugins: [
+    tailwindcss(),
     solid(),
     Icons({ compiler: "solid", scale: 1, customCollections: { lobe } }),
     api(),
