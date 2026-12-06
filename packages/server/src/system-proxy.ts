@@ -1,19 +1,11 @@
-import { CString, dlopen, FFIType, type Pointer, ptr, read } from "bun:ffi"
+import { dlopen, FFIType, type Pointer, ptr } from "bun:ffi"
 import { BlockList, isIP } from "node:net"
 import { SYSTEM_PROXY_WORKER_SOURCE } from "./system-proxy-worker.ts"
 
 const CF_STRING_ENCODING_UTF8 = 0x08000100
 const CF_NUMBER_SINT32_TYPE = 3
 
-const WINHTTP_ACCESS_TYPE_NO_PROXY = 1
-const WINHTTP_ACCESS_TYPE_NAMED_PROXY = 3
-const WINHTTP_AUTOPROXY_AUTO_DETECT = 0x1
-const WINHTTP_AUTOPROXY_CONFIG_URL = 0x2
-const WINHTTP_AUTO_DETECT_TYPE_DHCP = 0x1
-const WINHTTP_AUTO_DETECT_TYPE_DNS_A = 0x2
-
 const utf8Encoder = new TextEncoder()
-const utf16Decoder = new TextDecoder("utf-16le")
 
 function cStringBytes(value: string): Uint8Array {
   const encoded = utf8Encoder.encode(value)
@@ -22,13 +14,7 @@ function cStringBytes(value: string): Uint8Array {
   return buf
 }
 
-function utf16Bytes(value: string): Uint16Array {
-  const buf = new Uint16Array(value.length + 1)
-  for (let i = 0; i < value.length; i++) buf[i] = value.charCodeAt(i)
-  return buf
-}
-
-export function normalizeProxyUri(raw: string): { proxy: string; direct: boolean } {
+function normalizeProxyUri(raw: string): { proxy: string; direct: boolean } {
   const s = raw.trim()
   if (!s) return { proxy: "", direct: false }
   const lower = s.toLowerCase()
@@ -331,215 +317,10 @@ function lookupDarwin(target: URL): string {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Windows (kernel32 + winhttp)
-// ---------------------------------------------------------------------------
-
-interface WinHTTP {
-  GlobalFree: (mem: Ptr) => NullablePtr
-  WinHttpGetIEProxyConfigForCurrentUser: (config: Ptr) => number
-  WinHttpGetProxyForUrl: (session: Ptr, url: Ptr, options: Ptr, info: Ptr) => number
-  session: NullablePtr
-}
-
-let winHttp: WinHTTP | null | undefined
-
-function loadWinHTTP(): WinHTTP | null {
-  if (winHttp !== undefined) return winHttp
-  try {
-    const kernel32 = dlopen("kernel32.dll", {
-      GetSystemDirectoryW: { args: [FFIType.ptr, FFIType.u32], returns: FFIType.u32 },
-      GlobalFree: { args: [FFIType.ptr], returns: FFIType.ptr },
-    })
-    const sysDirBuf = new Uint16Array(260)
-    const len = kernel32.symbols.GetSystemDirectoryW(ptr(sysDirBuf), sysDirBuf.length)
-    if (len === 0 || len > sysDirBuf.length) {
-      winHttp = null
-      return null
-    }
-    const sysDir = utf16Decoder.decode(new Uint8Array(sysDirBuf.buffer, 0, len * 2))
-    const dll = dlopen(`${sysDir}\\winhttp.dll`, {
-      WinHttpGetIEProxyConfigForCurrentUser: { args: [FFIType.ptr], returns: FFIType.i32 },
-      WinHttpOpen: {
-        args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.ptr, FFIType.u32],
-        returns: FFIType.ptr,
-      },
-      WinHttpSetTimeouts: {
-        args: [FFIType.ptr, FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32],
-        returns: FFIType.i32,
-      },
-      WinHttpGetProxyForUrl: {
-        args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
-        returns: FFIType.i32,
-      },
-    })
-    const agent = utf16Bytes("effect-tavern")
-    const session = dll.symbols.WinHttpOpen(ptr(agent), WINHTTP_ACCESS_TYPE_NO_PROXY, null, null, 0)
-    if (session) {
-      dll.symbols.WinHttpSetTimeouts(session, 5000, 5000, 5000, 5000)
-    }
-    winHttp = {
-      GlobalFree: kernel32.symbols.GlobalFree,
-      WinHttpGetIEProxyConfigForCurrentUser: dll.symbols.WinHttpGetIEProxyConfigForCurrentUser,
-      WinHttpGetProxyForUrl: dll.symbols.WinHttpGetProxyForUrl,
-      session,
-    }
-  } catch {
-    winHttp = null
-  }
-  return winHttp ?? null
-}
-
-function takeWinUTF16(w: WinHTTP, address: number | bigint): string {
-  if (!address) return ""
-  const p = Number(address) as Pointer
-  try {
-    const units: Array<number> = []
-    for (let i = 0; ; i++) {
-      const code = read.u16(p, i * 2)
-      if (code === 0) break
-      units.push(code)
-    }
-    if (units.length === 0) return ""
-    return utf16Decoder.decode(new Uint8Array(new Uint16Array(units).buffer))
-  } finally {
-    w.GlobalFree(p)
-  }
-}
-
-function lookupWindows(target: URL): string {
-  const w = loadWinHTTP()
-  if (!w) return ""
-  // WINHTTP_CURRENT_USER_IE_PROXY_CONFIG (x64/arm64):
-  // 0: BOOL fAutoDetect (i32 + 4 pad), 8: lpszAutoConfigUrl, 16: lpszProxy, 24: lpszProxyBypass
-  const cfg = new ArrayBuffer(32)
-  const cfgView = new DataView(cfg)
-  if (!w.WinHttpGetIEProxyConfigForCurrentUser(ptr(new Uint8Array(cfg)))) return ""
-  const autoDetect = cfgView.getInt32(0, true) !== 0
-  const pac = takeWinUTF16(w, cfgView.getBigUint64(8, true))
-  const proxy = takeWinUTF16(w, cfgView.getBigUint64(16, true))
-  const bypass = takeWinUTF16(w, cfgView.getBigUint64(24, true))
-
-  if ((autoDetect || pac) && w.session) {
-    // WINHTTP_AUTOPROXY_OPTIONS (x64/arm64):
-    // 0: dwFlags (u32), 4: dwAutoDetectFlags (u32), 8: lpszAutoConfigUrl (ptr),
-    // 16: lpvReserved (ptr), 24: dwReserved (u32), 28: fAutoLogonIfChallenged (i32)
-    const opts = new ArrayBuffer(32)
-    const optsView = new DataView(opts)
-    let flags = 0
-    if (autoDetect) {
-      flags |= WINHTTP_AUTOPROXY_AUTO_DETECT
-      optsView.setUint32(4, WINHTTP_AUTO_DETECT_TYPE_DHCP | WINHTTP_AUTO_DETECT_TYPE_DNS_A, true)
-    }
-    const pacBuf = pac ? utf16Bytes(pac) : null
-    if (pacBuf) {
-      flags |= WINHTTP_AUTOPROXY_CONFIG_URL
-      optsView.setBigUint64(8, BigInt(ptr(pacBuf)), true)
-    }
-    optsView.setUint32(0, flags, true)
-    optsView.setInt32(28, 1, true)
-
-    const targetBuf = utf16Bytes(target.href)
-    // WINHTTP_PROXY_INFO (x64/arm64):
-    // 0: dwAccessType (u32 + 4 pad), 8: lpszProxy, 16: lpszProxyBypass
-    const info = new ArrayBuffer(24)
-    const infoView = new DataView(info)
-    const optsBytes = new Uint8Array(opts)
-    const infoBytes = new Uint8Array(info)
-    // Pin FFI buffers across the blocking WinHTTP call so JSC GC cannot reclaim `pacBuf` while `opts` holds its raw ptr.
-    _winHttpPin = [pacBuf, targetBuf, optsBytes, infoBytes]
-    let ok = false
-    try {
-      ok = Boolean(w.WinHttpGetProxyForUrl(w.session, ptr(targetBuf), ptr(optsBytes), ptr(infoBytes)))
-    } finally {
-      _winHttpPin = null
-    }
-    if (ok) {
-      const accessType = infoView.getUint32(0, true)
-      const autoProxy = takeWinUTF16(w, infoView.getBigUint64(8, true))
-      const autoBypass = takeWinUTF16(w, infoView.getBigUint64(16, true))
-      if (accessType !== WINHTTP_ACCESS_TYPE_NAMED_PROXY) return ""
-      return parseWindowsStaticProxy(autoProxy, autoBypass, target)
-    }
-  }
-
-  return parseWindowsStaticProxy(proxy, bypass, target)
-}
-
-let _winHttpPin: unknown = null
-
-// ---------------------------------------------------------------------------
-// Linux (libgio-2.0.so.0)
-// ---------------------------------------------------------------------------
-
-interface LinuxGIO {
-  g_proxy_resolver_get_default: () => NullablePtr
-  g_proxy_resolver_lookup: (resolver: Ptr, uri: Ptr, cancellable: NullablePtr, errorOut: Ptr) => NullablePtr
-  g_strfreev: (strv: Ptr) => void
-  g_error_free: (err: Ptr) => void
-}
-
-let linuxGIO: LinuxGIO | null | undefined
-
-function loadLinuxGIO(): LinuxGIO | null {
-  if (linuxGIO !== undefined) return linuxGIO
-  try {
-    const lib = dlopen("libgio-2.0.so.0", {
-      g_proxy_resolver_get_default: { args: [], returns: FFIType.ptr },
-      g_proxy_resolver_lookup: {
-        args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
-        returns: FFIType.ptr,
-      },
-      g_strfreev: { args: [FFIType.ptr], returns: FFIType.void },
-      g_error_free: { args: [FFIType.ptr], returns: FFIType.void },
-    })
-    linuxGIO = lib.symbols
-  } catch {
-    linuxGIO = null
-  }
-  return linuxGIO ?? null
-}
-
-function lookupLinux(target: URL): string {
-  const gio = loadLinuxGIO()
-  if (!gio) return ""
-  const resolver = gio.g_proxy_resolver_get_default()
-  if (!resolver) return ""
-  const uriBytes = cStringBytes(target.href)
-  const errBuf = new BigUint64Array(1)
-  const list = gio.g_proxy_resolver_lookup(resolver, ptr(uriBytes), null, ptr(errBuf))
-  if (!list) {
-    const errAddr = errBuf[0]
-    if (errAddr) gio.g_error_free(Number(errAddr) as Pointer)
-    return ""
-  }
-  const listPtr = Number(list) as Pointer
-  try {
-    const uris: Array<string> = []
-    for (let i = 0; ; i++) {
-      const entry = read.ptr(listPtr, i * 8)
-      if (!entry) break
-      uris.push(new CString(entry).toString())
-    }
-    return firstSupportedProxy(uris)
-  } finally {
-    gio.g_strfreev(list)
-  }
-}
-
-export function lookupSystemProxy(target: URL | string): string {
-  const url = typeof target === "string" ? new URL(target) : target
-  if (process.platform === "darwin") return lookupDarwin(url)
-  if (process.platform === "win32") return lookupWindows(url)
-  if (process.platform === "linux") return lookupLinux(url)
-  return ""
-}
-
 const LOOKUP_TIMEOUT_MS = 5_000
 
 type WorkerLookupResult =
   | { kind: "direct" }
-  | { kind: "darwin" }
   | { kind: "windows"; proxy: string; bypass: string }
   | { kind: "linux"; uris: Array<string> }
 
@@ -621,21 +402,14 @@ const defaultWorkerRunner = createWorkerLookupRunner(() => {
 function resolveWorkerResult(result: WorkerLookupResult, target: URL): string {
   if (result.kind === "windows") return parseWindowsStaticProxy(result.proxy, result.bypass, target)
   if (result.kind === "linux") return firstSupportedProxy(result.uris)
-  if (result.kind === "darwin") return lookupDarwin(target)
   return ""
-}
-
-export async function lookupSystemProxyInWorker(target: URL | string, timeoutMs = LOOKUP_TIMEOUT_MS): Promise<string> {
-  const url = typeof target === "string" ? new URL(target) : target
-  const result = await defaultWorkerRunner(url, timeoutMs)
-  return resolveWorkerResult(result, url)
 }
 
 export async function lookupSystemProxyAsync(target: URL | string, timeoutMs = LOOKUP_TIMEOUT_MS): Promise<string> {
   const url = typeof target === "string" ? new URL(target) : target
   if (process.platform === "darwin") return lookupDarwin(url)
   if (process.platform === "win32" || process.platform === "linux") {
-    return lookupSystemProxyInWorker(url, timeoutMs)
+    return resolveWorkerResult(await defaultWorkerRunner(url, timeoutMs), url)
   }
   return ""
 }

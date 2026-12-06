@@ -2,9 +2,15 @@ import { Schema } from "effect"
 import { CheckpointConflict, CheckpointStanding } from "@effect-tavern/runtime/src/storage.ts"
 import { ServerCode } from "./term/codes.ts"
 
+const Str = Schema.String
+const Num = Schema.Number
+const OptStr = Schema.optional(Str)
+const OptNum = Schema.optional(Num)
+const Defect = Schema.Defect({ excludeCause: true })
+
 export class InvalidRequest extends Schema.TaggedError<InvalidRequest>()("tavern/InvalidRequest", {
-  message: Schema.String,
-  cause: Schema.optional(Schema.Defect({ excludeCause: true })),
+  message: Str,
+  cause: Schema.optional(Defect),
 }) {}
 
 export class Refused extends Schema.TaggedError<Refused>()("tavern/Refused", {
@@ -20,22 +26,21 @@ export class Refused extends Schema.TaggedError<Refused>()("tavern/Refused", {
     "link-unreadable",
     "too-large",
   ]),
-  message: Schema.String,
-  status: Schema.optional(Schema.Number),
+  message: Str,
+  status: OptNum,
 }) {}
 
 export class PreviewError extends Schema.TaggedError<PreviewError>()("tavern/PreviewError", {
   status: Schema.Literals([400, 404]),
-  message: Schema.String,
-  code: Schema.optional(Schema.String),
+  message: Str,
+  code: OptStr,
 }) {}
 
 /** A story the request names that the library does not hold: a 404 on the wire. */
-export class NoStory extends Schema.TaggedError<NoStory>()("tavern/NoStory", { id: Schema.Number }) {
+export class NoStory extends Schema.TaggedError<NoStory>()("tavern/NoStory", { id: Num }) {
   readonly code = "not-found" as const
   override get message() {
-    const { id } = this
-    return `no story ${id}`
+    return `no story ${this.id}`
   }
 }
 
@@ -46,10 +51,9 @@ export class Busy extends Schema.TaggedError<Busy>()("tavern/Busy", {}) {
   }
 }
 
-export class MissingPack extends Schema.TaggedError<MissingPack>()("tavern/MissingPack", { id: Schema.String }) {
+export class MissingPack extends Schema.TaggedError<MissingPack>()("tavern/MissingPack", { id: Str }) {
   override get message() {
-    const { id } = this
-    return "no pack " + id
+    return "no pack " + this.id
   }
 }
 
@@ -60,100 +64,80 @@ export class CheckpointRefused extends Schema.TaggedError<CheckpointRefused>()("
     Schema.Struct({
       code: Schema.Literal("checkpoint-changed"),
       standing: CheckpointStanding,
-      rev: Schema.optionalKey(Schema.String),
+      rev: Schema.optionalKey(Str),
     }),
   ]),
 }) {
   override get message() {
-    const { detail } = this
-    return detail.code
+    return this.detail.code
   }
 }
 
-export class LibraryHeld extends Schema.TaggedError<LibraryHeld>()("tavern/LibraryHeld", {
-  file: Schema.String,
-  pid: Schema.Number,
-}) {
+export class LibraryHeld extends Schema.TaggedError<LibraryHeld>()("tavern/LibraryHeld", { file: Str, pid: Num }) {
   readonly code = "library-held" as const
   override get message() {
-    const { file, pid } = this
-    return (
-      `${file} is open in process ${pid}, a running tavern: pass --server <its address> to use it, ` +
-      `or --data <another directory>`
-    )
+    return `${this.file} is open in process ${this.pid}, a running tavern: pass --server <its address> to use it, or --data <another directory>`
   }
 }
 
 export class LibraryNewer extends Schema.TaggedError<LibraryNewer>()("tavern/LibraryNewer", {
-  version: Schema.Number,
-  supported: Schema.Number,
+  version: Num,
+  supported: Num,
 }) {
   readonly code = "library-newer" as const
   override get message() {
-    const { version, supported } = this
-    return `library version ${version} is newer than supported ${supported}`
+    return `library version ${this.version} is newer than supported ${this.supported}`
   }
 }
 
-export class Unreachable extends Schema.TaggedError<Unreachable>()("tavern/Unreachable", {
-  url: Schema.String,
-  cause: Schema.Defect({ excludeCause: true }),
-}) {
+export class Unreachable extends Schema.TaggedError<Unreachable>()("tavern/Unreachable", { url: Str, cause: Defect }) {
   readonly code = "host-unreachable" as const
   override get message() {
-    const { url, cause } = this
-    return `nothing answers at ${url} (${cause instanceof Error ? cause.message : String(cause)})`
+    return `nothing answers at ${this.url} (${this.cause instanceof Error ? this.cause.message : String(this.cause)})`
   }
 }
 
-export class HostSilent extends Schema.TaggedError<HostSilent>()("tavern/HostSilent", {
-  pid: Schema.Number,
-  file: Schema.String,
-}) {
+export class HostSilent extends Schema.TaggedError<HostSilent>()("tavern/HostSilent", { pid: Num, file: Str }) {
   readonly code = "host-silent" as const
   override get message() {
-    const { pid, file } = this
-    return `${file} is open in process ${pid}, which has not said where it listens`
+    return `${this.file} is open in process ${this.pid}, which has not said where it listens`
   }
 }
 
-export class HostNotScripted extends Schema.TaggedError<HostNotScripted>()("tavern/HostNotScripted", {
-  url: Schema.String,
-}) {
+export class HostNotScripted extends Schema.TaggedError<HostNotScripted>()("tavern/HostNotScripted", { url: Str }) {
   readonly code = "host-not-scripted" as const
   override get message() {
-    const { url } = this
-    return `MODEL=fake, but the tavern at ${url} runs a real model`
+    return `MODEL=fake, but the tavern at ${this.url} runs a real model`
   }
 }
 
 export class Answered extends Schema.TaggedError<Answered>()("tavern/Answered", {
-  status: Schema.Number,
-  message: Schema.String,
-  code: Schema.optional(Schema.String),
+  status: Num,
+  message: Str,
+  code: OptStr,
 }) {}
 
 export class Failed extends Schema.TaggedError<Failed>()("tavern/Failed", {
   code: ServerCode,
-  message: Schema.String,
-  pid: Schema.optional(Schema.Number),
-  file: Schema.optional(Schema.String),
-  port: Schema.optional(Schema.Number),
-  version: Schema.optional(Schema.Number),
-  supported: Schema.optional(Schema.Number),
-  card: Schema.optional(Schema.String),
-  need: Schema.optional(Schema.Number),
-  free: Schema.optional(Schema.Number),
-  platform: Schema.optional(Schema.String),
-  channel: Schema.optional(Schema.String),
-  latest: Schema.optional(Schema.String),
-  answered: Schema.optional(Schema.String),
-  status: Schema.optional(Schema.Number),
-  requestId: Schema.optional(Schema.String),
-  body: Schema.optional(Schema.String),
-  attempts: Schema.optional(Schema.Number),
-  model: Schema.optional(Schema.String),
-  host: Schema.optional(Schema.String),
-  errno: Schema.optional(Schema.String),
-  cause: Schema.optional(Schema.Defect({ excludeCause: true })),
+  message: Str,
+  pid: OptNum,
+  file: OptStr,
+  port: OptNum,
+  version: OptNum,
+  supported: OptNum,
+  card: OptStr,
+  need: OptNum,
+  free: OptNum,
+  platform: OptStr,
+  channel: OptStr,
+  latest: OptStr,
+  answered: OptStr,
+  status: OptNum,
+  requestId: OptStr,
+  body: OptStr,
+  attempts: OptNum,
+  model: OptStr,
+  host: OptStr,
+  errno: OptStr,
+  cause: Schema.optional(Defect),
 }) {}

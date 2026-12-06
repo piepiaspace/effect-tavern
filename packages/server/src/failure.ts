@@ -1,5 +1,4 @@
 import { Cause } from "effect"
-import { ModelError, StageError } from "@effect-tavern/provider"
 import { isFaultCode, mask, readFault } from "@effect-tavern/provider/src/fault.ts"
 import { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { UrlError } from "@effect-tavern/provider/src/url.ts"
@@ -12,8 +11,6 @@ import * as Host from "./errors.ts"
 import { isServerCode, type Facts } from "./term/codes.ts"
 
 const domains = [
-  ModelError,
-  StageError,
   ConnectionError,
   NoModel,
   UrlError,
@@ -38,11 +35,6 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
   const message = mask(error.message)
   const rejected: Facts = { code: "rejected", message }
   switch (error._tag) {
-    case "tavern/ModelError":
-    case "tavern/StageError": {
-      const facts = readFault(error)
-      return { facts, httpStatus: facts.code === "internal" ? 500 : 502 }
-    }
     case "tavern/NoModel":
     case "tavern/ConnectionError":
     case "tavern/UrlError":

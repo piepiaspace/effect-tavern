@@ -201,7 +201,6 @@ self.onmessage = (event) => {
     let result = { kind: "direct" }
     if (process.platform === "win32") result = lookupWindowsRaw(url)
     else if (process.platform === "linux") result = lookupLinuxRaw(url)
-    else if (process.platform === "darwin") result = { kind: "darwin" }
     self.postMessage({ id, ok: true, result })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

@@ -275,8 +275,9 @@ export const library = ({
     const conn = connection(p, m, secretOf(p.secret))
     return bind(hatId !== undefined ? { ...conn, hat: hatId } : conn, { onExchange, fetch: network(conn) })
   }
+  const activeRouting = () => (pinned ? {} : routing())
   const model = (phase: Phase | "author", onExchange?: CompileOptions["onExchange"]): Model => {
-    const r = pinned ? {} : routing()
+    const r = activeRouting()
     const pair = r.stages?.[phase] ?? r.default
     if (pair) return resolve(pair, hatFor(r, phase), onExchange)
     if (!env) throw new NoModel()
@@ -285,7 +286,7 @@ export const library = ({
   /** The fold policy off the narrate pair's model entry (the one stage that reads the unfolded tail), never throwing:
    *  `GET /nodes` folds before any model is needed, on a fresh install too. No pair, no entry, or pinned → 1M default. */
   const policy = () => {
-    const r = pinned ? {} : routing()
+    const r = activeRouting()
     const pair = r.stages?.narrate ?? r.default
     const m = pair && data.providers.get(pair.provider)?.models.find((x) => x.id === pair.model)
     return policyFor(m?.contextTokens, r.foldThreshold)
@@ -540,6 +541,18 @@ export const library = ({
       return { write: changed === pack ? [] : [changed], result: { ok: true as const, pack: changed } }
     })
   }
+  const resolveRows = (
+    card: Card,
+    cardId: CardId,
+    story?: { persona: PersonaId | null; yields: boolean; pack?: PackId | null },
+    picks: Picks = tablePicks(cardId),
+  ) => {
+    const on = story
+      ? { id: story.persona, yields: story.yields }
+      : personaFor(card, picks.local()?.persona, picks.defaultPersona)
+    const picked = personaOf(on.id, on.yields, picks.persona)
+    return { on, picked, rows: rowsOf(cardId, picked, story?.pack, picks) }
+  }
   /** What a client draws a card by (session.ts `cardView`, the meta at the top) under the player's rows and the story's
    *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
    *  the mounted packs by name, and the one merge. A client merges nothing. All of it from one view read (`r`). */
@@ -547,12 +560,7 @@ export const library = ({
     const picks = fetchedPicks(r)
     const c = prepared.card
     const local = r.local ?? { id: "local", name: c.id, card: c.id }
-    const current = r.story
-    const on = current
-      ? { id: current.persona, yields: current.yields }
-      : personaFor(c, local.persona, picks.defaultPersona)
-    const picked = personaOf(on.id, on.yields, picks.persona)
-    const rows = rowsOf(c.id, picked, current?.pack, picks)
+    const { on, picked, rows } = resolveRows(c, c.id, r.story, picks)
     const { meta, ...rest } = cardView(prepared, rows)
     return {
       ...meta,
@@ -1000,87 +1008,77 @@ export const library = ({
         throw new PreviewError({ status: 404, message: `no card ${id}`, code: "no-card" })
       }
 
-      const assumed = (a: Assumed) => ({
-        ...(a.assumedReads !== undefined && { assumedReads: a.assumedReads }),
-        ...(a.assumedMust !== undefined && { assumedMust: a.assumedMust }),
-        ...(a.assumedMay !== undefined && { assumedMay: a.assumedMay }),
-        ...(a.assumedTone !== undefined && { assumedTone: a.assumedTone }),
+      const assumed = ({ assumedReads, assumedMust, assumedMay, assumedTone }: Assumed) => ({
+        ...(assumedReads !== undefined && { assumedReads }),
+        ...(assumedMust !== undefined && { assumedMust }),
+        ...(assumedMay !== undefined && { assumedMay }),
+        ...(assumedTone !== undefined && { assumedTone }),
       })
       const packNamesOf = (rows: Rows) => (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
 
-      // A card facet: an unsaved candidate or a card on the shelf, at an opening, its persona the card's own.
-      const atCard = (req: Extract<PreviewRequest, { facet: "card" }>) => {
-        let card: Card | PreparedCard
-        let cardId: CardId
-        if (req.candidateCard !== undefined) {
-          const { card: checked, diagnostics } = validateCard(req.candidateCard)
-          const errors = diagnostics.filter((d) => d.level === "error")
-          if (!checked || errors.length)
-            throw new PreviewError({
-              status: 400,
-              message:
-                errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n") ||
-                "invalid candidate card",
-              code: "invalid-candidate",
-            })
-          card = checked
-          cardId = req.cardId ?? card.id
-        } else if (req.cardId !== undefined) {
-          cardId = req.cardId
-          card = readCard(cardId)
-        } else throw new PreviewError({ status: 400, message: "a card facet names a cardId or a candidateCard" })
-        const on = personaFor(preparedOf(card).card, data.locals.get(cardId)?.persona)
-        const rows = rowsOf(cardId, personaOf(on.id, on.yields))
-        return {
-          facet: "card" as const,
-          card,
-          cardId,
-          rows,
-          packNames: packNamesOf(rows),
-          ...(req.greetingIndex !== undefined && { greetingIndex: req.greetingIndex }),
-          ...(req.fields !== undefined && { fields: req.fields }),
-          ...(req.events !== undefined && { events: req.events }),
-          ...assumed(req),
-        }
-      }
+      const at =
+        req.facet === "hat"
+          ? { facet: "hat" as const }
+          : req.facet === "card"
+            ? (() => {
+                let card: Card | PreparedCard
+                let cardId: CardId
+                if (req.candidateCard !== undefined) {
+                  const { card: checked, diagnostics } = validateCard(req.candidateCard)
+                  const errors = diagnostics.filter((d) => d.level === "error")
+                  if (!checked || errors.length)
+                    throw new PreviewError({
+                      status: 400,
+                      message:
+                        errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n") ||
+                        "invalid candidate card",
+                      code: "invalid-candidate",
+                    })
+                  card = checked
+                  cardId = req.cardId ?? card.id
+                } else if (req.cardId !== undefined) {
+                  cardId = req.cardId
+                  card = readCard(cardId)
+                } else
+                  throw new PreviewError({ status: 400, message: "a card facet names a cardId or a candidateCard" })
+                const { rows } = resolveRows(preparedOf(card).card, cardId)
+                return {
+                  facet: "card" as const,
+                  card,
+                  cardId,
+                  rows,
+                  packNames: packNamesOf(rows),
+                  ...(req.greetingIndex !== undefined && { greetingIndex: req.greetingIndex }),
+                  ...(req.fields !== undefined && { fields: req.fields }),
+                  ...(req.events !== undefined && { events: req.events }),
+                  ...assumed(req),
+                }
+              })()
+            : (() => {
+                const storyRow = row(req.storyId)
+                if (!storyRow) throw new PreviewError({ status: 404, message: `no story ${req.storyId}` })
+                const card = readCard(storyRow.card)
+                const { log, memo } = open(req.storyId).session
+                const nodeId = req.nodeId === undefined ? log.head : req.nodeId
+                if (nodeId !== null && !log.nodes.has(nodeId))
+                  throw new PreviewError({ status: 404, message: `no node ${nodeId}` })
+                const { rows } = resolveRows(card.card, storyRow.card, storyRow)
+                return {
+                  facet: "story" as const,
+                  card,
+                  cardId: storyRow.card,
+                  rows,
+                  packNames: packNamesOf(rows),
+                  storyId: req.storyId,
+                  memo,
+                  nodeId,
+                  storyPath: nodeId === null ? [] : Log.chain(log, nodeId),
+                  branchHead: log.head,
+                  ...assumed(req),
+                }
+              })()
 
-      // A story facet: the story's card, persona and pack as the story holds them, and its path to the node.
-      const atStory = (req: Extract<PreviewRequest, { facet: "story" }>) => {
-        const storyRow = row(req.storyId)
-        if (!storyRow) throw new PreviewError({ status: 404, message: `no story ${req.storyId}` })
-        // an open story previews off its session: the log in memory and its settlement caches, no node read
-        const cached = sessions.peek(req.storyId)
-        const log = cached ? cached.session.log : Log.of(data.store<Logged>(req.storyId).read())
-        if (!cached) {
-          for (const t of log.nodes.values())
-            if (!t.changes || !t.deliveries || !t.opportunities || "settlementStatus" in t || "passageStatus" in t)
-              throw new Error(
-                "unsupported story format (requires transactions and delivery snapshots); export or migrate it before opening",
-              )
-        }
-        const nodeId = req.nodeId === undefined ? log.head : req.nodeId
-        if (nodeId !== null && !log.nodes.has(nodeId))
-          throw new PreviewError({ status: 404, message: `no node ${nodeId}` })
-        const cardId = storyRow.card
-        const rows = rowsOf(cardId, personaOf(storyRow.persona, storyRow.yields), storyRow.pack)
-        return {
-          facet: "story" as const,
-          card: readCard(cardId),
-          cardId,
-          rows,
-          packNames: packNamesOf(rows),
-          storyId: req.storyId,
-          ...(cached && { memo: cached.session.memo }),
-          nodeId,
-          storyPath: nodeId === null ? [] : Log.chain(log, nodeId),
-          branchHead: log.head,
-          ...assumed(req),
-        }
-      }
-
-      const at = req.facet === "hat" ? { facet: "hat" as const } : req.facet === "card" ? atCard(req) : atStory(req)
-
-      const r = pinned ? {} : routing()
+      const r = activeRouting()
       const pair = r.stages?.narrate ?? r.default
       let entry: ReturnType<typeof routedEntry> | undefined
       let routeError: ConnectionError | undefined
@@ -1100,10 +1098,7 @@ export const library = ({
       let wornHat: Hat | undefined
       if (req.candidateHat !== undefined) {
         try {
-          // an unsaved hat in the shape a save would store; a tool name a save would refuse is refused here alike
-          wornHat = normalizeHatDelivery(decodeHat(req.candidateHat))
-          const problem = hatToolProblem(wornHat)
-          if (problem) throw new InvalidRequest({ message: `hat "${wornHat.name}": ${problem}` })
+          wornHat = checkedHat(req.candidateHat)
         } catch (err) {
           throw new PreviewError({
             status: 400,
@@ -1121,44 +1116,38 @@ export const library = ({
         wornHat = routedHatId !== undefined ? hat(routedHatId) : undefined
       }
 
-      let meta: PreviewConnectionMeta
-      if (entry) {
-        const { p, m } = entry
-        const format = m.format ?? p.defaultFormat
-        const caps = capabilities({ format, capabilities: m.capabilities })
-        meta = {
-          format,
-          prefill: caps.prefill,
-          tools: caps.tools,
-          deliver: wornHat?.deliver ?? "text",
-          reasoningBack: caps.reasoningBack,
-          ttl: p.cacheTtl,
-          contextTokens: m.contextTokens,
-          ...(r.foldThreshold !== undefined && { foldThreshold: r.foldThreshold }),
-          providerId: p.id,
-          providerName: p.name,
-          modelId: m.id,
-          routingSource: r.stages?.narrate ? "stage" : "default",
-        }
-      } else if (envModel) {
-        meta = {
-          format: envModel.format,
-          prefill: envModel.prefill,
-          tools: envModel.tools ?? true,
-          deliver: wornHat?.deliver ?? "text",
-          reasoningBack: envModel.reasoningBack ?? false,
-          ttl: envModel.ttl,
-          routingSource: "env",
-        }
-      } else {
-        meta = {
-          prefill: true,
-          tools: true,
-          deliver: wornHat?.deliver ?? "text",
-          reasoningBack: true,
-          routingSource: "none",
-        }
-      }
+      const deliver = wornHat?.deliver ?? "text"
+      const meta: PreviewConnectionMeta = entry
+        ? (() => {
+            const { p, m } = entry
+            const format = m.format ?? p.defaultFormat
+            const caps = capabilities({ format, capabilities: m.capabilities })
+            return {
+              format,
+              prefill: caps.prefill,
+              tools: caps.tools,
+              deliver,
+              reasoningBack: caps.reasoningBack,
+              ttl: p.cacheTtl,
+              contextTokens: m.contextTokens,
+              ...(r.foldThreshold !== undefined && { foldThreshold: r.foldThreshold }),
+              providerId: p.id,
+              providerName: p.name,
+              modelId: m.id,
+              routingSource: r.stages?.narrate ? "stage" : "default",
+            }
+          })()
+        : envModel
+          ? {
+              format: envModel.format,
+              prefill: envModel.prefill,
+              tools: envModel.tools ?? true,
+              deliver,
+              reasoningBack: envModel.reasoningBack ?? false,
+              ttl: envModel.ttl,
+              routingSource: "env",
+            }
+          : { prefill: true, tools: true, deliver, reasoningBack: true, routingSource: "none" }
       const preview = previewNarrate({
         ...at,
         policy: policy(), // the one the next turn and GET /nodes fold by
