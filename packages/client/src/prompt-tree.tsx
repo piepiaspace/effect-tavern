@@ -653,26 +653,23 @@ export const PromptTreePage = () => {
 
         <div class="pt-header-end">
           <Show when={carded() && !play()}>
-            <div class="seg pt-mode" role="tablist" aria-label={t("promptTree.mode")}>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mem().mode === "sandbox" ? "true" : "false"}
-                onClick={() => switchMode("sandbox")}
-              >
-                {t("promptTree.modeSandbox")}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mem().mode === "story" ? "true" : "false"}
-                disabled={!cardStories().length}
-                title={!cardStories().length ? t("promptTree.noStoriesForCard") : undefined}
-                onClick={() => switchMode("story")}
-              >
-                {t("promptTree.modeStory")}
-              </button>
-            </div>
+            <span class="pt-mode">
+              <Segment
+                small
+                label={t("promptTree.mode")}
+                value={mem().mode}
+                options={[
+                  { value: "sandbox", label: t("promptTree.modeSandbox") },
+                  {
+                    value: "story",
+                    label: t("promptTree.modeStory"),
+                    disabled: !cardStories().length,
+                    title: cardStories().length ? undefined : t("promptTree.noStoriesForCard"),
+                  },
+                ]}
+                onPick={switchMode}
+              />
+            </span>
           </Show>
 
           <Show when={result()}>

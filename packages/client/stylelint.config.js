@@ -26,6 +26,7 @@ export default {
     "defensive-css/require-pure-selectors": null,
     // rows are one line by design and ellipsize; wrapping is decided per row
     "defensive-css/require-flex-wrap": null,
+    // grids are two or three tracks placed by order; a name would label nothing
     "defensive-css/require-named-grid-lines": null,
     // hairlines and icon boxes are px by design
     "defensive-css/no-fixed-sizes": null,

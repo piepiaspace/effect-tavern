@@ -223,6 +223,11 @@
     color: var(--ink-3);
   }
 }
+.tag > .rv-kind-ico {
+  width: 18px;
+  height: 18px;
+  background: none;
+}
 .rv-span-label {
   flex: none;
   font-weight: 500;
@@ -742,7 +747,7 @@
   .pt-card-chip {
     display: inline;
   }
-  :is(.pt-conn, .inspect .pt-mode) {
+  .pt-conn {
     display: inline-flex;
   }
 }

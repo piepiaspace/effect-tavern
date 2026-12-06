@@ -703,6 +703,16 @@ button {
     outline-offset: 2px;
   }
 }
+a.btn {
+  color: inherit;
+  border-radius: var(--radius);
+  text-decoration: none;
+  cursor: default;
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
 :is(input, textarea)::placeholder {
   font-family: var(--font-sans);
   font-size: var(--text-body);

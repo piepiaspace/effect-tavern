@@ -46,24 +46,29 @@ const resolve = (rule) => {
   const outer = resolve(parent)
   return own.flatMap((s) => outer.map((p) => (s.includes("&") ? s.replaceAll("&", p) : `${p} ${s}`)))
 }
-/** Drops :has(…) and :not(…): a hover inside them is another element's. */
-const unscoped = (compound) => {
-  let out = ""
+/** Whether the element a selector picks is the hovered one. A hover inside :has() or :not() is another element's; inside
+ *  :is() or :where() it counts when that argument's own subject is hovered. A pseudo-element's box is drawn, not hit:
+ *  it may move. */
+const hoversSubject = (selector) => {
+  const compound = split(selector, /[\s>+~]/).at(-1) ?? ""
+  if (/::[\w-]+$/.test(compound)) return false
+  let rest = ""
   for (let i = 0; i < compound.length; i++) {
-    const m = /^:(has|not)\(/.exec(compound.slice(i))
+    const m = /^:(has|not|is|where)\(/.exec(compound.slice(i))
     if (!m) {
-      out += compound[i]
+      rest += compound[i]
       continue
     }
-    let depth = 0
-    for (i += m[0].length - 1; i < compound.length; i++) {
+    const start = i + m[0].length
+    let depth = 1
+    for (i = start; i < compound.length; i++) {
       if (compound[i] === "(") depth++
       if (compound[i] === ")" && --depth === 0) break
     }
+    if ((m[1] === "is" || m[1] === "where") && split(compound.slice(start, i), /,/).some(hoversSubject)) return true
   }
-  return out
+  return /:hover\b/.test(rest)
 }
-const hoversSubject = (selector) => /:hover\b/.test(unscoped(split(selector, /[\s>+~]/).at(-1) ?? ""))
 
 const rule = (primary) => (root, result) => {
   if (!validateOptions(result, ruleName, { actual: primary })) return

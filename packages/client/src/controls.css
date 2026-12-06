@@ -71,7 +71,6 @@
 }
 .btn {
   position: relative;
-  text-decoration: none;
   height: var(--control);
   padding: 0 var(--space-3);
   display: inline-flex;
@@ -138,11 +137,6 @@
       box-shadow: none;
       &:active:not(:disabled) {
         background: color-mix(in oklab, var(--danger-soft) 75%, var(--danger));
-      }
-      @media (hover: hover) and (pointer: fine) {
-        &:hover:not(:disabled) {
-          background: color-mix(in oklab, var(--danger-soft) 75%, var(--danger));
-        }
       }
     }
     &.primary {
@@ -699,6 +693,16 @@ a[download].icon {
     &.ghost {
       background: var(--ghost-hover);
       color: var(--ink);
+    }
+    &.danger {
+      color: var(--danger);
+      &:not(.ghost, .primary) {
+        background: color-mix(in oklab, var(--danger-soft) 75%, var(--danger));
+      }
+      &.primary {
+        background: color-mix(in oklab, var(--danger) 85%, var(--danger-ink));
+        color: var(--danger-ink);
+      }
     }
   }
   .select:hover:not(:disabled) {

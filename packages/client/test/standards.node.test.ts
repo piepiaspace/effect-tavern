@@ -51,6 +51,8 @@ test("a :hover never moves or resizes the element it hovers", async () => {
     [".a:hover { translate: 0 -1px }", 1],
     [".a { &:hover { margin-top: 2px } }", 1],
     [".a:is(.b:hover) { width: 3rem }", 1],
+    [".x:is(.a:hover .child) { width: 3rem }", 0],
+    [".a:hover::after { translate: 0 -2px }", 0],
     [".a:hover { background: red }", 0],
     [".a:hover .b { translate: 2px 0 }", 0],
     [".a { &:hover .b { scale: 1.1 } }", 0],

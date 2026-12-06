@@ -66,7 +66,8 @@ export const copyKey = async (value: string | Promise<string>, flash: (on: boole
 export interface Option<T extends string> {
   value: T
   label: string
-  icon?: (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element // a Segment item drawn as its icon, the label its name
+  icon?: (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
+  title?: string
   disabled?: boolean
   glyph?: string // a model id: its family glyph leads the row
   wrap?: boolean // a template that wraps (#220): its mark follows the name
@@ -160,10 +161,16 @@ export const Segment = <T extends string>(props: {
         <SegmentedControlItem
           value={o().value}
           class={{ "seg-pill-item": true, glyph: !!o().icon }}
-          aria-label={o().icon ? o().label : undefined}
+          disabled={o().disabled}
+          title={o().title}
         >
           <Show when={o().icon} fallback={o().label}>
-            {(icon) => <Dynamic component={icon()} aria-hidden="true" />}
+            {(icon) => (
+              <>
+                <Dynamic component={icon()} aria-hidden="true" />
+                <span class="sr-only">{o().label}</span>
+              </>
+            )}
           </Show>
         </SegmentedControlItem>
       )}

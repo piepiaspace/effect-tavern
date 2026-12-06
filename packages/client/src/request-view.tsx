@@ -110,6 +110,9 @@ const wireErrorText = (err: WireErrorInfo, deliver?: "text" | "tool"): string =>
   return deliver === "tool" ? t("promptTree.diagDeliverNoPrefill") : t("promptTree.diagPrefillDisallowed")
 }
 
+// what a role or a source kind reads as among the tag tones
+const TONE: Partial<Record<string, string>> = { user: "ok", assistant: "warn", tool: "strong", card: "ok", hat: "warn" }
+
 const SourceKindGlyph = (props: { kind: SourceKind; title?: string }) => (
   <span class="rv-kind-ico" data-kind={props.kind} title={props.title ?? kindLabel(props.kind)}>
     <Dynamic component={SOURCE_GLYPH[props.kind]} aria-hidden="true" />
@@ -143,7 +146,7 @@ export const SourceDetailCard = (props: {
   return (
     <div class="rv-detail">
       <div class="rv-detail-head">
-        <span class="tag" data-kind={props.source.kind}>
+        <span class={["tag", TONE[props.source.kind]]}>
           <SourceKindGlyph kind={props.source.kind} />
           <span>{kindLabel(props.source.kind)}</span>
         </span>
@@ -334,24 +337,13 @@ export const RequestView = (props: RequestViewProps) => {
                 <span class="rv-zone mono">
                   {tr().zone === tr().subzone ? tr().zone : `${tr().zone} · ${tr().subzone}`}
                 </span>
-                <Show
-                  when={rewritten()}
-                  fallback={
-                    <span class="tag mono" data-role={tr().role}>
-                      {tr().role}
-                    </span>
-                  }
-                >
+                <Show when={rewritten()} fallback={<span class={["tag", "mono", TONE[tr().role]]}>{tr().role}</span>}>
                   <span class="rv-role-rewrite" title={t("promptTree.roleRewritten")}>
-                    <span class="tag mono" data-role={tr().role}>
-                      {tr().role}
-                    </span>
+                    <span class={["tag", "mono", TONE[tr().role]]}>{tr().role}</span>
                     <span class="rv-arrow" aria-hidden="true">
                       →
                     </span>
-                    <span class="tag mono" data-role={tr().wiredRole}>
-                      {tr().wiredRole}
-                    </span>
+                    <span class={["tag", "mono", TONE[tr().wiredRole ?? ""]]}>{tr().wiredRole}</span>
                   </span>
                 </Show>
                 <Show when={conflict()}>

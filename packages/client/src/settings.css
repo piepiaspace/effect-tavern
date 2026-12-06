@@ -1584,7 +1584,7 @@
   display: contents;
 }
 .hat-modal-tool,
-.pack-tab-body {
+.pack-tab-body:not([hidden]) {
   flex: 1;
   min-height: 0;
   display: flex;

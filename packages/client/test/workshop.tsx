@@ -336,10 +336,13 @@ const run = async () => {
   )
   plainFictionRow?.click()
   await quiet()
-  const autoTab = [...document.querySelectorAll<HTMLButtonElement>(".prompt-mode-tab")].find((b) =>
+  const autoTab = [...document.querySelectorAll<HTMLButtonElement>('.prompt-modal-head [role="radio"]')].find((b) =>
     b.textContent?.includes("按需"),
   )
-  check(autoTab && !autoTab.disabled, "plain fiction allows switching to 按需")
+  check(
+    autoTab && !autoTab.disabled && autoTab.getAttribute("aria-disabled") !== "true",
+    "plain fiction allows switching to 按需",
+  )
   await press("关闭")
   const layered = [...document.querySelectorAll<HTMLButtonElement>(".prompt-row")].find((r) =>
     r.textContent?.includes("一封信"),

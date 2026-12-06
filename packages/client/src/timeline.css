@@ -144,6 +144,11 @@
     font-size: var(--text-caption);
     line-height: 1.2;
   }
+  /* a node cell is 46px: its tags are a line tall */
+  .cell .tag {
+    height: auto;
+    padding: 0 var(--space-1);
+  }
   .nid {
     flex: none;
     font-weight: 600;
