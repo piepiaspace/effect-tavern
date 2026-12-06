@@ -2,6 +2,63 @@ import solidV2 from "eslint-plugin-solid/configs/v2"
 import { defineConfig } from "vite-plus"
 import effectConfig from "./tsconfig.effect.json" with { type: "json" }
 
+// Promote warn-level Solid 2.0 rules to errors so `vp check` fails closed on reactivity or class-binding regressions.
+const solidRules = Object.fromEntries(
+  Object.entries(solidV2.rules).map(([name, cfg]: [string, unknown]) => [
+    name,
+    cfg === 1 || cfg === "warn"
+      ? "error"
+      : Array.isArray(cfg) && (cfg[0] === 1 || cfg[0] === "warn")
+        ? ["error", ...cfg.slice(1)]
+        : cfg,
+  ]),
+)
+
+// File-length ratchet for existing >500 LOC source files: new files cap at 500, existing large files may only shrink.
+const MAX_LINES_RATCHET: Record<string, number> = {
+  "packages/client/src/settings.tsx": 1817,
+  "packages/client/src/providers.tsx": 1552,
+  "packages/runtime/src/preview.ts": 1487,
+  "packages/client/src/prompt-tree.tsx": 1346,
+  "packages/client/src/inspector.tsx": 1273,
+  "packages/client/src/prompts-tab.tsx": 1242,
+  "packages/runtime/src/lint.ts": 1184,
+  "packages/server/src/library.ts": 1182,
+  "packages/runtime/src/request.ts": 1137,
+  "packages/server/src/sqlite.ts": 1079,
+  "packages/client/src/App.tsx": 1073,
+  "packages/provider/src/call.ts": 1062,
+  "packages/client/src/readings.tsx": 1033,
+  "packages/server/src/serve.ts": 899,
+  "packages/client/src/polish-tab.tsx": 845,
+  "packages/client/src/side.tsx": 805,
+  "packages/client/src/wire.ts": 787,
+  "packages/runtime/src/polish.ts": 760,
+  "packages/client/src/lightbox.tsx": 702,
+  "packages/client/src/store.ts": 700,
+  "packages/client/src/workshop.tsx": 697,
+  "packages/client/src/inspect.ts": 676,
+  "packages/client/src/home-sound.ts": 662,
+  "packages/client/src/request-view.tsx": 644,
+  "packages/runtime/src/view-preview.ts": 636,
+  "packages/runtime/src/session.ts": 622,
+  "packages/client/src/card.tsx": 615,
+  "packages/runtime/src/pipeline/stages/narration.ts": 613,
+  "packages/client/src/timeline.tsx": 578,
+  "packages/runtime/src/decision.ts": 563,
+  "packages/runtime/src/view-template.ts": 557,
+  "packages/client/src/prompt-tree-state.ts": 556,
+  "packages/client/src/connections.ts": 547,
+  "packages/runtime/src/view-check.ts": 546,
+  "packages/client/src/pages.ts": 541,
+  "packages/runtime/src/derived.ts": 535,
+  "packages/runtime/src/layer.ts": 526,
+  "packages/client/src/cards.tsx": 526,
+  "packages/client/src/markdown.ts": 512,
+  "packages/client/src/figures/projector-rosette-04.tsx": 512,
+  "packages/client/src/media.ts": 509,
+}
+
 // tsgo uses camelCase diagnostic names. Its Oxlint plugin exposes the same rules in kebab-case.
 const effectRules = Object.fromEntries(
   Object.entries(effectConfig.compilerOptions.plugins[0].diagnosticSeverity).map(([name, severity]) => [
@@ -97,7 +154,7 @@ export default defineConfig({
     settings: solidV2.settings,
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",
-      ...solidV2.rules,
+      ...solidRules,
       "anti-slop-effect/throw-in-effect-gen": "error", // a throw in an Effect generator is a defect; fail with a tagged error
       "anti-slop-effect/no-unbounded-retry": "error", // every retry policy stops
       // built-ins picked from a trial of @cloudflare/oxlint-config (the preset itself is React-shaped)
@@ -281,6 +338,18 @@ export default defineConfig({
           ],
         },
       },
+      {
+        files: ["packages/*/src/**/*.ts", "packages/*/src/**/*.tsx"],
+        rules: { "max-lines": ["error", { max: 500 }] },
+      },
+      {
+        files: ["packages/client/src/locales/**"],
+        rules: { "max-lines": "off" },
+      },
+      ...Object.entries(MAX_LINES_RATCHET).map(([file, max]) => ({
+        files: [file],
+        rules: { "max-lines": ["error", { max }] as ["error", { max: number }] },
+      })),
     ],
     options: { typeAware: true, typeCheck: true, reportUnusedDisableDirectives: "error" },
   },
