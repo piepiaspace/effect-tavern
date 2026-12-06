@@ -87,14 +87,23 @@ export class AssetValidationError extends Schema.TaggedError<AssetValidationErro
     return `${field}[${index}]: ${detail}`
   }
 }
-export function checkAssetIds(field: string, rows?: readonly { id: string }[]) {
+export function assetIdIssues(field: string, rows?: readonly { id: string }[]): AssetValidationError[] {
   const used = new Set<string>()
+  const issues: AssetValidationError[] = []
   for (const [index, row] of (rows ?? []).entries()) {
-    if (!row.id.trim()) throw new AssetValidationError({ field, index, reason: "invalid-item", detail: "empty id" })
-    if (used.has(row.id))
-      throw new AssetValidationError({ field, index, reason: "duplicate-id", detail: `duplicate id '${row.id}'` })
-    used.add(row.id)
+    if (!row.id.trim())
+      issues.push(new AssetValidationError({ field, index, reason: "invalid-item", detail: "empty id" }))
+    else if (used.has(row.id))
+      issues.push(
+        new AssetValidationError({ field, index, reason: "duplicate-id", detail: `duplicate id '${row.id}'` }),
+      )
+    else used.add(row.id)
   }
+  return issues
+}
+export function checkAssetIds(field: string, rows?: readonly { id: string }[]) {
+  const [first] = assetIdIssues(field, rows)
+  if (first) throw first
 }
 
 export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {

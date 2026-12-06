@@ -1232,6 +1232,82 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const windowOfferMap = new Map(open.map((d) => [d.id, d.layer]))
 
   const resourceViews: ResourceEntryView[] = []
+  const sectionViews = (rid: ResourceId, list: readonly Resource[]): ResourceSectionView[] => {
+    const u = unitsAfter.get(rid)
+    return list.map((sec) => {
+      const sDeliv = deliveredMap.get(sec.resourceId)
+      const sRes = residentMap.get(sec.resourceId)
+      return {
+        resourceId: sec.resourceId,
+        sectionId: sec.resourceId.slice(rid.length + 1),
+        title: sec.title,
+        text: sec.text,
+        inCatalog: u?.sections?.some((x) => x.resourceId === sec.resourceId) ?? false,
+        deliveredThisTurn: !!sDeliv,
+        resident: !!sRes,
+        ...(sDeliv?.superseded && { supersededRevision: sDeliv.superseded }),
+      }
+    })
+  }
+  const addResourceView = (spec: {
+    resourceId: ResourceId
+    origin: ResourceEntryView["origin"]
+    title: string
+    summary?: string
+    text: string
+    policy: Pick<ResourceEntryView, "access" | "activation" | "residency">
+    playerSelectable: boolean
+    source: SourceRef
+    position?: unknown
+    unlockedLayer?: number
+    totalLayers?: number
+    windowNextLayer?: number
+    sections?: readonly ResourceSectionView[]
+    unlockGates?: ResourceEntryView["unlockGates"]
+    offerGate?: ResourceEntryView["offerGate"]
+    layers?: ResourceEntryView["layers"]
+  }) => {
+    const { resourceId: rid, policy: pol, sections = [] } = spec
+    const resSnap = residentMap.get(rid)
+    const delivSnap = deliveredMap.get(rid)
+    const u = unitsAfter.get(rid)
+    const supersededRevision = delivSnap?.superseded ?? resSnap?.superseded
+    const residencyStatus: ResidencyStatus = delivSnap
+      ? "delivered_this_turn"
+      : resSnap
+        ? resSnap.residency === "permanent" || spec.position
+          ? "resident_permanent"
+          : "resident_in_window"
+        : "none"
+    resourceViews.push({
+      resourceId: rid,
+      origin: spec.origin,
+      title: spec.title,
+      ...(spec.summary && { summary: spec.summary }),
+      text: spec.text,
+      access: pol.access,
+      activation: pol.activation,
+      residency: pol.residency,
+      unlockedLayer: spec.unlockedLayer ?? 1,
+      totalLayers: spec.totalLayers ?? 1,
+      residencyStatus,
+      residentRevision: delivSnap?.revision ?? resSnap?.revision,
+      ...(supersededRevision && { supersededRevision }),
+      fellOutOfWindow: seenIds.has(rid) && !resSnap && !delivSnap,
+      windowOpen: spec.windowNextLayer !== undefined,
+      ...(spec.windowNextLayer !== undefined && { windowNextLayer: spec.windowNextLayer }),
+      inCatalog: !!u && !u.resident,
+      modelSelectable: !!u && !u.resident,
+      playerSelectable: spec.playerSelectable,
+      simulatedRead: assumedReads.includes(rid) || sections.some((s) => assumedReads.includes(s.resourceId)),
+      playerInvoked: invokedIds.includes(rid),
+      sections,
+      unlockGates: spec.unlockGates ?? [],
+      ...(spec.offerGate && { offerGate: spec.offerGate }),
+      ...(spec.layers && { layers: spec.layers }),
+      source: spec.source,
+    })
+  }
 
   // Card lore entries (including currently locked layer 0 ones!)
   for (const e of activeLore(card)) {
@@ -1240,38 +1316,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     const depth = L.current(loreEntry, s1Context, seenDisclosures)
     const liveRes = resourceMap.get(rid)
     const face = liveRes ?? loreResource(loreEntry, depth)
-    const pol = policyDefaults("card", e)
-    const resSnap = residentMap.get(rid)
-    const delivSnap = deliveredMap.get(rid)
-    const u = unitsAfter.get(rid)
-    const openNext = windowOfferMap.get(e.id)
-
-    const residencyStatus: ResidencyStatus = delivSnap
-      ? "delivered_this_turn"
-      : resSnap
-        ? resSnap.residency === "permanent" || liveRes?.position
-          ? "resident_permanent"
-          : "resident_in_window"
-        : "none"
-
-    const sections: ResourceSectionView[] =
+    const sections =
       depth > 0
-        ? sectionResources(loreEntry, depth).map((sec) => {
-            const secId = sec.resourceId.slice(rid.length + 1)
-            const sDeliv = deliveredMap.get(sec.resourceId)
-            const sRes = residentMap.get(sec.resourceId)
-            const secUnit = u?.sections?.some((x) => x.resourceId === sec.resourceId) ?? false
-            return {
-              resourceId: sec.resourceId,
-              sectionId: secId,
-              title: sec.title,
-              text: sec.text,
-              inCatalog: secUnit,
-              deliveredThisTurn: !!sDeliv,
-              resident: !!sRes,
-              ...(sDeliv?.superseded && { supersededRevision: sDeliv.superseded }),
-            }
-          })
+        ? sectionViews(rid, sectionResources(loreEntry, depth))
         : (loreEntry.sections ?? []).map((sec) => ({
             resourceId: entryResourceId("card", e.id, sec.id),
             sectionId: sec.id,
@@ -1281,44 +1328,29 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
             deliveredThisTurn: false,
             resident: false,
           }))
-
-    const unlockGates = unlocks(e).map((c, idx) => {
-      const ev = evaluateCondition(c, s1Context, by, gateEvents)
-      return { path: unlockPath(e, idx), expr: ev.expr, passed: ev.passed, details: ev.details }
-    })
-    const offerEv = evaluateCondition(e.offer, gate.context, by, gateEvents)
+    const unlockGates = unlocks(e).map((c, idx) => ({
+      path: unlockPath(e, idx),
+      ...evaluateCondition(c, s1Context, by, gateEvents),
+    }))
     const constantOffer = ("all" in e.offer && !e.offer.all.length) || ("any" in e.offer && !e.offer.any.length)
-
-    resourceViews.push({
+    addResourceView({
       resourceId: rid,
       origin: "card",
       title: face.title,
-      ...(face.summary && { summary: face.summary }),
+      summary: face.summary,
       text: depth > 0 ? loreEntry.layers.slice(0, depth).join("\n\n") : "",
-      access: pol.access,
-      activation: pol.activation,
-      residency: pol.residency,
+      policy: policyDefaults("card", e),
+      position: liveRes?.position,
       unlockedLayer: depth,
       totalLayers: e.layers.length,
-      residencyStatus,
-      residentRevision: delivSnap?.revision ?? resSnap?.revision,
-      supersededRevision: delivSnap?.superseded ?? resSnap?.superseded,
-      fellOutOfWindow: seenIds.has(rid) && !resSnap && !delivSnap,
-      windowOpen: openNext !== undefined,
-      ...(openNext !== undefined && { windowNextLayer: openNext }),
-      inCatalog: !!u && !u.resident,
-      modelSelectable: !!u && !u.resident,
+      windowNextLayer: windowOfferMap.get(e.id),
       playerSelectable: !!liveRes?.access.player,
-      simulatedRead: assumedReads.includes(rid) || sections.some((s) => assumedReads.includes(s.resourceId)),
-      playerInvoked: invokedIds.includes(rid),
       sections,
       unlockGates,
-      ...(!constantOffer && { offerGate: { path: `lore.${e.id}.offer`, ...offerEv } }),
-      layers: e.layers.map((raw, idx) => ({
-        layer: idx + 1,
-        text: expand(raw, R.names),
-        unlocked: idx + 1 <= depth,
-      })),
+      ...(!constantOffer && {
+        offerGate: { path: `lore.${e.id}.offer`, ...evaluateCondition(e.offer, gate.context, by, gateEvents) },
+      }),
+      layers: e.layers.map((raw, idx) => ({ layer: idx + 1, text: expand(raw, R.names), unlocked: idx + 1 <= depth })),
       source: { kind: "card", cardId, entryId: e.id, resourceId: rid, path: `lore.${e.id}` },
     })
   }
@@ -1328,61 +1360,18 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     const rid = entryResourceId("pack", e.id)
     const liveRes = resourceMap.get(rid)
     const pol = policyDefaults("pack", e)
-    const resSnap = residentMap.get(rid)
-    const delivSnap = deliveredMap.get(rid)
-    const u = unitsAfter.get(rid)
-    const residencyStatus: ResidencyStatus = delivSnap
-      ? "delivered_this_turn"
-      : resSnap
-        ? resSnap.residency === "permanent" || liveRes?.position
-          ? "resident_permanent"
-          : "resident_in_window"
-        : "none"
     const slash = e.id.indexOf("/")
     const entryName = slash >= 0 ? e.id.slice(slash + 1) : e.id
-    const title = liveRes?.title ?? e.title?.trim() ?? ""
-    const summary = liveRes?.summary ?? (e.summary?.trim() || undefined)
-    const sections: ResourceSectionView[] = sectionResources({ ...e, source: "pack" }, 1).map((sec) => {
-      const secId = sec.resourceId.slice(rid.length + 1)
-      const sDeliv = deliveredMap.get(sec.resourceId)
-      const sRes = residentMap.get(sec.resourceId)
-      const secUnit = u?.sections?.some((x) => x.resourceId === sec.resourceId) ?? false
-      return {
-        resourceId: sec.resourceId,
-        sectionId: secId,
-        title: sec.title,
-        text: sec.text,
-        inCatalog: secUnit,
-        deliveredThisTurn: !!sDeliv,
-        resident: !!sRes,
-        ...(sDeliv?.superseded && { supersededRevision: sDeliv.superseded }),
-      }
-    })
-    resourceViews.push({
+    addResourceView({
       resourceId: rid,
       origin: "pack",
-      title,
-      ...(summary && { summary }),
+      title: liveRes?.title ?? e.title?.trim() ?? "",
+      summary: liveRes?.summary ?? (e.summary?.trim() || undefined),
       text: e.text,
-      access: pol.access,
-      activation: pol.activation,
-      residency: pol.residency,
-      unlockedLayer: 1,
-      totalLayers: 1,
-      residencyStatus,
-      residentRevision: delivSnap?.revision ?? resSnap?.revision,
-      ...(delivSnap?.superseded || resSnap?.superseded
-        ? { supersededRevision: delivSnap?.superseded ?? resSnap?.superseded }
-        : {}),
-      fellOutOfWindow: seenIds.has(rid) && !resSnap && !delivSnap,
-      windowOpen: false,
-      inCatalog: !!u && !u.resident,
-      modelSelectable: !!u && !u.resident,
+      policy: pol,
+      position: liveRes?.position,
       playerSelectable: pol.access.player,
-      simulatedRead: assumedReads.includes(rid) || sections.some((s) => assumedReads.includes(s.resourceId)),
-      playerInvoked: invokedIds.includes(rid),
-      sections,
-      unlockGates: [],
+      sections: sectionViews(rid, sectionResources({ ...e, source: "pack" }, 1)),
       source: RT.sources.entries[e.id] ?? {
         kind: "pack",
         from: e.from,
@@ -1397,37 +1386,13 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   // Memory resources (table / list recalled rows)
   for (const r of resources.filter((x) => x.source === "memory")) {
-    const resSnap = residentMap.get(r.resourceId)
-    const delivSnap = deliveredMap.get(r.resourceId)
-    const u = unitsAfter.get(r.resourceId)
-    const residencyStatus: ResidencyStatus = delivSnap
-      ? "delivered_this_turn"
-      : resSnap
-        ? resSnap.residency === "permanent"
-          ? "resident_permanent"
-          : "resident_in_window"
-        : "none"
-    resourceViews.push({
+    addResourceView({
       resourceId: r.resourceId,
       origin: "memory",
       title: r.title,
       text: r.text,
-      access: r.access,
-      activation: r.activation,
-      residency: r.residency,
-      unlockedLayer: 1,
-      totalLayers: 1,
-      residencyStatus,
-      residentRevision: delivSnap?.revision ?? resSnap?.revision,
-      fellOutOfWindow: seenIds.has(r.resourceId) && !resSnap && !delivSnap,
-      windowOpen: false,
-      inCatalog: !!u && !u.resident,
-      modelSelectable: !!u && !u.resident,
+      policy: r,
       playerSelectable: r.access.player,
-      simulatedRead: assumedReads.includes(r.resourceId),
-      playerInvoked: invokedIds.includes(r.resourceId),
-      sections: [],
-      unlockGates: [],
       source: { kind: "story", resourceId: r.resourceId, path: r.product ? `products.${r.product}` : undefined },
     })
   }

@@ -48,6 +48,21 @@ const sceneState = (scene: string, input: { text?: string; note?: string }) =>
     .filter(Boolean)
     .join("\n\n")
 
+const boolQ = (instructions: string, criteria?: { readonly true: string; readonly false: string }): Question =>
+  criteria ? { type: "boolean", instructions, criteria } : { type: "boolean", instructions }
+
+const boolLines = <T>(
+  answers: Readonly<Record<string, unknown>>,
+  items: readonly T[],
+  key: (item: T, i: number) => string,
+  label: (item: T, i: number) => string,
+  band?: readonly [number, number] | ((item: T) => readonly [number, number] | undefined),
+): Line[] =>
+  items.map((item, i) => {
+    const b = typeof band === "function" ? band(item) : band
+    return { label: label(item, i), p: p(answers[key(item, i)]), ...(b && { band: b }) }
+  })
+
 /** Lookup's state (the full parent scene, then `<input>`) and one boolean question per catalog unit (`u<i>`): an unread
  *  entry's face, or an unread section of a held one: LOOKUP_ASK and the unit's title, or JUDGE_ASK and the entry's own
  *  `judge` when it has one. `scene` is the parent turn's prose. */
@@ -64,10 +79,7 @@ export const lookupQuestions = (o: {
   return {
     state: sceneState(o.scene, o.input),
     questions: Object.fromEntries(
-      asked.map((u, i) => [
-        `u${i}`,
-        { type: "boolean", instructions: u.judge ? `${JUDGE_ASK}${u.judge}` : `${LOOKUP_ASK}${u.label}` },
-      ]),
+      asked.map((u, i) => [`u${i}`, boolQ(u.judge ? `${JUDGE_ASK}${u.judge}` : `${LOOKUP_ASK}${u.label}`)]),
     ),
     asked,
   }
@@ -89,11 +101,13 @@ export const lookupSelect = (
   units: readonly Unit[],
 ): { lines: Line[]; ids?: string[] } => {
   const asked = askedOf(units)
-  const lines: Line[] = asked.map((u, i) => ({
-    label: u.label,
-    p: p(answers[`u${i}`]),
-    ...(u.judge && { band: [HI, HI] as const }),
-  }))
+  const lines = boolLines(
+    answers,
+    asked,
+    (_, i) => `u${i}`,
+    (u) => u.label,
+    (u) => (u.judge ? [HI, HI] : undefined),
+  )
   if (lines.some((l) => l.p === null)) return { lines }
   const picked = asked
     .map((_, i) => i)
@@ -114,9 +128,7 @@ export const theaterQuestions = (o: {
   products: readonly { id: string; judge?: string }[]
 }): { state: string; questions: Record<string, Question> } => ({
   state: sceneState(o.scene, o.input),
-  questions: Object.fromEntries(
-    o.products.map((p) => [p.id, { type: "boolean", instructions: `${JUDGE_ASK}${p.judge ?? ""}` }]),
-  ),
+  questions: Object.fromEntries(o.products.map((x) => [x.id, boolQ(`${JUDGE_ASK}${x.judge ?? ""}`)])),
 })
 /** The answers read back per theater, and the ones to skip: only a clear no (under `LO`); a middle answer, a clear
  *  yes or no probability generates as without a judge. */
@@ -124,7 +136,13 @@ export const theaterSkips = (
   answers: Readonly<Record<string, unknown>>,
   products: readonly { id: string; label?: string }[],
 ): { lines: Line[]; skip: string[] } => {
-  const lines = products.map((x): Line => ({ label: x.label ?? x.id, p: p(answers[x.id]), band: [LO, LO] }))
+  const lines = boolLines(
+    answers,
+    products,
+    (x) => x.id,
+    (x) => x.label ?? x.id,
+    [LO, LO],
+  )
   return { lines, skip: products.filter((_, i) => (lines[i].p ?? 1) < LO).map((x) => x.id) }
 }
 
@@ -144,23 +162,21 @@ export const checkQuestions = (o: {
       ...Object.fromEntries(
         o.rules.map((rule, i) => [
           `g${i}`,
-          {
-            type: "boolean",
-            instructions: `${RULE_ASK}${rule}`,
-            criteria: { true: "正文中发生了规则禁止的事。", false: "正文没有发生规则禁止的事。" },
-          },
+          boolQ(`${RULE_ASK}${rule}`, {
+            true: "正文中发生了规则禁止的事。",
+            false: "正文没有发生规则禁止的事。",
+          }),
         ]),
       ),
       ...Object.fromEntries(
         ids.map((id, i) => [
           `o${i}`,
-          {
-            type: "boolean",
-            instructions: `${OPEN_ASK}${o.open
+          boolQ(
+            `${OPEN_ASK}${o.open
               .filter((d) => d.id === id)
               .map((d) => d.text)
               .join("\n")}`,
-          },
+          ),
         ]),
       ),
     },
@@ -216,7 +232,7 @@ export const readoutQuestions = (o: {
   questions: Object.fromEntries(
     o.asked.map((q, i): [string, Question] => {
       const instructions = READOUT_ASK + q.text
-      if (q.kind === "boolean") return [`r${i}`, { type: "boolean", instructions }]
+      if (q.kind === "boolean") return [`r${i}`, boolQ(instructions)]
       if (q.kind === "score")
         return [
           `r${i}`,
@@ -306,7 +322,7 @@ export const decideQuestions = (o: {
       instructions: DECIDE_ASK,
       criteria: { ...Object.fromEntries(o.menu.map((a) => [a.id, a.text])), end: DECIDE_NONE },
     },
-    intent: { type: "boolean", instructions: INTENT_ASK },
+    intent: boolQ(INTENT_ASK),
     ...Object.fromEntries(
       o.menu.flatMap((a, i) =>
         a.judge === undefined
@@ -388,11 +404,10 @@ export const polishGateQuestions = (o: {
         const hintNote = reason ? `（作者标注类别：${reason}）` : ""
         return [
           `t${i}`,
-          {
-            type: "boolean",
-            instructions: `结合 <draft> 的上下文，判断 <t id="t${i}"> 中的「${t.hits.join("、")}」${hintNote}是否确实违反规则或属于套路化、空洞生硬的写法（而不是贴合具体物理动作或语境的自然写法）？`,
-            criteria: POLISH_GATE_CRITERIA,
-          },
+          boolQ(
+            `结合 <draft> 的上下文，判断 <t id="t${i}"> 中的「${t.hits.join("、")}」${hintNote}是否确实违反规则或属于套路化、空洞生硬的写法（而不是贴合具体物理动作或语境的自然写法）？`,
+            POLISH_GATE_CRITERIA,
+          ),
         ]
       }),
     ),
@@ -404,16 +419,14 @@ export const polishGateFilter = <T extends PolishSpanTarget>(
   answers: Readonly<Record<string, unknown>>,
   targets: readonly T[],
 ): { lines: Line[]; value: T[] } => {
-  const lines: Line[] = targets.map((t, i) => ({
-    label: t.hits.join("、"),
-    p: p(answers[`t${i}`]),
-    band: [LO, LO] as const,
-  }))
-  const value = targets.filter((_, i) => {
-    const prob = lines[i].p
-    return prob === null || prob >= LO
-  })
-  return { lines, value }
+  const lines = boolLines(
+    answers,
+    targets,
+    (_, i) => `t${i}`,
+    (t) => t.hits.join("、"),
+    [LO, LO],
+  )
+  return { lines, value: targets.filter((_, i) => (lines[i].p ?? 1) >= LO) }
 }
 
 export const paragraphSpans = (text: string): { start: number; end: number; text: string }[] => {
@@ -431,28 +444,39 @@ const POLISH_JUDGE_CRITERIA = {
   false: "不存在上述问题（或仅出现在人物台词内、或属于具体扎实的描写）。",
 } as const
 
+const judgeTarget = (
+  index: number,
+  span: { start: number; end: number },
+  fired: readonly PolishJudgeRule[],
+): Target => ({
+  id: `hit-${index}`,
+  start: span.start,
+  end: span.end,
+  hits: fired.map((j) => j.label),
+  tags: [],
+  notes: fired.map((j) => `${j.label}：${j.judge}`),
+})
+
 /** Tail-scoped semantic polish checks: sends only the last 2 paragraphs (fast, bypasses mid-turn NSFW blocks). */
 export const polishTailQuestions = (o: {
   prose: string
   judges: readonly PolishJudgeRule[]
 }): { state: string; questions: Record<string, Question>; lastPara: { start: number; end: number } | undefined } => {
   const paras = paragraphSpans(o.prose)
-  const lastPara = paras[paras.length - 1]
-  const tail = paras
-    .slice(-2)
-    .map((x) => x.text)
-    .join("\n\n")
+  const lastPara = paras.at(-1)
   return {
-    state: tag("draft", tail),
+    state: tag(
+      "draft",
+      paras
+        .slice(-2)
+        .map((x) => x.text)
+        .join("\n\n"),
+    ),
     lastPara: lastPara ? { start: lastPara.start, end: lastPara.end } : undefined,
     questions: Object.fromEntries(
       o.judges.map((j, i) => [
         `j${i}`,
-        {
-          type: "boolean",
-          instructions: `只评判 <draft> 的结尾部分（忽略对话引号内人物说的话）：${j.judge}`,
-          criteria: POLISH_JUDGE_CRITERIA,
-        },
+        boolQ(`只评判 <draft> 的结尾部分（忽略对话引号内人物说的话）：${j.judge}`, POLISH_JUDGE_CRITERIA),
       ]),
     ),
   }
@@ -463,27 +487,15 @@ export const polishTailTargets = (
   judges: readonly PolishJudgeRule[],
   lastPara: { start: number; end: number } | undefined,
 ): { lines: Line[]; value: Target[] } => {
-  const lines: Line[] = judges.map((j, i) => ({
-    label: j.label,
-    p: p(answers[`j${i}`]),
-    band: [HI, HI] as const,
-  }))
-  if (!lastPara) return { lines, value: [] }
-  const fired = judges.filter((_, i) => (lines[i].p ?? 0) > HI)
-  if (!fired.length) return { lines, value: [] }
-  return {
-    lines,
-    value: [
-      {
-        id: "hit-1",
-        start: lastPara.start,
-        end: lastPara.end,
-        hits: fired.map((j) => j.label),
-        tags: [],
-        notes: fired.map((j) => `${j.label}：${j.judge}`),
-      },
-    ],
-  }
+  const lines = boolLines(
+    answers,
+    judges,
+    (_, i) => `j${i}`,
+    (j) => j.label,
+    [HI, HI],
+  )
+  const fired = lastPara ? judges.filter((_, i) => (lines[i].p ?? 0) > HI) : []
+  return { lines, value: lastPara && fired.length ? [judgeTarget(1, lastPara, fired)] : [] }
 }
 
 const MAX_JUDGE_PARAS = 12
@@ -510,23 +522,19 @@ export const polishParagraphQuestions = (o: {
   judges: readonly PolishJudgeRule[]
 }): { state: string; questions: Record<string, Question>; paras: { start: number; end: number }[] } => {
   const paras = chunkParagraphs(o.prose)
-  const numbered = paras.map((x, i) => `<p id="p${i + 1}">\n${x.text}\n</p>`).join("\n\n")
-  const entries: [string, Question][] = []
-  o.judges.forEach((j, ji) => {
-    paras.forEach((_, pi) => {
-      entries.push([
-        `j${ji}_p${pi}`,
-        {
-          type: "boolean",
-          instructions: `只评判 <p id="p${pi + 1}"> 这一段（其余段落仅作上下文，忽略对话引号内人物说的话）：${j.judge}`,
-          criteria: POLISH_JUDGE_CRITERIA,
-        },
-      ])
-    })
-  })
   return {
-    state: tag("draft", numbered),
-    questions: Object.fromEntries(entries),
+    state: tag("draft", paras.map((x, i) => `<p id="p${i + 1}">\n${x.text}\n</p>`).join("\n\n")),
+    questions: Object.fromEntries(
+      o.judges.flatMap((j, ji) =>
+        paras.map((_, pi): [string, Question] => [
+          `j${ji}_p${pi}`,
+          boolQ(
+            `只评判 <p id="p${pi + 1}"> 这一段（其余段落仅作上下文，忽略对话引号内人物说的话）：${j.judge}`,
+            POLISH_JUDGE_CRITERIA,
+          ),
+        ]),
+      ),
+    ),
     paras: paras.map(({ start, end }) => ({ start, end })),
   }
 }
@@ -536,28 +544,20 @@ export const polishParagraphTargets = (
   judges: readonly PolishJudgeRule[],
   paras: readonly { start: number; end: number }[],
 ): { lines: Line[]; value: Target[] } => {
-  const lines: Line[] = []
+  const pairs = judges.flatMap((j, ji) => paras.map((_, pi) => ({ j, ji, pi })))
+  const lines = boolLines(
+    answers,
+    pairs,
+    (x) => `j${x.ji}_p${x.pi}`,
+    (x) => `${x.j.label}#p${x.pi + 1}`,
+    [HI, HI],
+  )
   const byPara = new Map<number, PolishJudgeRule[]>()
-  judges.forEach((j, ji) => {
-    paras.forEach((_, pi) => {
-      const prob = p(answers[`j${ji}_p${pi}`])
-      lines.push({ label: `${j.label}#p${pi + 1}`, p: prob, band: [HI, HI] as const })
-      if ((prob ?? 0) > HI) {
-        const list = byPara.get(pi)
-        if (list) list.push(j)
-        else byPara.set(pi, [j])
-      }
-    })
+  pairs.forEach(({ j, pi }, i) => {
+    if ((lines[i].p ?? 0) > HI) (byPara.get(pi) ?? byPara.set(pi, []).get(pi)!).push(j)
   })
   const value = [...byPara.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([pi, fired], n) => ({
-      id: `hit-${n + 1}`,
-      start: paras[pi].start,
-      end: paras[pi].end,
-      hits: fired.map((j) => j.label),
-      tags: [] as BuiltinTag[],
-      notes: fired.map((j) => `${j.label}：${j.judge}`),
-    }))
+    .map(([pi, fired], n) => judgeTarget(n + 1, paras[pi], fired))
   return { lines, value }
 }

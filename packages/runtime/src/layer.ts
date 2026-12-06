@@ -82,23 +82,64 @@ export class PackPaletteError extends Schema.TaggedError<PackPaletteError>()("ta
 }
 
 const isPaletteTag = Schema.is(paletteTag)
-function checkPalette(entries: unknown) {
-  if (!Array.isArray(entries)) return
+export function paletteIssues(entries: unknown): PackPaletteError[] {
+  if (!Array.isArray(entries)) return []
   const counts = new Map<PaletteTag, number>()
   const active = new Set<PaletteTag>()
+  const issues: PackPaletteError[] = []
   for (const [index, entry] of entries.entries()) {
     const tag: unknown = entry?.tag
     if (tag === undefined) continue
-    if (!isPaletteTag(tag)) throw new PackPaletteError({ code: "pack-palette-tag", index })
+    if (!isPaletteTag(tag)) {
+      issues.push(new PackPaletteError({ code: "pack-palette-tag", index }))
+      continue
+    }
     const count = (counts.get(tag) ?? 0) + 1
-    if (count > PALETTE_LIMIT[tag]) throw new PackPaletteError({ code: "pack-palette-full", index, tag })
     counts.set(tag, count)
+    if (count > PALETTE_LIMIT[tag]) issues.push(new PackPaletteError({ code: "pack-palette-full", index, tag }))
     if (entry?.enabled !== false) {
-      if (active.has(tag)) throw new PackPaletteError({ code: "pack-palette-active", index, tag })
-      active.add(tag)
+      if (active.has(tag)) issues.push(new PackPaletteError({ code: "pack-palette-active", index, tag }))
+      else active.add(tag)
     }
   }
+  return issues
 }
+
+export const packIdCollections = (row: Layer): readonly [string, readonly { id: string }[] | undefined][] => [
+  ...(["entries", "lexicon", "snippets", "format", "products"] as const).map(
+    (field): [string, readonly { id: string }[] | undefined] => [field, row[field]],
+  ),
+  ["polish.judges", row.polish?.judges],
+]
+
+export const packProductProblem = (p: Product): string | undefined => {
+  if (
+    p.role === "world" ||
+    (p.shape.kind !== "text" && p.shape.kind !== "list") ||
+    p.when ||
+    p.recall !== undefined ||
+    p.initial !== undefined ||
+    (p.fold !== undefined && p.fold !== "latest" && p.fold !== "append")
+  )
+    return "unsupported writing pack product (must be chronicle/theater, text/list shape, no when/recall/initial)"
+  try {
+    validate(p)
+    return undefined
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+}
+
+export const nameProblem = (key: string, value: string): string | undefined =>
+  key === "user" ? "user is supplied by persona.name" : nameOk(value) ? undefined : "a name is one line with no {{"
+
+export const entryTexts = (e: PackEntry): string[] => [
+  ...(e.title !== undefined ? [e.title] : []),
+  ...(e.summary !== undefined ? [e.summary] : []),
+  ...(e.judge !== undefined ? [e.judge] : []),
+  e.text,
+  ...(e.sections ?? []).flatMap((s) => [...(s.title !== undefined ? [s.title] : []), s.text]),
+]
 
 const decodeRow = Schema.decodeUnknownSync(Layer)
 const decodeStoredRow = Schema.decodeUnknownSync(Layer.mapFields((fields) => ({ ...fields, id: StoredPackId })))
@@ -106,32 +147,14 @@ export const decodeLocal = Schema.decodeUnknownSync(Local)
 const readLayer = (value: unknown, decode: typeof decodeRow): Layer => {
   if (value && typeof value === "object" && "entries" in value) {
     checkContextPolicies(value.entries)
-    checkPalette(value.entries)
+    const [paletteErr] = paletteIssues(value.entries)
+    if (paletteErr) throw paletteErr
   }
   const row = decode(value)
-  for (const field of ["entries", "lexicon", "snippets", "format", "products"] as const)
-    checkAssetIds(field, row[field])
-  if (row.polish?.judges) checkAssetIds("polish.judges", row.polish.judges)
+  for (const [field, items] of packIdCollections(row)) checkAssetIds(field, items)
   for (const [index, p] of (row.products ?? []).entries()) {
-    try {
-      if (
-        p.role === "world" ||
-        (p.shape.kind !== "text" && p.shape.kind !== "list") ||
-        p.when ||
-        p.recall !== undefined ||
-        p.initial !== undefined ||
-        (p.fold !== undefined && p.fold !== "latest" && p.fold !== "append")
-      )
-        throw new Error("unsupported writing pack product")
-      validate(p)
-    } catch (error) {
-      throw new AssetValidationError({
-        field: "products",
-        index,
-        reason: "invalid-item",
-        detail: error instanceof Error ? error.message : String(error),
-      })
-    }
+    const detail = packProductProblem(p)
+    if (detail) throw new AssetValidationError({ field: "products", index, reason: "invalid-item", detail })
   }
   return row
 }
@@ -240,16 +263,9 @@ export const resolveWithTrace = (
   }
   const bindNames = (kind: SourceRef["kind"], from: From, declared?: Names) => {
     for (const [key, raw] of Object.entries(declared ?? {})) {
-      if (key !== "user" && nameOk(raw)) pairs.push([key, raw])
-      else
-        rejectName(
-          kind,
-          from,
-          key,
-          raw,
-          key === "user" ? "user is supplied by persona.name" : "a name is one line with no {{",
-          `names.${key}`,
-        )
+      const why = nameProblem(key, raw)
+      if (!why) pairs.push([key, raw])
+      else rejectName(kind, from, key, raw, why, `names.${key}`)
     }
   }
   bindNames("card", "card", card.names)
@@ -303,13 +319,6 @@ export const resolveWithTrace = (
   // ───────── entries, the quick inputs, the format keys, the lexicon ─────────
   // `/` joins row and entry, `#` joins entry and section: an entry id holding either is refused; sections mirror card
   // lore's ceiling (8) and non-empty unique `#`-free ids with non-empty text.
-  const entryTexts = (e: PackEntry): string[] => [
-    ...(e.title !== undefined ? [e.title] : []),
-    ...(e.summary !== undefined ? [e.summary] : []),
-    ...(e.judge !== undefined ? [e.judge] : []),
-    e.text,
-    ...(e.sections ?? []).flatMap((s) => [...(s.title !== undefined ? [s.title] : []), s.text]),
-  ]
   const written =
     pack?.entries?.flatMap((e) => {
       const from = pack.id

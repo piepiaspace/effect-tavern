@@ -30,7 +30,56 @@ import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
 import type { SortOutput } from "./workshop.ts"
 
 /** Zero-overhead type carrier for complex domain responses already validated by the library. */
-const passthrough = <T>() => Schema.declare<T>((_u): _u is T => true)
+const ok = <T>() => Schema.declare<T>((_u): _u is T => true)
+
+type PathParamNames<P extends string> = P extends `${string}/:${infer Param}/${infer Rest}`
+  ? Param | PathParamNames<`/${Rest}`>
+  : P extends `${string}/:${infer Param}`
+    ? Param
+    : never
+
+type PathParams<P extends string> = [PathParamNames<P>] extends [never]
+  ? never
+  : { readonly [K in PathParamNames<P>]: typeof Schema.String }
+
+const pathParams = (path: string) => {
+  const names = [...path.matchAll(/\/:([^/]+)/g)].map((m) => m[1])
+  return names.length ? Object.fromEntries(names.map((k) => [k, Schema.String])) : undefined
+}
+
+const route =
+  <M extends "GET" | "POST" | "PUT" | "PATCH" | "DELETE">(method: M) =>
+  <
+    const Id extends string,
+    const Path extends `/${string}`,
+    Success extends Schema.Top,
+    Query extends HttpApiEndpoint.QueryConstraint = never,
+    Payload extends HttpApiEndpoint.PayloadConstraint<M> = never,
+    Headers extends HttpApiEndpoint.HeadersConstraint = never,
+  >(
+    id: Id,
+    path: Path,
+    success: Success,
+    opts?: {
+      readonly query?: Query
+      readonly headers?: Headers
+      readonly payload?: Payload
+    },
+  ) => {
+    const params = pathParams(path)
+    return HttpApiEndpoint.make(method)<Id, Path, PathParams<Path>, Query, Payload, Headers, Success>(id, path, {
+      disableCodecs: true,
+      ...(params && { params }),
+      ...opts,
+      success,
+    } as never)
+  }
+
+const get = route("GET")
+const post = route("POST")
+const put = route("PUT")
+const patch = route("PATCH")
+const del = route("DELETE")
 
 export interface HostFacts {
   pid: number
@@ -164,534 +213,104 @@ export const SortPayload = Schema.Struct({
 export const ReviewPayload = Schema.Struct({ card: Card })
 
 const StoryHeader = { "x-tavern-story": Schema.optionalKey(Schema.String) }
+const withStory = { headers: StoryHeader }
 
 // ── Endpoint groups ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-const HostGroup = HttpApiGroup.make("host").add(
-  HttpApiEndpoint.get("get", "/host", {
-    disableCodecs: true,
-    success: passthrough<HostFacts>(),
-  }),
-)
+const HostGroup = HttpApiGroup.make("host").add(get("get", "/host", ok<HostFacts>()))
 
 const StoriesGroup = HttpApiGroup.make("stories")
-  .add(
-    HttpApiEndpoint.get("list", "/stories", {
-      disableCodecs: true,
-      headers: StoryHeader,
-      success: passthrough<Listing>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("create", "/stories", {
-      disableCodecs: true,
-      headers: StoryHeader,
-      payload: NewStoryPayload,
-      success: passthrough<Listing>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("deleteMany", "/stories", {
-      disableCodecs: true,
-      headers: StoryHeader,
-      payload: StoryIdsPayload,
-      success: passthrough<Listing>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("search", "/stories/search", {
-      disableCodecs: true,
-      query: { q: Schema.optionalKey(Schema.String) },
-      success: passthrough<Hit[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("update", "/stories/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      headers: StoryHeader,
-      payload: StoryUpdatePayload,
-      success: passthrough<Listing>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.patch("patch", "/stories/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: StoryPatchPayload,
-      success: passthrough<{ story: StoryRow }>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("remove", "/stories/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      headers: StoryHeader,
-      success: passthrough<Listing>(),
-    }),
-  )
+  .add(get("list", "/stories", ok<Listing>(), withStory))
+  .add(post("create", "/stories", ok<Listing>(), { headers: StoryHeader, payload: NewStoryPayload }))
+  .add(del("deleteMany", "/stories", ok<Listing>(), { headers: StoryHeader, payload: StoryIdsPayload }))
+  .add(get("search", "/stories/search", ok<Hit[]>(), { query: { q: Schema.optionalKey(Schema.String) } }))
+  .add(put("update", "/stories/:id", ok<Listing>(), { headers: StoryHeader, payload: StoryUpdatePayload }))
+  .add(patch("patch", "/stories/:id", ok<{ story: StoryRow }>(), { payload: StoryPatchPayload }))
+  .add(del("remove", "/stories/:id", ok<Listing>(), withStory))
 
 const CheckpointsGroup = HttpApiGroup.make("checkpoints")
-  .add(
-    HttpApiEndpoint.get("get", "/checkpoints/:kind/:id", {
-      disableCodecs: true,
-      params: { kind: Schema.String, id: Schema.String },
-      success: passthrough<CheckpointStatus>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("mutate", "/checkpoints/:kind/:id", {
-      disableCodecs: true,
-      params: { kind: Schema.String, id: Schema.String },
-      payload: CheckpointMutation,
-      success: passthrough<CheckpointStatus>(),
-    }),
-  )
+  .add(get("get", "/checkpoints/:kind/:id", ok<CheckpointStatus>()))
+  .add(post("mutate", "/checkpoints/:kind/:id", ok<CheckpointStatus>(), { payload: CheckpointMutation }))
 
 const PersonasGroup = HttpApiGroup.make("personas")
-  .add(
-    HttpApiEndpoint.get("list", "/personas", {
-      disableCodecs: true,
-      success: passthrough<readonly Persona[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("put", "/personas/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: PersonaPayload,
-      success: passthrough<readonly Persona[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("remove", "/personas/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<readonly Persona[]>(),
-    }),
-  )
+  .add(get("list", "/personas", ok<readonly Persona[]>()))
+  .add(put("put", "/personas/:id", ok<readonly Persona[]>(), { payload: PersonaPayload }))
+  .add(del("remove", "/personas/:id", ok<readonly Persona[]>()))
 
 const HatsGroup = HttpApiGroup.make("hats")
-  .add(
-    HttpApiEndpoint.get("list", "/hats", {
-      disableCodecs: true,
-      success: passthrough<readonly HatType[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("put", "/hats/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: HatPayload,
-      success: passthrough<readonly HatType[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("remove", "/hats/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<readonly HatType[]>(),
-    }),
-  )
+  .add(get("list", "/hats", ok<readonly HatType[]>()))
+  .add(put("put", "/hats/:id", ok<readonly HatType[]>(), { payload: HatPayload }))
+  .add(del("remove", "/hats/:id", ok<readonly HatType[]>()))
 
 const PacksGroup = HttpApiGroup.make("packs")
-  .add(
-    HttpApiEndpoint.post("transfer", "/pack-transfers", {
-      disableCodecs: true,
-      payload: Schema.Unknown,
-      success: passthrough<PackTransferResult>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("list", "/packs", {
-      disableCodecs: true,
-      success: passthrough<readonly Layer[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("fork", "/packs/:id/fork", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: ForkPayload,
-      success: passthrough<Layer>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("toggle", "/packs/:id/toggle", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: TogglePayload,
-      success: passthrough<{ ok: true; pack: Layer }>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("put", "/packs/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: Schema.Unknown,
-      success: passthrough<readonly Layer[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("remove", "/packs/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<readonly Layer[]>(),
-    }),
-  )
+  .add(post("transfer", "/pack-transfers", ok<PackTransferResult>(), { payload: Schema.Unknown }))
+  .add(get("list", "/packs", ok<readonly Layer[]>()))
+  .add(post("fork", "/packs/:id/fork", ok<Layer>(), { payload: ForkPayload }))
+  .add(put("toggle", "/packs/:id/toggle", ok<{ ok: true; pack: Layer }>(), { payload: TogglePayload }))
+  .add(put("put", "/packs/:id", ok<readonly Layer[]>(), { payload: Schema.Unknown }))
+  .add(del("remove", "/packs/:id", ok<readonly Layer[]>()))
 
 const SecretsGroup = HttpApiGroup.make("secrets")
-  .add(
-    HttpApiEndpoint.get("list", "/secrets", {
-      disableCodecs: true,
-      success: passthrough<readonly SecretView[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("add", "/secrets", {
-      disableCodecs: true,
-      payload: SecretCreatePayload,
-      success: passthrough<SecretView>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("value", "/secrets/:id/value", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<{ value: string }>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("set", "/secrets/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: SecretUpdatePayload,
-      success: passthrough<readonly SecretView[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("remove", "/secrets/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<readonly SecretView[]>(),
-    }),
-  )
+  .add(get("list", "/secrets", ok<readonly SecretView[]>()))
+  .add(post("add", "/secrets", ok<SecretView>(), { payload: SecretCreatePayload }))
+  .add(get("value", "/secrets/:id/value", ok<{ value: string }>()))
+  .add(put("set", "/secrets/:id", ok<readonly SecretView[]>(), { payload: SecretUpdatePayload }))
+  .add(del("remove", "/secrets/:id", ok<readonly SecretView[]>()))
 
 const ProvidersGroup = HttpApiGroup.make("providers")
-  .add(
-    HttpApiEndpoint.get("list", "/providers", {
-      disableCodecs: true,
-      success: passthrough<readonly ProviderType[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("put", "/providers/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: ProviderPayload,
-      success: passthrough<readonly ProviderType[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("remove", "/providers/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<readonly ProviderType[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("models", "/providers/:id/models", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<ListedModel[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("test", "/providers/:id/test", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: TestProviderPayload,
-      success: passthrough<Probe[]>(),
-    }),
-  )
+  .add(get("list", "/providers", ok<readonly ProviderType[]>()))
+  .add(put("put", "/providers/:id", ok<readonly ProviderType[]>(), { payload: ProviderPayload }))
+  .add(del("remove", "/providers/:id", ok<readonly ProviderType[]>()))
+  .add(get("models", "/providers/:id/models", ok<ListedModel[]>()))
+  .add(post("test", "/providers/:id/test", ok<Probe[]>(), { payload: TestProviderPayload }))
 
 const SettingsGroup = HttpApiGroup.make("settings")
-  .add(
-    HttpApiEndpoint.get("modelNames", "/models/names", {
-      disableCodecs: true,
-      success: passthrough<ModelNames>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("proxy", "/network/proxy", {
-      disableCodecs: true,
-      success: passthrough<typeof ProxySetting.Type | null>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("setProxy", "/network/proxy", {
-      disableCodecs: true,
-      payload: ProxyPayload,
-      success: passthrough<typeof ProxySetting.Type | null>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("decision", "/decision", {
-      disableCodecs: true,
-      success: passthrough<DecisionConfigType | null>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("setDecision", "/decision", {
-      disableCodecs: true,
-      payload: DecisionConfig,
-      success: passthrough<DecisionConfigType | null>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("testDecision", "/decision/test", {
-      disableCodecs: true,
-      success: passthrough<DecisionProbe>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("routing", "/routing", {
-      disableCodecs: true,
-      success: passthrough<RoutingType>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("setRouting", "/routing", {
-      disableCodecs: true,
-      payload: Routing,
-      success: passthrough<RoutingType>(),
-    }),
-  )
+  .add(get("modelNames", "/models/names", ok<ModelNames>()))
+  .add(get("proxy", "/network/proxy", ok<typeof ProxySetting.Type | null>()))
+  .add(put("setProxy", "/network/proxy", ok<typeof ProxySetting.Type | null>(), { payload: ProxyPayload }))
+  .add(get("decision", "/decision", ok<DecisionConfigType | null>()))
+  .add(put("setDecision", "/decision", ok<DecisionConfigType | null>(), { payload: DecisionConfig }))
+  .add(post("testDecision", "/decision/test", ok<DecisionProbe>()))
+  .add(get("routing", "/routing", ok<RoutingType>()))
+  .add(put("setRouting", "/routing", ok<RoutingType>(), { payload: Routing }))
 
 const CardsGroup = HttpApiGroup.make("cards")
-  .add(
-    HttpApiEndpoint.get("list", "/cards", {
-      disableCodecs: true,
-      success: passthrough<readonly CardRow[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("locals", "/locals", {
-      disableCodecs: true,
-      success: passthrough<Record<string, Local>>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("create", "/cards/new", {
-      disableCodecs: true,
-      payload: NewCardPayload,
-      success: passthrough<CardInstallResult>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("freeChat", "/cards/free-chat", {
-      disableCodecs: true,
-      payload: NewCardPayload,
-      success: passthrough<CardInstallResult>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("link", "/cards/link", {
-      disableCodecs: true,
-      payload: LinkCardPayload,
-      success: passthrough<CardInstallResult>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("view", "/cards/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<CardView>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("remove", "/cards/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<readonly CardRow[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("whole", "/cards/:id/whole", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<CardWholeResult>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("saveWhole", "/cards/:id/whole", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: WholeCardPayload,
-      success: passthrough<CardSaveResult>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("local", "/cards/:id/local", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<Local>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("setLocal", "/cards/:id/local", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: Schema.Unknown,
-      success: passthrough<Local>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("setLocalPack", "/cards/:id/local/pack", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: PackPickPayload,
-      success: passthrough<Local>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("setLocalNames", "/cards/:id/local/names", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: BindingsPayload,
-      success: passthrough<Local>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.put("toggle", "/cards/:id/toggle", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: TogglePayload,
-      success: passthrough<{ ok: true; card: CardRow }>(),
-    }),
-  )
+  .add(get("list", "/cards", ok<readonly CardRow[]>()))
+  .add(get("locals", "/locals", ok<Record<string, Local>>()))
+  .add(post("create", "/cards/new", ok<CardInstallResult>(), { payload: NewCardPayload }))
+  .add(post("freeChat", "/cards/free-chat", ok<CardInstallResult>(), { payload: NewCardPayload }))
+  .add(post("link", "/cards/link", ok<CardInstallResult>(), { payload: LinkCardPayload }))
+  .add(get("view", "/cards/:id", ok<CardView>()))
+  .add(del("remove", "/cards/:id", ok<readonly CardRow[]>()))
+  .add(get("whole", "/cards/:id/whole", ok<CardWholeResult>()))
+  .add(put("saveWhole", "/cards/:id/whole", ok<CardSaveResult>(), { payload: WholeCardPayload }))
+  .add(get("local", "/cards/:id/local", ok<Local>()))
+  .add(put("setLocal", "/cards/:id/local", ok<Local>(), { payload: Schema.Unknown }))
+  .add(put("setLocalPack", "/cards/:id/local/pack", ok<Local>(), { payload: PackPickPayload }))
+  .add(put("setLocalNames", "/cards/:id/local/names", ok<Local>(), { payload: BindingsPayload }))
+  .add(put("toggle", "/cards/:id/toggle", ok<{ ok: true; card: CardRow }>(), { payload: TogglePayload }))
 
 const DepotsGroup = HttpApiGroup.make("depots")
-  .add(
-    HttpApiEndpoint.get("list", "/depots", {
-      disableCodecs: true,
-      success: passthrough<readonly DepotRow[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("add", "/depots", {
-      disableCodecs: true,
-      payload: DepotCreatePayload,
-      success: passthrough<readonly DepotRow[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("view", "/depots/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<DepotView>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("remove", "/depots/:id", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      success: passthrough<readonly DepotRow[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("pull", "/depots/:id/pull", {
-      disableCodecs: true,
-      params: { id: Schema.String },
-      payload: PullCardPayload,
-      success: passthrough<CardInstallResult>(),
-    }),
-  )
+  .add(get("list", "/depots", ok<readonly DepotRow[]>()))
+  .add(post("add", "/depots", ok<readonly DepotRow[]>(), { payload: DepotCreatePayload }))
+  .add(get("view", "/depots/:id", ok<DepotView>()))
+  .add(del("remove", "/depots/:id", ok<readonly DepotRow[]>()))
+  .add(post("pull", "/depots/:id/pull", ok<CardInstallResult>(), { payload: PullCardPayload }))
 
 const AuthorGroup = HttpApiGroup.make("author")
-  .add(
-    HttpApiEndpoint.post("compile", "/author/compile", {
-      disableCodecs: true,
-      payload: CompilePayload,
-      success: passthrough<CompileResult>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("sort", "/author/sort", {
-      disableCodecs: true,
-      payload: SortPayload,
-      success: passthrough<SortResult>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("review", "/author/review", {
-      disableCodecs: true,
-      payload: ReviewPayload,
-      success: passthrough<ReviewResult>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("preview", "/preview", {
-      disableCodecs: true,
-      payload: Schema.Unknown,
-      success: passthrough<PreviewNarrateResult>(),
-    }),
-  )
+  .add(post("compile", "/author/compile", ok<CompileResult>(), { payload: CompilePayload }))
+  .add(post("sort", "/author/sort", ok<SortResult>(), { payload: SortPayload }))
+  .add(post("review", "/author/review", ok<ReviewResult>(), { payload: ReviewPayload }))
+  .add(post("preview", "/preview", ok<PreviewNarrateResult>(), { payload: Schema.Unknown }))
 
 const StoryGroup = HttpApiGroup.make("story")
-  .add(
-    HttpApiEndpoint.get("card", "/card", {
-      disableCodecs: true,
-      headers: StoryHeader,
-      success: passthrough<CardView>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("context", "/context", {
-      disableCodecs: true,
-      headers: StoryHeader,
-      query: { node: Schema.String },
-      success: passthrough<ActiveContextView>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("nodes", "/nodes", {
-      disableCodecs: true,
-      headers: StoryHeader,
-      success: passthrough<TimelineSnapshot>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.delete("dropNode", "/nodes/:id", {
-      disableCodecs: true,
-      headers: StoryHeader,
-      params: { id: Schema.String },
-      success: passthrough<NodeDropChange>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("nodeDetail", "/nodes/:id/detail", {
-      disableCodecs: true,
-      headers: StoryHeader,
-      params: { id: Schema.String },
-      success: passthrough<TurnDetail>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("nodeTrace", "/nodes/:id/trace", {
-      disableCodecs: true,
-      headers: StoryHeader,
-      params: { id: Schema.String },
-      success: passthrough<readonly unknown[]>(),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("stop", "/stop", {
-      disableCodecs: true,
-      headers: StoryHeader,
-      success: passthrough<StopResult>(),
-    }),
-  )
+  .add(get("card", "/card", ok<CardView>(), withStory))
+  .add(get("context", "/context", ok<ActiveContextView>(), { headers: StoryHeader, query: { node: Schema.String } }))
+  .add(get("nodes", "/nodes", ok<TimelineSnapshot>(), withStory))
+  .add(del("dropNode", "/nodes/:id", ok<NodeDropChange>(), withStory))
+  .add(get("nodeDetail", "/nodes/:id/detail", ok<TurnDetail>(), withStory))
+  .add(get("nodeTrace", "/nodes/:id/trace", ok<readonly unknown[]>(), withStory))
+  .add(post("stop", "/stop", ok<StopResult>(), withStory))
 
 export const TavernApi = HttpApi.make("tavern")
   .add(HostGroup)

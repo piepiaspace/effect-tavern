@@ -3,12 +3,19 @@
 // every schema, palette, entry, product, name, and unfilled-hole diagnostic in one pass.
 import { Schema, SchemaIssue } from "effect"
 import { PackId } from "./ids.ts"
-import { entryProblem, Layer, PALETTE_LIMIT, PALETTE_TAGS, type PaletteTag } from "./layer.ts"
+import {
+  entryProblem,
+  entryTexts,
+  Layer,
+  nameProblem,
+  packIdCollections,
+  packProductProblem,
+  paletteIssues,
+} from "./layer.ts"
 import type { Diagnostic } from "./lint.ts"
-import { checkContextPolicies } from "./lore.ts"
-import { nameOk, unfilled } from "./names.ts"
+import { assetIdIssues, checkContextPolicies } from "./lore.ts"
+import { unfilled } from "./names.ts"
 import { isValidPattern } from "./polish.ts"
-import { validate } from "./product.ts"
 import { tokens } from "./tokens.ts"
 
 export const RESERVED_PACK_IDS = new Set(["card", "local", "base", "harness"])
@@ -35,9 +42,6 @@ const emptyReport = (diagnostics: Diagnostic[] = []): PackCheckReport => ({
   counts: { entries: 0, enabledEntries: 0, products: 0, lexicon: 0, snippets: 0, format: 0 },
   tokens: 0,
 })
-
-const paletteSet = new Set<string>(PALETTE_TAGS)
-const isPaletteTag = (v: unknown): v is PaletteTag => typeof v === "string" && paletteSet.has(v)
 
 const issuePath = (path: readonly PropertyKey[] | undefined): string =>
   path?.length
@@ -126,72 +130,24 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
   }
 
   // Palette tag limits and mutual exclusivity across all entries.
-  const tagCounts = new Map<PaletteTag, number>()
-  const activeTags = new Set<PaletteTag>()
-  for (const [index, entry] of (pack.entries ?? []).entries()) {
-    const tag: unknown = entry.tag
-    if (tag === undefined) continue
-    if (!isPaletteTag(tag)) {
-      diagnostics.push({
-        rule: "palette",
-        level: "error",
-        path: `entries[${index}].tag`,
-        message: `unknown palette tag ${JSON.stringify(tag)}`,
-      })
-      continue
-    }
-    const next = (tagCounts.get(tag) ?? 0) + 1
-    tagCounts.set(tag, next)
-    if (next > PALETTE_LIMIT[tag]) {
-      diagnostics.push({
-        rule: "palette",
-        level: "error",
-        path: `entries[${index}].tag`,
-        message: `${tag} allows at most ${PALETTE_LIMIT[tag]} entries`,
-      })
-    }
-    if (entry.enabled !== false) {
-      if (activeTags.has(tag)) {
-        diagnostics.push({
-          rule: "palette",
-          level: "error",
-          path: `entries[${index}].tag`,
-          message: `${tag} allows at most 1 enabled entry`,
-        })
-      } else {
-        activeTags.add(tag)
-      }
-    }
+  for (const err of paletteIssues(pack.entries)) {
+    diagnostics.push({
+      rule: "palette",
+      level: "error",
+      path: `entries[${err.index}].tag`,
+      message: err.message,
+    })
   }
 
   // Asset ID uniqueness & non-emptiness across all collections (including polish.judges).
-  const idCollections: readonly [string, readonly { id: string }[] | undefined][] = [
-    ...(["entries", "lexicon", "snippets", "format", "products"] as const).map(
-      (field): [string, readonly { id: string }[] | undefined] => [field, pack[field]],
-    ),
-    ["polish.judges", pack.polish?.judges],
-  ]
-  for (const [field, items] of idCollections) {
-    if (!items) continue
-    const seen = new Set<string>()
-    for (const [index, item] of items.entries()) {
-      if (!item.id.trim()) {
-        diagnostics.push({
-          rule: "asset-id",
-          level: "error",
-          path: `${field}[${index}].id`,
-          message: `${field}[${index}]: empty id`,
-        })
-      } else if (seen.has(item.id)) {
-        diagnostics.push({
-          rule: "asset-id",
-          level: "error",
-          path: `${field}[${index}].id`,
-          message: `${field}[${index}]: duplicate id ${item.id}`,
-        })
-      } else {
-        seen.add(item.id)
-      }
+  for (const [field, items] of packIdCollections(pack)) {
+    for (const err of assetIdIssues(field, items)) {
+      diagnostics.push({
+        rule: "asset-id",
+        level: "error",
+        path: `${field}[${err.index}].id`,
+        message: err.message,
+      })
     }
   }
   for (const [index, item] of (pack.lexicon ?? []).entries()) {
@@ -220,67 +176,22 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
 
   // Writing pack product constraints + Product `validate`.
   for (const [index, product] of (pack.products ?? []).entries()) {
-    if (
-      product.role === "world" ||
-      (product.shape.kind !== "text" && product.shape.kind !== "list") ||
-      product.when ||
-      product.recall !== undefined ||
-      product.initial !== undefined ||
-      (product.fold !== undefined && product.fold !== "latest" && product.fold !== "append")
-    ) {
-      diagnostics.push({
-        rule: "product",
-        level: "error",
-        path: `products[${index}]`,
-        message:
-          "unsupported writing pack product (must be chronicle/theater, text/list shape, no when/recall/initial)",
-      })
-      continue
-    }
-    try {
-      validate(product)
-    } catch (error) {
-      diagnostics.push({
-        rule: "product",
-        level: "error",
-        path: `products[${index}]`,
-        message: error instanceof Error ? error.message : String(error),
-      })
-    }
+    const message = packProductProblem(product)
+    if (message) diagnostics.push({ rule: "product", level: "error", path: `products[${index}]`, message })
   }
 
   // Names validation (mirrors `resolveWithTrace`).
   const validNames: Record<string, string> = {}
   for (const [key, rawVal] of Object.entries(pack.names ?? {})) {
-    if (key === "user") {
-      diagnostics.push({
-        rule: "name",
-        level: "error",
-        path: `names.${key}`,
-        message: "user is supplied by persona.name",
-      })
-    } else if (!nameOk(rawVal)) {
-      diagnostics.push({
-        rule: "name",
-        level: "error",
-        path: `names.${key}`,
-        message: "a name is one line with no {{",
-      })
-    } else {
-      validNames[key] = rawVal
-    }
+    const message = nameProblem(key, rawVal)
+    if (message) diagnostics.push({ rule: "name", level: "error", path: `names.${key}`, message })
+    else validNames[key] = rawVal
   }
 
   // Unfilled {{hole}} warnings (ignoring {{user}}, which persona fills at runtime).
   const enabledEntries = (pack.entries ?? []).filter((e) => e.enabled !== false)
   const texts: string[] = [
-    ...enabledEntries.flatMap((e) => [
-      ...(e.title !== undefined ? [e.title] : []),
-      ...(e.summary !== undefined ? [e.summary] : []),
-      ...(e.judge !== undefined ? [e.judge] : []),
-      e.text,
-      ...(e.sections ?? []).flatMap((s) => [...(s.title !== undefined ? [s.title] : []), s.text]),
-    ]),
+    ...enabledEntries.flatMap(entryTexts),
     ...(pack.products ?? []).flatMap((p) => [p.text, p.judge ?? ""]),
     ...(pack.snippets ?? []).flatMap((s) => [s.text, s.after ?? ""]),
     ...(pack.polish?.judges ?? []).filter((j) => j.enabled !== false).flatMap((j) => [j.label, j.judge]),

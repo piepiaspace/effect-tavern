@@ -167,84 +167,44 @@ const mediaBound = (card: Card) =>
     ...(card.media?.illustrations ?? []).map((b) => b.product),
     ...(card.media?.bgm ? [card.media.bgm.product] : []),
   ])
-/** A product as the timeline reads it: everything but the wording and the asking. Each stripped field is unread by
- *  `toTimeline` and what it calls (projection.ts `timelineNode`, media.ts, view-bindings.ts, derived.ts `node` /
- *  `state` / `context`); they read `id`, `role`, `shape` and a world product's `initial`. */
-const timelineProduct = <P extends Product & { from?: string; rawText?: string }>(p: P) => {
-  const {
-    on: _on,
-    text: _text,
-    label: _label,
-    trigger: _trigger,
-    surface: _surface,
-    judge: _judge,
-    fold: _fold,
-    feed: _feed,
-    recall: _recall,
-    from: _from,
-    rawText: _rawText,
-    ...kept
-  } = p
-  return kept
-}
-const timelineProducts = (products: readonly (Product & { from?: string })[] | undefined, bound: ReadonlySet<string>) =>
+/** A product as the timeline reads it: `id`, `role`, `shape`, `when`, and a world product's `initial`. */
+const timelineProduct = (p: Product) => ({
+  id: p.id,
+  role: p.role,
+  shape: p.shape,
+  initial: p.initial,
+  when: p.when,
+})
+const timelineProducts = (products: readonly Product[] | undefined, bound: ReadonlySet<string>) =>
   products?.filter((p) => p.role !== "chronicle" || bound.has(p.id)).map(timelineProduct)
 
 /** What decides `timeline()` for a card under the player's rows, as an opaque digest: two equal keys project every node
- *  the same, so a client compares keys with `===` and re-reads nodes only when they differ (`CardView.timelineKey`).
- *  Subtractive: the whole effective input (the card, the resolved layer, the raw pack entries' titles) goes in, less
- *  the fields shown to reach no projection: prompt text (the card's own words, the lore's text, the frame, standing
- *  text, lexicon, quick inputs, format keys), the asking of products (`timelineProduct`), chronicle products no media
- *  binding reads, and the resolved pack entries, whose only reader is the chip title, given by `packTitles`. A field
- *  not listed here stays in: one kept needlessly costs a node read, one stripped wrongly leaves a stale timeline. */
+ *  the same, so a client compares keys with `===` and re-reads nodes only when they differ (`CardView.timelineKey`). */
 export const timelineKey = (card: Card, rows: Rows, resolved: Resolved = resolve(card, rows)): string => {
   const bound = mediaBound(card)
-  const {
-    title: _title,
-    summary: _summary,
-    creator: _creator,
-    version: _version,
-    source: _source,
-    persona: _persona, // reaches the timeline as `names.user`, which stays
-    fiction: _fiction,
-    greetings: _greetings, // an opening's effects are on its turn
-    passages: _passages, // a passage is its turn
-    director: _director,
-    guard: _guard,
-    lexicon: _cardLexicon, // read only into the resolved layer's lexicon, stripped below
-    lore,
-    products,
-    ...cardKept
-  } = card
-  const {
-    standing: _standing,
-    frame: _frame,
-    tail: _tail,
-    lexicon: _lexicon,
-    polish: _polish,
-    snippets: _snippets,
-    format: _format,
-    dropped: _dropped,
-    holes: _holes,
-    entries: _entries,
-    products: layerProducts,
-    ...layerKept
-  } = resolved
-  return bytesToHex(
-    sha256(
-      utf8ToBytes(
-        canonicalJson({
-          card: {
-            ...cardKept,
-            lore: lore.map(
-              ({ title: _t, summary: _s, judge: _j, text: _x, layers: _l, sections: _c, ...kept }) => kept, // the gate's inputs stay
-            ),
-            products: timelineProducts(products, bound),
-          },
-          layer: { ...layerKept, products: timelineProducts(layerProducts, bound) },
-          packTitles: packTitles(rows, resolved.names),
-        }),
-      ),
-    ),
-  )
+  return digest({
+    card: {
+      id: card.id,
+      heading: card.heading,
+      hasPlayerCharacter: card.hasPlayerCharacter,
+      rules: card.rules,
+      catalogs: card.catalogs,
+      media: card.media,
+      views: card.views,
+      names: card.names,
+      lore: card.lore.map((e) => ({
+        id: e.id,
+        enabled: e.enabled,
+        at: e.at,
+        access: e.access,
+        activation: e.activation,
+        residency: e.residency,
+        unlock: e.unlock,
+        offer: e.offer,
+      })),
+      products: timelineProducts(card.products, bound),
+    },
+    layer: { names: resolved.names, products: timelineProducts(resolved.products, bound) },
+    packTitles: packTitles(rows, resolved.names),
+  })
 }

@@ -1,10 +1,19 @@
 import { ProductId } from "./ids.ts"
 // Model outputs contain wiring only; pure application consumes decoded values.
-import { Schema } from "effect"
-import { type Card, Field, loreLayers, type Readout } from "./card.ts"
-import { type Cond } from "./cond.ts"
+import { Schema, Struct } from "effect"
+import {
+  Action,
+  BooleanReadout,
+  type Card,
+  ChoiceReadout,
+  Field,
+  loreLayers,
+  type Readout,
+  ScoreReadout,
+} from "./card.ts"
+import { Cond } from "./cond.ts"
 import { identifier } from "./lint.ts"
-import { Product, Col, type RecordShape } from "./product.ts"
+import { Product } from "./product.ts"
 import { residency } from "./view-shell.ts"
 
 /** The model sees wiring and empty prose slots; authored values are only sent through an explicit selection. */
@@ -72,18 +81,19 @@ export const mechanical = (card: Card) => {
   }
 }
 
+const optional = Schema.optionalKey
 const Token = Schema.String.check(Schema.isPattern(identifier))
 const Scalar = Schema.Union([Token, Schema.Number, Schema.Boolean])
-const Sub = Schema.suspend((): Schema.Codec<Cond> => Condition)
-const Condition: Schema.Codec<Cond> = Schema.Union([
-  Schema.Struct({ path: Token, is: Scalar }),
-  Schema.Struct({ path: Token, op: Schema.Literals(["lt", "lte", "gt", "gte"]), value: Schema.Number }),
-  Schema.Struct({ path: Token, band: Schema.Union([Token, Schema.Array(Token)]) }),
-  Schema.Struct({ all: Schema.Array(Sub) }),
-  Schema.Struct({ any: Schema.Array(Sub) }),
-  Schema.Struct({ not: Sub }),
-  Schema.Struct({ event: Token }),
-])
+const allTokens = (v: unknown): boolean =>
+  typeof v === "string"
+    ? identifier.test(v)
+    : Array.isArray(v)
+      ? v.every(allTokens)
+      : v !== null && typeof v === "object"
+        ? Object.values(v).every(allTokens)
+        : true
+const tokensOnly = Schema.makeFilter<unknown>(allTokens, { title: "identifier-only" })
+const Condition = Cond.check(tokensOnly)
 const Effects = Schema.Array(
   Schema.Union([
     Schema.Struct({ path: Token, set: Scalar }),
@@ -91,86 +101,33 @@ const Effects = Schema.Array(
     Schema.Struct({ event: Token }),
   ]),
 )
-const optional = Schema.optionalKey
-const Fields = Schema.Struct({
-  path: Token,
-  type: Field.fields.type,
-  min: optional(Schema.Number),
-  max: optional(Schema.Number),
-  initial: Scalar,
-  options: optional(Schema.Array(Token)),
-  hidden: Field.fields.hidden,
-  start: Field.fields.start,
-  view: Field.fields.view,
-})
-const Actions = Schema.Struct({
-  id: Token,
-  when: optional(Condition),
+const Fields = Field.mapFields(Struct.omit(["label", "group", "bands"])).check(tokensOnly)
+const Actions = Action.mapFields((f) => ({
+  ...Struct.omit(f, ["text"]),
   roll: optional(
     Schema.Union([Schema.Number, Schema.Struct({ path: Token }), Schema.Struct({ judged: Schema.Literal(true) })]),
   ),
   hit: optional(Effects),
   miss: optional(Effects),
   do: optional(Effects),
-})
+})).check(tokensOnly)
 // a score's levels are prose: the model names how many, the author writes them
 const Readouts = Schema.Union([
-  Schema.Struct({
-    kind: optional(Schema.Literal("choice")),
-    id: Token,
-    when: optional(Condition),
+  ChoiceReadout.mapFields((f) => ({
+    ...Struct.omit(f, ["text"]),
     options: Schema.Array(Schema.Struct({ id: Token, do: Effects })),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("boolean"),
-    id: Token,
-    when: optional(Condition),
-    yes: optional(Effects),
-    no: optional(Effects),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("score"),
-    id: Token,
-    when: optional(Condition),
+  })),
+  BooleanReadout.mapFields((f) => ({ ...Struct.omit(f, ["text"]), yes: optional(Effects), no: optional(Effects) })),
+  ScoreReadout.mapFields((f) => ({
+    ...Struct.omit(f, ["text"]),
     levels: Schema.Int.check(Schema.isGreaterThanOrEqualTo(2)),
-    into: optional(
-      Schema.Struct({
-        path: Token,
-        mode: Schema.Literals(["set", "add"]),
-        step: optional(Schema.Finite),
-        offset: optional(Schema.Finite),
-      }),
-    ),
-  }),
-])
-const Column = Schema.Struct({
-  key: Token,
-  type: Col.fields.type,
-  options: optional(Schema.Array(Token)),
-  catalog: optional(Token),
-})
-const List = Schema.Struct({ kind: Schema.Literal("list"), max: optional(Schema.Int) })
-const Table = Schema.Struct({
-  kind: Schema.Literal("table"),
-  max: optional(Schema.Int),
-  columns: Schema.Array(Column),
-  filter: optional(Condition),
-})
-const Record: Schema.Codec<RecordShape> = Schema.Struct({
-  kind: Schema.Literal("record"),
-  keys: Schema.Array(
-    Schema.Union([
-      Column,
-      Schema.Struct({ key: Token, shape: Schema.Union([List, Table, Schema.suspend(() => Record)]) }),
-    ]),
-  ),
-})
-const Shape = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("text"), max: optional(Schema.Int) }),
-  List,
-  Table,
-  Record,
-])
+  })),
+]).check(tokensOnly)
+// initial can contain arbitrary authored prose; it stays author-owned alongside text and label.
+const Products = Product.mapFields((f) => ({
+  ...Struct.omit(f, ["text", "label", "initial", "judge"]),
+  id: Token,
+})).check(tokensOnly)
 const Binding = Schema.Union([
   Schema.Struct({
     to: Schema.String.check(Schema.isPattern(/^fiction\..+\.when$|^lore\..+\.(?:unlock(?:\[\d+\])?|offer)$/)),
@@ -190,23 +147,7 @@ export const CompileOutput = Schema.Struct({
       Schema.String.check(Schema.isPattern(/^(?:fiction\..+|lore\..+\.(?:layers\[\d+\]|text)|greetings\[\d+\])$/)),
     ),
   ),
-  products: optional(
-    Schema.Array(
-      Schema.Struct({
-        id: Token,
-        shape: Shape,
-        role: Product.fields.role,
-        fold: optional(Schema.Union([Schema.Literals(["latest", "append"]), Schema.Struct({ key: Token })])),
-        when: optional(Condition),
-        on: Product.fields.on,
-        trigger: Product.fields.trigger,
-        feed: Product.fields.feed,
-        recall: optional(Schema.Union([Schema.Literal(true), Token])),
-        surface: Product.fields.surface,
-        // initial can contain arbitrary authored prose; it stays author-owned alongside text and label.
-      }),
-    ),
-  ),
+  products: optional(Schema.Array(Products)),
 })
 export const SortOutput = Schema.Array(
   Schema.Struct({
