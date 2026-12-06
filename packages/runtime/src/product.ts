@@ -13,6 +13,7 @@ const Int = Schema.Int
 // each record request (`withCatalogs`). Exactly one of the two (`validate`).
 export const Col = Schema.Struct({
   key: Schema.String,
+  label: Schema.optionalKey(Schema.String),
   type: Schema.Literals(["text", "int", "boolean", "enum"]),
   options: Schema.optionalKey(Schema.Array(Schema.String)),
   catalog: Schema.optionalKey(Schema.String),
@@ -47,7 +48,11 @@ export interface RecordShape {
   readonly kind: "record"
   readonly keys: readonly (
     | typeof Col.Type
-    | { readonly key: string; readonly shape: typeof ListShape.Type | typeof TableShape.Type | RecordShape }
+    | {
+        readonly key: string
+        readonly label?: string
+        readonly shape: typeof ListShape.Type | typeof TableShape.Type | RecordShape
+      }
   )[]
 }
 export const RecordShape: Schema.Codec<RecordShape> = Schema.Struct({
@@ -57,6 +62,7 @@ export const RecordShape: Schema.Codec<RecordShape> = Schema.Struct({
       Col,
       Schema.Struct({
         key: Schema.String,
+        label: Schema.optionalKey(Schema.String),
         shape: Schema.Union([ListShape, TableShape, Schema.suspend(() => RecordShape)]),
       }),
     ]),

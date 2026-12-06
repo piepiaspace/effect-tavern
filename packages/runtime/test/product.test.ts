@@ -71,6 +71,34 @@ test("a product's shape accepts its own values only", () => {
   assert.deepEqual(cap(scene.shape, { place: "inn", present: ["A", "B"] }), { place: "inn", present: ["A"] })
   assert.equal(render(scene.shape, { place: "inn", present: ["A"] }), "place: inn; present: A")
   assert.equal(cap({ kind: "text", max: 3 }, "abcdef"), "abc")
+
+  // Optional display labels on table columns and record keys survive decoding without affecting model keys or render.
+  const [labeledTable, labeledRecord] = decodeProducts([
+    {
+      role: "world",
+      id: "people",
+      label: "在场人物",
+      text: "who is here",
+      shape: { kind: "table", columns: [{ key: "name", label: "姓名", type: "text" }] },
+    },
+    {
+      role: "world",
+      id: "scene",
+      label: "当前场景",
+      text: "where",
+      shape: {
+        kind: "record",
+        keys: [
+          { key: "place", label: "地点", type: "text" },
+          { key: "attire", label: "衣着", shape: { kind: "list" } },
+        ],
+      },
+    },
+  ])
+  assert.equal(labeledTable.shape.kind === "table" && labeledTable.shape.columns[0].label, "姓名")
+  assert.equal(labeledRecord.shape.kind === "record" && labeledRecord.shape.keys[0].label, "地点")
+  assert.equal(labeledRecord.shape.kind === "record" && labeledRecord.shape.keys[1].label, "衣着")
+  assert.equal(render(labeledRecord.shape, { place: "教堂", attire: ["白袍"] }), "place: 教堂; attire: 白袍")
 })
 
 // Caps cut, filters hide, neither renumbers: the stored array keeps the model's order and indices.

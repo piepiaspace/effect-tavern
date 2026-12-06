@@ -98,7 +98,7 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 ### 6. `products` & `catalogs`
 
 - **`products`**: `{ id, label?, text, shape, role, initial?, fold?, when?, on?, trigger?, feed?, recall?, surface?, judge? }` (`on` defaults to `true`; `judge`: automatic theaters only, one line the decision model reads after `when` holds; a clear no skips that turn's call).
-  - **Shapes:** `text` (`max?`), `list` (`max?`), `record` (`keys`: columns or `{ key, shape }` nested arbitrarily), `table` (`columns` of `text | int | boolean | enum`, `max?`, row `filter?`).
+  - **Shapes:** `text` (`max?`), `list` (`max?`), `record` (`keys`: columns or `{ key, label?, shape }` nested arbitrarily), `table` (`columns` of `{ key, label?, type: text | int | boolean | enum }`, `max?`, row `filter?`). Optional `label` sets the player-facing display name in Status / Ledger (falling back to `key`) without changing the model-facing key.
   - **Roles:**
     1. `world`: Current mutable world state (`WorldState.world`). Updated via sparse ops in `record` or deterministic `Effect_`. No `fold`, identifier `id`, no `entityId` column (host-assigned; `initial` for tables is `{ entityId: row }`, while `read_<table>`, `Current:`, and views see `{ entityId, ...columns }[]`). Supports `feed: true`, `recall: "<col>"`, and **`catalog` enum columns** (per-turn tool plans narrow writable columns/ops to currently live catalog items while preserving stored values).
     2. `chronicle`: Path-accumulated memory (`fold`: `"append"`, `"latest"`, or `{ key }`). Supports `feed`, `recall`, and `catalog` columns.

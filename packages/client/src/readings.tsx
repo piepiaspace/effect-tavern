@@ -159,7 +159,7 @@ export const Shaped = (props: { shape: Shape; value: unknown }) => {
               <thead>
                 <tr>
                   <For each={tbl().columns} keyed={(c) => c.key}>
-                    {(c) => <th>{c().key}</th>}
+                    {(c) => <th>{c().label ?? c().key}</th>}
                   </For>
                 </tr>
               </thead>
@@ -187,7 +187,7 @@ export const Shaped = (props: { shape: Shape; value: unknown }) => {
             >
               {(k) => (
                 <>
-                  <dt>{k().key}</dt>
+                  <dt>{k().label ?? k().key}</dt>
                   <dd>
                     <Show
                       when={"shape" in k() ? (k() as { shape: Shape }).shape : undefined}
