@@ -59,7 +59,12 @@ const click = async (selector: string, text?: string) => {
     [...document.querySelectorAll<HTMLElement>(selector)].find(
       (el) => el.getClientRects().length && (text === undefined || el.textContent.trim() === text),
     )
-  if (!(await until(node))) throw Error("Missing control " + selector + " " + text)
+  if (!(await until(node))) {
+    const seen = [...document.querySelectorAll<HTMLElement>(selector)].map(
+      (el) => el.textContent.trim() + (el.getClientRects().length ? "" : " (hidden)"),
+    )
+    throw Error(`Missing control ${selector} ${text}; on the page: ${seen.join(" | ") || "none"}`)
+  }
   node()!.click()
   await quiet()
 }
