@@ -5,11 +5,6 @@ on:
     paths-ignore:
       - "site/**"
       - "**.md"
-  push:
-    branches: [main]
-    paths-ignore:
-      - "site/**"
-      - "**.md"
 
 permissions:
   contents: read

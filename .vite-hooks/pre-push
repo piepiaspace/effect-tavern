@@ -1,3 +1,4 @@
 vp check
+bun run knip --include files,exports --include-subpath-exports
 bun tools/mdlint/index.ts
 bun run --cwd packages/client words
