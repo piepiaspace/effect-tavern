@@ -559,12 +559,12 @@ export const Timeline = () => {
       </div>
       <Prompt controller={confirm} title={<Show when={sel()}>{(n) => <>{dropAsk(n().id)}</>}</Show>}>
         <div class="row">
-          <button type="button" class="chip state" onClick={() => confirm.close()}>
+          <button type="button" class="btn" onClick={() => confirm.close()}>
             {t("common.cancel")}
           </button>
           <button
             type="button"
-            class="chip danger"
+            class="btn primary danger"
             disabled={busy()}
             data-agent-confirm={sel() ? dropAsk(sel()!.id) : ""}
             onClick={() => void drop()}

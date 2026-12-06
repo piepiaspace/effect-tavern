@@ -190,10 +190,10 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
             placeholder={t("stories.newStory")}
           />
           <div class="row">
-            <button type="button" class="chip state" onClick={() => rename.close()}>
+            <button type="button" class="btn" onClick={() => rename.close()}>
               {t("common.cancel")}
             </button>
-            <button type="submit" class="chip primary">
+            <button type="submit" class="btn primary">
               {t("common.save")}
             </button>
           </div>
@@ -208,12 +208,12 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
         }
       >
         <div class="row">
-          <button type="button" class="chip state" onClick={() => confirm.close()}>
+          <button type="button" class="btn" onClick={() => confirm.close()}>
             {t("common.cancel")}
           </button>
           <button
             type="button"
-            class="chip danger"
+            class="btn primary danger"
             data-agent-confirm={
               doomed().length > 1
                 ? t("side.confirmDeleteMany", { n: doomed().length })
@@ -237,11 +237,11 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           )}
         </Show>
         <div class="row">
-          <button type="button" class="chip state" onClick={() => exportDialog.close()}>
+          <button type="button" class="btn" onClick={() => exportDialog.close()}>
             {t("common.cancel")}
           </button>
           <a
-            class="chip state"
+            class="btn"
             href={exporting() ? exportUrl(exporting()!.id, "json") : undefined}
             title={t("side.exportJsonHint")}
             download
@@ -250,7 +250,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
             {t("side.exportJson")}
           </a>
           <a
-            class="chip primary"
+            class="btn primary"
             href={exporting() ? exportUrl(exporting()!.id, "md") : undefined}
             title={t("side.exportMdHint")}
             download

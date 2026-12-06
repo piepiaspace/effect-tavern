@@ -29,9 +29,6 @@
     flex: none;
     order: 0;
   }
-  .btn.danger {
-    color: var(--danger);
-  }
   .sw-sentence {
     margin: 0;
     font: inherit;

@@ -71,6 +71,7 @@
 }
 .btn {
   position: relative;
+  text-decoration: none;
   height: var(--control);
   padding: 0 var(--space-3);
   display: inline-flex;
@@ -128,6 +129,28 @@
     &:active:not(:disabled) {
       background: var(--ghost-active);
       color: var(--ink);
+    }
+  }
+  &.danger {
+    color: var(--danger);
+    &:not(.ghost, .primary) {
+      background: var(--danger-soft);
+      box-shadow: none;
+      &:active:not(:disabled) {
+        background: color-mix(in oklab, var(--danger-soft) 75%, var(--danger));
+      }
+      @media (hover: hover) and (pointer: fine) {
+        &:hover:not(:disabled) {
+          background: color-mix(in oklab, var(--danger-soft) 75%, var(--danger));
+        }
+      }
+    }
+    &.primary {
+      background: var(--danger);
+      color: var(--danger-ink);
+      &:active:not(:disabled) {
+        background: color-mix(in oklab, var(--danger) 85%, var(--danger-ink));
+      }
     }
   }
 }

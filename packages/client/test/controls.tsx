@@ -1148,7 +1148,7 @@ const run = async () => {
   await quiet()
   const exportOpen = () => !!document.querySelector(".confirm")?.textContent?.includes("导出「雨夜」")
   const exportAs = async (words: string) => {
-    ;[...document.querySelectorAll<HTMLAnchorElement>(".confirm a.chip")]
+    ;[...document.querySelectorAll<HTMLAnchorElement>(".confirm a.btn")]
       .find((a) => a.innerText.trim() === words)!
       .click()
     await quiet()

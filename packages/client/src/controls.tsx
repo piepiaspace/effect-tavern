@@ -356,8 +356,8 @@ export const Confirm = () => (
         <>
           <AlertDialogTitle render={(part) => <p {...part} />}>{state.payload?.text}</AlertDialogTitle>
           <div class="row">
-            <AlertDialogClose class="chip state">{t("common.cancel")}</AlertDialogClose>
-            <AlertDialogClose class="chip danger" value="confirm" data-agent-confirm={state.payload?.text}>
+            <AlertDialogClose class="btn">{t("common.cancel")}</AlertDialogClose>
+            <AlertDialogClose class="btn primary danger" value="confirm" data-agent-confirm={state.payload?.text}>
               {t(state.payload?.action ?? "common.delete")}
             </AlertDialogClose>
           </div>

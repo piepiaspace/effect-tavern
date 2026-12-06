@@ -24,8 +24,7 @@
     flex: 1;
     min-width: 0;
   }
-  .req,
-  .btn.danger {
+  .req {
     color: var(--danger);
   }
   .label.dim {

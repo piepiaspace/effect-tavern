@@ -721,11 +721,6 @@ button.record-pill:active {
     justify-content: flex-end;
     gap: var(--space-2);
   }
-  .chip {
-    height: var(--control);
-    padding: 0 var(--space-4);
-    font-size: var(--text-body);
-  }
   .field {
     margin-bottom: var(--space-4);
   }
@@ -733,19 +728,6 @@ button.record-pill:active {
     margin-top: calc(-1 * var(--space-2));
     font-size: var(--text-footnote);
     color: var(--ink-3);
-  }
-  a.chip {
-    text-decoration: none;
-  }
-}
-.chip {
-  &.primary {
-    background: var(--primary);
-    color: var(--primary-ink);
-  }
-  &.danger {
-    background: var(--danger);
-    color: var(--danger-ink);
   }
 }
 .field {
