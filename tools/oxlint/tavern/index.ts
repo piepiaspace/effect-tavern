@@ -3,6 +3,7 @@ import { eslintCompatPlugin } from "@oxlint/plugins"
 import { knownDesignToken } from "./rules/design-tokens.ts"
 import { noEnvOutsideConfig } from "./rules/no-env-outside-config.ts"
 import { noFixedSleepRule } from "./rules/no-fixed-sleep.ts"
+import { noBareToolbarText } from "./rules/no-bare-toolbar-text.ts"
 import { noRawHtmlControls } from "./rules/no-raw-html-controls.ts"
 
 import { documentedIdAssertion, documentedDefect, noDie, noOrDie, noYieldInLoop } from "./rules/effect.ts"
@@ -16,6 +17,7 @@ export default eslintCompatPlugin({
     "known-design-token": knownDesignToken,
     "no-env-outside-config": noEnvOutsideConfig,
     "no-fixed-sleep": noFixedSleepRule,
+    "no-bare-toolbar-text": noBareToolbarText,
     "no-raw-html-controls": noRawHtmlControls,
     "documented-defect": documentedDefect,
     "no-effect-die": noDie,

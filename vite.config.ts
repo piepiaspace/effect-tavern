@@ -306,6 +306,7 @@ export default defineConfig({
         files: ["packages/client/src/**"],
         rules: {
           "tavern/known-design-token": "error",
+          "tavern/no-bare-toolbar-text": "error",
           "tavern/no-raw-html-controls": "error",
           "no-restricted-imports": [
             "error",

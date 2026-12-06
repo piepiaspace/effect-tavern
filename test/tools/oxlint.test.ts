@@ -31,6 +31,7 @@ const generator = (step: string) => `it.effect("x", () => Effect.gen(function* (
 const SLEEP = "no-fixed-sleep"
 const WEAK = "no-weak-only-assertions"
 const RAW_HTML = "no-raw-html-controls"
+const BARE_TOOLBAR = "no-bare-toolbar-text"
 const NO_ENV = "no-env-outside-config"
 const cases: { name: string; code: string; rule: string; caught: boolean; ext?: string }[] = []
 const add = (rule: string, caught: boolean, what: string, codes: Record<string, string>, ext = "ts") => {
@@ -84,6 +85,31 @@ add(
   },
   "tsx",
 )
+add(
+  BARE_TOOLBAR,
+  true,
+  "bare ghost text button in header or beside .icon",
+  {
+    "in header": 'export const A = () => <header><button class="btn sm ghost">Duplicate</button></header>',
+    "beside icon":
+      'export const A = () => <div><button class="btn sm ghost">Duplicate</button><button class="icon sm"><Trash /></button></div>',
+  },
+  "tsx",
+)
+add(
+  BARE_TOOLBAR,
+  false,
+  "icon buttons, icon+text ghost buttons, and modal footers",
+  {
+    "icon in header":
+      'export const A = () => <header><button class="icon sm" aria-label="Copy"><Copy /></button></header>',
+    "icon+text ghost beside icon":
+      'export const A = () => <div><button class="btn sm ghost"><Plus /><span>Add all</span></button><button class="icon sm"><Close /></button></div>',
+    "modal footer cancel":
+      'export const A = () => <div class="modal-foot"><button class="btn sm ghost">Cancel</button><button class="btn sm primary">Save</button></div>',
+  },
+  "tsx",
+)
 add(NO_ENV, true, "env reads", {
   "process.env": "export const x = process.env.FOO",
   "Bun.env": "export const x = Bun.env.FOO",
@@ -103,6 +129,7 @@ beforeAll(() => {
       [`tavern/${SLEEP}`]: "error",
       [`tavern/${WEAK}`]: "error",
       [`tavern/${RAW_HTML}`]: "error",
+      [`tavern/${BARE_TOOLBAR}`]: "error",
       [`tavern/${NO_ENV}`]: "error",
     },
   }

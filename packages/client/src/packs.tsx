@@ -11,7 +11,7 @@ import { read } from "./bridge.ts"
 import { PackImport, slotNotice } from "./pack-transfer.tsx"
 import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Name, newId, ToList, type Pane } from "./controls.tsx"
-import { Export, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
+import { Copy, Export, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
 import { packHoles, serializePack, withPackName } from "./pack.ts"
 import { cards, cardTitle, isFreeChat, locals, packs, type Pack } from "./store.ts"
 import { leaveInput, type Save } from "./layer-tabs.tsx"
@@ -167,7 +167,9 @@ export const Packs = (props: Pane) => {
                   </TabsList>
                   <button
                     type="button"
-                    class="btn sm ghost"
+                    class="icon sm"
+                    aria-label={t("packs.fork")}
+                    title={t("packs.fork")}
                     onClick={async () => {
                       blurField()
                       const id = p().id
@@ -179,7 +181,7 @@ export const Packs = (props: Pane) => {
                       }
                     }}
                   >
-                    {t("packs.fork")}
+                    <Copy aria-hidden="true" />
                   </button>
                   <CheckpointControl
                     kind="pack"
