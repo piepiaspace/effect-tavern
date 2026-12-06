@@ -65,10 +65,10 @@ views:
 
 ```sh
 tavern card check my-card.yaml
-tavern card view my-card.yaml --views --scenario scenario.yaml --html views.html
+tavern card view my-card.yaml --views --scenario scenario.yaml
 ```
 
-`check` 会指出视图出错的行和列。`view` 会用测试场景生成预览页，可以切换深浅主题，不会调用模型。
+`check` 会指出视图出错的行和列。`view --views` 会用测试场景输出视图挂载状态与每条绑定的求值结果，不会调用模型。
 
 <Aside type="caution" title="视图的限制">
   视图不能运行脚本、使用行内样式、加载外部样式或字体，也不能修改状态或播放声音。图片要通过目录添加。切换到新一轮时，`latest` 视图中的页签和折叠状态会重置。

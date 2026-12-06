@@ -65,10 +65,10 @@ For colors that work in light and dark themes, use interface variables such as `
 
 ```sh
 tavern card check my-card.yaml
-tavern card view my-card.yaml --views --scenario scenario.yaml --html views.html
+tavern card view my-card.yaml --views --scenario scenario.yaml
 ```
 
-`check` gives the line and column of each view error. `view` plays a test scenario and writes a preview page with light and dark themes, without calling a model.
+`check` gives the line and column of each view error. `view --views` plays a test scenario and prints mount status and every resolved binding, without calling a model.
 
 <Aside type="caution" title="What views cannot do">
   Views cannot run scripts, use inline styles, load external styles or fonts, change state, or play sound. Images must come from a catalog. Tabs and folded sections in a `latest` view reset when it moves to a new turn.

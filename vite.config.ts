@@ -40,7 +40,6 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/client/src/inspect.ts": 676,
   "packages/client/src/home-sound.ts": 662,
   "packages/client/src/request-view.tsx": 644,
-  "packages/runtime/src/view-preview.ts": 636,
   "packages/runtime/src/session.ts": 622,
   "packages/client/src/card.tsx": 615,
   "packages/runtime/src/pipeline/stages/narration.ts": 613,
@@ -55,7 +54,6 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/runtime/src/layer.ts": 526,
   "packages/client/src/cards.tsx": 526,
   "packages/client/src/markdown.ts": 512,
-  "packages/client/src/figures/projector-rosette-04.tsx": 512,
   "packages/client/src/media.ts": 507,
 }
 
@@ -67,25 +65,11 @@ const effectRules = Object.fromEntries(
   ]),
 ) as Record<string, "off" | "error">
 
-// Bun reads `with { type: "text" }` as the file's text; under Vite that is `?raw`.
-const bunText = {
-  name: "bun-text-import",
-  enforce: "pre" as const,
-  transform: (code: string) =>
-    code.includes('type: "text"')
-      ? {
-          code: code.replace(/from\s+(["'])([^"']+)\1\s+with\s+\{\s*type:\s*"text"\s*\}/g, 'from "$2?raw"'),
-          map: null,
-        }
-      : undefined,
-}
 const suite = (name: string, testTimeout = 5000) => ({
   root: `packages/${name}`,
-  plugins: [bunText],
   test: {
     name,
     include: ["test/**/*.test.ts"],
-    css: { include: [/\?raw$/] }, // Vitest blanks a stylesheet it is not told to read
     testTimeout,
     hookTimeout: Math.max(testTimeout, 10_000),
   },

@@ -17,7 +17,6 @@ import assert from "node:assert/strict"
 import * as Log from "../src/log.ts"
 import type { Turn } from "../src/session.ts"
 import { prose } from "../src/journal.ts"
-import { CORRECTION } from "../src/request.ts"
 import { cardView, makeSession, outcome, perform, type Event } from "../src/session.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { chat, full, recordingPlayer as player } from "./cards/index.ts"
@@ -275,7 +274,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     warmths.push("close")
     const t5 = yield* go(S.act(t3.id, { text: "finish him" }))
     assert.deepEqual(since(i), ["decide", "narrate", "check", "narrate", "check", "record", "record"])
-    assert.ok(str(prompts("narrate").at(-1)!).includes(`${CORRECTION}\nrule "${full.guard[0]}"`))
+    assert.match(str(prompts("narrate").at(-1)!), new RegExp(`<correction>\\n[^<]+\\nrule "${full.guard[0]}"`))
     assert.deepEqual(t5.violated, [])
     // The band switched: bond reached 8 at t3's record, so t5's head reads the warm fragment and not the cool one.
     const v5 = str(lastNarr())
@@ -297,7 +296,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
       assert.ok(ex._tag === "Failure" && /empty input|nothing to edit/.test(String(Cause.squash(ex.cause))))
     i = calls().length
     const t6 = yield* go(S.act(t5.id, { text: "rest" }))
-    assert.ok(!str(lastNarr()).includes(CORRECTION))
+    assert.ok(!str(lastNarr()).includes("<correction>"))
     // A readout option can emit an event. It shows in the ledger the structured stages read next turn, and it opens a
     // window on that next turn: t5's "close" is carried into t6's gate, li's third layer is offered, the director runs.
     // At four turns on the path the first block (t1, t2) folds, and t1's people row enters the lookup's Index.

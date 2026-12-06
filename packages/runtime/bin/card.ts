@@ -351,4 +351,4 @@ const views = (
   })
 
 /** The offline authoring commands (`init`, `check`, `view`, `test`). */
-export const authorCommands = () => [init, check, show, test]
+export const authorCommands = [init, check, show, test] as const

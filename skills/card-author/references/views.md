@@ -89,13 +89,13 @@ See [examples/starter.yaml](../examples/starter.yaml) and [examples/status-view.
 ## 7. Verification Loop
 
 ```sh
-skills/card-author/scripts/verify-card.sh <card.yaml> <scenario.yaml> /tmp/views.html
+skills/card-author/scripts/verify-card.sh <card.yaml> <scenario.yaml>
 ```
 
 Or run steps individually:
 
 1. `bun run tavern card check <card>` — reports exact `views.<id>.html:<line>:<col>` / `.css:` diagnostics with suggestions.
-2. `bun run tavern card view <card> --views --scenario <scenario.yaml> --html /tmp/views.html` — prints mount status and every resolved binding (`--step n`, `--state k=v`, `--greeting n`, `--json`), and writes a light/dark preview page. (Theater products only exist after a turn, so script them in `scenario.yaml`.)
+2. `bun run tavern card view <card> --views --scenario <scenario.yaml>` — prints mount status and every resolved binding (`--step n`, `--state k=v`, `--greeting n`, `--json`). (Theater products only exist after a turn, so script them in `scenario.yaml`.)
 3. `bun run tavern card test <card> <scenario.yaml>` — locks behavior with `expect.world` and `expect.products`.
 
 ## 8. Porting a SillyTavern Status Bar

@@ -31,7 +31,7 @@ Build or revise cards in strict order:
    - **Done when:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes.
 2. **Hat 2 — Novelist (Prose & Voice)**
    - Freeze the mechanism. Load [references/prose-craft.md](references/prose-craft.md) for prose, authenticity, and standing-instruction discipline. Fill `frame`, `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
-   - **Done when:** `card check` passes (`empty-text`, `field-in-prose`, `inline-product`, `unfilled-name`), `card view` confirms prompt assembly across boundary states (including `--pack` / `--plain`, `--stage check|polish`, `--input` / `--note`, and `omitted` traces), and `card view --views --scenario <file> --html <out>` renders all views cleanly.
+   - **Done when:** `card check` passes (`empty-text`, `field-in-prose`, `inline-product`, `unfilled-name`), `card view` confirms prompt assembly across boundary states (including `--pack` / `--plain`, `--stage check|polish`, `--input` / `--note`, and `omitted` traces), and `card view --views --scenario <file>` confirms every view mounts and binds cleanly.
 
 ## 3. Author Prose Boundaries
 
@@ -49,7 +49,7 @@ Start from a working file rather than from scratch, and verify offline with zero
 - **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — Full view showcase (`latest` HUD + `turn` history view, state & model-picked `catalog` images, tabs, `data-fill` buttons, `derived`, `consts`).
 - **[scripts/verify-card.sh](scripts/verify-card.sh)** — One-command offline check loop:
   ```sh
-  skills/card-author/scripts/verify-card.sh <card.yaml> [scenario.yaml] [preview.html]
+  skills/card-author/scripts/verify-card.sh <card.yaml> [scenario.yaml]
   ```
 - **CLI discovery:** Run `bun run tavern card --help` and `bun run tavern pack --help` (and `<subcommand> --help`) for exact flags (`card init|check|view|test|unroll|compile|sort|review|install`, `pack check|list|install|export|remove|use`). All subcommands support `--json`.
 

@@ -134,7 +134,10 @@ const tree = (world: World) => {
       ),
       Flag.optional,
     ),
-    open: Flag.Boolean("open").pipe(Flag.withDefault(true), Flag.withDescription("--no-open: do not open the page")),
+    open: Flag.Boolean("open").pipe(
+      Flag.withDefault(true),
+      Flag.withDescription("open the page in a browser (default: true; pass --no-open to skip)"),
+    ),
   }
   const install = Command.make(
     "install",
@@ -277,7 +280,7 @@ const tree = (world: World) => {
   const card = Command.make("card").pipe(
     Command.withDescription("Cards: a file offline, the shelf, the author model"),
     Command.withSubcommands([
-      ...authorCommands(),
+      ...authorCommands,
       unrollCommand,
       install,
       cardList,

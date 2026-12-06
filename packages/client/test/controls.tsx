@@ -1,4 +1,5 @@
 import { CardId, HatId, ModelId, PackId, ProductId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { ItemTransferActions, PackImport } from "../src/pack-transfer.tsx"
 // Shared controls and dialogs in a real browser, driven through @ui-sdk's agent bridge (test/ui.ts).
 // Dedicated suites own full flows for Swipe (swipe.tsx), system back (back.tsx), CheckpointControl & PromptsTab
 // (checkpoint-editors.tsx), Demand & media (media-ui.tsx), and ViewBlock normal fills (view-shell.tsx); this fixture
@@ -46,12 +47,13 @@ import { closeLightbox, Lightbox, MediaFrame, openLightbox } from "../src/lightb
 import { Edge } from "../src/edge.tsx"
 import { SIDE } from "../src/fold.ts"
 import { closable, mountBack } from "../src/back.ts"
+import { open as openPage } from "../src/pages.ts"
 import { Swipe } from "../src/swipe.ts"
 import { Settlement, StageMenu, Sheet } from "../src/readings.tsx"
 import { ViewBlock } from "../src/view-shell.tsx"
 import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import type { CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
-import { card, registry, type CardView, type StoryRow } from "../src/store.ts"
+import { card, page, registry, type CardView, type StoryRow } from "../src/store.ts"
 import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { PolishTab } from "../src/polish-tab.tsx"
@@ -187,6 +189,7 @@ registry.set(stories, {
 let approve = false
 const agent = createAgent({ allow: (step) => !step.confirm || approve })
 const [format, setFormat] = createSignal<"openai" | "anthropic" | "gemini">("openai")
+const [template, setTemplate] = createSignal<"h-wave" | "h-plain">("h-wave")
 const [deliver, setDeliver] = createSignal<"text" | "tool">("text")
 const [sectionPicked, setSectionPicked] = createSignal<"a" | "b">("a")
 const [stream, setStream] = createSignal(false)
@@ -307,6 +310,15 @@ render(
         hat={wave()}
         onStage={(h) => (setWave(h), (waveStaged = h))}
         onSave={(h) => (setWave(h), (waveSaved = h))}
+      />
+      <Menu
+        label="叙事模板"
+        value={template()}
+        options={[
+          { value: "h-wave", label: "浪潮", wrap: true },
+          { value: "h-plain", label: "常规" },
+        ]}
+        onPick={setTemplate}
       />
       <Switch label="流式输出" on={stream()} onFlip={() => (setStream((v) => !v), (flipped = !flipped))} />
       <Tick on={tickOn()} onFlip={() => (setTickOn((v) => !v), (ticked = !ticked))}>
@@ -468,6 +480,72 @@ const run = async () => {
   )
   const locked = await agent.act({ steps: [{ ref: "锁定格式", action: "setValue", args: ["Gemini"] }] })
   check(!locked.ok && !heldPicked, "a disabled menu takes no pick")
+
+  // Menu wrap: true indicator follows the active option.
+  const wrapSel = `[role="img"][aria-label="${t("settings.wrapMark")}"]`
+  const templateTrigger = document.querySelector<HTMLButtonElement>('button[aria-label="叙事模板"]')
+  check(
+    !!templateTrigger?.querySelector(wrapSel) &&
+      !document.querySelector('button[aria-label="接口格式"]')?.querySelector(wrapSel),
+    "Menu renders wrap indicator only when active option has wrap: true",
+  )
+  const unWrap = await agent.act({ steps: [{ ref: "叙事模板", action: "setValue", args: ["常规"] }] })
+  await quiet()
+  check(
+    unWrap.ok && !templateTrigger?.querySelector(wrapSel),
+    `switching away from a wrap option removes the indicator: ${unWrap.error?.message}`,
+  )
+
+  // PackImport & ItemTransferActions: file import modal / error and copy-to-pack destination list.
+  const transferHost = document.body.appendChild(document.createElement("div"))
+  const sourcePack = { id: PackId.make("first"), name: "First", entries: [{ id: "one", text: "本文" }] }
+  const packOptions = [sourcePack, { id: PackId.make("next"), name: "Next" }]
+  const endTransfer = render(
+    () => (
+      <>
+        <PackImport packs={packOptions} onImported={() => {}} />
+        <ItemTransferActions pack={sourcePack} packs={packOptions} section="entries" itemId="one" />
+      </>
+    ),
+    transferHost,
+  )
+  await quiet()
+  check(
+    agent.snapshot().some((e) => e.label === t("writing.import") && e.actions.includes("press")) &&
+      agent.snapshot().some((e) => e.label === t("packs.exportItem") && e.actions.includes("press")),
+    "PackImport and ItemTransferActions export are reachable",
+  )
+  const fileInput = transferHost.querySelector<HTMLInputElement>('input[type="file"]')!
+  const feedFile = (name: string, content: string) => {
+    const dt = new DataTransfer()
+    dt.items.add(new File([content], name, { type: "application/json" }))
+    fileInput.files = dt.files
+    fileInput.dispatchEvent(new Event("change", { bubbles: true }))
+  }
+  feedFile("broken.pack.json", "{not-json")
+  check(
+    await until(() => transferHost.querySelector('[role="alert"]')?.textContent === t("packs.invalidFile")),
+    "PackImport reports invalid JSON files",
+  )
+  feedFile("imported.pack.json", JSON.stringify({ name: "Imported", entries: [] }))
+  check(
+    await until(() => !!document.querySelector(`button[aria-label="${t("packs.confirmImport")}"]`)),
+    "PackImport opens the destination modal for a valid pack file",
+  )
+  escape()
+  await quiet()
+  const copyPop = await agent.act({ steps: [{ ref: t("packs.copyToPack"), action: "press" }] })
+  await quiet()
+  const copyTargets = [...document.querySelectorAll(`[aria-label="${t("packs.destination")}"] [role="option"]`)].map(
+    (el) => el.textContent?.trim(),
+  )
+  check(
+    copyPop.ok && copyTargets.join(",") === "Next",
+    `ItemTransferActions copy popover lists only other packs: ${copyTargets.join(",")}`,
+  )
+  endTransfer()
+  transferHost.remove()
+  await quiet()
 
   // DeliveryTool: toolChoice, wrap toggle, validation of tool name, save and restore default.
   const dtRes = await agent.act({
@@ -716,7 +794,7 @@ const run = async () => {
     `a press on a snippet fills the line: ${registry.get(composition).text}`,
   )
 
-  // Edge (sidebar resizer): agent clamp, ArrowLeft step, Escape cancel, click fold, agent fold (math is in fold.test.ts).
+  // Edge (sidebar resizer): agent clamp, ArrowLeft step, drag-release spring settle, Escape cancel, click fold, agent fold (math is in fold.test.ts).
   const widen = await agent.act({ steps: [{ ref: "侧栏宽度", action: "setWidth", args: [900] }] })
   await quiet()
   check(!widen.ok && side.width === SIDE.max, `an agent's width stays in the band: ${widen.error?.message}`)
@@ -724,6 +802,24 @@ const run = async () => {
     .querySelector('[aria-label="侧栏宽度"]')!
     .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }))
   check(await until(() => side.width === SIDE.max - 16), `an arrow key steps the width (${side.width})`)
+  const nextFrame = () => new Promise<number>((r) => requestAnimationFrame(r))
+  side.track = []
+  hand("pointerdown", side.width)
+  for (const x of [340, 400, 460]) {
+    await nextFrame()
+    hand("pointermove", x)
+  }
+  await nextFrame()
+  hand("pointerup", 460)
+  check(await until(() => side.track.at(-1) === null), "drag release past ceiling springs back and settles")
+  const peak = Math.max(...side.track.filter((w) => w !== null))
+  const after = side.track.slice(side.track.lastIndexOf(peak) + 1)
+  check(peak > SIDE.max && peak < SIDE.max + 24, `past the ceiling the track gives, under its limit (${peak})`)
+  check(
+    after.filter((w) => w !== null && w > SIDE.max && w < peak).length >= 2 && after.at(-1) === null,
+    `the release springs back over frames, then lets go: ${after.map((w) => w?.toFixed(1) ?? "null").join(" ")}`,
+  )
+  check(side.width === SIDE.max && !side.folded, `it rests at the ceiling (${side.width})`)
   const beforeDrag = side.width
   side.track = []
   hand("pointerdown", beforeDrag)
@@ -976,7 +1072,7 @@ const run = async () => {
   check(saves.length === 3 && !document.querySelector(".confirm"), "a saved export closes the dialog")
   delete (globalThis as { tavernHost?: unknown }).tavernHost
 
-  // System back edge cases not in back.tsx: stale reload unwind, .facet-pop ignored, native popover=auto, Lightbox.
+  // System back edge cases not in back.tsx: stale reload unwind, .facet-pop ignored, native popover=auto, forward unwind, page-level input blur, Lightbox.
   touch()
   history.pushState({ back: 1 }, "")
   history.pushState({ back: 2 }, "")
@@ -998,6 +1094,46 @@ const run = async () => {
   )
   history.back()
   check(await until(() => !nativePop.matches(":popover-open")), "system back closes a native popover=auto")
+  openPage("settings")
+  check(
+    await until(() => (history.state as { back?: number } | null)?.back === 1),
+    "a page over home takes a back entry",
+  )
+  nativePop.showPopover()
+  check(
+    await until(() => (history.state as { back?: number } | null)?.back === 2),
+    "a popover over a page takes a second back entry",
+  )
+  history.back()
+  check(
+    await until(() => !nativePop.matches(":popover-open") && (history.state as { back?: number } | null)?.back === 1),
+    "back closes the popover while keeping the page open",
+  )
+  const forwardOverPage = new Promise<void>((r) => addEventListener("popstate", () => r(), { once: true }))
+  history.forward()
+  await forwardOverPage
+  check(
+    await until(() => registry.get(page) === "settings" && (history.state as { back?: number } | null)?.back === 1),
+    `browser forward onto a popped entry unwinds without closing the open page (${JSON.stringify(registry.get(page))})`,
+  )
+  line.focus()
+  history.back()
+  check(
+    await until(
+      () =>
+        registry.get(page) === "home" &&
+        document.activeElement !== line &&
+        (history.state as { back?: number } | null)?.back === undefined,
+    ),
+    `system back with a focused field blurs it and closes the page (${JSON.stringify(registry.get(page))})`,
+  )
+  const forwardAtHome = new Promise<void>((r) => addEventListener("popstate", () => r(), { once: true }))
+  history.forward()
+  await forwardAtHome
+  check(
+    await until(() => registry.get(page) === "home" && (history.state as { back?: number } | null)?.back === undefined),
+    "browser forward from home unwinds the popped entry instead of stranding back=1",
+  )
   openLightbox({
     src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
     label: "夜航潮涨",

@@ -78,6 +78,8 @@ export const svgArtwork = (raw: string): (() => JSX.Element) => {
   return () => {
     if (!template) {
       const doc = new DOMParser().parseFromString(raw, "image/svg+xml")
+      const err = doc.querySelector("parsererror")
+      if (err) throw new Error(err.textContent?.trim() || "svg:parsererror")
       template = document.importNode(doc.documentElement, true)
     }
     return template.cloneNode(true)

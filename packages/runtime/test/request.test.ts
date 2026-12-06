@@ -310,7 +310,16 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.ok(recordUser.startsWith("<scene>\nPlayer's line: 我拔剑。\n\nPROSE#2\n</scene>\n\n"))
   assert.ok(recordUser.includes("notes: Notes are the record\noptions: Four things"))
   assert.ok(recordUser.includes("Questions: warmth: how A treated the player [cold: cold | flat: indifferent]"))
+  assert.ok(recordUser.includes("finish_record"), "record with tools: true includes finish_record tool guidance")
   assert.ok(!doc(line.record).includes("<invoked_context>"))
+
+  // record with tools: false omits tool-calling guidance while preserving asks and questions.
+  const noToolsRecord = request(c({ text: "我拔剑。" }), {
+    ...(asks.record as Extract<Ask, { stage: "record" }>),
+    tools: false,
+  })
+  assert.ok(!text(noToolsRecord.at(-1)!).includes("finish_record"))
+  assert.ok(text(noToolsRecord.at(-1)!).includes("notes: Notes are the record\noptions: Four things"))
 
   // record without tools or questions appends nothing after asks; quiet record omits Questions.
   const quietRecord = request(c({ text: "x" }), { ...asks.record, questions: undefined, current: undefined } as Ask)
