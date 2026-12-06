@@ -16,6 +16,7 @@
       "project": ["src/**/*.ts", "bin/**/*.ts"]
     },
     "packages/client": {
+      "entry": ["test/*.tsx"],
       "project": ["src/**/*.{ts,tsx}"]
     },
     "packages/app": {
