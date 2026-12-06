@@ -125,6 +125,7 @@ const mountDotField = (canvas: HTMLCanvasElement, initialState: FrameState, hasE
   let pockets = new Float32Array(0)
   let phaseTime = 0
   let pocketMix = initialState === "masked" && hasEye ? 1 : 0
+  let energy = initialState === "loading" ? 1 : 0
   let rafId = 0
   let lastTs = 0
 
@@ -184,7 +185,8 @@ const mountDotField = (canvas: HTMLCanvasElement, initialState: FrameState, hasE
     ctx.setTransform(builtDpr, 0, 0, builtDpr, 0, 0)
     ctx.clearRect(0, 0, builtW, builtH)
     const dark = isDarkTheme()
-    const basePeak = dark ? 0.26 : 0.28
+    const basePeak = (dark ? 0.26 : 0.28) + energy * 0.22
+    const dotRadius = DOT_RADIUS + energy * 0.22
     ctx.fillStyle = dark ? "#ffffff" : "#141414"
 
     const buckets: number[][] = Array.from({ length: ALPHA_BUCKETS }, () => [])
@@ -197,7 +199,7 @@ const mountDotField = (canvas: HTMLCanvasElement, initialState: FrameState, hasE
       const a = v * atten
       if (a <= 0.025) continue
       const b = Math.min(ALPHA_BUCKETS - 1, (a * ALPHA_BUCKETS) | 0)
-      buckets[b].push(i, DOT_RADIUS * v)
+      buckets[b].push(i, dotRadius * v)
     }
 
     for (let b = 0; b < ALPHA_BUCKETS; b++) {
@@ -217,10 +219,12 @@ const mountDotField = (canvas: HTMLCanvasElement, initialState: FrameState, hasE
     }
   }
 
+  const targetEnergy = (): number => (state === "loading" || (state === "masked" && hovered) ? 1 : 0)
+
   const wantsLoop = (): boolean => {
     if (prefersReducedMotion()) return false
     if (state === "loading") return true
-    if (state === "masked" && hovered) return true
+    if (state === "masked" && (hovered || energy > 0.01)) return true
     return false
   }
 
@@ -240,12 +244,16 @@ const mountDotField = (canvas: HTMLCanvasElement, initialState: FrameState, hasE
     }
     const dt = lastTs ? Math.min(48, ts - lastTs) : 16
     lastTs = ts
-    const speed = state === "loading" ? 1 : 0.52
+    const speed = state === "loading" ? 1.15 : 0.85 * Math.max(0.25, energy)
     phaseTime += dt * speed
     const targetPocket = state === "masked" && hasEye ? 1 : 0
     pocketMix += (targetPocket - pocketMix) * Math.min(1, dt / 160)
+    const goal = targetEnergy()
+    energy += (goal - energy) * Math.min(1, dt / 180)
+    if (Math.abs(goal - energy) < 0.01) energy = goal
     draw()
-    rafId = requestAnimationFrame(tick)
+    if (wantsLoop()) rafId = requestAnimationFrame(tick)
+    else lastTs = 0
   }
 
   const sync = (): void => {
@@ -253,6 +261,7 @@ const mountDotField = (canvas: HTMLCanvasElement, initialState: FrameState, hasE
     if (!wantsLoop()) {
       stopLoop()
       pocketMix = targetPocket
+      energy = targetEnergy()
       if (state === "masked" || state === "loading") draw()
       return
     }
@@ -265,7 +274,7 @@ const mountDotField = (canvas: HTMLCanvasElement, initialState: FrameState, hasE
   }
   const onLeave = () => {
     hovered = false
-    stopLoop()
+    sync()
   }
   const onTheme = () => {
     if (count > 0 && (state === "masked" || state === "loading")) draw()

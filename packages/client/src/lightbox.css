@@ -9,7 +9,10 @@
   border-radius: var(--radius-card);
   background: var(--alpha-1);
   box-shadow: inset 0 0 0 var(--hairline) var(--line);
-  transition: box-shadow var(--dur-2) var(--ease);
+  transition:
+    transform var(--dur-2) var(--ease),
+    background-color var(--dur-2) var(--ease),
+    box-shadow var(--dur-2) var(--ease);
   &:has(> :is(.media-hit, .media-peek):focus-visible) {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
@@ -283,7 +286,16 @@
 
 @media (hover: hover) and (pointer: fine) {
   .media-frame:has(> :is(.media-hit, .media-peek):hover) {
-    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+    transform: translateY(-2px);
+    box-shadow:
+      inset 0 0 0 var(--hairline) var(--line-strong),
+      var(--shadow-1);
+  }
+  .media-frame[data-state="masked"]:has(> .media-peek:hover) {
+    background: var(--alpha-2);
+  }
+  .media-frame:has(> :is(.media-hit, .media-peek):active) {
+    transform: translateY(0) scale(0.992);
   }
   .media-frame:has(> .media-peek:hover) .media-mask {
     > .eye-closed {
@@ -303,8 +315,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .media-frame,
   :is(.media-field, .media-img, .media-mask, .media-frame[data-state="masked"] > .media-mask) {
     filter: none;
+    transform: none;
     transition: none;
   }
   .media-frame:has(> .media-peek:active) > .media-mask {
