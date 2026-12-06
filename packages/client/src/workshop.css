@@ -21,7 +21,7 @@
     margin-left: 0;
   }
 }
-.workshop-prompts,
+.workshop-prompts:not([hidden]),
 .workshop-editor {
   flex: 1;
   min-height: 0;
