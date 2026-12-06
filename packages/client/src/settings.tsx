@@ -1320,9 +1320,6 @@ const MessageFields = (props: {
   onInputKeyDown?: (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => void
 }) => {
   const inline = () => props.mode === "inline"
-  const reasonAuto = autosize(() => props.reasoning)
-  const textAuto = autosize(() => props.text)
-  const toolInputAuto = autosize(() => props.toolInput)
   const labelCls = () => (inline() ? "msg-sublabel" : "hat-field-label")
   const toolInputCls = () => (inline() ? "msg-tool-input" : "hat-tool-input")
 
@@ -1341,7 +1338,7 @@ const MessageFields = (props: {
             type="button"
             class={["btn", "ghost", inline() ? "xs" : "sm", inline() ? "msg-reason-btn" : "hat-reason-btn"]}
             aria-pressed={props.reasoningOpen ? "true" : "false"}
-            onClick={props.onToggleReasoning}
+            onClick={() => props.onToggleReasoning()}
           >
             {t("settings.reasoning")}
           </button>
@@ -1354,14 +1351,14 @@ const MessageFields = (props: {
           <textarea
             ref={(el) => {
               props.onReasonRef?.(el)
-              if (inline()) reasonAuto(el)
+              if (inline()) autosize(() => props.reasoning)(el)
             }}
             class={inline() ? "msg-text msg-subtext" : "hat-modal-subtext"}
             rows={inline() ? "2" : "3"}
             aria-label={t("settings.reasoning")}
             value={props.reasoning}
-            onFocus={props.onReasonFocus}
-            onKeyDown={props.onKeyDown}
+            onFocus={() => props.onReasonFocus()}
+            onKeyDown={(e) => props.onKeyDown?.(e)}
             onInput={(e) => props.onReasonInput(e.currentTarget.value)}
             onChange={(e) => props.onReasonChange?.(e.currentTarget.value)}
           />
@@ -1372,14 +1369,14 @@ const MessageFields = (props: {
         fallback={
           <textarea
             ref={(el) => {
-              if (inline()) textAuto(el)
+              if (inline()) autosize(() => props.text)(el)
               else if (props.autoFocus) requestAnimationFrame(() => el.focus())
             }}
             class={inline() ? "msg-text" : "well-full hat-modal-text"}
             rows={inline() ? "2" : "7"}
             aria-label={t("settings.messageLabel")}
             value={props.text}
-            onKeyDown={props.onKeyDown}
+            onKeyDown={(e) => props.onKeyDown?.(e)}
             onInput={(e) => props.onTextInput(e.currentTarget.value)}
             onChange={(e) => props.onTextChange?.(e.currentTarget.value)}
           />
@@ -1391,7 +1388,7 @@ const MessageFields = (props: {
               <span class={labelCls()}>{t("settings.toolName")}</span>
               <input
                 type="text"
-                class={`${toolInputCls()} mono`}
+                class={[toolInputCls(), "mono"]}
                 placeholder="read_file"
                 autocapitalize="none"
                 autocorrect="off"
@@ -1414,7 +1411,7 @@ const MessageFields = (props: {
                 </Show>
               </span>
               <textarea
-                ref={toolInputAuto}
+                ref={autosize(() => props.toolInput)}
                 class={{ [toolInputCls()]: true, mono: true, invalid: !props.toolInputOk }}
                 rows="1"
                 autocapitalize="none"
@@ -1422,7 +1419,7 @@ const MessageFields = (props: {
                 spellcheck="false"
                 aria-label={t("settings.toolInput")}
                 value={props.toolInput}
-                onKeyDown={props.onKeyDown}
+                onKeyDown={(e) => props.onKeyDown?.(e)}
                 onInput={(e) => props.onToolInputInput(e.currentTarget.value)}
                 onChange={(e) => props.onToolInputChange?.(e.currentTarget.value)}
               />
@@ -1432,13 +1429,13 @@ const MessageFields = (props: {
             <span class={labelCls()}>{t("settings.toolResult")}</span>
             <textarea
               ref={(el) => {
-                if (inline()) textAuto(el)
+                if (inline()) autosize(() => props.text)(el)
               }}
               class={inline() ? "msg-text msg-subtext" : "well-full hat-modal-text hat-tool-result"}
               rows={inline() ? "2" : "5"}
               aria-label={t("settings.toolResult")}
               value={props.text}
-              onKeyDown={props.onKeyDown}
+              onKeyDown={(e) => props.onKeyDown?.(e)}
               onInput={(e) => props.onTextInput(e.currentTarget.value)}
               onChange={(e) => props.onTextChange?.(e.currentTarget.value)}
             />

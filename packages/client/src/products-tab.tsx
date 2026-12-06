@@ -80,30 +80,29 @@ export const ProductsTab = (props: {
     return true
   }
 
-  const saveEditor = () => {
+  const saveEditor = async () => {
     const d = editing()
     if (!d || !d.label.trim() || !d.text.trim()) return
-    return ed.runSave(
-      async () => {
-        await persistDraft()
-      },
-      () => {
-        if (filter() !== "all" && (d.kind !== "theater" || filter() !== d.trigger)) setFilter("all")
-        if (query().trim()) setQuery("")
-      },
-    )
+    const finish = ed.beginSave()
+    if (!finish) return
+    if (await finish(persistDraft())) {
+      if (filter() !== "all" && (d.kind !== "theater" || filter() !== d.trigger)) setFilter("all")
+      if (query().trim()) setQuery("")
+      dlg.close()
+    }
   }
 
-  const removeEditing = () => {
+  const removeEditing = async () => {
     const d = editing()
     if (!d || d.isNew) return
-    return ed.runSave(async () => {
-      await props.onSave((p) => {
-        const next = (p.products ?? []).filter((item) => item.id !== d.id)
-        const { products: _, ...rest } = p
-        return next.length ? { ...rest, products: next } : rest
-      })
+    const finish = ed.beginSave()
+    if (!finish) return
+    const work = props.onSave((p) => {
+      const next = (p.products ?? []).filter((item) => item.id !== d.id)
+      const { products: _, ...rest } = p
+      return next.length ? { ...rest, products: next } : rest
     })
+    if (await finish(work)) dlg.close()
   }
 
   const builtIns = createMemo(() => products().filter(isBuiltIn))
@@ -255,7 +254,10 @@ export const ProductsTab = (props: {
                     itemName={d().label}
                     beforeTransfer={persistDraft}
                     onCopied={(_, renamed) => props.onTransferred?.(props.pack.id, renamed)}
-                    onMoved={(_, renamed) => ed.onMoved(() => props.onTransferred?.(props.pack.id, renamed))}
+                    onMoved={(_, renamed) => {
+                      ed.onMoved()
+                      props.onTransferred?.(props.pack.id, renamed)
+                    }}
                     onError={setFormError}
                   />
                 </Show>

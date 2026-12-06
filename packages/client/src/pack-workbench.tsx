@@ -60,37 +60,27 @@ export function usePackEditor<T>(packId: () => string, options?: { onReset?: () 
     options?.onReset?.()
   }
 
-  const guard = async (work: (isCurrent: () => boolean) => Promise<void>): Promise<boolean> => {
-    if (saving()) return false
+  const beginSave = () => {
+    if (saving()) return null
     const cur = epoch
     setFormError(null)
     setSaving(true)
-    try {
-      await work(() => cur === epoch)
-      return cur === epoch
-    } catch {
-      if (cur === epoch) setFormError(t("writing.saveFailed"))
-      return false
-    } finally {
-      if (cur === epoch) setSaving(false)
+    return async (work: Promise<unknown>): Promise<boolean> => {
+      try {
+        await work
+        return cur === epoch
+      } catch {
+        if (cur === epoch) setFormError(t("writing.saveFailed"))
+        return false
+      } finally {
+        if (cur === epoch) setSaving(false)
+      }
     }
   }
 
-  const runSave = async (work: () => Promise<void>, onSuccess?: () => void) => {
-    if (
-      await guard(async (isCurrent) => {
-        await work()
-        if (isCurrent()) onSuccess?.()
-      })
-    ) {
-      dlg.close()
-    }
-  }
-
-  const onMoved = (after?: () => void) => {
+  const onMoved = () => {
     epoch++
     dlg.close()
-    after?.()
   }
 
   return {
@@ -105,11 +95,33 @@ export function usePackEditor<T>(packId: () => string, options?: { onReset?: () 
     bump,
     open,
     onClose,
-    guard,
-    runSave,
+    beginSave,
     onMoved,
   }
 }
+
+const TOOLBAR_CLASSES = {
+  polish: {
+    toolbar: "polish-toolbar",
+    toolbarIn: "polish-toolbar-in",
+    filters: "polish-filters",
+    filterBtn: "polish-filter-btn",
+    filterCount: "polish-filter-count",
+    search: "polish-search",
+    searchClear: "polish-search-clear",
+    addBtn: "polish-add-btn",
+  },
+  prompt: {
+    toolbar: "prompt-toolbar",
+    toolbarIn: "prompt-toolbar-in",
+    filters: "prompt-filters",
+    filterBtn: "prompt-filter-btn",
+    filterCount: "prompt-filter-count",
+    search: "prompt-search",
+    searchClear: "prompt-search-clear",
+    addBtn: "prompt-add-btn",
+  },
+} as const
 
 export const PackToolbar = <F extends string>(props: {
   variant?: "polish" | "prompt"
@@ -128,27 +140,27 @@ export const PackToolbar = <F extends string>(props: {
   onAdd: () => void
   transfer?: JSX.Element
 }) => {
-  const prefix = () => props.variant ?? "polish"
+  const cls = () => TOOLBAR_CLASSES[props.variant ?? "polish"]
   return (
-    <search class={`${prefix()}-toolbar`}>
-      <div class={`${prefix()}-toolbar-in`}>
-        <div class={`${prefix()}-filters`} role="group" aria-label={props.filterGroupLabel}>
+    <search class={cls().toolbar}>
+      <div class={cls().toolbarIn}>
+        <div class={cls().filters} role="group" aria-label={props.filterGroupLabel}>
           <For each={props.filters}>
             {(f) => (
               <Button
-                class={`${prefix()}-filter-btn`}
+                class={cls().filterBtn}
                 aria-label={props.filterLabel(f)}
                 aria-pressed={props.filter === f ? "true" : "false"}
                 onClick={() => (blurField(), props.onFilter(f))}
               >
                 <span>{props.filterLabel(f)}</span>
-                <span class={[`${prefix()}-filter-count`, "mono"]}>{props.counts[f]}</span>
+                <span class={[cls().filterCount, "mono"]}>{props.counts[f]}</span>
               </Button>
             )}
           </For>
         </div>
 
-        <label class={`${prefix()}-search`}>
+        <label class={cls().search}>
           <Clue aria-hidden="true" />
           <Input
             type="search"
@@ -170,7 +182,7 @@ export const PackToolbar = <F extends string>(props: {
           />
           <Show when={props.query.length > 0}>
             <Button
-              class={["icon", "sm", `${prefix()}-search-clear`]}
+              class={["icon", "sm", cls().searchClear]}
               aria-label={t("prompts.clearSearch")}
               onClick={() => props.onQuery("")}
             >
@@ -180,7 +192,7 @@ export const PackToolbar = <F extends string>(props: {
         </label>
 
         <div class="polish-toolbar-actions">
-          <Button class={`btn ${prefix()}-add-btn`} disabled={props.addDisabled} onClick={props.onAdd}>
+          <Button class={["btn", cls().addBtn]} disabled={props.addDisabled} onClick={props.onAdd}>
             <Plus aria-hidden="true" />
             <span>{props.addLabel}</span>
           </Button>

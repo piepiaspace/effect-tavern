@@ -230,62 +230,64 @@ export const PolishTab = (props: {
           return false
         }
       }
-      return ed.guard(async (isCurrent) => {
-        if (cur.isNew) {
-          const entry = cleanLex({
-            id: cur.id,
-            ...(cur.label.trim() ? { label: cur.label.trim() } : {}),
-            pattern,
-            tag: cur.tag,
-            ...(parsedMax !== undefined ? { max: parsedMax } : {}),
-            ...(cur.enabled ? {} : { enabled: false }),
-          })
-          await setLex((entries) => [entry, ...entries])
-          if (isCurrent()) {
-            if (
-              (filter() === "capped" && !isCapped(entry)) ||
-              (filter() === "ban" && isCapped(entry)) ||
-              filter() === "semantic"
-            )
-              setFilter("all")
-            if (query().trim()) setQuery("")
-          }
-        } else {
-          // Field-level diff merge onto latest committed row so rapid sequential saves never clobber earlier edits.
-          const init = cur.initial
-          await setLex((entries) =>
-            entries.map((e) => {
-              if (e.id !== cur.id) return e
-              const nextLabel =
-                !init || cur.label.trim() !== init.label.trim() ? cur.label.trim() || undefined : e.label
-              const nextPattern = !init || pattern !== init.pattern.trim() ? pattern : e.pattern
-              const nextTag = !init || cur.tag !== init.tag ? cur.tag : defaultTag(e)
-              const nextMax = nextTag === "density" ? parsedMax : undefined
-              const nextEnabled = !init || cur.enabled !== init.enabled ? (cur.enabled ? undefined : false) : e.enabled
-              return cleanLex({
-                id: e.id,
-                ...(nextLabel !== undefined ? { label: nextLabel } : {}),
-                pattern: nextPattern,
-                tag: nextTag,
-                ...(nextMax !== undefined ? { max: nextMax } : {}),
-                ...(nextEnabled !== undefined ? { enabled: nextEnabled } : {}),
-              })
-            }),
+      const finish = ed.beginSave()
+      if (!finish) return false
+      if (cur.isNew) {
+        const entry = cleanLex({
+          id: cur.id,
+          ...(cur.label.trim() ? { label: cur.label.trim() } : {}),
+          pattern,
+          tag: cur.tag,
+          ...(parsedMax !== undefined ? { max: parsedMax } : {}),
+          ...(cur.enabled ? {} : { enabled: false }),
+        })
+        const ok = await finish(setLex((entries) => [entry, ...entries]))
+        if (ok) {
+          if (
+            (filter() === "capped" && !isCapped(entry)) ||
+            (filter() === "ban" && isCapped(entry)) ||
+            filter() === "semantic"
           )
-          if (isCurrent()) {
-            const snap: LexSnapshot = {
-              label: cur.label,
-              pattern: cur.pattern,
-              tag: cur.tag,
-              max: cur.tag === "density" ? cur.max : "",
-              enabled: cur.enabled,
-            }
-            setEditing((prev) =>
-              prev && prev.kind === "lexicon" && prev.id === cur.id ? { ...prev, initial: snap } : prev,
-            )
-          }
+            setFilter("all")
+          if (query().trim()) setQuery("")
         }
-      })
+        return ok
+      }
+      // Field-level diff merge onto latest committed row so rapid sequential saves never clobber earlier edits.
+      const init = cur.initial
+      const ok = await finish(
+        setLex((entries) =>
+          entries.map((e) => {
+            if (e.id !== cur.id) return e
+            const nextLabel = !init || cur.label.trim() !== init.label.trim() ? cur.label.trim() || undefined : e.label
+            const nextPattern = !init || pattern !== init.pattern.trim() ? pattern : e.pattern
+            const nextTag = !init || cur.tag !== init.tag ? cur.tag : defaultTag(e)
+            const nextMax = nextTag === "density" ? parsedMax : undefined
+            const nextEnabled = !init || cur.enabled !== init.enabled ? (cur.enabled ? undefined : false) : e.enabled
+            return cleanLex({
+              id: e.id,
+              ...(nextLabel !== undefined ? { label: nextLabel } : {}),
+              pattern: nextPattern,
+              tag: nextTag,
+              ...(nextMax !== undefined ? { max: nextMax } : {}),
+              ...(nextEnabled !== undefined ? { enabled: nextEnabled } : {}),
+            })
+          }),
+        ),
+      )
+      if (ok) {
+        const snap: LexSnapshot = {
+          label: cur.label,
+          pattern: cur.pattern,
+          tag: cur.tag,
+          max: cur.tag === "density" ? cur.max : "",
+          enabled: cur.enabled,
+        }
+        setEditing((prev) =>
+          prev && prev.kind === "lexicon" && prev.id === cur.id ? { ...prev, initial: snap } : prev,
+        )
+      }
+      return ok
     } else {
       const label = cur.label.trim()
       const judge = cur.judge.trim()
@@ -299,52 +301,53 @@ export const PolishTab = (props: {
         judgeCriteriaInput?.focus()
         return false
       }
-      return ed.guard(async (isCurrent) => {
-        if (cur.isNew) {
-          const item = cleanJudge({
-            id: cur.id,
-            label,
-            judge,
-            scope: cur.scope,
-            ...(cur.enabled ? {} : { enabled: false }),
-          })
-          await setPolish((p) => ({ ...p, judges: [...(p?.judges ?? []), item] }))
-          if (isCurrent()) {
-            if (filter() === "ban" || filter() === "capped") setFilter("all")
-            if (query().trim()) setQuery("")
-          }
-        } else {
-          const init = cur.initial
-          await setPolish((p) => ({
-            ...p,
-            judges: (p?.judges ?? []).map((j) => {
-              if (j.id !== cur.id) return j
-              const nextLabel = !init || label !== init.label.trim() ? label : j.label
-              const nextJudge = !init || judge !== init.judge.trim() ? judge : j.judge
-              const nextScope = !init || cur.scope !== init.scope ? cur.scope : j.scope
-              const nextEnabled = !init || cur.enabled !== init.enabled ? (cur.enabled ? undefined : false) : j.enabled
-              return cleanJudge({
-                id: j.id,
-                label: nextLabel,
-                judge: nextJudge,
-                ...(nextScope !== undefined ? { scope: nextScope } : {}),
-                ...(nextEnabled !== undefined ? { enabled: nextEnabled } : {}),
-              })
-            }),
-          }))
-          if (isCurrent()) {
-            const snap: JudgeSnapshot = {
-              label: cur.label,
-              judge: cur.judge,
-              scope: cur.scope,
-              enabled: cur.enabled,
-            }
-            setEditing((prev) =>
-              prev && prev.kind === "judge" && prev.id === cur.id ? { ...prev, initial: snap } : prev,
-            )
-          }
+      const finish = ed.beginSave()
+      if (!finish) return false
+      if (cur.isNew) {
+        const item = cleanJudge({
+          id: cur.id,
+          label,
+          judge,
+          scope: cur.scope,
+          ...(cur.enabled ? {} : { enabled: false }),
+        })
+        const ok = await finish(setPolish((p) => ({ ...p, judges: [...(p?.judges ?? []), item] })))
+        if (ok) {
+          if (filter() === "ban" || filter() === "capped") setFilter("all")
+          if (query().trim()) setQuery("")
         }
-      })
+        return ok
+      }
+      const init = cur.initial
+      const ok = await finish(
+        setPolish((p) => ({
+          ...p,
+          judges: (p?.judges ?? []).map((j) => {
+            if (j.id !== cur.id) return j
+            const nextLabel = !init || label !== init.label.trim() ? label : j.label
+            const nextJudge = !init || judge !== init.judge.trim() ? judge : j.judge
+            const nextScope = !init || cur.scope !== init.scope ? cur.scope : j.scope
+            const nextEnabled = !init || cur.enabled !== init.enabled ? (cur.enabled ? undefined : false) : j.enabled
+            return cleanJudge({
+              id: j.id,
+              label: nextLabel,
+              judge: nextJudge,
+              ...(nextScope !== undefined ? { scope: nextScope } : {}),
+              ...(nextEnabled !== undefined ? { enabled: nextEnabled } : {}),
+            })
+          }),
+        })),
+      )
+      if (ok) {
+        const snap: JudgeSnapshot = {
+          label: cur.label,
+          judge: cur.judge,
+          scope: cur.scope,
+          enabled: cur.enabled,
+        }
+        setEditing((prev) => (prev && prev.kind === "judge" && prev.id === cur.id ? { ...prev, initial: snap } : prev))
+      }
+      return ok
     }
   }
 
@@ -352,19 +355,19 @@ export const PolishTab = (props: {
     if (await persistEditor()) dlg.close()
   }
 
-  const removeEditing = () => {
+  const removeEditing = async () => {
     const cur = editing()
     if (!cur || cur.isNew) return
-    return ed.runSave(async () => {
-      if (cur.kind === "lexicon") {
-        await setLex((entries) => entries.filter((e) => e.id !== cur.id))
-      } else {
-        await setPolish((p) => ({
-          ...p,
-          judges: (p?.judges ?? []).filter((j) => j.id !== cur.id),
-        }))
-      }
-    })
+    const finish = ed.beginSave()
+    if (!finish) return
+    const work =
+      cur.kind === "lexicon"
+        ? setLex((entries) => entries.filter((e) => e.id !== cur.id))
+        : setPolish((p) => ({
+            ...p,
+            judges: (p?.judges ?? []).filter((j) => j.id !== cur.id),
+          }))
+    if (await finish(work)) dlg.close()
   }
 
   const counts = createMemo(
@@ -604,7 +607,10 @@ export const PolishTab = (props: {
                       itemName={itemName()}
                       beforeTransfer={persistEditor}
                       onCopied={(_, renamed) => props.onTransferred?.(props.pack.id, renamed)}
-                      onMoved={(_, renamed) => ed.onMoved(() => props.onTransferred?.(props.pack.id, renamed))}
+                      onMoved={(_, renamed) => {
+                        ed.onMoved()
+                        props.onTransferred?.(props.pack.id, renamed)
+                      }}
                       onError={setFormError}
                     />
                   </Show>

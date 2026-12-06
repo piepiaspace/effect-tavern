@@ -85,28 +85,28 @@ export const InputsTab = (props: {
     return true
   }
 
-  const saveEditor = () => {
+  const saveEditor = async () => {
     const e = editing()
     const v = made()
     if (!e || !v) return
-    return ed.runSave(
-      async () => {
-        await persistDraft()
-      },
-      () => {
-        if ((filter() === "format" && e.snippet) || (filter() === "snippets" && !e.snippet)) setFilter("all")
-        if (query().trim()) setQuery("")
-      },
-    )
+    const finish = ed.beginSave()
+    if (!finish) return
+    if (await finish(persistDraft())) {
+      if ((filter() === "format" && e.snippet) || (filter() === "snippets" && !e.snippet)) setFilter("all")
+      if (query().trim()) setQuery("")
+      dlg.close()
+    }
   }
 
-  const removeEditing = () => {
+  const removeEditing = async () => {
     const e = editing()
     if (!e || e.isNew) return
-    return ed.runSave(async () => {
-      if (e.snippet) await setSnips((list) => list.filter((item) => item.id !== e.draft.id))
-      else await setKeys((list) => list.filter((item) => item.id !== e.draft.id))
-    })
+    const finish = ed.beginSave()
+    if (!finish) return
+    const work = e.snippet
+      ? setSnips((list) => list.filter((item) => item.id !== e.draft.id))
+      : setKeys((list) => list.filter((item) => item.id !== e.draft.id))
+    if (await finish(work)) dlg.close()
   }
 
   const counts = createMemo(() => ({
@@ -249,7 +249,10 @@ export const InputsTab = (props: {
                 itemName={e().draft.label}
                 beforeTransfer={persistDraft}
                 onCopied={(_, renamed) => props.onTransferred?.(props.pack.id, renamed)}
-                onMoved={(_, renamed) => ed.onMoved(() => props.onTransferred?.(props.pack.id, renamed))}
+                onMoved={(_, renamed) => {
+                  ed.onMoved()
+                  props.onTransferred?.(props.pack.id, renamed)
+                }}
                 onError={setFormError}
               />
             )}

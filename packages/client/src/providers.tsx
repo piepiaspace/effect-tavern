@@ -349,7 +349,7 @@ const ModelGroups = (props: {
           <span class="acts">{props.actions(g()[1])}</span>
         </summary>
         <For each={g()[1]} keyed={(id) => id}>
-          {(id) => props.row(id)}
+          {(id) => <>{props.row(id)}</>}
         </For>
       </details>
     )}
@@ -1401,7 +1401,11 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
                           class="icon sm"
                           aria-label={t("providers.addGroup")}
                           disabled={ids.every((id) => x().models.some((m) => m.id === id))}
-                          onClick={quiet(() => addModels(x(), pick(ids)))}
+                          onClick={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            addModels(x(), pick(ids))
+                          }}
                         >
                           <Plus />
                         </button>
