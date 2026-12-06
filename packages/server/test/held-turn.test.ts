@@ -9,11 +9,11 @@ import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { Noded } from "@effect-tavern/runtime/src/log.ts"
 import { defaultAnswer, readStage, type StageDoc } from "@effect-tavern/runtime/support/script.ts"
-import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import { open, type Data } from "../src/data.ts"
-import { library, type PublicEvent } from "../src/library.ts"
+import { library } from "../src/library.ts"
 import { handle } from "../src/serve.ts"
+import { collect } from "./helpers.ts"
 
 const card: Card = {
   id: CardId.make("held"),
@@ -97,7 +97,6 @@ test("a held turn records on the assembly it began with; what follows is on the 
         ...(body !== undefined && { body: JSON.stringify(body) }),
       }),
     )
-  const collect = (s: Stream.Stream<PublicEvent>) => Effect.runPromise(Stream.runCollect(s))
   const save = async (change: (c: Card) => Card) => {
     const whole = lib.cards.whole(card.id)
     const r = await send(`/cards/${card.id}/whole`, "PUT", { card: change(whole.card), rev: whole.rev })

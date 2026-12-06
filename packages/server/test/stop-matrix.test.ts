@@ -8,7 +8,8 @@ import { prose } from "@effect-tavern/runtime/src/journal.ts"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import { open } from "../src/data.ts"
-import { library, type PublicEvent } from "../src/library.ts"
+import { library } from "../src/library.ts"
+import { collect } from "./helpers.ts"
 // The player's Stop at every point of a run, and a skip of one stage
 // while another runs beside it. Each point is held by a gate on the model's call (no timers): the run is stopped there,
 // then the gate opens. Before any prose and any node the action is withdrawn and nothing is written; anywhere after,
@@ -123,8 +124,6 @@ const story = (
   const id = lib.stories.create(card.id)
   return { lib, data, id, asked: () => asked, log }
 }
-
-const collect = (s: Stream.Stream<PublicEvent>) => Effect.runPromise(Stream.runCollect(s)).then((es) => [...es])
 
 const points: readonly { at: Point; after?: boolean; withdrawn: boolean }[] = [
   { at: "lookup", withdrawn: true },

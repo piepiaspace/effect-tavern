@@ -39,6 +39,7 @@ import { tavern } from "../src/tavern.ts"
 import { openLogbook } from "../src/logbook.ts"
 import { memoryScreen } from "../src/term/index.ts"
 import { node } from "../src/wire.ts"
+import { parseSse, wired, withServer } from "./helpers.ts"
 
 // the localhost upstreams below stay off a shell proxy: through one, a refused socket comes back as the proxy's 502
 process.env.NO_PROXY = "localhost,127.0.0.1"
@@ -295,26 +296,15 @@ test("Installation-level checkpoints through the wire, without a story header", 
   data.close()
 })
 
-const wired = (v: unknown) => JSON.parse(JSON.stringify(v)) as unknown // what JSON keeps: no `undefined` keys
+const sse = (text: string) => parseSse<Event & { message?: string; code?: string }>(text)
 
-const sse = (text: string) =>
-  text
-    .split("\n\n")
-    .filter((block) => block.includes("\ndata: "))
-    .map((block) => {
-      const [ev, data] = block.split("\n")
-      return { event: ev.slice(7), data: JSON.parse(data.slice(6)) as Event & { message?: string; code?: string } }
-    })
-
-test("the HTTP API over a real listener", async () => {
-  const server = listen(handle(lib), "127.0.0.1", 0)
-  const base = `http://127.0.0.1:${server.port}`
-  // the story this client is on, as the client's `stories.current`: the newest, a new one on the first run
-  let story = lib.stories.list()[0]?.id ?? lib.stories.create(chat.id)
-  const fetch = (url: string, init: RequestInit = {}) =>
-    globalThis.fetch(url, { ...init, headers: { "x-tavern-story": String(story) } })
-  const post = (v: unknown, signal?: AbortSignal) => fetch(base, { method: "POST", body: JSON.stringify(v), signal })
-  try {
+test("the HTTP API over a real listener", () =>
+  withServer(lib, async (base) => {
+    // the story this client is on, as the client's `stories.current`: the newest, a new one on the first run
+    let story = lib.stories.list()[0]?.id ?? lib.stories.create(chat.id)
+    const fetch = (url: string, init: RequestInit = {}) =>
+      globalThis.fetch(url, { ...init, headers: { "x-tavern-story": String(story) } })
+    const post = (v: unknown, signal?: AbortSignal) => fetch(base, { method: "POST", body: JSON.stringify(v), signal })
     assert.equal((await globalThis.fetch(`${base}/nodes`)).status, 404) // a story route names its story
     assert.deepEqual(await (await fetch(`${base}/nodes`)).json(), wired(lib.session(story).timeline()))
     const about = (await (await fetch(`${base}/card`)).json()) as Record<string, unknown>
@@ -824,10 +814,7 @@ test("the HTTP API over a real listener", async () => {
     assert.deepEqual(view.layer.names, { char: "依瑞丝" })
     assert.deepEqual(view.layer.holes, [])
     await setting("names", { names: {} })
-  } finally {
-    await server.stop(true)
-  }
-})
+  }))
 
 // A stop during the correction rewrite, before its first character (#58): the first draft already streamed, so the stop
 // halts the turn rather than withdrawing it, and the first draft stands as the `stopped` reply with its verdict.
@@ -1416,9 +1403,7 @@ test("Cancelling an attached `/turn` SSE response leaves the turn finishing clea
       }),
   })
   const storyId = slowLib.stories.create(chat.id)
-  const server = listen(handle(slowLib), "127.0.0.1", 0)
-  const base = `http://127.0.0.1:${server.port}`
-  try {
+  await withServer(slowLib, async (base) => {
     const r = await fetch(base, {
       method: "POST",
       headers: { "x-tavern-story": String(storyId) },
@@ -1436,9 +1421,7 @@ test("Cancelling an attached `/turn` SSE response leaves the turn finishing clea
     const ended = await readTurnEvents(r.body!, (e) => restEvents.push(e))
     assert.equal(ended, true)
     assert.ok(restEvents.some((e) => e.kind === "change" && "node" in e && e.node !== undefined))
-  } finally {
-    await server.stop(true)
-  }
+  })
 })
 
 test("Path params are decoded once, long IDs work past 100 chars, and sync read defects hit reportDefect", async () => {

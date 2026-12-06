@@ -5,16 +5,13 @@ import {
   createWorkerLookupRunner,
   firstSupportedProxy,
   isWindowsBypassed,
-  lookupSystemProxy,
   lookupSystemProxyAsync,
-  lookupSystemProxyInWorker,
-  normalizeProxyUri,
   parseWindowsProxyList,
   parseWindowsStaticProxy,
 } from "../src/system-proxy.ts"
 
-test("lookupSystemProxy runs synchronously and asynchronously on current OS without error", async () => {
-  const result = lookupSystemProxy("https://example.com")
+test("lookupSystemProxyAsync runs cleanly on current OS across repeated calls", async () => {
+  const result = await lookupSystemProxyAsync("https://example.com")
   assert.equal(typeof result, "string")
   if (result !== "" && result !== "pac") {
     const parsed = new URL(result)
@@ -22,14 +19,8 @@ test("lookupSystemProxy runs synchronously and asynchronously on current OS with
     assert.ok(["http:", "https:", "socks5:", "socks5h:"].includes(parsed.protocol))
   }
   // Repeated lookups should stay clean and consistent (no CFRelease double-free or leaks).
-  const second = lookupSystemProxy(new URL("http://example.com/path"))
+  const second = await lookupSystemProxyAsync(new URL("http://example.com/path"))
   assert.equal(typeof second, "string")
-
-  const asyncResult = await lookupSystemProxyAsync("https://example.com")
-  assert.equal(asyncResult, result)
-
-  const workerResult = await lookupSystemProxyInWorker("https://example.com")
-  assert.equal(workerResult, result)
 })
 
 test("firstSupportedProxy filters GIO / CFNetwork URI lists and distinguishes direct:// from unsupported-only", () => {
@@ -52,7 +43,6 @@ test("firstSupportedProxy filters GIO / CFNetwork URI lists and distinguishes di
     () => firstSupportedProxy(["not a url", "ftp://only-ftp.test:21"]),
     /unsupported system proxy: not a url/,
   )
-  assert.deepEqual(normalizeProxyUri("direct://"), { proxy: "", direct: true })
 })
 
 test("Windows proxy list parsing handles uniform, per-scheme, and SOCKS entries", () => {

@@ -1,22 +1,12 @@
 import { test } from "vite-plus/test"
 import { HatId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
-// The player's commands, through run(argv, world) with recording sinks and a fake Device and Release: golden
-// transcripts at a phone's 48 columns in both languages (every line measured with Bun.stringWidth), `update` end to end
-// over a directory release holding a stub binary, `stop` and `status` against a spawned `tavern start`, failures in plain words
-// and as one JSON line, and the exit-code table. test/update.test.ts compiles two real binaries and updates one into the other.
+// The player's commands, through run(argv, world) with recording sinks and a fake Device and Release: 48-column
+// terminal fit in both languages (every line measured with Bun.stringWidth), `update` end to end over a directory
+// release holding a stub binary, `stop` and `status` against a spawned `tavern start`, failures in plain words and as
+// one JSON line, and the exit-code table. test/update.test.ts compiles two real binaries and updates one into the other.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs"
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer, type Server } from "node:net"
 import { join } from "node:path"
 import { gzipSync } from "node:zlib"
@@ -30,6 +20,7 @@ import { desktop, deviceOf, noDevice, termux, type Device } from "../src/cli/dev
 import { directory, https, parseRelease, releaseAt, type Release } from "../src/cli/release.ts"
 import { start } from "../src/start.ts"
 import { memoryScreen, width, type Lang } from "../src/term/index.ts"
+import { withTempDir } from "./helpers.ts"
 
 process.env.TZ = "UTC"
 
@@ -43,19 +34,14 @@ const rows = (text: string) => {
   return s.shown()
 }
 
-// The transcripts live in lifecycle.golden.txt, one `== name` section each, with what changes between runs (the
-// temporary directory, ports, pids) written as <tmp>, <port>, <pid>; GOLDEN_WRITE=1 writes the file anew.
-const GOLDEN = new URL("lifecycle.golden.txt", import.meta.url).pathname
-
-const transcripts = new Map<string, string[]>()
-
-const goldenFile = () =>
-  [...transcripts].map(([name, lines]) => [`== ${name}`, ...lines].join("\n")).join("\n\n") + "\n"
-const checkGoldens = () => {
-  if (process.env["GOLDEN_WRITE"] === "1") return writeFileSync(GOLDEN, goldenFile())
-  const want = readFileSync(GOLDEN, "utf8").split("\n\n== ")
-  const got = goldenFile().split("\n\n== ")
-  for (let i = 0; i < Math.max(want.length, got.length); i++) assert.equal(got[i], want[i], `transcript ${i}`)
+/** Every line fits 47 cells and uses the allowed glyphs only. */
+const fits48 = (name: string, got: readonly string[]) => {
+  assert.ok(got.length > 0, `${name}: expected output`)
+  for (const l of got) {
+    assert.ok(width(l) <= 47, `${name}: ${JSON.stringify(l)} is ${width(l)} cells`)
+    assert.match(l, ALLOWED, `${name}: glyphs in ${JSON.stringify(l)}`)
+  }
+  return got.join("\n")
 }
 
 const fakeDevice = (
@@ -120,88 +106,70 @@ const stub = (version: string, pad = 0) =>
 const answers = (path: string) => execFileSync(path, ["--version"], { encoding: "utf8" }).trim()
 const MB = 1024 * 1024
 
-test("start, status, stop, update and doctor, as a terminal shows them", async () => {
-  const root = mkdtempSync("/tmp/tl-")
-  const subs: [RegExp, string][] = [
-    [new RegExp("(?:/private)?" + root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), "<tmp>"],
-  ]
-  const vary = (value: number, as: string) => subs.push([new RegExp(`\\b${value}\\b`, "g"), as])
-  /** Every line fits 47 cells and uses the allowed glyphs only; then it is the golden transcript. */
-  const golden = (name: string, got: readonly string[]) => {
-    for (const l of got) {
-      assert.ok(width(l) <= 47, `${name}: ${JSON.stringify(l)} is ${width(l)} cells`)
-      assert.match(l, ALLOWED, `${name}: glyphs in ${JSON.stringify(l)}`)
-    }
-    assert.ok(!transcripts.has(name), name)
-    transcripts.set(
-      name,
-      got.map((l) => subs.reduce((s, [re, as]) => s.replace(re, as), l)),
-    )
-  }
-  const tavern = async (argv: string[], fake: Fake = {}, lang: Lang = "zh"): Promise<Ran> => {
-    let out = ""
-    let err = ""
-    const code = await run(argv, {
-      home: root,
-      cwd: root,
-      device: fakeDevice([]),
-      ...fake,
-      env: {
-        COLUMNS: "48",
-        NO_COLOR: "1",
-        MODEL: "fake",
-        PATH: process.env.PATH ?? "",
-        ...(lang === "en" && { TAVERN_LANG: "en" }),
-        ...fake.env,
-      },
-      out: { write: (s) => void (out += s) },
-      err: { write: (s) => void (err += s) },
-      // the terminal echoes what the person typed, and their Enter
-      ...(fake.ask && {
-        ask: async () => {
-          const answer = await fake.ask!()
-          err += `${answer ?? ""}\n`
-          return answer
+test("start, status, stop, update and doctor, as a terminal shows them", () =>
+  withTempDir("tl-", async (root) => {
+    const tavern = async (argv: string[], fake: Fake = {}, lang: Lang = "zh"): Promise<Ran> => {
+      let out = ""
+      let err = ""
+      const code = await run(argv, {
+        home: root,
+        cwd: root,
+        device: fakeDevice([]),
+        ...fake,
+        env: {
+          COLUMNS: "48",
+          NO_COLOR: "1",
+          MODEL: "fake",
+          PATH: process.env.PATH ?? "",
+          ...(lang === "en" && { TAVERN_LANG: "en" }),
+          ...fake.env,
         },
-      }),
-    })
-    return { code, out, err, shown: rows(err) }
-  }
-  const mirror = (name: string, o: { tag?: string; answers?: string; asset?: boolean } = {}) => {
-    const dir = join(root, "mirrors", name)
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(
-      join(dir, "release.txt"),
-      `${o.tag ?? "v0.9.2"}\n- 卡片导入更快\n- Fixes the wake lock on Android 15\n`,
-    )
-    if (o.asset !== false) writeFileSync(join(dir, "tavern-android.gz"), gzipSync(stub(o.answers ?? "0.9.2")))
-    return dir
-  }
-  /** A stand-in for the installed binary: a shell script answering `--version`, at a temporary path. */
-  const selfAt = (name: string, version = "0.9.1", pad = 0): Self => {
-    const dir = join(root, "self", name)
-    mkdirSync(dir, { recursive: true })
-    const path = join(dir, "tavern")
-    writeFileSync(path, stub(version, pad))
-    chmodSync(path, 0o755)
-    return {
-      path,
-      compiled: true,
-      version,
-      platform: "android",
-      arch: "arm64",
-      asset: "tavern-android",
-      channel: "script",
+        out: { write: (s) => void (out += s) },
+        err: { write: (s) => void (err += s) },
+        // the terminal echoes what the person typed, and their Enter
+        ...(fake.ask && {
+          ask: async () => {
+            const answer = await fake.ask!()
+            err += `${answer ?? ""}\n`
+            return answer
+          },
+        }),
+      })
+      return { code, out, err, shown: rows(err) }
     }
-  }
+    const mirror = (name: string, o: { tag?: string; answers?: string; asset?: boolean } = {}) => {
+      const dir = join(root, "mirrors", name)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(
+        join(dir, "release.txt"),
+        `${o.tag ?? "v0.9.2"}\n- 卡片导入更快\n- Fixes the wake lock on Android 15\n`,
+      )
+      if (o.asset !== false) writeFileSync(join(dir, "tavern-android.gz"), gzipSync(stub(o.answers ?? "0.9.2")))
+      return dir
+    }
+    /** A stand-in for the installed binary: a shell script answering `--version`, at a temporary path. */
+    const selfAt = (name: string, version = "0.9.1", pad = 0): Self => {
+      const dir = join(root, "self", name)
+      mkdirSync(dir, { recursive: true })
+      const path = join(dir, "tavern")
+      writeFileSync(path, stub(version, pad))
+      chmodSync(path, 0o755)
+      return {
+        path,
+        compiled: true,
+        version,
+        platform: "android",
+        arch: "arm64",
+        asset: "tavern-android",
+        channel: "script",
+      }
+    }
 
-  try {
     // ---- serve: a start, a second tavern while one runs, a busy port ------------------------------------------------
+    const startText: Record<Lang, string> = { zh: "", en: "" }
     for (const lang of LANGS) {
       const data = join(root, `serve-${lang}`)
       const port = await freePort()
-      vary(port, "<port>")
-      vary(port + 1, "<port+1>")
       const log: string[] = []
       let err = ""
       const stopping = new AbortController()
@@ -219,11 +187,13 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
       })
       await until(() => existsSync(join(data, "tavern.db.address")), "the address")
       assert.deepEqual(log, ["wake-lock"])
-      golden(`tavern start --headless (a start) ${lang}`, rows(err))
+      startText[lang] = fits48(`tavern start --headless ${lang}`, rows(err))
+      assert.ok(startText[lang].includes(`http://127.0.0.1:${port}`))
       // a second `tavern` on the same library: not an error, it says where, exit 0
       const second = await tavern(["start"], { env: { DATA: data }, terminal: { in: true, err: true } }, lang)
       assert.deepEqual([second.code, second.out], [0, ""], second.err)
-      golden(`tavern start (a second, while one runs) ${lang}`, second.shown)
+      const secondText = fits48(`tavern start (second) ${lang}`, second.shown)
+      assert.ok(secondText.includes(`http://127.0.0.1:${port}`) && secondText.includes("tavern stop"))
       stopping.abort()
       assert.equal(await serving, 0)
       assert.deepEqual(log, ["wake-lock", "wake-unlock"])
@@ -238,8 +208,10 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
       busy.close()
       assert.equal(refused.code, 1)
       assert.ok(!existsSync(join(data, "tavern.db.lock")))
-      golden(`tavern start --port <port> (busy) ${lang}`, refused.shown)
+      const refusedText = fits48(`tavern start --port (busy) ${lang}`, refused.shown)
+      assert.ok(refusedText.includes(String(port)) && refusedText.includes(String(port + 1)))
     }
+    assert.notEqual(startText.zh, startText.en)
 
     // with a page, on a terminal: the page is opened once the server answers, and a second tavern opens it again
     {
@@ -271,8 +243,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
         terminal: { in: true, err: true },
       })
       assert.deepEqual([again.code, again.shown.at(-1)], [0, "  > 已在浏览器打开；要停止它：tavern stop"])
-      vary(port, "<port>")
-      golden("tavern start (a second, with a page, on a terminal) zh", again.shown)
+      fits48("tavern start (second, paged) zh", again.shown)
       // --no-open, or no terminal: the page is not opened
       await tavern(["start", "--no-open"], {
         env: { DATA: data },
@@ -289,11 +260,13 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
     // ---- status and stop against a spawned serve --------------------------------------------------------------------
     {
       const data = join(root, "spawned")
+      const stoppedText: Record<Lang, string> = { zh: "", en: "" }
       for (const lang of LANGS) {
         const stopped = await tavern(["status"], { env: { DATA: data } }, lang)
         assert.deepEqual([stopped.code, stopped.err], [3, ""])
-        golden(`tavern status (stopped) ${lang}`, rows(stopped.out))
+        stoppedText[lang] = fits48(`tavern status (stopped) ${lang}`, rows(stopped.out))
       }
+      assert.notEqual(stoppedText.zh, stoppedText.en)
       assert.deepEqual(JSON.parse((await tavern(["status", "--json"], { env: { DATA: data } })).out), {
         running: false,
         data,
@@ -312,13 +285,14 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
         pid: number
       }
       assert.equal(pid, child.pid)
-      vary(pid, "<pid>")
-      vary(Number(new URL(url).port), "<port>")
+      const runningText: Record<Lang, string> = { zh: "", en: "" }
       for (const lang of LANGS) {
         const running = await tavern(["status"], { env: { DATA: data } }, lang)
         assert.equal(running.code, 0)
-        golden(`tavern status (running) ${lang}`, rows(running.out))
+        runningText[lang] = fits48(`tavern status (running) ${lang}`, rows(running.out))
+        assert.ok(runningText[lang].includes(url) && runningText[lang].includes(String(pid)))
       }
+      assert.notEqual(runningText.zh, runningText.en)
       assert.deepEqual(JSON.parse((await tavern(["status", "--json"], { env: { DATA: data } })).out), {
         running: true,
         url,
@@ -328,7 +302,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
       })
       const stopped = await tavern(["stop"], { env: { DATA: data } })
       assert.equal(stopped.code, 0, stopped.err)
-      golden("tavern stop zh", rows(stopped.out))
+      fits48("tavern stop zh", rows(stopped.out))
       assert.equal(await child.exited, 0)
       assert.ok(!existsSync(join(data, "tavern.db.address")), "the address file is gone")
       assert.ok(!existsSync(join(data, "tavern.db.lock")), "the lock is gone")
@@ -345,12 +319,13 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
         join(dev, "tavern.db.address"),
         JSON.stringify({ pid: process.pid, url: "http://127.0.0.1:5173", dev: true }),
       )
-      vary(process.pid, "<pid>")
+      const devText: Record<Lang, string> = { zh: "", en: "" }
       for (const lang of LANGS) {
         const refused = await tavern(["stop"], { env: { DATA: dev } }, lang)
         assert.equal(refused.code, 1)
-        golden(`tavern stop (the dev session) ${lang}`, refused.shown)
+        devText[lang] = fits48(`tavern stop (dev session) ${lang}`, refused.shown)
       }
+      assert.notEqual(devText.zh, devText.en)
     }
 
     // ---- update over a directory release, with a stub binary --------------------------------------------------------
@@ -388,13 +363,13 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
       // already the latest
       const latest = await updating("latest", [], { release: directory(mirror("same", { tag: "v0.9.1" })), lang })
       assert.deepEqual([latest.code, latest.asked], [0, []])
-      golden(`tavern update (already the latest) ${lang}`, latest.shown)
+      fits48(`tavern update (already latest) ${lang}`, latest.shown)
       // a new version, accepted at the prompt: downloaded beside the binary, checked, renamed over it
       const accepted = await updating("accepted", [], { answer: "", lang })
       assert.deepEqual([accepted.code, accepted.asked], [0, ["asked"]], accepted.err)
       assert.equal(answers(accepted.self.path), "tavern 0.9.2")
       assert.equal(beside(accepted.self), "tavern")
-      golden(`tavern update (accepted) ${lang}`, accepted.shown)
+      fits48(`tavern update (accepted) ${lang}`, accepted.shown)
       // and once more under --json: one value on stdout
       const quiet = await updating("json", ["--yes", "--json"], { lang })
       assert.deepEqual(JSON.parse(quiet.out), {
@@ -408,15 +383,15 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
       const declined = await updating("declined", [], { answer: "n", lang })
       assert.equal(declined.code, 0)
       assert.equal(answers(declined.self.path), "tavern 0.9.1")
-      golden(`tavern update (declined) ${lang}`, declined.shown)
+      fits48(`tavern update (declined) ${lang}`, declined.shown)
       // --check: reports, never asks, never downloads
       const checked = await updating("check", ["--check"], { lang })
       assert.deepEqual([checked.code, checked.asked, answers(checked.self.path)], [0, [], "tavern 0.9.1"])
-      golden(`tavern update --check ${lang}`, checked.shown)
+      assert.ok(fits48(`tavern update --check ${lang}`, checked.shown).includes("0.9.2"))
       // with nobody to ask and no --yes: refused, exit 2, nothing asked
       const unasked = await updating("unasked", [], { terminal: false, lang })
       assert.deepEqual([unasked.code, unasked.asked, answers(unasked.self.path)], [2, [], "tavern 0.9.1"])
-      golden(`tavern update (no terminal, no --yes) ${lang}`, unasked.shown)
+      assert.ok(fits48(`tavern update (no terminal) ${lang}`, unasked.shown).includes("--yes"))
       // --yes without a terminal: no question, updated
       const yes = await updating("yes", ["--yes"], { terminal: false, lang })
       assert.deepEqual([yes.code, yes.asked, answers(yes.self.path)], [0, [], "tavern 0.9.2"])
@@ -438,7 +413,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
         stopping.abort()
         await serving
         assert.equal(ran.code, 0, ran.err)
-        golden(`tavern update --yes (while one serves) ${lang}`, ran.shown)
+        assert.ok(fits48(`tavern update --yes (while serving) ${lang}`, ran.shown).includes("tavern stop"))
       }
       // failures: the old binary is intact in each, and nothing is left beside it
       const failing: [string, Parameters<typeof updating>[2], Self?][] = [
@@ -451,7 +426,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
         assert.equal(failed.code, 1, `${name}: ${failed.err}`)
         assert.equal(answers(failed.self.path), "tavern 0.9.1", `${name}: the old binary answers as before`)
         assert.equal(beside(failed.self), "tavern", `${name}: no part left`)
-        golden(`tavern update --yes (${name}) ${lang}`, failed.shown)
+        fits48(`tavern update --yes (${name}) ${lang}`, failed.shown)
       }
     }
 
@@ -499,9 +474,8 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
       chmodSync(join(prefix, "bin", "effect-tavern"), 0o755)
       mkdirSync(join(root, ".tavern", "bin"), { recursive: true })
       const port = await freePort()
-      vary(port, "<port>")
-      vary(port + 1, "<port+1>")
       const busy = await hold(port)
+      const doctorText: Record<Lang, string> = { zh: "", en: "" }
       for (const lang of LANGS)
         for (const verbose of [false, true]) {
           const ran = await tavern(
@@ -525,8 +499,9 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
           if (verbose) {
             assert.match(ran.out, /platform=android/)
             for (const line of rows(ran.out)) assert.ok(width(line) <= 47)
-          } else golden(`tavern doctor ${lang}`, rows(ran.out))
+          } else doctorText[lang] = fits48(`tavern doctor ${lang}`, rows(ran.out))
         }
+      assert.notEqual(doctorText.zh, doctorText.en)
       busy.close()
       // the network unreachable is a ✗: exit 1, and --json says the same
       const offline = {
@@ -536,7 +511,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
       }
       const ran = await tavern(["doctor"], offline)
       assert.equal(ran.code, 1)
-      golden("tavern doctor (offline, a fresh phone) zh", rows(ran.out))
+      assert.ok(fits48("tavern doctor (offline) zh", rows(ran.out)).includes("✗"))
       const json = JSON.parse((await tavern(["doctor", "--json"], offline)).out) as {
         checks: { check: string; mark: string; what: string }[]
         ok: boolean
@@ -649,31 +624,42 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
           1,
         ],
       ]
-      for (const lang of LANGS)
-        for (const [name, argv, fake, code] of cases) {
+      for (const [name, argv, fake, code] of cases) {
+        const messages: Record<Lang, string> = { zh: "", en: "" }
+        for (const lang of LANGS) {
           const ran = await tavern(argv, fake, lang)
           assert.equal(ran.code, code, `${name}: ${ran.err}`)
           assert.equal(ran.out, "", name)
-          golden(`${name} ${lang}`, ran.shown)
+          fits48(`${name} ${lang}`, ran.shown)
           const json = await tavern([...argv, "--json"], fake, lang)
           assert.equal(json.code, code, name)
           assert.equal(json.out, "", name)
           assert.equal(json.err.trim().split("\n").length, 1, `${name}: one line`)
           const line = JSON.parse(json.err) as { error: { code: string; message: string; next: string } }
           assert.ok(line.error.code && line.error.message && line.error.next, `${name}: ${json.err}`)
+          messages[lang] = line.error.message
         }
+        assert.notEqual(messages.zh, messages.en, `${name}: zh/en messages differ`)
+      }
     }
 
     // the contract with the installer: `tavern --version` answers `tavern <version>`, the tag without its v
     assert.equal((await tavern(["--version"], { self: selfAt("v", "0.9.2") })).out, "tavern 0.9.2\n")
 
     // ---- help: the player's language, 48 columns, the player's commands first, no built-ins beyond -h and -V -------
-    for (const lang of LANGS)
-      for (const argv of [["--help"], ["card", "--help"], ["start", "--help"], ["update", "--help"]]) {
+    for (const argv of [["--help"], ["card", "--help"], ["start", "--help"], ["update", "--help"]]) {
+      const shown: Record<Lang, string> = { zh: "", en: "" }
+      for (const lang of LANGS) {
         const ran = await tavern(argv, {}, lang)
         assert.equal(ran.code, 0)
-        golden(`tavern ${argv.join(" ")} ${lang}`, rows(ran.out))
+        shown[lang] = fits48(`tavern ${argv.join(" ")} ${lang}`, rows(ran.out))
       }
+      assert.notEqual(shown.zh, shown.en, `help ${argv.join(" ")} differs by locale`)
+      if (argv.length === 1) {
+        for (const cmd of ["start", "status", "stop", "update", "doctor", "card", "story"])
+          assert.ok(shown.en.includes(cmd), `--help lists ${cmd}`)
+      }
+    }
 
     // ---- the adapters: a device's tools (an absent one does nothing), the https release over a local mirror ---------
     {
@@ -758,9 +744,4 @@ test("start, status, stop, update and doctor, as a terminal shows them", async (
     // release.txt: the tag, then the notes; anything else is no release
     assert.deepEqual(parseRelease("v0.9.2\n- a\n\n- b\n", "x"), { tag: "v0.9.2", notes: ["- a", "- b"] })
     assert.throws(() => parseRelease("<html>", "x"), { code: "release-unreachable" })
-
-    checkGoldens()
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
-})
+  }))

@@ -13,5 +13,5 @@ Irreducible invariants for the SQLite library, card shelf, HTTP/SSE host, and `t
 
 ## CLI Lifecycle & Logbook
 
-- Local refusal codes go through `term/explain` (both locale tables). Update 48-column CLI transcripts (`packages/server/test/lifecycle.golden.txt`) with `GOLDEN_WRITE=1 bun run test lifecycle`.
+- Local refusal codes go through `term/explain` (both locale tables) and keep 48-column CLI output invariants tested in `packages/server/test/lifecycle.test.ts`.
 - All running-server output and `<data>/log/turns.jsonl` flow through `packages/server/src/logbook.ts`; CLI commands and tests print none of it.

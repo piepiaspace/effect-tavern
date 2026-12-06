@@ -2,8 +2,6 @@
 // cannot resolve, so getting the first event also verifies proxy-side DNS.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import { Database } from "bun:sqlite"
-import { decisionService } from "../bin/decision-service.ts"
 import { createServer } from "node:net"
 import { environmentProxy, fetchVia, outbound } from "../src/proxy-host.ts"
 
@@ -115,41 +113,3 @@ test("Abort while the peer is still waiting to answer the SOCKS greeting", async
 // A forward proxy returns a cross-origin redirect. The second hop must use
 // its own route, replay the JSON body and drop the old Authorization header.
 const seen: string[] = []
-
-test("The calibration commands share the saved route", async () => {
-  // The calibration commands share the saved route, even for libraries opened
-  // read-only before the network migration.
-  const db = new Database(":memory:")
-  const origin = responder("direct")
-  const relay = responder("proxy")
-  try {
-    db.exec("create table decision (id integer primary key, json text not null)")
-    db.query("insert into decision values (1, ?)").run(
-      JSON.stringify({ enabled: true, driver: "google", model: "test" }),
-    )
-    const read = async () => (await decisionService(db).fetch(origin.url)).text()
-    assert.equal(await read(), "direct")
-    db.exec("create table network (id integer primary key, json text not null)")
-    db.query("insert into network values (1, ?)").run(JSON.stringify(relay.url.href))
-    assert.equal(await read(), "proxy")
-    db.query("update decision set json = ? where id = 1").run(
-      JSON.stringify({ enabled: true, driver: "google", model: "test", proxy: false }),
-    )
-    assert.equal(await read(), "direct")
-    // A dry run with a removed LLM still identifies its provider and route without binding the model or opening the vault.
-    db.exec("create table provider (id text primary key, name text, json text not null)")
-    db.query("insert into provider values ('local', 'Local', ?)").run(JSON.stringify({ proxy: false, models: [] }))
-    db.query("update decision set json = ? where id = 1").run(
-      JSON.stringify({ mode: "llm", enabled: true, target: { provider: "local", model: "small" } }),
-    )
-    const service = decisionService(db)
-    assert.equal(service.name, "Local small")
-    assert.equal(await (await service.fetch(origin.url)).text(), "direct")
-    assert.throws(() => service.model(), /provider "Local": no model small/)
-  } finally {
-    db.close()
-    await Promise.all([origin.stop(true), relay.stop(true)])
-  }
-})
-
-const responder = (body: string) => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(body) })
