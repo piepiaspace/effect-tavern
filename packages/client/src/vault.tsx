@@ -10,7 +10,7 @@ import { providers, secrets } from "./store.ts"
 import { addSecret, deleteSecret, putProvider, secretValue, setSecret } from "./wire.ts"
 import { t } from "./i18n.ts"
 
-export const AUTH: { value: SecretView["type"]; label: string }[] = [
+const AUTH: { value: SecretView["type"]; label: string }[] = [
   { value: "api_key", label: "API Key Header" },
   { value: "auth_token", label: "Bearer Token" },
 ]

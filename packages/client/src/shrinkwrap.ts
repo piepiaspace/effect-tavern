@@ -45,7 +45,7 @@ let observing: IntersectionObserver | undefined
 let available = 0 // the player's lane: the column's content width under the cap below, as last read
 /** The lane the player's block stands in at the column's right: this share of the column, and no wider than this
  *  many rem. reader.css `.spoke` writes the same cap as its max-width; the two change together. */
-export const LANE = { share: 0.8, rem: 36 }
+const LANE = { share: 0.8, rem: 36 }
 
 /** The canvas font of an element, from the four parts the shorthand needs (the computed shorthand is empty in some
  *  browsers); the same stack the CSS paints with, so the measure is the browser's own. */

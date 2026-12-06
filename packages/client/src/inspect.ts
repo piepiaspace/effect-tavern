@@ -146,7 +146,7 @@ const toolOutputText = (output: unknown): string => {
   return output === undefined ? "" : (JSON.stringify(output) ?? "")
 }
 
-export const partText = (c: unknown): string => {
+const partText = (c: unknown): string => {
   if (!c || typeof c !== "object") return ""
   const rec = c as {
     type?: unknown
@@ -243,7 +243,7 @@ export const totals = (calls: readonly Call[]): Totals => {
 
 /** A row's matches of the query in its request: its messages, and the delivery tool's description (under the wrap the
  *  story context is there, #220). */
-export const requestHits = (r: Row, q: string): number =>
+const requestHits = (r: Row, q: string): number =>
   r.call.msgs.reduce((n, m) => n + count(textOf(m), q), 0) + (r.call.tool ? count(r.call.tool.description, q) : 0)
 /** A row's matches of the query: its request's messages and its answer when that is prose (marked in the detail too). */
 export const rowHits = (r: Row, q: string): number =>
@@ -455,7 +455,7 @@ export const asAsked = (rs: readonly Row[], f: Facts): Facts => ({
 })
 
 /** The entry titles a lookup read (a resident revision is not read again, and carries no title). */
-export const readTitles = (calls: readonly StageStep["calls"][number][]): string[] => [
+const readTitles = (calls: readonly StageStep["calls"][number][]): string[] => [
   ...new Set(
     calls.flatMap((c) =>
       c.name === "read_context" && c.result.ok && Array.isArray(c.result.value)

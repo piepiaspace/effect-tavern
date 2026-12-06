@@ -23,7 +23,7 @@ export interface Host {
 export const host = (): Host | undefined => (globalThis as { tavernHost?: Host }).tavernHost
 
 /** Marks `:root` when the host window already insets the web view, so CSS `--safe-*` tokens do not double-pad. */
-export const syncHostInsets = (): void => {
+const syncHostInsets = (): void => {
   if (typeof document === "undefined") return
   if (host()?.insetsHandled) document.documentElement.dataset["hostInsets"] = "true"
   else delete document.documentElement.dataset["hostInsets"]

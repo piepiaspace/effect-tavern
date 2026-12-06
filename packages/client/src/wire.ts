@@ -226,11 +226,6 @@ export const stage = createStageSync({
     return registry.get(stories)?.current === story
   },
 })
-export const fetchLocal = async (cardId: CardId): Promise<Local> => {
-  const l = await got<Local>(call(`${base}/cards/${encodeURIComponent(cardId)}/local`))
-  registry.update(locals, (m) => ({ ...m, [cardId]: l }))
-  return l
-}
 /** The player's row on every card on the shelf, in one answer (`GET /locals`): in the app each request ends in
  *  synchronous calls to the host's SQLite on the page's own thread, and a request a card is what a cold start cannot
  *  afford (#226). The answer is the whole map: a card gone from the shelf is gone from it. */
@@ -439,7 +434,7 @@ export const cardFile = (id: string): string => `${base}/cards/${enc(id)}/export
 // the app's host has the player pick the place.
 export { saveFile }
 /** Fetches `href` and hands its bytes and `content-disposition` filename to the standalone host's native save dialog. */
-export const downloadHref = (href: string): Promise<boolean> =>
+const downloadHref = (href: string): Promise<boolean> =>
   runHostSave(async (h) => {
     const r = await fetch(href)
     if (!r.ok) throw await responseError(r)
@@ -463,7 +458,7 @@ export const onDownload = (e: MouseEvent & { currentTarget: HTMLAnchorElement })
   e.preventDefault()
   return downloadHref(e.currentTarget.href)
 }
-export const fetchDepots = async (): Promise<void> => registry.set(depots, await got(call(`${base}/depots`)))
+const fetchDepots = async (): Promise<void> => registry.set(depots, await got(call(`${base}/depots`)))
 /** Adds a library by its address and answers the list as it now stands. */
 export const addDepot = async (location: string): Promise<readonly DepotRow[]> => {
   const rows = await got<readonly DepotRow[]>(call(`${base}/depots`, json("POST", { location })))
@@ -496,7 +491,7 @@ export const listModels = (id: string): Promise<Listed[]> => got(call(`${base}/p
  *  throws is the provider's configuration (no key, no endpoint, a bad URL), the server's message. */
 export const testProvider = (id: string, model?: string): Promise<Probe[]> =>
   got(call(`${base}/providers/${enc(id)}/test`, json("POST", model === undefined ? {} : { model })))
-export const fetchSecrets = async (): Promise<void> => registry.set(secrets, await got(call(`${base}/secrets`)))
+const fetchSecrets = async (): Promise<void> => registry.set(secrets, await got(call(`${base}/secrets`)))
 /** Without a type, the server reads it off the key (`sk-ant-oat…` is a bearer). */
 export const addSecret = async (s: { name: string; type?: SecretView["type"]; value: string }): Promise<SecretView> => {
   const made = await got<SecretView>(call(`${base}/secrets`, json("POST", s)))
@@ -514,7 +509,7 @@ export const deleteSecret = async (id: string): Promise<void> =>
   registry.set(secrets, await got(call(`${base}/secrets/${enc(id)}`, { method: "DELETE" })))
 export const putDefaultProxy = async (value: string | false | null): Promise<void> =>
   registry.set(defaultProxy, await got(call(`${base}/network/proxy`, json("PUT", value))))
-export const fetchDecision = async (): Promise<void> => registry.set(decision, await got(call(`${base}/decision`)))
+const fetchDecision = async (): Promise<void> => registry.set(decision, await got(call(`${base}/decision`)))
 const decisionWrites = serialWrites()
 export const putDecision = (edit: (saved: DecisionConfig | null) => DecisionConfig | null): Promise<void> =>
   decisionWrites.run("decision", async () => {

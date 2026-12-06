@@ -6,7 +6,7 @@ import { Drawer as SdkDrawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/soli
 import { lookup } from "@effect-tavern/provider/src/names.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import type { JSX } from "@solidjs/web"
-import { createSignal, For, Show } from "solid-js"
+import { For, Show } from "solid-js"
 import {
   AlertDialog,
   AlertDialogClose,
@@ -28,7 +28,7 @@ import {
 } from "@ui-sdk/solid/number-input"
 import { Family } from "./family.tsx"
 import { copyText } from "./host.ts"
-import { Back, Caret, Check, Close, Expand, Minus, Plus, User, Wrapped } from "./icons.tsx"
+import { Back, Caret, Check, Close, Minus, Plus, User, Wrapped } from "./icons.tsx"
 import { names } from "./store.ts"
 import { type Key, t } from "./i18n.ts"
 
@@ -325,46 +325,6 @@ export const Modal = (props: {
     </DialogContent>
   </Dialog>
 )
-/** A text well (one textarea) with a key that opens its text full size, since a well shows a few lines. The edit
- *  lands back in the textarea as input and change when the editor closes, so the textarea's own handler keeps it. */
-export const Well = (props: { label: string; children: JSX.Element }) => {
-  let box: HTMLDivElement | undefined
-  const dlg = dialogHandle()
-  const [text, setText] = createSignal("")
-  const [hint, setHint] = createSignal("")
-  const area = () => box?.querySelector("textarea")
-  const show = () => {
-    setText(area()?.value ?? "")
-    setHint(area()?.placeholder ?? "")
-    void dlg.open()
-  }
-  const land = () => {
-    const a = area()
-    if (!a || a.value === text()) return
-    a.value = text()
-    a.dispatchEvent(new Event("input", { bubbles: true }))
-    a.dispatchEvent(new Event("change", { bubbles: true }))
-  }
-  return (
-    <>
-      <div class="field-well" ref={(el) => (box = el)}>
-        {props.children}
-        <button type="button" class="icon sm well-open" aria-label={t("common.expand")} onClick={show}>
-          <Expand />
-        </button>
-      </div>
-      <Modal title={props.label} full controller={dlg} onClose={land}>
-        <textarea
-          class="well-full"
-          aria-label={props.label}
-          placeholder={hint()}
-          value={text()}
-          onInput={(e) => setText(e.currentTarget.value)}
-        />
-      </Modal>
-    </>
-  )
-}
 /** A small centred dialog on the confirm's surface: the question, which names it, then the caller's fields and
  *  buttons. Scrim click and Escape close it. */
 export const Prompt = (props: { controller: DialogHandle; title: JSX.Element; children: JSX.Element }) => (

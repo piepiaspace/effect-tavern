@@ -14,7 +14,6 @@ import zh from "./locales/zh-CN.ts"
 type Shape<T> = { [K in keyof T]: T[K] extends string ? string : Shape<T[K]> }
 export type Dict = Shape<typeof zh>
 export type Locale = "zh-CN" | "en"
-export const LOCALES: readonly Locale[] = ["zh-CN", "en"]
 const DICTS: Record<Locale, Dict> = { "zh-CN": zh, en }
 
 /** Every dotted path to a leaf string of the dictionary. */

@@ -67,7 +67,7 @@ const FAMILIES: [RegExp, Glyph][] = [
   [/nova/, Nova],
   [/rwkv/, Rwkv],
 ]
-export const familyGlyph = (id: string): Glyph => {
+const familyGlyph = (id: string): Glyph => {
   const m = lookup(names(), id)
   const s = (m ? `${m.owner}/${m.family}` : id).toLowerCase()
   return FAMILIES.find(([re]) => re.test(s))?.[1] ?? Cube

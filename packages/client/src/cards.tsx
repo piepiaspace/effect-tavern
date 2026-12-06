@@ -32,7 +32,7 @@ import { coarse } from "./viewport.ts"
 import { addDepot, cardFile, importCard, importLink, onDownload, pullCard, removeDepot, viewDepot } from "./wire.ts"
 
 /** The list's first row: the shelf itself, beside the libraries. */
-export const INSTALLED = "installed"
+const INSTALLED = "installed"
 const REFUSED: Record<string, Key> = {
   "card-exists": "cards.exists",
   "card-invalid": "cards.invalid",

@@ -628,7 +628,7 @@ export const Draft = (props: {
 }
 
 /** The player's line, and the word to the narrator when one rides with it (a note-only turn is that word alone). */
-export const Said = (props: {
+const Said = (props: {
   input: Input
   invocations?: readonly InvocationToken[]
   node?: Node // a landed turn's: its line can be revised; the draft's keys are disabled

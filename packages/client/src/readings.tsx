@@ -568,7 +568,7 @@ export const Reading = (props: { el: Element }) => (
   </Switch>
 )
 
-export { demandable, hasReadings }
+export { hasReadings }
 
 /** A reading opens as a draggable sheet on a narrow canvas, a centered dialog on desktop. `fit`: as tall as its
  *  content, not the full-page panel (the reader's play sheet, play-sheet.tsx). */
@@ -759,7 +759,7 @@ export const sameViews = (a: readonly CompiledView[], b: readonly CompiledView[]
   a.length === b.length && a.every((v, i) => v === b[i])
 export const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
   a.size === b.size && [...a].every((id) => b.has(id))
-export const consumedProducts = (views: readonly CompiledView[]): ReadonlySet<string> => {
+const consumedProducts = (views: readonly CompiledView[]): ReadonlySet<string> => {
   const ids = new Set<string>()
   for (const v of views) {
     for (const id of v.consumes ?? []) ids.add(id)

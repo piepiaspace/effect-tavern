@@ -14,7 +14,7 @@ import {
   type Persona,
   type CardRow as ShelfCard,
 } from "@effect-tavern/runtime/src/library.ts"
-export { FREE_CHAT_ID, isFreeChatCard } from "@effect-tavern/runtime/src/library.ts"
+export { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
 export type {
   CardView,
   DepotRow,
@@ -174,7 +174,7 @@ export const composition = Atom.make<DraftModel>(emptyDraft())
 export const updateComposition = (patch: Partial<DraftModel>): void =>
   registry.update(composition, (d) => ({ ...d, ...patch }))
 /** Daily input always lives in `input.text`; `note` is an optional per-turn direction on any card. */
-export const boxesOf = (i: Input): { text: string; note: string } => ({ text: i.text, note: i.note ?? "" })
+const boxesOf = (i: Input): { text: string; note: string } => ({ text: i.text, note: i.note ?? "" })
 export const inputOf = (text: string, note: string): Input => ({
   text,
   ...(note && { note }),
@@ -259,7 +259,7 @@ export const activeOf = (s: Tabs): Tab => s.list.find((t) => t.id === s.active)!
 /** What the stage shows: the active tab's page, written through the tab (pages.ts). */
 export const page = Atom.make((get) => activeOf(get(tabs)).page)
 /** A missing record is actionable only on the visible reader's head. */
-export const unsettledHead = Atom.make((get) => {
+const unsettledHead = Atom.make((get) => {
   if (get(page) !== "reader") return null
   const tree = get(log)
   const head = tree.head

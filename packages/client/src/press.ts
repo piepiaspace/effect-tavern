@@ -271,5 +271,3 @@ export function installPress(root: Document = document): () => void {
     for (const s of sessions.values()) s.dispose()
   }
 }
-
-export { POINTER as POINTER_FEEL, TOUCH as TOUCH_FEEL }

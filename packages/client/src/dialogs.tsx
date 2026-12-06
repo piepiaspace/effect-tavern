@@ -53,9 +53,9 @@ const [exportError, setExportError] = createSignal<string | null>(null)
 export const openManager = (): void => void manager.open()
 /** The persona in force (the open story's, else the card's default), picked from the player's. */
 export const openPicker = (): void => void picker.open()
-export const openRename = (s: StoryRow): void => (setRenaming(s), void rename.open())
+const openRename = (s: StoryRow): void => (setRenaming(s), void rename.open())
 /** The one story a trash names, or the manager's checked set; its own list, so a cancel leaves the checks as they were. */
-export const openDelete = (rows: readonly StoryRow[]): void => {
+const openDelete = (rows: readonly StoryRow[]): void => {
   if (!rows.length) return
   setDoomed(rows)
   void confirm.open()

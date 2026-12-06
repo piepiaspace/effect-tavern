@@ -100,7 +100,6 @@ export const cleanReferenceEntry = (
 /** What a player's product is for: 记忆摘要 (a chronicle), 输入建议 (a
  *  theater list offered above the input box) or 小剧场 (any other theater). */
 export type ProductKind = "chronicle" | "composer" | "theater"
-export const PRODUCT_KINDS: readonly ProductKind[] = ["chronicle", "composer", "theater"]
 export const KIND_LABEL: Record<ProductKind, Key> = {
   chronicle: "writing.kindContext",
   composer: "writing.kindComposer",
@@ -110,7 +109,7 @@ export const KIND_LABEL: Record<ProductKind, Key> = {
 export const productKind = (p: Pick<Product, "role" | "surface">): ProductKind =>
   p.role === "chronicle" ? "chronicle" : p.surface === "composer" ? "composer" : "theater"
 /** Switching kinds replaces the structural fields of the product (`withProduct` drops undefined keys). */
-export const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<Product, "id" | "text"> => {
+const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<Product, "id" | "text"> => {
   const none = { surface: undefined, fold: undefined, feed: undefined, trigger: undefined }
   if (kind === "chronicle") return { ...none, role: "chronicle", shape: { kind: "text" }, fold: "append", feed: true }
   if (kind === "composer") return { ...none, role: "theater", surface: "composer", shape: { kind: "list", max: 4 } }

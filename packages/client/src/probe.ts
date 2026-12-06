@@ -15,7 +15,7 @@ export interface Probes {
   tests: Record<string, Slot<Probe>>
 }
 export const IDLE: Slot<never> = { run: 0, state: "idle" }
-export const NONE: Probes = { reach: IDLE, tests: {} }
+const NONE: Probes = { reach: IDLE, tests: {} }
 export const start = <T>(s: Slot<T> | undefined): Slot<T> => ({ run: (s?.run ?? 0) + 1, state: "running" })
 export const land = <T>(s: Slot<T> | undefined, run: number, result: T): Slot<T> | undefined =>
   s?.state === "running" && s.run === run ? { run, state: "done", result } : s
@@ -46,7 +46,7 @@ const formatsOf = (p: Provider | undefined): Record<string, Format> =>
 const reformatted = (now: Record<string, Format>, prev: Record<string, Format>): string[] =>
   Object.keys(now).filter((id) => prev[id] !== undefined && prev[id] !== now[id])
 
-export const WORKERS = 3
+const WORKERS = 3
 export interface Probing {
   probes: Accessor<Probes>
   /** 检测全部 in flight. */

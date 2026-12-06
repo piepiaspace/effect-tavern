@@ -10,7 +10,6 @@ import {
   pickIllustrationVariant,
   pickPortraitVariant,
   resolveCatalogUrl,
-  resolveCatalogVariant,
   resolveMediaUrl,
   type BgmBinding,
   type IllustrationBinding,
@@ -32,7 +31,6 @@ export {
   pickIllustrationVariant,
   pickPortraitVariant,
   resolveCatalogUrl,
-  resolveCatalogVariant,
   resolveMediaUrl,
   type BgmBinding,
   type IllustrationBinding,
@@ -304,7 +302,7 @@ export const resolvePortraits = (
 
 export { activeStoryMatchesCard } from "./store.ts"
 
-export const samePortraits = (a: readonly ResolvedPortrait[], b: readonly ResolvedPortrait[]): boolean =>
+const samePortraits = (a: readonly ResolvedPortrait[], b: readonly ResolvedPortrait[]): boolean =>
   a.length === b.length &&
   a.every(
     (p, i) =>

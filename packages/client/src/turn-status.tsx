@@ -51,7 +51,7 @@ const SIZE = 20
 
 /** Inline 20px monochrome dotted orb driven by thinking-orbs/engine. Strictly decorative: its sibling text carries the
  *  accessible status inside role="status". */
-export const Orb = (props: { state: OrbState }) => {
+const Orb = (props: { state: OrbState }) => {
   let canvas: HTMLCanvasElement | undefined
   const query = typeof window === "undefined" ? undefined : window.matchMedia("(prefers-reduced-motion: reduce)")
   const [reduced, setReduced] = createSignal(query?.matches ?? false)

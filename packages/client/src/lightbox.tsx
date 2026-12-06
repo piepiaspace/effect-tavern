@@ -22,7 +22,6 @@ export interface LightboxPayload {
 }
 
 const viewer = createDialogController<LightboxPayload>()
-export const lightboxController = viewer
 
 // Tracks URLs that have decoded cleanly in this document so re-mounting cached images (e.g. Lightbox open,
 // Gallery `showAll` toggle, or branch switch) resolves `"ready"` in one pure pass with zero `[EFFECT_RELAY_TEAR]`.
@@ -627,8 +626,6 @@ export const MediaFrame = (props: MediaFrameProps) => {
     </Switch>
   )
 }
-
-export const MediaImage = MediaFrame
 
 const LightboxBody = (props: { readonly payload: LightboxPayload | undefined }) => {
   const src = () => props.payload?.src || undefined

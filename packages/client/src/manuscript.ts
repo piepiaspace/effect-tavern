@@ -75,7 +75,7 @@ const cleanSections = (raw: PromptItem["sections"]): PackSection[] => {
 }
 
 /** Project `card.fiction` and `card.lore` into one `PromptItem[]` list for `PromptsTab(source="card")`. */
-export const cardPromptsOf = (card: Card): PromptItem[] => {
+const cardPromptsOf = (card: Card): PromptItem[] => {
   const out: PromptItem[] = []
   const usedIds = new Set<string>()
 

@@ -41,7 +41,6 @@ export { default as Workshop } from "~icons/ph/pencil-ruler" // 制卡工坊: it
 export { default as Tag } from "~icons/ph/tag" // the player's filing words on a card (side.tsx)
 export { default as Expand } from "~icons/ph/arrows-out-simple" // a text well opened full size (controls.tsx Well)
 export { default as Archive } from "~icons/ph/archive" // a card's story manager (side.tsx)
-export { default as Home } from "~icons/ph/books" // home's placeholder mark (home.tsx) and tab icon
 export { default as Card } from "~icons/ph/cards" // a card page's tab icon (shell.tsx)
 export { default as Chat } from "~icons/ph/chat-circle" // the reader's tab icon (shell.tsx)
 export { default as Template } from "~icons/ph/brackets-curly"
