@@ -615,7 +615,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
     return write
   }
   const save = (edit: (c: Native) => Native) =>
-    persist((value) => edit(value?.mode === "native" ? value : { ...BLANK, enabled: value?.enabled ?? false }))
+    persist((value) => edit(value?.mode === "native" ? value : { ...BLANK, enabled: value?.enabled ?? true }))
   const test = async () => {
     const s = start(probe())
     setProbe(s)
@@ -719,7 +719,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                   onPick={(key) =>
                     void persist((value) => ({
                       mode: "llm",
-                      enabled: value?.enabled ?? false,
+                      enabled: value?.enabled ?? true,
                       target: pairOf(key),
                     }))
                   }

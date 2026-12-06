@@ -73,12 +73,14 @@ async function run() {
   await click(".popup-list .item", "Relay · small")
   const picked = registry.get(decision)
   check(
-    picked?.mode === "llm" && !picked.enabled && picked.target.provider === "relay" && picked.target.model === "small",
-    "Selecting a model saves the LLM connection without auto-enabling it",
+    picked?.mode === "llm" && picked.enabled && picked.target.provider === "relay" && picked.target.model === "small",
+    "Selecting a model saves and enables the LLM connection by default",
   )
   await click('button[role="switch"][aria-label="' + t("decision.title") + '"]')
+  check(registry.get(decision)?.enabled === false, "Flipping the switch disables the saved LLM connection")
+  await click('button[role="switch"][aria-label="' + t("decision.title") + '"]')
   const config = registry.get(decision)
-  check(config?.mode === "llm" && config.enabled, "Flipping the switch enables the saved LLM connection")
+  check(config?.mode === "llm" && config.enabled, "Flipping the switch again re-enables the saved LLM connection")
   await click(".m-probe")
   check(
     document.querySelector(".resolved")?.textContent?.includes(t("decision.estimate")),
@@ -86,7 +88,7 @@ async function run() {
   )
   const modeButton = "[data-slot=segmented-control-item]"
   await click(modeButton, t("decision.native"))
-  check(writes.length === 2 && registry.get(decision) === config, "Browsing dedicated mode retains the enabled LLM")
+  check(writes.length === 3 && registry.get(decision) === config, "Browsing dedicated mode retains the enabled LLM")
   check(
     document.querySelector<HTMLButtonElement>(".m-probe")?.disabled,
     "Connection test stays disabled while browsing an unsaved mode",
@@ -148,7 +150,7 @@ async function run() {
   }
   await click("[data-slot=segmented-control-item]", t("decision.native"))
   check(
-    writes.length === 2 && registry.get(decision)?.mode === "llm",
+    writes.length === 3 && registry.get(decision)?.mode === "llm",
     "Opening dedicated settings sends no configuration write",
   )
   check(
