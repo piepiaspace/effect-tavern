@@ -25,9 +25,6 @@
     min-height: 0;
   }
 }
-.whead > .icon:first-child {
-  margin-left: calc((var(--icon) - var(--control)) / 2);
-}
 .wstrip {
   display: flex;
   gap: var(--space-3);

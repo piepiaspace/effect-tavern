@@ -36,9 +36,6 @@
   .openings-wrap {
     display: none;
   }
-  .title > .icon:first-child {
-    margin-left: calc((var(--icon) - var(--control)) / 2);
-  }
   .intro {
     max-height: 6rem;
     overflow-y: auto;
