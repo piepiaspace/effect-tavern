@@ -58,7 +58,8 @@ test("tavern update replaces its own binary", () => {
       env: { ...env, TERMUX_VERSION: "0.118", PATH: `${root}/bin:${env.PATH}` },
     })
     assert.equal(menu.exitCode, 0, menu.stderr.toString())
-    assert.match(menu.stdout.toString(), /Effect Tavern 0\.0\.2[\s\S]+tavern start/)
+    assert.match(menu.stdout.toString(), /Effect Tavern[\s\S]+start/)
+    assert.match(Bun.spawnSync([installed, "--version"], { env }).stdout.toString(), /0\.0\.2/)
     assert.deepEqual(readdirSync(join(root, "bin")), ["tavern"]) // nothing left beside it
     // and now it is the latest
     const again = Bun.spawnSync([installed, "update", "--yes"], { env, stdout: "pipe", stderr: "pipe" })

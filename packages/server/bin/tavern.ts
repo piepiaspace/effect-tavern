@@ -7,8 +7,7 @@ import { PackId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 //
 // The player's commands are a tavern's life: `tavern start` holds the wake lock and opens the page on a
 // terminal, `stop`, `status`, `update`, `doctor` (src/cli/). Every failure a person reads is worded by the terminal's
-// tables (src/term/: `explain`, then `failure`), or is one `{"error":{code,message,next}}` line under --json; the help
-// is the player's language at the terminal's width (src/cli/help.ts).
+// tables (src/term/: `explain`, then `failure`), or is one `{"error":{code,message,next}}` line under --json.
 //
 // Exit codes: 0 done; 1 refused or failed; 2 the command line was wrong (and `update` with nobody to ask and no
 // --yes); 3 the library cannot be reached (and `status` when no tavern runs).
@@ -36,7 +35,6 @@ import { compiled, config, processWorld, version, type Config, type Flags, type 
 import { noDevice } from "../src/cli/device.ts"
 import { doctor } from "../src/cli/doctor.ts"
 import { Failed } from "../src/cli/failed.ts"
-import { helpFormatter } from "../src/cli/help.ts"
 import { already, showStatus, stop } from "../src/cli/lifecycle.ts"
 import { fail, screenOf } from "../src/cli/say.ts"
 import { update } from "../src/cli/update.ts"
@@ -661,9 +659,7 @@ export const run = async (given: readonly string[], world: World): Promise<ExitC
   const argv = given[0] === "help" ? [...given.slice(1), "--help"] : given
   const lang = world.env["TAVERN_LANG"] === "en" ? "en" : "zh"
   const json = argv.includes("--json")
-  const columns = () => (world.out as { columns?: number }).columns || Number(world.env["COLUMNS"]) || 80
   const base = CliOutput.defaultFormatter({ colors: false })
-  const formatter = helpFormatter(base, { lang, columns, version: world.self?.version ?? version })
   const console_: Console.Console = Object.assign(Object.create(console), {
     log: (...a: unknown[]) => world.out.write(`${format(...a)}\n`),
     info: (...a: unknown[]) => world.out.write(`${format(...a)}\n`),
@@ -684,7 +680,7 @@ export const run = async (given: readonly string[], world: World): Promise<ExitC
       Effect.provideService(Console.Console, console_),
       Effect.provideService(Here, world.cwd),
       Effect.provide(presenter),
-      Effect.provide(CliOutput.layer(formatter)),
+      Effect.provide(CliOutput.layer(base)),
       Effect.provide(builtIns),
       Effect.provide(BunServices.layer),
     ),

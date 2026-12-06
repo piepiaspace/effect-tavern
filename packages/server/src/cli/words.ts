@@ -1,4 +1,4 @@
-// The lifecycle commands' fixed words (serve's "already running", stop, status, update, doctor, help), Chinese by
+// The lifecycle commands' fixed words (serve's "already running", stop, status, update, doctor), Chinese by
 // default and English under TAVERN_LANG=en. A failure's words are the terminal's (term/words/); these are the rest.
 // Glyphs: ASCII and CJK only; the marks ✓ ✗ ! and the step's > are added by the caller.
 import type { Lang } from "../term/index.ts"
