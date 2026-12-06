@@ -318,10 +318,10 @@ export const CardPage = () => {
                   {(chip, i) => (
                     <li>
                       {/* a tap lists what the chip stands for (a phone has no hover title) */}
-                      <Show when={chip().items} fallback={chip().label}>
+                      <Show when={chip().items} fallback={<span class="chip facet">{chip().label}</span>}>
                         {(items) => (
                           <Popover>
-                            <PopoverTrigger>{chip().label}</PopoverTrigger>
+                            <PopoverTrigger class="chip facet">{chip().label}</PopoverTrigger>
                             <PopoverContent
                               id={`spec-${i}`}
                               class="spec-pop scroller"

@@ -93,28 +93,9 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    > li {
-      flex: none;
-      padding: var(--space-half) var(--space-2);
-      border-radius: var(--radius-pill);
-      background: var(--alpha-1);
-      color: var(--ink-2);
-      font-size: var(--text-footnote);
-      font-weight: 500;
+    .chip {
+      padding: 0 var(--space-2);
       white-space: nowrap;
-    }
-    li {
-      &:has(> button) {
-        padding: 0;
-      }
-      > button {
-        padding: var(--space-half) var(--space-2);
-        border-radius: inherit;
-        &:active {
-          background: var(--alpha-2);
-          color: var(--ink);
-        }
-      }
     }
   }
   .spec-pop {
@@ -602,7 +583,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .manifest {
-    .chips li > button:hover {
+    .chips button.chip:hover {
       background: var(--alpha-2);
       color: var(--ink);
     }

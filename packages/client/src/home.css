@@ -475,7 +475,6 @@
   transition:
     background var(--dur-2) var(--ease),
     box-shadow var(--dur-3) var(--ease),
-    translate var(--dur-3) var(--ease),
     scale var(--dur-1) var(--ease);
   &:active {
     scale: 0.985;
@@ -598,7 +597,6 @@
     box-shadow:
       var(--shadow-2),
       inset 0 0 0 var(--hairline) var(--line-strong);
-    translate: 0 -1px;
     .home-card-icon {
       background: var(--alpha-2);
       color: var(--ink);
@@ -612,7 +610,6 @@
 @media (prefers-reduced-motion: reduce) {
   /* stylelint-disable-next-line defensive-css/no-accidental-hover -- only undoes the hover nudge */
   :is(
-    .home-card:hover,
     .home-card:hover .home-card-arrow,
     .home-nav-prev:hover svg,
     .home-nav-next:hover svg,

@@ -2,8 +2,9 @@
 // tree and its findings read: each line says why it does not fit this cascade.
 export default {
   extends: ["stylelint-config-standard", "stylelint-plugin-defensive-css/configs/strict"],
-  plugins: ["stylelint-plugin-use-baseline", "stylelint-declaration-strict-value"],
+  plugins: ["stylelint-plugin-use-baseline", "stylelint-declaration-strict-value", "./stylelint-hover-geometry.js"],
   rules: {
+    "tavern/no-hover-geometry": true,
     // oxfmt owns blank lines
     "rule-empty-line-before": null,
     "at-rule-empty-line-before": null,

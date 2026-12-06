@@ -3,6 +3,7 @@
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
+import stylelint from "stylelint"
 import { test } from "vite-plus/test"
 
 const clientDir = join(import.meta.dirname, "..")
@@ -33,4 +34,29 @@ test("solid-js, @solidjs/web, and @solidjs/diagnostics are pinned to the same ve
   assert.ok(solid && web && diagnostics, "expected solid-js, @solidjs/web, and @solidjs/diagnostics in package.json")
   assert.equal(web, solid, `@solidjs/web (${web}) must match solid-js (${solid})`)
   assert.equal(diagnostics, solid, `@solidjs/diagnostics (${diagnostics}) must match solid-js (${solid})`)
+})
+
+test("a :hover never moves or resizes the element it hovers", async () => {
+  const hits = async (code: string) =>
+    (
+      await stylelint.lint({
+        code,
+        config: {
+          plugins: [join(clientDir, "stylelint-hover-geometry.js")],
+          rules: { "tavern/no-hover-geometry": true },
+        },
+      })
+    ).results[0].warnings.length
+  const cases: [string, number][] = [
+    [".a:hover { translate: 0 -1px }", 1],
+    [".a { &:hover { margin-top: 2px } }", 1],
+    [".a:is(.b:hover) { width: 3rem }", 1],
+    [".a:hover { background: red }", 0],
+    [".a:hover .b { translate: 2px 0 }", 0],
+    [".a { &:hover .b { scale: 1.1 } }", 0],
+    [".a:has(> .b:hover) > .c { scale: 1.02 }", 0],
+    [".a:not(:hover) { translate: 0 4px }", 0],
+    ["@media (prefers-reduced-motion: reduce) { .a:hover { translate: 0 0 } }", 0],
+  ]
+  for (const [code, n] of cases) assert.equal(await hits(code), n, code)
 })
