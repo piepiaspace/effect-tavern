@@ -4,7 +4,7 @@
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs"
 import { join } from "node:path"
 
-export const LIMIT = 2 * 1024 * 1024
+const LIMIT = 2 * 1024 * 1024
 
 export const turnsFile = (dir: string, broken: (error: unknown) => void, limit = LIMIT) => {
   const file = join(dir, "turns.jsonl")

@@ -57,7 +57,7 @@ export const servingEffect = (
 
 /** The tavern serving the library in `dir`: its announcement, waiting up to `patience` ms while a live owner of the
  *  lock has not said one yet (it is still starting). */
-export const serving = (dir: string, patience = 2000, deps?: ServingDeps): Promise<Address | undefined> =>
+const serving = (dir: string, patience = 2000, deps?: ServingDeps): Promise<Address | undefined> =>
   Effect.runPromiseExit(servingEffect(dir, patience, deps)).then((exit) => {
     if (exit._tag === "Success") return exit.value
     throw Cause.squash(exit.cause)
@@ -132,7 +132,7 @@ export interface Status {
 }
 
 /** Running or not, from the address file and the pid alone: no request, no library opened. */
-export const status = async (c: Pick<Config, "data" | "version">): Promise<Status> => {
+const status = async (c: Pick<Config, "data" | "version">): Promise<Status> => {
   const a = await announced(c.data)
   return { running: !!a, ...(a && { url: a.url, pid: a.pid }), data: c.data, version: c.version }
 }

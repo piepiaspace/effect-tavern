@@ -74,7 +74,7 @@ const real = (p: string) => {
 }
 
 /** The logbook's last failed turn and whether a turn came after it (`<data>/log/turns.jsonl`, then the rotated one). */
-export const lastFailure = async (
+const lastFailure = async (
   data: string,
 ): Promise<{ at: string; story: number; fault: Facts; file: string; later: boolean } | undefined> => {
   let later = false
@@ -184,7 +184,7 @@ function storageFacts(file: string) {
   }
 }
 
-export const checks = async (c: Config, world: World): Promise<Finding[]> => {
+const checks = async (c: Config, world: World): Promise<Finding[]> => {
   const w = words[c.lang].doctor
   const self: Self = world.self ?? thisProgram(world.env)
   const device: Device = world.device ?? noDevice
@@ -418,7 +418,7 @@ export const checks = async (c: Config, world: World): Promise<Finding[]> => {
 }
 
 /** The findings as a person reads them: `✓ label  what`, the next step under it, and the raw facts with --verbose. */
-export const report = (found: readonly Finding[], lang: Lang, n: number, verbose: boolean): string[] => {
+const report = (found: readonly Finding[], lang: Lang, n: number, verbose: boolean): string[] => {
   const w = words[lang].doctor
   const span = Math.max(...found.map((f) => width(w.label[f.check])))
   const at = 2 + span + 2

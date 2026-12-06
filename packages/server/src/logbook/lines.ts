@@ -54,7 +54,7 @@ export interface Entry {
 
 const pad = (n: number) => String(n).padStart(2, "0")
 /** 14:02 on a terminal a person watches; the full date and seconds where lines are kept (a pipe, runit, journald). */
-export const stamp = (t: number, full: boolean): string => {
+const stamp = (t: number, full: boolean): string => {
   const d = new Date(t)
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`
   return full ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}:${pad(d.getSeconds())}` : hm
@@ -62,7 +62,7 @@ export const stamp = (t: number, full: boolean): string => {
 /** The Inspector's time and token counts (inspector.tsx `secs`, `fmt`): two decimals under ten seconds, one above;
  *  whole numbers with en-US thousands. */
 export const secs = (ms: number): string => `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}s`
-export const fmt = (n: number): string => n.toLocaleString("en-US")
+const fmt = (n: number): string => n.toLocaleString("en-US")
 
 export const sum = (calls: readonly Call[]): Usage =>
   calls.reduce(
@@ -89,7 +89,7 @@ const bold = (p: Paint, s: string) => (p.color ? `\x1b[1m${s.replaceAll("\x1b[22
 const tag = (p: Paint, who: string) => (p.color ? `\x1b[7m ${who} \x1b[27m` : `[${who}]`)
 
 /** The turn's name and, when it is not an ordinary new turn, the action's word: 伴星 #3, 伴星 · 初遇 换一版. */
-export const named = (
+const named = (
   lang: Lang,
   title: Title,
   story: StoryId,
@@ -140,7 +140,7 @@ const PIPELINE: readonly Phase[] = ["lookup", "decide", "direct", "narrate", "ch
 /** The stages that ran, in pipeline order, by phase id: `narrate record`, `record ×2` when a stage made more than one
  *  call. A call is a request sent (each step of a tool stage is one, each `#n` of the call heads); where no request was
  *  observed, a stage's own call. A pre-check on the decision model is its pill's, not a stage's call. */
-export const ran = (calls: readonly Call[], requests: Partial<Record<Phase, number>> = {}): string[] =>
+const ran = (calls: readonly Call[], requests: Partial<Record<Phase, number>> = {}): string[] =>
   PIPELINE.flatMap((phase) => {
     const of = calls.filter((c) => c.phase === phase)
     const decided = of.filter((c) => c.via === "decision").length
@@ -174,7 +174,7 @@ const pills = (e: Entry, lang: Lang): string[] => {
 
 /** The Inspector's metrics (inspector.tsx `Metrics`): time, ↑ in, ↓ out, and the cache when there is any: ↻ read, or
  *  + written when nothing was read. */
-export const metrics = (ms: number, u?: Usage): string[] => [
+const metrics = (ms: number, u?: Usage): string[] => [
   secs(ms),
   ...(u ? [`↑${fmt(u.input)}`, `↓${fmt(u.output)}`] : []),
   ...(u?.cacheRead ? [`↻${fmt(u.cacheRead)}`] : u?.cacheWrite ? [`+${fmt(u.cacheWrite)}`] : []),

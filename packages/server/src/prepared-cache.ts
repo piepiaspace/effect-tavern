@@ -7,7 +7,7 @@ import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // the pinning and the weighing are its own rules, not an Effect cache's.
 
 /** The browse pool's ceiling: two cards at the gate's ceiling (runtime library.ts `CARD_BYTES`, 32 MB). */
-export const PREPARED_BYTES = 64 * 1024 * 1024
+const PREPARED_BYTES = 64 * 1024 * 1024
 
 export const preparedCache = ({
   budget = PREPARED_BYTES,

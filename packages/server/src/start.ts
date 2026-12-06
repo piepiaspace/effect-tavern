@@ -21,7 +21,7 @@ export const staticRoot = (dist?: string) => (dist && existsSync(join(dist, "ind
 export const told = new WeakSet<object>()
 
 /** Whether the tavern at `origin` answers (`GET /api/host`), asked directly whatever proxy the environment names. */
-export const answers = async (origin: string, ms = 2000): Promise<boolean> => {
+const answers = async (origin: string, ms = 2000): Promise<boolean> => {
   try {
     const r = await over(`${origin}/api`)(new Request("http://tavern/host", { signal: AbortSignal.timeout(ms) }))
     await r.body?.cancel()
@@ -65,13 +65,6 @@ export const openWhenAnsweringEffect = (
     })
     return opened
   })
-
-/** Opens the page once the tavern at `origin` answers, giving up after about 30 seconds. */
-export const openWhenAnswering = (
-  origin: string,
-  device: Device,
-  options?: OpenWhenAnsweringOptions,
-): Promise<boolean> => Effect.runPromise(openWhenAnsweringEffect(origin, device, options))
 
 const awaitStopSignal = (signal?: AbortSignal): Effect.Effect<void> =>
   signal?.aborted

@@ -22,7 +22,6 @@ import { Answered } from "./errors.ts"
 import type { Library, PublicEvent } from "./library.ts"
 import type { Wire } from "./wire.ts"
 export { Answered } from "./errors.ts"
-export { Unreachable } from "./wire.ts"
 
 export type CliEvent = PublicEvent | Attach
 type Emit = (event: CliEvent) => void

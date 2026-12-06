@@ -1,9 +1,8 @@
 // The persisted value of a Call is its JSON projection, as on the Inspector wire.
 import { hashBytes, wellFormedText, ObjectId } from "@effect-tavern/runtime/src/storage.ts"
-import { Schema } from "effect"
+import type { Schema } from "effect"
 import type { Call } from "./turn.ts"
 
-export const BlobEncoding = Schema.Literals(["utf8", "deflate-b64"])
 const MIN_BLOB_BYTES = 128
 const OBJECT_ID_RE = /^[0-9a-f]{64}$/
 const utf8 = new TextEncoder()

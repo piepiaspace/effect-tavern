@@ -10,7 +10,7 @@ import { handle } from "./serve.ts"
 /** First run on a developer machine: the key becomes the vault's one secret and the library's one provider, its
  *  Haiku the default, so the settings page opens on what the dev loop already ran on. Only on an empty install: once
  *  a provider or a secret exists, the player's tables are left alone. */
-export const seed = (data: Data, key: string) => {
+const seed = (data: Data, key: string) => {
   if (data.providers.list().length || data.secrets.list().length) return
   data.secrets.put({ id: SecretId.make("anthropic"), name: "Anthropic", type: "api_key", value: key })
   data.providers.put({

@@ -72,7 +72,7 @@ export const markdown = (x: Exported, at = new Date()): string => {
 
 const graphemes = new Intl.Segmenter()
 /** A `content-disposition` for a download named `name`: the plain form for old clients, the UTF-8 one beside it. */
-export const attachment = (name: string): string => {
+const attachment = (name: string): string => {
   const ascii = name.replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ").replace(/[^\x20-\x7e]/gu, "_") // one mark per code point, not per UTF-16 unit
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`
 }

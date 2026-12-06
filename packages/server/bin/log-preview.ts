@@ -25,7 +25,7 @@ export const shaped = [
   "",
   "保留  两个空格  的地方。",
 ].join("\n")
-export const forbidden = "Permission denied: Consumer 'api_key:****' has been suspended."
+const forbidden = "Permission denied: Consumer 'api_key:****' has been suspended."
 
 const has = (s: string) => (req: { messages?: unknown }) => JSON.stringify(req.messages ?? "").includes(s)
 

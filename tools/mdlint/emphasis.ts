@@ -40,10 +40,10 @@ const NAMES: Record<string, string> = { strong: "bold", emphasis: "italics", del
 const WHITESPACE = /\s/u
 const PUNCTUATION = /[\p{P}\p{S}]/u // micromark's unicodePunctuation
 /** The sentence marks that may cross a marker. */
-export const SENTENCE = new Set(["，", "。", "、", "；", "：", "！", "？", "…", "—", ",", ".", ";", ":", "!", "?"])
+const SENTENCE = new Set(["，", "。", "、", "；", "：", "！", "？", "…", "—", ",", ".", ";", ":", "!", "?"])
 const ASCII_SENTENCE = new Set([",", ".", ";", ":", "!", "?"])
 /** The brackets and quotes that may cross a marker, as a matched pair only. `"` pairs with itself; `'` is an apostrophe. */
-export const PAIRS: Record<string, string> = {
+const PAIRS: Record<string, string> = {
   "（": "）",
   "(": ")",
   "[": "]",

@@ -140,7 +140,6 @@ import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 export { NoModel } from "@effect-tavern/provider/src/providers.ts"
 
 import { PreviewError } from "./errors.ts"
-export { PreviewError } from "./errors.ts"
 
 const FREE_CHAT_PREPARED = prepareCard(
   {
@@ -174,7 +173,7 @@ const PreviewAssumed = {
 }
 /** The facet a preview cuts: the hat alone; a card at an opening (`cardId` or `candidateCard`); a story's node (`nodeId`
  *  absent: the story's head; null: before its first turn). */
-export const PreviewRequest = Schema.Union([
+const PreviewRequest = Schema.Union([
   Schema.Struct({ ...PreviewHead, facet: Schema.Literal("hat") }),
   Schema.Struct({
     ...PreviewHead,
@@ -194,7 +193,7 @@ export const PreviewRequest = Schema.Union([
     nodeId: Schema.optional(Schema.NullOr(NodeId)),
   }),
 ])
-export type PreviewRequest = typeof PreviewRequest.Type
+type PreviewRequest = typeof PreviewRequest.Type
 type Assumed = Pick<Extract<PreviewRequest, { facet: "card" }>, keyof typeof PreviewAssumed>
 const decodePreviewRequest = Schema.decodeUnknownSync(PreviewRequest)
 const decodeHat = Schema.decodeUnknownSync(Hat)

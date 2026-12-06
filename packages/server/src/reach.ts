@@ -36,7 +36,7 @@ export interface ReachDeps {
 }
 
 /** `--server http://host:port`, with or without the old `/api` suffix: the tavern's origin. */
-export const origin = (url: string) =>
+const origin = (url: string) =>
   url
     .trim()
     .replace(/\/+$/, "")

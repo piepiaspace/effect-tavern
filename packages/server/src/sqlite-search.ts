@@ -30,7 +30,7 @@ export const isTurnInput = (input: unknown): boolean => {
 }
 
 /** Extract searchable plain text and turn flag from an in-memory node (matching the v21 backfill SQL). */
-export const extractNodeText = (node: unknown): { text: string; note: string; prose: string; isTurn: 0 | 1 } => {
+const extractNodeText = (node: unknown): { text: string; note: string; prose: string; isTurn: 0 | 1 } => {
   const n = node as {
     input?: { text?: unknown; note?: unknown; invoke?: unknown }
     reply?: readonly { type?: unknown; text?: unknown }[]
