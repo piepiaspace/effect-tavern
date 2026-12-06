@@ -21,6 +21,8 @@ interface EditingProduct extends ProductEditDraft {
 }
 
 const isBuiltIn = (p: Product) => productKind(p) !== "theater"
+const sameItems = (a: readonly Product[], b: readonly Product[]) =>
+  a.length === b.length && a.every((item, i) => item === b[i])
 
 export const ProductsTab = (props: {
   pack: Layer
@@ -105,8 +107,8 @@ export const ProductsTab = (props: {
     if (await finish(work)) dlg.close()
   }
 
-  const builtIns = createMemo(() => products().filter(isBuiltIn))
-  const theaters = createMemo(() => products().filter((p) => !isBuiltIn(p)))
+  const builtIns = createMemo(() => products().filter(isBuiltIn), { equals: sameItems })
+  const theaters = createMemo(() => products().filter((p) => !isBuiltIn(p)), { equals: sameItems })
 
   const counts = createMemo(() => {
     let demand = 0
@@ -124,21 +126,27 @@ export const ProductsTab = (props: {
     p.id.toLowerCase().includes(needle) ||
     (p.text ?? "").toLowerCase().includes(needle)
 
-  const shownBuiltIns = createMemo(() => {
-    if (filter() !== "all") return []
-    const needle = query().trim().toLowerCase()
-    return builtIns().filter((p) => matchesQuery(p, needle))
-  })
+  const shownBuiltIns = createMemo(
+    () => {
+      if (filter() !== "all") return []
+      const needle = query().trim().toLowerCase()
+      return builtIns().filter((p) => matchesQuery(p, needle))
+    },
+    { equals: sameItems },
+  )
 
-  const shownTheaters = createMemo(() => {
-    const f = filter()
-    const needle = query().trim().toLowerCase()
-    return theaters().filter((p) => {
-      if (f === "demand" && p.trigger !== "demand") return false
-      if (f === "turn" && p.trigger === "demand") return false
-      return matchesQuery(p, needle)
-    })
-  })
+  const shownTheaters = createMemo(
+    () => {
+      const f = filter()
+      const needle = query().trim().toLowerCase()
+      return theaters().filter((p) => {
+        if (f === "demand" && p.trigger !== "demand") return false
+        if (f === "turn" && p.trigger === "demand") return false
+        return matchesQuery(p, needle)
+      })
+    },
+    { equals: sameItems },
+  )
 
   const totalShown = () => shownBuiltIns().length + shownTheaters().length
 
