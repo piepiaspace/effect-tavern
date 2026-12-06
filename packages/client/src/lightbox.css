@@ -293,12 +293,8 @@
   }
   .media-frame[data-state="masked"]:has(> .media-peek:hover) {
     background: var(--alpha-2);
-    > .media-field {
-      transform: scale(1.025);
-    }
   }
   .media-frame:has(> .media-peek:hover) .media-mask {
-    transform: translateY(-1px);
     > .eye-closed {
       opacity: 0;
       scale: 0.86;
@@ -306,6 +302,14 @@
     > .eye-open {
       opacity: 0.92;
       scale: 1;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .media-frame[data-state="masked"]:has(> .media-peek:hover) > .media-field {
+      transform: scale(1.025);
+    }
+    .media-frame:has(> .media-peek:hover) .media-mask {
+      transform: translateY(-1px);
     }
   }
 }
