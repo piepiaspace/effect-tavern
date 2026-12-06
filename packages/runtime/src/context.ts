@@ -136,7 +136,7 @@ export const sectionResources = (
       })
 }
 /** Static faces in the standing head count as held without a journal delivery. */
-export const inStandingHead = (r: Pick<Resource, "position">) => r.position === "head"
+const inStandingHead = (r: Pick<Resource, "position">) => r.position === "head"
 
 export const turnDeliveries = (resources: readonly Resource[], selected: readonly Resource[]) => [
   ...resources.filter(
@@ -230,7 +230,7 @@ export type Catalog =
 // unit count in the low hundreds; and a directory bound that keeps lookup's first request under the 16000 characters
 // test/lookup.test.ts holds a 2000-entry catalog to (a chat-card request at this bound: ~13000). Raise both against the
 // instrument, not by feel.
-export const CATALOG_UNITS = 256
+const CATALOG_UNITS = 256
 export const CATALOG_CHARS = 10000
 const headOf = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
 const lineOf = (u: Unit) =>

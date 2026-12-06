@@ -312,10 +312,45 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   )
   assert.throws(() => decodeCompile({ ...wiring, fields: [{ ...wiring.fields[0], path: "two words" }] }))
   assert.deepEqual(decodeCompile({ bindings: [], text: "injected" }), { bindings: [] })
-  // The JSON Schema sent to the model must carry identifier `pattern` constraints (not only runtime filters).
-  const compileJson = JSON.stringify(Schema.toJsonSchemaDocument(CompileOutput))
-  assert.match(compileJson, /"path":\{[^}]*"pattern"/)
-  assert.match(compileJson, /"id":\{[^}]*"pattern"/)
+  // The JSON Schema sent to the model must carry identifier `pattern` constraints on every identifier field.
+  const doc = Schema.toJsonSchemaDocument(CompileOutput) as {
+    schema: Record<string, unknown>
+    definitions: Record<string, Record<string, unknown>>
+  }
+  const deref = (node: unknown): Record<string, unknown> => {
+    let cur = node as Record<string, unknown>
+    while (typeof cur?.$ref === "string") {
+      const key = cur.$ref.replace(/^#\/\$defs\//, "")
+      cur = doc.definitions[key]!
+    }
+    return cur
+  }
+  const rootProps = doc.schema.properties as Record<string, Record<string, unknown>>
+  const fieldProps = (deref(deref(rootProps.fields).items).properties ?? {}) as Record<string, Record<string, unknown>>
+  assert.equal(typeof deref(fieldProps.path).pattern, "string", "fields[].path must carry pattern")
+  const actionProps = (deref(deref(rootProps.actions).items).properties ?? {}) as Record<
+    string,
+    Record<string, unknown>
+  >
+  assert.equal(typeof deref(actionProps.id).pattern, "string", "actions[].id must carry pattern")
+  const overBranches = (deref(rootProps.over).anyOf as unknown[]).map(deref)
+  const overEvent = overBranches.find((b) => (b.properties as Record<string, unknown> | undefined)?.event)
+  assert.ok(overEvent, "over schema must include event branch")
+  assert.equal(
+    typeof deref((overEvent.properties as Record<string, unknown>).event).pattern,
+    "string",
+    "over.event must carry pattern",
+  )
+  const productProps = (deref(deref(rootProps.products).items).properties ?? {}) as Record<
+    string,
+    Record<string, unknown>
+  >
+  const shapeBranches = (deref(productProps.shape).anyOf as unknown[]).map(deref)
+  const tableShape = shapeBranches.find((b) => (b.properties as Record<string, unknown> | undefined)?.columns)
+  assert.ok(tableShape, "products[].shape must include table branch")
+  const colProps = (deref(deref((tableShape.properties as Record<string, unknown>).columns).items).properties ??
+    {}) as Record<string, Record<string, unknown>>
+  assert.equal(typeof deref(colProps.key).pattern, "string", "products[].shape.columns[].key must carry pattern")
   assert.equal(
     applySort(
       base,

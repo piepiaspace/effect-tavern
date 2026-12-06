@@ -8,7 +8,7 @@ import { setStage } from "../stage-state.ts"
 
 /** The prose of `reply` replaced: it is the text parts joined, so it goes back as the first and the others drop; the
  *  other parts (reasoning) stand. */
-export const withProse = <B>(reply: Turn<B>["reply"], text: string): Turn<B>["reply"] => {
+const withProse = <B>(reply: Turn<B>["reply"], text: string): Turn<B>["reply"] => {
   let first = true
   return reply.flatMap((p): Turn<B>["reply"][number][] =>
     p.type !== "text" ? [p] : first ? ((first = false), [{ ...p, text }]) : [],

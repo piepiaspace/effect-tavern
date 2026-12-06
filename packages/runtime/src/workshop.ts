@@ -11,9 +11,9 @@ import {
   type Readout,
   ScoreReadout,
 } from "./card.ts"
-import { Cond } from "./cond.ts"
+import type { Cond } from "./cond.ts"
 import { identifier } from "./lint.ts"
-import { Product } from "./product.ts"
+import { Col, Product, type RecordShape } from "./product.ts"
 import { residency } from "./view-shell.ts"
 
 /** The model sees wiring and empty prose slots; authored values are only sent through an explicit selection. */
@@ -84,16 +84,16 @@ export const mechanical = (card: Card) => {
 const optional = Schema.optionalKey
 const Token = Schema.String.check(Schema.isPattern(identifier))
 const Scalar = Schema.Union([Token, Schema.Number, Schema.Boolean])
-const allTokens = (v: unknown): boolean =>
-  typeof v === "string"
-    ? identifier.test(v)
-    : Array.isArray(v)
-      ? v.every(allTokens)
-      : v !== null && typeof v === "object"
-        ? Object.values(v).every(allTokens)
-        : true
-const tokensOnly = Schema.makeFilter<unknown>(allTokens, { title: "identifier-only" })
-const Condition = Cond.check(tokensOnly)
+const Sub = Schema.suspend((): Schema.Codec<Cond> => Condition)
+const Condition: Schema.Codec<Cond> = Schema.Union([
+  Schema.Struct({ path: Token, is: Scalar }),
+  Schema.Struct({ path: Token, op: Schema.Literals(["lt", "lte", "gt", "gte"]), value: Schema.Number }),
+  Schema.Struct({ path: Token, band: Schema.Union([Token, Schema.Array(Token)]) }),
+  Schema.Struct({ all: Schema.Array(Sub) }),
+  Schema.Struct({ any: Schema.Array(Sub) }),
+  Schema.Struct({ not: Sub }),
+  Schema.Struct({ event: Token }),
+])
 const Effects = Schema.Array(
   Schema.Union([
     Schema.Struct({ path: Token, set: Scalar }),
@@ -106,33 +106,37 @@ const Fields = Field.mapFields((f) => ({
   path: Token,
   initial: Scalar,
   options: optional(Schema.Array(Token)),
-})).check(tokensOnly)
+}))
 const Actions = Action.mapFields((f) => ({
   ...Struct.omit(f, ["text"]),
   id: Token,
+  when: optional(Condition),
   roll: optional(
     Schema.Union([Schema.Number, Schema.Struct({ path: Token }), Schema.Struct({ judged: Schema.Literal(true) })]),
   ),
   hit: optional(Effects),
   miss: optional(Effects),
   do: optional(Effects),
-})).check(tokensOnly)
+}))
 // a score's levels are prose: the model names how many, the author writes them
 const Readouts = Schema.Union([
   ChoiceReadout.mapFields((f) => ({
     ...Struct.omit(f, ["text"]),
     id: Token,
+    when: optional(Condition),
     options: Schema.Array(Schema.Struct({ id: Token, do: Effects })),
   })),
   BooleanReadout.mapFields((f) => ({
     ...Struct.omit(f, ["text"]),
     id: Token,
+    when: optional(Condition),
     yes: optional(Effects),
     no: optional(Effects),
   })),
   ScoreReadout.mapFields((f) => ({
     ...Struct.omit(f, ["text"]),
     id: Token,
+    when: optional(Condition),
     levels: Schema.Int.check(Schema.isGreaterThanOrEqualTo(2)),
     into: optional(
       Schema.Struct({
@@ -143,12 +147,44 @@ const Readouts = Schema.Union([
       }),
     ),
   })),
-]).check(tokensOnly)
+])
+const Column = Schema.Struct({
+  key: Token,
+  type: Col.fields.type,
+  options: optional(Schema.Array(Token)),
+  catalog: optional(Token),
+})
+const List = Schema.Struct({ kind: Schema.Literal("list"), max: optional(Schema.Int) })
+const Table = Schema.Struct({
+  kind: Schema.Literal("table"),
+  max: optional(Schema.Int),
+  columns: Schema.Array(Column),
+  filter: optional(Condition),
+})
+const Record: Schema.Codec<RecordShape> = Schema.Struct({
+  kind: Schema.Literal("record"),
+  keys: Schema.Array(
+    Schema.Union([
+      Column,
+      Schema.Struct({ key: Token, shape: Schema.Union([List, Table, Schema.suspend(() => Record)]) }),
+    ]),
+  ),
+})
+const Shape = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("text"), max: optional(Schema.Int) }),
+  List,
+  Table,
+  Record,
+])
 // initial can contain arbitrary authored prose; it stays author-owned alongside text and label.
 const Products = Product.mapFields((f) => ({
   ...Struct.omit(f, ["text", "label", "initial", "judge"]),
   id: Token,
-})).check(tokensOnly)
+  shape: Shape,
+  fold: optional(Schema.Union([Schema.Literals(["latest", "append"]), Schema.Struct({ key: Token })])),
+  when: optional(Condition),
+  recall: optional(Schema.Union([Schema.Literal(true), Token])),
+}))
 const Binding = Schema.Union([
   Schema.Struct({
     to: Schema.String.check(Schema.isPattern(/^fiction\..+\.when$|^lore\..+\.(?:unlock(?:\[\d+\])?|offer)$/)),

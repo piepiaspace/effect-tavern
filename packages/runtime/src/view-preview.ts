@@ -157,7 +157,7 @@ export const mountOf = (
 }
 
 /** A view's fill button on this node, as the client draws it: what a press fills, and why it is disabled if it is. */
-export const fillOf = (
+const fillOf = (
   n: Exclude<TemplateNode, string>,
   scope: Scope,
   latest: boolean,
@@ -305,7 +305,7 @@ const shapeOfValue = (v: unknown): string => {
   return describe(v)
 }
 /** What the view can address on this node, top level: the keys a path may start with and what each holds. */
-export const scopeShape = (view: CompiledView, scope: Scope, aliases: Record<string, string>): ScopeShape => {
+const scopeShape = (view: CompiledView, scope: Scope, aliases: Record<string, string>): ScopeShape => {
   const obj = (v: unknown) => (v && typeof v === "object" ? (v as Scope) : undefined)
   const fields = obj(scope.fields)
   const world = obj(scope.world)
@@ -556,12 +556,12 @@ ${missing}${blocks.join("\n")}
 `
 }
 
-export const fillWords: Record<FillReason, string> = {
+const fillWords: Record<FillReason, string> = {
   "not-latest": "a fill button is live only on the latest turn",
   blank: "nothing but blank at its path",
   unnamed: "it has no accessible name with this data",
 }
-export const reasonWords: Record<Reason, string> = {
+const reasonWords: Record<Reason, string> = {
   "guard-false": "its when guard does not hold",
   "turn-nothing": "a turn view with nothing to show: none of its consumed products has a value on this node",
   "latest-not-head": "a latest view shows only on the head",
