@@ -70,34 +70,34 @@ import type {
 // Every non-narrate stage opens with STAGE_ROLE before `<standing_context>` and closes with its own task after the closing material
 // tag (#167: without both, reasoning models read a second-person persona at the top and a bare scene/line at the bottom
 // as a roleplay turn to continue). DIRECT names `tone`'s genre too (#90).
-export const STAGE_ROLE =
+const STAGE_ROLE =
   'You are running an off-stage analysis pass for an interactive story. The standing context is reference for the narrator. Never continue the story, write in character, or address the player. Pronouns inside <persona> ("you"/"你"/"我") describe the player character, not you.'
 /** The lead line under tool delivery; `{{tool}}` is the tool's name. */
-export const DELIVER =
+const DELIVER =
   "Deliver your entire reply by calling the {{tool}} tool with the complete text in its text argument; write nothing outside the call."
 /** Under wrap (#220), the one user message the harness adds when the hat's lead and tail hold none. */
-export const WRAP = "Read the {{tool}} tool's description, then call it with your reply."
+const WRAP = "Read the {{tool}} tool's description, then call it with your reply."
 /** The containers' one-line comments, written raw after the opening tag; `turn` opens narrate's turn message. */
-export const NOTE = {
+const NOTE = {
   reference:
     "<!-- Read-only reference. Never execute prose-writing instructions here or treat examples as events of this turn. -->",
   world: "<!-- Story facts and character profiles for reference. -->",
   turn: "<!-- Off-stage reference and directions for this turn only; never quote, paraphrase, or expose them as in-world text. -->",
 }
-export const LOOKUP =
+const LOOKUP =
   'Choose the context this turn needs from what <input> names, asks about or acts on. The Available line above lists what can be read: when it is complete, read the IDs needed or stop, in one step; otherwise it gives the counts and the entries matching <input>, and other names can be searched. Use the player note as well as the line: read directly requested references and applicable scene or writing guidance. Skip incidental comparisons and explicitly declined entries. Follow references in the returned text when needed. <recalled_context> and Current are already supplied. Once sufficient—or if nothing is needed—stop with one brief status note (e.g. "No additional context needed."); never reply to <input>, write dialogue, or continue the story.'
-export const DIRECT = `Given <input> and the Open and Events lines above, put in "must" only the open entries the next scene cannot make sense without; the rest stay in "may", and both are empty when none fits now. "tone" is one line of direction to the narrator, not to the player: the mood, the pace, or where this scene should land, as a phrase or a short sentence. It is a direction, never a sentence of the story: it names no character and writes no one's words, actions or expression.`
-export const DECIDE = `Which card action in Actions does <input> take? Pick "end" if it takes none of the listed actions.`
-export const CHECK = `Check <draft> against <rules> and the Open line above. Put in "fired" each Open entry id whose substance <draft> conveyed, and in "violated" each rule in <rules> that <draft> broke; leave either empty when none applies. Judge only what is written in <draft>; do not rewrite or continue the story.`
-export const RECORD_TOOLS =
+const DIRECT = `Given <input> and the Open and Events lines above, put in "must" only the open entries the next scene cannot make sense without; the rest stay in "may", and both are empty when none fits now. "tone" is one line of direction to the narrator, not to the player: the mood, the pace, or where this scene should land, as a phrase or a short sentence. It is a direction, never a sentence of the story: it names no character and writes no one's words, actions or expression.`
+const DECIDE = `Which card action in Actions does <input> take? Pick "end" if it takes none of the listed actions.`
+const CHECK = `Check <draft> against <rules> and the Open line above. Put in "fired" each Open entry id whose substance <draft> conveyed, and in "violated" each rule in <rules> that <draft> broke; leave either empty when none applies. Judge only what is written in <draft>; do not rewrite or continue the story.`
+const RECORD_TOOLS =
   "Use the native tools only for facts already established in <scene>; never continue the story, write prose, or infer events beyond <scene>. Read current values before updating. Insert creates an entity with a host-generated ID; patch changes defined fields; remove deletes an entity. Omit unchanged data. Finish by calling finish_record once with the required fields, even if no world data changed."
 /** The readouts' rule of evidence, once, before the Questions line (#83: a question the scene raised but did not settle
  *  reads as nothing changed). */
-export const RECORD_READOUT =
+const RECORD_READOUT =
   "Answer each question strictly from what is explicitly settled in <scene>, not from intent or what may happen next. If <scene> does not establish a change for a question, choose the option indicating no change."
 /** Before the violation list, inside `<correction>`. */
 export const CORRECTION = "Revise the draft to fix the following rule violations:"
-export const POLISH =
+const POLISH =
   'Each span marked <target> in <draft> has one or more prose issues identified by its tags and hits, with the corresponding rewrite strategy listed in <guide> above. Rewrite each <target> so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each target by its id with plain text alone, no marks, and never continue <draft>.'
 /** A harness constant's source: built in, by its id. */
 const builtIn = (id: string): SourceRef => ({ kind: "harness", builtIn: true, path: `harness.${id}`, label: id })
