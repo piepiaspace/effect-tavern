@@ -202,12 +202,8 @@ export default defineConfig({
           "tavern/no-constant-pin": "error",
           "tavern/no-weak-only-assertions": "error",
           "tavern/no-source-text-assertions": "error",
-          // a test awaits what it waits for; the edge's pulls and the swipe's strokes pace their moves, the time
-          // between them being the input
-          "tavern/no-fixed-sleep": [
-            "error",
-            { allow: { "packages/client/test/controls.tsx": 4, "packages/client/test/swipe.tsx": 2 } },
-          ],
+          // a test awaits what it waits for; the swipe's strokes pace their moves, the time between them being the input
+          "tavern/no-fixed-sleep": ["error", { allow: { "packages/client/test/swipe.tsx": 2 } }],
         },
       },
       {

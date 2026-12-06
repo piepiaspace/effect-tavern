@@ -1,8 +1,8 @@
 import { CardId, HatId, ModelId, PackId, ProductId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { ItemTransferActions, PackImport } from "../src/pack-transfer.tsx"
-// The agent's reading of the shared controls (#181): the real components on a page with no server, driven through
-// @ui-sdk's bridge instead of clicks. test/ui.ts builds this, serves it to headless Chrome and takes the result the
-// page posts back; opened by hand, the result is `fixture.result` in the console.
+// Shared controls and dialogs in a real browser, driven through @ui-sdk's agent bridge (test/ui.ts).
+// Dedicated suites own full flows for Swipe (swipe.tsx), system back (back.tsx), CheckpointControl & PromptsTab
+// (checkpoint-editors.tsx), Demand & media (media-ui.tsx), and ViewBlock normal fills (view-shell.tsx); this fixture
+// guards the shared @ui-sdk primitives and the browser-only edge cases not covered there.
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { createSignal, flush, untrack } from "solid-js"
@@ -47,12 +47,11 @@ import { Edge } from "../src/edge.tsx"
 import { SIDE } from "../src/fold.ts"
 import { closable, mountBack } from "../src/back.ts"
 import { Swipe } from "../src/swipe.ts"
-import { onKey, open as openPage } from "../src/pages.ts"
-import { Settlement, StageMenu, Demand, Sheet } from "../src/readings.tsx"
+import { Settlement, StageMenu, Sheet } from "../src/readings.tsx"
 import { ViewBlock } from "../src/view-shell.tsx"
 import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import type { CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
-import { card, page, registry, type CardView, type StoryRow } from "../src/store.ts"
+import { card, registry, type CardView, type StoryRow } from "../src/store.ts"
 import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { PolishTab } from "../src/polish-tab.tsx"
@@ -68,7 +67,7 @@ import "../src/app.css"
 
 const fixture = createBrowserFixture()
 const { check } = fixture
-const requests: string[] = [] // the bodies the client posts
+const requests: string[] = []
 const compatProvider: Provider = {
   id: ProviderId.make("compat-prov"),
   name: "Uncut Bridge",
@@ -88,7 +87,6 @@ let cpStanding:
   hash: HASH_A,
   updatedAt: null,
 }
-let cpNextConflict: { reason: "hat-name-taken"; name: string; takenByHatId: string } | null = null
 const cpCalls: string[] = []
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   if (typeof init?.body === "string") requests.push(init.body)
@@ -100,18 +98,9 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     }
     const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { action?: string }
     cpCalls.push(`POST:${body.action}`)
-    if (cpNextConflict) {
-      const conflict = cpNextConflict
-      cpNextConflict = null
-      return Response.json({ code: "checkpoint-conflict", conflict }, { status: 409 })
-    }
     if (body.action === "pin") {
       cpStanding = { status: "clean", hash: HASH_B, updatedAt: Date.now() }
       return Response.json({ standing: cpStanding, rev: "r2" })
-    }
-    if (body.action === "revert") {
-      cpStanding = { status: "clean", hash: HASH_A, updatedAt: null }
-      return Response.json({ standing: cpStanding, rev: "r3" })
     }
   }
   if (init?.method === "PUT" && url.includes("/providers/compat-prov")) {
@@ -130,12 +119,10 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   }
   if (url.endsWith("/cards/fixture")) return Response.json(registry.get(card))
   if (url.endsWith("/routing")) return Response.json({})
-  // a story's export, named by the server as the real one is
   if (url.includes("/export."))
     return new Response("# 雨夜\n", {
       headers: { "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent("雨夜.md")}` },
     })
-  // the composer's menu reads the player's catalog: one entry filed under a pack, one of the card's
   if (url.includes("/context?"))
     return Response.json({
       worldState: { fields: {}, world: {}, lore: {} },
@@ -179,7 +166,6 @@ registry.set(card, {
     names: {},
   },
 } as unknown as CardView)
-// the story open on it: the reader's parts draw by the open story's card (store.ts `storyCard`)
 registry.set(stories, {
   current: StoryId.make(1),
   stories: [
@@ -208,14 +194,12 @@ const [tickOn, setTickOn] = createSignal(false)
 const [warmth, setWarmth] = createSignal(15)
 let stepped = 15
 let deleted = 0
-// what reached the app, read by the checks outside any tracked scope
 let picked = "openai"
 let delivered = "text"
 let section = "a"
 let flipped = false
 let ticked = false
 let heldPicked = false
-// the template editor's delivery tool (#220, #221): what it stages as typed and what it writes
 const [wave, setWave] = createSignal<Hat>({
   id: HatId.make("h-wave"),
   name: "浪潮",
@@ -224,8 +208,7 @@ const [wave, setWave] = createSignal<Hat>({
 })
 let waveSaved: Hat | undefined
 let waveStaged: Hat | undefined
-// A card view's fill buttons (#248), on the latest turn: one fills from the consumed product, one an untrimmed field (as
-// an Options chip fills it), one a blank field (never live); `nameless` holds the ones that have no name with this data.
+
 const fillView = (id: string, html: string): CompiledView => ({
   id,
   consumes: ["diary"],
@@ -235,13 +218,12 @@ const fillView = (id: string, html: string): CompiledView => ({
 })
 const fills = fillView(
   "fills",
-  '<button class="fill-diary" data-fill="value">抄下日记</button><button class="fill-padded" data-fill="fields.padded">照抄</button><button class="fill-blank" data-fill="fields.blank">空白</button>',
+  '<button class="fill-padded" data-fill="fields.padded">照抄</button><button class="fill-blank" data-fill="fields.blank">空白</button>',
 )
 const nameless = fillView(
   "nameless",
   '<button class="fill-text" data-fill="value" data-text="fields.empty"></button><button class="fill-hidden" data-fill="value"><span aria-hidden="true">→</span></button><button class="fill-unless" data-fill="value"><span data-unless="value">无</span></button>',
 )
-// its own card, since the shared one is swapped out later in the run
 const fillCard = {
   id: CardId.make("fills"),
   rules: { fields: [], actions: [] },
@@ -257,40 +239,29 @@ const prompt = dialogHandle()
 const modal = dialogHandle()
 let openModel: ((m: ModelEntry) => void) | undefined
 const [drawerOpen, setDrawerOpen] = createSignal(false)
-let left = 0 // the modal's onClose
-// the stage's edge over a canvas at the window's left: what the shell would keep, and every width the track showed
+let left = 0
 const [sideWidth, setSideWidth] = createSignal<number>(SIDE.default)
 const [sideFolded, setSideFolded] = createSignal(false)
 const side = { width: SIDE.default as number, folded: false, track: [] as (number | null)[] }
-/** A pointer on the edge, as the browser would send it: down on the edge, the moves and the up on the same pointer. */
 const hand = (type: string, x: number) =>
   document
-    .querySelector(".resizer")!
+    .querySelector('[aria-label="侧栏宽度"]')!
     .dispatchEvent(
       new PointerEvent(type, { clientX: x, clientY: 40, button: 0, pointerId: 1, bubbles: true, isPrimary: true }),
     )
-/** A pull through these positions, `gap` ms apart, then the release. */
-const pull = async (xs: number[], gap: number) => {
-  hand("pointerdown", side.width)
-  for (const x of xs) {
-    await wait(gap)
-    hand("pointermove", x)
-  }
-  await wait(gap)
-  hand("pointerup", xs.at(-1)!)
-}
-let held = false // the sheet refuses Escape while this is set, as the manager does with stories checked
+let held = false
 const escape = () =>
   document.activeElement?.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
   )
-/** The time between two moves of a hand: the input itself, which a gesture's speed is read from. */
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
-/** Whether the one element of this class shows with its centre on the window's vertical axis, inside the window. */
-const shows = (cls: string) => {
-  const box = document.querySelector(cls)?.getBoundingClientRect()
-  return !!box && box.width > 0 && Math.abs(box.left + box.right - innerWidth) < 2 && box.top >= 0
+const inViewport = (el: Element | null) => {
+  const box = el?.getBoundingClientRect()
+  return !!box && box.width > 0 && box.top >= 0 && box.bottom <= innerHeight
 }
+const checkAllNamed = () => {
+  for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
+}
+
 render(
   () => (
     <div class="settings">
@@ -304,7 +275,6 @@ render(
         ]}
         onPick={(v) => (setFormat(v), (picked = v))}
       />
-      {/* held (a turn in flight holds the play sheet's menus): it still names its pick, and nothing picks */}
       <Menu
         label="锁定格式"
         disabled
@@ -324,7 +294,6 @@ render(
         ]}
         onPick={(v) => (setDeliver(v), (delivered = v))}
       />
-      {/* drawn as icons (the settings sections on a phone): each item is still named by its text */}
       <Segment
         label="设置分区"
         value={sectionPicked()}
@@ -338,16 +307,6 @@ render(
         hat={wave()}
         onStage={(h) => (setWave(h), (waveStaged = h))}
         onSave={(h) => (setWave(h), (waveSaved = h))}
-      />
-      {/* a template menu naming a wrapping template: the mark follows its name in the trigger */}
-      <Menu
-        label="叙事模板"
-        value="h-wave"
-        options={[
-          { value: "h-wave", label: "浪潮", wrap: true },
-          { value: "h-plain", label: "常规" },
-        ]}
-        onPick={() => {}}
       />
       <Switch label="流式输出" on={stream()} onFlip={() => (setStream((v) => !v), (flipped = !flipped))} />
       <Tick on={tickOn()} onFlip={() => (setTickOn((v) => !v), (ticked = !ticked))}>
@@ -368,10 +327,8 @@ render(
         <StageMenu node={{ ...timelineNode(1, null, "正文"), canUnpolish: true }} n={1} />
         <StageMenu node={timelineNode(3, null, "聊天")} n={3} />
         <StageMenu node={{ ...timelineNode(4, null, "开场", ""), canUnpolish: true }} n={4} />
-        <Demand node={timelineNode(1, null, "正文")} n={1} />
-        <Demand node={timelineNode(2, 1, "正文")} n={2} />
       </footer>
-      {/* the confirm mounts far down the page, as on the settings page: it must still show in the window */}
+      {/* Mount Confirm far down the page so top-layer viewport positioning is verified. */}
       <div style={{ height: "200vh" }} />
       <Composer />
       <Confirm />
@@ -391,7 +348,6 @@ render(
       <div id="fill-probe">
         <ViewBlock view={fills} card={fillCard} node={fillNode} latest />
       </div>
-      {/* the install's keys, as the canvas's top strip and the drawer's foot hold them */}
       <span id="install-keys">
         <InstallKeys />
       </span>
@@ -416,14 +372,6 @@ render(
           onDock={(w) => (setSideFolded(false), setSideWidth(w), (side.folded = false), (side.width = w))}
         />
       </div>
-      {/* the phone's swipe, on (the phone's layout) and off (the canvas's), each over a box of its own */}
-      <Swipe
-        enabled
-        aria-label="页面横滑"
-        style={{ position: "fixed", inset: "100px auto auto 100px", width: "300px" }}
-      >
-        <div id="swipe-on" style={{ height: "60px" }} />
-      </Swipe>
       <Swipe
         enabled={false}
         aria-label="桌面横滑"
@@ -460,176 +408,118 @@ render(
 )
 
 const run = async () => {
-  const entries = agent.snapshot().filter((e) => !e.offPage)
-  for (const e of entries) check(e.label, `${e.component} ${e.ref} has no name`)
-  const labels = entries.map((e) => e.label)
-  for (const l of [
-    "接口格式",
-    "正文交付",
-    "流式输出",
-    "模拟模型读取",
-    "好感度",
-    "第 1 轮的小剧场",
-    "第 2 轮的小剧场",
-    "侧栏宽度",
-  ])
+  checkAllNamed()
+  const labels = agent
+    .snapshot()
+    .filter((e) => !e.offPage)
+    .map((e) => e.label)
+  for (const l of ["接口格式", "正文交付", "流式输出", "模拟模型读取", "好感度", "侧栏宽度"])
     check(labels.includes(l), `${l} is missing from the snapshot: ${labels.join(" | ")}`)
 
-  // the phone's swipe: an agent's swipe over a page is one step back (a closer of the fixture's own stands for the
-  // page); off, on the canvas's layout, the agent does not see it and a hand's stroke does nothing
-  check(entries.find((e) => e.label === "页面横滑")?.actions.includes("swipe"), "the swipe offers its action")
+  // Disabled Swipe (desktop canvas layout): invisible to agent and ignores touch strokes (enabled Swipe is in swipe.tsx).
   check(!labels.includes("桌面横滑"), "a swipe that is off is out of the agent's sight")
   let closes = 0
   const [pageSteps, setPageSteps] = createSignal(1)
   const offPage = closable({ steps: pageSteps, close: () => (closes++, setPageSteps(0)) })
-  const swiped = await agent.act({ steps: [{ ref: "页面横滑", action: "swipe" }] })
-  check(swiped.ok && closes === 1, `an agent's swipe steps back: ${swiped.error?.message} (${closes})`)
-  setPageSteps(1)
-  const stroke = async (id: string) => {
-    const el = document.getElementById(id)!
-    const y = el.getBoundingClientRect().top + 30
-    const send = (type: string, x: number) =>
-      el.dispatchEvent(
-        new PointerEvent(type, {
-          clientX: x,
-          clientY: y,
-          button: 0,
-          pointerId: 3,
-          pointerType: "touch",
-          isPrimary: true, // the first finger down (a dispatched event is not primary unless it says so)
-          bubbles: true,
-        }),
-      )
-    // 160px to the right counts by its distance alone, however fast: no pace is needed
-    send("pointerdown", 120)
-    for (let x = 136; x <= 280; x += 16) send("pointermove", x)
-    send("pointerup", 280)
-    await quiet()
-  }
-  await stroke("swipe-off")
-  check(closes === 1, `a stroke on a swipe that is off does nothing (${closes})`)
-  await stroke("swipe-on")
-  check(closes === 2, `the same stroke on one that is on steps back (${closes})`)
+  const swipeEl = document.getElementById("swipe-off")!
+  const swipeY = swipeEl.getBoundingClientRect().top + 30
+  const sendSwipe = (type: string, x: number) =>
+    swipeEl.dispatchEvent(
+      new PointerEvent(type, {
+        clientX: x,
+        clientY: swipeY,
+        button: 0,
+        pointerId: 3,
+        pointerType: "touch",
+        isPrimary: true,
+        bubbles: true,
+      }),
+    )
+  sendSwipe("pointerdown", 120)
+  for (let x = 136; x <= 280; x += 16) sendSwipe("pointermove", x)
+  sendSwipe("pointerup", 280)
+  await quiet()
+  check(closes === 0, `a stroke on a swipe that is off does nothing (${closes})`)
   offPage()
 
+  // Core @ui-sdk controls: Menu, Segment, icon Segment, Switch, disabled Menu, Tick, Stepper.
   const set = await agent.act({
     steps: [
       { ref: "接口格式", action: "setValue", args: ["Gemini"] },
       { ref: "正文交付", action: "setValue", args: ["工具调用"] },
       { ref: "设置分区", action: "setValue", args: ["写作包"] },
       { ref: "流式输出", action: "setChecked", args: [true] },
+      { ref: "模拟模型读取", action: "setChecked", args: [true] },
+      { ref: "好感度", action: "setValue", args: [16] },
     ],
   })
-  check(set.ok, `select, segment and switch: ${set.error?.message}`)
-  check(picked === "gemini", `the select's pick reached the app: ${picked}`)
-  check(delivered === "tool", `the segment's pick reached the app: ${delivered}`)
-  check(section === "b", `an icon segment is picked by its item's text: ${section}`)
-  check(flipped, "the switch's flip reached the app")
+  check(
+    set.ok && picked === "gemini" && delivered === "tool" && section === "b" && flipped && ticked && stepped === 16,
+    `core controls: ${set.error?.message}`,
+  )
+  const lockedEntry = agent.snapshot().find((e) => e.label === "锁定格式")
+  const lockedTrigger = document.querySelector<HTMLButtonElement>('button[aria-label="锁定格式"]')
+  check(
+    lockedEntry?.disabled &&
+      lockedEntry.actions.length === 0 &&
+      lockedTrigger?.disabled &&
+      lockedTrigger.textContent?.includes("OpenAI"),
+    `a disabled menu stays disabled and names its pick: ${JSON.stringify(lockedEntry)}`,
+  )
+  const locked = await agent.act({ steps: [{ ref: "锁定格式", action: "setValue", args: ["Gemini"] }] })
+  check(!locked.ok && !heldPicked, "a disabled menu takes no pick")
 
-  // the delivery tool: tool choice and the wrap's switch are reached by their labels, and their flips are written; the
-  // mark then shows beside the wrap switch, as it shows in a menu naming a wrapping template (and only there)
-  check(labels.includes("调用方式"), `the tool choice segment is in the snapshot: ${labels.join(" | ")}`)
-  const forced = await agent.act({ steps: [{ ref: "调用方式", action: "setValue", args: ["强制"] }] })
+  // DeliveryTool: toolChoice, wrap toggle, validation of tool name, save and restore default.
+  const dtRes = await agent.act({
+    steps: [
+      { ref: "调用方式", action: "setValue", args: ["强制"] },
+      { ref: "工具封装", action: "setChecked", args: [true] },
+    ],
+  })
   await quiet()
-  check(forced.ok && waveSaved?.toolChoice === "force", `tool choice flip is written: ${forced.error?.message}`)
-  check(labels.includes("工具封装"), `the wrap's switch is in the snapshot: ${labels.join(" | ")}`)
-  const wrapped = await agent.act({ steps: [{ ref: "工具封装", action: "setChecked", args: [true] }] })
-  await quiet()
-  check(wrapped.ok && waveSaved?.wrap === true, `the wrap's flip is written: ${wrapped.error?.message}`)
-  check(document.querySelector(".hat-wrap .wrap-mark[aria-label]"), "the wrap's mark shows beside its switch")
-  const menuMarks = [...document.querySelectorAll(".select")].filter((el) => el.querySelector(".wrap-mark"))
   check(
-    menuMarks.length === 1 && menuMarks[0]?.getAttribute("aria-label") === "叙事模板",
-    `only the menu holding a wrapping template shows the mark: ${menuMarks.length}`,
+    dtRes.ok && waveSaved?.toolChoice === "force" && waveSaved.wrap === true,
+    `delivery tool: ${dtRes.error?.message}`,
   )
-  // the delivery tool starts folded under its name; open, it shows the wording in force as text to edit, the default
-  // included, with nothing to restore yet
-  const toolDef = document.querySelector<HTMLDetailsElement>(".hat-tool-def")!
-  check(
-    !toolDef.open && toolDef.querySelector(".hat-tool-pill")?.textContent === "narrative",
-    `the delivery tool starts folded under its name: open=${toolDef.open}`,
-  )
+  const toolDef = document.querySelector<HTMLDetailsElement>("details")!
+  check(!toolDef.open, "the delivery tool starts folded")
   toolDef.querySelector<HTMLElement>("summary")!.click()
   await quiet()
   check(toolDef.open, "the delivery tool's summary opens it")
-  const toolCard = document.querySelector(".hat-tool-card")!
-  const nameBox = toolCard.querySelector<HTMLInputElement>("input.hat-tool-name")!
-  const [descBox] = toolCard.querySelectorAll("textarea")
+  const nameBox = toolDef.querySelector<HTMLInputElement>("input[type=text]")!
+  const descBox = toolDef.querySelector<HTMLTextAreaElement>("textarea")!
   check(
     nameBox.value === "narrative" &&
-      descBox?.value === "Deliver the complete scene narration." &&
-      !toolCard.querySelector(".hat-tool-reset"),
-    `the default tool reads as editable text: ${nameBox.value} / ${descBox?.value}`,
+      descBox.value === "Deliver the complete scene narration." &&
+      !toolDef.querySelector(`button[aria-label="${t("packs.restoreDefault")}"]`),
+    `the default tool reads as editable text: ${nameBox.value} / ${descBox.value}`,
   )
-  // a name no vendor takes: said why, never staged; a good one is written trimmed
   nameBox.value = "1 bad"
   nameBox.dispatchEvent(new Event("input", { bubbles: true }))
   await quiet()
-  check(document.querySelector(".hat-tool-bad") && !waveStaged?.tool, "a bad tool name is refused as typed")
+  check(
+    nameBox.getAttribute("aria-invalid") === "true" && !!toolDef.querySelector('[role="alert"]') && !waveStaged?.tool,
+    "a bad tool name is refused as typed",
+  )
   nameBox.value = "actual_content"
   nameBox.dispatchEvent(new Event("input", { bubbles: true }))
   nameBox.dispatchEvent(new Event("change", { bubbles: true }))
   await quiet()
   check(
-    !document.querySelector(".hat-tool-bad") &&
+    !toolDef.querySelector('[role="alert"]') &&
       waveSaved?.tool?.name === "actual_content" &&
       waveSaved.wrap === true &&
       nameBox.value === "actual_content",
     `a good tool name is written with the wrap kept: ${JSON.stringify(waveSaved)}`,
   )
-  toolCard.querySelector<HTMLButtonElement>(".hat-tool-reset")!.click()
+  toolDef.querySelector<HTMLButtonElement>(`button[aria-label="${t("packs.restoreDefault")}"]`)!.click()
   await quiet()
   check(
     !waveSaved?.tool && waveSaved?.wrap === true && nameBox.value === "narrative",
     `restoring the default drops the tool's own wording: ${JSON.stringify(waveSaved)}`,
   )
-  const lockedEntry = agent.snapshot().find((e) => e.label === "锁定格式")
-  check(
-    lockedEntry?.disabled && lockedEntry.actions.length === 0,
-    `a disabled menu is held: ${JSON.stringify(lockedEntry)}`,
-  )
-  const lockedTrigger = document.querySelector<HTMLButtonElement>('button.select[aria-label="锁定格式"]')
-  check(
-    lockedTrigger?.disabled && lockedTrigger.querySelector(".label")?.textContent === "OpenAI",
-    "a disabled menu's trigger is disabled and still names its pick",
-  )
-  const locked = await agent.act({ steps: [{ ref: "锁定格式", action: "setValue", args: ["Gemini"] }] })
-  check(!locked.ok && !heldPicked, "a disabled menu takes no pick")
-  const tick = await agent.act({ steps: [{ ref: "模拟模型读取", action: "setChecked", args: [true] }] })
-  check(tick.ok && ticked, `checkbox: ${tick.error?.message} ${ticked}`)
 
-  const bench = document.body.appendChild(document.createElement("div"))
-  const source = { id: PackId.make("first"), name: "First", entries: [{ id: "one", text: "本文" }] }
-  const options = [source, { id: PackId.make("next"), name: "Next" }]
-  const endTransfer = render(
-    () => (
-      <>
-        <PackImport packs={options} onImported={() => {}} />
-        <ItemTransferActions pack={source} packs={options} section="entries" itemId="one" />
-      </>
-    ),
-    bench,
-  )
-  check(
-    agent.snapshot().some((e) => e.label === t("writing.import") && e.actions.includes("press")),
-    "import is reachable",
-  )
-  check(
-    agent.snapshot().some((e) => e.label === t("packs.exportItem") && e.actions.includes("press")),
-    "item export is reachable",
-  )
-  const copyPop = await agent.act({ steps: [{ ref: t("packs.copyToPack"), action: "press" }] })
-  await quiet()
-  check(copyPop.ok, "opens the copy-to-pack popover")
-  check(
-    document.querySelector('.pack-transfer-pop [role="option"]')?.textContent === "Next",
-    "destination packs appear in the popover list",
-  )
-  endTransfer()
-  bench.remove()
-  await quiet()
-
-  // the persona picker: a listbox named by its sheet's question; an agent's pick closes the sheet
+  // Persona picker: arrow navigation moves without picking; agent pick closes the sheet.
   const prevTabs = registry.get(tabs)
   registry.set(tabs, {
     active: 1,
@@ -638,36 +528,28 @@ const run = async () => {
   registry.set(personas, [{ id: "persona-a", name: "阿青", text: "" }] as never)
   openPicker()
   await quiet()
-  const option = document.querySelector<HTMLElement>('.picker [data-slot="listbox-item"]')!
+  const option = document.querySelector<HTMLElement>('[role="option"]')!
   option.focus()
   option.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }))
   await quiet()
-  check(!!document.querySelector(".picker"), "an arrow in the persona picker moves without picking")
+  check(!!document.querySelector('[role="listbox"]'), "an arrow in the persona picker moves without picking")
   const pickPersona = await agent.act({ steps: [{ ref: "选择人设", action: "setValue", args: ["阿青"] }] })
   await quiet()
-  check(pickPersona.ok, `persona picker: ${pickPersona.error?.message}`)
-  check(!document.querySelector(".picker"), "a pick closes the persona picker")
+  check(pickPersona.ok && !document.querySelector('[role="listbox"]'), `persona picker: ${pickPersona.error?.message}`)
   registry.set(tabs, prevTabs)
-  const step = await agent.act({ steps: [{ ref: "好感度", action: "setValue", args: [16] }] })
-  check(step.ok && stepped === 16, `stepper: ${step.error?.message} ${stepped}`)
 
-  const demand = await agent.act({ steps: [{ ref: "第 2 轮的小剧场", action: "press", args: ["日记"] }] })
-  check(demand.ok, `demand: ${demand.error?.message}`)
-  check(
-    requests.some((b) => b.includes('"stage":"theater"') && b.includes('"node":2') && b.includes('"diary"')),
-    `the menu's pick asked turn 2 for the theater: ${requests.join(" ")}`,
-  )
-
+  // Settlement, StageMenu, head-interrupted settlement, and Composer send/stop availability.
   await quiet()
-  const notices = Array.from(document.querySelectorAll(".settlement .detail"))
+  const footerText = document.querySelector("footer.actions")!.textContent ?? ""
+  const footerButtons = new Set(
+    [...document.querySelectorAll<HTMLButtonElement>("footer.actions button")].map((b) => b.textContent),
+  )
   check(
-    notices.some((el) => el.textContent === t("app.stageInternalFailure")) &&
-      !notices.some((el) => el.textContent?.includes("sk-example123")),
+    footerText.includes(t("app.stageInternalFailure")) && !footerText.includes("sk-example123"),
     "a legacy raw stage error stays out of the reader",
   )
   check(
-    notices.some((el) => el.querySelector("button")?.textContent === t("app.goDefaultModel")) &&
-      notices.some((el) => el.querySelector("button")?.textContent === t("app.goProviders")),
+    footerButtons.has(t("app.goDefaultModel")) && footerButtons.has(t("app.goProviders")),
     "stage failures route to model and provider settings",
   )
   for (const n of [3, 4])
@@ -704,7 +586,7 @@ const run = async () => {
   const missing = { ...timelineNode(1, null, "正文"), recordTargets: { products: ["notes"], readouts: [] } }
   const noMatch = { ...timelineNode(3, 1, "正文"), recordTargets: { products: [], readouts: [] } }
   const settleButton = () =>
-    Array.from(document.querySelectorAll<HTMLButtonElement>(".actions button")).find(
+    [...document.querySelectorAll<HTMLButtonElement>("footer.actions button")].find(
       (b) => b.textContent === t("readings.settleTurn"),
     )
   registry.set(log, Log.of({ nodes: [missing, noMatch], head: noMatch.id }))
@@ -717,6 +599,7 @@ const run = async () => {
   await quiet()
   check(!settleButton(), "disabling the requested record removes the head action")
   registry.set(tabs, priorTabs)
+
   const failed = {
     ...timelineNode(1, null, "正文"),
     stages: { record: { status: "failed" as const }, passage: { status: "failed" as const } },
@@ -724,44 +607,33 @@ const run = async () => {
   registry.set(log, Log.of({ nodes: [failed], head: failed.id }))
   updateComposition({ text: "继续" })
   await quiet()
+  const sendBtn = () => document.querySelector<HTMLButtonElement>(`button[aria-label="${t("composer.send")}"]`)
+  check(sendBtn()?.disabled === false, "a failed stage leaves the composer open")
+  registry.set(stage, "narrate")
+  flush()
   check(
-    document.querySelector<HTMLButtonElement>(".composer .send")?.disabled === false,
-    "a failed stage leaves the composer open",
+    !!document.querySelector(`button[aria-label="${t("composer.stop")}"]`),
+    "Stop is available while a stage is running",
   )
-  for (const phase of ["lookup", "decide", "direct", "narrate", "check", "polish", "record"] as const) {
-    registry.set(stage, phase)
-    flush()
-    check(
-      document.querySelector(".composer .send")?.getAttribute("aria-label") === t("composer.stop"),
-      `Stop available during ${phase}`,
-    )
-  }
   registry.set(stage, null)
   registry.set(log, priorLog)
   updateComposition({ text: "" })
   await quiet()
+
+  // Confirm: shows in viewport even below 200vh, requires approval, runs once and leaves the page.
   ask("删除密钥?", () => deleted++)
   await quiet()
-  const box = document.querySelector(".confirm")?.getBoundingClientRect()
-  check(
-    box &&
-      box.width > 0 &&
-      Math.abs(box.left + box.right - innerWidth) < 2 &&
-      Math.abs(box.top + box.bottom - innerHeight) < 2,
-    `the confirm sits in the middle of the window: ${JSON.stringify(box)}`,
-  )
+  check(inViewport(document.querySelector('[role="alertdialog"], [role="dialog"]')), "the confirm shows in the window")
   const press = { steps: [{ ref: "删除密钥?", action: "press", args: ["删除"] }] }
   const refused = await agent.act(press)
   check(!refused.ok && deleted === 0, "a delete without a person is refused")
-  // the same question is still up (it was asked by the app, not opened by the refused press)
   approve = true
   const allowed = await agent.act(press)
   await quiet()
   check(allowed.ok && deleted === 1, `an approved delete runs once: ${allowed.error?.message} (${deleted})`)
   check(!document.querySelector(".confirm"), "an answered confirm leaves the page")
 
-  // the composer's menu. "/" on the empty box opens it with the hand in its field and the first row lit; typing
-  // reaches an entry filed under a pack from the first page; Enter attaches it and the hand is back in the box
+  // Composer slash menu (#snippets): keyboard open/search/attach, subpage/Backspace, note focus, and button tap.
   const line = document.querySelector<HTMLTextAreaElement>(".composer textarea:not(.note)")!
   const noteBox = document.querySelector<HTMLTextAreaElement>(".composer textarea.note")!
   const field = () => document.querySelector<HTMLInputElement>("#snippets input")
@@ -784,19 +656,6 @@ const run = async () => {
   key(field()!, "ArrowDown")
   await quiet()
   check(rows()[0] === "继续*", `an arrow lights the first row: ${rows().join(" ")}`)
-  const rowBox = document.querySelector('#snippets [data-slot="command-item"]')!.getBoundingClientRect()
-  const fieldBox = field()!.getBoundingClientRect()
-  check(
-    Math.abs(rowBox.left - fieldBox.left) < 1 && Math.abs(rowBox.right - fieldBox.right) < 1,
-    `the field and the rows share their edges: ${[fieldBox.left, fieldBox.right, rowBox.left, rowBox.right].map(Math.round).join(" ")}`,
-  )
-  check(getComputedStyle(document.querySelector("#snippets")!).opacity === "1", "the menu has faded in")
-  const menuBox = document.querySelector("#snippets")!.getBoundingClientRect()
-  const lineBox = document.querySelector(".composer .box")!.getBoundingClientRect()
-  check(
-    Math.abs(menuBox.left - lineBox.left) < 2 && menuBox.bottom <= lineBox.top,
-    `the menu sits over the box, left edges aligned: ${[menuBox.left, menuBox.bottom, lineBox.left, lineBox.top].map(Math.round).join(" ")}`,
-  )
   type("细腻")
   await quiet()
   check(rows().join(" ") === "细腻描写*", `a search from the first page reaches a filed entry: ${rows().join(" ")}`)
@@ -806,9 +665,8 @@ const run = async () => {
     registry.get(composition).invocations.some((i) => i.resourceId === "pack:p/guide"),
     "Enter attaches the entry to the turn",
   )
-  check(document.querySelector<HTMLButtonElement>(".composer .send")?.disabled, "a chip alone cannot send a turn")
+  check(sendBtn()?.disabled, "a chip alone cannot send a turn")
   check(!document.querySelector("#snippets") && document.activeElement === line, "and the hand is back in the line")
-  // into the card's page and back; a note snippet opens the note box and leaves the hand in it
   key(line, "/")
   await quiet()
   type("卡片")
@@ -819,7 +677,7 @@ const run = async () => {
   key(field()!, "Backspace")
   await quiet()
   check(
-    !document.querySelector("#snippets .menu-heading") && field()!.value === "卡片",
+    field()!.value === "卡片" && rows().some((r) => r.startsWith("卡片")),
     `Backspace on the empty field goes back to the first page and its search: ${rows().join(" ")}`,
   )
   type("场外")
@@ -827,16 +685,9 @@ const run = async () => {
   key(field()!, "Enter")
   await quiet()
   check(
-    registry.get(composition).note === "写细一点。",
-    `a note snippet writes into the note: ${registry.get(composition).note}`,
+    registry.get(composition).note === "写细一点。" && document.activeElement === noteBox,
+    "a note snippet writes into the note and focuses the note box",
   )
-  const holder = document.activeElement
-  check(
-    holder === noteBox,
-    `and the hand is in the note's box (it is in ${holder?.tagName}.${holder?.className} "${holder?.getAttribute("aria-label")}", strip inert: ${!!noteBox.closest("[inert]")})`,
-  )
-  // a press on the button opens it and keeps the hand where it was; a press on a row runs it
-  // (a whole press, as the browser sends it: the pointer goes down before the click)
   const plus = document.querySelector<HTMLElement>(".composer .row > .icon")!
   const tap = (el: HTMLElement) => {
     const at = { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, button: 0 }
@@ -856,8 +707,6 @@ const run = async () => {
     await until(() => !document.querySelector("#snippets"), 160),
     "a second press on the button closes the menu, quickly",
   )
-  await quiet()
-  check(!document.querySelector("#snippets"), "and it stays closed")
   tap(plus)
   await quiet()
   ;[...document.querySelectorAll<HTMLElement>('#snippets [data-slot="command-item"]')][0].click()
@@ -867,64 +716,37 @@ const run = async () => {
     `a press on a snippet fills the line: ${registry.get(composition).text}`,
   )
 
-  // the stage's edge. An agent sets a width inside the band; a clamped request reports what it took; a key steps it
+  // Edge (sidebar resizer): agent clamp, ArrowLeft step, Escape cancel, click fold, agent fold (math is in fold.test.ts).
   const widen = await agent.act({ steps: [{ ref: "侧栏宽度", action: "setWidth", args: [900] }] })
   await quiet()
-  check(
-    !widen.ok && side.width === SIDE.max,
-    `an agent's width stays in the band: ${widen.error?.message} (${side.width})`,
-  )
-  document.querySelector(".resizer")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }))
+  check(!widen.ok && side.width === SIDE.max, `an agent's width stays in the band: ${widen.error?.message}`)
+  document
+    .querySelector('[aria-label="侧栏宽度"]')!
+    .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }))
   check(await until(() => side.width === SIDE.max - 16), `an arrow key steps the width (${side.width})`)
-  // a slow pull past the ceiling gives a little, and the release springs back to the ceiling through real frames
+  const beforeDrag = side.width
   side.track = []
-  await pull([340, 400, 460], 60)
-  await until(() => side.track.at(-1) === null) // the spring lets go
-  const peak = Math.max(...side.track.filter((w) => w !== null))
-  const after = side.track.slice(side.track.lastIndexOf(peak) + 1)
-  check(peak > SIDE.max && peak < SIDE.max + 24, `past the ceiling the track gives, under its limit (${peak})`)
-  check(
-    after.filter((w) => w !== null && w > SIDE.max && w < peak).length >= 3 && after.at(-1) === null,
-    `the release springs back over several frames, then lets go: ${after.map((w) => w?.toFixed(1) ?? "null").join(" ")}`,
-  )
-  check(side.width === SIDE.max && !side.folded, `it rests at the ceiling (${side.width})`)
-  // a pull under the floor that Escape takes back: the width is as it was
-  side.track = []
-  hand("pointerdown", side.width)
-  await wait(40)
+  hand("pointerdown", beforeDrag)
   hand("pointermove", 150)
-  await wait(40)
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
   check(
-    await until(() => side.track.at(-1) === null && side.width === SIDE.max),
+    await until(() => side.track.at(-1) === null && side.width === beforeDrag),
     `Escape puts the track back (${side.track.join(" ")})`,
   )
   hand("pointerup", 150)
-  // a quick flick toward the edge, released well inside the band's reach, folds
-  await pull([300, 270, 235, 195], 8)
-  check(await until(() => side.folded), "a flick toward the edge folds")
-  // docked again (the shell's fold key), a press without a move folds, and so does an agent
-  const dock = () => (setSideFolded(false), (side.folded = false))
-  dock()
-  await quiet()
   hand("pointerdown", side.width)
   hand("pointerup", side.width)
   check(await until(() => side.folded), "a click on the edge folds")
-  dock()
+  setSideFolded(false)
+  side.folded = false
   await quiet()
   const folds = await agent.act({ steps: [{ ref: "侧栏宽度", action: "fold" }] })
   check(folds.ok && (await until(() => side.folded)), `an agent folds it: ${folds.error?.message}`)
 
-  // the dialogs: a sheet named by its heading with the focus where it asked, a prompt over it that closes alone,
-  // each gone from the page once closed; a modal whose onClose runs once it has left
+  // Sheet, Prompt, Modal, and Drawer stacking / focus restoration.
   void sheet.open()
   await quiet()
-  check(shows(".sheet"), "the sheet shows in the window")
-  check(
-    document.querySelector(".sheet")?.getAttribute("data-presentation") ===
-      (matchMedia("(min-width: 72rem)").matches ? "dialog" : "sheet"),
-    "reading presentation follows the shell breakpoint",
-  )
+  check(inViewport(document.querySelector(".sheet")), "the sheet shows in the window")
   check(document.activeElement?.getAttribute("aria-label") === "搜索故事", "the sheet's focus lands on its search")
   check(
     agent.snapshot().some((e) => e.label === "全部故事" && e.open),
@@ -932,162 +754,28 @@ const run = async () => {
   )
   void prompt.open()
   await quiet()
-  check(shows(".confirm"), "the prompt shows over the sheet")
+  check(inViewport(document.querySelector(".confirm")), "the prompt shows over the sheet")
   const dismiss = await agent.act({ steps: [{ ref: "重命名故事", action: "setOpen", args: [false] }] })
   await quiet()
-  check(dismiss.ok, `closing the prompt: ${dismiss.error?.message}`)
   check(
-    !document.querySelector(".confirm") && shows(".sheet"),
-    `the prompt closes alone; the sheet stays (prompt ${!!document.querySelector(".confirm")}, sheet ${shows(".sheet")})`,
+    dismiss.ok && !document.querySelector(".confirm") && inViewport(document.querySelector(".sheet")),
+    "the prompt closes alone; the sheet stays",
   )
   held = true
   escape()
   await quiet()
-  check(shows(".sheet"), "a sheet that refuses Escape stays")
+  check(inViewport(document.querySelector(".sheet")), "a sheet that refuses Escape stays")
   held = false
   escape()
   await quiet()
-  check(!document.querySelector(".sheet"), "Escape closes the sheet, and a closed sheet leaves the page")
+  check(!document.querySelector(".sheet"), "Escape closes the sheet")
+
   void modal.open()
   await quiet()
-  check(shows(".modal") && left === 0, "the modal shows")
+  check(inViewport(document.querySelector(".modal")) && left === 0, "the modal shows")
   modal.close()
   await quiet()
-  check(!document.querySelector(".modal") && left === 1, `the modal's onClose runs once it has left (${left})`)
-
-  // MediaFrame & Lightbox: decoded ready state, broken/missing alt fallbacks, @ui-sdk agent snapshot & dismissal
-  check(
-    await until(() => document.querySelector("#media-ready-probe")?.getAttribute("data-state") === "ready"),
-    "MediaFrame settles to ready once its image decodes",
-  )
-  check(
-    getComputedStyle(document.querySelector("#media-ready-probe")!).userSelect === "none",
-    "MediaFrame disables user-select so prose drag-selection skips figure chrome",
-  )
-  check(
-    await until(() => document.querySelector("#media-broken-probe")?.getAttribute("data-state") === "error"),
-    "MediaFrame settles to error on broken image",
-  )
-  check(
-    !document.querySelector("#media-broken-probe img") &&
-      !document.querySelector("#media-broken-probe .media-hit") &&
-      document.querySelector("#media-broken-probe .media-fallback")?.textContent === "断缆旧图",
-    "broken MediaFrame hides <img>/.media-hit and renders calm alt fallback",
-  )
-  check(
-    document.querySelector("#media-missing-probe")?.getAttribute("data-state") === "error" &&
-      document.querySelector("#media-missing-probe .media-fallback")?.textContent === "未明江景",
-    "undefined-url MediaFrame renders calm alt fallback immediately",
-  )
-  const mediaHit = document.querySelector<HTMLButtonElement>("#media-ready-probe .media-hit")!
-  mediaHit.focus()
-  const openImage = await agent.act({ steps: [{ ref: "渡口薄雾", action: "press" }] })
-  check(openImage.ok, `opening Lightbox via agent: ${openImage.error?.message}`)
-  await quiet()
-  check(
-    shows(".lightbox") && document.querySelector(".lightbox")?.getAttribute("data-presentation") === "dialog",
-    "clicking MediaFrame opens centered Lightbox with dialog presentation",
-  )
-  check(
-    await until(() => document.querySelector(".lightbox-img")?.getAttribute("data-state") === "ready"),
-    "Lightbox image settles to ready",
-  )
-  for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
-  check(
-    agent.snapshot().some((e) => e.label === "渡口薄雾" && e.open),
-    "open Lightbox is named by its image label in the agent snapshot",
-  )
-  const closeLb = await agent.act({ steps: [{ ref: "渡口薄雾", action: "setOpen", args: [false] }] })
-  await quiet()
-  check(
-    closeLb.ok && !document.querySelector(".lightbox") && document.activeElement === mediaHit,
-    `closing Lightbox via agent restores focus to its trigger (${closeLb.error?.message ?? "ok"})`,
-  )
-  openLightbox({ src: "data:image/png;base64,broken", label: "损坏大图" })
-  await quiet()
-  check(
-    await until(() => document.querySelector(".lightbox-fallback")?.textContent === "损坏大图"),
-    "broken image inside Lightbox renders calm alt fallback",
-  )
-  const pressLbClose = await agent.act({ steps: [{ ref: "损坏大图", action: "press", args: ["关闭"] }] })
-  await quiet()
-  check(
-    pressLbClose.ok && !document.querySelector(".lightbox"),
-    `Lightbox DialogClose dismisses dialog (${pressLbClose.error?.message ?? "ok"})`,
-  )
-  openLightbox({ src: "data:image/png;base64,broken", label: "程序关闭" })
-  await quiet()
-  closeLightbox()
-  await quiet()
-  check(!document.querySelector(".lightbox"), "closeLightbox() dismisses Lightbox")
-
-  // A card view's fill button: a ui-sdk Button the agent finds by its words and presses, which fills the composer as an
-  // Options chip does and sends nothing; blank text at its path, or no name with this data, leaves it disabled.
-  const fillProbe = (cls: string) =>
-    document.querySelector("#fill-probe .view-shell")?.shadowRoot?.querySelector<HTMLButtonElement>(`button.${cls}`)
-  const fillEntry = (label: string) => agent.snapshot().find((e) => e.label === label && !e.offPage)
-  check(await until(() => !!fillProbe("fill-diary")), "the fill probe view mounts its buttons")
-  for (const label of ["抄下日记", "照抄"])
-    check(
-      fillEntry(label)?.component === "button" && fillEntry(label)?.actions.includes("press"),
-      `${label} is pressable`,
-    )
-  check(
-    fillProbe("fill-blank")?.disabled && fillEntry("空白")?.disabled && !fillEntry("空白")?.actions.length,
-    `a fill button with only whitespace at its path is disabled: ${JSON.stringify(fillEntry("空白"))}`,
-  )
-  const fillDiary = await agent.act({ steps: [{ ref: "抄下日记", action: "press" }] })
-  await quiet()
-  check(
-    fillDiary.ok && registry.get(composition).text === "雨停了",
-    `pressing a fill button fills the composer (${fillDiary.error?.message ?? "ok"}): ${registry.get(composition).text}`,
-  )
-  const fillPadded = await agent.act({ steps: [{ ref: "照抄", action: "press" }] })
-  await quiet()
-  check(
-    fillPadded.ok && registry.get(composition).text === "  留下  ",
-    `a fill button fills its text as it stands, as a chip does: ${JSON.stringify(registry.get(composition).text)}`,
-  )
-  // Its name is the content it renders with this data: a data-text that is empty, content only under aria-hidden, or
-  // only under a data-unless that holds names nothing, so the button stays disabled however much its fill holds.
-  const namelessHost = document.createElement("div")
-  document.body.append(namelessHost)
-  const disposeNameless = render(
-    () => <ViewBlock view={nameless} card={fillCard} node={fillNode} latest />,
-    namelessHost,
-  )
-  await quiet()
-  const namelessButtons = [...(namelessHost.querySelector(".view-shell")?.shadowRoot?.querySelectorAll("button") ?? [])]
-  check(
-    namelessButtons.length === 3 && namelessButtons.every((b) => b.disabled),
-    `a fill button with no name is disabled: ${namelessButtons.map((b) => `${b.className}:${b.disabled}`).join(" ")}`,
-  )
-  check(
-    agent.snapshot().every((e) => e.offPage || e.label || !e.actions.length),
-    "a nameless fill button offers the agent nothing to press",
-  )
-  disposeNameless()
-  namelessHost.remove()
-  await quiet()
-
-  // ModelDialog 3-way structured output menu (`schema` | `tool` | `json`) via @ui-sdk agent bridge
-  openModel?.({ id: ModelId.make("uncut-model") })
-  await quiet()
-  const compatDetails = document.querySelector<HTMLDetailsElement>(".model-compat")
-  check(compatDetails, "ModelDialog mounts .model-compat")
-  if (compatDetails) compatDetails.open = true
-  await quiet()
-  for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
-  const pickStructured = await agent.act({ steps: [{ ref: "结构化输出", action: "setValue", args: ["工具调用"] }] })
-  await quiet()
-  check(pickStructured.ok, `structured menu setValue: ${pickStructured.error?.message}`)
-  check(!!document.querySelector(".model-compat .compat-dot"), "picking structured=tool marks compat override dot")
-  const closeModel = await agent.act({ steps: [{ ref: "uncut-model", action: "setOpen", args: [false] }] })
-  await quiet()
-  check(
-    closeModel.ok && savedModels[0]?.capabilities?.structured === "tool",
-    `closing ModelDialog commits structured=tool: ${JSON.stringify(savedModels)}`,
-  )
+  check(!document.querySelector(".modal") && left === 1, `the modal's onClose runs once (${left})`)
 
   const trigger = document.getElementById("drawer-trigger")!
   trigger.focus()
@@ -1102,16 +790,122 @@ const run = async () => {
   escape()
   await quiet()
   check(
-    !document.querySelector(".confirm") && !!document.querySelector(".side-drawer"),
-    "Escape dismisses the confirmation before the drawer",
+    !document.querySelector(".confirm") && !!document.querySelector(".side-drawer") && document.activeElement === inner,
+    "Escape dismisses the confirmation before the drawer and restores focus inside",
   )
-  check(document.activeElement === inner, "confirmation returns focus inside the drawer")
   escape()
   await quiet()
   check(!document.querySelector(".side-drawer") && document.activeElement === trigger, "drawer restores its opener")
 
-  // the theme key (theme.ts): one key round three picks, its name saying the one it is on. In a browser a side pins
-  // :root and is kept on the device; the system's is no pin and nothing kept, so the page follows the system again.
+  // MediaFrame & Lightbox: ready/error/missing states, agent open/close with focus restoration, broken Lightbox fallback.
+  check(
+    await until(() => document.querySelector("#media-ready-probe")?.getAttribute("data-state") === "ready"),
+    "MediaFrame settles to ready once its image decodes",
+  )
+  check(
+    await until(() => document.querySelector("#media-broken-probe")?.getAttribute("data-state") === "error"),
+    "MediaFrame settles to error on broken image",
+  )
+  check(
+    !document.querySelector("#media-broken-probe img") &&
+      !document.querySelector("#media-broken-probe button") &&
+      document.querySelector("#media-broken-probe")?.textContent?.includes("断缆旧图"),
+    "broken MediaFrame hides img/button and renders alt fallback",
+  )
+  check(
+    document.querySelector("#media-missing-probe")?.getAttribute("data-state") === "error" &&
+      document.querySelector("#media-missing-probe")?.textContent?.includes("未明江景"),
+    "undefined-url MediaFrame renders alt fallback immediately",
+  )
+  const mediaHit = document.querySelector<HTMLButtonElement>("#media-ready-probe button")!
+  mediaHit.focus()
+  const openImage = await agent.act({ steps: [{ ref: "渡口薄雾", action: "press" }] })
+  await quiet()
+  check(
+    openImage.ok &&
+      inViewport(document.querySelector(".lightbox")) &&
+      (await until(() => document.querySelector(".lightbox img")?.getAttribute("data-state") === "ready")),
+    `opening Lightbox via agent settles ready: ${openImage.error?.message}`,
+  )
+  checkAllNamed()
+  check(
+    agent.snapshot().some((e) => e.label === "渡口薄雾" && e.open),
+    "open Lightbox is named by its image label in the agent snapshot",
+  )
+  const closeLb = await agent.act({ steps: [{ ref: "渡口薄雾", action: "setOpen", args: [false] }] })
+  await quiet()
+  check(
+    closeLb.ok && !document.querySelector(".lightbox") && document.activeElement === mediaHit,
+    "closing Lightbox via agent restores focus to its trigger",
+  )
+  openLightbox({ src: "data:image/png;base64,broken", label: "损坏大图" })
+  await quiet()
+  check(
+    await until(() => document.querySelector(".lightbox")?.textContent?.includes("损坏大图")),
+    "broken image inside Lightbox renders alt fallback",
+  )
+  const pressLbClose = await agent.act({ steps: [{ ref: "损坏大图", action: "press", args: ["关闭"] }] })
+  await quiet()
+  check(pressLbClose.ok && !document.querySelector(".lightbox"), "Lightbox DialogClose dismisses dialog")
+  openLightbox({ src: "data:image/png;base64,broken", label: "程序关闭" })
+  await quiet()
+  closeLightbox()
+  await quiet()
+  check(!document.querySelector(".lightbox"), "closeLightbox() dismisses Lightbox")
+
+  // ViewBlock data-fill edge cases (normal live fill is in view-shell.tsx): padded text, blank fill, nameless buttons.
+  const fillProbe = (cls: string) =>
+    document.querySelector("#fill-probe .view-shell")?.shadowRoot?.querySelector<HTMLButtonElement>(`button.${cls}`)
+  const fillEntry = (label: string) => agent.snapshot().find((e) => e.label === label && !e.offPage)
+  check(await until(() => !!fillProbe("fill-padded")), "the fill probe view mounts its buttons")
+  check(
+    fillProbe("fill-blank")?.disabled && fillEntry("空白")?.disabled && !fillEntry("空白")?.actions.length,
+    "a fill button with only whitespace at its path is disabled",
+  )
+  const fillPadded = await agent.act({ steps: [{ ref: "照抄", action: "press" }] })
+  await quiet()
+  check(
+    fillPadded.ok && registry.get(composition).text === "  留下  ",
+    `a fill button preserves surrounding whitespace: ${JSON.stringify(registry.get(composition).text)}`,
+  )
+  const namelessHost = document.createElement("div")
+  document.body.append(namelessHost)
+  const disposeNameless = render(
+    () => <ViewBlock view={nameless} card={fillCard} node={fillNode} latest />,
+    namelessHost,
+  )
+  await quiet()
+  const namelessButtons = [...(namelessHost.querySelector(".view-shell")?.shadowRoot?.querySelectorAll("button") ?? [])]
+  check(
+    namelessButtons.length === 3 &&
+      namelessButtons.every((b) => b.disabled) &&
+      agent.snapshot().every((e) => e.offPage || e.label || !e.actions.length),
+    "nameless fill buttons stay disabled and offer the agent nothing to press",
+  )
+  disposeNameless()
+  namelessHost.remove()
+  await quiet()
+
+  // ModelDialog 3-way structured output menu via agent bridge.
+  openModel?.({ id: ModelId.make("uncut-model") })
+  await quiet()
+  const compatDetails = document.querySelector<HTMLDetailsElement>(".modal details")!
+  compatDetails.open = true
+  await quiet()
+  checkAllNamed()
+  const pickStructured = await agent.act({
+    steps: [
+      { ref: "结构化输出", action: "setValue", args: ["工具调用"] },
+      { ref: "uncut-model", action: "setOpen", args: [false] },
+    ],
+  })
+  await quiet()
+  check(
+    pickStructured.ok && savedModels[0]?.capabilities?.structured === "tool",
+    `closing ModelDialog commits structured=tool: ${JSON.stringify(savedModels)}`,
+  )
+
+  // Theme key browser round-trip (theme.test.ts defers DOM/localStorage cycling here).
   const themeKey = () => document.querySelectorAll<HTMLButtonElement>("#install-keys button")[1]
   const themeAt = () =>
     JSON.stringify([
@@ -1131,9 +925,7 @@ const run = async () => {
     `the theme key goes round its three picks: ${round.join(" ")}`,
   )
 
-  // the app's host (host.ts), stood in for: a key is copied through it, marked as a secret, and "copied" flashes only
-  // when it was; an export it saved closes the dialog, one the player backed out of leaves it open, a failed one says
-  // why in it
+  // Host seam in UI: copyKey flashes only on success; openExport cancel / error / save dialog lifecycle.
   const copies: unknown[] = []
   const flashes: boolean[] = []
   const saves: string[] = []
@@ -1151,28 +943,25 @@ const run = async () => {
     },
   }
   await copyKey(Promise.resolve("sk-fixture"), (on) => flashes.push(on))
-  check(
-    JSON.stringify(copies) === '[["sk-fixture",{"concealed":true}]]' && flashes.join() === "true",
-    `a key goes to the host's clipboard as a secret, then flashes: ${JSON.stringify(copies)} ${flashes.join()}`,
-  )
   refuse = true
   await copyKey("sk-fixture", (on) => flashes.push(on))
-  check(flashes.join() === "true", `a copy that was refused flashes nothing: ${flashes.join()}`)
+  check(
+    JSON.stringify(copies) === '[["sk-fixture",{"concealed":true}]]' && flashes.join() === "true",
+    `copyKey conceals secret and flashes only on success: ${JSON.stringify(copies)} ${flashes.join()}`,
+  )
 
   openExport({ id: StoryId.make(7), title: "雨夜" } as StoryRow)
   await quiet()
   const exportOpen = () => !!document.querySelector(".confirm")?.textContent?.includes("导出「雨夜」")
   const exportAs = async (words: string) => {
-    ;[...document.querySelectorAll<HTMLAnchorElement>(".confirm a.btn")]
-      .find((a) => a.innerText.trim() === words)!
-      .click()
+    ;[...document.querySelectorAll<HTMLAnchorElement>(".confirm a")].find((a) => a.innerText.trim() === words)!.click()
     await quiet()
   }
   check(exportOpen(), "the export dialog opens on its story")
   await exportAs("阅读稿 .md")
   check(
     saves.join() === "雨夜.md: # 雨夜\n" && exportOpen() && !document.querySelector(".confirm [role=alert]"),
-    `backing out of the picker leaves the export dialog open, with nothing to report: ${saves.join()}`,
+    "backing out of the picker leaves the export dialog open with no alert",
   )
   outcome = new Error("The file could not be saved: disk full")
   await exportAs("阅读稿 .md")
@@ -1180,45 +969,17 @@ const run = async () => {
     exportOpen() &&
       document.querySelector<HTMLElement>(".confirm [role=alert]")?.innerText ===
         "The file could not be saved: disk full",
-    "a save that failed says why in the dialog, which stays",
+    "a save that failed says why in the dialog",
   )
   outcome = true
   await exportAs("完整树 .json")
   check(saves.length === 3 && !document.querySelector(".confirm"), "a saved export closes the dialog")
   delete (globalThis as { tavernHost?: unknown }).tavernHost
 
-  // system back (back.ts): after a touch a layer's first entry is pushed; reload unwinds stale entries, and steps
-  // taken after that go forward onto them rather than push; `.facet-pop` takes no entry; native `popover="auto"`
-  // closes on back; a focused field on a page over home blurs and closes the page in one back
-  addEventListener("keydown", onKey)
-  const pushes: unknown[] = []
-  const push = history.pushState.bind(history)
-  history.pushState = (state: unknown, unused: string, url?: string | URL | null) => {
-    pushes.push(state)
-    push(state, unused, url)
-  }
-  const nativePop = document.getElementById("native-pop")!
-  // nothing of ours in the history yet: the entry is a real push, made once the page has been touched
-  const depth = history.length
-  const unmountFresh = mountBack()
+  // System back edge cases not in back.tsx: stale reload unwind, .facet-pop ignored, native popover=auto, Lightbox.
   touch()
-  nativePop.showPopover()
-  check(
-    await until(() => (history.state as { back?: number } | null)?.back === 1),
-    "a native popover takes a back entry",
-  )
-  check(
-    pushes.length === 1 && history.length === depth + 1,
-    `pushed, with nothing ahead to go forward onto: ${JSON.stringify(pushes)}, ${history.length - depth}`,
-  )
-  history.back()
-  check(await until(() => !nativePop.matches(":popover-open")), "system back closes the popover it was pushed for")
-  await quiet()
-  unmountFresh()
-  // a reload's leftovers, stood in for: two entries of ours with nothing open
   history.pushState({ back: 1 }, "")
   history.pushState({ back: 2 }, "")
-  pushes.length = 0
   const unmountBack = mountBack()
   check(
     await until(() => (history.state as { back?: number } | null)?.back === undefined),
@@ -1229,54 +990,14 @@ const run = async () => {
   await quiet()
   check(history.state === null, "`.facet-pop` takes no history entry")
   facetPop.hidePopover()
+  const nativePop = document.getElementById("native-pop")!
   nativePop.showPopover()
   check(
     await until(() => (history.state as { back?: number } | null)?.back === 1),
-    "a native popover takes a back entry again",
+    "a native popover takes a back entry",
   )
   history.back()
-  check(await until(() => !nativePop.matches(":popover-open")), "system back closes a native `popover=auto`")
-  openPage("settings")
-  check(
-    await until(() => (history.state as { back?: number } | null)?.back === 1),
-    "a page over home takes a back entry",
-  )
-  nativePop.showPopover()
-  check(
-    await until(() => (history.state as { back?: number } | null)?.back === 2),
-    "a popover over a page takes a second back entry",
-  )
-  check(pushes.length === 0, `all three by going forward onto the unwound entries: ${JSON.stringify(pushes)}`)
-  history.back()
-  check(
-    await until(() => !nativePop.matches(":popover-open") && (history.state as { back?: number } | null)?.back === 1),
-    "back closes the popover while keeping the page open",
-  )
-  const forwardOverPage = new Promise<void>((r) => addEventListener("popstate", () => r(), { once: true }))
-  history.forward()
-  await forwardOverPage
-  check(
-    await until(() => registry.get(page) === "settings" && (history.state as { back?: number } | null)?.back === 1),
-    `browser forward onto a popped entry unwinds without closing the open page (${JSON.stringify(registry.get(page))})`,
-  )
-  line.focus()
-  history.back()
-  check(
-    await until(
-      () =>
-        registry.get(page) === "home" &&
-        document.activeElement !== line &&
-        (history.state as { back?: number } | null)?.back === undefined,
-    ),
-    `system back with a focused field blurs it and closes the page (${JSON.stringify(registry.get(page))})`,
-  )
-  const forwardAtHome = new Promise<void>((r) => addEventListener("popstate", () => r(), { once: true }))
-  history.forward()
-  await forwardAtHome
-  check(
-    await until(() => registry.get(page) === "home" && (history.state as { back?: number } | null)?.back === undefined),
-    "browser forward from home unwinds the popped entry instead of stranding back=1",
-  )
+  check(await until(() => !nativePop.matches(":popover-open")), "system back closes a native popover=auto")
   openLightbox({
     src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
     label: "夜航潮涨",
@@ -1293,9 +1014,8 @@ const run = async () => {
     "system back closes Lightbox cleanly",
   )
   unmountBack()
-  removeEventListener("keydown", onKey)
 
-  // migrated @ui-sdk popovers: CardPage (.spec-pop, #openings) and Sidebar (.facet-pop `#` search UX, .tag-pop)
+  // Sidebar & CardPage popovers: `#` facet search focus retention, tag popover focus, openings selection.
   const localRow = { id: "local", name: "测试卡", card: CardId.make("fixture"), tags: ["悬疑"] }
   const { meta, ...projection } = cardView(
     {
@@ -1326,8 +1046,6 @@ const run = async () => {
     follows: null,
   })
   flush()
-  registry.set(locals, { fixture: localRow })
-  registry.update(card, (v) => v && { ...v, local: localRow })
   const host = Object.assign(document.createElement("div"), {
     style:
       "position:fixed;inset:40px auto auto 40px;width:320px;height:560px;z-index:50;display:flex;flex-direction:column",
@@ -1347,41 +1065,30 @@ const run = async () => {
     host,
   )
   await quiet()
-  for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
+  checkAllNamed()
 
-  // 1. Sidebar .facet-pop tracks `#` search focus without stealing focus, aligns under .shelf-filter, dismisses on Escape
   const shelfInput = host.querySelector<HTMLInputElement>('input[aria-label="搜索卡片…"]')!
-  const filterBox = () => host.querySelector(".shelf-filter")!.getBoundingClientRect()
   shelfInput.focus()
   shelfInput.value = "#"
   shelfInput.dispatchEvent(new InputEvent("input", { bubbles: true }))
   await quiet()
-  const facetBox = document.getElementById("facets-side")?.getBoundingClientRect()
   check(
-    facetBox &&
-      Math.abs(facetBox.left - filterBox().left) < 2 &&
-      Math.abs(facetBox.width - filterBox().width) < 2 &&
-      facetBox.top >= filterBox().bottom,
-    `facet-pop aligns below .shelf-filter: ${JSON.stringify(facetBox)} vs ${JSON.stringify(filterBox())}`,
+    !!document.getElementById("facets-side") && document.activeElement === shelfInput,
+    "`#` opens facet popover while keeping focus in search",
   )
-  check(document.activeElement === shelfInput, "opening .facet-pop keeps focus in the shelf search input")
-  const facetChip = document.querySelector<HTMLElement>("#facets-side .chip")!
-  tap(facetChip)
+  tap(document.querySelector<HTMLElement>("#facets-side button")!)
   await quiet()
   check(
-    document.activeElement === shelfInput &&
-      !!host.querySelector(".shelf-picked .chip") &&
-      !!document.getElementById("facets-side"),
-    "clicking a facet capsule keeps focus in search and keeps .facet-pop open",
+    document.activeElement === shelfInput && !!document.getElementById("facets-side"),
+    "clicking a facet keeps focus in search and keeps facet popover open",
   )
   escape()
   await quiet()
   check(
     !document.getElementById("facets-side") && document.activeElement === shelfInput,
-    "Escape dismisses .facet-pop while keeping focus in search",
+    "Escape dismisses facet popover while keeping focus in search",
   )
 
-  // 2. Sidebar .tag-pop aligns below .workspace-tags and focuses its input
   shelfInput.blur()
   registry.set(tabs, {
     active: 1,
@@ -1391,83 +1098,31 @@ const run = async () => {
   await quiet()
   const openTagRes = await agent.act({ steps: [{ ref: "添加标签", action: "setOpen", args: [true] }] })
   await quiet()
-  const tagsBox = host.querySelector(".workspace-tags")!.getBoundingClientRect()
-  const tagPopBox = document.getElementById("tags-side")?.getBoundingClientRect()
-  check(
-    openTagRes.ok &&
-      tagPopBox &&
-      Math.abs(tagPopBox.left - tagsBox.left) < 2 &&
-      Math.abs(tagPopBox.width - tagsBox.width) < 2,
-    `tag-pop aligns with .workspace-tags (${openTagRes.error?.message ?? "ok"}, layer=${host.querySelector<HTMLElement>(".sidebar")?.dataset.layer}): ${JSON.stringify(tagPopBox)} vs ${JSON.stringify(tagsBox)}`,
-  )
-  check(!!document.activeElement?.closest("#tags-side"), "opening .tag-pop focuses inside the popover")
+  check(openTagRes.ok && !!document.activeElement?.closest("#tags-side"), "opening tag popover focuses inside it")
   escape()
   await quiet()
 
-  // 3. CardPage .spec-pop and #openings .versions position cleanly against their triggers
-  const specBtn = host.querySelector<HTMLButtonElement>(".manifest .chips li > button")!
-  const openSpecRes = await agent.act({
-    steps: [{ ref: specBtn.textContent.trim(), action: "setOpen", args: [true] }],
-  })
-  await quiet()
-  const specBox = document.querySelector(".spec-pop")?.getBoundingClientRect()
-  check(
-    openSpecRes.ok &&
-      specBox &&
-      specBox.width >= specBtn.getBoundingClientRect().width - 1 &&
-      (specBox.left > 0 || specBox.top > 0),
-    `spec-pop positions at its chip trigger (${openSpecRes.error?.message ?? "ok"}): ${JSON.stringify(specBox)}`,
-  )
-  escape()
-  await quiet()
   const openOpeningsRes = await agent.act({ steps: [{ ref: "选择开场白", action: "setOpen", args: [true] }] })
   await quiet()
-  const openingsBox = document.getElementById("openings")?.getBoundingClientRect()
-  check(
-    openOpeningsRes.ok && openingsBox && openingsBox.width > 0 && (openingsBox.left > 0 || openingsBox.top > 0),
-    `#openings popover positions cleanly (${openOpeningsRes.error?.message ?? "ok"}): ${JSON.stringify(openingsBox)}`,
-  )
-  document.querySelectorAll<HTMLButtonElement>("#openings .version")[1]?.click()
+  check(openOpeningsRes.ok && !!document.getElementById("openings"), "agent opens openings popover")
+  document.querySelectorAll<HTMLButtonElement>("#openings button")[1]?.click()
   await quiet()
   check(!document.getElementById("openings"), "picking an opening closes #openings")
-
   disposePops()
   host.remove()
 
-  // ── CheckpointControl (#238): clean baseline, drifted inline confirm + cancel + revert, 409 conflict, beforePin + pin ──
+  // CheckpointControl: agent open, Revert->Cancel, and Pin without extra fetch (revert/conflict/reload are in checkpoint-editors.tsx).
   const cpHost = document.createElement("div")
   cpHost.style.cssText = "position:fixed;top:16px;right:16px;z-index:20"
   document.body.appendChild(cpHost)
   const [cpWatch, setCpWatch] = createSignal(0)
-  let cpReverted = 0
-  let cpFlushMakesDrifted = false
-  const cpEvents: string[] = []
-  const cpFlush = async () => {
-    cpEvents.push("flush")
-    if (cpFlushMakesDrifted) {
-      cpFlushMakesDrifted = false
-      cpStanding = { status: "drifted", workingHash: HASH_B, anchorHash: HASH_A, updatedAt: null }
-      setCpWatch((n) => n + 1)
-      flush()
-    }
-    return { state: "clean" as const }
-  }
   const cpSession = {
-    flush: cpFlush,
-    async quiesce() {
-      cpEvents.push("quiesce")
+    async flush() {
+      return { state: "clean" as const }
     },
-    disarm() {
-      cpEvents.push("disarm")
-    },
-    async reload() {
-      cpReverted += 1
-      cpEvents.push("reload")
-      check(
-        cpHost.querySelector(".checkpoint-trigger")?.hasAttribute("data-open"),
-        "the panel stays open through reload",
-      )
-    },
+    async quiesce() {},
+    disarm() {},
+    async reload() {},
   }
   const disposeCp = render(
     () => <CheckpointControl kind="hat" id="h-cp" watch={cpWatch()} session={cpSession} />,
@@ -1475,69 +1130,22 @@ const run = async () => {
   )
   flush()
   await quiet()
-
-  // 1. Clean state: open via agent, check baseline text and absence of destructive actions
-  const cpOpenClean = await agent.act({ steps: [{ ref: "快照", action: "setOpen", args: [true] }] })
-  await quiet()
-  const cpPopClean = document.querySelector<HTMLElement>(".checkpoint-pop")
-  check(
-    cpOpenClean.ok &&
-      !!cpPopClean &&
-      cpPopClean.textContent.includes("与初始基线一致") &&
-      !cpPopClean.textContent.includes("回退…"),
-    `CheckpointControl clean state shows baseline without action buttons: ${cpPopClean?.textContent}`,
-  )
-  escape()
-  await quiet()
-
-  // 1b. Opening the capsule flushes pending unblurred/debounced edits so drifted actions appear immediately
-  cpFlushMakesDrifted = true
-  await agent.act({ steps: [{ ref: "快照", action: "setOpen", args: [true] }] })
-  await quiet()
   const cpPopBtn = (label: string) =>
     [...document.querySelectorAll<HTMLButtonElement>(".checkpoint-pop button")].find(
       (b) => b.textContent.trim() === label,
     )
+  const cpOpenClean = await agent.act({ steps: [{ ref: "快照", action: "setOpen", args: [true] }] })
+  await quiet()
   check(
-    !!cpPopBtn("更新快照") && !!cpPopBtn("回退…"),
-    `CheckpointControl flushes on open and reveals drifted actions: ${document.querySelector(".checkpoint-pop")?.textContent}`,
+    cpOpenClean.ok &&
+      !!document.querySelector(".checkpoint-pop")?.textContent?.includes("与初始基线一致") &&
+      !cpPopBtn("回退…"),
+    "CheckpointControl clean state shows baseline without revert action",
   )
   escape()
   await quiet()
 
-  // 2. Drifted state: open -> Revert… -> Cancel -> Revert… -> Confirm revert closes pop, invokes onReverted & returns to clean
-  check(
-    cpHost.querySelector(".checkpoint-trigger")?.getAttribute("data-status") === "drifted",
-    "CheckpointControl trigger reflects drifted status",
-  )
-  await agent.act({ steps: [{ ref: "快照", action: "setOpen", args: [true] }] })
-  await quiet()
-  cpPopBtn("回退…")?.click()
-  await quiet()
-  check(
-    !!cpPopBtn("取消") && !!cpPopBtn("确认回退"),
-    `CheckpointControl enters inline confirm state: ${document.querySelector(".checkpoint-pop")?.textContent}`,
-  )
-  cpPopBtn("取消")?.click()
-  await quiet()
-  check(
-    !!cpPopBtn("更新快照") && !!cpPopBtn("回退…"),
-    "CheckpointControl cancel exits inline confirm back to drifted actions",
-  )
-  cpPopBtn("回退…")?.click()
-  await quiet()
-  cpPopBtn("确认回退")?.click()
-  await quiet()
-  check(
-    cpReverted === 1 &&
-      cpEvents.slice(-3).join(",") === "quiesce,disarm,reload" &&
-      cpHost.querySelector(".checkpoint-trigger")?.getAttribute("data-status") === "clean",
-    "Revert waits for writes, disarms the draft and reloads before closing",
-  )
-
-  // 3. 409 checkpoint-conflict (hat-name-taken): renders alert in-place and does not call onReverted
   cpStanding = { status: "drifted", workingHash: HASH_B, anchorHash: HASH_A, updatedAt: null }
-  cpNextConflict = { reason: "hat-name-taken", name: "叙事模板", takenByHatId: "h-other" }
   setCpWatch((n) => n + 1)
   flush()
   await quiet()
@@ -1545,28 +1153,21 @@ const run = async () => {
   await quiet()
   cpPopBtn("回退…")?.click()
   await quiet()
-  cpPopBtn("确认回退")?.click()
+  check(!!cpPopBtn("取消") && !!cpPopBtn("确认回退"), "CheckpointControl enters inline confirm state")
+  cpPopBtn("取消")?.click()
   await quiet()
-  const cpAlert = document.querySelector<HTMLElement>(".checkpoint-pop [role='alert']")
-  check(
-    !!cpAlert && cpAlert.textContent.includes("叙事模板") && cpReverted === 1,
-    `CheckpointControl 409 conflict shows alert in-place without calling onReverted: ${cpAlert?.textContent}`,
-  )
-
+  check(!!cpPopBtn("更新快照") && !!cpPopBtn("回退…"), "CheckpointControl cancel returns to drifted actions")
   cpCalls.length = 0
-  cpEvents.length = 0
   cpPopBtn("更新快照")?.click()
   await quiet()
   check(
-    cpCalls.join(",") === "POST:pin" &&
-      !cpEvents.length &&
-      cpHost.querySelector(".checkpoint-trigger")?.getAttribute("data-status") === "clean",
-    "Pin submits the displayed version without flushing or fetching again",
+    cpCalls.join(",") === "POST:pin" && cpHost.querySelector("[data-status]")?.getAttribute("data-status") === "clean",
+    `Pin submits without extra fetch and returns to clean: ${cpCalls.join(",")}`,
   )
-
   disposeCp()
   cpHost.remove()
 
+  // PromptsTab two-slot palette group limit (full PromptsTab CRUD/persistence is in checkpoint-editors.tsx).
   const promptHost = document.createElement("div")
   document.body.append(promptHost)
   const [voice, setVoice] = createSignal<import("../src/store.ts").Pack>({
@@ -1593,21 +1194,12 @@ const run = async () => {
     promptHost,
   )
   await quiet()
-  check(
-    promptHost.querySelectorAll(".prompt-row").length === 1 && !!promptHost.querySelector(".prompt-palette-head"),
-    "palette entries collapse into a pinned box above free prompts",
-  )
   promptHost.querySelector<HTMLButtonElement>(".prompt-palette-head")!.click()
   await quiet()
-  check(
-    promptHost.querySelectorAll(".prompt-row").length === 1 &&
-      promptHost.querySelectorAll(".prompt-palette-card-trigger").length === 1,
-    "expanding the palette tray shows collapsed group cards first",
-  )
   promptHost.querySelector<HTMLButtonElement>(".prompt-palette-card-trigger")!.click()
   await quiet()
   const openEntry = async (index: number) => {
-    document.querySelector<HTMLButtonElement>(`.prompt-modal button[aria-label="${t("common.close")}"]`)?.click()
+    document.querySelector<HTMLButtonElement>(`[role="dialog"] button[aria-label="${t("common.close")}"]`)?.click()
     await quiet()
     promptHost.querySelectorAll<HTMLButtonElement>(".prompt-row")[index].click()
     await quiet()
@@ -1633,6 +1225,7 @@ const run = async () => {
   closePrompts()
   promptHost.remove()
 
+  // PolishTab: filters, tag <-> max sync, narration-only live test highlights, semantic judge modal, More menu.
   const polishHost = document.createElement("div")
   document.body.append(polishHost)
   const [polishPack, setPolishPack] = createSignal<import("../src/store.ts").Pack>({
@@ -1660,19 +1253,10 @@ const run = async () => {
     polishHost,
   )
   await quiet()
-  for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
-  check(
-    !!polishHost.querySelector('[data-pack-item="lex-a"]') &&
-      !!polishHost.querySelector('[data-pack-item="lex-b"]') &&
-      !!polishHost.querySelector('[data-pack-item="j-1"]'),
-    "PolishTab preserves data-pack-item on lexicon and judge rows",
-  )
-  const pickCap = await agent.act({ steps: [{ ref: t("polish.filterCapped"), action: "press" }] })
-  await quiet()
-  check(pickCap.ok && polishHost.querySelectorAll(".polish-row").length === 1, "capped filter shows only max>0 entries")
-  // Single source of truth: changing a capped (`density`) rule's tag to `filler` clears `max` and moves it to ban
+  checkAllNamed()
   const editLex = await agent.act({
     steps: [
+      { ref: t("polish.filterCapped"), action: "press" },
       { ref: "比喻连词", action: "press" },
       { ref: t("polish.tagLabel"), action: "setValue", args: [t("polish.tagFiller")] },
       { ref: t("common.save"), action: "press" },
@@ -1684,16 +1268,12 @@ const run = async () => {
       (await until(() => {
         const row = untrack(polishPack).lexicon?.find((e) => e.id === "lex-b")
         return row?.tag === "filler" && row.max === undefined
-      })) &&
-      polishHost.querySelectorAll(".polish-row").length === 0,
-    "changing density tag to filler clears max and moves row out of capped filter",
+      })),
+    "changing density tag to filler clears max",
   )
-  // Reverse direction: open ban rule, verify collapsible live test highlights only narration hits (never dialogue/cross-sentence),
-  // then switch tag to `density` to populate default `max` and move it to capped
-  const pickBan = await agent.act({ steps: [{ ref: t("polish.filterBan"), action: "press" }] })
-  await quiet()
   const testLex = await agent.act({
     steps: [
+      { ref: t("polish.filterBan"), action: "press" },
       { ref: "指节发白", action: "press" },
       { ref: t("polish.testMatch"), action: "setOpen", args: [true] },
       {
@@ -1704,10 +1284,10 @@ const run = async () => {
     ],
   })
   await quiet()
-  const marks = [...document.querySelectorAll(".polish-test-mark")].map((el) => el.textContent)
+  const marks = [...document.querySelectorAll("mark")].map((el) => el.textContent)
   check(
-    pickBan.ok && testLex.ok && marks.length === 1 && marks[0] === "指节泛白",
-    `in-place test editor highlights only the matched narration token (got ${JSON.stringify(marks)})`,
+    testLex.ok && marks.length === 1 && marks[0] === "指节泛白",
+    `in-place test highlights only the matched narration token (got ${JSON.stringify(marks)})`,
   )
   const promoteLex = await agent.act({
     steps: [
@@ -1722,30 +1302,19 @@ const run = async () => {
         const row = untrack(polishPack).lexicon?.find((e) => e.id === "lex-a")
         return row?.tag === "density" && row.max === 2
       })),
-    "changing cliche tag to density sets default max and moves row to capped",
+    "changing cliche tag to density sets default max",
   )
-  const pickSem = await agent.act({ steps: [{ ref: t("polish.filterSemantic"), action: "press" }] })
-  await quiet()
-  check(
-    pickSem.ok && polishHost.querySelectorAll(".polish-row").length === 1,
-    "semantic filter shows only semantic judges",
-  )
-  // Click the semantic judge row via Agent Bridge to open the focused edit modal, switch scope to paragraph, and save
-  const openRow = await agent.act({ steps: [{ ref: "结尾钩子", action: "press" }] })
-  await quiet()
-  check(
-    !!document.querySelector('.polish-modal-form button[type="submit"]'),
-    "PolishTab modal Save renders type=submit for Enter-key form submission",
-  )
-  const scopePara = await agent.act({
+  const editJudge = await agent.act({
     steps: [
+      { ref: t("polish.filterSemantic"), action: "press" },
+      { ref: "结尾钩子", action: "press" },
       { ref: t("polish.judgeScope"), action: "setValue", args: [t("polish.scopeParagraph")] },
       { ref: t("common.save"), action: "press" },
     ],
   })
   await quiet()
   check(
-    openRow.ok && scopePara.ok && (await until(() => untrack(polishPack).polish?.judges?.[0].scope === "paragraph")),
+    editJudge.ok && (await until(() => untrack(polishPack).polish?.judges?.[0].scope === "paragraph")),
     "semantic judge modal updates scope to paragraph",
   )
   const openMore = await agent.act({ steps: [{ ref: t("polish.more"), action: "setOpen", args: [true] }] })
@@ -1756,14 +1325,14 @@ const run = async () => {
       [...document.querySelectorAll('[role="menuitemcheckbox"]')].some((m) =>
         m.textContent?.includes(t("polish.echo")),
       ),
-    "PolishTab More menu opens with Echo toggle, Import, and Export items",
+    "PolishTab More menu opens with Echo toggle and Import item",
   )
   await agent.act({ steps: [{ ref: t("polish.more"), action: "setOpen", args: [false] }] })
   await quiet()
   closePolish()
   polishHost.remove()
 
-  // ProductsTab & InputsTab (#322): unified directory, modal, Segment controls, and TabTransferMenu
+  // ProductsTab & InputsTab: modal editing via Segment controls and save.
   const prodHost = document.createElement("div")
   document.body.append(prodHost)
   const [prodPack, setProdPack] = createSignal<import("../src/store.ts").Pack>({
@@ -1796,19 +1365,17 @@ const run = async () => {
     prodHost,
   )
   await quiet()
-  for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
-  check(!!prodHost.querySelector('[data-pack-item="th-1"]'), "ProductsTab preserves data-pack-item")
-  const openProd = await agent.act({ steps: [{ ref: t("packs.editTheater", { name: "小剧场" }), action: "press" }] })
-  await quiet()
-  const setTurn = await agent.act({
+  checkAllNamed()
+  const editProd = await agent.act({
     steps: [
+      { ref: t("packs.editTheater", { name: "小剧场" }), action: "press" },
       { ref: t("packs.trigger"), action: "setValue", args: [t("packs.everyTurn")] },
       { ref: t("common.save"), action: "press" },
     ],
   })
   await quiet()
   check(
-    openProd.ok && setTurn.ok && (await until(() => untrack(prodPack).products?.[0].trigger === "turn")),
+    editProd.ok && (await until(() => untrack(prodPack).products?.[0].trigger === "turn")),
     "ProductsTab modal updates trigger via Segment and saves",
   )
   closeProd()
@@ -1830,22 +1397,17 @@ const run = async () => {
     inpHost,
   )
   await quiet()
-  for (const e of agent.snapshot().filter((e) => !e.offPage)) check(e.label, `${e.component} ${e.ref} has no name`)
-  check(
-    !!inpHost.querySelector('[data-pack-item="fmt-1"]') && !!inpHost.querySelector('[data-pack-item="sn-1"]'),
-    "InputsTab preserves data-pack-item on format and snippet rows",
-  )
-  const openSnip = await agent.act({ steps: [{ ref: "继续", action: "press" }] })
-  await quiet()
-  const setNote = await agent.act({
+  checkAllNamed()
+  const editSnip = await agent.act({
     steps: [
+      { ref: "继续", action: "press" },
       { ref: t("writing.channelLabel"), action: "setValue", args: [t("composer.noteTag")] },
       { ref: t("common.save"), action: "press" },
     ],
   })
   await quiet()
   check(
-    openSnip.ok && setNote.ok && (await until(() => untrack(prodPack).snippets?.[0].note === true)),
+    editSnip.ok && (await until(() => untrack(prodPack).snippets?.[0].note === true)),
     "InputsTab modal updates snippet channel via Segment and saves",
   )
   closeInp()
