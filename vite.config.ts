@@ -23,7 +23,7 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/client/src/inspector.tsx": 1273,
   "packages/client/src/prompts-tab.tsx": 1242,
   "packages/runtime/src/lint.ts": 1184,
-  "packages/server/src/library.ts": 1182,
+  "packages/server/src/library.ts": 1181,
   "packages/runtime/src/request.ts": 1137,
   "packages/server/src/sqlite.ts": 1079,
   "packages/client/src/App.tsx": 1073,
@@ -32,9 +32,9 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/server/src/serve.ts": 899,
   "packages/client/src/polish-tab.tsx": 845,
   "packages/client/src/side.tsx": 805,
-  "packages/client/src/wire.ts": 787,
+  "packages/client/src/wire.ts": 782,
   "packages/runtime/src/polish.ts": 760,
-  "packages/client/src/lightbox.tsx": 702,
+  "packages/client/src/lightbox.tsx": 699,
   "packages/client/src/store.ts": 700,
   "packages/client/src/workshop.tsx": 697,
   "packages/client/src/inspect.ts": 676,
@@ -56,7 +56,7 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/client/src/cards.tsx": 526,
   "packages/client/src/markdown.ts": 512,
   "packages/client/src/figures/projector-rosette-04.tsx": 512,
-  "packages/client/src/media.ts": 509,
+  "packages/client/src/media.ts": 507,
 }
 
 // tsgo uses camelCase diagnostic names. Its Oxlint plugin exposes the same rules in kebab-case.

@@ -9,7 +9,7 @@
       "project": ["src/**/*.ts"]
     },
     "packages/runtime": {
-      "project": ["src/**/*.ts", "bin/**/*.ts"]
+      "project": ["src/**/*.ts", "bin/**/*.ts", "support/**/*.ts"]
     },
     "packages/server": {
       "entry": ["src/dev.ts"],
