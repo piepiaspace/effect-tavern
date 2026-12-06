@@ -28,17 +28,7 @@
   box-shadow: var(--shadow-pop);
   outline: none;
 }
-:where(
-    .modal,
-    .settings,
-    .wpage,
-    .inspect,
-    .workshop-page,
-    .manifest .title-actions,
-    .workshop-end,
-    .workshop-item-actions
-  )
-  .icon.sm {
+.icon.sm {
   flex: none;
   width: var(--control-sm);
   height: var(--control-sm);
@@ -47,10 +37,10 @@
     height: var(--icon-sm);
   }
 }
-:where(.modal, .settings, .wpage, .inspect, .workshop-page, .manifest, .rv-root) .mono {
+.mono {
   font-family: var(--font-mono);
 }
-:where(.actions, .composer, .inspect, .settings, .settings .modal-foot, .wpage .modal-foot, .prompt-modal-head) .spacer,
+.spacer,
 .rv-spacer {
   flex: 1;
 }

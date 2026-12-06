@@ -1,12 +1,18 @@
 /* Thin Tailwind v4 adapter: theme + utilities only (no Preflight — tokens.css and components own base resets).
-   Tokens stay single-sourced in tokens.css; @theme inline bridges them into Tailwind utilities so light-dark()
-   and @media overrides resolve dynamically at runtime. */
+   Tokens stay single-sourced in tokens.css; @theme inline reference bridges them into Tailwind utilities without
+   emitting duplicate :root declarations, so light-dark() and @media overrides resolve dynamically at runtime. */
 @import "tailwindcss/theme.css" layer(tokens);
 @import "tailwindcss/utilities.css" layer(utilities);
 @source not "../test";
 @custom-variant hover (@media (hover: hover) and (pointer: fine));
 
 @theme inline reference {
+  /* Lock unbridged namespaces so stray default Tailwind tokens (e.g. bg-red-500, rounded-md, text-sm) never leak in. */
+  --color-*: initial;
+  --radius-*: initial;
+  --text-*: initial;
+  --shadow-*: initial;
+
   /* Surfaces */
   --color-surface-0: var(--surface-0);
   --color-surface-1: var(--surface-1);
@@ -57,7 +63,6 @@
   --text-prose: var(--text-prose);
   --text-field: var(--text-field);
   --text-title: var(--text-title);
-  --text-hero: var(--text-hero);
   --leading-tight: var(--leading-tight);
   --leading-body: var(--leading-body);
   --leading-prose: var(--leading-prose);
@@ -72,6 +77,27 @@
   /* Shadows */
   --shadow-1: var(--shadow-1);
   --shadow-2: var(--shadow-2);
-  --shadow-3: var(--shadow-3);
   --shadow-pop: var(--shadow-pop);
+
+  /* Control & measure sizing */
+  --spacing-half: var(--space-half);
+  --spacing-control: var(--control);
+  --spacing-control-sm: var(--control-sm);
+  --spacing-control-lg: var(--control-lg);
+  --container-measure: var(--measure);
+  --container-measure-max: var(--measure-max);
+}
+
+/* Retina-aware inset hairlines (0.5px on >=2x displays, 1px under prefers-contrast: more; outside the box model). */
+@utility hairline {
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+}
+@utility hairline-strong {
+  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+}
+@utility hairline-t {
+  box-shadow: inset 0 var(--hairline) 0 var(--line);
+}
+@utility hairline-b {
+  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
 }
