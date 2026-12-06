@@ -4,7 +4,6 @@ import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // reusing PromptsTab(source="card")), POV/persona controls, lossless round-trip, access.player=false
 // preservation on card lore, conflict handling, export/delete, and zero Solid 2.0 diagnostics.
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { loreLayers, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
@@ -13,11 +12,12 @@ import { Confirm } from "../src/controls.tsx"
 import { close, onKey, open } from "../src/pages.ts"
 import { page, type ShelfCard } from "../src/store.ts"
 import { DELAY, ManuscriptPage, Workshop } from "../src/workshop.tsx"
-import { quiet, tracked, until, defects } from "./settle.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
+const fixture = createBrowserFixture()
+const { check } = fixture
 addEventListener("keydown", onKey)
 
 // ── the server's side, as far as these pages ask ──
@@ -61,7 +61,6 @@ const shelf = (): ShelfCard[] =>
     ...(c.summary && { summary: c.summary }),
     origin: origins.get(c.id)!,
   }))
-const post = globalThis.fetch
 const requests: string[] = []
 const saves: Card[] = []
 const exported: string[] = []
@@ -165,8 +164,6 @@ render(
   document.getElementById("root")!,
 )
 
-const failures: string[] = []
-const check = (ok: unknown, what: string) => ok || failures.push(what)
 const flat = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, "")
 const words = () => flat(document.querySelector<HTMLElement>(".workshop-page")?.innerText)
 const key = (name: string, within: ParentNode = document) =>
@@ -442,15 +439,14 @@ const run = async () => {
     await until(() => !document.querySelector(".import-card") && words().includes("导入卡")),
     `importing directly in Workshop adds the card to the list: ${words()}`,
   )
-
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
-run()
-  .catch((e) => failures.push(`threw: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`))
-  .finally(() => {
-    removeEventListener("keydown", onKey)
-    const result = { failures, snapshot: requests }
-    Object.assign(globalThis, { fixture: { result } })
-    if (location.protocol !== "file:") void post("/result", { method: "POST", body: JSON.stringify(result) })
-  })
+fixture.run(
+  async () => {
+    try {
+      await run()
+    } finally {
+      removeEventListener("keydown", onKey)
+    }
+  },
+  { snapshot: () => requests },
+)

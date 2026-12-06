@@ -24,7 +24,7 @@ await build({
   ],
   build: {
     lib: {
-      entry: process.argv[2] ?? "test/browser.tsx",
+      entry: process.argv[2] ?? "test/controls.tsx",
       name: "Fixture",
       formats: ["iife"],
       fileName: () => "fixture.js",

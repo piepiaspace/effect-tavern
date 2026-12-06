@@ -2,7 +2,6 @@ import { CardId, NodeId, ProductId, StoryId } from "@effect-tavern/runtime/src/i
 // The Inspect page over one full turn, on a desktop and on a phone (test/ui.ts runs it at both sizes): it opens on what
 // the turn recorded, a line's content never moves the chain, and the phone shows one tab at a time, a tap on a line
 // opening its detail and the chain keeping its place. `#look` draws the page and runs nothing.
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { render } from "@solidjs/web"
 import { flush } from "solid-js"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -12,11 +11,13 @@ import type { Call } from "../src/inspect.ts"
 import { Inspect } from "../src/inspector.tsx"
 import { card, log, packs, registry, stories, type CardView } from "../src/store.ts"
 import { timelineNode } from "./fixtures.ts"
-import { defects, quiet, tracked, until } from "./settle.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
+const phone = matchMedia("(width < 64rem)").matches
+const fixture = createBrowserFixture({ prefix: phone ? "phone" : "desktop" })
+const { failures, check } = fixture
 
 const scene: Asked = {
   id: ProductId.make("scene"),
@@ -212,7 +213,6 @@ registry.set(card, {
   fiction: [],
   layer: { products: [] },
 } as unknown as CardView)
-const server = globalThis.fetch
 globalThis.fetch = tracked(async (input: RequestInfo | URL) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   await new Promise((r) => setTimeout(r, 200)) // as a server's answer: one there in a few ms flashes the fallback
@@ -240,15 +240,12 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL) => {
     playerCatalog: [{ resourceId: "x", title: "铁钥匙", summary: "十年前失踪的那一把。" }],
   })
 })
-const failures: string[] = []
 // an error thrown in an effect or a ref reaches no check: it is the console's alone
 window.addEventListener("error", (e) => failures.push(`uncaught: ${e.message}`))
 window.addEventListener("unhandledrejection", (e) => failures.push(`unhandled: ${String(e.reason)}`))
 flush() // the writes above land first: the head reads them outside what loads, and would hold the mount with it
 render(() => <Inspect id={NodeId.make(1)} />, document.getElementById("root")!)
 
-const phone = matchMedia("(width < 64rem)").matches
-const check = (ok: unknown, what: string) => ok || failures.push(`${phone ? "phone" : "desktop"}: ${what}`)
 const $ = <E extends HTMLElement>(sel: string) => document.querySelector<E>(sel)
 const lines = () => [...document.querySelectorAll<HTMLElement>(".trace .ln")].filter((el) => el.offsetParent)
 const names = () => lines().map((el) => el.querySelector(".nm")!.textContent.trim())
@@ -390,9 +387,5 @@ const run = async () => {
     `a query opens the line it is in, not ${picked()}`,
   )
   check(line(t("inspector.settle"))?.querySelector(".hits")?.textContent === "1", "a line sums the matches under it")
-  failures.push(...new Set(defects(bridge.end().diagnostics).map((d) => `${d.message} at ${d.loc}`)))
 }
-if (location.hash !== "#look")
-  void run()
-    .catch((e) => failures.push(e instanceof Error ? (e.stack ?? e.message) : String(e)))
-    .then(() => server("/result", { method: "POST", body: JSON.stringify({ failures, snapshot: [] }) }))
+if (location.hash !== "#look") fixture.run(run)

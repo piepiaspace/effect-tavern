@@ -20,7 +20,6 @@ import { CardId, ModelId, NodeId, ProviderId, StoryId } from "@effect-tavern/run
 // (a script cannot make a trusted event; only that an untrusted one does not is shown), and the MyGo host's
 // `canGoBack`.
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createSignal } from "solid-js"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -45,12 +44,13 @@ import {
   tabs,
   type StoryRow,
 } from "../src/store.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
 import { timelineNode } from "./fixtures.ts"
-import { quiet, touch, tracked, until, defects } from "./settle.ts"
+import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
+const fixture = createBrowserFixture()
+const { check } = fixture
 
 const CARD = "fixture"
 const provider: Provider = {
@@ -110,7 +110,6 @@ registry.set(tabs, {
   active: 1,
 })
 
-const post = globalThis.fetch
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
@@ -178,8 +177,6 @@ render(
   document.getElementById("root")!,
 )
 
-const failures: string[] = []
-const check = (ok: unknown, what: string) => ok || failures.push(what)
 const held = () => (history.state as { back?: number } | null)?.back ?? 0
 const at = () => JSON.stringify(registry.get(page))
 const editor = () => document.querySelector<HTMLElement>(".editor[contenteditable]")
@@ -505,17 +502,6 @@ const run = async () => {
   await quiet()
   check(held() === 0 && history.state === null, `on the base, which carries no mark: ${JSON.stringify(history.state)}`)
   check(went.length === 0, `with no traversal of ours: ${JSON.stringify(went)}`)
-
-  // The whole App is on the page: not one advisory of its own comes with it
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `unexpected Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
 
-void (async () => {
-  try {
-    await run()
-  } catch (e) {
-    failures.push(e instanceof Error ? (e.stack ?? e.message) : String(e))
-  }
-  await post("/", { method: "POST", body: JSON.stringify({ failures, snapshot: pushed }) })
-})()
+fixture.run(run, { endpoint: "/", snapshot: () => pushed })

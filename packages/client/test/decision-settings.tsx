@@ -1,16 +1,14 @@
 import type { DecisionConfig } from "@effect-tavern/provider/src/decision.ts"
 import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { render } from "@solidjs/web"
 import { t } from "../src/i18n.ts"
 import { Providers, DECISION } from "../src/providers.tsx"
 import { decision, defaultProxy, providers, registry, secrets } from "../src/store.ts"
-import { defects, quiet, tracked, until } from "./settle.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
-const submit = globalThis.fetch
+const fixture = createBrowserFixture()
 const writes: DecisionConfig[] = []
 let rejectWrite = false
 let pendingWrite: Promise<void> | undefined
@@ -202,10 +200,4 @@ async function run() {
     "Retrying the proxy save persists it and clears the failure",
   )
 }
-const failures: string[] = []
-run()
-  .catch((e) => failures.push(String(e)))
-  .finally(() => {
-    failures.push(...defects(bridge.end().diagnostics).map((d) => d.message + " at " + d.loc))
-    void submit("/result", { method: "POST", body: JSON.stringify({ failures, snapshot: writes }) })
-  })
+fixture.run(run, { snapshot: () => writes })

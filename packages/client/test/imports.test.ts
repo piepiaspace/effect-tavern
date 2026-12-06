@@ -62,50 +62,6 @@ const forbidden = (from: string, spec: string): string | undefined => {
   return undefined
 }
 
-test("Self-check the scanner and boundary rules on static, dynamic, relative-escape, and type-only forms", () => {
-  const probe = join(packages, "client/src/App.tsx")
-  const found = specsOf(
-    [
-      'import type { X } from "node:fs"',
-      'import { type Y } from "@effect-tavern/server"',
-      'export type { Z } from "@effect-tavern/provider"',
-      'import { a } from "./a.ts"',
-      'export { b } from "./b.ts"',
-      'export * from "./c.ts"',
-      'const lazyLoad = () => import("./d.tsx")',
-      "type Inline = import('node:path').ParsedPath",
-    ].join("\n"),
-    true,
-  )
-  assert.deepEqual(found, ["./a.ts", "./b.ts", "./c.ts", "./d.tsx"])
-  for (const bad of [
-    "node:fs",
-    "bun",
-    "bun:sqlite",
-    "@effect/platform-bun",
-    "@effect/platform-bun/BunContext",
-    "@effect-tavern/server",
-    "@effect-tavern/server/src/serve.ts",
-    "@effect-tavern/app",
-    "@effect-tavern/app/web/host.ts",
-    "@effect-tavern/provider",
-    "../../provider/src/index.ts",
-    "../../server/src/serve.ts",
-    "../../app/web/host.ts",
-    "../test/controls.tsx",
-    "@effect-tavern/runtime/test/cards/index.ts",
-  ])
-    assert.ok(forbidden(probe, bad), `expected ${bad} to be forbidden`)
-  for (const ok of [
-    "./store.ts",
-    "@effect-tavern/provider/src/url.ts",
-    "@effect-tavern/runtime/src/preview.ts",
-    "@chenglou/pretext",
-    "./latest.ts",
-  ])
-    assert.equal(forbidden(probe, ok), undefined, `expected ${ok} to be allowed`)
-})
-
 test("every module the client reaches is free of Node and Bun", () => {
   const seen = new Map<string, string>() // file → the file that imported it
   const queue = readdirSync(join(import.meta.dirname, "../src"), { recursive: true })

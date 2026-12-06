@@ -13,7 +13,6 @@ import { CardId, ModelId, NodeId, ProviderId, StoryId } from "@effect-tavern/run
 // What a headless run cannot show: a real finger (touch-action, the browser's own pans and its pointercancel, the
 // system's edge gestures); the coarse-pointer stylesheet is only read here, never felt.
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -28,12 +27,13 @@ import { open as openPage, openStory } from "../src/pages.ts"
 import { cards, card, layer, log, page, providers, registry, routing, stories, tabs } from "../src/store.ts"
 import type { StoryRow } from "../src/store.ts"
 import { SWIPE, Swipe } from "../src/swipe.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
 import { timelineNode } from "./fixtures.ts"
-import { quiet, touch, tracked, until, defects } from "./settle.ts"
+import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
+const fixture = createBrowserFixture()
+const { check } = fixture
 
 const CARD = "fixture"
 const provider: Provider = {
@@ -95,7 +95,6 @@ registry.set(tabs, {
 })
 
 let storyGate: { seen: () => void; wait: Promise<void> } | undefined // what the next story's opening waits for
-const post = globalThis.fetch
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
@@ -116,8 +115,6 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
 render(() => <App />, document.getElementById("root")!)
 const agent = createAgent()
 
-const failures: string[] = []
-const check = (ok: unknown, what: string) => ok || failures.push(what)
 const at = () => JSON.stringify(registry.get(page))
 const drawer = () =>
   openLayers()
@@ -473,17 +470,6 @@ const run = async () => {
   ] as const)
     check(panning(el) === "manipulation", `${what} pans both ways: ${panning(el)}`)
   input.remove()
-
-  // The whole App is on the page: not one advisory of its own comes with it
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `unexpected Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
 
-void (async () => {
-  try {
-    await run()
-  } catch (e) {
-    failures.push(e instanceof Error ? (e.stack ?? e.message) : String(e))
-  }
-  await post("/", { method: "POST", body: JSON.stringify({ failures, snapshot: agent.snapshot() }) })
-})()
+fixture.run(run, { endpoint: "/", snapshot: () => agent.snapshot() })

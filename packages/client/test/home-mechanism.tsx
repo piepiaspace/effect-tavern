@@ -11,17 +11,17 @@
 import { standIn } from "./stand-in-host.ts"
 import { createSignal } from "solid-js"
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { dialogHandle, Modal } from "../src/controls.tsx"
 import { DEFAULT_FIGURE, loadFigure } from "../src/figures/index.ts"
 import { HomeMechanism } from "../src/home-mechanism.tsx"
 import type { MechanicalSound } from "../src/home-sound.ts"
 import { flip } from "../src/i18n.ts"
-import { quiet, until, defects } from "./settle.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
+import { quiet, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
+const fixture = createBrowserFixture()
+const { check } = fixture
 
 // the sound, as calls: the mechanism suspends and resumes it, and asks it for ticks
 const calls: string[] = []
@@ -68,8 +68,6 @@ render(
   document.getElementById("root")!,
 )
 
-const failures: string[] = []
-const check = (ok: unknown, what: string) => ok || failures.push(what)
 const readout = () => document.querySelector(".home-mech-readout")?.textContent ?? ""
 /** Whether the readout moves within half a second: frames are being drawn. A running mechanism rewrites it every
  *  120ms; one that stays the same for the whole half second is still. */
@@ -173,16 +171,6 @@ const run = async () => {
     flip()
     await quiet()
   }
-
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `unexpected Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
 
-void (async () => {
-  try {
-    await run()
-  } catch (e) {
-    failures.push(e instanceof Error ? (e.stack ?? e.message) : String(e))
-  }
-  await fetch("/", { method: "POST", body: JSON.stringify({ failures, snapshot: calls }) })
-})()
+fixture.run(run, { endpoint: "/", snapshot: () => calls })

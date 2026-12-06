@@ -4,16 +4,16 @@ import { CardId, DepotId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // imports; the same file again asks before it replaces; a card that fails the gate shows why; a library is added by
 // its address, its cards install, an update asks first; a card with stories stays. No Solid diagnostic on the way.
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createSignal } from "solid-js"
 import { Cards, ImportCardDialog } from "../src/cards.tsx"
 import { Confirm } from "../src/controls.tsx"
 import { registry, stories, type DepotRow, type DepotView, type ShelfCard } from "../src/store.ts"
 import "../src/app.css"
-import { quiet, tracked, defects } from "./settle.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
+import { quiet, tracked } from "./settle.ts"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
+const fixture = createBrowserFixture()
+const { check } = fixture
 
 // ── the server's side, as far as this page asks ──
 let shelf: ShelfCard[] = []
@@ -40,7 +40,6 @@ const view = (): DepotView => ({
     return { ...e, state: !o ? "absent" : !ours ? "taken" : o.version === e.version ? "installed" : "update" }
   }),
 })
-const post = globalThis.fetch
 const requests: string[] = []
 const refuse = (status: number, code: string, message: string) => Response.json({ message, code }, { status })
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -124,8 +123,6 @@ render(
   document.getElementById("root")!,
 )
 
-const failures: string[] = []
-const check = (ok: unknown, what: string) => ok || failures.push(what)
 const flat = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, "") // the words, whatever the layout breaks
 const text = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].map((e) => flat(e.innerText))
 const detail = () => document.querySelector<HTMLElement>(".cards-detail")!
@@ -430,13 +427,5 @@ const run = async () => {
         b.getAttribute("aria-label") || b.innerText?.trim() || b.getAttribute("placeholder"),
         `a control with no name: ${b.outerHTML.slice(0, 120)}`,
       )
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
-run()
-  .catch((e) => failures.push(`threw: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`))
-  .finally(() => {
-    const result = { failures, snapshot: requests }
-    Object.assign(globalThis, { fixture: { result } })
-    if (location.protocol !== "file:") void post("/result", { method: "POST", body: JSON.stringify(result) })
-  })
+fixture.run(run, { snapshot: () => requests })

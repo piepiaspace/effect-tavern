@@ -6,7 +6,6 @@ import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // lazily creates the free-chat card and starts a story directly in reader, Workshop and Settings -> Cards hide the
 // built-in card while preserving any legacy user card with the same id, and WritingPage labels its scope as free chat.
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
@@ -29,13 +28,13 @@ import {
 import { add, select } from "../src/tabs.ts"
 import { Workshop } from "../src/workshop.tsx"
 import { WritingPage } from "../src/writing.tsx"
-import { quiet, tracked, until, defects } from "./settle.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
+const fixture = createBrowserFixture()
+const { check } = fixture
 
-const post = globalThis.fetch
 const requests: string[] = []
 let shelf: ShelfCard[] = []
 let storyRows: StoryRow[] = []
@@ -123,11 +122,8 @@ const disposeShell = render(
   document.getElementById("root")!,
 )
 
-const failures: string[] = []
-const check = (ok: unknown, what: string) => ok || failures.push(what)
-
-void (async () => {
-  try {
+fixture.run(
+  async () => {
     await quiet()
 
     // 1. Default noir-vinyl-cosmos interactive figure, figure switcher, no dev brand picker, empty-shelf onboarding visible, auto-focused on desktop.
@@ -348,11 +344,6 @@ void (async () => {
     )
     check(registry.get(card)?.id === FREE_CHAT_ID, "active card view is free-chat")
     disposeRest()
-
-    const diagnostics = defects(bridge.end().diagnostics)
-    check(diagnostics.length === 0, `unexpected Solid diagnostics: ${JSON.stringify(diagnostics)}`)
-  } catch (e) {
-    failures.push(e instanceof Error ? (e.stack ?? e.message) : String(e))
-  }
-  await post("/", { method: "POST", body: JSON.stringify({ failures, snapshot: requests }) })
-})()
+  },
+  { endpoint: "/", snapshot: () => requests },
+)

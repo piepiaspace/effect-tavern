@@ -6,7 +6,6 @@ import { CardId, NodeId, PackId, ProductId, StoryId } from "@effect-tavern/runti
 // computation under `<Reader>`'s Section, Prose, Theater, Demand or RecordSheet runs again, and the reader keeps the
 // story's own card. A write the reader does draw (the turn a demand failed on) is the counter's own check.
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { OBSERVE } from "solid-js"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
@@ -31,15 +30,14 @@ import {
   type Pack,
   type StoryRow,
 } from "../src/store.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
 import { timelineNode } from "./fixtures.ts"
-import { defects, quiet, tracked, until } from "./settle.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin({ attribution: { fallbackFlashes: false } })
+const fixture = createBrowserFixture({ begin: { attribution: { fallbackFlashes: false } } })
+const { failures, check } = fixture
 const agent = createAgent({ allow: () => true })
-const failures: string[] = []
-const check = (ok: unknown, what: string) => ok || failures.push(what)
 
 const FERRY = CardId.make("ferry")
 const OTHER = CardId.make("other")
@@ -126,7 +124,6 @@ registry.set(card, viewOf(asset, true) as never)
 registry.set(log, L.of(timeline) as never)
 registry.set(tabs, { list: [{ id: 1, story: story.id, card: FERRY, page: "writing", under: [] }], active: 1 })
 
-const rawFetch = globalThis.fetch.bind(globalThis)
 const requests: string[] = []
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
@@ -257,11 +254,6 @@ const run = async () => {
   } finally {
     stop()
   }
-  for (const d of defects(bridge.end().diagnostics)) failures.push(`${d.code} ${d.message}`)
 }
 
-run()
-  .catch((e) => failures.push(String(e)))
-  .finally(() =>
-    rawFetch("/result", { method: "POST", body: JSON.stringify({ failures, snapshot: agent.snapshot() }) }),
-  )
+fixture.run(run, { snapshot: () => agent.snapshot() })

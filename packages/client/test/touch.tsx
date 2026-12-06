@@ -18,7 +18,6 @@ import { CardId, ModelId, NodeId, ProviderId, StoryId } from "@effect-tavern/run
 // and the focus that decide them.
 import { render } from "@solidjs/web"
 import { For } from "solid-js"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
@@ -29,14 +28,17 @@ import { Failed } from "../src/readings.tsx"
 import { close as closePage, open as openPage, openStory } from "../src/pages.ts"
 import { InstallKeys } from "../src/side.tsx"
 import { card, cards, log, page, providers, registry, routing, stories, tabs, type StoryRow } from "../src/store.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
 import { timelineNode } from "./fixtures.ts"
-import { quiet, tracked, until, defects } from "./settle.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin({ attribution: { fallbackFlashes: false } })
-
 const coarse = matchMedia("(pointer: coarse)").matches
+const fixture = createBrowserFixture({
+  begin: { attribution: { fallbackFlashes: false } },
+  prefix: coarse ? "coarse" : "fine",
+})
+const { check } = fixture
 const CARD = "fixture"
 const provider: Provider = {
   id: ProviderId.make("p"),
@@ -109,7 +111,6 @@ registry.set(tabs, {
   active: 1,
 })
 
-const post = globalThis.fetch
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
@@ -130,8 +131,6 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
 
 render(() => <App />, document.getElementById("root")!)
 
-const failures: string[] = []
-const check = (ok: unknown, what: string) => ok || failures.push(`${coarse ? "coarse" : "fine"}: ${what}`)
 const at = () => JSON.stringify(registry.get(page))
 const selects = (el: Element | null | undefined) => (el ? getComputedStyle(el).userSelect : "missing")
 /** Selectable: there, and not `none`. */
@@ -431,16 +430,6 @@ const run = async () => {
     check(await until(() => !search()), `${name} closes`)
     await quiet()
   }
-
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `unexpected Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
 
-void (async () => {
-  try {
-    await run()
-  } catch (e) {
-    failures.push(e instanceof Error ? (e.stack ?? e.message) : String(e))
-  }
-  await post("/", { method: "POST", body: JSON.stringify({ failures, snapshot: [] }) })
-})()
+fixture.run(run, { endpoint: "/" })

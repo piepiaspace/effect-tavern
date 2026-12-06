@@ -2,7 +2,6 @@ import { CardId, HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/i
 // The settings page's 默认模型 section in a real browser (test/ui.ts): per-stage routing includes `author` (制卡 / Author),
 // sends `PUT /routing` with `stages.author`, clears it on 跟随主模型, and marks a stale author model.
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import { flip } from "../src/i18n.ts"
 import { parseHatFile, serializeHat } from "../src/connections.ts"
@@ -11,11 +10,12 @@ import { openSettings, pickedAtom } from "../src/settings-navigation.ts"
 import { activeOf, cards, hats, page, providers, registry, routing, tabs, type Routing } from "../src/store.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { buildPreviewRequest, getPromptTreeMemory } from "../src/prompt-tree-state.ts"
-import { quiet, tracked, until, defects } from "./settle.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
+import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
+const fixture = createBrowserFixture()
+const { check } = fixture
 
 const provider: Provider = {
   id: ProviderId.make("p"),
@@ -43,7 +43,6 @@ registry.set(hats, [
 registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
 openSettings("routing")
 
-const post = globalThis.fetch
 const writes: Routing[] = []
 const hatWrites: Hat[] = []
 const otherHatWrites: Hat[] = []
@@ -83,8 +82,6 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
 
 render(() => <Settings />, document.getElementById("root")!)
 
-const failures: string[] = []
-const check = (ok: unknown, what: string) => ok || failures.push(what)
 const stageHeads = () =>
   [...document.querySelectorAll<HTMLElement>(".block .cards-grid .stage-head span")].map((e) => e.textContent?.trim())
 const triggerOf = (label: string) => document.querySelector<HTMLButtonElement>(`button.select[aria-label="${label}"]`)
@@ -854,15 +851,6 @@ const run = async () => {
       nameBox()?.value === "新模板 2",
     `picking another template commits the unblurred message: ${JSON.stringify(otherHatWrites.slice(writesBefore))}`,
   )
-
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
 
-run()
-  .catch((e) => failures.push(`threw: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`))
-  .finally(() => {
-    const result = { failures, snapshot: writes }
-    Object.assign(globalThis, { fixture: { result } })
-    if (location.protocol !== "file:") void post("/result", { method: "POST", body: JSON.stringify(result) })
-  })
+fixture.run(run, { snapshot: () => writes })

@@ -7,7 +7,6 @@ import { CardId, HatId, ModelId, NodeId, PersonaId, ProviderId, StoryId } from "
 // every way to a page closes the sheet. The headless window is 800px wide: a phone to the shell (under 72rem), though
 // its fine pointer keeps the menus' lists as popovers rather than bottom sheets.
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -34,12 +33,13 @@ import {
   type StoryRow,
   type Tabs,
 } from "../src/store.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
 import { timelineNode } from "./fixtures.ts"
-import { quiet, touch, tracked, until, defects } from "./settle.ts"
+import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
+const fixture = createBrowserFixture()
+const { check } = fixture
 
 const CARD = "long-card"
 const CARD_TITLE = "雾港旧事：一张名字很长很长的角色卡"
@@ -111,7 +111,6 @@ registry.set(log, L.of({ nodes: [timelineNode(1, null, "正文")], head: NodeId.
 registry.set(tabs, readerTabs())
 registry.set(routing, { default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") } })
 
-const post = globalThis.fetch
 const writes: Routing[] = []
 const requests: string[] = []
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -144,8 +143,6 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
 const agent = createAgent()
 render(() => <Shell>{null}</Shell>, document.getElementById("root")!)
 
-const failures: string[] = []
-const check = (ok: unknown, what: string) => ok || failures.push(what)
 const sheet = () => document.querySelector<HTMLElement>(".sheet.fit")
 const picker = () => document.querySelector<HTMLElement>(".picker")
 const crumb = () => document.querySelector<HTMLButtonElement>(".strip button.crumb")
@@ -441,16 +438,6 @@ const run = async () => {
     await backToReader()
   }
   check(activeOf(registry.get(tabs)).page === "reader", "back in the reader")
-
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `unexpected Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
 
-void (async () => {
-  try {
-    await run()
-  } catch (e) {
-    failures.push(e instanceof Error ? (e.stack ?? e.message) : String(e))
-  }
-  await post("/", { method: "POST", body: JSON.stringify({ failures, snapshot: writes }) })
-})()
+fixture.run(run, { endpoint: "/", snapshot: () => writes })

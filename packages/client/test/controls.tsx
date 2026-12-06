@@ -4,7 +4,6 @@ import { ItemTransferActions, PackImport } from "../src/pack-transfer.tsx"
 // @ui-sdk's bridge instead of clicks. test/ui.ts builds this, serves it to headless Chrome and takes the result the
 // page posts back; opened by hand, the result is `fixture.result` in the console.
 import { render } from "@solidjs/web"
-import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { createSignal, flush, untrack } from "solid-js"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
@@ -60,15 +59,14 @@ import { PolishTab } from "../src/polish-tab.tsx"
 import { ProductsTab } from "../src/products-tab.tsx"
 import { InputsTab } from "../src/inputs-tab.tsx"
 import { PromptsTab } from "../src/prompts-tab.tsx"
-import { verifyWritingControls } from "./writing-controls.tsx"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import { timelineNode } from "./fixtures.ts"
-import { quiet, touch, tracked, until, defects } from "./settle.ts"
+import { createBrowserFixture } from "./fixture-runner.ts"
+import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
-const bridge = installDiagnosticsBridge()
-bridge.begin()
-const post = globalThis.fetch
+const fixture = createBrowserFixture()
+const { check } = fixture
 const requests: string[] = [] // the bodies the client posts
 const compatProvider: Provider = {
   id: ProviderId.make("compat-prov"),
@@ -448,8 +446,6 @@ render(
   document.getElementById("root")!,
 )
 
-const failures: string[] = []
-const check = (ok: unknown, what: string) => ok || failures.push(what)
 const run = async () => {
   const entries = agent.snapshot().filter((e) => !e.offPage)
   for (const e of entries) check(e.label, `${e.component} ${e.ref} has no name`)
@@ -1839,19 +1835,5 @@ const run = async () => {
   )
   closeInp()
   inpHost.remove()
-
-  const stand = document.createElement("div")
-  document.body.append(stand)
-  await verifyWritingControls(agent, stand)
-  stand.remove()
-
-  const diagnostics = defects(bridge.end().diagnostics)
-  check(diagnostics.length === 0, `Solid diagnostics: ${JSON.stringify(diagnostics)}`)
 }
-run()
-  .catch((e) => failures.push(`threw: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`))
-  .finally(() => {
-    const result = { failures, snapshot: agent.snapshot() }
-    Object.assign(globalThis, { fixture: { result } })
-    if (location.protocol !== "file:") void post("/result", { method: "POST", body: JSON.stringify(result) })
-  })
+fixture.run(run, { snapshot: () => agent.snapshot() })
