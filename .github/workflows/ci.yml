@@ -63,6 +63,15 @@ jobs:
           CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           echo "CHROME=$CHROME_BIN" >> "$GITHUB_ENV"
 
+      # the fixtures measure Chinese text (a long tag wraps, a label truncates): without a CJK face it lays out as tofu
+      - name: Ensure CJK fonts
+        run: |
+          if [ -z "$(fc-list :lang=zh)" ]; then
+            echo "no CJK font; installing fonts-noto-cjk"
+            sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+          fi
+          fc-list :lang=zh | head -3
+
       - name: Run client browser UI verification
         working-directory: packages/client
         run: bun --bun vp run verify:ui
