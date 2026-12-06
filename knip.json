@@ -1,0 +1,26 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": ["tools/oxlint/*/index.ts"],
+      "project": ["tools/**/*.ts"]
+    },
+    "packages/provider": {
+      "project": ["src/**/*.ts"]
+    },
+    "packages/runtime": {
+      "project": ["src/**/*.ts", "bin/**/*.ts"]
+    },
+    "packages/server": {
+      "entry": ["src/dev.ts"],
+      "project": ["src/**/*.ts", "bin/**/*.ts"]
+    },
+    "packages/client": {
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "packages/app": {
+      "entry": ["web/entry.ts", "web/guard.ts", "web/proxy-host.ts", "icon/render.ts"],
+      "project": ["web/**/*.ts", "icon/**/*.ts"]
+    }
+  }
+}
