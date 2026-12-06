@@ -1098,7 +1098,9 @@ export const library = ({
       let wornHat: Hat | undefined
       if (req.candidateHat !== undefined) {
         try {
-          wornHat = checkedHat(req.candidateHat)
+          wornHat = normalizeHatDelivery(decodeHat(req.candidateHat))
+          const problem = hatToolProblem(wornHat)
+          if (problem) throw new InvalidRequest({ message: `hat "${wornHat.name}": ${problem}` })
         } catch (err) {
           throw new PreviewError({
             status: 400,
