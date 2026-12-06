@@ -11,8 +11,8 @@
    .prose, .actions, .composer, .send, .strip, .canvas, .panel, .scroll, .side, .stage, .status-page, .status,
    .snippets) are the public surface a card or a reader styles against: rename with care. */
 @layer ui-sdk, tokens, components, utilities, card, user;
-@import "./tokens.css" layer(tokens);
 @import "./tailwind.css";
+@import "./tokens.css" layer(tokens);
 @import "./reader.css" layer(components);
 @import "./chrome.css" layer(components);
 @import "./inspector.css" layer(components);
