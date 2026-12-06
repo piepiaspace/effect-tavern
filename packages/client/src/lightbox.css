@@ -1,9 +1,7 @@
-/* Shared media frame (stochastic phase-randomized dot placeholder + shared-blur reveal, calm broken-image fallback,
-   optional Lightbox trigger) and centered Lightbox dialog (@ui-sdk/solid/dialog, integrated with back.ts). */
+/* Shared media frame (dot placeholder + shared-blur reveal, fallback, mask) and Lightbox dialog. */
 .media-frame {
   position: relative;
   isolation: isolate;
-  box-sizing: border-box;
   display: block;
   margin: 0;
   aspect-ratio: 16 / 10;
@@ -11,23 +9,50 @@
   border-radius: var(--radius-card);
   background: var(--alpha-1);
   box-shadow: inset 0 0 0 var(--hairline) var(--line);
-  user-select: none;
-  -webkit-user-select: none;
   transition: box-shadow var(--dur-2) var(--ease);
-}
-
-.media-frame:has(> :is(.media-hit, .media-peek):focus-visible) {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .media-frame:has(> :is(.media-hit, .media-peek):hover) {
-    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+  &:has(> :is(.media-hit, .media-peek):focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  &:is([data-state="ready"], [data-state="error"]) > .media-field {
+    opacity: 0;
+    filter: blur(var(--media-reveal-blur));
+  }
+  &[data-fit="natural"] {
+    max-height: min(68cqh, 32rem);
+    &:not([data-aspect])[data-state="ready"] {
+      aspect-ratio: auto;
+      > .media-img {
+        height: auto;
+        max-height: inherit;
+      }
+    }
+  }
+  &:is([data-fit="natural"], [data-fit="contain"]) > .media-img {
+    object-fit: contain;
+  }
+  &[data-state="ready"] > .media-img {
+    opacity: 1;
+    filter: blur(0px);
+  }
+  &[data-state="masked"] > .media-mask {
+    opacity: 1;
+    filter: blur(0px);
+    visibility: visible;
+    transition:
+      opacity var(--media-reveal-dur) var(--media-reveal-ease),
+      filter var(--media-reveal-dur) var(--media-reveal-ease),
+      scale var(--dur-1) var(--ease),
+      visibility 0s;
+  }
+  &:has(> .media-peek:active) > .media-mask {
+    scale: 0.92;
+  }
+  > :not(.media-field, .media-img, .media-hit, .media-peek, .media-fallback, .media-mask) {
+    z-index: 4;
   }
 }
 
-/* Stochastic dot field (`image-gen-placeholder`) and `.media-img` cross-fade through a shared blur on reveal/re-mask */
 .media-field {
   position: absolute;
   inset: 0;
@@ -43,12 +68,6 @@
     opacity var(--media-reveal-dur) var(--media-reveal-ease),
     filter var(--media-reveal-dur) var(--media-reveal-ease);
 }
-
-.media-frame:is([data-state="ready"], [data-state="error"]) > .media-field {
-  opacity: 0;
-  filter: blur(var(--media-reveal-blur));
-}
-
 .media-img {
   position: relative;
   z-index: 0;
@@ -59,34 +78,11 @@
   opacity: 0;
   filter: blur(var(--media-reveal-blur));
   pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
   -webkit-touch-callout: none;
   transition:
     opacity var(--media-reveal-dur) var(--media-reveal-ease),
     filter var(--media-reveal-dur) var(--media-reveal-ease);
 }
-
-.media-frame[data-fit="natural"] {
-  max-height: min(68cqh, 32rem);
-}
-.media-frame[data-fit="natural"]:not([data-aspect])[data-state="ready"] {
-  aspect-ratio: auto;
-}
-.media-frame[data-fit="natural"]:not([data-aspect])[data-state="ready"] > .media-img {
-  height: auto;
-  max-height: inherit;
-}
-.media-frame[data-fit="natural"] > .media-img,
-.media-frame[data-fit="contain"] > .media-img {
-  object-fit: contain;
-}
-
-.media-frame[data-state="ready"] > .media-img {
-  opacity: 1;
-  filter: blur(0px);
-}
-
 .media-hit,
 .media-peek {
   position: absolute;
@@ -98,37 +94,29 @@
   border: 0;
   border-radius: inherit;
   background: none;
+  &:focus-visible {
+    outline: none;
+  }
 }
-
 .media-hit {
   z-index: 1;
   cursor: zoom-in;
+  &:active {
+    background: var(--ghost-hover);
+    scale: 1;
+  }
 }
-
 .media-peek {
   z-index: 3;
   cursor: pointer;
+  &:active {
+    scale: 1;
+  }
 }
-
-.media-hit:focus-visible,
-.media-peek:focus-visible {
-  outline: none;
-}
-
-.media-hit:active {
-  background: var(--ghost-hover);
-  scale: 1;
-}
-
-.media-peek:active {
-  scale: 1;
-}
-
 .media-fallback {
   position: absolute;
   inset: 0;
   z-index: 1;
-  box-sizing: border-box;
   display: grid;
   place-items: center;
   padding: var(--space-3);
@@ -137,8 +125,6 @@
   font-size: var(--text-footnote);
   line-height: var(--leading-body);
 }
-
-/* Bare centered eye glyph over the stochastic dot field: no pill, no text, crossing the same blur on reveal */
 .media-mask {
   position: absolute;
   inset: 0;
@@ -154,59 +140,29 @@
     filter var(--media-reveal-dur) var(--media-reveal-ease),
     scale var(--dur-1) var(--ease),
     visibility 0s linear var(--media-reveal-dur);
-}
-
-.media-frame[data-state="masked"] > .media-mask {
-  opacity: 1;
-  filter: blur(0px);
-  visibility: visible;
-  transition:
-    opacity var(--media-reveal-dur) var(--media-reveal-ease),
-    filter var(--media-reveal-dur) var(--media-reveal-ease),
-    scale var(--dur-1) var(--ease),
-    visibility 0s;
-}
-
-.media-mask > svg {
-  grid-area: 1 / 1;
-  width: var(--icon);
-  height: var(--icon);
-}
-
-.media-mask > .eye-closed {
-  color: var(--ink-2);
-  opacity: 0.72;
-  scale: 1;
-  transition:
-    opacity var(--dur-3) var(--ease),
-    scale var(--dur-3) var(--ease),
-    color var(--dur-2) var(--ease);
-}
-
-.media-mask > .eye-open {
-  color: var(--ink);
-  opacity: 0;
-  scale: 0.86;
-  transition:
-    opacity var(--dur-3) var(--ease),
-    scale var(--dur-3) var(--ease);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .media-frame:has(> .media-peek:hover) .media-mask > .eye-closed {
+  > svg {
+    grid-area: 1 / 1;
+    width: var(--icon);
+    height: var(--icon);
+  }
+  > .eye-closed {
+    color: var(--ink-2);
+    opacity: 0.72;
+    scale: 1;
+    transition:
+      opacity var(--dur-3) var(--ease),
+      scale var(--dur-3) var(--ease),
+      color var(--dur-2) var(--ease);
+  }
+  > .eye-open {
+    color: var(--ink);
     opacity: 0;
     scale: 0.86;
-  }
-  .media-frame:has(> .media-peek:hover) .media-mask > .eye-open {
-    opacity: 0.92;
-    scale: 1;
+    transition:
+      opacity var(--dur-3) var(--ease),
+      scale var(--dur-3) var(--ease);
   }
 }
-
-.media-frame:has(> .media-peek:active) > .media-mask {
-  scale: 0.92;
-}
-
 .media-alt {
   max-width: 100%;
   overflow: hidden;
@@ -216,30 +172,6 @@
   overflow-wrap: anywhere;
 }
 
-.media-frame > :not(.media-field, .media-img, .media-hit, .media-peek, .media-fallback, .media-mask) {
-  z-index: 4;
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .lightbox-scrim {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .media-field,
-  .media-img,
-  .media-mask,
-  .media-frame[data-state="masked"] > .media-mask {
-    filter: none;
-    transition: none;
-  }
-  .media-frame:has(> .media-peek:active) > .media-mask {
-    scale: none;
-  }
-}
-
 .lightbox-scrim {
   position: fixed;
   inset: 0;
@@ -247,20 +179,16 @@
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   transition: opacity var(--dur-3) var(--ease);
+  &:is([data-starting-style], [data-ending-style], [data-closed]) {
+    opacity: 0;
+  }
+  &:is([data-ending-style], [data-closed]) {
+    transition-duration: var(--dur-2);
+  }
 }
-
-.lightbox-scrim:is([data-starting-style], [data-ending-style], [data-closed]) {
-  opacity: 0;
-}
-
-.lightbox-scrim:is([data-ending-style], [data-closed]) {
-  transition-duration: var(--dur-2);
-}
-
 .lightbox {
   position: fixed;
   inset: 0;
-  box-sizing: border-box;
   width: fit-content;
   height: fit-content;
   max-width: calc(100dvw - 2 * var(--space-4) - var(--safe-left) - var(--safe-right));
@@ -276,22 +204,17 @@
   flex-direction: column;
   overflow: hidden;
   outline: none;
-  user-select: none;
-  -webkit-user-select: none;
   transition:
     opacity var(--dur-3) var(--ease),
     scale var(--dur-3) var(--ease);
+  &:is([data-starting-style], [data-ending-style], [data-closed]) {
+    opacity: 0;
+    scale: 0.96;
+  }
+  &:is([data-ending-style], [data-closed]) {
+    transition-duration: var(--dur-2);
+  }
 }
-
-.lightbox:is([data-starting-style], [data-ending-style], [data-closed]) {
-  opacity: 0;
-  scale: 0.96;
-}
-
-.lightbox:is([data-ending-style], [data-closed]) {
-  transition-duration: var(--dur-2);
-}
-
 .lightbox-stage {
   position: relative;
   display: grid;
@@ -301,7 +224,6 @@
   background: var(--surface-1);
   overflow: hidden;
 }
-
 .lightbox-img {
   display: block;
   max-width: calc(100dvw - 2 * var(--space-4) - var(--safe-left) - var(--safe-right));
@@ -312,18 +234,13 @@
   height: auto;
   object-fit: contain;
   opacity: 0;
-  user-select: none;
-  -webkit-user-select: none;
   -webkit-touch-callout: none;
   transition: opacity var(--dur-2) var(--ease);
+  &[data-state="ready"] {
+    opacity: 1;
+  }
 }
-
-.lightbox-img[data-state="ready"] {
-  opacity: 1;
-}
-
 .lightbox-fallback {
-  box-sizing: border-box;
   display: grid;
   place-items: center;
   min-width: min(18rem, calc(100dvw - 4 * var(--space-4)));
@@ -334,10 +251,8 @@
   font-size: var(--text-body);
   line-height: var(--leading-body);
 }
-
 .lightbox-bar {
   flex: none;
-  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -346,7 +261,6 @@
   padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
   box-shadow: inset 0 var(--hairline) 0 var(--line);
 }
-
 .lightbox-title {
   flex: 1;
   min-width: 0;
@@ -359,12 +273,41 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 .lightbox-close {
   flex: none;
+  svg {
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+  }
 }
 
-.lightbox-close svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
+@media (hover: hover) and (pointer: fine) {
+  .media-frame:has(> :is(.media-hit, .media-peek):hover) {
+    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+  }
+  .media-frame:has(> .media-peek:hover) .media-mask {
+    > .eye-closed {
+      opacity: 0;
+      scale: 0.86;
+    }
+    > .eye-open {
+      opacity: 0.92;
+      scale: 1;
+    }
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .lightbox-scrim {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.media-field, .media-img, .media-mask, .media-frame[data-state="masked"] > .media-mask) {
+    filter: none;
+    transition: none;
+  }
+  .media-frame:has(> .media-peek:active) > .media-mask {
+    scale: none;
+  }
 }

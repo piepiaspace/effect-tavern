@@ -1,7 +1,64 @@
-/* ───────── Controls: the site-wide base controls (controls.tsx, family.tsx) and the plain classes every page
-   reuses: buttons, boxed inputs, the select and its fitted list, the stepper, the switch, tags, the drawer and the
-   dialogs. A page's own variants stay in its sheet ─────────
-*/
+/* Site-wide base controls (controls.tsx, family.tsx) + shared cross-sheet defaults (zero-specificity :where). */
+:where(
+  .scroll,
+  .scroller,
+  .inspect .pane,
+  .inspect .dscroll,
+  .status-body,
+  .status-body > *,
+  .workshop-body,
+  .manifest .intro,
+  .manifest .opening .wscroll,
+  .field-well textarea
+) {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color var(--dur-3) var(--ease);
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      scrollbar-color: var(--alpha-2) transparent;
+    }
+  }
+}
+:where(.prompt-pop, .pack-transfer-pop, .tag-pop, .facet-pop, .versions, .manifest .spec-pop, .checkpoint-pop) {
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--surface-3);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  outline: none;
+}
+:where(.modal, .settings, .wpage, .manifest .title-actions, .workshop-end, .workshop-item-actions) .icon.sm {
+  flex: none;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  svg {
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+  }
+}
+:where(.modal, .settings, .wpage, .manifest, .rv-root) .mono {
+  font-family: var(--font-mono);
+}
+:where(.actions, .composer, .inspect, .settings, .settings .modal-foot, .wpage .modal-foot, .prompt-modal-head) .spacer,
+.rv-spacer {
+  flex: 1;
+}
+:where(
+  .manager .card .preview,
+  .drawer .shelf-item .summary,
+  #snippets .asset .hint,
+  .wpage .sw-sentence,
+  .manifest .version .first,
+  .workshop-card .summary,
+  .workshop-open .gist
+) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
 .avatar {
   flex: none;
   width: 26px;
@@ -28,20 +85,55 @@
   font-size: var(--text-footnote);
   font-weight: 550;
   white-space: nowrap;
-}
-@media (hover: hover) and (pointer: fine) {
-  .btn:hover:not(:disabled) {
+  &:active:not(:disabled) {
     background: var(--surface-3);
+    &:not([data-springing]) {
+      scale: 0.98;
+    }
+  }
+  svg {
+    width: 15px;
+    height: 15px;
+  }
+  &.sm,
+  &.xs {
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-caption);
+  }
+  &.sm {
+    height: var(--control-sm);
+  }
+  &.xs {
+    height: 22px;
+  }
+  &.primary {
+    background: var(--primary);
+    color: var(--primary-ink);
+    box-shadow: none;
+    &::after {
+      background: radial-gradient(
+        circle 140px at var(--press-x) var(--press-y),
+        var(--press-glow-primary),
+        var(--press-glow-primary-mid) 55%,
+        transparent
+      );
+    }
+    &:active:not(:disabled) {
+      background: color-mix(in oklab, var(--primary) 85%, var(--primary-ink));
+    }
+  }
+  &.ghost {
+    background: none;
+    box-shadow: none;
+    color: var(--ink-2);
+    &:active:not(:disabled) {
+      background: var(--ghost-active);
+      color: var(--ink);
+    }
   }
 }
-.btn:active:not(:disabled) {
-  background: var(--surface-3);
-}
-.btn:active:not(:disabled):not([data-springing]) {
-  scale: 0.98;
-}
-.btn::after,
-.select::after {
+:is(.btn, .select)::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -56,67 +148,12 @@
   opacity: 0;
   transition: opacity var(--dur-2) var(--ease);
 }
-.btn.primary::after {
-  background: radial-gradient(
-    circle 140px at var(--press-x) var(--press-y),
-    var(--press-glow-primary),
-    var(--press-glow-primary-mid) 55%,
-    transparent
-  );
-}
 :is(.btn, .select)[data-pressed]::after {
   opacity: 1;
   transition-duration: 0s;
 }
-.btn-join .btn::after {
-  display: none;
-}
 [data-springing] {
   will-change: scale, translate;
-}
-.btn svg {
-  width: 15px;
-  height: 15px;
-}
-.btn.sm {
-  height: var(--control-sm);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-caption);
-}
-.btn.xs {
-  height: 22px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-caption);
-}
-.btn.primary {
-  background: var(--primary);
-  color: var(--primary-ink);
-  box-shadow: none;
-}
-@media (hover: hover) and (pointer: fine) {
-  .btn.primary:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--primary) 85%, var(--primary-ink));
-  }
-}
-.btn.primary:active:not(:disabled) {
-  background: color-mix(in oklab, var(--primary) 85%, var(--primary-ink));
-}
-.btn.ghost {
-  background: none;
-  box-shadow: none;
-  color: var(--ink-2);
-}
-@media (hover: hover) and (pointer: fine) {
-  .btn.ghost:hover:not(:disabled) {
-    background: var(--ghost-hover);
-    color: var(--ink);
-  }
-}
-.btn.ghost:active:not(:disabled) {
-  background: var(--ghost-active);
-  color: var(--ink);
 }
 .btn-join {
   display: inline-flex;
@@ -124,19 +161,20 @@
   background: var(--surface-2);
   box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
   overflow: hidden;
-}
-.btn-join .btn {
-  background: none;
-  box-shadow: none;
-  border-radius: 0;
-}
-.btn-join .btn + .btn {
-  box-shadow: inset var(--hairline) 0 0 var(--line-strong);
+  .btn {
+    background: none;
+    box-shadow: none;
+    border-radius: 0;
+    &::after {
+      display: none;
+    }
+    & + .btn {
+      box-shadow: inset var(--hairline) 0 0 var(--line-strong);
+    }
+  }
 }
 
-/* an input in a box with its icons: the .field look, the box holding the focus */
 .input-box {
-  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -145,43 +183,41 @@
   border-radius: var(--radius);
   background: var(--alpha-1);
   transition: box-shadow var(--dur-2) var(--ease);
-}
-.input-box.sm {
-  height: var(--control);
-}
-.input-box.grow {
-  flex: 1;
-  min-width: 0;
-}
-.input-box input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: var(--text-field);
-  outline: none;
-}
-.input-box > svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--ink-3);
-}
-.input-box input::-webkit-search-cancel-button {
-  appearance: none;
+  &.sm {
+    height: var(--control);
+  }
+  &.grow {
+    flex: 1;
+    min-width: 0;
+  }
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: var(--text-field);
+    outline: none;
+    &::-webkit-search-cancel-button {
+      appearance: none;
+    }
+  }
+  > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--ink-3);
+  }
 }
 .field.mono {
   font-family: var(--font-mono);
 }
 
-/* the select's trigger; its list is chrome.css .popup-list */
 .select {
   position: relative;
-  box-sizing: border-box;
   width: 100%;
   height: var(--control-lg);
   padding: 0 var(--space-3);
@@ -191,44 +227,38 @@
   border-radius: var(--radius);
   background: var(--alpha-1);
   text-align: left;
-}
-.select.sm {
-  height: var(--control);
-  font-size: var(--text-footnote);
-}
-.select[data-open],
-.select:active:not(:disabled) {
-  background: var(--alpha-2);
-}
-@media (hover: hover) and (pointer: fine) {
-  .select:hover:not(:disabled) {
+  &.sm {
+    height: var(--control);
+    font-size: var(--text-footnote);
+  }
+  &[data-open],
+  &:active:not(:disabled) {
     background: var(--alpha-2);
   }
+  .label {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .caret {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    color: var(--ink-3);
+    transition: rotate var(--dur-2) var(--ease);
+  }
+  &[data-open] .caret {
+    rotate: 180deg;
+  }
 }
-.select .label {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.select .caret {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--ink-3);
-  transition: rotate var(--dur-2) var(--ease);
-}
-.select[data-open] .caret {
-  rotate: 180deg;
-}
-/* a list as wide as its trigger (`Menu fit`) */
 .popup-list.fit:not([data-presentation="sheet"]) {
   width: var(--anchor-width);
   max-width: var(--anchor-width);
-}
-.popup-list.fit:not([data-presentation="sheet"]) > .rows {
-  scrollbar-gutter: auto;
+  > .rows {
+    scrollbar-gutter: auto;
+  }
 }
 
 .seg-pill {
@@ -240,8 +270,11 @@
   padding: var(--space-half);
   border-radius: var(--radius-pill);
   background: var(--alpha-1);
-  user-select: none;
-  -webkit-user-select: none;
+  &.sm .seg-pill-item {
+    height: 22px;
+    padding: 0 var(--space-2);
+    font-size: var(--text-caption);
+  }
 }
 .seg-pill-ind {
   position: absolute;
@@ -258,9 +291,9 @@
     left var(--dur-2) var(--ease),
     width var(--dur-2) var(--ease),
     height var(--dur-2) var(--ease);
-}
-.seg-pill-ind[data-activation-direction="none"] {
-  transition: none;
+  &[data-activation-direction="none"] {
+    transition: none;
+  }
 }
 .seg-pill-item {
   height: 28px;
@@ -271,25 +304,12 @@
   font-weight: 550;
   white-space: nowrap;
   transition: color var(--dur-1) var(--ease);
-}
-.seg-pill.sm .seg-pill-item {
-  height: 22px;
-  padding: 0 var(--space-2);
-  font-size: var(--text-caption);
-}
-@media (hover: hover) and (pointer: fine) {
-  .seg-pill-item:hover:not(:disabled) {
+  &:active:not(:disabled),
+  &[data-checked] {
     color: var(--ink);
   }
 }
-.seg-pill-item:active:not(:disabled) {
-  color: var(--ink);
-}
-.seg-pill-item[data-checked] {
-  color: var(--ink);
-}
 
-/* the family glyph before a model id: mono at the secondary ink, in the letter circle's slot */
 .family {
   flex: none;
   display: inline-grid;
@@ -297,10 +317,10 @@
   width: 22px;
   height: 22px;
   color: var(--ink-2);
-}
-.family svg {
-  width: 14px;
-  height: 14px;
+  svg {
+    width: 14px;
+    height: 14px;
+  }
 }
 
 .stepper-group {
@@ -330,26 +350,25 @@
   border-radius: var(--radius-pill);
   background: var(--alpha-3);
   transition: background var(--dur-2) var(--ease);
+  .thumb {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+    transition: translate var(--dur-2) var(--ease);
+  }
+  &[data-checked] {
+    background: var(--ok);
+    .thumb {
+      translate: 18px 0;
+    }
+  }
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
 }
-.switch[data-checked] {
-  background: var(--ok);
-}
-.switch .thumb {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
-  transition: translate var(--dur-2) var(--ease);
-}
-.switch[data-checked] .thumb {
-  translate: 18px 0;
-}
-.switch:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-/* a ticked box (controls.tsx `Tick`): the size of a native checkbox, filled with the primary ink when ticked */
 .checkbox {
   flex: none;
   display: inline-grid;
@@ -359,26 +378,24 @@
   border-radius: var(--radius-sm);
   box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
   background: var(--surface-2);
-}
-.checkbox[data-checked] {
-  box-shadow: none;
-  background: var(--primary);
-  color: var(--primary-ink);
-}
-.checkbox:disabled,
-.checkbox[data-disabled] {
-  opacity: 0.4;
-}
-.checkbox .mark {
-  display: contents;
-}
-.checkbox .mark svg {
-  width: 10px;
-  height: 10px;
+  &[data-checked] {
+    box-shadow: none;
+    background: var(--primary);
+    color: var(--primary-ink);
+  }
+  &:disabled,
+  &[data-disabled] {
+    opacity: 0.4;
+  }
+  .mark {
+    display: contents;
+    svg {
+      width: 10px;
+      height: 10px;
+    }
+  }
 }
 
-/* the tool wrap's mark (controls.tsx WrapMark): one filled glyph at the row's text size, in the ink's second step, so it
-   reads by its shape beside the regular-weight icons; the same everywhere a template is named */
 .wrap-mark {
   flex: none;
   display: inline-flex;
@@ -403,38 +420,35 @@
   color: var(--ink-2);
   font-size: var(--text-caption);
   white-space: nowrap;
-}
-/* a tag holding a name (a card's): capped, it ends in an ellipsis and never crowds the row's own name out */
-.tag.clip {
-  display: inline-block;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 12em;
-  line-height: 22px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tag.ok {
-  background: var(--ok-soft);
-  color: var(--ok);
-  font-weight: 600;
-}
-.tag.bad {
-  color: var(--danger);
-  font-weight: 600;
-  max-width: 18rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  &.clip {
+    display: inline-block;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 12em;
+    line-height: 22px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  &.ok {
+    background: var(--ok-soft);
+    color: var(--ok);
+    font-weight: 600;
+  }
+  &.bad {
+    color: var(--danger);
+    font-weight: 600;
+    max-width: 18rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
-/* the drawer: a card sliding in over the detail card's right side, with its own head, scroller and foot */
 .drawer-scrim {
   position: fixed;
   inset: 0;
   background: var(--scrim);
 }
 .side-drawer {
-  box-sizing: border-box;
   max-width: none;
   gap: 0;
   border: 0;
@@ -448,13 +462,8 @@
   background: var(--surface-3);
   box-shadow: var(--shadow-pop);
   outline: none;
-}
-/* a screen no wider than the drawer: the drawer is the whole screen, so it has no corner for the scrim to show
-   through, and its left edge is the screen's too: a page's surface (the colour Android paints behind its system bars,
-   packages/app main.go) and no floating layer's ring, or it reads as a card laid on the screen. On anything wider it
-   stays the panel it is */
-@media (width <= 29rem) {
-  .side-drawer {
+  /* Full-screen on narrow viewports: use page surface (matching Android system bar fill) with no floating shadow. */
+  @media (width <= 29rem) {
     padding-left: var(--safe-left);
     border-radius: 0;
     background: var(--surface-1);
@@ -465,23 +474,19 @@
 .modal-head {
   flex: none;
   min-height: 54px;
-  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-3) 0 var(--space-4);
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
-  user-select: none;
-  -webkit-user-select: none;
-}
-.drawer-head h3,
-.modal-head h3 {
-  min-width: 0;
-  font-size: var(--text-heading);
-  font-weight: 650;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  h3 {
+    min-width: 0;
+    font-size: var(--text-heading);
+    font-weight: 650;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 .modal-head h3 {
   flex: 1;
@@ -490,7 +495,6 @@
   padding: var(--space-3) var(--space-4);
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
 }
-/* one line between the search and the list: a count and the one action on it (the sync drawer's protocol fix) */
 .drawer-note {
   display: flex;
   align-items: center;
@@ -508,10 +512,9 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
-}
-/* the body scrolls: its groups keep their height instead of shrinking to fit (a flex child's default) */
-.drawer-body > * {
-  flex: none;
+  > * {
+    flex: none;
+  }
 }
 .drawer-foot,
 .modal-foot {
@@ -535,14 +538,12 @@ a[download].icon {
   -webkit-touch-callout: none;
 }
 
-/* the dialogs: the confirm's surface and width rule, a head, a body that scrolls, a foot */
 .modal {
   position: fixed;
   inset: 0;
   height: fit-content;
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
   width: min(29rem, calc(100% - 2 * var(--space-4)));
   max-height: calc(100dvh - 2 * var(--space-4));
   margin: auto;
@@ -557,81 +558,64 @@ a[download].icon {
   box-shadow: var(--shadow-pop);
   outline: none;
   overflow: hidden;
-}
-.modal :is(h1, h2, h3, h4, p) {
-  margin: 0;
-}
-.modal .mono {
-  font-family: var(--font-mono);
-}
-.modal .row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.modal .icon.sm {
-  width: var(--control-sm);
-  height: var(--control-sm);
-  flex: none;
-}
-.modal .icon.sm svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-.modal.narrow {
-  width: min(24rem, calc(100% - 2 * var(--space-4)));
-}
-/* a text read and written at length (controls.tsx Well): a tall sheet, the whole screen on a phone */
-.modal.full {
-  width: min(48rem, calc(100% - 2 * var(--space-4)));
-  height: calc(100dvh - 2 * var(--space-4));
-}
-@media (width < 72rem) {
-  /* under the canvas's width a dialog stands on the screen's bottom edge, the sheet's shape (chrome.css .sheet): its
-     own width at most, centred, only its top corners round, its top kept under the status bar. On a phone held
-     upright that is the screen's whole width. Its own padding clears the home indicator, so a dialog with no foot is
-     clear of it as well. The confirm (chrome.css) is not one of these: it stays the small centred card a system
-     alert is */
-  .modal:not(.full) {
-    width: min(29rem, 100%);
-    max-height: calc(100dvh - var(--safe-top) - var(--space-6));
-    margin: auto auto 0;
-    padding-bottom: var(--safe-bottom);
-    border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+  &::backdrop {
+    background: var(--scrim);
   }
-  .modal.narrow {
-    width: min(24rem, 100%);
+  :is(h1, h2, h3, h4, p) {
+    margin: 0;
   }
-  /* a phone held upright: every sheet is the screen's whole width, the narrow one too (at its own 24rem it left a
-     sliver of scrim down each side of a 390px screen). Only a sheet that reaches the screen's sides has their insets
-     to clear: on a phone on its side it stands between them */
-  @media (width <= 29rem) {
-    .modal:not(.full) {
-      width: 100%;
-      padding-inline: var(--safe-left) var(--safe-right);
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .field {
+    height: var(--control-lg);
+    padding-block: 0;
+  }
+  &.narrow {
+    width: min(24rem, calc(100% - 2 * var(--space-4)));
+  }
+  &.full {
+    width: min(48rem, calc(100% - 2 * var(--space-4)));
+    height: calc(100dvh - 2 * var(--space-4));
+  }
+  @media (width < 72rem) {
+    &:not(.full) {
+      width: min(29rem, 100%);
+      max-height: calc(100dvh - var(--safe-top) - var(--space-6));
+      margin: auto auto 0;
+      padding-bottom: var(--safe-bottom);
+      border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+      @media (width <= 29rem) {
+        width: 100%;
+        padding-inline: var(--safe-left) var(--safe-right);
+      }
     }
-  }
-  .modal.full {
-    width: 100%;
-    height: 100dvh;
-    max-height: 100dvh;
-    padding-inline: var(--safe-left) var(--safe-right);
-    border-radius: 0;
-  }
-  .modal.full .modal-head {
-    padding-top: var(--safe-top);
-  }
-  .modal.full .modal-foot {
-    padding-bottom: calc(var(--space-3) + var(--safe-bottom));
-  }
-  .modal.full .well-full {
-    padding-bottom: calc(var(--space-4) + var(--safe-bottom));
+    &.narrow {
+      width: min(24rem, 100%);
+    }
+    &.full {
+      width: 100%;
+      height: 100dvh;
+      max-height: 100dvh;
+      padding-inline: var(--safe-left) var(--safe-right);
+      border-radius: 0;
+      .modal-head {
+        padding-top: var(--safe-top);
+      }
+      .modal-foot {
+        padding-bottom: calc(var(--space-3) + var(--safe-bottom));
+      }
+      .well-full {
+        padding-bottom: calc(var(--space-4) + var(--safe-bottom));
+      }
+    }
   }
 }
 .well-full {
   flex: 1;
   min-height: 0;
-  box-sizing: border-box;
   padding: var(--space-4);
   border: 0;
   background: none;
@@ -643,11 +627,6 @@ a[download].icon {
   outline: none;
   overflow-wrap: anywhere;
 }
-.modal::backdrop {
-  background: var(--scrim);
-}
-/* the part that gives way: when the dialog is shorter than what it holds (a phone on its side, a keyboard up) the body
-   scrolls between a head and a foot that stay */
 .modal-body {
   flex: 1;
   min-height: 0;
@@ -659,37 +638,43 @@ a[download].icon {
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-.modal .field {
-  height: var(--control-lg);
-  padding-block: 0;
+/* Coarse-pointer 44px touch rings on ~20px controls (home toggles, tag ×) using z-index -1 within isolated rows (#226). */
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) {
+    background: var(--surface-3);
+    &.primary {
+      background: color-mix(in oklab, var(--primary) 85%, var(--primary-ink));
+    }
+    &.ghost {
+      background: var(--ghost-hover);
+      color: var(--ink);
+    }
+  }
+  .select:hover:not(:disabled) {
+    background: var(--alpha-2);
+  }
+  .seg-pill-item:hover:not(:disabled) {
+    color: var(--ink);
+  }
 }
-/* A key drawn at about 20px (the home mechanism's sound and motion toggles, 20px; a tag's ×, 16px in the
-   workspace and 20px in the tag manager) reaches further under a finger (#226): an invisible ring around it takes the
-   touch, and nothing it is drawn with or beside moves. Each row is one stacking context and the ring lies under every
-   box in it (z-index -1), so it only takes points no box of the row claims: a key or a word next to it keeps all of
-   its own face, and between two rings the later one takes the gap. A chip with a × hands its own box to its parts
-   (`pointer-events`), so its padding around the × is the ×'s ring and not a dead edge. The two tag rows scroll, and a
-   ring reaching below the last line would make them scroll further: the toggles' ring is 44px; the tag manager's is
-   44px across and stops 4px past its chip up and down (half its rows' gap, and its padding); the workspace's (24px
-   rows 4px apart) stays inside its chip: the chip's end, and its whole height from the word on. */
 @media (pointer: coarse) {
   :is(.home-mech-bar, .workspace-tags, .tagman-chips) {
     isolation: isolate;
   }
   .chip:has(> .del) {
     pointer-events: none;
-  }
-  .chip:has(> .del) > * {
-    pointer-events: auto;
+    > * {
+      pointer-events: auto;
+    }
   }
   :is(.home-mech-index, .home-mech-toggle, .chip > .del) {
     position: relative;
-  }
-  :is(.home-mech-index, .home-mech-toggle, .chip > .del)::after {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: min(0px, 50% - 22px);
+    &::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      inset: min(0px, 50% - 22px);
+    }
   }
   .tagman-chips > .chip > .del::after {
     inset-block: calc(50% - 15px - var(--space-1));

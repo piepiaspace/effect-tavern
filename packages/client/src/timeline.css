@@ -1,391 +1,361 @@
-/* ───────── Timeline: the log tree as a page over the reader (on the tokens) ─────────
-   The page is an .inspect (inspector.css: top bar, panes, section heads, pills); this file adds the graph pane and the
-   node pane's own pieces. The graph is a stage sized by timeline.tsx: thread bands and turn ticks, one SVG of rails
-   and knots, and the stations (two lines each: id, kind, scene or status; then the player's line). No boxes: a station
-   is text beside its knot, the line's stations in ink, the others in grey; only the selected one sits on a surface
-   with its id inverted. A cluster station holds the versions of a turn as pills. Head is a ringed knot, the checkout
-   target a green one. The node pane is editorial: a title row with the actions, one mono line of facts, the player's
-   line as a quote with a rule, the prose plain, the versions as ghost rows under a rule. The graph pane is the
-   inspector's "pipeline" pane by class, so its phone/desktop switch is inherited. */
-.timeline .pane.graph {
-  padding: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  mask-image: none;
-}
-/* under 64rem the pane is the screen, not a card on it: the graph still runs edge to edge but for the screen's own
-   insets, a landscape notch at either side and the home indicator under the last turn */
-@media (width < 64rem) {
-  .timeline .pane.graph {
-    padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+/* Timeline page (.timeline on .inspect base): log-tree rail graph + node detail pane. */
+.timeline {
+  .pane.graph {
+    padding: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    mask-image: none;
+    @media (width < 64rem) {
+      padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+    }
   }
-}
-.timeline .plot {
-  position: relative;
-  flex: none;
-  min-width: 100%;
-}
-.timeline .plot svg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.timeline .plot path {
-  fill: none;
-  stroke: var(--line-strong);
-  stroke-width: 1.5;
-}
-.timeline .plot path.lit {
-  stroke: var(--ink);
-  stroke-width: 2;
-}
-.timeline .plot path.draft {
-  stroke: var(--ink-3);
-  stroke-dasharray: 3 3;
-}
-.timeline .dot {
-  fill: var(--surface-1);
-  stroke: var(--ink-3);
-  stroke-width: 1.5;
-}
-.timeline .dot.lit {
-  fill: var(--ink);
-  stroke: var(--ink);
-}
-.timeline .dot.target {
-  stroke: var(--ok);
-  stroke-width: 2;
-}
-.timeline .dot.draft {
-  stroke-dasharray: 2 2;
-}
-.timeline .ring {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 1.5;
-}
-.timeline .ring.target {
-  stroke: var(--ok);
-}
-.timeline .band {
-  position: absolute;
-  height: 22px;
-  padding: 0 var(--space-half);
-  border-bottom: var(--hairline) solid var(--line);
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  color: var(--ink-2);
-  white-space: nowrap;
-  overflow: hidden;
-}
-.timeline .band.active {
-  color: var(--ink);
-  font-weight: 600;
-  border-bottom-color: var(--line-strong);
-}
-.timeline .band > span {
-  flex: none;
-}
-/* the scene title gives way to the root and the count: it ends in an ellipsis, never a hard cut */
-.timeline .band > .title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.timeline .band .dim {
-  font-weight: 400;
-}
-.timeline .tick {
-  position: absolute;
-  left: 0;
-  width: 40px;
-  height: 46px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  color: var(--ink-3);
-}
-.timeline .tick.lit {
-  color: var(--ink-2);
-  font-weight: 600;
-}
-.timeline .cell {
-  position: absolute;
-  box-sizing: border-box;
-  height: 46px;
-  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
-  border-radius: var(--radius);
-  color: var(--ink-3);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-half);
-  text-align: left;
-}
-@media (hover: hover) and (pointer: fine) {
-  button.cell:hover {
-    background: var(--alpha-1);
+  .plot {
+    position: relative;
+    flex: none;
+    min-width: 100%;
+    svg {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    path {
+      fill: none;
+      stroke: var(--line-strong);
+      stroke-width: 1.5;
+      &.lit {
+        stroke: var(--ink);
+        stroke-width: 2;
+      }
+      &.draft {
+        stroke: var(--ink-3);
+        stroke-dasharray: 3 3;
+      }
+    }
+  }
+  .dot {
+    fill: var(--surface-1);
+    stroke: var(--ink-3);
+    stroke-width: 1.5;
+    &.lit {
+      fill: var(--ink);
+      stroke: var(--ink);
+    }
+    &.target {
+      stroke: var(--ok);
+      stroke-width: 2;
+    }
+    &.draft {
+      stroke-dasharray: 2 2;
+    }
+  }
+  .ring {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.5;
+    &.target {
+      stroke: var(--ok);
+    }
+  }
+  .band {
+    position: absolute;
+    height: 22px;
+    padding: 0 var(--space-half);
+    border-bottom: var(--hairline) solid var(--line);
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    color: var(--ink-2);
+    white-space: nowrap;
+    overflow: hidden;
+    &.active {
+      color: var(--ink);
+      font-weight: 600;
+      border-bottom-color: var(--line-strong);
+    }
+    > span {
+      flex: none;
+    }
+    > .title {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dim {
+      font-weight: 400;
+    }
+  }
+  .tick {
+    position: absolute;
+    left: 0;
+    width: 40px;
+    height: 46px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    color: var(--ink-3);
+    &.lit {
+      color: var(--ink-2);
+      font-weight: 600;
+    }
+  }
+  .cell {
+    position: absolute;
+    height: 46px;
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
+    border-radius: var(--radius);
+    color: var(--ink-3);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-half);
+    text-align: left;
+    &.lit {
+      color: var(--ink);
+    }
+    &.selected {
+      background: var(--alpha-2);
+      color: var(--ink);
+      box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+      z-index: 1;
+      .nid {
+        padding: 0 var(--space-1);
+        border-radius: var(--radius-sm);
+        background: var(--ink);
+        color: var(--surface-1);
+      }
+    }
+    &.draft {
+      color: var(--ink-2);
+      font-style: italic;
+    }
+  }
+  .row1 {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    line-height: 1.2;
+  }
+  .nid {
+    flex: none;
+    font-weight: 600;
+  }
+  .how {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    color: var(--ink-3);
+  }
+  :is(.how, .vrow) svg {
+    width: 11px;
+    height: 11px;
+  }
+  .of {
+    flex: none;
+    color: var(--ink-3);
+  }
+  :is(.where, .row2, .vrow .text) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .where {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-sans);
+    color: var(--ink-3);
+  }
+  .badge {
+    flex: none;
+    margin-left: auto;
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-pill);
+    font-size: var(--text-caption);
+    font-weight: 600;
+    &.head {
+      background: var(--ink);
+      color: var(--surface-1);
+    }
+    &.target {
+      background: var(--ok-soft);
+      color: var(--ok);
+    }
+    &.stop {
+      background: color-mix(in srgb, var(--danger) 12%, transparent);
+      color: var(--danger);
+    }
+  }
+  .row2 {
+    font-size: var(--text-footnote);
+    line-height: 1.35;
+    .pill {
+      margin-right: var(--space-1);
+    }
+  }
+  .nodehead {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding-bottom: var(--space-3);
+    border-bottom: var(--hairline) solid var(--line);
+  }
+  .nodebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    h2 {
+      margin: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-size: var(--text-heading);
+      font-weight: 600;
+      color: var(--ink);
+    }
+  }
+  .pill.solid {
+    background: var(--ink);
+    color: var(--surface-1);
+    font-weight: 600;
+  }
+  .acts {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    .checkout {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      height: 28px;
+      padding: 0 var(--space-3);
+      border-radius: var(--radius-pill);
+      background: var(--ink);
+      color: var(--surface-1);
+      font-family: var(--font-mono);
+      font-size: var(--text-caption);
+      font-weight: 600;
+      svg {
+        width: 13px;
+        height: 13px;
+      }
+    }
+    .at {
+      padding: 0 var(--space-1);
+      font-family: var(--font-mono);
+      font-size: var(--text-caption);
+      color: var(--ink-3);
+    }
+    .icon {
+      width: 28px;
+      height: 28px;
+      color: var(--ink-2);
+      svg {
+        width: 15px;
+        height: 15px;
+      }
+      &.danger:active:not(:disabled) {
+        background: color-mix(in srgb, var(--danger) 12%, transparent);
+        color: var(--danger);
+      }
+    }
+  }
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    color: var(--ink-3);
+    > span + span::before {
+      content: "· ";
+    }
+    .kind {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-half);
+    }
+    b {
+      color: var(--ink-2);
+      font-weight: 600;
+    }
+  }
+  .prose {
+    font-size: var(--text-prose);
+    line-height: var(--leading-prose);
     color: var(--ink);
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-item);
+  }
+  .vlist {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-half);
+    max-height: 16rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .vrow {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius);
+    color: var(--ink-2);
+    text-align: left;
+    font: inherit;
+    > :is(svg, span:empty) {
+      flex: none;
+      width: 11px;
+    }
+    &:active,
+    &[aria-current="true"] {
+      background: var(--alpha-2);
+      color: var(--ink);
+    }
+    .text {
+      flex: 1;
+      min-width: 0;
+      font-size: var(--text-body);
+      b {
+        margin-right: var(--space-2);
+        font-weight: 600;
+      }
+    }
+    .badge {
+      margin-left: 0;
+    }
+    .meta {
+      font-family: var(--font-mono);
+      color: var(--ink-3);
+    }
   }
 }
 button.cell:active {
   background: var(--alpha-2);
   color: var(--ink);
 }
-.timeline .cell.lit {
-  color: var(--ink);
-}
-.timeline .cell.selected {
-  background: var(--alpha-2);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-  z-index: 1;
-}
-.timeline .cell.selected .nid {
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-sm);
-  background: var(--ink);
-  color: var(--surface-1);
-}
-.timeline .cell.draft {
-  color: var(--ink-2);
-  font-style: italic;
-}
-.timeline .row1 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  line-height: 1.2;
-}
-.timeline .nid {
-  flex: none;
-  font-weight: 600;
-}
-.timeline .how {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  color: var(--ink-3);
-}
-.timeline .how svg,
-.timeline .vrow svg {
-  width: 11px;
-  height: 11px;
-}
-.timeline .of {
-  flex: none;
-  color: var(--ink-3);
-}
-.timeline .where {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-family: var(--font-sans);
-  color: var(--ink-3);
-}
-.timeline .badge {
-  flex: none;
-  margin-left: auto;
-  padding: 0 var(--space-1);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-caption);
-  font-weight: 600;
-}
-.timeline .badge.head {
-  background: var(--ink);
-  color: var(--surface-1);
-}
-.timeline .badge.target {
-  background: var(--ok-soft);
-  color: var(--ok);
-}
-.timeline .badge.stop {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  color: var(--danger);
-}
-.timeline .row2 {
-  font-size: var(--text-footnote);
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.timeline .row2 .pill {
-  margin-right: var(--space-1);
-}
-/* the node pane: the title row with the actions, the facts line, the versions, the quote, the prose */
-.timeline .nodehead {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-bottom: var(--space-3);
-  border-bottom: var(--hairline) solid var(--line);
-}
-.timeline .nodebar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-.timeline .nodebar h2 {
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-heading);
-  font-weight: 600;
-  color: var(--ink);
-}
-.timeline .pill.solid {
-  background: var(--ink);
-  color: var(--surface-1);
-  font-weight: 600;
-}
-.timeline .acts {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-.timeline .acts .checkout {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 28px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-pill);
-  background: var(--ink);
-  color: var(--surface-1);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  font-weight: 600;
-}
-.timeline .acts .checkout svg {
-  width: 13px;
-  height: 13px;
-}
-.timeline .acts .at {
-  padding: 0 var(--space-1);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  color: var(--ink-3);
-}
-.timeline .acts .icon {
-  width: 28px;
-  height: 28px;
-  color: var(--ink-2);
-}
-.timeline .acts .icon svg {
-  width: 15px;
-  height: 15px;
-}
 @media (hover: hover) and (pointer: fine) {
-  .timeline .acts .icon.danger:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--danger) 12%, transparent);
-    color: var(--danger);
-  }
-}
-.timeline .acts .icon.danger:active:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  color: var(--danger);
-}
-.timeline .facts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  color: var(--ink-3);
-}
-.timeline .facts > span + span::before {
-  content: "· ";
-}
-.timeline .facts .kind {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-half);
-}
-.timeline .facts b {
-  color: var(--ink-2);
-  font-weight: 600;
-}
-.timeline .prose {
-  font-size: var(--text-prose);
-  line-height: var(--leading-prose);
-  color: var(--ink);
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-item);
-}
-/* the versions: a list over the reply, the one switch between them; it scrolls past eight or so rows, so a turn rolled
-   many times still leaves the reply on the screen */
-.timeline .vlist {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-half);
-  max-height: 16rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.timeline .vrow {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius);
-  color: var(--ink-2);
-  text-align: left;
-  font: inherit;
-}
-.timeline .vrow > :is(svg, span:empty) {
-  flex: none;
-  width: 11px;
-}
-@media (hover: hover) and (pointer: fine) {
+  button.cell:hover,
   .timeline .vrow:hover {
     background: var(--alpha-1);
     color: var(--ink);
   }
-}
-.timeline .vrow:active {
-  background: var(--alpha-2);
-  color: var(--ink);
-}
-.timeline .vrow[aria-current="true"] {
-  background: var(--alpha-2);
-  color: var(--ink);
-}
-.timeline .vrow .text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--text-body);
-}
-.timeline .vrow .text b {
-  margin-right: var(--space-2);
-  font-weight: 600;
-}
-.timeline .vrow .badge {
-  margin-left: 0;
-}
-.timeline .vrow .meta {
-  font-family: var(--font-mono);
-  color: var(--ink-3);
+  .timeline .acts .icon.danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--danger);
+  }
 }

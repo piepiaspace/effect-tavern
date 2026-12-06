@@ -1,18 +1,28 @@
-/* The workshop (workshop.tsx): its list of cards, and one card open as plain text. Both wear the status page's
-   chrome (a head with Back over a body); the body is one bounded column that scrolls. A short text is a field on the
-   page; a long one (the persona's, an opening) is a row of two lines that opens it full size. */
+/* Workshop (workshop.tsx): card list and card manuscript editor. */
 .workshop-page > header {
   justify-content: flex-start;
   gap: var(--space-2);
-}
-.workshop-page > header > h1 {
-  flex: none;
-  white-space: nowrap;
+  > h1 {
+    flex: none;
+    white-space: nowrap;
+  }
+  @media (width < 72rem) {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: calc(var(--topbar) + var(--safe-top));
+    padding-top: calc(var(--safe-top) + var(--space-2));
+    padding-bottom: var(--space-2);
+    row-gap: var(--space-2);
+  }
 }
 .workshop-tabs {
   margin-left: var(--space-2);
+  @media (width < 72rem) {
+    margin-left: 0;
+  }
 }
-.workshop-prompts {
+.workshop-prompts,
+.workshop-editor {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -34,61 +44,31 @@
 .workshop-name-chips {
   margin-top: var(--space-2);
 }
-@media (width < 72rem) {
-  .workshop-page > header {
-    flex-wrap: wrap;
-    height: auto;
-    min-height: calc(var(--topbar) + var(--safe-top));
-    padding-top: calc(var(--safe-top) + var(--space-2));
-    padding-bottom: var(--space-2);
-    row-gap: var(--space-2);
-  }
-  .workshop-tabs {
-    margin-left: 0;
-  }
-}
 .workshop-end {
   margin-left: auto;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  .icon.sm {
+    flex: none;
+    color: var(--ink-2);
+  }
 }
-.workshop-end .icon.sm {
-  flex: none;
-  width: var(--control-sm);
-  height: var(--control-sm);
-  color: var(--ink-2);
-}
-.workshop-end .icon.sm svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-/* the reader's thin hover-only bar (settings.css .scroller) */
 .workshop-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-  transition: scrollbar-color var(--dur-3) var(--ease);
   padding: var(--space-3) max(var(--space-5), var(--safe-right)) calc(var(--space-6) + var(--safe-bottom))
     max(var(--space-5), var(--safe-left));
   mask-image: linear-gradient(to bottom, #000 calc(100% - var(--space-4)), transparent);
-}
-@media (hover: hover) and (pointer: fine) {
-  .workshop-body:hover {
-    scrollbar-color: var(--alpha-2) transparent;
+  > * {
+    max-width: 44rem;
+    margin: 0 auto;
   }
 }
-.workshop-body > * {
-  box-sizing: border-box;
-  max-width: 44rem;
-  margin: 0 auto;
-}
-/* nothing to list, or a card that could not be read: one line in the middle, the way on under it */
 .workshop-none {
   min-height: 60%;
   display: flex;
@@ -97,9 +77,9 @@
   justify-content: center;
   gap: var(--space-3);
   color: var(--ink-3);
-}
-.workshop-none p {
-  margin: 0;
+  p {
+    margin: 0;
+  }
 }
 .workshop-none-actions {
   display: flex;
@@ -119,6 +99,9 @@
   display: flex;
   align-items: center;
   padding: 0 var(--space-2) 0 0;
+  &:focus-within .workshop-item-actions {
+    opacity: 1;
+  }
 }
 .workshop-card {
   flex: 1;
@@ -128,6 +111,16 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  .title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .summary {
+    font-size: var(--text-footnote);
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+    line-clamp: 2;
+  }
 }
 .workshop-item-actions {
   flex: none;
@@ -138,98 +131,75 @@
   opacity: 0;
   transition: opacity var(--dur-2) var(--ease);
 }
-.workshop-item-actions .icon.sm {
-  width: var(--control-sm);
-  height: var(--control-sm);
-}
-.workshop-item-actions .icon.sm svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-.workshop-item:focus-within .workshop-item-actions {
-  opacity: 1;
-}
-@media (hover: hover) and (pointer: fine) {
-  .workshop-item:hover .workshop-item-actions {
-    opacity: 1;
-  }
-}
-@media (hover: none), (pointer: coarse) {
-  .workshop-item-actions {
-    opacity: 1;
-  }
-}
-.workshop-card .title {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.workshop-card .summary {
-  font-size: var(--text-footnote);
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-/* one card open (Tab 1: 卡面与开场): title and summary at the top, then default POV, default player persona, and
-   openings; Tab 2 reuses PromptsTab. */
+
 .workshop-manuscript {
   display: flex;
   flex-direction: column;
-}
-.workshop-manuscript > .workshop-title,
-.workshop-manuscript > .workshop-summary {
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: inherit;
-  font: inherit;
-  outline: none;
-  resize: none;
-  field-sizing: content;
-  transition:
-    background var(--dur-2) var(--ease),
-    box-shadow var(--dur-2) var(--ease);
-}
-.workshop-manuscript ::placeholder {
-  color: var(--ink-3);
-}
-.workshop-manuscript > .workshop-title::placeholder {
-  font-size: inherit;
-}
-.workshop-manuscript > .workshop-title {
-  font-size: 1.75rem;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  line-height: var(--leading-tight);
-  overflow: hidden;
-}
-.workshop-manuscript > .workshop-summary {
-  margin-top: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  margin-inline: calc(-1 * var(--space-2));
-  width: calc(100% + 2 * var(--space-2));
-  font-size: var(--text-field);
-  line-height: 1.55;
-  color: var(--ink-2);
-  max-height: 6.5rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.workshop-manuscript > .workshop-summary:focus {
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-}
-.workshop-manuscript section {
-  margin-top: var(--space-6);
+  ::placeholder {
+    color: var(--ink-3);
+  }
+  > :is(.workshop-title, .workshop-summary) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: inherit;
+    font: inherit;
+    outline: none;
+    resize: none;
+    field-sizing: content;
+    transition:
+      background var(--dur-2) var(--ease),
+      box-shadow var(--dur-2) var(--ease);
+  }
+  > .workshop-title {
+    font-size: 1.75rem;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: var(--leading-tight);
+    overflow: hidden;
+    &::placeholder {
+      font-size: inherit;
+    }
+  }
+  > .workshop-summary {
+    margin-top: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    margin-inline: calc(-1 * var(--space-2));
+    width: calc(100% + 2 * var(--space-2));
+    font-size: var(--text-field);
+    line-height: 1.55;
+    color: var(--ink-2);
+    max-height: 6.5rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    &:focus {
+      background: var(--surface-2);
+      box-shadow: inset 0 0 0 var(--hairline) var(--line);
+    }
+  }
+  section {
+    margin-top: var(--space-6);
+    > ul {
+      list-style: none;
+      margin: var(--space-2) 0 0;
+      padding: 0;
+      border-radius: var(--radius-card);
+      background: var(--surface-2);
+      box-shadow: inset 0 0 0 var(--hairline) var(--line);
+      overflow: hidden;
+      &:empty {
+        display: none;
+      }
+    }
+    > .workshop-persona-label + ul {
+      margin-top: var(--space-1);
+    }
+  }
 }
 .workshop-head {
   display: flex;
@@ -237,45 +207,32 @@
   justify-content: space-between;
   min-height: var(--control-sm);
   padding-left: var(--space-1);
-  user-select: none;
-  -webkit-user-select: none;
-}
-.workshop-head h2 {
-  margin: 0;
-  font-size: var(--text-heading);
-  font-weight: 650;
-}
-.workshop-manuscript section > ul {
-  list-style: none;
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  border-radius: var(--radius-card);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-  overflow: hidden;
-}
-.workshop-manuscript section > .workshop-persona-label + ul {
-  margin-top: var(--space-1);
-}
-.workshop-manuscript section > ul:empty {
-  display: none;
+  h2 {
+    margin: 0;
+    font-size: var(--text-heading);
+    font-weight: 650;
+  }
 }
 .workshop-block {
   display: flex;
   align-items: center;
   padding-right: var(--space-2);
   transition: background var(--dur-2) var(--ease);
-}
-.workshop-block + .workshop-block {
-  box-shadow: inset 0 var(--hairline) 0 var(--line);
-}
-@media (hover: hover) and (pointer: fine) {
-  .workshop-block:hover {
-    background: var(--ghost-hover);
+  & + & {
+    box-shadow: inset 0 var(--hairline) 0 var(--line);
   }
-}
-.workshop-block:active {
-  background: var(--ghost-active);
+  &:active {
+    background: var(--ghost-active);
+  }
+  .icon.sm {
+    flex: none;
+    color: var(--ink-3);
+    opacity: 0;
+    transition: opacity var(--dur-2) var(--ease);
+  }
+  &:focus-within .icon.sm {
+    opacity: 1;
+  }
 }
 .workshop-open {
   flex: 1;
@@ -286,54 +243,24 @@
   padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
   text-align: left;
   line-height: 1.6;
-}
-.workshop-open .name {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.workshop-open .gist {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.workshop-open .name + .gist {
-  -webkit-line-clamp: 1;
-  color: var(--ink-2);
-  font-size: var(--text-footnote);
-}
-.workshop-open .empty {
-  color: var(--ink-3);
-}
-.workshop-block .icon.sm {
-  flex: none;
-  color: var(--ink-3);
-  opacity: 0;
-  transition: opacity var(--dur-2) var(--ease);
-}
-.workshop-block:focus-within .icon.sm {
-  opacity: 1;
-}
-@media (hover: hover) and (pointer: fine) {
-  .workshop-block:hover .icon.sm {
-    opacity: 1;
+  .name {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-}
-@media (hover: none), (pointer: coarse) {
-  .workshop-block .icon.sm {
-    opacity: 1;
+  .gist {
+    overflow-wrap: anywhere;
   }
-}
-/* the editor: an entry's name over the whole text, both bare on the sheet */
-.workshop-editor {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+  .name + .gist {
+    -webkit-line-clamp: 1;
+    color: var(--ink-2);
+    font-size: var(--text-footnote);
+  }
+  .empty {
+    color: var(--ink-3);
+  }
 }
 .workshop-opening-label {
   padding: var(--space-2) var(--space-4) 0;
@@ -341,7 +268,6 @@
   font-size: var(--text-footnote);
 }
 .workshop-name {
-  box-sizing: border-box;
   margin: 0 var(--space-4);
   padding: var(--space-2) 0;
   border: 0;
@@ -353,11 +279,8 @@
   font-weight: 600;
   outline: none;
 }
-
-/* what the shelf refused, or a save that did not go through: the reason as it came, held over the text as it scrolls */
 .workshop-notice {
   flex: none;
-  box-sizing: border-box;
   width: min(44rem, calc(100% - 2 * var(--space-5)));
   max-height: 30%;
   overflow-y: auto;
@@ -370,21 +293,37 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-2);
+  .row {
+    display: flex;
+    gap: var(--space-2);
+  }
+  p {
+    margin: 0;
+    font-weight: 600;
+  }
+  pre {
+    margin: 0;
+    max-width: 100%;
+    font-size: var(--text-footnote);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
 }
-.workshop-notice .row {
-  display: flex;
-  gap: var(--space-2);
+
+@media (hover: hover) and (pointer: fine) {
+  .workshop-item:hover .workshop-item-actions,
+  .workshop-block:hover .icon.sm {
+    opacity: 1;
+  }
+  .workshop-block:hover {
+    background: var(--ghost-hover);
+  }
 }
-.workshop-notice p {
-  margin: 0;
-  font-weight: 600;
-}
-.workshop-notice pre {
-  margin: 0;
-  max-width: 100%;
-  font-size: var(--text-footnote);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+@media (hover: none), (pointer: coarse) {
+  .workshop-item-actions,
+  .workshop-block .icon.sm {
+    opacity: 1;
+  }
 }
 @media (max-width: 40rem) {
   .workshop-body {

@@ -3,8 +3,26 @@
    UI chrome stays neutral ink-on-paper so prose leads; `--brand` holds the vermilion amber reserved for brand marks and
    icon focal points only. Every color is written once with light-dark(); `color-scheme` on :root (or data-theme) picks
    the side. test/tokens.test.ts asserts every var() used in src is defined here. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
 :root {
   color-scheme: light dark;
+  &[data-theme="light"] {
+    color-scheme: light;
+  }
+  &[data-theme="dark"] {
+    color-scheme: dark;
+  }
+  /* Android host window already margins the WebView clear of system bars; suppress CSS safe-area insets to avoid double-padding. */
+  &[data-host-insets="true"] {
+    --safe-top: 0px;
+    --safe-bottom: 0px;
+    --safe-left: 0px;
+    --safe-right: 0px;
+  }
 
   /* surfaces: canvas behind panels (desktop) → page → card → composer / popover */
   --surface-0: light-dark(#f9f9f7, #0b0b0b);
@@ -186,33 +204,13 @@
   --press-glow-mid: light-dark(rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.04));
   --press-glow-primary: light-dark(rgb(255 255 255 / 0.24), rgb(0 0 0 / 0.16));
   --press-glow-primary-mid: light-dark(rgb(255 255 255 / 0.08), rgb(0 0 0 / 0.05));
-}
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-}
-@media (hover: none), (pointer: coarse) {
-  :root {
+  @media (hover: none), (pointer: coarse) {
     --text-field: var(--text-prose);
   }
-}
-/* Where the host window already margins the WebView clear of system bars and cutouts (Android), suppress CSS safe-area
-   insets so Chromium 128+'s env(safe-area-inset-*) does not double-pad headers and footers. */
-:root[data-host-insets="true"] {
-  --safe-top: 0px;
-  --safe-bottom: 0px;
-  --safe-left: 0px;
-  --safe-right: 0px;
-}
-@media (resolution >= 2x) {
-  :root {
+  @media (resolution >= 2x) {
     --hairline: 0.5px;
   }
-}
-@media (prefers-contrast: more) {
-  :root {
+  @media (prefers-contrast: more) {
     --hairline: 1px;
     --line: light-dark(rgb(20 20 20 / 0.28), rgb(255 255 255 / 0.28));
     --line-strong: light-dark(rgb(20 20 20 / 0.5), rgb(255 255 255 / 0.48));
@@ -223,10 +221,7 @@
     --violet: light-dark(#5b21b6, #ddd6fe);
     --violet-soft: light-dark(rgb(124 58 237 / 0.2), rgb(167 139 250 / 0.24));
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    /* keep gentle cross-fade durations so opacity and surface transitions settle smoothly instead of flashing */
+  @media (prefers-reduced-motion: reduce) {
     --dur-1: 60ms;
     --dur-2: 120ms;
     --dur-3: 120ms;

@@ -1,4 +1,4 @@
-/* The frame, the flow and the composer: see app.css for the layer map. */
+/* Reader frame, prose flow, markdown, turn actions, and floating composer. */
 :root {
   font-family: var(--font-sans);
   font-size: var(--text-prose);
@@ -9,24 +9,16 @@
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior: none;
-}
-/* under 72rem there is no canvas: the ground is the page's own surface, the one colour an app's host paints behind
-   the system bars (#226), so nothing beside those strips is a shade off, the frame before the app mounts included */
-@media (width < 72rem) {
-  :root {
+  /* UI chrome is unselectable; reading surfaces ([data-selectable]) and inputs opt back in (#226). */
+  -webkit-user-select: none;
+  user-select: none;
+  @media (width < 72rem) {
     background: var(--surface-1);
   }
 }
 body {
   margin: 0;
   overscroll-behavior: none;
-}
-/* UI chrome is unselectable across desktop and touch (#226): clicking or long-pressing keys, menu items, titles or
-   rows never highlights chrome text. Reading surfaces (`data-selectable`: prose, player's lines, inspect/detail panes,
-   card intro, prompt-tree text) and every input/textarea opt back in; interactive controls inside them stay unselectable. */
-:root {
-  -webkit-user-select: none;
-  user-select: none;
 }
 :is([data-selectable], input, textarea, [contenteditable]:not([contenteditable="false"])) {
   -webkit-user-select: text;
@@ -47,94 +39,78 @@ body {
   -webkit-user-select: none;
   user-select: none;
 }
-/* the frame holds still: the strip, the column and the composer fill the stage card (shell.css), and only the
-   column scrolls */
+
+/* Edge fade overlays over .scroll (avoids full-container mask-image compositor pass during streaming, #313). */
 .panel {
   position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-}
-/* Edge fade overlays over `.scroll` (replacing full-container `mask-image` so high-rate streaming and animations
-   avoid offscreen compositor mask passes while preserving identical top `--head` and bottom `--lift` fades, #313). */
-.panel::before,
-.panel::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  pointer-events: none;
-  z-index: 1;
-}
-.panel::before {
-  top: 0;
-  height: var(--head);
-  background: linear-gradient(to bottom, var(--surface-1) max(0px, var(--head) - var(--gap-turn)), transparent 100%);
-}
-.panel::after {
-  bottom: calc(var(--control) + 2 * var(--space-1) + var(--composer-foot));
-  height: max(min(var(--fade), var(--foot)), var(--lift) + var(--space-2));
-  background: linear-gradient(to top, var(--surface-1) var(--lift), transparent 100%);
-}
-.panel[data-covered="true"] {
-  visibility: hidden;
-  pointer-events: none;
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    pointer-events: none;
+    z-index: 1;
+  }
+  &::before {
+    top: 0;
+    height: var(--head);
+    background: linear-gradient(to bottom, var(--surface-1) max(0px, var(--head) - var(--gap-turn)), transparent 100%);
+  }
+  &::after {
+    bottom: calc(var(--control) + 2 * var(--space-1) + var(--composer-foot));
+    height: max(min(var(--fade), var(--foot)), var(--lift) + var(--space-2));
+    background: linear-gradient(to top, var(--surface-1) var(--lift), transparent 100%);
+  }
+  &[data-covered="true"] {
+    visibility: hidden;
+    pointer-events: none;
+  }
 }
 .scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  overflow-x: hidden; /* dust in flight (dust.ts) must not raise a horizontal scrollbar */
+  overflow-x: hidden;
   overflow-anchor: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable; /* a classic scrollbar's width is reserved whether or not the story overflows: the column never shifts between stories */
+  scrollbar-gutter: stable;
   container-type: size;
-  /* a thin thumb at the column's edge, only while the pointer is over it */
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-  transition: scrollbar-color var(--dur-3) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .scroll:hover {
-    scrollbar-color: var(--alpha-2) transparent;
+  &::after {
+    content: "";
+    display: block;
+    height: var(--selection-foot);
   }
-}
-.scroll::after {
-  content: "";
-  display: block;
-  height: var(--selection-foot);
 }
 main {
   max-width: var(--measure);
   margin: 0 auto;
-  /* 40px at the foot (`--foot`, fade + space-4; tightened by App.tsx `fit` when the whole story fits in the viewport
-     with room to spare, so empty foot padding alone never makes an opening scroll): the turn's 26px action row sits
-     clear of a two-row box (32..34px) and hides whole under a three-row box (66px), with the last prose line untouched */
-  /* 24px a side: a reading margin, wider than the 16px chrome edge (Material compact, iOS layout margin) */
   padding: var(--head) max(var(--space-5), var(--safe-right)) var(--foot) max(var(--space-5), var(--safe-left));
   display: flex;
   flex-direction: column;
   gap: var(--gap-turn);
   overflow-wrap: anywhere;
+  > section:not(:last-of-type) {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 20rem;
+  }
+  > section:last-of-type {
+    min-height: calc(100cqh - var(--head) - var(--foot));
+  }
 }
 section {
-  scroll-margin-top: var(--head); /* a scene jump lands below the fade */
+  scroll-margin-top: var(--head);
   display: flex;
   flex-direction: column;
   gap: var(--gap-item);
+  &:has(> .editor) > .actions {
+    display: none;
+  }
 }
-/* only the sections near the viewport are laid out and painted; one scrolled far away keeps its last size (a guess
-   before its first paint), so a long story costs what is on screen. The latest section stays out: its Options
-   container's shadow and the dust in flight paint past its box, which containment would clip. */
-main > section:not(:last-of-type) {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 20rem;
-}
-/* the latest section fills the column: scrolled to its start, the blank under it is where the prose grows, and
-   the column holds still while it does */
-main > section:last-of-type {
-  min-height: calc(100cqh - var(--head) - var(--foot)); /* the column's head and foot paddings */
-}
+
 .cursor {
   display: inline-block;
   vertical-align: text-bottom;
@@ -156,9 +132,8 @@ main > section:last-of-type {
     opacity: 0.15;
   }
 }
-/* live turn status (#208): 20px monochrome thinking-orb + quiet bell-shimmer phrase (open-claude-ui §20.3). Lead sits
-   at the prose's first line with a 100ms anti-flicker delay for instant plain-chat replies; rewrites and pre-narrate
-   stages appear immediately. Reduced-motion and forced-colors stay static readable ink-2. */
+
+/* Live turn status (#208) */
 .turn-orb {
   width: var(--icon);
   height: var(--icon);
@@ -171,25 +146,21 @@ main > section:last-of-type {
   align-items: center;
   gap: var(--space-2);
   white-space: nowrap;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.turn-status.lead {
-  min-height: var(--line-prose);
-  font-size: var(--text-body);
-  line-height: var(--leading-body);
-  @media (prefers-reduced-motion: no-preference) {
-    animation: status-appear var(--dur-3) var(--ease) 100ms both;
+  &.lead {
+    min-height: var(--line-prose);
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    @media (prefers-reduced-motion: no-preference) {
+      animation: status-appear var(--dur-3) var(--ease) 100ms both;
+      &.immediate {
+        animation-delay: 0ms;
+      }
+    }
   }
-}
-.turn-status.lead.immediate {
-  @media (prefers-reduced-motion: no-preference) {
-    animation-delay: 0ms;
+  &.pill {
+    gap: var(--space-1);
+    padding: 0 var(--space-2) 0 var(--space-1);
   }
-}
-.turn-status.pill {
-  gap: var(--space-1);
-  padding: 0 var(--space-2) 0 var(--space-1);
 }
 .turn-status-text {
   display: inline-block;
@@ -240,23 +211,20 @@ main > section:last-of-type {
     background-position: 0% 0;
   }
 }
-/* a rewrite: the first draft greys where it lies and goes to dust (dust.ts draws it on a canvas over the block),
-   the second is written over its place from the top, the block as tall as the taller; a failed turn is the same grey
-   ghost, kept. The dimming is Telegram's inactive alpha, in ink-3 */
+
 .drafts {
   display: grid;
   position: relative;
-}
-.drafts > * {
-  grid-area: 1 / 1;
-  /* the same rhythm between paragraphs as the section gives a landed turn's, so nothing shifts when the node lands */
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-item);
-}
-.drafts .now {
-  align-self: start;
-  background: var(--surface-1);
+  > * {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-item);
+  }
+  .now {
+    align-self: start;
+    background: var(--surface-1);
+  }
 }
 .drafts .prev,
 .dead .now {
@@ -271,10 +239,8 @@ main > section:last-of-type {
   border-radius: var(--radius-pill);
   background: var(--surface-3);
   box-shadow: var(--shadow-1);
-}
-/* WebKit 17.5 / macOS 14.5 lacks CSS Anchor Positioning: centre over .panel above the composer's raised box */
-@supports not (position-area: top) {
-  .latest {
+  /* WebKit 17.5 / macOS 14.5 fallback without CSS Anchor Positioning */
+  @supports not (position-area: top) {
     position: absolute;
     inset: auto 0 calc(var(--control) + 2 * var(--space-1) + var(--composer-foot) + var(--lift) + var(--space-3)) 0;
     margin: 0 auto;
@@ -287,137 +253,131 @@ main > section:last-of-type {
 }
 .illust {
   width: 100%;
-  user-select: none;
-  -webkit-user-select: none;
+  > .acts {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    z-index: 2;
+    .icon {
+      background: color-mix(in oklab, var(--surface-1) 76%, transparent);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: inset 0 0 0 var(--hairline) var(--line);
+    }
+  }
 }
-.illust > .acts {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  z-index: 2;
-}
-.illust > .acts .icon {
-  background: color-mix(in oklab, var(--surface-1) 76%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-}
-/* left-aligned: justified CJK re-spaces the whole line on every character that streams in, then snaps it at the
-   wrap; no chat reader justifies */
+
 p {
   margin: 0;
   line-break: strict;
-  white-space: pre-wrap; /* a newline left inside a block (a hard break's, the editor's ⇧↵) is a line break */
+  white-space: pre-wrap;
 }
-/* the rest of the Markdown subset (src/markdown.ts), as blocks in the turn's own rhythm: each is a flex child of the
-   section (or the draft's .now, the timeline's node pane, the card page's opening), so the gap between blocks is
-   the paragraph gap and no block carries a margin.
-   Emphasis: CJK fonts have no italic and a synthesized slant is a smear, so an em is upright there (a Latin run
-   still slants) and a shade lighter than its line, whatever the line's own shade (a dimmed draft stays dimmed) */
 .md {
-  display: contents; /* the host (a section, the draft's .now, the timeline's node pane, the opening's well) lays the blocks out */
+  display: contents;
+  :is(h1, h2, h3, h4, h5, h6) {
+    margin: 0;
+    font-size: var(--text-prose);
+    font-weight: 600;
+    line-height: var(--leading-prose);
+    line-break: strict;
+  }
+  h1 {
+    font-size: var(--text-title);
+  }
+  h2 {
+    font-size: calc(var(--text-prose) * 1.125);
+  }
+  em {
+    font-style: italic;
+    font-synthesis-style: none;
+    color: color-mix(in oklab, currentColor 72%, var(--surface-1));
+  }
+  strong {
+    font-weight: 600;
+  }
+  del {
+    color: color-mix(in oklab, currentColor 60%, var(--surface-1));
+  }
+  :is(ul, ol) {
+    margin: 0;
+    padding-inline-start: 1.5em;
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--gap-item) / 2);
+  }
+  blockquote {
+    margin: 0;
+    padding-inline-start: var(--space-3);
+    border-inline-start: 2px solid var(--line-strong);
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap-item);
+    color: color-mix(in oklab, currentColor 80%, var(--surface-1));
+  }
+  hr {
+    width: 6rem;
+    margin: var(--space-1) auto;
+    border: 0;
+    border-top: var(--hairline) solid var(--line-strong);
+  }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    padding: 0 0.3em;
+    border-radius: var(--radius-sm);
+    background: var(--alpha-1);
+  }
+  pre {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius);
+    background: var(--alpha-1);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    font-size: var(--text-body);
+    line-height: 1.5;
+    code {
+      padding: 0;
+      font-size: inherit;
+      background: none;
+    }
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: var(--text-body);
+    line-height: 1.5;
+  }
+  :is(th, td) {
+    padding: var(--space-1) var(--space-2);
+    border-bottom: var(--hairline) solid var(--line);
+    text-align: start;
+    vertical-align: top;
+  }
+  th {
+    font-weight: 600;
+    color: var(--ink-2);
+    border-bottom-color: var(--line-strong);
+  }
+  a {
+    /* Suppress iOS WebView link preview on long-press */
+    -webkit-touch-callout: none;
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 0.15em;
+  }
+  .footnote {
+    font-size: var(--text-body);
+    color: var(--ink-2);
+  }
+  mark.hole {
+    background: var(--warn-soft);
+    color: var(--warn);
+    border-radius: var(--radius-sm);
+  }
 }
-.md :is(h1, h2, h3, h4, h5, h6) {
-  margin: 0;
-  font-size: var(--text-prose);
-  font-weight: 600;
-  line-height: var(--leading-prose);
-  line-break: strict;
-}
-.md h1 {
-  font-size: var(--text-title);
-}
-.md h2 {
-  font-size: calc(var(--text-prose) * 1.125);
-}
-.md em {
-  font-style: italic;
-  font-synthesis-style: none;
-  color: color-mix(in oklab, currentColor 72%, var(--surface-1));
-}
-.md strong {
-  font-weight: 600;
-}
-.md del {
-  color: color-mix(in oklab, currentColor 60%, var(--surface-1));
-}
-.md :is(ul, ol) {
-  margin: 0;
-  padding-inline-start: 1.5em;
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--gap-item) / 2);
-}
-.md blockquote {
-  margin: 0;
-  padding-inline-start: var(--space-3);
-  border-inline-start: 2px solid var(--line-strong);
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-item);
-  color: color-mix(in oklab, currentColor 80%, var(--surface-1));
-}
-.md hr {
-  /* a scene cut: a short rule, centered */
-  width: 6rem;
-  margin: var(--space-1) auto;
-  border: 0;
-  border-top: var(--hairline) solid var(--line-strong);
-}
-.md code {
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-  padding: 0 0.3em;
-  border-radius: var(--radius-sm);
-  background: var(--alpha-1);
-}
-.md pre {
-  /* no highlighting: a fence is monospace in a quiet box, and the language rides on the <code> as data-lang */
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius);
-  background: var(--alpha-1);
-  overflow-x: auto;
-  overscroll-behavior-x: contain; /* a finger at the fence's end stops there: the sideways scroll is not handed on to the page */
-  font-size: var(--text-body);
-  line-height: 1.5;
-}
-.md pre code {
-  padding: 0;
-  font-size: inherit;
-  background: none;
-}
-.md table {
-  border-collapse: collapse;
-  width: 100%;
-  font-size: var(--text-body);
-  line-height: 1.5;
-}
-.md :is(th, td) {
-  padding: var(--space-1) var(--space-2);
-  border-bottom: var(--hairline) solid var(--line);
-  text-align: start;
-  vertical-align: top;
-}
-.md th {
-  font-weight: 600;
-  color: var(--ink-2);
-  border-bottom-color: var(--line-strong);
-}
-.md a {
-  /* no link preview on a long press: in an iOS web view the preview, once dismissed, left every later tap dead */
-  -webkit-touch-callout: none;
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 0.15em;
-}
-.md .footnote {
-  font-size: var(--text-body);
-  color: var(--ink-2);
-}
-/* the prose in place, editable (Edit): the paragraphs stay where they were (the same column, the same gap); the
-   field grows outward by its own padding, margin cancelling it, so the text keeps its width and its place */
+
 .editor {
   display: flex;
   flex-direction: column;
@@ -428,14 +388,9 @@ p {
   border-radius: var(--radius);
   background: var(--alpha-1);
   outline: none;
-}
-.editor:focus {
-  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-}
-/* the editor's keys: a touch screen has no Escape or ⌘↵. They stand in for the turn's action row, the same height,
-   so opening the editor adds nothing under the prose (the column follows the end: added height scrolls the prose) */
-section:has(> .editor) > .actions {
-  display: none;
+  &:focus {
+    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+  }
 }
 .editkeys {
   display: flex;
@@ -444,13 +399,7 @@ section:has(> .editor) > .actions {
   gap: var(--space-1);
 }
 
-/* the reader's line: a sunken block, the only framed thing in the flow, and plain (#101): its text on its tint, nothing
-   in it to click. The block (.spoke) stands at the column's right (the turn alternates: the player's line on the
-   right, the prose from the left), in a lane of 80% of the column and no more than 36rem (shrinkwrap.ts `LANE`), so
-   a long line is still a bubble on the right and not a band across the column. Each piece of it is as wide as its
-   own words: a short line is a short bubble even over a longer note, and a wrapped one is shrink-wrapped to its
-   tightest even wrap by shrinkwrap.ts (an inline width on each .said); the keys under it end at the bubble's own
-   right edge either way. The words inside stay left-aligned: a ragged right edge on a CJK paragraph reads as broken */
+/* Player's bubble (#101) */
 .said {
   background: var(--alpha-1);
   border-radius: var(--radius-card);
@@ -459,37 +408,38 @@ section:has(> .editor) > .actions {
   line-height: 1.6;
   text-align: left;
   white-space: pre-wrap;
-  box-sizing: border-box;
   max-width: 100%;
   align-self: flex-end;
+  &.note {
+    background: none;
+    border-radius: 0;
+    padding: 0 var(--space-3);
+    font-size: var(--text-body);
+    color: var(--ink-3);
+  }
+  &.revising {
+    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+  }
+  .invocation {
+    display: inline-flex;
+    vertical-align: baseline;
+    margin-inline-end: 0.4em;
+    white-space: normal;
+  }
 }
 .spoke {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   align-self: flex-end;
-  box-sizing: border-box;
   max-width: min(80%, 36rem);
+  .acts {
+    justify-content: flex-end;
+    margin: calc(-1 * var(--space-half)) calc(var(--space-3) - (var(--control-key) - var(--icon-sm)) / 2) 0 0;
+  }
 }
-/* the note to the narrator is not speech: no bubble, its words smaller and lighter, ending on the bubble's own text
-   axis (--space-3 in from the block's right edge); the prose under it starts at the column's left margin, so the sides
-   alone part them */
-.said.note {
-  background: none;
-  border-radius: 0;
-  padding: 0 var(--space-3);
-  font-size: var(--text-body);
-  color: var(--ink-3);
-}
-/* the line that is in the composer now (Revise): the bubble says so where it stands */
-.said.revising {
-  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-}
-/* a thing's own actions, a row of ghost keys in ink-2 at its right end (#101): under the player's block (.spoke: revise
-   and copy), at the end of the turn's row (.actions: Swipe / Reword / Edit), in a model group's summary in the
-   settings. Hidden at rest on desktop, they fade and settle in while the pointer is on the block or turn they belong
-   to (or while focus or an open reword box holds them); a touch screen, having no pointer to hover with, shows every
-   row */
+
+/* Hover-revealed action strips (#101) */
 :is(.spoke, .actions, .theater, .illust, .group > summary) .acts {
   display: flex;
   flex: none;
@@ -500,27 +450,22 @@ section:has(> .editor) > .actions {
   transition:
     opacity var(--dur-3) var(--ease),
     translate var(--dur-3) var(--ease);
+  .icon:disabled {
+    visibility: hidden;
+  }
+  @media (hover: none), (pointer: coarse) {
+    opacity: 1;
+    translate: 0 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    translate: 0 0;
+  }
 }
-.spoke:focus-within .acts,
-.illust:focus-within .acts,
-.group > summary:focus-within .acts,
+:is(.spoke, .illust, .group > summary):focus-within .acts,
 main > section:focus-within > :is(.actions, .theater) .acts {
   opacity: 1;
   translate: 0 0;
 }
-@media (hover: hover) and (pointer: fine) {
-  .spoke:hover .acts,
-  .illust:hover .acts,
-  .group > summary:hover .acts,
-  main > section:hover .illust .acts,
-  main > section:hover > :is(.actions, .theater) .acts {
-    opacity: 1;
-    translate: 0 0;
-  }
-}
-/* the keys: matched to the stage keys' ink-2 weight and 26px box so they read as interactive controls, brightening to
-   ink on hover with a subtle press scale. The line's row sits close under its bubble and ends on the bubble's own text
-   axis (--space-3 in) */
 :is(.spoke .acts, .actions, .theater, .illust, .editkeys) .icon {
   width: var(--control-key);
   height: var(--control-key);
@@ -530,49 +475,20 @@ main > section:focus-within > :is(.actions, .theater) .acts {
     background var(--dur-2) var(--ease),
     color var(--dur-2) var(--ease),
     scale var(--dur-1) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  :is(.spoke .acts, .actions, .theater, .illust, .editkeys) .icon:hover:not(:disabled) {
-    background: var(--ghost-hover);
+  &:active:not(:disabled) {
+    background: var(--ghost-active);
     color: var(--ink);
+    scale: 0.94;
   }
-  .illust > .acts .icon:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--surface-2) 92%, transparent);
+  svg {
+    width: var(--icon-sm);
+    height: var(--icon-sm);
   }
-}
-:is(.spoke .acts, .actions, .theater, .illust, .editkeys) .icon:active:not(:disabled) {
-  background: var(--ghost-active);
-  color: var(--ink);
-  scale: 0.94;
 }
 .illust > .acts .icon:active:not(:disabled) {
   background: var(--surface-2);
 }
-:is(.spoke .acts, .actions, .theater, .illust, .editkeys) .icon svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-.actions .acts {
-  margin-right: calc((var(--icon-sm) - var(--control-key)) / 2);
-}
-.spoke .acts {
-  justify-content: flex-end;
-  margin: calc(-1 * var(--space-half)) calc(var(--space-3) - (var(--control-key) - var(--icon-sm)) / 2) 0 0;
-}
-/* on the draft (or while a turn streams) disabled action keys hide in place: the row keeps its height, so nothing
-   moves when the node lands */
-:is(.spoke, .actions, .theater, .illust, .group > summary) .acts .icon:disabled {
-  visibility: hidden;
-}
-@media (hover: none), (pointer: coarse) {
-  :is(.spoke, .actions, .theater, .illust, .group > summary) .acts {
-    opacity: 1;
-    translate: 0 0;
-  }
-}
 
-/* under each section's prose, the turn's row: the Record pill and the version nav on the left, the turn's actions at
-   the right end (reader.css `.acts` above; readings.tsx `Rewrite`), all ghost */
 .actions {
   display: flex;
   align-items: center;
@@ -581,14 +497,22 @@ main > section:focus-within > :is(.actions, .theater) .acts {
   font-size: var(--text-body);
   color: var(--ink-2);
   transition: opacity var(--dur-2) var(--ease);
-}
-.actions[data-covered] {
-  opacity: 0;
-  pointer-events: none;
-}
-.actions .spacer,
-.composer .spacer {
-  flex: 1;
+  &[data-covered] {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .acts {
+    margin-right: calc((var(--icon-sm) - var(--control-key)) / 2);
+  }
+  .siblings .icon {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-sm);
+    svg {
+      width: 12px;
+      height: 12px;
+    }
+  }
 }
 .siblings {
   display: inline-flex;
@@ -599,56 +523,33 @@ main > section:focus-within > :is(.actions, .theater) .acts {
   line-height: 1;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-.actions .siblings .icon {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-sm);
-}
-.actions .siblings .icon svg {
-  width: 12px;
-  height: 12px;
-}
-.siblings .count {
-  height: 20px;
-  padding: 0 var(--space-1);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.siblings .count[data-open],
-.siblings .count:active:not(:disabled) {
-  background: var(--ghost-hover);
-}
-@media (hover: hover) and (pointer: fine) {
-  .siblings .count:hover:not(:disabled) {
-    background: var(--ghost-hover);
+  .count {
+    height: 20px;
+    padding: 0 var(--space-1);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    &[data-open],
+    &:active:not(:disabled) {
+      background: var(--ghost-hover);
+    }
   }
 }
-/* the version list: a popover over the counter (@ui-sdk/solid/popover places it); a row is the action that made
-   the version, its opening on one line, and the count of nodes that follow it */
 .versions {
-  box-sizing: border-box;
   width: min(20rem, calc(100vw - 2 * var(--space-4)));
   max-height: min(18rem, var(--available-height));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-1);
-  border: 0;
-  border-radius: var(--radius-card);
-  background: var(--surface-3);
-  color: var(--ink);
   box-shadow:
     var(--shadow-pop),
     inset 0 0 0 var(--hairline) var(--line);
-  outline: none;
 }
 .version {
-  box-sizing: border-box;
   display: flex;
   width: 100%;
   align-items: center;
@@ -661,44 +562,39 @@ main > section:focus-within > :is(.actions, .theater) .acts {
   color: inherit;
   font: inherit;
   text-align: start;
-}
-.version:focus-visible,
-.version:active {
-  background: var(--ghost-hover);
-  outline: none;
-}
-@media (hover: hover) and (pointer: fine) {
-  .version:hover {
+  &:focus-visible,
+  &:active {
     background: var(--ghost-hover);
+    outline: none;
   }
-}
-.version[aria-current] {
-  font-weight: 600;
-}
-.version .kind {
-  flex: none;
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  color: var(--ink-3);
-}
-.version .first {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.version .below {
-  flex: none;
-  font-size: var(--text-footnote);
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
+  &[aria-current] {
+    font-weight: 600;
+  }
+  .kind {
+    flex: none;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    color: var(--ink-3);
+  }
+  .first {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .below {
+    flex: none;
+    font-size: var(--text-footnote);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
 }
 .end {
   font-size: var(--text-footnote);
   color: var(--ink-3);
 }
-/* a failed turn or unresolved settlement: a soft rounded card with a hairline border and stage pill */
+
 .error,
 .settlement {
   display: flex;
@@ -712,42 +608,68 @@ main > section:focus-within > :is(.actions, .theater) .acts {
   line-height: 1.5;
   color: var(--ink-2);
   text-align: left;
+  > svg {
+    flex: none;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    align-self: flex-start;
+    margin-top: calc((var(--text-body) * 1.5 - var(--icon-sm)) / 2);
+    color: var(--danger);
+  }
 }
-:is(.error, .settlement) > svg {
-  flex: none;
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  align-self: flex-start;
-  margin-top: calc((var(--text-body) * 1.5 - var(--icon-sm)) / 2);
-  color: var(--danger);
+.error {
+  .body {
+    flex: 1;
+    min-width: 0;
+  }
+  .icon {
+    margin-block: calc((var(--text-body) * 1.5 - var(--control)) / 2);
+    margin-inline: auto calc(-1 * var(--space-2));
+  }
 }
-.error .body {
-  flex: 1;
-  min-width: 0;
+.settlement {
+  flex-wrap: wrap;
+  align-items: center;
+  > svg {
+    color: var(--warn);
+  }
+  .body {
+    flex: 1;
+    min-width: min(16rem, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-half);
+  }
+  .detail {
+    font-size: var(--text-footnote);
+    color: var(--danger);
+  }
+  .btns {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-inline-start: auto;
+  }
 }
-:is(.error, .settlement, .failed) .phase {
-  display: inline-block;
-  padding: var(--space-half) var(--space-1);
-  margin-inline-end: var(--space-1);
-  border-radius: var(--radius-sm);
-  background: var(--alpha-2);
-  color: var(--ink);
-  font-size: var(--text-caption);
-  font-weight: 550;
-  line-height: 1.4;
-  vertical-align: 1px;
-}
-.error .icon {
-  /* the control's box hangs over the padding: the row stays one line of text tall */
-  margin-block: calc((var(--text-body) * 1.5 - var(--control)) / 2);
-  margin-inline: auto calc(-1 * var(--space-2));
-}
-/* the way out of an error, in its place (no model: the key to the default model) */
-:is(.error, .settlement, .failed) .go {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  white-space: nowrap;
+:is(.error, .settlement, .failed) {
+  .phase {
+    display: inline-block;
+    padding: var(--space-half) var(--space-1);
+    margin-inline-end: var(--space-1);
+    border-radius: var(--radius-sm);
+    background: var(--alpha-2);
+    color: var(--ink);
+    font-size: var(--text-caption);
+    font-weight: 550;
+    line-height: 1.4;
+    vertical-align: 1px;
+  }
+  .go {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: nowrap;
+  }
 }
 .failure-raw {
   display: block;
@@ -755,18 +677,10 @@ main > section:focus-within > :is(.actions, .theater) .acts {
   overflow-wrap: anywhere;
 }
 
-button,
-a,
-[role="button"],
-summary {
+:is(button, a, [role="button"], summary) {
   touch-action: manipulation;
 }
-button,
-[role="button"],
-summary,
-a.chip {
-  user-select: none;
-  -webkit-user-select: none;
+:is(button, [role="button"], summary, a.chip) {
   -webkit-touch-callout: none;
 }
 button {
@@ -780,18 +694,16 @@ button {
   transition:
     background var(--dur-2) var(--ease),
     scale var(--dur-1) var(--ease);
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 }
-button:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-button:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-/* keep placeholders calm and readable even when touch inputs step up to 16px to prevent iOS focus zoom */
-input::placeholder,
-textarea::placeholder {
+:is(input, textarea)::placeholder {
   font-family: var(--font-sans);
   font-size: var(--text-body);
   color: var(--ink-3);
@@ -803,91 +715,21 @@ textarea::placeholder {
   display: grid;
   place-items: center;
   color: var(--ink-2);
-}
-/* hover only where a pointer hovers: a touch screen keeps :hover on the last key tapped until the next tap elsewhere;
-   there the press shows instead */
-@media (hover: hover) and (pointer: fine) {
-  .icon:hover:not(:disabled) {
-    background: var(--ghost-hover);
+  &:active:not(:disabled) {
+    background: var(--ghost-active);
+    scale: 0.94;
   }
-}
-.icon:active:not(:disabled) {
-  background: var(--ghost-active);
-  scale: 0.94;
-}
-.icon svg {
-  width: var(--icon);
-  height: var(--icon);
+  svg {
+    width: var(--icon);
+    height: var(--icon);
+  }
 }
 
-/* the composer: the one raised object, under the column, one line at rest (#117). Its slot in the frame is that one
-   line and never changes: the box hangs from the slot's foot and grows upward over the column (the keys row, a note,
-   a revision, the words) instead of pushing it, so the prose never moves for anything the composer does. No padding
-   above the box: the column's mask fades the prose out over its last 24px and the box's top edge sits exactly where
-   that fade ends at rest, so the prose reads as going under the box */
-.composer {
-  position: relative;
-  z-index: 2;
-  height: calc(var(--control) + 2 * var(--space-1) + var(--composer-foot));
-}
-.composer .box {
-  position: absolute;
-  inset: auto var(--composer-side) var(--composer-foot);
-  max-width: var(--measure);
-  margin: 0 auto;
-  background: var(--surface-3);
-  anchor-name: --composer; /* what stands over the box hangs from it: the jump to the latest turn (.latest) */
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-composer);
-  padding: var(--space-1);
-  display: flex;
-  flex-direction: column;
-  transition: box-shadow var(--dur-3) var(--ease);
-}
-/* what hangs over the row (a strip, the keys) opens and closes by height, 0 to its own, over a card's duration: the
-   box grows with it and the rise reads as one motion. Chrome interpolates to auto (interpolate-size, app.css); a
-   browser that does not snaps. A closed strip stays in the tree, inert, so the close has the same motion */
-.composer .attach,
-.composer .format {
-  margin-bottom: var(--space-half);
-  height: auto;
-  overflow: hidden; /* not clip: a scroll container gets its own layer, and the masked textarea inside is not repainted each frame of the motion */
-  transition:
-    height var(--dur-3) var(--ease),
-    margin var(--dur-3) var(--ease),
-    padding var(--dur-3) var(--ease),
-    opacity var(--dur-2) var(--ease),
-    visibility var(--dur-3); /* closed, it is out of the tab order too: hidden from the end of the close to the start of the open */
-  @starting-style {
-    height: 0;
-    opacity: 0;
-    margin-bottom: 0;
-  }
-}
-.composer .attach.closed {
-  height: 0;
-  opacity: 0;
-  margin-bottom: 0;
-  visibility: hidden;
-}
-.composer .box:focus-within {
-  box-shadow: var(--shadow-composer-focus);
-}
-/* the row: the menu key, the box, Keep while revising, Send; the keys sit at the row's foot as the text grows */
-.composer .row {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-1);
-}
-.composer .row .icon {
-  flex: none;
-}
-.composer textarea {
+/* Composer (#117): fixed one-line slot, growing upward over the column */
+:is(.composer, .home-composer) textarea {
   display: block;
   flex: 1;
   min-width: 0;
-  box-sizing: border-box;
-  /* one line at rest, a control tall, the keys beside it centred on it; it grows with the words to a third of the screen */
   min-height: var(--control);
   max-height: 35dvh;
   padding: calc((var(--control) - 1lh) / 2) var(--space-2);
@@ -900,12 +742,10 @@ textarea::placeholder {
   resize: none;
   outline: none;
   field-sizing: content;
-  overflow-wrap: anywhere; /* the reader's rule, so a line wraps here as it will in its bubble: a word or a number stays whole, a URL breaks at its slashes */
+  overflow-wrap: anywhere;
   overscroll-behavior: contain;
-  /* a thin thumb on no track: the mask below fades the element's ends, and a track would look cut there */
   scrollbar-width: thin;
   scrollbar-color: var(--alpha-3) transparent;
-  /* once the text scrolls, its edges fade into the box's padding instead of cutting under the keys */
   mask-image: linear-gradient(
     to bottom,
     transparent,
@@ -913,65 +753,118 @@ textarea::placeholder {
     #000 calc(100% - var(--space-1)),
     transparent
   );
+  &::placeholder {
+    color: var(--ink-3);
+    opacity: 1;
+  }
 }
-.composer textarea::placeholder {
-  color: var(--ink-3);
-  opacity: 1;
+.composer {
+  position: relative;
+  z-index: 2;
+  height: calc(var(--control) + 2 * var(--space-1) + var(--composer-foot));
+  .box {
+    position: absolute;
+    inset: auto var(--composer-side) var(--composer-foot);
+    max-width: var(--measure);
+    margin: 0 auto;
+    background: var(--surface-3);
+    anchor-name: --composer;
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-composer);
+    padding: var(--space-1);
+    display: flex;
+    flex-direction: column;
+    transition: box-shadow var(--dur-3) var(--ease);
+    &:focus-within {
+      box-shadow: var(--shadow-composer-focus);
+    }
+  }
+  :is(.attach, .format) {
+    margin-bottom: var(--space-half);
+    height: auto;
+    overflow: hidden;
+    transition:
+      height var(--dur-3) var(--ease),
+      margin var(--dur-3) var(--ease),
+      padding var(--dur-3) var(--ease),
+      opacity var(--dur-2) var(--ease),
+      visibility var(--dur-3);
+    @starting-style {
+      height: 0;
+      opacity: 0;
+      margin-bottom: 0;
+    }
+  }
+  .attach {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-1);
+    padding: 0 0 0 var(--space-2);
+    border-radius: var(--radius);
+    background: light-dark(rgb(20 20 20 / 0.03), rgb(255 255 255 / 0.035));
+    font-size: var(--text-footnote);
+    color: var(--ink-2);
+    &.closed {
+      height: 0;
+      opacity: 0;
+      margin-bottom: 0;
+      visibility: hidden;
+    }
+    .tag {
+      flex: none;
+      margin-top: calc((var(--control) - var(--tag)) / 2);
+      height: var(--tag);
+      padding: 0 var(--space-1);
+      font-size: var(--text-caption);
+      font-weight: 600;
+    }
+    .bare {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      min-height: var(--control);
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--ink);
+      font: inherit;
+      font-size: var(--text-footnote);
+      svg {
+        width: var(--icon-sm);
+        height: var(--icon-sm);
+        color: var(--ink-3);
+      }
+    }
+    .spacer {
+      flex: 1;
+    }
+    .icon {
+      flex: none;
+      color: var(--ink-3);
+      svg {
+        width: var(--icon-sm);
+        height: var(--icon-sm);
+      }
+    }
+  }
+  .row {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-1);
+    .icon {
+      flex: none;
+    }
+  }
+  textarea.note {
+    padding: calc((var(--control) - 1lh) / 2) var(--space-1);
+    color: var(--ink-2);
+  }
+  .compose-input textarea {
+    flex: 1 1 10ch;
+    width: 10ch;
+  }
 }
-/* an attachment on the box's top edge: a faint inset strip, nothing drawn on it, its small × at the right. The
-   note's holds a tag and the note's own box on the line's text axis, a line at rest at the UI field size;
-   the revision's names the turn */
-.composer .attach {
-  display: flex;
-  align-items: flex-start; /* the × stays at the top right when the note wraps; on one line it is centred all the same */
-  gap: var(--space-1);
-  padding: 0 0 0 var(--space-2);
-  border-radius: var(--radius);
-  background: light-dark(rgb(20 20 20 / 0.03), rgb(255 255 255 / 0.035));
-  font-size: var(--text-footnote);
-  color: var(--ink-2);
-}
-.composer .attach .tag {
-  flex: none;
-  margin-top: calc((var(--control) - var(--tag)) / 2); /* on the note's first line */
-  height: var(--tag);
-  padding: 0 var(--space-1);
-  font-size: var(--text-caption);
-  font-weight: 600;
-}
-.composer textarea.note {
-  padding: calc((var(--control) - 1lh) / 2) var(--space-1);
-  color: var(--ink-2);
-}
-.composer .attach .bare {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-height: var(--control);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-footnote);
-}
-.composer .attach .bare svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  color: var(--ink-3);
-}
-.composer .attach .spacer {
-  flex: 1;
-}
-.composer .attach .icon {
-  flex: none;
-  color: var(--ink-3);
-}
-.composer .attach .icon svg {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-}
-/* the chip: a small pill of text (a state, a key, a setting in force) */
+
 .chip {
   height: var(--control-sm);
   padding: 0 var(--space-1) 0 var(--space-2);
@@ -982,26 +875,38 @@ textarea::placeholder {
   display: inline-flex;
   align-items: center;
   gap: var(--space-half);
+  svg {
+    width: 12px;
+    height: 12px;
+  }
+  &.state {
+    background: none;
+    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+    color: var(--ink);
+  }
 }
-.chip svg {
-  width: 12px;
-  height: 12px;
+button.chip:active:not(:disabled),
+a.chip:active {
+  background: var(--alpha-2);
+  scale: 0.97;
 }
-/* the state chip is outlined, so it does not read as one more key */
-.chip.state {
-  background: none;
-  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-  color: var(--ink);
-}
-/* the format keys: a row of glyph chips right over the text (SillyTavern's bar). They serve the line's box only, so
-   they are there while the hand is in that box or words are in it, and while the menu holds the focus (opened from the
-   keyboard with the hand in the line). The note's box, the + key under a pointer and a note opened empty do not bring
-   them out: a note alone is two rows, never three */
 .format {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-1) var(--space-half);
+  .chip {
+    min-width: 3.5em;
+    padding: 0 var(--space-1);
+    justify-content: center;
+    font-size: var(--text-body);
+    letter-spacing: 0.2em;
+    text-indent: 0.2em;
+  }
+  .invocation {
+    letter-spacing: normal;
+    text-indent: 0;
+  }
 }
 .box:has(textarea:not(.note):placeholder-shown):not(:has(textarea:not(.note):focus, .snippets :focus)) .format {
   height: 0;
@@ -1009,19 +914,6 @@ textarea::placeholder {
   margin-bottom: 0;
   padding-block: 0;
   visibility: hidden;
-}
-.format .chip {
-  min-width: 3.5em; /* the same width whatever the pair's glyphs weigh */
-  padding: 0 var(--space-1);
-  justify-content: center;
-  font-size: var(--text-body);
-  letter-spacing: 0.2em; /* air between the two halves of a pair: it reads as a container */
-  text-indent: 0.2em;
-}
-button.chip:active:not(:disabled),
-a.chip:active {
-  background: var(--alpha-2);
-  scale: 0.97;
 }
 .send {
   flex: none;
@@ -1032,51 +924,20 @@ a.chip:active {
   color: var(--primary-ink);
   display: grid;
   place-items: center;
-}
-.send:active:not(:disabled):not([data-springing]) {
-  scale: 0.94;
-}
-.send:disabled {
-  opacity: 1;
-  background: var(--fill);
-  color: var(--ink-3);
-}
-.send svg {
-  width: var(--icon);
-  height: var(--icon);
-}
-
-.format .invocation {
-  letter-spacing: normal;
-  text-indent: 0;
+  &:active:not(:disabled):not([data-springing]) {
+    scale: 0.94;
+  }
+  &:disabled {
+    opacity: 1;
+    background: var(--fill);
+    color: var(--ink-3);
+  }
+  svg {
+    width: var(--icon);
+    height: var(--icon);
+  }
 }
 
-.settlement {
-  flex-wrap: wrap;
-  align-items: center;
-}
-.settlement > svg {
-  color: var(--warn);
-}
-.settlement .body {
-  flex: 1;
-  min-width: min(16rem, 100%);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-half);
-}
-.settlement .detail {
-  font-size: var(--text-footnote);
-  color: var(--danger);
-}
-.settlement .btns {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-inline-start: auto;
-}
-
-/* Tokens belong to the editable field, including an otherwise empty draft. */
 .compose-input {
   display: flex;
   flex: 1;
@@ -1084,119 +945,103 @@ a.chip:active {
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
-}
-.composer .compose-input textarea {
-  flex: 1 1 10ch;
-  width: 10ch;
-}
-.compose-input .invocation {
-  max-width: 100%;
-  height: auto;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.said .invocation {
-  display: inline-flex;
-  vertical-align: baseline;
-  margin-inline-end: 0.4em;
-  white-space: normal;
+  .invocation {
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 #snippets {
-  box-sizing: border-box;
   width: min(25rem, calc(100vw - 24px));
+  .asset {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-half);
+    max-width: none;
+    padding: var(--space-2) var(--space-3);
+    line-height: var(--leading-body);
+    white-space: normal;
+    text-align: start;
+    .hint {
+      white-space: normal;
+      line-clamp: 2;
+    }
+  }
+  .dim {
+    padding: var(--space-3);
+    text-align: center;
+    color: var(--ink-3);
+    font-size: var(--text-footnote);
+    &:not([data-empty]) {
+      display: none;
+    }
+  }
 }
 .invocation-menu {
   display: flex;
   flex-direction: column;
+  .item > [aria-hidden] {
+    color: var(--ink-3);
+  }
+  .menu-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-half) var(--space-2) var(--space-1);
+    font-size: var(--text-body);
+    button {
+      width: var(--control-sm);
+      height: var(--control-sm);
+      display: grid;
+      place-items: center;
+      border-radius: var(--radius-sm);
+      color: var(--ink-2);
+      &:active {
+        background: var(--ghost-active);
+        color: var(--ink);
+      }
+    }
+  }
+  input {
+    flex: none;
+    width: 100%;
+    height: var(--control);
+    margin: 0 0 var(--space-1);
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--alpha-1);
+    color: var(--ink);
+    font: inherit;
+    font-size: var(--text-field);
+    outline: none;
+    &::placeholder {
+      color: var(--ink-3);
+    }
+    &:focus {
+      box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+    }
+  }
 }
-.invocation-menu .item > [aria-hidden] {
-  color: var(--ink-3);
-}
-.invocation-menu .menu-heading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-half) var(--space-2) var(--space-1);
-  font-size: var(--text-body);
-}
-.invocation-menu .menu-heading button {
-  width: var(--control-sm);
-  height: var(--control-sm);
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-sm);
-  color: var(--ink-2);
-}
+
 @media (hover: hover) and (pointer: fine) {
+  :is(.spoke, .illust, .group > summary):hover .acts,
+  main > section:hover .illust .acts,
+  main > section:hover > :is(.actions, .theater) .acts {
+    opacity: 1;
+    translate: 0 0;
+  }
+  :is(.spoke .acts, .actions, .theater, .illust, .editkeys) .icon:hover:not(:disabled),
   .invocation-menu .menu-heading button:hover {
     background: var(--ghost-hover);
     color: var(--ink);
   }
-}
-.invocation-menu .menu-heading button:active {
-  background: var(--ghost-active);
-  color: var(--ink);
-}
-/* the field is a row among the rows: their width and their radius (the menu's own less its padding), its words on
-   the names' axis */
-.invocation-menu input {
-  flex: none;
-  width: 100%;
-  box-sizing: border-box;
-  height: var(--control);
-  margin: 0 0 var(--space-1);
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--alpha-1);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-field);
-  outline: none;
-}
-.invocation-menu input::placeholder {
-  color: var(--ink-3);
-}
-.invocation-menu input:focus {
-  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-}
-/* an entry: its title over its summary, across the menu's columns */
-#snippets .asset {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-half);
-  max-width: none;
-  padding: var(--space-2) var(--space-3);
-  line-height: var(--leading-body);
-  white-space: normal;
-  text-align: start;
-}
-#snippets .asset .hint {
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-}
-#snippets .dim:not([data-empty]) {
-  display: none;
-}
-#snippets .dim {
-  padding: var(--space-3);
-  text-align: center;
-  color: var(--ink-3);
-  font-size: var(--text-footnote);
-}
-/* a `{{hole}}` nothing fills, left literal (#170, prose.tsx `marked`) */
-.md mark.hole {
-  background: var(--warn-soft);
-  color: var(--warn);
-  border-radius: var(--radius-sm);
-}
-@media (prefers-reduced-motion: reduce) {
-  :is(.spoke, .actions, .theater, .illust, .group > summary) .acts {
-    translate: 0 0;
+  .illust > .acts .icon:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--surface-2) 92%, transparent);
+  }
+  :is(.siblings .count:not(:disabled), .version, .icon:not(:disabled)):hover {
+    background: var(--ghost-hover);
   }
 }

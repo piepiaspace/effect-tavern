@@ -1,61 +1,66 @@
-/* ───────── The shell (shell.tsx, side.tsx; #117) ─────────
-   Phone first: the stage card is the screen, its strip the reader's head (☰, card › story ▾ opening the play
-   sheet, Timeline and 读数), the sidebar a drawer. From 72rem the canvas appears: a thin strip on top (the fold key, the card › story tab, the install's
-   keys), the sidebar standing in the left space (ground), the stage card raised on the rest (figure), the reader's
-   keys in its corner. The sidebar folds to nothing and, folded, floats over the stage when the pointer touches the
-   screen's left edge; the stage's left edge drags its width. Every page (.inspect, .settings, .status-page) fills
-   the stage card, not the screen, so the ground stays in view. */
+/* Shell (shell.tsx, side.tsx; #117): mobile drawer + stage card; desktop (72rem+) top strip, collapsible sidebar, raised stage card. */
+
+:is(
+  .strip .c,
+  .shell-tab .c,
+  .strip .s,
+  .shell-tab .s,
+  .shelf-item .title,
+  .shelf-item .summary,
+  .cardhead h1,
+  .workspace .val,
+  .story-row .name,
+  .story-row .hit,
+  .status-page .portrait-card-slot,
+  .status-page .portrait-card-item
+) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 #root {
   height: 100dvh;
   display: flex;
   flex-direction: column;
 }
-
-/* ── the canvas and the stage ── */
+.canvas,
+.canvas > .stage,
+.stage-card,
+[data-slot="swipe"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
 .canvas {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
   position: relative;
-  display: flex;
-  background: var(--surface-1); /* a phone's ground is the page's surface; the canvas's own colour comes at 72rem */
-}
-.canvas[data-resizing] {
-  user-select: none;
-  cursor: col-resize;
-}
-.canvas > .stage {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  position: relative;
-  z-index: 2;
-  display: flex;
-}
-.canvas > .stage[data-loading="true"] {
-  cursor: progress;
+  background: var(--surface-1);
+  &[data-resizing] {
+    user-select: none;
+    cursor: col-resize;
+  }
+  > .stage {
+    position: relative;
+    z-index: 2;
+    &[data-loading="true"] {
+      cursor: progress;
+    }
+  }
 }
 .stage-card {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
   position: relative;
-  display: flex;
   flex-direction: column;
   overflow: hidden;
   background: var(--surface-1);
-  container: stage / inline-size; /* the 读数 page's columns follow the stage card, which the sidebar narrows */
-}
-/* a page fills the stage card (its own position is the screen's: inspector.css) */
-.stage-card > .inspect {
-  position: absolute;
+  container: stage / inline-size;
+  > .inspect {
+    position: absolute;
+  }
 }
 
-/* ── the phone's strip: the reader's head, inside the stage card ── */
-/* on the page's own surface, with no rule under it: nothing scrolls behind it, and the prose fades out on its own */
-/* three columns, the outer two equal: the name sits on the screen's centre line whatever keys flank it */
+/* Mobile strip (reader header inside stage card) */
 .strip {
-  box-sizing: border-box;
   height: calc(var(--strip) + var(--safe-top));
   padding: var(--safe-top) max(var(--space-2), var(--safe-right)) 0 max(var(--space-2), var(--safe-left));
   display: grid;
@@ -66,41 +71,35 @@
   min-width: 0;
   font-size: var(--text-body);
   line-height: var(--leading-body);
-  user-select: none;
-  -webkit-user-select: none;
-}
-/* the crumb: the card in ink-2, the story in ink, the story alone truncating; the keys keep their size. In the reader
-   it is the play sheet's key (play-sheet.tsx), one line with a light caret and a ghost press; elsewhere a name */
-.strip .crumb {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-}
-.strip button.crumb {
-  box-sizing: border-box;
-  height: var(--control);
-  padding: 0 var(--space-1) 0 var(--space-2);
-}
-@media (hover: hover) and (pointer: fine) {
-  .strip button.crumb:hover {
-    background: var(--ghost-hover);
+  .crumb {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    .caret {
+      flex: none;
+      width: 12px;
+      height: 12px;
+      color: var(--ink-3);
+    }
   }
-}
-.strip button.crumb:active {
-  background: var(--ghost-active);
-}
-.strip .crumb .caret {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  color: var(--ink-3);
-}
-.strip .icon {
-  flex: none;
+  button.crumb {
+    height: var(--control);
+    padding: 0 var(--space-1) 0 var(--space-2);
+    &:active {
+      background: var(--ghost-active);
+    }
+  }
+  .icon {
+    flex: none;
+  }
+  .c {
+    flex: none;
+    max-width: 26cqi;
+  }
 }
 .strip-start {
   display: flex;
@@ -115,94 +114,71 @@
   border-radius: var(--radius-pill);
   display: inline-flex;
   align-items: center;
-}
-@media (hover: hover) and (pointer: fine) {
-  .strip-portraits:hover {
-    background: var(--ghost-hover);
+  &:active {
+    background: var(--ghost-active);
+    scale: 0.96;
   }
-}
-.strip-portraits:active {
-  background: var(--ghost-active);
-  scale: 0.96;
-}
-.strip-portraits .strip-avatar {
-  width: 22px;
-  height: 22px;
-  aspect-ratio: 1 / 1;
-  border-radius: var(--radius-pill);
-  background: var(--surface-2);
-  box-shadow:
-    0 0 0 1.5px var(--surface-1),
-    inset 0 0 0 var(--hairline) var(--line-strong);
-}
-.strip-portraits .strip-avatar + .strip-avatar {
-  margin-inline-start: calc(-1 * var(--space-1));
-}
-.strip-portraits .strip-avatar > .media-img {
-  object-position: 50% 20%;
-}
-.strip-portraits .strip-avatar > .media-fallback {
-  padding: 0;
-  font-size: var(--text-caption);
-  font-weight: 600;
-  line-height: 1;
-  color: var(--ink-2);
+  .strip-avatar {
+    width: 22px;
+    height: 22px;
+    aspect-ratio: 1 / 1;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    box-shadow:
+      0 0 0 1.5px var(--surface-1),
+      inset 0 0 0 var(--hairline) var(--line-strong);
+    & + .strip-avatar {
+      margin-inline-start: calc(-1 * var(--space-1));
+    }
+    > .media-img {
+      object-position: 50% 20%;
+    }
+    > .media-fallback {
+      padding: 0;
+      font-size: var(--text-caption);
+      font-weight: 600;
+      line-height: 1;
+      color: var(--ink-2);
+    }
+  }
 }
 .strip-end {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
 }
-/* the card's name gives way before the story's: capped, it ends in an ellipsis */
-.strip .c,
-.shell-tab .c {
-  color: var(--ink-2);
-  font-weight: 500;
-  white-space: nowrap;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* the strip's middle column is only as wide as its names, so a share of it would cut a card name that fits beside a
-   short story title: there the cap is a share of the stage card (the screen), a name under it stands whole, and the
-   story alone gives way */
-.strip .c {
-  flex: none;
-  max-width: 26cqi;
-}
-.strip .sep,
-.shell-tab .sep {
-  color: var(--ink-3);
-  flex: none;
-}
-.strip .s,
-.shell-tab .s {
-  color: var(--ink);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.strip .s.unnamed,
-.shell-tab .s.unnamed {
-  color: var(--ink-2);
-  font-weight: 500;
+:is(.strip, .shell-tab) {
+  .c {
+    color: var(--ink-2);
+    font-weight: 500;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 40%;
+  }
+  .sep {
+    color: var(--ink-3);
+    flex: none;
+  }
+  .s {
+    color: var(--ink);
+    font-weight: 600;
+    min-width: 0;
+    &.unnamed {
+      color: var(--ink-2);
+      font-weight: 500;
+    }
+  }
 }
 
-/* ── small keys, shared by the shell's parts ── */
 :is(.shell-top, .sidebar, .stage-keys) .icon.sm {
   width: 26px;
   height: 26px;
   border-radius: var(--radius-sm);
+  svg {
+    width: 15px;
+    height: 15px;
+  }
 }
-:is(.shell-top, .sidebar, .stage-keys) .icon.sm svg {
-  width: 15px;
-  height: 15px;
-}
-/* a dot that breathes: a turn in flight on this story, this card, or another card */
 .busy-dot {
   width: 6px;
   height: 6px;
@@ -210,9 +186,7 @@
   background: var(--ink);
   display: inline-block;
   flex: none;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .busy-dot {
+  @media (prefers-reduced-motion: no-preference) {
     animation: pulse-dot 1.4s var(--ease-pulse) infinite;
   }
 }
@@ -228,9 +202,8 @@
   }
 }
 
-/* ── the sidebar: two layers, one top row and one foot ── */
+/* Sidebar */
 .sidebar {
-  box-sizing: border-box;
   width: 100%;
   height: 100%;
   padding-left: var(--safe-left);
@@ -239,29 +212,33 @@
   font-size: var(--text-body);
   line-height: var(--leading-body);
   color: var(--ink);
+  &[data-layer="shelf"] .side-track {
+    transform: translateX(0);
+  }
+  &[data-layer="workspace"] .side-track {
+    transform: translateX(-50%);
+  }
+  mark {
+    padding: 0 var(--space-half);
+    border-radius: var(--radius-sm);
+    background: var(--warn-soft);
+    color: var(--ink);
+  }
 }
 .side-top {
-  box-sizing: border-box;
   height: calc(var(--strip) + var(--safe-top));
   padding: var(--safe-top) var(--space-3) 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex: none;
-  user-select: none;
-  -webkit-user-select: none;
 }
 .side-top-end {
   display: inline-flex;
   align-items: center;
   gap: var(--space-half);
-}
-.side-top-end .icon {
-  color: var(--ink-2);
-}
-@media (hover: hover) and (pointer: fine) {
-  .side-top-end .icon:hover:not(:disabled) {
-    color: var(--ink);
+  .icon {
+    color: var(--ink-2);
   }
 }
 .layer-label {
@@ -270,10 +247,9 @@
   color: var(--ink-3);
   letter-spacing: 0.02em;
   padding-left: var(--space-half);
-  user-select: none;
-  -webkit-user-select: none;
 }
-.back-shelf {
+.back-shelf,
+.shell-back {
   height: 24px;
   padding: 0 var(--space-2) 0 var(--space-1);
   border-radius: var(--radius-sm);
@@ -287,22 +263,17 @@
     background var(--dur-2) var(--ease),
     color var(--dur-2) var(--ease);
 }
-@media (hover: hover) and (pointer: fine) {
-  .back-shelf:hover {
-    background: var(--ghost-hover);
+.back-shelf {
+  &:active {
+    background: var(--ghost-active);
     color: var(--ink);
   }
+  svg {
+    width: 13px;
+    height: 13px;
+    color: var(--ink-3);
+  }
 }
-.back-shelf:active {
-  background: var(--ghost-active);
-  color: var(--ink);
-}
-.back-shelf svg {
-  width: 13px;
-  height: 13px;
-  color: var(--ink-3);
-}
-/* the middle slides: the shelf on the left, the workspace on the right; a card picked pushes left, back pulls right */
 .side-mid {
   flex: 1;
   min-height: 0;
@@ -316,14 +287,7 @@
   grid-template-columns: 1fr 1fr;
   transition: transform var(--dur-3) var(--ease);
 }
-.sidebar[data-layer="shelf"] .side-track {
-  transform: translateX(0);
-}
-.sidebar[data-layer="workspace"] .side-track {
-  transform: translateX(-50%);
-}
 .pane {
-  box-sizing: border-box;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -331,14 +295,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-}
-.pane .input-box {
-  flex: none;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-}
-.pane .input-box:focus-within {
-  box-shadow: inset 0 0 0 1px var(--ink-2);
+  .input-box {
+    flex: none;
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 var(--hairline) var(--line);
+    &:focus-within {
+      box-shadow: inset 0 0 0 1px var(--ink-2);
+    }
+  }
 }
 .workspace > .input-box {
   margin-top: var(--space-1);
@@ -355,36 +319,31 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-half);
+  .none {
+    margin: auto 0;
+    padding: var(--space-4) var(--space-2);
+    text-align: center;
+    color: var(--ink-3);
+    font-size: var(--text-footnote);
+  }
 }
 .shelf-list {
   margin: 0 calc(-1 * var(--space-2));
   padding: var(--space-1) var(--space-2);
   gap: var(--space-2);
+  .none .btn {
+    display: flex;
+    margin: var(--space-3) auto 0;
+  }
 }
 .story-list {
   padding: 0 var(--space-1);
   max-height: calc(7 * 32px + 6 * 2px);
   scroll-snap-type: y proximity;
+  > li {
+    scroll-snap-align: start;
+  }
 }
-.story-list > li {
-  scroll-snap-align: start;
-}
-.shelf-list .none,
-.story-list .none {
-  margin: auto 0;
-  padding: var(--space-4) var(--space-2);
-  text-align: center;
-  color: var(--ink-3);
-  font-size: var(--text-footnote);
-}
-.sidebar mark {
-  padding: 0 var(--space-half);
-  border-radius: var(--radius-sm);
-  background: var(--warn-soft);
-  color: var(--ink);
-}
-/* a card on the shelf: a raised tile (surface/shadow/press from chrome.css `.tile`), its title, a dot while a story
-   of it runs, its line under */
 .shelf-item {
   width: 100%;
   text-align: left;
@@ -392,32 +351,24 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-half);
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .title {
+    min-width: 0;
+    font-weight: 600;
+  }
+  .summary {
+    display: block;
+    font-size: var(--text-footnote);
+    color: var(--ink-2);
+  }
 }
-.shelf-item .head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.shelf-item .title {
-  min-width: 0;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.shelf-item .summary {
-  display: block;
-  font-size: var(--text-footnote);
-  color: var(--ink-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* the workspace's head: the card's name, the way into its workshop right beside it */
 .cardhead {
-  box-sizing: border-box;
   align-self: flex-start;
   display: inline-flex;
   align-items: center;
@@ -429,103 +380,83 @@
   text-align: left;
   flex: none;
   transition: background var(--dur-2) var(--ease);
-}
-.cardhead.static {
-  cursor: default;
-}
-@media (hover: hover) and (pointer: fine) {
-  .cardhead:hover:not(:disabled):not(.static) {
-    background: var(--ghost-hover);
+  &.static {
+    cursor: default;
+  }
+  &:active:not(:disabled):not(.static) {
+    background: var(--ghost-active);
+  }
+  h1 {
+    margin: 0;
+    min-width: 0;
+    font-size: var(--text-title);
+    font-weight: 650;
+    line-height: var(--leading-tight);
+    letter-spacing: -0.02em;
+  }
+  .enter {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 var(--hairline) var(--line);
+    color: var(--ink-2);
+    display: inline-grid;
+    place-items: center;
+    transition:
+      background var(--dur-2) var(--ease),
+      box-shadow var(--dur-2) var(--ease),
+      color var(--dur-2) var(--ease),
+      translate var(--dur-2) var(--ease);
+    svg {
+      width: 12px;
+      height: 12px;
+    }
   }
 }
-.cardhead:active:not(:disabled):not(.static) {
-  background: var(--ghost-active);
-}
-.cardhead h1 {
-  margin: 0;
-  min-width: 0;
-  font-size: var(--text-title);
-  font-weight: 650;
-  line-height: var(--leading-tight);
-  letter-spacing: -0.02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.cardhead .enter {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
-  color: var(--ink-2);
-  display: inline-grid;
-  place-items: center;
-  transition:
-    background var(--dur-2) var(--ease),
-    box-shadow var(--dur-2) var(--ease),
-    color var(--dur-2) var(--ease),
-    translate var(--dur-2) var(--ease);
-}
-.cardhead .enter svg {
-  width: 12px;
-  height: 12px;
-}
-@media (hover: hover) and (pointer: fine) {
-  .cardhead:hover:not(:disabled) .enter {
-    color: var(--ink);
-    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-    translate: 2px 0;
-  }
-}
-/* the workspace's persona and writing: two compact entry buttons side by side */
 .workspace-tools {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
   flex: none;
+  > :nth-child(3):last-child {
+    grid-column: 1 / -1;
+  }
 }
-/* a third tool alone takes the whole row */
-.workspace-tools > :nth-child(3):last-child {
-  grid-column: 1 / -1;
+.workspace {
+  .row {
+    min-width: 0;
+    width: 100%;
+    padding: var(--space-2);
+    border-radius: var(--radius);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-half);
+    text-align: left;
+  }
+  .lbl {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--text-caption);
+    font-weight: 600;
+    color: var(--ink-3);
+    svg {
+      width: 13px;
+      height: 13px;
+      color: var(--ink-3);
+    }
+  }
+  .val {
+    width: 100%;
+    min-width: 0;
+    color: var(--ink);
+    font-size: var(--text-footnote);
+    font-weight: 600;
+  }
 }
-.workspace .row {
-  min-width: 0;
-  width: 100%;
-  padding: var(--space-2);
-  border-radius: var(--radius); /* aligned with sidebar inputs and story rows */
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-half);
-  text-align: left;
-}
-.workspace .lbl {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  color: var(--ink-3);
-}
-.workspace .lbl svg {
-  width: 13px;
-  height: 13px;
-  color: var(--ink-3);
-}
-.workspace .val {
-  width: 100%;
-  min-width: 0;
-  color: var(--ink);
-  font-size: var(--text-footnote);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* the card's tags right under its head: real wrapping chips on the sidebar surface (no outer card box, no middle-dot
-   truncation). Clicking the word filters the shelf by `#word`, × removes it in place, + opens the popover */
 .workspace-tags {
   display: flex;
   flex-wrap: wrap;
@@ -535,65 +466,47 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   flex: none;
-}
-.workspace-tags > .chip {
-  height: 24px;
-  padding: 0 var(--space-1) 0 var(--space-2);
-  gap: var(--space-half);
-}
-.workspace-tags .chip .word {
-  color: var(--ink-2);
-  font-weight: 500;
-}
-@media (hover: hover) and (pointer: fine) {
-  .workspace-tags .chip .word:hover {
-    color: var(--ink);
+  > .chip {
+    height: 24px;
+    padding: 0 var(--space-1) 0 var(--space-2);
+    gap: var(--space-half);
+  }
+  .chip {
+    .word {
+      color: var(--ink-2);
+      font-weight: 500;
+    }
+    .del {
+      display: inline-flex;
+      padding: var(--space-half);
+      border-radius: var(--radius-pill);
+      color: var(--ink-3);
+    }
+  }
+  > button.chip.add {
+    padding: 0 var(--space-2);
+    color: var(--ink-3);
+    &.empty {
+      gap: var(--space-1);
+    }
   }
 }
-.workspace-tags .chip .del {
-  display: inline-flex;
-  padding: var(--space-half);
-  border-radius: var(--radius-pill);
-  color: var(--ink-3);
-}
-@media (hover: hover) and (pointer: fine) {
-  .workspace-tags .chip .del:hover {
-    background: var(--alpha-2);
-    color: var(--ink);
-  }
-}
-.workspace-tags > button.chip.add {
-  padding: 0 var(--space-2);
-  color: var(--ink-3);
-}
-.workspace-tags > button.chip.add.empty {
-  padding: 0 var(--space-2);
-  gap: var(--space-1);
-}
-@media (hover: hover) and (pointer: fine) {
-  .workspace-tags > button.chip.add:hover:not(:disabled) {
-    background: var(--alpha-2);
-    color: var(--ink);
-  }
-}
-/* its adder floats under `.workspace-tags`: the field, the player's other words to tap on, and the way to the manager */
-.tag-pop {
-  box-sizing: border-box;
+.tag-pop,
+.facet-pop {
   width: var(--anchor-width);
   padding: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-card);
-  background: var(--surface-3);
   color: inherit;
   box-shadow:
     var(--shadow-pop),
     inset 0 0 0 var(--hairline) var(--line);
-  outline: none;
+  &:popover-open {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
 }
-.tag-pop:popover-open {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.tag-pop .manage {
+  align-self: flex-end;
 }
 .tag-chips {
   display: flex;
@@ -602,24 +515,11 @@
   max-height: 8rem;
   overflow-y: auto;
   overscroll-behavior: contain;
-}
-.tag-chips button.chip {
-  height: 24px;
-  padding: 0 var(--space-2);
-}
-@media (hover: hover) and (pointer: fine) {
-  .tag-chips button.chip:hover {
-    background: var(--alpha-2);
-    color: var(--ink);
+  button.chip {
+    height: 24px;
+    padding: 0 var(--space-2);
   }
 }
-/* the foot: the way to the tag manager */
-.tag-pop .manage {
-  align-self: flex-end;
-}
-/* the shelf's filter block and facet panel (#130): picked chips sit below the search box as atomic tokens, and the
-   panel floats under the block with system facets (squircle framed badges) separated from the player's tags (round
-   capsules), each with its hit count */
 .shelf-filter {
   display: flex;
   flex-direction: column;
@@ -629,93 +529,57 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+  .chip {
+    height: 22px;
+    padding: 0 var(--space-1) 0 var(--space-2);
+    gap: var(--space-1);
+    background: var(--fill);
+    color: var(--ink);
+    font-weight: 500;
+    svg {
+      width: 12px;
+      height: 12px;
+      color: var(--ink-3);
+    }
+  }
 }
-.shelf-picked .chip {
-  height: 22px;
-  padding: 0 var(--space-1) 0 var(--space-2);
-  gap: var(--space-1);
-  background: var(--fill);
-  color: var(--ink);
-  font-weight: 500;
-}
-.shelf-picked .chip.facet {
+:is(.shelf-picked, .facet-pop) .chip.facet {
   border-radius: var(--radius-sm);
   background: var(--alpha-1);
   box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
 }
-.shelf-picked .chip svg {
-  width: 12px;
-  height: 12px;
-  color: var(--ink-3);
-}
-@media (hover: hover) and (pointer: fine) {
-  .shelf-picked .chip:hover {
-    background: var(--fill-hover);
-  }
-}
 .facet-pop {
-  box-sizing: border-box;
-  width: var(--anchor-width);
   max-height: min(13rem, var(--available-height));
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-card);
-  background: var(--surface-3);
-  color: inherit;
-  box-shadow:
-    var(--shadow-pop),
-    inset 0 0 0 var(--hairline) var(--line);
-  outline: none;
-}
-.facet-pop:popover-open {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  .chip {
+    height: 24px;
+    padding: 0 var(--space-2);
+    gap: var(--space-1);
+    &[aria-pressed="true"] {
+      background: var(--primary);
+      color: var(--primary-ink);
+      box-shadow: none;
+    }
+  }
+  .count {
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+    opacity: 0.7;
+  }
 }
 .facet-group {
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
   gap: var(--space-1);
-}
-.facet-group + .facet-group {
-  padding-top: var(--space-2);
-  border-top: var(--hairline) solid var(--line);
-}
-.facet-pop .chip {
-  height: 24px;
-  padding: 0 var(--space-2);
-  gap: var(--space-1);
-}
-/* system facets: a squircle spec badge with a hairline frame; player tags keep the round capsule on `--fill` */
-.facet-pop .chip.facet {
-  border-radius: var(--radius-sm);
-  background: var(--alpha-1);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-}
-@media (hover: hover) and (pointer: fine) {
-  .facet-pop .chip:hover {
-    background: var(--fill-hover);
-    color: var(--ink);
+  & + & {
+    padding-top: var(--space-2);
+    border-top: var(--hairline) solid var(--line);
   }
 }
-.facet-pop .chip[aria-pressed="true"] {
-  background: var(--primary);
-  color: var(--primary-ink);
-  box-shadow: none;
-}
-.facet-pop .count {
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  font-variant-numeric: tabular-nums;
-  opacity: 0.7;
-}
-/* a story: its name (or "New story" in ink-2), its turn count or a dot while its turn runs; under a search, the line
-   that hit */
 .story-row {
-  box-sizing: border-box;
   width: 100%;
   min-height: 32px;
   padding: var(--space-2);
@@ -730,73 +594,59 @@
     background var(--dur-2) var(--ease),
     color var(--dur-2) var(--ease),
     box-shadow var(--dur-2) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .story-row:hover {
-    background: var(--ghost-hover);
+  &:active {
+    background: var(--ghost-active);
     color: var(--ink);
   }
+  &[aria-current] {
+    background: var(--surface-2);
+    color: var(--ink);
+    box-shadow:
+      var(--shadow-1),
+      inset 0 0 0 var(--hairline) var(--line);
+    .name {
+      font-weight: 600;
+      &.unnamed {
+        color: var(--ink);
+      }
+    }
+  }
+  .line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
+    line-height: 20px;
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    &.unnamed {
+      color: var(--ink-2);
+    }
+  }
+  .turns {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    color: var(--ink-2);
+    &.zero {
+      color: var(--ink-3);
+    }
+  }
+  .hit {
+    display: block;
+    font-size: var(--text-caption);
+    color: var(--ink-2);
+  }
+  .where {
+    color: var(--warn);
+    font-weight: 600;
+    margin-right: var(--space-1);
+  }
 }
-.story-row:active {
-  background: var(--ghost-active);
-  color: var(--ink);
-}
-.story-row[aria-current] {
-  background: var(--surface-2);
-  color: var(--ink);
-  box-shadow:
-    var(--shadow-1),
-    inset 0 0 0 var(--hairline) var(--line);
-}
-.story-row .line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-width: 0;
-  line-height: 20px;
-}
-.story-row .name {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.story-row[aria-current] .name {
-  font-weight: 600;
-}
-.story-row .name.unnamed {
-  color: var(--ink-2);
-}
-.story-row[aria-current] .name.unnamed {
-  color: var(--ink);
-}
-.story-row .turns {
-  flex: none;
-  font-family: var(--font-mono);
-  font-size: var(--text-caption);
-  color: var(--ink-2);
-}
-.story-row .turns.zero {
-  color: var(--ink-3);
-}
-.story-row .hit {
-  display: block;
-  font-size: var(--text-caption);
-  color: var(--ink-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.story-row .where {
-  color: var(--warn);
-  font-weight: 600;
-  margin-right: var(--space-1);
-}
-/* the foot of the workspace: the primary action under the story list, opening the card's page where Begin makes a story */
 .new-story {
-  box-sizing: border-box;
   flex: none;
   width: 100%;
   height: var(--control);
@@ -812,36 +662,27 @@
   justify-content: center;
   gap: var(--space-1);
   transition: opacity var(--dur-2) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .new-story:hover:not(:disabled) {
+  &:active:not(:disabled) {
     opacity: 0.88;
+    scale: 0.98;
+  }
+  svg {
+    width: 14px;
+    height: 14px;
   }
 }
-.new-story:active:not(:disabled) {
-  opacity: 0.88;
-  scale: 0.98;
-}
-.new-story svg {
-  width: 14px;
-  height: 14px;
-}
-/* the foot: the phone's drawer alone, the install's keys at the left under both layers */
 .side-foot {
-  box-sizing: border-box;
   height: calc(40px + var(--safe-bottom));
   padding: 0 var(--space-3) var(--safe-bottom);
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.side-foot .left {
-  display: flex;
-  align-items: center;
-  gap: var(--space-half);
+  .left {
+    display: flex;
+    align-items: center;
+    gap: var(--space-half);
+  }
 }
 .brand-glyph {
   width: 13px;
@@ -852,9 +693,8 @@
 .shell-tab[aria-current="page"] .brand-glyph {
   opacity: 0.96;
 }
-/* ── 读数 (readings.tsx `StatusPage`): a page over the reader, the standing portraits at the left, Status and the world
-   products at the right. Each column bounded to 26rem and scrolling on its own, the portrait sized to the column's
-   height; one column over the other, the page one scroller, when the stage card has no room for two ── */
+
+/* 读数 (readings.tsx StatusPage) */
 .status-page {
   position: absolute;
   inset: 0;
@@ -865,25 +705,72 @@
   color: var(--ink);
   font-size: var(--text-body);
   line-height: var(--leading-body);
+  > header {
+    flex: none;
+    height: calc(var(--topbar) + var(--safe-top));
+    padding: var(--safe-top) max(var(--space-3), var(--safe-right)) 0 max(var(--space-2), var(--safe-left));
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  h1 {
+    margin: 0;
+    font-size: var(--text-heading);
+    font-weight: 600;
+  }
+  .status:not(:has(.group)) {
+    display: none;
+  }
+  section {
+    gap: var(--space-2);
+  }
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    margin: 0;
+    min-height: var(--control-sm);
+    font-size: var(--text-body);
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+  .portrait-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+    gap: var(--space-3);
+  }
+  .portrait-card {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .portrait-card-frame {
+    aspect-ratio: 3 / 4;
+    border-radius: var(--radius-card);
+    background: var(--surface-2);
+    > .media-img {
+      object-position: 50% 20%;
+    }
+  }
+  .portrait-card-caption {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-half);
+    padding: 0 var(--space-1);
+    min-width: 0;
+  }
+  .portrait-card-slot {
+    font-size: var(--text-body);
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .portrait-card-item {
+    font-size: var(--text-footnote);
+    color: var(--ink-2);
+  }
 }
-.status-page > header {
-  flex: none;
-  box-sizing: border-box;
-  height: calc(var(--topbar) + var(--safe-top));
-  padding: var(--safe-top) max(var(--space-3), var(--safe-right)) 0 max(var(--space-2), var(--safe-left));
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  user-select: none;
-  -webkit-user-select: none;
-}
-.status-page h1 {
-  margin: 0;
-  font-size: var(--text-heading);
-  font-weight: 600;
-}
-/* narrow: one bounded column, centred, the body the one scroller; the reader's thin hover-only bar, the foot fading
-   out over the padding (wide: over each column's) instead of cutting at the card's edge */
 .status-body {
   flex: 1;
   min-height: 0;
@@ -895,28 +782,17 @@
   padding: 0 var(--space-5) calc(var(--space-5) + var(--safe-bottom));
   overflow-y: auto;
   mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade)), transparent);
+  > .still {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
 }
 .status-body,
 .status-body > * {
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-  transition: scrollbar-color var(--dur-3) var(--ease);
 }
-@media (hover: hover) and (pointer: fine) {
-  .status-body:hover,
-  .status-body > :hover {
-    scrollbar-color: var(--alpha-2) transparent;
-  }
-}
-.status-body > .still {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-/* wide: a column per child (the portraits, when any, and the rest), each its own scroller; the portraits' column is a
-   size container, so one portrait stands as tall as the column holds under its head and caption, never past it */
 @container stage (width >= 52rem) {
   .status-body {
     grid-template-columns: none;
@@ -928,95 +804,34 @@
     padding-bottom: 0;
     overflow: hidden;
     scrollbar-gutter: auto;
+    > * {
+      min-height: 0;
+      overflow-y: auto;
+      padding-bottom: calc(var(--space-5) + var(--safe-bottom));
+    }
+    > .portraits {
+      container-type: size;
+    }
   }
-  .status-body > * {
-    min-height: 0;
-    overflow-y: auto;
-    padding-bottom: calc(var(--space-5) + var(--safe-bottom));
+  .status-page {
+    .portrait-grid {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    }
+    .portrait-card {
+      width: min(
+        100%,
+        (
+            100cqh - var(--control-sm) - var(--space-2) - var(--space-1) - var(--space-half) -
+              (var(--text-body) + var(--text-footnote)) * var(--leading-body)
+          ) *
+          3 / 4
+      );
+    }
   }
-  .status-body > .portraits {
-    container-type: size;
-  }
-  .status-page .portrait-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  }
-  .status-page .portrait-card {
-    /* the column's height less the head (h2 + section gap) and the caption (gap, name, item) */
-    width: min(
-      100%,
-      (
-          100cqh - var(--control-sm) - var(--space-2) - var(--space-1) - var(--space-half) -
-            (var(--text-body) + var(--text-footnote)) * var(--leading-body)
-        ) *
-        3 / 4
-    );
-  }
-}
-/* Status with no row to show (no rules, or every field off by `when` this turn): no bare head over an empty table */
-.status-page .status:not(:has(.group)) {
-  display: none;
-}
-.status-page section {
-  gap: var(--space-2);
-}
-/* a section head is a word in its place: no nameplate in the components layer, so a card's own layer may add one */
-.status-page h2 {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin: 0;
-  min-height: var(--control-sm);
-  font-size: var(--text-body);
-  font-weight: 600;
-  color: var(--ink-2);
-}
-.status-page .portrait-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
-  gap: var(--space-3);
-}
-.status-page .portrait-card {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-.status-page .portrait-card-frame {
-  aspect-ratio: 3 / 4;
-  border-radius: var(--radius-card);
-  background: var(--surface-2);
-}
-.status-page .portrait-card-frame > .media-img {
-  object-position: 50% 20%;
-}
-.status-page .portrait-card-caption {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-half);
-  padding: 0 var(--space-1);
-  min-width: 0;
-}
-.status-page .portrait-card-slot {
-  font-size: var(--text-body);
-  font-weight: 600;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.status-page .portrait-card-item {
-  font-size: var(--text-footnote);
-  color: var(--ink-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* ── the phone's drawer: the sidebar sliding in from the left ── */
-/* @ui-sdk's drawer places it, slides it under the hand and fades the scrim: the size and the surface are ours */
+/* Mobile drawer */
 .drawer {
-  box-sizing: border-box;
   max-width: none;
   padding: 0;
   gap: 0;
@@ -1026,71 +841,94 @@
   height: 100%;
   background: var(--surface-1);
   color: var(--ink);
-  /* the whole screen, edge to edge like a page: no floating layer's ring, which framed the screen's rounded corners */
   box-shadow: none;
   outline: none;
-}
-.drawer .sidebar {
-  padding-right: var(--safe-right);
-}
-/* a card's stories in the drawer: one screen, the list as tall as it gets, 新建故事 at the thumb's foot right over the
-   install's keys (the foot takes the safe area) */
-.drawer .workspace {
-  gap: var(--space-3);
-  padding-bottom: var(--space-2);
-}
-.drawer .story-list {
-  max-height: none;
-}
-.drawer .story-row {
-  min-height: 44px;
-}
-.drawer .new-story {
-  margin-top: auto;
-  height: 48px;
-  font-size: var(--text-body);
-}
-/* the shelf in the drawer: roomier padding and two lines of summary on the shared `.tile` surface */
-.drawer .shelf-item {
-  gap: var(--space-1);
-  padding: var(--space-3) var(--space-4);
-}
-.drawer .shelf-item .summary {
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-/* the install's keys at the drawer's foot: thumb-sized */
-.drawer .side-foot {
-  height: calc(56px + var(--safe-bottom));
-}
-.drawer .side-foot .left {
-  gap: var(--space-2);
-}
-.drawer .side-foot .icon.sm {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius);
-}
-.drawer .side-foot .icon.sm svg {
-  width: 20px;
-  height: 20px;
+  .sidebar {
+    padding-right: var(--safe-right);
+  }
+  .workspace {
+    gap: var(--space-3);
+    padding-bottom: var(--space-2);
+  }
+  .story-list {
+    max-height: none;
+  }
+  .story-row {
+    min-height: 44px;
+  }
+  .new-story {
+    margin-top: auto;
+    height: 48px;
+    font-size: var(--text-body);
+  }
+  .shelf-item {
+    gap: var(--space-1);
+    padding: var(--space-3) var(--space-4);
+    .summary {
+      white-space: normal;
+      line-clamp: 2;
+    }
+  }
+  .side-foot {
+    height: calc(56px + var(--safe-bottom));
+    .left {
+      gap: var(--space-2);
+    }
+    .icon.sm {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius);
+      svg {
+        width: 20px;
+        height: 20px;
+      }
+    }
+  }
 }
 .nav-scrim {
   position: fixed;
   inset: 0;
   background: var(--scrim);
 }
+.peek-scrim {
+  display: none;
+}
 
-/* ── from 72rem: the canvas, the sidebar in its space, the stage card raised ── */
+@media (hover: hover) and (pointer: fine) {
+  :is(.strip button.crumb, .strip-portraits, .cardhead:not(:disabled):not(.static)):hover {
+    background: var(--ghost-hover);
+  }
+  :is(.side-top-end .icon:not(:disabled), .workspace-tags .chip .word):hover {
+    color: var(--ink);
+  }
+  :is(.back-shelf, .story-row):hover {
+    background: var(--ghost-hover);
+    color: var(--ink);
+  }
+  .cardhead:hover:not(:disabled) .enter {
+    color: var(--ink);
+    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+    translate: 2px 0;
+  }
+  :is(.workspace-tags .chip .del, .workspace-tags > button.chip.add:not(:disabled), .tag-chips button.chip):hover {
+    background: var(--alpha-2);
+    color: var(--ink);
+  }
+  .shelf-picked .chip:hover {
+    background: var(--fill-hover);
+  }
+  .facet-pop .chip:hover {
+    background: var(--fill-hover);
+    color: var(--ink);
+  }
+  .new-story:hover:not(:disabled) {
+    opacity: 0.88;
+  }
+}
+
+/* Desktop (72rem+): canvas, sidebar, raised stage card */
 @media (min-width: 72rem) {
-  /* the strip over the canvas: the fold key at the far left, the tab naming what is read; the install's keys at the
-     right end, there whether the sidebar is folded or not. Its right inset is the stage keys' (the canvas's 8px
-     margin and their 12px inset): the two rows of keys share one right edge */
   .shell-top {
-    box-sizing: border-box;
     height: calc(var(--shell-top) + var(--safe-top));
     padding: var(--safe-top) calc(var(--space-2) + var(--space-3)) 0 var(--space-2);
     display: flex;
@@ -1098,15 +936,12 @@
     gap: var(--space-2);
     flex: none;
     background: var(--surface-0);
-    user-select: none;
-    -webkit-user-select: none;
+    .icon {
+      color: var(--ink-3);
+    }
   }
-  /* the tabs (tabs.ts): equal width across the strip, shrinking together when the strip fills; the active one raised on
-     a hairline, the inactive ones separated by a short vertical rule; each has its route icon at the left and × at the
-     right, the names truncating, never wrapping */
   .shell-tab {
     position: relative;
-    box-sizing: border-box;
     height: 24px;
     width: 10.5rem;
     flex: 0 1 10.5rem;
@@ -1118,124 +953,93 @@
     align-items: center;
     gap: var(--space-1);
     transition: background var(--dur-2) var(--ease);
-  }
-  .shell-tab[aria-current="page"] {
-    background: var(--alpha-1);
-    box-shadow: inset 0 0 0 var(--hairline) var(--line);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .shell-tab:not([aria-current="page"]):hover {
-      background: var(--fill);
+    &[aria-current="page"] {
+      background: var(--alpha-1);
+      box-shadow: inset 0 0 0 var(--hairline) var(--line);
+      .name > svg {
+        color: var(--ink-2);
+      }
     }
-    .shell-tab:not([aria-current="page"]):hover::before,
-    .shell-tab:not([aria-current="page"]):hover + .shell-tab::before {
-      opacity: 0;
+    &:not([aria-current="page"]) + &:not([aria-current="page"])::before {
+      content: "";
+      position: absolute;
+      left: calc(-1 * (var(--space-1) + var(--hairline) / 2));
+      top: 5px;
+      bottom: 5px;
+      width: var(--hairline);
+      background: var(--line);
+      pointer-events: none;
     }
-  }
-  .shell-tab:not([aria-current="page"]) + .shell-tab:not([aria-current="page"])::before {
-    content: "";
-    position: absolute;
-    left: calc(-1 * (var(--space-1) + var(--hairline) / 2)); /* the middle of the tabs' gap */
-    top: 5px;
-    bottom: 5px;
-    width: var(--hairline);
-    background: var(--line);
-    pointer-events: none;
-  }
-  .shell-tab .name {
-    flex: 1;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-width: 0;
-    height: 100%;
-    cursor: default;
-  }
-  .shell-tab .name > svg {
-    width: 13px;
-    height: 13px;
-    flex: none;
-    color: var(--ink-3);
-  }
-  .shell-tab[aria-current="page"] .name > svg {
-    color: var(--ink-2);
-  }
-  .shell-tab .c {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .shell-tab .x {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 16px;
-    height: 16px;
-    border-radius: var(--radius-sm);
-    color: var(--ink-3);
-    cursor: default;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .shell-tab .x:hover {
-      background: var(--alpha-2);
-      color: var(--ink);
+    .name {
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      min-width: 0;
+      height: 100%;
+      cursor: default;
+      > svg {
+        width: 13px;
+        height: 13px;
+        flex: none;
+        color: var(--ink-3);
+      }
     }
-  }
-  .shell-tab .x svg {
-    width: 11px;
-    height: 11px;
+    .x {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 16px;
+      height: 16px;
+      border-radius: var(--radius-sm);
+      color: var(--ink-3);
+      cursor: default;
+      svg {
+        width: 11px;
+        height: 11px;
+      }
+    }
   }
   .shell-back {
-    height: 24px;
-    padding: 0 var(--space-2) 0 var(--space-1);
-    border-radius: var(--radius-sm);
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    font-size: var(--text-footnote);
-    font-weight: 500;
-    color: var(--ink-2);
     cursor: default;
-    transition:
-      background var(--dur-2) var(--ease),
-      color var(--dur-2) var(--ease);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .shell-back:hover {
-      background: var(--fill);
-      color: var(--ink);
+    svg {
+      width: 14px;
+      height: 14px;
     }
-  }
-  .shell-back svg {
-    width: 14px;
-    height: 14px;
-  }
-  .busy-dot.still {
-    animation: none; /* unread: the turn is done, the dot holds */
-  }
-  .top-end {
-    margin-left: auto;
-    display: flex;
-    align-items: center;
-    gap: var(--space-1); /* the stage keys' pitch: the two rows match key for key */
-  }
-  /* two rows of keys, two layers: the strip's are the ground's (the install's, touched rarely), in ink-3 and a step
-     up under the pointer; the stage keys stand on the card (this story's, touched in play) in the
-     icon's own ink-2. One right edge, one pitch, two weights: aligned, never read as one 2×3 toolbar */
-  .shell-top .icon {
-    color: var(--ink-3);
   }
   @media (hover: hover) and (pointer: fine) {
     .shell-top .icon:hover:not(:disabled) {
       color: var(--ink-2);
     }
+    .shell-tab:not([aria-current="page"]):hover {
+      background: var(--fill);
+      &::before,
+      & + .shell-tab::before {
+        opacity: 0;
+      }
+    }
+    .shell-tab .x:hover {
+      background: var(--alpha-2);
+      color: var(--ink);
+    }
+    .shell-back:hover {
+      background: var(--fill);
+      color: var(--ink);
+    }
   }
-  /* the reader's keys in the stage card's corner (shell.tsx for the 98px ceiling), on the centre line of the
-     sidebar's top row beside them; the column's head is that row's height, so the first line starts level with the
-     sidebar's first control */
+  .busy-dot.still {
+    animation: none;
+  }
+  .top-end {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
   .stage-card {
     --head: var(--strip);
+    border-radius: var(--radius-dialog);
+    box-shadow: var(--shadow-2);
   }
   .stage-keys {
     position: absolute;
@@ -1249,27 +1053,54 @@
     --safe-top: 0px;
     padding: 0 var(--space-2) var(--space-2) 0;
     background: var(--surface-0);
+    > .stage {
+      margin-left: var(--side-w);
+      transition: margin-left var(--dur-3) var(--ease);
+    }
+    &[data-resizing] > .stage {
+      transition: none;
+    }
+    &[data-folded="true"] {
+      > .stage {
+        margin-left: var(--space-2);
+      }
+      .resizer {
+        display: none;
+      }
+      &[data-peek="false"] {
+        .edge {
+          display: block;
+        }
+        .side {
+          translate: -76px 0;
+          opacity: 0;
+          pointer-events: none;
+        }
+      }
+      &[data-peek="true"] {
+        .side {
+          z-index: 20;
+          background: color-mix(in oklab, var(--surface-1) 82%, transparent);
+          -webkit-backdrop-filter: blur(16px) saturate(160%);
+          backdrop-filter: blur(16px) saturate(160%);
+          box-shadow: var(--shadow-pop);
+        }
+        .peek-scrim {
+          opacity: 1;
+        }
+      }
+    }
   }
-  /* the screen's left edge, live only while the sidebar is folded and not yet floating */
   .edge {
     position: absolute;
-    top: 0;
-    bottom: 8px;
-    left: 0;
+    inset: 0 auto 8px 0;
     width: 10px;
     z-index: 25;
     display: none;
   }
-  .canvas[data-folded="true"][data-peek="false"] .edge {
-    display: block;
-  }
-  /* the sidebar's space: ground under the stage; folded, it slides out and fades; floating, it is a card over the
-     stage at the default width */
   .side {
     position: absolute;
-    top: 0;
-    bottom: 8px;
-    left: 0;
+    inset: 0 auto 8px 0;
     width: var(--side-w);
     z-index: 1;
     border-radius: 0 var(--radius-dialog) var(--radius-dialog) 0;
@@ -1282,59 +1113,24 @@
       background var(--dur-3) var(--ease),
       box-shadow var(--dur-3) var(--ease);
   }
-  .canvas[data-folded="true"][data-peek="false"] .side {
-    translate: -76px 0;
-    opacity: 0;
-    pointer-events: none;
-  }
-  .canvas[data-folded="true"][data-peek="true"] .side {
-    z-index: 20;
-    background: color-mix(in oklab, var(--surface-1) 82%, transparent);
-    -webkit-backdrop-filter: blur(16px) saturate(160%);
-    backdrop-filter: blur(16px) saturate(160%);
-    box-shadow: var(--shadow-pop);
-  }
-  /* the stage stands clear of the sidebar; folded, it moves to the edge */
-  .canvas > .stage {
-    margin-left: var(--side-w);
-    transition: margin-left var(--dur-3) var(--ease);
-  }
-  .canvas[data-resizing] > .stage {
-    transition: none;
-  }
-  .canvas[data-folded="true"] > .stage {
-    margin-left: var(--space-2);
-  }
   .resizer {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -5px;
+    inset: 0 auto 0 -5px;
     width: 10px;
     z-index: 10;
     cursor: col-resize;
     touch-action: none;
-  }
-  .canvas[data-folded="true"] .resizer {
-    display: none;
-  }
-  /* the keyboard on the edge: a line down its middle, the hand's own cue being the cursor */
-  .resizer {
     outline: none;
+    &:focus-visible::after {
+      content: "";
+      position: absolute;
+      inset: var(--space-3) 4px;
+      border-radius: var(--radius-pill);
+      background: var(--ink-3);
+    }
   }
-  .resizer:focus-visible::after {
-    content: "";
-    position: absolute;
-    inset: var(--space-3) 4px;
-    border-radius: var(--radius-pill);
-    background: var(--ink-3);
-  }
-  .stage-card {
-    border-radius: var(--radius-dialog);
-    box-shadow: var(--shadow-2);
-  }
-  /* the stage under a floating sidebar */
   .peek-scrim {
+    display: block;
     position: absolute;
     inset: 0;
     z-index: 5;
@@ -1343,11 +1139,6 @@
     pointer-events: none;
     transition: opacity var(--dur-3) var(--ease);
   }
-  .canvas[data-folded="true"][data-peek="true"] .peek-scrim {
-    opacity: 1;
-  }
-  /* the prose widens with the stage card (the 10-31 decision): a fold or a narrower sidebar is more words to a
-     line, between the phone's measure and a ceiling; the composer keeps the measure (reader.css), an anchor under it */
   main {
     max-width: clamp(var(--measure), 65%, var(--measure-max));
     padding-inline: var(--space-6);
@@ -1358,49 +1149,25 @@
     --composer-foot: var(--space-5);
   }
 }
-.peek-scrim {
-  display: none;
-}
-@media (min-width: 72rem) {
-  .peek-scrim {
-    display: block;
-  }
-}
-/* an empty shelf: the way to the first card under the line that says so */
-.shelf-list .none .btn {
-  display: flex;
-  margin: var(--space-3) auto 0;
-}
+
 @media (prefers-reduced-transparency: reduce) {
-  .strip,
-  .canvas[data-folded="true"][data-peek="true"] .side {
+  :is(.strip, .canvas[data-folded="true"][data-peek="true"] .side) {
     background: var(--surface-1);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .side-track,
-  .canvas > .stage {
+  :is(.side-track, .canvas > .stage) {
     transition: none;
   }
-  .canvas[data-folded="true"][data-peek="false"] .side {
-    translate: 0 0;
-  }
-  .cardhead:hover:not(:disabled) .enter {
+  :is(.canvas[data-folded="true"][data-peek="false"] .side, .cardhead:hover:not(:disabled) .enter) {
     translate: 0 0;
   }
 }
-/* the phone's swipe (swipe.ts): the surface wraps the app, laid out as #root is. On a coarse pointer every element
-   under it pans only vertically, so a sideways stroke reaches the page as pointer events rather than the browser's
-   pan; an element's own touch-action (a slider's none) still wins. The keys' `manipulation` (reader.css) would let
-   the browser take the stroke, so they pan vertically too; sideways scrollers keep both pans for themselves, and so do
-   fields (swipe.ts yields to them), where a finger pans the long text of a one-line input. */
+
+/* Mobile swipe surface (swipe.ts): pan-y on coarse pointers so sideways swipes reach pointer events. */
 [data-slot="swipe"] {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
   flex-direction: column;
 }
 @media (pointer: coarse) {

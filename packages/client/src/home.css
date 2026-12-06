@@ -1,7 +1,4 @@
-/* ───────── Home (home.tsx, home-mechanism.tsx, home-figure.tsx) ───────── */
-/* ── home (home.tsx, #209): spacious editorial stage with the interactive Projector Rosette mechanism, hairline
-   action cards, and a bottom composer ready to start a free chat. Covers the reader like a page; on a phone it starts
-   under the strip so the drawer's key stays in view ── */
+/* Home stage (home.tsx, home-mechanism.tsx, home-figure.tsx; #209). */
 .home-page {
   position: absolute;
   inset: calc(var(--strip) + var(--safe-top)) 0 0;
@@ -11,8 +8,10 @@
   overflow: hidden;
   background: var(--surface-1);
   color: var(--ink-3);
+  @media (min-width: 72rem) {
+    inset: 0;
+  }
 }
-/* Whisper-quiet architectural hairline grid + pointer-reactive radial sheen, fading seamlessly to surface-1 */
 .home-backdrop {
   position: absolute;
   inset: 0;
@@ -24,14 +23,14 @@
   background-position: center center;
   mask-image: radial-gradient(ellipse 68% 58% at 50% 42%, rgb(0 0 0 / 0.85) 0%, transparent 78%);
   opacity: 0.72;
-}
-.home-backdrop::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle 28rem at var(--home-px) var(--home-py), var(--alpha-1) 0%, transparent 70%);
-  opacity: var(--home-spot);
-  transition: opacity var(--dur-4) var(--ease);
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle 28rem at var(--home-px) var(--home-py), var(--alpha-1) 0%, transparent 70%);
+    opacity: var(--home-spot);
+    transition: opacity var(--dur-4) var(--ease);
+  }
 }
 .home-stage {
   position: relative;
@@ -43,7 +42,6 @@
   overscroll-behavior: contain;
   display: grid;
   place-items: center;
-  /* The side gutters give way to a landscape phone's notch; the composer below takes the bottom safe area */
   padding: var(--space-6) max(var(--space-5), var(--safe-right)) var(--space-4) max(var(--space-5), var(--safe-left));
 }
 .home-mark {
@@ -53,15 +51,34 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-5);
-  margin-bottom: 1.5svh; /* optical centre sits gently above the bottom composer */
+  margin-bottom: 1.5svh;
+  .home-brand {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+  }
+  .home-sub {
+    margin: 0;
+    font-size: var(--text-body);
+    line-height: var(--leading-body);
+    color: var(--ink-3);
+  }
 }
 
-/* Interactive Projector Rosette mechanism + hairline drafting frame (home-mechanism.tsx) */
+/* Projector Rosette mechanism */
 .home-mech {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-3);
+  &[data-shape="square"] .home-emblem-wrap {
+    height: 76%;
+  }
+  &[data-paused="true"] :is(.home-hairline-svg, .home-emblem-wrap) {
+    will-change: auto;
+  }
 }
 .home-mech-stage {
   position: relative;
@@ -69,9 +86,7 @@
   height: clamp(14rem, 32svh, 18.75rem);
   display: grid;
   place-items: center;
-  user-select: none;
 }
-/* Directional figure-switch reveal (opt-in under no-preference) */
 @media (prefers-reduced-motion: no-preference) {
   .home-mech-stage[data-dir="next"] {
     animation:
@@ -86,10 +101,31 @@
     animation-timing-function: var(--ease), var(--ease-spring);
   }
   @supports not (animation-timing-function: linear(0, 1)) {
-    .home-mech-stage[data-dir="next"],
-    .home-mech-stage[data-dir="prev"] {
+    .home-mech-stage:is([data-dir="next"], [data-dir="prev"]),
+    .home-reveal {
       animation-timing-function: var(--ease), var(--ease);
     }
+    .home-card-arrow {
+      transition-timing-function: var(--ease), var(--ease);
+    }
+  }
+  .home-reveal {
+    animation:
+      home-fade var(--dur-4) var(--ease) both,
+      home-rise var(--dur-5) var(--ease) both;
+    animation-timing-function: var(--ease), var(--ease-spring);
+  }
+  .home-reveal-1 {
+    animation-delay: 0ms, 0ms;
+  }
+  .home-reveal-2 {
+    animation-delay: 45ms, 45ms;
+  }
+  .home-reveal-3 {
+    animation-delay: 90ms, 90ms;
+  }
+  .home-reveal-4 {
+    animation-delay: 130ms, 130ms;
   }
 }
 @keyframes home-fig-next {
@@ -108,7 +144,23 @@
     translate: 0 0;
   }
 }
-/* Flank figure switcher buttons: whisper-faint at rest, reveal crisply on hover/focus */
+@keyframes home-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes home-rise {
+  from {
+    translate: 0 10px;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
 .home-nav {
   position: absolute;
   top: 40%;
@@ -127,6 +179,31 @@
     box-shadow var(--dur-2) var(--ease),
     color var(--dur-2) var(--ease),
     scale var(--dur-1) var(--ease);
+  svg {
+    width: var(--icon);
+    height: var(--icon);
+    transition: translate var(--dur-3) var(--ease);
+    transition-timing-function: var(--ease-spring);
+  }
+  &:focus-visible {
+    opacity: 1;
+    color: var(--ink);
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  &:active {
+    scale: 0.94;
+  }
+  @media (hover: none), (pointer: coarse) {
+    width: 44px;
+    height: 44px;
+    opacity: 0.24;
+    &:focus-visible {
+      opacity: 1;
+    }
+  }
 }
 .home-nav-prev {
   left: clamp(var(--space-3), 6cqi, var(--space-7));
@@ -134,54 +211,6 @@
 .home-nav-next {
   right: clamp(var(--space-3), 6cqi, var(--space-7));
 }
-.home-nav svg {
-  width: var(--icon);
-  height: var(--icon);
-  transition: translate var(--dur-3) var(--ease);
-  transition-timing-function: var(--ease-spring);
-}
-@media (hover: hover) and (pointer: fine) {
-  .home-stage:hover .home-nav {
-    opacity: 0.34;
-  }
-  .home-stage .home-nav:hover {
-    opacity: 1;
-    color: var(--ink);
-    background: var(--surface-2);
-    box-shadow:
-      var(--shadow-1),
-      inset 0 0 0 var(--hairline) var(--line-strong);
-  }
-  .home-nav-prev:hover svg {
-    translate: -2px 0;
-  }
-  .home-nav-next:hover svg {
-    translate: 2px 0;
-  }
-}
-.home-nav:focus-visible {
-  opacity: 1;
-  color: var(--ink);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-.home-nav:active {
-  scale: 0.94;
-}
-/* On a touch screen the flank step buttons stay subtly visible and 44px-reachable: the stage takes no stroke there */
-@media (hover: none), (pointer: coarse) {
-  .home-nav {
-    width: 44px;
-    height: 44px;
-    opacity: 0.24;
-  }
-  .home-nav:focus-visible {
-    opacity: 1;
-  }
-}
-/* Compact layout for short / landscape phone viewports so the emblem, title, and primary action cards stay reachable */
 @media (max-height: 36rem) {
   .home-stage {
     padding: var(--space-3) max(var(--space-4), var(--safe-right)) var(--space-2) max(var(--space-4), var(--safe-left));
@@ -189,6 +218,9 @@
   .home-mark {
     gap: var(--space-3);
     margin-bottom: 0;
+    h1 {
+      font-size: var(--text-title);
+    }
   }
   .home-mech {
     gap: var(--space-2);
@@ -197,10 +229,8 @@
     width: clamp(8.5rem, 32svh, 11.5rem);
     height: clamp(8rem, 30svh, 11rem);
   }
-  .home-mark h1 {
-    font-size: var(--text-title);
-  }
 }
+
 .home-mech-index {
   padding: 0;
   color: var(--ink-3);
@@ -209,14 +239,9 @@
   letter-spacing: inherit;
   opacity: 0.85;
   transition: color var(--dur-2) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .home-mech-index:hover {
+  &:active {
     color: var(--ink);
   }
-}
-.home-mech-index:active {
-  color: var(--ink);
 }
 .home-hairline-svg {
   position: absolute;
@@ -226,52 +251,45 @@
   pointer-events: none;
   overflow: visible;
   will-change: transform;
-}
-.home-hairline-svg .hl-ring-lo {
-  stroke: var(--line-strong);
-  stroke-width: 1.6;
-  opacity: 0.72;
-}
-.home-hairline-svg .hl-ring-faint {
-  stroke: var(--line);
-  stroke-width: 1.3;
-  opacity: 0.85;
-}
-.home-hairline-svg .hl-axis,
-.home-hairline-svg .hl-reg {
-  stroke: var(--ink-3);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  opacity: 0.65;
-}
-.home-hairline-svg .hl-belt {
-  stroke: var(--ink-2);
-  stroke-width: 1.6;
-  opacity: 0.42;
-  transition: opacity var(--dur-3) var(--ease);
-}
-.home-hairline-svg .hl-callout {
-  stroke: var(--line-strong);
-  stroke-width: 1.4;
-  fill: var(--surface-1);
-  opacity: 0.82;
-}
-.home-hairline-svg .hl-vernier {
-  stroke: var(--ink-2);
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  opacity: 0.82;
-  transition: opacity var(--dur-3) var(--ease);
-}
-.home-hairline-svg .hl-vernier-pip {
-  fill: var(--surface-1);
-  stroke: var(--ink);
-  stroke-width: 2.2;
-}
-@media (hover: hover) and (pointer: fine) {
-  .home-mech:hover .home-hairline-svg .hl-belt,
-  .home-mech:hover .home-hairline-svg .hl-vernier {
-    opacity: 1;
+  .hl-ring-lo {
+    stroke: var(--line-strong);
+    stroke-width: 1.6;
+    opacity: 0.72;
+  }
+  .hl-ring-faint {
+    stroke: var(--line);
+    stroke-width: 1.3;
+    opacity: 0.85;
+  }
+  :is(.hl-axis, .hl-reg) {
+    stroke: var(--ink-3);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    opacity: 0.65;
+  }
+  .hl-belt {
+    stroke: var(--ink-2);
+    stroke-width: 1.6;
+    opacity: 0.42;
+    transition: opacity var(--dur-3) var(--ease);
+  }
+  .hl-callout {
+    stroke: var(--line-strong);
+    stroke-width: 1.4;
+    fill: var(--surface-1);
+    opacity: 0.82;
+  }
+  .hl-vernier {
+    stroke: var(--ink-2);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    opacity: 0.82;
+    transition: opacity var(--dur-3) var(--ease);
+  }
+  .hl-vernier-pip {
+    fill: var(--surface-1);
+    stroke: var(--ink);
+    stroke-width: 2.2;
   }
 }
 .home-emblem-wrap {
@@ -281,58 +299,41 @@
   display: grid;
   place-items: center;
 }
-/* its own layer only where the parallax moves it (a mouse, home-mechanism.tsx `applyStage`): the emblem blends with
-   the page (multiply, screen in the dark), and on iOS a blend inside a layer of its own was dropped from the screen a
-   moment after a sheet over home closed, leaving the hairline frame alone */
-@media (hover: hover) and (pointer: fine) {
-  .home-emblem-wrap {
-    will-change: transform;
-  }
-}
-.home-mech[data-shape="square"] .home-emblem-wrap {
-  height: 76%;
-}
 .home-emblem {
   width: auto;
   height: 100%;
-  user-select: none;
   pointer-events: none;
   mix-blend-mode: multiply;
   opacity: 0.88;
   transition: opacity var(--dur-3) var(--ease);
+  &.tall {
+    height: 100%;
+  }
+  &[data-themed="true"] {
+    color: var(--ink);
+    filter: none;
+    mix-blend-mode: normal;
+    opacity: 0.94;
+    .pr4-mono {
+      mix-blend-mode: multiply;
+    }
+  }
 }
-.home-emblem.tall {
-  height: 100%;
-}
-.home-page[data-dark="true"] .home-emblem,
-.home-emblem-wrap[data-dark="true"] .home-emblem {
+:is(.home-page, .home-emblem-wrap)[data-dark="true"] .home-emblem {
   filter: invert(1);
   mix-blend-mode: screen;
   opacity: 0.9;
+  &[data-themed="true"] {
+    color: var(--ink);
+    filter: none;
+    mix-blend-mode: normal;
+    opacity: 0.94;
+    .pr4-mono {
+      filter: invert(1);
+      mix-blend-mode: screen;
+    }
+  }
 }
-/* Semantic-color Cosmic Noir figures use currentColor / var(--surface-1) / var(--brand) directly: no invert filter */
-.home-emblem[data-themed="true"],
-.home-page[data-dark="true"] .home-emblem[data-themed="true"],
-.home-emblem-wrap[data-dark="true"] .home-emblem[data-themed="true"] {
-  color: var(--ink);
-  filter: none;
-  mix-blend-mode: normal;
-  opacity: 0.94;
-}
-/* Engraved monochrome sub-layer inside hybrid themed figures (projector-rosette-04) so --brand jewels stay true vermilion */
-.home-emblem[data-themed="true"] .pr4-mono {
-  mix-blend-mode: multiply;
-}
-.home-page[data-dark="true"] .home-emblem[data-themed="true"] .pr4-mono,
-.home-emblem-wrap[data-dark="true"] .home-emblem[data-themed="true"] .pr4-mono {
-  filter: invert(1);
-  mix-blend-mode: screen;
-}
-.home-mech[data-paused="true"] .home-hairline-svg,
-.home-mech[data-paused="true"] .home-emblem-wrap {
-  will-change: auto;
-}
-/* Resolution-aware LOD: drop sub-pixel micro-textures on compact/mobile viewports so lines stay crisp and raster work stays low */
 @container stage (max-width: 44rem) {
   .home-mech .pr-detail-micro {
     display: none;
@@ -343,7 +344,7 @@
     display: none;
   }
 }
-/* Quiet mono telemetry + Web Audio sound toggle + WCAG 2.2.2 pause/play toggle under the drafting frame */
+
 .home-mech-bar {
   display: inline-flex;
   align-items: center;
@@ -361,25 +362,16 @@
   transition:
     opacity var(--dur-2) var(--ease),
     box-shadow var(--dur-2) var(--ease);
+  &:focus-within {
+    opacity: 1;
+    box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+  }
 }
 .home-mech-sep {
   width: var(--hairline);
   height: 10px;
   background: var(--line);
   margin-inline: var(--space-half);
-}
-.home-mech-toggle[data-active="true"] {
-  color: var(--ink);
-  background: var(--alpha-2);
-}
-.home-mech-bar:focus-within {
-  opacity: 1;
-  box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
-}
-@media (hover: hover) and (pointer: fine) {
-  .home-mech:hover .home-mech-bar {
-    opacity: 1;
-  }
 }
 .home-mech-readout {
   min-width: 11.5ch;
@@ -396,39 +388,30 @@
     background var(--dur-2) var(--ease),
     color var(--dur-2) var(--ease),
     scale var(--dur-1) var(--ease);
-}
-@media (hover: hover) and (pointer: fine) {
-  .home-mech-toggle:hover {
-    background: var(--alpha-2);
+  &[data-active="true"] {
     color: var(--ink);
+    background: var(--alpha-2);
+  }
+  &:active {
+    scale: 0.92;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+  svg {
+    width: 11px;
+    height: 11px;
   }
 }
-.home-mech-toggle:active {
-  scale: 0.92;
-}
-.home-mech-toggle:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-}
-.home-mech-toggle svg {
-  width: 11px;
-  height: 11px;
-}
 
-/* Editorial brand lockup (Arch Aperture V2-B + Effect Tavern wordmark, letterpress tactile finish) */
+/* Brand lockup & smoke canvas */
 .home-head {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-3);
   text-align: center;
-}
-.home-mark .home-brand {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
 }
 .home-lockup {
   position: relative;
@@ -438,21 +421,19 @@
   color: light-dark(#1a1917, #f0efe9);
   opacity: 0.92;
   filter: drop-shadow(0 1px 0 light-dark(rgb(255 255 255 / 0.88), rgb(0 0 0 / 0.65)));
-  user-select: none;
+}
+.home-lockup-mark,
+.home-lockup-word {
+  width: auto;
+  display: block;
+  flex-shrink: 0;
 }
 .home-lockup-mark {
   height: 2.125rem;
-  width: auto;
-  display: block;
-  flex-shrink: 0;
 }
 .home-lockup-word {
   height: 1.25rem;
-  width: auto;
-  display: block;
-  flex-shrink: 0;
 }
-/* High-DPI curl-noise ink smoke canvas: optically overflowed outside centered lockup, interactive pointer breeze */
 .home-lockup-smoke {
   position: absolute;
   left: 100%;
@@ -463,14 +444,8 @@
   margin-left: var(--space-1);
   pointer-events: none;
 }
-.home-mark .home-sub {
-  margin: 0;
-  font-size: var(--text-body);
-  line-height: var(--leading-body);
-  color: var(--ink-3);
-}
 
-/* Spacious hairline action cards (Linear-inspired minimal tiles) */
+/* Action cards */
 .home-reveal-3 {
   width: 100%;
   display: flex;
@@ -484,7 +459,6 @@
   gap: var(--space-3);
 }
 .home-card {
-  box-sizing: border-box;
   min-width: 10.5rem;
   height: auto;
   padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
@@ -504,6 +478,13 @@
     box-shadow var(--dur-3) var(--ease),
     translate var(--dur-3) var(--ease),
     scale var(--dur-1) var(--ease);
+  &:active {
+    scale: 0.985;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 }
 .home-card-icon {
   flex: none;
@@ -517,10 +498,10 @@
   transition:
     background var(--dur-2) var(--ease),
     color var(--dur-2) var(--ease);
-}
-.home-card-icon svg {
-  width: 15px;
-  height: 15px;
+  svg {
+    width: 15px;
+    height: 15px;
+  }
 }
 .home-card-label {
   flex: 1;
@@ -537,32 +518,6 @@
     translate var(--dur-3) var(--ease);
   transition-timing-function: var(--ease), var(--ease-spring);
 }
-@media (hover: hover) and (pointer: fine) {
-  .home-card:hover {
-    background: var(--surface-3);
-    box-shadow:
-      var(--shadow-2),
-      inset 0 0 0 var(--hairline) var(--line-strong);
-    translate: 0 -1px;
-  }
-  .home-card:hover .home-card-icon {
-    background: var(--alpha-2);
-    color: var(--ink);
-  }
-  .home-card:hover .home-card-arrow {
-    color: var(--ink);
-    translate: 3px 0;
-  }
-}
-.home-card:active {
-  scale: 0.985;
-}
-.home-card:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-/* Portrait phones: stack the two action cards vertically so wider handsets (390px–430px) keep the same relaxed column
-   rhythm as compact phones instead of squeezing two buttons onto one line */
 @media (max-width: 36rem) and (min-height: 36.0625rem) {
   .home-first,
   .home-actions {
@@ -575,127 +530,94 @@
   }
 }
 
-/* Staggered, weightless entrance animation: defaults to final static state and opts in under no-preference.
-   Opacity uses smooth exponential ease while spatial rise uses spring easing so opacity never overshoots. */
-@media (prefers-reduced-motion: no-preference) {
-  .home-reveal {
-    animation:
-      home-fade var(--dur-4) var(--ease) both,
-      home-rise var(--dur-5) var(--ease) both;
-    animation-timing-function: var(--ease), var(--ease-spring);
-  }
-  .home-reveal-1 {
-    animation-delay: 0ms, 0ms;
-  }
-  .home-reveal-2 {
-    animation-delay: 45ms, 45ms;
-  }
-  .home-reveal-3 {
-    animation-delay: 90ms, 90ms;
-  }
-  .home-reveal-4 {
-    animation-delay: 130ms, 130ms;
-  }
-  @supports not (animation-timing-function: linear(0, 1)) {
-    .home-reveal {
-      animation-timing-function: var(--ease), var(--ease);
-    }
-    .home-card-arrow {
-      transition-timing-function: var(--ease), var(--ease);
-    }
-  }
-}
-@keyframes home-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-@keyframes home-rise {
-  from {
-    translate: 0 10px;
-  }
-  to {
-    translate: 0 0;
-  }
-}
-/* Home's own bottom input, decoupled from Reader's .composer so DOM queries and CSS anchors never collide */
+/* Home composer (decoupled from Reader's .composer) */
 .home-composer {
   position: relative;
   z-index: 2;
   flex: none;
   height: calc(var(--control) + 2 * var(--space-2) + var(--composer-foot));
+  .home-box {
+    position: absolute;
+    inset: auto var(--composer-side) var(--composer-foot);
+    max-width: var(--measure);
+    margin: 0 auto;
+    background: var(--surface-3);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-composer);
+    padding: var(--space-2);
+    display: flex;
+    flex-direction: column;
+    transition:
+      box-shadow var(--dur-3) var(--ease),
+      translate var(--dur-3) var(--ease);
+    &:focus-within {
+      box-shadow: var(--shadow-composer-focus);
+      translate: 0 -1px;
+    }
+  }
+  .home-row {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-2);
+  }
 }
-.home-composer .home-box {
-  position: absolute;
-  inset: auto var(--composer-side) var(--composer-foot);
-  max-width: var(--measure);
-  margin: 0 auto;
-  background: var(--surface-3);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-composer);
-  padding: var(--space-2);
-  display: flex;
-  flex-direction: column;
-  transition:
-    box-shadow var(--dur-3) var(--ease),
-    translate var(--dur-3) var(--ease);
-}
-.home-composer .home-box:focus-within {
-  box-shadow: var(--shadow-composer-focus);
-  translate: 0 -1px;
-}
-.home-composer .home-row {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--space-2);
-}
-.home-composer textarea {
-  display: block;
-  flex: 1;
-  min-width: 0;
-  box-sizing: border-box;
-  min-height: var(--control);
-  max-height: 35dvh;
-  padding: calc((var(--control) - 1lh) / 2) var(--space-2);
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--text-field);
-  line-height: 20px;
-  color: var(--ink);
-  resize: none;
-  outline: none;
-  field-sizing: content;
-  overflow-wrap: anywhere;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--alpha-3) transparent;
-  mask-image: linear-gradient(
-    to bottom,
-    transparent,
-    #000 var(--space-1),
-    #000 calc(100% - var(--space-1)),
-    transparent
-  );
-}
-.home-composer textarea::placeholder {
-  color: var(--ink-3);
-  opacity: 1;
-}
-@media (min-width: 72rem) {
-  .home-page {
-    inset: 0; /* no strip on the canvas: home fills the stage card */
+
+@media (hover: hover) and (pointer: fine) {
+  /* Own compositor layer only on fine-pointer parallax; iOS drops multiply/screen blends in isolated layers after sheet close. */
+  .home-emblem-wrap {
+    will-change: transform;
+  }
+  .home-stage:hover .home-nav {
+    opacity: 0.34;
+  }
+  .home-stage .home-nav:hover {
+    opacity: 1;
+    color: var(--ink);
+    background: var(--surface-2);
+    box-shadow:
+      var(--shadow-1),
+      inset 0 0 0 var(--hairline) var(--line-strong);
+  }
+  .home-nav-prev:hover svg {
+    translate: -2px 0;
+  }
+  .home-nav-next:hover svg {
+    translate: 2px 0;
+  }
+  .home-mech-index:hover {
+    color: var(--ink);
+  }
+  .home-mech:hover :is(.home-hairline-svg .hl-belt, .home-hairline-svg .hl-vernier, .home-mech-bar) {
+    opacity: 1;
+  }
+  .home-mech-toggle:hover {
+    background: var(--alpha-2);
+    color: var(--ink);
+  }
+  .home-card:hover {
+    background: var(--surface-3);
+    box-shadow:
+      var(--shadow-2),
+      inset 0 0 0 var(--hairline) var(--line-strong);
+    translate: 0 -1px;
+    .home-card-icon {
+      background: var(--alpha-2);
+      color: var(--ink);
+    }
+    .home-card-arrow {
+      color: var(--ink);
+      translate: 3px 0;
+    }
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .home-card:hover,
-  .home-card:hover .home-card-arrow,
-  .home-nav-prev:hover svg,
-  .home-nav-next:hover svg,
-  .home-composer .home-box:focus-within {
+  :is(
+    .home-card:hover,
+    .home-card:hover .home-card-arrow,
+    .home-nav-prev:hover svg,
+    .home-nav-next:hover svg,
+    .home-composer .home-box:focus-within
+  ) {
     translate: 0 0;
   }
 }

@@ -1,78 +1,58 @@
-/* Single-layer checkpoint control (#238): a permanent compass-anchor icon in the narrow editor header that rotates
-   mechanically when drifted (-14deg) and unlocked (-90deg), paired with a spring-expanding floating capsule popover
-   that handles status, inline revert confirmation, and 409 conflict alerts without nested modal dialogs. */
-
+/* Single-layer checkpoint control (#238): rotating compass-anchor icon + spring-expanding capsule popover. */
 .checkpoint-trigger {
   position: relative;
   color: var(--ink-3);
   transition:
     color var(--dur-2) var(--ease),
     background-color var(--dur-2) var(--ease);
+  &:not([data-status="clean"]) {
+    color: var(--ink-2);
+    .checkpoint-dot {
+      opacity: 1;
+    }
+  }
+  &[data-open] {
+    color: var(--ink);
+    background: var(--ghost-hover);
+  }
+  &:active:not(:disabled) {
+    transition-duration: var(--dur-1);
+  }
+  .checkpoint-dot {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-end: 2px;
+    width: 5px;
+    height: 5px;
+    border-radius: var(--radius-pill);
+    background: var(--ink);
+    box-shadow: 0 0 0 var(--space-half) var(--surface-1);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-2) var(--ease);
+  }
+  &:not(.sm) .checkpoint-dot {
+    inset-block-start: 5px;
+    inset-inline-end: 5px;
+  }
 }
 
-.checkpoint-trigger:not([data-status="clean"]) {
-  color: var(--ink-2);
-}
-
-.checkpoint-trigger[data-open] {
-  color: var(--ink);
-  background: var(--ghost-hover);
-}
-
-.checkpoint-trigger:active:not(:disabled) {
-  transition-duration: var(--dur-1);
-}
-
-.checkpoint-trigger .checkpoint-dot {
-  position: absolute;
-  inset-block-start: 2px;
-  inset-inline-end: 2px;
-  width: 5px;
-  height: 5px;
-  border-radius: var(--radius-pill);
-  background: var(--ink);
-  box-shadow: 0 0 0 var(--space-half) var(--surface-1);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-2) var(--ease);
-}
-
-.checkpoint-trigger:not(.sm) .checkpoint-dot {
-  inset-block-start: 5px;
-  inset-inline-end: 5px;
-}
-
-.checkpoint-trigger:not([data-status="clean"]) .checkpoint-dot {
-  opacity: 1;
-}
-
-/* Floating capsule popover */
 .checkpoint-pop {
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 14rem;
   max-width: min(20rem, calc(100vw - 2 * var(--space-4)));
   padding: var(--space-3);
-  border: 0;
-  border-radius: var(--radius-card);
-  background: var(--surface-3);
-  color: var(--ink);
-  box-shadow: var(--shadow-pop);
-  outline: none;
   transform-origin: top right;
   transition: opacity var(--dur-2) var(--ease);
+  &:dir(rtl) {
+    transform-origin: top left;
+  }
+  &:is([data-starting-style], [data-ending-style], [data-closed]) {
+    opacity: 0;
+  }
 }
-
-.checkpoint-pop:dir(rtl) {
-  transform-origin: top left;
-}
-
-.checkpoint-pop:is([data-starting-style], [data-ending-style], [data-closed]) {
-  opacity: 0;
-}
-
 .checkpoint-head {
   display: flex;
   align-items: center;
@@ -81,53 +61,44 @@
   font-weight: 550;
   line-height: var(--leading-tight);
   color: var(--ink);
+  .checkpoint-pill-dot {
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--ink-3);
+  }
+  &[data-status="drifted"] .checkpoint-pill-dot {
+    background: var(--ink);
+  }
 }
-
-.checkpoint-head .checkpoint-pill-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: var(--ink-3);
-}
-
-.checkpoint-head[data-status="drifted"] .checkpoint-pill-dot {
-  background: var(--ink);
-}
-
 .checkpoint-hint {
   margin: 0;
   font-size: var(--text-caption);
   line-height: var(--leading-body);
   color: var(--ink-3);
 }
-
 .checkpoint-actions {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.checkpoint-actions .btn {
-  flex: 1;
-}
-
-.checkpoint-actions .btn.checkpoint-danger {
-  color: var(--danger);
-  background: var(--danger-soft);
-  box-shadow: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .checkpoint-actions .btn.checkpoint-danger:hover:not(:disabled) {
-    background: color-mix(in oklab, var(--danger-soft) 75%, var(--danger));
+  .btn {
+    flex: 1;
+    &.checkpoint-danger {
+      color: var(--danger);
+      background: var(--danger-soft);
+      box-shadow: none;
+      @media (hover: hover) and (pointer: fine) {
+        &:hover:not(:disabled) {
+          background: color-mix(in oklab, var(--danger-soft) 75%, var(--danger));
+        }
+      }
+      &:active:not(:disabled) {
+        background: color-mix(in oklab, var(--danger-soft) 75%, var(--danger));
+      }
+    }
   }
 }
-
-.checkpoint-actions .btn.checkpoint-danger:active:not(:disabled) {
-  background: color-mix(in oklab, var(--danger-soft) 75%, var(--danger));
-}
-
 .checkpoint-alert {
   margin: 0;
   padding: var(--space-2) var(--space-3);
@@ -147,62 +118,51 @@
       color var(--dur-2) var(--ease),
       background-color var(--dur-2) var(--ease),
       scale var(--dur-1) var(--ease);
+    &:active:not(:disabled) {
+      scale: 0.95;
+    }
+    svg {
+      rotate: 0deg;
+      transition: rotate var(--dur-3) var(--ease-spring);
+    }
+    &:not([data-status="clean"]) {
+      svg {
+        rotate: -14deg;
+      }
+      .checkpoint-dot {
+        scale: 1;
+      }
+    }
+    &[data-open] svg {
+      rotate: -90deg;
+    }
+    .checkpoint-dot {
+      scale: 0;
+      transition:
+        opacity var(--dur-2) var(--ease),
+        scale var(--dur-3) var(--ease-spring);
+    }
   }
-
-  .checkpoint-trigger:active:not(:disabled) {
-    scale: 0.95;
-  }
-
-  .checkpoint-trigger svg {
-    rotate: 0deg;
-    transition: rotate var(--dur-3) var(--ease-spring);
-  }
-
-  .checkpoint-trigger:not([data-status="clean"]) svg {
-    rotate: -14deg;
-  }
-
-  .checkpoint-trigger[data-open] svg {
-    rotate: -90deg;
-  }
-
-  .checkpoint-trigger .checkpoint-dot {
-    scale: 0;
-    transition:
-      opacity var(--dur-2) var(--ease),
-      scale var(--dur-3) var(--ease-spring);
-  }
-
-  .checkpoint-trigger:not([data-status="clean"]) .checkpoint-dot {
-    scale: 1;
-  }
-
   .checkpoint-pop {
     transition:
       opacity var(--dur-2) var(--ease),
       scale var(--dur-3) var(--ease-spring),
       translate var(--dur-3) var(--ease-spring);
+    &:is([data-starting-style], [data-ending-style], [data-closed]) {
+      opacity: 0;
+      scale: 0.86 0.92;
+      translate: 0 calc(-1 * var(--space-1));
+    }
+    &:is([data-ending-style], [data-closed]) {
+      transition-duration: var(--dur-2);
+      transition-timing-function: var(--ease);
+    }
   }
-
-  .checkpoint-pop:is([data-starting-style], [data-ending-style], [data-closed]) {
-    opacity: 0;
-    scale: 0.86 0.92;
-    translate: 0 calc(-1 * var(--space-1));
-  }
-
-  .checkpoint-pop:is([data-ending-style], [data-closed]) {
-    transition-duration: var(--dur-2);
-    transition-timing-function: var(--ease);
-  }
-
   .checkpoint-alert {
     transition:
       block-size var(--dur-3) var(--ease),
       opacity var(--dur-2) var(--ease);
-  }
-
-  @starting-style {
-    .checkpoint-alert {
+    @starting-style {
       block-size: 0;
       opacity: 0;
     }
