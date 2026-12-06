@@ -14,7 +14,7 @@ import { read } from "./bridge.ts"
 import { Menu, Stepper, Switch, Tick, WrapMark } from "./controls.tsx"
 import { Family } from "./family.tsx"
 import { Back, EyeOff, Fold, Next, Plugs, Swipe, Warning } from "./icons.tsx"
-import { t } from "./i18n.ts"
+import { t, type Key } from "./i18n.ts"
 import { close, openPreviewEditor, openStoryPage } from "./pages.ts"
 import {
   buildPreviewRequest,
@@ -47,41 +47,27 @@ import {
 } from "./store.ts"
 import { fetchPreview, fetchStoryNodes } from "./wire.ts"
 
-const omittedReasonLabel = (r: OmittedReason): string => {
-  switch (r) {
-    case "when_false":
-      return t("promptTree.reasonWhenFalse")
-    case "disabled":
-      return t("promptTree.reasonDisabled")
-    case "empty_text":
-      return t("promptTree.reasonEmptyText")
-    case "empty_slot":
-      return t("promptTree.reasonEmptySlot")
-    case "folded":
-      return t("promptTree.reasonFolded")
-    case "outside_window":
-      return t("promptTree.reasonOutsideWindow")
-    case "invalid":
-      return t("promptTree.reasonInvalid")
-    case "not_wrapped":
-      return t("promptTree.reasonNotWrapped")
-    case "earlier_passage":
-      return t("promptTree.reasonEarlierPassage")
-  }
+const OMITTED_REASON: Record<OmittedReason, Key> = {
+  when_false: "promptTree.reasonWhenFalse",
+  disabled: "promptTree.reasonDisabled",
+  empty_text: "promptTree.reasonEmptyText",
+  empty_slot: "promptTree.reasonEmptySlot",
+  folded: "promptTree.reasonFolded",
+  outside_window: "promptTree.reasonOutsideWindow",
+  invalid: "promptTree.reasonInvalid",
+  not_wrapped: "promptTree.reasonNotWrapped",
+  earlier_passage: "promptTree.reasonEarlierPassage",
 }
 
-const residencyLabel = (s: ResourceEntryView["residencyStatus"]): string => {
-  switch (s) {
-    case "none":
-      return t("promptTree.resNone")
-    case "resident_in_window":
-      return t("promptTree.resWindow")
-    case "resident_permanent":
-      return t("promptTree.resPermanent")
-    case "delivered_this_turn":
-      return t("promptTree.resThisTurn")
-  }
+const RESIDENCY_STATUS: Record<ResourceEntryView["residencyStatus"], Key> = {
+  none: "promptTree.resNone",
+  resident_in_window: "promptTree.resWindow",
+  resident_permanent: "promptTree.resPermanent",
+  delivered_this_turn: "promptTree.resThisTurn",
 }
+
+const omittedReasonLabel = (r: OmittedReason) => t(OMITTED_REASON[r])
+const residencyLabel = (s: ResourceEntryView["residencyStatus"]) => t(RESIDENCY_STATUS[s])
 
 /** One number per log the page has seen: a cut on the open story is asked again whenever its log moves. */
 const logStamps = new WeakMap<object, number>()

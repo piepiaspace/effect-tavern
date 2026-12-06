@@ -623,7 +623,7 @@ const RecordBody = (props: { node: Node }) => {
   )
 }
 
-export const TurnRecord = (props: { node: Node }) => (
+const TurnRecord = (props: { node: Node }) => (
   <AsyncView>
     <RecordBody node={props.node} />
   </AsyncView>
@@ -907,7 +907,7 @@ export const RecordSheet = (props: { node: Node; n: number }) => {
 }
 
 // ───────── Status: every field at the last node, grouped, drawn by the same readings the Record uses ─────────
-export const StatusTable = () => {
+const StatusTable = () => {
   const view = read(card)
   const last = read(latest)
   const current = createMemo(() => {

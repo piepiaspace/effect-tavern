@@ -258,6 +258,51 @@ const DecisionSettings = (props: { onDecision: () => void }) => {
   )
 }
 
+type MenuProps = Parameters<typeof Menu<string>>[0]
+const RoutingCard = (props: {
+  title: string
+  modelLabel: string
+  modelValue: string | undefined
+  modelPlaceholder: string
+  modelOptions: MenuProps["options"]
+  modelStale: MenuProps["stale"]
+  onPickModel: (k: string) => void
+  hat?: {
+    active: boolean
+    label: string
+    value: string
+    options: MenuProps["options"]
+    stale: MenuProps["stale"]
+    onPick: (v: string) => void
+  }
+  conflicts: readonly ReturnType<typeof mainConflicts>[number][]
+}) => (
+  <div class="setting-card">
+    <div class="stage-head">
+      <span>{props.title}</span>
+    </div>
+    <div class="stage-model">
+      <Menu
+        label={props.modelLabel}
+        placeholder={props.modelPlaceholder}
+        value={props.modelValue}
+        options={props.modelOptions}
+        stale={props.modelStale}
+        onPick={props.onPickModel}
+      />
+    </div>
+    <Show when={props.hat}>
+      {(h) => (
+        <div class="stage-hat" data-active={h().active ? "" : undefined}>
+          <Template class="hat-icon" aria-hidden="true" />
+          <Menu small label={h().label} value={h().value} options={h().options} stale={h().stale} onPick={h().onPick} />
+        </div>
+      )}
+    </Show>
+    <For each={props.conflicts}>{(c) => <div class="warn">{conflictText(c)}</div>}</For>
+  </div>
+)
+
 const Routing = (props: { onDecision: () => void }) => {
   const list = read(providers)
   const route = read(routing)
@@ -294,35 +339,24 @@ const Routing = (props: { onDecision: () => void }) => {
       <div class="detail-scroll scroller">
         {/* the main model in the stage cards' own grid and grammar; Decision sits in the page header in both by-stage states */}
         <div class="cards-grid routing-grid">
-          <div class="setting-card">
-            <div class="stage-head">
-              <span>{t("settings.mainModel")}</span>
-            </div>
-            <div class="stage-model">
-              <Menu
-                label={t("settings.mainModel")}
-                placeholder={t("settings.unset")}
-                value={route().default && pairKey(route().default!)}
-                options={pairs()}
-                stale={stale(route().default)}
-                onPick={(k) => applyRoute(withDefaultPair(pairOf(k)))}
-              />
-            </div>
-            <div class="stage-hat" data-active={route().hat ? "" : undefined}>
-              <Template class="hat-icon" aria-hidden="true" />
-              <Menu
-                small
-                label={t("settings.mainHat")}
-                value={route().hat ?? ""}
-                options={[{ value: "", label: t("settings.noHat") }, ...hatChoices()]}
-                stale={staleHat(route().hat)}
-                onPick={(v) => applyRoute(withMainHat(v || undefined))}
-              />
-            </div>
-            <For each={mainConflicts(list(), hatList(), route())}>
-              {(c) => <div class="warn">{conflictText(c)}</div>}
-            </For>
-          </div>
+          <RoutingCard
+            title={t("settings.mainModel")}
+            modelLabel={t("settings.mainModel")}
+            modelValue={route().default && pairKey(route().default!)}
+            modelPlaceholder={t("settings.unset")}
+            modelOptions={pairs()}
+            modelStale={stale(route().default)}
+            onPickModel={(k) => applyRoute(withDefaultPair(pairOf(k)))}
+            hat={{
+              active: Boolean(route().hat),
+              label: t("settings.mainHat"),
+              value: route().hat ?? "",
+              options: [{ value: "", label: t("settings.noHat") }, ...hatChoices()],
+              stale: staleHat(route().hat),
+              onPick: (v) => applyRoute(withMainHat(v || undefined)),
+            }}
+            conflicts={mainConflicts(list(), hatList(), route())}
+          />
           <FoldThreshold value={route().foldThreshold} onChange={(v) => putRouting(withFoldThreshold(v))} />
         </div>
         <div class="block">
@@ -339,44 +373,32 @@ const Routing = (props: { onDecision: () => void }) => {
                   const stage = () => s()[0]
                   const label = () => t(s()[1])
                   return (
-                    <div class="setting-card">
-                      <div class="stage-head">
-                        <span>{label()}</span>
-                      </div>
-                      <div class="stage-model">
-                        <Menu
-                          label={label()}
-                          value={route().stages?.[stage()] ? pairKey(route().stages![stage()]!) : ""}
-                          placeholder={t("settings.followMain")}
-                          options={[{ value: "", label: t("settings.followMain") }, ...pairs()]}
-                          stale={stale(route().stages?.[stage()])}
-                          onPick={(k) => applyRoute(withStagePair(stage(), k ? pairOf(k) : undefined), stage())}
-                        />
-                      </div>
-                      <Show when={isHatStage(stage())}>
-                        <div
-                          class="stage-hat"
-                          data-active={route().stageHats?.[stage() as HatStage] !== undefined ? "" : undefined}
-                        >
-                          <Template class="hat-icon" aria-hidden="true" />
-                          <Menu
-                            small
-                            label={t("settings.stageHat", { stage: label() })}
-                            value={stageHatValue(route(), stage() as HatStage)}
-                            options={[
-                              { value: "", label: t("settings.followMainHat") },
-                              { value: HAT_NONE, label: t("settings.noHat") },
-                              ...hatChoices(),
-                            ]}
-                            stale={staleHat(route().stageHats?.[stage() as HatStage])}
-                            onPick={(v) => applyRoute(withStageHat(stage() as HatStage, v), stage())}
-                          />
-                        </div>
-                      </Show>
-                      <For each={stageConflicts(list(), hatList(), route(), stage())}>
-                        {(c) => <div class="warn">{conflictText(c)}</div>}
-                      </For>
-                    </div>
+                    <RoutingCard
+                      title={label()}
+                      modelLabel={label()}
+                      modelValue={route().stages?.[stage()] ? pairKey(route().stages![stage()]!) : ""}
+                      modelPlaceholder={t("settings.followMain")}
+                      modelOptions={[{ value: "", label: t("settings.followMain") }, ...pairs()]}
+                      modelStale={stale(route().stages?.[stage()])}
+                      onPickModel={(k) => applyRoute(withStagePair(stage(), k ? pairOf(k) : undefined), stage())}
+                      hat={
+                        isHatStage(stage())
+                          ? {
+                              active: route().stageHats?.[stage() as HatStage] !== undefined,
+                              label: t("settings.stageHat", { stage: label() }),
+                              value: stageHatValue(route(), stage() as HatStage),
+                              options: [
+                                { value: "", label: t("settings.followMainHat") },
+                                { value: HAT_NONE, label: t("settings.noHat") },
+                                ...hatChoices(),
+                              ],
+                              stale: staleHat(route().stageHats?.[stage() as HatStage]),
+                              onPick: (v) => applyRoute(withStageHat(stage() as HatStage, v), stage()),
+                            }
+                          : undefined
+                      }
+                      conflicts={stageConflicts(list(), hatList(), route(), stage())}
+                    />
                   )
                 }}
               </For>
@@ -1076,130 +1098,38 @@ const Templates = (props: Pane) => {
               }
               return (
                 <>
-                  <div class="hat-modal-bar">
-                    <Segment
-                      label={t("settings.role")}
-                      value={d().role}
-                      options={ROLES}
-                      onPick={(role) => setEditingMsg((prev) => (prev ? { ...prev, role } : prev))}
-                    />
-                    <Show when={d().role === "assistant" || d().role === "tool"}>
-                      <button
-                        type="button"
-                        class="btn sm ghost hat-reason-btn"
-                        aria-pressed={reasoningShown() ? "true" : "false"}
-                        onClick={() => {
-                          const cur = editingMsg()
-                          if (!cur) return
-                          if (cur.reasoning.trim()) {
-                            modalReasonBox?.focus()
-                            return
-                          }
-                          const next = !cur.showReasoning
-                          setEditingMsg((prev) => (prev ? { ...prev, reasoning: "", showReasoning: next } : prev))
-                          if (next) requestAnimationFrame(() => modalReasonBox?.focus())
-                        }}
-                      >
-                        {t("settings.reasoning")}
-                      </button>
-                    </Show>
-                  </div>
-                  <Show when={reasoningShown()}>
-                    <div class="hat-modal-sub">
-                      <span class="hat-field-label">{t("settings.reasoning")}</span>
-                      <textarea
-                        ref={(el) => (modalReasonBox = el)}
-                        class="hat-modal-subtext"
-                        rows="3"
-                        aria-label={t("settings.reasoning")}
-                        value={d().reasoning}
-                        onFocus={() => setEditingMsg((prev) => (prev ? { ...prev, showReasoning: true } : prev))}
-                        onInput={(e) => {
-                          const reasoning = e.currentTarget.value
-                          setEditingMsg((prev) => (prev ? { ...prev, showReasoning: true, reasoning } : prev))
-                        }}
-                        onKeyDown={onModalKeyDown}
-                      />
-                    </div>
-                  </Show>
-                  <Show
-                    when={d().role === "tool"}
-                    fallback={
-                      <textarea
-                        class="well-full hat-modal-text"
-                        rows="7"
-                        aria-label={t("settings.messageLabel")}
-                        value={d().text}
-                        ref={(el) => requestAnimationFrame(() => !d().showReasoning && el.focus())}
-                        onInput={(e) => {
-                          const text = e.currentTarget.value
-                          setEditingMsg((prev) => (prev ? { ...prev, text } : prev))
-                        }}
-                        onKeyDown={onModalKeyDown}
-                      />
+                  <MessageFields
+                    mode="modal"
+                    role={d().role}
+                    reasoning={d().reasoning}
+                    reasoningOpen={reasoningShown()}
+                    text={d().text}
+                    toolName={d().toolName}
+                    toolInput={d().toolInput}
+                    toolInputOk={validToolInput(d().toolInput)}
+                    autoFocus={!d().showReasoning}
+                    onReasonRef={(el) => (modalReasonBox = el)}
+                    onPickRole={(role) => setEditingMsg((prev) => (prev ? { ...prev, role } : prev))}
+                    onToggleReasoning={() => {
+                      const cur = editingMsg()
+                      if (!cur) return
+                      if (cur.reasoning.trim()) {
+                        modalReasonBox?.focus()
+                        return
+                      }
+                      const next = !cur.showReasoning
+                      setEditingMsg((prev) => (prev ? { ...prev, reasoning: "", showReasoning: next } : prev))
+                      if (next) requestAnimationFrame(() => modalReasonBox?.focus())
+                    }}
+                    onReasonFocus={() => setEditingMsg((prev) => (prev ? { ...prev, showReasoning: true } : prev))}
+                    onReasonInput={(reasoning) =>
+                      setEditingMsg((prev) => (prev ? { ...prev, showReasoning: true, reasoning } : prev))
                     }
-                  >
-                    <div class="hat-modal-tool">
-                      <div class="hat-tool-grid">
-                        <label class="hat-tool-field">
-                          <span class="hat-field-label">{t("settings.toolName")}</span>
-                          <input
-                            type="text"
-                            class="hat-tool-input mono"
-                            placeholder="read_file"
-                            autocapitalize="none"
-                            autocorrect="off"
-                            spellcheck="false"
-                            aria-label={t("settings.toolName")}
-                            value={d().toolName}
-                            ref={(el) => requestAnimationFrame(() => el.focus())}
-                            onInput={(e) => {
-                              const toolName = e.currentTarget.value
-                              setEditingMsg((prev) => (prev ? { ...prev, toolName } : prev))
-                            }}
-                            onKeyDown={onModalKeyDown}
-                          />
-                        </label>
-                        <label class="hat-tool-field">
-                          <span class="hat-field-label">
-                            {t("settings.toolInput")}
-                            <Show when={!validToolInput(d().toolInput)}>
-                              <span class="hat-json-warn">{t("settings.invalidToolJson")}</span>
-                            </Show>
-                          </span>
-                          <textarea
-                            ref={autosize(() => d().toolInput)}
-                            class={{ "hat-tool-input": true, mono: true, invalid: !validToolInput(d().toolInput) }}
-                            rows="1"
-                            autocapitalize="none"
-                            autocorrect="off"
-                            spellcheck="false"
-                            aria-label={t("settings.toolInput")}
-                            value={d().toolInput}
-                            onInput={(e) => {
-                              const toolInput = e.currentTarget.value
-                              setEditingMsg((prev) => (prev ? { ...prev, toolInput } : prev))
-                            }}
-                            onKeyDown={onModalKeyDown}
-                          />
-                        </label>
-                      </div>
-                      <label class="hat-tool-field hat-tool-result-wrap">
-                        <span class="hat-field-label">{t("settings.toolResult")}</span>
-                        <textarea
-                          class="well-full hat-modal-text hat-tool-result"
-                          rows="5"
-                          aria-label={t("settings.toolResult")}
-                          value={d().text}
-                          onInput={(e) => {
-                            const text = e.currentTarget.value
-                            setEditingMsg((prev) => (prev ? { ...prev, text } : prev))
-                          }}
-                          onKeyDown={onModalKeyDown}
-                        />
-                      </label>
-                    </div>
-                  </Show>
+                    onTextInput={(text) => setEditingMsg((prev) => (prev ? { ...prev, text } : prev))}
+                    onToolNameInput={(toolName) => setEditingMsg((prev) => (prev ? { ...prev, toolName } : prev))}
+                    onToolInputInput={(toolInput) => setEditingMsg((prev) => (prev ? { ...prev, toolInput } : prev))}
+                    onKeyDown={onModalKeyDown}
+                  />
                   <div class="modal-foot">
                     <Show when={d().index !== null}>
                       <button type="button" class="btn sm ghost danger" onClick={removeFromModal}>
@@ -1362,6 +1292,163 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
   )
 }
 
+/** Shared message / reasoning / tool-handshake fields for both inline SlotCapsule and Modal editor. */
+const MessageFields = (props: {
+  mode: "inline" | "modal"
+  role: HatEntry["role"]
+  reasoning: string
+  reasoningOpen: boolean
+  text: string
+  toolName: string
+  toolInput: string
+  toolInputOk: boolean
+  autoFocus?: boolean
+  barExtra?: JSX.Element
+  onReasonRef?: (el: HTMLTextAreaElement) => void
+  onPickRole: (role: HatEntry["role"]) => void
+  onToggleReasoning: () => void
+  onReasonFocus: () => void
+  onReasonInput: (v: string) => void
+  onReasonChange?: (v: string) => void
+  onTextInput: (v: string) => void
+  onTextChange?: (v: string) => void
+  onToolNameInput: (v: string) => void
+  onToolNameChange?: (v: string) => void
+  onToolInputInput: (v: string) => void
+  onToolInputChange?: (v: string) => void
+  onKeyDown?: (e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => void
+  onInputKeyDown?: (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => void
+}) => {
+  const inline = () => props.mode === "inline"
+  const reasonAuto = autosize(() => props.reasoning)
+  const textAuto = autosize(() => props.text)
+  const toolInputAuto = autosize(() => props.toolInput)
+  const labelCls = () => (inline() ? "msg-sublabel" : "hat-field-label")
+  const toolInputCls = () => (inline() ? "msg-tool-input" : "hat-tool-input")
+
+  return (
+    <>
+      <div class={inline() ? "msg-bar" : "hat-modal-bar"}>
+        <Segment
+          small={inline()}
+          label={t("settings.role")}
+          value={props.role}
+          options={ROLES}
+          onPick={props.onPickRole}
+        />
+        <Show when={props.role === "assistant" || props.role === "tool"}>
+          <button
+            type="button"
+            class={["btn", "ghost", inline() ? "xs" : "sm", inline() ? "msg-reason-btn" : "hat-reason-btn"]}
+            aria-pressed={props.reasoningOpen ? "true" : "false"}
+            onClick={props.onToggleReasoning}
+          >
+            {t("settings.reasoning")}
+          </button>
+        </Show>
+        {props.barExtra}
+      </div>
+      <Show when={props.reasoningOpen}>
+        <div class={inline() ? "msg-sub" : "hat-modal-sub"}>
+          <span class={labelCls()}>{t("settings.reasoning")}</span>
+          <textarea
+            ref={(el) => {
+              props.onReasonRef?.(el)
+              if (inline()) reasonAuto(el)
+            }}
+            class={inline() ? "msg-text msg-subtext" : "hat-modal-subtext"}
+            rows={inline() ? "2" : "3"}
+            aria-label={t("settings.reasoning")}
+            value={props.reasoning}
+            onFocus={props.onReasonFocus}
+            onKeyDown={props.onKeyDown}
+            onInput={(e) => props.onReasonInput(e.currentTarget.value)}
+            onChange={(e) => props.onReasonChange?.(e.currentTarget.value)}
+          />
+        </div>
+      </Show>
+      <Show
+        when={props.role === "tool"}
+        fallback={
+          <textarea
+            ref={(el) => {
+              if (inline()) textAuto(el)
+              else if (props.autoFocus) requestAnimationFrame(() => el.focus())
+            }}
+            class={inline() ? "msg-text" : "well-full hat-modal-text"}
+            rows={inline() ? "2" : "7"}
+            aria-label={t("settings.messageLabel")}
+            value={props.text}
+            onKeyDown={props.onKeyDown}
+            onInput={(e) => props.onTextInput(e.currentTarget.value)}
+            onChange={(e) => props.onTextChange?.(e.currentTarget.value)}
+          />
+        }
+      >
+        <div class={inline() ? "msg-tool" : "hat-modal-tool"}>
+          <div class={inline() ? "msg-tool-row" : "hat-tool-grid"}>
+            <label class={inline() ? "msg-tool-cell" : "hat-tool-field"}>
+              <span class={labelCls()}>{t("settings.toolName")}</span>
+              <input
+                type="text"
+                class={`${toolInputCls()} mono`}
+                placeholder="read_file"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                aria-label={t("settings.toolName")}
+                value={props.toolName}
+                ref={(el) => {
+                  if (!inline()) requestAnimationFrame(() => el.focus())
+                }}
+                onKeyDown={(e) => (props.onInputKeyDown ? props.onInputKeyDown(e) : props.onKeyDown?.(e as never))}
+                onInput={(e) => props.onToolNameInput(e.currentTarget.value)}
+                onChange={(e) => props.onToolNameChange?.(e.currentTarget.value)}
+              />
+            </label>
+            <label class={inline() ? ["msg-tool-cell", "grow"] : "hat-tool-field"}>
+              <span class={labelCls()}>
+                {t("settings.toolInput")}
+                <Show when={!props.toolInputOk}>
+                  <span class="hat-json-warn">{t("settings.invalidToolJson")}</span>
+                </Show>
+              </span>
+              <textarea
+                ref={toolInputAuto}
+                class={{ [toolInputCls()]: true, mono: true, invalid: !props.toolInputOk }}
+                rows="1"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                aria-label={t("settings.toolInput")}
+                value={props.toolInput}
+                onKeyDown={props.onKeyDown}
+                onInput={(e) => props.onToolInputInput(e.currentTarget.value)}
+                onChange={(e) => props.onToolInputChange?.(e.currentTarget.value)}
+              />
+            </label>
+          </div>
+          <label class={inline() ? "msg-sub" : "hat-tool-field hat-tool-result-wrap"}>
+            <span class={labelCls()}>{t("settings.toolResult")}</span>
+            <textarea
+              ref={(el) => {
+                if (inline()) textAuto(el)
+              }}
+              class={inline() ? "msg-text msg-subtext" : "well-full hat-modal-text hat-tool-result"}
+              rows={inline() ? "2" : "5"}
+              aria-label={t("settings.toolResult")}
+              value={props.text}
+              onKeyDown={props.onKeyDown}
+              onInput={(e) => props.onTextInput(e.currentTarget.value)}
+              onChange={(e) => props.onTextChange?.(e.currentTarget.value)}
+            />
+          </label>
+        </div>
+      </Show>
+    </>
+  )
+}
+
 /** One message or tool-handshake capsule inside a template slot. */
 const SlotCapsule = (props: {
   entry: HatEntry
@@ -1390,252 +1477,139 @@ const SlotCapsule = (props: {
     reportHatInput(() => setBadToolInput(null)),
   )
 
+  const swapWith = (delta: -1 | 1) => {
+    const idx = props.index
+    props.onEdit((l) => {
+      const next = [...l]
+      const a = next[idx]
+      const b = next[idx + delta]
+      if (a && b) {
+        next[idx] = b
+        next[idx + delta] = a
+      }
+      return next
+    })
+  }
+
   return (
     <div class={{ "msg-capsule": true, conflict: props.conflict }}>
-      <div class="msg-bar">
-        <Segment
-          small
-          label={t("settings.role")}
-          value={props.entry.role}
-          options={ROLES}
-          onPick={(role) => {
+      <MessageFields
+        mode="inline"
+        role={props.entry.role}
+        reasoning={props.entry.reasoning ?? ""}
+        reasoningOpen={reasoningOpen()}
+        text={props.entry.text}
+        toolName={toolName()}
+        toolInput={toolInput()}
+        toolInputOk={toolInputOk()}
+        onReasonRef={(el) => (reasonBox = el)}
+        onPickRole={(role) => {
+          const idx = props.index
+          if (role !== "assistant" && role !== "tool") setShowReasoning(false)
+          if (role !== "tool") setBadToolInput(null)
+          props.onEdit((l) => l.map((x, j) => (j === idx ? switchEntryRole(x, role) : x)))
+        }}
+        onToggleReasoning={() => {
+          if (props.entry.reasoning?.trim()) {
+            reasonBox?.focus()
+            return
+          }
+          if (props.entry.reasoning) {
             const idx = props.index
-            if (role !== "assistant" && role !== "tool") setShowReasoning(false)
-            if (role !== "tool") setBadToolInput(null)
-            props.onEdit((l) => l.map((x, j) => (j === idx ? switchEntryRole(x, role) : x)))
-          }}
-        />
-        <Show when={props.entry.role === "assistant" || props.entry.role === "tool"}>
-          <button
-            type="button"
-            class="btn xs ghost msg-reason-btn"
-            aria-pressed={reasoningOpen() ? "true" : "false"}
-            onClick={() => {
-              if (props.entry.reasoning?.trim()) {
-                reasonBox?.focus()
-                return
-              }
-              if (props.entry.reasoning) {
+            setShowReasoning(false)
+            props.onEdit((l) => l.map((x, j) => (j === idx ? withReasoning(x, "", true) : x)))
+            return
+          }
+          const next = !showReasoning()
+          setShowReasoning(next)
+          if (next) requestAnimationFrame(() => reasonBox?.focus())
+        }}
+        onReasonFocus={() => setShowReasoning(true)}
+        onReasonInput={(reasoning) => {
+          const idx = props.index
+          setShowReasoning(true)
+          props.onStage((l) => l.map((x, j) => (j === idx ? withReasoning(x, reasoning) : x)))
+        }}
+        onReasonChange={(reasoning) => {
+          const idx = props.index
+          if (!reasoning.trim()) setShowReasoning(false)
+          props.onEdit((l) => l.map((x, j) => (j === idx ? withReasoning(x, reasoning, true) : x)))
+        }}
+        onTextInput={(text) => {
+          const idx = props.index
+          props.onStage((l) => l.map((x, j) => (j === idx ? { ...x, text } : x)))
+        }}
+        onTextChange={(text) => {
+          const idx = props.index
+          props.onEdit((l) => l.map((x, j) => (j === idx ? { ...x, text } : x)))
+        }}
+        onToolNameInput={(nextName) => {
+          const idx = props.index
+          props.onStage((l) => l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolName: nextName } : x)))
+        }}
+        onToolNameChange={(raw) => {
+          const idx = props.index
+          const nextName = raw.trim()
+          props.onEdit((l) => l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolName: nextName } : x)))
+        }}
+        onToolInputInput={(nextInput) => {
+          const idx = props.index
+          if (!validToolInput(nextInput)) {
+            setBadToolInput({ entry: props.entry, raw: nextInput })
+            return
+          }
+          setBadToolInput(null)
+          props.onStage((l) => l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolInput: nextInput } : x)))
+        }}
+        onToolInputChange={(raw) => {
+          const idx = props.index
+          if (!validToolInput(raw)) return
+          const nextInput = raw.trim() || "{}"
+          setBadToolInput(null)
+          props.onEdit((l) => l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolInput: nextInput } : x)))
+        }}
+        onKeyDown={leaveArea}
+        onInputKeyDown={leaveInput}
+        barExtra={
+          <>
+            <span class="spacer" />
+            <Show when={props.total > 1}>
+              <button
+                type="button"
+                class="icon sm"
+                disabled={props.index === 0}
+                aria-label={t("settings.moveUp")}
+                onClick={() => swapWith(-1)}
+              >
+                <Send aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="icon sm"
+                disabled={props.index === props.total - 1}
+                aria-label={t("settings.moveDown")}
+                onClick={() => swapWith(1)}
+              >
+                <Down aria-hidden="true" />
+              </button>
+            </Show>
+            <button type="button" class="icon sm" aria-label={t("common.expand")} onClick={() => props.onOpenModal()}>
+              <Expand aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              class="icon sm"
+              aria-label={t("settings.removeMessage")}
+              onClick={() => {
                 const idx = props.index
-                setShowReasoning(false)
-                props.onEdit((l) => l.map((x, j) => (j === idx ? withReasoning(x, "", true) : x)))
-                return
-              }
-              const next = !showReasoning()
-              setShowReasoning(next)
-              if (next) requestAnimationFrame(() => reasonBox?.focus())
-            }}
-          >
-            {t("settings.reasoning")}
-          </button>
-        </Show>
-        <span class="spacer" />
-        <Show when={props.total > 1}>
-          <button
-            type="button"
-            class="icon sm"
-            disabled={props.index === 0}
-            aria-label={t("settings.moveUp")}
-            onClick={() => {
-              const idx = props.index
-              props.onEdit((l) => {
-                const next = [...l]
-                const prev = next[idx - 1]
-                const cur = next[idx]
-                if (prev && cur) {
-                  next[idx - 1] = cur
-                  next[idx] = prev
-                }
-                return next
-              })
-            }}
-          >
-            <Send aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            class="icon sm"
-            disabled={props.index === props.total - 1}
-            aria-label={t("settings.moveDown")}
-            onClick={() => {
-              const idx = props.index
-              props.onEdit((l) => {
-                const next = [...l]
-                const cur = next[idx]
-                const after = next[idx + 1]
-                if (cur && after) {
-                  next[idx] = after
-                  next[idx + 1] = cur
-                }
-                return next
-              })
-            }}
-          >
-            <Down aria-hidden="true" />
-          </button>
-        </Show>
-        <button type="button" class="icon sm" aria-label={t("common.expand")} onClick={() => props.onOpenModal()}>
-          <Expand aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          class="icon sm"
-          aria-label={t("settings.removeMessage")}
-          onClick={() => {
-            const idx = props.index
-            props.onEdit((l) => l.filter((_, j) => j !== idx))
-          }}
-        >
-          <Close aria-hidden="true" />
-        </button>
-      </div>
-      <Show when={reasoningOpen()}>
-        <div class="msg-sub">
-          <span class="msg-sublabel">{t("settings.reasoning")}</span>
-          <textarea
-            ref={(el) => {
-              reasonBox = el
-              autosize(() => props.entry.reasoning ?? "")(el)
-            }}
-            class="msg-text msg-subtext"
-            rows="2"
-            aria-label={t("settings.reasoning")}
-            value={props.entry.reasoning ?? ""}
-            onFocus={() => setShowReasoning(true)}
-            onKeyDown={leaveArea}
-            onInput={(e) => {
-              const idx = props.index
-              const reasoning = e.currentTarget.value
-              setShowReasoning(true)
-              props.onStage((l) => l.map((x, j) => (j === idx ? withReasoning(x, reasoning) : x)))
-            }}
-            onChange={(e) => {
-              const idx = props.index
-              const reasoning = e.currentTarget.value
-              if (!reasoning.trim()) setShowReasoning(false)
-              props.onEdit((l) => l.map((x, j) => (j === idx ? withReasoning(x, reasoning, true) : x)))
-            }}
-          />
-        </div>
-      </Show>
-      <Show
-        when={props.entry.role === "tool"}
-        fallback={
-          <textarea
-            ref={autosize(() => props.entry.text)}
-            class="msg-text"
-            rows="2"
-            aria-label={t("settings.messageLabel")}
-            value={props.entry.text}
-            onKeyDown={leaveArea}
-            onInput={(e) => {
-              const idx = props.index
-              const text = e.currentTarget.value
-              props.onStage((l) => l.map((x, j) => (j === idx ? { ...x, text } : x)))
-            }}
-            onChange={(e) => {
-              const idx = props.index
-              const text = e.currentTarget.value
-              props.onEdit((l) => l.map((x, j) => (j === idx ? { ...x, text } : x)))
-            }}
-          />
+                props.onEdit((l) => l.filter((_, j) => j !== idx))
+              }}
+            >
+              <Close aria-hidden="true" />
+            </button>
+          </>
         }
-      >
-        <div class="msg-tool">
-          <div class="msg-tool-row">
-            <label class="msg-tool-cell">
-              <span class="msg-sublabel">{t("settings.toolName")}</span>
-              <input
-                type="text"
-                class="msg-tool-input mono"
-                placeholder="read_file"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                aria-label={t("settings.toolName")}
-                value={toolName()}
-                onKeyDown={leaveInput}
-                onInput={(e) => {
-                  const idx = props.index
-                  const nextName = e.currentTarget.value
-                  props.onStage((l) =>
-                    l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolName: nextName } : x)),
-                  )
-                }}
-                onChange={(e) => {
-                  const idx = props.index
-                  const nextName = e.currentTarget.value.trim()
-                  props.onEdit((l) =>
-                    l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolName: nextName } : x)),
-                  )
-                }}
-              />
-            </label>
-            <label class="msg-tool-cell grow">
-              <span class="msg-sublabel">
-                {t("settings.toolInput")}
-                <Show when={!toolInputOk()}>
-                  <span class="hat-json-warn">{t("settings.invalidToolJson")}</span>
-                </Show>
-              </span>
-              <textarea
-                ref={autosize(() => toolInput())}
-                class={{ "msg-tool-input": true, mono: true, invalid: !toolInputOk() }}
-                rows="1"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                aria-label={t("settings.toolInput")}
-                value={toolInput()}
-                onKeyDown={leaveArea}
-                onInput={(e) => {
-                  const idx = props.index
-                  const nextInput = e.currentTarget.value
-                  if (!validToolInput(nextInput)) {
-                    setBadToolInput({ entry: props.entry, raw: nextInput })
-                    return
-                  }
-                  setBadToolInput(null)
-                  props.onStage((l) =>
-                    l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolInput: nextInput } : x)),
-                  )
-                }}
-                onChange={(e) => {
-                  const idx = props.index
-                  const raw = e.currentTarget.value
-                  if (!validToolInput(raw)) return
-                  const nextInput = raw.trim() || "{}"
-                  setBadToolInput(null)
-                  props.onEdit((l) =>
-                    l.map((x, j) => (j === idx && x.role === "tool" ? { ...x, toolInput: nextInput } : x)),
-                  )
-                }}
-              />
-            </label>
-          </div>
-          <div class="msg-sub">
-            <span class="msg-sublabel">{t("settings.toolResult")}</span>
-            <textarea
-              ref={autosize(() => props.entry.text)}
-              class="msg-text msg-subtext"
-              rows="2"
-              aria-label={t("settings.toolResult")}
-              value={props.entry.text}
-              onKeyDown={leaveArea}
-              onInput={(e) => {
-                const idx = props.index
-                const text = e.currentTarget.value
-                props.onStage((l) => l.map((x, j) => (j === idx ? { ...x, text } : x)))
-              }}
-              onChange={(e) => {
-                const idx = props.index
-                const text = e.currentTarget.value
-                props.onEdit((l) => l.map((x, j) => (j === idx ? { ...x, text } : x)))
-              }}
-            />
-          </div>
-        </div>
-      </Show>
+      />
     </div>
   )
 }

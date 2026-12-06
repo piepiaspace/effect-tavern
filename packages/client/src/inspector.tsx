@@ -24,21 +24,16 @@ import {
 import { read } from "./bridge.ts"
 import { copyText } from "./host.ts"
 
+const POLISH_TAG: Record<string, { key: Key; tone: string }> = {
+  cliche: { key: "polish.tagCliche", tone: "warn" },
+  filler: { key: "polish.tagFiller", tone: "bad" },
+  density: { key: "polish.tagDensity", tone: "density" },
+  tone: { key: "polish.tagTone", tone: "tone" },
+  echo: { key: "polish.tagEcho", tone: "ok" },
+}
 const polishTagDisplay = (tag: string): { label: string; tone: string } | undefined => {
-  switch (tag) {
-    case "cliche":
-      return { label: t("polish.tagCliche"), tone: "warn" }
-    case "filler":
-      return { label: t("polish.tagFiller"), tone: "bad" }
-    case "density":
-      return { label: t("polish.tagDensity"), tone: "density" }
-    case "tone":
-      return { label: t("polish.tagTone"), tone: "tone" }
-    case "echo":
-      return { label: t("polish.tagEcho"), tone: "ok" }
-    default:
-      return undefined
-  }
+  const entry = POLISH_TAG[tag]
+  return entry ? { label: t(entry.key), tone: entry.tone } : undefined
 }
 import {
   Back,
@@ -85,7 +80,6 @@ import {
   landing,
   lineHits,
   nativeTrace,
-  pattern,
   polishPairs,
   precheck,
   reasoning,
@@ -109,7 +103,7 @@ import {
 } from "./inspect.ts"
 import { KeyValues, Reading, Shaped, StageFailure } from "./readings.tsx"
 import { Segment, WrapMark } from "./controls.tsx"
-import { RequestView } from "./request-view.tsx"
+import { Marked, RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
 import { channelOf, fields, lineOf, versions, whens, type Element } from "./record.ts"
 import { openSettings } from "./settings-navigation.ts"
@@ -184,20 +178,6 @@ const Metrics = (props: { ms?: number; usage?: Call["usage"]; cache: boolean }) 
     </Show>
   </span>
 )
-
-/** Text with every match of the (literal) query marked. */
-const Marked = (props: { text: string; q: string }) => {
-  const parts = createMemo(() => (props.q ? props.text.split(pattern(props.q)) : [props.text]))
-  return (
-    <For each={parts()} keyed={false}>
-      {(p, i) => (
-        <Show when={i % 2} fallback={p()}>
-          <mark>{p()}</mark>
-        </Show>
-      )}
-    </For>
-  )
-}
 
 const Pills = (props: { pills: readonly Pill[] }) => {
   const word = (p: Pill) =>

@@ -53,7 +53,7 @@ function scaleFor(width: number, height: number, feel: Feel): number {
 }
 
 /** Pure press kinematics for a pointer dragged `(dx, dy)` from press origin inside a `width x height` box. */
-export function pressTransform(
+function pressTransform(
   width: number,
   height: number,
   dx: number,

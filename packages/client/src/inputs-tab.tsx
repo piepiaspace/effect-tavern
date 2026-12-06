@@ -3,13 +3,13 @@ import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
-import { blurField, dialogHandle, Modal, type Option, Segment } from "./controls.tsx"
+import { createMemo, createSignal, For, Show } from "solid-js"
+import { Modal, type Option, Segment } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { Close, Clue, Plus } from "./icons.tsx"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf, type InsertDraft } from "./inserts.ts"
 import type { Save } from "./layer-tabs.tsx"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
+import { PackDirectory, PackSection, usePackEditor } from "./pack-workbench.tsx"
 
 type InputFilter = "all" | "format" | "snippets"
 const FILTERS: readonly InputFilter[] = ["all", "format", "snippets"]
@@ -35,28 +35,8 @@ export const InputsTab = (props: {
 
   const [filter, setFilter] = createSignal<InputFilter>("all")
   const [query, setQuery] = createSignal("")
-  const [notice, setNotice] = createSignal<{ text: string; error?: boolean } | null>(null)
-  const [editing, setEditing] = createSignal<InputEditing | null>(null)
-  const [formError, setFormError] = createSignal<string | null>(null)
-  const [saving, setSaving] = createSignal(false)
-  const dlg = dialogHandle()
-
-  let editorEpoch = 0
-  let prevPackId: string | undefined
-  createEffect(packId, (id) => {
-    if (prevPackId === undefined) {
-      prevPackId = id
-      return
-    }
-    if (id === prevPackId) return
-    prevPackId = id
-    editorEpoch++
-    dlg.close()
-    setEditing(null)
-    setFormError(null)
-    setNotice(null)
-    setSaving(false)
-  })
+  const ed = usePackEditor<InputEditing>(packId)
+  const { editing, setEditing, formError, setFormError, saving, dlg } = ed
 
   const setKeys = (edit: (list: readonly Format[]) => readonly Format[]) =>
     props.onSave((p) => {
@@ -72,19 +52,9 @@ export const InputsTab = (props: {
       return next.length ? { ...rest, snippets: [...next] } : rest
     })
 
-  const openEditor = (next: InputEditing) => {
-    editorEpoch++
-    blurField()
-    setNotice(null)
-    setFormError(null)
-    setSaving(false)
-    setEditing(next)
-    void dlg.open()
-  }
-
   const openNew = () => {
     const snippet = filter() !== "format"
-    openEditor({ snippet, isNew: true, draft: emptyDraft(snippet) })
+    ed.open({ snippet, isNew: true, draft: emptyDraft(snippet) })
   }
 
   const patch = (f: Partial<InsertDraft>) => {
@@ -115,42 +85,28 @@ export const InputsTab = (props: {
     return true
   }
 
-  const saveEditor = async () => {
+  const saveEditor = () => {
     const e = editing()
     const v = made()
-    if (!e || !v || saving()) return
-    const epoch = editorEpoch
-    setFormError(null)
-    setSaving(true)
-    try {
-      await persistDraft()
-      if (epoch === editorEpoch) {
+    if (!e || !v) return
+    return ed.runSave(
+      async () => {
+        await persistDraft()
+      },
+      () => {
         if ((filter() === "format" && e.snippet) || (filter() === "snippets" && !e.snippet)) setFilter("all")
         if (query().trim()) setQuery("")
-        dlg.close()
-      }
-    } catch {
-      if (epoch === editorEpoch) setFormError(t("writing.saveFailed"))
-    } finally {
-      if (epoch === editorEpoch) setSaving(false)
-    }
+      },
+    )
   }
 
-  const removeEditing = async () => {
+  const removeEditing = () => {
     const e = editing()
-    if (!e || e.isNew || saving()) return
-    const epoch = editorEpoch
-    setFormError(null)
-    setSaving(true)
-    try {
+    if (!e || e.isNew) return
+    return ed.runSave(async () => {
       if (e.snippet) await setSnips((list) => list.filter((item) => item.id !== e.draft.id))
       else await setKeys((list) => list.filter((item) => item.id !== e.draft.id))
-      if (epoch === editorEpoch) dlg.close()
-    } catch {
-      if (epoch === editorEpoch) setFormError(t("writing.saveFailed"))
-    } finally {
-      if (epoch === editorEpoch) setSaving(false)
-    }
+    })
   }
 
   const counts = createMemo(() => ({
@@ -195,160 +151,79 @@ export const InputsTab = (props: {
   ]
 
   return (
-    <section class="wpanel polish-panel" role="tabpanel" aria-label={t("writing.tabInputs")}>
-      <search class="polish-toolbar">
-        <div class="polish-toolbar-in">
-          <div class="polish-filters" role="group" aria-label={t("polish.filterLabel")}>
-            <For each={FILTERS}>
-              {(f) => (
-                <Button
-                  class="polish-filter-btn"
-                  aria-label={filterLabel(f)}
-                  aria-pressed={filter() === f ? "true" : "false"}
-                  onClick={() => (blurField(), setFilter(f))}
-                >
-                  <span>{filterLabel(f)}</span>
-                  <span class="polish-filter-count mono">{counts()[f]}</span>
-                </Button>
-              )}
-            </For>
-          </div>
-
-          <label class="polish-search">
-            <Clue aria-hidden="true" />
-            <Input
-              type="search"
-              enterkeyhint="search"
-              autocapitalize="none"
-              autocorrect="off"
-              spellcheck="false"
-              placeholder={t("writing.searchEntries")}
-              aria-label={t("writing.searchEntries")}
-              value={query()}
-              onValueChange={(v) => setQuery(v)}
-              onKeyDown={(e) => {
-                if (e.isComposing || e.keyCode === 229) return
-                if (e.key !== "Escape") return
-                e.preventDefault()
-                setQuery("")
-                e.currentTarget.blur()
-              }}
-            />
-            <Show when={query().length > 0}>
+    <>
+      <PackDirectory
+        label={t("writing.tabInputs")}
+        filters={FILTERS}
+        filter={filter()}
+        onFilter={setFilter}
+        filterLabel={filterLabel}
+        counts={counts()}
+        query={query()}
+        onQuery={setQuery}
+        addLabel={t("polish.add")}
+        onAdd={openNew}
+        transfer={
+          <TabTransferMenu
+            pack={props.pack}
+            sections={["format", "snippets"]}
+            canExport={hasAny()}
+            fileTag="inputs"
+            onImported={(id, renamed) => props.onTransferred?.(id, renamed)}
+            onNotice={ed.setNotice}
+          />
+        }
+        notice={ed.notice()}
+        hasAny={hasAny()}
+        totalShown={totalShown()}
+        emptyText={t("prompts.empty")}
+      >
+        <PackSection
+          count={shownKeys().length}
+          head={filter() === "all" && shownSnips().length > 0 ? t("composer.formatKeys") : undefined}
+        >
+          <For each={shownKeys()} keyed={(k) => k.id}>
+            {(k) => (
               <Button
-                class="icon sm polish-search-clear"
-                aria-label={t("prompts.clearSearch")}
-                onClick={() => setQuery("")}
+                class="polish-row"
+                aria-label={k().label}
+                data-pack-item={k().id}
+                onClick={() => ed.open({ snippet: false, isNew: false, draft: draftOfFormat(k()) })}
               >
-                <Close aria-hidden="true" />
+                <span class="polish-row-primary">{k().label}</span>
+                <span class="polish-row-note mono">{caretOf(k()) || "—"}</span>
+                <span class="polish-row-meta">
+                  <span class="polish-meta-tag">
+                    {k().after !== undefined ? t("writing.caretMiddle") : t("writing.caretEnd")}
+                  </span>
+                </span>
               </Button>
-            </Show>
-          </label>
-
-          <div class="polish-toolbar-actions">
-            <Button class="btn polish-add-btn" onClick={openNew}>
-              <Plus aria-hidden="true" />
-              <span>{t("polish.add")}</span>
-            </Button>
-            <TabTransferMenu
-              pack={props.pack}
-              sections={["format", "snippets"]}
-              canExport={hasAny()}
-              fileTag="inputs"
-              onImported={(id, renamed) => props.onTransferred?.(id, renamed)}
-              onNotice={(n) => setNotice(n)}
-            />
-          </div>
-        </div>
-      </search>
-
-      <div class="polish-body scroller">
-        <div class="polish-body-in">
-          <Show when={notice()}>
-            {(n) => (
-              <p
-                class={{ tag: true, warn: n().error, wrap: !n().error, "polish-notice": true }}
-                role={n().error ? "alert" : "status"}
-              >
-                {n().text}
-              </p>
             )}
-          </Show>
+          </For>
+        </PackSection>
 
-          <Show
-            when={hasAny()}
-            fallback={
-              <div class="polish-empty">
-                <p>{t("prompts.empty")}</p>
-              </div>
-            }
-          >
-            <Show when={totalShown() > 0} fallback={<p class="polish-no-match">{t("prompts.noMatch")}</p>}>
-              <Show when={shownKeys().length > 0}>
-                <div class="polish-section">
-                  <Show when={filter() === "all" && shownSnips().length > 0}>
-                    <div class="polish-section-head">
-                      <span>{t("composer.formatKeys")}</span>
-                      <span class="mono">{shownKeys().length}</span>
-                    </div>
-                  </Show>
-                  <div class="polish-list">
-                    <For each={shownKeys()} keyed={(k) => k.id}>
-                      {(k) => (
-                        <Button
-                          class="polish-row"
-                          aria-label={k().label}
-                          data-pack-item={k().id}
-                          onClick={() => openEditor({ snippet: false, isNew: false, draft: draftOfFormat(k()) })}
-                        >
-                          <span class="polish-row-primary">{k().label}</span>
-                          <span class="polish-row-note mono">{caretOf(k()) || "—"}</span>
-                          <span class="polish-row-meta">
-                            <span class="polish-meta-tag">
-                              {k().after !== undefined ? t("writing.caretMiddle") : t("writing.caretEnd")}
-                            </span>
-                          </span>
-                        </Button>
-                      )}
-                    </For>
-                  </div>
-                </div>
-              </Show>
-
-              <Show when={shownSnips().length > 0}>
-                <div class="polish-section">
-                  <Show when={filter() === "all" && shownKeys().length > 0}>
-                    <div class="polish-section-head">
-                      <span>{t("writing.snippets")}</span>
-                      <span class="mono">{shownSnips().length}</span>
-                    </div>
-                  </Show>
-                  <div class="polish-list">
-                    <For each={shownSnips()} keyed={(s) => s.id}>
-                      {(s) => (
-                        <Button
-                          class="polish-row"
-                          aria-label={s().name}
-                          data-pack-item={s().id}
-                          onClick={() => openEditor({ snippet: true, isNew: false, draft: draftOfSnippet(s()) })}
-                        >
-                          <span class="polish-row-primary">{s().name}</span>
-                          <span class="polish-row-note mono">{caretOf(s()) || "—"}</span>
-                          <span class="polish-row-meta">
-                            <span class="polish-meta-tag">
-                              {s().note ? t("composer.noteTag") : t("writing.inStory")}
-                            </span>
-                          </span>
-                        </Button>
-                      )}
-                    </For>
-                  </div>
-                </div>
-              </Show>
-            </Show>
-          </Show>
-        </div>
-      </div>
+        <PackSection
+          count={shownSnips().length}
+          head={filter() === "all" && shownKeys().length > 0 ? t("writing.snippets") : undefined}
+        >
+          <For each={shownSnips()} keyed={(s) => s.id}>
+            {(s) => (
+              <Button
+                class="polish-row"
+                aria-label={s().name}
+                data-pack-item={s().id}
+                onClick={() => ed.open({ snippet: true, isNew: false, draft: draftOfSnippet(s()) })}
+              >
+                <span class="polish-row-primary">{s().name}</span>
+                <span class="polish-row-note mono">{caretOf(s()) || "—"}</span>
+                <span class="polish-row-meta">
+                  <span class="polish-meta-tag">{s().note ? t("composer.noteTag") : t("writing.inStory")}</span>
+                </span>
+              </Button>
+            )}
+          </For>
+        </PackSection>
+      </PackDirectory>
 
       <Modal
         title={
@@ -362,12 +237,7 @@ export const InputsTab = (props: {
         }
         narrow
         controller={dlg}
-        onClose={() => {
-          editorEpoch++
-          setEditing(null)
-          setFormError(null)
-          setSaving(false)
-        }}
+        onClose={ed.onClose}
         extra={
           <Show when={editing() && !editing()!.isNew ? editing()! : undefined}>
             {(e) => (
@@ -379,12 +249,8 @@ export const InputsTab = (props: {
                 itemName={e().draft.label}
                 beforeTransfer={persistDraft}
                 onCopied={(_, renamed) => props.onTransferred?.(props.pack.id, renamed)}
-                onMoved={(_, renamed) => {
-                  editorEpoch++
-                  dlg.close()
-                  props.onTransferred?.(props.pack.id, renamed)
-                }}
-                onError={(msg) => setFormError(msg)}
+                onMoved={(_, renamed) => ed.onMoved(() => props.onTransferred?.(props.pack.id, renamed))}
+                onError={setFormError}
               />
             )}
           </Show>
@@ -507,6 +373,6 @@ export const InputsTab = (props: {
           )}
         </Show>
       </Modal>
-    </section>
+    </>
   )
 }

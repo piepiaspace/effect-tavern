@@ -22,11 +22,12 @@ import {
 import { autosize } from "./autosize.ts"
 import { ask, blurField, dialogHandle, Menu, newId, type Option, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { Caret, Close, Clue, More, Plus, Trash } from "./icons.tsx"
+import { Caret, Close, More, Plus, Trash } from "./icons.tsx"
 import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
 import { isConstrainedFiction as isConstrainedFragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
+import { PackToolbar } from "./pack-workbench.tsx"
 import {
   layerOf,
   MAX_ENTRY_SECTIONS,
@@ -562,75 +563,39 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
   return (
     <section class="wpanel prompt-panel" ref={panelEl} role="tabpanel" aria-label={t("prompts.tab")}>
-      <div class="prompt-toolbar">
-        <div class="prompt-toolbar-in">
-          <div class="prompt-filters" role="group" aria-label={t("prompts.filterLabel")}>
-            <For each={FILTERS}>
-              {(f) => (
-                <button
-                  type="button"
-                  class="prompt-filter-btn"
-                  aria-pressed={filter() === f ? "true" : "false"}
-                  onClick={() => (blurField(), setFilter(f))}
-                >
-                  <span>{filterLabel(f)}</span>
-                  <span class="prompt-filter-count mono">{counts()[f]}</span>
-                </button>
-              )}
-            </For>
-          </div>
-
-          <label class="prompt-search">
-            <Clue aria-hidden="true" />
-            <input
-              type="search"
-              enterkeyhint="search"
-              placeholder={t("prompts.searchPlaceholder")}
-              aria-label={t("prompts.searchLabel")}
-              value={query()}
-              onInput={(e) => setQuery(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Escape") return
-                e.preventDefault()
-                setQuery("")
-                e.currentTarget.blur()
-              }}
-            />
-            <Show when={query().length > 0}>
-              <button
-                type="button"
-                class="icon sm prompt-search-clear"
-                aria-label={t("prompts.clearSearch")}
-                onClick={() => setQuery("")}
-              >
-                <Close aria-hidden="true" />
-              </button>
-            </Show>
-          </label>
-
-          <div class="polish-toolbar-actions">
-            <button type="button" class="btn prompt-add-btn" disabled={!ready()} onClick={createPrompt}>
-              <Plus aria-hidden="true" />
-              <span>{t("prompts.add")}</span>
-            </button>
-            <Show when={props.source === "pack" ? props : undefined}>
-              {(packProps) => (
-                <TabTransferMenu
-                  pack={packProps().pack}
-                  sections={["entries"]}
-                  canExport={(packProps().pack.entries?.length ?? 0) > 0 || items.some((item) => !isEmptyPrompt(item))}
-                  fileTag="prompts"
-                  beforeTransfer={flushSave}
-                  onImported={(id, renamed) => packProps().onTransferred?.(id, renamed)}
-                  onNotice={(n) => {
-                    if (n.error) setSaveError(n.text)
-                  }}
-                />
-              )}
-            </Show>
-          </div>
-        </div>
-      </div>
+      <PackToolbar
+        variant="prompt"
+        filters={FILTERS}
+        filter={filter()}
+        onFilter={setFilter}
+        filterLabel={filterLabel}
+        filterGroupLabel={t("prompts.filterLabel")}
+        counts={counts()}
+        query={query()}
+        onQuery={setQuery}
+        searchPlaceholder={t("prompts.searchPlaceholder")}
+        searchLabel={t("prompts.searchLabel")}
+        addLabel={t("prompts.add")}
+        addDisabled={!ready()}
+        onAdd={createPrompt}
+        transfer={
+          <Show when={props.source === "pack" ? props : undefined}>
+            {(packProps) => (
+              <TabTransferMenu
+                pack={packProps().pack}
+                sections={["entries"]}
+                canExport={(packProps().pack.entries?.length ?? 0) > 0 || items.some((item) => !isEmptyPrompt(item))}
+                fileTag="prompts"
+                beforeTransfer={flushSave}
+                onImported={(id, renamed) => packProps().onTransferred?.(id, renamed)}
+                onNotice={(n) => {
+                  if (n.error) setSaveError(n.text)
+                }}
+              />
+            )}
+          </Show>
+        }
+      />
 
       <Show when={!editingId()}>{saveNotice()}</Show>
       <div class="prompt-list scroller">

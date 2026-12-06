@@ -25,7 +25,7 @@ let frame = 0
 let last = 0
 
 /** Analytical solution to a damped harmonic oscillator over `dt` seconds (under/critical/overdamped). */
-export function advanceSpring(s: SpringState, dt: number): void {
+function advanceSpring(s: SpringState, dt: number): void {
   const x = s.value - s.target
   const v = s.velocity
   const half = s.damping / 2

@@ -10,7 +10,8 @@ import type {
   WireErrorInfo,
   WrapTrace,
 } from "@effect-tavern/runtime/src/trace.ts"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { Dynamic } from "@solidjs/web"
+import { createMemo, createSignal, For, Show, type Component } from "solid-js"
 import {
   Card as CardIcon,
   Chat,
@@ -39,63 +40,54 @@ import {
   sourceLabel,
   type SourceDestination,
 } from "./prompt-tree-state.ts"
-import { t } from "./i18n.ts"
+import { t, type Key } from "./i18n.ts"
 
 const fmt = (n: number) => n.toLocaleString("en-US")
 
-const kindLabel = (k: SourceKind): string => {
-  switch (k) {
-    case "harness":
-      return t("promptTree.kindHarness")
-    case "pack":
-      return t("promptTree.kindPack")
-    case "local":
-      return t("promptTree.kindLocal")
-    case "card":
-      return t("promptTree.kindCard")
-    case "persona":
-      return t("promptTree.kindPersona")
-    case "hat":
-      return t("promptTree.kindHat")
-    case "story":
-      return t("promptTree.kindStory")
-    case "runtime":
-      return t("promptTree.kindRuntime")
-  }
+const KIND_LABEL: Record<SourceKind, Key> = {
+  harness: "promptTree.kindHarness",
+  pack: "promptTree.kindPack",
+  local: "promptTree.kindLocal",
+  card: "promptTree.kindCard",
+  persona: "promptTree.kindPersona",
+  hat: "promptTree.kindHat",
+  story: "promptTree.kindStory",
+  runtime: "promptTree.kindRuntime",
 }
 
-const bpLabel = (z: "head" | "summary" | "history"): string => {
-  switch (z) {
-    case "head":
-      return t("promptTree.bpHead")
-    case "summary":
-      return t("promptTree.bpSummary")
-    case "history":
-      return t("promptTree.bpHistory")
-  }
+const BP_LABEL: Record<"head" | "summary" | "history", Key> = {
+  head: "promptTree.bpHead",
+  summary: "promptTree.bpSummary",
+  history: "promptTree.bpHistory",
 }
 
-const destLabel = (dest: SourceDestination): string => {
-  if (!dest.ok) return ""
-  switch (dest.target?.kind) {
-    case "workshop":
-      return t("promptTree.jumpWorkshop")
-    case "pack":
-      return t("promptTree.jumpPack")
-    case "hat":
-      return t("promptTree.jumpHat")
-    case "persona":
-      return t("promptTree.jumpPersona")
-    case "inspect":
-      return t("promptTree.jumpInspector")
-    case "timeline":
-      return t("promptTree.jumpTimeline")
-    default:
-      return t("promptTree.jumpEditor")
-  }
+const DEST_LABEL: Record<NonNullable<SourceDestination["target"]>["kind"], Key> = {
+  workshop: "promptTree.jumpWorkshop",
+  pack: "promptTree.jumpPack",
+  hat: "promptTree.jumpHat",
+  persona: "promptTree.jumpPersona",
+  inspect: "promptTree.jumpInspector",
+  timeline: "promptTree.jumpTimeline",
 }
 
-const Marked = (props: { text: string; q: string }) => {
+const SOURCE_GLYPH: Record<SourceKind, Component<{ "aria-hidden"?: "true" }>> = {
+  card: CardIcon,
+  pack: Package,
+  local: Write,
+  hat: Template,
+  persona: User,
+  story: Chat,
+  runtime: Lightning,
+  harness: Settings,
+}
+
+const kindLabel = (k: SourceKind) => t(KIND_LABEL[k])
+const bpLabel = (z: "head" | "summary" | "history") => t(BP_LABEL[z])
+const destLabel = (dest: SourceDestination) =>
+  !dest.ok ? "" : t(dest.target ? DEST_LABEL[dest.target.kind] : "promptTree.jumpEditor")
+
+/** Text with every match of the (literal) query marked. */
+export const Marked = (props: { text: string; q: string }) => {
   const parts = createMemo(() => (props.q ? props.text.split(pattern(props.q)) : [props.text]))
   return (
     <For each={parts()} keyed={false}>
@@ -118,33 +110,11 @@ const wireErrorText = (err: WireErrorInfo, deliver?: "text" | "tool"): string =>
   return deliver === "tool" ? t("promptTree.diagDeliverNoPrefill") : t("promptTree.diagPrefillDisallowed")
 }
 
-const SourceKindGlyph = (props: { kind: SourceKind; title?: string }) => {
-  const icon = () => {
-    switch (props.kind) {
-      case "card":
-        return <CardIcon aria-hidden="true" />
-      case "pack":
-        return <Package aria-hidden="true" />
-      case "local":
-        return <Write aria-hidden="true" />
-      case "hat":
-        return <Template aria-hidden="true" />
-      case "persona":
-        return <User aria-hidden="true" />
-      case "story":
-        return <Chat aria-hidden="true" />
-      case "runtime":
-        return <Lightning aria-hidden="true" />
-      case "harness":
-        return <Settings aria-hidden="true" />
-    }
-  }
-  return (
-    <span class="rv-kind-ico" data-kind={props.kind} title={props.title ?? kindLabel(props.kind)}>
-      {icon()}
-    </span>
-  )
-}
+const SourceKindGlyph = (props: { kind: SourceKind; title?: string }) => (
+  <span class="rv-kind-ico" data-kind={props.kind} title={props.title ?? kindLabel(props.kind)}>
+    <Dynamic component={SOURCE_GLYPH[props.kind]} aria-hidden="true" />
+  </span>
+)
 
 export const SourceDetailCard = (props: {
   source: SourceRef
