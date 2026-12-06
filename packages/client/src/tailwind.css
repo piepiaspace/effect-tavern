@@ -4,6 +4,7 @@
 @import "tailwindcss/theme.css" layer(tokens);
 @import "tailwindcss/utilities.css" layer(utilities);
 @source not "../test";
+@custom-variant hover (@media (hover: hover) and (pointer: fine));
 
 @theme inline reference {
   /* Surfaces */
@@ -54,6 +55,7 @@
   --text-body: var(--text-body);
   --text-heading: var(--text-heading);
   --text-prose: var(--text-prose);
+  --text-field: var(--text-field);
   --text-title: var(--text-title);
   --text-hero: var(--text-hero);
   --leading-tight: var(--leading-tight);

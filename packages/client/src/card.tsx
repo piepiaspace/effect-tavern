@@ -345,7 +345,7 @@ export const CardPage = () => {
                 )}
               </Show>
               {/* what the card is, in the harness's words */}
-              <ul class="chips m-0 p-0 [list-style:''] flex flex-wrap gap-2">
+              <ul class="chips m-0 [list-style:''] flex flex-wrap gap-2">
                 <For each={chips(c())} keyed={false}>
                   {(chip, i) => (
                     <li>
@@ -407,7 +407,7 @@ export const CardPage = () => {
               <div class="openings-wrap">
                 {openingsHead()}
                 <ul
-                  class="openings m-0 p-0 [list-style:''] flex flex-col gap-2 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:thin] outline-none"
+                  class="openings m-0 p-0 [list-style:''] flex flex-col gap-2 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:thin]"
                   role="listbox"
                   tabindex="0"
                   aria-label={t("card.pickOpening")}

@@ -117,7 +117,7 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                 <summary>
                   <span>{t("models.compat")}</span>
                   <Show when={hasCompatOverrides(c().x, c().m)}>
-                    <span class="compat-dot size-1.5 rounded-full bg-warn" aria-hidden="true" />
+                    <span class="compat-dot size-1.5 rounded-pill bg-warn" aria-hidden="true" />
                   </Show>
                   <Next class="compat-chevron ml-auto size-3.5 text-ink-3" aria-hidden="true" />
                 </summary>
@@ -278,14 +278,14 @@ const Effort = (props: { value: Effort | undefined; onPick: (v: Effort | undefin
             <For each={EFFORTS} keyed={false}>
               {(_, i) => (
                 <span
-                  class="effort-dot absolute top-1/2 size-2 rounded-full -translate-1/2 pointer-events-none"
+                  class="effort-dot absolute top-1/2 size-2 rounded-pill -translate-1/2 pointer-events-none"
                   data-passed={index() !== undefined && i <= index()! ? "" : undefined}
                   style={{ left: `${(i / max) * 100}%` }}
                   aria-hidden="true"
                 />
               )}
             </For>
-            <SliderThumb class="effort-thumb size-4 rounded-full bg-ink" aria-label={t("models.effort")} />
+            <SliderThumb class="effort-thumb size-4 rounded-pill bg-ink" aria-label={t("models.effort")} />
           </SliderTrack>
         </SliderControl>
         <div class="relative h-5 mx-2">

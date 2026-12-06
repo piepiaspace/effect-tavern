@@ -724,11 +724,6 @@ button.record-pill:active {
   .field {
     margin-bottom: var(--space-4);
   }
-  .sub {
-    margin-top: calc(-1 * var(--space-2));
-    font-size: var(--text-footnote);
-    color: var(--ink-3);
-  }
 }
 .field {
   width: 100%;

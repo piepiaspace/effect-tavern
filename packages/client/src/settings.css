@@ -800,17 +800,6 @@
   width: max-content;
   padding: var(--space-1);
 }
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
 .popup-list .hat-mount-item {
   display: flex;
   align-items: center;
@@ -1177,12 +1166,6 @@
   align-items: center;
   gap: var(--space-2);
 }
-.field.sm {
-  height: var(--control-sm);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-caption);
-}
 .name-chips {
   display: flex;
   flex-wrap: wrap;
@@ -1365,7 +1348,6 @@
 @media (hover: none), (pointer: coarse) {
   .inline-search input,
   .side-drawer .input-box.sm input,
-  .field.sm,
   .name-chip input,
   .import-card .input-box.sm input,
   .cards-foot .input-box.sm input {

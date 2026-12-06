@@ -197,7 +197,7 @@ export const WritingPage = () => {
             <Show when={cardTitle(view())}>{(name) => <span class="tag clip">{name()}</span>}</Show>
             <Button
               type="button"
-              class="icon flex items-center ms-auto gap-1"
+              class="icon ms-auto"
               aria-label={t("promptTree.preview")}
               title={t("promptTree.preview")}
               onClick={() => void preview()}
@@ -207,7 +207,7 @@ export const WritingPage = () => {
           </header>
           <Show when={error()}>
             {(message) => (
-              <p class="warn" role="alert">
+              <p class="py-2 px-3 rounded-base bg-warn-soft text-warn text-footnote" role="alert">
                 {message()}
               </p>
             )}
@@ -222,7 +222,7 @@ export const WritingPage = () => {
                 when={canChoose()}
                 fallback={
                   <span class="pack-badge inline-flex items-center self-start max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]">
-                    {selectedName()}
+                    <span class="truncate">{selectedName()}</span>
                   </span>
                 }
               >
@@ -238,7 +238,7 @@ export const WritingPage = () => {
                   <Show when={selected()?.default}>
                     <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
                   </Show>
-                  <span class="clip min-w-0 overflow-hidden text-ellipsis">{selectedName()}</span>
+                  <span class="truncate">{selectedName()}</span>
                   <Caret class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
                 </Button>
               </Show>
@@ -304,7 +304,7 @@ export const WritingPage = () => {
                           onSelect={(id) => void selectInGroup(group(), id)}
                         />
                       </div>
-                      <div class="min-w-0 [block-size:2lh] text-caption text-ink-3 leading-normal overflow-hidden">
+                      <div class="min-w-0 [block-size:2lh] text-caption text-ink-3 leading-body overflow-hidden">
                         <Show when={activeId(group())}>
                           {(id) => {
                             const entry = () => group().items.find((item) => item.id === id())
@@ -390,11 +390,11 @@ export const WritingPage = () => {
             <For each={options()} keyed={(option) => key(option.id)}>
               {(option) => (
                 <ListboxItem class="writing-pick" value={key(option().id)}>
-                  <span class="inline-flex items-center gap-1 min-w-0 overflow-hidden text-ellipsis">
+                  <span class="inline-flex items-center gap-1 min-w-0">
                     <Show when={option().star}>
                       <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
                     </Show>
-                    <span class="clip">{option().title}</span>
+                    <span class="truncate">{option().title}</span>
                   </span>
                   <span class="inline-flex items-center gap-2">
                     <Show when={option().star}>

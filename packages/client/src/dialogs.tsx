@@ -231,7 +231,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
       >
         <Show when={exportError()}>
           {(msg) => (
-            <p class="warn" role="alert">
+            <p class="m-0 mb-3 py-2 px-3 rounded-base bg-warn-soft text-warn text-footnote" role="alert">
               {msg()}
             </p>
           )}
@@ -351,7 +351,10 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           </button>
         }
       >
-        <Show when={enabled()} fallback={<div class="empty">{t("card.modeAuthor")}</div>}>
+        <Show
+          when={enabled()}
+          fallback={<div class="py-8 px-4 text-center text-ink-3 text-footnote">{t("card.modeAuthor")}</div>}
+        >
           <div class="picker">
             <div class="input-box sm">
               <Clue aria-hidden="true" />

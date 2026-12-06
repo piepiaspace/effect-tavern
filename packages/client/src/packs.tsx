@@ -224,7 +224,7 @@ export const Packs = (props: Pane) => {
                 <Show when={notice().id === p().id && notice().text}>
                   {(message) => (
                     <p
-                      class={{ tag: true, warn: notice().error, wrap: !notice().error }}
+                      class={{ tag: true, warn: notice().error, "h-auto whitespace-normal py-1": !notice().error }}
                       role={notice().error ? "alert" : "status"}
                     >
                       {message()}
@@ -259,7 +259,7 @@ export const Packs = (props: Pane) => {
                 </Show>
 
                 <TabsPanel value="prompts" class="pack-tab-body">
-                  <Show when={p().id} keyed>
+                  <Show when={tab() === "prompts" && p().id} keyed>
                     {(id) => (
                       <PromptsTab
                         source="pack"
@@ -274,28 +274,34 @@ export const Packs = (props: Pane) => {
                   </Show>
                 </TabsPanel>
                 <TabsPanel value="lexicon" class="pack-tab-body">
-                  <PolishTab
-                    pack={p()}
-                    packs={list()}
-                    onSave={save}
-                    onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
-                  />
+                  <Show when={tab() === "lexicon"}>
+                    <PolishTab
+                      pack={p()}
+                      packs={list()}
+                      onSave={save}
+                      onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
+                    />
+                  </Show>
                 </TabsPanel>
                 <TabsPanel value="products" class="pack-tab-body">
-                  <ProductsTab
-                    pack={p()}
-                    packs={list()}
-                    onSave={save}
-                    onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
-                  />
+                  <Show when={tab() === "products"}>
+                    <ProductsTab
+                      pack={p()}
+                      packs={list()}
+                      onSave={save}
+                      onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
+                    />
+                  </Show>
                 </TabsPanel>
                 <TabsPanel value="inputs" class="pack-tab-body">
-                  <InputsTab
-                    pack={p()}
-                    packs={list()}
-                    onSave={save}
-                    onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
-                  />
+                  <Show when={tab() === "inputs"}>
+                    <InputsTab
+                      pack={p()}
+                      packs={list()}
+                      onSave={save}
+                      onTransferred={(packId, renamed) => setNotice({ id: packId, text: slotNotice(renamed) })}
+                    />
+                  </Show>
                 </TabsPanel>
               </Tabs>
             )

@@ -36,6 +36,9 @@
   .openings-wrap {
     display: none;
   }
+  .chips {
+    padding: 0;
+  }
   .intro {
     max-height: 6rem;
     overflow-y: auto;

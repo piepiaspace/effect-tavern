@@ -22,16 +22,16 @@ export const PROMPT_CLS = {
   empty: "m-0 py-12 text-center text-ink-3 text-footnote",
   palBox: "prompt-palette-box my-3 rounded-[calc(var(--radius)+var(--space-2))] bg-alpha-1 overflow-hidden",
   palHead:
-    "prompt-palette-head w-full flex items-center gap-3 min-h-[44px] py-2 px-4 rounded-none bg-transparent text-ink text-start cursor-pointer",
+    "prompt-palette-head w-full flex items-center gap-3 min-h-[44px] py-2 px-4 rounded-none text-ink text-start cursor-pointer",
   palTrig:
-    "prompt-palette-card-trigger w-full flex items-center justify-between gap-3 min-h-[44px] py-2 px-4 rounded-none bg-transparent text-ink text-start cursor-pointer",
+    "prompt-palette-card-trigger w-full flex items-center justify-between gap-3 min-h-[44px] py-2 px-4 rounded-none text-ink text-start cursor-pointer",
   palCard: "prompt-palette-card rounded-base bg-surface-2 overflow-hidden",
   caret: "prompt-palette-caret flex-none w-[14px] h-[14px] text-ink-3",
   secTab: "prompt-sec-tab truncate py-1 rounded-none text-footnote max-w-[12rem]",
   secRail: "prompt-sec-rail flex items-center flex-wrap gap-y-1 gap-x-4 py-2",
-  hint: "prompt-hint-input block w-full py-2 border-0 bg-transparent text-footnote leading-body resize-none outline-none",
+  hint: "prompt-hint-input block w-full py-2 border-0 bg-transparent text-footnote leading-body resize-none",
   editor:
-    "prompt-editor-textarea scroller flex-1 min-h-0 w-full pt-1 pb-6 border-0 bg-transparent text-ink text-[var(--text-field)] leading-prose resize-none outline-none wrap-anywhere",
+    "prompt-editor-textarea scroller flex-1 min-h-0 w-full pt-1 pb-6 border-0 bg-transparent text-ink text-field leading-prose resize-none outline-none wrap-anywhere",
   canvas:
     "prompt-modal-canvas flex flex-col flex-1 min-h-0 w-full max-w-[var(--measure)] mx-auto pt-6 px-6 pb-[calc(var(--space-5)+var(--safe-bottom))]",
   pop: "prompt-pop flex flex-col gap-3 p-4 origin-top-right",
@@ -215,7 +215,7 @@ export const PackToolbar = <F extends string>(props: {
           />
           <Show when={props.query.length > 0}>
             <Button
-              class="icon sm flex-none -me-1 text-ink-3"
+              class="icon sm flex-none -me-1"
               aria-label={t("prompts.clearSearch")}
               onClick={() => props.onQuery("")}
             >
@@ -279,7 +279,7 @@ export const PackDirectory = <F extends string>(props: {
         <Show when={props.notice}>
           {(n) => (
             <p
-              class={{ tag: true, warn: n().error, wrap: !n().error, "self-start": true }}
+              class={{ tag: true, warn: n().error, "h-auto whitespace-normal py-1": !n().error, "self-start": true }}
               role={n().error ? "alert" : "status"}
             >
               {n().text}

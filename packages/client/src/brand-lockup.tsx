@@ -76,7 +76,7 @@ const InkPlumeCanvas = () => {
     const ctx = el.getContext("2d")
     if (!ctx) return
 
-    let visible = true
+    let shown = true
     let simTime = 0
     let lastTs = performance.now()
     let lastDraw = 0
@@ -212,7 +212,7 @@ const InkPlumeCanvas = () => {
 
     const tick = (now: number) => {
       rafId = 0
-      if (!isActive || !visible || reducedMotion()) return
+      if (!isActive || !shown || reducedMotion()) return
       const minStep = mouse.active ? 0 : IDLE_MS
       if (minStep > 0 && now - lastDraw < minStep) {
         rafId = requestAnimationFrame(tick)
@@ -235,7 +235,7 @@ const InkPlumeCanvas = () => {
     }
 
     const start = () => {
-      if (rafId || !isActive || !visible || reducedMotion()) return
+      if (rafId || !isActive || !shown || reducedMotion()) return
       lastTs = performance.now()
       rafId = requestAnimationFrame(tick)
     }
@@ -270,8 +270,8 @@ const InkPlumeCanvas = () => {
     const io =
       typeof IntersectionObserver !== "undefined"
         ? new IntersectionObserver((entries) => {
-            visible = entries[0]?.isIntersecting ?? true
-            if (visible) start()
+            shown = entries[0]?.isIntersecting ?? true
+            if (shown) start()
             else stop()
           })
         : null
@@ -279,7 +279,7 @@ const InkPlumeCanvas = () => {
 
     onStateChange = () => {
       draw()
-      if (isActive && visible) start()
+      if (isActive && shown) start()
       else stop()
     }
     onStateChange()

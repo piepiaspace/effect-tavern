@@ -96,7 +96,7 @@ export function OutputsSection(props: {
         <Show when={products.length}>
           <Segment
             small
-            label={t("packs.tabProducts")}
+            label={t("prompts.filterLabel")}
             value={onlyActive() ? "active" : "all"}
             options={[
               { value: "all", label: t("prompts.filterAll") },

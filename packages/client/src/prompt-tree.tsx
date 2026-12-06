@@ -660,7 +660,7 @@ export const PromptTreePage = () => {
           </Show>
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="pt-header-end flex items-center gap-2 shrink-0">
           <Show when={carded() && !play()}>
             <span class="pt-mode">
               <Segment

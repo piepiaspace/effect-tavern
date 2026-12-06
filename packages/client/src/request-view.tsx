@@ -365,7 +365,7 @@ export const RequestView = (props: RequestViewProps) => {
                 <span class="text-ink-3 text-caption shrink-0 font-mono">{fmt(text().length || tr().chars)}c</span>
                 <button
                   type="button"
-                  class="icon sm text-ink-3 aria-pressed:bg-alpha-1 aria-pressed:text-ink"
+                  class="icon sm aria-pressed:bg-alpha-1 aria-pressed:text-ink"
                   aria-label={expanded() ? t("promptTree.collapseText") : t("promptTree.expandText")}
                   aria-pressed={expanded() ? "true" : "false"}
                   title={expanded() ? t("promptTree.collapseText") : t("promptTree.expandText")}
@@ -562,7 +562,7 @@ export const RequestView = (props: RequestViewProps) => {
                     <span class="rv-spacer" />
                     <span class="text-ink-3 text-caption shrink-0 font-mono">{fmt(parts().context.length)}c</span>
                   </div>
-                  <div class="flex flex-col gap-3">
+                  <div class="rv-list flex flex-col gap-3">
                     <TraceRows
                       traces={wrapped().map((w) => w.trace)}
                       textAt={(tr) => wrappedText().get(tr.index) ?? ""}
@@ -627,7 +627,7 @@ export const RequestView = (props: RequestViewProps) => {
           </div>
         }
       >
-        <div class="flex flex-col gap-3">
+        <div class="rv-list flex flex-col gap-3">
           <TraceRows
             traces={props.traces!}
             textAt={(tr) => messageText(props.messages[tr.index])}

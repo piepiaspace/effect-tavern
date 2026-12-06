@@ -83,7 +83,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
 render(() => <Settings />, document.getElementById("root")!)
 
 const stageHeads = () =>
-  [...document.querySelectorAll<HTMLElement>(".cards-grid .stage-head span")].map((e) => e.textContent?.trim())
+  [...document.querySelectorAll<HTMLElement>(".stages-grid .stage-head span")].map((e) => e.textContent?.trim())
 const triggerOf = (label: string) => document.querySelector<HTMLButtonElement>(`button.select[aria-label="${label}"]`)
 const pick = async (label: string, optionText: string) => {
   const t = triggerOf(label)

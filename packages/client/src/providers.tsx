@@ -223,7 +223,18 @@ const CodeInput = (props: JSX.InputHTMLAttributes<HTMLInputElement>) => {
   )
 }
 
-const resolvedCls = (ok: boolean) => ["pl-0.5 font-mono text-caption", ok ? "text-ink-3 truncate" : "text-danger"]
+const ERR_CLS = "pl-0.5 font-mono text-caption text-danger wrap-anywhere overflow-hidden"
+const ErrLine = (p: { text?: string }) => (
+  <Show when={p.text}>
+    {(m) => (
+      <div class={ERR_CLS} role="alert">
+        {m()}
+      </div>
+    )}
+  </Show>
+)
+const resolvedCls = (ok: boolean) =>
+  ok ? "resolved pl-0.5 font-mono text-caption text-ink-3 truncate" : ["resolved", ERR_CLS]
 
 const UrlInput = (p: JSX.InputHTMLAttributes<HTMLInputElement>) => <CodeInput type="url" inputmode="url" {...p} />
 
@@ -430,13 +441,7 @@ const SavedProxy = (props: {
           }}
         />
       </Show>
-      <Show when={error()}>
-        {(message) => (
-          <div class="pl-0.5 font-mono text-caption text-danger" role="alert">
-            {message()}
-          </div>
-        )}
-      </Show>
+      <ErrLine text={error()} />
     </div>
   )
 }
@@ -748,7 +753,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
             />
           </div>
           <Show when={result(probe())?.ok}>
-            <small class="pl-0.5 font-mono text-caption text-ink-3 truncate">
+            <small class="resolved pl-0.5 font-mono text-caption text-ink-3 truncate">
               {result(probe())?.mode === "native" ? t("decision.distribution") : t("decision.estimate")} ·{" "}
               {result(probe())?.model}
             </small>
@@ -1238,11 +1243,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
               </div>
               <Show when={d().proxy === "custom"}>
                 <ProxyAddress value={d().proxyUrl} onInput={(proxyUrl) => edit((x) => ({ ...x, proxyUrl }))} />
-                <Show when={invalid()}>
-                  <div class="pl-0.5 font-mono text-caption text-danger" role="alert">
-                    {t("providers.proxyInvalid")}
-                  </div>
-                </Show>
+                <ErrLine text={invalid() ? t("providers.proxyInvalid") : undefined} />
               </Show>
               <div class="field-group">
                 <span class="label">{t("providers.headers")}</span>
@@ -1294,13 +1295,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
               </div>
             </div>
           </div>
-          <Show when={error()}>
-            {(message) => (
-              <div class="pl-0.5 font-mono text-caption text-danger" role="alert">
-                {message()}
-              </div>
-            )}
-          </Show>
+          <ErrLine text={error()} />
           <div class="drawer-foot">
             <button type="button" class="btn" onClick={() => props.onClose()}>
               {t("common.cancel")}

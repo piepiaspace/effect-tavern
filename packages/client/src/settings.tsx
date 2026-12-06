@@ -358,7 +358,7 @@ const Routing = (props: { onDecision: () => void }) => {
             </div>
           </div>
           <Show when={route().stages}>
-            <div class="cards-grid routing-grid">
+            <div class="cards-grid routing-grid stages-grid">
               <For each={ROUTE_STAGES} keyed={(s) => s[0]}>
                 {(s) => {
                   const stage = () => s()[0]
@@ -401,7 +401,7 @@ const Routing = (props: { onDecision: () => void }) => {
         {() => (
           <Toast class="routing-toast">
             <ToastDescription class="flex-1 min-w-0" />
-            <ToastClose class="icon flex-none -mt-1 -mr-2 text-ink-3" aria-label={t("common.dismiss")}>
+            <ToastClose class="icon flex-none -mt-1 -mr-2" aria-label={t("common.dismiss")}>
               <Close aria-hidden="true" />
             </ToastClose>
           </Toast>
@@ -487,7 +487,7 @@ const FoldThreshold = (props: { value: number | undefined; onChange: (v: number 
         <SliderControl class="effort-control flex items-center h-5 px-0 cursor-default touch-pan-y">
           <SliderTrack class="w-full h-1 rounded-pill bg-alpha-2">
             <SliderIndicator class="effort-fill rounded-pill bg-ink" />
-            <SliderThumb class="effort-thumb size-4 rounded-full bg-ink" aria-label={t("settings.foldThreshold")} />
+            <SliderThumb class="effort-thumb size-4 rounded-pill bg-ink" aria-label={t("settings.foldThreshold")} />
           </SliderTrack>
         </SliderControl>
         <div class="relative h-1.5" aria-hidden="true">
@@ -930,7 +930,7 @@ const Templates = (props: Pane) => {
                       class={{ btn: true, sm: true, "hat-mount-btn": true, mounted: mountTargets().length > 0 }}
                     >
                       <Show when={mountTargets().length > 0}>
-                        <span class="flex-none size-1.5 rounded-full bg-ok" aria-hidden="true" />
+                        <span class="flex-none size-1.5 rounded-pill bg-ok" aria-hidden="true" />
                       </Show>
                       <span class="max-w-28 overflow-hidden text-ellipsis">
                         {mountTargets()[0] ?? t("settings.mountHat")}
