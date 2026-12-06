@@ -50,6 +50,7 @@ import {
   Next,
   Settings as Gear,
   Plus,
+  Stop,
   Sync,
   Trash,
 } from "./icons.tsx"
@@ -1049,18 +1050,17 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
                 </label>
                 <div class="right">
                   <Show when={x().models.length}>
-                    <Show
-                      when={probing.batch()}
-                      fallback={
-                        <button type="button" class="btn sm ghost" onClick={() => void probing.testAll(models(x()))}>
-                          {t("providers.probeAll")}
-                        </button>
-                      }
+                    <button
+                      type="button"
+                      class="icon sm"
+                      aria-label={probing.batch() ? t("providers.stop") : t("providers.probeAll")}
+                      title={probing.batch() ? t("providers.stop") : t("providers.probeAll")}
+                      onClick={() => (probing.batch() ? probing.stop() : void probing.testAll(models(x())))}
                     >
-                      <button type="button" class="btn sm ghost" onClick={probing.stop}>
-                        {t("providers.stop")}
-                      </button>
-                    </Show>
+                      <Show when={probing.batch()} fallback={<Lightning aria-hidden="true" />}>
+                        <Stop aria-hidden="true" />
+                      </Show>
+                    </button>
                   </Show>
                   <div class="btn-join">
                     <button type="button" class="btn sm" onClick={() => open("sync")}>
