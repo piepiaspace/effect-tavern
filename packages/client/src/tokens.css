@@ -27,8 +27,8 @@
   /* surfaces: canvas behind panels (desktop) → page → card → composer / popover */
   --surface-0: light-dark(#f9f9f7, #0b0b0b);
   --surface-1: light-dark(#fcfcfb, #151515);
-  --surface-2: light-dark(#ffffff, #1a1a19);
-  --surface-3: light-dark(#ffffff, #20201f);
+  --surface-2: light-dark(#fff, #1a1a19);
+  --surface-3: light-dark(#fff, #20201f);
 
   /* ink: text, secondary text, muted. ink-3 is also every idle icon's ink, and a thin stroke carries less ink than a
      letter: it holds 4.5:1 on the paper (surface-0) and the card's lift in dark, not just the 3:1 floor */
@@ -37,14 +37,14 @@
   --ink-3: light-dark(#737373, #858585);
 
   /* alpha steps in the ink's hue, so they sit on any surface: ghost hover / border, fill / border strong / heavy divider */
-  --alpha-1: light-dark(rgb(20 20 20 / 0.05), rgb(255 255 255 / 0.05));
-  --alpha-2: light-dark(rgb(20 20 20 / 0.1), rgb(255 255 255 / 0.09));
-  --alpha-3: light-dark(rgb(20 20 20 / 0.2), rgb(255 255 255 / 0.18));
-  --alpha-4: light-dark(rgb(20 20 20 / 0.35), rgb(255 255 255 / 0.3));
+  --alpha-1: light-dark(rgb(20 20 20 / 5%), rgb(255 255 255 / 5%));
+  --alpha-2: light-dark(rgb(20 20 20 / 10%), rgb(255 255 255 / 9%));
+  --alpha-3: light-dark(rgb(20 20 20 / 20%), rgb(255 255 255 / 18%));
+  --alpha-4: light-dark(rgb(20 20 20 / 35%), rgb(255 255 255 / 30%));
   --line: var(--alpha-2);
   --line-strong: var(--alpha-3);
   --fill: var(--alpha-2); /* secondary button, chip */
-  --fill-hover: light-dark(rgb(20 20 20 / 0.14), rgb(255 255 255 / 0.14));
+  --fill-hover: light-dark(rgb(20 20 20 / 14%), rgb(255 255 255 / 14%));
   --ghost-hover: var(--alpha-1); /* borderless button */
   --ghost-active: var(--alpha-2);
 
@@ -53,25 +53,26 @@
   --primary-ink: var(--surface-1);
   --brand: light-dark(#b84d27, #e87a4f);
   --danger: light-dark(#dc2626, #f87171);
+  --danger-ink: #fff;
   --ok: light-dark(#1f7a3f, #4ade80); /* a state that went well: a hit, a success; pairs with danger, never a brand */
-  --ok-soft: light-dark(rgb(31 122 63 / 0.22), rgb(74 222 128 / 0.25)); /* the hit zone on a check track */
-  --danger-soft: light-dark(rgb(220 38 38 / 0.18), rgb(248 113 113 / 0.22)); /* what a gauge lost this turn */
+  --ok-soft: light-dark(rgb(31 122 63 / 22%), rgb(74 222 128 / 25%)); /* the hit zone on a check track */
+  --danger-soft: light-dark(rgb(220 38 38 / 18%), rgb(248 113 113 / 22%)); /* what a gauge lost this turn */
   /* a picked row: lighter than the check track; dark is a pale green, so the row keeps the lift of its neighbours */
-  --ok-wash: light-dark(rgb(34 197 94 / 0.12), rgb(187 247 208 / 0.09));
+  --ok-wash: light-dark(rgb(34 197 94 / 12%), rgb(187 247 208 / 9%));
   --warn: light-dark(
     #b45309,
     #fbbf24
   ); /* a setting that will fail as set (the settings' prefill conflict); never a brand */
-  --warn-soft: light-dark(rgb(217 119 6 / 0.12), rgb(251 191 36 / 0.14));
+  --warn-soft: light-dark(rgb(217 119 6 / 12%), rgb(251 191 36 / 14%));
   /* categorical role tints for inspector polish tags (density / tone), paired with ok / warn / danger */
   --info: light-dark(#1d4ed8, #93c5fd);
-  --info-soft: light-dark(rgb(37 99 235 / 0.12), rgb(96 165 250 / 0.16));
+  --info-soft: light-dark(rgb(37 99 235 / 12%), rgb(96 165 250 / 16%));
   --violet: light-dark(#6d28d9, #c4b5fd);
-  --violet-soft: light-dark(rgb(124 58 237 / 0.12), rgb(167 139 250 / 0.16));
-  --scrim: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.5)); /* behind a sheet */
+  --violet-soft: light-dark(rgb(124 58 237 / 12%), rgb(167 139 250 / 16%));
+  --scrim: light-dark(rgb(0 0 0 / 20%), rgb(0 0 0 / 50%)); /* behind a sheet */
   --sheet-backdrop: var(--scrim);
   --ring: var(--alpha-4); /* focus */
-  --media-dot: light-dark(rgb(20 20 20 / 0.28), rgb(255 255 255 / 0.26)); /* stochastic placeholder dot ink */
+  --media-dot: light-dark(rgb(20 20 20 / 28%), rgb(255 255 255 / 26%)); /* stochastic placeholder dot ink */
   --media-reveal-dur: 560ms; /* dot-field / image shared-blur cross-fade */
   --media-reveal-blur: 3px; /* shared blur radius crossed during reveal */
   --media-reveal-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -79,22 +80,19 @@
   /* one closed border per line of sight; borders are drawn with box-shadow so they stay out of the box model */
   --hairline: 1px;
   --shadow-1:
-    0 1px 2px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.4)), 0 2px 8px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4));
+    0 1px 2px light-dark(rgb(0 0 0 / 5%), rgb(0 0 0 / 40%)), 0 2px 8px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 40%));
   --shadow-2:
-    0 2px 4px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.4)),
-    0 6px 16px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4));
+    0 2px 4px light-dark(rgb(0 0 0 / 5%), rgb(0 0 0 / 40%)), 0 6px 16px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 40%));
   --shadow-3:
-    0 4px 8px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.5)),
-    0 12px 28px -2px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4));
+    0 4px 8px light-dark(rgb(0 0 0 / 6%), rgb(0 0 0 / 50%)),
+    0 12px 28px -2px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 40%));
   /* a floating layer: outer 1px ring in light, inner 1px white ring in dark */
   --shadow-pop:
-    inset 0 0 0 1px light-dark(transparent, rgb(255 255 255 / 0.1)), 0 0 0 1px light-dark(var(--line), transparent),
-    0 8px 24px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.65)),
-    0 2px 6px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.45));
-  --shadow-composer: 0 4px 20px light-dark(rgb(0 0 0 / 0.035), rgb(0 0 0 / 0.4)), inset 0 0 0 1px var(--line);
+    inset 0 0 0 1px light-dark(transparent, rgb(255 255 255 / 10%)), 0 0 0 1px light-dark(var(--line), transparent),
+    0 8px 24px light-dark(rgb(0 0 0 / 12%), rgb(0 0 0 / 65%)), 0 2px 6px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 45%));
+  --shadow-composer: 0 4px 20px light-dark(rgb(0 0 0 / 3.5%), rgb(0 0 0 / 40%)), inset 0 0 0 1px var(--line);
   /* focus: the lift deepens and the hairline darkens one step; no ring (a ring on top of a hairline reads as a thick border) */
-  --shadow-composer-focus:
-    0 4px 24px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.65)), inset 0 0 0 1px var(--line-strong);
+  --shadow-composer-focus: 0 4px 24px light-dark(rgb(0 0 0 / 8%), rgb(0 0 0 / 65%)), inset 0 0 0 1px var(--line-strong);
 
   /* radius: one ruler, comfortable density. the card is concentric with what it holds */
   --radius-sm: 4px; /* kbd, checkbox */
@@ -117,9 +115,9 @@
 
   /* type: system sans only, CJK fallbacks in the stack. UI reads at body, the story at prose */
   --font-sans:
-    system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC",
+    system-ui, -apple-system, "Segoe UI", roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC",
     sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-mono: ui-monospace, "SF Mono", menlo, consolas, monospace;
   --text-caption: 0.6875rem; /* 11: timestamps, kbd */
   --text-footnote: 0.75rem; /* 12: secondary notes */
   --text-body: 0.875rem; /* 14: UI */
@@ -155,7 +153,7 @@
   --strip: 44px; /* the stage card's strip (the reader's head), and the sidebar's top row beside it */
   --shell-top: 38px; /* the thin strip over the canvas: the fold key, the card › story tab */
   --side-w: 248px; /* the sidebar's width; shell.tsx sets it on the canvas as the hand moves it (fold.ts) */
-  --peek-dim: light-dark(rgb(15 15 15 / 0.14), rgb(0 0 0 / 0.42)); /* the stage under a floating sidebar */
+  --peek-dim: light-dark(rgb(15 15 15 / 14%), rgb(0 0 0 / 42%)); /* the stage under a floating sidebar */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -200,10 +198,10 @@
   /* spring press pointer highlight coordinates and glow tints (press.ts) */
   --press-x: 50%;
   --press-y: 50%;
-  --press-glow: light-dark(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.14));
-  --press-glow-mid: light-dark(rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.04));
-  --press-glow-primary: light-dark(rgb(255 255 255 / 0.24), rgb(0 0 0 / 0.16));
-  --press-glow-primary-mid: light-dark(rgb(255 255 255 / 0.08), rgb(0 0 0 / 0.05));
+  --press-glow: light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 14%));
+  --press-glow-mid: light-dark(rgb(255 255 255 / 14%), rgb(255 255 255 / 4%));
+  --press-glow-primary: light-dark(rgb(255 255 255 / 24%), rgb(0 0 0 / 16%));
+  --press-glow-primary-mid: light-dark(rgb(255 255 255 / 8%), rgb(0 0 0 / 5%));
   @media (hover: none), (pointer: coarse) {
     --text-field: var(--text-prose);
   }
@@ -212,14 +210,14 @@
   }
   @media (prefers-contrast: more) {
     --hairline: 1px;
-    --line: light-dark(rgb(20 20 20 / 0.28), rgb(255 255 255 / 0.28));
-    --line-strong: light-dark(rgb(20 20 20 / 0.5), rgb(255 255 255 / 0.48));
+    --line: light-dark(rgb(20 20 20 / 28%), rgb(255 255 255 / 28%));
+    --line-strong: light-dark(rgb(20 20 20 / 50%), rgb(255 255 255 / 48%));
     --ink-2: light-dark(#3a3a3a, #c4c4c4);
     --ink-3: light-dark(#5c5c5c, #9a9a9a);
     --info: light-dark(#1e40af, #bfdbfe);
-    --info-soft: light-dark(rgb(37 99 235 / 0.2), rgb(96 165 250 / 0.24));
+    --info-soft: light-dark(rgb(37 99 235 / 20%), rgb(96 165 250 / 24%));
     --violet: light-dark(#5b21b6, #ddd6fe);
-    --violet-soft: light-dark(rgb(124 58 237 / 0.2), rgb(167 139 250 / 0.24));
+    --violet-soft: light-dark(rgb(124 58 237 / 20%), rgb(167 139 250 / 24%));
   }
   @media (prefers-reduced-motion: reduce) {
     --dur-1: 60ms;

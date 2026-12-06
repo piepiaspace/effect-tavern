@@ -347,7 +347,7 @@ export const Sidebar = (props: {
   }
   return (
     <div class="sidebar" data-layer={which()}>
-      <div class="side-top">
+      <div class="side-top hrow">
         <Show when={which() === "workspace"} fallback={<span class="layer-label">{t("side.allCards")}</span>}>
           <button type="button" class="back-shelf" onClick={toShelf}>
             <Prev aria-hidden="true" />
@@ -357,7 +357,7 @@ export const Sidebar = (props: {
             </Show>
           </button>
         </Show>
-        <span class="side-top-end">
+        <span class="side-top-end hrow-inline">
           <Show when={which() === "shelf"}>
             <button
               type="button"
@@ -411,12 +411,12 @@ export const Sidebar = (props: {
           </Show>
         </span>
       </div>
-      <div class="side-mid">
+      <div class="side-mid vfill">
         <div class="side-track">
           {/* layer A, the shelf: every card of the install */}
           <section class="pane shelf" aria-label={t("side.allCards")} inert={which() !== "shelf"}>
             <div
-              class="shelf-filter"
+              class="shelf-filter vstack"
               ref={setFilterRow}
               onFocusOut={(e) => {
                 const next = e.relatedTarget as HTMLElement | null
@@ -566,12 +566,12 @@ export const Sidebar = (props: {
             <Show
               when={!freeChat()}
               fallback={
-                <div class="cardhead static">
+                <div class="cardhead hrow-inline static">
                   <h1>{cardTitle(card() ?? at(), shelf())}</h1>
                 </div>
               }
             >
-              <button type="button" class="cardhead" disabled={!card()} onClick={toEditor}>
+              <button type="button" class="cardhead hrow-inline" disabled={!card()} onClick={toEditor}>
                 <h1>{cardTitle(card() ?? at(), shelf())}</h1>
                 <span class="enter" aria-hidden="true">
                   <Next />
@@ -579,7 +579,7 @@ export const Sidebar = (props: {
               </button>
             </Show>
             <Show when={!freeChat()}>
-              <div class="workspace-tags scroller" ref={setTagsRow}>
+              <div class="workspace-tags hrow scroller" ref={setTagsRow}>
                 <For each={words()} keyed={false}>
                   {(w) => (
                     <span class="chip">

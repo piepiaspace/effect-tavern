@@ -17,7 +17,7 @@
     "prepare": "vp config --no-agent && effect-tsgo patch --typescript --tsrs --oxlint",
     "dev": "cd packages/client && bun --bun vp dev",
     "test": "bun --bun vp test run",
-    "verify": "vp check && bun run knip --include files,exports --include-subpath-exports && bun run --cwd packages/client words && bun run test && bun run --cwd packages/app test:go && bun tools/mdlint/index.ts",
+    "verify": "vp check && bun run knip --include files,exports --include-subpath-exports && bun run --cwd packages/client words && bun run --cwd packages/client lint:css && bun run test && bun run --cwd packages/app test:go && bun tools/mdlint/index.ts",
     "verify:spec": "bun tools/verify-spec.ts",
     "knip": "knip-bun --no-progress",
     "tavern": "TAVERN_DATA=${TAVERN_DATA:-${DATA:-.dev}} bun packages/server/bin/tavern.ts",

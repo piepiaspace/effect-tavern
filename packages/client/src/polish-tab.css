@@ -8,8 +8,6 @@
 }
 .polish-toolbar-actions {
   flex: none;
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-2);
 }
 .polish-more-btn {
@@ -18,17 +16,10 @@
   height: var(--control);
   color: var(--ink-2);
 }
-
-.polish-body {
-  flex: 1;
-  min-height: 0;
-}
 .polish-body-in {
   max-width: var(--measure-max);
   margin-inline: auto;
   padding: var(--space-3) var(--space-4) var(--space-6);
-  display: flex;
-  flex-direction: column;
   gap: var(--space-5);
 }
 .polish-notice,
@@ -54,8 +45,6 @@
   grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
   gap: var(--space-2);
   .polish-lex-row {
-    display: flex;
-    align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
     width: 100%;
@@ -134,9 +123,6 @@
 }
 
 .polish-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   justify-content: center;
   gap: var(--space-3);
   padding: var(--space-6) var(--space-4);
@@ -169,8 +155,6 @@
   }
 }
 .polish-max-field {
-  display: flex;
-  align-items: center;
   gap: var(--space-2);
   input {
     width: 7rem;
@@ -192,8 +176,6 @@
 }
 .polish-test-trigger {
   align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-1);
   padding: var(--space-half) 0;
   border: 0;
@@ -236,9 +218,9 @@
   line-height: 1.55;
   letter-spacing: 0;
   white-space: pre-wrap;
-  word-break: break-word;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   overflow-y: scroll;
+  overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 .polish-test-backdrop {

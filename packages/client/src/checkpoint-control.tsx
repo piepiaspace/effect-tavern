@@ -234,10 +234,10 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
         <Anchor aria-hidden="true" />
         <span class="checkpoint-dot" aria-hidden="true" />
       </PopoverTrigger>
-      <PopoverContent class="checkpoint-pop" align="end" sideOffset={6} collisionPadding={12}>
+      <PopoverContent class="checkpoint-pop vstack" align="end" sideOffset={6} collisionPadding={12}>
         <PopoverTitle class="sr-only">{t("checkpoint.title")}</PopoverTitle>
-        <Show when={!confirming()} fallback={<div class="checkpoint-head">{t("checkpoint.confirmPrompt")}</div>}>
-          <div class="checkpoint-head" data-status={standing()?.status}>
+        <Show when={!confirming()} fallback={<div class="checkpoint-head hrow">{t("checkpoint.confirmPrompt")}</div>}>
+          <div class="checkpoint-head hrow" data-status={standing()?.status}>
             <span class="checkpoint-pill-dot" aria-hidden="true" />
             <span>
               {local() === "invalid"
@@ -252,7 +252,7 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
           <p class="checkpoint-hint">{t("checkpoint.cleanHint")}</p>
         </Show>
         <Show when={reloadPending()}>
-          <div class="checkpoint-actions">
+          <div class="checkpoint-actions hrow">
             <button type="button" class="btn sm" disabled={busy()} onClick={() => void retryReload()}>
               {t("checkpoint.retryReload")}
             </button>
@@ -262,7 +262,7 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
           <Show
             when={confirming()}
             fallback={
-              <div class="checkpoint-actions">
+              <div class="checkpoint-actions hrow">
                 <button
                   type="button"
                   class="btn sm"
@@ -287,7 +287,7 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
               </div>
             }
           >
-            <div class="checkpoint-actions">
+            <div class="checkpoint-actions hrow">
               <button type="button" class="btn sm" disabled={busy()} onClick={() => setConfirming(false)}>
                 {t("common.cancel")}
               </button>

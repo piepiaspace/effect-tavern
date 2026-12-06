@@ -1,0 +1,17 @@
+/* Layout skeleton as classes; everything visual stays in the component's own rule, which always wins (a later layer). */
+.hrow {
+  display: flex;
+  align-items: center;
+}
+.hrow-inline {
+  display: inline-flex;
+  align-items: center;
+}
+.vstack {
+  display: flex;
+  flex-direction: column;
+}
+.vfill {
+  flex: 1;
+  min-height: 0;
+}

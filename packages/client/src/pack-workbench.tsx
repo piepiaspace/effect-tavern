@@ -191,7 +191,7 @@ export const PackToolbar = <F extends string>(props: {
           </Show>
         </label>
 
-        <div class="polish-toolbar-actions">
+        <div class="polish-toolbar-actions hrow-inline">
           <Button class={["btn", cls().addBtn]} disabled={props.addDisabled} onClick={props.onAdd}>
             <Plus aria-hidden="true" />
             <span>{props.addLabel}</span>
@@ -224,7 +224,7 @@ export const PackDirectory = <F extends string>(props: {
   noMatchText?: string
   children: JSX.Element
 }) => (
-  <section class="wpanel polish-panel" role="tabpanel" aria-label={props.label}>
+  <section class="wpanel vstack vfill polish-panel" role="tabpanel" aria-label={props.label}>
     <PackToolbar
       filters={props.filters}
       filter={props.filter}
@@ -241,8 +241,8 @@ export const PackDirectory = <F extends string>(props: {
       transfer={props.transfer}
     />
 
-    <div class="polish-body scroller">
-      <div class="polish-body-in">
+    <div class="polish-body vfill scroller">
+      <div class="polish-body-in vstack">
         <Show when={props.notice}>
           {(n) => (
             <p
@@ -257,7 +257,7 @@ export const PackDirectory = <F extends string>(props: {
         <Show
           when={props.hasAny}
           fallback={
-            <div class="polish-empty">
+            <div class="polish-empty hrow vstack">
               <p>{props.emptyText}</p>
             </div>
           }

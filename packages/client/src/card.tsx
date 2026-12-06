@@ -69,9 +69,9 @@ const Size = (props: { label: string; n: number }) => (
  *  row, and its opening lines below. */
 const Line = (props: { c: CardView; g: Greeting; i: number }) => (
   <>
-    <span class="vhead">
+    <span class="vhead hrow">
       <span class="below">{String(props.i + 1).padStart(2, "0")}</span>
-      <span class="vmeta">
+      <span class="vmeta hrow-inline">
         <For each={openingTags(props.c, props.g)} keyed={false}>
           {(tag) => <span class="tag">{tag()}</span>}
         </For>
@@ -276,7 +276,7 @@ export const CardPage = () => {
                 </Show>
                 <h1>{c().title}</h1>
                 <Show when={!isFreeChat(c())}>
-                  <span class="title-actions">
+                  <span class="title-actions hrow-inline">
                     <button
                       type="button"
                       class="icon sm"
@@ -307,7 +307,7 @@ export const CardPage = () => {
               </div>
               <Show when={c().summary}>
                 {(s) => (
-                  <div class="intro wscroll" data-selectable>
+                  <div class="intro wscroll vstack vfill" data-selectable>
                     <p>{s()}</p>
                   </div>
                 )}
@@ -351,7 +351,7 @@ export const CardPage = () => {
               </Show>
               <Size label={t("card.prompt")} n={c().tokens.head} />
               <Show when={cardHasGallery()}>
-                <div class="card-tabs">
+                <div class="card-tabs hrow">
                   <Segment
                     label={t("common.view")}
                     value={activeTab()}
@@ -366,9 +366,9 @@ export const CardPage = () => {
             </section>
             <Show when={showOpeningsList()}>
               <div class="openings-wrap">
-                <div class="openings-head">
+                <div class="openings-head hrow">
                   <span>{t("card.opening")}</span>
-                  <label class="inline-search" data-open={searching() || !!oq() ? "true" : "false"}>
+                  <label class="inline-search hrow-inline" data-open={searching() || !!oq() ? "true" : "false"}>
                     <Clue aria-hidden="true" />
                     <input
                       type="search"
@@ -430,7 +430,7 @@ export const CardPage = () => {
                 >
                   {(g) => (
                     <div class="well">
-                      <div class="wscroll">
+                      <div class="wscroll vstack vfill">
                         {/* the names in force; a hole still unfilled stays literal, marked (prose.tsx) */}
                         <Prose text={expand(g().text.trim(), view()?.layer.names)} />
                       </div>
@@ -462,9 +462,12 @@ export const CardPage = () => {
                           align="start"
                           sideOffset={8}
                         >
-                          <div class="openings-head">
+                          <div class="openings-head hrow">
                             <span>{t("card.opening")}</span>
-                            <label class="inline-search" data-open={searching() || !!oq() ? "true" : "false"}>
+                            <label
+                              class="inline-search hrow-inline"
+                              data-open={searching() || !!oq() ? "true" : "false"}
+                            >
                               <Clue aria-hidden="true" />
                               <input
                                 type="search"
@@ -537,7 +540,7 @@ export const CardPage = () => {
             </Show>
             <Show when={activeTab() === "gallery"}>
               <section class="gallery" aria-label={t("card.gallery")}>
-                <header class="gallery-head">
+                <header class="gallery-head hrow">
                   <span class="gallery-title">
                     <span>{t("card.gallery")}</span>
                     <span class="gallery-count mono">
@@ -545,7 +548,7 @@ export const CardPage = () => {
                     </span>
                   </span>
                   <Show when={gallery().hasGated}>
-                    <div class="gallery-reveal">
+                    <div class="gallery-reveal hrow-inline">
                       <span>{t("card.showAll")}</span>
                       <Switch
                         on={showAll()}
@@ -559,10 +562,10 @@ export const CardPage = () => {
                     </div>
                   </Show>
                 </header>
-                <div class="gallery-scroll scroller">
+                <div class="gallery-scroll vstack vfill scroller">
                   <For each={gallery().catalogs} keyed={(cat) => cat.id}>
                     {(cat) => (
-                      <div class="gallery-group" data-catalog={cat().id}>
+                      <div class="gallery-group vstack" data-catalog={cat().id}>
                         <Show when={gallery().catalogs.length > 1}>
                           <h2 class="gallery-cat">{catalogTitle(c(), cat().id)}</h2>
                         </Show>
@@ -570,7 +573,7 @@ export const CardPage = () => {
                           <For each={cat().items} keyed={(item) => item.id}>
                             {(item) => (
                               <figure
-                                class="gallery-tile"
+                                class="gallery-tile vstack"
                                 data-catalog={item().catalog}
                                 data-item={item().id}
                                 data-state={item().masked ? "masked" : "revealed"}

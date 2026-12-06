@@ -561,7 +561,7 @@ export const PolishTab = (props: {
                   : title()
               return (
                 <Button
-                  class="polish-row polish-lex-row"
+                  class="polish-row polish-lex-row hrow"
                   aria-label={accessibleTitle()}
                   data-off={off() ? "true" : undefined}
                   data-pack-item={x().id}
@@ -635,9 +635,9 @@ export const PolishTab = (props: {
                 void saveEditor()
               }}
             >
-              <div class="modal-body">
+              <div class="modal-body vstack vfill">
                 <Show when={cur().isNew}>
-                  <div class="mfield">
+                  <div class="mfield vstack">
                     <span>{t("polish.ruleType")}</span>
                     <Segment
                       label={t("polish.ruleType")}
@@ -658,7 +658,7 @@ export const PolishTab = (props: {
                     }
                     return (
                       <>
-                        <div class="mfield">
+                        <div class="mfield vstack">
                           <label for="polish-label">{t("polish.ruleLabel")}</label>
                           <Input
                             id="polish-label"
@@ -671,7 +671,7 @@ export const PolishTab = (props: {
                           />
                         </div>
 
-                        <div class="mfield">
+                        <div class="mfield vstack">
                           <label for="polish-pattern">{t("writing.pattern")}</label>
                           <Input
                             id="polish-pattern"
@@ -688,7 +688,7 @@ export const PolishTab = (props: {
                           />
                         </div>
 
-                        <div class="mfield">
+                        <div class="mfield vstack">
                           <span>{t("polish.tagLabel")}</span>
                           <Menu
                             label={t("polish.tagLabel")}
@@ -707,9 +707,9 @@ export const PolishTab = (props: {
                         </div>
 
                         <Show when={lexCur().tag === "density"}>
-                          <div class="mfield">
+                          <div class="mfield vstack">
                             <label for="polish-max">{t("polish.maxLabel")}</label>
-                            <div class="polish-max-field">
+                            <div class="polish-max-field hrow">
                               <Input
                                 id="polish-max"
                                 ref={(el) => (maxInput = el)}
@@ -727,7 +727,7 @@ export const PolishTab = (props: {
                         </Show>
 
                         <Collapsible open={testOpen()} onOpenChange={setTestOpen} class="polish-test">
-                          <CollapsibleTrigger class="polish-test-trigger">
+                          <CollapsibleTrigger class="polish-test-trigger hrow-inline">
                             <Caret class="polish-test-caret" aria-hidden="true" />
                             <span>{t("polish.testMatch")}</span>
                           </CollapsibleTrigger>
@@ -766,7 +766,7 @@ export const PolishTab = (props: {
                     }
                     return (
                       <>
-                        <div class="mfield">
+                        <div class="mfield vstack">
                           <label for="polish-judge-label">{t("polish.judgeLabel")}</label>
                           <Input
                             id="polish-judge-label"
@@ -781,7 +781,7 @@ export const PolishTab = (props: {
                           />
                         </div>
 
-                        <div class="mfield">
+                        <div class="mfield vstack">
                           <span>{t("polish.judgeScope")}</span>
                           <Segment
                             label={t("polish.judgeScope")}
@@ -791,7 +791,7 @@ export const PolishTab = (props: {
                           />
                         </div>
 
-                        <div class="mfield">
+                        <div class="mfield vstack">
                           <label for="polish-judge-criteria">{t("polish.judgeCriteria")}</label>
                           <div class="field-well polish-judge-well">
                             <Textarea

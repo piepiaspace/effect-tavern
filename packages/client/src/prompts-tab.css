@@ -139,18 +139,14 @@
 }
 
 .prompt-list {
-  flex: 1;
-  min-height: 0;
   padding: 0 var(--space-4) calc(var(--space-6) + var(--safe-bottom));
 }
 .prompt-column {
-  display: flex;
-  flex-direction: column;
   width: 100%;
   max-width: var(--measure-max);
   margin-inline: auto;
 }
-@media (min-width: 72rem) {
+@media (width >= 72rem) {
   .pack-detail-card {
     .prompt-toolbar-in {
       padding: var(--space-3) var(--space-6);
@@ -200,8 +196,6 @@
 .prompt-row-text {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
   gap: var(--space-half);
 }
 .prompt-row-title {
@@ -242,8 +236,6 @@
 }
 .prompt-row-switch {
   flex: none;
-  display: flex;
-  align-items: center;
 }
 
 .prompt-palette-box {
@@ -287,9 +279,7 @@
 .prompt-palette-active {
   flex: 1;
   min-width: 0;
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-1);
 }
 .prompt-palette-caret {
@@ -303,8 +293,6 @@
   padding: var(--space-1) var(--space-2) var(--space-2);
 }
 .prompt-palette-acc {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-2);
 }
 .prompt-palette-card {
@@ -319,8 +307,6 @@
   margin: 0;
 }
 .prompt-palette-card-meta {
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
@@ -395,7 +381,7 @@
   &:is([data-starting-style], [data-ending-style], [data-closed])::backdrop {
     opacity: 0;
   }
-  @media (min-width: 72rem) {
+  @media (width >= 72rem) {
     &:is([data-starting-style], [data-ending-style], [data-closed]) {
       opacity: 0;
       scale: 0.97;
@@ -421,7 +407,7 @@
   margin: var(--space-2) auto 0;
   border-radius: var(--radius-pill);
   background: var(--alpha-3);
-  @media (min-width: 72rem) {
+  @media (width >= 72rem) {
     display: none;
   }
 }
@@ -429,13 +415,11 @@
 .prompt-peek-wrap {
   flex: none;
   padding: var(--space-2) var(--space-4) 0;
-  @media (min-width: 72rem) {
+  @media (width >= 72rem) {
     padding: var(--space-3) var(--space-5) 0;
   }
 }
 .prompt-peek {
-  display: flex;
-  align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
@@ -460,8 +444,6 @@
 .prompt-peek-main {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
   gap: var(--space-half);
 }
 .prompt-peek-top {
@@ -503,20 +485,16 @@
 
 .prompt-modal-head {
   flex: none;
-  display: flex;
-  align-items: center;
   gap: var(--space-2);
   min-height: 46px;
   padding: 0 var(--space-4);
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
-  @media (min-width: 72rem) {
+  @media (width >= 72rem) {
     gap: var(--space-3);
     padding: 0 var(--space-5);
   }
 }
 .prompt-mode-tabs {
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-3);
 }
 .prompt-mode-tab,
@@ -569,10 +547,6 @@
 }
 
 .prompt-modal-canvas {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
   width: 100%;
   max-width: var(--measure);
   margin-inline: auto;
@@ -584,8 +558,6 @@
 }
 .prompt-modal-top {
   flex: none;
-  display: flex;
-  flex-direction: column;
   gap: var(--space-2);
 }
 .prompt-title-input {
@@ -606,9 +578,7 @@
   }
 }
 .prompt-tag-field {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-2);
   .select.sm {
     flex: 0 1 auto;
@@ -672,16 +642,15 @@
   &::placeholder {
     color: var(--ink-3);
   }
-  &:focus {
+  &:focus-visible {
+    outline: var(--hairline) solid transparent;
     color: var(--ink);
     box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line-strong);
   }
 }
 
 .prompt-sec-rail {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-1) var(--space-4);
   padding: var(--space-2) 0;
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
@@ -699,8 +668,6 @@
   }
 }
 .prompt-sec-add {
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-1);
   padding: var(--space-1) 0;
   color: var(--ink-3);
@@ -724,16 +691,10 @@
 }
 
 .prompt-editor-stage {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
   padding-top: var(--space-3);
 }
 .prompt-sec-editor-bar {
   flex: none;
-  display: flex;
-  align-items: center;
   gap: var(--space-2);
   padding-bottom: var(--space-2);
 }
@@ -755,8 +716,6 @@
   }
 }
 .prompt-editor-textarea {
-  flex: 1;
-  min-height: 0;
   width: 100%;
   padding: var(--space-1) 0 var(--space-5);
   border: 0;
@@ -783,8 +742,6 @@
 }
 
 .prompt-pop {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-3);
   width: min(20rem, calc(100vw - 2 * var(--space-4)));
   padding: var(--space-4);
@@ -810,8 +767,6 @@
   }
 }
 .prompt-pop-group {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-2);
   & + & {
     padding-top: var(--space-3);
@@ -828,8 +783,6 @@
   gap: var(--space-2);
 }
 .prompt-pop-toggle {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }

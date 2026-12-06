@@ -85,8 +85,6 @@
     }
   }
   .nodenav {
-    display: inline-flex;
-    align-items: center;
     gap: var(--space-half);
     padding: var(--space-half);
     border-radius: var(--radius);
@@ -152,8 +150,7 @@
   }
   .pane {
     min-height: 0;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden auto;
     overscroll-behavior: contain;
     padding: var(--fade) max(var(--space-4), var(--safe-right)) calc(var(--fade) + var(--safe-bottom))
       max(var(--space-4), var(--safe-left));
@@ -301,8 +298,6 @@
   }
   .rewrite-meta {
     flex: 1 0 100%;
-    display: flex;
-    align-items: center;
     flex-wrap: wrap;
     gap: var(--space-1);
   }
@@ -400,7 +395,7 @@
     }
   }
 
-  @media (min-width: 64rem) {
+  @media (width >= 64rem) {
     .top {
       padding-inline: var(--space-4) var(--space-5);
       h1 {
@@ -429,10 +424,10 @@
     }
   }
   /* Canvas background waits for shell's 72rem breakpoint; tablets keep page surface with hairline card border (#226). */
-  @media (min-width: 72rem) {
+  @media (width >= 72rem) {
     background: var(--surface-0);
   }
-  @media (min-width: 64rem) and (width < 72rem) {
+  @media (width >= 64rem) and (width < 72rem) {
     .pane {
       box-shadow:
         var(--shadow-1),
@@ -701,8 +696,6 @@
     }
   }
   .dscroll {
-    flex: 1;
-    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: var(--fade) max(var(--space-4), var(--safe-right)) calc(var(--fade) + var(--safe-bottom))
@@ -852,7 +845,7 @@
       width: 36px;
     }
   }
-  @media (min-width: 64rem) {
+  @media (width >= 64rem) {
     .panes {
       display: none;
     }

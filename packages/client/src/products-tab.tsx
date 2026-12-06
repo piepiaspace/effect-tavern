@@ -289,9 +289,9 @@ export const ProductsTab = (props: {
                 void saveEditor()
               }}
             >
-              <div class="modal-body">
+              <div class="modal-body vstack vfill">
                 <Show when={d().isNew}>
-                  <div class="mfield">
+                  <div class="mfield vstack">
                     <span>{t("packs.kind")}</span>
                     <Segment
                       label={t("packs.kind")}
@@ -301,7 +301,7 @@ export const ProductsTab = (props: {
                     />
                   </div>
                 </Show>
-                <div class="mfield">
+                <div class="mfield vstack">
                   <label for="product-label">{t("writing.name")}</label>
                   <Input
                     id="product-label"
@@ -314,7 +314,7 @@ export const ProductsTab = (props: {
                   />
                 </div>
                 <Show when={d().kind === "theater"}>
-                  <div class="mfield">
+                  <div class="mfield vstack">
                     <span>{t("packs.trigger")}</span>
                     <Segment
                       label={t("packs.trigger")}
@@ -325,7 +325,7 @@ export const ProductsTab = (props: {
                   </div>
                 </Show>
                 <Show when={d().kind === "composer" || (d().kind === "theater" && d().trigger === "turn")}>
-                  <div class="mfield">
+                  <div class="mfield vstack">
                     <label for="product-judge">{t("packs.judge")}</label>
                     <Input
                       id="product-judge"
@@ -337,7 +337,7 @@ export const ProductsTab = (props: {
                     />
                   </div>
                 </Show>
-                <div class="mfield">
+                <div class="mfield vstack">
                   <label for="product-prompt">{t("packs.prompt")}</label>
                   <div class="field-well polish-judge-well">
                     <Textarea

@@ -74,7 +74,7 @@ export interface Option<T extends string> {
  *  is named: derived from the template's own fields (`hatWraps`) or a recorded call's `wrapped`, so nothing hides it.
  *  It carries its words only as its accessible name and title; the explanation lives once, in the template editor. */
 export const WrapMark = () => (
-  <span class="wrap-mark" role="img" aria-label={t("settings.wrapMark")} title={t("settings.wrapMark")}>
+  <span class="wrap-mark hrow-inline" role="img" aria-label={t("settings.wrapMark")} title={t("settings.wrapMark")}>
     <Wrapped aria-hidden="true" />
   </span>
 )
@@ -218,7 +218,7 @@ export const Stepper = (props: {
     step={props.step}
     onValueChange={(v) => v !== null && props.onChange(v)}
   >
-    <NumberInputGroup class="stepper-group">
+    <NumberInputGroup class="stepper-group hrow-inline">
       <NumberInputDecrement class="icon sm" aria-label={`${props.label} −`}>
         <Minus aria-hidden="true" />
       </NumberInputDecrement>

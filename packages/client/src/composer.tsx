@@ -288,7 +288,7 @@ export const Composer = () => {
               />
             </PopoverContent>
           </Popover>
-          <div class="compose-input">
+          <div class="compose-input hrow">
             <For each={selected()} keyed={(i) => i.resourceId}>
               {(item) => (
                 <button

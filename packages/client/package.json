@@ -9,7 +9,8 @@
     "verify:ui": "bun test/ui.ts",
     "test": "bun --bun vp test run --root ../.. --project client --project client-node",
     "words": "x18n check",
-    "verify": "bun run words && bun run test"
+    "lint:css": "stylelint \"src/**/*.css\"",
+    "verify": "bun run words && bun run lint:css && bun run test"
   },
   "dependencies": {
     "@chenglou/pretext": "1.0.0",
@@ -33,6 +34,11 @@
     "@types/bun": "1.4.5",
     "@types/mdast": "4.0.4",
     "@x18n/cli": "0.1.14",
+    "stylelint": "18.1.0",
+    "stylelint-config-standard": "41.1.0",
+    "stylelint-declaration-strict-value": "1.13.0",
+    "stylelint-plugin-defensive-css": "2.10.0",
+    "stylelint-plugin-use-baseline": "1.5.0",
     "typescript": "catalog:",
     "unplugin-icons": "24.0.0"
   }

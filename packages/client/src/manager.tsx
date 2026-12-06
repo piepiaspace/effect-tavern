@@ -118,7 +118,7 @@ export const Manager = (props: {
       heading={t("manager.allStories")}
       tools={
         <Show when={chosen().length}>
-          <span class="picked-bar">
+          <span class="picked-bar hrow-inline">
             <span class="turns">#{chosen().length}</span>
             <button
               type="button"

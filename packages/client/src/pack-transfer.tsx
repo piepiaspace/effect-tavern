@@ -134,7 +134,7 @@ export const PackImport = (props: {
         </span>
       </Show>
       <Modal controller={modal} title={t("writing.import")}>
-        <div class="modal-body">
+        <div class="modal-body vstack vfill">
           <Menu
             value={target()}
             label={t("packs.destination")}
@@ -400,10 +400,10 @@ export const ItemTransferActions = (props: {
           >
             <Copy aria-hidden="true" />
           </PopoverTrigger>
-          <PopoverContent class="pack-transfer-pop" align="end" sideOffset={6} collisionPadding={12}>
+          <PopoverContent class="pack-transfer-pop vstack" align="end" sideOffset={6} collisionPadding={12}>
             <PopoverTitle class="pack-transfer-pop-title">{t("packs.copyToPack")}</PopoverTitle>
             <Listbox
-              class="writing-picks"
+              class="writing-picks vstack"
               aria-label={t("packs.destination")}
               activation="manual"
               loop
@@ -435,10 +435,10 @@ export const ItemTransferActions = (props: {
           >
             <Change aria-hidden="true" />
           </PopoverTrigger>
-          <PopoverContent class="pack-transfer-pop" align="end" sideOffset={6} collisionPadding={12}>
+          <PopoverContent class="pack-transfer-pop vstack" align="end" sideOffset={6} collisionPadding={12}>
             <PopoverTitle class="pack-transfer-pop-title">{t("packs.moveToPack")}</PopoverTitle>
             <Listbox
-              class="writing-picks"
+              class="writing-picks vstack"
               aria-label={t("packs.destination")}
               activation="manual"
               loop

@@ -104,7 +104,7 @@ export const Packs = (props: Pane) => {
   return (
     <>
       <aside class="master-card" aria-label={t("settings.packs")}>
-        <div class="master-list scroller top">
+        <div class="master-list vstack vfill scroller top">
           <For each={list()} keyed={(x) => x.id}>
             {(x) => (
               <button
@@ -122,7 +122,7 @@ export const Packs = (props: Pane) => {
             )}
           </For>
         </div>
-        <div class="master-foot pack-foot">
+        <div class="master-foot pack-foot hrow">
           <button type="button" class="btn" onClick={() => void create()}>
             <Plus /> <span>{t("packs.newPack")}</span>
           </button>
@@ -150,7 +150,7 @@ export const Packs = (props: Pane) => {
             const save: Save = (edit) => savePack(p().id, edit)
             return (
               <>
-                <header class="detail-header pack-detail-header">
+                <header class="detail-header hrow pack-detail-header">
                   <ToList onBack={() => (blurField(), props.onBack())} />
                   <Name
                     value={p().name}
@@ -238,8 +238,8 @@ export const Packs = (props: Pane) => {
                   )}
                 </Show>
                 <Show when={holes().length > 0}>
-                  <div class="wmount">
-                    <div class="wmount-row">
+                  <div class="wmount vstack">
+                    <div class="wmount-row hrow">
                       <span class="wmount-label">{t("packs.names")}</span>
                       <For each={holes()} keyed={(k) => k}>
                         {(k) => (

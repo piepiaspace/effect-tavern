@@ -213,7 +213,7 @@ export const Timeline = () => {
         aria-label={t("timeline.cellLabel", { n: p.c.row + 1, id: p.id })}
         onClick={() => setSelected(p.id)}
       >
-        <div class="row1">
+        <div class="row1 hrow">
           <span class="nid">#{p.id}</span>
           <Show when={n().sibling}>
             <span class="how">
@@ -262,7 +262,7 @@ export const Timeline = () => {
         aria-label={t("timeline.clusterLabel", { n: p.c.row + 1, k: p.c.ids.length })}
         onClick={() => setSelected(shown().id)}
       >
-        <div class="row1">
+        <div class="row1 hrow">
           <span class="nid">#{shown().id}</span>
           <span class="of">
             {at() + 1}/{p.c.ids.length}
@@ -282,7 +282,7 @@ export const Timeline = () => {
       style={{ left: `${xy(p.c).x}px`, top: `${xy(p.c).y}px`, width: `${LANE}px` }}
       aria-label={t("timeline.draftLabel")}
     >
-      <div class="row1">
+      <div class="row1 hrow">
         <span class="nid">{t("common.draft")}</span>
         <span class="where">{p.c.parent === null ? "root" : `#${p.c.parent}`}</span>
       </div>
@@ -414,8 +414,8 @@ export const Timeline = () => {
           <Show when={sel()} fallback={<p class="dim">{t("timeline.noneSelected")}</p>}>
             {(n) => (
               <>
-                <div class="nodehead">
-                  <div class="nodebar">
+                <div class="nodehead vstack">
+                  <div class="nodebar hrow">
                     <h2>
                       {t("common.turnN", { n: depth(n().id) })} <span class="v">#{n().id}</span>
                       <Show when={isHead(n().id)}>
@@ -502,12 +502,12 @@ export const Timeline = () => {
                 {/* the turn's versions, over what is read: picking one changes everything under it. A row is told from
                     the others by its reply, from the sentence where they part; by its line too where the lines differ */}
                 <Show when={vs().list.length > 1}>
-                  <div class="vlist">
+                  <div class="vlist vstack">
                     <For each={vs().list} keyed={(s) => s.id}>
                       {(s, i) => (
                         <button
                           type="button"
-                          class="vrow"
+                          class="vrow hrow"
                           aria-current={s().id === n().id ? "true" : undefined}
                           onClick={() => setSelected(s().id)}
                         >

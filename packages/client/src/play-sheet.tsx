@@ -162,7 +162,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
           <div class="play-portraits" role="region" aria-label={t("play.portraits")}>
             <For each={portraits()} keyed={(p) => p.id}>
               {(p) => (
-                <div class="play-portrait">
+                <div class="play-portrait hrow">
                   <MediaFrame
                     class="play-portrait-frame"
                     src={p().url}
@@ -173,7 +173,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
                     lightboxLabel={p().label}
                     lightbox
                   />
-                  <div class="play-portrait-meta">
+                  <div class="play-portrait-meta vstack">
                     <span class="play-portrait-slot">{p().slotLabel || p().label}</span>
                     <Show when={p().slotLabel && p().itemLabel && p().itemLabel !== p().slotLabel}>
                       <span class="play-portrait-item">{p().itemLabel}</span>
@@ -238,7 +238,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
         <div class="play-story">
           <button
             type="button"
-            class="play-row"
+            class="play-row hrow"
             disabled={busy() || !canPickPersona(view(), at())}
             onClick={openPicker}
           >
@@ -250,7 +250,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
           </button>
           <button
             type="button"
-            class="play-row"
+            class="play-row hrow"
             disabled={at() === null}
             aria-label={freeChat() ? t("writing.freeChatTitle") : undefined}
             onClick={() => leave(() => open("writing"))}

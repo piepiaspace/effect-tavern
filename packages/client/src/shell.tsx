@@ -369,7 +369,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                 /* the phone's strip: the drawer, what is read (in the reader a key to the play sheet, elsewhere a
                   name), the reader's keys; a page covers it with its own head */
                 <header class="strip">
-                  <span class="strip-start">
+                  <span class="strip-start hrow">
                     <button
                       type="button"
                       class="icon"
@@ -381,7 +381,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                     <Show when={pg() === "reader" && portraits().length > 0}>
                       <button
                         type="button"
-                        class="strip-portraits"
+                        class="strip-portraits hrow-inline"
                         aria-haspopup="dialog"
                         aria-label={t("play.portraits")}
                         onClick={openPlaySheet}
@@ -406,7 +406,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                   <Show
                     when={pg() === "reader"}
                     fallback={
-                      <div class="crumb">
+                      <div class="crumb hrow">
                         <Show when={pg() !== "home"} fallback={<span class="s">{t("home.tab")}</span>}>
                           <Names />
                         </Show>
@@ -415,7 +415,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                   >
                     <button
                       type="button"
-                      class="crumb"
+                      class="crumb hrow"
                       aria-haspopup="dialog"
                       aria-label={t("play.open", { card: storyCard(), story: storyTitle() })}
                       onClick={openPlaySheet}

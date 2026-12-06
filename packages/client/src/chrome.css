@@ -93,8 +93,6 @@ button.record-pill:active {
       margin-left: auto;
     }
     > .picked-bar {
-      display: inline-flex;
-      align-items: center;
       gap: var(--space-1);
       .turns {
         font-family: var(--font-mono);
@@ -172,8 +170,6 @@ button.record-pill:active {
   }
   .num {
     margin-left: auto;
-    display: inline-flex;
-    align-items: center;
     gap: var(--space-1);
     font-variant-numeric: tabular-nums;
     color: var(--ink-2);
@@ -193,7 +189,7 @@ button.record-pill:active {
 :is(.steps, .meter.scale) .track {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+  grid-auto-columns: minmax(0, 1fr);
   gap: var(--space-half);
   background: none;
 }
@@ -489,17 +485,23 @@ button.record-pill:active {
     var(--shadow-pop),
     inset 0 0 0 var(--hairline) var(--line);
   outline: none;
-  transition:
-    translate 140ms var(--ease),
-    opacity var(--dur-3) ease-out;
+  transition: opacity var(--dur-3) ease-out;
+  @media (prefers-reduced-motion: no-preference) {
+    transition:
+      translate 140ms var(--ease),
+      opacity var(--dur-3) ease-out;
+  }
   &:is([data-starting-style], [data-ending-style], [data-closed]) {
     opacity: 0;
     translate: 0 8px;
   }
   &:is([data-ending-style], [data-closed]) {
-    transition:
-      translate 80ms var(--ease-pulse),
-      opacity 100ms ease-out;
+    transition: opacity 100ms ease-out;
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        translate 80ms var(--ease-pulse),
+        opacity 100ms ease-out;
+    }
   }
   .list {
     display: grid;
@@ -750,7 +752,7 @@ button.record-pill:active {
   }
   &.danger {
     background: var(--danger);
-    color: #fff;
+    color: var(--danger-ink);
   }
 }
 .field {
@@ -1143,8 +1145,6 @@ button.record-pill:active {
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
 }
 .play-portrait {
-  display: flex;
-  align-items: center;
   gap: var(--space-2);
   min-width: 0;
   padding: var(--space-1);
@@ -1170,8 +1170,6 @@ button.record-pill:active {
 .play-portrait-meta {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
   gap: var(--space-half);
 }
 .play-portrait-slot {
@@ -1202,8 +1200,6 @@ button.record-pill:active {
   width: 100%;
   min-height: var(--control-lg);
   padding: 0 var(--space-3);
-  display: flex;
-  align-items: center;
   gap: var(--space-3);
   border-radius: var(--radius);
   background: var(--alpha-1);
@@ -1238,8 +1234,7 @@ button.record-pill:active {
   flex: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: var(--space-2);
-  row-gap: var(--space-half);
+  gap: var(--space-half) var(--space-2);
   align-items: center;
   width: 100%;
   min-height: 40px;
@@ -1252,7 +1247,7 @@ button.record-pill:active {
     box-shadow:
       var(--shadow-1),
       inset 0 0 0 1px var(--line-strong);
-    outline: none;
+    outline: var(--hairline) solid transparent;
   }
   .name {
     min-width: 0;
@@ -1326,7 +1321,7 @@ button.record-pill:active {
   }
 }
 
-@media (min-width: 72rem) {
+@media (width >= 72rem) {
   .sheet {
     position: fixed;
     inset: 0;
@@ -1362,6 +1357,7 @@ button.record-pill:active {
   }
 }
 
+/* stylelint-disable-next-line plugin/use-baseline -- an enhancement: without it the blur stays */
 @media (prefers-reduced-transparency: reduce) {
   :is(.snippets, .popup-list:not([data-presentation="sheet"])) {
     background: var(--surface-3);

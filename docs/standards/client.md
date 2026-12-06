@@ -6,7 +6,8 @@ Irreducible invariants for the Solid 2.0 + `@ui-sdk` web client (browser purity,
 
 - Build interactive controls, overlays, and gestures on `@ui-sdk/solid` and `@ui-sdk/core` — reuse shared wrappers in `packages/client/src/controls.tsx` instead of ad-hoc Escape/outside-click listeners or raw pointer drag loops. For controls `@ui-sdk` does not ship, author them with `definePrimitive` and `createParts` declaring `agent: { actions }`.
 - Every agent-reachable interactive control has a unique accessible name and is mounted in `packages/client/test/controls.tsx` (or a browser fixture listed in `test/ui.ts`). Run `vp run verify:ui` in `packages/client` whenever controls, dialogs, popups, or gestures change.
-- Keep styling in stylesheets under the five-layer cascade `@layer ui-sdk, tokens, components, card, user` (`src/app.css`).
+- Keep styling in stylesheets under the cascade `@layer ui-sdk, tokens, primitives, components, card, user` (`src/app.css`). Layout skeleton goes on the element as a class from `src/primitives.css` (`hrow`, `hrow-inline`, `vstack`, `vfill`); everything else stays in the component rule, which always wins over a primitive.
+- `bun run lint:css` (stylelint, in `verify`) guards the stylesheets; `packages/client/stylelint.config.js` says why each rule that is off does not fit.
 
 ## Interface Words (i18n)
 

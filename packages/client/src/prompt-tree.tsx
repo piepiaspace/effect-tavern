@@ -638,7 +638,7 @@ export const PromptTreePage = () => {
         <button type="button" class="icon" aria-label={t("common.back")} onClick={close}>
           <Back />
         </button>
-        <div class="pt-title-wrap">
+        <div class="pt-title-wrap hrow">
           <h1>{t("promptTree.title")}</h1>
           <Show when={hatTitle()}>
             <span class="pt-card-chip">{hatTitle()}</span>
@@ -651,7 +651,7 @@ export const PromptTreePage = () => {
           </Show>
         </div>
 
-        <div class="pt-header-end">
+        <div class="pt-header-end hrow">
           <Show when={carded() && !play()}>
             <div class="seg pt-mode" role="tablist" aria-label={t("promptTree.mode")}>
               <button
@@ -753,7 +753,7 @@ export const PromptTreePage = () => {
           <Show when={shown()}>
             {(r) => (
               <>
-                <div class="pt-meta-strip">
+                <div class="pt-meta-strip hrow">
                   <span class="pt-meta-item mono">{t("promptTree.messageCount", { n: r().traces.length })}</span>
                   <Show when={r().connection.hatName}>
                     {(hn) => (
@@ -959,7 +959,7 @@ export const PromptTreePage = () => {
                               !res().playerInvoked
                             return (
                               <div class="pt-res-card" data-rid={res().resourceId}>
-                                <div class="pt-res-head">
+                                <div class="pt-res-head hrow">
                                   <span class="pt-res-title">{res().title || t("prompts.untitled")}</span>
                                   <span class={{ pill: true, mono: true, ok: delivered() }}>
                                     {residencyLabel(res().residencyStatus)}
@@ -972,7 +972,7 @@ export const PromptTreePage = () => {
                                       })}
                                     </span>
                                   </Show>
-                                  <span class="pt-res-access">
+                                  <span class="pt-res-access hrow-inline">
                                     <Show when={res().access.model}>
                                       <span class="pill soft">{t("promptTree.accessModel")}</span>
                                     </Show>
@@ -997,7 +997,7 @@ export const PromptTreePage = () => {
                                       }
                                     >
                                       <Tick
-                                        class="pt-check"
+                                        class="pt-check hrow-inline"
                                         on={mem().assumedReads.includes(res().resourceId)}
                                         onFlip={() => toggleAssumedRead(res().resourceId)}
                                       >
@@ -1006,7 +1006,7 @@ export const PromptTreePage = () => {
                                     </Show>
                                     <Show when={res().access.player || mem().inputInvoke.includes(res().resourceId)}>
                                       <Tick
-                                        class="pt-check"
+                                        class="pt-check hrow-inline"
                                         on={mem().inputInvoke.includes(res().resourceId)}
                                         onFlip={() => toggleInvoke(res().resourceId, res().access.model)}
                                       >
@@ -1025,7 +1025,7 @@ export const PromptTreePage = () => {
                                           mem().assumedReads.includes(sec().resourceId)
                                         return (
                                           <Tick
-                                            class="pt-check sm"
+                                            class="pt-check hrow-inline sm"
                                             on={mem().assumedReads.includes(sec().resourceId)}
                                             disabled={!canRead()}
                                             onFlip={() => toggleAssumedRead(sec().resourceId)}
@@ -1063,14 +1063,18 @@ export const PromptTreePage = () => {
                       <div class="pt-fold-body pt-events">
                         <For each={o().opening.eventOptions} keyed={false}>
                           {(ev) => (
-                            <Tick class="pt-check sm" on={mem().events.includes(ev())} onFlip={() => toggleEvent(ev())}>
+                            <Tick
+                              class="pt-check hrow-inline sm"
+                              on={mem().events.includes(ev())}
+                              onFlip={() => toggleEvent(ev())}
+                            >
                               <span class="mono">{ev()}</span>
                             </Tick>
                           )}
                         </For>
                         <For each={mem().events.filter((ev) => !o().opening.eventOptions.includes(ev))} keyed={false}>
                           {(ev) => (
-                            <Tick class="pt-check sm" on onFlip={() => toggleEvent(ev())}>
+                            <Tick class="pt-check hrow-inline sm" on onFlip={() => toggleEvent(ev())}>
                               <span class="mono">{ev()}</span>
                             </Tick>
                           )}
@@ -1169,13 +1173,13 @@ export const PromptTreePage = () => {
 
                 <Show when={mem().storyId !== undefined}>
                   <div class="pt-group">
-                    <div class="pt-group-head">
+                    <div class="pt-group-head hrow">
                       <span class="pt-label">{t("promptTree.branchNode")}</span>
                     </div>
                     <div class="pt-node-list scroller">
                       <button
                         type="button"
-                        class="pt-node-row"
+                        class="pt-node-row hrow"
                         aria-current={mem().nodeId === null ? "true" : undefined}
                         onClick={() => move({ nodeId: null })}
                       >
@@ -1192,7 +1196,7 @@ export const PromptTreePage = () => {
                           return (
                             <button
                               type="button"
-                              class="pt-node-row"
+                              class="pt-node-row hrow"
                               aria-current={active() ? "true" : undefined}
                               onClick={() => update({ nodeId: n().id })}
                             >
@@ -1240,7 +1244,7 @@ export const PromptTreePage = () => {
 
             <Show when={opening()?.fields.length}>
               <div class="pt-group">
-                <div class="pt-group-head">
+                <div class="pt-group-head hrow">
                   <span class="pt-label">{t("promptTree.fields")}</span>
                   <button
                     type="button"
@@ -1269,13 +1273,13 @@ export const PromptTreePage = () => {
                       }
                       return (
                         <div class={{ "pt-field": true, changed: changed() }}>
-                          <div class="pt-field-head">
+                          <div class="pt-field-head hrow">
                             <span class="pt-field-name" title={f().path}>
                               {f().label}
                             </span>
                             <Show when={f().hidden}>
                               <span
-                                class="pt-hidden-ico"
+                                class="pt-hidden-ico hrow-inline"
                                 title={t("promptTree.hiddenField")}
                                 aria-label={t("promptTree.hiddenField")}
                               >

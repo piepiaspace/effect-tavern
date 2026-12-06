@@ -64,7 +64,7 @@
   height: calc(var(--strip) + var(--safe-top));
   padding: var(--safe-top) max(var(--space-2), var(--safe-right)) 0 max(var(--space-2), var(--safe-left));
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2);
   flex: none;
@@ -72,8 +72,6 @@
   font-size: var(--text-body);
   line-height: var(--leading-body);
   .crumb {
-    display: flex;
-    align-items: center;
     justify-content: center;
     gap: var(--space-1);
     flex: 1;
@@ -102,8 +100,6 @@
   }
 }
 .strip-start {
-  display: flex;
-  align-items: center;
   gap: var(--space-1);
   min-width: 0;
 }
@@ -112,8 +108,6 @@
   height: var(--control);
   padding: 0 var(--space-1);
   border-radius: var(--radius-pill);
-  display: inline-flex;
-  align-items: center;
   &:active {
     background: var(--ghost-active);
     scale: 0.96;
@@ -230,14 +224,10 @@
 .side-top {
   height: calc(var(--strip) + var(--safe-top));
   padding: var(--safe-top) var(--space-3) 0;
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   flex: none;
 }
 .side-top-end {
-  display: inline-flex;
-  align-items: center;
   gap: var(--space-half);
   .icon {
     color: var(--ink-2);
@@ -277,8 +267,6 @@
   }
 }
 .side-mid {
-  flex: 1;
-  min-height: 0;
   overflow: hidden;
   position: relative;
 }
@@ -286,7 +274,7 @@
   width: 200%;
   height: 100%;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   transition: transform var(--dur-3) var(--ease);
 }
 .pane {
@@ -314,7 +302,7 @@
   flex: 1;
   min-height: 0;
   overscroll-behavior: contain;
-  list-style: none;
+  list-style: "";
   margin: 0 calc(-1 * var(--space-1));
   padding: var(--space-half) var(--space-1);
   scrollbar-gutter: auto;
@@ -372,8 +360,6 @@
 }
 .cardhead {
   align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
   justify-content: flex-start;
   gap: var(--space-2);
   max-width: 100%;
@@ -385,7 +371,7 @@
   &.static {
     cursor: default;
   }
-  &:active:not(:disabled):not(.static) {
+  &:active:not(:disabled, .static) {
     background: var(--ghost-active);
   }
   h1 {
@@ -419,7 +405,7 @@
 }
 .workspace-tools {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--space-2);
   flex: none;
   > :nth-child(3):last-child {
@@ -460,9 +446,7 @@
   }
 }
 .workspace-tags {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-1);
   max-height: 5.25rem;
   overflow-y: auto;
@@ -523,8 +507,6 @@
   }
 }
 .shelf-filter {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-2);
 }
 .shelf-picked {
@@ -743,8 +725,6 @@
   }
   .portrait-card {
     margin: 0;
-    display: flex;
-    flex-direction: column;
     gap: var(--space-1);
     min-width: 0;
   }
@@ -757,8 +737,6 @@
     }
   }
   .portrait-card-caption {
-    display: flex;
-    flex-direction: column;
     gap: var(--space-half);
     padding: 0 var(--space-1);
     min-width: 0;
@@ -774,15 +752,13 @@
   }
 }
 .status-body {
-  flex: 1;
-  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 26rem);
-  align-content: start;
-  justify-content: center;
+  place-content: start center;
   gap: var(--space-5);
   padding: 0 var(--space-5) calc(var(--space-5) + var(--safe-bottom));
   overflow-y: auto;
+  overscroll-behavior: contain;
   mask-image: linear-gradient(to bottom, #000 calc(100% - var(--fade)), transparent);
   > .still {
     display: flex;
@@ -809,6 +785,7 @@
     > * {
       min-height: 0;
       overflow-y: auto;
+      overscroll-behavior: contain;
       padding-bottom: calc(var(--space-5) + var(--safe-bottom));
     }
     > .portraits {
@@ -868,7 +845,6 @@
     padding: var(--space-3) var(--space-4);
     .summary {
       white-space: normal;
-      line-clamp: 2;
     }
   }
   .side-foot {
@@ -897,7 +873,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  :is(.strip button.crumb, .strip-portraits, .cardhead:not(:disabled):not(.static)):hover {
+  :is(.strip button.crumb, .strip-portraits, .cardhead:not(:disabled, .static)):hover {
     background: var(--ghost-hover);
   }
   :is(.side-top-end .icon:not(:disabled), .workspace-tags .chip .word):hover {
@@ -929,7 +905,7 @@
 }
 
 /* Desktop (72rem+): canvas, sidebar, raised stage card */
-@media (min-width: 72rem) {
+@media (width >= 72rem) {
   .shell-top {
     height: calc(var(--shell-top) + var(--safe-top));
     padding: var(--safe-top) calc(var(--space-2) + var(--space-3)) 0 var(--space-2);
@@ -1152,6 +1128,7 @@
   }
 }
 
+/* stylelint-disable-next-line plugin/use-baseline -- an enhancement: without it the blur stays */
 @media (prefers-reduced-transparency: reduce) {
   :is(.strip, .canvas[data-folded="true"][data-peek="true"] .side) {
     background: var(--surface-1);
@@ -1163,6 +1140,7 @@
   :is(.side-track, .canvas > .stage) {
     transition: none;
   }
+  /* stylelint-disable-next-line defensive-css/no-accidental-hover -- only undoes the hover nudge */
   :is(.canvas[data-folded="true"][data-peek="false"] .side, .cardhead:hover:not(:disabled) .enter) {
     translate: 0 0;
   }
