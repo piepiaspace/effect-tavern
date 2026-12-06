@@ -1,20 +1,9 @@
-// A card's in-stream views read offline (`tavern card view --views`): what each view binds to on one node, and the view
-// drawn as static HTML. Pure and browser-safe; the CLI builds the node through a real session (support/scenario.ts) and
+// A card's in-stream views read offline (`tavern card view --views`): what each view binds to on one node, as structured
+// reports and text. Pure and browser-safe; the CLI builds the node through a real session (support/scenario.ts) and
 // hands it in as the reader receives it (session `timelineNode`, `cardView`). Every rule of what a view shows comes from
-// view-bindings.ts, the functions the client's ViewBlock (packages/client/src/view-shell.tsx) draws with, so the preview
-// cannot drift from the app. Whether a view is mounted (`viewMount`), the default rules of its shadow root
-// (`VIEW_DEFAULTS`) and the void elements are view-shell.ts's, the reader's own. The MediaFrame markup at rest
-// (lightbox.tsx) is drawn here as a string, as is a fill button (`@ui-sdk`'s Button renders a native one).
-//
-// The page is inert whatever the card says: `card view` reads a card undecoded by the gate, so nothing from the card or
-// the model reaches the page but as escaped text or an escaped attribute value of an element and attribute this file
-// names; a catalog item's `aspect` and `focus` are drawn only when the gate would take them, an image only at a URL
-// `resolveCatalogUrl` builds, and no stylesheet can close its <style> (test/view-preview-hostile.test.ts).
-//
-// What the static page does not reproduce: the lightbox (`data-lightbox` draws the frame but opens nothing), a masked
-// gallery image (always shown), the media frame's dot placeholder and reveal, pressing a fill button, interaction state
-// across re-renders, and the host's own fonts beyond the token stacks.
-import { mediaAspectError, mediaFocusError, resolveCatalogUrl, type MediaVariantTarget } from "./media.ts"
+// view-bindings.ts, the functions the client's ViewBlock (packages/client/src/view-shell.tsx) draws with, so the report
+// cannot drift from the app. Whether a view is mounted (`viewMount`) is view-shell.ts's, the reader's own.
+import { resolveCatalogUrl, type MediaVariantTarget } from "./media.ts"
 import type { Catalog, Product } from "./product.ts"
 import type { TimelineNode } from "./projection.ts"
 import {
@@ -30,10 +19,8 @@ import {
 } from "./view-bindings.ts"
 import {
   residency,
-  VIEW_DEFAULTS,
   viewApplies,
   viewMount,
-  voidElements,
   type CompiledView,
   type MountReason,
   type TemplateNode,
@@ -364,197 +351,6 @@ export const previewViews = (input: PreviewInput): ViewReport[] =>
       scope: scopeShape(view, b.scope, b.aliases),
     }
   })
-
-// ───────── static HTML ─────────
-
-// Every string from the card or the model reaches the page through one of these: text through `escapeText`, an attribute
-// value through `attrs` (always double-quoted), a stylesheet through `styleText`. An attribute name or a tag is the
-// compiled template's (the gate's whitelist, enforced by compileView) or one written here.
-const escapeText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-const escapeAttr = (s: string) => escapeText(s).replace(/"/g, "&quot;").replace(/'/g, "&#39;")
-const attrs = (o: Record<string, string | true | undefined>) =>
-  Object.entries(o)
-    .map(([k, v]) => (v === undefined ? "" : v === true ? ` ${k}` : ` ${k}="${escapeAttr(v)}"`))
-    .join("")
-/** A stylesheet's text inside a <style> element, which ends at the first `</style` whatever follows (RAWTEXT): any
- *  `<` becomes the CSS escape `\3c `, which is the same character in a string or an identifier and nowhere else valid
- *  CSS, so no sheet can close the element or open another one. */
-const styleText = (css: string) => css.replace(/</g, "\\3c ")
-
-/** One view's template drawn on the node as static markup: ViewBlock's `branch` as a string. `latest` is whether the
- *  node is the head, for a view of any residency (`data-open="latest"` opens there, as in the client). */
-export const renderView = (
-  view: CompiledView,
-  bindings: ReturnType<typeof viewBindings>,
-  { nodeId, latest, catalogs }: { nodeId: number; latest: boolean; catalogs: readonly Catalog[] | undefined },
-): string => {
-  let loopSequence = 0
-  const image = (binding: string, aliases: Record<string, string>) => {
-    const target = bindings.image(binding, aliases)
-    if (!target) return
-    const entry = catalogs?.find((c) => c.id === target.catalog)?.items.find((i) => i.id === target.item)
-    return (
-      entry && {
-        src: safeUrl(catalogs, target),
-        label: entry.label ?? entry.id,
-        // drawn only as the gate takes them: `card view` reads a card the gate never saw
-        focus: entry.focus && !mediaFocusError(entry.focus) ? entry.focus : undefined,
-        // as the client's `presentation` writes it: `W / H`
-        aspect:
-          entry.aspect !== undefined && !mediaAspectError(entry.aspect)
-            ? entry.aspect
-                .split("/")
-                .map((s) => s.trim())
-                .join(" / ")
-            : undefined,
-      }
-    )
-  }
-  const frame = (m: NonNullable<ReturnType<typeof image>>, fit: string) => {
-    // MediaFrame (lightbox.tsx) at rest: the frame, then the image when it has a file, else the label as its fallback
-    const fallback = (hidden: boolean) =>
-      `<span${attrs({ class: "media-fallback", role: "img", "aria-label": m.label, hidden: hidden || undefined })}><span class="media-alt">${escapeText(m.label)}</span></span>`
-    // a file that fails to load turns the frame to its fallback, as MediaFrame does (the handler is this file's text)
-    const inner = m.src
-      ? `<img${attrs({
-          class: "media-img",
-          src: m.src,
-          alt: m.label,
-          style: m.focus && `object-position: ${m.focus.map((n) => `${n * 100}%`).join(" ")}`,
-          decoding: "async",
-          draggable: "false",
-          onerror: "this.parentNode.dataset.state='error';this.nextElementSibling.hidden=false;this.remove()",
-        })}>${fallback(true)}`
-      : fallback(false)
-    return `<div${attrs({
-      class: "media-frame view-image",
-      style: fit === "natural" && m.aspect ? `aspect-ratio:${m.aspect}` : undefined,
-      "data-aspect": m.aspect,
-      "data-state": m.src ? "ready" : "error",
-      "data-fit": fit,
-    })}>${inner}</div>`
-  }
-  const branch = (nodes: TemplateNode[], scope: Scope, aliases: Record<string, string>, rowPrefix = ""): string =>
-    nodes
-      .map((n) => {
-        if (typeof n === "string") return escapeText(n)
-        const a = n.attrs
-        const directive = contentDirective(a)
-        const loop = directive === "each" ? ++loopSequence : 0
-        const media = a["data-media"] ? image(a["data-media"], aliases) : undefined
-        if (!visibleElement(a, scope) || (a["data-media"] && !media)) return ""
-        const out: Record<string, string | true | undefined> = n.svg ? { xmlns: "http://www.w3.org/2000/svg" } : {}
-        const style: string[] = []
-        for (const [key, value] of Object.entries(a)) {
-          if (key.startsWith("data-var-")) {
-            const v = readPath(scope, value)
-            if (finite(v)) style.push(`--${key.slice(9)}: ${v}`)
-          } else if (key.startsWith("data-attr-")) {
-            const s = scalar(readPath(scope, value))
-            if (s !== undefined) out["data-" + key.slice(10)] = s
-          } else if (key === "checked") out.checked = true
-          else if (key === "name" && a.type === "radio") out.name = `${nodeId}-${view.id}-${rowPrefix}${value}`
-          else if (rowPrefix && ((n.tag === "input" && key === "id") || (n.tag === "label" && key === "for")))
-            out[key] = rowPrefix + value
-          else if (!key.startsWith("data-")) out[key] = key === "open" ? true : value
-        }
-        if (a["data-open"] === "latest") {
-          if (latest) out.open = true
-          else delete out.open
-        }
-        if (style.length) out.style = style.join("; ")
-        if (n.tag === "button") {
-          // ViewBlock's Button: always type="button", disabled unless a press would fill the composer here
-          out.type = "button"
-          if (fillOf(n, scope, latest).disabled) out.disabled = true
-        }
-        let body: string
-        if (directive === "text") body = escapeText(scalar(readPath(scope, a["data-text"])) ?? "")
-        else if (directive === "media") body = frame(media!, a["data-fit"] ?? "cover")
-        else if (directive === "each") {
-          const items = readPath(scope, a["data-each"])
-          const alias = a["data-as"]
-          body = (Array.isArray(items) ? items : [])
-            .map((item, i) =>
-              branch(
-                n.children,
-                rowScope(scope, alias, item, i),
-                rowAliases(aliases, alias, a["data-each"], i),
-                "row-" + loop + "-" + i + "-",
-              ),
-            )
-            .join("")
-        } else body = branch(n.children, scope, aliases, rowPrefix)
-        return voidElements.has(n.tag) ? `<${n.tag}${attrs(out)}>` : `<${n.tag}${attrs(out)}>${body}</${n.tag}>`
-      })
-      .join("")
-  return branch(view.tree, bindings.scope, bindings.aliases)
-}
-
-/** One self-contained page drawing each mounted view inside a declarative shadow root, the view's CSS scoped to it as
- *  in the app. `tokens` is the host's token sheet (client tokens.css) and `frame` the media frame's (lightbox.css), read
- *  from their source files by the caller; without them the page says the host's look is missing. */
-export const previewPage = (
-  input: PreviewInput,
-  { title, caption, tokens, frame }: { title: string; caption: string; tokens?: string; frame?: string },
-): string => {
-  const blocks = input.views.map((view) => {
-    const m = mountOf(view, input.node, input.head)
-    const head = `<h2>${escapeText(view.id)}${view.label ? ` <span>${escapeText(view.label)}</span>` : ""}</h2>`
-    if (!m.mounted)
-      return `<section class="preview-view off">${head}<p class="preview-off">not mounted here: ${escapeText(reasonWords[m.reason!])}</p></section>`
-    const b = bindingsOf(input, view)
-    // the client passes `latest` (the newest landed turn) to every view of a section, whatever its residency
-    const latest = input.head
-    const body = renderView(view, b, { nodeId: input.node.id, latest, catalogs: input.catalogs })
-    // the shadow root's sheets in the reader's order (view-shell.tsx): the media frame's with VIEW_DEFAULTS, then the view's
-    const sheets = `<style>${styleText((frame ?? "") + VIEW_DEFAULTS)}</style><style>${styleText(view.css ?? "")}</style>`
-    return `<section class="preview-view">${head}<div class="view-boundary"><div${attrs({ class: "view-shell", "data-view": view.id, "data-latest": latest || undefined })}><template shadowrootmode="open">${sheets}${body}</template></div></div></section>`
-  })
-  const missing = tokens
-    ? ""
-    : `<p class="preview-warn">The host's design tokens were not available: var(--ink), var(--surface-*) and the rest fall back to the browser's defaults here.</p>`
-  return `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeText(title)}</title>
-<style>${styleText(tokens ?? "")}</style>
-<style>
-body { margin: 0; background: var(--surface-1, Canvas); color: var(--ink, CanvasText); font-family: var(--font-sans, system-ui, sans-serif); }
-main { box-sizing: border-box; max-width: var(--measure, 42rem); margin: 0 auto; padding: 24px 16px 64px; }
-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-header p { margin: 0; color: var(--ink-2, GrayText); font-size: 13px; }
-h1 { font-size: 16px; margin: 0; }
-h2 { font-size: 12px; font-weight: 600; margin: 0 0 8px; color: var(--ink-3, GrayText); font-family: var(--font-mono, monospace); }
-h2 span { font-family: var(--font-sans, sans-serif); font-weight: 400; }
-.preview-view { margin-top: 28px; }
-.preview-off { margin: 0; color: var(--ink-3, GrayText); font-size: 13px; }
-.preview-warn { color: var(--ink-2, GrayText); font-size: 13px; }
-.view-boundary { contain: layout paint; min-width: 0; }
-.theme { font: inherit; font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 0; background: var(--fill, ButtonFace); color: inherit; cursor: pointer; }
-</style>
-</head>
-<body>
-<main>
-<header><h1>${escapeText(title)}</h1><button class="theme" type="button" aria-label="toggle light and dark">light / dark</button></header>
-<header><p>${escapeText(caption)}</p></header>
-${missing}${blocks.join("\n")}
-</main>
-<script>
-(() => {
-  const root = document.documentElement
-  const dark = () => (root.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark"
-  document.querySelector(".theme").addEventListener("click", () => { root.dataset.theme = dark() ? "light" : "dark" })
-  const pick = new URLSearchParams(location.search).get("theme")
-  if (pick === "light" || pick === "dark") root.dataset.theme = pick
-})()
-</script>
-</body>
-</html>
-`
-}
 
 const fillWords: Record<FillReason, string> = {
   "not-latest": "a fill button is live only on the latest turn",

@@ -67,8 +67,7 @@ export const viewMount = (
   return !view.consumes?.length || view.consumes.some((id) => at.theater[id] !== undefined) ? undefined : "turn-nothing"
 }
 
-/** The rules every view's shadow root carries after the media frame's sheet (lightbox.css) and before the view's own:
- *  the reader's (packages/client/src/view-shell.tsx) and the static preview's (view-preview.ts) one sheet.
+/** The rules every view's shadow root carries after the media frame's sheet (lightbox.css) and before the view's own.
  *  A `data-media` element the author left unsized fills the line: in a flex row it would otherwise shrink to the
  *  frame's zero content width. `:where` keeps a rule at zero specificity, so any author rule wins. A view's button
  *  takes the view's font and colour, and a pointer while it is live. */

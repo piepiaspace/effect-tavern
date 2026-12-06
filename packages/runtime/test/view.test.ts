@@ -6,7 +6,7 @@ import { CardId, HatId, PackId, ProductId, ResourceId } from "../src/ids.ts"
 import { fake, type Message } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Card } from "../src/card.ts"
@@ -401,21 +401,11 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       raw: "岸边",
       shown: true,
     })
-    // the page: the views in shadow roots. The host's sheets are the client's, which the runtime does not depend on: the
-    // commands mounted here get none and say so (the tavern tree passes them in: packages/server/test/cli.test.ts)
-    const page = join(dir, "views.html")
-    const drawn = await run("view", ferry, "--views", "--html", page)
-    assert.match(drawn.stdout, /\n\nwrote .*views\.html$/m)
-    const text = readFileSync(page, "utf8")
-    assert.match(text, /The host's design tokens were not available/)
-    assert.match(text, /<div class="view-shell" data-view="ferry_hud" data-latest><template shadowrootmode="open">/)
-    assert.match(text, /<details class="hud" data-weather="晴" open style="--tide: 1">/)
-    assert.match(text, /<img class="media-img" src="https:\/\/media\.tavern\.example\/ferry\/portraits\/ferryman\//)
     // refusals: stage flags with --views, views flags without it, a step out of range, a greeting with a scenario
     for (const [args, said] of [
       [["--views", "--stage", "record"], /--stage shapes a stage's document/],
       [["--views", "--lore"], /--lore shapes a stage's document/],
-      [["--html", page], /--html goes with --views/],
+      [["--step", "1"], /--step goes with --views/],
       [["--views", "--step", "1"], /--step picks a step of a scenario/],
       [["--views", "--scenario", scenario, "--step", "3"], /--step 3: the scenario has 2 step\(s\)/],
       [["--views", "--scenario", scenario, "--greeting", "1"], /a scenario names its own opening/],

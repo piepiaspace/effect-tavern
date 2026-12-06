@@ -1,21 +1,13 @@
 import { test } from "vite-plus/test"
 import { NodeId, ProductId } from "../src/ids.ts"
-// src/view-preview.ts: the binding report and the static renderer behind `card view --views`, against hand-made nodes
+// src/view-preview.ts: the binding report and text output behind `card view --views`, against hand-made nodes
 // shaped as the session projects them (TimelineNode), and the mount rule the client's eligibleNodeViews applies.
 import assert from "node:assert/strict"
 import type { Catalog, Product } from "../src/product.ts"
 import type { TimelineNode } from "../src/projection.ts"
 import { viewBindings } from "../src/view-bindings.ts"
-import {
-  bindingReport,
-  describe,
-  mountOf,
-  previewPage,
-  previewText,
-  previewViews,
-  renderView,
-} from "../src/view-preview.ts"
-import { VIEW_DEFAULTS, viewApplies, viewMount, type CompiledView, type ViewShell } from "../src/view-shell.ts"
+import { bindingReport, describe, mountOf, previewText, previewViews } from "../src/view-preview.ts"
+import { viewApplies, viewMount, type CompiledView, type ViewShell } from "../src/view-shell.ts"
 import { compileView } from "../src/view-template.ts"
 
 const compiled = (v: ViewShell): CompiledView => ({ ...v, tree: compileView(v) })
@@ -42,18 +34,6 @@ const catalogs: Catalog[] = [
     ],
   },
 ]
-const html = (view: CompiledView, n: TimelineNode, products: Product[] = [], latest = true) =>
-  renderView(
-    view,
-    viewBindings({
-      view,
-      node: n,
-      products,
-      names: { char: "老艄公" },
-      ...(n.latestContext && { context: n.latestContext }),
-    }),
-    { nodeId: n.id, latest, catalogs },
-  )
 
 test("describe: a short typed rendering", () => {
   assert.deepEqual(
@@ -90,23 +70,6 @@ test("Every directive, on a latest view reading the head's fields and world", ()
     ],
   }
   const n = node({ latestContext: { fields: { sky: "雨", tide: 2 }, world } })
-  const out = html(view, n)
-  assert.match(out, /^<details data-weather="雨" open style="--tide: 2">/) // the string var is dropped
-  assert.match(out, /<summary>雨<\/summary><p>ashore<\/p><ul>/) // data-if false is left out, data-unless shows
-  assert.match(out, /<li data-role="艄公"><b>陈<\/b><i><span>老<\/span><span>稳<\/span><\/i>/) // nested each
-  assert.match(out, /<li data-role="客"><b>沈<\/b><i><\/i>/)
-  // radio names scoped to the node, the view and the row; ids and fors prefixed by row
-  assert.match(out, /<input type="radio" name="4-hud-row-1-0-pick" id="row-1-0-r"><label for="row-1-0-r">x<\/label>/)
-  assert.match(out, /<input type="radio" name="4-hud-row-1-1-pick" id="row-1-1-r">/)
-  assert.match(out, /<em><\/em>/) // an object renders empty
-  assert.match(
-    out,
-    /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 1 1"><path xmlns="[^"]+" d="M0 0"><\/path><\/svg><br>/,
-  )
-  assert.match(out, /<span>&lt;&amp;<\/span><\/details>$/)
-  // not on the head: data-open="latest" leaves it closed
-  assert.match(html(view, n, [], false), /^<details data-weather/)
-
   const report = bindingReport(view, viewBindings({ view, node: n, names: {}, context: n.latestContext }), catalogs)
   const find = (directive: string, path: string) => report.find((b) => b.directive === directive && b.path === path)!
   assert.equal(find("data-var-bad", "fields.sky").effect, "not a finite number: dropped")
@@ -160,13 +123,6 @@ test("One consumed record product: its keys are bare aliases, `value` is the rec
     ].join(""),
   })
   const n = node({ theater: { scene: { mood: "静", pic: "dock" } }, fields: { sky: "晴" } })
-  const out = html(view, n, products)
-  assert.match(out, /^<p>静<\/p><p>静<\/p>/)
-  assert.match(
-    out,
-    /<div><div class="media-frame view-image" data-state="ready" data-fit="contain"><img class="media-img" src="https:\/\/media\.example\/cg\/dock\.webp" alt="码头"/,
-  )
-  assert.doesNotMatch(out, /class="miss"/)
   const [r] = previewViews({ views: [view], node: n, products, names: {}, catalogs, head: true, opening: false })
   assert.deepEqual(r.consumes, [{ id: "scene", value: true, type: "object" }])
   assert.deepEqual(r.scope.aliases, ["mood", "pic"])
@@ -176,9 +132,19 @@ test("One consumed record product: its keys are bare aliases, `value` is the rec
   const media = r.bindings.filter((b) => b.directive === "data-media")
   assert.deepEqual(media[0].media, { catalog: "cg", item: "dock", url: "https://media.example/cg/dock.webp" })
   assert.deepEqual([media[1].media, media[1].value], [null, "no hit"])
-  // an item without a file: the frame shows its label
-  const bare = html(view, node({ theater: { scene: { mood: "静", pic: "bare" } } }), products)
-  assert.match(bare, /data-state="error"[^>]*><span class="media-fallback" role="img" aria-label="无图">/)
+  // an item without a file: the binding report notes the frame shows its label
+  const [bare] = previewViews({
+    views: [view],
+    node: node({ theater: { scene: { mood: "静", pic: "bare" } } }),
+    products,
+    names: {},
+    catalogs,
+    head: true,
+    opening: false,
+  })
+  const bareMedia = bare.bindings.find((b) => b.directive === "data-media" && b.path === "cg:pic")!
+  assert.deepEqual(bareMedia.media, { catalog: "cg", item: "bare" })
+  assert.equal(bareMedia.effect, "no file for this item: the frame shows its label")
 })
 
 test("A view media slot (`media.<slot>`) hits through the node's viewMedia; a slot the node has none for is a miss", () => {
@@ -195,7 +161,9 @@ test("A view media slot (`media.<slot>`) hits through the node's viewMedia; a sl
     latestContext: { fields: {}, world: {} },
     media: { viewMedia: [{ viewId: "v", id: "a", catalog: "cg", item: "dock" }] },
   })
-  assert.equal((html(view, n).match(/media-frame/g) ?? []).length, 1)
+  const report = bindingReport(view, viewBindings({ view, node: n, names: {}, context: n.latestContext }), catalogs)
+  assert.deepEqual(report[0].media, { catalog: "cg", item: "dock", url: "https://media.example/cg/dock.webp" })
+  assert.deepEqual([report[1].media, report[1].value, report[1].effect], [null, "no hit", "element left out"])
 })
 
 test("Mounting, as the client decides it", () => {
@@ -251,56 +219,8 @@ test("Mounting, as the client decides it", () => {
   assert.match(r.notes[1], /on: false/)
 })
 
-test("The page: each mounted view in a declarative shadow root with its own CSS; the host sheets in, or the gap said", () => {
-  const view = compiled({ id: "hud", residency: "latest", css: "p { color: var(--ink) }", html: "<p>x</p>" })
-  const off = compiled({ id: "t", consumes: ["scene"], html: "<p>y</p>" })
-  const input = {
-    views: [view, off],
-    node: node({ latestContext: { fields: {}, world: {} } }),
-    products: [],
-    names: {},
-    catalogs,
-    head: true,
-    opening: false,
-  }
-  const page = previewPage(input, { title: "T", caption: "c", tokens: ":root{--ink:red}", frame: ".media-frame{}" })
-  assert.match(page, /<style>:root\{--ink:red\}<\/style>/)
-  assert.match(
-    page,
-    /<div class="view-shell" data-view="hud" data-latest><template shadowrootmode="open"><style>\.media-frame\{\}\n[^<]*<\/style><style>p \{ color: var\(--ink\) \}<\/style><p>x<\/p><\/template>/,
-  )
-  // the shadow root's default rules are the reader's own sheet, flex-row and button rules included
-  assert.ok(page.includes(`<style>.media-frame{}${VIEW_DEFAULTS}</style>`))
-  assert.match(VIEW_DEFAULTS, /:where\(:has\(> \.view-image\)\)/)
-  assert.match(VIEW_DEFAULTS, /:where\(button:enabled\) \{ cursor:pointer \}/)
-  assert.match(page, /not mounted here: a turn view with nothing to show/)
-  assert.doesNotMatch(page, /tokens were not available/)
-  assert.match(previewPage(input, { title: "T", caption: "c" }), /tokens were not available/)
-})
-
-// A turn view on the head is the latest too (the client's `latest` is the newest landed turn, for every residency)
-test("A turn view on the head is the latest too (the client's `latest` is the newest landed turn", () => {
-  const turn = compiled({ id: "t", consumes: ["scene"], html: '<details data-open="latest"><p>x</p></details>' })
-  const input = {
-    views: [turn],
-    node: node({ theater: { scene: "雨" } }),
-    products: [{ id: ProductId.make("scene"), role: "theater" as const, shape: { kind: "text" as const } }],
-    names: {},
-    catalogs,
-    head: true,
-    opening: false,
-  }
-  const page = previewPage(input, { title: "T", caption: "c" })
-  assert.match(page, /<div class="view-shell" data-view="t" data-latest><template/)
-  assert.match(page, /<details open><p>x<\/p><\/details>/)
-  const past = previewPage({ ...input, head: false }, { title: "T", caption: "c" })
-  assert.match(past, /<div class="view-shell" data-view="t"><template/)
-  assert.match(past, /<details><p>x<\/p><\/details>/)
-})
-
-// A fill button, drawn as the client's: type="button", the directive gone, disabled unless a press would fill the
-// composer here (the head, words at its path, a name); the report says what it fills or why not. `wbr` is void.
-test('A fill button, drawn as the client\'s: type="button", the directive gone', () => {
+// A fill button: the report says what it fills or why it is disabled (not-latest, blank, unnamed).
+test("A fill button: binding report says what it fills or why it is disabled", () => {
   const view = compiled({
     id: "opts",
     residency: "latest",
@@ -316,15 +236,6 @@ test('A fill button, drawn as the client\'s: type="button", the directive gone',
   ]
   const fields = { blank: "  ", go: "走" }
   const n = node({ latestContext: { fields, world: { opts } } })
-  const out = html(view, n)
-  assert.match(out, /<li><button type="button"><span>登船<\/span><\/button><\/li>/)
-  assert.match(out, /<li><button type="button" disabled><span><\/span><\/button><\/li>/) // no name with this row
-  assert.match(out, /<button type="button" disabled>空<\/button>/) // blank words
-  assert.match(out, /<button aria-label="出发" type="button">/)
-  assert.doesNotMatch(out, /data-fill/)
-  assert.match(out, /<p>长<wbr>句<\/p>/)
-  // not the latest turn: every button is disabled
-  assert.equal((html(view, n, [], false).match(/ disabled>/g) ?? []).length, 4)
 
   const [r] = previewViews({ views: [view], node: n, products: [], names: {}, catalogs, head: true, opening: false })
   const fills = r.bindings.filter((b) => b.directive === "data-fill")

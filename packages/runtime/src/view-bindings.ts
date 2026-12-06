@@ -7,6 +7,17 @@ import type { CompiledView, TemplateNode } from "./view-shell.ts"
 import type { NodeMedia, MediaVariantTarget } from "./media.ts"
 import { rows, type Product, type Shape, type TableShape } from "./product.ts"
 export type Scope = Record<string, unknown>
+export const VIEW_ROOTS = new Set([
+  "value",
+  "names",
+  "media",
+  "fields",
+  "world",
+  "theater",
+  "consts",
+  "meta",
+  "derived",
+])
 export const readPath = (scope: Scope, path: string) => {
   if (Object.hasOwn(scope, path)) return scope[path]
   return statePathKeys(path, (id) => Object.hasOwn(scope.meta ?? {}, id)).reduce<unknown>(
@@ -87,9 +98,7 @@ export function viewBindings({
       Object.assign(scope, record)
       aliases = Object.fromEntries(
         Object.keys(record)
-          .filter(
-            (k) => !["theater", "value", "names", "fields", "world", "media", "consts", "meta", "derived"].includes(k),
-          )
+          .filter((k) => !VIEW_ROOTS.has(k))
           .map((k) => [k, "value." + k]),
       )
     }

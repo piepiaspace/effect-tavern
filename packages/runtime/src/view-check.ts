@@ -4,6 +4,7 @@
 import { statePathKeys } from "./cond.ts"
 import type { Card, Field } from "./card.ts"
 import type { Shape } from "./product.ts"
+import { VIEW_ROOTS } from "./view-bindings.ts"
 import { residency, type ConstValue, type TemplateNode, type ViewShell } from "./view-shell.ts"
 import { isViewPath, pathDirective, type InspectedView, type Place, type ViewProblem } from "./view-template.ts"
 
@@ -203,7 +204,6 @@ function literalTy(value: ConstValue, path: string, problems: ViewProblem[]): Ty
     what: path,
   }
 }
-const ROOT_NAMES = new Set(["value", "names", "media", "fields", "world", "theater", "consts", "meta", "derived"])
 
 /** Every directive path of a view resolved against the card, and the type it reads checked against what the
  *  directive needs. A directive is checked by `needs` below; a new path-taking directive gets its row there. */
@@ -229,7 +229,7 @@ export function checkViewBindings(
           ? shapeTy(primary.shape, { images: true })
           : { t: "any" }
         : { t: "any" }
-  if (primaryTy?.t === "record") for (const [k, ty] of primaryTy.keys) if (!ROOT_NAMES.has(k)) roots.set(k, ty)
+  if (primaryTy?.t === "record") for (const [k, ty] of primaryTy.keys) if (!VIEW_ROOTS.has(k)) roots.set(k, ty)
   roots.set(
     "value",
     primaryTy ?? {

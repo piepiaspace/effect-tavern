@@ -1,5 +1,5 @@
 import "./css-tree.d.ts"
-import { parseFragment, Tokenizer, TokenizerMode, type DefaultTreeAdapterTypes as Html } from "parse5"
+import { Parser, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html } from "parse5"
 import parse from "css-tree/parser"
 import walk from "css-tree/walker"
 import { tokenize, tokenTypes } from "css-tree/tokenizer"
@@ -299,12 +299,17 @@ const optionalEnd: Record<string, readonly string[]> = {
   rt: ["rt", "rp"],
   rp: ["rt", "rp"],
 }
-const rawText = words("style script textarea xmp iframe noembed noframes noscript title")
+type TagToken = { end: boolean; tag: string }
 
 /** What the browser does to markup that still parses: an element left open, an end tag it ignores, a start tag it
  *  drops, a node it moves out of where it was written. parse5 reports none of these as parse errors (its tree builder
- *  recovers silently), so they are read off the tree's source locations against the html's own tag tokens. */
-function checkStructure(html: string, fragment: Html.DocumentFragment, problems: ViewProblem[]) {
+ *  recovers silently), so they are read off the tree's source locations against the tag tokens collected during parse. */
+function checkStructure(
+  html: string,
+  fragment: Html.DocumentFragment,
+  tokens: ReadonlyMap<number, TagToken>,
+  problems: ViewProblem[],
+) {
   const report = (level: "error" | "warn", offset: number, message: string, hint?: string) =>
     problems.push({ level, message, block: "html", ...placeOf(html, offset), ...(hint && { hint }) })
   type El = {
@@ -387,47 +392,22 @@ function checkStructure(html: string, fragment: Html.DocumentFragment, problems:
       )
   }
 
-  // The html's own tags, read by parse5's tokenizer (a rejected raw-text element such as <style> is skipped whole).
-  const tokens: { end: boolean; tag: string; offset: number }[] = []
-  let svgDepth = 0
-  const tokenizer: Tokenizer = new Tokenizer(
-    { sourceCodeLocationInfo: true },
-    {
-      onStartTag(t) {
-        if (!t.location) return
-        tokens.push({ end: false, tag: t.tagName, offset: t.location.startOffset })
-        if (t.tagName === "svg" && !t.selfClosing) svgDepth++
-        if (!svgDepth && rawText.has(t.tagName)) tokenizer.state = TokenizerMode.RAWTEXT
-      },
-      onEndTag(t) {
-        if (!t.location) return
-        tokens.push({ end: true, tag: t.tagName, offset: t.location.startOffset })
-        if (t.tagName === "svg") svgDepth = Math.max(0, svgDepth - 1)
-      },
-      onComment() {},
-      onDoctype() {},
-      onEof() {},
-      onCharacter() {},
-      onNullCharacter() {},
-      onWhitespaceCharacter() {},
-    },
-  )
-  tokenizer.write(html, true)
-  for (const t of tokens) {
-    if (recorded.has(t.offset)) continue
+  // Diff the tag tokens collected during parse against what survived into the DOM tree.
+  for (const [offset, t] of tokens) {
+    if (recorded.has(offset)) continue
     if (!t.end) {
-      report("error", t.offset, `<${t.tag}> is dropped: the browser ignores this start tag here`, "remove it")
+      report("error", offset, `<${t.tag}> is dropped: the browser ignores this start tag here`, "remove it")
       continue
     }
     if (t.tag === "br") {
-      report("warn", t.offset, "</br> is read as a line break <br>", "write <br>")
+      report("warn", offset, "</br> is read as a line break <br>", "write <br>")
       continue
     }
     // Elements come in document order, an ancestor before its descendants: the last one open here is the innermost.
-    const open = elements.filter((el) => el.open <= t.offset && t.offset <= el.close).at(-1)
+    const open = elements.filter((el) => el.open <= offset && offset <= el.close).at(-1)
     report(
       "error",
-      t.offset,
+      offset,
       open
         ? `</${t.tag}> does not close the open ${name(open)} (from ${where(open.loc.startOffset)}), so the browser ignores it`
         : `</${t.tag}> has nothing open to close, so the browser ignores it`,
@@ -513,7 +493,8 @@ export function inspectView(v: Pick<ViewShell, "css" | "html">, { lint = true } 
   const places = new WeakMap<object, ElementPlace>()
   if (!v.html.trim()) problems.push({ level: "error", message: "view html is empty", block: "html", fatal: true })
   if (v.css) checkCss(v.css, problems)
-  const fragment = parseFragment(v.html, {
+  const tokens = new Map<number, TagToken>()
+  const parser = Parser.getFragmentParser<DefaultTreeAdapterMap>(null, {
     sourceCodeLocationInfo: true,
     onParseError(e) {
       problems.push({
@@ -529,9 +510,25 @@ export function inspectView(v: Pick<ViewShell, "css" | "html">, { lint = true } 
       })
     },
   })
+  if (lint) {
+    const onStart = parser.onStartTag.bind(parser)
+    const onEnd = parser.onEndTag.bind(parser)
+    parser.onStartTag = (t) => {
+      if (t.location && !tokens.has(t.location.startOffset))
+        tokens.set(t.location.startOffset, { end: false, tag: t.tagName })
+      onStart(t)
+    }
+    parser.onEndTag = (t) => {
+      if (t.location && !tokens.has(t.location.startOffset))
+        tokens.set(t.location.startOffset, { end: true, tag: t.tagName })
+      onEnd(t)
+    }
+  }
+  parser.tokenizer.write(v.html, true)
+  const fragment = parser.getFragment()
   const tree = fragment.childNodes.flatMap((n) => templateNode(n, { html: v.html, problems, places }))
   if (lint) {
-    checkStructure(v.html, fragment, problems)
+    checkStructure(v.html, fragment, tokens, problems)
     checkMacros(v.html, "html", problems)
     if (v.css) checkMacros(v.css, "css", problems)
   }
