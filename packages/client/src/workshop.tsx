@@ -148,12 +148,12 @@ export const Workshop = () => {
   const list = () => characterCards(shelf())
   return (
     <div class="status-page workshop-page">
-      <header>
+      <header class="justify-start gap-2">
         <button type="button" class="icon" aria-label={t("common.back")} onClick={close}>
           <Back />
         </button>
-        <h1>{t("side.workshop")}</h1>
-        <span class="workshop-end">
+        <h1 class="flex-none whitespace-nowrap">{t("side.workshop")}</h1>
+        <span class="workshop-end flex items-center ml-auto gap-2 min-w-0">
           <Show when={list().length}>
             <button type="button" class="btn" onClick={() => openImportCard()}>
               <Import aria-hidden="true" />
@@ -163,13 +163,13 @@ export const Workshop = () => {
           </Show>
         </span>
       </header>
-      <div class="workshop-body">
+      <div class="workshop-body flex-1 min-h-0 overflow-y-auto overscroll-contain">
         <Show
           when={list().length}
           fallback={
-            <div class="workshop-none">
-              <p>{t("workshop.none")}</p>
-              <div class="workshop-none-actions">
+            <div class="workshop-none flex flex-col items-center justify-center min-h-[60%] gap-3 text-ink-3">
+              <p class="m-0">{t("workshop.none")}</p>
+              <div class="flex flex-wrap justify-center gap-2">
                 <NewCard primary />
                 <button type="button" class="btn" onClick={() => openImportCard()}>
                   <Import aria-hidden="true" />
@@ -179,15 +179,15 @@ export const Workshop = () => {
             </div>
           }
         >
-          <ul class="workshop-list">
+          <ul class="flex flex-col list-none mx-auto my-0 p-0 gap-2">
             <For each={list()} keyed={(c) => c.id}>
               {(c) => (
-                <li class="tile workshop-item">
+                <li class="tile workshop-item flex items-center p-0 pr-2">
                   <button type="button" class="workshop-card" onClick={() => void editCard(c().id)}>
-                    <span class="title">{c().title}</span>
+                    <span class="title font-semibold wrap-anywhere">{c().title}</span>
                     <Show when={c().summary}>{(s) => <span class="summary">{s()}</span>}</Show>
                   </button>
-                  <span class="workshop-item-actions">
+                  <span class="workshop-item-actions inline-flex items-center flex-none gap-0.5 text-ink-3">
                     <a
                       class="icon sm"
                       href={cardFile(c().id)}
@@ -219,7 +219,7 @@ export const Workshop = () => {
 /** One section on the Card & openings tab: its heading with an optional + action over its content. */
 const Part = (props: { id: string; title: string; add?: string; onAdd?: () => void; children: JSX.Element }) => (
   <section aria-labelledby={props.id}>
-    <div class="workshop-head">
+    <div class="workshop-head flex items-center justify-between min-h-[var(--control-sm)] pl-1">
       <h2 id={props.id}>{props.title}</h2>
       <Show when={props.add && props.onAdd}>
         <button type="button" class="icon sm" aria-label={props.add} onClick={() => props.onAdd?.()}>
@@ -234,9 +234,9 @@ const Part = (props: { id: string; title: string; add?: string; onAdd?: () => vo
 /** A long text as a row: its preview cut to two lines, opening it full size in its editor; a remove beside it where
  *  the row is one of a list. `label` names a row that stands for one fixed text. */
 const Row = (props: { text: string; empty: string; label?: string; onOpen: () => void; onRemove?: () => void }) => (
-  <li class="workshop-block">
+  <li class="workshop-block flex items-center pr-2">
     <button type="button" class="workshop-open" aria-label={props.label} onClick={() => props.onOpen()}>
-      <span class={{ gist: true, empty: !props.text.trim() }}>{props.text.trim() || props.empty}</span>
+      <span class={{ gist: true, "text-ink-3": !props.text.trim() }}>{props.text.trim() || props.empty}</span>
     </button>
     <Show when={props.onRemove}>
       <button type="button" class="icon sm" aria-label={t("common.delete")} onClick={() => props.onRemove?.()}>
@@ -420,19 +420,19 @@ export const ManuscriptPage = () => {
         }
       }}
     >
-      <header>
+      <header class="justify-start gap-2">
         <button type="button" class="icon" aria-label={t("common.back")} onClick={() => void leave(close)}>
           <Back />
         </button>
-        <h1>{t("side.workshop")}</h1>
+        <h1 class="flex-none whitespace-nowrap">{t("side.workshop")}</h1>
         <Show when={here()?.desk}>
-          <TabsList class="wtabs workshop-tabs" aria-label={t("workshop.tabs")}>
+          <TabsList class="wtabs ml-2 max-[72rem]:ml-0" aria-label={t("workshop.tabs")}>
             <For each={WORKSHOP_TABS} keyed={(k) => k}>
               {(k) => <TabsTab value={k()}>{tabLabel(k())}</TabsTab>}
             </For>
           </TabsList>
         </Show>
-        <span class="workshop-end">
+        <span class="workshop-end flex items-center ml-auto gap-2 min-w-0">
           <Show when={here()?.desk && at()}>
             {(id) => (
               <>
@@ -504,12 +504,12 @@ export const ManuscriptPage = () => {
       {/* above the scrolling text, so it is in view wherever the author is on the page */}
       <Show when={notice()}>
         {(n) => (
-          <div class="workshop-notice" role="alert">
-            <p>{t(NOTICE[n().is])}</p>
+          <div class="workshop-notice flex flex-col items-start gap-2 rounded-base bg-danger-soft" role="alert">
+            <p class="m-0 font-semibold">{t(NOTICE[n().is])}</p>
             <Show when={n().is !== "changed"}>
               <pre>{((s: Unsaved) => ("why" in s ? s.why : ""))(n())}</pre>
             </Show>
-            <div class="row">
+            <div class="flex gap-2">
               <Show when={n().is === "failed"}>
                 <button type="button" class="btn sm" onClick={() => void here()?.desk?.save()}>
                   {t("workshop.retry")}
@@ -530,15 +530,15 @@ export const ManuscriptPage = () => {
         )}
       </Show>
       <Show when={here()?.desk === null}>
-        <div class="workshop-body">
-          <div class="workshop-none">
-            <p>{t("workshop.unreadable")}</p>
+        <div class="workshop-body flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          <div class="workshop-none flex flex-col items-center justify-center min-h-[60%] gap-3 text-ink-3">
+            <p class="m-0">{t("workshop.unreadable")}</p>
           </div>
         </div>
       </Show>
       <Show when={here()?.desk}>
-        <TabsPanel value="card" class="workshop-body">
-          <div class="workshop-manuscript">
+        <TabsPanel value="card" class="workshop-body flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          <div class="workshop-manuscript flex flex-col">
             <textarea
               ref={autosize(() => manuscript().title)}
               class="workshop-title"
@@ -571,7 +571,7 @@ export const ManuscriptPage = () => {
             </Part>
             <Show when={manuscript().hasPlayerCharacter}>
               <Part id="workshop-persona" title={t("workshop.defaultPersona")}>
-                <label class="workshop-persona-field">
+                <label class="grid gap-1 mt-2 text-footnote text-ink-2">
                   <span>{t("settings.personaName")}</span>
                   <input
                     class="field"
@@ -583,10 +583,10 @@ export const ManuscriptPage = () => {
                     onKeyDown={leaveInput}
                   />
                 </label>
-                <span class="workshop-persona-label" aria-hidden="true">
+                <span class="block mt-3 text-footnote text-ink-2" aria-hidden="true">
                   {t("settings.personaText")}
                 </span>
-                <ul>
+                <ul class="mt-1">
                   <Row
                     label={t("settings.personaText")}
                     text={manuscript().personaText}
@@ -599,7 +599,7 @@ export const ManuscriptPage = () => {
 
             <Show when={otherNames().length > 0}>
               <Part id="workshop-names" title={t("packs.names")}>
-                <div class="name-chips workshop-name-chips">
+                <div class="name-chips mt-2">
                   <For each={otherNames()} keyed={(k) => k}>
                     {(k) => (
                       <label class="name-chip">
@@ -664,9 +664,9 @@ export const ManuscriptPage = () => {
       <Modal title={t("workshop.openings")} full controller={editor} onClose={() => setEditingKey(null)}>
         <Show when={editingOpening()}>
           {(o) => (
-            <div class="workshop-editor">
+            <div class="flex flex-1 min-h-0 flex-col">
               <Show when={o().note !== undefined}>
-                <label class="workshop-opening-label" for="workshop-opening-note">
+                <label class="pt-2 px-4 pb-0 text-ink-3 text-footnote" for="workshop-opening-note">
                   {t("workshop.openingNote")}
                 </label>
                 <textarea
@@ -676,7 +676,7 @@ export const ManuscriptPage = () => {
                   value={o().note}
                   onInput={(ev) => setOpening(o().key, "note", ev.currentTarget.value)}
                 />
-                <label class="workshop-opening-label" for="workshop-opening-text">
+                <label class="pt-2 px-4 pb-0 text-ink-3 text-footnote" for="workshop-opening-text">
                   {t("workshop.openingText")}
                 </label>
               </Show>

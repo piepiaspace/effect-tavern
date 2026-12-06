@@ -24,7 +24,7 @@ import { Caret, Check } from "./icons.tsx"
 import type { Save } from "./layer-tabs.tsx"
 import { cleanJudge, cleanLex, cleanPolish, formatMax, parseMax } from "./lexicon.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
-import { PackDirectory, PackSection, usePackEditor } from "./pack-workbench.tsx"
+import { PackDirectory, PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
 
 type PolishFilter = "all" | "ban" | "capped" | "semantic"
 const FILTERS: readonly PolishFilter[] = ["all", "ban", "capped", "semantic"]
@@ -74,6 +74,7 @@ type EditorState =
     } & JudgeSnapshot)
 
 const isCapped = (e: Entry) => defaultTag(e) === "density"
+const TEST_MARK_CLS = "polish-test-mark bg-ok-soft text-transparent rounded-sm p-0"
 
 export const PolishTab = (props: {
   pack: Layer
@@ -533,10 +534,10 @@ export const PolishTab = (props: {
                   data-pack-item={j().id}
                   onClick={() => openJudge(j())}
                 >
-                  <span class="polish-row-primary">{j().label || t("polish.judgeLabel")}</span>
-                  <span class="polish-row-note">{j().judge}</span>
-                  <span class="polish-row-meta">
-                    <span class="polish-meta-tag">{scope()}</span>
+                  <span class={ROW_CLS.primary}>{j().label || t("polish.judgeLabel")}</span>
+                  <span class={ROW_CLS.note}>{j().judge}</span>
+                  <span class={ROW_CLS.meta}>
+                    <span class={ROW_CLS.tag}>{scope()}</span>
                   </span>
                 </Button>
               )
@@ -567,11 +568,11 @@ export const PolishTab = (props: {
                   data-pack-item={x().id}
                   onClick={() => openLexicon(x())}
                 >
-                  <span class={{ "polish-row-primary": true, mono: !label() }}>{title()}</span>
-                  <span class="polish-row-meta">
-                    <span class="polish-row-note">{tagLabel(defaultTag(x()))}</span>
+                  <span class={[ROW_CLS.primary, { mono: !label() }]}>{title()}</span>
+                  <span class={ROW_CLS.meta}>
+                    <span class={ROW_CLS.note}>{tagLabel(defaultTag(x()))}</span>
                     <Show when={capped()}>
-                      <span class="polish-meta-tag mono">
+                      <span class={[ROW_CLS.tag, "mono"]}>
                         {formatMax(x().max)}
                         {t("polish.maxUnit")}
                       </span>
@@ -628,7 +629,7 @@ export const PolishTab = (props: {
         <Show when={editing()}>
           {(cur) => (
             <form
-              class="polish-modal-form"
+              class="polish-modal-form contents"
               novalidate
               onSubmit={(e) => {
                 e.preventDefault()
@@ -670,7 +671,6 @@ export const PolishTab = (props: {
                             onValueChange={(v) => patch({ label: v })}
                           />
                         </div>
-
                         <div class="mfield">
                           <label for="polish-pattern">{t("writing.pattern")}</label>
                           <Input
@@ -709,11 +709,11 @@ export const PolishTab = (props: {
                         <Show when={lexCur().tag === "density"}>
                           <div class="mfield">
                             <label for="polish-max">{t("polish.maxLabel")}</label>
-                            <div class="polish-max-field">
+                            <div class="flex items-center gap-2">
                               <Input
                                 id="polish-max"
                                 ref={(el) => (maxInput = el)}
-                                class="field mono"
+                                class="field mono w-28 flex-none"
                                 type="text"
                                 inputmode="decimal"
                                 enterkeyhint="done"
@@ -721,21 +721,21 @@ export const PolishTab = (props: {
                                 value={lexCur().max}
                                 onValueChange={(v) => patch({ max: v })}
                               />
-                              <span class="polish-max-suffix">{t("polish.maxUnit")}</span>
+                              <span class="text-footnote text-ink-3">{t("polish.maxUnit")}</span>
                             </div>
                           </div>
                         </Show>
 
-                        <Collapsible open={testOpen()} onOpenChange={setTestOpen} class="polish-test">
-                          <CollapsibleTrigger class="polish-test-trigger">
-                            <Caret class="polish-test-caret" aria-hidden="true" />
+                        <Collapsible open={testOpen()} onOpenChange={setTestOpen} class="flex flex-col gap-2">
+                          <CollapsibleTrigger class="polish-test-trigger inline-flex items-center self-start gap-1 py-0.5 text-caption">
+                            <Caret class="polish-test-caret w-3 h-3" aria-hidden="true" />
                             <span>{t("polish.testMatch")}</span>
                           </CollapsibleTrigger>
                           <CollapsiblePanel class="polish-test-panel">
-                            <div class="polish-test-editor">
+                            <div class="polish-test-editor relative h-[84px] rounded-base bg-surface-2 overflow-hidden">
                               <div class="polish-test-backdrop" aria-hidden="true" ref={(el) => (testBackdrop = el)}>
                                 <For each={testSegments()}>
-                                  {(s) => (s.hit ? <mark class="polish-test-mark">{s.text}</mark> : s.text)}
+                                  {(s) => (s.hit ? <mark class={TEST_MARK_CLS}>{s.text}</mark> : s.text)}
                                 </For>
                                 {testSample().endsWith("\n") ? "\u200b" : ""}
                               </div>
@@ -815,7 +815,7 @@ export const PolishTab = (props: {
 
                 <Show when={formError()}>
                   {(msg) => (
-                    <p class="tag warn polish-form-error" role="alert">
+                    <p class="tag warn self-start" role="alert">
                       {msg()}
                     </p>
                   )}

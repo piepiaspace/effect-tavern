@@ -68,6 +68,15 @@ const RESIDENCY_STATUS: Record<ResourceEntryView["residencyStatus"], Key> = {
 
 const omittedReasonLabel = (r: OmittedReason) => t(OMITTED_REASON[r])
 const residencyLabel = (s: ResourceEntryView["residencyStatus"]) => t(RESIDENCY_STATUS[s])
+const ALERT_TONE: Record<string, string> = { warn: "bg-warn-soft text-warn", error: "bg-danger-soft text-danger" }
+const LABEL = "font-semibold text-ink-2 select-none"
+const ALERT = "flex items-center gap-2 py-2 px-3 rounded-card"
+const META = "pt-meta-item text-ink-3"
+const COND = "ms-auto text-ink-3 text-caption max-w-56 truncate font-mono"
+const DOT = "size-1.5 rounded-pill bg-ok shrink-0"
+const ABSENT = "pt-meta-item text-ink-3 pt-absent inline-flex items-center gap-1"
+const SNIP = "flex-1 min-w-0 text-ink-2 truncate"
+const BY = "m-0 text-caption text-ink-2"
 
 /** One number per log the page has seen: a cut on the open story is asked again whenever its log moves. */
 const logStamps = new WeakMap<object, number>()
@@ -597,8 +606,8 @@ export const PromptTreePage = () => {
   /** The trial turn's input: its line, and the note to the narrator any turn can carry, at an opening or a story's node
    *  alike (a note the page did not show would still be sent). */
   const TrialInput = (props: { id: string; label: string }) => (
-    <div class="pt-group">
-      <label class="pt-label" for={props.id}>
+    <div class="pt-group flex flex-col gap-1">
+      <label class={LABEL} for={props.id}>
         {props.label}
       </label>
       <textarea
@@ -638,20 +647,20 @@ export const PromptTreePage = () => {
         <button type="button" class="icon" aria-label={t("common.back")} onClick={close}>
           <Back />
         </button>
-        <div class="pt-title-wrap">
-          <h1>{t("promptTree.title")}</h1>
+        <div class="pt-title-wrap flex items-center gap-2 min-w-0 flex-1">
+          <h1 class="block">{t("promptTree.title")}</h1>
           <Show when={hatTitle()}>
-            <span class="pt-card-chip">{hatTitle()}</span>
+            <span class="hidden lg:inline text-ink-2 text-body truncate">{hatTitle()}</span>
           </Show>
           <Show when={carded() && currentCardTitle()}>
-            <span class="pt-card-chip">{currentCardTitle()}</span>
+            <span class="hidden lg:inline text-ink-2 text-body truncate">{currentCardTitle()}</span>
             <Show when={mem().owner === "hat"}>
               <span class="tag soft">{t("promptTree.sampleCard")}</span>
             </Show>
           </Show>
         </div>
 
-        <div class="pt-header-end">
+        <div class="flex items-center gap-2 shrink-0">
           <Show when={carded() && !play()}>
             <span class="pt-mode">
               <Segment
@@ -695,7 +704,7 @@ export const PromptTreePage = () => {
                     <Show when={c().modelId} fallback={<Plugs aria-hidden="true" />}>
                       {(mid) => <Family id={mid()} />}
                     </Show>
-                    <span class="pt-conn-name">{c().modelId ?? c().format ?? c().routingSource}</span>
+                    <span class="font-mono truncate">{c().modelId ?? c().format ?? c().routingSource}</span>
                   </Show>
                 </button>
               )
@@ -725,17 +734,17 @@ export const PromptTreePage = () => {
           data-selectable
         >
           <Show when={loading() && !shown() && !errMsg()}>
-            <span class="pt-meta-item muted" role="status">
+            <span class="pt-meta-item text-ink-3" role="status">
               {t("promptTree.updating")}
             </span>
           </Show>
           <Show when={errMsg()}>
             {(msg) => (
-              <div class="pt-alert bad" role="alert">
-                <Warning aria-hidden="true" />
+              <div class={[ALERT, "bg-danger-soft text-danger"]} role="alert">
+                <Warning class="shrink-0 size-4" aria-hidden="true" />
                 <div>
                   <strong>{t("promptTree.previewError")}</strong>
-                  <pre>{msg()}</pre>
+                  <pre class="mt-1 mb-0 whitespace-pre-wrap wrap-anywhere font-mono text-caption">{msg()}</pre>
                 </div>
               </div>
             )}
@@ -744,11 +753,11 @@ export const PromptTreePage = () => {
           <Show when={shown()}>
             {(r) => (
               <>
-                <div class="pt-meta-strip">
-                  <span class="pt-meta-item mono">{t("promptTree.messageCount", { n: r().traces.length })}</span>
+                <div class="flex items-center flex-wrap gap-2 px-1 text-caption text-ink-2 select-none">
+                  <span class="pt-meta-item font-mono">{t("promptTree.messageCount", { n: r().traces.length })}</span>
                   <Show when={r().connection.hatName}>
                     {(hn) => (
-                      <span class="pt-meta-item pt-hat">
+                      <span class="pt-meta-item inline-flex items-center gap-1">
                         {t("promptTree.hatActive", { name: hn() })}
                         <Show when={wraps()}>
                           <WrapMark />
@@ -757,8 +766,8 @@ export const PromptTreePage = () => {
                     )}
                   </Show>
                   <Show when={reviewHeld(r().connection.hatId)}>
-                    <span class="pt-meta-item muted pt-absent" title={t("promptTree.reviewNotPreviewed")}>
-                      <EyeOff aria-hidden="true" />
+                    <span class={ABSENT} title={t("promptTree.reviewNotPreviewed")}>
+                      <EyeOff class="size-[1em]" aria-hidden="true" />
                       {t("settings.slotReview")}
                     </span>
                   </Show>
@@ -771,14 +780,14 @@ export const PromptTreePage = () => {
                   </Show>
                   <Show when={shownCard()?.upstream.lookup.status !== "not_applicable" && shownCard()}>
                     {(c) => (
-                      <span class="pt-meta-item muted">
+                      <span class="pt-meta-item text-ink-3">
                         {c().upstream.lookup.status === "simulated_assumed"
                           ? t("promptTree.upstreamSimulated", { n: c().upstream.lookup.assumedReads.length })
                           : t("promptTree.upstreamSkipped")}
                       </span>
                     )}
                   </Show>
-                  <span class="pt-meta-item muted pt-updating" role={loading() ? "status" : undefined}>
+                  <span class={[META, !loading() && "invisible"]} role={loading() ? "status" : undefined}>
                     {t("promptTree.updating")}
                   </span>
                   <span class="rv-spacer" />
@@ -797,7 +806,7 @@ export const PromptTreePage = () => {
                 </div>
 
                 <Show when={r().connection.routingSource === "none"}>
-                  <div class="pt-alert info">
+                  <div class={[ALERT, "bg-alpha-1 text-ink-2"]}>
                     <span>{t("promptTree.noConnectionNote")}</span>
                     <button type="button" class="btn sm" onClick={() => openSettings("routing")}>
                       {t("app.goDefaultModel")}
@@ -806,11 +815,11 @@ export const PromptTreePage = () => {
                 </Show>
 
                 <Show when={r().diagnostics.length > 0}>
-                  <div class="pt-diags">
+                  <div class="pt-diags flex flex-col gap-2">
                     <For each={r().diagnostics} keyed={false}>
                       {(d) => (
-                        <div class={{ "pt-alert": true, [d().level]: true }}>
-                          <Warning aria-hidden="true" />
+                        <div class={[ALERT, ALERT_TONE[d().level] ?? "bg-alpha-1 text-ink-2"]}>
+                          <Warning class="shrink-0 size-4" aria-hidden="true" />
                           <span>{diagnosticText(d())}</span>
                         </div>
                       )}
@@ -846,12 +855,12 @@ export const PromptTreePage = () => {
                     <span>{t("promptTree.omittedTitle")}</span>
                     <span class="tag mono">{r().omitted.length}</span>
                   </summary>
-                  <div class="pt-fold-body">
+                  <div class="flex flex-col pt-1 px-2 pb-2 gap-2">
                     <Show
                       when={r().omitted.length > 0}
-                      fallback={<p class="pt-empty">{t("promptTree.omittedEmpty")}</p>}
+                      fallback={<p class="pt-empty m-0 p-1 text-ink-3 text-footnote">{t("promptTree.omittedEmpty")}</p>}
                     >
-                      <div class="pt-omitted-list">
+                      <div class="flex flex-col gap-1">
                         <For each={omitted()} keyed={(row) => row.key}>
                           {(row) => {
                             const item = () => row().item
@@ -873,31 +882,31 @@ export const PromptTreePage = () => {
                               return item().detail
                             }
                             return (
-                              <div class={{ "pt-omitted-wrap": true, open: open() }}>
+                              <div class={{ "pt-omitted-wrap rounded-base overflow-hidden": true, open: open() }}>
                                 <button
                                   type="button"
                                   class="pt-omitted-row"
                                   aria-expanded={open() ? "true" : "false"}
                                   onClick={() => setSelectedOmitted(open() ? null : key())}
                                 >
-                                  <Next class="rv-chev" aria-hidden="true" />
+                                  <Next class="rv-chev shrink-0" aria-hidden="true" />
                                   <span class="tag mono">{item().category}</span>
-                                  <span class="pt-omitted-label">{item().label ?? item().id}</span>
+                                  <span class="font-medium truncate">{item().label ?? item().id}</span>
                                   <span class="tag soft">{omittedReasonLabel(item().reason)}</span>
                                   <Show when={item().source.whenText}>
                                     {(w) => (
-                                      <span class="pt-omitted-cond mono" title={w()}>
+                                      <span class={COND} title={w()}>
                                         {w()}
                                       </span>
                                     )}
                                   </Show>
                                 </button>
                                 <Show when={open()}>
-                                  <div class="pt-omitted-detail">
-                                    <Show when={detail()}>{(text) => <p class="pt-omitted-by">{text()}</p>}</Show>
+                                  <div class="pt-omitted-detail flex flex-col p-2 gap-2">
+                                    <Show when={detail()}>{(text) => <p class={BY}>{text()}</p>}</Show>
                                     <Show when={item().missingHoles?.length ? item().missingHoles : undefined}>
                                       {(holes) => (
-                                        <p class="pt-omitted-by mono">
+                                        <p class={[BY, "font-mono"]}>
                                           {t("promptTree.missingHoles", { holes: holes().join(", ") })}
                                         </p>
                                       )}
@@ -936,8 +945,8 @@ export const PromptTreePage = () => {
                         <span class="tag ok">{t("promptTree.simulatedCount", { n: mem().assumedReads.length })}</span>
                       </Show>
                     </summary>
-                    <div class="pt-fold-body">
-                      <div class="pt-res-list">
+                    <div class="flex flex-col pt-1 px-2 pb-2 gap-2">
+                      <div class="pt-res-list flex flex-col gap-1">
                         <For each={simulatableResources()} keyed={(res) => res.resourceId}>
                           {(res) => {
                             const delivered = () =>
@@ -950,8 +959,8 @@ export const PromptTreePage = () => {
                               !res().playerInvoked
                             return (
                               <div class="pt-res-card" data-rid={res().resourceId}>
-                                <div class="pt-res-head">
-                                  <span class="pt-res-title">{res().title || t("prompts.untitled")}</span>
+                                <div class="flex items-center flex-wrap gap-1">
+                                  <span class="font-semibold text-ink">{res().title || t("prompts.untitled")}</span>
                                   <span class={{ tag: true, mono: true, ok: delivered() }}>
                                     {residencyLabel(res().residencyStatus)}
                                   </span>
@@ -963,7 +972,7 @@ export const PromptTreePage = () => {
                                       })}
                                     </span>
                                   </Show>
-                                  <span class="pt-res-access">
+                                  <span class="inline-flex items-center ml-auto gap-1">
                                     <Show when={res().access.model}>
                                       <span class="tag soft">{t("promptTree.accessModel")}</span>
                                     </Show>
@@ -980,7 +989,7 @@ export const PromptTreePage = () => {
                                     mem().inputInvoke.includes(res().resourceId)
                                   }
                                 >
-                                  <div class="pt-res-actions">
+                                  <div class="pt-res-actions flex flex-wrap gap-2">
                                     <Show
                                       when={
                                         (!lockedPermanent() && res().access.model) ||
@@ -1007,7 +1016,7 @@ export const PromptTreePage = () => {
                                   </div>
                                 </Show>
                                 <Show when={res().sections.length > 0}>
-                                  <div class="pt-res-sections">
+                                  <div class="flex flex-wrap gap-1 pl-3 border-l-2 border-line">
                                     <For each={res().sections} keyed={(s) => s.resourceId}>
                                       {(sec) => {
                                         const canRead = () =>
@@ -1051,7 +1060,7 @@ export const PromptTreePage = () => {
                           <span class="tag mono">{mem().events.length}</span>
                         </Show>
                       </summary>
-                      <div class="pt-fold-body pt-events">
+                      <div class="pt-events flex flex-col pt-1 px-2 pb-2 gap-1">
                         <For each={o().opening.eventOptions} keyed={false}>
                           {(ev) => (
                             <Tick class="pt-check sm" on={mem().events.includes(ev())} onFlip={() => toggleEvent(ev())}>
@@ -1096,8 +1105,8 @@ export const PromptTreePage = () => {
         <aside class="pane node" aria-label={t("promptTree.paneControls")}>
           {/* The Hat editor's sample card: none (the template alone) unless the author applies one */}
           <Show when={mem().owner === "hat" && sampleCards().length > 0}>
-            <div class="pt-group">
-              <span class="pt-label">{t("promptTree.sampleCardSelect")}</span>
+            <div class="pt-group flex flex-col gap-1">
+              <span class={LABEL}>{t("promptTree.sampleCardSelect")}</span>
               <Menu
                 fit
                 small
@@ -1118,8 +1127,8 @@ export const PromptTreePage = () => {
               /* Story branch mode controls */
               <>
                 <Show when={cardStories().length}>
-                  <div class="pt-group">
-                    <span class="pt-label">{t("promptTree.storySelect")}</span>
+                  <div class="pt-group flex flex-col gap-1">
+                    <span class={LABEL}>{t("promptTree.storySelect")}</span>
                     <Menu
                       fit
                       small
@@ -1138,7 +1147,7 @@ export const PromptTreePage = () => {
                 </Show>
                 <Show when={resultStory()}>
                   {(st) => (
-                    <div class="pt-story-status">
+                    <div class="flex flex-wrap gap-1 select-none">
                       <span class="tag mono">{t("promptTree.turnCount", { n: st().turnCount })}</span>
                       <Show when={st().summarized && st().summaryRange}>
                         <span class="tag ok">
@@ -1159,11 +1168,11 @@ export const PromptTreePage = () => {
                 </Show>
 
                 <Show when={mem().storyId !== undefined}>
-                  <div class="pt-group">
-                    <div class="pt-group-head">
-                      <span class="pt-label">{t("promptTree.branchNode")}</span>
+                  <div class="pt-group flex flex-col gap-1">
+                    <div class="flex items-center justify-between gap-2 min-h-[var(--control-sm)] select-none">
+                      <span class={LABEL}>{t("promptTree.branchNode")}</span>
                     </div>
-                    <div class="pt-node-list scroller">
+                    <div class="scroller flex flex-col gap-1 max-h-72 overflow-y-auto overscroll-contain [scrollbar-gutter:auto]">
                       <button
                         type="button"
                         class="pt-node-row"
@@ -1171,7 +1180,7 @@ export const PromptTreePage = () => {
                         onClick={() => move({ nodeId: null })}
                       >
                         <span class="mono">—</span>
-                        <span class="pt-node-snip">{t("promptTree.beforeFirstTurn")}</span>
+                        <span class={SNIP}>{t("promptTree.beforeFirstTurn")}</span>
                       </button>
                       <For each={storyNodes()} keyed={(n) => n.id}>
                         {(n) => {
@@ -1188,7 +1197,7 @@ export const PromptTreePage = () => {
                               onClick={() => update({ nodeId: n().id })}
                             >
                               <span class="mono">#{n().id}</span>
-                              <span class="pt-node-snip">{snippet() || t("promptTree.emptyTurn")}</span>
+                              <span class={SNIP}>{snippet() || t("promptTree.emptyTurn")}</span>
                               <Show when={storyHead() === n().id}>
                                 <span class="tag ok">{t("promptTree.head")}</span>
                               </Show>
@@ -1206,8 +1215,8 @@ export const PromptTreePage = () => {
           >
             {/* The template alone, or a card at an opening: its opening controls when the result offers them */}
             <Show when={opening()?.opening.greetings.length}>
-              <div class="pt-group">
-                <span class="pt-label">{t("card.opening")}</span>
+              <div class="pt-group flex flex-col gap-1">
+                <span class={LABEL}>{t("card.opening")}</span>
                 <Menu
                   fit
                   small
@@ -1230,12 +1239,12 @@ export const PromptTreePage = () => {
             </Show>
 
             <Show when={opening()?.fields.length}>
-              <div class="pt-group">
-                <div class="pt-group-head">
-                  <span class="pt-label">{t("promptTree.fields")}</span>
+              <div class="pt-group flex flex-col gap-1">
+                <div class="flex items-center justify-between gap-2 min-h-[var(--control-sm)] select-none">
+                  <span class={LABEL}>{t("promptTree.fields")}</span>
                   <button
                     type="button"
-                    class="icon sm pt-reset"
+                    class="icon sm pt-reset disabled:invisible"
                     disabled={modifiedFieldCount() === 0}
                     aria-label={t("promptTree.resetFields")}
                     title={t("promptTree.resetFields")}
@@ -1244,7 +1253,7 @@ export const PromptTreePage = () => {
                     <Swipe aria-hidden="true" />
                   </button>
                 </div>
-                <div class="pt-fields">
+                <div class="pt-fields flex flex-col gap-1">
                   <For each={opening()?.fields ?? []} keyed={(f) => f.path}>
                     {(f) => {
                       const localVal = () =>
@@ -1260,21 +1269,21 @@ export const PromptTreePage = () => {
                       }
                       return (
                         <div class={{ "pt-field": true, changed: changed() }}>
-                          <div class="pt-field-head">
-                            <span class="pt-field-name" title={f().path}>
+                          <div class="flex items-center gap-1 min-w-0 flex-1 select-none">
+                            <span class="text-footnote truncate" title={f().path}>
                               {f().label}
                             </span>
                             <Show when={f().hidden}>
                               <span
-                                class="pt-hidden-ico"
+                                class="inline-flex items-center text-ink-3 shrink-0"
                                 title={t("promptTree.hiddenField")}
                                 aria-label={t("promptTree.hiddenField")}
                               >
-                                <EyeOff aria-hidden="true" />
+                                <EyeOff class="size-[13px]" aria-hidden="true" />
                               </span>
                             </Show>
                             <Show when={changed()}>
-                              <span class="pt-dot" aria-label={t("promptTree.modified")} />
+                              <span class={DOT} aria-label={t("promptTree.modified")} />
                             </Show>
                           </div>
 

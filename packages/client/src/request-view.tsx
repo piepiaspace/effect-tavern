@@ -112,6 +112,8 @@ const wireErrorText = (err: WireErrorInfo, deliver?: "text" | "tool"): string =>
 
 // what a role or a source kind reads as among the tag tones
 const TONE: Partial<Record<string, string>> = { user: "ok", assistant: "warn", tool: "strong", card: "ok", hat: "warn" }
+const CHARS = "text-ink-3 text-caption shrink-0 font-mono"
+const LABEL = "shrink-0 font-medium text-ink max-w-52 truncate"
 
 const SourceKindGlyph = (props: { kind: SourceKind; title?: string }) => (
   <span class="rv-kind-ico" data-kind={props.kind} title={props.title ?? kindLabel(props.kind)}>
@@ -144,14 +146,14 @@ export const SourceDetailCard = (props: {
     return out
   }
   return (
-    <div class="rv-detail">
-      <div class="rv-detail-head">
+    <div class="flex flex-col pt-2 px-3 pb-3 gap-2">
+      <div class="rv-detail-head flex items-center flex-wrap gap-2 select-none">
         <span class={["tag", TONE[props.source.kind]]}>
           <SourceKindGlyph kind={props.source.kind} />
           <span>{kindLabel(props.source.kind)}</span>
         </span>
         <Show when={metaParts().length}>
-          <span class="rv-detail-path mono">{metaParts().join(" · ")}</span>
+          <span class="text-ink-3 text-caption font-mono">{metaParts().join(" · ")}</span>
         </Show>
         <span class="rv-spacer" />
         <Show when={hasRawDiff()}>
@@ -169,35 +171,36 @@ export const SourceDetailCard = (props: {
         <Show when={props.destination?.ok && props.onJump}>
           <button
             type="button"
-            class="btn sm rv-jump"
+            class="btn sm rv-jump inline-flex items-center gap-1"
             onClick={(e) => {
               e.stopPropagation()
               props.onJump?.(props.source)
             }}
           >
             <span>{destLabel(props.destination!)}</span>
-            <Jump aria-hidden="true" />
+            <Jump class="size-4" aria-hidden="true" />
           </button>
         </Show>
       </div>
       <Show when={props.source.whenDetails?.length}>
-        <div class="rv-cond-list">
+        <div class="flex flex-col gap-1">
           <For each={props.source.whenDetails} keyed={false}>
             {(d) => (
               <div
                 class={{
-                  "rv-cond-row": true,
-                  ok: !d().skipped && d().passed,
-                  bad: !d().skipped && !d().passed,
-                  skip: !!d().skipped,
+                  "flex items-baseline flex-wrap gap-2 py-1 px-2 rounded-base bg-alpha-1 text-caption": true,
+                  "opacity-60": !!d().skipped,
                 }}
               >
-                <span class="rv-cond-mark" aria-hidden="true">
+                <span
+                  class={!d().skipped ? (d().passed ? "text-ok font-bold" : "text-danger font-bold") : undefined}
+                  aria-hidden="true"
+                >
                   {d().skipped ? "–" : d().passed ? "✓" : "✗"}
                 </span>
-                <span class="rv-cond-expr mono">{d().expr}</span>
+                <span class="font-mono">{d().expr}</span>
                 <Show when={!d().skipped}>
-                  <span class="rv-cond-actual mono">
+                  <span class="text-ink-3 font-mono">
                     {t("promptTree.actualValue", { v: formatActual(d().actual) })}
                   </span>
                 </Show>
@@ -275,24 +278,24 @@ export const RequestView = (props: RequestViewProps) => {
     const key = () => `tool:${p.id}`
     const open = () => selectedKey() === key()
     return (
-      <div class={{ "rv-span-wrap": true, open: open() }}>
+      <div class={{ "rv-span-wrap rounded-base overflow-hidden": true, open: open() }}>
         <button
           type="button"
           class="rv-span-row"
           aria-expanded={open() ? "true" : "false"}
           onClick={() => toggleSelect(key())}
         >
-          <Next class="rv-chev" aria-hidden="true" />
+          <Next class="rv-chev shrink-0" aria-hidden="true" />
           <Show when={p.source}>{(src) => <SourceKindGlyph kind={src().kind} />}</Show>
-          <span class="rv-span-label">{p.label}</span>
-          <span class={{ "rv-span-snip": true, mono: !!p.mono }}>{snippetOf(p.text)}</span>
-          <span class="rv-chars mono">{fmt(p.text.length)}c</span>
+          <span class="shrink-0 font-medium text-ink max-w-52 truncate">{p.label}</span>
+          <span class={{ "flex-1 min-w-0 text-ink-3 truncate": true, "font-mono": !!p.mono }}>{snippetOf(p.text)}</span>
+          <span class="text-ink-3 text-caption shrink-0 font-mono">{fmt(p.text.length)}c</span>
         </button>
         <Show when={open()}>
           <Show
             when={p.source}
             fallback={
-              <div class="rv-detail">
+              <div class="flex flex-col pt-2 px-3 pb-3 gap-2">
                 <pre class="rv-excerpt scroller">{p.text}</pre>
               </div>
             }
@@ -332,15 +335,15 @@ export const RequestView = (props: RequestViewProps) => {
         return (
           <>
             <article class={{ "rv-msg": true, conflict: conflict() }} data-role={effectiveRole()} data-zone={tr().zone}>
-              <header class="rv-msg-head">
-                <span class="rv-idx mono">#{tr().index + 1}</span>
-                <span class="rv-zone mono">
+              <header class="flex items-center flex-wrap gap-2 py-1 px-2 select-none">
+                <span class="text-ink-3 text-caption font-mono">#{tr().index + 1}</span>
+                <span class="text-ink-2 text-caption font-medium font-mono">
                   {tr().zone === tr().subzone ? tr().zone : `${tr().zone} · ${tr().subzone}`}
                 </span>
                 <Show when={rewritten()} fallback={<span class={["tag", "mono", TONE[tr().role]]}>{tr().role}</span>}>
-                  <span class="rv-role-rewrite" title={t("promptTree.roleRewritten")}>
+                  <span class="inline-flex items-center gap-1" title={t("promptTree.roleRewritten")}>
                     <span class={["tag", "mono", TONE[tr().role]]}>{tr().role}</span>
-                    <span class="rv-arrow" aria-hidden="true">
+                    <span class="text-ink-3 text-caption" aria-hidden="true">
                       →
                     </span>
                     <span class={["tag", "mono", TONE[tr().wiredRole ?? ""]]}>{tr().wiredRole}</span>
@@ -359,10 +362,10 @@ export const RequestView = (props: RequestViewProps) => {
                   {(n) => <span class="tag">{t("promptTree.toolResultParts", { n: n() })}</span>}
                 </Show>
                 <span class="rv-spacer" />
-                <span class="rv-chars mono">{fmt(text().length || tr().chars)}c</span>
+                <span class="text-ink-3 text-caption shrink-0 font-mono">{fmt(text().length || tr().chars)}c</span>
                 <button
                   type="button"
-                  class="icon sm rv-expand-btn"
+                  class="icon sm text-ink-3 aria-pressed:bg-alpha-1 aria-pressed:text-ink"
                   aria-label={expanded() ? t("promptTree.collapseText") : t("promptTree.expandText")}
                   aria-pressed={expanded() ? "true" : "false"}
                   title={expanded() ? t("promptTree.collapseText") : t("promptTree.expandText")}
@@ -377,33 +380,36 @@ export const RequestView = (props: RequestViewProps) => {
               <Show
                 when={!expanded()}
                 fallback={
-                  <div class="rv-full-wrap">
-                    <div class="rv-full">
+                  <div class="pt-2 px-3 pb-3 rounded-base bg-surface-2">
+                    <div class="font-mono text-footnote leading-[1.55] whitespace-pre-wrap wrap-anywhere text-ink">
                       <Marked text={text()} q={props.q ?? ""} />
                     </div>
                   </div>
                 }
               >
-                <div class="rv-spans">
+                <div class="flex flex-col gap-0.5">
                   <Show
                     when={tr().spans.length > 0}
                     fallback={
-                      <Show when={tr().source} fallback={<div class="rv-plain-snip">{snippetOf(text(), 180)}</div>}>
+                      <Show
+                        when={tr().source}
+                        fallback={<div class="p-2 text-ink-2 truncate">{snippetOf(text(), 180)}</div>}
+                      >
                         {(src) => {
                           const open = () => selectedKey() === wholeKey()
                           return (
-                            <div class={{ "rv-span-wrap": true, open: open() }}>
+                            <div class={{ "rv-span-wrap rounded-base overflow-hidden": true, open: open() }}>
                               <button
                                 type="button"
                                 class="rv-span-row"
                                 aria-expanded={open() ? "true" : "false"}
                                 onClick={() => toggleSelect(wholeKey())}
                               >
-                                <Next class="rv-chev" aria-hidden="true" />
+                                <Next class="rv-chev shrink-0" aria-hidden="true" />
                                 <SourceKindGlyph kind={src().kind} />
-                                <span class="rv-span-label">{sourceLabel(src())}</span>
-                                <span class="rv-span-snip">{snippetOf(text())}</span>
-                                <span class="rv-chars mono">{fmt(text().length || tr().chars)}c</span>
+                                <span class={LABEL}>{sourceLabel(src())}</span>
+                                <span class="flex-1 min-w-0 text-ink-3 truncate">{snippetOf(text())}</span>
+                                <span class={CHARS}>{fmt(text().length || tr().chars)}c</span>
                               </button>
                               <Show when={open()}>
                                 <SourceDetailCard
@@ -427,16 +433,16 @@ export const RequestView = (props: RequestViewProps) => {
                         const sliced = createMemo(() => sliceSpanText(text(), sp()))
                         const chars = () => Math.max(0, sp().end - sp().start)
                         return (
-                          <div class={{ "rv-span-wrap": true, open: open() }}>
+                          <div class={{ "rv-span-wrap rounded-base overflow-hidden": true, open: open() }}>
                             <button
                               type="button"
                               class="rv-span-row"
                               aria-expanded={open() ? "true" : "false"}
                               onClick={() => toggleSelect(key())}
                             >
-                              <Next class="rv-chev" aria-hidden="true" />
+                              <Next class="rv-chev shrink-0" aria-hidden="true" />
                               <SourceKindGlyph kind={sp().source.kind} />
-                              <span class="rv-span-label">{sourceLabel(sp().source)}</span>
+                              <span class={LABEL}>{sourceLabel(sp().source)}</span>
                               <Show when={sp().source.whenText}>
                                 {(w) => (
                                   <span class="tag clip ok mono" title={w()}>
@@ -444,8 +450,8 @@ export const RequestView = (props: RequestViewProps) => {
                                   </span>
                                 )}
                               </Show>
-                              <span class="rv-span-snip">{snippetOf(sliced())}</span>
-                              <span class="rv-chars mono">{fmt(chars())}c</span>
+                              <span class="flex-1 min-w-0 text-ink-3 truncate">{snippetOf(sliced())}</span>
+                              <span class="text-ink-3 text-caption shrink-0 font-mono">{fmt(chars())}c</span>
                             </button>
                             <Show when={open()}>
                               <SourceDetailCard
@@ -481,27 +487,27 @@ export const RequestView = (props: RequestViewProps) => {
   )
 
   return (
-    <div class={{ "rv-root": true, compact: !!props.compact }}>
+    <div class={{ "rv-root flex flex-col gap-3 text-footnote leading-body": true, compact: !!props.compact }}>
       <Show when={props.wireError}>
         {(err) => {
           const dest = () =>
             err().source && props.resolveDestination ? props.resolveDestination(err().source!) : undefined
           return (
-            <div class="rv-wire-err" role="alert">
-              <Warning aria-hidden="true" />
-              <div class="rv-wire-err-body">
+            <div class="rv-wire-err flex items-start gap-2 p-3 rounded-card bg-danger-soft text-danger" role="alert">
+              <Warning class="shrink-0 size-4 mt-0.5" aria-hidden="true" />
+              <div class="flex flex-col flex-1 min-w-0 gap-0.5">
                 <strong>
                   {t("promptTree.prefillConflictTitle", {
                     n: err().messageIndex + 1,
                     format: err().format ?? "narrative",
                   })}
                 </strong>
-                <p>{wireErrorText(err(), props.deliver)}</p>
+                <p class="m-0 text-ink wrap-anywhere">{wireErrorText(err(), props.deliver)}</p>
               </div>
               <Show when={err().source && dest()?.ok && props.onJump}>
                 <button type="button" class="btn sm" onClick={() => props.onJump?.(err().source!)}>
                   <span>{destLabel(dest()!)}</span>
-                  <Jump aria-hidden="true" />
+                  <Jump class="size-4" aria-hidden="true" />
                 </button>
               </Show>
             </div>
@@ -513,17 +519,17 @@ export const RequestView = (props: RequestViewProps) => {
           context sits inside its description, between the description's own wording */}
       <Show when={tool()}>
         {(parts) => (
-          <section class={{ "rv-tool": true, wrapped: !!props.wrap }} aria-label={t("promptTree.toolZone")}>
-            <header class="rv-tool-head">
-              <span class="rv-tool-title">{t("promptTree.toolZone")}</span>
+          <section class="rv-tool flex flex-col gap-1 p-1 rounded-card" aria-label={t("promptTree.toolZone")}>
+            <header class="flex items-center flex-wrap gap-2 py-1 px-2 select-none">
+              <span class="text-ink-2 text-caption font-semibold">{t("promptTree.toolZone")}</span>
               <span class="tag strong mono">{parts().name}</span>
               <Show when={props.wrap}>
                 <WrapMark />
               </Show>
               <span class="rv-spacer" />
-              <span class="rv-chars mono">{fmt(parts().description.length)}c</span>
+              <span class="text-ink-3 text-caption shrink-0 font-mono">{fmt(parts().description.length)}c</span>
             </header>
-            <div class="rv-spans">
+            <div class="flex flex-col gap-0.5">
               <ToolRow
                 id="name"
                 label={t("promptTree.toolName")}
@@ -551,12 +557,12 @@ export const RequestView = (props: RequestViewProps) => {
                   />
                 </Show>
                 <div class="rv-wrapped" role="group" aria-label={t("promptTree.wrappedContext")}>
-                  <div class="rv-wrapped-head">
+                  <div class="flex items-center gap-2 px-1 text-ink-2 text-caption font-semibold select-none">
                     <span>{t("promptTree.wrappedContext")}</span>
                     <span class="rv-spacer" />
-                    <span class="rv-chars mono">{fmt(parts().context.length)}c</span>
+                    <span class="text-ink-3 text-caption shrink-0 font-mono">{fmt(parts().context.length)}c</span>
                   </div>
-                  <div class="rv-list">
+                  <div class="flex flex-col gap-3">
                     <TraceRows
                       traces={wrapped().map((w) => w.trace)}
                       textAt={(tr) => wrappedText().get(tr.index) ?? ""}
@@ -589,7 +595,7 @@ export const RequestView = (props: RequestViewProps) => {
         <div class="rv-bp off" title={t("promptTree.cacheOffWhy")}>
           <span>{t("promptTree.cacheOff")}</span>
         </div>
-        <div class="rv-zone-title">{t("promptTree.outerMessages")}</div>
+        <div class="px-2 text-ink-2 text-caption font-semibold select-none">{t("promptTree.outerMessages")}</div>
       </Show>
 
       <Show
@@ -603,8 +609,8 @@ export const RequestView = (props: RequestViewProps) => {
                   <For each={r().msgs} keyed={false}>
                     {(m) => (
                       <div class="msg" data-role={m().role}>
-                        <span class="role">{m().role}</span>
-                        <div class="txt">
+                        <span class="flex items-center gap-1 font-mono text-caption text-ink-3">{m().role}</span>
+                        <div class="whitespace-pre-wrap wrap-anywhere leading-[1.6]">
                           <Marked text={textOf(m())} q={props.q ?? ""} />
                         </div>
                       </div>
@@ -621,7 +627,7 @@ export const RequestView = (props: RequestViewProps) => {
           </div>
         }
       >
-        <div class="rv-list">
+        <div class="flex flex-col gap-3">
           <TraceRows
             traces={props.traces!}
             textAt={(tr) => messageText(props.messages[tr.index])}

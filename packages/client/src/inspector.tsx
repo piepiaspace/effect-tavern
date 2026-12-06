@@ -126,54 +126,36 @@ const CHANNEL = { act: "act", note: "note", both: "act + note", invoke: "invoke"
 // the path's last node; prev / next walk the path, `[` `]` too, Escape goes back (pages.ts).
 const fmt = (n: number) => n.toLocaleString("en-US")
 const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}s`
+const PTEXT = "m-0 text-body leading-prose whitespace-pre-wrap"
+const FROM = "from shrink-0 inline-flex items-center gap-1 text-ink-3 text-caption font-normal"
+const TRUNC = "min-w-0 truncate"
+const UNDER = "under shrink-0 inline-flex items-center gap-0.5 text-warn text-caption"
+const HITS = "hits shrink-0 px-1 rounded-pill bg-ink text-surface-1 font-mono text-caption"
+const COL = "flex-1 min-h-0 flex flex-col"
 
 /** The number slots: time, ↑ in, ↓ out, and the cache (read, or written when nothing was read) when the turn has
  *  any. The words live in each slot's hint. */
+const Slot = (p: { tip: Key; mark: string; value?: number }) => (
+  <span class="empty:hidden" title={t(p.tip)}>
+    <Show when={p.value !== undefined}>
+      <i class="not-italic opacity-70">{p.mark}</i>
+      {fmt(p.value!)}
+    </Show>
+  </span>
+)
 const Metrics = (props: { ms?: number; usage?: Call["usage"]; cache: boolean }) => (
-  <span class="metrics">
-    <span class="mt" title={t("inspector.time")}>
+  <span class="metrics inline-flex shrink-0 gap-3 text-ink-3 font-mono text-caption whitespace-nowrap">
+    <span class="empty:hidden" title={t("inspector.time")}>
       {props.ms === undefined ? "" : secs(props.ms)}
     </span>
-    <span class="mt" title={t("inspector.in")}>
-      <Show when={props.usage}>
-        {(u) => (
-          <>
-            <i>↑</i>
-            {fmt(u().input)}
-          </>
-        )}
-      </Show>
-    </span>
-    <span class="mt" title={t("inspector.out")}>
-      <Show when={props.usage}>
-        {(u) => (
-          <>
-            <i>↓</i>
-            {fmt(u().output)}
-          </>
-        )}
-      </Show>
-    </span>
+    <Slot tip="inspector.in" mark="↑" value={props.usage?.input} />
+    <Slot tip="inspector.out" mark="↓" value={props.usage?.output} />
     <Show when={props.cache}>
       <Show
         when={props.usage?.cacheRead || !props.usage?.cacheWrite}
-        fallback={
-          <span class="mt" title={t("inspector.cacheWrite")}>
-            <i>+</i>
-            {fmt(props.usage?.cacheWrite ?? 0)}
-          </span>
-        }
+        fallback={<Slot tip="inspector.cacheWrite" mark="+" value={props.usage?.cacheWrite ?? 0} />}
       >
-        <span class="mt" title={t("inspector.cacheRead")}>
-          <Show when={props.usage?.cacheRead}>
-            {(n) => (
-              <>
-                <i>↻</i>
-                {fmt(n())}
-              </>
-            )}
-          </Show>
-        </span>
+        <Slot tip="inspector.cacheRead" mark="↻" value={props.usage?.cacheRead || undefined} />
       </Show>
     </Show>
   </span>
@@ -289,10 +271,10 @@ const spent = (line: Line): { ms?: number; usage?: Call["usage"] } => {
 
 /** What a step did, one item a tool call: the line's glyph is the first one's, the others bring their own. */
 const Ops = (props: { ops: readonly Op[] }) => (
-  <span class="ops">
+  <span class="min-w-0 inline-flex items-center gap-3 overflow-hidden">
     <For each={props.ops} keyed={false}>
       {(op, i) => (
-        <span class="op">
+        <span class="op min-w-0 inline-flex items-center gap-1 overflow-hidden">
           <Show when={i > 0}>
             <Icon of={opGlyph(op())} />
           </Show>
@@ -300,27 +282,27 @@ const Ops = (props: { ops: readonly Op[] }) => (
             <Match when={is(op(), "search")}>
               {(o) => (
                 <>
-                  <span class="what">{o().query}</span>
+                  <span class="min-w-0 truncate">{o().query}</span>
                   <Show when={o().n !== undefined}>
-                    <span class="mono">→ {o().n}</span>
+                    <span class="font-mono text-caption">→ {o().n}</span>
                   </Show>
                 </>
               )}
             </Match>
-            <Match when={is(op(), "read")}>{(o) => <span class="what">{o().titles.join("，")}</span>}</Match>
+            <Match when={is(op(), "read")}>{(o) => <span class={TRUNC}>{o().titles.join("，")}</span>}</Match>
             <Match when={is(op(), "op")}>
               {(o) => (
                 <>
                   <Show when={o().verb !== "read"}>
-                    <b>{verb(o().verb)}</b>
+                    <b class="shrink-0 font-medium">{verb(o().verb)}</b>
                   </Show>
-                  <span class="what">{o().target}</span>
+                  <span class={TRUNC}>{o().target}</span>
                 </>
               )}
             </Match>
-            <Match when={is(op(), "wrote")}>{(o) => <span class="what">{o().names.join("，")}</span>}</Match>
+            <Match when={is(op(), "wrote")}>{(o) => <span class={TRUNC}>{o().names.join("，")}</span>}</Match>
           </Switch>
-          <Show when={op().error}>{(e) => <span class="mono">{e()}</span>}</Show>
+          <Show when={op().error}>{(e) => <span class="font-mono text-caption">{e()}</span>}</Show>
         </span>
       )}
     </For>
@@ -349,7 +331,7 @@ const Name = (props: { line: Line; facts: Facts }) => (
           >
             {labelOf(props.facts, of().row.call.product!)}
           </Show>
-          <Show when={of().ord}>{(n) => <span class="ord">{n()}</span>}</Show>
+          <Show when={of().ord}>{(n) => <span class="text-ink-3 font-normal">{n()}</span>}</Show>
           <Show when={of().row.call.wrap}>
             <WrapMark />
           </Show>
@@ -382,18 +364,18 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
     return of.kind === "call" ? digest(of.row, of.nth, props.facts) : undefined
   })
   return (
-    <span class="sum">
+    <span class="sum flex-1 min-w-0 items-center gap-1 overflow-hidden text-ink-3 whitespace-nowrap">
       <Show when={trouble(props.line).under}>
         {(n) => (
-          <span class="under" title={t("inspector.failed")}>
-            <Warning aria-hidden="true" />
+          <span class={UNDER} title={t("inspector.failed")}>
+            <Warning class="size-3" aria-hidden="true" />
             {n()}
           </span>
         )}
       </Show>
       <Switch>
         <Match when={props.line.of.kind === "input"}>
-          <span class="what">{props.shown.input}</span>
+          <span class="min-w-0 truncate">{props.shown.input}</span>
         </Match>
         <Match when={props.line.of.kind === "untold"}>{props.shown.untold}</Match>
         <Match when={is(props.line.of, "draft")?.failed}>{t("inspector.discarded")}</Match>
@@ -401,8 +383,8 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
           {(h) => (
             <>
               <Pills pills={h().pills} />
-              <Show when={h().note}>{(n) => <span class="what">{n()}</span>}</Show>
-              <Show when={h().line}>{(l) => <span class="what">{l()}</span>}</Show>
+              <Show when={h().note}>{(n) => <span class="min-w-0 truncate">{n()}</span>}</Show>
+              <Show when={h().line}>{(l) => <span class="min-w-0 truncate">{l()}</span>}</Show>
             </>
           )}
         </Match>
@@ -421,31 +403,31 @@ const Lines = (props: { lines: readonly Line[]; shown: Shown }) => (
         <TreeItem value={line().id}>
           <TreeItemLabel
             class={{
-              ln: true,
+              "ln flex items-center gap-2 px-2 rounded-base cursor-pointer select-none": true,
               step: line().of.kind === "step",
               bad: trouble(line()).bad,
-              off: !!is(line().of, "draft")?.failed,
+              "opacity-60": !!is(line().of, "draft")?.failed,
             }}
           >
             <Icon of={glyphOf(line(), facts())} />
-            <span class="nm">
+            <span class="nm truncate inline-flex items-center gap-1">
               <Name line={line()} facts={facts()} />
             </span>
             <Show when={line().kids}>
-              <TreeItemIndicator class="tw">
+              <TreeItemIndicator class="tw shrink-0 grid place-items-center h-full -mx-2 text-ink-3">
                 <Next aria-hidden="true" />
               </TreeItemIndicator>
             </Show>
-            <Show when={hits()}>{(h) => <span class="hits">{h()}</span>}</Show>
+            <Show when={hits()}>{(h) => <span class={HITS}>{h()}</span>}</Show>
             <Summary line={line()} facts={facts()} shown={props.shown} />
-            <span class="cost">
+            <span class="cost shrink-0 grid grid-cols-[3rem_3.25rem] text-ink-3 font-mono text-caption text-end">
               <span>{cost().ms === undefined ? "" : secs(cost().ms!)}</span>
               <span>{cost().usage ? `↓${fmt(cost().usage!.output)}` : ""}</span>
             </span>
           </TreeItemLabel>
           <Show when={line().kids}>
             {(kids) => (
-              <TreeGroup class={{ kids: true, off: !!is(line().of, "draft")?.failed }}>
+              <TreeGroup class={{ kids: true, "opacity-60": !!is(line().of, "draft")?.failed }}>
                 <Lines lines={kids()} shown={props.shown} />
               </TreeGroup>
             )}
@@ -464,17 +446,17 @@ const From = (props: { of: string | undefined }) => {
   return (
     <Show when={props.of}>
       {(from) => (
-        <span class="from">
+        <span class={FROM}>
           <Show
             when={from() === "card"}
             fallback={
               <>
-                <Package aria-hidden="true" />
+                <Package class="size-[13px]" aria-hidden="true" />
                 {all().find((p) => p.id === from())?.name ?? from()}
               </>
             }
           >
-            <Card aria-hidden="true" />
+            <Card class="size-[13px]" aria-hidden="true" />
             {t("card.card")}
           </Show>
         </span>
@@ -483,13 +465,13 @@ const From = (props: { of: string | undefined }) => {
   )
 }
 const Part = (props: { icon: Glyph; title: JSX.Element; from?: string; children?: JSX.Element }) => (
-  <section class="part">
-    <h3>
+  <section class="part flex flex-col gap-2">
+    <h3 class="m-0 flex items-center gap-2 text-body font-semibold">
       <Icon of={props.icon} />
       <span>{props.title}</span>
       <From of={props.from} />
     </h3>
-    <div class="in">{props.children}</div>
+    <div class="min-w-0 ps-[calc(var(--icon-sm)+var(--space-2))] flex flex-col gap-2">{props.children}</div>
   </section>
 )
 
@@ -504,25 +486,25 @@ const Writes = (props: { of: readonly Write[]; facts: Facts }) => (
       >
         <For each={group().writes} keyed={false}>
           {(w) => (
-            <div class="write">
+            <div class="mt-2 first:mt-0">
               <Show when={group().writes.length > 1 || w().entity}>
-                <p class="verb">
+                <p class="mt-0 mb-1">
                   <span class="tag">{verb(w().verb)}</span> {w().entity}
                 </p>
               </Show>
               <Show when={w().deltas}>
                 {(ds) => (
-                  <dl class="diff">
+                  <dl class="m-0 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-y-1 gap-x-4 text-body leading-[1.55]">
                     <For each={ds()} keyed={(d) => d.key}>
                       {(d) => (
                         <>
-                          <dt>{d().key}</dt>
-                          <dd>
+                          <dt class="text-ink-3 wrap-anywhere">{d().key}</dt>
+                          <dd class="m-0 whitespace-pre-wrap wrap-anywhere">
                             <Show when={d().was !== undefined}>
-                              <del>{shownValue(d().was)}</del>
+                              <del class="text-ink-3">{shownValue(d().was)}</del>
                             </Show>
                             <Show when={d().was !== undefined && d().now !== undefined}>
-                              <Change aria-hidden="true" />
+                              <Change class="inline-block size-3 mx-1 align-[-1px] text-ink-3" aria-hidden="true" />
                             </Show>
                             <Show when={d().now !== undefined}>{shownValue(d().now)}</Show>
                           </dd>
@@ -537,7 +519,7 @@ const Writes = (props: { of: readonly Write[]; facts: Facts }) => (
                   <>
                     <Show when={typeof v().was === "string" && v().was !== v().now}>
                       <p class="val">
-                        <del>{v().was as string}</del>
+                        <del class="text-ink-3">{v().was as string}</del>
                       </p>
                     </Show>
                     <Show
@@ -582,7 +564,7 @@ const Answers = (props: { of: Readonly<Record<string, string>> }) => (
   </Show>
 )
 const Fault = (props: { call: Call }) => (
-  <Show when={props.call.fault}>{(f) => <p class="fault">{failureText(f())}</p>}</Show>
+  <Show when={props.call.fault}>{(f) => <p class="m-0 text-danger wrap-anywhere">{failureText(f())}</p>}</Show>
 )
 
 /** What one call answered. */
@@ -621,7 +603,7 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
           {(trace) => (
             <>
               <Show when={trace().status !== "completed"}>
-                <p class="fault">
+                <p class="m-0 text-danger wrap-anywhere">
                   <Pills pills={digest(props.row, props.nth, props.facts).pills.filter((p) => p.tone)} />{" "}
                   {trace().reason}
                 </p>
@@ -629,7 +611,7 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
               <For each={readItems()} keyed={false}>
                 {(r) => (
                   <Part icon={Read} title={r().title ?? r().resourceId ?? ""}>
-                    <p class="ptext">{r().text}</p>
+                    <p class={PTEXT}>{r().text}</p>
                   </Part>
                 )}
               </For>
@@ -648,9 +630,9 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
                   return s ? s.value / s.scale : (l().p ?? 0)
                 }
                 return (
-                  <div class={{ pline: true, read: !!l().read }}>
-                    <span class="lb">
-                      <Show when={l().choice}>{(ch) => <span class="ch">{ch()}</span>}</Show>
+                  <div class="grid grid-cols-[minmax(0,1fr)_8rem_3ch] items-center gap-x-3">
+                    <span class={{ "min-w-0 truncate": true, "text-ok": !!l().read }}>
+                      <Show when={l().choice}>{(ch) => <span class="font-mono me-2 text-ink">{ch()}</span>}</Show>
                       {DECIDE_LINE[l().label] && props.row.phase === "decide" ? t(DECIDE_LINE[l().label]) : l().label}
                     </span>
                     <span
@@ -658,7 +640,7 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
                       style={{ "--bar-p": fill(), "--bar-lo": band()[0], "--bar-hi": band()[1] }}
                       data-none={(l().p === null && !l().score) || undefined}
                     />
-                    <span class="pv">
+                    <span class="font-mono text-caption text-end text-ink-2">
                       {l().score
                         ? `${Math.round(l().score!.value)}/${l().score!.scale}`
                         : l().p === null
@@ -673,16 +655,16 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
           </div>
         </Match>
         <Match when={typeof c().out === "string"}>
-          <p class="ptext">
+          <p class={PTEXT}>
             <Marked text={c().out as string} q={props.q} />
           </p>
         </Match>
         <Match when={props.row.phase === "polish" && c().out}>
           <For each={polishPairs(c())} keyed={false}>
             {(p) => (
-              <div class="rewrite">
+              <div class="flex items-baseline flex-wrap gap-1 leading-[1.6]">
                 <Show when={p().tags.length > 0 || p().judges.length > 0 || p().hits.length > 0}>
-                  <div class="rewrite-meta">
+                  <div class="flex items-center basis-full grow flex-wrap gap-1">
                     <For each={p().tags}>
                       {(tag) => {
                         const s = polishTagDisplay(tag)
@@ -691,18 +673,18 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
                     </For>
                     <For each={p().judges}>{(j) => <span class="tag strong">{j}</span>}</For>
                     <Show when={p().hits.length > 0}>
-                      <span class="rewrite-hits">{p().hits.join("、")}</span>
+                      <span class="text-caption text-ink-2">{p().hits.join("、")}</span>
                     </Show>
                   </div>
                 </Show>
                 <Show when={p().before}>
                   {(b) => (
                     <>
-                      <del>
+                      <del class="text-ink-3">
                         <Marked text={b()} q={props.q} />
                       </del>
                       <Show when={p().after.trim()}>
-                        <Change aria-hidden="true" />
+                        <Change class="shrink-0 size-3 text-ink-3 self-center" aria-hidden="true" />
                       </Show>
                     </>
                   )}
@@ -729,7 +711,7 @@ const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]
     <Show when={reasoning(props.step)}>
       {(text) => (
         <Part icon={Model} title={t("inspector.reasoning")}>
-          <p class="ptext soft">
+          <p class={[PTEXT, "text-ink-2"]}>
             <Marked text={text()} q={props.q} />
           </p>
         </Part>
@@ -737,7 +719,7 @@ const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]
     </Show>
     <Show when={said(props.step)}>
       {(text) => (
-        <p class="ptext">
+        <p class={PTEXT}>
           <Marked text={text()} q={props.q} />
         </p>
       )}
@@ -750,7 +732,7 @@ const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]
           </pre>
           <Show when={shownResult(c())}>
             {(text) => (
-              <pre class={{ back: true, fault: !c().result.ok }}>
+              <pre class={{ back: true, "text-danger": !c().result.ok }}>
                 <Marked text={text()} q={props.q} />
               </pre>
             )}
@@ -866,10 +848,10 @@ const Detail = (props: {
     !Object.keys(props.node.products).length &&
     !Object.keys(answers()).length
   return (
-    <Tabs class="detail" value={view()} onValueChange={(v) => v && setPick({ q: props.q, view: v })}>
+    <Tabs class={COL} value={view()} onValueChange={(v) => v && setPick({ q: props.q, view: v })}>
       <header class="dhead">
         <Icon of={glyphOf(props.line, facts())} />
-        <h2>
+        <h2 class="min-w-0 m-0 inline-flex items-center gap-1 overflow-hidden text-heading font-semibold whitespace-nowrap">
           <Name line={props.line} facts={facts()} />
         </h2>
         <Show when={is(of(), "input")}>
@@ -879,19 +861,19 @@ const Detail = (props: {
           </button>
         </Show>
         <Show when={call()?.mode === "demand"}>
-          <span class="from">
-            <Lightning aria-hidden="true" />
+          <span class={FROM}>
+            <Lightning class="size-[13px]" aria-hidden="true" />
             {t("packs.onDemand")}
           </span>
         </Show>
         <Show when={call()?.product}>{(id) => <From of={facts().product(id())?.from} />}</Show>
-        <Show when={call()?.model}>{(m) => <span class="meta model">{m()}</span>}</Show>
+        <Show when={call()?.model}>{(m) => <span class="meta min-w-0 truncate">{m()}</span>}</Show>
         <Show when={spent(props.line).ms !== undefined}>
           <Metrics ms={spent(props.line).ms} usage={spent(props.line).usage} cache={props.cache} />
         </Show>
       </header>
       <Show when={views().length > 1}>
-        <div class="dtabs">
+        <div class="dtabs justify-between">
           <TabsList aria-label={t("common.view")}>
             <For each={views()} keyed={(v) => v}>
               {(v) => <TabsTab value={v()}>{t(`inspector.${v()}`)}</TabsTab>}
@@ -904,13 +886,13 @@ const Detail = (props: {
           </button>
         </div>
       </Show>
-      <div class="dscroll" ref={(el) => (scroller = el)}>
+      <div class="dscroll flex-1 min-h-0 overflow-y-auto overscroll-contain" ref={(el) => (scroller = el)}>
         <TabsPanel value="result" class="dbody">
           <Switch>
             <Match when={is(of(), "input")}>
-              <p class="ptext">{lineOf(props.node)}</p>
+              <p class={PTEXT}>{lineOf(props.node)}</p>
               <Show when={(props.node.input.text && props.node.input.note) || props.node.input.invoke?.length}>
-                <div class="pills">
+                <div class="flex flex-wrap gap-1">
                   <Show when={props.node.input.text && props.node.input.note}>
                     <span class="tag">note: {props.node.input.note}</span>
                   </Show>
@@ -936,7 +918,7 @@ const Detail = (props: {
               <Show when={props.changes.length || props.node.events.length}>
                 <Part icon={Status} title={t("inspector.state")}>
                   <Show when={props.node.events.length}>
-                    <div class="pills">
+                    <div class="flex flex-wrap gap-1">
                       <For each={props.node.events}>{(e) => <span class="tag">{e}</span>}</For>
                     </div>
                   </Show>
@@ -1099,7 +1081,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
               <For each={["lookup", "direct"] as const}>
                 {(stage) => (
                   <Show when={n().stages?.[stage]?.status === "failed"}>
-                    <p class="dim">
+                    <p class="dim m-0 px-2">
                       {t("readings.degraded", {
                         stage: t(stage === "lookup" ? "settings.stageLookup" : "settings.stageDirect"),
                       })}{" "}
@@ -1129,7 +1111,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                 />
               </Tree>
               <Show when={!trace().length}>
-                <p class="dim">{t("inspector.noCalls")}</p>
+                <p class="dim m-0 px-2">{t("inspector.noCalls")}</p>
               </Show>
             </section>
             <section class="pane node" aria-label={t("inspector.detail")} data-selectable>
@@ -1165,7 +1147,7 @@ const Sums = (props: { id: Id }) => {
   })
   const sums = createMemo(() => totals(trace()))
   return (
-    <span class="sumbox">
+    <span class="contents">
       <Show when={sums().calls}>
         <span class="sums">
           <Metrics ms={sums().ms} usage={sums()} cache={cached(trace())} />
@@ -1212,12 +1194,12 @@ export const Inspect = (props: { id: Id }) => {
           <Back />
         </button>
         <h1>{view()?.title}</h1>
-        <span class="nodenav">
+        <span class="nodenav inline-flex items-center gap-0.5 p-0.5 rounded-base bg-alpha-1 whitespace-nowrap">
           <button class="icon" aria-label={t("inspector.prevNode")} disabled={at() <= 0} onClick={() => go(-1)}>
             <Prev />
           </button>
-          <span class="n">
-            <b>{at() >= 0 ? t("common.turnN", { n: at() + 1 }) : `#${props.id}`}</b>
+          <span class="px-2 text-ink-2 inline-flex gap-1">
+            <b class="text-ink">{at() >= 0 ? t("common.turnN", { n: at() + 1 }) : `#${props.id}`}</b>
             <Show when={vs().list.length > 1}>
               <span class="v">
                 {vs().index + 1}/{vs().list.length}

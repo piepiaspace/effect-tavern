@@ -104,7 +104,7 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
             const [copied, setCopied] = createSignal(false)
             const flip = async () => setPlain(plain() === null ? await secretValue(s().id) : null)
             return (
-              <div class="setting-card vault-card">
+              <div class="setting-card gap-2 p-3">
                 <div class="row">
                   <div class="input-box sm grow">
                     <input
@@ -135,7 +135,7 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
                   </button>
                 </div>
                 <div class="row">
-                  <span class="mono hint grow">{plain() ?? s().hint}</span>
+                  <span class="mono grow px-1 text-footnote text-ink-3 wrap-anywhere">{plain() ?? s().hint}</span>
                   <button
                     type="button"
                     class="icon sm"

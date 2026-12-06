@@ -118,7 +118,7 @@ const ModelName = (props: { id: string }) => (
     {(m) => (
       <span class="m-name">
         {m().name}
-        <span class="m-id mono">{props.id}</span>
+        <span class="mono block text-caption font-normal text-ink-3 truncate">{props.id}</span>
       </span>
     )}
   </Show>
@@ -161,9 +161,9 @@ const ProbeError = (props: { probe: Probe }) => {
   const code = () => (props.probe.code && !error().startsWith(props.probe.code) ? `${props.probe.code}: ` : "")
   const full = () => [sent(props.probe), `${code()}${error()}`].filter(Boolean).join("\n")
   return (
-    <div class="probe-err">
-      <div class="probe-err-text">
-        <Show when={sent(props.probe)}>{(s) => <span class="mono">{s()}</span>}</Show>
+    <div class="probe-err flex items-start gap-2 py-2 pr-2 pl-3 rounded-base">
+      <div class="flex flex-col flex-1 min-w-0 gap-0.5 text-footnote text-danger whitespace-pre-wrap wrap-anywhere">
+        <Show when={sent(props.probe)}>{(s) => <span class="mono text-caption text-ink-2">{s()}</span>}</Show>
         <span>
           {code()}
           {error().length > ERR_CAP ? `${error().slice(0, ERR_CAP)}…` : error()}
@@ -221,9 +221,9 @@ const CodeInput = (props: JSX.InputHTMLAttributes<HTMLInputElement>) => {
   )
 }
 
-const UrlInput = (props: JSX.InputHTMLAttributes<HTMLInputElement>) => (
-  <CodeInput type="url" inputmode="url" {...props} />
-)
+const resolvedCls = (ok: boolean) => ["pl-0.5 font-mono text-caption", ok ? "text-ink-3 truncate" : "text-danger"]
+
+const UrlInput = (p: JSX.InputHTMLAttributes<HTMLInputElement>) => <CodeInput type="url" inputmode="url" {...p} />
 
 /** Shared probe button with idle / running / ms / failed states. */
 const ProbeButton = (props: { slot: Slot<Probe>; label: string; disabled?: boolean; onClick: () => void }) => {
@@ -287,23 +287,23 @@ const EndpointFormats = (props: {
       )
       return (
         <div class="field-group">
-          <div class="label-row">
+          <div class="flex items-center justify-between gap-2 min-h-6">
             <Show
               when={props.exactPrefix}
               fallback={
                 <>
-                  <span class="label">{FORMAT[f()]}</span>
+                  <span class="text-footnote font-semibold">{FORMAT[f()]}</span>
                   {defTag()}
                 </>
               }
             >
               {(ep) => (
                 <>
-                  <span class="fmt">
+                  <span class="inline-flex items-center gap-2 text-footnote">
                     <strong>{FORMAT[f()]}</strong>
                     {defTag()}
                   </span>
-                  <span class="exact">
+                  <span class="exact inline-flex items-center gap-1 text-caption text-ink-3">
                     <span>{t("providers.exactPrefix")}</span>
                     <Switch
                       on={ep().value(f())}
@@ -321,7 +321,7 @@ const EndpointFormats = (props: {
           <Show when={props.urlOf(f()).trim()}>
             {(url) => {
               const pv = () => preview(f(), url(), exact(), props.sample)
-              return <div class={{ resolved: true, err: !pv().ok }}>{pv().text}</div>
+              return <div class={resolvedCls(pv().ok)}>{pv().text}</div>
             }}
           </Show>
         </div>
@@ -430,7 +430,7 @@ const SavedProxy = (props: {
       </Show>
       <Show when={error()}>
         {(message) => (
-          <div class="resolved err" role="alert">
+          <div class="pl-0.5 font-mono text-caption text-danger" role="alert">
             {message()}
           </div>
         )}
@@ -459,7 +459,7 @@ export const Providers = (props: Pane) => {
   return (
     <>
       <aside class="master-card" aria-label={t("providers.providers")}>
-        <div class="master-top">
+        <div class="pt-4 px-3 pb-2">
           <div class="input-box">
             <Clue aria-hidden="true" />
             <input
@@ -488,7 +488,7 @@ export const Providers = (props: Pane) => {
           </For>
         </div>
         {/* not a provider: a second kind of model, under its own heading, never in the list above or a stage's menu */}
-        <div class="master-fixed">
+        <div class="master-fixed flex flex-col py-2 px-3">
           <SavedProxy global value={proxy()} save={(v) => putDefaultProxy(v ?? null)} />
           <button
             type="button"
@@ -746,7 +746,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
             />
           </div>
           <Show when={result(probe())?.ok}>
-            <small class="resolved">
+            <small class="pl-0.5 font-mono text-caption text-ink-3 truncate">
               {result(probe())?.mode === "native" ? t("decision.distribution") : t("decision.estimate")} ·{" "}
               {result(probe())?.model}
             </small>
@@ -769,7 +769,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                 }}
               />
             </div>
-            <div class="resolved">{decisionUrl(nativeDraft())}</div>
+            <div class="pl-0.5 font-mono text-caption text-ink-3 truncate">{decisionUrl(nativeDraft())}</div>
           </div>
           <div class="flex flex-col gap-2">
             <SavedProxy
@@ -891,7 +891,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
                 <h3>{t("providers.apiKey")}</h3>
                 {/* connectivity results: a tag per distinct listing URL in the title row, so the controls below never move */}
                 <Show when={reach().state !== "idle"}>
-                  <div class="right probes">
+                  <div class="right probes flex-wrap justify-end">
                     <Show when={result(reach())} fallback={<span class="tag">…</span>}>
                       {(probes) => (
                         <For each={probes()} keyed={false}>
@@ -900,7 +900,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
                             return (
                               <span class={{ tag: true, ok: v().tone === "ok", bad: v().tone === "bad" }}>
                                 <Show when={probes().length > 1}>
-                                  <span class="via">
+                                  <span class="mr-1 text-ink-3 font-normal">
                                     {pr()
                                       .formats.map((f) => FORMAT[f])
                                       .join("/")}
@@ -1077,12 +1077,12 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
                   </div>
                 </div>
               </div>
-              <div class="groups">
+              <div class="flex flex-col gap-3">
                 <ModelGroups
                   ids={models(x())}
                   open={!folded()}
                   fallback={
-                    <div class="empty-card">
+                    <div class="setting-card items-center text-ink-3">
                       <span>{mq() ? t("providers.noMatch") : t("providers.noModels")}</span>
                       <Show when={!mq()}>
                         <button type="button" class="btn sm" onClick={() => open("sync")}>
@@ -1215,7 +1215,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
             />
             <div class="drawer-more">
               {/* no auth menu here: how a key is sent is the key's (the vault's), not the endpoint's */}
-              <div class="pair">
+              <div class="grid grid-cols-2 gap-3">
                 <div class="field-group">
                   <span class="label">{t("providers.cacheTtl")}</span>
                   <Menu
@@ -1239,7 +1239,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
               <Show when={d().proxy === "custom"}>
                 <ProxyAddress value={d().proxyUrl} onInput={(proxyUrl) => edit((x) => ({ ...x, proxyUrl }))} />
                 <Show when={invalid()}>
-                  <div class="resolved err" role="alert">
+                  <div class="pl-0.5 font-mono text-caption text-danger" role="alert">
                     {t("providers.proxyInvalid")}
                   </div>
                 </Show>
@@ -1248,7 +1248,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
                 <span class="label">{t("providers.headers")}</span>
                 <For each={d().headers} keyed={false}>
                   {(h, i) => (
-                    <div class="header-row">
+                    <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 items-center">
                       <div class="input-box sm">
                         <CodeInput
                           type="text"
@@ -1286,7 +1286,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
                 </For>
                 <button
                   type="button"
-                  class="dashed"
+                  class="dashed w-full h-[var(--control)] inline-flex items-center justify-center gap-1 border border-dashed border-line-strong text-ink-2 text-footnote"
                   onClick={() => edit((x) => ({ ...x, headers: [...x.headers, ["", ""]] }))}
                 >
                   <Plus /> <span>{t("providers.addHeader")}</span>
@@ -1296,7 +1296,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
           </div>
           <Show when={error()}>
             {(message) => (
-              <div class="resolved err" role="alert">
+              <div class="pl-0.5 font-mono text-caption text-danger" role="alert">
                 {message()}
               </div>
             )}
@@ -1490,10 +1490,10 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
     <Modal title={t("providers.addCustom")} controller={el}>
       <form onSubmit={(e) => void submit(e)}>
         <div class="modal-body scroller">
-          <div class="pair">
+          <div class="grid grid-cols-2 gap-3">
             <label class="field-group">
               <span class="label">
-                {t("providers.name")} <span class="req">*</span>
+                {t("providers.name")} <span class="text-danger">*</span>
               </span>
               <input
                 class="field"
@@ -1521,8 +1521,8 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
               />
             </label>
           </div>
-          <div class="endpoints">
-            <span class="label dim">{t("providers.endpoints")}</span>
+          <div class="endpoints flex flex-col gap-3 pt-3">
+            <span class="label text-ink-2">{t("providers.endpoints")}</span>
             <EndpointFormats
               defaultFormat={draft().def}
               onDefault={(def) => setDraft((d) => ({ ...d, def }))}

@@ -27,7 +27,7 @@ import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
 import { isConstrainedFiction as isConstrainedFragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
-import { PackToolbar } from "./pack-workbench.tsx"
+import { PackToolbar, PROMPT_CLS as C } from "./pack-workbench.tsx"
 import {
   layerOf,
   MAX_ENTRY_SECTIONS,
@@ -518,34 +518,38 @@ export const PromptsTab = (props: PromptsTabProps) => {
     }
 
     return (
-      <div class="prompt-item" data-disabled={rowProps.item.enabled ? "false" : "true"}>
-        <div class="prompt-row-wrap">
+      <div class="prompt-item flex-none" data-disabled={rowProps.item.enabled ? "false" : "true"}>
+        <div class="prompt-row-wrap flex items-center gap-4">
           <button
             type="button"
-            class="prompt-row"
+            class="prompt-row flex flex-1 min-w-0 text-left"
             data-pack-item={rowProps.item.from?.kind === "entry" ? rowProps.item.from?.raw.id : undefined}
             onClick={() => openEditor(rowProps.item.id)}
           >
-            <span class="prompt-row-text">
+            <span class="flex flex-col flex-1 min-w-0 gap-0.5">
               <span
-                class={{
-                  "prompt-row-title": true,
-                  untitled: displayTitle() === t("prompts.untitled"),
-                }}
+                class={[
+                  "prompt-row-title truncate text-body leading-tight",
+                  displayTitle() === t("prompts.untitled") ? "text-ink-3 font-[450]" : "text-ink font-[550]",
+                ]}
               >
                 {displayTitle()}
               </span>
-              <Show when={microSummary()}>{(sum) => <span class="prompt-row-gist">{sum()}</span>}</Show>
+              <Show when={microSummary()}>
+                {(sum) => <span class="truncate text-footnote text-ink-3 leading-body">{sum()}</span>}
+              </Show>
             </span>
 
-            <span class="prompt-row-cols">
-              <span class="prompt-col-meta">{secondaryCol()}</span>
-              <span class="prompt-col-chars mono">{chars() > 0 ? t("common.chars", { n: chars() }) : ""}</span>
-              <span class="prompt-col-mode">{modeLabel(rowProps.item.mode)}</span>
+            <span class="prompt-row-cols flex-none items-center text-caption text-ink-3 tabular-nums">
+              <span class="truncate text-ink-2 max-[44rem]:empty:hidden">{secondaryCol()}</span>
+              <span class="whitespace-nowrap mono max-[44rem]:empty:hidden">
+                {chars() > 0 ? t("common.chars", { n: chars() }) : ""}
+              </span>
+              <span class="whitespace-nowrap text-ink-2">{modeLabel(rowProps.item.mode)}</span>
             </span>
           </button>
 
-          <div class="prompt-row-switch">
+          <div class="prompt-row-switch flex items-center flex-none">
             <Switch
               on={rowProps.item.enabled}
               label={t("prompts.toggleItem", { name: displayTitle() })}
@@ -562,7 +566,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
   }
 
   return (
-    <section class="wpanel prompt-panel" ref={panelEl} aria-label={t("prompts.tab")}>
+    <section class="wpanel gap-0 p-0" ref={panelEl} aria-label={t("prompts.tab")}>
       <PackToolbar
         variant="prompt"
         filters={FILTERS}
@@ -598,45 +602,43 @@ export const PromptsTab = (props: PromptsTabProps) => {
       />
 
       <Show when={!editingId()}>{saveNotice()}</Show>
-      <div class="prompt-list scroller">
-        <div class="prompt-column">
-          <Show when={items.length > 0} fallback={<p class="prompt-empty">{t("prompts.empty")}</p>}>
-            <Show when={filtered().length > 0} fallback={<p class="prompt-empty">{t("prompts.noMatch")}</p>}>
+      <div class="prompt-list scroller flex-1 min-h-0">
+        <div class="flex flex-col w-full max-w-[var(--measure-max)] mx-auto">
+          <Show when={items.length > 0} fallback={<p class={C.empty}>{t("prompts.empty")}</p>}>
+            <Show when={filtered().length > 0} fallback={<p class={C.empty}>{t("prompts.noMatch")}</p>}>
               <Show when={paletteGroups().length > 0}>
-                <Collapsible
-                  class="prompt-palette-box"
-                  open={showPalette()}
-                  onOpenChange={(open) => setPaletteOpen(open)}
-                >
-                  <CollapsibleTrigger class="prompt-palette-head">
-                    <span class="prompt-palette-title">{t("writing.palette")}</span>
-                    <div class="prompt-palette-active">
+                <Collapsible class={C.palBox} open={showPalette()} onOpenChange={(open) => setPaletteOpen(open)}>
+                  <CollapsibleTrigger class={C.palHead}>
+                    <span class="flex-none text-footnote font-semibold text-ink whitespace-nowrap">
+                      {t("writing.palette")}
+                    </span>
+                    <div class="flex items-center flex-1 min-w-0 flex-wrap gap-1">
                       <For each={activePalette()} keyed={(item) => item.id}>
                         {(item) => <span class="tag clip">{displayTitleOf(item())}</span>}
                       </For>
                     </div>
-                    <Caret class="prompt-palette-caret" aria-hidden="true" />
+                    <Caret class={C.caret} aria-hidden="true" />
                   </CollapsibleTrigger>
-                  <CollapsiblePanel class="prompt-palette-panel">
-                    <Accordion
-                      class="prompt-palette-acc"
-                      value={shownGroups()}
-                      onValueChange={(next) => setOpenGroups(next)}
-                    >
+                  <CollapsiblePanel class="pt-1 px-2 pb-2">
+                    <Accordion class="flex flex-col gap-2" value={shownGroups()} onValueChange={setOpenGroups}>
                       <For each={paletteGroups()} keyed={(g) => g.tag}>
                         {(group) => {
                           const active = () => group().items.find((item) => item.enabled)
                           return (
-                            <AccordionItem class="prompt-palette-card" value={group().tag}>
-                              <AccordionHeader class="prompt-palette-card-head">
-                                <AccordionTrigger class="prompt-palette-card-trigger">
-                                  <span class="prompt-palette-card-title">{paletteLabel(group().tag)}</span>
-                                  <span class="prompt-palette-card-meta">
+                            <AccordionItem class={C.palCard} value={group().tag}>
+                              <AccordionHeader class="m-0">
+                                <AccordionTrigger class={C.palTrig}>
+                                  <span class="flex-none text-footnote font-semibold text-ink">
+                                    {paletteLabel(group().tag)}
+                                  </span>
+                                  <span class="inline-flex items-center gap-2 min-w-0">
                                     <Show when={active()}>
                                       {(entry) => <span class="tag clip">{displayTitleOf(entry())}</span>}
                                     </Show>
-                                    <span class="prompt-palette-card-count mono">{group().items.length}</span>
-                                    <Caret class="prompt-palette-caret" aria-hidden="true" />
+                                    <span class="text-caption text-ink-3 tabular-nums mono">
+                                      {group().items.length}
+                                    </span>
+                                    <Caret class={C.caret} aria-hidden="true" />
                                   </span>
                                 </AccordionTrigger>
                               </AccordionHeader>
@@ -708,36 +710,39 @@ export const PromptsTab = (props: PromptsTabProps) => {
                 <>
                   <DialogTitle class="sr-only">{displayTitle()}</DialogTitle>
                   {saveNotice()}
-                  <div class="prompt-sheet-grab" aria-hidden="true" />
+                  <div class={C.grab} aria-hidden="true" />
 
-                  <div class="prompt-peek-wrap">
-                    <div class="prompt-peek" data-disabled={item().enabled ? "false" : "true"}>
-                      <span class="prompt-peek-dot" data-on={item().enabled ? "true" : "false"} aria-hidden="true" />
-                      <div class="prompt-peek-main">
-                        <div class="prompt-peek-top">
+                  <div class="flex-none pt-2 px-4 min-[72rem]:pt-3 min-[72rem]:px-6">
+                    <div class={C.peek} data-disabled={item().enabled ? "false" : "true"}>
+                      <span class={C.peekDot} data-on={item().enabled ? "true" : "false"} aria-hidden="true" />
+                      <div class="prompt-peek-main flex flex-col flex-1 min-w-0 gap-0.5">
+                        <div class="flex items-baseline gap-1 min-w-0">
                           <span
                             class={{
-                              "prompt-peek-title": true,
-                              untitled: !item().title.trim() && item().from?.kind !== "fiction",
+                              "truncate text-footnote": true,
+                              "text-ink-3 font-[450]": !item().title.trim() && item().from?.kind !== "fiction",
+                              "text-ink font-[550]": Boolean(item().title.trim() || item().from?.kind === "fiction"),
                             }}
                           >
                             {displayTitle()}
                           </span>
                           <Show when={activeSection()}>
                             {(sec) => (
-                              <span class="prompt-peek-crumb">
+                              <span class="flex-[0_1_auto] min-w-0 truncate text-caption text-ink-3">
                                 / {sec().title.trim() || t("packs.untitledSection")}
                               </span>
                             )}
                           </Show>
                         </div>
-                        <Show when={peekSummary()}>{(sum) => <span class="prompt-peek-gist">{sum()}</span>}</Show>
+                        <Show when={peekSummary()}>
+                          {(sum) => <span class="truncate text-caption text-ink-3 leading-tight">{sum()}</span>}
+                        </Show>
                       </div>
-                      <span class="prompt-peek-meta mono">{peekMeta()}</span>
+                      <span class={C.peekMeta}>{peekMeta()}</span>
                     </div>
                   </div>
 
-                  <header class="prompt-modal-head">
+                  <header class={C.modalHead}>
                     <Segment
                       small
                       label={t("invoke.mode")}
@@ -779,13 +784,13 @@ export const PromptsTab = (props: PromptsTabProps) => {
                         <PopoverTrigger class="icon sm prompt-more-trigger" aria-label={t("prompts.advanced")}>
                           <More aria-hidden="true" />
                         </PopoverTrigger>
-                        <PopoverContent class="prompt-pop" align="end" sideOffset={6} collisionPadding={12}>
+                        <PopoverContent class={C.pop} align="end" sideOffset={6} collisionPadding={12}>
                           <PopoverTitle class="sr-only">{t("prompts.advanced")}</PopoverTitle>
 
                           <Show when={showResidency()}>
-                            <div class="prompt-pop-group">
-                              <div class="prompt-pop-head">
-                                <span class="prompt-pop-label">{t("invoke.residency")}</span>
+                            <div class={C.popGroup}>
+                              <div class="flex items-baseline justify-between gap-2">
+                                <span class={C.popLabel}>{t("invoke.residency")}</span>
                               </div>
                               <Segment
                                 small
@@ -802,9 +807,9 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           </Show>
 
                           <Show when={showAllowManual()}>
-                            <div class="prompt-pop-group">
-                              <div class="prompt-pop-toggle">
-                                <span class="prompt-pop-label">{t("prompts.allowManual")}</span>
+                            <div class={C.popGroup}>
+                              <div class="flex items-center justify-between gap-3">
+                                <span class={C.popLabel}>{t("prompts.allowManual")}</span>
                                 <Switch
                                   on={item().playerAccess}
                                   label={t("prompts.allowManual")}
@@ -819,9 +824,9 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           </Show>
 
                           <Show when={source() === "card" && canSetPosition() && !hasSections()}>
-                            <div class="prompt-pop-group">
-                              <div class="prompt-pop-toggle">
-                                <span class="prompt-pop-label">{t("prompts.narrationOnly")}</span>
+                            <div class={C.popGroup}>
+                              <div class="flex items-center justify-between gap-3">
+                                <span class={C.popLabel}>{t("prompts.narrationOnly")}</span>
                                 <Switch
                                   on={!!item().narrationOnly}
                                   label={t("prompts.narrationOnly")}
@@ -836,11 +841,11 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           </Show>
 
                           <Show when={canSetPosition()}>
-                            <div class="prompt-pop-group" data-locked={hasSections() ? "true" : "false"}>
-                              <div class="prompt-pop-head">
-                                <span class="prompt-pop-label">{t("prompts.positionLabel")}</span>
+                            <div class={C.popGroup} data-locked={hasSections() ? "true" : "false"}>
+                              <div class="flex items-baseline justify-between gap-2">
+                                <span class={C.popLabel}>{t("prompts.positionLabel")}</span>
                                 <Show when={hasSections()}>
-                                  <span class="prompt-pop-hint">{t("prompts.sectionsLockHint")}</span>
+                                  <span class="text-caption text-ink-3">{t("prompts.sectionsLockHint")}</span>
                                 </Show>
                               </div>
                               <Segment
@@ -920,11 +925,11 @@ export const PromptsTab = (props: PromptsTabProps) => {
                     </DialogClose>
                   </header>
 
-                  <div class="prompt-modal-canvas" data-disabled={item().enabled ? "false" : "true"}>
-                    <div class="prompt-modal-top">
+                  <div class={C.canvas} data-disabled={item().enabled ? "false" : "true"}>
+                    <div class="flex flex-col flex-none gap-2">
                       <input
                         type="text"
-                        class="prompt-title-input"
+                        class={C.titleIn}
                         enterkeyhint="done"
                         placeholder={t("prompts.titlePlaceholder")}
                         aria-label={t("prompts.titleLabel")}
@@ -944,8 +949,13 @@ export const PromptsTab = (props: PromptsTabProps) => {
                       />
 
                       <Show when={source() === "pack"}>
-                        <div class="prompt-tag-field" data-empty={item().tag ? undefined : "true"}>
-                          <span class="prompt-tag-label">{t("prompts.standTag")}</span>
+                        <div
+                          class="prompt-tag-field flex items-center flex-wrap gap-2"
+                          data-empty={item().tag ? undefined : "true"}
+                        >
+                          <span class="flex-none whitespace-nowrap text-caption font-medium text-ink-3">
+                            {t("prompts.standTag")}
+                          </span>
                           <Menu
                             small
                             label={t("prompts.standTag")}
@@ -966,9 +976,9 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           data-open={item().mode !== "always" ? "true" : "false"}
                           aria-hidden={item().mode === "always" ? "true" : "false"}
                         >
-                          <div class="prompt-hint-inner">
+                          <div class="overflow-hidden">
                             <textarea
-                              class="prompt-hint-input"
+                              class={C.hint}
                               rows="1"
                               tabindex={item().mode === "always" ? -1 : 0}
                               ref={autosize(() => item().hint)}
@@ -995,10 +1005,10 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           data-open={item().mode === "auto" ? "true" : "false"}
                           aria-hidden={item().mode === "auto" ? "false" : "true"}
                         >
-                          <div class="prompt-hint-inner">
+                          <div class="overflow-hidden">
                             <input
                               type="text"
-                              class="prompt-hint-input"
+                              class={C.hint}
                               enterkeyhint="done"
                               tabindex={item().mode === "auto" ? 0 : -1}
                               placeholder={t("prompts.judgeLabel")}
@@ -1023,7 +1033,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
                       <Show when={multiLayer()}>
                         <SegmentedControl
-                          class="prompt-sec-rail"
+                          class={C.secRail}
                           aria-label={t("prompts.layersRail")}
                           value={activeSecId() ? `sec:${activeSecId()}` : `layer:${activeLayerIdx()}`}
                           onValueChange={(v) => {
@@ -1039,7 +1049,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                         >
                           <For each={item().layers} keyed={false}>
                             {(_, idx) => (
-                              <SegmentedControlItem class="prompt-sec-tab" value={`layer:${idx}`}>
+                              <SegmentedControlItem class={C.secTab} value={`layer:${idx}`}>
                                 {t("prompts.layerN", { n: idx + 1 })}
                               </SegmentedControlItem>
                             )}
@@ -1047,7 +1057,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           <For each={item().sections} keyed={(s) => s.id}>
                             {(sec) => (
                               <SegmentedControlItem
-                                class={{ "prompt-sec-tab": true, untitled: !sec().title.trim() }}
+                                class={[C.secTab, { untitled: !sec().title.trim() }]}
                                 value={`sec:${sec().id}`}
                               >
                                 {sec().title.trim() || t("packs.untitledSection")}
@@ -1058,11 +1068,11 @@ export const PromptsTab = (props: PromptsTabProps) => {
                       </Show>
 
                       <Show when={canHaveSections()}>
-                        <div class="prompt-sec-rail" role="group" aria-label={t("prompts.sectionsRail")}>
+                        <div class={C.secRail} role="group" aria-label={t("prompts.sectionsRail")}>
                           <Show when={hasSections()}>
                             <button
                               type="button"
-                              class="prompt-sec-tab"
+                              class={C.secTab}
                               aria-pressed={activeSecId() === null ? "true" : "false"}
                               onClick={() => (blurField(), setActiveSecId(null))}
                             >
@@ -1072,7 +1082,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                               {(sec) => (
                                 <button
                                   type="button"
-                                  class={{ "prompt-sec-tab": true, untitled: !sec().title.trim() }}
+                                  class={[C.secTab, { untitled: !sec().title.trim() }]}
                                   aria-pressed={activeSecId() === sec().id ? "true" : "false"}
                                   onClick={() => (blurField(), setActiveSecId(sec().id))}
                                 >
@@ -1084,7 +1094,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
                           <button
                             type="button"
-                            class="prompt-sec-add"
+                            class="prompt-sec-add inline-flex items-center gap-1 py-1 text-footnote whitespace-nowrap"
                             disabled={item().sections.length >= MAX_ENTRY_SECTIONS}
                             title={
                               item().sections.length >= MAX_ENTRY_SECTIONS
@@ -1098,7 +1108,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           </button>
 
                           <Show when={hasSections()}>
-                            <span class="prompt-sec-quota mono">
+                            <span class="ml-auto text-caption text-ink-3 tabular-nums mono">
                               {item().sections.length}/{MAX_ENTRY_SECTIONS}
                             </span>
                           </Show>
@@ -1106,12 +1116,12 @@ export const PromptsTab = (props: PromptsTabProps) => {
                       </Show>
                     </div>
 
-                    <div class="prompt-editor-stage">
+                    <div class="flex flex-col flex-1 min-h-0 pt-3">
                       <Show
                         when={activeSection()}
                         fallback={
                           <textarea
-                            class="prompt-editor-textarea scroller"
+                            class={C.editor}
                             placeholder={
                               hasSections() ? t("prompts.overviewPlaceholder") : t("prompts.bodyPlaceholder")
                             }
@@ -1145,10 +1155,10 @@ export const PromptsTab = (props: PromptsTabProps) => {
                       >
                         {(sec) => (
                           <>
-                            <div class="prompt-sec-editor-bar">
+                            <div class="flex items-center flex-none gap-2 pb-2">
                               <input
                                 type="text"
-                                class="prompt-sec-title-input"
+                                class={C.secTitle}
                                 enterkeyhint="done"
                                 placeholder={t("packs.sectionTitle")}
                                 aria-label={t("packs.sectionTitle")}
@@ -1169,7 +1179,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                                 onKeyDown={leaveInput}
                               />
                               <Show when={sec().body.trim().length > 0}>
-                                <span class="prompt-modal-chars mono">
+                                <span class="text-caption text-ink-3 tabular-nums whitespace-nowrap mono">
                                   {t("common.chars", { n: sec().body.trim().length })}
                                 </span>
                               </Show>
@@ -1183,7 +1193,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                               </button>
                             </div>
                             <textarea
-                              class="prompt-editor-textarea scroller"
+                              class={C.editor}
                               placeholder={t("packs.sectionBody")}
                               aria-label={t("packs.sectionBody")}
                               value={sec().body}

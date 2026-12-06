@@ -1,11 +1,5 @@
 /* Workshop (workshop.tsx): card list and card manuscript editor. */
 .workshop-page > header {
-  justify-content: flex-start;
-  gap: var(--space-2);
-  > h1 {
-    flex: none;
-    white-space: nowrap;
-  }
   @media (width < 72rem) {
     flex-wrap: wrap;
     height: auto;
@@ -15,51 +9,17 @@
     row-gap: var(--space-2);
   }
 }
-.workshop-tabs {
-  margin-left: var(--space-2);
-  @media (width < 72rem) {
-    margin-left: 0;
-  }
-}
-.workshop-prompts:not([hidden]),
-.workshop-editor {
+.workshop-prompts:not([hidden]) {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
-.workshop-persona-field {
-  display: grid;
-  gap: var(--space-1);
-  margin-top: var(--space-2);
-  font-size: var(--text-footnote);
+.workshop-end .icon.sm {
+  flex: none;
   color: var(--ink-2);
-}
-.workshop-persona-label {
-  display: block;
-  margin-top: var(--space-3);
-  font-size: var(--text-footnote);
-  color: var(--ink-2);
-}
-.workshop-name-chips {
-  margin-top: var(--space-2);
-}
-.workshop-end {
-  display: flex;
-  align-items: center;
-  margin-left: auto;
-  gap: var(--space-2);
-  min-width: 0;
-  .icon.sm {
-    flex: none;
-    color: var(--ink-2);
-  }
 }
 .workshop-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding: var(--space-3) max(var(--space-5), var(--safe-right)) calc(var(--space-6) + var(--safe-bottom))
     max(var(--space-5), var(--safe-left));
@@ -69,39 +29,8 @@
     margin: 0 auto;
   }
 }
-.workshop-none {
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  min-height: 60%;
-  justify-content: center;
-  gap: var(--space-3);
-  color: var(--ink-3);
-  p {
-    margin: 0;
-  }
-}
-.workshop-none-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-2);
-}
-.workshop-list {
-  display: flex;
-  flex-direction: column;
-  list-style: "";
-  margin: 0 auto;
-  padding: 0;
-  gap: var(--space-2);
-}
-.workshop-item {
-  display: flex;
-  align-items: center;
-  padding: 0 var(--space-2) 0 0;
-  &:focus-within .workshop-item-actions {
-    opacity: 1;
-  }
+.workshop-item:focus-within .workshop-item-actions {
+  opacity: 1;
 }
 .workshop-card {
   display: flex;
@@ -111,10 +40,6 @@
   text-align: left;
   padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
   gap: var(--space-1);
-  .title {
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
   .summary {
     font-size: var(--text-footnote);
     color: var(--ink-2);
@@ -122,18 +47,11 @@
   }
 }
 .workshop-item-actions {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  gap: var(--space-half);
-  color: var(--ink-3);
   opacity: 0;
   transition: opacity var(--dur-2) var(--ease);
 }
 
 .workshop-manuscript {
-  display: flex;
-  flex-direction: column;
   ::placeholder {
     color: var(--ink-3);
   }
@@ -196,27 +114,14 @@
         display: none;
       }
     }
-    > .workshop-persona-label + ul {
-      margin-top: var(--space-1);
-    }
   }
 }
-.workshop-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: var(--control-sm);
-  padding-left: var(--space-1);
-  h2 {
-    margin: 0;
-    font-size: var(--text-heading);
-    font-weight: 650;
-  }
+.workshop-head h2 {
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: 650;
 }
 .workshop-block {
-  display: flex;
-  align-items: center;
-  padding-right: var(--space-2);
   transition: background var(--dur-2) var(--ease);
   & + & {
     box-shadow: inset 0 var(--hairline) 0 var(--line);
@@ -243,45 +148,11 @@
   padding: var(--space-3) var(--space-2) var(--space-3) var(--space-4);
   text-align: left;
   line-height: 1.6;
-  .name {
-    font-family: var(--font-mono);
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .gist {
     overflow-wrap: anywhere;
   }
-  .name + .gist {
-    -webkit-line-clamp: 1;
-    color: var(--ink-2);
-    font-size: var(--text-footnote);
-  }
-  .empty {
-    color: var(--ink-3);
-  }
-}
-.workshop-opening-label {
-  padding: var(--space-2) var(--space-4) 0;
-  color: var(--ink-3);
-  font-size: var(--text-footnote);
-}
-.workshop-name {
-  margin: 0 var(--space-4);
-  padding: var(--space-2) 0;
-  border: 0;
-  border-bottom: var(--hairline) solid var(--line);
-  background: none;
-  color: inherit;
-  font-family: var(--font-mono);
-  font-size: var(--text-field);
-  font-weight: 600;
-  outline: none;
 }
 .workshop-notice {
-  display: flex;
-  flex-direction: column;
   flex: none;
   width: min(44rem, calc(100% - 2 * var(--space-5)));
   max-height: 30%;
@@ -289,18 +160,6 @@
   overscroll-behavior: contain;
   margin: 0 auto var(--space-2);
   padding: var(--space-3);
-  border-radius: var(--radius);
-  background: var(--danger-soft);
-  align-items: flex-start;
-  gap: var(--space-2);
-  .row {
-    display: flex;
-    gap: var(--space-2);
-  }
-  p {
-    margin: 0;
-    font-weight: 600;
-  }
   pre {
     margin: 0;
     max-width: 100%;

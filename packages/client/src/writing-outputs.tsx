@@ -82,9 +82,12 @@ export function OutputsSection(props: {
   const details = dialogHandle()
   const [detail, setDetail] = createSignal<Output | null>(null)
   return (
-    <section class="woutputs" ref={region} aria-label={t("packs.tabProducts")}>
-      <div class="woutputs-head block-title" ref={heading}>
-        <div class="woutputs-title">
+    <section class="woutputs flex flex-col gap-3 min-w-0 min-h-0" ref={region} aria-label={t("packs.tabProducts")}>
+      <div
+        class="block-title flex-none flex flex-wrap items-center justify-between gap-2 min-h-(--control)"
+        ref={heading}
+      >
+        <div class="woutputs-title flex items-center gap-2 min-w-0">
           <h3>{t("packs.tabProducts")}</h3>
           <span class="tag mono">
             {activeCount()} / {products.length}
@@ -108,29 +111,46 @@ export function OutputsSection(props: {
       </div>
       <Show
         when={pages().length}
-        fallback={<p class="wprod-empty">{onlyActive() ? t("writing.noActiveProducts") : t("packs.noProducts")}</p>}
+        fallback={
+          <p class="wprod-empty m-0 py-8 px-4 text-center text-ink-3 text-footnote rounded-card bg-surface-2">
+            {onlyActive() ? t("writing.noActiveProducts") : t("packs.noProducts")}
+          </p>
+        }
       >
-        <Carousel class="wprod-pages" aria-label={t("packs.tabProducts")} page={currentPage()} onPageChange={setPage}>
-          <CarouselViewport class="wprod-viewport" data-swipe={pages().length > 1 ? "own" : undefined}>
-            <CarouselContent class="wprod-content">
+        <Carousel
+          class="flex flex-col flex-1 gap-3 min-w-0 min-h-0"
+          aria-label={t("packs.tabProducts")}
+          page={currentPage()}
+          onPageChange={setPage}
+        >
+          <CarouselViewport
+            class="flex-1 min-h-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
+            data-swipe={pages().length > 1 ? "own" : undefined}
+          >
+            <CarouselContent class="flex items-start">
               <For each={pages()} keyed={(n) => n}>
                 {(n) => (
-                  <CarouselItem class="wprod-list">
+                  <CarouselItem class="flex flex-col flex-[0_0_100%] min-w-0 gap-2">
                     <For each={filtered().slice(n() * pageSize(), (n() + 1) * pageSize())} keyed={(p) => p.id}>
                       {(p, i) => {
                         const name = () => [owner(p()), n() * pageSize() + i() + 1, title(p())].join(" · ")
                         return (
-                          <div class="wprod-row" data-off={props.on(p()) ? undefined : "true"}>
+                          <div
+                            class="wprod-row relative flex flex-none items-center h-24 gap-3 py-3 px-4 rounded-card bg-surface-2"
+                            data-off={props.on(p()) ? undefined : "true"}
+                          >
                             <Button
-                              class="edit-product"
+                              class="edit-product flex-1 min-w-0 h-full flex flex-col justify-center gap-1 p-0 text-start"
                               aria-label={t("writing.readAsset", { name: name() })}
                               onClick={() => {
                                 setDetail(p())
                                 void details.open()
                               }}
                             >
-                              <strong class="wprod-title">{title(p())}</strong>
-                              <span class="prod-tags">
+                              <strong class="wprod-title truncate text-body font-semibold leading-[1.3]">
+                                {title(p())}
+                              </strong>
+                              <span class="flex min-w-0 gap-1">
                                 <span class="tag">{kind(p())}</span>
                                 <span class="tag clip">
                                   {p().from === "card"
@@ -138,7 +158,7 @@ export function OutputsSection(props: {
                                     : list().find((item) => item.id === p().from)?.name || t("prompts.untitled")}
                                 </span>
                               </span>
-                              <span class="prod-preview">{p().text}</span>
+                              <span class="text-ink-3 leading-[1.35] text-caption line-clamp-1">{p().text}</span>
                             </Button>
                             <Switch
                               label={t("writing.toggleAsset", { name: name() })}
@@ -155,13 +175,13 @@ export function OutputsSection(props: {
             </CarouselContent>
           </CarouselViewport>
           <Show when={pages().length > 1}>
-            <footer class="wprod-pager">
+            <footer class="wprod-pager flex flex-none items-center justify-between h-9 gap-2 px-2 rounded-card bg-surface-2">
               <CarouselPrevious class="icon sm" aria-label={t("writing.prevPage")}>
                 <Prev />
               </CarouselPrevious>
-              <div class="wprod-dots">
+              <div class="flex items-center gap-1">
                 <Show when={pages().length <= 7}>
-                  <CarouselIndicatorGroup class="wprod-dots" aria-label={t("packs.tabProducts")}>
+                  <CarouselIndicatorGroup class="flex items-center gap-1" aria-label={t("packs.tabProducts")}>
                     <For each={pages()} keyed={(n) => n}>
                       {(n) => (
                         <CarouselIndicator
@@ -173,7 +193,7 @@ export function OutputsSection(props: {
                     </For>
                   </CarouselIndicatorGroup>
                 </Show>
-                <span class="wprod-page-num mono">
+                <span class="wprod-page-num mono ms-2 text-caption text-ink-3">
                   {currentPage()} / {pages().length}
                 </span>
               </div>
@@ -189,11 +209,11 @@ export function OutputsSection(props: {
           {(p) => (
             <>
               <div class="modal-body">
-                <div class="prod-tags">
+                <div class="flex min-w-0 gap-1">
                   <span class="tag">{kind(p())}</span>
                   <span class="tag">{owner(p())}</span>
                 </div>
-                <p class="writing-body">{p().text}</p>
+                <p class="writing-body whitespace-pre-wrap wrap-anywhere">{p().text}</p>
               </div>
               <Show when={p().from !== "card"}>
                 <div class="modal-foot">

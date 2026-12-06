@@ -9,7 +9,7 @@ import { t } from "./i18n.ts"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf, type InsertDraft } from "./inserts.ts"
 import type { Save } from "./layer-tabs.tsx"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
-import { PackDirectory, PackSection, usePackEditor } from "./pack-workbench.tsx"
+import { PackDirectory, PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
 
 type InputFilter = "all" | "format" | "snippets"
 const FILTERS: readonly InputFilter[] = ["all", "format", "snippets"]
@@ -190,10 +190,10 @@ export const InputsTab = (props: {
                 data-pack-item={k().id}
                 onClick={() => ed.open({ snippet: false, isNew: false, draft: draftOfFormat(k()) })}
               >
-                <span class="polish-row-primary">{k().label}</span>
-                <span class="polish-row-note mono">{caretOf(k()) || "—"}</span>
-                <span class="polish-row-meta">
-                  <span class="polish-meta-tag">
+                <span class={ROW_CLS.primary}>{k().label}</span>
+                <span class={[ROW_CLS.note, "mono"]}>{caretOf(k()) || "—"}</span>
+                <span class={ROW_CLS.meta}>
+                  <span class={ROW_CLS.tag}>
                     {k().after !== undefined ? t("writing.caretMiddle") : t("writing.caretEnd")}
                   </span>
                 </span>
@@ -214,10 +214,10 @@ export const InputsTab = (props: {
                 data-pack-item={s().id}
                 onClick={() => ed.open({ snippet: true, isNew: false, draft: draftOfSnippet(s()) })}
               >
-                <span class="polish-row-primary">{s().name}</span>
-                <span class="polish-row-note mono">{caretOf(s()) || "—"}</span>
-                <span class="polish-row-meta">
-                  <span class="polish-meta-tag">{s().note ? t("composer.noteTag") : t("writing.inStory")}</span>
+                <span class={ROW_CLS.primary}>{s().name}</span>
+                <span class={[ROW_CLS.note, "mono"]}>{caretOf(s()) || "—"}</span>
+                <span class={ROW_CLS.meta}>
+                  <span class={ROW_CLS.tag}>{s().note ? t("composer.noteTag") : t("writing.inStory")}</span>
                 </span>
               </Button>
             )}
@@ -262,7 +262,7 @@ export const InputsTab = (props: {
         <Show when={editing()}>
           {(e) => (
             <form
-              class="polish-modal-form"
+              class="polish-modal-form contents"
               novalidate
               onSubmit={(ev) => {
                 ev.preventDefault()
@@ -352,7 +352,7 @@ export const InputsTab = (props: {
                 </div>
                 <Show when={formError()}>
                   {(msg) => (
-                    <p class="tag warn polish-form-error" role="alert">
+                    <p class="tag warn self-start" role="alert">
                       {msg()}
                     </p>
                   )}

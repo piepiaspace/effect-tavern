@@ -117,13 +117,13 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                 <summary>
                   <span>{t("models.compat")}</span>
                   <Show when={hasCompatOverrides(c().x, c().m)}>
-                    <span class="compat-dot" aria-hidden="true" />
+                    <span class="compat-dot size-1.5 rounded-full bg-warn" aria-hidden="true" />
                   </Show>
-                  <Next class="compat-chevron" aria-hidden="true" />
+                  <Next class="compat-chevron ml-auto size-3.5 text-ink-3" aria-hidden="true" />
                 </summary>
-                <div class="compat-body">
-                  <p class="compat-note">{t("models.compatNote")}</p>
-                  <div class="inline-row">
+                <div class="flex flex-col gap-2 pt-2">
+                  <p class="m-0 mb-1 text-caption text-ink-3 leading-[1.5]">{t("models.compatNote")}</p>
+                  <div class="flex items-center justify-between gap-3 min-h-[var(--control-lg)]">
                     <span>{t("models.prefill")}</span>
                     <Switch
                       on={capOf(c().x, c().m, "prefill")}
@@ -131,7 +131,7 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                       onFlip={() => setCap("prefill", !capOf(c().x, c().m, "prefill"))}
                     />
                   </div>
-                  <div class="inline-row">
+                  <div class="flex items-center justify-between gap-3 min-h-[var(--control-lg)]">
                     <span>{t("models.thinkingHistory")}</span>
                     <Switch
                       on={capOf(c().x, c().m, "reasoningBack")}
@@ -139,7 +139,7 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                       onFlip={() => setCap("reasoningBack", !capOf(c().x, c().m, "reasoningBack"))}
                     />
                   </div>
-                  <div class="inline-row">
+                  <div class="inline-row flex items-center justify-between gap-3 min-h-[var(--control-lg)]">
                     <span>{t("models.structured")}</span>
                     <Menu
                       small
@@ -185,14 +185,14 @@ const TokenField = (props: {
   const shown = () => draft() ?? (props.value === undefined ? "" : String(props.value))
   return (
     <div class="field-group">
-      <div class="label-row token-head">
-        <span class="label">{props.label}</span>
-        <div class="token-presets">
+      <div class="flex flex-wrap items-center justify-between gap-2 min-h-6">
+        <span class="text-footnote font-semibold">{props.label}</span>
+        <div class="flex flex-wrap gap-1">
           <For each={props.presets} keyed={false}>
             {(p) => (
               <button
                 type="button"
-                class="preset-chip"
+                class="preset-chip h-[var(--control-sm)] px-2 rounded-sm text-caption tabular-nums"
                 aria-pressed={props.value === p()[1] ? "true" : "false"}
                 onClick={() => {
                   setDraft(null)
@@ -206,7 +206,7 @@ const TokenField = (props: {
         </div>
       </div>
       <input
-        class="field token-input"
+        class="field tabular-nums placeholder:font-sans placeholder:text-body placeholder:text-ink-3"
         type="number"
         inputmode="numeric"
         min={props.min}
@@ -227,7 +227,7 @@ const TokenField = (props: {
         }}
         onBlur={() => setDraft(null)}
       />
-      <p class="field-hint">{props.hint}</p>
+      <p class="m-0 text-caption text-ink-3 leading-body">{props.hint}</p>
     </div>
   )
 }
@@ -241,8 +241,8 @@ const Effort = (props: { value: Effort | undefined; onPick: (v: Effort | undefin
   const max = EFFORTS.length - 1
   return (
     <div class="field-group">
-      <div class="label-row">
-        <span class="label">{t("models.effort")}</span>
+      <div class="flex items-center justify-between gap-2 min-h-6">
+        <span class="text-footnote font-semibold">{t("models.effort")}</span>
         <Show when={props.value !== undefined}>
           <button type="button" class="effort-reset" onClick={() => props.onPick(undefined)}>
             {t("models.effortReset")}
@@ -250,7 +250,7 @@ const Effort = (props: { value: Effort | undefined; onPick: (v: Effort | undefin
         </Show>
       </div>
       <Slider
-        class="effort-slider"
+        class="effort-slider flex flex-col gap-1"
         data-unset={index() === undefined ? "" : undefined}
         min={0}
         max={max}
@@ -264,7 +264,7 @@ const Effort = (props: { value: Effort | undefined; onPick: (v: Effort | undefin
         }}
       >
         <SliderControl
-          class="effort-control"
+          class="effort-control flex items-center h-6 px-2 cursor-default"
           style={{ "touch-action": "pan-y" }}
           onClick={(e) => {
             if (props.value !== undefined) return
@@ -273,27 +273,27 @@ const Effort = (props: { value: Effort | undefined; onPick: (v: Effort | undefin
             props.onPick(EFFORTS[Math.round(pct * max)]?.[0])
           }}
         >
-          <SliderTrack class="effort-track">
-            <SliderIndicator class="effort-fill" />
+          <SliderTrack class="w-full h-1 rounded-pill bg-alpha-2">
+            <SliderIndicator class="effort-fill rounded-pill bg-ink" />
             <For each={EFFORTS} keyed={false}>
               {(_, i) => (
                 <span
-                  class="effort-dot"
+                  class="effort-dot absolute top-1/2 size-2 rounded-full -translate-1/2 pointer-events-none"
                   data-passed={index() !== undefined && i <= index()! ? "" : undefined}
                   style={{ left: `${(i / max) * 100}%` }}
                   aria-hidden="true"
                 />
               )}
             </For>
-            <SliderThumb class="effort-thumb" aria-label={t("models.effort")} />
+            <SliderThumb class="effort-thumb size-4 rounded-full bg-ink" aria-label={t("models.effort")} />
           </SliderTrack>
         </SliderControl>
-        <div class="effort-ticks">
+        <div class="relative h-5 mx-2">
           <For each={EFFORTS} keyed={false}>
             {(e, i) => (
               <button
                 type="button"
-                class="effort-tick"
+                class="effort-tick absolute top-0 p-0 text-caption whitespace-nowrap"
                 data-active={i === index() ? "" : undefined}
                 style={{ left: `${(i / max) * 100}%` }}
                 onClick={() => props.onPick(e()[0])}
@@ -328,7 +328,7 @@ export const AddModelDialog = (props: { id: string; opener: Opener<undefined> })
         <div class="modal-body scroller">
           <label class="field-group">
             <span class="label">
-              {t("models.modelId")} <span class="req">*</span>
+              {t("models.modelId")} <span class="text-danger">*</span>
             </span>
             <input
               class="field mono"

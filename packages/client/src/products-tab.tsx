@@ -11,7 +11,7 @@ import { t } from "./i18n.ts"
 import type { Save } from "./layer-tabs.tsx"
 import { editedProduct, KIND_LABEL, productKind, type ProductEditDraft, type ProductKind } from "./pack.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
-import { PackDirectory, PackSection, usePackEditor } from "./pack-workbench.tsx"
+import { PackDirectory, PackSection, ROW_CLS, usePackEditor } from "./pack-workbench.tsx"
 
 type TheaterFilter = "all" | "demand" | "turn"
 const FILTERS: readonly TheaterFilter[] = ["all", "demand", "turn"]
@@ -205,10 +205,10 @@ export const ProductsTab = (props: {
                   data-off={off() ? "true" : undefined}
                   onClick={() => openEdit(p())}
                 >
-                  <span class="polish-row-primary">{p().label ?? p().id}</span>
-                  <span class="polish-row-note">{p().text ?? ""}</span>
-                  <span class="polish-row-meta">
-                    <span class="polish-meta-tag">{kindLabel()}</span>
+                  <span class={ROW_CLS.primary}>{p().label ?? p().id}</span>
+                  <span class={ROW_CLS.note}>{p().text ?? ""}</span>
+                  <span class={ROW_CLS.meta}>
+                    <span class={ROW_CLS.tag}>{kindLabel()}</span>
                   </span>
                 </Button>
               )
@@ -231,10 +231,10 @@ export const ProductsTab = (props: {
                   data-off={off() ? "true" : undefined}
                   onClick={() => openEdit(p())}
                 >
-                  <span class="polish-row-primary">{p().label ?? p().id}</span>
-                  <span class="polish-row-note">{p().text ?? ""}</span>
-                  <span class="polish-row-meta">
-                    <span class="polish-meta-tag">
+                  <span class={ROW_CLS.primary}>{p().label ?? p().id}</span>
+                  <span class={ROW_CLS.note}>{p().text ?? ""}</span>
+                  <span class={ROW_CLS.meta}>
+                    <span class={ROW_CLS.tag}>
                       {p().trigger === "demand" ? t("packs.onDemand") : t("packs.everyTurn")}
                     </span>
                   </span>
@@ -282,7 +282,7 @@ export const ProductsTab = (props: {
         <Show when={editing()}>
           {(d) => (
             <form
-              class="polish-modal-form"
+              class="polish-modal-form contents"
               novalidate
               onSubmit={(e) => {
                 e.preventDefault()
@@ -352,7 +352,7 @@ export const ProductsTab = (props: {
                 </div>
                 <Show when={formError()}>
                   {(msg) => (
-                    <p class="tag warn polish-form-error" role="alert">
+                    <p class="tag warn self-start" role="alert">
                       {msg()}
                     </p>
                   )}

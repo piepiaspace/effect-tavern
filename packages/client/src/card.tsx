@@ -56,10 +56,15 @@ const catalogTitle = (c: CardView, catalogId: string): string => {
 }
 
 /** A size readout: the word, then `~N tokens`. */
-const Size = (props: { label: string; n: number }) => (
-  <span class="size">
+const Size = (props: { label: string; n: number; full?: boolean }) => (
+  <span
+    class={[
+      "items-baseline gap-1 text-ink-3 text-footnote whitespace-nowrap",
+      props.full ? "flex justify-between w-full" : "inline-flex",
+    ]}
+  >
     {props.label}
-    <span class="mono">
+    <span class="mono text-ink-2 text-footnote font-medium">
       ~{compact.format(props.n)} {t("card.tokens")}
     </span>
   </span>
@@ -69,16 +74,16 @@ const Size = (props: { label: string; n: number }) => (
  *  row, and its opening lines below. */
 const Line = (props: { c: CardView; g: Greeting; i: number }) => (
   <>
-    <span class="vhead">
+    <span class="flex items-center justify-between gap-2 min-w-0">
       <span class="below">{String(props.i + 1).padStart(2, "0")}</span>
-      <span class="vmeta">
+      <span class="inline-flex items-center flex-wrap justify-end gap-1 min-w-0">
         <For each={openingTags(props.c, props.g)} keyed={false}>
           {(tag) => <span class="tag">{tag()}</span>}
         </For>
-        <span class="est mono">~{compact.format(tokens(props.g.text))}</span>
+        <span class="mono flex-none text-caption font-normal text-ink-3">~{compact.format(tokens(props.g.text))}</span>
       </span>
     </span>
-    <span class="first">{firstLine(expand(props.g.text, props.c.layer.names))}</span>
+    <span class="first whitespace-normal leading-[1.55]">{firstLine(expand(props.g.text, props.c.layer.names))}</span>
   </>
 )
 
@@ -125,13 +130,7 @@ export const CardPage = () => {
       const storyId = l?.current
       const headId = currentLog.head
       if (storyId == null || headId === null) return null
-      return {
-        storyId,
-        cardId: c.id,
-        headId,
-        logVersion: currentLog,
-        withEvents: needsEvents(),
-      }
+      return { storyId, cardId: c.id, headId, logVersion: currentLog, withEvents: needsEvents() }
     },
     (req) => {
       if (!req) return
@@ -192,9 +191,7 @@ export const CardPage = () => {
       if (cid !== undefined) clearCardTab(cid)
     },
   )
-  onSettled(() => () => {
-    clearCardTab()
-  })
+  onSettled(() => () => clearCardTab())
   const activeTab = (): CardTab => (tab() === "gallery" && cardHasGallery() ? "gallery" : "opening")
   const showOpeningsList = () => activeTab() === "opening" && openings().length > 1
   /** Begin lands in the open story: it is empty and of this card. Otherwise (a story in progress, none yet, an empty
@@ -248,13 +245,46 @@ export const CardPage = () => {
     setAt(items[pos].i)
     e.currentTarget.children[pos]?.scrollIntoView({ block: "nearest" })
   }
+  const openingsHead = (popover = false) => (
+    <div
+      class={{
+        "openings-head flex items-center flex-none gap-1 min-h-(--control-sm) text-ink-3 text-footnote": true,
+        "py-1 px-2": popover,
+      }}
+    >
+      <span class="flex-none">{t("card.opening")}</span>
+      <label class="inline-search" data-open={searching() || !!oq() ? "true" : "false"}>
+        <Clue aria-hidden="true" />
+        <input
+          type="search"
+          enterkeyhint="search"
+          placeholder={t("card.searchOpenings")}
+          aria-label={t("card.searchOpenings")}
+          value={oq()}
+          onFocus={() => setSearching(true)}
+          onBlur={() => setSearching(false)}
+          onInput={(e) => setOq(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape" || (popover && !oq())) return
+            e.preventDefault()
+            if (popover) e.stopPropagation()
+            setOq("")
+            if (!popover) e.currentTarget.blur()
+          }}
+        />
+      </label>
+      <span class="mono ms-auto flex-none text-ink-2 text-footnote font-medium">
+        {at() + 1} / {openings().length}
+      </span>
+    </div>
+  )
   return (
-    <div class="inspect manifest">
+    <div class="inspect manifest text-body">
       <Show when={view()}>
         {(c) => (
           <article class={{ cardsheet: true, many: showOpeningsList() }}>
-            <section class="about" aria-label={t("card.card")}>
-              <div class="title">
+            <section class="about flex flex-col flex-none" aria-label={t("card.card")}>
+              <div class="title flex items-center gap-2">
                 {/* Back only where there is somewhere to go: the story, or home under a card entered from it */}
                 <Show when={back()}>
                   {(to) => (
@@ -274,9 +304,11 @@ export const CardPage = () => {
                     </button>
                   )}
                 </Show>
-                <h1>{c().title}</h1>
+                <h1 class="flex-1 min-w-0 m-0 text-title font-[650] leading-tight tracking-[-0.02em] truncate">
+                  {c().title}
+                </h1>
                 <Show when={!isFreeChat(c())}>
-                  <span class="title-actions">
+                  <span class="title-actions inline-flex items-center flex-none gap-0.5 text-ink-2">
                     <button
                       type="button"
                       class="icon sm"
@@ -307,32 +339,35 @@ export const CardPage = () => {
               </div>
               <Show when={c().summary}>
                 {(s) => (
-                  <div class="intro wscroll" data-selectable>
-                    <p>{s()}</p>
+                  <div class="intro wscroll [contain:none] min-h-0 overscroll-contain p-0" data-selectable>
+                    <p class="m-0 text-ink-2 leading-[1.68] whitespace-pre-line">{s()}</p>
                   </div>
                 )}
               </Show>
               {/* what the card is, in the harness's words */}
-              <ul class="chips">
+              <ul class="chips m-0 p-0 [list-style:''] flex flex-wrap gap-2">
                 <For each={chips(c())} keyed={false}>
                   {(chip, i) => (
                     <li>
                       {/* a tap lists what the chip stands for (a phone has no hover title) */}
-                      <Show when={chip().items} fallback={<span class="chip facet">{chip().label}</span>}>
+                      <Show
+                        when={chip().items}
+                        fallback={<span class="chip facet px-2 whitespace-nowrap">{chip().label}</span>}
+                      >
                         {(items) => (
                           <Popover>
-                            <PopoverTrigger class="chip facet">{chip().label}</PopoverTrigger>
+                            <PopoverTrigger class="chip facet px-2 whitespace-nowrap">{chip().label}</PopoverTrigger>
                             <PopoverContent
                               id={`spec-${i}`}
-                              class="spec-pop scroller"
+                              class="spec-pop scroller overflow-y-auto overscroll-contain py-2 px-3 text-ink-2 font-normal whitespace-normal"
                               aria-label={chip().label}
                               side="bottom"
                               align="start"
                               sideOffset={4}
                             >
-                              <ul>
+                              <ul class="m-0 p-0 [list-style:''] flex flex-col gap-0.5">
                                 <For each={items()} keyed={false}>
-                                  {(x) => <li>{x()}</li>}
+                                  {(x) => <li class="wrap-anywhere">{x()}</li>}
                                 </For>
                               </ul>
                             </PopoverContent>
@@ -345,13 +380,17 @@ export const CardPage = () => {
               </ul>
               {/* said up front: Begin works without one (an opening calls no model), the first line sent does not */}
               <Show when={!route().default}>
-                <button type="button" class="nomodel" onClick={() => openSettings("routing")}>
+                <button
+                  type="button"
+                  class="self-start py-0.5 px-2 rounded-sm bg-warn-soft text-warn text-footnote font-semibold whitespace-nowrap"
+                  onClick={() => openSettings("routing")}
+                >
                   {t("app.goDefaultModel")}
                 </button>
               </Show>
-              <Size label={t("card.prompt")} n={c().tokens.head} />
+              <Size label={t("card.prompt")} n={c().tokens.head} full />
               <Show when={cardHasGallery()}>
-                <div class="card-tabs">
+                <div class="flex items-center gap-2 pt-1">
                   <Segment
                     label={t("common.view")}
                     value={activeTab()}
@@ -366,33 +405,9 @@ export const CardPage = () => {
             </section>
             <Show when={showOpeningsList()}>
               <div class="openings-wrap">
-                <div class="openings-head">
-                  <span>{t("card.opening")}</span>
-                  <label class="inline-search" data-open={searching() || !!oq() ? "true" : "false"}>
-                    <Clue aria-hidden="true" />
-                    <input
-                      type="search"
-                      enterkeyhint="search"
-                      placeholder={t("card.searchOpenings")}
-                      aria-label={t("card.searchOpenings")}
-                      value={oq()}
-                      onFocus={() => setSearching(true)}
-                      onBlur={() => setSearching(false)}
-                      onInput={(e) => setOq(e.currentTarget.value)}
-                      onKeyDown={(e) => {
-                        if (e.key !== "Escape") return
-                        e.preventDefault() // the search's Escape: the page stays
-                        setOq("")
-                        e.currentTarget.blur()
-                      }}
-                    />
-                  </label>
-                  <span class="mono">
-                    {at() + 1} / {openings().length}
-                  </span>
-                </div>
+                {openingsHead()}
                 <ul
-                  class="openings"
+                  class="openings m-0 p-0 [list-style:''] flex flex-col gap-2 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:thin] outline-none"
                   role="listbox"
                   tabindex="0"
                   aria-label={t("card.pickOpening")}
@@ -404,7 +419,7 @@ export const CardPage = () => {
                       <li
                         id={`opening-${x().i}`}
                         role="option"
-                        class="version"
+                        class="version flex-none flex-col items-stretch gap-1 p-3 rounded-base text-footnote cursor-default"
                         aria-selected={x().i === at() ? "true" : "false"}
                         onClick={() => setAt(x().i)}
                       >
@@ -413,31 +428,31 @@ export const CardPage = () => {
                     )}
                   </For>
                   <Show when={!listed().length}>
-                    <li class="none">{t("card.noOpeningMatch")}</li>
+                    <li class="py-3 px-2 text-ink-3 text-footnote text-center">{t("card.noOpeningMatch")}</li>
                   </Show>
                 </ul>
               </div>
             </Show>
             <Show when={activeTab() === "opening"}>
-              <section class="opening" aria-label={t("card.opening")}>
+              <section class="opening flex flex-col min-h-0 w-full" aria-label={t("card.opening")}>
                 <Show
                   when={opening()}
                   fallback={
-                    <div class="well empty">
-                      <p>{t("card.noOpening")}</p>
+                    <div class="well empty min-h-0 flex flex-col items-center justify-center text-center text-ink-3">
+                      <p class="text-body leading-body">{t("card.noOpening")}</p>
                     </div>
                   }
                 >
                   {(g) => (
-                    <div class="well">
-                      <div class="wscroll">
+                    <div class="well min-h-0 flex flex-col">
+                      <div class="wscroll flex flex-col flex-1 min-h-0 w-full overscroll-contain gap-(--gap-item) text-prose leading-prose wrap-anywhere">
                         {/* the names in force; a hole still unfilled stays literal, marked (prose.tsx) */}
                         <Prose text={expand(g().text.trim(), view()?.layer.names)} />
                       </div>
                     </div>
                   )}
                 </Show>
-                <footer class="foot">
+                <footer class="foot flex-none flex items-center">
                   {/* the phone's stepper and its sheet; the desktop has the list column instead (card.css) */}
                   <Show when={openings().length > 1}>
                     <span class="siblings">
@@ -450,7 +465,10 @@ export const CardPage = () => {
                         <Prev />
                       </button>
                       <Popover controller={openingsPop}>
-                        <PopoverTrigger class="count" aria-label={t("card.pickOpening")}>
+                        <PopoverTrigger
+                          class="inline-flex items-center gap-1 text-footnote font-[550] whitespace-nowrap [&_svg]:size-[11px] [&_svg]:text-ink-3"
+                          aria-label={t("card.pickOpening")}
+                        >
                           {at() + 1} / {openings().length}
                           <Up />
                         </PopoverTrigger>
@@ -462,36 +480,12 @@ export const CardPage = () => {
                           align="start"
                           sideOffset={8}
                         >
-                          <div class="openings-head">
-                            <span>{t("card.opening")}</span>
-                            <label class="inline-search" data-open={searching() || !!oq() ? "true" : "false"}>
-                              <Clue aria-hidden="true" />
-                              <input
-                                type="search"
-                                enterkeyhint="search"
-                                placeholder={t("card.searchOpenings")}
-                                aria-label={t("card.searchOpenings")}
-                                value={oq()}
-                                onFocus={() => setSearching(true)}
-                                onBlur={() => setSearching(false)}
-                                onInput={(e) => setOq(e.currentTarget.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key !== "Escape" || !oq()) return
-                                  e.preventDefault()
-                                  e.stopPropagation()
-                                  setOq("")
-                                }}
-                              />
-                            </label>
-                            <span class="mono">
-                              {at() + 1} / {openings().length}
-                            </span>
-                          </div>
+                          {openingsHead(true)}
                           <For each={listed()} keyed={(x) => x.i}>
                             {(x) => (
                               <button
                                 type="button"
-                                class="version"
+                                class="version flex-none flex-col items-stretch gap-1 p-3 rounded-base text-footnote cursor-default"
                                 aria-current={x().i === at() ? "true" : undefined}
                                 onClick={() => {
                                   setAt(x().i)
@@ -503,7 +497,7 @@ export const CardPage = () => {
                             )}
                           </For>
                           <Show when={!listed().length}>
-                            <div class="none">{t("card.noOpeningMatch")}</div>
+                            <div class="py-3 px-2 text-ink-3 text-footnote text-center">{t("card.noOpeningMatch")}</div>
                           </Show>
                         </PopoverContent>
                       </Popover>
@@ -525,7 +519,11 @@ export const CardPage = () => {
                   </Show>
                   <Button
                     type="button"
-                    class={{ begin: true, primary: isFresh() }}
+                    class={{
+                      "begin ms-auto flex-none inline-flex items-center gap-1 h-(--control) px-4 rounded-pill text-body font-semibold active:scale-[0.98] [&_svg]:size-[15px]": true,
+                      "bg-primary text-primary-ink shadow-1": isFresh(),
+                      "bg-fill text-ink": !isFresh(),
+                    }}
                     disabled={busy() || !!starting()}
                     onClick={() => void begin()}
                   >
@@ -536,16 +534,16 @@ export const CardPage = () => {
               </section>
             </Show>
             <Show when={activeTab() === "gallery"}>
-              <section class="gallery" aria-label={t("card.gallery")}>
-                <header class="gallery-head">
-                  <span class="gallery-title">
+              <section class="gallery flex flex-col min-h-0 w-full min-w-0" aria-label={t("card.gallery")}>
+                <header class="gallery-head flex flex-none items-center justify-between flex-wrap gap-2 min-h-(--control)">
+                  <span class="inline-flex items-baseline gap-2 text-footnote font-semibold text-ink-2">
                     <span>{t("card.gallery")}</span>
-                    <span class="gallery-count mono">
+                    <span class="gallery-count mono text-ink-2 text-footnote font-medium tabular-nums">
                       {gallery().unlockedCount} / {gallery().totalCount}
                     </span>
                   </span>
                   <Show when={gallery().hasGated}>
-                    <div class="gallery-reveal">
+                    <div class="inline-flex items-center ms-auto gap-2 text-ink-2 text-footnote">
                       <span>{t("card.showAll")}</span>
                       <Switch
                         on={showAll()}
@@ -559,18 +557,20 @@ export const CardPage = () => {
                     </div>
                   </Show>
                 </header>
-                <div class="gallery-scroll scroller">
+                <div class="gallery-scroll scroller flex flex-col flex-1 min-h-0 gap-6 overscroll-contain">
                   <For each={gallery().catalogs} keyed={(cat) => cat.id}>
                     {(cat) => (
-                      <div class="gallery-group" data-catalog={cat().id}>
+                      <div class="flex flex-col gap-3" data-catalog={cat().id}>
                         <Show when={gallery().catalogs.length > 1}>
-                          <h2 class="gallery-cat">{catalogTitle(c(), cat().id)}</h2>
+                          <h2 class="m-0 text-ink-3 text-footnote font-semibold leading-body">
+                            {catalogTitle(c(), cat().id)}
+                          </h2>
                         </Show>
-                        <div class="gallery-grid">
+                        <div class="grid grid-cols-[repeat(auto-fill,minmax(min(10.5rem,100%),1fr))] gap-3 items-start">
                           <For each={cat().items} keyed={(item) => item.id}>
                             {(item) => (
                               <figure
-                                class="gallery-tile"
+                                class="gallery-tile flex flex-col m-0 min-w-0 gap-1"
                                 data-catalog={item().catalog}
                                 data-item={item().id}
                                 data-state={item().masked ? "masked" : "revealed"}
@@ -584,17 +584,14 @@ export const CardPage = () => {
                                   src={item().masked ? undefined : item().url}
                                   label={item().masked ? t("card.spoiler") : item().label}
                                   onUnmask={() =>
-                                    setPeeked((prev) => {
-                                      const k = item().key
-                                      if (prev.has(k)) return prev
-                                      const next = new Set(prev)
-                                      next.add(k)
-                                      return next
-                                    })
+                                    setPeeked((prev) => (prev.has(item().key) ? prev : new Set(prev).add(item().key)))
                                   }
                                   lightbox={!item().masked}
                                 />
-                                <figcaption class="gallery-caption" aria-hidden={item().masked ? "true" : undefined}>
+                                <figcaption
+                                  class="gallery-caption min-h-[calc(var(--text-footnote)*var(--leading-body))] text-ink-2 text-footnote leading-body whitespace-normal wrap-anywhere"
+                                  aria-hidden={item().masked ? "true" : undefined}
+                                >
                                   {item().revealed ? item().label : ""}
                                 </figcaption>
                               </figure>

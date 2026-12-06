@@ -70,7 +70,7 @@ function PaletteRail(props: {
   )
   return (
     <ToggleGroup
-      class="sw-rail"
+      class="sw-rail flex-wrap max-w-full"
       ref={railEl}
       aria-label={paletteLabel(props.tag)}
       value={props.activeId ? [props.activeId] : []}
@@ -80,7 +80,7 @@ function PaletteRail(props: {
       <For each={props.items} keyed={(entry) => entry.id}>
         {(entry, index) => (
           <Toggle
-            class="sw-rail-item"
+            class="sw-rail-item relative max-w-full truncate"
             value={entry().id}
             data-entry-id={entry().id}
             aria-label={[paletteLabel(props.tag), index() + 1, entry().title || t("prompts.untitled")].join(" · ")}
@@ -176,10 +176,10 @@ export const WritingPage = () => {
   })
   let pageEl: HTMLDivElement | undefined
   return (
-    <div class="inspect wpage" ref={pageEl}>
-      <article class="wsheet" aria-label={t("writing.title")}>
-        <div class="wleft">
-          <header class="whead">
+    <div class="inspect wpage overscroll-contain text-body" ref={pageEl}>
+      <article class="wsheet w-full max-w-[76rem] mx-auto grid" aria-label={t("writing.title")}>
+        <div class="wleft flex flex-col min-w-0 min-h-0 gap-4">
+          <header class="whead flex flex-none items-center gap-2">
             <Button
               type="button"
               class="icon"
@@ -191,11 +191,13 @@ export const WritingPage = () => {
             >
               <Back />
             </Button>
-            <h1>{isFreeChat(view()) ? t("writing.freeChatTitle") : t("writing.title")}</h1>
+            <h1 class="m-0 truncate text-title font-[650] leading-tight tracking-[-0.02em]">
+              {isFreeChat(view()) ? t("writing.freeChatTitle") : t("writing.title")}
+            </h1>
             <Show when={cardTitle(view())}>{(name) => <span class="tag clip">{name()}</span>}</Show>
             <Button
               type="button"
-              class="icon whead-actions"
+              class="icon flex items-center ms-auto gap-1"
               aria-label={t("promptTree.preview")}
               title={t("promptTree.preview")}
               onClick={() => void preview()}
@@ -210,13 +212,23 @@ export const WritingPage = () => {
               </p>
             )}
           </Show>
-          <div class="wstrip" data-has-names={names().length ? "true" : undefined}>
-            <div class="wstrip-group">
-              <span class="wstrip-label">{t("settings.packs")}</span>
-              <Show when={canChoose()} fallback={<span class="pack-badge">{selectedName()}</span>}>
+          <div
+            class="wstrip flex-col flex-none min-w-0 py-3 px-4 rounded-card bg-surface-2"
+            data-has-names={names().length ? "true" : undefined}
+          >
+            <div class="flex flex-col gap-2 min-w-0">
+              <span class="text-caption font-semibold text-ink-3">{t("settings.packs")}</span>
+              <Show
+                when={canChoose()}
+                fallback={
+                  <span class="pack-badge inline-flex items-center self-start max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]">
+                    {selectedName()}
+                  </span>
+                }
+              >
                 <Button
                   type="button"
-                  class="pack-badge"
+                  class="pack-badge inline-flex items-center self-start max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]"
                   aria-label={t("writing.pickPack")}
                   onClick={() => {
                     blurField()
@@ -224,16 +236,16 @@ export const WritingPage = () => {
                   }}
                 >
                   <Show when={selected()?.default}>
-                    <StarFill class="pack-chip-mark" aria-hidden="true" />
+                    <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
                   </Show>
-                  <span class="clip">{selectedName()}</span>
-                  <Caret class="pack-chip-mark" aria-hidden="true" />
+                  <span class="clip min-w-0 overflow-hidden text-ellipsis">{selectedName()}</span>
+                  <Caret class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
                 </Button>
               </Show>
             </div>
             <Show when={names().length}>
-              <div class="wstrip-group wstrip-names">
-                <span class="wstrip-label">{t("packs.names")}</span>
+              <div class="wstrip-names flex flex-col gap-2 min-w-0">
+                <span class="text-caption font-semibold text-ink-3">{t("packs.names")}</span>
                 <div class="name-chips">
                   <For each={names()} keyed={(name) => name}>
                     {(name) => {
@@ -272,14 +284,19 @@ export const WritingPage = () => {
             </Show>
           </div>
           <Show when={groups().length}>
-            <section class="wsec" aria-label={t("writing.palette")}>
+            <section class="flex flex-col flex-none min-h-0 gap-2" aria-label={t("writing.palette")}>
               <h3>{t("writing.palette")}</h3>
-              <div class="sw-grid">
+              <div class="sw-grid grid grid-cols-[minmax(0,1fr)]">
                 <For each={groups()} keyed={(group) => group.tag}>
                   {(group) => (
-                    <section class="sw-card" aria-label={paletteLabel(group().tag)}>
-                      <div class="sw-head">
-                        <h4 class="sw-title">{paletteLabel(group().tag)}</h4>
+                    <section
+                      class="sw-card flex flex-col min-w-0 gap-2 py-3 px-4 rounded-card bg-surface-2"
+                      aria-label={paletteLabel(group().tag)}
+                    >
+                      <div class="flex items-center flex-wrap justify-between gap-y-2 gap-x-3 min-w-0">
+                        <h4 class="sw-title flex-none text-footnote font-semibold text-ink-2">
+                          {paletteLabel(group().tag)}
+                        </h4>
                         <PaletteRail
                           tag={group().tag}
                           items={group().items}
@@ -287,7 +304,7 @@ export const WritingPage = () => {
                           onSelect={(id) => void selectInGroup(group(), id)}
                         />
                       </div>
-                      <div class="sw-preview">
+                      <div class="min-w-0 [block-size:2lh] text-caption text-ink-3 leading-normal overflow-hidden">
                         <Show when={activeId(group())}>
                           {(id) => {
                             const entry = () => group().items.find((item) => item.id === id())
@@ -295,7 +312,7 @@ export const WritingPage = () => {
                               <Show when={entry()?.id}>
                                 <Button
                                   type="button"
-                                  class="sw-preview-btn"
+                                  class="sw-preview-btn block w-full max-h-full p-0 rounded-sm bg-transparent [font:inherit] [line-height:inherit] text-start"
                                   aria-label={t("writing.readAsset", {
                                     name: [paletteLabel(group().tag), entry()!.title || t("prompts.untitled")].join(
                                       " · ",
@@ -308,7 +325,9 @@ export const WritingPage = () => {
                                     void entryDetails.open()
                                   }}
                                 >
-                                  <span class="sw-sentence">{entryText(entry()!)}</span>
+                                  <span class="sw-sentence m-0 [font:inherit] wrap-anywhere">
+                                    {entryText(entry()!)}
+                                  </span>
                                 </Button>
                               </Show>
                             )
@@ -332,11 +351,11 @@ export const WritingPage = () => {
           {(item) => (
             <>
               <div class="modal-body">
-                <div class="prod-tags">
+                <div class="flex min-w-0 gap-1">
                   <span class="tag">{paletteLabel(item().tag)}</span>
                   <span class="tag">{t("writing.fromPack", { name: selectedName() })}</span>
                 </div>
-                <p class="writing-body">{entryText(item().entry)}</p>
+                <p class="writing-body whitespace-pre-wrap wrap-anywhere">{entryText(item().entry)}</p>
               </div>
               <Show when={selected()}>
                 {(pack) => (
@@ -358,7 +377,7 @@ export const WritingPage = () => {
         </Show>
       </Modal>
       <Modal controller={picker} title={t("settings.packs")}>
-        <div class="modal-body writing-picker-body">
+        <div class="modal-body pt-2 px-3 pb-3">
           <Listbox
             class="writing-picks"
             aria-label={t("writing.packChoices")}
@@ -371,17 +390,17 @@ export const WritingPage = () => {
             <For each={options()} keyed={(option) => key(option.id)}>
               {(option) => (
                 <ListboxItem class="writing-pick" value={key(option().id)}>
-                  <span class="pack-pick-name">
+                  <span class="inline-flex items-center gap-1 min-w-0 overflow-hidden text-ellipsis">
                     <Show when={option().star}>
-                      <StarFill class="pack-chip-mark" aria-hidden="true" />
+                      <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
                     </Show>
                     <span class="clip">{option().title}</span>
                   </span>
-                  <span class="writing-pick-end">
+                  <span class="inline-flex items-center gap-2">
                     <Show when={option().star}>
                       <span class="tag">{t("common.default")}</span>
                     </Show>
-                    <Check class="writing-pick-check" aria-hidden="true" />
+                    <Check class="writing-pick-check size-[14px] flex-none text-ink" aria-hidden="true" />
                   </span>
                   <Show when={option().id === undefined}>
                     <small>{writingLine(list().find((p) => p.default)?.id, list())}</small>

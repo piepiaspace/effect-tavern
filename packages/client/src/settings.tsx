@@ -166,10 +166,10 @@ export const Settings = () => {
     <div class="settings" data-section={at()} data-pane={at() === "routing" ? "detail" : pane()}>
       <nav class="nav-card" aria-label={t("common.settings")}>
         {/* Back on the desktop is in .shell-top above the canvas */}
-        <div class="nav-head">
-          <h1>{t("common.settings")}</h1>
+        <div class="flex items-center gap-1 min-h-[var(--control)] pl-3">
+          <h1 class="text-title font-[650]">{t("common.settings")}</h1>
         </div>
-        <div class="nav-list">
+        <div class="flex flex-col gap-1">
           <For each={SECTIONS} keyed={(s) => s[0]}>
             {(s) => (
               <button
@@ -189,7 +189,7 @@ export const Settings = () => {
         <button type="button" class="icon" aria-label={t("settings.close")} onClick={close}>
           <Back />
         </button>
-        <span class="title">{title()}</span>
+        <span class="flex-1 min-w-0 text-heading font-semibold truncate">{title()}</span>
         <Segment
           label={t("common.settings")}
           value={at()}
@@ -400,8 +400,8 @@ const Routing = (props: { onDecision: () => void }) => {
       <ToastRegion toaster={noteToaster} class="routing-toasts" aria-label={t("settings.routingNotices")}>
         {() => (
           <Toast class="routing-toast">
-            <ToastDescription class="routing-toast-body" />
-            <ToastClose class="icon routing-toast-close" aria-label={t("common.dismiss")}>
+            <ToastDescription class="flex-1 min-w-0" />
+            <ToastClose class="icon flex-none -mt-1 -mr-2 text-ink-3" aria-label={t("common.dismiss")}>
               <Close aria-hidden="true" />
             </ToastClose>
           </Toast>
@@ -436,9 +436,9 @@ const FoldThreshold = (props: { value: number | undefined; onChange: (v: number 
   }
   return (
     <div class="setting-card threshold-card">
-      <div class="threshold-head">
+      <div class="flex items-center justify-between gap-2 min-h-[26px]">
         <span class="stage-head">{t("settings.foldThreshold")}</span>
-        <div class="threshold-actions">
+        <div class="inline-flex items-center gap-2">
           <Show when={pct() !== FOLD_DEFAULT}>
             <button type="button" class="effort-reset" onClick={() => commit(FOLD_DEFAULT)}>
               {t("models.effortReset")}
@@ -453,13 +453,13 @@ const FoldThreshold = (props: { value: number | undefined; onChange: (v: number 
             value={pct()}
             onValueCommit={(v) => v !== null && commit(v)}
           >
-            <NumberInputGroup class="threshold-num">
+            <NumberInputGroup class="threshold-num inline-flex items-center h-[26px] px-2 rounded-base bg-alpha-1">
               <NumberInputControl
-                class="threshold-input mono"
+                class="mono w-[3ch] p-0 border-0 bg-transparent text-ink text-footnote tabular-nums text-right outline-none"
                 aria-label={t("settings.foldThreshold")}
                 enterkeyhint="done"
               />
-              <span class="threshold-unit" aria-hidden="true">
+              <span class="text-caption text-ink-3" aria-hidden="true">
                 %
               </span>
             </NumberInputGroup>
@@ -467,7 +467,7 @@ const FoldThreshold = (props: { value: number | undefined; onChange: (v: number 
         </div>
       </div>
       <Slider
-        class="effort-slider threshold-slider"
+        class="effort-slider threshold-slider flex flex-col gap-1"
         min={FOLD_MIN}
         max={FOLD_MAX}
         step={1}
@@ -484,13 +484,13 @@ const FoldThreshold = (props: { value: number | undefined; onChange: (v: number 
           commit(n)
         }}
       >
-        <SliderControl class="effort-control" style={{ "touch-action": "pan-y" }}>
-          <SliderTrack class="effort-track">
-            <SliderIndicator class="effort-fill" />
-            <SliderThumb class="effort-thumb" aria-label={t("settings.foldThreshold")} />
+        <SliderControl class="effort-control flex items-center h-5 px-0 cursor-default touch-pan-y">
+          <SliderTrack class="w-full h-1 rounded-pill bg-alpha-2">
+            <SliderIndicator class="effort-fill rounded-pill bg-ink" />
+            <SliderThumb class="effort-thumb size-4 rounded-full bg-ink" aria-label={t("settings.foldThreshold")} />
           </SliderTrack>
         </SliderControl>
-        <div class="threshold-ruler" aria-hidden="true">
+        <div class="relative h-1.5" aria-hidden="true">
           <For each={FOLD_RULER} keyed={false}>
             {(mark) => (
               <span
@@ -502,12 +502,12 @@ const FoldThreshold = (props: { value: number | undefined; onChange: (v: number 
             )}
           </For>
         </div>
-        <div class="effort-ticks">
+        <div class="relative h-5">
           <For each={FOLD_TICKS} keyed={false}>
             {(mark) => (
               <button
                 type="button"
-                class="effort-tick"
+                class="effort-tick absolute top-0 p-0 text-caption whitespace-nowrap"
                 data-active={pct() === mark() ? "" : undefined}
                 data-edge={mark() === FOLD_MIN ? "start" : mark() === FOLD_MAX ? "end" : undefined}
                 style={{ left: pos(mark()) }}
@@ -921,7 +921,7 @@ const Templates = (props: Pane) => {
             })
             return (
               <>
-                <header class="detail-header hat-detail-header">
+                <header class="detail-header hat-detail-header flex-wrap">
                   <ToList onBack={props.onBack} />
                   <Name value={h().name} label={t("settings.hatName")} onCommit={rename} />
                   <span class="spacer" />
@@ -930,9 +930,11 @@ const Templates = (props: Pane) => {
                       class={{ btn: true, sm: true, "hat-mount-btn": true, mounted: mountTargets().length > 0 }}
                     >
                       <Show when={mountTargets().length > 0}>
-                        <span class="dot on" aria-hidden="true" />
+                        <span class="flex-none size-1.5 rounded-full bg-ok" aria-hidden="true" />
                       </Show>
-                      <span class="hat-mount-label">{mountTargets()[0] ?? t("settings.mountHat")}</span>
+                      <span class="max-w-28 overflow-hidden text-ellipsis">
+                        {mountTargets()[0] ?? t("settings.mountHat")}
+                      </span>
                       <Show when={mountTargets().length > 1}>
                         <span class="mono">+{mountTargets().length - 1}</span>
                       </Show>
@@ -943,8 +945,8 @@ const Templates = (props: Pane) => {
                       <Tick class="item hat-mount-item" on={mounts().main} onFlip={() => toggleMount(h().id)}>
                         <span>{t("settings.mainHat")}</span>
                       </Tick>
-                      <div class="hat-mount-sep" role="separator" />
-                      <div class="hat-mount-grid">
+                      <div class="h-px m-1 bg-line" role="separator" />
+                      <div class="grid grid-cols-2 gap-0.5">
                         <For each={HAT_STAGES} keyed={(s) => s}>
                           {(s) => (
                             <Tick
@@ -980,7 +982,7 @@ const Templates = (props: Pane) => {
                     <Trash />
                   </button>
                 </header>
-                <div class="detail-scroll scroller hat-scroll">
+                <div class="detail-scroll scroller hat-scroll gap-4">
                   <Show when={failure()?.id === h().id}>
                     <p class="warn" role="alert">
                       {failure()?.message}
@@ -988,9 +990,9 @@ const Templates = (props: Pane) => {
                   </Show>
                   <For each={conflicts()}>{(c) => <div class="warn">{conflictText(c)}</div>}</For>
                   <For each={notes()}>{(n) => <div class="note">{noteText(n)}</div>}</For>
-                  <div class="hat-deliver">
-                    <div class="hat-deliver-bar">
-                      <h3>{t("settings.hatDeliver")}</h3>
+                  <div class="hat-deliver flex flex-col rounded-card bg-surface-2">
+                    <div class="hat-deliver-bar flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
+                      <h3 class="text-body font-semibold">{t("settings.hatDeliver")}</h3>
                       <Segment
                         label={t("settings.hatDeliver")}
                         value={h().deliver === "tool" ? "tool" : "text"}
@@ -1007,7 +1009,7 @@ const Templates = (props: Pane) => {
                       <DeliveryTool hat={h()} onStage={stageDelivery} onSave={saveDelivery} />
                     </Show>
                   </div>
-                  <div class="hat-stack">
+                  <div class="hat-stack flex flex-col gap-3">
                     <SlotEditor
                       label={t("settings.slotLead")}
                       said={slotOf(h(), "lead")}
@@ -1018,12 +1020,12 @@ const Templates = (props: Pane) => {
                     {/* under the wrap, head and turn travel inside the tool's description: they sit in its frame, between
                         lead and tail, which stay the outer messages; the frame is always here so a flip moves no field */}
                     <div
-                      class={{ "hat-inner": true, wrapped: hatWraps(h()) }}
+                      class={{ "hat-inner": true, flex: true, "flex-col": true, "gap-3": true, wrapped: hatWraps(h()) }}
                       role={hatWraps(h()) ? "group" : undefined}
                       aria-label={hatWraps(h()) ? t("settings.hatWrapInside") : undefined}
                     >
                       <Show when={hatWraps(h())}>
-                        <div class="hat-inner-label">
+                        <div class="flex items-center gap-2 text-ink-2 text-caption">
                           <WrapMark />
                           <span class="mono">{hatToolName(h())}</span>
                         </div>
@@ -1196,9 +1198,9 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
     </label>
   )
   return (
-    <div class="hat-tool">
-      <div class="hat-tool-choice">
-        <h3>{t("settings.hatToolChoice")}</h3>
+    <div class="flex flex-col">
+      <div class="hat-tool-choice flex items-center justify-between gap-3 py-2 min-h-[44px]">
+        <h3 class="text-body font-semibold">{t("settings.hatToolChoice")}</h3>
         <Segment
           small
           label={t("settings.hatToolChoice")}
@@ -1210,22 +1212,22 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
           onPick={(v) => props.onSave(withDeliver(props.hat, v))}
         />
       </div>
-      <div class="hat-wrap">
-        <div class="hat-wrap-copy">
-          <div class="hat-wrap-title">
-            <h3>{t("settings.hatWrap")}</h3>
+      <div class="hat-wrap flex items-center justify-between gap-3 py-3">
+        <div class="flex flex-col gap-0.5 min-w-0">
+          <div class="flex items-center gap-2">
+            <h3 class="text-body font-semibold">{t("settings.hatWrap")}</h3>
             <Show when={wraps()}>
               <WrapMark />
             </Show>
           </div>
-          <p class="hat-wrap-explain">{t("settings.hatWrapExplain")}</p>
+          <p class="m-0 text-ink-3 text-caption leading-tight">{t("settings.hatWrapExplain")}</p>
         </div>
         <Switch on={wraps()} label={t("settings.hatWrap")} onFlip={() => props.onSave(withWrap(props.hat, !wraps()))} />
       </div>
       <details class="hat-tool-def">
-        <summary class="hat-tool-summary">
-          <Next class="hat-tool-chev" aria-hidden="true" />
-          <span class="hat-tool-def-label">{t("settings.hatToolDef")}</span>
+        <summary class="hat-tool-summary flex items-center gap-2 min-h-10 py-2 cursor-pointer">
+          <Next class="hat-tool-chev flex-none size-3.5 text-ink-3" aria-hidden="true" />
+          <span class="text-footnote font-semibold text-ink-2">{t("settings.hatToolDef")}</span>
           <code class="tag mono hat-tool-pill">{hatToolName(props.hat) ?? NARRATIVE_TOOL}</code>
         </summary>
         <div class="hat-tool-body">
@@ -1258,7 +1260,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
             <Show when={custom()}>
               <button
                 type="button"
-                class="icon sm hat-tool-reset"
+                class="icon sm hat-tool-reset col-start-3 row-start-1 self-center me-2"
                 aria-label={t("packs.restoreDefault")}
                 onClick={() => {
                   setTyped(null)
@@ -1270,7 +1272,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
               </button>
             </Show>
             <Show when={!nameOk()}>
-              <span class="hat-tool-bad" role="alert">
+              <span class="hat-tool-bad col-span-full px-3 text-warn text-caption" role="alert">
                 {t("settings.hatToolNameBad")}
               </span>
             </Show>
@@ -1316,7 +1318,13 @@ const MessageFields = (props: {
 
   return (
     <>
-      <div class={inline() ? "msg-bar" : "hat-modal-bar"}>
+      <div
+        class={
+          inline()
+            ? "msg-bar flex items-center flex-wrap gap-1 pt-2 pr-2 pb-1 pl-3"
+            : "flex items-center justify-between flex-wrap gap-2 pt-3 px-4 pb-2"
+        }
+      >
         <Segment
           small={inline()}
           label={t("settings.role")}
@@ -1337,14 +1345,14 @@ const MessageFields = (props: {
         {props.barExtra}
       </div>
       <Show when={props.reasoningOpen}>
-        <div class={inline() ? "msg-sub" : "hat-modal-sub"}>
+        <div class={inline() ? "msg-sub flex flex-col" : "hat-modal-sub flex flex-col gap-1 py-2 px-4 bg-alpha-1"}>
           <span class={labelCls()}>{t("settings.reasoning")}</span>
           <textarea
             ref={(el) => {
               props.onReasonRef?.(el)
               if (inline()) autosize(() => props.reasoning)(el)
             }}
-            class={inline() ? "msg-text msg-subtext" : "hat-modal-subtext"}
+            class={inline() ? "msg-text min-h-[2.6rem]" : "hat-modal-subtext"}
             rows={inline() ? "2" : "3"}
             aria-label={t("settings.reasoning")}
             value={props.reasoning}
@@ -1363,7 +1371,7 @@ const MessageFields = (props: {
               if (inline()) autosize(() => props.text)(el)
               else if (props.autoFocus) requestAnimationFrame(() => el.focus())
             }}
-            class={inline() ? "msg-text" : "well-full hat-modal-text"}
+            class={inline() ? "msg-text" : "well-full hat-modal-text min-h-40"}
             rows={inline() ? "2" : "7"}
             aria-label={t("settings.messageLabel")}
             value={props.text}
@@ -1373,9 +1381,9 @@ const MessageFields = (props: {
           />
         }
       >
-        <div class={inline() ? "msg-tool" : "hat-modal-tool"}>
+        <div class={{ "flex flex-col": true, "flex-1 min-h-0": !inline() }}>
           <div class={inline() ? "msg-tool-row" : "hat-tool-grid"}>
-            <label class={inline() ? "msg-tool-cell" : "hat-tool-field"}>
+            <label class="flex flex-col gap-1 min-w-0">
               <span class={labelCls()}>{t("settings.toolName")}</span>
               <input
                 type="text"
@@ -1394,11 +1402,11 @@ const MessageFields = (props: {
                 onChange={(e) => props.onToolNameChange?.(e.currentTarget.value)}
               />
             </label>
-            <label class={inline() ? ["msg-tool-cell", "grow"] : "hat-tool-field"}>
+            <label class={inline() ? "flex flex-col gap-1 min-w-0 flex-1" : "flex flex-col gap-1 min-w-0"}>
               <span class={labelCls()}>
                 {t("settings.toolInput")}
                 <Show when={!props.toolInputOk}>
-                  <span class="hat-json-warn">{t("settings.invalidToolJson")}</span>
+                  <span class="hat-json-warn text-warn font-medium text-caption">{t("settings.invalidToolJson")}</span>
                 </Show>
               </span>
               <textarea
@@ -1416,13 +1424,13 @@ const MessageFields = (props: {
               />
             </label>
           </div>
-          <label class={inline() ? "msg-sub" : "hat-tool-field hat-tool-result-wrap"}>
-            <span class={labelCls()}>{t("settings.toolResult")}</span>
+          <label class={inline() ? "msg-sub flex flex-col" : "flex flex-col gap-1 min-w-0 flex-1 min-h-0 pt-2"}>
+            <span class={inline() ? "msg-sublabel" : "hat-field-label px-4"}>{t("settings.toolResult")}</span>
             <textarea
               ref={(el) => {
                 if (inline()) autosize(() => props.text)(el)
               }}
-              class={inline() ? "msg-text msg-subtext" : "well-full hat-modal-text hat-tool-result"}
+              class={inline() ? "msg-text min-h-[2.6rem]" : "well-full hat-modal-text min-h-28 pt-2"}
               rows={inline() ? "2" : "5"}
               aria-label={t("settings.toolResult")}
               value={props.text}
@@ -1618,7 +1626,7 @@ const SlotEditor = (props: {
       when={props.said.length > 0}
       fallback={
         <div class={{ "hat-slot-empty": true, muted: !!props.muted }}>
-          <h3>{props.label}</h3>
+          <h3 class="text-body font-semibold">{props.label}</h3>
           <button
             type="button"
             class="btn sm ghost"
@@ -1645,7 +1653,7 @@ const SlotEditor = (props: {
             </button>
           </div>
         </div>
-        <div class="msgs">
+        <div class="flex flex-col gap-2">
           <For each={props.said} keyed={false}>
             {(m, i) => (
               <SlotCapsule
@@ -1788,7 +1796,7 @@ const Personas = (props: Pane) => {
                     </div>
                   </div>
                   <textarea
-                    class="field persona-text"
+                    class="field persona-text flex-1 min-h-64 p-4 rounded-card leading-prose"
                     placeholder={t("settings.personaPlaceholder")}
                     aria-label={t("settings.personaText")}
                     value={x().text}
