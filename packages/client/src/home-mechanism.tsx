@@ -395,7 +395,7 @@ export const HomeMechanism = (props: {
   return (
     <div
       ref={(el) => (rootEl = el)}
-      class="home-mech hrow vstack"
+      class="home-mech"
       data-paused={paused() ? "true" : "false"}
       data-shape={props.figure?.shape ?? "tall"}
       onPointerEnter={answers ? hover(true) : undefined}
@@ -415,7 +415,7 @@ export const HomeMechanism = (props: {
       </Show>
 
       {/* Subtle hairline telemetry + Web Audio sound toggle + WCAG 2.2.2 pause/play control */}
-      <div class="home-mech-bar hrow-inline">
+      <div class="home-mech-bar">
         <Show when={props.total > 1}>
           <button
             type="button"

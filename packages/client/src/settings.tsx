@@ -166,10 +166,10 @@ export const Settings = () => {
     <div class="settings" data-section={at()} data-pane={at() === "routing" ? "detail" : pane()}>
       <nav class="nav-card" aria-label={t("common.settings")}>
         {/* Back on the desktop is in .shell-top above the canvas */}
-        <div class="nav-head hrow">
+        <div class="nav-head">
           <h1>{t("common.settings")}</h1>
         </div>
-        <div class="nav-list vstack">
+        <div class="nav-list">
           <For each={SECTIONS} keyed={(s) => s[0]}>
             {(s) => (
               <button
@@ -190,21 +190,12 @@ export const Settings = () => {
           <Back />
         </button>
         <span class="title">{title()}</span>
-        <div class="tabs" role="tablist" aria-label={t("common.settings")}>
-          <For each={SECTIONS} keyed={(s) => s[0]}>
-            {(s) => (
-              <button
-                type="button"
-                role="tab"
-                aria-label={t(s()[1])}
-                aria-selected={at() === s()[0] ? "true" : "false"}
-                onClick={() => switchTo(s()[0])}
-              >
-                <Dynamic component={s()[2]} aria-hidden="true" />
-              </button>
-            )}
-          </For>
-        </div>
+        <Segment
+          label={t("common.settings")}
+          value={at()}
+          options={SECTIONS.map(([value, key, icon]) => ({ value, label: t(key), icon }))}
+          onPick={switchTo}
+        />
       </header>
       <Show when={at() === "providers"}>
         <Providers {...paneOf("providers")} />
@@ -293,7 +284,7 @@ const RoutingCard = (props: {
     </div>
     <Show when={props.hat}>
       {(h) => (
-        <div class="stage-hat hrow-inline" data-active={h().active ? "" : undefined}>
+        <div class="stage-hat" data-active={h().active ? "" : undefined}>
           <Template class="hat-icon" aria-hidden="true" />
           <Menu small label={h().label} value={h().value} options={h().options} stale={h().stale} onPick={h().onPick} />
         </div>
@@ -331,7 +322,7 @@ const Routing = (props: { onDecision: () => void }) => {
   }
   return (
     <section class="detail-card" aria-label={t("settings.routing")}>
-      <header class="detail-header hrow">
+      <header class="detail-header">
         <h2>{t("settings.routing")}</h2>
         <span class="spacer" />
         <DecisionSettings onDecision={props.onDecision} />
@@ -360,7 +351,7 @@ const Routing = (props: { onDecision: () => void }) => {
           <FoldThreshold value={route().foldThreshold} onChange={(v) => putRouting(withFoldThreshold(v))} />
         </div>
         <div class="block">
-          <div class="block-title hrow">
+          <div class="block-title">
             <h3>{t("settings.byStage")}</h3>
             <div class="right">
               <Switch on={!!route().stages} label={t("settings.byStage")} onFlip={() => applyRoute(flipByStage)} />
@@ -406,7 +397,7 @@ const Routing = (props: { onDecision: () => void }) => {
           </Show>
         </div>
       </div>
-      <ToastRegion toaster={noteToaster} class="routing-toasts hrow vstack" aria-label={t("settings.routingNotices")}>
+      <ToastRegion toaster={noteToaster} class="routing-toasts" aria-label={t("settings.routingNotices")}>
         {() => (
           <Toast class="routing-toast">
             <ToastDescription class="routing-toast-body" />
@@ -444,10 +435,10 @@ const FoldThreshold = (props: { value: number | undefined; onChange: (v: number 
     })
   }
   return (
-    <div class="setting-card threshold-card vstack">
-      <div class="threshold-head hrow">
+    <div class="setting-card threshold-card">
+      <div class="threshold-head">
         <span class="stage-head">{t("settings.foldThreshold")}</span>
-        <div class="threshold-actions hrow-inline">
+        <div class="threshold-actions">
           <Show when={pct() !== FOLD_DEFAULT}>
             <button type="button" class="effort-reset" onClick={() => commit(FOLD_DEFAULT)}>
               {t("models.effortReset")}
@@ -462,7 +453,7 @@ const FoldThreshold = (props: { value: number | undefined; onChange: (v: number 
             value={pct()}
             onValueCommit={(v) => v !== null && commit(v)}
           >
-            <NumberInputGroup class="threshold-num hrow-inline">
+            <NumberInputGroup class="threshold-num">
               <NumberInputControl
                 class="threshold-input mono"
                 aria-label={t("settings.foldThreshold")}
@@ -476,7 +467,7 @@ const FoldThreshold = (props: { value: number | undefined; onChange: (v: number 
         </div>
       </div>
       <Slider
-        class="effort-slider vstack threshold-slider"
+        class="effort-slider threshold-slider"
         min={FOLD_MIN}
         max={FOLD_MAX}
         step={1}
@@ -842,7 +833,7 @@ const Templates = (props: Pane) => {
   return (
     <HatFields value={{ invalid, resetSeq }}>
       <aside class="master-card" aria-label={t("settings.templates")}>
-        <div class="master-list vstack vfill scroller top">
+        <div class="master-list scroller top">
           <For each={list()} keyed={(h) => h.id}>
             {(h) => {
               const targets = () => {
@@ -878,7 +869,7 @@ const Templates = (props: Pane) => {
             }}
           </For>
         </div>
-        <div class="master-foot pack-foot hrow">
+        <div class="master-foot pack-foot">
           <button type="button" class="btn" onClick={() => void create()}>
             <Plus /> <span>{t("settings.newHatShort")}</span>
           </button>
@@ -930,7 +921,7 @@ const Templates = (props: Pane) => {
             })
             return (
               <>
-                <header class="detail-header hrow hat-detail-header">
+                <header class="detail-header hat-detail-header">
                   <ToList onBack={props.onBack} />
                   <Name value={h().name} label={t("settings.hatName")} onCommit={rename} />
                   <span class="spacer" />
@@ -997,7 +988,7 @@ const Templates = (props: Pane) => {
                   </Show>
                   <For each={conflicts()}>{(c) => <div class="warn">{conflictText(c)}</div>}</For>
                   <For each={notes()}>{(n) => <div class="note">{noteText(n)}</div>}</For>
-                  <div class="hat-deliver vstack">
+                  <div class="hat-deliver">
                     <div class="hat-deliver-bar">
                       <h3>{t("settings.hatDeliver")}</h3>
                       <Segment
@@ -1032,7 +1023,7 @@ const Templates = (props: Pane) => {
                       aria-label={hatWraps(h()) ? t("settings.hatWrapInside") : undefined}
                     >
                       <Show when={hatWraps(h())}>
-                        <div class="hat-inner-label hrow">
+                        <div class="hat-inner-label">
                           <WrapMark />
                           <span class="mono">{hatToolName(h())}</span>
                         </div>
@@ -1044,7 +1035,7 @@ const Templates = (props: Pane) => {
                         onStage={(f) => editSlot("head", f, false)}
                         onEdit={(f) => editSlot("head", f)}
                       />
-                      <div class="hat-seam hrow">
+                      <div class="hat-seam">
                         <button type="button" class="btn sm hat-seam-btn" onClick={() => void previewHat()}>
                           <Stack aria-hidden="true" />
                           <span>{t("promptTree.preview")}</span>
@@ -1220,8 +1211,8 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
         />
       </div>
       <div class="hat-wrap">
-        <div class="hat-wrap-copy vstack">
-          <div class="hat-wrap-title hrow">
+        <div class="hat-wrap-copy">
+          <div class="hat-wrap-title">
             <h3>{t("settings.hatWrap")}</h3>
             <Show when={wraps()}>
               <WrapMark />
@@ -1232,7 +1223,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
         <Switch on={wraps()} label={t("settings.hatWrap")} onFlip={() => props.onSave(withWrap(props.hat, !wraps()))} />
       </div>
       <details class="hat-tool-def">
-        <summary class="hat-tool-summary hrow">
+        <summary class="hat-tool-summary">
           <Next class="hat-tool-chev" aria-hidden="true" />
           <span class="hat-tool-def-label">{t("settings.hatToolDef")}</span>
           <code class="hat-tool-pill mono">{hatToolName(props.hat) ?? NARRATIVE_TOOL}</code>
@@ -1640,7 +1631,7 @@ const SlotEditor = (props: {
       }
     >
       <div class="block">
-        <div class="block-title hrow">
+        <div class="block-title">
           <h3>{props.label}</h3>
           <span class="tag mono">{props.said.length}</span>
           <div class="right">
@@ -1716,7 +1707,7 @@ const Personas = (props: Pane) => {
   return (
     <>
       <aside class="master-card" aria-label={t("settings.personas")}>
-        <div class="master-list vstack vfill scroller top">
+        <div class="master-list scroller top">
           <For each={people()} keyed={(x) => x.id}>
             {(x) => (
               <button
@@ -1745,7 +1736,7 @@ const Personas = (props: Pane) => {
         <Show when={persona()} fallback={<div class="empty">{t("settings.noPersonas")}</div>}>
           {(x) => (
             <>
-              <header class="detail-header hrow">
+              <header class="detail-header">
                 <ToList onBack={props.onBack} />
                 <Name
                   value={x().name}
@@ -1790,7 +1781,7 @@ const Personas = (props: Pane) => {
               </header>
               <div class="detail-scroll scroller">
                 <div class="block grow">
-                  <div class="block-title hrow">
+                  <div class="block-title">
                     <h3>{t("settings.personaText")}</h3>
                     <div class="right">
                       <span class="tag mono">{t("common.chars", { n: x().text.length })}</span>

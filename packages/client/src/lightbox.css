@@ -256,6 +256,8 @@
   line-height: var(--leading-body);
 }
 .lightbox-bar {
+  display: flex;
+  align-items: center;
   flex: none;
   justify-content: space-between;
   gap: var(--space-2);

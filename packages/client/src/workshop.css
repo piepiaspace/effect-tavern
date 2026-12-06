@@ -45,6 +45,8 @@
   margin-top: var(--space-2);
 }
 .workshop-end {
+  display: flex;
+  align-items: center;
   margin-left: auto;
   gap: var(--space-2);
   min-width: 0;
@@ -54,6 +56,8 @@
   }
 }
 .workshop-body {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -66,6 +70,9 @@
   }
 }
 .workshop-none {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
   min-height: 60%;
   justify-content: center;
   gap: var(--space-3);
@@ -81,18 +88,24 @@
   gap: var(--space-2);
 }
 .workshop-list {
+  display: flex;
+  flex-direction: column;
   list-style: "";
   margin: 0 auto;
   padding: 0;
   gap: var(--space-2);
 }
 .workshop-item {
+  display: flex;
+  align-items: center;
   padding: 0 var(--space-2) 0 0;
   &:focus-within .workshop-item-actions {
     opacity: 1;
   }
 }
 .workshop-card {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
   text-align: left;
@@ -109,6 +122,8 @@
   }
 }
 .workshop-item-actions {
+  display: inline-flex;
+  align-items: center;
   flex: none;
   gap: var(--space-half);
   color: var(--ink-3);
@@ -117,6 +132,8 @@
 }
 
 .workshop-manuscript {
+  display: flex;
+  flex-direction: column;
   ::placeholder {
     color: var(--ink-3);
   }
@@ -185,6 +202,8 @@
   }
 }
 .workshop-head {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   min-height: var(--control-sm);
   padding-left: var(--space-1);
@@ -195,6 +214,8 @@
   }
 }
 .workshop-block {
+  display: flex;
+  align-items: center;
   padding-right: var(--space-2);
   transition: background var(--dur-2) var(--ease);
   & + & {
@@ -214,6 +235,8 @@
   }
 }
 .workshop-open {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
   gap: var(--space-half);
@@ -257,6 +280,8 @@
   outline: none;
 }
 .workshop-notice {
+  display: flex;
+  flex-direction: column;
   flex: none;
   width: min(44rem, calc(100% - 2 * var(--space-5)));
   max-height: 30%;

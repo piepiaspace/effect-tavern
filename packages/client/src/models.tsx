@@ -79,8 +79,8 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
       <Show when={entry() && p() ? { m: entry()!, x: p()! } : undefined}>
         {(c) => (
           <>
-            <div class="modal-body vstack vfill scroller">
-              <div class="field-group vstack">
+            <div class="modal-body scroller">
+              <div class="field-group">
                 <span class="label">{t("models.endpointFormat")}</span>
                 <Menu
                   label={t("models.endpointFormat")}
@@ -121,9 +121,9 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                   </Show>
                   <Next class="compat-chevron" aria-hidden="true" />
                 </summary>
-                <div class="compat-body vstack">
+                <div class="compat-body">
                   <p class="compat-note">{t("models.compatNote")}</p>
-                  <div class="inline-row hrow">
+                  <div class="inline-row">
                     <span>{t("models.prefill")}</span>
                     <Switch
                       on={capOf(c().x, c().m, "prefill")}
@@ -131,7 +131,7 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                       onFlip={() => setCap("prefill", !capOf(c().x, c().m, "prefill"))}
                     />
                   </div>
-                  <div class="inline-row hrow">
+                  <div class="inline-row">
                     <span>{t("models.thinkingHistory")}</span>
                     <Switch
                       on={capOf(c().x, c().m, "reasoningBack")}
@@ -139,7 +139,7 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                       onFlip={() => setCap("reasoningBack", !capOf(c().x, c().m, "reasoningBack"))}
                     />
                   </div>
-                  <div class="inline-row hrow">
+                  <div class="inline-row">
                     <span>{t("models.structured")}</span>
                     <Menu
                       small
@@ -184,8 +184,8 @@ const TokenField = (props: {
   const [draft, setDraft] = createSignal<string | null>(null)
   const shown = () => draft() ?? (props.value === undefined ? "" : String(props.value))
   return (
-    <div class="field-group vstack">
-      <div class="label-row hrow token-head">
+    <div class="field-group">
+      <div class="label-row token-head">
         <span class="label">{props.label}</span>
         <div class="token-presets">
           <For each={props.presets} keyed={false}>
@@ -240,8 +240,8 @@ const Effort = (props: { value: Effort | undefined; onPick: (v: Effort | undefin
   }
   const max = EFFORTS.length - 1
   return (
-    <div class="field-group vstack">
-      <div class="label-row hrow">
+    <div class="field-group">
+      <div class="label-row">
         <span class="label">{t("models.effort")}</span>
         <Show when={props.value !== undefined}>
           <button type="button" class="effort-reset" onClick={() => props.onPick(undefined)}>
@@ -250,7 +250,7 @@ const Effort = (props: { value: Effort | undefined; onPick: (v: Effort | undefin
         </Show>
       </div>
       <Slider
-        class="effort-slider vstack"
+        class="effort-slider"
         data-unset={index() === undefined ? "" : undefined}
         min={0}
         max={max}
@@ -325,8 +325,8 @@ export const AddModelDialog = (props: { id: string; opener: Opener<undefined> })
           el.close()
         }}
       >
-        <div class="modal-body vstack vfill scroller">
-          <label class="field-group vstack">
+        <div class="modal-body scroller">
+          <label class="field-group">
             <span class="label">
               {t("models.modelId")} <span class="req">*</span>
             </span>

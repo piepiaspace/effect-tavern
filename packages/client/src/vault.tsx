@@ -40,8 +40,8 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
           <Close />
         </button>
       </div>
-      <div class="drawer-body vstack vfill scroller">
-        <div class="field-group vstack">
+      <div class="drawer-body scroller">
+        <div class="field-group">
           <span class="label">{t("vault.addKey")}</span>
           <div class="row">
             <div class="input-box sm grow">

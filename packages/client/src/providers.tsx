@@ -162,7 +162,7 @@ const ProbeError = (props: { probe: Probe }) => {
   const full = () => [sent(props.probe), `${code()}${error()}`].filter(Boolean).join("\n")
   return (
     <div class="probe-err">
-      <div class="probe-err-text vstack">
+      <div class="probe-err-text">
         <Show when={sent(props.probe)}>{(s) => <span class="mono">{s()}</span>}</Show>
         <span>
           {code()}
@@ -189,7 +189,7 @@ const ProxyField = (props: {
   inherit?: boolean
   onMode: (mode: "inherit" | "system" | "direct" | "custom") => void
 }) => (
-  <div class="field-group vstack">
+  <div class="field-group">
     <span class="label">{props.label}</span>
     <Menu
       small
@@ -286,8 +286,8 @@ const EndpointFormats = (props: {
         </Show>
       )
       return (
-        <div class="field-group vstack">
-          <div class="label-row hrow">
+        <div class="field-group">
+          <div class="label-row">
             <Show
               when={props.exactPrefix}
               fallback={
@@ -396,7 +396,7 @@ const SavedProxy = (props: {
       )
   }
   return (
-    <div class="field-group vstack">
+    <div class="field-group">
       <ProxyField
         label={props.global ? t("providers.defaultProxy") : t("providers.proxy")}
         inherit={!props.global}
@@ -471,7 +471,7 @@ export const Providers = (props: Pane) => {
             />
           </div>
         </div>
-        <div class="master-list vstack vfill scroller">
+        <div class="master-list scroller">
           <For each={shown()} keyed={(p) => p.id}>
             {(p) => (
               <button
@@ -488,7 +488,7 @@ export const Providers = (props: Pane) => {
           </For>
         </div>
         {/* not a provider: a second kind of model, under its own heading, never in the list above or a stage's menu */}
-        <div class="master-fixed vstack">
+        <div class="master-fixed">
           <SavedProxy global value={proxy()} save={(v) => putDefaultProxy(v ?? null)} />
           <button
             type="button"
@@ -621,7 +621,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
   }
   return (
     <>
-      <header class="detail-header hrow">
+      <header class="detail-header">
         <ToList onBack={props.onBack} />
         <h2>{t("decision.title")}</h2>
       </header>
@@ -661,7 +661,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
         </div>
         <Show when={mode() === "native"}>
           <div class="block">
-            <div class="block-title hrow">
+            <div class="block-title">
               <h3>{t("decision.service")}</h3>
             </div>
             <Menu
@@ -672,7 +672,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
             />
           </div>
           <div class="block">
-            <div class="block-title hrow">
+            <div class="block-title">
               <h3>{t("providers.apiKey")}</h3>
             </div>
             <div class="row">
@@ -696,7 +696,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
           </div>
         </Show>
         <div class="block">
-          <div class="block-title hrow">
+          <div class="block-title">
             <h3>{t("decision.model")}</h3>
           </div>
           <div class="row">
@@ -755,7 +755,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
         </div>
         <Show when={mode() === "native"}>
           <div class="block">
-            <div class="block-title hrow">
+            <div class="block-title">
               <h3>{t("providers.apiUrl")}</h3>
             </div>
             <div class="input-box">
@@ -867,7 +867,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
     <Show when={p()}>
       {(x) => (
         <>
-          <header class="detail-header hrow">
+          <header class="detail-header">
             <ToList onBack={props.onBack} />
             <Name value={x().name} label={t("providers.name")} onCommit={(name) => save((y) => ({ ...y, name }))} />
             <span class="spacer" />
@@ -887,7 +887,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
           </header>
           <div class="detail-scroll scroller">
             <div class="block">
-              <div class="block-title hrow">
+              <div class="block-title">
                 <h3>{t("providers.apiKey")}</h3>
                 {/* connectivity results: a tag per distinct listing URL in the title row, so the controls below never move */}
                 <Show when={reach().state !== "idle"}>
@@ -982,7 +982,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
             </div>
 
             <div class="block">
-              <div class="block-title hrow">
+              <div class="block-title">
                 <h3>{t("providers.apiUrl")}</h3>
                 <button type="button" class="link" onClick={() => open("endpoint")}>
                   {t("providers.addEndpoint")}
@@ -1017,7 +1017,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
             </div>
 
             <div class="block">
-              <div class="block-title hrow">
+              <div class="block-title">
                 <h3>{t("providers.models")}</h3>
                 <button
                   type="button"
@@ -1028,7 +1028,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
                 >
                   <Fold />
                 </button>
-                <label class="inline-search hrow-inline" data-open={searching() || !!mq() ? "true" : "false"}>
+                <label class="inline-search" data-open={searching() || !!mq() ? "true" : "false"}>
                   <Clue aria-hidden="true" />
                   <CodeInput
                     type="search"
@@ -1199,7 +1199,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
               <Close />
             </button>
           </div>
-          <div class="drawer-body vstack vfill scroller">
+          <div class="drawer-body scroller">
             <EndpointFormats
               boxed
               defaultFormat={d().defaultFormat}
@@ -1213,10 +1213,10 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
               }}
               sample={sample()}
             />
-            <div class="drawer-more vstack">
+            <div class="drawer-more">
               {/* no auth menu here: how a key is sent is the key's (the vault's), not the endpoint's */}
               <div class="pair">
-                <div class="field-group vstack">
+                <div class="field-group">
                   <span class="label">{t("providers.cacheTtl")}</span>
                   <Menu
                     small
@@ -1244,7 +1244,7 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
                   </div>
                 </Show>
               </Show>
-              <div class="field-group vstack">
+              <div class="field-group">
                 <span class="label">{t("providers.headers")}</span>
                 <For each={d().headers} keyed={false}>
                   {(h, i) => (
@@ -1377,7 +1377,7 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
           </div>
           <Show when={stale(x()).length}>
             {(n) => (
-              <div class="drawer-note hrow">
+              <div class="drawer-note">
                 <span>{t("providers.staleModels", { n: n() })}</span>
                 <button type="button" class="btn xs" onClick={() => correct(x())}>
                   {t("providers.correct")}
@@ -1385,7 +1385,7 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
               </div>
             )}
           </Show>
-          <div class="drawer-body vstack vfill scroller">
+          <div class="drawer-body scroller">
             <Show when={remote()} fallback={<p class="none">{t("providers.fetching")}</p>}>
               {(r) => (
                 <Show when={!r().error} fallback={<p class="none err">{r().error}</p>}>
@@ -1489,9 +1489,9 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
   return (
     <Modal title={t("providers.addCustom")} controller={el}>
       <form onSubmit={(e) => void submit(e)}>
-        <div class="modal-body vstack vfill scroller">
+        <div class="modal-body scroller">
           <div class="pair">
-            <label class="field-group vstack">
+            <label class="field-group">
               <span class="label">
                 {t("providers.name")} <span class="req">*</span>
               </span>
@@ -1507,7 +1507,7 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
                 }}
               />
             </label>
-            <label class="field-group vstack">
+            <label class="field-group">
               <span class="label">{t("providers.apiKey")}</span>
               <CodeInput
                 class="field"

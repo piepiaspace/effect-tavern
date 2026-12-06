@@ -12,7 +12,7 @@ import {
 } from "@ui-sdk/solid/carousel"
 import { createMemo, createProjection, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { dialogHandle, Modal, Switch } from "./controls.tsx"
+import { dialogHandle, Modal, Switch, Segment } from "./controls.tsx"
 import { Next, Prev } from "./icons.tsx"
 import { t } from "./i18n.ts"
 import { KIND_LABEL, productKind } from "./pack.ts"
@@ -83,30 +83,27 @@ export function OutputsSection(props: {
   const [detail, setDetail] = createSignal<Output | null>(null)
   return (
     <section class="woutputs" ref={region} aria-label={t("packs.tabProducts")}>
-      <div class="woutputs-head block-title hrow" ref={heading}>
-        <div class="woutputs-title hrow">
+      <div class="woutputs-head block-title" ref={heading}>
+        <div class="woutputs-title">
           <h3>{t("packs.tabProducts")}</h3>
           <span class="tag mono">
             {activeCount()} / {products.length}
           </span>
         </div>
         <Show when={products.length}>
-          <div class="woutputs-filter hrow-inline" role="group" aria-label={t("packs.tabProducts")}>
-            <For each={[false, true]}>
-              {(enabled) => (
-                <Button
-                  class="wfilter-pill"
-                  aria-pressed={onlyActive() === enabled ? "true" : "false"}
-                  onClick={() => {
-                    setOnlyActive(enabled)
-                    setPage(1)
-                  }}
-                >
-                  {enabled ? t("writing.filterActive") : t("prompts.filterAll")}
-                </Button>
-              )}
-            </For>
-          </div>
+          <Segment
+            small
+            label={t("packs.tabProducts")}
+            value={onlyActive() ? "active" : "all"}
+            options={[
+              { value: "all", label: t("prompts.filterAll") },
+              { value: "active", label: t("writing.filterActive") },
+            ]}
+            onPick={(v) => {
+              setOnlyActive(v === "active")
+              setPage(1)
+            }}
+          />
         </Show>
       </div>
       <Show
@@ -114,16 +111,16 @@ export function OutputsSection(props: {
         fallback={<p class="wprod-empty">{onlyActive() ? t("writing.noActiveProducts") : t("packs.noProducts")}</p>}
       >
         <Carousel class="wprod-pages" aria-label={t("packs.tabProducts")} page={currentPage()} onPageChange={setPage}>
-          <CarouselViewport class="wprod-viewport vfill" data-swipe={pages().length > 1 ? "own" : undefined}>
+          <CarouselViewport class="wprod-viewport" data-swipe={pages().length > 1 ? "own" : undefined}>
             <CarouselContent class="wprod-content">
               <For each={pages()} keyed={(n) => n}>
                 {(n) => (
-                  <CarouselItem class="wprod-list vstack">
+                  <CarouselItem class="wprod-list">
                     <For each={filtered().slice(n() * pageSize(), (n() + 1) * pageSize())} keyed={(p) => p.id}>
                       {(p, i) => {
                         const name = () => [owner(p()), n() * pageSize() + i() + 1, title(p())].join(" · ")
                         return (
-                          <div class="wprod-row hrow" data-off={props.on(p()) ? undefined : "true"}>
+                          <div class="wprod-row" data-off={props.on(p()) ? undefined : "true"}>
                             <Button
                               class="edit-product"
                               aria-label={t("writing.readAsset", { name: name() })}
@@ -158,13 +155,13 @@ export function OutputsSection(props: {
             </CarouselContent>
           </CarouselViewport>
           <Show when={pages().length > 1}>
-            <footer class="wprod-pager hrow">
+            <footer class="wprod-pager">
               <CarouselPrevious class="icon sm" aria-label={t("writing.prevPage")}>
                 <Prev />
               </CarouselPrevious>
-              <div class="wprod-dots hrow">
+              <div class="wprod-dots">
                 <Show when={pages().length <= 7}>
-                  <CarouselIndicatorGroup class="wprod-dots hrow" aria-label={t("packs.tabProducts")}>
+                  <CarouselIndicatorGroup class="wprod-dots" aria-label={t("packs.tabProducts")}>
                     <For each={pages()} keyed={(n) => n}>
                       {(n) => (
                         <CarouselIndicator
@@ -191,7 +188,7 @@ export function OutputsSection(props: {
         <Show when={detail()}>
           {(p) => (
             <>
-              <div class="modal-body vstack vfill">
+              <div class="modal-body">
                 <div class="prod-tags">
                   <span class="tag">{kind(p())}</span>
                   <span class="tag">{owner(p())}</span>

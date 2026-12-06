@@ -5,7 +5,7 @@ import { Drawer as SdkDrawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/soli
 // lives here.
 import { lookup } from "@effect-tavern/provider/src/names.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
-import type { JSX } from "@solidjs/web"
+import { Dynamic, type JSX } from "@solidjs/web"
 import { For, Show } from "solid-js"
 import {
   AlertDialog,
@@ -66,6 +66,7 @@ export const copyKey = async (value: string | Promise<string>, flash: (on: boole
 export interface Option<T extends string> {
   value: T
   label: string
+  icon?: (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element // a Segment item drawn as its icon, the label its name
   disabled?: boolean
   glyph?: string // a model id: its family glyph leads the row
   wrap?: boolean // a template that wraps (#220): its mark follows the name
@@ -74,7 +75,7 @@ export interface Option<T extends string> {
  *  is named: derived from the template's own fields (`hatWraps`) or a recorded call's `wrapped`, so nothing hides it.
  *  It carries its words only as its accessible name and title; the explanation lives once, in the template editor. */
 export const WrapMark = () => (
-  <span class="wrap-mark hrow-inline" role="img" aria-label={t("settings.wrapMark")} title={t("settings.wrapMark")}>
+  <span class="wrap-mark" role="img" aria-label={t("settings.wrapMark")} title={t("settings.wrapMark")}>
     <Wrapped aria-hidden="true" />
   </span>
 )
@@ -156,8 +157,14 @@ export const Segment = <T extends string>(props: {
     <SegmentedControlIndicator class="seg-pill-ind" />
     <For each={props.options} keyed={(o) => o.value}>
       {(o) => (
-        <SegmentedControlItem value={o().value} class="seg-pill-item">
-          {o().label}
+        <SegmentedControlItem
+          value={o().value}
+          class={{ "seg-pill-item": true, glyph: !!o().icon }}
+          aria-label={o().icon ? o().label : undefined}
+        >
+          <Show when={o().icon} fallback={o().label}>
+            {(icon) => <Dynamic component={icon()} aria-hidden="true" />}
+          </Show>
         </SegmentedControlItem>
       )}
     </For>
@@ -218,7 +225,7 @@ export const Stepper = (props: {
     step={props.step}
     onValueChange={(v) => v !== null && props.onChange(v)}
   >
-    <NumberInputGroup class="stepper-group hrow-inline">
+    <NumberInputGroup class="stepper-group">
       <NumberInputDecrement class="icon sm" aria-label={`${props.label} −`}>
         <Minus aria-hidden="true" />
       </NumberInputDecrement>

@@ -1,5 +1,4 @@
-/* Six cascade layers, lowest first: ui-sdk (the little CSS @ui-sdk adds for its popups), the tokens, the layout primitives
-   (hrow, vstack … set as classes on the element), the components (which may only use tokens), the card's CSS, the
+/* Five cascade layers, lowest first: ui-sdk (the little CSS @ui-sdk adds for its popups), the tokens, the components (which may only use tokens), the card's CSS, the
    reader's own. A later layer wins unconditionally, so nobody needs !important. The components layer is these files in
    source order: reader.css (the flow, the composer), chrome.css (the Record pill and sheet, the readings, Options, the
    snippets menu, the manager, the picker), inspector.css (the Inspect page), timeline.css (the Timeline page), card.css
@@ -10,9 +9,8 @@
    list and a card's manuscript). Structure names (.said,
    .prose, .actions, .composer, .send, .strip, .canvas, .panel, .scroll, .side, .stage, .status-page, .status,
    .snippets) are the public surface a card or a reader styles against: rename with care. */
-@layer ui-sdk, tokens, primitives, components, card, user;
+@layer ui-sdk, tokens, components, card, user;
 @import "./tokens.css" layer(tokens);
-@import "./primitives.css" layer(primitives);
 @import "./reader.css" layer(components);
 @import "./chrome.css" layer(components);
 @import "./inspector.css" layer(components);

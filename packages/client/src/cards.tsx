@@ -153,7 +153,7 @@ export const ImportCardDialog = () => (
       settleImport()
     }}
   >
-    <div class="modal-body vstack vfill import-card">
+    <div class="modal-body import-card">
       {/* a file dropped or picked is imported at once and never held: the zone is a way in, not a list */}
       <FileInput
         accept={coarse() || isAndroid() ? undefined : ACCEPT}
@@ -172,14 +172,14 @@ export const ImportCardDialog = () => (
           })
         }}
       >
-        <FileInputDropzone class="dropzone hrow vstack">
+        <FileInputDropzone class="dropzone">
           <Import aria-hidden="true" />
           <p>{t("cards.dropFile")}</p>
           <FileInputTrigger class="btn sm">{t("cards.chooseFile")}</FileInputTrigger>
           <p class="hint mono">{ACCEPT.join(" ")}</p>
         </FileInputDropzone>
       </FileInput>
-      <div class="field-group vstack">
+      <div class="field-group">
         <label class="label" for="card-link">
           {t("cards.fromLink")}
         </label>
@@ -306,7 +306,7 @@ export const Cards = (props: Pane) => {
   return (
     <>
       <aside class="master-card" aria-label={t("settings.cards")}>
-        <div class="master-list vstack vfill scroller top">
+        <div class="master-list scroller top">
           <button
             type="button"
             class="p-row"
@@ -330,7 +330,7 @@ export const Cards = (props: Pane) => {
             )}
           </For>
         </div>
-        <div class="master-foot cards-foot field-group vstack">
+        <div class="master-foot cards-foot field-group">
           <label class="label" for="card-library-address">
             {t("cards.addLibrary")}
           </label>
@@ -379,7 +379,7 @@ export const Cards = (props: Pane) => {
           when={depot()}
           fallback={
             <>
-              <header class="detail-header hrow">
+              <header class="detail-header">
                 <ToList onBack={props.onBack} />
                 <h2>{t("cards.installed")}</h2>
                 <span class="spacer" />
@@ -428,7 +428,7 @@ export const Cards = (props: Pane) => {
         >
           {(d) => (
             <>
-              <header class="detail-header hrow">
+              <header class="detail-header">
                 <ToList onBack={props.onBack} />
                 <h2>{d().name}</h2>
                 <span class="spacer" />

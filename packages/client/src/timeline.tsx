@@ -10,7 +10,7 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { createMemo, createProjection, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js"
 import { read } from "./bridge.ts"
-import { dialogHandle, Prompt } from "./controls.tsx"
+import { dialogHandle, Prompt, Segment } from "./controls.tsx"
 import { Back, Chat, Checkout, Probe, Stack, Trash } from "./icons.tsx"
 import { type Cell, DRAFT, layout } from "./lanes.ts"
 import { excerpt } from "./markdown-blocks.ts"
@@ -213,7 +213,7 @@ export const Timeline = () => {
         aria-label={t("timeline.cellLabel", { n: p.c.row + 1, id: p.id })}
         onClick={() => setSelected(p.id)}
       >
-        <div class="row1 hrow">
+        <div class="row1">
           <span class="nid">#{p.id}</span>
           <Show when={n().sibling}>
             <span class="how">
@@ -262,7 +262,7 @@ export const Timeline = () => {
         aria-label={t("timeline.clusterLabel", { n: p.c.row + 1, k: p.c.ids.length })}
         onClick={() => setSelected(shown().id)}
       >
-        <div class="row1 hrow">
+        <div class="row1">
           <span class="nid">#{shown().id}</span>
           <span class="of">
             {at() + 1}/{p.c.ids.length}
@@ -282,7 +282,7 @@ export const Timeline = () => {
       style={{ left: `${xy(p.c).x}px`, top: `${xy(p.c).y}px`, width: `${LANE}px` }}
       aria-label={t("timeline.draftLabel")}
     >
-      <div class="row1 hrow">
+      <div class="row1">
         <span class="nid">{t("common.draft")}</span>
         <span class="where">{p.c.parent === null ? "root" : `#${p.c.parent}`}</span>
       </div>
@@ -299,17 +299,17 @@ export const Timeline = () => {
         <h1>{view()?.title}</h1>
         <span class="spacer" />
         <span class="sums">{t("timeline.nodesN", { n: all().nodes.size })}</span>
-        <span class="seg" role="tablist" aria-label={t("common.view")}>
-          <button
-            role="tab"
-            aria-selected={pane() === "pipeline" ? "true" : "false"}
-            onClick={() => setPane("pipeline")}
-          >
-            {t("common.timeline")}
-          </button>
-          <button role="tab" aria-selected={pane() === "node" ? "true" : "false"} onClick={() => setPane("node")}>
-            {t("common.node")} <span class="v">{selected() === null ? "—" : `#${selected()}`}</span>
-          </button>
+        <span class="panes">
+          <Segment
+            small
+            label={t("common.view")}
+            value={pane()}
+            options={[
+              { value: "pipeline", label: t("common.timeline") },
+              { value: "node", label: `${t("common.node")} ${selected() === null ? "—" : `#${selected()}`}` },
+            ]}
+            onPick={setPane}
+          />
         </span>
       </header>
       <div class="cols">
@@ -414,8 +414,8 @@ export const Timeline = () => {
           <Show when={sel()} fallback={<p class="dim">{t("timeline.noneSelected")}</p>}>
             {(n) => (
               <>
-                <div class="nodehead vstack">
-                  <div class="nodebar hrow">
+                <div class="nodehead">
+                  <div class="nodebar">
                     <h2>
                       {t("common.turnN", { n: depth(n().id) })} <span class="v">#{n().id}</span>
                       <Show when={isHead(n().id)}>
@@ -502,12 +502,12 @@ export const Timeline = () => {
                 {/* the turn's versions, over what is read: picking one changes everything under it. A row is told from
                     the others by its reply, from the sentence where they part; by its line too where the lines differ */}
                 <Show when={vs().list.length > 1}>
-                  <div class="vlist vstack">
+                  <div class="vlist">
                     <For each={vs().list} keyed={(s) => s.id}>
                       {(s, i) => (
                         <button
                           type="button"
-                          class="vrow hrow"
+                          class="vrow"
                           aria-current={s().id === n().id ? "true" : undefined}
                           onClick={() => setSelected(s().id)}
                         >

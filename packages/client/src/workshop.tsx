@@ -153,7 +153,7 @@ export const Workshop = () => {
           <Back />
         </button>
         <h1>{t("side.workshop")}</h1>
-        <span class="workshop-end hrow">
+        <span class="workshop-end">
           <Show when={list().length}>
             <button type="button" class="btn" onClick={() => openImportCard()}>
               <Import aria-hidden="true" />
@@ -163,11 +163,11 @@ export const Workshop = () => {
           </Show>
         </span>
       </header>
-      <div class="workshop-body vfill">
+      <div class="workshop-body">
         <Show
           when={list().length}
           fallback={
-            <div class="workshop-none hrow vstack">
+            <div class="workshop-none">
               <p>{t("workshop.none")}</p>
               <div class="workshop-none-actions">
                 <NewCard primary />
@@ -179,15 +179,15 @@ export const Workshop = () => {
             </div>
           }
         >
-          <ul class="workshop-list vstack">
+          <ul class="workshop-list">
             <For each={list()} keyed={(c) => c.id}>
               {(c) => (
-                <li class="tile workshop-item hrow">
-                  <button type="button" class="workshop-card vstack" onClick={() => void editCard(c().id)}>
+                <li class="tile workshop-item">
+                  <button type="button" class="workshop-card" onClick={() => void editCard(c().id)}>
                     <span class="title">{c().title}</span>
                     <Show when={c().summary}>{(s) => <span class="summary">{s()}</span>}</Show>
                   </button>
-                  <span class="workshop-item-actions hrow-inline">
+                  <span class="workshop-item-actions">
                     <a
                       class="icon sm"
                       href={cardFile(c().id)}
@@ -219,7 +219,7 @@ export const Workshop = () => {
 /** One section on the Card & openings tab: its heading with an optional + action over its content. */
 const Part = (props: { id: string; title: string; add?: string; onAdd?: () => void; children: JSX.Element }) => (
   <section aria-labelledby={props.id}>
-    <div class="workshop-head hrow">
+    <div class="workshop-head">
       <h2 id={props.id}>{props.title}</h2>
       <Show when={props.add && props.onAdd}>
         <button type="button" class="icon sm" aria-label={props.add} onClick={() => props.onAdd?.()}>
@@ -234,8 +234,8 @@ const Part = (props: { id: string; title: string; add?: string; onAdd?: () => vo
 /** A long text as a row: its preview cut to two lines, opening it full size in its editor; a remove beside it where
  *  the row is one of a list. `label` names a row that stands for one fixed text. */
 const Row = (props: { text: string; empty: string; label?: string; onOpen: () => void; onRemove?: () => void }) => (
-  <li class="workshop-block hrow">
-    <button type="button" class="workshop-open vstack" aria-label={props.label} onClick={() => props.onOpen()}>
+  <li class="workshop-block">
+    <button type="button" class="workshop-open" aria-label={props.label} onClick={() => props.onOpen()}>
       <span class={{ gist: true, empty: !props.text.trim() }}>{props.text.trim() || props.empty}</span>
     </button>
     <Show when={props.onRemove}>
@@ -432,7 +432,7 @@ export const ManuscriptPage = () => {
             </For>
           </TabsList>
         </Show>
-        <span class="workshop-end hrow">
+        <span class="workshop-end">
           <Show when={here()?.desk && at()}>
             {(id) => (
               <>
@@ -504,7 +504,7 @@ export const ManuscriptPage = () => {
       {/* above the scrolling text, so it is in view wherever the author is on the page */}
       <Show when={notice()}>
         {(n) => (
-          <div class="workshop-notice vstack" role="alert">
+          <div class="workshop-notice" role="alert">
             <p>{t(NOTICE[n().is])}</p>
             <Show when={n().is !== "changed"}>
               <pre>{((s: Unsaved) => ("why" in s ? s.why : ""))(n())}</pre>
@@ -530,15 +530,15 @@ export const ManuscriptPage = () => {
         )}
       </Show>
       <Show when={here()?.desk === null}>
-        <div class="workshop-body vfill">
-          <div class="workshop-none hrow vstack">
+        <div class="workshop-body">
+          <div class="workshop-none">
             <p>{t("workshop.unreadable")}</p>
           </div>
         </div>
       </Show>
       <Show when={here()?.desk}>
-        <TabsPanel value="card" class="workshop-body vfill">
-          <div class="workshop-manuscript vstack">
+        <TabsPanel value="card" class="workshop-body">
+          <div class="workshop-manuscript">
             <textarea
               ref={autosize(() => manuscript().title)}
               class="workshop-title"

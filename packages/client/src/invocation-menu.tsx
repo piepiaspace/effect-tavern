@@ -89,7 +89,7 @@ export const InvocationMenu = (props: {
       }}
     >
       <Show when={page()}>
-        <div class="menu-heading hrow">
+        <div class="menu-heading">
           <button type="button" aria-label={t("common.back")} onPointerDown={keep} onClick={() => command.pop()}>
             ‹
           </button>

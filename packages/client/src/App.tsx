@@ -989,7 +989,7 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
             <Back />
           </button>
         </header>
-        <div class="status-body vfill">
+        <div class="status-body">
           <div class="still">
             <div role="alert" class="error">
               <Warning aria-hidden="true" />

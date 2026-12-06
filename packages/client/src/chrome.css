@@ -93,6 +93,8 @@ button.record-pill:active {
       margin-left: auto;
     }
     > .picked-bar {
+      display: inline-flex;
+      align-items: center;
       gap: var(--space-1);
       .turns {
         font-family: var(--font-mono);
@@ -169,6 +171,8 @@ button.record-pill:active {
     max-width: 7em;
   }
   .num {
+    display: inline-flex;
+    align-items: center;
     margin-left: auto;
     gap: var(--space-1);
     font-variant-numeric: tabular-nums;
@@ -841,31 +845,6 @@ button.record-pill:active {
       min-width: 0;
     }
   }
-  .filter {
-    flex: none;
-    display: inline-flex;
-    gap: var(--space-half);
-    padding: var(--space-half);
-    border-radius: var(--radius-pill);
-    background: var(--alpha-1);
-    button {
-      height: 26px;
-      padding: 0 var(--space-3);
-      border-radius: var(--radius-pill);
-      color: var(--ink-2);
-      font-size: var(--text-footnote);
-      font-weight: 550;
-      white-space: nowrap;
-      &:active {
-        color: var(--ink);
-      }
-      &[aria-pressed="true"] {
-        background: var(--surface-3);
-        color: var(--ink);
-        box-shadow: var(--shadow-1);
-      }
-    }
-  }
   .list {
     max-height: calc(7 * 40px + 6 * var(--space-2));
     scroll-snap-type: y proximity;
@@ -1145,6 +1124,8 @@ button.record-pill:active {
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
 }
 .play-portrait {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
   padding: var(--space-1);
@@ -1168,6 +1149,8 @@ button.record-pill:active {
   }
 }
 .play-portrait-meta {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
   gap: var(--space-half);
@@ -1197,6 +1180,8 @@ button.record-pill:active {
   gap: var(--space-1);
 }
 .play-row {
+  display: flex;
+  align-items: center;
   width: 100%;
   min-height: var(--control-lg);
   padding: 0 var(--space-3);

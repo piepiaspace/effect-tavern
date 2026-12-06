@@ -245,7 +245,7 @@ export const Settlement = (props: { node: Node }) => {
                 <StageFailure code={props.node.stages?.[stage]?.code} />
               </p>
             </div>
-            <div class="btns hrow">
+            <div class="btns">
               <button
                 type="button"
                 class="btn sm"
@@ -448,7 +448,7 @@ export const Reading = (props: { el: Element }) => (
           >
             <div class="row">
               <span class="label">{el().label}</span>
-              <span class="num hrow-inline">
+              <span class="num">
                 <Show when={el().was !== el().now}>
                   {el().was} <Change aria-hidden="true" />
                 </Show>
@@ -516,7 +516,7 @@ export const Reading = (props: { el: Element }) => (
       {(el) => (
         <div class="row value">
           <span class="label">{el().label}</span>
-          <span class="num hrow-inline">
+          <span class="num">
             <Show when={el().was !== el().now}>
               {String(el().was)} <Change aria-hidden="true" />
             </Show>
@@ -538,7 +538,7 @@ export const Reading = (props: { el: Element }) => (
             <span class="badge" data-hit={el().check.hit}>
               {el().check.hit ? t("readings.hit") : t("readings.miss")}
             </span>
-            <span class="num hrow-inline">{pct(el().check.chance)}</span>
+            <span class="num">{pct(el().check.chance)}</span>
           </div>
           <div class="track">
             <i class="zone" style={{ width: pct(el().check.chance) }} />
@@ -979,7 +979,7 @@ const StandingPortraits = () => {
         <div class="portrait-grid">
           <For each={portraits()} keyed={(p) => p.id}>
             {(p) => (
-              <figure class="portrait-card vstack">
+              <figure class="portrait-card">
                 <MediaFrame
                   class="portrait-card-frame"
                   src={p().url}
@@ -990,7 +990,7 @@ const StandingPortraits = () => {
                   lightboxLabel={p().label}
                   lightbox
                 />
-                <figcaption class="portrait-card-caption vstack">
+                <figcaption class="portrait-card-caption">
                   <span class="portrait-card-slot">{p().slotLabel || p().label}</span>
                   <Show when={p().slotLabel && p().itemLabel && p().itemLabel !== p().slotLabel}>
                     <span class="portrait-card-item">{p().itemLabel}</span>
@@ -1015,7 +1015,7 @@ export const StatusPage = () => (
       </button>
       <h1>{t("side.readings")}</h1>
     </header>
-    <div class="status-body vfill">
+    <div class="status-body">
       <StandingPortraits />
       <div class="still">
         <section class="status">

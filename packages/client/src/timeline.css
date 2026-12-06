@@ -136,6 +136,8 @@
     }
   }
   .row1 {
+    display: flex;
+    align-items: center;
     gap: var(--space-1);
     min-width: 0;
     font-family: var(--font-mono);
@@ -199,11 +201,15 @@
     }
   }
   .nodehead {
+    display: flex;
+    flex-direction: column;
     gap: var(--space-2);
     padding-bottom: var(--space-3);
     border-bottom: var(--hairline) solid var(--line);
   }
   .nodebar {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
     h2 {
@@ -292,6 +298,8 @@
     gap: var(--gap-item);
   }
   .vlist {
+    display: flex;
+    flex-direction: column;
     flex: none;
     gap: var(--space-half);
     max-height: 16rem;
@@ -300,6 +308,8 @@
     scrollbar-width: thin;
   }
   .vrow {
+    display: flex;
+    align-items: center;
     flex: none;
     gap: var(--space-2);
     padding: var(--space-1) var(--space-2);

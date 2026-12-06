@@ -679,7 +679,7 @@ const LightboxBody = (props: { readonly payload: LightboxPayload | undefined }) 
           />
         </Show>
       </div>
-      <div class="lightbox-bar hrow">
+      <div class="lightbox-bar">
         <DialogTitle class="lightbox-title">{label()}</DialogTitle>
         <DialogClose class="icon lightbox-close" aria-label={t("common.close")}>
           <Close aria-hidden="true" />

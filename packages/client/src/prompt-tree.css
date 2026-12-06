@@ -256,6 +256,8 @@
   }
 }
 .rv-kind-pill {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-1);
   padding: var(--space-half) var(--space-2) var(--space-half) var(--space-1);
   border-radius: var(--radius-pill);
@@ -308,6 +310,8 @@
   gap: var(--space-2);
 }
 .rv-detail-head {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
@@ -375,6 +379,8 @@
   color: var(--ink);
 }
 .rv-bp {
+  display: flex;
+  align-items: center;
   gap: var(--space-3);
   color: var(--ink-3);
   font-family: var(--font-mono);
@@ -420,6 +426,8 @@
   }
 }
 .rv-wrapped-head {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-1);
 }
@@ -429,6 +437,8 @@
 
 /* ───────── Prompt Tree Page ───────── */
 .pt-title-wrap {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
   flex: 1;
@@ -442,6 +452,8 @@
   font-size: var(--text-body);
 }
 .pt-header-end {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
   flex: none;
 }
@@ -481,6 +493,8 @@
   font-family: var(--font-mono);
 }
 .pt-meta-strip {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
   padding: 0 var(--space-1);
@@ -604,10 +618,14 @@
   gap: var(--space-2);
 }
 .pt-res-head {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-1);
 }
 .pt-res-access {
+  display: inline-flex;
+  align-items: center;
   margin-left: auto;
   gap: var(--space-1);
 }
@@ -629,6 +647,8 @@
   border-left: 2px solid var(--line);
 }
 .pt-check {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-1);
   min-height: var(--control-sm);
   padding: var(--space-half) var(--space-2);
@@ -667,6 +687,8 @@
   visibility: hidden;
 }
 .pt-group-head {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
   min-height: var(--control-sm);
@@ -718,6 +740,8 @@
   }
 }
 .pt-field-head {
+  display: flex;
+  align-items: center;
   gap: var(--space-1);
   min-width: 0;
   flex: 1;
@@ -726,6 +750,8 @@
   font-size: var(--text-footnote);
 }
 .pt-hidden-ico {
+  display: inline-flex;
+  align-items: center;
   color: var(--ink-3);
   flex: none;
   svg {
@@ -753,6 +779,8 @@
   scrollbar-gutter: auto;
 }
 .pt-node-row {
+  display: flex;
+  align-items: center;
   width: 100%;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);

@@ -110,7 +110,7 @@ export const Home = () => {
     <div class="home-page" data-dark={theme() === "dark" ? "true" : "false"}>
       {/* Whisper-quiet architectural hairline grid & pointer-reactive radial sheen */}
       <div class="home-backdrop" aria-hidden="true" />
-      <div class="home-stage vfill">
+      <div class="home-stage">
         <Show when={FIGURE_COUNT > 1}>
           <button
             type="button"
@@ -131,7 +131,7 @@ export const Home = () => {
             <Next aria-hidden="true" />
           </button>
         </Show>
-        <div class="home-mark hrow vstack">
+        <div class="home-mark">
           <div class="home-reveal home-reveal-1">
             <HomeMechanism
               figure={figure()}
@@ -145,8 +145,8 @@ export const Home = () => {
               sound={sound}
             />
           </div>
-          <header class="home-head hrow vstack home-reveal home-reveal-2" aria-description={t("home.subtitle")}>
-            <h1 class="home-brand hrow" aria-label={t("home.title")}>
+          <header class="home-head home-reveal home-reveal-2" aria-description={t("home.subtitle")}>
+            <h1 class="home-brand" aria-label={t("home.title")}>
               <BrandLockup />
             </h1>
             <Show when={!characterCards(shelf()).length}>
@@ -162,7 +162,7 @@ export const Home = () => {
                 <div class="home-actions">
                   <button
                     type="button"
-                    class="home-card hrow-inline"
+                    class="home-card"
                     onPointerEnter={onCardHover}
                     onClick={runCard(() => openImportCard((c) => void showCard(c.id)))}
                   >
@@ -174,7 +174,7 @@ export const Home = () => {
                   </button>
                   <button
                     type="button"
-                    class="home-card hrow-inline"
+                    class="home-card"
                     onPointerEnter={onCardHover}
                     onClick={runCard(() => open("workshop"))}
                   >
@@ -190,7 +190,7 @@ export const Home = () => {
               <div class="home-first">
                 <button
                   type="button"
-                  class="home-card hrow-inline"
+                  class="home-card"
                   onPointerEnter={onCardHover}
                   onClick={runCard(() => openImportCard((c) => void showCard(c.id)))}
                 >
@@ -202,7 +202,7 @@ export const Home = () => {
                 </button>
                 <button
                   type="button"
-                  class="home-card hrow-inline"
+                  class="home-card"
                   onPointerEnter={onCardHover}
                   onClick={runCard(() => open("workshop"))}
                 >
@@ -225,7 +225,7 @@ export const Home = () => {
         }}
       >
         <div
-          class="home-box vstack"
+          class="home-box"
           onPointerDown={(e) => {
             const target = e.target as HTMLElement
             if (target.closest("button, textarea")) return

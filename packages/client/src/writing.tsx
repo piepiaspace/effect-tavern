@@ -70,7 +70,7 @@ function PaletteRail(props: {
   )
   return (
     <ToggleGroup
-      class="sw-rail hrow-inline"
+      class="sw-rail"
       ref={railEl}
       aria-label={paletteLabel(props.tag)}
       value={props.activeId ? [props.activeId] : []}
@@ -178,8 +178,8 @@ export const WritingPage = () => {
   return (
     <div class="inspect wpage" ref={pageEl}>
       <article class="wsheet" aria-label={t("writing.title")}>
-        <div class="wleft vstack">
-          <header class="whead hrow">
+        <div class="wleft">
+          <header class="whead">
             <Button
               type="button"
               class="icon"
@@ -195,7 +195,7 @@ export const WritingPage = () => {
             <Show when={cardTitle(view())}>{(name) => <span class="tag clip">{name()}</span>}</Show>
             <Button
               type="button"
-              class="icon whead-actions hrow"
+              class="icon whead-actions"
               aria-label={t("promptTree.preview")}
               title={t("promptTree.preview")}
               onClick={() => void preview()}
@@ -210,13 +210,13 @@ export const WritingPage = () => {
               </p>
             )}
           </Show>
-          <div class="wstrip vstack" data-has-names={names().length ? "true" : undefined}>
-            <div class="wstrip-group vstack">
+          <div class="wstrip" data-has-names={names().length ? "true" : undefined}>
+            <div class="wstrip-group">
               <span class="wstrip-label">{t("settings.packs")}</span>
-              <Show when={canChoose()} fallback={<span class="pack-badge hrow-inline">{selectedName()}</span>}>
+              <Show when={canChoose()} fallback={<span class="pack-badge">{selectedName()}</span>}>
                 <Button
                   type="button"
-                  class="pack-badge hrow-inline"
+                  class="pack-badge"
                   aria-label={t("writing.pickPack")}
                   onClick={() => {
                     blurField()
@@ -232,7 +232,7 @@ export const WritingPage = () => {
               </Show>
             </div>
             <Show when={names().length}>
-              <div class="wstrip-group vstack wstrip-names">
+              <div class="wstrip-group wstrip-names">
                 <span class="wstrip-label">{t("packs.names")}</span>
                 <div class="name-chips">
                   <For each={names()} keyed={(name) => name}>
@@ -272,13 +272,13 @@ export const WritingPage = () => {
             </Show>
           </div>
           <Show when={groups().length}>
-            <section class="wsec vstack" aria-label={t("writing.palette")}>
+            <section class="wsec" aria-label={t("writing.palette")}>
               <h3>{t("writing.palette")}</h3>
               <div class="sw-grid">
                 <For each={groups()} keyed={(group) => group.tag}>
                   {(group) => (
-                    <section class="sw-card vstack" aria-label={paletteLabel(group().tag)}>
-                      <div class="sw-head hrow">
+                    <section class="sw-card" aria-label={paletteLabel(group().tag)}>
+                      <div class="sw-head">
                         <h4 class="sw-title">{paletteLabel(group().tag)}</h4>
                         <PaletteRail
                           tag={group().tag}
@@ -331,7 +331,7 @@ export const WritingPage = () => {
         <Show when={detail()}>
           {(item) => (
             <>
-              <div class="modal-body vstack vfill">
+              <div class="modal-body">
                 <div class="prod-tags">
                   <span class="tag">{paletteLabel(item().tag)}</span>
                   <span class="tag">{t("writing.fromPack", { name: selectedName() })}</span>
@@ -358,9 +358,9 @@ export const WritingPage = () => {
         </Show>
       </Modal>
       <Modal controller={picker} title={t("settings.packs")}>
-        <div class="modal-body vstack vfill writing-picker-body">
+        <div class="modal-body writing-picker-body">
           <Listbox
-            class="writing-picks vstack"
+            class="writing-picks"
             aria-label={t("writing.packChoices")}
             activation="manual"
             loop
@@ -371,13 +371,13 @@ export const WritingPage = () => {
             <For each={options()} keyed={(option) => key(option.id)}>
               {(option) => (
                 <ListboxItem class="writing-pick" value={key(option().id)}>
-                  <span class="pack-pick-name hrow-inline">
+                  <span class="pack-pick-name">
                     <Show when={option().star}>
                       <StarFill class="pack-chip-mark" aria-hidden="true" />
                     </Show>
                     <span class="clip">{option().title}</span>
                   </span>
-                  <span class="writing-pick-end hrow-inline">
+                  <span class="writing-pick-end">
                     <Show when={option().star}>
                       <span class="tag">{t("common.default")}</span>
                     </Show>

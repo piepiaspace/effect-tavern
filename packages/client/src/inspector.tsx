@@ -682,7 +682,7 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
             {(p) => (
               <div class="rewrite">
                 <Show when={p().tags.length > 0 || p().judges.length > 0 || p().hits.length > 0}>
-                  <div class="rewrite-meta hrow">
+                  <div class="rewrite-meta">
                     <For each={p().tags}>
                       {(tag) => {
                         const s = polishTagDisplay(tag)
@@ -904,7 +904,7 @@ const Detail = (props: {
           </button>
         </div>
       </Show>
-      <div class="dscroll vfill" ref={(el) => (scroller = el)}>
+      <div class="dscroll" ref={(el) => (scroller = el)}>
         <TabsPanel value="result" class="dbody">
           <Switch>
             <Match when={is(of(), "input")}>
@@ -1212,7 +1212,7 @@ export const Inspect = (props: { id: Id }) => {
           <Back />
         </button>
         <h1>{view()?.title}</h1>
-        <span class="nodenav hrow-inline">
+        <span class="nodenav">
           <button class="icon" aria-label={t("inspector.prevNode")} disabled={at() <= 0} onClick={() => go(-1)}>
             <Prev />
           </button>

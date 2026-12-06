@@ -645,6 +645,8 @@ main > section:focus-within > :is(.actions, .theater) .acts {
     color: var(--danger);
   }
   .btns {
+    display: flex;
+    align-items: center;
     gap: var(--space-2);
     margin-inline-start: auto;
   }
@@ -937,6 +939,8 @@ a.chip:active {
 }
 
 .compose-input {
+  display: flex;
+  align-items: center;
   flex: 1;
   flex-wrap: wrap;
   gap: var(--space-1);
@@ -981,6 +985,8 @@ a.chip:active {
     color: var(--ink-3);
   }
   .menu-heading {
+    display: flex;
+    align-items: center;
     gap: var(--space-1);
     padding: var(--space-half) var(--space-2) var(--space-1);
     font-size: var(--text-body);

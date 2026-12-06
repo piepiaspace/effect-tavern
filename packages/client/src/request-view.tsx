@@ -142,8 +142,8 @@ export const SourceDetailCard = (props: {
   }
   return (
     <div class="rv-detail">
-      <div class="rv-detail-head hrow">
-        <span class="rv-kind-pill hrow-inline" data-kind={props.source.kind}>
+      <div class="rv-detail-head">
+        <span class="rv-kind-pill" data-kind={props.source.kind}>
           <SourceKindGlyph kind={props.source.kind} />
           <span>{kindLabel(props.source.kind)}</span>
         </span>
@@ -474,7 +474,7 @@ export const RequestView = (props: RequestViewProps) => {
 
             <Show when={p.outer && tr().breakpoint}>
               {(bp) => (
-                <div class="rv-bp hrow" title={t("inspector.breakpoint")}>
+                <div class="rv-bp" title={t("inspector.breakpoint")}>
                   <span>
                     {bpLabel(bp().zone)} · {fmt(bpMap().get(tr().index) ?? 0)}c
                     <Show when={bp().ttl}>{(ttl) => ` · ${t("promptTree.bpTtl", { ttl: ttl() })}`}</Show>
@@ -559,7 +559,7 @@ export const RequestView = (props: RequestViewProps) => {
                   />
                 </Show>
                 <div class="rv-wrapped" role="group" aria-label={t("promptTree.wrappedContext")}>
-                  <div class="rv-wrapped-head hrow">
+                  <div class="rv-wrapped-head">
                     <span>{t("promptTree.wrappedContext")}</span>
                     <span class="rv-spacer" />
                     <span class="rv-chars mono">{fmt(parts().context.length)}c</span>
@@ -594,7 +594,7 @@ export const RequestView = (props: RequestViewProps) => {
       </Show>
       {/* where a breakpoint would be marked: under the wrap there is none, the prefix cache is off */}
       <Show when={props.wrap}>
-        <div class="rv-bp hrow off" title={t("promptTree.cacheOffWhy")}>
+        <div class="rv-bp off" title={t("promptTree.cacheOffWhy")}>
           <span>{t("promptTree.cacheOff")}</span>
         </div>
         <div class="rv-zone-title">{t("promptTree.outerMessages")}</div>

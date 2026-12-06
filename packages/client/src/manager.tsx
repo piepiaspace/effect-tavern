@@ -4,6 +4,7 @@
 // place of the last line written), the 全部 / 收藏 toggle, and story cards (star, name, time and actions; preview when
 // present). Opening, renaming, deleting and exporting a story are the library's dialogs (dialogs.tsx).
 import { createMemo, createSignal, For, Show } from "solid-js"
+import { Segment } from "./controls.tsx"
 import { read } from "./bridge.ts"
 import type { DialogHandle } from "./controls.tsx"
 import { Check, Clue, Edit, Export, Star, StarFill, Trash } from "./icons.tsx"
@@ -118,7 +119,7 @@ export const Manager = (props: {
       heading={t("manager.allStories")}
       tools={
         <Show when={chosen().length}>
-          <span class="picked-bar hrow-inline">
+          <span class="picked-bar">
             <span class="turns">#{chosen().length}</span>
             <button
               type="button"
@@ -146,18 +147,15 @@ export const Manager = (props: {
               onInput={(e) => ask(e.currentTarget.value)}
             />
           </div>
-          <div class="filter" role="group" aria-label={t("manager.filterLabel")}>
-            <button type="button" aria-pressed={filter() === "all" ? "true" : "false"} onClick={() => setFilter("all")}>
-              {t("manager.all")}
-            </button>
-            <button
-              type="button"
-              aria-pressed={filter() === "starred" ? "true" : "false"}
-              onClick={() => setFilter("starred")}
-            >
-              {t("manager.starred")}
-            </button>
-          </div>
+          <Segment
+            label={t("manager.filterLabel")}
+            value={filter()}
+            options={[
+              { value: "all", label: t("manager.all") },
+              { value: "starred", label: t("manager.starred") },
+            ]}
+            onPick={setFilter}
+          />
         </div>
         <div class="list scroller" role="list">
           <For each={list()} keyed={(s) => s.id}>

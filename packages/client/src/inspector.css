@@ -85,6 +85,8 @@
     }
   }
   .nodenav {
+    display: inline-flex;
+    align-items: center;
     gap: var(--space-half);
     padding: var(--space-half);
     border-radius: var(--radius);
@@ -119,27 +121,8 @@
     border-radius: var(--radius-pill);
     background: var(--alpha-1);
   }
-  .seg {
-    display: inline-flex;
-    padding: var(--space-half);
-    border-radius: var(--radius);
-    background: var(--alpha-1);
-    button {
-      height: var(--control-sm);
-      padding: 0 var(--space-2);
-      border-radius: calc(var(--radius) - var(--space-half));
-      color: var(--ink-2);
-      font-weight: 500;
-      white-space: nowrap;
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-1);
-      &[aria-selected="true"] {
-        background: var(--surface-3);
-        color: var(--ink);
-        box-shadow: var(--shadow-1);
-      }
-    }
+  .panes {
+    flex: none;
   }
 
   .cols {
@@ -297,6 +280,8 @@
     }
   }
   .rewrite-meta {
+    display: flex;
+    align-items: center;
     flex: 1 0 100%;
     flex-wrap: wrap;
     gap: var(--space-1);
@@ -405,7 +390,7 @@
     .sums {
       display: inline-flex;
     }
-    .seg {
+    .panes {
       display: none;
     }
     .cols {
@@ -696,6 +681,8 @@
     }
   }
   .dscroll {
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: var(--fade) max(var(--space-4), var(--safe-right)) calc(var(--fade) + var(--safe-bottom))
@@ -800,9 +787,6 @@
     color: var(--danger);
     overflow-wrap: anywhere;
   }
-  .panes {
-    flex: none;
-  }
   @media (width < 64rem) {
     .top {
       height: auto;
@@ -846,9 +830,6 @@
     }
   }
   @media (width >= 64rem) {
-    .panes {
-      display: none;
-    }
     .cols {
       grid-template-columns: minmax(22rem, 5fr) minmax(0, 7fr);
     }

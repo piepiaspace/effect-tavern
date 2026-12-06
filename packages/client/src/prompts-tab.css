@@ -139,9 +139,13 @@
 }
 
 .prompt-list {
+  flex: 1;
+  min-height: 0;
   padding: 0 var(--space-4) calc(var(--space-6) + var(--safe-bottom));
 }
 .prompt-column {
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-width: var(--measure-max);
   margin-inline: auto;
@@ -194,6 +198,8 @@
   transition: opacity var(--dur-2) var(--ease);
 }
 .prompt-row-text {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
   gap: var(--space-half);
@@ -235,6 +241,8 @@
   color: var(--ink-2);
 }
 .prompt-row-switch {
+  display: flex;
+  align-items: center;
   flex: none;
 }
 
@@ -277,6 +285,8 @@
   white-space: nowrap;
 }
 .prompt-palette-active {
+  display: flex;
+  align-items: center;
   flex: 1;
   min-width: 0;
   flex-wrap: wrap;
@@ -293,6 +303,8 @@
   padding: var(--space-1) var(--space-2) var(--space-2);
 }
 .prompt-palette-acc {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
 }
 .prompt-palette-card {
@@ -307,6 +319,8 @@
   margin: 0;
 }
 .prompt-palette-card-meta {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
@@ -420,6 +434,8 @@
   }
 }
 .prompt-peek {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
@@ -442,6 +458,8 @@
   }
 }
 .prompt-peek-main {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
   gap: var(--space-half);
@@ -484,6 +502,8 @@
 }
 
 .prompt-modal-head {
+  display: flex;
+  align-items: center;
   flex: none;
   gap: var(--space-2);
   min-height: 46px;
@@ -495,6 +515,8 @@
   }
 }
 .prompt-mode-tabs {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-3);
 }
 .prompt-mode-tab,
@@ -547,6 +569,10 @@
 }
 
 .prompt-modal-canvas {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   width: 100%;
   max-width: var(--measure);
   margin-inline: auto;
@@ -557,6 +583,8 @@
   }
 }
 .prompt-modal-top {
+  display: flex;
+  flex-direction: column;
   flex: none;
   gap: var(--space-2);
 }
@@ -578,6 +606,8 @@
   }
 }
 .prompt-tag-field {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
   .select.sm {
@@ -650,6 +680,8 @@
 }
 
 .prompt-sec-rail {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--space-1) var(--space-4);
   padding: var(--space-2) 0;
@@ -668,6 +700,8 @@
   }
 }
 .prompt-sec-add {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-1);
   padding: var(--space-1) 0;
   color: var(--ink-3);
@@ -691,9 +725,15 @@
 }
 
 .prompt-editor-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   padding-top: var(--space-3);
 }
 .prompt-sec-editor-bar {
+  display: flex;
+  align-items: center;
   flex: none;
   gap: var(--space-2);
   padding-bottom: var(--space-2);
@@ -716,6 +756,8 @@
   }
 }
 .prompt-editor-textarea {
+  flex: 1;
+  min-height: 0;
   width: 100%;
   padding: var(--space-1) 0 var(--space-5);
   border: 0;
@@ -742,6 +784,8 @@
 }
 
 .prompt-pop {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-3);
   width: min(20rem, calc(100vw - 2 * var(--space-4)));
   padding: var(--space-4);
@@ -767,6 +811,8 @@
   }
 }
 .prompt-pop-group {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
   & + & {
     padding-top: var(--space-3);
@@ -783,6 +829,8 @@
   gap: var(--space-2);
 }
 .prompt-pop-toggle {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }

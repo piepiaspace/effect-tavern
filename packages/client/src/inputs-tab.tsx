@@ -269,9 +269,9 @@ export const InputsTab = (props: {
                 void saveEditor()
               }}
             >
-              <div class="modal-body vstack vfill">
+              <div class="modal-body">
                 <Show when={e().isNew}>
-                  <div class="mfield vstack">
+                  <div class="mfield">
                     <span>{t("polish.ruleType")}</span>
                     <Segment
                       label={t("polish.ruleType")}
@@ -281,7 +281,7 @@ export const InputsTab = (props: {
                     />
                   </div>
                 </Show>
-                <div class="mfield vstack">
+                <div class="mfield">
                   <label for="input-label">{e().snippet ? t("writing.name") : t("writing.displayName")}</label>
                   <Input
                     id="input-label"
@@ -295,7 +295,7 @@ export const InputsTab = (props: {
                   />
                 </div>
                 <Show when={e().snippet}>
-                  <div class="mfield vstack">
+                  <div class="mfield">
                     <span>{t("writing.channelLabel")}</span>
                     <Segment
                       label={t("writing.channelLabel")}
@@ -305,7 +305,7 @@ export const InputsTab = (props: {
                     />
                   </div>
                 </Show>
-                <div class="mfield vstack">
+                <div class="mfield">
                   <span>{t("writing.caret")}</span>
                   <Segment
                     label={t("writing.caretLabel")}
@@ -315,7 +315,7 @@ export const InputsTab = (props: {
                   />
                 </div>
                 <div class="mpair">
-                  <div class="mfield vstack">
+                  <div class="mfield">
                     <label for="input-before">
                       {e().draft.between ? t("writing.beforeCaret") : t("writing.insertText")}
                     </label>
@@ -333,7 +333,7 @@ export const InputsTab = (props: {
                     />
                   </div>
                   <Show when={e().draft.between}>
-                    <div class="mfield vstack">
+                    <div class="mfield">
                       <label for="input-after">{t("writing.afterCaret")}</label>
                       <Input
                         id="input-after"
