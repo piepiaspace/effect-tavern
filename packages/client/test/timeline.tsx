@@ -15,7 +15,7 @@ runBrowserFixture(
     flush() // a write shows after Solid's flush, and the Timeline's body reads the log under an owner, where get does not flush
     render(() => <Timeline />, document.getElementById("root")!)
     flush()
-    const nodeTab = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) =>
+    const nodeTab = [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((tab) =>
       tab.textContent?.includes(t("common.node")),
     )
     nodeTab!.click()

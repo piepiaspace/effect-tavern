@@ -14,42 +14,22 @@
   :is(.dim, .meta) {
     color: var(--ink-3);
   }
-  :is(.meta, .metrics, .pill, .role, .kv, .rows th) {
+  :is(.meta, .metrics, .tag, .role, .kv, .rows th) {
     font-family: var(--font-mono);
   }
   :is(.top, .sechead .lbl) {
     user-select: none;
     -webkit-user-select: none;
   }
-  :is(.pill, .top h1, .pline .lb) {
+  :is(.tag, .top h1, .pline .lb) {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .pill {
-    display: inline-flex;
-    align-items: center;
-    flex: none;
-    padding: var(--space-half) var(--space-1);
-    border-radius: var(--radius-sm);
-    background: var(--alpha-1);
-    color: var(--ink-2);
-    font-size: var(--text-caption);
+  .tag {
     max-width: 100%;
-    &:is(.ok, .bad, .warn, .density, .tone, .judge) {
+    &:is(.density, .tone) {
       font-weight: 600;
-    }
-    &.ok {
-      background: var(--ok-soft);
-      color: var(--ok);
-    }
-    &.bad {
-      background: color-mix(in srgb, var(--danger) 12%, transparent);
-      color: var(--danger);
-    }
-    &.warn {
-      background: var(--warn-soft);
-      color: var(--warn);
     }
     &.density {
       background: var(--info-soft);
@@ -58,15 +38,6 @@
     &.tone {
       background: var(--violet-soft);
       color: var(--violet);
-    }
-    &.judge {
-      background: var(--alpha-2);
-      color: var(--ink);
-    }
-    &.soft {
-      background: none;
-      box-shadow: inset 0 0 0 var(--hairline) var(--line);
-      color: var(--ink-3);
     }
   }
 

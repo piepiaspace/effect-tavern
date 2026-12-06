@@ -314,17 +314,6 @@ button.record-pill:active {
   border-radius: var(--radius-pill);
   background: var(--ok-soft);
 }
-.badge {
-  padding: var(--space-half) var(--space-1);
-  border-radius: var(--radius-sm);
-  background: var(--alpha-1);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  color: var(--danger);
-  &[data-hit] {
-    color: var(--ok);
-  }
-}
 .clue {
   display: flex;
   align-items: flex-start;
@@ -347,7 +336,7 @@ button.record-pill:active {
     margin-block: calc((var(--text-body) * var(--leading-body) - var(--control)) / 2);
     margin-inline: 0 calc(-1 * var(--space-2));
   }
-  .badge {
+  .tag {
     margin-top: var(--space-half);
   }
 }

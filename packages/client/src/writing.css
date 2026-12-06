@@ -202,12 +202,6 @@
     flex: 1;
   }
 }
-.tag.warn {
-  background: var(--warn-soft);
-  color: var(--warn);
-  font-weight: 600;
-}
-
 .field-well {
   position: relative;
   flex: none;

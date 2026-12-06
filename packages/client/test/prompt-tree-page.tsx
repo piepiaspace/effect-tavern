@@ -141,7 +141,7 @@ async function run() {
     // its messages, excerpts and errors are read and copied as the Inspector's are (on a touch screen, test/touch.tsx)
     if (!outline.hasAttribute("data-selectable")) throw Error("The outline pane should be marked data-selectable")
     const controls = root.querySelector<HTMLElement>(".pane.node")!
-    const paneSwitch = root.querySelector<HTMLElement>(".pt-header-end > .seg:last-child")!
+    const paneSwitch = root.querySelector<HTMLElement>(".pt-header-end > .panes:last-child")!
     if (window.matchMedia("(min-width: 64rem)").matches) {
       if (getComputedStyle(paneSwitch).display !== "none" || !outline.offsetWidth || !controls.offsetWidth)
         throw Error("Wide prompt tree should show both panes")
@@ -402,7 +402,7 @@ async function run() {
     selectTab(1)
     flush()
     await quiet()
-    if (!root.querySelector('.rv-role[data-role="tool"]')) throw Error("Missing role=tool pill in RequestView")
+    if (!root.querySelector('.tag[data-role="tool"]')) throw Error("Missing role=tool pill in RequestView")
     if (root.querySelector(".pt-absent")) throw Error("A Hat without review.head marks no absent slot")
     if (!root.textContent?.includes(t("promptTree.toolCallParts", { n: 1 })))
       throw Error("Missing tool-call part badge in RequestView")
@@ -444,7 +444,7 @@ async function run() {
       throw Error("The Hat editor's preview does not name its template")
     if (root.querySelector(".pt-title-wrap")?.textContent?.includes("Island"))
       throw Error("The Hat editor's preview names a card it was not given")
-    if (root.querySelector(".pt-mode, .pt-events, .pt-fields, #pt-story-input, .pt-title-wrap .pill"))
+    if (root.querySelector(".pt-mode, .pt-events, .pt-fields, #pt-story-input, .pt-title-wrap .tag"))
       throw Error("The template alone showed a card's controls")
     if (root.textContent?.includes(t("promptTree.resourcesTitle")) || root.textContent?.includes("Locked vault"))
       throw Error("The template alone showed a card's resources")

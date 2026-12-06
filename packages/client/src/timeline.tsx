@@ -223,22 +223,22 @@ export const Timeline = () => {
           <span class="where">{sceneOf(view()?.heading, all(), n()) ?? ""}</span>
           <Switch>
             <Match when={isHead(p.id)}>
-              <span class="badge head">HEAD</span>
+              <span class="tag solid">HEAD</span>
             </Match>
             <Match when={isTarget(p.id)}>
-              <span class="badge target">→leaf</span>
+              <span class="tag ok">→leaf</span>
             </Match>
             <Match when={n().end === "stopped"}>
-              <span class="badge stop">{t("timeline.stopBadge")}</span>
+              <span class="tag bad">{t("timeline.stopBadge")}</span>
             </Match>
             <Match when={n().end === "truncated"}>
-              <span class="badge stop">{t("timeline.truncBadge")}</span>
+              <span class="tag bad">{t("timeline.truncBadge")}</span>
             </Match>
           </Switch>
         </div>
         <div class="row2">
           <Show when={n().input.note && n().input.text}>
-            <span class="pill">{t("timeline.notePill")}</span>
+            <span class="tag">{t("timeline.notePill")}</span>
           </Show>
           {textOf(n())}
         </div>
@@ -269,7 +269,7 @@ export const Timeline = () => {
           </span>
           <span class="where" />
           <Show when={p.c.ids.some(isHead)}>
-            <span class="badge head">HEAD</span>
+            <span class="tag solid">HEAD</span>
           </Show>
         </div>
         <div class="row2">{textOf(shown())}</div>
@@ -419,16 +419,16 @@ export const Timeline = () => {
                     <h2>
                       {t("common.turnN", { n: depth(n().id) })} <span class="v">#{n().id}</span>
                       <Show when={isHead(n().id)}>
-                        <span class="pill solid">HEAD</span>
+                        <span class="tag solid">HEAD</span>
                       </Show>
                       <Show when={!isHead(n().id) && onLine().has(n().id)}>
-                        <span class="pill ok">{t("timeline.onLine")}</span>
+                        <span class="tag ok">{t("timeline.onLine")}</span>
                       </Show>
                       <Show when={n().end === "stopped"}>
-                        <span class="pill bad">{t("common.stopped")}</span>
+                        <span class="tag bad">{t("common.stopped")}</span>
                       </Show>
                       <Show when={n().end === "truncated"}>
-                        <span class="pill bad">{t("common.truncated")}</span>
+                        <span class="tag bad">{t("common.truncated")}</span>
                       </Show>
                     </h2>
                     <span class="acts">
@@ -520,13 +520,13 @@ export const Timeline = () => {
                             {told()[i()]}
                           </span>
                           <Show when={s().end === "stopped"}>
-                            <span class="pill bad">{t("common.stopped")}</span>
+                            <span class="tag bad">{t("common.stopped")}</span>
                           </Show>
                           <Show when={s().end === "truncated"}>
-                            <span class="pill bad">{t("common.truncated")}</span>
+                            <span class="tag bad">{t("common.truncated")}</span>
                           </Show>
                           <Show when={isHead(s().id)}>
-                            <span class="badge head">HEAD</span>
+                            <span class="tag solid">HEAD</span>
                           </Show>
                           <Show when={L.below(all(), s().id)}>{(k) => <span class="meta">+{k()}</span>}</Show>
                         </button>

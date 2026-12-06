@@ -535,7 +535,7 @@ export const Reading = (props: { el: Element }) => (
           <div class="row">
             <Die aria-hidden="true" />
             <span class="label">{el().check.action}</span>
-            <span class="badge" data-hit={el().check.hit}>
+            <span class={{ tag: true, ok: el().check.hit, bad: !el().check.hit }}>
               {el().check.hit ? t("readings.hit") : t("readings.miss")}
             </span>
             <span class="num">{pct(el().check.chance)}</span>

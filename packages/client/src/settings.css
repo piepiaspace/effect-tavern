@@ -304,6 +304,11 @@
 .probes {
   flex-wrap: wrap;
   justify-content: flex-end;
+  .tag {
+    max-width: 18rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .tag .via {
     margin-right: var(--space-1);
     color: var(--ink-3);
@@ -1256,13 +1261,6 @@
   font-size: var(--text-footnote);
   font-weight: 600;
   color: var(--ink-2);
-}
-.hat-tool-pill {
-  padding: var(--space-half) var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--alpha-1);
-  color: var(--ink-2);
-  font-size: var(--text-caption);
 }
 .hat-tool-body {
   padding: 0 var(--space-4) var(--space-3);

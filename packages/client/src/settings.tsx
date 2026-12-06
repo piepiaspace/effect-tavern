@@ -1226,7 +1226,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
         <summary class="hat-tool-summary">
           <Next class="hat-tool-chev" aria-hidden="true" />
           <span class="hat-tool-def-label">{t("settings.hatToolDef")}</span>
-          <code class="hat-tool-pill mono">{hatToolName(props.hat) ?? NARRATIVE_TOOL}</code>
+          <code class="tag mono hat-tool-pill">{hatToolName(props.hat) ?? NARRATIVE_TOOL}</code>
         </summary>
         <div class="hat-tool-body">
           <div class={{ "msg-capsule": true, "hat-tool-card": true, conflict: !nameOk() }}>

@@ -646,7 +646,7 @@ export const PromptTreePage = () => {
           <Show when={carded() && currentCardTitle()}>
             <span class="pt-card-chip">{currentCardTitle()}</span>
             <Show when={mem().owner === "hat"}>
-              <span class="pill soft">{t("promptTree.sampleCard")}</span>
+              <span class="tag soft">{t("promptTree.sampleCard")}</span>
             </Show>
           </Show>
         </div>
@@ -766,7 +766,7 @@ export const PromptTreePage = () => {
                     </span>
                   </Show>
                   <Show when={r().connection.deliver === "tool"}>
-                    <span class="pill soft pt-deliver-chip">
+                    <span class="tag soft pt-deliver-chip">
                       {t("promptTree.deliverTool")}
                       {" · "}
                       {r().connection.toolChoice === "force" ? t("settings.hatToolForce") : t("settings.hatToolAuto")}
@@ -847,7 +847,7 @@ export const PromptTreePage = () => {
                   <summary>
                     <Next class="pt-chev" aria-hidden="true" />
                     <span>{t("promptTree.omittedTitle")}</span>
-                    <span class="pt-count mono">{r().omitted.length}</span>
+                    <span class="tag mono">{r().omitted.length}</span>
                   </summary>
                   <div class="pt-fold-body">
                     <Show
@@ -884,9 +884,9 @@ export const PromptTreePage = () => {
                                   onClick={() => setSelectedOmitted(open() ? null : key())}
                                 >
                                   <Next class="rv-chev" aria-hidden="true" />
-                                  <span class="pill mono">{item().category}</span>
+                                  <span class="tag mono">{item().category}</span>
                                   <span class="pt-omitted-label">{item().label ?? item().id}</span>
-                                  <span class="pill soft">{omittedReasonLabel(item().reason)}</span>
+                                  <span class="tag soft">{omittedReasonLabel(item().reason)}</span>
                                   <Show when={item().source.whenText}>
                                     {(w) => (
                                       <span class="pt-omitted-cond mono" title={w()}>
@@ -934,9 +934,9 @@ export const PromptTreePage = () => {
                     <summary>
                       <Next class="pt-chev" aria-hidden="true" />
                       <span>{t("promptTree.resourcesTitle")}</span>
-                      <span class="pt-count mono">{simulatableResources().length}</span>
+                      <span class="tag mono">{simulatableResources().length}</span>
                       <Show when={mem().assumedReads.length > 0}>
-                        <span class="pill ok">{t("promptTree.simulatedCount", { n: mem().assumedReads.length })}</span>
+                        <span class="tag ok">{t("promptTree.simulatedCount", { n: mem().assumedReads.length })}</span>
                       </Show>
                     </summary>
                     <div class="pt-fold-body">
@@ -955,11 +955,11 @@ export const PromptTreePage = () => {
                               <div class="pt-res-card" data-rid={res().resourceId}>
                                 <div class="pt-res-head">
                                   <span class="pt-res-title">{res().title || t("prompts.untitled")}</span>
-                                  <span class={{ pill: true, mono: true, ok: delivered() }}>
+                                  <span class={{ tag: true, mono: true, ok: delivered() }}>
                                     {residencyLabel(res().residencyStatus)}
                                   </span>
                                   <Show when={res().totalLayers > 1}>
-                                    <span class="pill mono">
+                                    <span class="tag mono">
                                       {t("promptTree.layerRatio", {
                                         unlocked: res().unlockedLayer,
                                         total: res().totalLayers,
@@ -968,10 +968,10 @@ export const PromptTreePage = () => {
                                   </Show>
                                   <span class="pt-res-access">
                                     <Show when={res().access.model}>
-                                      <span class="pill soft">{t("promptTree.accessModel")}</span>
+                                      <span class="tag soft">{t("promptTree.accessModel")}</span>
                                     </Show>
                                     <Show when={res().access.player}>
-                                      <span class="pill soft">{t("promptTree.accessPlayer")}</span>
+                                      <span class="tag soft">{t("promptTree.accessPlayer")}</span>
                                     </Show>
                                   </span>
                                 </div>
@@ -1026,7 +1026,7 @@ export const PromptTreePage = () => {
                                           >
                                             <span>{sec().title || t("prompts.untitled")}</span>
                                             <Show when={sec().resident}>
-                                              <span class="pill mono">{t("promptTree.resWindow")}</span>
+                                              <span class="tag mono">{t("promptTree.resWindow")}</span>
                                             </Show>
                                           </Tick>
                                         )
@@ -1051,7 +1051,7 @@ export const PromptTreePage = () => {
                         <Next class="pt-chev" aria-hidden="true" />
                         <span>{t("promptTree.events")}</span>
                         <Show when={mem().events.length > 0}>
-                          <span class="pt-count mono">{mem().events.length}</span>
+                          <span class="tag mono">{mem().events.length}</span>
                         </Show>
                       </summary>
                       <div class="pt-fold-body pt-events">
@@ -1142,9 +1142,9 @@ export const PromptTreePage = () => {
                 <Show when={resultStory()}>
                   {(st) => (
                     <div class="pt-story-status">
-                      <span class="pill mono">{t("promptTree.turnCount", { n: st().turnCount })}</span>
+                      <span class="tag mono">{t("promptTree.turnCount", { n: st().turnCount })}</span>
                       <Show when={st().summarized && st().summaryRange}>
-                        <span class="pill ok">
+                        <span class="tag ok">
                           {t("promptTree.summarizedRange", {
                             from: st().summaryRange!.from,
                             to: st().summaryRange!.to,
@@ -1152,10 +1152,10 @@ export const PromptTreePage = () => {
                         </span>
                       </Show>
                       <Show when={st().foldStart > 0 && !st().summarized}>
-                        <span class="pill warn">{t("promptTree.missingSummary")}</span>
+                        <span class="tag warn">{t("promptTree.missingSummary")}</span>
                       </Show>
                       <Show when={st().settlementFailed}>
-                        <span class="pill warn">{t("promptTree.settlementFailed")}</span>
+                        <span class="tag warn">{t("promptTree.settlementFailed")}</span>
                       </Show>
                     </div>
                   )}
@@ -1193,7 +1193,7 @@ export const PromptTreePage = () => {
                               <span class="mono">#{n().id}</span>
                               <span class="pt-node-snip">{snippet() || t("promptTree.emptyTurn")}</span>
                               <Show when={storyHead() === n().id}>
-                                <span class="pill ok">{t("promptTree.head")}</span>
+                                <span class="tag ok">{t("promptTree.head")}</span>
                               </Show>
                             </button>
                           )

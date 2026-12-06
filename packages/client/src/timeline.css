@@ -173,30 +173,10 @@
     font-family: var(--font-sans);
     color: var(--ink-3);
   }
-  .badge {
-    flex: none;
-    margin-left: auto;
-    padding: 0 var(--space-1);
-    border-radius: var(--radius-pill);
-    font-size: var(--text-caption);
-    font-weight: 600;
-    &.head {
-      background: var(--ink);
-      color: var(--surface-1);
-    }
-    &.target {
-      background: var(--ok-soft);
-      color: var(--ok);
-    }
-    &.stop {
-      background: color-mix(in srgb, var(--danger) 12%, transparent);
-      color: var(--danger);
-    }
-  }
   .row2 {
     font-size: var(--text-footnote);
     line-height: 1.35;
-    .pill {
+    .tag {
       margin-right: var(--space-1);
     }
   }
@@ -221,11 +201,6 @@
       font-weight: 600;
       color: var(--ink);
     }
-  }
-  .pill.solid {
-    background: var(--ink);
-    color: var(--surface-1);
-    font-weight: 600;
   }
   .acts {
     display: inline-flex;
@@ -334,9 +309,6 @@
         margin-right: var(--space-2);
         font-weight: 600;
       }
-    }
-    .badge {
-      margin-left: 0;
     }
     .meta {
       font-family: var(--font-mono);
