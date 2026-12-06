@@ -19,8 +19,9 @@ const ACT_ICON = [
   "size-6",
   "text-ink-3",
   "hover:enabled:text-ink",
-  "[@media(hover:none),(pointer:coarse)]:size-[44px]",
+  "[@media(hover:none),(pointer:coarse)]:size-8",
   "[&_svg]:size-[14px]",
+  "[@media(hover:none),(pointer:coarse)]:[&_svg]:size-4",
 ] as const
 
 /** `text` with every `q` in a `<mark>`. */
@@ -225,11 +226,11 @@ export const Manager = (props: {
                   >
                     <Check />
                   </span>
-                  <div class="min-w-0 flex flex-col gap-half">
-                    <div class="min-w-0 min-h-6 flex items-center gap-2 [@media(hover:none),(pointer:coarse)]:flex-wrap">
+                  <div class="min-w-0 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
+                    <div class="min-w-0 min-h-6 flex items-center gap-2 [@media(hover:none),(pointer:coarse)]:col-span-2">
                       <span
                         class={[
-                          "flex-1 min-w-0 truncate [@media(hover:none),(pointer:coarse)]:basis-24",
+                          "flex-1 min-w-0 truncate",
                           s().id === lib()?.current
                             ? "font-medium text-primary"
                             : s().title === null
@@ -250,58 +251,58 @@ export const Manager = (props: {
                       <span class="flex-none text-caption text-ink-3 tabular-nums whitespace-nowrap">
                         {ago(s().updated)}
                       </span>
-                      <span
-                        class={{
-                          "flex-none inline-flex gap-half opacity-0 translate-y-[2px] pointer-events-none [transition:opacity_var(--dur-3)_var(--ease),translate_var(--dur-3)_var(--ease)] [@media(hover:none),(pointer:coarse)]:ml-auto [@media(hover:none),(pointer:coarse)]:gap-2": true,
-                          "group-focus-within/card:opacity-100 group-focus-within/card:translate-y-0 group-focus-within/card:pointer-events-auto group-hover/card:opacity-100 group-hover/card:translate-y-0 group-hover/card:pointer-events-auto [@media(hover:none),(pointer:coarse)]:opacity-100 [@media(hover:none),(pointer:coarse)]:translate-y-0 [@media(hover:none),(pointer:coarse)]:pointer-events-auto":
-                            !selecting(),
-                        }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          class={[...ACT_ICON, "aria-pressed:text-warn"]}
-                          aria-label={s().starred ? t("manager.unstar") : t("manager.star")}
-                          aria-pressed={s().starred ? "true" : "false"}
-                          onClick={() => void starStory(s().id, !s().starred)}
-                        >
-                          <Show when={s().starred} fallback={<Star aria-hidden="true" />}>
-                            <StarFill aria-hidden="true" />
-                          </Show>
-                        </button>
-                        <button
-                          type="button"
-                          class={[...ACT_ICON]}
-                          aria-label={t("manager.rename")}
-                          onClick={() => props.onRename(s())}
-                        >
-                          <Edit />
-                        </button>
-                        <button
-                          type="button"
-                          class={[...ACT_ICON]}
-                          aria-label={t("common.export")}
-                          onClick={() => props.onExport(s())}
-                        >
-                          <Export />
-                        </button>
-                        <button
-                          type="button"
-                          class={[...ACT_ICON, "danger", "hover:enabled:bg-danger-soft", "hover:enabled:text-danger"]}
-                          aria-label={t("common.delete")}
-                          disabled={busy()}
-                          onClick={() => props.onDelete([s()])}
-                        >
-                          <Trash />
-                        </button>
-                      </span>
                     </div>
+                    <span
+                      class={{
+                        "row-start-1 col-start-2 flex-none inline-flex gap-half opacity-0 translate-y-[2px] pointer-events-none [transition:opacity_var(--dur-3)_var(--ease),translate_var(--dur-3)_var(--ease)] [@media(hover:none),(pointer:coarse)]:row-start-3 [@media(hover:none),(pointer:coarse)]:col-span-2 [@media(hover:none),(pointer:coarse)]:col-start-1 [@media(hover:none),(pointer:coarse)]:justify-self-end [@media(hover:none),(pointer:coarse)]:gap-1 [@media(hover:none),(pointer:coarse)]:-mr-1.5 [@media(hover:none),(pointer:coarse)]:-mb-1": true,
+                        "group-focus-within/card:opacity-100 group-focus-within/card:translate-y-0 group-focus-within/card:pointer-events-auto group-hover/card:opacity-100 group-hover/card:translate-y-0 group-hover/card:pointer-events-auto [@media(hover:none),(pointer:coarse)]:opacity-100 [@media(hover:none),(pointer:coarse)]:translate-y-0 [@media(hover:none),(pointer:coarse)]:pointer-events-auto":
+                          !selecting(),
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        class={[...ACT_ICON, "aria-pressed:text-warn"]}
+                        aria-label={s().starred ? t("manager.unstar") : t("manager.star")}
+                        aria-pressed={s().starred ? "true" : "false"}
+                        onClick={() => void starStory(s().id, !s().starred)}
+                      >
+                        <Show when={s().starred} fallback={<Star aria-hidden="true" />}>
+                          <StarFill aria-hidden="true" />
+                        </Show>
+                      </button>
+                      <button
+                        type="button"
+                        class={[...ACT_ICON]}
+                        aria-label={t("manager.rename")}
+                        onClick={() => props.onRename(s())}
+                      >
+                        <Edit />
+                      </button>
+                      <button
+                        type="button"
+                        class={[...ACT_ICON]}
+                        aria-label={t("common.export")}
+                        onClick={() => props.onExport(s())}
+                      >
+                        <Export />
+                      </button>
+                      <button
+                        type="button"
+                        class={[...ACT_ICON, "danger", "hover:enabled:bg-danger-soft", "hover:enabled:text-danger"]}
+                        aria-label={t("common.delete")}
+                        disabled={busy()}
+                        onClick={() => props.onDelete([s()])}
+                      >
+                        <Trash />
+                      </button>
+                    </span>
                     <Show
                       when={hit()}
                       fallback={
                         <Show when={line()}>
                           {(l) => (
-                            <div class="preview text-footnote leading-[1.45] text-ink-2">
+                            <div class="preview col-span-2 text-footnote leading-[1.45] text-ink-2">
                               <Mark text={l()} q={q()} />
                             </div>
                           )}
@@ -309,7 +310,7 @@ export const Manager = (props: {
                       }
                     >
                       {(h) => (
-                        <div class="preview text-footnote leading-[1.45] text-ink-2">
+                        <div class="preview col-span-2 text-footnote leading-[1.45] text-ink-2">
                           <span class="inline-flex items-center h-[var(--tag)] px-1 mr-1 rounded-sm bg-warn-soft text-warn text-caption font-semibold align-baseline">
                             {turnLabel(h())} · {kindLabel(h().kind)}
                           </span>
