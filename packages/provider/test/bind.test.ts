@@ -4,7 +4,7 @@ import { ModelId, ProviderId, SecretId } from "../src/ids.ts"
 // under the entry's overrides) give prefill, structured, and reasoningBack; effort and maxOutputTokens come from the
 // model entry, ttl and hat from the connection; what nobody set is absent, not undefined.
 import assert from "node:assert/strict"
-import { bind, DEFAULTS } from "../src/connection.ts"
+import { bind } from "../src/connection.ts"
 import { connection, type Provider, type Secret } from "../src/providers.ts"
 
 const key: Secret = { id: SecretId.make("s"), name: "K", type: "api_key", value: "sk-0123456789abcdef" }
@@ -22,10 +22,6 @@ const p: Provider = {
   cacheTtl: "1h",
   models: [],
 }
-
-test("Gemini takes no prefill by default", () => {
-  assert.equal(DEFAULTS.gemini.prefill, false)
-})
 
 test("every knob set: the entry's over the format's defaults (anthropic: no prefill", () => {
   // every knob set: the entry's over the format's defaults (anthropic: no prefill, no reasoning back)

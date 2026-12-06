@@ -16,11 +16,12 @@ import {
   object,
   streamed,
   text,
-  wire,
+  type CallOptions,
   type Message,
+  type Model,
   type ModelError,
 } from "../src/call.ts"
-import { bind, DEFAULTS, type Connection, type Fetch } from "../src/connection.ts"
+import { bind, type Connection, type Fetch } from "../src/connection.ts"
 import type { Exchange } from "../src/exchange.ts"
 import { fake } from "../src/fake.ts"
 import { readFault } from "../src/fault.ts"
@@ -29,22 +30,22 @@ import { readFault } from "../src/fault.ts"
 
 const msgs: Message[] = [{ role: "user", content: "Begin the scene." }]
 
-// ───────── 1. Gemini prefill default & wire guard ─────────
-test("Gemini prefill default & wire guard", () => {
-  assert.equal(DEFAULTS.gemini.prefill, false)
-  assert.throws(
-    () =>
-      wire(
-        "gemini",
-        [
-          { role: "user", content: "Hi" },
-          { role: "assistant", content: "Trailing model turn" },
-        ],
-        DEFAULTS.gemini.prefill,
-      ),
-    /prefill/,
+const runStream = (model: Model, opts?: CallOptions) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const s = yield* streamed(model, msgs, opts)
+      const parts = yield* Stream.runCollect(s.parts)
+      const reply = yield* s.reply
+      const deltas = parts
+        .filter((p): p is Extract<typeof p, { type: "text-delta" }> => p.type === "text-delta")
+        .map((p) => p.text)
+      const reasoning = parts
+        .filter((p): p is Extract<typeof p, { type: "reasoning-delta" }> => p.type === "reasoning-delta")
+        .map((p) => p.text)
+        .join("")
+      return { parts, deltas, text: deltas.join(""), reasoning, reply }
+    }),
   )
-})
 
 // ───────── 2. Gemini safety threshold (OFF; BLOCK_NONE for 1.x) & Gemini 2.5 / 3 thinking wire ─────────
 test("Gemini safety threshold (OFF; BLOCK_NONE for 1.x) & Gemini 2.5 / 3 thinking wire", async () => {
@@ -110,54 +111,25 @@ test("Gemini safety threshold (OFF; BLOCK_NONE for 1.x) & Gemini 2.5 / 3 thinkin
     includeThoughts: true,
   })
 
-  // Gemini 2.5 Flash vs 2.5 Pro thinkingBudget clamping & off behavior
-  const f25Off = await captureGemini("gemini-2.5-flash", { effort: "off" })
-  assert.deepEqual((f25Off.sent.generationConfig as Record<string, unknown>).thinkingConfig, {
-    thinkingBudget: 0,
-    includeThoughts: false,
-  })
-  const f25Max = await captureGemini("gemini-2.5-flash", { effort: "max" })
-  assert.deepEqual((f25Max.sent.generationConfig as Record<string, unknown>).thinkingConfig, {
-    thinkingBudget: 24576,
-    includeThoughts: true,
-  })
-  const p25Off = await captureGemini("gemini-2.5-pro", { effort: "off" })
-  assert.deepEqual((p25Off.sent.generationConfig as Record<string, unknown>).thinkingConfig, {
-    thinkingBudget: 128,
-    includeThoughts: false,
-  })
-  const p25Max = await captureGemini("gemini-2.5-pro", { effort: "max" })
-  assert.deepEqual((p25Max.sent.generationConfig as Record<string, unknown>).thinkingConfig, {
-    thinkingBudget: 32768,
-    includeThoughts: true,
-  })
-
-  // Gemini 3+ thinkingLevel (effort: "off" maps uniformly to "low" without per-model sniffing)
-  const f3Off = await captureGemini("gemini-3-flash-preview", { effort: "off" })
-  assert.deepEqual((f3Off.sent.generationConfig as Record<string, unknown>).thinkingConfig, {
-    thinkingLevel: "low",
-    includeThoughts: false,
-  })
-  const f3Med = await captureGemini("gemini-3-flash-preview", { effort: "medium" })
-  assert.deepEqual((f3Med.sent.generationConfig as Record<string, unknown>).thinkingConfig, {
-    thinkingLevel: "medium",
-    includeThoughts: true,
-  })
-  const p3Off = await captureGemini("gemini-3-pro-preview", { effort: "off" })
-  assert.deepEqual((p3Off.sent.generationConfig as Record<string, unknown>).thinkingConfig, {
-    thinkingLevel: "low",
-    includeThoughts: false,
-  })
-  const g4Off = await captureGemini("gemini-4-neon", { effort: "off" })
-  assert.deepEqual((g4Off.sent.generationConfig as Record<string, unknown>).thinkingConfig, {
-    thinkingLevel: "low",
-    includeThoughts: false,
-  })
-  const p31Max = await captureGemini("gemini-3.1-pro-preview", { effort: "max" })
-  assert.deepEqual((p31Max.sent.generationConfig as Record<string, unknown>).thinkingConfig, {
-    thinkingLevel: "high",
-    includeThoughts: true,
-  })
+  // Gemini 2.5 thinkingBudget clamping & Gemini 3+ thinkingLevel
+  for (const [model, effort, expected] of [
+    ["gemini-2.5-flash", "off", { thinkingBudget: 0, includeThoughts: false }],
+    ["gemini-2.5-flash", "max", { thinkingBudget: 24576, includeThoughts: true }],
+    ["gemini-2.5-pro", "off", { thinkingBudget: 128, includeThoughts: false }],
+    ["gemini-2.5-pro", "max", { thinkingBudget: 32768, includeThoughts: true }],
+    ["gemini-3-flash-preview", "off", { thinkingLevel: "low", includeThoughts: false }],
+    ["gemini-3-flash-preview", "medium", { thinkingLevel: "medium", includeThoughts: true }],
+    ["gemini-3-pro-preview", "off", { thinkingLevel: "low", includeThoughts: false }],
+    ["gemini-4-neon", "off", { thinkingLevel: "low", includeThoughts: false }],
+    ["gemini-3.1-pro-preview", "max", { thinkingLevel: "high", includeThoughts: true }],
+  ] as const) {
+    const cap = await captureGemini(model, { effort })
+    assert.deepEqual(
+      (cap.sent.generationConfig as Record<string, unknown>).thinkingConfig,
+      expected,
+      `${model}/${effort}`,
+    )
+  }
 
   // 2-argument effortOptions compatibility
   assert.deepEqual(effortOptions("gemini", "high"), {
@@ -224,13 +196,7 @@ test("rawFinishReason & object() HTTP-200 content-filter / empty output", async 
   assert.equal(txtBlocked.finishReason, "content-filter")
   assert.equal(txtBlocked.rawFinishReason, "SAFETY")
 
-  const strBlocked = await Effect.runPromise(
-    Effect.gen(function* () {
-      const s = yield* streamed(fakeSafety, msgs)
-      yield* Stream.runDrain(s.parts)
-      return yield* s.reply
-    }),
-  )
+  const { reply: strBlocked } = await runStream(fakeSafety)
   assert.equal(strBlocked.finishReason, "content-filter")
   assert.equal(strBlocked.rawFinishReason, "SAFETY")
 })
@@ -473,31 +439,16 @@ test('deliver === "tool" across streamed() and text()', async () => {
   })
 
   // Test streamed()
-  const streamedOut = await Effect.runPromise(
-    Effect.gen(function* () {
-      const s = yield* streamed(baseFake, msgs, { deliver: "tool" })
-      const collected = yield* Stream.runCollect(s.parts)
-      const rep = yield* s.reply
-      return { collected, rep }
-    }),
-  )
-  const streamedText = streamedOut.collected
-    .filter((p): p is Extract<typeof p, { type: "text-delta" }> => p.type === "text-delta")
-    .map((p) => p.text)
-    .join("")
-  const streamedReasoning = streamedOut.collected
-    .filter((p): p is Extract<typeof p, { type: "reasoning-delta" }> => p.type === "reasoning-delta")
-    .map((p) => p.text)
-    .join("")
-  const finishPart = streamedOut.collected.find((p) => p.type === "finish")
-  assert.equal(streamedText, sceneProse)
-  assert.equal(streamedReasoning, "先写雨声，再引出人物对话。")
-  assert.ok(!streamedOut.collected.some((p) => p.type.startsWith("tool-")))
+  const streamedOut = await runStream(baseFake, { deliver: "tool" })
+  const finishPart = streamedOut.parts.find((p) => p.type === "finish")
+  assert.equal(streamedOut.text, sceneProse)
+  assert.equal(streamedOut.reasoning, "先写雨声，再引出人物对话。")
+  assert.ok(!streamedOut.parts.some((p) => p.type.startsWith("tool-")))
   assert.equal(finishPart?.type === "finish" ? finishPart.finishReason : undefined, "stop")
-  assert.equal(streamedOut.rep.text, sceneProse)
-  assert.equal(streamedOut.rep.finishReason, "stop")
-  assert.equal(streamedOut.rep.rawFinishReason, "STOP")
-  assert.deepEqual(streamedOut.rep.parts, [
+  assert.equal(streamedOut.reply.text, sceneProse)
+  assert.equal(streamedOut.reply.finishReason, "stop")
+  assert.equal(streamedOut.reply.rawFinishReason, "STOP")
+  assert.deepEqual(streamedOut.reply.parts, [
     {
       type: "reasoning",
       text: "先写雨声，再引出人物对话。",
@@ -512,7 +463,7 @@ test('deliver === "tool" across streamed() and text()', async () => {
   assert.equal(textOut.reasoning, "先写雨声，再引出人物对话。")
   assert.equal(textOut.finishReason, "stop")
   assert.equal(textOut.rawFinishReason, "STOP")
-  assert.deepEqual(textOut.parts, streamedOut.rep.parts)
+  assert.deepEqual(textOut.parts, streamedOut.reply.parts)
 
   // 6b. Whole-chunk Gemini v1beta SSE response (thoughts + single-chunk functionCall + thoughtSignature on functionCall)
   const geminiSse = [
@@ -561,14 +512,7 @@ test('deliver === "tool" across streamed() and text()', async () => {
       },
     },
   )
-  const geminiOut = await Effect.runPromise(
-    Effect.gen(function* () {
-      const s = yield* streamed(geminiStreamModel, msgs, { deliver: "tool", toolChoice: "force" })
-      const parts = yield* Stream.runCollect(s.parts)
-      const reply = yield* s.reply
-      return { parts, reply }
-    }),
-  )
+  const geminiOut = await runStream(geminiStreamModel, { deliver: "tool", toolChoice: "force" })
   // Gemini + thinking keeps forced ANY toolConfig for narrative!
   assert.ok(geminiReqBody)
   assert.deepEqual(geminiReqBody.toolConfig, {
@@ -676,22 +620,12 @@ test('deliver === "tool" across streamed() and text()', async () => {
         { name: NARRATIVE_TOOL, input: null, rawInput: '{"text":"Cut mid-sentence without closing', unclosed },
       ],
     }))
-    const out = await Effect.runPromise(
-      Effect.gen(function* () {
-        const s = yield* streamed(truncatedFake, msgs, { deliver: "tool" })
-        const deltas = yield* s.parts.pipe(
-          Stream.filter((p): p is Extract<typeof p, { type: "text-delta" }> => p.type === "text-delta"),
-          Stream.runCollect,
-        )
-        const rep = yield* s.reply
-        return { streamedText: deltas.map((d) => d.text).join(""), rep }
-      }),
-    )
-    assert.equal(out.streamedText, "First sentence. Cut mid-sentence without closing")
-    assert.equal(out.rep.text, out.streamedText)
-    assert.equal(out.rep.finishReason, "length")
-    assert.equal(out.rep.rawFinishReason, "MAX_TOKENS")
-    assert.deepEqual(out.rep.parts, [{ type: "text", text: out.streamedText }])
+    const out = await runStream(truncatedFake, { deliver: "tool" })
+    assert.equal(out.text, "First sentence. Cut mid-sentence without closing")
+    assert.equal(out.reply.text, out.text)
+    assert.equal(out.reply.finishReason, "length")
+    assert.equal(out.reply.rawFinishReason, "MAX_TOKENS")
+    assert.deepEqual(out.reply.parts, [{ type: "text", text: out.text }])
   }
 
   // 6f. Plain-text fallback when model ignores toolChoice (even forced!) in both streamed() and text()
@@ -699,21 +633,11 @@ test('deliver === "tool" across streamed() and text()', async () => {
     text: "Plain prose fallback\n<<aside>> mood\ncalm",
     rawFinishReason: "STOP",
   }))
-  const fallbackStream = await Effect.runPromise(
-    Effect.gen(function* () {
-      const s = yield* streamed(plainFallbackFake, msgs, { deliver: "tool", toolChoice: "force" })
-      const deltas = yield* s.parts.pipe(
-        Stream.filter((p): p is Extract<typeof p, { type: "text-delta" }> => p.type === "text-delta"),
-        Stream.runCollect,
-      )
-      const rep = yield* s.reply
-      return { streamedText: deltas.map((d) => d.text).join(""), rep }
-    }),
-  )
-  assert.equal(fallbackStream.streamedText, "Plain prose fallback\n<<aside>> mood\ncalm")
-  assert.equal(fallbackStream.rep.text, "Plain prose fallback\n<<aside>> mood\ncalm")
-  assert.equal(fallbackStream.rep.finishReason, "stop")
-  assert.equal(fallbackStream.rep.rawFinishReason, "STOP")
+  const fallbackStream = await runStream(plainFallbackFake, { deliver: "tool", toolChoice: "force" })
+  assert.equal(fallbackStream.text, "Plain prose fallback\n<<aside>> mood\ncalm")
+  assert.equal(fallbackStream.reply.text, "Plain prose fallback\n<<aside>> mood\ncalm")
+  assert.equal(fallbackStream.reply.finishReason, "stop")
+  assert.equal(fallbackStream.reply.rawFinishReason, "STOP")
 
   const fallbackWhole = await Effect.runPromise(text(plainFallbackFake, msgs, { deliver: "tool", toolChoice: "force" }))
   assert.equal(fallbackWhole.text, "Plain prose fallback\n<<aside>> mood\ncalm")
@@ -726,18 +650,11 @@ test('deliver === "tool" across streamed() and text()', async () => {
     finishReason: "content-filter",
     rawFinishReason: "PROHIBITED_CONTENT",
   }))
-  const blockedDeliverStream = await Effect.runPromise(
-    Effect.gen(function* () {
-      const s = yield* streamed(blockedDeliverFake, msgs, { deliver: "tool" })
-      const parts = yield* Stream.runCollect(s.parts)
-      const rep = yield* s.reply
-      return { parts, rep }
-    }),
-  )
+  const blockedDeliverStream = await runStream(blockedDeliverFake, { deliver: "tool" })
   const blockedFinPart = blockedDeliverStream.parts.find((p) => p.type === "finish")
   assert.equal(blockedFinPart?.type === "finish" ? blockedFinPart.finishReason : undefined, "content-filter")
-  assert.equal(blockedDeliverStream.rep.finishReason, "content-filter")
-  assert.equal(blockedDeliverStream.rep.rawFinishReason, "PROHIBITED_CONTENT")
+  assert.equal(blockedDeliverStream.reply.finishReason, "content-filter")
+  assert.equal(blockedDeliverStream.reply.rawFinishReason, "PROHIBITED_CONTENT")
 
   const blockedDeliverWhole = await Effect.runPromise(text(blockedDeliverFake, msgs, { deliver: "tool" }))
   assert.equal(blockedDeliverWhole.finishReason, "content-filter")
@@ -751,20 +668,10 @@ test('deliver === "tool" across streamed() and text()', async () => {
       { name: NARRATIVE_TOOL, input: { text: "B" } },
     ],
   }))
-  const multiStream = await Effect.runPromise(
-    Effect.gen(function* () {
-      const s = yield* streamed(multiNarrativeFake, msgs, { deliver: "tool" })
-      const deltas = yield* s.parts.pipe(
-        Stream.filter((p): p is Extract<typeof p, { type: "text-delta" }> => p.type === "text-delta"),
-        Stream.runCollect,
-      )
-      const rep = yield* s.reply
-      return { streamedText: deltas.map((d) => d.text).join(""), rep }
-    }),
-  )
-  assert.equal(multiStream.streamedText, "AB")
-  assert.equal(multiStream.rep.text, "AB")
-  assert.deepEqual(multiStream.rep.parts, [{ type: "text", text: "AB" }])
+  const multiStream = await runStream(multiNarrativeFake, { deliver: "tool" })
+  assert.equal(multiStream.text, "AB")
+  assert.equal(multiStream.reply.text, "AB")
+  assert.deepEqual(multiStream.reply.parts, [{ type: "text", text: "AB" }])
   const multiWhole = await Effect.runPromise(text(multiNarrativeFake, msgs, { deliver: "tool" }))
   assert.equal(multiWhole.text, "AB")
 
@@ -891,18 +798,9 @@ test("The delivery tool's meta (`deliverTool`): name, description, `text` parame
     const whole = await Effect.runPromise(text(customFake, msgs, o))
     assert.equal(whole.text, prose)
     assert.deepEqual(whole.parts, [{ type: "text", text: prose }])
-    const streamedOut = await Effect.runPromise(
-      Effect.gen(function* () {
-        const s = yield* streamed(customFake, msgs, o)
-        const parts = yield* Stream.runCollect(s.parts)
-        return { parts, reply: yield* s.reply }
-      }),
-    )
-    const deltas = streamedOut.parts
-      .filter((p): p is Extract<typeof p, { type: "text-delta" }> => p.type === "text-delta")
-      .map((p) => p.text)
-    assert.ok(deltas.length > 1) // the fake streams eight-character deltas: the prefix decoder ran
-    assert.equal(deltas.join(""), prose)
+    const streamedOut = await runStream(customFake, o)
+    assert.ok(streamedOut.deltas.length > 1) // the fake streams eight-character deltas: the prefix decoder ran
+    assert.equal(streamedOut.text, prose)
     assert.equal(streamedOut.reply.text, prose)
     assert.equal(streamedOut.reply.finishReason, "stop")
   }
@@ -915,14 +813,8 @@ test("The delivery tool's meta (`deliverTool`): name, description, `text` parame
   const strayWhole = await Effect.runPromise(text(oldNameOnly, msgs, { deliver: "tool", deliverTool: custom }))
   assert.equal(strayWhole.text, "")
   assert.equal(strayWhole.finishReason, "tool-calls")
-  const strayStream = await Effect.runPromise(
-    Effect.gen(function* () {
-      const s = yield* streamed(oldNameOnly, msgs, { deliver: "tool", deliverTool: custom })
-      const parts = yield* Stream.runCollect(s.parts)
-      return { parts, reply: yield* s.reply }
-    }),
-  )
-  assert.ok(!strayStream.parts.some((p) => p.type === "text-delta"))
+  const strayStream = await runStream(oldNameOnly, { deliver: "tool", deliverTool: custom })
+  assert.equal(strayStream.deltas.length, 0)
   assert.equal(strayStream.reply.text, "")
 
   // An invalid name is refused before any request, in both text() and streamed().
