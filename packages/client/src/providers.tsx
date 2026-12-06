@@ -49,6 +49,7 @@ import {
   Minus,
   Next,
   Settings as Gear,
+  Play,
   Plus,
   Stop,
   Sync,
@@ -1052,14 +1053,13 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
                   <Show when={x().models.length}>
                     <button
                       type="button"
-                      class="icon sm"
-                      aria-label={probing.batch() ? t("providers.stop") : t("providers.probeAll")}
-                      title={probing.batch() ? t("providers.stop") : t("providers.probeAll")}
+                      class="btn sm"
                       onClick={() => (probing.batch() ? probing.stop() : void probing.testAll(models(x())))}
                     >
-                      <Show when={probing.batch()} fallback={<Lightning aria-hidden="true" />}>
+                      <Show when={probing.batch()} fallback={<Play aria-hidden="true" />}>
                         <Stop aria-hidden="true" />
                       </Show>
+                      <span>{probing.batch() ? t("providers.stop") : t("providers.probeAll")}</span>
                     </button>
                   </Show>
                   <div class="btn-join">
