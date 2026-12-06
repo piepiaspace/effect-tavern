@@ -149,7 +149,7 @@ export const PackToolbar = <F extends string>(props: {
             {(f) => (
               <Button
                 class={cls().filterBtn}
-                aria-label={props.filterLabel(f)}
+                aria-label={props.variant === "prompt" ? undefined : props.filterLabel(f)}
                 aria-pressed={props.filter === f ? "true" : "false"}
                 onClick={() => (blurField(), props.onFilter(f))}
               >

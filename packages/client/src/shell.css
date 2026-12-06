@@ -151,9 +151,7 @@
   .c {
     color: var(--ink-2);
     font-weight: 500;
-    flex: 0 1 auto;
     min-width: 0;
-    max-width: 40%;
   }
   .sep {
     color: var(--ink-3);
@@ -168,6 +166,10 @@
       font-weight: 500;
     }
   }
+}
+.shell-tab .c {
+  flex: 0 1 auto;
+  max-width: 40%;
 }
 
 :is(.shell-top, .sidebar, .stage-keys) .icon.sm {

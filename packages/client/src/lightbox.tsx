@@ -110,6 +110,7 @@ const DotField = (props: { readonly state: FrameState; readonly hasEye: boolean 
   return (
     <span
       class="media-field"
+      data-loading={props.state === "loading" ? "" : undefined}
       aria-hidden="true"
       style={{
         "background-image": DOT_PATTERN_BG,

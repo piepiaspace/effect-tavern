@@ -44,15 +44,13 @@
 .rv-spacer {
   flex: 1;
 }
-:where(
-  .manager .card .preview,
-  .drawer .shelf-item .summary,
-  #snippets .asset .hint,
-  .wpage .sw-sentence,
-  .manifest .version .first,
-  .workshop-card .summary,
-  .workshop-open .gist
-) {
+.manager .card .preview,
+.drawer .shelf-item .summary,
+#snippets .asset .hint,
+.wpage .sw-sentence,
+.manifest .version .first,
+.workshop-card .summary,
+.workshop-open .gist {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
