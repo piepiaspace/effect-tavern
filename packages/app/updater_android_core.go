@@ -284,10 +284,23 @@ func (e *androidUpdateEngine) Install(_ any) error {
 		return err
 	}
 	apkPath := filepath.Join(dir, androidReadyAPKName)
+	metaPath := filepath.Join(dir, androidMetaFileName)
 	if _, err := os.Stat(apkPath); err != nil {
+		_ = os.Remove(metaPath)
 		return fmt.Errorf("%w: %v", errUpdateInvalidAPK, err)
 	}
-	return e.native.InstallAPK(apkPath)
+	if err := e.native.InstallAPK(apkPath); err != nil {
+		// Clear corrupted or untrusted cached APK so a retry downloads cleanly; keep cache on permission pause.
+		if errors.Is(err, errUpdateInvalidAPK) ||
+			errors.Is(err, errUpdateSignatureMismatch) ||
+			errors.Is(err, errUpdatePackageMismatch) ||
+			errors.Is(err, errUpdateVersionNotNewer) {
+			_ = os.Remove(apkPath)
+			_ = os.Remove(metaPath)
+		}
+		return err
+	}
+	return nil
 }
 
 func (e *androidUpdateEngine) OpenInstallPermissionSettings() error {

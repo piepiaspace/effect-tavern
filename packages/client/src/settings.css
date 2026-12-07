@@ -135,7 +135,7 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--brand);
     margin-left: auto;
     flex: none;
   }
@@ -1323,6 +1323,21 @@
         color: var(--ink-2);
       }
     }
+  }
+}
+
+.settings .phone-bar .seg-pill-item[data-dot] {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--brand);
+    pointer-events: none;
   }
 }
 

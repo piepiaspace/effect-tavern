@@ -110,55 +110,61 @@ export const UpdateDialog = () => {
   return (
     <Show when={host()}>
       <Modal controller={updateDialog} title={t("updater.title")}>
-        <div class="update-dialog">
-          <Switch>
-            <Match when={state().status === "disabled"}>
+        <Switch>
+          <Match when={state().status === "disabled"}>
+            <div class="modal-body">
               <p class="update-dialog-msg">{t(updateDisabledKey(state().disabledReason))}</p>
-              <div class="update-dialog-foot">
-                <a class="btn primary" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" draggable="false">
-                  <span>{t("updater.openReleases")}</span>
-                  <Jump class="update-jump-icon" aria-hidden="true" />
-                </a>
-                <button type="button" class="btn ghost" onClick={closeUpdateDialog}>
-                  {t("common.close")}
-                </button>
-              </div>
-            </Match>
+            </div>
+            <div class="modal-foot">
+              <button type="button" class="btn ghost" onClick={closeUpdateDialog}>
+                {t("common.close")}
+              </button>
+              <a class="btn primary" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" draggable="false">
+                <span>{t("updater.openReleases")}</span>
+                <Jump class="update-jump-icon" aria-hidden="true" />
+              </a>
+            </div>
+          </Match>
 
-            <Match when={state().status === "checking"}>
+          <Match when={state().status === "checking"}>
+            <div class="modal-body">
               <p class="update-dialog-msg">{t("updater.checking")}</p>
-            </Match>
+            </div>
+          </Match>
 
-            <Match when={state().status === "up_to_date"}>
+          <Match when={state().status === "up_to_date"}>
+            <div class="modal-body">
               <p class="update-dialog-msg">{t("updater.upToDate")}</p>
-              <div class="update-dialog-foot">
-                <button type="button" class="btn ghost" onClick={() => void checkForUpdates()}>
-                  {t("updater.checkAgain")}
-                </button>
-                <button type="button" class="btn primary" onClick={closeUpdateDialog}>
-                  {t("common.close")}
-                </button>
-              </div>
-            </Match>
+            </div>
+            <div class="modal-foot">
+              <button type="button" class="btn ghost" onClick={() => void checkForUpdates()}>
+                {t("updater.checkAgain")}
+              </button>
+              <button type="button" class="btn primary" onClick={closeUpdateDialog}>
+                {t("common.close")}
+              </button>
+            </div>
+          </Match>
 
-            <Match when={state().status === "error"}>
+          <Match when={state().status === "error"}>
+            <div class="modal-body">
               <p class="update-dialog-msg err">{t(updateErrorKey(state().errorCode))}</p>
-              <div class="update-dialog-foot">
-                <button type="button" class="btn primary" onClick={() => void checkForUpdates()}>
-                  {t("updater.checkAgain")}
-                </button>
-                <a class="btn ghost" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" draggable="false">
-                  <span>{t("updater.openReleases")}</span>
-                  <Jump class="update-jump-icon" aria-hidden="true" />
-                </a>
-              </div>
-            </Match>
+            </div>
+            <div class="modal-foot">
+              <a class="btn ghost" href={RELEASES_URL} target="_blank" rel="noopener noreferrer" draggable="false">
+                <span>{t("updater.openReleases")}</span>
+                <Jump class="update-jump-icon" aria-hidden="true" />
+              </a>
+              <button type="button" class="btn primary" onClick={() => void checkForUpdates()}>
+                {t("updater.checkAgain")}
+              </button>
+            </div>
+          </Match>
 
-            <Match
-              when={
-                state().status === "available" || state().status === "downloading" || state().status === "downloaded"
-              }
-            >
+          <Match
+            when={state().status === "available" || state().status === "downloading" || state().status === "downloaded"}
+          >
+            <div class="modal-body">
               <div class="update-version-bar">
                 <span class="font-mono update-version-span">
                   {t("updater.currentToNew", {
@@ -210,36 +216,36 @@ export const UpdateDialog = () => {
                   </button>
                 </div>
               </Show>
+            </div>
 
-              <div class="update-dialog-foot">
-                <Show when={state().status === "available"}>
-                  <button type="button" class="btn primary" onClick={() => void downloadUpdate()}>
-                    {t("updater.download")}
-                  </button>
-                </Show>
-                <Show when={state().status === "downloaded"}>
-                  <button type="button" class="btn primary" onClick={requestInstall}>
-                    {isAndroid() ? t("updater.install") : t("updater.restartToUpdate")}
-                  </button>
-                </Show>
-                <button type="button" class="btn ghost" onClick={closeUpdateDialog}>
-                  {t("common.close")}
+            <div class="modal-foot">
+              <button type="button" class="btn ghost" onClick={closeUpdateDialog}>
+                {t("common.close")}
+              </button>
+              <Show when={state().status === "available"}>
+                <button type="button" class="btn primary" onClick={() => void downloadUpdate()}>
+                  {t("updater.download")}
                 </button>
-              </div>
-            </Match>
+              </Show>
+              <Show when={state().status === "downloaded"}>
+                <button type="button" class="btn primary" onClick={requestInstall}>
+                  {isAndroid() ? t("updater.install") : t("updater.restartToUpdate")}
+                </button>
+              </Show>
+            </div>
+          </Match>
 
-            <Match when={true}>
-              <div class="update-dialog-foot">
-                <button type="button" class="btn primary" onClick={() => void checkForUpdates()}>
-                  {t("updater.check")}
-                </button>
-                <button type="button" class="btn ghost" onClick={closeUpdateDialog}>
-                  {t("common.close")}
-                </button>
-              </div>
-            </Match>
-          </Switch>
-        </div>
+          <Match when={true}>
+            <div class="modal-foot">
+              <button type="button" class="btn ghost" onClick={closeUpdateDialog}>
+                {t("common.close")}
+              </button>
+              <button type="button" class="btn primary" onClick={() => void checkForUpdates()}>
+                {t("updater.check")}
+              </button>
+            </div>
+          </Match>
+        </Switch>
       </Modal>
     </Show>
   )

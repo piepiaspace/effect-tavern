@@ -78,8 +78,8 @@ private class AndroidApkInstaller : Installer {
             )
         }
 
-        val installedSigs = certificateDigests(installedInfo)
-        val apkSigs = certificateDigests(apkInfo)
+        val installedSigs = installedCertificateDigests(pm, ctx.packageName, installedInfo)
+        val apkSigs = archiveCertificateDigests(pm, file.absolutePath, apkInfo)
         if (installedSigs.isEmpty() || installedSigs != apkSigs) {
             throw ApkinstallerException(ApkinstallerError.SIGNATURE_MISMATCH)
         }
@@ -114,18 +114,46 @@ private class AndroidApkInstaller : Installer {
         }
     }
 
+    private fun installedCertificateDigests(pm: PackageManager, pkg: String, info: PackageInfo): Set<String> {
+        val digests = certificateDigests(info)
+        if (digests.isNotEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return digests
+        @Suppress("DEPRECATION")
+        val legacy = getInstalledPackageInfo(pm, pkg, PackageManager.GET_SIGNATURES)
+        return legacyCertificateDigests(legacy)
+    }
+
+    // Android 9/10 and some OEM ROMs return signingInfo == null for uninstalled archive APKs
+    // when queried only with GET_SIGNING_CERTIFICATES; fall back to legacy GET_SIGNATURES (V1).
+    private fun archiveCertificateDigests(pm: PackageManager, path: String, info: PackageInfo): Set<String> {
+        val digests = certificateDigests(info)
+        if (digests.isNotEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return digests
+        @Suppress("DEPRECATION")
+        val legacy = getArchivePackageInfo(pm, path, PackageManager.GET_SIGNATURES) ?: return emptySet()
+        return legacyCertificateDigests(legacy)
+    }
+
     private fun certificateDigests(info: PackageInfo): Set<String> {
-        val signatures: Array<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val signingInfo = info.signingInfo ?: return emptySet()
-            if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners
-            } else {
-                signingInfo.signingCertificateHistory
-            } ?: emptyArray()
-        } else {
-            @Suppress("DEPRECATION")
-            info.signatures ?: emptyArray()
+            val signatures: Array<Signature> = (
+                if (signingInfo.hasMultipleSigners()) {
+                    signingInfo.apkContentsSigners
+                } else {
+                    signingInfo.signingCertificateHistory
+                }
+            ) ?: return emptySet()
+            return hashSignatures(signatures)
         }
+        return legacyCertificateDigests(info)
+    }
+
+    private fun legacyCertificateDigests(info: PackageInfo): Set<String> {
+        @Suppress("DEPRECATION")
+        val signatures = info.signatures ?: return emptySet()
+        return hashSignatures(signatures)
+    }
+
+    private fun hashSignatures(signatures: Array<Signature>): Set<String> {
         if (signatures.isEmpty()) return emptySet()
         val digest = MessageDigest.getInstance("SHA-256")
         return signatures.map { sig ->

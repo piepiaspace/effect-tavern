@@ -16,6 +16,9 @@ import { CheckpointControl } from "../src/checkpoint-control.tsx"
 import { ModelDialog } from "../src/models.tsx"
 import { DeliveryTool } from "../src/settings.tsx"
 import { InstallKeys, Sidebar } from "../src/side.tsx"
+import type { Host, UpdateState } from "../src/host.ts"
+import { UpdateDialog } from "../src/update-dialog.tsx"
+import { closeUpdateDialog, ensureUpdaterWired, openUpdateDialog } from "../src/updater.ts"
 import {
   cards,
   composition,
@@ -1548,5 +1551,73 @@ const run = async () => {
   )
   closeInp()
   inpHost.remove()
+
+  // UpdateDialog: opens over a stand-in app host, keeps .modal-body padding, names every control, and tracks states.
+  const prevHost = (globalThis as { tavernHost?: Host }).tavernHost
+  let pushUpdateState: ((s: UpdateState) => void) | undefined
+  let updateStateNow: UpdateState = {
+    status: "available",
+    platform: "android",
+    currentVersion: "0.15.1",
+    version: "0.16.0",
+    notes: "### What's New\n- Unified in-app updater",
+    supportsAutoDownload: false,
+    autoCheck: true,
+    autoDownload: false,
+  }
+  ;(globalThis as { tavernHost?: Host }).tavernHost = {
+    save: async () => true,
+    copy: async () => {},
+    appearance: { get: async () => "system", set: async () => {} },
+    locale: { get: async () => "system", set: async () => {}, resolved: () => undefined, onResolved: () => () => {} },
+    updater: {
+      state: async () => updateStateNow,
+      onState: (l) => {
+        pushUpdateState = l
+        return () => {}
+      },
+      onOpen: () => () => {},
+      check: async () => updateStateNow,
+      download: async () => {
+        updateStateNow = { ...updateStateNow, status: "downloading", downloaded: 50, total: 100 }
+        pushUpdateState?.(updateStateNow)
+      },
+      install: async () => {
+        updateStateNow = { ...updateStateNow, status: "downloaded", needsInstallPermission: true }
+        pushUpdateState?.(updateStateNow)
+      },
+      setPrefs: async () => updateStateNow,
+      openInstallPermissionSettings: async () => {},
+    },
+    active: { now: () => true, on: () => () => {} },
+    recovered: false,
+  }
+  ensureUpdaterWired()
+  const updHost = document.createElement("div")
+  document.body.append(updHost)
+  const closeUpd = render(() => <UpdateDialog />, updHost)
+  openUpdateDialog()
+  await quiet()
+  checkAllNamed()
+  const modalBody = updHost.querySelector<HTMLElement>(".modal-body")
+  check(
+    Boolean(modalBody && parseFloat(getComputedStyle(modalBody).paddingLeft) > 0),
+    "UpdateDialog renders .modal-body with non-zero padding",
+  )
+  const startDl = await agent.act({ steps: [{ ref: t("updater.download"), action: "press" }] })
+  await quiet()
+  check(
+    startDl.ok && Boolean(updHost.querySelector('[role="progressbar"]')),
+    "UpdateDialog transitions to downloading progressbar",
+  )
+  updateStateNow = { ...updateStateNow, status: "downloaded", downloaded: 100, total: 100 }
+  pushUpdateState?.(updateStateNow)
+  await quiet()
+  checkAllNamed()
+  closeUpdateDialog()
+  await quiet()
+  closeUpd()
+  updHost.remove()
+  ;(globalThis as { tavernHost?: Host }).tavernHost = prevHost
 }
 fixture.run(run, { snapshot: () => agent.snapshot() })

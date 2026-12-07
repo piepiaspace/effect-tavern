@@ -329,6 +329,26 @@ func TestAndroidUpdateEngineDownloadVerifyReuseCleanup(t *testing.T) {
 		t.Fatalf("expected InstallAPK(%q), got %q", wantPath, native.installedAPK)
 	}
 
+	// 4b. Permission pause preserves cached update.apk; signature mismatch deletes it.
+	native.installErr = errInstallPermissionRequired
+	if err := engine.Install(up2.Handle); !errors.Is(err, errInstallPermissionRequired) {
+		t.Fatalf("expected errInstallPermissionRequired, got %v", err)
+	}
+	if _, err := os.Stat(wantPath); err != nil {
+		t.Fatal("permission pause must preserve cached update.apk")
+	}
+	native.installErr = errUpdateSignatureMismatch
+	if err := engine.Install(up2.Handle); !errors.Is(err, errUpdateSignatureMismatch) {
+		t.Fatalf("expected errUpdateSignatureMismatch, got %v", err)
+	}
+	if _, err := os.Stat(wantPath); !os.IsNotExist(err) {
+		t.Fatal("signature mismatch must delete untrusted cached update.apk")
+	}
+	native.installErr = nil
+	if err := engine.Download(context.Background(), up.Handle, nil); err != nil {
+		t.Fatalf("re-download after cache eviction failed: %v", err)
+	}
+
 	// 5. After upgrading to 0.16.0 (versionCode 1600), Prepare() cleans up update.apk & update.meta.json.
 	native.versionCode = 1600
 	engine.Prepare()
@@ -370,5 +390,38 @@ func TestUpdaterHelpers(t *testing.T) {
 	}
 	if got := checkForUpdatesMenuLabel("en-US"); got != "Check for Updates…" {
 		t.Fatalf("unexpected en label: %q", got)
+	}
+}
+
+func TestUpdaterStopCancelsInFlightDownload(t *testing.T) {
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	b := &fakeUpdateBackend{
+		platform: "desktop",
+		current:  "0.15.0",
+		enabled:  true,
+		checkFn: func(context.Context) (*checkedUpdate, error) {
+			return &checkedUpdate{Version: "0.15.1", Handle: "rel"}, nil
+		},
+		downloadFn: func(ctx context.Context, _ any, _ func(int64, int64)) error {
+			close(started)
+			<-ctx.Done()
+			close(cancelled)
+			return ctx.Err()
+		},
+	}
+	m, _, _ := newTestUpdater(b)
+	if _, err := m.Check(true); err != nil {
+		t.Fatalf("Check failed: %v", err)
+	}
+	if err := m.Download(); err != nil {
+		t.Fatalf("Download failed: %v", err)
+	}
+	<-started
+	m.Stop()
+	select {
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop() did not cancel in-flight download context")
 	}
 }

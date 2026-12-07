@@ -487,7 +487,7 @@ const zh = {
     downloadingPct: "正在下载 {pct}%",
     downloadingBackground: "关闭窗口后仍会在后台继续下载",
     errorCheckFailed: "检查更新失败，请检查网络或代理设置后重试",
-    errorChecksumMismatch: "安装包校验失败，文件可能已损坏，请重新下载",
+    errorChecksumMismatch: "安装包完整性核对失败，文件可能已损坏，请重新下载",
     errorDownloadFailed: "下载更新失败，请检查网络或代理设置后重试",
     errorInstallFailed: "启动安装失败，请稍后重试",
     errorInvalidApk: "安装包无效或已损坏，请重新下载",

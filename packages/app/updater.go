@@ -106,6 +106,18 @@ type updaterManager struct {
 	once   sync.Once
 }
 
+func (m *updaterManager) contextWithStop() (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		select {
+		case <-m.stopCh:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
+}
+
 var (
 	appUpdaterMu sync.Mutex
 	appUpdater   *updaterManager
@@ -285,7 +297,9 @@ func (m *updaterManager) Check(manual bool) (UpdateState, error) {
 	m.broadcastState(checkingSnap)
 	m.logf("checking for updates (manual=%v, proxy=%s)", manual, sanitizedProxySummary(defaultAppProxy()))
 
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	baseCtx, stopCancel := m.contextWithStop()
+	defer stopCancel()
+	ctx, cancel := context.WithTimeout(baseCtx, 45*time.Second)
 	defer cancel()
 	up, err := m.backend.Check(ctx)
 
@@ -399,8 +413,10 @@ func (m *updaterManager) Download() error {
 	m.logf("starting download for version=%s proxy=%s", version, sanitizedProxySummary(defaultAppProxy()))
 
 	go func() {
+		ctx, cancel := m.contextWithStop()
+		defer cancel()
 		var lastEmit time.Time
-		err := m.backend.Download(context.Background(), handle, func(downloaded, total int64) {
+		err := m.backend.Download(ctx, handle, func(downloaded, total int64) {
 			now := m.now()
 			emit := total > 0 && downloaded >= total || now.Sub(lastEmit) >= 120*time.Millisecond
 			m.mu.Lock()

@@ -71,6 +71,7 @@ export interface Option<T extends string> {
   disabled?: boolean
   glyph?: string // a model id: its family glyph leads the row
   wrap?: boolean // a template that wraps (#220): its mark follows the name
+  dot?: boolean
 }
 /** The mark of a template that wraps its story context into the delivery tool (#220 tool wrap), wherever a template
  *  is named: derived from the template's own fields (`hatWraps`) or a recorded call's `wrapped`, so nothing hides it.
@@ -161,6 +162,7 @@ export const Segment = <T extends string>(props: {
         <SegmentedControlItem
           value={o().value}
           class={{ "seg-pill-item": true, glyph: !!o().icon }}
+          data-dot={o().dot ? "" : undefined}
           disabled={o().disabled}
           title={o().title}
         >

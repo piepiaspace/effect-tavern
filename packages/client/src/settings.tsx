@@ -144,7 +144,12 @@ const SECTIONS: [Section, Key, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.E
   ["cards", "settings.cards", CardIcon],
   ["general", "settings.general", Sliders],
 ]
-
+const sectionOption = ([value, key, icon]: (typeof SECTIONS)[number]) => ({
+  value,
+  label: t(key),
+  icon,
+  dot: value === "general" && hasAvailableUpdate(),
+})
 export const Settings = () => {
   const at = read(section)
   const picked = read(pickedAtom)
@@ -191,12 +196,7 @@ export const Settings = () => {
           <Back />
         </button>
         <span class="flex-1 min-w-0 text-heading font-semibold truncate">{title()}</span>
-        <Segment
-          label={t("common.settings")}
-          value={at()}
-          options={SECTIONS.map(([value, key, icon]) => ({ value, label: t(key), icon }))}
-          onPick={switchTo}
-        />
+        <Segment label={t("common.settings")} value={at()} options={SECTIONS.map(sectionOption)} onPick={switchTo} />
       </header>
       <Show when={at() === "providers"}>
         <Providers {...paneOf("providers")} />
