@@ -14,3 +14,4 @@ export const tavernCard: KubaiIconData = /* @__PURE__ */ customLine("tavern-card
 export const storyFork: KubaiIconData = /* @__PURE__ */ customLine("story-fork", custom["story-fork"])
 export const turnSwipe: KubaiIconData = /* @__PURE__ */ customLine("turn-swipe", custom["turn-swipe"])
 export const promptProbe: KubaiIconData = /* @__PURE__ */ customLine("prompt-probe", custom["prompt-probe"])
+export const githubMark: KubaiIconData = /* @__PURE__ */ customLine("github", custom["github"])
