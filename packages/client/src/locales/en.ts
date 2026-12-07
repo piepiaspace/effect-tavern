@@ -479,7 +479,6 @@ const en: Dict = {
     available: "Update available: {version}",
     check: "Check for Updates",
     checkAgain: "Check Again",
-    checking: "Checking for updates…",
     confirmBusy: "A story turn is currently running. Updating now will interrupt it. Continue?",
     currentToNew: "{current} → {next}",
     disabledDev: "In-app updates are disabled in development builds",

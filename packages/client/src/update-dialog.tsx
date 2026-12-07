@@ -126,18 +126,17 @@ export const UpdateDialog = () => {
             </div>
           </Match>
 
-          <Match when={state().status === "checking"}>
-            <div class="modal-body">
-              <p class="update-dialog-msg">{t("updater.checking")}</p>
-            </div>
-          </Match>
-
           <Match when={state().status === "up_to_date"}>
             <div class="modal-body">
               <p class="update-dialog-msg">{t("updater.upToDate")}</p>
             </div>
             <div class="modal-foot">
-              <button type="button" class="btn ghost" onClick={() => void checkForUpdates()}>
+              <button
+                type="button"
+                class="btn ghost"
+                disabled={state().checking}
+                onClick={() => void checkForUpdates()}
+              >
                 {t("updater.checkAgain")}
               </button>
               <button type="button" class="btn primary" onClick={closeUpdateDialog}>
@@ -155,7 +154,12 @@ export const UpdateDialog = () => {
                 <span>{t("updater.openReleases")}</span>
                 <Jump class="update-jump-icon" aria-hidden="true" />
               </a>
-              <button type="button" class="btn primary" onClick={() => void checkForUpdates()}>
+              <button
+                type="button"
+                class="btn primary"
+                disabled={state().checking}
+                onClick={() => void checkForUpdates()}
+              >
                 {t("updater.checkAgain")}
               </button>
             </div>
@@ -240,7 +244,12 @@ export const UpdateDialog = () => {
               <button type="button" class="btn ghost" onClick={closeUpdateDialog}>
                 {t("common.close")}
               </button>
-              <button type="button" class="btn primary" onClick={() => void checkForUpdates()}>
+              <button
+                type="button"
+                class="btn primary"
+                disabled={state().checking}
+                onClick={() => void checkForUpdates()}
+              >
                 {t("updater.check")}
               </button>
             </div>

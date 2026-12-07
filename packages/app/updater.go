@@ -54,6 +54,9 @@ type UpdateState struct {
 	AutoCheck              bool   `json:"autoCheck"`
 	AutoDownload           bool   `json:"autoDownload"`
 	NeedsInstallPermission bool   `json:"needsInstallPermission,omitempty"`
+	// Checking marks a check in flight. It sits beside Status, which keeps the last known result, so the page
+	// and its update dot hold still while a check runs.
+	Checking bool `json:"checking,omitempty"`
 }
 
 // UpdatePrefs holds user-configurable updater toggles.
@@ -276,7 +279,7 @@ func (m *updaterManager) Check(manual bool) (UpdateState, error) {
 		m.mu.Unlock()
 		return snap, nil
 	}
-	if m.state.Status == "checking" || m.state.Status == "downloading" {
+	if m.state.Checking || m.state.Status == "downloading" {
 		snap := m.state
 		m.mu.Unlock()
 		return snap, nil
@@ -287,10 +290,7 @@ func (m *updaterManager) Check(manual bool) (UpdateState, error) {
 		return snap, nil
 	}
 	prev := m.state
-	m.state.Status = "checking"
-	m.state.Error = ""
-	m.state.ErrorCode = ""
-	m.state.NeedsInstallPermission = false
+	m.state.Checking = true
 	checkingSnap := m.state
 	m.mu.Unlock()
 
@@ -304,6 +304,7 @@ func (m *updaterManager) Check(manual bool) (UpdateState, error) {
 	up, err := m.backend.Check(ctx)
 
 	m.mu.Lock()
+	m.state.Checking = false
 	if err != nil {
 		m.logf("update check failed (manual=%v): %v", manual, err)
 		if !manual {
@@ -390,7 +391,7 @@ func (m *updaterManager) Download() error {
 		m.mu.Unlock()
 		return errors.New("updates are disabled")
 	}
-	if m.state.Status == "downloading" || m.state.Status == "downloaded" {
+	if m.state.Checking || m.state.Status == "downloading" || m.state.Status == "downloaded" {
 		m.mu.Unlock()
 		return nil
 	}

@@ -6,15 +6,7 @@ import { createSignal } from "solid-js"
 
 export type Appearance = "system" | "light" | "dark"
 export type LocalePick = "system" | "zh-CN" | "en"
-export type UpdateStatus =
-  | "idle"
-  | "checking"
-  | "available"
-  | "downloading"
-  | "downloaded"
-  | "up_to_date"
-  | "error"
-  | "disabled"
+export type UpdateStatus = "idle" | "available" | "downloading" | "downloaded" | "up_to_date" | "error" | "disabled"
 export type UpdateDisabledReason = "dev" | "readonly" | "unsupported"
 export interface UpdateState {
   status: UpdateStatus
@@ -33,6 +25,8 @@ export interface UpdateState {
   autoCheck: boolean
   autoDownload: boolean
   needsInstallPermission?: boolean
+  /** a check in flight; status keeps the last known result meanwhile */
+  checking?: boolean
 }
 export interface UpdatePrefs {
   autoCheck?: boolean

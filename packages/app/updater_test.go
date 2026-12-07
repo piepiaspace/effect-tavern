@@ -345,6 +345,14 @@ func TestAndroidUpdateEngineDownloadVerifyReuseCleanup(t *testing.T) {
 		t.Fatal("signature mismatch must delete untrusted cached update.apk")
 	}
 	native.installErr = nil
+
+	// 4c. The refused APK is remembered: checking the same manifest reports the refusal, no download offered.
+	if again, err := engine.Check(context.Background()); !errors.Is(err, errUpdateSignatureMismatch) || again != nil {
+		t.Fatalf("expected the remembered signature refusal, got up=%+v err=%v", again, err)
+	}
+	if err := os.Remove(filepath.Join(cacheDir, "updates", androidRejectedFileName)); err != nil {
+		t.Fatalf("rejected.json should exist after a refusal: %v", err)
+	}
 	if err := engine.Download(context.Background(), up.Handle, nil); err != nil {
 		t.Fatalf("re-download after cache eviction failed: %v", err)
 	}
@@ -369,6 +377,108 @@ func TestAndroidUpdateEngineDownloadVerifyReuseCleanup(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(cacheDir, "updates", androidPendingAPKName)); !os.IsNotExist(err) {
 		t.Fatal("pending.apk should be removed on checksum mismatch")
+	}
+}
+
+func TestAndroidRefusalIsRememberedPerAPK(t *testing.T) {
+	apk := []byte("apk-signed-with-another-key")
+	fixed := []byte("apk-signed-with-the-right-key")
+	served := apk
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sum := sha256.Sum256(served)
+		switch r.URL.Path {
+		case "/manifest.json":
+			_ = json.NewEncoder(w).Encode(androidManifest{
+				Version: "0.0.2", VersionCode: 2, URL: srv.URL + "/app.apk",
+				Size: int64(len(served)), SHA256: hex.EncodeToString(sum[:]),
+			})
+		case "/app.apk":
+			_, _ = w.Write(served)
+		}
+	}))
+	defer srv.Close()
+
+	cacheDir := t.TempDir()
+	native := &fakeAndroidNative{versionCode: 1}
+	engine := &androidUpdateEngine{
+		manifestURL:    srv.URL + "/manifest.json",
+		cacheDir:       func() (string, error) { return cacheDir, nil },
+		httpClient:     func() *http.Client { return srv.Client() },
+		currentVersion: func() string { return "0.0.1" },
+		isDev:          func() bool { return false },
+		native:         native,
+	}
+	m, _, _ := newTestUpdater(engine)
+
+	if s, err := m.Check(true); err != nil || s.Status != "available" {
+		t.Fatalf("first check: status=%q err=%v", s.Status, err)
+	}
+	_ = m.Download()
+	waitForStatus(t, m, "downloaded")
+	native.installErr = errUpdateSignatureMismatch
+	if err := m.Install(); !errors.Is(err, errUpdateSignatureMismatch) {
+		t.Fatalf("install: %v", err)
+	}
+
+	// A manual check reports the refusal; a background check (as after a relaunch) stays quiet: no red dot.
+	if s, _ := m.Check(true); s.Status != "error" || s.ErrorCode != "signature_mismatch" {
+		t.Fatalf("manual check after refusal: %+v", s)
+	}
+	restarted, _, _ := newTestUpdater(engine)
+	restarted.backend.Prepare()
+	if s, _ := restarted.Check(false); s.Status != "idle" {
+		t.Fatalf("background check after relaunch should stay idle, got %+v", s)
+	}
+
+	// The server publishes a different APK for the same version: it is offered again.
+	served = fixed
+	if s, err := restarted.Check(true); err != nil || s.Status != "available" {
+		t.Fatalf("check after a fixed APK: status=%q err=%v", s.Status, err)
+	}
+
+	// Once a version at or past the refused one is installed, the memory is dropped.
+	native.versionCode = 2
+	engine.Prepare()
+	if _, err := os.Stat(filepath.Join(cacheDir, "updates", androidRejectedFileName)); !os.IsNotExist(err) {
+		t.Fatal("Prepare should drop the refusal once the installed version reaches it")
+	}
+}
+
+func TestUpdaterCheckKeepsLastResultWhileChecking(t *testing.T) {
+	release := make(chan struct{})
+	entered := make(chan struct{})
+	b := &fakeUpdateBackend{platform: "android", current: "0.0.1", enabled: true}
+	b.checkFn = func(ctx context.Context) (*checkedUpdate, error) {
+		close(entered)
+		<-release
+		return nil, errUpdateSignatureMismatch
+	}
+	m, events, mu := newTestUpdater(b)
+	m.state.Status = "error"
+	m.state.ErrorCode = "signature_mismatch"
+
+	done := make(chan UpdateState)
+	go func() { s, _ := m.Check(true); done <- s }()
+	<-entered
+	mid := m.State()
+	if !mid.Checking || mid.Status != "error" || mid.ErrorCode != "signature_mismatch" {
+		t.Fatalf("a check in flight should keep the last result beside Checking, got %+v", mid)
+	}
+	if again, _ := m.Check(true); !again.Checking {
+		t.Fatalf("a second check while one runs should be a no-op, got %+v", again)
+	}
+	close(release)
+	end := <-done
+	if end.Checking || end.Status != "error" || end.ErrorCode != "signature_mismatch" {
+		t.Fatalf("after the check: %+v", end)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, s := range *events {
+		if s.Status != "error" {
+			t.Fatalf("no broadcast should leave the error result while re-checking, got %+v", s)
+		}
 	}
 }
 

@@ -475,7 +475,6 @@ const zh = {
     available: "发现新版本 {version}",
     check: "检查更新",
     checkAgain: "重新检查",
-    checking: "正在检查更新…",
     confirmBusy: "当前有故事正在生成中，立即更新将中断本次生成。确定继续吗？",
     currentToNew: "{current} → {next}",
     disabledDev: "开发构建不支持应用内更新",

@@ -192,11 +192,6 @@ export const General = () => {
                         <Jump class="update-jump-icon" aria-hidden="true" />
                       </a>
                     </Match>
-                    <Match when={up().status === "checking"}>
-                      <button type="button" class="btn sm ghost" disabled>
-                        {t("updater.checking")}
-                      </button>
-                    </Match>
                     <Match when={up().status === "available"}>
                       <button type="button" class="btn sm primary" onClick={openUpdateDialog}>
                         {t("updater.available", { version: formatVersionTag(up().version) })}
@@ -215,7 +210,12 @@ export const General = () => {
                       </button>
                     </Match>
                     <Match when={true}>
-                      <button type="button" class="btn sm ghost" onClick={() => void checkForUpdates()}>
+                      <button
+                        type="button"
+                        class="btn sm ghost"
+                        disabled={up().checking}
+                        onClick={() => void checkForUpdates()}
+                      >
                         {t("updater.check")}
                       </button>
                       <Show when={up().status === "up_to_date"}>

@@ -28,6 +28,7 @@ const (
 	androidPendingAPKName   = "pending.apk"
 	androidReadyAPKName     = "update.apk"
 	androidMetaFileName     = "update.meta.json"
+	androidRejectedFileName = "rejected.json"
 )
 
 type androidManifest struct {
@@ -44,6 +45,22 @@ type androidAPKMeta struct {
 	Version     string `json:"version"`
 	VersionCode int64  `json:"versionCode"`
 	SHA256      string `json:"sha256"`
+}
+
+// androidRejected remembers an APK the installer refused for a reason that is a property of its bytes
+// (signature, package, version, malformed archive). A check that finds the same versionCode and SHA-256
+// again reports that refusal instead of offering a download that can only fail the same way.
+type androidRejected struct {
+	VersionCode int64  `json:"versionCode"`
+	SHA256      string `json:"sha256"`
+	Reason      string `json:"reason"`
+}
+
+var androidRejectionReasons = map[string]error{
+	"signature_mismatch": errUpdateSignatureMismatch,
+	"package_mismatch":   errUpdatePackageMismatch,
+	"version_not_newer":  errUpdateVersionNotNewer,
+	"invalid_apk":        errUpdateInvalidAPK,
 }
 
 type androidNativeBridge interface {
@@ -107,6 +124,10 @@ func (e *androidUpdateEngine) Prepare() {
 	}
 	_ = os.Remove(filepath.Join(dir, androidPendingAPKName))
 
+	if r, ok := e.readRejected(dir); ok && r.VersionCode <= e.currentVersionCode() {
+		_ = os.Remove(filepath.Join(dir, androidRejectedFileName))
+	}
+
 	metaPath := filepath.Join(dir, androidMetaFileName)
 	apkPath := filepath.Join(dir, androidReadyAPKName)
 	raw, err := os.ReadFile(metaPath)
@@ -152,6 +173,11 @@ func (e *androidUpdateEngine) Check(ctx context.Context) (*checkedUpdate, error)
 	}
 	if m.VersionCode <= e.currentVersionCode() {
 		return nil, nil
+	}
+	if dir, err := e.updatesDir(); err == nil {
+		if r, ok := e.readRejected(dir); ok && r.VersionCode == m.VersionCode && r.SHA256 == m.SHA256 {
+			return nil, fmt.Errorf("%w: version %s was refused before", androidRejectionReasons[r.Reason], m.Version)
+		}
 	}
 
 	alreadyDownloaded := e.hasVerifiedCache(m)
@@ -279,7 +305,35 @@ func (e *androidUpdateEngine) Download(ctx context.Context, handle any, progress
 	return nil
 }
 
-func (e *androidUpdateEngine) Install(_ any) error {
+func (e *androidUpdateEngine) readRejected(dir string) (androidRejected, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, androidRejectedFileName))
+	if err != nil {
+		return androidRejected{}, false
+	}
+	var r androidRejected
+	if json.Unmarshal(raw, &r) != nil || androidRejectionReasons[r.Reason] == nil {
+		return androidRejected{}, false
+	}
+	return r, true
+}
+
+// rejectedFrom names the refused APK by the manifest it was downloaded for, else by its cache metadata.
+func rejectedFrom(handle any, metaPath, reason string) (androidRejected, bool) {
+	if m, ok := handle.(*androidManifest); ok && m != nil && m.SHA256 != "" {
+		return androidRejected{VersionCode: m.VersionCode, SHA256: m.SHA256, Reason: reason}, true
+	}
+	raw, err := os.ReadFile(metaPath)
+	if err != nil {
+		return androidRejected{}, false
+	}
+	var meta androidAPKMeta
+	if json.Unmarshal(raw, &meta) != nil || meta.SHA256 == "" {
+		return androidRejected{}, false
+	}
+	return androidRejected{VersionCode: meta.VersionCode, SHA256: strings.ToLower(meta.SHA256), Reason: reason}, true
+}
+
+func (e *androidUpdateEngine) Install(handle any) error {
 	if e.native == nil {
 		return errors.New("android installer unavailable")
 	}
@@ -294,13 +348,19 @@ func (e *androidUpdateEngine) Install(_ any) error {
 		return fmt.Errorf("%w: %v", errUpdateInvalidAPK, err)
 	}
 	if err := e.native.InstallAPK(apkPath); err != nil {
-		// Clear corrupted or untrusted cached APK so a retry downloads cleanly; keep cache on permission pause.
-		if errors.Is(err, errUpdateInvalidAPK) ||
-			errors.Is(err, errUpdateSignatureMismatch) ||
-			errors.Is(err, errUpdatePackageMismatch) ||
-			errors.Is(err, errUpdateVersionNotNewer) {
+		// A refusal is a property of the APK's bytes: drop the cache and remember the refusal, so the next
+		// check reports it instead of downloading the same APK again. A permission pause keeps the cache.
+		for reason, sentinel := range androidRejectionReasons {
+			if !errors.Is(err, sentinel) {
+				continue
+			}
+			if r, ok := rejectedFrom(handle, metaPath, reason); ok {
+				raw, _ := json.Marshal(r)
+				_ = os.WriteFile(filepath.Join(dir, androidRejectedFileName), raw, 0o600)
+			}
 			_ = os.Remove(apkPath)
 			_ = os.Remove(metaPath)
+			break
 		}
 		return err
 	}
