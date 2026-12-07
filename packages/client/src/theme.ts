@@ -45,12 +45,29 @@ const syncThemeColor = (side: Theme | undefined) => {
   if (light) light.content = THEME_COLOR[side ?? "light"]
   if (darkMeta) darkMeta.content = THEME_COLOR[side ?? "dark"]
 }
+let switchFrame: number | undefined
 /** :root pinned to a side, or following the media query again; the browser's own bars follow. */
 const pin = (side: Theme | undefined) => {
   if (typeof document === "undefined") return
-  if (side) document.documentElement.dataset["theme"] = side
-  else delete document.documentElement.dataset["theme"]
+  const root = document.documentElement
+  const changed = root.dataset["theme"] !== side
+  // Suppress CSS color/background/shadow transitions during the theme flip so every element repaints atomically.
+  if (changed) root.dataset["themeSwitching"] = ""
+  if (side) root.dataset["theme"] = side
+  else delete root.dataset["theme"]
   syncThemeColor(side)
+  if (changed) {
+    if (typeof getComputedStyle === "function") void getComputedStyle(root).getPropertyValue("color-scheme")
+    if (switchFrame !== undefined && typeof cancelAnimationFrame === "function") cancelAnimationFrame(switchFrame)
+    if (typeof requestAnimationFrame === "function") {
+      switchFrame = requestAnimationFrame(() => {
+        switchFrame = undefined
+        delete root.dataset["themeSwitching"]
+      })
+    } else {
+      delete root.dataset["themeSwitching"]
+    }
+  }
 }
 const keep = (side: Theme | undefined) => {
   try {
