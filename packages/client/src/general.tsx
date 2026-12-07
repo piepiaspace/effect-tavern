@@ -51,47 +51,44 @@ export const General = () => {
         <h2>{t("settings.general")}</h2>
       </header>
       <div class="detail-scroll scroller">
-        <div class="flex flex-col gap-5 max-w-[42rem]">
-          <div class="setting-card flex flex-col gap-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <span class="text-body font-medium text-ink">{t("general.language")}</span>
-              <Segment<LocalePick>
-                label={t("general.language")}
-                value={localePick()}
-                options={[
-                  { value: "system", label: t("general.languageSystem") },
-                  { value: "zh-CN", label: t("general.languageZh") },
-                  { value: "en", label: t("general.languageEn") },
-                ]}
-                onPick={chooseLocale}
-              />
-            </div>
-            <div class="pt-3 hairline-t">
-              <SavedProxy global value={proxy()} save={(v) => putDefaultProxy(v ?? null)} />
-            </div>
+        <div class="general-stack">
+          <div class="general-card general-row">
+            <span class="text-body font-medium text-ink">{t("general.language")}</span>
+            <Segment<LocalePick>
+              label={t("general.language")}
+              value={localePick()}
+              options={[
+                { value: "system", label: t("general.languageSystem") },
+                { value: "zh-CN", label: t("general.languageZh") },
+                { value: "en", label: t("general.languageEn") },
+              ]}
+              onPick={chooseLocale}
+            />
           </div>
 
-          <div class="flex flex-col gap-2">
+          <div class="general-card">
+            <SavedProxy global value={proxy()} save={(v) => putDefaultProxy(v ?? null)} />
+          </div>
+
+          <div class="flex flex-col gap-2.5 pt-2">
             <div class="block-title">
               <h3>{t("general.about")}</h3>
             </div>
-            <div class="setting-card flex flex-col p-0 overflow-hidden">
-              <div class="general-row">
-                <span class="general-glyph" aria-hidden="true">
-                  <Info />
-                </span>
-                <span class="flex-1 min-w-0 text-body font-medium text-ink">{t("general.version")}</span>
-                <span class="px-2 py-0.5 rounded-pill bg-alpha-1 text-caption font-mono text-ink-2">
-                  {formatVersion(version())}
-                </span>
+            <div class="general-card general-row">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <Info class="general-icon" aria-hidden="true" />
+                <span class="text-body font-medium text-ink">{t("general.version")}</span>
               </div>
+              <span class="px-2.5 py-0.5 rounded-pill bg-alpha-1 text-caption font-mono text-ink-2">
+                {formatVersion(version())}
+              </span>
+            </div>
+            <div class="general-links">
               <For each={aboutLinks()}>
                 {(item) => (
-                  <a class="general-row general-link" href={item.href} target="_blank" rel="noopener noreferrer">
-                    <span class="general-glyph" aria-hidden="true">
-                      <Dynamic component={item.icon} />
-                    </span>
-                    <span class="flex-1 min-w-0">{item.label}</span>
+                  <a class="general-link" href={item.href} target="_blank" rel="noopener noreferrer">
+                    <Dynamic component={item.icon} class="general-icon" aria-hidden="true" />
+                    <span class="flex-1 min-w-0 truncate">{item.label}</span>
                     <Jump class="general-jump" aria-hidden="true" />
                   </a>
                 )}
