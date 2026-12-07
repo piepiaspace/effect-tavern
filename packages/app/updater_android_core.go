@@ -18,12 +18,16 @@ import (
 	"strings"
 )
 
+// defaultAndroidManifestURL is overridable at build time via
+// `-ldflags "-X main.defaultAndroidManifestURL=http://127.0.0.1:8765/update-android-arm64.json"`
+// for local device testing over `adb reverse`.
+var defaultAndroidManifestURL = "https://github.com/piepiaspace/effect-tavern/releases/download/app-updates/update-android-arm64.json"
+
 const (
-	defaultAndroidManifestURL = "https://github.com/piepiaspace/effect-tavern/releases/download/app-updates/update-android-arm64.json"
-	maxAndroidManifestBytes   = 1 << 20
-	androidPendingAPKName     = "pending.apk"
-	androidReadyAPKName       = "update.apk"
-	androidMetaFileName       = "update.meta.json"
+	maxAndroidManifestBytes = 1 << 20
+	androidPendingAPKName   = "pending.apk"
+	androidReadyAPKName     = "update.apk"
+	androidMetaFileName     = "update.meta.json"
 )
 
 type androidManifest struct {
