@@ -261,9 +261,9 @@ export const UpdateDialog = () => {
       </Modal>
       <ToastRegion toaster={updateToaster} class="routing-toasts" aria-label={t("updater.notices")}>
         {() => (
-          <Toast class="routing-toast update-toast pointer-events-auto flex items-start gap-3 max-w-[34rem] py-3 px-4 rounded-card bg-surface-3 text-ink shadow-pop text-footnote leading-[1.55]">
-            <ToastDescription class="flex-1 min-w-0" />
-            <ToastClose class="icon flex-none -mt-1 -mr-2" aria-label={t("common.dismiss")}>
+          <Toast class="routing-toast update-toast pointer-events-auto flex items-center gap-2 max-w-[min(24rem,calc(100vw-2rem))] py-2 px-4 rounded-pill bg-surface-3 text-ink shadow-pop text-footnote">
+            <ToastDescription class="min-w-0" />
+            <ToastClose class="icon sm flex-none -mr-2" aria-label={t("common.dismiss")}>
               <Close aria-hidden="true" />
             </ToastClose>
           </Toast>
