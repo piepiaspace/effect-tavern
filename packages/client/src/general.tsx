@@ -3,7 +3,7 @@ import { createSignal, For, onSettled } from "solid-js"
 import { read } from "./bridge.ts"
 import { Segment } from "./controls.tsx"
 import { chooseLocale, locale, localePick, t, type LocalePick } from "./i18n.ts"
-import { History, Info, Issue, Jump, Read, Repo } from "./icons.tsx"
+import { GitHub, History, Info, Issue, Jump, Read } from "./icons.tsx"
 import { SavedProxy } from "./providers.tsx"
 import { defaultProxy } from "./store.ts"
 import { putDefaultProxy } from "./wire.ts"
@@ -35,7 +35,7 @@ const formatVersion = (v: string | null) => {
 
 type IconComponent = (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
 const aboutLinks = (): readonly { label: string; href: string; icon: IconComponent }[] => [
-  { label: t("general.repository"), href: REPO_URL, icon: Repo },
+  { label: t("general.repository"), href: REPO_URL, icon: GitHub },
   { label: t("general.docs"), href: docsUrl(), icon: Read },
   { label: t("general.feedback"), href: ISSUES_URL, icon: Issue },
   { label: t("general.releases"), href: RELEASES_URL, icon: History },
