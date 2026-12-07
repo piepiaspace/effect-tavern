@@ -491,7 +491,7 @@ const en: Dict = {
     downloadingPct: "Downloading {pct}%",
     downloadingBackground: "Closing this dialog keeps downloading in the background",
     errorCheckFailed: "Could not check for updates. Check your network or proxy settings and try again.",
-    errorChecksumMismatch: "The downloaded package failed integrity verification. Please download it again.",
+    errorChecksumMismatch: "Package integrity verification failed. Please download the update again.",
     errorDownloadFailed: "Download failed. Check your network or proxy settings and try again.",
     errorInstallFailed: "Could not start the installer. Please try again.",
     errorInvalidApk: "The downloaded package is invalid or corrupted. Please download it again.",
