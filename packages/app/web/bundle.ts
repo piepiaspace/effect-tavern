@@ -30,10 +30,22 @@ export const bundleGuard = async (): Promise<string> => {
   return (await out.outputs[0].text()).replaceAll("</script", "<\\/script")
 }
 
-/** The client's index.html as the app serves it: the watch, then the server (a module, so it runs before the
- *  client's own module and /api answers from the first request), ahead of every script the client has. */
+const lockViewport = (html: string): string =>
+  html.replace(/<meta\b[^>]*\bname="viewport"[^>]*>/i, (tag) =>
+    tag.replace(/\bcontent="([^"]*)"/i, (_, content: string) => {
+      const extra = ["minimum-scale=1", "maximum-scale=1", "user-scalable=no"].filter(
+        (token) => !new RegExp(`\\b${token.split("=")[0]}\\s*=`, "i").test(content),
+      )
+      return `content="${extra.length ? `${content}, ${extra.join(", ")}` : content}"`
+    }),
+  )
+
+/** The client's index.html as the app serves it: viewport locked against WebView pinch / one-finger zoom, then the
+ *  watch and the server (a module, so it runs before the client's own module and /api answers from the first request),
+ *  ahead of every script the client has. */
 export const withServer = (html: string, guard: string): string => {
-  const first = html.indexOf("<script")
+  const locked = lockViewport(html)
+  const first = locked.indexOf("<script")
   if (first < 0) throw new Error("the client's index.html has no script to load the server ahead of")
-  return `${html.slice(0, first)}<script>${guard}</script><script type="module" src="/server.js"></script>${html.slice(first)}`
+  return `${locked.slice(0, first)}<script>${guard}</script><script type="module" src="/server.js"></script>${locked.slice(first)}`
 }

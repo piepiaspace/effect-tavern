@@ -1168,6 +1168,12 @@
   }
 }
 
+/* Standalone app (host.ts): lock out WebView pinch-zoom and Chromium's one-finger double-tap-drag zoom while keeping
+   normal scrolling and swipe gestures; plain mobile browsers retain pinch-zoom for accessibility. */
+:root[data-host="app"] {
+  touch-action: pan-x pan-y;
+}
+
 /* Mobile swipe surface (swipe.ts): pan-y on coarse pointers so sideways swipes reach pointer events. */
 [data-slot="swipe"] {
   flex-direction: column;
@@ -1201,5 +1207,36 @@
     )
     * {
     touch-action: manipulation;
+  }
+  :root[data-host="app"] :where([data-slot="swipe"][data-enabled], [data-slot="swipe"][data-enabled] *) {
+    touch-action: pan-y;
+  }
+  :root[data-host="app"] [data-slot="swipe"][data-enabled] :is(button, a, [role="button"], summary) {
+    touch-action: pan-y;
+  }
+  :root[data-host="app"]
+    [data-slot="swipe"][data-enabled]
+    :is(
+      .md pre,
+      .inspect .dtabs,
+      .timeline .pane.graph,
+      input,
+      textarea,
+      select,
+      [contenteditable]:not([contenteditable="false"])
+    ),
+  :root[data-host="app"]
+    [data-slot="swipe"][data-enabled]
+    :is(
+      .md pre,
+      .inspect .dtabs,
+      .timeline .pane.graph,
+      input,
+      textarea,
+      select,
+      [contenteditable]:not([contenteditable="false"])
+    )
+    * {
+    touch-action: pan-x pan-y;
   }
 }

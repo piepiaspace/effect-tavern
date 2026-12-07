@@ -469,6 +469,21 @@ const run = async () => {
     ["the composer's box", area!],
   ] as const)
     check(panning(el) === "manipulation", `${what} pans both ways: ${panning(el)}`)
+
+  // standalone app host: drop pinch-zoom from touch-action while keeping vertical and two-way panning intact
+  document.documentElement.dataset.host = "app"
+  try {
+    check(panning(key) === "pan-y", `in app host a key drops pinch-zoom: ${panning(key)}`)
+    check(panning(para!) === "pan-y", `in app host prose drops pinch-zoom: ${panning(para!)}`)
+    check(panning(pre!) === "pan-x pan-y", `in app host a code block pans both ways without zoom: ${panning(pre!)}`)
+    for (const [what, el] of [
+      ["a one-line input", input],
+      ["the composer's box", area!],
+    ] as const)
+      check(panning(el) === "pan-x pan-y", `in app host ${what} pans both ways without zoom: ${panning(el)}`)
+  } finally {
+    delete document.documentElement.dataset.host
+  }
   input.remove()
 }
 

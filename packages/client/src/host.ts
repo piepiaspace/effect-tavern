@@ -22,13 +22,17 @@ export interface Host {
 /** The app's host, when the page runs in one. */
 export const host = (): Host | undefined => (globalThis as { tavernHost?: Host }).tavernHost
 
-/** Marks `:root` when the host window already insets the web view, so CSS `--safe-*` tokens do not double-pad. */
-const syncHostInsets = (): void => {
+/** Marks `:root` when running in the standalone app host (and when the host window already insets the web view, so
+ *  CSS `--safe-*` tokens do not double-pad). */
+const syncHostRoot = (): void => {
   if (typeof document === "undefined") return
-  if (host()?.insetsHandled) document.documentElement.dataset["hostInsets"] = "true"
+  const h = host()
+  if (h) document.documentElement.dataset["host"] = "app"
+  else delete document.documentElement.dataset["host"]
+  if (h?.insetsHandled) document.documentElement.dataset["hostInsets"] = "true"
   else delete document.documentElement.dataset["hostInsets"]
 }
-syncHostInsets()
+syncHostRoot()
 
 let saving = false
 /** Runs one native save dialog at a time so a quick second tap before the picker opens cannot queue two dialogs. */

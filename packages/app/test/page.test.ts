@@ -867,11 +867,12 @@ test("the watch says a start failed, once, and leaves an app that started alone"
   const guard = await bundleGuard()
   assert.ok(!guard.includes("</script"), "the watch can be inlined in a script element")
   const html = withServer(
-    '<head><meta charset="utf-8"><script>theme()</script></head><body><script type="module" src="/a.js"></script>',
+    '<head><meta charset="utf-8"><meta\n      name="viewport"\n      content="width=device-width, initial-scale=1, viewport-fit=cover"\n    /><script>theme()</script></head><body><script type="module" src="/a.js"></script>',
     guard,
   )
   const order = [
     "<meta",
+    "minimum-scale=1, maximum-scale=1, user-scalable=no",
     `<script>${guard}</script>`,
     '<script type="module" src="/server.js">',
     "<script>theme()",
