@@ -57,7 +57,7 @@
         "@tailwindcss/vite": "^4.3.5",
         "@types/bun": "1.4.5",
         "@types/mdast": "4.0.4",
-        "@x18n/cli": "0.1.14",
+        "@x18n/cli": "0.1.15",
         "tailwindcss": "^4.3.5",
         "typescript": "catalog:",
         "unplugin-icons": "24.0.0",
@@ -531,15 +531,15 @@
 
     "@workflow/serde": ["@workflow/serde@4.1.0", "", {}, "sha512-pav4F2BoirECWR7Nf1TKt+2eETcBj7jj4cBefQ8VXQCA6NPkaKeLfj/zMgi+3zYV5ZIBT4GuUiphsj0/b9hPQQ=="],
 
-    "@x18n/builtins": ["@x18n/builtins@0.1.14", "", { "dependencies": { "@vue/compiler-sfc": "3.5.44", "@x18n/core": "0.1.14", "json5": "2.2.3", "jsonc-parser": "3.3.1", "oxc-parser": "0.155.0", "svelte": "5.57.3", "yaml": "2.9.1" } }, "sha512-ezxyuOAK+YsAL4PbVPyZTOpwsZp1Qoo2vIr8MJQivcQyC80GAaxbpQvmRExikhnThH/OyienjaGRceUsDBYQ6g=="],
+    "@x18n/builtins": ["@x18n/builtins@0.1.15", "", { "dependencies": { "@vue/compiler-sfc": "^3.5.44", "@x18n/core": "0.1.15", "json5": "^2.2.3", "jsonc-parser": "^3.3.1", "oxc-parser": "^0.155.0", "svelte": "^5.57.2", "yaml": "^2.9.1" } }, "sha512-zYYwipEEPfp3eJwhvlrj1/u11EvkLYPD8qN+6z74mRZGoyHYE6LNEXJUGTeziRhbo87D/mDmkPcL0YQtY33OTA=="],
 
-    "@x18n/cli": ["@x18n/cli@0.1.14", "", { "dependencies": { "@x18n/builtins": "0.1.14", "@x18n/core": "0.1.14", "@x18n/node": "0.1.14", "@x18n/ui": "0.1.14", "cac": "7.1.0", "devframe": "1.2.6", "nostics": "1.3.0", "yaml": "2.9.1" }, "bin": { "x18n": "./bin.mjs" } }, "sha512-b38DwR0ZUWujNNIsVE/tRQ4tud5wACIyui4dN578T85r8iH5VvfxNjBj7m8LYOwxNwVGOOheenskVItRvVQEQw=="],
+    "@x18n/cli": ["@x18n/cli@0.1.15", "", { "dependencies": { "@x18n/builtins": "0.1.15", "@x18n/core": "0.1.15", "@x18n/node": "0.1.15", "@x18n/ui": "0.1.15", "cac": "^7.1.0", "devframe": "^1.2.6", "nostics": "^1.3.0", "yaml": "^2.9.1" }, "bin": { "x18n": "./bin.mjs" } }, "sha512-l4nZcK5aIxHmQT7GpBdzkogZshSe4tu7EUkEndv4CXk7jhR9qtHyaWrNm8/0EH3rb5dfYFDa+4Ceo3hNGnMN4A=="],
 
-    "@x18n/core": ["@x18n/core@0.1.14", "", { "dependencies": { "nostics": "1.3.0", "valibot": "1.5.0" } }, "sha512-gQWKzyX2B9Ppl3AG6Fcls+bshqUJMhfbgtzbFeKlDKNE6IS/w7VSHkm/NLEnLEfxTenwFFQAAPL5NO7i/Ke0Fw=="],
+    "@x18n/core": ["@x18n/core@0.1.15", "", { "dependencies": { "nostics": "^1.3.0", "valibot": "^1.5.0" } }, "sha512-5Fk7faOaiMOodTUMx8nK+ezgxbIny97fQjK4MATWvczW1WiUu1BO+ngSwGbA/tXwGtMQT32v0fCSl/C0Czs87g=="],
 
-    "@x18n/node": ["@x18n/node@0.1.14", "", { "dependencies": { "@x18n/builtins": "0.1.14", "@x18n/core": "0.1.14", "chokidar": "6.0.0", "ignore": "7.0.14", "jiti": "2.7.0", "jsonc-parser": "3.3.1", "tinyglobby": "0.2.17", "yaml": "2.9.1" } }, "sha512-Q5W9mjap2fL3CeDmbPrgH11KuKLju3LplAtHvmH6iPttNKgy1JkwOyuKjAr2dpgErRYJOEHhpY4ySZ3j0JNyag=="],
+    "@x18n/node": ["@x18n/node@0.1.15", "", { "dependencies": { "@x18n/builtins": "0.1.15", "@x18n/core": "0.1.15", "chokidar": "^6.0.0", "ignore": "^7.0.13", "jiti": "^2.7.0", "jsonc-parser": "^3.3.1", "tinyglobby": "^0.2.17", "yaml": "^2.9.1" } }, "sha512-DnyZMcSiq1/HV3Rs3N/WctFRBNif/7fEigkbLQyX0T+vqGO1lo+/gQSfTPV6nDB66ZwNbT3+AMF2EG8A3p4eMw=="],
 
-    "@x18n/ui": ["@x18n/ui@0.1.14", "", { "dependencies": { "@devframes/agentic": "1.2.5", "@valibot/to-json-schema": "1.8.0", "@x18n/builtins": "0.1.14", "@x18n/core": "0.1.14", "devframe": "1.2.6", "valibot": "1.5.0" } }, "sha512-5JH91Lli5V66oYk26ebaaEUN6vdhAibWSAX30wxFZLdy952jvKkwzOwQMJlO9b7ftHU/lZneYNH/8+0fH2ZCaQ=="],
+    "@x18n/ui": ["@x18n/ui@0.1.15", "", { "dependencies": { "@devframes/agentic": "1.2.5", "@valibot/to-json-schema": "^1.8.0", "@x18n/builtins": "0.1.15", "@x18n/core": "0.1.15", "devframe": "^1.2.6", "valibot": "^1.5.0" } }, "sha512-ysBrjRsi79yRI2NEn8R7wV65iqIRlGbxgZiJl0ZDhxquJC6Teq3KgBzyrwqvC/JBYRwiBTAEFKbP5Qcn+OX/jA=="],
 
     "@yuku-core/binding-android-arm64": ["@yuku-core/binding-android-arm64@0.19.0", "", { "os": "android", "cpu": "arm64" }, "sha512-wdL2XmTiZixAOaHk9Z0JJZ8u9Qm8d333Zjpc6gaxXFX+UR5BlsfxZ7a2+2Rm71pamppsPYGUGFq2oVLbh6DISw=="],
 

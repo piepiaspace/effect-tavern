@@ -99,4 +99,9 @@ minimumReleaseAgeExcludes = [
   "@typescript/typescript-linux-x64",
   "@typescript/typescript-win32-arm64",
   "@typescript/typescript-win32-x64",
+  "@x18n/cli",
+  "@x18n/core",
+  "@x18n/node",
+  "@x18n/builtins",
+  "@x18n/ui",
 ]
