@@ -1,0 +1,46 @@
+name: Distribute Homebrew formula
+description: Updates Formula/tavern.rb in piepiaspace/homebrew-tavern for a published release tag.
+
+inputs:
+  tag:
+    description: Release tag (e.g. v0.23.0)
+    required: true
+  gh-token:
+    description: GitHub token for reading release assets
+    required: true
+  tap-key:
+    description: SSH deploy key for piepiaspace/homebrew-tavern
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: 1.4.5
+    - name: Download formula assets
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.gh-token }}
+        RELEASE_TAG: ${{ inputs.tag }}
+      run: gh release download "$RELEASE_TAG" --dir dist --pattern 'tavern-darwin-*.gz' --pattern 'tavern-linux-arm64.gz' --pattern 'tavern-linux-x64.gz'
+    - name: Homebrew formula
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.tag }}
+        TAP_KEY: ${{ inputs.tap-key }}
+      run: |
+        key="$RUNNER_TEMP/tap_key"
+        printf '%s\n' "$TAP_KEY" > "$key"
+        chmod 600 "$key"
+        export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+        git clone --depth 1 git@github.com:piepiaspace/homebrew-tavern.git "$RUNNER_TEMP/tap"
+        mkdir -p "$RUNNER_TEMP/tap/Formula"
+        bun release/targets.ts brew "$RELEASE_TAG" dist > "$RUNNER_TEMP/tap/Formula/tavern.rb"
+        cd "$RUNNER_TEMP/tap"
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add Formula/tavern.rb
+        git diff --cached --quiet && exit 0
+        git commit -m "tavern $RELEASE_TAG"
+        git push

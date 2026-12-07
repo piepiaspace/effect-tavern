@@ -285,19 +285,22 @@ jobs:
   docker:
     needs: build
     if: github.ref_type == 'tag'
-    uses: ./.github/workflows/distribute.yml
-    with:
-      tag: ${{ github.ref_name }}
-      run-homebrew: false
-      run-docker: true
-      docker-from-artifacts: true
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    steps:
+      - uses: useblacksmith/checkout@v1
+      - uses: ./.github/actions/distribute-docker
+        with:
+          tag: ${{ github.ref_name }}
+          from-artifacts: "true"
+          gh-token: ${{ github.token }}
 
   homebrew:
     needs: publish
-    uses: ./.github/workflows/distribute.yml
-    with:
-      tag: ${{ github.ref_name }}
-      run-homebrew: true
-      run-docker: false
-    secrets:
-      HOMEBREW_TAP_KEY: ${{ secrets.HOMEBREW_TAP_KEY }}
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    steps:
+      - uses: useblacksmith/checkout@v1
+      - uses: ./.github/actions/distribute-homebrew
+        with:
+          tag: ${{ github.ref_name }}
+          gh-token: ${{ github.token }}
+          tap-key: ${{ secrets.HOMEBREW_TAP_KEY }}
