@@ -13,7 +13,7 @@
     "@effect-tavern/provider": "workspace:*",
     "@effect-tavern/runtime": "workspace:*",
     "@effect-tavern/server": "workspace:*",
-    "@mygo-plugins/fetch": "0.11.1",
+    "@mygo-plugins/fetch": "1.0.0-beta.4",
     "yaml": "2.9.1"
   },
   "devDependencies": {
