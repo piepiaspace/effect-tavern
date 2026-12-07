@@ -1223,10 +1223,6 @@
   justify-content: space-between;
   gap: var(--space-2) var(--space-3);
   min-height: 32px;
-  .select-btn {
-    width: auto;
-    min-width: 10rem;
-  }
 }
 .general-icon {
   width: 17px;
@@ -1237,14 +1233,9 @@
 }
 .general-links {
   order: 3;
-  margin-top: auto;
-  padding-top: var(--space-2);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
-  @media (width >= 26rem) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 @media (width >= 64rem) {
   .general-stage {
@@ -1271,8 +1262,7 @@
     order: 0;
     grid-column: 2;
     grid-row: 2;
-    margin-top: 0;
-    padding-top: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .general-link {

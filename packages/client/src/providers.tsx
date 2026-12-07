@@ -195,6 +195,7 @@ const ProxyField = (props: {
     <span class={props.inline ? "text-body font-medium text-ink" : "label"}>{props.label}</span>
     <Menu
       small
+      fit={props.inline}
       label={props.label}
       value={props.mode}
       options={[
