@@ -1128,6 +1128,8 @@
 .general-scroll {
   display: flex;
   flex-direction: column;
+  padding-block: var(--space-2) calc(var(--space-3) + var(--safe-bottom));
+  mask-image: none;
 }
 .general-stage {
   flex: 1;
@@ -1137,7 +1139,6 @@
   width: 100%;
   max-width: 60rem;
   margin-inline: auto;
-  padding-block: var(--space-2) var(--space-3);
 }
 .general-plinth {
   order: 1;
