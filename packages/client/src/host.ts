@@ -12,7 +12,14 @@ export interface Host {
   /** Text onto the system clipboard; `concealed` marks a secret for clipboard managers. */
   copy(text: string, options?: { concealed?: boolean }): Promise<void>
   appearance: { get(): Promise<Appearance>; set(a: Appearance): Promise<void> }
-  locale: { get(): Promise<LocalePick>; set(l: LocalePick): Promise<void> }
+  locale: {
+    get(): Promise<LocalePick>
+    set(l: LocalePick): Promise<void>
+    /** Synchronously resolved language from the native host (mygo.locale), when available. */
+    resolved(): string | undefined
+    /** Fires when the host's resolved language changes (mygo:locale). */
+    onResolved(listener: (tag: string) => void): () => void
+  }
   /** Whether the app's window is active now, and its changes. */
   active: { now(): boolean; on(listener: (active: boolean) => void): () => void }
   /** This load replaced a page whose process the system ended: come back where the player was. */

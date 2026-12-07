@@ -63,5 +63,5 @@ runBrowserFixture(
       "clearing the address must restore system mode",
     )
   },
-  { snapshot: () => writes, diagnostics: false },
+  { snapshot: () => writes },
 )

@@ -1162,9 +1162,14 @@
   color: var(--ink);
   font-weight: 500;
   text-decoration: none;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   transition:
     background var(--dur-1) var(--ease),
-    box-shadow var(--dur-1) var(--ease);
+    box-shadow var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
   .general-jump {
     width: 14px;
     height: 14px;
@@ -1172,8 +1177,13 @@
     color: var(--ink-3);
     transition: color var(--dur-1) var(--ease);
   }
+  &:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
   &:active {
     background: var(--ghost-active);
+    transform: scale(0.985);
   }
   @media (hover: hover) and (pointer: fine) {
     &:hover {

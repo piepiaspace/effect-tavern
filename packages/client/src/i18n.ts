@@ -41,15 +41,28 @@ const keep = (l: Locale | undefined) => {
     // a browser without storage keeps the pick for the page's life
   }
 }
+const tagToLocale = (tag: string): Locale => (/^zh/i.test(tag) ? "zh-CN" : "en")
+/** First supported language in the user's ordered preference list (matches Go i18n.Match order). */
+export const matchSystemLocale = (langs: readonly (string | undefined)[]): Locale => {
+  for (const l of langs) {
+    if (!l) continue
+    if (/^zh/i.test(l)) return "zh-CN"
+    if (/^en/i.test(l)) return "en"
+  }
+  return "en"
+}
 const system = (): Locale => {
+  const hostTag = app?.locale.resolved()
+  if (hostTag) return tagToLocale(hostTag)
   if (typeof document === "undefined") return "zh-CN" // no browser (Bun's tests): the source
   const langs = navigator.languages?.length ? navigator.languages : [navigator.language]
-  return langs.some((l) => /^zh/i.test(l ?? "")) ? "zh-CN" : "en"
+  return matchSystemLocale(langs)
 }
 const resolveLocale = (pick: LocalePick): Locale => (pick === "system" ? system() : pick)
 
 const app = host()
 const first: LocalePick = stored() ?? "system"
+let currentPick: LocalePick = first
 const [localePick, setPick] = createSignal<LocalePick>(first)
 const [locale, setLocale] = createSignal<Locale>(resolveLocale(first))
 /** The locale in force. */
@@ -59,45 +72,62 @@ export { localePick }
 const mark = (l: Locale) => {
   if (typeof document !== "undefined") document.documentElement.lang = l
 }
-const apply = (p: LocalePick) => {
+const apply = (p: LocalePick, hostTag?: string) => {
+  currentPick = p
   setPick(p)
-  const next = resolveLocale(p)
+  const next = p === "system" ? (hostTag ? tagToLocale(hostTag) : system()) : p
   mark(next)
   setLocale(next)
 }
 let chosen = false
-/** The pick made: applied now and kept for the next load, by the app's host or by this page. */
+/** The pick made: applied now and kept for the next load, by the app's host and in localStorage (for crash fallback). */
 export const chooseLocale = (p: LocalePick) => {
   chosen = true
+  keep(p === "system" ? undefined : p)
   apply(p)
   if (app) {
-    void app.locale.set(p).catch(() => app.locale.get().then(apply, () => {}))
-    return
+    void app.locale.set(p).catch(() =>
+      app.locale.get().then(
+        (prev) => {
+          keep(prev === "system" ? undefined : prev)
+          apply(prev)
+        },
+        () => {},
+      ),
+    )
   }
-  keep(p === "system" ? undefined : p)
 }
 mark(resolveLocale(first))
 
 if (typeof window !== "undefined") {
   window.addEventListener("languagechange", () => {
-    if (localePick() === "system") {
+    if (currentPick === "system" && !app?.locale.resolved()) {
       const next = system()
       mark(next)
       setLocale(next)
     }
   })
   if (app) {
+    app.locale.onResolved((tag) => {
+      if (currentPick === "system") {
+        const next = tagToLocale(tag)
+        mark(next)
+        setLocale(next)
+      }
+    })
     const old = stored()
-    if (old)
-      void app.locale.set(old).then(
-        () => keep(undefined),
-        () => {},
-      )
-    else
-      void app.locale.get().then(
-        (p) => chosen || apply(p),
-        () => {},
-      )
+    void app.locale.get().then(
+      (p) => {
+        if (chosen) return
+        if (p === "system" && old) {
+          void app.locale.set(old).catch(() => {})
+          return
+        }
+        keep(p === "system" ? undefined : p)
+        apply(p)
+      },
+      () => {},
+    )
   }
 }
 

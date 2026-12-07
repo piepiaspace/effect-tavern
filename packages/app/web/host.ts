@@ -70,8 +70,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 // the window is the one the player's input goes to.
 type MyGo = {
   call<T = unknown>(method: string, ...args: unknown[]): Promise<T>
-  on?(event: string, listener: (payload: boolean) => void): () => void
+  on?(event: string, listener: (payload: never) => void): () => void
   readonly windowActive?: boolean
+  readonly locale?: string
 }
 const mygo = (): MyGo | undefined => (globalThis as { mygo?: MyGo }).mygo
 const ask = <T>(method: string, ...args: unknown[]): Promise<T> =>
@@ -118,6 +119,11 @@ const tavernHost: Host = {
   locale: {
     get: () => ask<LocalePick>("Host.Locale"),
     set: (l) => ask<void>("Host.SetLocale", l),
+    resolved: () => mygo()?.locale,
+    onResolved: (listener) =>
+      mygo()?.on?.("mygo:locale", (payload: { locale?: string }) => {
+        if (typeof payload?.locale === "string" && payload.locale) listener(payload.locale)
+      }) ?? (() => {}),
   },
   // MyGo tells the page of its window: active until told otherwise, and each change after. A phone's window stays
   // active while the app is in the background; the page's own visibility says that, and the client reads both.

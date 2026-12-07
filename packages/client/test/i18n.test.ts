@@ -4,7 +4,7 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { flush } from "solid-js"
 import config from "../x18n.config.ts"
-import { chooseLocale, locale, localePick, t } from "../src/i18n.ts"
+import { chooseLocale, locale, localePick, matchSystemLocale, t } from "../src/i18n.ts"
 
 const find = config.plugins[0].placeholders[0].find
 test("placeholders are found in a message", () => {
@@ -27,4 +27,11 @@ test("placeholders are found in a message", () => {
   flush()
   assert.equal(localePick(), "system")
   assert.equal(locale(), "zh-CN")
+})
+
+test("system locale follows preference order rather than matching Chinese anywhere", () => {
+  assert.equal(matchSystemLocale(["en-US", "zh-CN"]), "en")
+  assert.equal(matchSystemLocale(["zh-Hans-CN", "en-US"]), "zh-CN")
+  assert.equal(matchSystemLocale(["ja-JP", "zh-TW"]), "zh-CN")
+  assert.equal(matchSystemLocale(["fr-FR", "de-DE"]), "en")
 })

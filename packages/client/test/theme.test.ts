@@ -37,7 +37,12 @@ const app: Host = {
       if (refuse) throw new Error("not taken")
     },
   },
-  locale: { get: async () => "system", set: async () => {} },
+  locale: {
+    get: async () => "system",
+    set: async () => {},
+    resolved: () => undefined,
+    onResolved: () => () => {},
+  },
   active: { now: () => true, on: () => () => {} },
   recovered: false,
 }

@@ -15,17 +15,24 @@ const docsUrl = () => (locale() === "zh-CN" ? "https://tavern.piepia.space/zh/" 
 
 const [version, setVersion] = createSignal<string | null>(null)
 let versionLoaded = false
+let versionLoading = false
 const loadVersion = () => {
-  if (versionLoaded) return
-  versionLoaded = true
+  if (versionLoaded || versionLoading) return
+  versionLoading = true
   void fetch("/api/host")
     .then((r) => (r.ok ? r.json() : null))
     .then(
       (data: { version?: unknown } | null) => {
-        if (typeof data?.version === "string" && data.version) setVersion(data.version)
+        if (typeof data?.version === "string" && data.version) {
+          versionLoaded = true
+          setVersion(data.version)
+        }
       },
       () => {},
     )
+    .finally(() => {
+      versionLoading = false
+    })
 }
 
 const formatVersion = (v: string | null) => {
@@ -34,11 +41,11 @@ const formatVersion = (v: string | null) => {
 }
 
 type IconComponent = (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
-const aboutLinks = (): readonly { label: string; href: string; icon: IconComponent }[] => [
-  { label: t("general.repository"), href: REPO_URL, icon: GitHub },
-  { label: t("general.docs"), href: docsUrl(), icon: Read },
-  { label: t("general.feedback"), href: ISSUES_URL, icon: Issue },
-  { label: t("general.releases"), href: RELEASES_URL, icon: History },
+const ABOUT_LINKS: readonly { id: string; label: () => string; href: () => string; icon: IconComponent }[] = [
+  { id: "repository", label: () => t("general.repository"), href: () => REPO_URL, icon: GitHub },
+  { id: "docs", label: () => t("general.docs"), href: docsUrl, icon: Read },
+  { id: "feedback", label: () => t("general.feedback"), href: () => ISSUES_URL, icon: Issue },
+  { id: "releases", label: () => t("general.releases"), href: () => RELEASES_URL, icon: History },
 ]
 
 export const General = () => {
@@ -84,11 +91,17 @@ export const General = () => {
               </span>
             </div>
             <div class="general-links">
-              <For each={aboutLinks()}>
+              <For each={ABOUT_LINKS}>
                 {(item) => (
-                  <a class="general-link" href={item.href} target="_blank" rel="noopener noreferrer">
+                  <a
+                    class="general-link"
+                    href={item.href()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    draggable="false"
+                  >
                     <Dynamic component={item.icon} class="general-icon" aria-hidden="true" />
-                    <span class="flex-1 min-w-0 truncate">{item.label}</span>
+                    <span class="flex-1 min-w-0 truncate">{item.label()}</span>
                     <Jump class="general-jump" aria-hidden="true" />
                   </a>
                 )}

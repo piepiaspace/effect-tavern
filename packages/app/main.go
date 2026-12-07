@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/plugins/fetch"
 	"github.com/egoist/mygo/plugins/updater"
 )
@@ -45,6 +46,7 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	mygo.App.SetLanguages("en", "zh-CN")
 	web, _ := fs.Sub(dist, "dist")
 	files := mygo.FileServer(web)
 	mygo.Protocol.HandleFunc("mygo", func(w http.ResponseWriter, r *http.Request) {

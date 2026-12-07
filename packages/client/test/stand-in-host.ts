@@ -17,7 +17,12 @@ export const standIn = {
   save: async () => true,
   copy: async () => {},
   appearance: { get: async () => "system", set: async () => {} },
-  locale: { get: async () => "system", set: async () => {} },
+  locale: {
+    get: async () => "system",
+    set: async () => {},
+    resolved: () => undefined,
+    onResolved: () => () => {},
+  },
   active: {
     now: () => now,
     on: (l: (active: boolean) => void) => {

@@ -45,7 +45,12 @@ type PageHost = {
   save(file: Blob, name: string): Promise<boolean>
   copy(text: string, options?: { concealed?: boolean }): Promise<void>
   appearance: { get(): Promise<string>; set(a: string): Promise<void> }
-  locale: { get(): Promise<string>; set(l: string): Promise<void> }
+  locale: {
+    get(): Promise<string>
+    set(l: string): Promise<void>
+    resolved(): string | undefined
+    onResolved(listener: (tag: string) => void): () => void
+  }
   active: { now(): boolean; on(listener: (active: boolean) => void): () => void }
   recovered: boolean
   insetsHandled?: boolean
@@ -73,10 +78,16 @@ const makeMyGo = (
   get windowActive() {
     return window.active
   },
-  on(event: string, listener: (active: boolean) => void) {
-    assert.equal(event, "mygo:window-active")
-    window.told.add(listener)
-    return () => void window.told.delete(listener)
+  get locale() {
+    return "zh-CN"
+  },
+  on(event: string, listener: (payload: unknown) => void) {
+    if (event === "mygo:window-active") {
+      window.told.add(listener)
+      return () => void window.told.delete(listener)
+    }
+    assert.equal(event, "mygo:locale")
+    return () => {}
   },
   channel() {
     const items: unknown[] = []
@@ -741,6 +752,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   await tavernHost.appearance.set("light")
   await assert.rejects(tavernHost.appearance.set("sepia"), /system, light or dark/)
   assert.equal(await tavernHost.locale.get(), "zh-CN")
+  assert.equal(tavernHost.locale.resolved(), "zh-CN")
   await tavernHost.locale.set("system")
   await assert.rejects(tavernHost.locale.set("fr"), /system, zh-CN or en/)
   assert.deepEqual(asked.splice(0), [
