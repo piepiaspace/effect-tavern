@@ -112,6 +112,7 @@
   --control-lg: 38px; /* a field with its icons inside, and the square button beside it: one height or the row is ragged */
   --icon: 20px;
   --icon-sm: 16px;
+  --kl-bg: var(--surface-1); /* Kubai Line light/fill tone mix surface */
 
   /* type: system sans only, CJK fallbacks in the stack. UI reads at body, the story at prose */
   --font-sans:

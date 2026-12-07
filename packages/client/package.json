@@ -18,6 +18,7 @@
     "@solidjs/web": "2.0.4",
     "@ui-sdk/core": "0.1.0-beta.23",
     "@ui-sdk/solid": "0.1.0-beta.23",
+    "kubai-icons": "^0.18.2",
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-gfm": "3.1.0",
     "micromark-extension-cjk-friendly": "2.0.2",
@@ -26,7 +27,6 @@
     "thinking-orbs": "^0.3.2"
   },
   "devDependencies": {
-    "@iconify-json/ph": "1.2.2",
     "@lobehub/icons-static-svg": "1.102.0",
     "@solidjs/diagnostics": "2.0.4",
     "@solidjs/vite-plugin": "3.0.1",

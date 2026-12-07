@@ -147,8 +147,8 @@ const api = (): Plugin => ({
   },
 })
 
-// Icons: Iconify's `ph` set (Phosphor), each `~icons/ph/<name>` compiled into a Solid component; `~icons/lobe/<slug>`
-// is one mono LobeHub brand SVG (MIT, the static-svg package), read from disk per named import (src/family.tsx).
+// Brand glyphs: `~icons/lobe/<slug>` is one mono LobeHub brand SVG (MIT, @lobehub/icons-static-svg), read from disk
+// per named import (src/family.tsx). UI chrome icons come from `kubai-icons/line` + `src/icons-custom.ts` (src/icons.tsx).
 const lobe = FileSystemIconLoader(resolve(import.meta.dirname, "node_modules/@lobehub/icons-static-svg/icons"))
 // A shared helper may pull host codecs into the browser even when the client itself uses only type imports.
 const browserIdModules = new Set(

@@ -33,12 +33,12 @@ import Wenxin from "~icons/lobe/wenxin"
 import Xiaomimimo from "~icons/lobe/xiaomimimo"
 import Yi from "~icons/lobe/yi"
 import Zhipu from "~icons/lobe/zhipu"
-import Cube from "~icons/ph/cube"
-import Scales from "~icons/ph/scales"
 import { Dynamic } from "@solidjs/web"
+import type { JSX } from "@solidjs/web"
+import { Cube, Scales } from "./icons.tsx"
 import { names } from "./store.ts"
 
-type Glyph = typeof Cube
+type Glyph = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
 const FAMILIES: [RegExp, Glyph][] = [
   [/claude/, Claude],
   [/gpt|chatgpt|^o[1-9]|\/o[1-9]|davinci|codex|^openai\//, Openai],
