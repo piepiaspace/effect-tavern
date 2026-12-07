@@ -11,10 +11,11 @@ import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // replaced without being asked: in the import dialog in place, elsewhere by the one confirm. What the server refuses
 // is worded here by its code.
 import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
-import { FileInput, FileInputDropzone, FileInputTrigger } from "@ui-sdk/solid/file-input"
+import { FileInput } from "@ui-sdk/solid/file-input"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { ask, dialogHandle, Modal, ToList, type Pane } from "./controls.tsx"
+import { ImportDropStage } from "./empty-art.tsx"
 import { Export, Import, Sync, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { removeCard } from "./pages.ts"
@@ -141,10 +142,11 @@ export const ImportCardDialog = () => (
   <Modal
     title={t("cards.importFile")}
     narrow
+    class="import-modal"
     controller={importer}
     onClose={() => ((onImportedCard = undefined), settleImport())}
   >
-    <div class="modal-body import-card">
+    <div class="modal-body import-card" data-importing={importing() ? "true" : undefined}>
       {/* a file dropped or picked is imported at once and never held: the zone is a way in, not a list */}
       <FileInput
         accept={coarse() || isAndroid() ? undefined : ACCEPT}
@@ -163,19 +165,16 @@ export const ImportCardDialog = () => (
           })
         }}
       >
-        <FileInputDropzone class="dropzone flex flex-col items-center gap-2 py-6 px-4 rounded-card hairline bg-surface-2 text-ink-2 text-center data-[dragging]:bg-ghost-hover data-[dragging]:not-data-[drag-reject]:shadow-[inset_0_0_0_2px_var(--ink-3)] data-[drag-reject]:shadow-[inset_0_0_0_2px_var(--warn)]">
-          <Import class="size-6 text-ink-3" aria-hidden="true" />
-          <p class="m-0">{t("cards.dropFile")}</p>
-          <FileInputTrigger class="btn sm">{t("cards.chooseFile")}</FileInputTrigger>
-          <p class="hint mono m-0 text-caption text-ink-3">{ACCEPT.join(" ")}</p>
-        </FileInputDropzone>
+        <ImportDropStage accept={ACCEPT} />
       </FileInput>
-      <div class="field-group">
-        <label class="label" for="card-link">
-          {t("cards.fromLink")}
-        </label>
-        <div class="row">
-          <div class="input-box sm grow">
+      <div class="import-link-group">
+        <div class="import-divider">
+          <label class="import-divider-label" for="card-link">
+            {t("cards.fromLink")}
+          </label>
+        </div>
+        <div class="row import-link-row">
+          <div class="input-box sm grow import-link-input">
             <input
               id="card-link"
               type="url"
@@ -192,7 +191,7 @@ export const ImportCardDialog = () => (
           </div>
           <button
             type="button"
-            class="btn sm"
+            class={{ btn: true, sm: true, "import-link-btn": true, primary: Boolean(importUrl().trim()) }}
             disabled={!importUrl().trim() || importing()}
             onClick={() => importFromLink()}
           >
@@ -202,7 +201,7 @@ export const ImportCardDialog = () => (
       </div>
       {/* a heavy card takes the gate a few seconds: said once the wait is long enough to want a word */}
       <Show when={importing()}>
-        <p class="hint late m-0 text-footnote text-ink-3">{t("cards.importing")}</p>
+        <p class="hint late m-0 text-center text-caption text-ink-3">{t("cards.importing")}</p>
       </Show>
       <Show when={asking()}>
         {(card) => (

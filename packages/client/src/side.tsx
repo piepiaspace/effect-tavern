@@ -18,6 +18,7 @@ import { createMemo, createSignal, For, latest, Match, onSettled, Show, Switch }
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { openManager, openPicker, openTagManager } from "./dialogs.tsx"
+import { ShelfEmpty } from "./empty-art.tsx"
 import {
   Archive,
   Clue,
@@ -415,110 +416,112 @@ export const Sidebar = (props: {
         <div class="side-track">
           {/* layer A, the shelf: every card of the install */}
           <section class="pane shelf" aria-label={t("side.allCards")} inert={which() !== "shelf"}>
-            <div
-              class="shelf-filter"
-              ref={setFilterRow}
-              onFocusOut={(e) => {
-                const next = e.relatedTarget as HTMLElement | null
-                if (!e.currentTarget.contains(next) && !next?.closest(".facet-pop")) setFacetsOpen(false)
-              }}
-            >
-              <div class="input-box sm shelf-search">
-                <Clue aria-hidden="true" />
-                <input
-                  type="search"
-                  enterkeyhint="search"
-                  ref={(el) => (shelfSearch = el)}
-                  placeholder={t("side.searchCards")}
-                  aria-label={t("side.searchCards")}
-                  onFocus={(e) => setFacetsOpen(facetsWanted(e.currentTarget.value))}
-                  onInput={(e) => {
-                    setCq(e.currentTarget.value)
-                    setFacetsOpen(facetsWanted(e.currentTarget.value))
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Backspace" && !e.currentTarget.value && picked().length)
-                      setPicked((ws) => ws.slice(0, -1))
-                  }}
-                />
-              </div>
-              <Show when={picked().length}>
-                <div class="shelf-picked">
-                  <For each={picked()} keyed={false}>
-                    {(w) => (
-                      <button type="button" class={{ chip: true, facet: isFacet(w()) }} onClick={() => pick(w())}>
-                        <span>{w()}</span>
-                        <Close aria-hidden="true" />
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </Show>
-              {/* a press keeps the focus in the box, so a capsule's click lands and the panel stays open */}
-              <Popover
-                open={facetsOpen() && hasCapsules()}
-                onOpenChange={(next, details) => {
-                  const target = details.event?.target
-                  if (
-                    !next &&
-                    details.reason === "outside-press" &&
-                    target instanceof Node &&
-                    filterRow()?.contains(target)
-                  )
-                    return details.cancel()
-                  setFacetsOpen(next)
+            <Show when={characterCards(shelf()).length}>
+              <div
+                class="shelf-filter"
+                ref={setFilterRow}
+                onFocusOut={(e) => {
+                  const next = e.relatedTarget as HTMLElement | null
+                  if (!e.currentTarget.contains(next) && !next?.closest(".facet-pop")) setFacetsOpen(false)
                 }}
               >
-                <PopoverContent
-                  id={facetId()}
-                  class="facet-pop"
-                  aria-label={t("side.searchCards")}
-                  anchor={filterRow()}
-                  side="bottom"
-                  align="start"
-                  sideOffset={4}
-                  initialFocus="none"
-                  finalFocus="none"
-                  onPointerDown={(e) => e.preventDefault()}
-                  onMouseDown={(e) => e.preventDefault()}
+                <div class="input-box sm shelf-search">
+                  <Clue aria-hidden="true" />
+                  <input
+                    type="search"
+                    enterkeyhint="search"
+                    ref={(el) => (shelfSearch = el)}
+                    placeholder={t("side.searchCards")}
+                    aria-label={t("side.searchCards")}
+                    onFocus={(e) => setFacetsOpen(facetsWanted(e.currentTarget.value))}
+                    onInput={(e) => {
+                      setCq(e.currentTarget.value)
+                      setFacetsOpen(facetsWanted(e.currentTarget.value))
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Backspace" && !e.currentTarget.value && picked().length)
+                        setPicked((ws) => ws.slice(0, -1))
+                    }}
+                  />
+                </div>
+                <Show when={picked().length}>
+                  <div class="shelf-picked">
+                    <For each={picked()} keyed={false}>
+                      {(w) => (
+                        <button type="button" class={{ chip: true, facet: isFacet(w()) }} onClick={() => pick(w())}>
+                          <span>{w()}</span>
+                          <Close aria-hidden="true" />
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+                {/* a press keeps the focus in the box, so a capsule's click lands and the panel stays open */}
+                <Popover
+                  open={facetsOpen() && hasCapsules()}
+                  onOpenChange={(next, details) => {
+                    const target = details.event?.target
+                    if (
+                      !next &&
+                      details.reason === "outside-press" &&
+                      target instanceof Node &&
+                      filterRow()?.contains(target)
+                    )
+                      return details.cancel()
+                    setFacetsOpen(next)
+                  }}
                 >
-                  <Show when={capsules().facets.length}>
-                    <div class="facet-group">
-                      <For each={capsules().facets} keyed={false}>
-                        {(c) => (
-                          <button
-                            type="button"
-                            class="chip facet"
-                            aria-pressed={isOn(c()[0]) ? "true" : "false"}
-                            onClick={() => pick(c()[0])}
-                          >
-                            <span>{c()[0]}</span>
-                            <span class="count">{c()[1]}</span>
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                  <Show when={capsules().tags.length}>
-                    <div class="facet-group">
-                      <For each={capsules().tags} keyed={false}>
-                        {(c) => (
-                          <button
-                            type="button"
-                            class="chip"
-                            aria-pressed={isOn(c()[0]) ? "true" : "false"}
-                            onClick={() => pick(c()[0])}
-                          >
-                            <span>{c()[0]}</span>
-                            <span class="count">{c()[1]}</span>
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                </PopoverContent>
-              </Popover>
-            </div>
+                  <PopoverContent
+                    id={facetId()}
+                    class="facet-pop"
+                    aria-label={t("side.searchCards")}
+                    anchor={filterRow()}
+                    side="bottom"
+                    align="start"
+                    sideOffset={4}
+                    initialFocus="none"
+                    finalFocus="none"
+                    onPointerDown={(e) => e.preventDefault()}
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    <Show when={capsules().facets.length}>
+                      <div class="facet-group">
+                        <For each={capsules().facets} keyed={false}>
+                          {(c) => (
+                            <button
+                              type="button"
+                              class="chip facet"
+                              aria-pressed={isOn(c()[0]) ? "true" : "false"}
+                              onClick={() => pick(c()[0])}
+                            >
+                              <span>{c()[0]}</span>
+                              <span class="count">{c()[1]}</span>
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                    <Show when={capsules().tags.length}>
+                      <div class="facet-group">
+                        <For each={capsules().tags} keyed={false}>
+                          {(c) => (
+                            <button
+                              type="button"
+                              class="chip"
+                              aria-pressed={isOn(c()[0]) ? "true" : "false"}
+                              onClick={() => pick(c()[0])}
+                            >
+                              <span>{c()[0]}</span>
+                              <span class="count">{c()[1]}</span>
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                  </PopoverContent>
+                </Popover>
+              </div>
+            </Show>
             <ul class="shelf-list scroller">
               <For each={shown()} keyed={(c) => c.id}>
                 {(c) => (
@@ -550,13 +553,10 @@ export const Sidebar = (props: {
               </For>
               <Show when={!shown().length}>
                 <li class="none">
-                  <span>{cq().trim() || picked().length ? t("side.noCardMatch") : t("side.noCards")}</span>
-                  {/* an empty shelf (not an empty search): the way to the first card */}
-                  <Show when={!characterCards(shelf()).length}>
-                    <button type="button" class="btn sm" onClick={() => openSheet(() => openImportCard())}>
-                      {t("cards.importFile")}
-                    </button>
-                  </Show>
+                  <ShelfEmpty
+                    hasCards={characterCards(shelf()).length > 0}
+                    onImport={() => openSheet(() => openImportCard())}
+                  />
                 </li>
               </Show>
             </ul>

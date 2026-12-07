@@ -149,9 +149,6 @@ export const Home = () => {
             <h1 class="home-brand" aria-label={t("home.title")}>
               <BrandLockup />
             </h1>
-            <Show when={!characterCards(shelf()).length}>
-              <p class="home-sub">{t("side.noCards")}</p>
-            </Show>
           </header>
           {/* a new install has no character card: keep onboarding visible even after a first free chat;
               once cards exist, surface card import and workshop directly on the home stage */}

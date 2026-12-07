@@ -58,12 +58,6 @@
     justify-content: center;
     line-height: 1;
   }
-  .home-sub {
-    margin: 0;
-    font-size: var(--text-body);
-    line-height: var(--leading-body);
-    color: var(--ink-3);
-  }
 }
 
 /* Projector Rosette mechanism */
