@@ -5,7 +5,8 @@ import { openSource } from "./pages.ts"
 import { page, registry } from "./store.ts"
 import { wide } from "./viewport.ts"
 
-export type Section = "providers" | "routing" | "templates" | "personas" | "packs" | "cards"
+export type Section = "providers" | "routing" | "templates" | "personas" | "packs" | "cards" | "general"
+export const isSinglePane = (s: Section): boolean => s === "routing" || s === "general"
 /** The section shown: written by every way in, so the settings layer moves to the section asked for. */
 export const section = Atom.make<Section>("providers").pipe(Atom.keepAlive)
 export const [pane, setPane] = createSignal<"list" | "detail">("list")
@@ -13,7 +14,7 @@ export const [pane, setPane] = createSignal<"list" | "detail">("list")
 // to the list before the page closes (back.ts). It counts only while the settings are the page on top: under another
 // page the detail is not what a back steps out of. 路由 has no list to return to.
 const offDetail = closable({
-  steps: () => (page() === "settings" && !wide() && pane() === "detail" && section() !== "routing" ? 1 : 0),
+  steps: () => (page() === "settings" && !wide() && pane() === "detail" && !isSinglePane(section()) ? 1 : 0),
   close: () => setPane("list"),
 })
 import.meta.hot?.dispose(offDetail) // a hot reload registers the new module's own

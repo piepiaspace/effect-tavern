@@ -3,7 +3,7 @@ import { CardId, HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/i
 // sends `PUT /routing` with `stages.author`, clears it on 跟随主模型, and marks a stale author model.
 import { render } from "@solidjs/web"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
-import { flip } from "../src/i18n.ts"
+import { chooseLocale } from "../src/i18n.ts"
 import { parseHatFile, serializeHat } from "../src/connections.ts"
 import { Settings } from "../src/settings.tsx"
 import { openSettings, pickedAtom } from "../src/settings-navigation.ts"
@@ -207,10 +207,10 @@ const run = async () => {
   )
 
   // English locale renders Author
-  flip()
+  chooseLocale("en")
   await quiet()
   check(stageHeads().includes("Author"), `expected Author in en locale, got [${stageHeads().join(", ")}]`)
-  flip()
+  chooseLocale("zh-CN")
   await quiet()
 
   // The text change and preview click can arrive together. The editor stays until the PUT succeeds.

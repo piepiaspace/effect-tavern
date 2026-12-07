@@ -5,12 +5,14 @@
 import { createSignal } from "solid-js"
 
 export type Appearance = "system" | "light" | "dark"
+export type LocalePick = "system" | "zh-CN" | "en"
 export interface Host {
   /** The user picks where the file goes: false when they cancelled, a throw when it failed. */
   save(file: Blob, name: string): Promise<boolean>
   /** Text onto the system clipboard; `concealed` marks a secret for clipboard managers. */
   copy(text: string, options?: { concealed?: boolean }): Promise<void>
   appearance: { get(): Promise<Appearance>; set(a: Appearance): Promise<void> }
+  locale: { get(): Promise<LocalePick>; set(l: LocalePick): Promise<void> }
   /** Whether the app's window is active now, and its changes. */
   active: { now(): boolean; on(listener: (active: boolean) => void): () => void }
   /** This load replaced a page whose process the system ended: come back where the player was. */
@@ -25,7 +27,7 @@ export const host = (): Host | undefined => (globalThis as { tavernHost?: Host }
 /** Marks `:root` when running in the standalone app host (and when the host window already insets the web view, so
  *  CSS `--safe-*` tokens do not double-pad). */
 const syncHostRoot = (): void => {
-  if (typeof document === "undefined") return
+  if (typeof document === "undefined" || !document.documentElement?.dataset) return
   const h = host()
   if (h) document.documentElement.dataset["host"] = "app"
   else delete document.documentElement.dataset["host"]
@@ -75,7 +77,7 @@ export const copyText = async (text: string, options?: { concealed?: boolean }):
 // Whether the player is at this page: it is on screen (not a hidden tab, not an app in the background) and its window
 // is the one their input goes to. The app's host knows its window; a browser page hears focus and blur.
 const shown = () => typeof document === "undefined" || document.visibilityState !== "hidden"
-const focused = () => host()?.active.now() ?? (typeof document === "undefined" || document.hasFocus())
+const focused = () => host()?.active.now() ?? (typeof document === "undefined" || (document.hasFocus?.() ?? true))
 const [active, setActive] = createSignal(shown() && focused())
 /** This window, this page, is the active one: what plays or animates only while watched reads it. */
 export { active }
@@ -100,10 +102,10 @@ if (typeof document !== "undefined") {
         go()
       }
   }
-  document.addEventListener("visibilitychange", sync)
+  document.addEventListener?.("visibilitychange", sync)
   const h = host()
   if (h) h.active.on(sync)
-  else {
+  else if (typeof window !== "undefined") {
     window.addEventListener("focus", sync)
     window.addEventListener("blur", sync)
   }

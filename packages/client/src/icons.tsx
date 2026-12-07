@@ -31,7 +31,6 @@ import eyeOff from "kubai-icons/line/icons/eye-off"
 import feather from "kubai-icons/line/icons/feather"
 import gitCommit from "kubai-icons/line/icons/git-commit"
 import key from "kubai-icons/line/icons/key"
-import languages from "kubai-icons/line/icons/languages"
 import layers from "kubai-icons/line/icons/layers"
 import mail from "kubai-icons/line/icons/mail"
 import maximize from "kubai-icons/line/icons/maximize"
@@ -54,6 +53,7 @@ import search from "kubai-icons/line/icons/search"
 import settings from "kubai-icons/line/icons/settings"
 import shieldCheck from "kubai-icons/line/icons/shield-check"
 import sidebar from "kubai-icons/line/icons/sidebar"
+import sliders from "kubai-icons/line/icons/sliders"
 import square from "kubai-icons/line/icons/square"
 import squarePen from "kubai-icons/line/icons/square-pen"
 import star from "kubai-icons/line/icons/star"
@@ -188,7 +188,7 @@ export const List = /* @__PURE__ */ make(menu) // the phone's drawer key
 export const Shade = /* @__PURE__ */ make(appearance) // the theme key on the system's side (theme.ts)
 export const Sun = /* @__PURE__ */ make(sun) // the theme key pinned light
 export const Moon = /* @__PURE__ */ make(moon) // the theme key pinned dark
-export const Translate = /* @__PURE__ */ make(languages) // the locale flip (i18n.ts)
+export const Sliders = /* @__PURE__ */ make(sliders) // 通用 (settings.tsx general)
 export const Plugs = /* @__PURE__ */ make(plug)
 export const Model = /* @__PURE__ */ make(brain) // 默认模型 (settings.tsx routing)
 export const Workshop = /* @__PURE__ */ make(pencilRuler) // 制卡工坊: its list and a card's manuscript

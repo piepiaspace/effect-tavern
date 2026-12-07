@@ -1,3 +1,4 @@
+import type { Host } from "../src/host.ts"
 // The standalone app's host, stood in for (src/host.ts reads `tavernHost` once, as it loads): imported first by a
 // fixture that needs to make the window inactive, which a script cannot do to a plain browser page. `standIn.active`
 // moves the window's state and tells host.ts, as the app's host does on a focus change.
@@ -12,10 +13,11 @@ export const standIn = {
     for (const l of listeners) l(next)
   },
 }
-;(globalThis as { tavernHost?: unknown }).tavernHost = {
+;(globalThis as { tavernHost?: Host }).tavernHost = {
   save: async () => true,
   copy: async () => {},
   appearance: { get: async () => "system", set: async () => {} },
+  locale: { get: async () => "system", set: async () => {} },
   active: {
     now: () => now,
     on: (l: (active: boolean) => void) => {

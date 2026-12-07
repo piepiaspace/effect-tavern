@@ -33,7 +33,6 @@ import {
   Stack,
   Sun,
   Tag,
-  Translate,
   Trash,
   User,
   Write,
@@ -85,7 +84,7 @@ import {
 import { writingLine } from "./pack.ts"
 import { cycle, pick } from "./theme.ts"
 import { cardFile, fetchStories, onDownload, putLocalMetadata, searchStories } from "./wire.ts"
-import { flip as flipLocale, t } from "./i18n.ts"
+import { t } from "./i18n.ts"
 
 /** What the theme key is called on each pick: its name says the state it is in, as the language key's does. */
 const THEME_NAME = { system: "side.themeSystem", light: "side.themeLight", dark: "side.themeDark" } as const
@@ -113,9 +112,6 @@ export const InstallKeys = (props: { onLeave?: () => void }) => {
             <Moon />
           </Match>
         </Switch>
-      </button>
-      <button type="button" class="icon sm" aria-label={t("side.language")} onClick={flipLocale}>
-        <Translate />
       </button>
     </>
   )

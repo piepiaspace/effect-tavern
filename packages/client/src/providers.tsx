@@ -83,7 +83,6 @@ import {
   setSecret,
   testDecision,
   testProvider,
-  putDefaultProxy,
   type Listed,
 } from "./wire.ts"
 
@@ -381,7 +380,7 @@ const ProxyAddress = (props: { value: string; onInput: (value: string) => void; 
   </div>
 )
 
-const SavedProxy = (props: {
+export const SavedProxy = (props: {
   global?: boolean
   value?: string | false | null
   save: (v?: string | false) => Promise<void>
@@ -447,7 +446,6 @@ const SavedProxy = (props: {
 }
 
 export const Providers = (props: Pane) => {
-  const proxy = read(defaultProxy)
   const list = read(providers)
   const [search, setSearch] = createSignal("")
   const shown = () => list().filter((p) => p.name.toLowerCase().includes(search().toLowerCase()))
@@ -496,7 +494,6 @@ export const Providers = (props: Pane) => {
         </div>
         {/* not a provider: a second kind of model, under its own heading, never in the list above or a stage's menu */}
         <div class="flex flex-col py-2 px-3 min-[72rem]:hairline-t">
-          <SavedProxy global value={proxy()} save={(v) => putDefaultProxy(v ?? null)} />
           <button
             type="button"
             class="p-row"

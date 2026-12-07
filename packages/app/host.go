@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -87,5 +88,49 @@ func (Host) SetAppearance(raw string) error {
 		log.Print("the appearance could not be saved for the next launch: ", err)
 		return fmt.Errorf("the appearance holds until the app closes, but could not be saved for the next launch: %w", err)
 	}
+	return nil
+}
+
+// localeTag maps the page's pick ("system", "zh-CN", "en") to the BCP 47 tag MyGo's SetLocale takes ("" follows the system).
+func localeTag(raw string) (string, bool) {
+	switch raw {
+	case "system":
+		return "", true
+	case "zh-CN", "en":
+		return raw, true
+	}
+	return "", false
+}
+
+// localePick maps MyGo's ChosenLocale tag back to the page's pick.
+func localePick(tag string) string {
+	t := strings.TrimSpace(tag)
+	if t == "" {
+		return "system"
+	}
+	if strings.HasPrefix(strings.ToLower(t), "zh") {
+		return "zh-CN"
+	}
+	return "en"
+}
+
+// chosenLocale and setAppLocale are MyGo's. Replaced by tests, which run no app loop for SetLocale to post to.
+var (
+	chosenLocale = func() string { return mygo.App.ChosenLocale() }
+	setAppLocale = func(tag string) { mygo.App.SetLocale(tag) }
+)
+
+// Locale answers the language pick in force ("system", "zh-CN", or "en").
+func (Host) Locale() string {
+	return localePick(chosenLocale())
+}
+
+// SetLocale applies the language pick to MyGo (persisted by MyGo itself; menus and native windows follow).
+func (Host) SetLocale(raw string) error {
+	tag, ok := localeTag(raw)
+	if !ok {
+		return fmt.Errorf("the locale is system, zh-CN or en, not %q", raw)
+	}
+	setAppLocale(tag)
 	return nil
 }

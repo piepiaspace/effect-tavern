@@ -45,6 +45,7 @@ type PageHost = {
   save(file: Blob, name: string): Promise<boolean>
   copy(text: string, options?: { concealed?: boolean }): Promise<void>
   appearance: { get(): Promise<string>; set(a: string): Promise<void> }
+  locale: { get(): Promise<string>; set(l: string): Promise<void> }
   active: { now(): boolean; on(listener: (active: boolean) => void): () => void }
   recovered: boolean
   insetsHandled?: boolean
@@ -113,6 +114,9 @@ const makeMyGo = (
       if (method === "Host.Appearance") return "dark"
       if (method === "Host.SetAppearance" && (req as unknown) === "sepia")
         throw new Error('the appearance is system, light or dark, not "sepia"')
+      if (method === "Host.Locale") return "zh-CN"
+      if (method === "Host.SetLocale" && (req as unknown) === "fr")
+        throw new Error('the locale is system, zh-CN or en, not "fr"')
       return undefined
     }
     assert.equal(method, "plugin:fetch.Fetch")
@@ -736,12 +740,18 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   assert.equal(await tavernHost.appearance.get(), "dark")
   await tavernHost.appearance.set("light")
   await assert.rejects(tavernHost.appearance.set("sepia"), /system, light or dark/)
+  assert.equal(await tavernHost.locale.get(), "zh-CN")
+  await tavernHost.locale.set("system")
+  await assert.rejects(tavernHost.locale.set("fr"), /system, zh-CN or en/)
   assert.deepEqual(asked.splice(0), [
     ["Host.Copy", "sk-live", true],
     ["Host.Copy", "plain", false],
     ["Host.Appearance"],
     ["Host.SetAppearance", "light"],
     ["Host.SetAppearance", "sepia"],
+    ["Host.Locale"],
+    ["Host.SetLocale", "system"],
+    ["Host.SetLocale", "fr"],
   ])
 
   // the window: active as MyGo tells it, each change heard until the listener is taken off

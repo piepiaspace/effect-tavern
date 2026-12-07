@@ -102,6 +102,7 @@ const app: Host = {
     copied.push([text, options])
   },
   appearance: { get: async () => "system", set: async () => {} },
+  locale: { get: async () => "system", set: async () => {} },
   active: { now: () => true, on: () => () => {} },
   recovered: false,
 }

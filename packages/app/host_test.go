@@ -108,6 +108,51 @@ func TestAppearanceIsKept(t *testing.T) {
 	}
 }
 
+func TestLocale(t *testing.T) {
+	wasChosen, wasSet := chosenLocale, setAppLocale
+	t.Cleanup(func() {
+		chosenLocale = wasChosen
+		setAppLocale = wasSet
+	})
+	current := ""
+	chosenLocale = func() string { return current }
+	setAppLocale = func(tag string) { current = tag }
+
+	if got := (Host{}).Locale(); got != "system" {
+		t.Fatalf("Locale() = %q on empty ChosenLocale, want system", got)
+	}
+	if err := (Host{}).SetLocale("zh-CN"); err != nil {
+		t.Fatal(err)
+	}
+	if current != "zh-CN" || (Host{}).Locale() != "zh-CN" {
+		t.Fatalf("after zh-CN: current=%q Locale()=%q", current, (Host{}).Locale())
+	}
+	if err := (Host{}).SetLocale("en"); err != nil {
+		t.Fatal(err)
+	}
+	if current != "en" || (Host{}).Locale() != "en" {
+		t.Fatalf("after en: current=%q Locale()=%q", current, (Host{}).Locale())
+	}
+	if err := (Host{}).SetLocale("system"); err != nil {
+		t.Fatal(err)
+	}
+	if current != "" || (Host{}).Locale() != "system" {
+		t.Fatalf("after system: current=%q Locale()=%q", current, (Host{}).Locale())
+	}
+	if err := (Host{}).SetLocale("fr"); err == nil {
+		t.Fatal("unsupported locale was accepted")
+	}
+	// Any Chinese BCP 47 tag normalizes back to zh-CN; other non-empty tags normalize to en.
+	current = "zh-Hans-CN"
+	if got := (Host{}).Locale(); got != "zh-CN" {
+		t.Fatalf("Locale() for zh-Hans-CN = %q, want zh-CN", got)
+	}
+	current = "en-US"
+	if got := (Host{}).Locale(); got != "en" {
+		t.Fatalf("Locale() for en-US = %q, want en", got)
+	}
+}
+
 // A clock the test moves, the loads the recovery asked for, and the tries it set for later.
 type recovering struct {
 	*recovery

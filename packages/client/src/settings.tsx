@@ -1,13 +1,5 @@
 import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
-// The settings page (#33): the player's assets that hold across cards
-// and stories, in sections: the model providers (模型服务, providers.tsx), which model runs each stage (默认模型),
-// the hats (提示词模板 in the UI), the personas (玩家人设), the writing packs (packs.tsx) and the cards themselves with
-// the card libraries they can be taken from (卡片, cards.tsx). An install-wide configuration layer with its own
-// skeleton: on the desktop three cards fill the canvas under `.shell-top` (nav, list, detail; two for the routing),
-// `.shell-top` showing Back at the left instead of the tab strip; a phone shows the list or the detail under a bar of
-// four icons. Escape or Back returns to the page that opened it. The page holds only the nav, which section is open,
-// which record each section has picked, and the phone's pane; every edit is one write the server answers with the list
-// it changed (wire.ts), text committing on change (blur or Enter). The shared controls and shells are controls.tsx.
+// Install-wide settings layer (#33): providers, routing, templates, personas, packs, cards, and general.
 import {
   NARRATIVE_PARAM_DESCRIPTION,
   NARRATIVE_TOOL,
@@ -67,6 +59,7 @@ import {
   Send,
   Model,
   Plus,
+  Sliders,
   Stack,
   Star,
   StarFill,
@@ -115,13 +108,14 @@ import {
   type HatStage,
 } from "./connections.ts"
 import { Cards } from "./cards.tsx"
+import { General } from "./general.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { leaveArea, leaveInput } from "./layer-tabs.tsx"
 import { Packs } from "./packs.tsx"
 import { DECISION, Providers } from "./providers.tsx"
 import { close } from "./pages.ts"
 import { forgetPreviewHat, openPromptTree } from "./prompt-tree-state.ts"
-import { section, pane, setPane, pickedAtom, type Section } from "./settings-navigation.ts"
+import { isSinglePane, section, pane, setPane, pickedAtom, type Section } from "./settings-navigation.ts"
 import {
   activeOf,
   cards,
@@ -147,6 +141,7 @@ const SECTIONS: [Section, Key, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.E
   ["personas", "settings.personas", User],
   ["packs", "settings.packs", Package],
   ["cards", "settings.cards", CardIcon],
+  ["general", "settings.general", Sliders],
 ]
 
 export const Settings = () => {
@@ -163,7 +158,12 @@ export const Settings = () => {
   const title = () => t(SECTIONS.find(([s]) => s === at())![1])
 
   return (
-    <div class="settings" data-section={at()} data-pane={at() === "routing" ? "detail" : pane()}>
+    <div
+      class="settings"
+      data-section={at()}
+      data-layout={isSinglePane(at()) ? "single" : undefined}
+      data-pane={isSinglePane(at()) ? "detail" : pane()}
+    >
       <nav class="nav-card" aria-label={t("common.settings")}>
         {/* Back on the desktop is in .shell-top above the canvas */}
         <div class="flex items-center gap-1 min-h-[var(--control)] pl-3">
@@ -215,13 +215,14 @@ export const Settings = () => {
       <Show when={at() === "cards"}>
         <Cards {...paneOf("cards")} />
       </Show>
+      <Show when={at() === "general"}>
+        <General />
+      </Show>
     </div>
   )
 }
 
 // ───────── 默认模型 ─────────
-/** Whether the turn uses the configured decision service (DecisionConfig.enabled). The arrow opens the Decision row on 模型服务;
- *  with no config saved the switch is off. A key is not required (a keyless service is legal), so it is not the test. */
 const DecisionSettings = (props: { onDecision: () => void }) => {
   const dec = read(decision)
   return (

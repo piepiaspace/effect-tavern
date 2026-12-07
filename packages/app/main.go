@@ -69,6 +69,11 @@ func main() {
 		applyAppearance(savedAppearance())
 		if menu := appMenu(runtime.GOOS); menu != nil {
 			mygo.App.SetMenu(menu)
+			mygo.App.OnLocaleChanged(func(string) {
+				if m := appMenu(runtime.GOOS); m != nil {
+					mygo.App.SetMenu(m)
+				}
+			})
 		}
 		var win *mygo.Window
 		var openWindow func(url string) *mygo.Window

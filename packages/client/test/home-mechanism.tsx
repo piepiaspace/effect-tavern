@@ -15,7 +15,7 @@ import { dialogHandle, Modal } from "../src/controls.tsx"
 import { DEFAULT_FIGURE, loadFigure } from "../src/figures/index.ts"
 import { HomeMechanism } from "../src/home-mechanism.tsx"
 import type { MechanicalSound } from "../src/home-sound.ts"
-import { flip } from "../src/i18n.ts"
+import { chooseLocale } from "../src/i18n.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, until } from "./settle.ts"
 import "../src/app.css"
@@ -166,9 +166,9 @@ const run = async () => {
     setFigure(await loadFigure(index))
     check(await until(() => readout().includes(chinese)), `figure ${index} shows its Chinese readout`)
     const translated = readout().replace(chinese, english)
-    flip()
+    chooseLocale("en")
     check(await until(() => readout() === translated), `figure ${index} switches to English while paused`)
-    flip()
+    chooseLocale("zh-CN")
     await quiet()
   }
 }

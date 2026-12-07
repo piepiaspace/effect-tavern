@@ -16,6 +16,7 @@ globalThis.fetch = tracked(async (input, init) => {
     return fail ? new Response("write failed", { status: 500 }) : Response.json(value)
   }
   if (url.endsWith("/network/proxy") || url.endsWith("/decision")) return Response.json(null)
+  if (url.endsWith("/host")) return Response.json({ version: "0.22.0" })
   return Response.json([])
 })
 const select = () => document.querySelector<HTMLButtonElement>('button[aria-label="默认网络代理"]')!
@@ -33,9 +34,10 @@ runBrowserFixture(
   async ({ failures, check }) => {
     window.addEventListener("error", (e) => failures.push(e.message))
     window.addEventListener("unhandledrejection", (e) => failures.push(String(e.reason)))
-    openSettings("providers")
+    openSettings("general")
     render(() => <Settings />, document.getElementById("root")!)
     await quiet()
+    check(document.body.textContent?.includes("v0.22.0") === true, "general section must show the host version")
     select().click()
     const custom = () =>
       [...document.querySelectorAll<HTMLElement>(".popup-list .item")].find(
