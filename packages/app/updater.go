@@ -308,8 +308,7 @@ func (m *updaterManager) Check(manual bool) (UpdateState, error) {
 	if err != nil {
 		m.logf("update check failed (manual=%v): %v", manual, err)
 		if !manual {
-			// Background check failure: keep previous quiet state.
-			m.state = prev
+			// Background check failure: keep current state (including any prefs changed mid-flight).
 			snap := m.state
 			m.mu.Unlock()
 			m.broadcastState(snap)
@@ -514,9 +513,6 @@ func (m *updaterManager) OpenInstallPermissionSettings() error {
 
 func (m *updaterManager) TriggerFromMenu() {
 	m.broadcastOpen()
-	go func() {
-		_, _ = m.Check(true)
-	}()
 }
 
 func classifyUpdateError(err error, fallback string) string {

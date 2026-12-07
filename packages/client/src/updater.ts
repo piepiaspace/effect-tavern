@@ -1,6 +1,6 @@
 import { createDialogController } from "@ui-sdk/solid/dialog"
 import { createToaster } from "@ui-sdk/solid/toast"
-import { createSignal } from "solid-js"
+import { createSignal, untrack } from "solid-js"
 import { host, type UpdatePrefs, type UpdateState } from "./host.ts"
 import { t, type Key } from "./i18n.ts"
 import { registry, stories, working } from "./store.ts"
@@ -122,7 +122,19 @@ export const ensureUpdaterWired = (): void => {
     })
     if (shouldToast) notifyUpdate(t(updateErrorKey(next.errorCode)), "error")
   })
-  h.updater.onOpen(() => openUpdateDialog())
+  h.updater.onOpen(() => {
+    const cur = untrack(updateState)
+    if (
+      cur.status === "available" ||
+      cur.status === "downloading" ||
+      cur.status === "downloaded" ||
+      cur.status === "disabled"
+    ) {
+      openUpdateDialog()
+      return
+    }
+    void checkForUpdates({ toast: true, openIfAvailable: true })
+  })
   void h.updater
     .state()
     .then((initial) => setUpdateState(initial))
@@ -131,14 +143,16 @@ export const ensureUpdaterWired = (): void => {
 
 ensureUpdaterWired()
 
-export const checkForUpdates = async (options?: { toast?: boolean }): Promise<void> => {
+export const checkForUpdates = async (options?: { toast?: boolean; openIfAvailable?: boolean }): Promise<void> => {
   const u = host()?.updater
   if (!u) return
   ensureUpdaterWired()
   try {
     const next = await u.check()
     setUpdateState(next)
-    if (options?.toast) {
+    if (options?.openIfAvailable && (next.status === "available" || next.status === "downloaded")) {
+      openUpdateDialog()
+    } else if (options?.toast) {
       if (next.status === "up_to_date") notifyUpdate(t("updater.upToDate"))
       else if (next.status === "error") notifyUpdate(t(updateErrorKey(next.errorCode)), "error")
     }
