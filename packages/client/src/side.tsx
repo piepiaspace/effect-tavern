@@ -83,6 +83,7 @@ import {
 } from "./store.ts"
 import { writingLine } from "./pack.ts"
 import { cycle, pick } from "./theme.ts"
+import { hasAvailableUpdate } from "./updater.ts"
 import { cardFile, fetchStories, onDownload, putLocalMetadata, searchStories } from "./wire.ts"
 import { t } from "./i18n.ts"
 
@@ -97,11 +98,14 @@ export const InstallKeys = (props: { onLeave?: () => void }) => {
     <>
       <button
         type="button"
-        class="icon sm"
+        class="icon sm settings-entry-btn"
         aria-label={t("common.settings")}
         onClick={() => (props.onLeave?.(), latest(pg) !== "settings" && openSettings())}
       >
         <Settings />
+        <Show when={hasAvailableUpdate()}>
+          <span class="update-dot" aria-hidden="true" />
+        </Show>
       </button>
       <button type="button" class="icon sm" aria-label={t(THEME_NAME[pick()])} onClick={cycle}>
         <Switch fallback={<Shade />}>

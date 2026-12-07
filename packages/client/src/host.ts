@@ -6,6 +6,38 @@ import { createSignal } from "solid-js"
 
 export type Appearance = "system" | "light" | "dark"
 export type LocalePick = "system" | "zh-CN" | "en"
+export type UpdateStatus =
+  | "idle"
+  | "checking"
+  | "available"
+  | "downloading"
+  | "downloaded"
+  | "up_to_date"
+  | "error"
+  | "disabled"
+export type UpdateDisabledReason = "dev" | "readonly" | "unsupported"
+export interface UpdateState {
+  status: UpdateStatus
+  platform: "desktop" | "android" | "none"
+  currentVersion: string
+  version?: string
+  notes?: string
+  date?: string
+  downloaded?: number
+  total?: number
+  disabledReason?: UpdateDisabledReason
+  errorCode?: string
+  error?: string
+  lastCheckedAt?: string
+  supportsAutoDownload: boolean
+  autoCheck: boolean
+  autoDownload: boolean
+  needsInstallPermission?: boolean
+}
+export interface UpdatePrefs {
+  autoCheck?: boolean
+  autoDownload?: boolean
+}
 export interface Host {
   /** The user picks where the file goes: false when they cancelled, a throw when it failed. */
   save(file: Blob, name: string): Promise<boolean>
@@ -19,6 +51,17 @@ export interface Host {
     resolved(): string | undefined
     /** Fires when the host's resolved language changes (mygo:locale). */
     onResolved(listener: (tag: string) => void): () => void
+  }
+  updater: {
+    state(): Promise<UpdateState>
+    onState(listener: (state: UpdateState) => void): () => void
+    /** Fires when a native menu action asks the UI to open the update view. */
+    onOpen(listener: () => void): () => void
+    check(): Promise<UpdateState>
+    download(): Promise<void>
+    install(): Promise<void>
+    setPrefs(prefs: UpdatePrefs): Promise<UpdateState>
+    openInstallPermissionSettings(): Promise<void>
   }
   /** Whether the app's window is active now, and its changes. */
   active: { now(): boolean; on(listener: (active: boolean) => void): () => void }

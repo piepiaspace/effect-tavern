@@ -264,3 +264,36 @@ func dbSingle(ctx context.Context, c dbStep) (any, error) {
 		return nil, errDBMode
 	}
 }
+
+// readDefaultProxy reads the app-wide default proxy saved in the library's `network` table.
+// Returns "" for system proxy, "direct" when disabled (false), or the custom proxy URL.
+func readDefaultProxy() string {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	if dbConn == nil {
+		return ""
+	}
+	var raw string
+	err := dbConn.QueryRowContext(context.Background(), "select json from network where id = 1").Scan(&raw)
+	if err != nil || raw == "" {
+		return ""
+	}
+	var value any
+	if err := json.Unmarshal([]byte(raw), &value); err != nil {
+		return ""
+	}
+	switch v := value.(type) {
+	case bool:
+		if !v {
+			return "direct"
+		}
+		return ""
+	case string:
+		if v == "" || v == "system" {
+			return ""
+		}
+		return v
+	default:
+		return ""
+	}
+}

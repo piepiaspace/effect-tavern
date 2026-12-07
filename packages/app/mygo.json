@@ -13,6 +13,7 @@
   "android": {
     "keystore": "upload.jks",
     "keyAlias": "upload",
+    "permissions": ["REQUEST_INSTALL_PACKAGES"],
     "adaptiveIcon": {
       "foreground": "icon/foreground.png",
       "background": "#F1602F"

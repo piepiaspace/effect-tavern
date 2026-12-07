@@ -132,6 +132,7 @@ import {
 } from "./store.ts"
 import { personaDisplayName } from "./stories.ts"
 import { type Key, t } from "./i18n.ts"
+import { hasAvailableUpdate } from "./updater.ts"
 import { deleteHat, deletePersona, reloadAsset, putDecision, putHat, putPersona, putRouting, saveFile } from "./wire.ts"
 
 const SECTIONS: [Section, Key, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element][] = [
@@ -156,7 +157,6 @@ export const Settings = () => {
   })
   const switchTo = (s: Section) => (registry.set(section, s), setPane("list"))
   const title = () => t(SECTIONS.find(([s]) => s === at())![1])
-
   return (
     <div
       class="settings"
@@ -176,6 +176,7 @@ export const Settings = () => {
                 type="button"
                 class="nav-item"
                 aria-current={at() === s()[0] ? "page" : undefined}
+                data-update={s()[0] === "general" && hasAvailableUpdate() ? "" : undefined}
                 onClick={() => switchTo(s()[0])}
               >
                 <Dynamic component={s()[2]} aria-hidden="true" />

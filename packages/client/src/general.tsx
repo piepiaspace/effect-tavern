@@ -1,14 +1,25 @@
 import { Dynamic, type JSX } from "@solidjs/web"
-import { createSignal, For, onSettled, Show } from "solid-js"
+import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import { BrandLockup } from "./brand-lockup.tsx"
 import { read } from "./bridge.ts"
-import { Segment } from "./controls.tsx"
+import { Segment, Switch as ToggleSwitch } from "./controls.tsx"
 import { copyText, host } from "./host.ts"
 import { chooseLocale, locale, localePick, t, type LocalePick } from "./i18n.ts"
 import { Check, Copy, GitHub, History, Issue, Jump, Read } from "./icons.tsx"
 import { SavedProxy } from "./providers.tsx"
 import { defaultProxy } from "./store.ts"
 import { choose as chooseTheme, pick as themePick, type Appearance } from "./theme.ts"
+import {
+  checkForUpdates,
+  downloadPercent,
+  ensureUpdaterWired,
+  formatVersionTag,
+  openUpdateDialog,
+  setUpdatePrefs,
+  updateDisabledKey,
+  updateErrorKey,
+  updateState,
+} from "./updater.ts"
 import { putDefaultProxy } from "./wire.ts"
 
 const REPO_URL = "https://github.com/piepiaspace/effect-tavern"
@@ -38,11 +49,6 @@ const loadVersion = () => {
     })
 }
 
-const formatVersion = (v: string | null) => {
-  if (!v) return "—"
-  return /^\d/.test(v) ? `v${v}` : v
-}
-
 type IconComponent = (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
 const ABOUT_LINKS: readonly { id: string; label: () => string; href: () => string; icon: IconComponent }[] = [
   { id: "repository", label: () => t("general.repository"), href: () => REPO_URL, icon: GitHub },
@@ -57,13 +63,21 @@ export const General = () => {
   let copyTimer: ReturnType<typeof setTimeout> | undefined
   onSettled(() => {
     loadVersion()
+    ensureUpdaterWired()
     return () => {
       if (copyTimer) clearTimeout(copyTimer)
     }
   })
 
+  const up = updateState
+  const pct = () => downloadPercent(up())
+  const displayVersion = () => {
+    const fromHost = up().currentVersion
+    return formatVersionTag(fromHost || version())
+  }
+
   const copyVersion = () => {
-    const v = formatVersion(version())
+    const v = displayVersion()
     const env = host() ? "App" : "Web"
     void copyText(t("general.versionSummary", { version: v, host: env })).then((ok) => {
       if (!ok) return
@@ -115,6 +129,30 @@ export const General = () => {
               <div class="general-pref-row">
                 <SavedProxy global inline value={proxy()} save={(v) => putDefaultProxy(v ?? null)} />
               </div>
+              <Show when={host() && up().status !== "disabled"}>
+                <div class="general-pref-row">
+                  <div class="general-pref-line">
+                    <span class="text-body font-medium text-ink">{t("updater.autoCheck")}</span>
+                    <ToggleSwitch
+                      label={t("updater.autoCheck")}
+                      on={up().autoCheck}
+                      onFlip={() => void setUpdatePrefs({ autoCheck: !up().autoCheck })}
+                    />
+                  </div>
+                </div>
+                <Show when={up().supportsAutoDownload}>
+                  <div class="general-pref-row">
+                    <div class="general-pref-line">
+                      <span class="text-body font-medium text-ink">{t("updater.autoDownload")}</span>
+                      <ToggleSwitch
+                        label={t("updater.autoDownload")}
+                        on={up().autoDownload}
+                        onFlip={() => void setUpdatePrefs({ autoDownload: !up().autoDownload })}
+                      />
+                    </div>
+                  </div>
+                </Show>
+              </Show>
             </div>
           </div>
 
@@ -131,12 +169,65 @@ export const General = () => {
                 title={t("general.copyVersion")}
                 onClick={copyVersion}
               >
-                <span class="font-mono">{formatVersion(version())}</span>
+                <span class="font-mono">{displayVersion()}</span>
                 <Show when={copied()} fallback={<Copy class="general-version-icon" aria-hidden="true" />}>
                   <Check class="general-version-icon ok" aria-hidden="true" />
                   <span class="general-version-copied">{t("general.versionCopied")}</span>
                 </Show>
               </button>
+
+              <Show when={host()}>
+                <div class="general-update">
+                  <Switch>
+                    <Match when={up().status === "disabled"}>
+                      <p class="general-update-status">{t(updateDisabledKey(up().disabledReason))}</p>
+                      <a
+                        class="btn sm ghost"
+                        href={RELEASES_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        draggable="false"
+                      >
+                        <span>{t("updater.openReleases")}</span>
+                        <Jump class="update-jump-icon" aria-hidden="true" />
+                      </a>
+                    </Match>
+                    <Match when={up().status === "checking"}>
+                      <button type="button" class="btn sm ghost" disabled>
+                        {t("updater.checking")}
+                      </button>
+                    </Match>
+                    <Match when={up().status === "available"}>
+                      <button type="button" class="btn sm primary" onClick={openUpdateDialog}>
+                        {t("updater.available", { version: formatVersionTag(up().version) })}
+                      </button>
+                    </Match>
+                    <Match when={up().status === "downloading"}>
+                      <button type="button" class="btn sm primary" onClick={openUpdateDialog}>
+                        {pct() !== null
+                          ? t("updater.downloadingPct", { pct: String(pct()) })
+                          : t("updater.downloading")}
+                      </button>
+                    </Match>
+                    <Match when={up().status === "downloaded"}>
+                      <button type="button" class="btn sm primary" onClick={openUpdateDialog}>
+                        {t("updater.downloaded", { version: formatVersionTag(up().version) })}
+                      </button>
+                    </Match>
+                    <Match when={true}>
+                      <button type="button" class="btn sm ghost" onClick={() => void checkForUpdates()}>
+                        {t("updater.check")}
+                      </button>
+                      <Show when={up().status === "up_to_date"}>
+                        <p class="general-update-status">{t("updater.upToDate")}</p>
+                      </Show>
+                      <Show when={up().status === "error"}>
+                        <p class="general-update-status err">{t(updateErrorKey(up().errorCode))}</p>
+                      </Show>
+                    </Match>
+                  </Switch>
+                </div>
+              </Show>
             </div>
           </div>
 

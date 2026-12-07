@@ -51,6 +51,19 @@ type PageHost = {
     resolved(): string | undefined
     onResolved(listener: (tag: string) => void): () => void
   }
+  updater: {
+    state(): Promise<{ status: string; currentVersion: string; autoCheck: boolean; autoDownload: boolean }>
+    onState(listener: (state: { status: string; version?: string }) => void): () => void
+    onOpen(listener: () => void): () => void
+    check(): Promise<{ status: string; version?: string }>
+    download(): Promise<void>
+    install(): Promise<void>
+    setPrefs(prefs: {
+      autoCheck?: boolean
+      autoDownload?: boolean
+    }): Promise<{ autoCheck: boolean; autoDownload: boolean }>
+    openInstallPermissionSettings(): Promise<void>
+  }
   active: { now(): boolean; on(listener: (active: boolean) => void): () => void }
   recovered: boolean
   insetsHandled?: boolean
@@ -85,6 +98,9 @@ const makeMyGo = (
     if (event === "mygo:window-active") {
       window.told.add(listener)
       return () => void window.told.delete(listener)
+    }
+    if (event === "tavern:update-state" || event === "tavern:open-update") {
+      return () => {}
     }
     assert.equal(event, "mygo:locale")
     return () => {}
@@ -128,6 +144,34 @@ const makeMyGo = (
       if (method === "Host.Locale") return "zh-CN"
       if (method === "Host.SetLocale" && (req as unknown) === "fr")
         throw new Error('the locale is system, zh-CN or en, not "fr"')
+      if (method === "Host.UpdateState")
+        return {
+          status: "idle",
+          platform: "desktop",
+          currentVersion: "0.15.1",
+          supportsAutoDownload: true,
+          autoCheck: true,
+          autoDownload: false,
+        }
+      if (method === "Host.CheckForUpdates")
+        return {
+          status: "available",
+          platform: "desktop",
+          currentVersion: "0.15.1",
+          version: "0.15.2",
+          supportsAutoDownload: true,
+          autoCheck: true,
+          autoDownload: false,
+        }
+      if (method === "Host.SetUpdatePrefs")
+        return {
+          status: "idle",
+          platform: "desktop",
+          currentVersion: "0.15.1",
+          supportsAutoDownload: true,
+          autoCheck: false,
+          autoDownload: true,
+        }
       return undefined
     }
     assert.equal(method, "plugin:fetch.Fetch")
@@ -755,6 +799,16 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   assert.equal(tavernHost.locale.resolved(), "zh-CN")
   await tavernHost.locale.set("system")
   await assert.rejects(tavernHost.locale.set("fr"), /system, zh-CN or en/)
+  assert.equal((await tavernHost.updater.state()).status, "idle")
+  assert.equal((await tavernHost.updater.check()).version, "0.15.2")
+  await tavernHost.updater.download()
+  await tavernHost.updater.install()
+  assert.equal((await tavernHost.updater.setPrefs({ autoCheck: false, autoDownload: true })).autoDownload, true)
+  await tavernHost.updater.openInstallPermissionSettings()
+  const offUpdateState = tavernHost.updater.onState(() => {})
+  const offUpdateOpen = tavernHost.updater.onOpen(() => {})
+  offUpdateState()
+  offUpdateOpen()
   assert.deepEqual(asked.splice(0), [
     ["Host.Copy", "sk-live", true],
     ["Host.Copy", "plain", false],
@@ -764,6 +818,12 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     ["Host.Locale"],
     ["Host.SetLocale", "system"],
     ["Host.SetLocale", "fr"],
+    ["Host.UpdateState"],
+    ["Host.CheckForUpdates"],
+    ["Host.DownloadUpdate"],
+    ["Host.InstallUpdate"],
+    ["Host.SetUpdatePrefs", { autoCheck: false, autoDownload: true }],
+    ["Host.OpenInstallPermissionSettings"],
   ])
 
   // the window: active as MyGo tells it, each change heard until the listener is taken off

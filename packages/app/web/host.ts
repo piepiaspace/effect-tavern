@@ -5,7 +5,7 @@
 import { fetch as go } from "@mygo-plugins/fetch"
 import YAML from "yaml"
 // the seam's shape is the client's to declare: this side only has to fit it
-import type { Appearance, Host, LocalePick } from "../../client/src/host.ts"
+import type { Appearance, Host, LocalePick, UpdatePrefs, UpdateState } from "../../client/src/host.ts"
 
 const g = globalThis as Record<string, unknown>
 g["process"] ??= {
@@ -124,6 +124,22 @@ const tavernHost: Host = {
       mygo()?.on?.("mygo:locale", (payload: { locale?: string }) => {
         if (typeof payload?.locale === "string" && payload.locale) listener(payload.locale)
       }) ?? (() => {}),
+  },
+  updater: {
+    state: () => ask<UpdateState>("Host.UpdateState"),
+    onState: (listener) =>
+      mygo()?.on?.("tavern:update-state", (payload: UpdateState) => {
+        if (payload && typeof payload.status === "string") listener(payload)
+      }) ?? (() => {}),
+    onOpen: (listener) =>
+      mygo()?.on?.("tavern:open-update", () => {
+        listener()
+      }) ?? (() => {}),
+    check: () => ask<UpdateState>("Host.CheckForUpdates"),
+    download: () => ask<void>("Host.DownloadUpdate"),
+    install: () => ask<void>("Host.InstallUpdate"),
+    setPrefs: (prefs: UpdatePrefs) => ask<UpdateState>("Host.SetUpdatePrefs", prefs),
+    openInstallPermissionSettings: () => ask<void>("Host.OpenInstallPermissionSettings"),
   },
   // MyGo tells the page of its window: active until told otherwise, and each change after. A phone's window stays
   // active while the app is in the background; the page's own visibility says that, and the client reads both.

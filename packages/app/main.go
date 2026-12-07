@@ -16,7 +16,6 @@ import (
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/plugins/fetch"
-	"github.com/egoist/mygo/plugins/updater"
 )
 
 //go:embed all:dist
@@ -60,9 +59,7 @@ func main() {
 		}
 	})
 	mygo.Use(fetch.New(fetchOptions()))
-	// checks the v* releases in the background; installs only what the key in mygo.json signed
-	mygo.Use(updater.Plugin)
-	// what the page asks of the host beyond its files: the clipboard and the appearance (web/host.ts, tavernHost)
+	// what the page asks of the host beyond its files: the clipboard, appearance, locale, and unified updater (web/host.ts, tavernHost)
 	mygo.Bind(Host{})
 	mygo.App.WhenReady(func() {
 		// Before the first window: its background, the status bar, the keyboard and the page's own
@@ -136,7 +133,11 @@ func main() {
 			return w
 		}
 		openDB()
-		mygo.App.OnQuit(closeDB)
+		getUpdater().Start()
+		mygo.App.OnQuit(func() {
+			getUpdater().Stop()
+			closeDB()
+		})
 		win = openWindow("/")
 		mygo.App.OnDidBecomeActive(back.activated)
 		mygo.App.OnDidResignActive(back.resigned)
@@ -153,6 +154,10 @@ func main() {
 			win.Show()
 			win.Restore()
 			win.Focus()
+		}
+		onMenuCheckForUpdates = func() {
+			show()
+			getUpdater().TriggerFromMenu()
 		}
 		mygo.App.OnSecondInstance(func([]string, string) { show() })
 		if runtime.GOOS == "darwin" {

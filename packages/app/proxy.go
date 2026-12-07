@@ -97,3 +97,18 @@ func environmentRoute(r *http.Request, cfg *httpproxy.Config, lowerAll, upperAll
 
 var systemProxy = netproxy.Proxy
 var osOnlyProxy = func(r *http.Request) (*url.URL, error) { return desktop.Lookup(r.Context(), r.URL) }
+var defaultAppProxy = readDefaultProxy
+
+// updaterHTTPClient returns an http.Client whose transport routes through the app's saved default proxy
+// (or direct / system proxy) on every request. Safe for mygo.Updater.SetHTTPClient and Android downloads.
+func updaterHTTPClient() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = func(r *http.Request) (*url.URL, error) {
+		option := defaultAppProxy()
+		if option != "" {
+			r = r.WithContext(context.WithValue(r.Context(), proxyKey{}, option))
+		}
+		return requestProxy(r)
+	}
+	return &http.Client{Transport: t}
+}

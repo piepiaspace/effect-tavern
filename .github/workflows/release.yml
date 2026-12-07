@@ -166,6 +166,16 @@ jobs:
         if: github.ref_type == 'tag'
         run: |
           version=${GITHUB_REF_NAME#v}
+          if [ "${{ matrix.name }}" = android ]; then
+            core=${version%%-*}
+            IFS=. read -r major minor patch _ <<< "$core"
+            minor=${minor:-0}
+            patch=${patch:-0}
+            if [ "$minor" -ge 100 ] || [ "$patch" -ge 100 ]; then
+              echo "Android versionCode (major*10000 + minor*100 + patch) requires minor < 100 and patch < 100, got $version" >&2
+              exit 1
+            fi
+          fi
           jq --arg v "$version" '.version = $v' mygo.json > mygo.json.new && mv mygo.json.new mygo.json
           { echo "## $version"; echo; sh ../../release/notes.sh "$GITHUB_SHA"; } > CHANGELOG.md
       # Its install scripts and SHA256SUMS stay behind: install.sh and install.ps1 are the tavern command's names.
@@ -180,9 +190,32 @@ jobs:
           cd build
           cp */*.dmg */*-setup-*.exe */*.tar.gz */*.deb */*.apk */update-*.json "$RUNNER_TEMP/app/" 2>/dev/null || true
           cp */*.delta "$RUNNER_TEMP/app/" 2>/dev/null || true
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${{ matrix.name }}" = android ]; then
+            version=${GITHUB_REF_NAME#v}
+            core=${version%%-*}
+            IFS=. read -r major minor patch _ <<< "$core"
+            version_code=$(( ${major:-0} * 10000 + ${minor:-0} * 100 + ${patch:-0} ))
+            apk=$(ls "$RUNNER_TEMP/app"/*.apk | head -n 1)
+            apk_name=$(basename "$apk")
+            apk_size=$(stat -c%s "$apk")
+            apk_sha256=$(sha256sum "$apk" | awk '{print $1}')
+            notes=$(sh "$GITHUB_WORKSPACE/release/notes.sh" "$GITHUB_SHA")
+            built_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+            apk_url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${apk_name}"
+            jq -n \
+              --arg version "$version" \
+              --argjson versionCode "$version_code" \
+              --arg notes "$notes" \
+              --arg date "$built_at" \
+              --arg url "$apk_url" \
+              --argjson size "$apk_size" \
+              --arg sha256 "$apk_sha256" \
+              '{version: $version, versionCode: $versionCode, notes: $notes, date: $date, url: $url, size: $size, sha256: $sha256}' \
+              > "$RUNNER_TEMP/app/update-android-arm64.json"
+          fi
           ls -la "$RUNNER_TEMP/app"
           test -n "$(ls "$RUNNER_TEMP/app")"
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "${{ matrix.name }}" != android ]; then
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
             ls "$RUNNER_TEMP/app"/update-*.json >/dev/null
           fi
       - uses: actions/upload-artifact@v7

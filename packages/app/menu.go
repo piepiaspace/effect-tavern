@@ -2,9 +2,22 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater"
 )
+
+// onMenuCheckForUpdates is wired by main.go to show the main window and open the unified in-app updater.
+var onMenuCheckForUpdates = func() {
+	getUpdater().TriggerFromMenu()
+}
+
+func checkForUpdatesMenuLabel(locale string) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(locale)), "zh") {
+		return "检查更新…"
+	}
+	return "Check for Updates…"
+}
 
 // appMenu is the menu bar: MyGo's default one, with "Check for Updates…" under About, where a Mac app keeps it. Only
 // macOS has a default menu bar (it is where copy, paste and quit get their shortcuts); the other systems' windows
@@ -17,7 +30,10 @@ func appMenu(goos string) *mygo.Menu {
 	return mygo.NewMenu([]*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu, Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout},
-			updater.MenuItem(),
+			{
+				Label: checkForUpdatesMenuLabel(mygo.App.Locale()),
+				Click: func(*mygo.MenuItem, *mygo.Window) { onMenuCheckForUpdates() },
+			},
 			mygo.Separator(),
 			{Role: mygo.RoleServices},
 			mygo.Separator(),

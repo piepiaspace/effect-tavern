@@ -23,6 +23,37 @@ export const standIn = {
     resolved: () => undefined,
     onResolved: () => () => {},
   },
+  updater: {
+    state: async () => ({
+      status: "idle",
+      platform: "desktop",
+      currentVersion: "0.0.0",
+      supportsAutoDownload: true,
+      autoCheck: true,
+      autoDownload: false,
+    }),
+    onState: () => () => {},
+    onOpen: () => () => {},
+    check: async () => ({
+      status: "up_to_date",
+      platform: "desktop",
+      currentVersion: "0.0.0",
+      supportsAutoDownload: true,
+      autoCheck: true,
+      autoDownload: false,
+    }),
+    download: async () => {},
+    install: async () => {},
+    setPrefs: async () => ({
+      status: "idle",
+      platform: "desktop",
+      currentVersion: "0.0.0",
+      supportsAutoDownload: true,
+      autoCheck: true,
+      autoDownload: false,
+    }),
+    openInstallPermissionSettings: async () => {},
+  },
   active: {
     now: () => now,
     on: (l: (active: boolean) => void) => {
