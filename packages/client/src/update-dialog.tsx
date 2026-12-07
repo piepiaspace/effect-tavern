@@ -1,9 +1,10 @@
 import type { JSX } from "@solidjs/web"
+import { Toast, ToastClose, ToastDescription, ToastRegion } from "@ui-sdk/solid/toast"
 import { createMemo, Match, Show, Switch } from "solid-js"
 import { ask, Modal } from "./controls.tsx"
 import { host } from "./host.ts"
 import { t } from "./i18n.ts"
-import { Jump } from "./icons.tsx"
+import { Close, Jump } from "./icons.tsx"
 import { parse, type PhrasingContent, type RootContent } from "./markdown.ts"
 import {
   checkForUpdates,
@@ -14,12 +15,14 @@ import {
   formatVersionTag,
   hasRunningTurn,
   installUpdate,
+  markUpdateDialogClosed,
   openInstallPermissionSettings,
   RELEASES_URL,
   updateDialog,
   updateDisabledKey,
   updateErrorKey,
   updateState,
+  updateToaster,
 } from "./updater.ts"
 
 const SAFE_LINK = /^(https?:|mailto:)/i
@@ -109,7 +112,7 @@ export const UpdateDialog = () => {
 
   return (
     <Show when={host()}>
-      <Modal controller={updateDialog} title={t("updater.title")}>
+      <Modal controller={updateDialog} title={t("updater.title")} class="update-modal" onClose={markUpdateDialogClosed}>
         <Switch>
           <Match when={state().status === "disabled"}>
             <div class="modal-body">
@@ -256,6 +259,16 @@ export const UpdateDialog = () => {
           </Match>
         </Switch>
       </Modal>
+      <ToastRegion toaster={updateToaster} class="routing-toasts" aria-label={t("updater.notices")}>
+        {() => (
+          <Toast class="routing-toast update-toast pointer-events-auto flex items-start gap-3 max-w-[34rem] py-3 px-4 rounded-card bg-surface-3 text-ink shadow-pop text-footnote leading-[1.55]">
+            <ToastDescription class="flex-1 min-w-0" />
+            <ToastClose class="icon flex-none -mt-1 -mr-2" aria-label={t("common.dismiss")}>
+              <Close aria-hidden="true" />
+            </ToastClose>
+          </Toast>
+        )}
+      </ToastRegion>
     </Show>
   )
 }

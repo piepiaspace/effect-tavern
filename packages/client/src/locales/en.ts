@@ -500,6 +500,7 @@ const en: Dict = {
     install: "Install Update",
     installAnyway: "Update Anyway",
     noNotes: "No release notes provided for this version.",
+    notices: "Update notices",
     openPermissionSettings: "Open Permission Settings",
     openReleases: "Open Releases",
     permissionHint: "Allow installing unknown apps in system settings, then return and tap Install Update.",

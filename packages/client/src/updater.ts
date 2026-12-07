@@ -1,7 +1,8 @@
 import { createDialogController } from "@ui-sdk/solid/dialog"
+import { createToaster } from "@ui-sdk/solid/toast"
 import { createSignal } from "solid-js"
 import { host, type UpdatePrefs, type UpdateState } from "./host.ts"
-import type { Key } from "./i18n.ts"
+import { t, type Key } from "./i18n.ts"
 import { registry, stories, working } from "./store.ts"
 
 export const RELEASES_URL = "https://github.com/piepiaspace/effect-tavern/releases"
@@ -19,13 +20,27 @@ const [updateState, setUpdateState] = createSignal<UpdateState>(INITIAL_STATE)
 export { updateState }
 
 export const updateDialog = createDialogController()
+export const updateToaster = createToaster({ duration: 4000 })
+let dialogOpen = false
+
+const notifyUpdate = (description: string, type: "info" | "error" = "info"): void => {
+  updateToaster.dismiss()
+  if (type === "error") updateToaster.error({ description })
+  else updateToaster.info({ description })
+}
 
 export const openUpdateDialog = (): void => {
+  dialogOpen = true
   void updateDialog.open()
 }
 
 export const closeUpdateDialog = (): void => {
+  dialogOpen = false
   void updateDialog.close()
+}
+
+export const markUpdateDialogClosed = (): void => {
+  dialogOpen = false
 }
 
 export const hasAvailableUpdate = (): boolean => {
@@ -95,7 +110,18 @@ export const ensureUpdaterWired = (): void => {
   const h = host()
   if (!h?.updater) return
   wired = true
-  h.updater.onState((next) => setUpdateState(next))
+  h.updater.onState((next) => {
+    let shouldToast = false
+    setUpdateState((prev) => {
+      shouldToast =
+        next.status === "error" &&
+        prev.status !== "error" &&
+        (prev.status === "downloading" || prev.status === "downloaded") &&
+        !dialogOpen
+      return next
+    })
+    if (shouldToast) notifyUpdate(t(updateErrorKey(next.errorCode)), "error")
+  })
   h.updater.onOpen(() => openUpdateDialog())
   void h.updater
     .state()
@@ -105,18 +131,25 @@ export const ensureUpdaterWired = (): void => {
 
 ensureUpdaterWired()
 
-export const checkForUpdates = async (): Promise<void> => {
+export const checkForUpdates = async (options?: { toast?: boolean }): Promise<void> => {
   const u = host()?.updater
   if (!u) return
   ensureUpdaterWired()
   try {
     const next = await u.check()
     setUpdateState(next)
+    if (options?.toast) {
+      if (next.status === "up_to_date") notifyUpdate(t("updater.upToDate"))
+      else if (next.status === "error") notifyUpdate(t(updateErrorKey(next.errorCode)), "error")
+    }
   } catch {
     // Host broadcasts error state; fall back to refreshing state snapshot if needed.
     void u
       .state()
-      .then((s) => setUpdateState(s))
+      .then((s) => {
+        setUpdateState(s)
+        if (options?.toast && s.status === "error") notifyUpdate(t(updateErrorKey(s.errorCode)), "error")
+      })
       .catch(() => {})
   }
 }

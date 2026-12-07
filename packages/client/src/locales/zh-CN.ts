@@ -496,6 +496,7 @@ const zh = {
     install: "立即安装",
     installAnyway: "继续更新",
     noNotes: "此版本暂无更新说明。",
+    notices: "更新通知",
     openPermissionSettings: "前往系统设置授权",
     openReleases: "前往发布页",
     permissionHint: "需要授予「安装未知应用」权限后才能安装更新，授权后返回点击「立即安装」即可。",

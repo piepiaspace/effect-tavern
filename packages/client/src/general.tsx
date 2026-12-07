@@ -17,7 +17,6 @@ import {
   openUpdateDialog,
   setUpdatePrefs,
   updateDisabledKey,
-  updateErrorKey,
   updateState,
 } from "./updater.ts"
 import { putDefaultProxy } from "./wire.ts"
@@ -180,13 +179,13 @@ export const General = () => {
                 <div class="general-update">
                   <Switch>
                     <Match when={up().status === "disabled"}>
-                      <p class="general-update-status">{t(updateDisabledKey(up().disabledReason))}</p>
                       <a
                         class="btn sm ghost"
                         href={RELEASES_URL}
                         target="_blank"
                         rel="noopener noreferrer"
                         draggable="false"
+                        title={t(updateDisabledKey(up().disabledReason))}
                       >
                         <span>{t("updater.openReleases")}</span>
                         <Jump class="update-jump-icon" aria-hidden="true" />
@@ -214,16 +213,10 @@ export const General = () => {
                         type="button"
                         class="btn sm ghost"
                         disabled={up().checking}
-                        onClick={() => void checkForUpdates()}
+                        onClick={() => void checkForUpdates({ toast: true })}
                       >
                         {t("updater.check")}
                       </button>
-                      <Show when={up().status === "up_to_date"}>
-                        <p class="general-update-status">{t("updater.upToDate")}</p>
-                      </Show>
-                      <Show when={up().status === "error"}>
-                        <p class="general-update-status err">{t(updateErrorKey(up().errorCode))}</p>
-                      </Show>
                     </Match>
                   </Switch>
                 </div>

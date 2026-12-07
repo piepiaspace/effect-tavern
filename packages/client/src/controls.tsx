@@ -319,6 +319,7 @@ export type DialogHandle = ReturnType<typeof dialogHandle>
  *  Escape close it too; `onClose` runs once it has left. */
 export const Modal = (props: {
   title: string
+  class?: string
   narrow?: boolean
   /** the whole screen on a phone, a tall sheet beside it: a text read and written at length */
   full?: boolean
@@ -329,7 +330,14 @@ export const Modal = (props: {
   children: JSX.Element
 }) => (
   <Dialog controller={props.controller} onOpenChangeComplete={(open) => !open && props.onClose?.()}>
-    <DialogContent class={{ modal: true, narrow: !!props.narrow, full: !!props.full }}>
+    <DialogContent
+      class={{
+        modal: true,
+        narrow: !!props.narrow,
+        full: !!props.full,
+        ...(props.class ? { [props.class]: true } : {}),
+      }}
+    >
       <div class="modal-head">
         <DialogTitle render={(part) => <h3 {...part} />}>{props.title}</DialogTitle>
         {props.extra}
