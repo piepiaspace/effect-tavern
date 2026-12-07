@@ -13,6 +13,7 @@ import arrowUpRight from "kubai-icons/line/icons/arrow-up-right"
 import bookOpen from "kubai-icons/line/icons/book-open"
 import braces from "kubai-icons/line/icons/braces"
 import brain from "kubai-icons/line/icons/brain"
+import bug from "kubai-icons/line/icons/bug"
 import chartBar from "kubai-icons/line/icons/chart-bar"
 import check from "kubai-icons/line/icons/check"
 import chevronDown from "kubai-icons/line/icons/chevron-down"
@@ -29,7 +30,10 @@ import download from "kubai-icons/line/icons/download"
 import eye from "kubai-icons/line/icons/eye"
 import eyeOff from "kubai-icons/line/icons/eye-off"
 import feather from "kubai-icons/line/icons/feather"
+import gitBranch from "kubai-icons/line/icons/git-branch"
 import gitCommit from "kubai-icons/line/icons/git-commit"
+import history from "kubai-icons/line/icons/history"
+import info from "kubai-icons/line/icons/info"
 import key from "kubai-icons/line/icons/key"
 import layers from "kubai-icons/line/icons/layers"
 import mail from "kubai-icons/line/icons/mail"
@@ -225,3 +229,7 @@ export const Pin = /* @__PURE__ */ make(pin) // pin current working state as the
 export const More = /* @__PURE__ */ make(moreHorizontal)
 export const Cube = /* @__PURE__ */ make(cube) // fallback model glyph (family.tsx)
 export const Scales = /* @__PURE__ */ make(scale) // unconfigured decision driver glyph (family.tsx)
+export const Repo = /* @__PURE__ */ make(gitBranch) // GitHub repository link (general.tsx)
+export const Issue = /* @__PURE__ */ make(bug) // feedback & issues link (general.tsx)
+export const History = /* @__PURE__ */ make(history) // releases / changelog link (general.tsx)
+export const Info = /* @__PURE__ */ make(info) // version row (general.tsx)

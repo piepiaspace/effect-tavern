@@ -1,8 +1,9 @@
+import { Dynamic, type JSX } from "@solidjs/web"
 import { createSignal, For, onSettled } from "solid-js"
 import { read } from "./bridge.ts"
 import { Segment } from "./controls.tsx"
 import { chooseLocale, locale, localePick, t, type LocalePick } from "./i18n.ts"
-import { Jump } from "./icons.tsx"
+import { History, Info, Issue, Jump, Read, Repo } from "./icons.tsx"
 import { SavedProxy } from "./providers.tsx"
 import { defaultProxy } from "./store.ts"
 import { putDefaultProxy } from "./wire.ts"
@@ -32,11 +33,12 @@ const formatVersion = (v: string | null) => {
   return /^\d/.test(v) ? `v${v}` : v
 }
 
-const aboutLinks = () => [
-  { label: t("general.repository"), href: REPO_URL },
-  { label: t("general.docs"), href: docsUrl() },
-  { label: t("general.feedback"), href: ISSUES_URL },
-  { label: t("general.releases"), href: RELEASES_URL },
+type IconComponent = (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
+const aboutLinks = (): readonly { label: string; href: string; icon: IconComponent }[] => [
+  { label: t("general.repository"), href: REPO_URL, icon: Repo },
+  { label: t("general.docs"), href: docsUrl(), icon: Read },
+  { label: t("general.feedback"), href: ISSUES_URL, icon: Issue },
+  { label: t("general.releases"), href: RELEASES_URL, icon: History },
 ]
 
 export const General = () => {
@@ -74,15 +76,23 @@ export const General = () => {
               <h3>{t("general.about")}</h3>
             </div>
             <div class="setting-card flex flex-col p-0 overflow-hidden">
-              <div class="flex items-center justify-between gap-3 px-4 py-3">
-                <span class="text-body font-medium text-ink">{t("general.version")}</span>
-                <span class="text-footnote text-ink-3 font-mono">{formatVersion(version())}</span>
+              <div class="general-row">
+                <span class="general-glyph" aria-hidden="true">
+                  <Info />
+                </span>
+                <span class="flex-1 min-w-0 text-body font-medium text-ink">{t("general.version")}</span>
+                <span class="px-2 py-0.5 rounded-pill bg-alpha-1 text-caption font-mono text-ink-2">
+                  {formatVersion(version())}
+                </span>
               </div>
               <For each={aboutLinks()}>
                 {(item) => (
-                  <a class="general-link" href={item.href} target="_blank" rel="noopener noreferrer">
-                    <span>{item.label}</span>
-                    <Jump aria-hidden="true" />
+                  <a class="general-row general-link" href={item.href} target="_blank" rel="noopener noreferrer">
+                    <span class="general-glyph" aria-hidden="true">
+                      <Dynamic component={item.icon} />
+                    </span>
+                    <span class="flex-1 min-w-0">{item.label}</span>
+                    <Jump class="general-jump" aria-hidden="true" />
                   </a>
                 )}
               </For>
