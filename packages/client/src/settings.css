@@ -432,7 +432,8 @@
   }
 }
 .inline-row > .select,
-.block-title .right > .select {
+.block-title .right > .select,
+.general-pref-line > .select {
   flex: none;
   width: auto;
   max-width: 100%;

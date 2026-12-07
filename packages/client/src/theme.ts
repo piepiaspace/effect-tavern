@@ -46,28 +46,37 @@ const syncThemeColor = (side: Theme | undefined) => {
   if (darkMeta) darkMeta.content = THEME_COLOR[side ?? "dark"]
 }
 let switchFrame: number | undefined
+/** Suppress CSS color/background/shadow transitions for one paint frame so every element flips atomically. */
+const suppressTransitions = (apply: () => void) => {
+  if (typeof document === "undefined") {
+    apply()
+    return
+  }
+  const root = document.documentElement
+  root.dataset["themeSwitching"] = ""
+  apply()
+  if (typeof getComputedStyle === "function") void getComputedStyle(root).getPropertyValue("color-scheme")
+  if (switchFrame !== undefined && typeof cancelAnimationFrame === "function") cancelAnimationFrame(switchFrame)
+  if (typeof requestAnimationFrame === "function") {
+    switchFrame = requestAnimationFrame(() => {
+      switchFrame = undefined
+      delete root.dataset["themeSwitching"]
+    })
+  } else {
+    delete root.dataset["themeSwitching"]
+  }
+}
 /** :root pinned to a side, or following the media query again; the browser's own bars follow. */
 const pin = (side: Theme | undefined) => {
   if (typeof document === "undefined") return
   const root = document.documentElement
-  const changed = root.dataset["theme"] !== side
-  // Suppress CSS color/background/shadow transitions during the theme flip so every element repaints atomically.
-  if (changed) root.dataset["themeSwitching"] = ""
-  if (side) root.dataset["theme"] = side
-  else delete root.dataset["theme"]
-  syncThemeColor(side)
-  if (changed) {
-    if (typeof getComputedStyle === "function") void getComputedStyle(root).getPropertyValue("color-scheme")
-    if (switchFrame !== undefined && typeof cancelAnimationFrame === "function") cancelAnimationFrame(switchFrame)
-    if (typeof requestAnimationFrame === "function") {
-      switchFrame = requestAnimationFrame(() => {
-        switchFrame = undefined
-        delete root.dataset["themeSwitching"]
-      })
-    } else {
-      delete root.dataset["themeSwitching"]
-    }
+  const update = () => {
+    if (side) root.dataset["theme"] = side
+    else delete root.dataset["theme"]
+    syncThemeColor(side)
   }
+  if (root.dataset["theme"] !== side) suppressTransitions(update)
+  else update()
 }
 const keep = (side: Theme | undefined) => {
   try {
@@ -113,7 +122,7 @@ export const cycle = () => choose(next(pick()))
 if (dark) {
   // A pinned side overrides the media query; the system's pick follows it.
   dark.addEventListener("change", () => {
-    if (pick() === "system") setTheme(system())
+    if (pick() === "system") suppressTransitions(() => setTheme(system()))
   })
   pin(stored()) // index.html applied a stored pick before paint; this keeps the DOM in step once the module loads
   if (app) {
