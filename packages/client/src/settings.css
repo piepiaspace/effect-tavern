@@ -1115,25 +1115,118 @@
 .settings[data-layout="single"] .detail-header {
   display: none;
 }
-.general-stack {
+.general-scroll {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  max-width: 38rem;
 }
-.general-card {
-  padding: var(--space-3) var(--space-4);
+.general-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 60rem;
+  margin-inline: auto;
+  padding-block: var(--space-2) var(--space-3);
+}
+.general-plinth {
+  order: 1;
+  position: relative;
+  overflow: hidden;
   border-radius: var(--radius-card);
   background: var(--surface-2);
   box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  padding: var(--space-5) var(--space-4);
 }
-.general-row {
+.general-plinth-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--alpha-1) var(--hairline), transparent var(--hairline)),
+    linear-gradient(to bottom, var(--alpha-1) var(--hairline), transparent var(--hairline));
+  background-size: 40px 40px;
+  background-position: center center;
+  mask-image: radial-gradient(ellipse 76% 70% at 50% 48%, rgb(0 0 0 / 85%) 0%, transparent 82%);
+  opacity: 0.72;
+}
+.general-plinth-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+}
+.general-lockup {
+  transform: scale(0.86);
+  transform-origin: center;
+}
+.general-version-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  color: var(--ink-2);
+  font-size: var(--text-caption);
+  transition:
+    background var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease),
+    box-shadow var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
+  &:active {
+    background: var(--ghost-active);
+    transform: scale(0.97);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: var(--surface-3);
+      color: var(--ink);
+      box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
+    }
+  }
+}
+.general-version-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--ink-3);
+  &.ok {
+    color: var(--ok);
+  }
+}
+.general-version-copied {
+  color: var(--ok);
+  font-weight: 500;
+}
+.general-prefs {
+  order: 2;
+}
+.general-group {
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  overflow: hidden;
+}
+.general-pref-row {
+  padding: var(--space-3) var(--space-4);
+  & + & {
+    box-shadow: inset 0 var(--hairline) 0 var(--line);
+  }
+}
+.general-pref-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 48px;
+  gap: var(--space-2) var(--space-3);
+  min-height: 32px;
+  .select-btn {
+    width: auto;
+    min-width: 10rem;
+  }
 }
 .general-icon {
   width: 17px;
@@ -1143,11 +1236,43 @@
   transition: color var(--dur-1) var(--ease);
 }
 .general-links {
+  order: 3;
+  margin-top: auto;
+  padding-top: var(--space-2);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   @media (width >= 26rem) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (width >= 64rem) {
+  .general-stage {
+    flex: none;
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: var(--space-4) var(--space-5);
+    align-items: start;
+    padding-top: var(--space-4);
+  }
+  .general-prefs {
+    order: 0;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .general-plinth {
+    order: 0;
+    grid-column: 2;
+    grid-row: 1;
+    padding: var(--space-6) var(--space-5);
+  }
+  .general-links {
+    order: 0;
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 0;
+    padding-top: 0;
   }
 }
 .general-link {

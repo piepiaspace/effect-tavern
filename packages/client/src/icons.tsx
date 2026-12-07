@@ -32,7 +32,6 @@ import eyeOff from "kubai-icons/line/icons/eye-off"
 import feather from "kubai-icons/line/icons/feather"
 import gitCommit from "kubai-icons/line/icons/git-commit"
 import history from "kubai-icons/line/icons/history"
-import info from "kubai-icons/line/icons/info"
 import key from "kubai-icons/line/icons/key"
 import layers from "kubai-icons/line/icons/layers"
 import mail from "kubai-icons/line/icons/mail"
@@ -230,5 +229,4 @@ export const Cube = /* @__PURE__ */ make(cube) // fallback model glyph (family.t
 export const Scales = /* @__PURE__ */ make(scale) // unconfigured decision driver glyph (family.tsx)
 export const Issue = /* @__PURE__ */ make(bug) // feedback & issues link (general.tsx)
 export const History = /* @__PURE__ */ make(history) // releases / changelog link (general.tsx)
-export const Info = /* @__PURE__ */ make(info) // version row (general.tsx)
 export const GitHub = /* @__PURE__ */ make(githubMark) // GitHub Octocat outline with tail-wag motion (general.tsx)

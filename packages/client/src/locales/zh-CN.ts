@@ -453,7 +453,8 @@ const zh = {
     general: "通用",
   },
   general: {
-    about: "关于",
+    appearance: "外观",
+    copyVersion: "复制版本信息",
     docs: "使用文档",
     feedback: "问题反馈",
     language: "界面语言",
@@ -462,7 +463,11 @@ const zh = {
     languageZh: "简体中文",
     releases: "更新日志",
     repository: "GitHub 仓库",
-    version: "当前版本",
+    themeDark: "深色",
+    themeLight: "浅色",
+    themeSystem: "跟随系统",
+    versionCopied: "已复制",
+    versionSummary: "Effect Tavern {version} ({host})",
   },
   side: {
     allCards: "所有卡片",

@@ -188,10 +188,11 @@ const ProxyField = (props: {
   label: string
   mode: "inherit" | "system" | "direct" | "custom"
   inherit?: boolean
+  inline?: boolean
   onMode: (mode: "inherit" | "system" | "direct" | "custom") => void
 }) => (
-  <div class="field-group">
-    <span class="label">{props.label}</span>
+  <div class={props.inline ? "general-pref-line" : "field-group"}>
+    <span class={props.inline ? "text-body font-medium text-ink" : "label"}>{props.label}</span>
     <Menu
       small
       label={props.label}
@@ -382,6 +383,7 @@ const ProxyAddress = (props: { value: string; onInput: (value: string) => void; 
 
 export const SavedProxy = (props: {
   global?: boolean
+  inline?: boolean
   value?: string | false | null
   save: (v?: string | false) => Promise<void>
 }) => {
@@ -412,6 +414,7 @@ export const SavedProxy = (props: {
       <ProxyField
         label={props.global ? t("providers.defaultProxy") : t("providers.proxy")}
         inherit={!props.global}
+        inline={props.inline}
         mode={mode()}
         onMode={(v) => {
           if (v === "custom") {
