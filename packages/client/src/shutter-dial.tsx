@@ -7,7 +7,7 @@ import {
   type ThemeRole,
 } from "@effect-tavern/runtime/src/theme.ts"
 import { type JSX } from "@solidjs/web"
-import { For } from "solid-js"
+import { createMemo, For } from "solid-js"
 import {
   CHROMA_MAX_X,
   CHROMA_MAX_Y,
@@ -47,7 +47,7 @@ const CORNERS: readonly [number, number][] = [
 ]
 
 export const ShutterThumb = (props: { stroke: string; centerStroke: string }) => (
-  <g filter="url(#shutter-thumb-shadow)">
+  <g>
     <rect
       class="shutter-thumb-body"
       x="-7"
@@ -78,12 +78,22 @@ export const ShutterDial = (props: {
   renderLightThumb: () => JSX.Element
   renderChromaThumb: () => JSX.Element
 }) => {
-  const hex = () => seedToHex(props.seed)
-  const vividHex = () =>
-    seedToHex({ l: clamp(props.seed.l, 0.35, 0.78), c: THEME_CHROMA_MAX[props.role], h: props.seed.h })
-  const neutralHex = () => seedToHex({ l: clamp(props.seed.l, 0.35, 0.78), c: 0, h: props.seed.h })
-  const lightHiHex = () => seedToHex({ l: THEME_L_RANGE[props.mode][props.role][1], c: props.seed.c, h: props.seed.h })
-  const lightLoHex = () => seedToHex({ l: THEME_L_RANGE[props.mode][props.role][0], c: props.seed.c, h: props.seed.h })
+  const hex = createMemo(() => seedToHex(props.seed))
+  const vividHex = createMemo(() =>
+    seedToHex({ l: clamp(props.seed.l, 0.35, 0.78), c: THEME_CHROMA_MAX[props.role], h: props.seed.h }),
+  )
+  const neutralHex = createMemo(() => seedToHex({ l: clamp(props.seed.l, 0.35, 0.78), c: 0, h: props.seed.h }))
+  const lightHiHex = createMemo(() =>
+    seedToHex({ l: THEME_L_RANGE[props.mode][props.role][1], c: props.seed.c, h: props.seed.h }),
+  )
+  const lightLoHex = createMemo(() =>
+    seedToHex({ l: THEME_L_RANGE[props.mode][props.role][0], c: props.seed.c, h: props.seed.h }),
+  )
+  const portL = createMemo(() => Math.round(props.seed.l * 100) / 100)
+  const portC = createMemo(
+    () =>
+      Math.round((props.role === "brand" ? Math.max(props.seed.c, 0.1) : Math.max(props.seed.c, 0.028)) * 200) / 200,
+  )
 
   return (
     <svg ref={props.svgRef} class="shutter-svg" viewBox="-215 -215 430 430">
@@ -96,9 +106,6 @@ export const ShutterDial = (props: {
           <stop offset="68%" stop-color="var(--ink)" stop-opacity="0" />
           <stop offset="100%" stop-color="var(--ink)" stop-opacity="0.22" />
         </radialGradient>
-        <filter id="shutter-thumb-shadow" x="-40%" y="-40%" width="180%" height="180%">
-          <feDropShadow dx="0" dy="1.8" stdDeviation="2.2" flood-color="var(--ink)" flood-opacity="0.24" />
-        </filter>
         <linearGradient id="shutter-chroma-grad" gradientUnits="userSpaceOnUse" x1="-151" y1="-21" x2="-32" y2="-150">
           <stop offset="0%" stop-color={neutralHex()} />
           <stop offset="100%" stop-color={vividHex()} />
@@ -169,12 +176,7 @@ export const ShutterDial = (props: {
           <For each={PORTS}>
             {(port) => {
               const activePort = () => Math.abs(shortestDelta(props.seed.h, port.hue)) < 15
-              const fill = () =>
-                seedToHex({
-                  l: props.seed.l,
-                  c: props.role === "brand" ? Math.max(props.seed.c, 0.1) : Math.max(props.seed.c, 0.028),
-                  h: port.hue,
-                })
+              const fill = createMemo(() => seedToHex({ l: portL(), c: portC(), h: port.hue }))
               return (
                 <g
                   class="shutter-port"
@@ -193,7 +195,7 @@ export const ShutterDial = (props: {
               )
             }}
           </For>
-          <g transform="translate(0 -127)" filter="url(#shutter-thumb-shadow)">
+          <g transform="translate(0 -127)">
             <rect
               class="shutter-lug"
               x="-10"

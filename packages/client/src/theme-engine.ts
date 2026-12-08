@@ -74,7 +74,7 @@ const safeMutedInk = (ink: Color, paper: Color, targetMix: number, minRatio: num
   if (contrastRatio(baseInk, basePaper) < minRatio) return baseInk
   let lo = 0
   let hi = targetMix
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 8; i++) {
     const mid = (lo + hi) * 0.5
     const test = mixColor(baseInk, basePaper, mid, { space: "oklab" })
     if (contrastRatio(toGamut(test, "srgb"), basePaper) >= minRatio) lo = mid
@@ -153,6 +153,7 @@ export const compileUserTheme = (config: ThemeConfig): CompiledTheme => {
   const alpha = (la: number, da: number) => `light-dark(rgb(${L.inkRgb} / ${la}), rgb(${D.inkRgb} / ${da}))`
 
   const css = [
+    "@layer ui-sdk, tokens, components, utilities, card, user;",
     "@layer user {",
     "  :root {",
     `    --surface-0: ${ld(L.surface0, D.surface0)};`,
@@ -190,37 +191,102 @@ export const compileUserTheme = (config: ThemeConfig): CompiledTheme => {
 }
 
 let themeRev = 0
+let lastAppliedCss: string | null | undefined
+let lastTypoKey = ""
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+let pendingPreview: ThemeConfig | null | undefined
+let lastPreviewAt = 0
+const PREVIEW_INTERVAL_MS = 64
 
-/** Apply a theme config live (null restores built-in defaults) and optionally persist the first-paint snapshot. */
-export const applyUserTheme = (config: ThemeConfig | null, options: { persist?: boolean } = {}): void => {
-  const persist = options.persist ?? true
-  if (typeof document !== "undefined") {
-    let tag = document.getElementById(STYLE_ID) as HTMLStyleElement | null
-    if (!config) {
-      tag?.remove()
-      setThemeColors(null)
-    } else {
-      const compiled = compileUserTheme(config)
-      if (!tag) {
-        tag = document.createElement("style")
-        tag.id = STYLE_ID
-        document.head.appendChild(tag)
+const typoKeyOf = (config: ThemeConfig | null): string => {
+  if (!config) return ""
+  const t = resolveTypography(config.typography)
+  return `${t.fontProse}|${t.proseSize}|${t.proseLeading}`
+}
+
+const applyNow = (config: ThemeConfig | null, persist: boolean): void => {
+  if (typeof document === "undefined") return
+  const nextTypoKey = typoKeyOf(config)
+  const typoChanged = nextTypoKey !== lastTypoKey
+  let tag = document.getElementById(STYLE_ID) as HTMLStyleElement | null
+  if (!config) {
+    if (lastAppliedCss === null && !tag) {
+      if (persist) {
+        try {
+          localStorage.removeItem(STORAGE_KEY)
+        } catch {}
       }
-      if (tag.textContent !== compiled.css) tag.textContent = compiled.css
-      setThemeColors(compiled.themeColors)
+      return
+    }
+    tag?.remove()
+    setThemeColors(null)
+    lastAppliedCss = null
+    if (persist) {
+      try {
+        localStorage.removeItem(STORAGE_KEY)
+      } catch {}
+    }
+  } else {
+    const compiled = compileUserTheme(config)
+    if (compiled.css === lastAppliedCss && tag) {
       if (persist) {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(compiled))
         } catch {}
       }
+      return
     }
-    if (!config && persist) {
+    if (!tag) {
+      tag = document.createElement("style")
+      tag.id = STYLE_ID
+      document.head.appendChild(tag)
+    }
+    if (tag.textContent !== compiled.css) tag.textContent = compiled.css
+    lastAppliedCss = compiled.css
+    if (persist) {
+      setThemeColors(compiled.themeColors)
       try {
-        localStorage.removeItem(STORAGE_KEY)
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(compiled))
       } catch {}
     }
-    document.documentElement.dataset["themeRev"] = String(++themeRev)
+  }
+  if (persist) document.documentElement.dataset["themeRev"] = String(++themeRev)
+  if (typoChanged) {
+    lastTypoKey = nextTypoKey
     queueMicrotask(refit)
+  }
+}
+
+/** Apply a theme config live (null restores built-in defaults) and optionally persist the first-paint snapshot. */
+export const applyUserTheme = (config: ThemeConfig | null, options: { persist?: boolean } = {}): void => {
+  const persist = options.persist ?? true
+  if (persist) {
+    if (previewTimer !== undefined) {
+      clearTimeout(previewTimer)
+      previewTimer = undefined
+      pendingPreview = undefined
+    }
+    applyNow(config, true)
+    return
+  }
+  const now = typeof performance !== "undefined" ? performance.now() : Date.now()
+  if (now - lastPreviewAt >= PREVIEW_INTERVAL_MS) {
+    lastPreviewAt = now
+    applyNow(config, false)
+    return
+  }
+  pendingPreview = config
+  if (previewTimer === undefined) {
+    previewTimer = setTimeout(
+      () => {
+        previewTimer = undefined
+        lastPreviewAt = typeof performance !== "undefined" ? performance.now() : Date.now()
+        const next = pendingPreview
+        pendingPreview = undefined
+        if (next !== undefined) applyNow(next, false)
+      },
+      Math.max(16, PREVIEW_INTERVAL_MS - (now - lastPreviewAt)),
+    )
   }
 }
 

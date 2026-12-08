@@ -77,30 +77,43 @@ export const ShutterPicker = (props: {
   let draggingAny = false
   const stops: (() => void)[] = []
 
+  let lastW = Number.NaN
+  let lastI = Number.NaN
+  let lastC = Number.NaN
+
   const paintGeometry = (wDeg: number, iT: number, cT: number) => {
-    wheelEl?.setAttribute("transform", `rotate(${wDeg.toFixed(2)})`)
-    const f = computeIrisFrame(iT)
-    for (let i = 0; i < BLADE_COUNT; i++) {
-      const b = bladeRefs[i]
-      b.g?.setAttribute("transform", `rotate(${(f.rotOffset + i * BLADE_STEP_DEG).toFixed(2)})`)
-      b.body?.setAttribute("d", f.bodyD)
-      b.edge?.setAttribute("d", f.edgeD)
-      b.chamfer?.setAttribute("d", f.chamferD)
-      b.pin?.setAttribute("cx", f.pinX)
-      b.pin?.setAttribute("cy", f.pinY)
+    if (wDeg !== lastW) {
+      lastW = wDeg
+      wheelEl?.setAttribute("transform", `rotate(${wDeg.toFixed(2)})`)
     }
-    const lAng = ANG_L_OPEN + (ANG_L_CLOSED - ANG_L_OPEN) * clamp(iT, 0, 1)
-    const [lx, ly] = polar(RAIL_R, lAng)
-    lightLeverEl?.setAttribute(
-      "transform",
-      `translate(${lx.toFixed(2)} ${ly.toFixed(2)}) rotate(${(lAng - 90).toFixed(2)})`,
-    )
-    const cAng = ANG_C_MIN + (ANG_C_MAX - ANG_C_MIN) * clamp(cT, 0, 1)
-    const [cx, cy] = polar(RAIL_R, cAng)
-    chromaLeverEl?.setAttribute(
-      "transform",
-      `translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${(cAng + 90).toFixed(2)})`,
-    )
+    if (iT !== lastI) {
+      lastI = iT
+      const f = computeIrisFrame(iT)
+      for (let i = 0; i < BLADE_COUNT; i++) {
+        const b = bladeRefs[i]
+        b.g?.setAttribute("transform", `rotate(${(f.rotOffset + i * BLADE_STEP_DEG).toFixed(2)})`)
+        b.body?.setAttribute("d", f.bodyD)
+        b.edge?.setAttribute("d", f.edgeD)
+        b.chamfer?.setAttribute("d", f.chamferD)
+        b.pin?.setAttribute("cx", f.pinX)
+        b.pin?.setAttribute("cy", f.pinY)
+      }
+      const lAng = ANG_L_OPEN + (ANG_L_CLOSED - ANG_L_OPEN) * clamp(iT, 0, 1)
+      const [lx, ly] = polar(RAIL_R, lAng)
+      lightLeverEl?.setAttribute(
+        "transform",
+        `translate(${lx.toFixed(2)} ${ly.toFixed(2)}) rotate(${(lAng - 90).toFixed(2)})`,
+      )
+    }
+    if (cT !== lastC) {
+      lastC = cT
+      const cAng = ANG_C_MIN + (ANG_C_MAX - ANG_C_MIN) * clamp(cT, 0, 1)
+      const [cx, cy] = polar(RAIL_R, cAng)
+      chromaLeverEl?.setAttribute(
+        "transform",
+        `translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${(cAng + 90).toFixed(2)})`,
+      )
+    }
   }
 
   const stepSpring = (p: typeof iris, h: number) => {
@@ -214,9 +227,15 @@ export const ShutterPicker = (props: {
         paintGeometry(wheel.angle, iris.t, chroma.t)
         return
       }
+      wheel.coasting = false
+      if (wheel.mode === "user") {
+        wheel.mode = "free"
+        wheel.omega = 0
+      }
+      if (iris.mode === "user") iris.mode = "free"
+      if (chroma.mode === "user") chroma.mode = "free"
       if (Math.abs(shortestDelta(wheel.angle, targetW)) > 0.2) {
         wheel.mode = "sync"
-        wheel.coasting = false
         wheel.target = targetW
       }
       if (Math.abs(iris.t - targetI) > 0.002) {
@@ -371,11 +390,10 @@ export const ShutterPicker = (props: {
   const pickPort = (e: PointerEvent, hue: number) => {
     e.stopPropagation()
     const next = clampSeedForRole({ ...props.seed, h: hue }, props.mode, props.role)
-    if (reducedMotion()) {
-      props.onChange(next)
-      props.onCommit(next)
-    } else {
-      wheel.mode = "user"
+    props.onChange(next)
+    props.onCommit(next)
+    if (!reducedMotion()) {
+      wheel.mode = "sync"
       wheel.coasting = false
       wheel.target = -hue
       wheel.omega = 0

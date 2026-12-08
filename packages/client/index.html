@@ -20,7 +20,8 @@
           if (cached && typeof cached.css === "string" && cached.css) {
             const style = document.createElement("style")
             style.id = "tavern-user-theme"
-            style.textContent = cached.css
+            const order = "@layer ui-sdk, tokens, components, utilities, card, user;\n"
+            style.textContent = cached.css.startsWith("@layer ui-sdk,") ? cached.css : order + cached.css
             document.head.appendChild(style)
           }
           if (cached && cached.themeColors && cached.themeColors.light && cached.themeColors.dark) {

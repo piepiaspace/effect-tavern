@@ -94,6 +94,7 @@
   width: 100%;
   max-width: 360px;
   aspect-ratio: 1;
+  contain: layout style;
   user-select: none;
   -webkit-user-select: none;
   touch-action: pan-y;
@@ -282,6 +283,7 @@
 }
 .appearance-specimen {
   width: 100%;
+  contain: layout style;
   border-radius: var(--radius-card);
   padding: var(--space-5);
   background: var(--surface-1);

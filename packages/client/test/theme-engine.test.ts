@@ -23,7 +23,7 @@ test("compileUserTheme emits @layer user with light-dark() and preserves prefers
     ...BUILTIN_THEMES[1].config,
     typography: { fontProse: "serif", proseSize: 18, proseLeading: 1.85 },
   })
-  assert.match(compiled.css, /^@layer user \{/)
+  assert.ok(compiled.css.startsWith("@layer ui-sdk, tokens, components, utilities, card, user;\n@layer user {"))
   assert.match(compiled.css, /--surface-1: light-dark\(/)
   assert.match(compiled.css, /--brand: light-dark\(/)
   assert.match(compiled.css, /--text-prose: 1\.1250rem;/)
