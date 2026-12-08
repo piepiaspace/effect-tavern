@@ -65,7 +65,7 @@ const en: Dict = {
     confirmRemoveCardStories: "Delete the card “{name}” and its {n|story|stories}?",
     confirmRemoveLibrary: "Delete the library “{name}”?",
     confirmReplace: "“{name}” is installed. Replace it?",
-    dropFile: "Drop a card file here",
+    dropFile: "Click or drop a card file",
     edited: "Edited",
     empty: "No card installed",
     exists: "A card with this id is installed",

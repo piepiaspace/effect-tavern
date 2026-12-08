@@ -193,7 +193,7 @@ const run = async () => {
   // 导入卡片 is a dialog with the two ways one card comes in: its file, dropped or picked, and its own link
   const box = await dialog()
   check(
-    flat(box.innerText).includes("把卡片文件拖到这里") && key("选择文件", box) && box.querySelector("#card-link"),
+    flat(box.innerText).includes("点击或拖入卡片文件") && key("选择文件", box) && box.querySelector("#card-link"),
     `the import dialog offers a file and a link: ${flat(box.innerText)}`,
   )
   // a file picked: on the shelf, saying it came as a file, with its export link, and the dialog has left

@@ -64,7 +64,7 @@ const zh = {
     confirmRemoveCardStories: "删除卡片「{name}」及其 {n} 个故事？",
     confirmRemoveLibrary: "删除卡库「{name}」？",
     confirmReplace: "「{name}」已安装，替换？",
-    dropFile: "把卡片文件拖到这里",
+    dropFile: "点击或拖入卡片文件",
     edited: "已改动",
     empty: "尚未安装卡片",
     exists: "同 id 的卡片已安装",

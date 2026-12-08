@@ -191,6 +191,57 @@
   );
   interpolate-size: allow-keywords; /* a height may transition to and from auto (the composer's strips and keys row) */
   --ease-pulse: cubic-bezier(0.4, 0, 0.2, 1);
+  /* card-stack spring fan-out (empty shelf & import dropzone) */
+  --dur-stack-open: 560ms;
+  --dur-stack-close: 360ms;
+  --dur-stack-lift: 420ms;
+  --ease-stack-open: linear(
+    0,
+    0.011 1.4%,
+    0.044 2.9%,
+    0.175 6%,
+    0.582 13%,
+    0.862 18.2%,
+    1.028 22.8%,
+    1.112 27.4%,
+    1.132 31.2%,
+    1.118 35.8%,
+    1.064 43.2%,
+    1.012 51.4%,
+    0.986 60.2%,
+    0.992 72.5%,
+    1.002 86%,
+    1
+  );
+  --ease-stack-close: linear(
+    0,
+    0.018 2%,
+    0.072 4.2%,
+    0.285 9%,
+    0.678 17.5%,
+    0.935 26%,
+    1.038 35%,
+    1.046 42%,
+    1.018 55%,
+    0.996 72%,
+    1
+  );
+  --stack-spread: 1;
+  --stack-rotation: 1;
+  --stack-cx: 0px;
+  --stack-cy: 0px;
+  --stack-rot: 0deg;
+  --stack-dx: 0px;
+  --stack-dy: 0px;
+  --stack-drot: 0deg;
+  --stack-lift-y: 0px;
+  --stack-card-back: light-dark(#f5f5f2, #242423);
+  --stack-card-front: light-dark(#ffffff, #2e2e2c);
+  --stack-card-border: light-dark(rgb(20 20 20 / 0.14), rgb(255 255 255 / 0.16));
+  --stack-card-border-front: light-dark(rgb(20 20 20 / 0.22), rgb(255 255 255 / 0.24));
+  --stack-card-sheen: light-dark(rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.1));
+  --stack-card-ink: light-dark(rgb(20 20 20 / 0.2), rgb(255 255 255 / 0.24));
+  --stack-card-ink-soft: light-dark(rgb(20 20 20 / 0.11), rgb(255 255 255 / 0.13));
   /* home stage pointer spotlight coordinates (updated on pointermove) */
   --home-px: 50%;
   --home-py: 42%;
@@ -225,6 +276,9 @@
     --dur-3: 120ms;
     --dur-4: 120ms;
     --dur-5: 120ms;
+    --dur-stack-open: 120ms;
+    --dur-stack-close: 120ms;
+    --dur-stack-lift: 120ms;
     --media-reveal-dur: 0ms;
     --media-reveal-blur: 0px;
   }
