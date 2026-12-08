@@ -83,23 +83,20 @@ const prefersReducedMotion = (): boolean =>
 const isDarkTheme = (): boolean => {
   if (typeof document === "undefined") return false
   const theme = document.documentElement.dataset.theme
-  if (theme === "dark") return true
-  if (theme === "light") return false
-  return Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches)
+  return theme ? theme === "dark" : Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches)
 }
+const readInkColor = (dark: boolean): string =>
+  (typeof document !== "undefined" && typeof getComputedStyle === "function"
+    ? getComputedStyle(document.documentElement).color.trim()
+    : "") || (dark ? "#ffffff" : "#141414")
 
 const themeSubscribers = new Set<() => void>()
 let themeWatchInstalled = false
 const ensureThemeWatch = (): void => {
   if (themeWatchInstalled || typeof document === "undefined") return
   themeWatchInstalled = true
-  const notify = () => {
-    for (const fn of themeSubscribers) fn()
-  }
-  new MutationObserver(notify).observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-theme"],
-  })
+  const notify = () => themeSubscribers.forEach((fn) => fn())
+  new MutationObserver(notify).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
   window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener("change", notify)
 }
 
@@ -113,10 +110,11 @@ const mountDotField = (canvas: HTMLCanvasElement, initialState: FrameState, hasE
   const host = canvas.parentElement
   let state: FrameState = initialState
   let hovered = false
-  let builtW = 0
-  let builtH = 0
-  let builtDpr = 0
-  let count = 0
+  let builtW = 0,
+    builtH = 0,
+    builtDpr = 0,
+    count = 0,
+    inkColor = ""
   let xs = new Float32Array(0)
   let ys = new Float32Array(0)
   let ks = new Float32Array(0)
@@ -186,7 +184,7 @@ const mountDotField = (canvas: HTMLCanvasElement, initialState: FrameState, hasE
     const dark = isDarkTheme()
     const basePeak = (dark ? 0.26 : 0.28) + energy * 0.22
     const dotRadius = DOT_RADIUS + energy * 0.22
-    ctx.fillStyle = dark ? "#ffffff" : "#141414"
+    ctx.fillStyle = inkColor ||= readInkColor(dark)
 
     const buckets: number[][] = Array.from({ length: ALPHA_BUCKETS }, () => [])
     for (let i = 0; i < count; i++) {
@@ -267,15 +265,10 @@ const mountDotField = (canvas: HTMLCanvasElement, initialState: FrameState, hasE
     if (!rafId) rafId = requestAnimationFrame(tick)
   }
 
-  const onEnter = () => {
-    hovered = true
-    sync()
-  }
-  const onLeave = () => {
-    hovered = false
-    sync()
-  }
+  const onEnter = () => ((hovered = true), sync())
+  const onLeave = () => ((hovered = false), sync())
   const onTheme = () => {
+    inkColor = ""
     if (count > 0 && (state === "masked" || state === "loading")) draw()
   }
 

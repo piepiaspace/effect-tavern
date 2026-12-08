@@ -179,7 +179,7 @@
 .lightbox-scrim {
   position: fixed;
   inset: 0;
-  background: color-mix(in oklab, #000 72%, var(--scrim));
+  background: var(--lightbox-scrim);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   transition: opacity var(--dur-3) var(--ease);

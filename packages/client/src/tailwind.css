@@ -61,6 +61,7 @@
 
   /* Typography */
   --font-sans: var(--font-sans);
+  --font-prose: var(--font-prose);
   --font-mono: var(--font-mono);
   --text-caption: var(--text-caption);
   --text-footnote: var(--text-footnote);

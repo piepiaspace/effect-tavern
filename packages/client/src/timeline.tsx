@@ -549,7 +549,7 @@ export const Timeline = () => {
                     </Show>
                   </div>
                 </Show>
-                <div class="flex flex-col gap-[var(--gap-item)] text-prose leading-prose text-ink">
+                <div class="flex flex-col gap-[var(--gap-item)] font-prose text-prose leading-prose text-ink">
                   <Prose text={prose(n())} />
                 </div>
               </>

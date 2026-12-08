@@ -173,7 +173,7 @@
   mark {
     padding: 0 var(--space-half);
     border-radius: var(--radius-sm);
-    background: light-dark(#fde047, #a16207);
+    background: var(--mark);
     color: var(--ink);
   }
   .bar {

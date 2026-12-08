@@ -382,8 +382,8 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+    background: var(--switch-thumb);
+    box-shadow: var(--shadow-thumb);
     transition: translate var(--dur-2) var(--ease);
   }
   &[data-checked] {

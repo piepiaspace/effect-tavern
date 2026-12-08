@@ -411,9 +411,9 @@
   display: inline-flex;
   align-items: flex-end;
   gap: var(--space-3);
-  color: light-dark(#1a1917, #f0efe9);
+  color: var(--lockup-ink);
   opacity: 0.92;
-  filter: drop-shadow(0 1px 0 light-dark(rgb(255 255 255 / 88%), rgb(0 0 0 / 65%)));
+  filter: drop-shadow(0 1px 0 var(--lockup-shadow));
 }
 .home-lockup-mark,
 .home-lockup-word {

@@ -445,7 +445,7 @@ export const CardPage = () => {
                 >
                   {(g) => (
                     <div class="well min-h-0 flex flex-col">
-                      <div class="wscroll flex flex-col flex-1 min-h-0 w-full overscroll-contain gap-(--gap-item) text-prose leading-prose wrap-anywhere">
+                      <div class="wscroll flex flex-col flex-1 min-h-0 w-full overscroll-contain gap-(--gap-item) font-prose text-prose leading-prose wrap-anywhere">
                         {/* the names in force; a hole still unfilled stays literal, marked (prose.tsx) */}
                         <Prose text={expand(g().text.trim(), view()?.layer.names)} />
                       </div>

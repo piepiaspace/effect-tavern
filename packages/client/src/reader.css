@@ -273,6 +273,7 @@ p {
 }
 .md {
   display: contents;
+  font-family: var(--font-prose);
   :is(h1, h2, h3, h4, h5, h6) {
     margin: 0;
     font-size: var(--text-prose);
@@ -382,6 +383,7 @@ p {
   flex-direction: column;
   gap: var(--gap-item);
   min-height: var(--line-prose);
+  font-family: var(--font-prose);
   margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3));
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
@@ -811,7 +813,7 @@ a.btn {
     gap: var(--space-1);
     padding: 0 0 0 var(--space-2);
     border-radius: var(--radius);
-    background: light-dark(rgb(20 20 20 / 3%), rgb(255 255 255 / 3.5%));
+    background: color-mix(in oklab, var(--alpha-1) 65%, transparent);
     font-size: var(--text-footnote);
     color: var(--ink-2);
     &.closed {

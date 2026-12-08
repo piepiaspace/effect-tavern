@@ -64,6 +64,7 @@
     #fbbf24
   ); /* a setting that will fail as set (the settings' prefill conflict); never a brand */
   --warn-soft: light-dark(rgb(217 119 6 / 0.12), rgb(251 191 36 / 0.14));
+  --mark: light-dark(#fde047, #a16207); /* search match highlight */
   /* categorical role tints for inspector polish tags (density / tone), paired with ok / warn / danger */
   --info: light-dark(#1d4ed8, #93c5fd);
   --info-soft: light-dark(rgb(37 99 235 / 0.12), rgb(96 165 250 / 0.16));
@@ -71,6 +72,10 @@
   --violet-soft: light-dark(rgb(124 58 237 / 0.12), rgb(167 139 250 / 0.16));
   --scrim: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.5)); /* behind a sheet */
   --sheet-backdrop: var(--scrim);
+  --lightbox-scrim: color-mix(in oklab, #000 72%, var(--scrim));
+  --switch-thumb: #fff;
+  --lockup-ink: light-dark(#1a1917, #f0efe9);
+  --lockup-shadow: light-dark(rgb(255 255 255 / 0.88), rgb(0 0 0 / 0.65));
   --ring: var(--alpha-4); /* focus */
   --media-dot: light-dark(rgb(20 20 20 / 0.28), rgb(255 255 255 / 0.26)); /* stochastic placeholder dot ink */
   --media-reveal-dur: 560ms; /* dot-field / image shared-blur cross-fade */
@@ -84,6 +89,7 @@
   --shadow-2:
     0 2px 4px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.4)),
     0 6px 16px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.4));
+  --shadow-thumb: 0 1px 3px rgb(0 0 0 / 0.3);
   /* a floating layer: outer 1px ring in light, inner 1px white ring in dark */
   --shadow-pop:
     inset 0 0 0 1px light-dark(transparent, rgb(255 255 255 / 0.1)), 0 0 0 1px light-dark(var(--line), transparent),
@@ -118,6 +124,7 @@
   --font-sans:
     system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC",
     sans-serif;
+  --font-prose: var(--font-sans);
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --text-caption: 0.6875rem; /* 11: timestamps, kbd */
   --text-footnote: 0.75rem; /* 12: secondary notes */

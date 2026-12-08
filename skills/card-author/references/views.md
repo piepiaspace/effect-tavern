@@ -76,7 +76,7 @@ See [examples/starter.yaml](../examples/starter.yaml) and [examples/status-view.
 - **Tabs without JS:** Hidden `<input type="radio">` + `<label for>` + `#id:checked ~ .panel` (panels must be later siblings of inputs).
 - **Background image:** CSS `url()` only allows `#id`; place an absolutely positioned `data-media` element with `z-index: -1` inside an `isolation: isolate` container.
 - **Images from `world` or `theater`:** Declare `{ key, type: enum, catalog: <cat> }` on the product, then bind `data-media="<cat>:world.<prod>.<key>"` (in `latest` views) or `data-media="<cat>:<row>.<key>"` (inside `data-each`). Only declared `catalog` columns authorize images.
-- **Theme-aware styling:** Use `light-dark(<light>, <dark>)` and host tokens (`packages/client/src/tokens.css`): `--ink`, `--ink-2`, `--ink-3`, `--surface-1..3`, `--alpha-1..4`, `--line`, `--line-strong`, `--fill`, `--primary`, `--ok`, `--warn`, `--danger` (`-soft`), `--font-sans`, `--font-mono`, `--radius`, `--radius-sm`, `--radius-card`, `--radius-pill`, `--text-caption`, `--text-footnote`, `--text-body`, `--text-prose`.
+- **Theme-aware styling:** Use `light-dark(<light>, <dark>)` and host tokens (`packages/client/src/tokens.css`): `--ink`, `--ink-2`, `--ink-3`, `--surface-1..3`, `--alpha-1..4`, `--line`, `--line-strong`, `--fill`, `--primary`, `--ok`, `--warn`, `--danger` (`-soft`), `--font-sans`, `--font-prose`, `--font-mono`, `--radius`, `--radius-sm`, `--radius-card`, `--radius-pill`, `--text-caption`, `--text-footnote`, `--text-body`, `--text-prose`.
 
 ## 6. Whitelist & Limits
 

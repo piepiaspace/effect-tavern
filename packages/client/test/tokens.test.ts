@@ -48,6 +48,26 @@ const literal = /(?<![\w.-])-?(\d*\.)?\d+(px|rem)\b/
 
 const off: string[] = []
 
+// Color literals live in tokens.css only (exempting alpha-only mask / mask-image declarations).
+const maskDecl = /(?<![\w-])(?:-webkit-)?mask(?:-image)?\s*:[^;{}]*/g
+const colorLiteral =
+  /(?<![\w-])#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|light-dark)\(/gi
+
+test("color literals stay in tokens.css", () => {
+  const stray: string[] = []
+  for (const f of readdirSync(src)) {
+    if (f === "tokens.css" || !f.endsWith(".css")) continue
+    const text = readFileSync(join(src, f), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "))
+      .replace(maskDecl, (m) => m.replace(/[^\n]/g, " "))
+    for (const m of text.matchAll(colorLiteral)) {
+      const line = text.slice(0, m.index).split("\n").length
+      stray.push(`${f}:${line} ${m[0]}`)
+    }
+  }
+  assert.deepEqual(stray, [], `color literals outside tokens.css:\n${stray.join("\n")}`)
+})
+
 test("An anchored box names an anchor that exists: without one it falls to the viewport's corner", () => {
   // An anchored box names an anchor that exists: without one it falls to the viewport's corner (the jump to the latest
   // turn did, when the composer's menu stopped needing the box's name).
