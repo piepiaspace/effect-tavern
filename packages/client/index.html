@@ -13,11 +13,33 @@
     <script>
       try {
         const theme = localStorage.getItem("theme")
+        const raw = localStorage.getItem("tavern-user-theme")
+        let colors = null
+        if (raw) {
+          const cached = JSON.parse(raw)
+          if (cached && typeof cached.css === "string" && cached.css) {
+            const style = document.createElement("style")
+            style.id = "tavern-user-theme"
+            style.textContent = cached.css
+            document.head.appendChild(style)
+          }
+          if (cached && cached.themeColors && cached.themeColors.light && cached.themeColors.dark) {
+            colors = cached.themeColors
+          }
+        }
+        const lightMeta = document.querySelector('meta[name="theme-color"][media*="light"]')
+        const darkMeta = document.querySelector('meta[name="theme-color"][media*="dark"]')
+        if (colors) {
+          if (lightMeta) lightMeta.content = colors.light
+          if (darkMeta) darkMeta.content = colors.dark
+        }
         if (theme === "light" || theme === "dark") {
           document.documentElement.dataset.theme = theme
-          const metas = document.querySelectorAll('meta[name="theme-color"]')
-          const color = Array.from(metas).find((meta) => meta.media.includes(theme)).content
-          for (const meta of metas) meta.content = color
+          const color = theme === "light" ? lightMeta?.content : darkMeta?.content
+          if (color) {
+            if (lightMeta) lightMeta.content = color
+            if (darkMeta) darkMeta.content = color
+          }
         }
       } catch {
         // Storage can be unavailable. The media queries follow the system.

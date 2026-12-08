@@ -1166,16 +1166,12 @@ export const library = ({
       }
     },
     personas: {
-      /** By name, the install's default marked. */
       list: (): Persona[] => data.personas.listMarked(),
-      /** Written; `default` true marks it the install's default, false clears the mark when it is this one's, absent
-       *  leaves the mark as it is. The first persona the install has takes the mark unless told not to. */
       put: (p: Persona): Persona[] => data.personas.putAndList(p),
-      /** Gone from the table, from the install's default, and from every story and card pick it was on: the card's own
-       *  persona is back in force there, or the default on a card that follows it. */
       del: data.personas.del,
       delAndList: data.personas.delAndList,
     },
+    themes: { list: data.themes.listMarked, put: data.themes.putAndList, delAndList: data.themes.delAndList },
   }
 }
 export type Library = ReturnType<typeof library>

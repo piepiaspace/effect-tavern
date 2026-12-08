@@ -1,9 +1,8 @@
 /* Reader frame, prose flow, markdown, turn actions, and floating composer. */
 :root {
   font-family: var(--font-sans);
-  font-size: var(--text-prose);
   font-optical-sizing: auto;
-  line-height: var(--leading-prose);
+  line-height: var(--leading-body);
   color: var(--ink);
   background: var(--surface-0);
   -webkit-tap-highlight-color: transparent;
@@ -274,6 +273,8 @@ p {
 .md {
   display: contents;
   font-family: var(--font-prose);
+  font-size: var(--text-prose);
+  line-height: var(--leading-prose);
   :is(h1, h2, h3, h4, h5, h6) {
     margin: 0;
     font-size: var(--text-prose);
@@ -384,6 +385,8 @@ p {
   gap: var(--gap-item);
   min-height: var(--line-prose);
   font-family: var(--font-prose);
+  font-size: var(--text-prose);
+  line-height: var(--leading-prose);
   margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3));
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);

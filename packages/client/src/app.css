@@ -29,6 +29,7 @@
 @import "./checkpoint-control.css" layer(components);
 @import "./prompts-tab.css" layer(components);
 @import "./polish-tab.css" layer(components);
+@import "./appearance.css" layer(components);
 
 @layer utilities {
   :root[data-theme-switching],

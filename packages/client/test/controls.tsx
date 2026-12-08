@@ -15,6 +15,7 @@ import { CardPage } from "../src/card.tsx"
 import { CheckpointControl } from "../src/checkpoint-control.tsx"
 import { ModelDialog } from "../src/models.tsx"
 import { DeliveryTool } from "../src/settings.tsx"
+import { Appearance } from "../src/appearance.tsx"
 import { InstallKeys, Sidebar } from "../src/side.tsx"
 import type { Host, UpdateState } from "../src/host.ts"
 import { UpdateDialog } from "../src/update-dialog.tsx"
@@ -123,6 +124,18 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     })
   }
   if (url.endsWith("/cards/fixture")) return Response.json(registry.get(card))
+  if (url.includes("/themes")) {
+    if (init?.method === "PUT") {
+      const id = decodeURIComponent(url.split("/themes/")[1] ?? "custom")
+      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as {
+        name: string
+        config: unknown
+        default?: boolean
+      }
+      return Response.json(body.default ? [{ id, name: body.name, config: body.config, default: true }] : [])
+    }
+    return Response.json([])
+  }
   if (url.endsWith("/routing")) return Response.json({})
   if (url.includes("/export."))
     return new Response("# 雨夜\n", {
@@ -1619,5 +1632,42 @@ const run = async () => {
   closeUpd()
   updHost.remove()
   ;(globalThis as { tavernHost?: Host }).tavernHost = prevHost
+
+  // Appearance + SHUTTER-02 optical color picker: unique accessible names, preset application, and clean reset.
+  const appHost = document.createElement("div")
+  document.body.append(appHost)
+  const closeApp = render(() => <Appearance />, appHost)
+  await quiet()
+  checkAllNamed()
+  check(
+    Boolean(appHost.querySelector('[role="group"][aria-label="' + t("appearance.shutterLabel") + '"]')),
+    "Appearance mounts SHUTTER-02 optical color picker group",
+  )
+  const presetBtn = appHost.querySelector<HTMLButtonElement>(`button[aria-label="${t("appearance.presetParchment")}"]`)
+  presetBtn?.click()
+  await quiet()
+  check(
+    Boolean(presetBtn) && Boolean(document.getElementById("tavern-user-theme")?.textContent?.includes("@layer user")),
+    "Appearance preset injects @layer user theme stylesheet",
+  )
+  const setHue = await agent.act({
+    steps: [{ ref: t("appearance.shutterLabel"), action: "setHue", args: [120] }],
+  })
+  await quiet()
+  check(
+    setHue.ok &&
+      appHost.querySelector(`[role="slider"][aria-label="${t("appearance.hue")}"]`)?.getAttribute("aria-valuenow") ===
+        "120",
+    "SHUTTER-02 agent action setHue updates hue slider state",
+  )
+  const resetBtn = appHost.querySelector<HTMLButtonElement>(`button[aria-label="${t("appearance.reset")}"]`)
+  resetBtn?.click()
+  await quiet()
+  check(
+    Boolean(resetBtn) && document.getElementById("tavern-user-theme") === null,
+    "Appearance reset clears user theme stylesheet",
+  )
+  closeApp()
+  appHost.remove()
 }
 fixture.run(run, { snapshot: () => agent.snapshot() })

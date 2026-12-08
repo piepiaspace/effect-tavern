@@ -10,6 +10,7 @@ import {
   SecretId,
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
+import { THEME_TABLES_SQL, themesStore } from "./sqlite-themes.ts"
 import { InvalidRequest } from "./errors.ts"
 // The install's library: one SQLite file through `bun:sqlite` (built into Bun), used as a
 // document store: a row is an id and a JSON column, trace rows share long text through blob references. The asset tables mirror the types. `pack`: the
@@ -430,6 +431,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migrateStoryIndexesAndSummary,
   migrateNodeSearch,
   migratePolishTags,
+  THEME_TABLES_SQL,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
@@ -729,24 +731,20 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         return objects(list).map(markedPersonaRow)
       },
       del: (id: string) => removeAsset("persona", id, personaDelRelated(id)),
-      delAndList: (id: string): Persona[] => {
-        const list = batch(db, [
-          ...removeAssetSteps("persona", id, personaDelRelated(id)),
-          rows(personaListMarkedSql),
-        ]).at(-1)
-        return objects(list).map(markedPersonaRow)
-      },
-      /** The persona marked the install's default, or none. */
+      delAndList: (id: string): Persona[] =>
+        objects(
+          batch(db, [...removeAssetSteps("persona", id, personaDelRelated(id)), rows(personaListMarkedSql)]).at(-1),
+        ).map(markedPersonaRow),
       fallback: (): PersonaId | null => {
         const row = db.query<{ persona: string }, []>("select persona from persona_default where id = 1").get()
         return row ? PersonaId.make(row.persona, { disableChecks: true }) : null
       },
-      /** Marked (`id`), or cleared (null). */
       mark: (id: string | null) => {
         if (id === null) q("delete from persona_default").run()
         else q("insert or replace into persona_default (id, persona) values (1, ?)").run(id)
       },
     },
+    themes: themesStore(db),
     hats: {
       list: named<Hat>("hat", HatId).list,
       get: (id: string): Hat | undefined => {

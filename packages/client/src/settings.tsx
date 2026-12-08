@@ -53,6 +53,7 @@ import {
   Import,
   Jump,
   Package,
+  Palette,
   Next,
   Plugs,
   Restore,
@@ -107,6 +108,7 @@ import {
   withWrap,
   type HatStage,
 } from "./connections.ts"
+import { Appearance } from "./appearance.tsx"
 import { Cards } from "./cards.tsx"
 import { General } from "./general.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
@@ -142,6 +144,7 @@ const SECTIONS: [Section, Key, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.E
   ["personas", "settings.personas", User],
   ["packs", "settings.packs", Package],
   ["cards", "settings.cards", CardIcon],
+  ["appearance", "settings.appearance", Palette],
   ["general", "settings.general", Sliders],
 ]
 const sectionOption = ([value, key, icon]: (typeof SECTIONS)[number]) => ({
@@ -198,27 +201,18 @@ export const Settings = () => {
         <span class="flex-1 min-w-0 text-heading font-semibold truncate">{title()}</span>
         <Segment label={t("common.settings")} value={at()} options={SECTIONS.map(sectionOption)} onPick={switchTo} />
       </header>
-      <Show when={at() === "providers"}>
+      <Show when={at() === "providers"} fallback={null}>
         <Providers {...paneOf("providers")} />
       </Show>
       <Show when={at() === "routing"}>
         <Routing onDecision={() => (paneOf("providers").onPick(DECISION), registry.set(section, "providers"))} />
       </Show>
-      <Show when={at() === "templates"}>
-        <Templates {...paneOf("templates")} />
-      </Show>
-      <Show when={at() === "personas"}>
-        <Personas {...paneOf("personas")} />
-      </Show>
-      <Show when={at() === "packs"}>
-        <Packs {...paneOf("packs")} />
-      </Show>
-      <Show when={at() === "cards"}>
-        <Cards {...paneOf("cards")} />
-      </Show>
-      <Show when={at() === "general"}>
-        <General />
-      </Show>
+      {at() === "templates" && <Templates {...paneOf("templates")} />}
+      {at() === "personas" && <Personas {...paneOf("personas")} />}
+      {at() === "packs" && <Packs {...paneOf("packs")} />}
+      {at() === "cards" && <Cards {...paneOf("cards")} />}
+      {at() === "appearance" && <Appearance />}
+      {at() === "general" && <General />}
     </div>
   )
 }

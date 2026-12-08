@@ -43,6 +43,7 @@ import moon from "kubai-icons/line/icons/moon"
 import moreHorizontal from "kubai-icons/line/icons/more-horizontal"
 import notebook from "kubai-icons/line/icons/notebook"
 import pkg from "kubai-icons/line/icons/package"
+import palette from "kubai-icons/line/icons/palette"
 import pause from "kubai-icons/line/icons/pause"
 import pencilRuler from "kubai-icons/line/icons/pencil-ruler"
 import pin from "kubai-icons/line/icons/pin"
@@ -230,3 +231,4 @@ export const Scales = /* @__PURE__ */ make(scale) // unconfigured decision drive
 export const Issue = /* @__PURE__ */ make(bug) // feedback & issues link (general.tsx)
 export const History = /* @__PURE__ */ make(history) // releases / changelog link (general.tsx)
 export const GitHub = /* @__PURE__ */ make(githubMark) // GitHub Octocat outline with tail-wag motion (general.tsx)
+export const Palette = /* @__PURE__ */ make(palette) // 外观 / color theme (settings.tsx)

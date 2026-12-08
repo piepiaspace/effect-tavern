@@ -23,6 +23,10 @@ export const StoredHatId = Schema.String.pipe(Schema.brand("HatId"))
 export const HatId = StoredHatId.check(Schema.isMinLength(1), Schema.isTrimmed())
 export type HatId = typeof HatId.Type
 
+export const StoredThemeId = Schema.String.pipe(Schema.brand("ThemeId"))
+export const ThemeId = StoredThemeId.check(Schema.isMinLength(1), Schema.isTrimmed())
+export type ThemeId = typeof ThemeId.Type
+
 export const DepotId = storedId.pipe(Schema.brand("DepotId"))
 export type DepotId = typeof DepotId.Type
 

@@ -16,6 +16,7 @@ import {
   SecretId,
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
+import { makeThemesLive } from "./serve-themes.ts"
 import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
 import { CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
@@ -320,18 +321,13 @@ export const handle = (
     h
       .handle("list", () => reply(() => lib.personas.list()))
       .handle("put", ({ params, payload }) =>
-        reply(() => {
-          const id = routeId(PersonaId, params.id, lib.personas.list)
-          return lib.personas.put({ id, ...payload })
-        }),
+        reply(() => lib.personas.put({ id: routeId(PersonaId, params.id, lib.personas.list), ...payload })),
       )
       .handle("remove", ({ params }) =>
-        reply(() => {
-          const id = routeId(PersonaId, params.id, lib.personas.list)
-          return lib.personas.delAndList(id)
-        }),
+        reply(() => lib.personas.delAndList(routeId(PersonaId, params.id, lib.personas.list))),
       ),
   )
+  const ThemesLive = makeThemesLive(lib, reply, routeId)
 
   const HatsLive = HttpApiBuilder.group(TavernApi, "hats", (h) =>
     h
@@ -697,6 +693,7 @@ export const handle = (
         StoriesLive,
         CheckpointsLive,
         PersonasLive,
+        ThemesLive,
         HatsLive,
         PacksLive,
         SecretsLive,

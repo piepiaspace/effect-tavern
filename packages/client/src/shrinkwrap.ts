@@ -87,7 +87,7 @@ const fit = (block: HTMLElement) => {
     bubble.style.width = `${Math.min(available, w)}px`
   }
 }
-const refit = () => {
+export const refit = () => {
   if (!column) return
   const s = getComputedStyle(column)
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)

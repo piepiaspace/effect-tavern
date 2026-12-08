@@ -5,8 +5,8 @@ import { openSource } from "./pages.ts"
 import { page, registry } from "./store.ts"
 import { wide } from "./viewport.ts"
 
-export type Section = "providers" | "routing" | "templates" | "personas" | "packs" | "cards" | "general"
-export const isSinglePane = (s: Section): boolean => s === "routing" || s === "general"
+export type Section = "providers" | "routing" | "templates" | "personas" | "packs" | "cards" | "appearance" | "general"
+export const isSinglePane = (s: Section): boolean => s === "routing" || s === "appearance" || s === "general"
 /** The section shown: written by every way in, so the settings layer moves to the section asked for. */
 export const section = Atom.make<Section>("providers").pipe(Atom.keepAlive)
 export const [pane, setPane] = createSignal<"list" | "detail">("list")

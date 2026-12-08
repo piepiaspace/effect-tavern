@@ -40,6 +40,9 @@ export default {
       "settings.personas",
       "settings.packs",
       "settings.cards",
+      "settings.appearance",
+      "appearance.preset*",
+      "appearance.role.*",
       "cards.exists",
       "cards.inUse",
       "cards.invalid",
@@ -173,6 +176,7 @@ export default {
       "src/wire.ts": ["missing event stream"],
       "src/pack-transfer.tsx": ["/Missing selected item in/"],
       "src/home.tsx": ["/.*/"],
+      "src/theme-engine.ts": ["/.*/"],
     },
     templates: [
       { template: '{t("{key}"{args})}', kinds: ["jsx-text"], imports: ['import { t } from "./i18n.ts"'] },

@@ -96,7 +96,10 @@ const ensureThemeWatch = (): void => {
   if (themeWatchInstalled || typeof document === "undefined") return
   themeWatchInstalled = true
   const notify = () => themeSubscribers.forEach((fn) => fn())
-  new MutationObserver(notify).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
+  new MutationObserver(notify).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme", "data-theme-rev"],
+  })
   window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener("change", notify)
 }
 

@@ -44,12 +44,13 @@ import {
 import { edit, forget, home, load, navigate, patchTab, remembered, select, shed, unmoved } from "./tabs.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
+import { fetchThemes } from "./theme-wire.ts"
 import type { Listing } from "./wire.ts"
 
 /** What each page reads when it opens; a page not named reads nothing of its own. What it owes after asset writes is
  *  the stage's (stage-sync.ts, revealed from tabs.ts). */
 const loads: Partial<Record<Kind, () => unknown>> = {
-  settings: wire.fetchSettings,
+  settings: () => Promise.all([wire.fetchSettings(), fetchThemes()]),
   writing: wire.fetchPacks,
   workshop: wire.fetchCards,
 }
@@ -356,24 +357,20 @@ const reloaded = (): boolean => {
     return false // no Performance API (tests): a fresh start
   }
 }
-/** First load: the listing first (it names the story every request after is on), then the player's layer; the
- *  routing with the providers, templates and model names it shows (the play sheet's menus and glyphs, the prompt
- *  tree's hat), read before any page has opened the settings. A reload comes back where it was: the remembered tabs, on the one that was
- *  active, its story read and a turn in flight on it picked up (turn.ts `attach`). A fresh start lands on home: the
- *  remembered tabs stay on the strip, a home tab is active, no story is in the slots and the sidebar is on the shelf
- *  (tabs.ts `home`). */
+/** First load: snapshot + settings before opening the reader or home. */
 export const boot = async (): Promise<void> => {
   await Promise.all([
     wire.fetchStories(),
     wire.fetchCards().then(wire.fetchLocals),
     wire.fetchPersonas(),
+    fetchThemes(),
     wire.fetchPacks(),
     wire.fetchRouting(),
     wire.fetchProviders(),
     wire.fetchHats(),
     wire.fetchNames(),
   ])
-  const kept = remembered() // the tabs the device holds, on stories and cards still there (tabs.ts)
+  const kept = remembered()
   const resumed = kept && reloaded() ? kept : null
   await (resumed ? load(resumed) : home(kept))
 }

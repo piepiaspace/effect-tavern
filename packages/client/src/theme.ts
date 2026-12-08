@@ -36,14 +36,29 @@ export const next = (pick: Appearance): Appearance =>
 /** The side a pick puts in force, given the side the system shows. */
 export const sideOf = (pick: Appearance, system: Theme): Theme => (pick === "system" ? system : pick)
 
-const THEME_COLOR: Record<Theme, string> = { light: "#fcfcfb", dark: "#151515" }
+const DEFAULT_THEME_COLOR: Record<Theme, string> = { light: "#fcfcfb", dark: "#151515" }
+const cachedThemeColors = (): Record<Theme, string> => {
+  try {
+    const raw = localStorage.getItem("tavern-user-theme")
+    const parsed = raw ? (JSON.parse(raw) as { themeColors?: { light?: string; dark?: string } }) : null
+    if (typeof parsed?.themeColors?.light === "string" && typeof parsed?.themeColors?.dark === "string")
+      return { light: parsed.themeColors.light, dark: parsed.themeColors.dark }
+  } catch {}
+  return { ...DEFAULT_THEME_COLOR }
+}
+let activeThemeColor: Record<Theme, string> = cachedThemeColors()
 
 const syncThemeColor = (side: Theme | undefined) => {
   if (typeof document === "undefined") return
   const light = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][media*="light"]')
   const darkMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][media*="dark"]')
-  if (light) light.content = THEME_COLOR[side ?? "light"]
-  if (darkMeta) darkMeta.content = THEME_COLOR[side ?? "dark"]
+  if (light) light.content = activeThemeColor[side ?? "light"]
+  if (darkMeta) darkMeta.content = activeThemeColor[side ?? "dark"]
+}
+/** Update the browser bar theme-color pair when a custom player theme changes paper surfaces (#183). */
+export const setThemeColors = (colors: Record<Theme, string> | null) => {
+  activeThemeColor = colors ? { ...colors } : { ...DEFAULT_THEME_COLOR }
+  syncThemeColor(sided(pick()))
 }
 let switchFrame: number | undefined
 /** Suppress CSS color/background/shadow transitions for one paint frame so every element flips atomically. */
