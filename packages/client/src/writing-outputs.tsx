@@ -112,7 +112,7 @@ export function OutputsSection(props: {
       <Show
         when={pages().length}
         fallback={
-          <p class="wprod-empty m-0 py-8 px-4 text-center text-ink-3 text-footnote rounded-card bg-surface-2 hairline">
+          <p class="wprod-empty m-0 py-8 px-4 text-center text-ink-3 text-footnote rounded-card bg-surface-2 shadow-1">
             {onlyActive() ? t("writing.noActiveProducts") : t("packs.noProducts")}
           </p>
         }
@@ -136,7 +136,7 @@ export function OutputsSection(props: {
                         const name = () => [owner(p()), n() * pageSize() + i() + 1, title(p())].join(" · ")
                         return (
                           <div
-                            class="wprod-row relative flex flex-none items-center h-24 gap-3 py-3 px-4 rounded-card bg-surface-2 hairline"
+                            class="wprod-row relative flex flex-none items-center h-24 gap-3 py-3 px-4 rounded-card bg-surface-2 shadow-1 transition-[background-color,box-shadow] duration-200 hover:bg-surface-3 hover:shadow-2"
                             data-off={props.on(p()) ? undefined : "true"}
                           >
                             <Button
@@ -175,7 +175,7 @@ export function OutputsSection(props: {
             </CarouselContent>
           </CarouselViewport>
           <Show when={pages().length > 1}>
-            <footer class="wprod-pager flex flex-none items-center justify-between h-9 gap-2 px-2 rounded-card bg-surface-2 hairline">
+            <footer class="wprod-pager flex flex-none items-center justify-between h-9 gap-2 px-2 rounded-card bg-surface-2 shadow-1">
               <CarouselPrevious class="icon sm" aria-label={t("writing.prevPage")}>
                 <Prev />
               </CarouselPrevious>

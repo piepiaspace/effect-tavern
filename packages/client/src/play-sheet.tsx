@@ -166,7 +166,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
       <div class="play scroller flex-initial min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-3 pt-1 px-4 pb-4">
         <Show when={portraits().length}>
           <div
-            class="play-portraits grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2 pb-3 hairline-b"
+            class="play-portraits grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2 pb-3"
             role="region"
             aria-label={t("play.portraits")}
           >
@@ -253,7 +253,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
             {(n) => <div class="py-2 px-3 rounded-base text-footnote bg-alpha-1 text-ink-2">{noteText(n)}</div>}
           </For>
         </div>
-        <div class="play-story flex flex-col gap-2 pt-3 hairline-t">
+        <div class="play-story flex flex-col gap-2 pt-3">
           <button type="button" class={playRow} disabled={busy() || !canPickPersona(view(), at())} onClick={openPicker}>
             <span class={playRowLbl}>
               <User aria-hidden="true" />

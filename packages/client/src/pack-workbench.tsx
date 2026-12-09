@@ -20,15 +20,15 @@ export const ROW_CLS = {
 
 export const PROMPT_CLS = {
   empty: "m-0 py-12 text-center text-ink-3 text-footnote",
-  palBox: "prompt-palette-box my-3 rounded-[calc(var(--radius)+var(--space-2))] bg-alpha-1 hairline overflow-hidden",
+  palBox: "prompt-palette-box mb-1 rounded-[calc(var(--radius-card)+var(--space-2))] bg-alpha-1 overflow-hidden",
   palHead:
-    "prompt-palette-head w-full flex items-center gap-3 min-h-[44px] py-2 px-4 rounded-none text-ink text-start cursor-pointer",
+    "prompt-palette-head w-full flex items-center gap-3 min-h-[44px] py-2 px-5 rounded-none text-ink text-start cursor-pointer",
   palTrig:
-    "prompt-palette-card-trigger w-full flex items-center justify-between gap-3 min-h-[44px] py-2 px-4 rounded-none text-ink text-start cursor-pointer",
-  palCard: "prompt-palette-card rounded-base bg-surface-2 overflow-hidden",
+    "prompt-palette-card-trigger w-full flex items-center justify-between gap-3 min-h-[42px] py-2 px-3 rounded-none text-ink text-start cursor-pointer",
+  palCard: "prompt-palette-card rounded-card bg-surface-2 overflow-hidden",
   caret: "prompt-palette-caret flex-none w-[14px] h-[14px] text-ink-3",
   secTab: "prompt-sec-tab truncate py-1 rounded-none text-footnote max-w-[12rem]",
-  secRail: "prompt-sec-rail flex items-center flex-wrap gap-y-1 gap-x-4 py-2 hairline-b",
+  secRail: "prompt-sec-rail flex items-center flex-wrap gap-y-1 gap-x-4 py-2",
   hint: "prompt-hint-input block w-full py-2 border-0 bg-transparent text-footnote leading-body resize-none",
   editor:
     "prompt-editor-textarea scroller flex-1 min-h-0 w-full pt-1 pb-6 border-0 bg-transparent text-ink text-field leading-prose resize-none outline-none wrap-anywhere",
@@ -38,11 +38,10 @@ export const PROMPT_CLS = {
   popGroup: "prompt-pop-group flex flex-col gap-2",
   popLabel: "text-caption font-semibold text-ink-2",
   grab: "flex-none w-9 h-1 mt-2 mx-auto rounded-pill bg-alpha-3 min-[72rem]:hidden",
-  peek: "prompt-peek flex items-center gap-2 py-2 px-3 rounded-base bg-surface-1 hairline",
+  peek: "prompt-peek flex items-center gap-2 py-2 px-3 rounded-base bg-surface-1",
   peekDot: "prompt-peek-dot flex-none w-1.5 h-1.5 rounded-pill",
   peekMeta: "prompt-peek-meta flex-none text-caption text-ink-3 tabular-nums whitespace-nowrap mono",
-  modalHead:
-    "prompt-modal-head flex items-center flex-none gap-2 min-h-[46px] px-4 hairline-b min-[72rem]:gap-3 min-[72rem]:px-6",
+  modalHead: "prompt-modal-head flex items-center flex-none gap-2 min-h-[46px] px-4 min-[72rem]:gap-3 min-[72rem]:px-6",
   titleIn:
     "prompt-title-input w-full py-1 border-0 bg-transparent text-ink text-title font-semibold leading-tight tracking-[-0.02em] outline-none",
   secTitle:
@@ -140,7 +139,7 @@ export function usePackEditor<T>(packId: () => string, options?: { onReset?: () 
 
 const TOOLBAR_CLASSES = {
   polish: {
-    toolbar: "polish-toolbar flex-none bg-surface-1 hairline-b",
+    toolbar: "polish-toolbar flex-none bg-surface-1",
     toolbarIn: "polish-toolbar-in flex flex-wrap items-center max-w-measure-max mx-auto",
     filterBtn: "polish-filter-btn inline-flex items-baseline gap-1 py-1 rounded-none whitespace-nowrap",
     filterCount: "polish-filter-count text-caption text-ink-3 tabular-nums",
@@ -148,7 +147,7 @@ const TOOLBAR_CLASSES = {
     addBtn: "flex-none",
   },
   prompt: {
-    toolbar: "prompt-toolbar flex-none bg-surface-1 hairline-b",
+    toolbar: "prompt-toolbar flex-none bg-surface-1",
     toolbarIn: "prompt-toolbar-in flex flex-wrap items-center max-w-measure-max mx-auto",
     filterBtn: "prompt-filter-btn inline-flex items-baseline gap-1 py-1 rounded-none whitespace-nowrap",
     filterCount: "prompt-filter-count text-caption text-ink-3 tabular-nums",
@@ -319,7 +318,7 @@ export const PackSection = (props: { count: number; head?: string; listClass?: s
           <span class="mono">{props.count}</span>
         </div>
       </Show>
-      <div class={props.listClass ?? ["flex", "flex-col"]}>{props.children}</div>
+      <div class={props.listClass ?? ["flex", "flex-col", "gap-2"]}>{props.children}</div>
     </div>
   </Show>
 )

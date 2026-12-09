@@ -523,7 +523,6 @@
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-3) 0 var(--space-4);
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
   h3 {
     min-width: 0;
     font-size: var(--text-heading);
@@ -537,8 +536,7 @@
   flex: 1;
 }
 .drawer-search {
-  padding: var(--space-3) var(--space-4);
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
+  padding: var(--space-2) var(--space-4) var(--space-3);
 }
 .drawer-note {
   display: flex;
@@ -548,7 +546,6 @@
   padding: var(--space-2) var(--space-4);
   font-size: var(--text-footnote);
   color: var(--ink-2);
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
 }
 .drawer-body {
   display: flex;
@@ -568,14 +565,12 @@
   justify-content: flex-end;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
-  box-shadow: inset 0 var(--hairline) 0 var(--line);
 }
 .drawer-more {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   padding-top: var(--space-3);
-  box-shadow: inset 0 var(--hairline) 0 var(--line);
 }
 
 a[download].icon {
@@ -632,6 +627,7 @@ a[download].icon {
       margin: auto auto 0;
       padding-bottom: var(--safe-bottom);
       border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+      box-shadow: var(--shadow-sheet);
       @media (width <= 29rem) {
         width: 100%;
         padding-inline: var(--safe-left) var(--safe-right);
@@ -646,6 +642,7 @@ a[download].icon {
       max-height: 100dvh;
       padding-inline: var(--safe-left) var(--safe-right);
       border-radius: 0;
+      box-shadow: none;
       .modal-head {
         padding-top: var(--safe-top);
       }

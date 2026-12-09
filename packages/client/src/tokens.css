@@ -95,6 +95,11 @@
     inset 0 0 0 1px light-dark(transparent, rgb(255 255 255 / 0.1)), 0 0 0 1px light-dark(var(--line), transparent),
     0 8px 24px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.65)),
     0 2px 6px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.45));
+  /* a bottom-docked sheet: upward lift and top-edge rim only, never a 4-sided ring that clips against mobile safe areas */
+  --shadow-sheet:
+    inset 0 1px 0 light-dark(transparent, rgb(255 255 255 / 0.08)),
+    0 -8px 24px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.55)),
+    0 -2px 6px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.35));
   --shadow-composer: 0 4px 20px light-dark(rgb(0 0 0 / 0.035), rgb(0 0 0 / 0.4)), inset 0 0 0 1px var(--line);
   /* focus: the lift deepens and the hairline darkens one step; no ring (a ring on top of a hairline reads as a thick border) */
   --shadow-composer-focus:

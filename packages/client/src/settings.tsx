@@ -986,7 +986,7 @@ const Templates = (props: Pane) => {
                   </Show>
                   <For each={conflicts()}>{(c) => <div class="warn">{conflictText(c)}</div>}</For>
                   <For each={notes()}>{(n) => <div class="note">{noteText(n)}</div>}</For>
-                  <div class="hat-deliver flex flex-col rounded-card bg-surface-2 hairline">
+                  <div class="hat-deliver flex flex-col rounded-card bg-surface-2 shadow-1">
                     <div class="hat-deliver-bar flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
                       <h3 class="text-body font-semibold">{t("settings.hatDeliver")}</h3>
                       <Segment
@@ -1195,7 +1195,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
   )
   return (
     <div class="flex flex-col">
-      <div class="hat-tool-choice flex items-center justify-between gap-3 py-2 min-h-[44px] hairline-t">
+      <div class="hat-tool-choice flex items-center justify-between gap-3 py-2 min-h-[44px]">
         <h3 class="text-body font-semibold">{t("settings.hatToolChoice")}</h3>
         <Segment
           small
@@ -1208,7 +1208,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
           onPick={(v) => props.onSave(withDeliver(props.hat, v))}
         />
       </div>
-      <div class="hat-wrap flex items-center justify-between gap-3 py-3 hairline-t">
+      <div class="hat-wrap flex items-center justify-between gap-3 py-3">
         <div class="flex flex-col gap-0.5 min-w-0">
           <div class="flex items-center gap-2">
             <h3 class="text-body font-semibold">{t("settings.hatWrap")}</h3>
@@ -1220,7 +1220,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
         </div>
         <Switch on={wraps()} label={t("settings.hatWrap")} onFlip={() => props.onSave(withWrap(props.hat, !wraps()))} />
       </div>
-      <details class="hat-tool-def hairline-t">
+      <details class="hat-tool-def">
         <summary class="hat-tool-summary flex items-center gap-2 min-h-10 py-2 cursor-pointer">
           <Next class="hat-tool-chev flex-none size-3.5 text-ink-3" aria-hidden="true" />
           <span class="text-footnote font-semibold text-ink-2">{t("settings.hatToolDef")}</span>
@@ -1340,7 +1340,7 @@ const MessageFields = (props: {
         {props.barExtra}
       </div>
       <Show when={props.reasoningOpen}>
-        <div class={inline() ? "flex flex-col hairline-t" : "hat-modal-sub flex flex-col gap-1 py-2 px-4 bg-alpha-1"}>
+        <div class={inline() ? "flex flex-col" : "hat-modal-sub flex flex-col gap-1 py-2 px-4 bg-alpha-1"}>
           <span class={inline() ? "msg-sublabel pt-2 px-3" : "hat-field-label"}>{t("settings.reasoning")}</span>
           <textarea
             ref={(el) => {
@@ -1419,7 +1419,7 @@ const MessageFields = (props: {
               />
             </label>
           </div>
-          <label class={inline() ? "flex flex-col hairline-t" : "flex flex-col gap-1 min-w-0 flex-1 min-h-0 pt-2"}>
+          <label class={inline() ? "flex flex-col" : "flex flex-col gap-1 min-w-0 flex-1 min-h-0 pt-2"}>
             <span class={inline() ? "msg-sublabel pt-2 px-3" : "hat-field-label px-4"}>{t("settings.toolResult")}</span>
             <textarea
               ref={(el) => {

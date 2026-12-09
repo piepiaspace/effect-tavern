@@ -873,7 +873,7 @@ const Detail = (props: {
         </Show>
       </header>
       <Show when={views().length > 1}>
-        <div class="dtabs justify-between hairline-b">
+        <div class="dtabs justify-between">
           <TabsList aria-label={t("common.view")}>
             <For each={views()} keyed={(v) => v}>
               {(v) => <TabsTab value={v()}>{t(`inspector.${v()}`)}</TabsTab>}

@@ -46,7 +46,7 @@ button.record-pill:active {
   font-size: var(--text-body);
   line-height: var(--leading-body);
   border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-sheet);
   outline: none;
   @media (width < 72rem) {
     padding-inline: var(--safe-left) var(--safe-right);
@@ -112,7 +112,6 @@ button.record-pill:active {
   }
   footer {
     padding: var(--space-1) var(--space-2) calc(var(--space-2) + var(--safe-bottom));
-    box-shadow: 0 calc(-1 * var(--hairline)) 0 var(--line);
   }
   &.fit {
     height: auto;
@@ -427,9 +426,6 @@ button.record-pill:active {
   text-align: left;
   font-size: var(--text-body);
   line-height: var(--leading-body);
-  & + & {
-    box-shadow: inset 0 var(--hairline) 0 var(--line);
-  }
   &:active {
     background: var(--ghost-active);
   }
@@ -465,9 +461,7 @@ button.record-pill:active {
   border: 0;
   border-radius: var(--radius-card);
   color: inherit;
-  box-shadow:
-    var(--shadow-pop),
-    inset 0 0 0 var(--hairline) var(--line);
+  box-shadow: var(--shadow-pop);
   outline: none;
   transition: opacity var(--dur-3) ease-out;
   @media (prefers-reduced-motion: no-preference) {
@@ -556,9 +550,7 @@ button.record-pill:active {
   border-radius: var(--radius-card);
   background: var(--surface-3);
   color: inherit;
-  box-shadow:
-    var(--shadow-pop),
-    inset 0 0 0 var(--hairline) var(--line);
+  box-shadow: var(--shadow-pop);
   overflow-y: auto;
   overscroll-behavior: contain;
   outline: none;
@@ -662,6 +654,7 @@ button.record-pill:active {
     max-height: calc(100dvh - 3 * var(--space-6));
     padding-bottom: max(var(--safe-bottom), var(--space-4));
     border-radius: var(--radius-card) var(--radius-card) 0 0;
+    box-shadow: var(--shadow-sheet);
     .item {
       min-height: 44px;
       font-size: var(--text-body);
@@ -736,9 +729,7 @@ button.record-pill:active {
 .tile {
   border-radius: var(--radius-card);
   background: var(--surface-2);
-  box-shadow:
-    var(--shadow-1),
-    inset 0 0 0 var(--hairline) var(--line);
+  box-shadow: var(--shadow-1);
   transition:
     background var(--dur-2) var(--ease),
     box-shadow var(--dur-2) var(--ease),
@@ -787,9 +778,7 @@ button.record-pill:active {
   }
   .tile:hover:not(:disabled) {
     background: var(--surface-3);
-    box-shadow:
-      var(--shadow-1),
-      inset 0 0 0 var(--hairline) var(--line-strong);
+    box-shadow: var(--shadow-2);
   }
 }
 
@@ -802,6 +791,7 @@ button.record-pill:active {
     max-height: 80dvh;
     margin: auto;
     border-radius: var(--radius-dialog);
+    box-shadow: var(--shadow-pop);
     transition: opacity var(--dur-3) var(--ease);
     &:is([data-starting-style], [data-ending-style], [data-closed]) {
       transform: none;

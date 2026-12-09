@@ -266,16 +266,9 @@
       display: flex;
     }
   }
-  /* Canvas background waits for shell's 72rem breakpoint; tablets keep page surface with hairline card border (#226). */
+  /* Canvas background waits for shell's 72rem breakpoint (#226). */
   @media (width >= 72rem) {
     background: var(--surface-0);
-  }
-  @media (width >= 64rem) and (width < 72rem) {
-    .pane {
-      box-shadow:
-        var(--shadow-1),
-        inset 0 0 0 var(--hairline) var(--line);
-    }
   }
 }
 

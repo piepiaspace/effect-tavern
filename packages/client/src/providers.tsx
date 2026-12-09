@@ -496,14 +496,14 @@ export const Providers = (props: Pane) => {
           </For>
         </div>
         {/* not a provider: a second kind of model, under its own heading, never in the list above or a stage's menu */}
-        <div class="flex flex-col py-2 px-3 min-[72rem]:hairline-t">
+        <div class="flex flex-col py-2 px-3">
           <button
             type="button"
             class="p-row"
             aria-selected={onDecision() ? "true" : "false"}
             onClick={() => props.onPick(DECISION)}
           >
-            <span class="avatar rounded-base bg-alpha-1 hairline [&>svg]:size-[15px]" aria-hidden="true">
+            <span class="avatar rounded-base bg-alpha-1 [&>svg]:size-[15px]" aria-hidden="true">
               <DecisionGlyph driver={driver()} />
             </span>
             <span class="p-name">{t("decision.title")}</span>
@@ -1520,7 +1520,7 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
               />
             </label>
           </div>
-          <div class="flex flex-col gap-3 pt-3 hairline-t">
+          <div class="flex flex-col gap-3 pt-3">
             <span class="label text-ink-2">{t("providers.endpoints")}</span>
             <EndpointFormats
               defaultFormat={draft().def}

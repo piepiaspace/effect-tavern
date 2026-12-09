@@ -1,8 +1,9 @@
 /* Prompt Tree & shared RequestView outline styles (Prompt Tree + Inspector). */
 
 /* ───────── Shared RequestView (Prompt Tree + Inspector) ───────── */
-.rv-root.compact :is(.rv-msg, .rv-tool) {
+.rv-root.compact :where(.rv-msg, .rv-tool) {
   background: var(--surface-1);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
 }
 .rv-wire-err {
   box-shadow: inset 0 0 0 var(--hairline) var(--danger);
@@ -13,7 +14,6 @@
   padding: var(--space-1);
   border-radius: var(--radius-card);
   background: var(--surface-0);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
 }
 .rv-msg {
   display: flex;
@@ -39,7 +39,6 @@
 .rv-span-wrap.open,
 .pt-omitted-wrap.open {
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
   > :is(.rv-span-row, .pt-omitted-row) .rv-chev {
     transform: rotate(90deg);
   }
@@ -280,7 +279,6 @@
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius);
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
   :is(.select, .pt-input) {
     width: auto;
     max-width: 9rem;
@@ -298,7 +296,6 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
   color: var(--ink);
   font-size: var(--text-footnote);
   text-align: left;

@@ -102,9 +102,3 @@
 @utility hairline-strong {
   box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
 }
-@utility hairline-t {
-  box-shadow: inset 0 var(--hairline) 0 var(--line);
-}
-@utility hairline-b {
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
-}

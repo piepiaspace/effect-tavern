@@ -210,9 +210,7 @@ export const SourceDetailCard = (props: {
         </div>
       </Show>
       <Show when={props.excerpt !== undefined}>
-        <pre class="rv-excerpt scroller hairline">
-          {hasRawDiff() && showRaw() ? props.source.rawText : props.excerpt}
-        </pre>
+        <pre class="rv-excerpt scroller">{hasRawDiff() && showRaw() ? props.source.rawText : props.excerpt}</pre>
       </Show>
     </div>
   )
@@ -298,7 +296,7 @@ export const RequestView = (props: RequestViewProps) => {
             when={p.source}
             fallback={
               <div class="flex flex-col pt-2 px-3 pb-3 gap-2">
-                <pre class="rv-excerpt scroller hairline">{p.text}</pre>
+                <pre class="rv-excerpt scroller">{p.text}</pre>
               </div>
             }
           >

@@ -213,7 +213,7 @@ export const WritingPage = () => {
             )}
           </Show>
           <div
-            class="wstrip flex-col flex-none min-w-0 py-3 px-4 rounded-card bg-surface-2 hairline"
+            class="wstrip flex-col flex-none min-w-0 py-3 px-4 rounded-card bg-surface-2 shadow-1"
             data-has-names={names().length ? "true" : undefined}
           >
             <div class="flex flex-col gap-2 min-w-0">
@@ -221,14 +221,14 @@ export const WritingPage = () => {
               <Show
                 when={canChoose()}
                 fallback={
-                  <span class="pack-badge inline-flex items-center self-start max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550] hairline-strong">
+                  <span class="pack-badge inline-flex items-center self-start max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]">
                     <span class="truncate">{selectedName()}</span>
                   </span>
                 }
               >
                 <Button
                   type="button"
-                  class="pack-badge inline-flex items-center self-start max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550] hairline-strong"
+                  class="pack-badge inline-flex items-center self-start max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]"
                   aria-label={t("writing.pickPack")}
                   onClick={() => {
                     blurField()
@@ -290,7 +290,7 @@ export const WritingPage = () => {
                 <For each={groups()} keyed={(group) => group.tag}>
                   {(group) => (
                     <section
-                      class="sw-card flex flex-col min-w-0 gap-2 py-3 px-4 rounded-card bg-surface-2 hairline"
+                      class="sw-card flex flex-col min-w-0 gap-2 py-3 px-4 rounded-card bg-surface-2 shadow-1"
                       aria-label={paletteLabel(group().tag)}
                     >
                       <div class="flex items-center flex-wrap justify-between gap-y-2 gap-x-3 min-w-0">

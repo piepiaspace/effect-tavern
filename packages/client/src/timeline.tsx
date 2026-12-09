@@ -407,7 +407,7 @@ export const Timeline = () => {
           <Show when={sel()} fallback={<p class="dim">{t("timeline.noneSelected")}</p>}>
             {(n) => (
               <>
-                <div class="flex flex-col gap-2 border-0 border-b-[length:var(--hairline)] border-solid border-b-line pb-3">
+                <div class="flex flex-col gap-2 pb-3">
                   <div class="flex items-center justify-between gap-2">
                     <h2 class="m-0 inline-flex items-center gap-2 text-heading font-semibold text-ink">
                       {t("common.turnN", { n: depth(n().id) })} <span class="v">#{n().id}</span>

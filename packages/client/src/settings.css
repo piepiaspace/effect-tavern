@@ -188,7 +188,6 @@
 }
 .master-foot {
   padding: var(--space-3) var(--space-3) calc(var(--space-3) + var(--safe-bottom));
-  box-shadow: inset 0 var(--hairline) 0 var(--line);
   .btn {
     flex: 1;
     height: 36px;
@@ -202,7 +201,6 @@
   min-height: 56px;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-4);
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
   h2 {
     font-size: var(--text-heading);
     font-weight: 650;
@@ -212,12 +210,6 @@
     min-width: 7rem;
     max-width: 16rem;
     height: var(--control);
-  }
-}
-@media (width < 72rem) {
-  .master-foot,
-  .detail-header {
-    box-shadow: none;
   }
 }
 .detail-scroll {
@@ -391,10 +383,15 @@
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-card);
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  box-shadow: var(--shadow-1);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  &.card-row {
+    transition:
+      background var(--dur-2) var(--ease),
+      box-shadow var(--dur-3) var(--ease);
+  }
   &.none {
     padding: var(--space-3) var(--space-4);
     color: var(--ink-3);
@@ -545,15 +542,12 @@
     background: var(--surface-3);
     color: var(--ink);
     font-weight: 600;
-    box-shadow:
-      var(--shadow-1),
-      inset 0 0 0 var(--hairline) var(--line-strong);
+    box-shadow: var(--shadow-1);
   }
 }
 
 .model-compat {
   padding-top: var(--space-3);
-  box-shadow: inset 0 var(--hairline) 0 var(--line);
   > summary {
     display: flex;
     align-items: center;
@@ -690,10 +684,7 @@
 @media (width < 72rem) {
   .cards-grid {
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 0;
-    border-radius: var(--radius-card);
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 var(--hairline) var(--line);
+    gap: var(--space-2);
     .setting-card {
       grid-column: 1 / -1;
       display: grid;
@@ -701,12 +692,6 @@
       align-items: center;
       row-gap: var(--space-1);
       padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
-      border-radius: 0;
-      background: none;
-      box-shadow: none;
-      & + .setting-card {
-        border-top: var(--hairline) solid var(--line);
-      }
     }
     .threshold-card {
       display: flex;
@@ -839,7 +824,6 @@
   }
   &:last-child {
     padding-block: var(--space-2);
-    box-shadow: inset 0 var(--hairline) 0 var(--line);
   }
   .hat-field-label {
     padding-inline-end: var(--space-2);
@@ -944,7 +928,7 @@
   flex-direction: column;
   border-radius: var(--radius-card);
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  box-shadow: var(--shadow-1);
   transition: box-shadow var(--dur-2) var(--ease);
   animation: capsule-in var(--dur-3) var(--ease) both;
   @media (prefers-reduced-motion: reduce) {
@@ -1013,7 +997,6 @@
   grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr);
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
-  box-shadow: inset 0 var(--hairline) 0 var(--line);
   @media (width < 32rem) {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1022,7 +1005,6 @@
   grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
   gap: var(--space-3);
   padding: var(--space-2) var(--space-4) var(--space-3);
-  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
 }
 .hat-tool-input {
   width: 100%;
@@ -1045,11 +1027,6 @@
   &.invalid {
     box-shadow: inset 0 0 0 1px var(--warn);
   }
-}
-.hat-modal-sub {
-  box-shadow:
-    inset 0 var(--hairline) 0 var(--line),
-    inset 0 calc(-1 * var(--hairline)) 0 var(--line);
 }
 .hat-modal-subtext {
   width: 100%;
@@ -1146,7 +1123,7 @@
   overflow: hidden;
   border-radius: var(--radius-card);
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  box-shadow: var(--shadow-1);
   padding: var(--space-4);
 }
 .general-plinth-grid {
@@ -1218,14 +1195,11 @@
 .general-group {
   border-radius: var(--radius-card);
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  box-shadow: var(--shadow-1);
   overflow: hidden;
 }
 .general-pref-row {
   padding: var(--space-3) var(--space-4);
-  & + & {
-    box-shadow: inset 0 var(--hairline) 0 var(--line);
-  }
 }
 .general-pref-line {
   display: flex;
@@ -1284,7 +1258,7 @@
   padding: 0 var(--space-4);
   border-radius: var(--radius-card);
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  box-shadow: var(--shadow-1);
   color: var(--ink);
   font-weight: 500;
   text-decoration: none;
@@ -1314,9 +1288,7 @@
   @media (hover: hover) and (pointer: fine) {
     &:hover {
       background: var(--surface-3);
-      box-shadow:
-        inset 0 0 0 var(--hairline) var(--line-strong),
-        var(--shadow-1);
+      box-shadow: var(--shadow-2);
       .general-icon {
         color: var(--ink);
       }
@@ -1531,6 +1503,10 @@
     .select.sm:hover {
       background: transparent;
     }
+  }
+  .setting-card.card-row:hover {
+    background: var(--surface-3);
+    box-shadow: var(--shadow-2);
   }
   .hat-seam .hat-seam-btn:hover:not(:disabled) {
     color: var(--ink);

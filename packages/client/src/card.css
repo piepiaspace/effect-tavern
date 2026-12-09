@@ -47,9 +47,7 @@
     min-width: var(--anchor-width);
     max-width: min(20rem, calc(100vw - 2 * var(--space-4)));
     max-height: min(16rem, var(--available-height));
-    box-shadow:
-      var(--shadow-pop),
-      inset 0 0 0 var(--hairline) var(--line);
+    box-shadow: var(--shadow-pop);
   }
   .openings-head .inline-search[data-open="true"] {
     flex: 1;
@@ -63,12 +61,18 @@
       border-radius: var(--radius);
     }
     .version {
+      background: var(--surface-2);
+      box-shadow: var(--shadow-1);
       &:active {
-        background: var(--ghost-active);
+        background: var(--surface-3);
         color: var(--ink);
+        scale: 0.985;
       }
       &[aria-selected="true"] {
-        background: var(--alpha-1);
+        background: var(--surface-3);
+        box-shadow:
+          var(--shadow-2),
+          inset 0 0 0 1px var(--ink-3);
         color: var(--ink);
         .first {
           font-weight: 550;
@@ -80,8 +84,9 @@
     color: var(--ink-2);
     transition:
       background var(--dur-2) var(--ease),
-      box-shadow var(--dur-2) var(--ease),
-      color var(--dur-2) var(--ease);
+      box-shadow var(--dur-3) var(--ease),
+      color var(--dur-2) var(--ease),
+      scale var(--dur-1) var(--ease);
   }
   .opening {
     flex: 1;
@@ -169,7 +174,6 @@
       }
       .intro + .chips {
         padding-top: var(--space-4);
-        border-top: var(--hairline) solid var(--line);
       }
       .openings-wrap {
         display: flex;
@@ -178,7 +182,6 @@
         min-height: 0;
         grid-area: 2 / 1;
         padding-top: var(--space-4);
-        border-top: var(--hairline) solid var(--line);
       }
       :is(.opening, .gallery) {
         grid-area: 1 / 2 / -1 / 3;
@@ -191,7 +194,6 @@
         .well {
           border-radius: var(--radius-card);
           background: var(--alpha-1);
-          box-shadow: inset 0 0 0 var(--hairline) var(--line);
         }
         .wscroll {
           max-width: none;
@@ -261,9 +263,7 @@
       .openings-wrap {
         grid-area: 1 / 2 / -1 / 3;
         padding-top: 0;
-        border-top: 0;
         padding-left: var(--space-5);
-        border-left: var(--hairline) solid var(--line);
       }
       :is(.opening, .gallery) {
         grid-area: 1 / 3 / -1 / 4;
@@ -279,7 +279,8 @@
       color: var(--ink);
     }
     .openings .version:hover {
-      background: var(--ghost-hover);
+      background: var(--surface-3);
+      box-shadow: var(--shadow-2);
       color: var(--ink);
     }
     .begin:hover {

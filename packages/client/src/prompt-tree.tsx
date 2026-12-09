@@ -958,7 +958,7 @@ export const PromptTreePage = () => {
                               !res().simulatedRead &&
                               !res().playerInvoked
                             return (
-                              <div class="pt-res-card hairline" data-rid={res().resourceId}>
+                              <div class="pt-res-card" data-rid={res().resourceId}>
                                 <div class="flex items-center flex-wrap gap-1">
                                   <span class="font-semibold text-ink">{res().title || t("prompts.untitled")}</span>
                                   <span class={{ tag: true, mono: true, ok: delivered() }}>

@@ -603,13 +603,13 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
       <Show when={!editingId()}>{saveNotice()}</Show>
       <div class="prompt-list scroller flex-1 min-h-0">
-        <div class="flex flex-col w-full max-w-measure-max mx-auto">
+        <div class="flex flex-col gap-2 w-full max-w-measure-max mx-auto">
           <Show when={items.length > 0} fallback={<p class={C.empty}>{t("prompts.empty")}</p>}>
             <Show when={filtered().length > 0} fallback={<p class={C.empty}>{t("prompts.noMatch")}</p>}>
               <Show when={paletteGroups().length > 0}>
                 <Collapsible class={C.palBox} open={showPalette()} onOpenChange={(open) => setPaletteOpen(open)}>
                   <CollapsibleTrigger class={C.palHead}>
-                    <span class="flex-none text-footnote font-semibold text-ink whitespace-nowrap">
+                    <span class="flex-none text-body font-semibold text-ink whitespace-nowrap">
                       {t("writing.palette")}
                     </span>
                     <div class="flex items-center flex-1 min-w-0 flex-wrap gap-1">
@@ -628,7 +628,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                             <AccordionItem class={C.palCard} value={group().tag}>
                               <AccordionHeader class="m-0">
                                 <AccordionTrigger class={C.palTrig}>
-                                  <span class="flex-none text-footnote font-semibold text-ink">
+                                  <span class="flex-none text-body font-semibold text-ink">
                                     {paletteLabel(group().tag)}
                                   </span>
                                   <span class="inline-flex items-center gap-2 min-w-0">

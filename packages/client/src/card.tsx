@@ -407,7 +407,7 @@ export const CardPage = () => {
               <div class="openings-wrap">
                 {openingsHead()}
                 <ul
-                  class="openings m-0 p-0 [list-style:''] flex flex-col gap-2 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:thin]"
+                  class="openings -m-2 p-2 [list-style:''] flex flex-col gap-2 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:thin]"
                   role="listbox"
                   tabindex="0"
                   aria-label={t("card.pickOpening")}
@@ -419,7 +419,7 @@ export const CardPage = () => {
                       <li
                         id={`opening-${x().i}`}
                         role="option"
-                        class="version flex-none flex-col items-stretch gap-1 p-3 rounded-base text-footnote cursor-default hairline aria-selected:hairline-strong"
+                        class="version flex-none flex-col items-stretch gap-1 p-3 rounded-card text-footnote cursor-default"
                         aria-selected={x().i === at() ? "true" : "false"}
                         onClick={() => setAt(x().i)}
                       >
