@@ -5,10 +5,10 @@ import { t } from "./i18n.ts"
 /** A failed on-demand read stays in its panel; retry remounts only that read. */
 export const AsyncView = (props: { children: JSX.Element }) => (
   <Errored
-    fallback={(error, reset) => (
+    fallback={(_error, reset) => (
       <div role="alert" class="error">
-        <p>{String(error())}</p>
-        <button type="button" onClick={reset}>
+        <p>{t("common.loadFailed")}</p>
+        <button type="button" class="btn sm" onClick={reset}>
           {t("common.retry")}
         </button>
       </div>

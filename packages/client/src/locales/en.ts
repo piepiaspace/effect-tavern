@@ -129,6 +129,7 @@ const en: Dict = {
     vault: "Key vault",
     view: "View",
     loading: "Loading…",
+    loadFailed: "Failed to load.",
     retry: "Retry",
   },
   composer: {
@@ -162,6 +163,7 @@ const en: Dict = {
     prevFigure: "Previous figure",
     soundOff: "Mute mechanical sound",
     soundOn: "Enable mechanical sound",
+    startFailed: "Could not start the chat.",
     subtitle: "Interactive stories & card workshop",
     tab: "Home",
     title: "effect-tavern",

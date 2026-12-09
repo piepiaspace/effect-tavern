@@ -283,12 +283,8 @@ export const ManuscriptPage = () => {
     owner.desk = desk(
       card,
       rev,
-      (state) => {
-        if (active === owner) setStanding(state)
-      },
-      () => {
-        if (active === owner) setCheckpointTick((n) => n + 1)
-      },
+      (state) => active === owner && setStanding(state),
+      () => active === owner && setCheckpointTick((n) => n + 1),
     )
     setManuscript(owner.desk.manuscript())
     setPromptReload((n) => n + 1)
@@ -377,11 +373,15 @@ export const ManuscriptPage = () => {
   const reread = () => {
     const owner = active
     if (!owner) return
+    const hadDesk = owner.desk !== undefined
     owner.desk?.letGo()
+    if (!hadDesk) setOpened(null)
     void wholeCard(owner.id).then(
       (whole) => install(owner, whole),
       (error) => {
-        if (active === owner) setStanding(standingOf(error))
+        if (active !== owner) return
+        if (hadDesk) setStanding(standingOf(error))
+        else setOpened({ id: owner.id, desk: null, card: null })
       },
     )
   }
@@ -533,6 +533,9 @@ export const ManuscriptPage = () => {
         <div class="workshop-body flex-1 min-h-0 overflow-y-auto overscroll-contain">
           <div class="workshop-none flex flex-col items-center justify-center min-h-[60%] gap-3 text-ink-3">
             <p class="m-0">{t("workshop.unreadable")}</p>
+            <button type="button" class="btn sm" onClick={reread}>
+              {t("workshop.retry")}
+            </button>
           </div>
         </div>
       </Show>
@@ -561,7 +564,6 @@ export const ManuscriptPage = () => {
               onInput={(e) => write((m) => ({ ...m, summary: e.currentTarget.value.replace(/[\r\n]+/g, " ") }))}
               onKeyDown={leaveSingleLine}
             />
-
             <Part id="workshop-role" title={t("workshop.playerCharacter")}>
               <Switch
                 label={t("workshop.playerCharacter")}
@@ -596,7 +598,6 @@ export const ManuscriptPage = () => {
                 </ul>
               </Part>
             </Show>
-
             <Show when={otherNames().length > 0}>
               <Part id="workshop-names" title={t("packs.names")}>
                 <div class="name-chips mt-2">
@@ -618,7 +619,6 @@ export const ManuscriptPage = () => {
                 </div>
               </Part>
             </Show>
-
             <Part
               id="workshop-openings"
               title={t("workshop.openings")}
@@ -640,7 +640,6 @@ export const ManuscriptPage = () => {
             </Part>
           </div>
         </TabsPanel>
-
         <TabsPanel value="prompts" class="workshop-prompts">
           <Show when={tab() === "prompts"}>
             <PromptsTab

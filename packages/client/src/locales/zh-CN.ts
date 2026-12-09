@@ -128,6 +128,7 @@ const zh = {
     vault: "密钥库",
     view: "视图",
     loading: "加载中…",
+    loadFailed: "加载失败。",
     retry: "重试",
   },
   composer: {
@@ -161,6 +162,7 @@ const zh = {
     prevFigure: "上一个模型",
     soundOff: "关闭机械音效",
     soundOn: "开启机械音效",
+    startFailed: "未能开始对话。",
     subtitle: "互动故事与角色工坊",
     tab: "主页",
     title: "effect-tavern",

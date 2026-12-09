@@ -15,7 +15,8 @@ import { createMechanicalSound } from "./home-sound.ts"
 import { Change, Import, Next, Prev, Send, Workshop } from "./icons.tsx"
 import { imeController } from "./ime.ts"
 import { open, showCard, startFreeChat } from "./pages.ts"
-import { cards, characterCards, homeDrafts, homeSending, setHomeDraft, tabs } from "./store.ts"
+import { openSettings } from "./settings-navigation.ts"
+import { cards, characterCards, homeDrafts, homeSending, providers, routing, setHomeDraft, tabs } from "./store.ts"
 import { theme } from "./theme.ts"
 import { t } from "./i18n.ts"
 import { hovers } from "./viewport.ts"
@@ -35,9 +36,15 @@ export const Home = () => {
   const strip = read(tabs)
   const drafts = read(homeDrafts)
   const sendingTabs = read(homeSending)
+  const providerList = read(providers)
+  const route = read(routing)
   const tabId = () => strip().active
   const text = () => drafts()[tabId()] ?? ""
   const sending = () => sendingTabs().has(tabId())
+  const setupNeeded = (): "providers" | "routing" | null =>
+    providerList().length === 0 ? "providers" : !route().default ? "routing" : null
+  const [sendError, setSendError] = createSignal<number | null>(null)
+  const failed = () => sendError() === tabId()
   const [pulse, setPulse] = createSignal(0)
   const [focused, setFocused] = createSignal(false)
   const initialIndex = loadFigureIndex()
@@ -89,7 +96,13 @@ export const Home = () => {
     const id = tabId()
     const line = text()
     if (!line.trim() || sending()) return false
-    void startFreeChat(line, id).catch(() => {})
+    setSendError((cur) => (cur === id ? null : cur))
+    void startFreeChat(line, id).then(
+      (ok) => {
+        if (!ok) setSendError(id)
+      },
+      () => setSendError(id),
+    )
     return true
   }
   const ime = imeController(submit)
@@ -230,6 +243,26 @@ export const Home = () => {
             box?.focus()
           }}
         >
+          <Show when={failed() || setupNeeded()}>
+            <div class="flex items-center justify-between gap-2 px-2 pb-1.5">
+              <Show when={failed()}>
+                <p class="m-0 text-footnote text-danger" role="alert">
+                  {t("home.startFailed")}
+                </p>
+              </Show>
+              <Show when={setupNeeded()}>
+                {(dest) => (
+                  <button
+                    type="button"
+                    class="py-0.5 px-2 rounded-sm bg-warn-soft text-warn text-footnote font-semibold whitespace-nowrap"
+                    onClick={() => openSettings(dest())}
+                  >
+                    {t(dest() === "providers" ? "app.goProviders" : "app.goDefaultModel")}
+                  </button>
+                )}
+              </Show>
+            </div>
+          </Show>
           <div class="home-row">
             <textarea
               ref={[(el) => (box = el), autosize(text)]}
@@ -241,6 +274,7 @@ export const Home = () => {
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
               onInput={(e) => {
+                if (sendError() === tabId()) setSendError(null)
                 setHomeDraft(tabId(), e.currentTarget.value)
                 setPulse((n) => n + 1)
               }}

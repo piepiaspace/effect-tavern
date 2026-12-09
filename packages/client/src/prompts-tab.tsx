@@ -94,6 +94,14 @@ const isEmptyPrompt = (item: PromptItem) =>
     ? !item.layers!.some((l) => l.trim()) && !item.sections.some((s) => s.body.trim())
     : !item.body.trim() && !item.sections.some((s) => s.body.trim())
 
+const isBlankSection = (s: PromptSection) => !s.title.trim() && !s.body.trim()
+
+const isBlankPrompt = (item: PromptItem) =>
+  !item.title.trim() &&
+  !item.hint.trim() &&
+  (isMultiLayer(item) ? !item.layers!.some((l) => l.trim()) : !item.body.trim()) &&
+  !item.sections.some((s) => !isBlankSection(s))
+
 const displayTitleOf = (item: PromptItem) => item.title.trim() || t("prompts.untitled")
 
 const promptContent = (p: Pack) => canonicalJson(p.entries ?? [])
@@ -374,6 +382,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
   const onEditorClosed = () => {
     const closedId = editingId()
+    const wasFresh = fresh()
     if (closedId) {
       let closedTag: PaletteTag | undefined
       setItems((list) => {
@@ -382,9 +391,9 @@ export const PromptsTab = (props: PromptsTabProps) => {
         const target = list[idx]
         for (let j = target.sections.length - 1; j >= 0; j--) {
           const s = target.sections[j]
-          if (!s.body.trim()) target.sections.splice(j, 1)
+          if (isBlankSection(s)) target.sections.splice(j, 1)
         }
-        if (isEmptyPrompt(target)) list.splice(idx, 1)
+        if (wasFresh && isBlankPrompt(target)) list.splice(idx, 1)
         else closedTag = target.tag
       })
       if (closedTag) {
