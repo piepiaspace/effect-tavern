@@ -183,12 +183,16 @@
 .cmd-list {
   flex: 1;
   min-height: 0;
-  max-height: min(376px, 52vh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--space-2) var(--space-6);
-  mask-image: linear-gradient(to bottom, var(--ink) 0%, var(--ink) calc(100% - var(--fade)), transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, var(--ink) 0%, var(--ink) calc(100% - var(--fade)), transparent 100%);
+  padding: 0 var(--space-2) var(--space-3);
+  mask-image: linear-gradient(to bottom, var(--ink) 0%, var(--ink) calc(100% - var(--space-3)), transparent 100%);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    var(--ink) 0%,
+    var(--ink) calc(100% - var(--space-3)),
+    transparent 100%
+  );
   &:empty {
     display: none;
   }
@@ -293,6 +297,28 @@
     width: 13px;
     height: 13px;
     color: var(--ink-3);
+  }
+}
+
+.cmd-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-4) var(--space-2);
+  color: var(--ink-3);
+  font-size: var(--text-caption);
+  line-height: 1;
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  kbd {
+    font-family: inherit;
+    font-size: var(--text-caption);
+    color: var(--ink-2);
   }
 }
 

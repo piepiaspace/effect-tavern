@@ -284,6 +284,20 @@ export const CommandPalette = (props: { onToggleSidebar?: () => void; sidebarFol
           <CommandList class="cmd-list scroller">
             {(state) => <CmdRows items={state.items} meta={built().meta} />}
           </CommandList>
+          <footer class="cmd-foot" aria-hidden="true">
+            <span>
+              <kbd>↑↓</kbd>
+              {t("command.hintMove")}
+            </span>
+            <span>
+              <kbd>↵</kbd>
+              {t("command.hintRun")}
+            </span>
+            <span>
+              <kbd>⎋</kbd>
+              {pages().length > 0 ? t("command.hintBack") : t("command.hintClose")}
+            </span>
+          </footer>
         </Command>
       </DialogContent>
     </Dialog>
