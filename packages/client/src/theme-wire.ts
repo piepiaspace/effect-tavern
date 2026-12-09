@@ -16,7 +16,8 @@ const jsonReq = (method: "PUT", body: unknown): RequestInit => ({
 
 const parseThemes = async (res: Response): Promise<readonly Theme[]> => {
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return (await res.json()) as readonly Theme[]
+  const data = await res.json()
+  return Array.isArray(data) ? (data as readonly Theme[]) : []
 }
 
 export const fetchThemes = async (): Promise<void> => {

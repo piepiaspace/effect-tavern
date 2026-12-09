@@ -616,14 +616,6 @@
       &.is-front {
         scale: 1.05;
       }
-      &:hover {
-        --stack-lift-y: -4px;
-        scale: 1.07;
-      }
-      &.is-front:hover {
-        --stack-lift-y: -5px;
-        scale: 1.1;
-      }
     }
     .card-stack-dot {
       opacity: 1;
