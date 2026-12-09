@@ -18,6 +18,7 @@ import { createMemo, createSignal, For, latest, Show } from "solid-js"
 import { createDrawerController, Drawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/solid/drawer"
 import { read } from "./bridge.ts"
 import { ImportCardDialog } from "./cards.tsx"
+import { CommandPalette } from "./command-palette.tsx"
 import { Confirm } from "./controls.tsx"
 import { AppToasts } from "./toast.tsx"
 import { StoryDialogs } from "./dialogs.tsx"
@@ -321,6 +322,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
             </button>
           </Show>
           <span class="top-end">
+            <CommandPalette onToggleSidebar={toggle} sidebarFolded={folded()} />
             <InstallKeys />
           </span>
         </header>

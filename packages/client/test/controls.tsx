@@ -18,6 +18,7 @@ import { DeliveryTool } from "../src/settings.tsx"
 import { Appearance } from "../src/appearance.tsx"
 import { InstallKeys, Sidebar } from "../src/side.tsx"
 import type { Host, UpdateState } from "../src/host.ts"
+import { CommandPalette } from "../src/command-palette.tsx"
 import { UpdateDialog } from "../src/update-dialog.tsx"
 import { AppToasts } from "../src/toast.tsx"
 import { closeUpdateDialog, ensureUpdaterWired, openUpdateDialog } from "../src/updater.ts"
@@ -365,6 +366,7 @@ render(
       <Composer />
       <Confirm />
       <AppToasts />
+      <CommandPalette />
       <StoryDialogs />
       <Lightbox />
       <div style={{ display: "grid", width: "160px", gap: "8px" }}>

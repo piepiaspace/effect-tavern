@@ -28,6 +28,7 @@
 @import "./lightbox.css" layer(components);
 @import "./checkpoint-control.css" layer(components);
 @import "./prompts-tab.css" layer(components);
+@import "./command-palette.css" layer(components);
 @import "./polish-tab.css" layer(components);
 @import "./appearance.css" layer(components);
 
