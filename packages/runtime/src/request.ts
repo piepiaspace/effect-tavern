@@ -303,8 +303,10 @@ const recordHistory = (history: readonly Msg[], hasPlayerCharacter: boolean | un
     if (hasPlayerCharacter !== false || m.role === "system") return [toP(wire)(m)]
     return m.role === "assistant" ? [usr("Continue."), { role: "assistant", content: m.text }] : []
   })
-/** The note supplies this turn’s user message when no line was submitted. */
-const inputText = (i: Input) => (i.text.trim() ? i.text : (i.note ?? ""))
+/** The note supplies this turn’s user message when no line was submitted; an invocation-only turn uses "Continue.". */
+const inputText = (i: Input) => (i.text.trim() ? i.text : i.note?.trim() ? i.note : i.invoke?.length ? "Continue." : "")
+const inputLabel = (i: Input) =>
+  i.text.trim() ? "input.text" : i.note?.trim() ? "input.note" : i.invoke?.length ? "input.invoke" : "input.text"
 /** An off-stage pass's single user message: the material enclosed in an XML tag, then the stage's task after it. */
 const tagged = (name: "input" | "draft" | "scene", body: string, ...tasks: readonly string[]): Message =>
   usr([tag(name, body), ...tasks.filter(Boolean)].join("\n\n"))
@@ -950,11 +952,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         for (const hm of item.messages) pushHatMsg("input", "hat-turn", hm)
       }
       const inText = inputText(c.input)
-      const inSrc: SourceRef = {
-        kind: "runtime",
-        label: !c.input.text.trim() && c.input.note?.trim() ? "input.note" : "input.text",
-        rawText: inText,
-      }
+      const inSrc: SourceRef = { kind: "runtime", label: inputLabel(c.input), rawText: inText }
       // Always here, between the history and this turn's directions. The session refuses an empty input before it
       // assembles, so only a design-time preview holds it empty; after it, only the hat's tail can end in an assistant.
       pushMsg("input", "input", usr(inText), [{ start: 0, end: inText.length, kind: "input", source: inSrc }], {

@@ -71,8 +71,8 @@ export const Composer = () => {
     if (open) picked = false
     if (!open && !picked && document.activeElement?.closest("#snippets")) box?.focus()
   }
-  /** What a send carries: the main box, and the note box when it is there. */
-  const filled = () => !!(text().trim() || noteText().trim())
+  /** What a send carries: the main box, the note box, or any selected manual invocation. */
+  const filled = () => !!(text().trim() || noteText().trim() || selected().length)
   // The caret lands after what went in, and the hand with it: a note snippet puts the hand in the note's box, where
   // its words are (sent as they stand, or finished there), and the line's box, with the keys that serve it, waits for
   // a tap of its own.

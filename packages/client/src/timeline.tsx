@@ -1,11 +1,4 @@
-// The Timeline: the session's log tree as a page over the reader, the Inspector's sibling. Every branch and version as a
-// station on a rail: a knot on the line, two lines of text beside it; src/lanes.ts places them and never reads head,
-// so head, the reading line and the draft are highlights over a picture that holds still. Two steps: a tap selects a
-// station and the right pane shows it (where a checkout would land, what is below it, its versions); the pane's
-// actions are Checkout, Open in reader, Inspect and Drop subtree. The phone shows one pane at a time (Timeline |
-// Node); Escape returns to the story. The page reuses the Inspect page's chrome (.inspect: top bar, panes, section
-// heads, pills); timeline.css adds the rail and the node pane's own pieces. No boxes: the rail, the knots and the
-// weight of the ink say what is where; only the selected station sits on a surface.
+// Timeline: log-tree page over the reader (lanes.ts layout, .inspect chrome, timeline.css rail/node pane).
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { createMemo, createProjection, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js"
@@ -55,6 +48,12 @@ const createKeySelector = <K extends number | string>(source: () => K | null | u
 
 const sameCells = (a: readonly Cell[], b: readonly Cell[]) => a.length === b.length && a.every((c, i) => c === b[i])
 
+const Chips = (p: { of: Node["invocations"] }) => (
+  <For each={p.of} keyed={(i) => i.resourceId}>
+    {(item) => <span class="chip invocation">{item().title || t("prompts.untitled")}</span>}
+  </For>
+)
+
 export const Timeline = () => {
   const all = read(log)
   const line = read(path)
@@ -81,11 +80,8 @@ export const Timeline = () => {
   const knot = (c: Cell) => ({ x: xy(c).x + KNOT.x, y: xy(c).y + KNOT.y })
   const node = (id: Id) => all().nodes.get(id)
   const sel = () => (selected() === null ? undefined : node(selected()!))
-  /** The drop's one question: the node and what follows it, or the node alone. */
-  const dropAsk = (id: Id) => {
-    const k = L.below(all(), id)
-    return k ? t("timeline.dropConfirm", { id, n: k }) : t("timeline.dropOne", { id })
-  }
+  const dropAsk = (id: Id) =>
+    L.below(all(), id) ? t("timeline.dropConfirm", { id, n: L.below(all(), id) }) : t("timeline.dropOne", { id })
   // where checkout(selected) lands: the newest leaf under it
   const target = createMemo(() => (sel() ? L.leaf(all(), sel()!.id) : null)) // read by every station: once per change
   const depth = (id: Id) => L.chain(all(), id).length
@@ -131,22 +127,22 @@ export const Timeline = () => {
   let graphEl: HTMLElement | undefined
 
   const scrollTo = (id: Id) => document.getElementById(`node-${id}`)?.scrollIntoView({ block: "start" })
-  const checkout = (id: Id) => {
-    setSelected(L.leaf(all(), id))
-    turn.checkout(id)
-  }
-  // in the reader: a node on the line is scrolled to; one off it is checked out first, scrolled to once it is there
+  const checkout = (id: Id) => (setSelected(L.leaf(all(), id)), turn.checkout(id))
+  let pendingScroll: (() => void) | undefined
   const openInReader = (id: Id) => {
+    pendingScroll?.()
     close()
     if (onLine().has(id)) return requestAnimationFrame(() => scrollTo(id))
-    const unsub = registry.subscribe(path, (l) => {
-      if (!l.some((n) => n.id === id)) return
-      unsub()
-      requestAnimationFrame(() => scrollTo(id))
-    })
+    const stop = () => (clearTimeout(timer), unsub(), (pendingScroll = undefined))
+    const unsub = registry.subscribe(
+      path,
+      (l) => l.some((n) => n.id === id) && (stop(), requestAnimationFrame(() => scrollTo(id))),
+    )
+    const timer = setTimeout(stop, 5000)
+    pendingScroll = stop
     turn.checkout(id)
   }
-  const inspect = (id: Id) => open({ inspect: id }) // over the Timeline: Back returns here
+  const inspect = (id: Id) => open({ inspect: id })
   const confirm = dialogHandle()
   const drop = async () => {
     const id = sel()!.id
@@ -534,16 +530,20 @@ export const Timeline = () => {
                     </For>
                   </div>
                 </Show>
-                {/* the reader's line block (App.tsx Said), without its actions: this page is a view */}
-                <Show when={lineOf(n())} fallback={<span class="dim">{t("timeline.openingOnly")}</span>}>
+                <Show
+                  when={n().input.text || n().input.note || n().invocations.length > 0}
+                  fallback={<span class="dim">{t("timeline.openingOnly")}</span>}
+                >
                   <div class="spoke">
-                    <Show when={n().input.text}>
+                    <Show when={n().input.text || (!n().input.note && n().invocations.length > 0)}>
                       <div class="said">
-                        <span class="text">{n().input.text}</span>
+                        <Chips of={n().invocations} />
+                        {n().input.text && <span class="text">{n().input.text}</span>}
                       </div>
                     </Show>
                     <Show when={n().input.note}>
                       <div class="said note">
+                        {!n().input.text && <Chips of={n().invocations} />}
                         <span class="text">{n().input.note}</span>
                       </div>
                     </Show>

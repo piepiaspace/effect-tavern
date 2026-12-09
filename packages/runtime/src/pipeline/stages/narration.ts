@@ -174,9 +174,9 @@ export const narrationFor = (
   ): Effect.Effect<Landed | undefined, TurnError> =>
     Effect.gen(function* () {
       const input = base ? submitted : expandInput(submitted, layer().names)
-      // no line and no note: nothing to run the narrator from (an act of nothing, or a sibling of an opening; an edit
-      // of the prose alone starts at check and needs none)
-      if (from !== "check" && !input.text.trim() && !input.note?.trim())
+      // no line, no note, and no manual invocation: nothing to run the narrator from (an act of nothing, or a sibling
+      // of an opening; an edit of the prose alone starts at check and needs none)
+      if (from !== "check" && !input.text.trim() && !input.note?.trim() && !input.invoke?.length)
         return yield* new Rejected({ message: base ? `node ${base.id}: nothing to rerun` : "empty input" })
       const path = chain(parent)
       // nothing a stage left on the line holds a turn back: a failed record or passage is the node's own outcome, and

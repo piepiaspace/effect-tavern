@@ -759,7 +759,7 @@ const run = async () => {
     registry.get(composition).invocations.some((i) => i.resourceId === "pack:p/guide"),
     "Enter attaches the entry to the turn",
   )
-  check(sendBtn()?.disabled, "a chip alone cannot send a turn")
+  check(!sendBtn()?.disabled, "a chip alone can send a turn")
   check(!document.querySelector("#snippets") && document.activeElement === line, "and the hand is back in the line")
   key(line, "/")
   await quiet()

@@ -212,9 +212,7 @@ test("the retired manual invoke is refused", async () => {
       assert.ok(text("narrate").includes("GUIDE TWO")) // card changes cannot rewrite frozen deliveries
       // Chip-only editing is a real turn: check and record run, not the greeting edit shortcut.
       const active = makeSession({ card: { ...full, lore: card.lore }, rows: () => ({}), model: () => model })
-      const rejected = yield* Effect.forEach(["", "   "], (text) =>
-        Effect.exit(go(active.act(null, { text, invoke: [ResourceId.make("card:guide")] }))),
-      )
+      const rejected = yield* Effect.forEach(["", "   "], (text) => Effect.exit(go(active.act(null, { text }))))
       for (const exit of rejected) assert.equal(exit._tag, "Failure")
       assert.equal(calls.length, 0)
       const a = yield* go(active.act(null, { text: "read", invoke: [ResourceId.make("card:guide")] }))
@@ -235,6 +233,26 @@ test("the retired manual invoke is refused", async () => {
         "Failure",
       )
       assert.equal(calls.length, 0)
+    }),
+  )
+})
+
+test("invocation-only turn is accepted and sends Continue. as the user message", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const model = fake((o) => defaultAnswer(readStage(o)))
+      const S = makeSession({ card, rows: () => ({}), model: () => model })
+      const landed = yield* go(S.act(null, { text: "", invoke: [ResourceId.make("card:guide")] }))
+      assert.ok(landed)
+      const narrate = calls.find((c) => c.phase === "narrate")
+      assert.ok(narrate)
+      const userMsgs = narrate.msgs.filter((m) => m.role === "user")
+      assert.ok(userMsgs.length > 0)
+      assert.ok(userMsgs.every((m) => typeof m.content === "string" && m.content.trim().length > 0))
+      assert.ok(userMsgs.some((m) => m.content === "Continue."))
+      assert.ok(text("narrate").includes("GUIDE ONE"))
+      const swiped = yield* go(S.swipe(landed.id))
+      assert.ok(swiped)
     }),
   )
 })
