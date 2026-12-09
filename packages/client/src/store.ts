@@ -189,12 +189,9 @@ export const runNode = Atom.make<Id | null>(null)
 export const isSettlingNode = Atom.selector<Id>(() => (working() && settling(stage()) ? runNode() : null))
 export const editing = Atom.make<Id | null>(null) // the node whose prose is a textarea in place (Edit), until sent or cancelled
 export const isEditing = Atom.selector<Id>(() => editing())
+export type Revision = { node: Id; field: "text" | "note"; previous: DraftModel }
 /** The player's own line back in the composer (Revise): which node and field, and the draft it displaced, restored on cancel. */
-export const revising = Atom.make<{
-  node: Id
-  field: "text" | "note"
-  previous: DraftModel
-} | null>(null)
+export const revising = Atom.make<Revision | null>(null)
 export const isRevising = Atom.selector<Id>(() => revising()?.node ?? null)
 export const error = Atom.make<(Failure & { node?: Id }) | null>(null)
 export const isErrorNode = Atom.selector<Id>(() => error()?.node ?? null)

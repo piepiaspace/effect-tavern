@@ -1,8 +1,8 @@
 import { test } from "vite-plus/test"
 import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { composition, updateComposition } from "../src/store.ts"
+import { composition, revise, revising, settle, updateComposition } from "../src/store.ts"
 import { emptyDraft } from "../src/composition.ts"
-import { token } from "./fixtures.ts"
+import { timelineNode, token } from "./fixtures.ts"
 // The Reading (src/reading.ts) on a faked wire: a story left keeps its boxes and invoke in a record and gets them back,
 // while its log is read again every time (open, nodes, attach); the same story again asks nothing; a ninth record
 // drops the oldest; a deactivate with nothing in the slots is harmless; no story names none: slots and log empty, `current` null.
@@ -185,6 +185,50 @@ test("A failed read cannot release the queue while the other read is still in fl
   release()
   await Promise.all([failed, next])
   assert.deepEqual(order, ["open 201", "old card finished", "open 202"])
+})
+
+test("revising survives story switch and cancels gracefully if the revised node was deleted", async () => {
+  const n1 = timelineNode(1, null, "prose", "original")
+  let story1Nodes = [n1]
+  let currentId: StoryId = StoryId.make(301)
+  const r = createReading({
+    openStory: async (id) => {
+      currentId = id
+      return { current: id, stories: [] }
+    },
+    fetchNodes: async () => {
+      const list = currentId === StoryId.make(301) ? story1Nodes : []
+      registry.set(log, L.of({ nodes: list, head: list[list.length - 1]?.id ?? null }))
+    },
+    fetchCard: async () => {},
+    attach: () => {},
+    abandon: () => settle(),
+  })
+
+  await r.activate(StoryId.make(301))
+  updateComposition(line("pre-typed"))
+  revise(n1, "text")
+  updateComposition({ text: "edited" })
+  assert.deepEqual(registry.get(revising), { node: n1.id, field: "text", previous: line("pre-typed") })
+
+  // Switching away clears revising in the active slots (via abandon/settle) without losing the record
+  await r.activate(StoryId.make(302))
+  assert.equal(registry.get(revising), null)
+  assert.deepEqual(registry.get(composition), line(""))
+
+  // Returning to story 301 while n1 still exists restores both composition and revising
+  await r.activate(StoryId.make(301))
+  assert.deepEqual(registry.get(revising), { node: n1.id, field: "text", previous: line("pre-typed") })
+  assert.equal(registry.get(composition).text, "edited")
+
+  // Switching away and returning after n1 was deleted cancels revising and restores the displaced draft
+  await r.activate(StoryId.make(302))
+  story1Nodes = []
+  await r.activate(StoryId.make(301))
+  assert.equal(registry.get(revising), null)
+  assert.deepEqual(registry.get(composition), line("pre-typed"))
+
+  r.deactivate()
 })
 
 let first = true

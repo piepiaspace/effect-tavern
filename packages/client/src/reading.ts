@@ -16,7 +16,7 @@ import { emptyDraft, type DraftModel } from "./composition.ts"
 // before any read, so a switch away mid-read records the line, not the emptied boxes.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { composition, editing, log, registry, stories } from "./store.ts"
+import { cancelRevise, composition, editing, log, registry, revising, stories, type Revision } from "./store.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
 import type { Listing } from "./wire.ts"
@@ -28,7 +28,7 @@ export interface Deps {
   attach: () => void
   abandon: () => void
 }
-type Kept = DraftModel
+type Kept = { composition: DraftModel; revising: Revision | null }
 const cap = 8 // the tab cap
 
 export const createReading = (d: Deps) => {
@@ -39,13 +39,14 @@ export const createReading = (d: Deps) => {
   const deactivate = (): void => {
     if (active != null) {
       records.delete(active)
-      records.set(active, registry.get(composition))
+      records.set(active, { composition: registry.get(composition), revising: registry.get(revising) })
       if (records.size > cap) records.delete(records.keys().next().value!)
     }
     active = undefined
     loaded = false
     d.abandon() // the streams, the draft and its queue, the revision, the error
     registry.set(composition, emptyDraft())
+    registry.set(revising, null)
     registry.set(editing, null)
   }
   const run = async (id: StoryId | null): Promise<void> => {
@@ -61,12 +62,15 @@ export const createReading = (d: Deps) => {
     }
     const r = records.get(id) // before any read: the reads touch neither the boxes nor the invoke
     if (r) {
-      registry.set(composition, r)
+      registry.set(composition, r.composition)
+      registry.set(revising, r.revising)
     }
     registry.set(stories, await d.openStory(id)) // `stories.current`: every request after names this story
     // A rejected read must not release the activation queue while its sibling can still write the slots.
     const reads = await Promise.allSettled([d.fetchNodes(), d.fetchCard()])
     for (const read of reads) if (read.status === "rejected") throw read.reason
+    const rev = registry.get(revising)
+    if (rev && !registry.get(log).nodes.has(rev.node)) cancelRevise()
     d.attach()
     loaded = true
   }

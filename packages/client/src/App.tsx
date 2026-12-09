@@ -533,13 +533,9 @@ const Latest = () => {
   )
 }
 
-/** The node being written: anchored at the top of the screen when it starts, a quiet status line before the first
- *  character lands (lookup / decide / direct / narrate / thinking / rewriting), then a gentle cursor at the live edge
- *  while prose streams. A rewrite (check failed) blows the first draft away as dust (Telegram's) while explaining the
- *  rewrite in place — and keeps the rewriting pill in the footer while the replacement streams so queued rewrites never
- *  flash dust without explanation. Once the prose is done (check, polish, record) the cursor goes and the footer names
- *  the settling stage. A failed turn stays as a grey ghost with the error under it; its line is back in the box. No
- *  model to run it on: the error opens Settings on 默认模型. */
+/** The node being written: anchored at the top when it starts, quiet status before first character, live cursor while
+ *  streaming, dust transition on rewrite, settling pill once prose finishes. A failed turn stays as a grey ghost with
+ *  the error under it (its line is back in the box unless the reader already started typing, and copy remains available). */
 export const Draft = (props: {
   d: DraftState
   phase: Phase | null
@@ -559,7 +555,11 @@ export const Draft = (props: {
   const rewriting = () => writing() && hasProse() && Boolean(props.d.prev)
   return (
     <section class={{ draft: true, dead: props.error !== null }}>
-      <Said input={props.d.input} invocations={props.d.composition?.invocations ?? props.d.invocations} />
+      <Said
+        input={props.d.input}
+        invocations={props.d.composition?.invocations ?? props.d.invocations}
+        canCopy={props.error !== null}
+      />
       <div class="drafts">
         <Show when={props.d.prev} keyed>
           {(p) => (
@@ -631,13 +631,11 @@ export const Draft = (props: {
 const Said = (props: {
   input: Input
   invocations?: readonly InvocationToken[]
-  node?: Node // a landed turn's: its line can be revised; the draft's keys are disabled
-  revising?: "text" | "note" // the field of this line that is in the composer now: that bubble is marked
+  node?: Node
+  canCopy?: boolean
+  revising?: "text" | "note"
 }) => {
-  // The bubble is text, selectable like any, nothing in it to click (#101). What can be done with it is a row of two
-  // small keys under the block, each a click of its own (shown while the pointer is on the block, always on touch):
-  // revise puts the turn's input back in the composer (Cherry Studio's edit), line and note together, copy copies the
-  // line. The draft has the same row with the keys disabled, so nothing moves when the node lands.
+  // Selectable text bubble with hover/touch actions: revise (landed turns) and copy (landed or failed draft).
   const Bubble = (p: { field: "text" | "note"; text: string }) => (
     <div class={{ said: true, note: p.field === "note", revising: props.revising === p.field }} data-selectable>
       <Show when={p.field === field()}>
@@ -653,18 +651,12 @@ const Said = (props: {
   const busy = read(working)
   const [copied, setCopied] = createSignal(false)
   const copy = () =>
-    // through the app's host where there is one; a plain-http page off localhost (a phone on the LAN) has no
-    // clipboard, and a refused write copies nothing: the key then shows nothing
     void copyText(props.input[field()] ?? "").then((ok) => {
       if (!ok) return
       setCopied(true)
       setTimeout(() => setCopied(false), 1200)
     })
-  // one block at the column's right: the line's bubble, close under it the note as a marginal line (a word on the
-  // side, not a second speech), then the row; the block keeps the turn's gap to the prose. An opening has no input: no
-  // block at all, so no row of keys hangs over prose the player never wrote. Each piece is shrink-wrapped
-  // (shrinkwrap.ts): as wide as the tightest wrap that keeps its rows, so a line that spills two characters onto a
-  // second row is two even rows, not a bubble wide open at one side, and a short line is not widened by a long note
+  // Right-aligned shrink-wrapped bubble + marginal note + actions; omitted for input-less openings (shrinkwrap.ts).
   let block: HTMLDivElement | undefined
   onSettled(() => (block ? shrinkwrap(block) : undefined))
   return (
@@ -691,7 +683,13 @@ const Said = (props: {
           >
             <Edit />
           </button>
-          <button type="button" class="icon" aria-label={t("common.copy")} disabled={!props.node} onClick={copy}>
+          <button
+            type="button"
+            class="icon"
+            aria-label={t("common.copy")}
+            disabled={!props.node && !props.canCopy}
+            onClick={copy}
+          >
             <Show when={copied()} fallback={<Copy />}>
               <Check />
             </Show>
