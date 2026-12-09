@@ -181,7 +181,9 @@
   max-height: min(376px, 52vh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--space-2) var(--space-2);
+  padding: 0 var(--space-2) var(--space-5);
+  mask-image: linear-gradient(to bottom, currentColor 0%, currentColor calc(100% - 28px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, currentColor 0%, currentColor calc(100% - 28px), transparent 100%);
 }
 
 .cmd-empty {
@@ -293,8 +295,7 @@
   justify-content: flex-end;
   gap: var(--space-3);
   height: 28px;
-  padding: 0 var(--space-4);
-  background: var(--alpha-1);
+  padding: 0 var(--space-4) var(--space-1);
   color: var(--ink-3);
   font-size: 11px;
   span {
