@@ -4,8 +4,9 @@ import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { Modal, type Option, Segment } from "./controls.tsx"
+import { ask, Modal, type Option, Segment } from "./controls.tsx"
 import { t } from "./i18n.ts"
+import { notify } from "./toast.tsx"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf, type InsertDraft } from "./inserts.ts"
 import type { Save } from "./layer-tabs.tsx"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
@@ -91,22 +92,24 @@ export const InputsTab = (props: {
     if (!e || !v) return
     const finish = ed.beginSave()
     if (!finish) return
-    if (await finish(persistDraft())) {
+    let failed = false
+    const ok = await finish(persistDraft().catch(() => ((failed = true), notify.error(t("common.saveFailed")))))
+    if (ok && !failed) {
       if ((filter() === "format" && e.snippet) || (filter() === "snippets" && !e.snippet)) setFilter("all")
       if (query().trim()) setQuery("")
       dlg.close()
     }
   }
 
-  const removeEditing = async () => {
-    const e = editing()
-    if (!e || e.isNew) return
+  const removeEditing = async (e: InputEditing) => {
     const finish = ed.beginSave()
     if (!finish) return
     const work = e.snippet
       ? setSnips((list) => list.filter((item) => item.id !== e.draft.id))
       : setKeys((list) => list.filter((item) => item.id !== e.draft.id))
-    if (await finish(work)) dlg.close()
+    let failed = false
+    const ok = await finish(work.catch(() => ((failed = true), notify.error(t("common.deleteFailed")))))
+    if (ok && !failed) dlg.close()
   }
 
   const counts = createMemo(() => ({
@@ -360,7 +363,20 @@ export const InputsTab = (props: {
               </div>
               <div class="modal-foot">
                 <Show when={!e().isNew}>
-                  <Button class="btn sm ghost danger" disabled={saving()} onClick={() => void removeEditing()}>
+                  <Button
+                    class="btn sm ghost danger"
+                    disabled={saving()}
+                    onClick={() => {
+                      const item = e()
+                      const run = () => void removeEditing(item)
+                      ask(
+                        t("common.confirmDeleteItem", {
+                          name: item.draft.label.trim() || item.draft.text || item.draft.id,
+                        }),
+                        run,
+                      )
+                    }}
+                  >
                     {t("common.delete")}
                   </Button>
                 </Show>

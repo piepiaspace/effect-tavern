@@ -8,7 +8,7 @@ import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
-import { dialogHandle, Prompt } from "./controls.tsx"
+import { ask, dialogHandle, Prompt } from "./controls.tsx"
 import { Check, Close, Clue, Jump } from "./icons.tsx"
 import { Manager } from "./manager.tsx"
 import { dropTag, renameTag, tagCounts, tagsOfLocals, withTags } from "./query.ts"
@@ -18,6 +18,7 @@ import { deleteStories, deleteStory, openStory, reached } from "./pages.ts"
 import { registry, activeOf, card, focus, locals, log, personas, stories, tabs, type StoryRow } from "./store.ts"
 import { canPickPersona, openOn, personaDisplayName } from "./stories.ts"
 import { exportUrl, followStoryPersona, onDownload, nameStory, pickStoryPersona, putLocalMetadata } from "./wire.ts"
+import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
 
 // the picker's values: a persona's id, or one of two words no id takes (newId ids hold no `:`)
@@ -52,14 +53,11 @@ const pickerBio = "bio col-start-1 truncate text-caption text-ink-3"
 const manager = dialogHandle()
 const picker = dialogHandle()
 const rename = dialogHandle()
-const confirm = dialogHandle()
 const exportDialog = dialogHandle()
 const tagman = dialogHandle()
-// what the rename, the delete confirm and the export are about: set by the opener, read by the dialog while it shows
+// what the rename and the export are about: set by the opener, read by the dialog while it shows
 const [renaming, setRenaming] = createSignal<StoryRow | null>(null)
-const [doomed, setDoomed] = createSignal<readonly StoryRow[]>([])
 const [exporting, setExporting] = createSignal<StoryRow | null>(null)
-const [exportError, setExportError] = createSignal<string | null>(null)
 /** This card's stories: every one with its star, the search, the cleanup and the exports. */
 export const openManager = (): void => void manager.open()
 /** The persona in force (the open story's, else the card's default), picked from the player's. */
@@ -68,10 +66,16 @@ const openRename = (s: StoryRow): void => (setRenaming(s), void rename.open())
 /** The one story a trash names, or the manager's checked set; its own list, so a cancel leaves the checks as they were. */
 const openDelete = (rows: readonly StoryRow[]): void => {
   if (!rows.length) return
-  setDoomed(rows)
-  void confirm.open()
+  const title =
+    rows.length > 1
+      ? t("side.confirmDeleteMany", { n: rows.length })
+      : t("side.confirmDeleteOne", { title: rows[0]?.title ?? t("stories.newStory") })
+  ask(title, () => {
+    const req = rows.length === 1 ? deleteStory(rows[0].id) : deleteStories(rows.map((s) => s.id))
+    void req.catch(() => notify.error(t("common.deleteFailed")))
+  })
 }
-export const openExport = (s: StoryRow): void => (setExportError(null), setExporting(s), void exportDialog.open())
+export const openExport = (s: StoryRow): void => (setExporting(s), void exportDialog.open())
 /** Every word the player files cards under: its count, a rename, a delete. */
 export const openTagManager = (): void => void tagman.open()
 
@@ -142,15 +146,8 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   const commitRename = () => {
     const s = renaming()
     if (!s) return
-    const t = name.value.trim()
-    if (t !== (s.title ?? "")) void nameStory(s.id, t)
-  }
-  // the delete confirm: one is the single call, several the batch, and the reader only moves when the open story went
-  const commitDelete = () => {
-    const rows = doomed()
-    confirm.close()
-    if (rows.length === 1) void deleteStory(rows[0].id)
-    else if (rows.length) void deleteStories(rows.map((s) => s.id))
+    const next = name.value.trim()
+    if (next !== (s.title ?? "")) void nameStory(s.id, next).catch(() => notify.error(t("common.saveFailed")))
   }
   // the export: the two formats of #75 as links the browser downloads, the server naming the file by the title
   // the manager: this card's stories; a card opens its story and closes the sheet, then the phone's drawer under it
@@ -171,24 +168,27 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   const applyRenameTag = (from: string, to: string) => {
     const cur = allTags()
     const next = renameTag(cur, from, to)
-    for (const { card: c } of Object.values(allLocals()))
-      if (cur[c]?.includes(from)) void putLocalMetadata(c, (l) => withTags(l, () => next?.[c] ?? []))
+    const writes = Object.values(allLocals())
+      .filter(({ card: c }) => cur[c]?.includes(from))
+      .map(({ card: c }) => putLocalMetadata(c, (l) => withTags(l, () => next?.[c] ?? [])))
+    if (writes.length) void Promise.all(writes).catch(() => notify.error(t("common.saveFailed")))
   }
   const applyDropTag = (word: string) => {
     const cur = allTags()
     const next = dropTag(cur, word)
-    for (const { card: c } of Object.values(allLocals()))
-      if (cur[c]?.includes(word)) void putLocalMetadata(c, (l) => withTags(l, () => next?.[c] ?? []))
+    const writes = Object.values(allLocals())
+      .filter(({ card: c }) => cur[c]?.includes(word))
+      .map(({ card: c }) => putLocalMetadata(c, (l) => withTags(l, () => next?.[c] ?? [])))
+    if (writes.length) void Promise.all(writes).catch(() => notify.error(t("common.deleteFailed")))
   }
   // in the app the player picks where the file goes, and may back out of the picker: the dialog then stays, on the
   // story it was opened for, to pick the other format or try again
   const saveExport = (e: MouseEvent & { currentTarget: HTMLAnchorElement }) => {
     const saving = onDownload(e)
     if (!saving) return exportDialog.close()
-    setExportError(null)
     void saving.then(
       (saved) => saved && exportDialog.close(),
-      (err: unknown) => setExportError(err instanceof Error ? err.message : String(err)),
+      () => notify.error(t("common.actionFailed")),
     )
   }
   return (
@@ -217,42 +217,9 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
         </form>
       </Prompt>
       <Prompt
-        controller={confirm}
-        title={
-          doomed().length > 1
-            ? t("side.confirmDeleteMany", { n: doomed().length })
-            : t("side.confirmDeleteOne", { title: doomed()[0]?.title ?? t("stories.newStory") })
-        }
-      >
-        <div class="row">
-          <button type="button" class="btn" onClick={() => confirm.close()}>
-            {t("common.cancel")}
-          </button>
-          <button
-            type="button"
-            class="btn primary danger"
-            data-agent-confirm={
-              doomed().length > 1
-                ? t("side.confirmDeleteMany", { n: doomed().length })
-                : t("side.confirmDeleteOne", { title: doomed()[0]?.title ?? t("stories.newStory") })
-            }
-            onClick={commitDelete}
-          >
-            {t("common.delete")}
-          </button>
-        </div>
-      </Prompt>
-      <Prompt
         controller={exportDialog}
         title={t("side.exportTitle", { title: exporting()?.title ?? t("stories.newStory") })}
       >
-        <Show when={exportError()}>
-          {(msg) => (
-            <p class="m-0 mb-3 py-2 px-3 rounded-base bg-warn-soft text-warn text-footnote" role="alert">
-              {msg()}
-            </p>
-          )}
-        </Show>
         <div class="row">
           <button type="button" class="btn" onClick={() => exportDialog.close()}>
             {t("common.cancel")}

@@ -18,8 +18,9 @@ import { MenuCheckboxItem, MenuItemIndicator } from "@ui-sdk/solid/menu"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { blurField, Menu, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
-import { t } from "./i18n.ts"
+import { ask, blurField, Menu, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { type Key, t } from "./i18n.ts"
+import { notify } from "./toast.tsx"
 import { Caret, Check } from "./icons.tsx"
 import type { Save } from "./layer-tabs.tsx"
 import { cleanJudge, cleanLex, cleanPolish, formatMax, parseMax } from "./lexicon.ts"
@@ -28,6 +29,14 @@ import { PackDirectory, PackSection, ROW_CLS, usePackEditor } from "./pack-workb
 
 type PolishFilter = "all" | "ban" | "capped" | "semantic"
 const FILTERS: readonly PolishFilter[] = ["all", "ban", "capped", "semantic"]
+const filterLabel = (f: PolishFilter) =>
+  f === "all"
+    ? t("polish.filterAll")
+    : f === "ban"
+      ? t("polish.filterBan")
+      : f === "capped"
+        ? t("polish.filterCapped")
+        : t("polish.filterSemantic")
 
 type RuleKind = "lexicon" | "judge"
 
@@ -39,18 +48,13 @@ interface LexSnapshot {
   enabled: boolean
 }
 
-const tagLabel = (tag: PolishTag): string => {
-  switch (tag) {
-    case "cliche":
-      return t("polish.tagCliche")
-    case "filler":
-      return t("polish.tagFiller")
-    case "density":
-      return t("polish.tagDensity")
-    case "tone":
-      return t("polish.tagTone")
-  }
+const TAG_LABEL: Record<PolishTag, Key> = {
+  cliche: "polish.tagCliche",
+  filler: "polish.tagFiller",
+  density: "polish.tagDensity",
+  tone: "polish.tagTone",
 }
+const tagLabel = (tag: PolishTag): string => t(TAG_LABEL[tag])
 
 interface JudgeSnapshot {
   label: string
@@ -121,31 +125,30 @@ export const PolishTab = (props: {
       return next ? { ...rest, polish: next } : rest
     })
 
+  const blankJudge = (): EditorState => ({
+    kind: "judge",
+    isNew: true,
+    id: newId("judge"),
+    label: "",
+    judge: "",
+    scope: "tail",
+    enabled: true,
+  })
+  const blankLex = (density = false): EditorState => ({
+    kind: "lexicon",
+    isNew: true,
+    id: newId("lex"),
+    label: "",
+    pattern: "",
+    tag: density ? "density" : "cliche",
+    max: density ? "2" : "",
+    enabled: true,
+  })
+
   const openNew = () => {
-    if (filter() === "semantic") {
-      ed.open({
-        kind: "judge",
-        isNew: true,
-        id: newId("judge"),
-        label: "",
-        judge: "",
-        scope: "tail",
-        enabled: true,
-      })
-    } else {
-      const density = filter() === "capped"
-      ed.open({
-        kind: "lexicon",
-        isNew: true,
-        id: newId("lex"),
-        label: "",
-        pattern: "",
-        tag: density ? "density" : "cliche",
-        max: density ? "2" : "",
-        enabled: true,
-      })
-    }
-    requestAnimationFrame(() => (filter() === "semantic" ? judgeLabelInput : labelInput)?.focus())
+    const semantic = filter() === "semantic"
+    ed.open(semantic ? blankJudge() : blankLex(filter() === "capped"))
+    requestAnimationFrame(() => (semantic ? judgeLabelInput : labelInput)?.focus())
   }
 
   const openLexicon = (entry: Entry) => {
@@ -174,30 +177,16 @@ export const PolishTab = (props: {
     const cur = editing()
     if (!cur || !cur.isNew || cur.kind === kind) return
     setFormError(null)
-    if (kind === "judge") {
-      setEditing({
-        kind: "judge",
-        isNew: true,
-        id: newId("judge"),
-        label: "",
-        judge: "",
-        scope: "tail",
-        enabled: true,
-      })
-      requestAnimationFrame(() => judgeLabelInput?.focus())
-    } else {
-      setEditing({
-        kind: "lexicon",
-        isNew: true,
-        id: newId("lex"),
-        label: "",
-        pattern: "",
-        tag: "cliche",
-        max: "",
-        enabled: true,
-      })
-      requestAnimationFrame(() => labelInput?.focus())
-    }
+    setEditing(kind === "judge" ? blankJudge() : blankLex())
+    requestAnimationFrame(() => (kind === "judge" ? judgeLabelInput : labelInput)?.focus())
+  }
+
+  const runSave = async (work: Promise<unknown>, err: Key = "common.saveFailed"): Promise<boolean> => {
+    const finish = ed.beginSave()
+    if (!finish) return false
+    let failed = false
+    const ok = await finish(work.catch(() => ((failed = true), notify.error(t(err)))))
+    return ok && !failed
   }
 
   const persistEditor = async (): Promise<boolean> => {
@@ -231,8 +220,6 @@ export const PolishTab = (props: {
           return false
         }
       }
-      const finish = ed.beginSave()
-      if (!finish) return false
       if (cur.isNew) {
         const entry = cleanLex({
           id: cur.id,
@@ -242,7 +229,7 @@ export const PolishTab = (props: {
           ...(parsedMax !== undefined ? { max: parsedMax } : {}),
           ...(cur.enabled ? {} : { enabled: false }),
         })
-        const ok = await finish(setLex((entries) => [entry, ...entries]))
+        const ok = await runSave(setLex((entries) => [entry, ...entries]))
         if (ok) {
           if (
             (filter() === "capped" && !isCapped(entry)) ||
@@ -256,7 +243,7 @@ export const PolishTab = (props: {
       }
       // Field-level diff merge onto latest committed row so rapid sequential saves never clobber earlier edits.
       const init = cur.initial
-      const ok = await finish(
+      const ok = await runSave(
         setLex((entries) =>
           entries.map((e) => {
             if (e.id !== cur.id) return e
@@ -302,8 +289,6 @@ export const PolishTab = (props: {
         judgeCriteriaInput?.focus()
         return false
       }
-      const finish = ed.beginSave()
-      if (!finish) return false
       if (cur.isNew) {
         const item = cleanJudge({
           id: cur.id,
@@ -312,7 +297,7 @@ export const PolishTab = (props: {
           scope: cur.scope,
           ...(cur.enabled ? {} : { enabled: false }),
         })
-        const ok = await finish(setPolish((p) => ({ ...p, judges: [...(p?.judges ?? []), item] })))
+        const ok = await runSave(setPolish((p) => ({ ...p, judges: [...(p?.judges ?? []), item] })))
         if (ok) {
           if (filter() === "ban" || filter() === "capped") setFilter("all")
           if (query().trim()) setQuery("")
@@ -320,7 +305,7 @@ export const PolishTab = (props: {
         return ok
       }
       const init = cur.initial
-      const ok = await finish(
+      const ok = await runSave(
         setPolish((p) => ({
           ...p,
           judges: (p?.judges ?? []).map((j) => {
@@ -352,23 +337,14 @@ export const PolishTab = (props: {
     }
   }
 
-  const saveEditor = async () => {
-    if (await persistEditor()) dlg.close()
-  }
+  const saveEditor = async () => (await persistEditor()) && dlg.close()
 
-  const removeEditing = async () => {
-    const cur = editing()
-    if (!cur || cur.isNew) return
-    const finish = ed.beginSave()
-    if (!finish) return
+  const removeEditing = async (cur: EditorState) => {
     const work =
       cur.kind === "lexicon"
         ? setLex((entries) => entries.filter((e) => e.id !== cur.id))
-        : setPolish((p) => ({
-            ...p,
-            judges: (p?.judges ?? []).filter((j) => j.id !== cur.id),
-          }))
-    if (await finish(work)) dlg.close()
+        : setPolish((p) => ({ ...p, judges: (p?.judges ?? []).filter((j) => j.id !== cur.id) }))
+    if (await runSave(work, "common.deleteFailed")) dlg.close()
   }
 
   const counts = createMemo(
@@ -444,15 +420,6 @@ export const PolishTab = (props: {
   const totalShown = () => shownJudges().length + shownLex().length
   const hasAny = () => lex().length > 0 || judges().length > 0
 
-  const filterLabel = (f: PolishFilter) =>
-    f === "all"
-      ? t("polish.filterAll")
-      : f === "ban"
-        ? t("polish.filterBan")
-        : f === "capped"
-          ? t("polish.filterCapped")
-          : t("polish.filterSemantic")
-
   const kindOptions = (): readonly Option<RuleKind>[] => [
     { value: "lexicon", label: t("polish.kindLexicon") },
     { value: "judge", label: t("polish.kindJudge") },
@@ -465,9 +432,13 @@ export const PolishTab = (props: {
 
   const modalTitle = () => {
     const cur = editing()
-    if (!cur) return ""
-    if (cur.isNew) return t("polish.newRule")
-    return cur.kind === "lexicon" ? t("polish.editLexicon") : t("polish.editJudge")
+    return !cur
+      ? ""
+      : cur.isNew
+        ? t("polish.newRule")
+        : cur.kind === "lexicon"
+          ? t("polish.editLexicon")
+          : t("polish.editJudge")
   }
 
   return (
@@ -497,7 +468,7 @@ export const PolishTab = (props: {
                 checked={polish()?.echo !== false}
                 onCheckedChange={(checked) => {
                   blurField()
-                  void setPolish((p) => ({ ...p, echo: checked }))
+                  void setPolish((p) => ({ ...p, echo: checked })).catch(() => notify.error(t("common.saveFailed")))
                 }}
               >
                 <span class="name">
@@ -824,7 +795,17 @@ export const PolishTab = (props: {
 
               <div class="modal-foot">
                 <Show when={!cur().isNew}>
-                  <Button class="btn sm ghost danger" disabled={saving()} onClick={() => void removeEditing()}>
+                  <Button
+                    class="btn sm ghost danger"
+                    disabled={saving()}
+                    onClick={() => {
+                      const c = cur()
+                      const name =
+                        c.kind === "lexicon" ? c.label.trim() || c.pattern : c.label.trim() || t("polish.judgeLabel")
+                      const run = () => void removeEditing(c)
+                      ask(t("common.confirmDeleteItem", { name }), run)
+                    }}
+                  >
                     {t("common.delete")}
                   </Button>
                 </Show>

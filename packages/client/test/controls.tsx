@@ -19,6 +19,7 @@ import { Appearance } from "../src/appearance.tsx"
 import { InstallKeys, Sidebar } from "../src/side.tsx"
 import type { Host, UpdateState } from "../src/host.ts"
 import { UpdateDialog } from "../src/update-dialog.tsx"
+import { AppToasts } from "../src/toast.tsx"
 import { closeUpdateDialog, ensureUpdaterWired, openUpdateDialog } from "../src/updater.ts"
 import {
   cards,
@@ -360,6 +361,7 @@ render(
       <div style={{ height: "200vh" }} />
       <Composer />
       <Confirm />
+      <AppToasts />
       <StoryDialogs />
       <Lightbox />
       <div style={{ display: "grid", width: "160px", gap: "8px" }}>
@@ -1079,9 +1081,9 @@ const run = async () => {
   await exportAs("阅读稿 .md")
   check(
     exportOpen() &&
-      document.querySelector<HTMLElement>(".confirm [role=alert]")?.innerText ===
-        "The file could not be saved: disk full",
-    "a save that failed says why in the dialog",
+      !document.querySelector(".confirm [role=alert]") &&
+      document.querySelector<HTMLElement>(".app-toast")?.innerText.includes(t("common.actionFailed")),
+    "a save that failed reports via the global toast while keeping the dialog open",
   )
   outcome = true
   await exportAs("完整树 .json")

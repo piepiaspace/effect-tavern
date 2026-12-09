@@ -6,8 +6,9 @@ import { Input } from "@ui-sdk/solid/input"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { ask, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
+import { notify } from "./toast.tsx"
 import type { Save } from "./layer-tabs.tsx"
 import { editedProduct, KIND_LABEL, productKind, type ProductEditDraft, type ProductKind } from "./pack.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
@@ -87,16 +88,16 @@ export const ProductsTab = (props: {
     if (!d || !d.label.trim() || !d.text.trim()) return
     const finish = ed.beginSave()
     if (!finish) return
-    if (await finish(persistDraft())) {
+    let failed = false
+    const ok = await finish(persistDraft().catch(() => ((failed = true), notify.error(t("common.saveFailed")))))
+    if (ok && !failed) {
       if (filter() !== "all" && (d.kind !== "theater" || filter() !== d.trigger)) setFilter("all")
       if (query().trim()) setQuery("")
       dlg.close()
     }
   }
 
-  const removeEditing = async () => {
-    const d = editing()
-    if (!d || d.isNew) return
+  const removeEditing = async (d: EditingProduct) => {
     const finish = ed.beginSave()
     if (!finish) return
     const work = props.onSave((p) => {
@@ -104,7 +105,9 @@ export const ProductsTab = (props: {
       const { products: _, ...rest } = p
       return next.length ? { ...rest, products: next } : rest
     })
-    if (await finish(work)) dlg.close()
+    let failed = false
+    const ok = await finish(work.catch(() => ((failed = true), notify.error(t("common.deleteFailed")))))
+    if (ok && !failed) dlg.close()
   }
 
   const builtIns = createMemo(() => products().filter(isBuiltIn), { equals: sameItems })
@@ -360,7 +363,15 @@ export const ProductsTab = (props: {
               </div>
               <div class="modal-foot">
                 <Show when={!d().isNew}>
-                  <Button class="btn sm ghost danger" disabled={saving()} onClick={() => void removeEditing()}>
+                  <Button
+                    class="btn sm ghost danger"
+                    disabled={saving()}
+                    onClick={() => {
+                      const item = d()
+                      const run = () => void removeEditing(item)
+                      ask(t("common.confirmDeleteItem", { name: item.label.trim() || editName || item.id }), run)
+                    }}
+                  >
                     {t("common.delete")}
                   </Button>
                 </Show>

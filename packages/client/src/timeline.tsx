@@ -3,7 +3,7 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { createMemo, createProjection, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js"
 import { read } from "./bridge.ts"
-import { dialogHandle, Prompt, Segment } from "./controls.tsx"
+import { ask, Segment } from "./controls.tsx"
 import { Back, Chat, Checkout, Probe, Stack, Trash } from "./icons.tsx"
 import { type Cell, DRAFT, layout } from "./lanes.ts"
 import { excerpt } from "./markdown-blocks.ts"
@@ -15,6 +15,7 @@ import { close, open } from "./pages.ts"
 import { card, draft, draftParent, type Id, log, path, prose, registry, working } from "./store.ts"
 import { turn } from "./turn.ts"
 import { dropNodes } from "./wire.ts"
+import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
 
 // px: station width, lane gap, row step, turn ruler, padding, thread band, thread gap, and knot offset
@@ -143,12 +144,13 @@ export const Timeline = () => {
     turn.checkout(id)
   }
   const inspect = (id: Id) => open({ inspect: id })
-  const confirm = dialogHandle()
-  const drop = async () => {
-    const id = sel()!.id
-    confirm.close()
-    await dropNodes(id)
-    setSelected(registry.get(log).head)
+  const drop = async (id: Id) => {
+    try {
+      await dropNodes(id)
+      setSelected(registry.get(log).head)
+    } catch {
+      notify.error(t("common.deleteFailed"))
+    }
   }
   onSettled(() => {
     const el = graphEl
@@ -467,7 +469,7 @@ export const Timeline = () => {
                         class="icon size-7 text-ink-2 [&_svg]:size-[15px] hover:enabled:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] hover:enabled:text-danger active:enabled:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] active:enabled:text-danger"
                         aria-label={t("timeline.dropSubtree")}
                         disabled={busy()}
-                        onClick={() => void confirm.open()}
+                        onClick={() => ask(dropAsk(n().id), () => void drop(n().id))}
                       >
                         <Trash />
                       </button>
@@ -557,22 +559,6 @@ export const Timeline = () => {
           </Show>
         </section>
       </div>
-      <Prompt controller={confirm} title={<Show when={sel()}>{(n) => <>{dropAsk(n().id)}</>}</Show>}>
-        <div class="row">
-          <button type="button" class="btn" onClick={() => confirm.close()}>
-            {t("common.cancel")}
-          </button>
-          <button
-            type="button"
-            class="btn primary danger"
-            disabled={busy()}
-            data-agent-confirm={sel() ? dropAsk(sel()!.id) : ""}
-            onClick={() => void drop()}
-          >
-            {t("common.delete")}
-          </button>
-        </div>
-      </Prompt>
     </div>
   )
 }
