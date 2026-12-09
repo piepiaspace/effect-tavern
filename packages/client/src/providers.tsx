@@ -1,8 +1,5 @@
 import type { ModelId } from "@effect-tavern/runtime/src/ids.ts"
-// The settings page's 模型服务 section: the provider list, one provider's detail (key, endpoint, grouped models, the
-// probes of probe.ts), its two drawers (request settings, the service's model list) and the dialog that adds a
-// provider. The key vault's drawer is vault.tsx, the dialogs about one model are models.tsx. Every write goes through
-// wire.ts and comes back as the list; the drafts here are the drawer's and the dialog's, written on Save and on submit.
+// Settings 模型服务 section: provider list, provider detail, request & model-sync drawers, and add-provider modal.
 import {
   DRIVERS,
   decisionUrl,
@@ -126,15 +123,18 @@ const ModelName = (props: { id: string }) => (
 )
 /** A button inside a group's summary: it acts, the summary does not fold. */
 const quiet = (run: () => void) => (e: MouseEvent) => (e.preventDefault(), e.stopPropagation(), run())
-/** The endpoints with one format's URL set, or dropped when it is emptied. */
+const escapeClear = (clear: () => void) => (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
+  if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return
+  e.preventDefault()
+  e.stopPropagation()
+  clear()
+  e.currentTarget.blur()
+}
 const setUrl = (p: Provider, f: Format, url: string): Provider["endpoints"] => {
   const { [f]: old, ...rest } = p.endpoints
   return url.trim() ? { ...rest, [f]: { ...old, url: url.trim() } } : rest
 }
-/** A latency for a slot of one width: `240ms`, `1.2s` past a second. */
 const took = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`)
-/** A listing probe's verdict, by the status first (0: nothing answered, the proxy or the route), then by what the
- *  address said: a listing, a refused key, no listing there, a page that is not an API, some other status. */
 const verdict = (p: Probe): { text: string; tone: "ok" | "bad" | "" } =>
   !p.url
     ? { text: t("providers.cannotProbe"), tone: "bad" }
@@ -149,12 +149,9 @@ const verdict = (p: Probe): { text: string; tone: "ok" | "bad" | "" } =>
             : p.status < 300
               ? { text: t("providers.notListing"), tone: "bad" }
               : { text: t("providers.connectedHttp", { status: p.status }), tone: "bad" }
-/** The request a probe made, for a hint: `GET https://… → HTTP 400`. */
 const sent = (p: Probe) =>
   p.url ? `${p.method} ${p.url}${p.status ? t("providers.arrowHttp", { status: p.status }) : ""}` : undefined
 const ERR_CAP = 300
-/** The bar under a probe that failed: the request as sent, the socket's code, the error to ERR_CAP characters (a
- *  gateway's error body can be a whole page; the copy carries all of it). Wraps; never on the row it explains. */
 const ProbeError = (props: { probe: Probe }) => {
   const [copied, setCopied] = createSignal(false)
   const error = () => props.probe.error ?? ""
@@ -208,7 +205,6 @@ const ProxyField = (props: {
   </div>
 )
 
-/** Mono text/secret/search input with autocapitalize/autocorrect/spellcheck disabled. */
 const CodeInput = (props: JSX.InputHTMLAttributes<HTMLInputElement>) => {
   const rest = omit(props, "class")
   return (
@@ -222,7 +218,6 @@ const CodeInput = (props: JSX.InputHTMLAttributes<HTMLInputElement>) => {
     />
   )
 }
-
 const ERR_CLS = "pl-0.5 font-mono text-caption text-danger wrap-anywhere overflow-hidden"
 const ErrLine = (p: { text?: string }) => (
   <Show when={p.text}>
@@ -235,10 +230,7 @@ const ErrLine = (p: { text?: string }) => (
 )
 const resolvedCls = (ok: boolean) =>
   ok ? "resolved pl-0.5 font-mono text-caption text-ink-3 truncate" : ["resolved", ERR_CLS]
-
 const UrlInput = (p: JSX.InputHTMLAttributes<HTMLInputElement>) => <CodeInput type="url" inputmode="url" {...p} />
-
-/** Shared probe button with idle / running / ms / failed states. */
 const ProbeButton = (props: { slot: Slot<Probe>; label: string; disabled?: boolean; onClick: () => void }) => {
   const res = () => result(props.slot)
   return (
@@ -454,13 +446,12 @@ export const Providers = (props: Pane) => {
   const shown = () => list().filter((p) => p.name.toLowerCase().includes(search().toLowerCase()))
   const dec = read(decision)
   const driver = () => {
-    const value = dec()
-    return value?.mode === "native" ? value.driver : undefined
+    const v = dec()
+    return v?.mode === "native" ? v.driver : undefined
   }
   const onDecision = () => props.picked === DECISION
   const current = () => (onDecision() ? undefined : (list().find((p) => p.id === props.picked) ?? list()[0]))
   let openAdd: () => void = () => {}
-  // the vault drawer: the section's, so it opens with no provider too; `vaultFor` is the provider it was opened from
   const [vaultOpen, setVaultOpen] = createSignal(false)
   const [vaultFor, setVaultFor] = createSignal<string | undefined>()
   const openVault = (id: string | undefined) => (setVaultFor(id), setVaultOpen(true))
@@ -476,6 +467,7 @@ export const Providers = (props: Pane) => {
               placeholder={t("providers.searchProviders")}
               value={search()}
               onInput={(e) => setSearch(e.currentTarget.value)}
+              onKeyDown={escapeClear(() => setSearch(""))}
             />
           </div>
         </div>
@@ -1314,39 +1306,37 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
   )
 }
 
-// ───────── The sync drawer: the service's own model list, toggled into the provider's ─────────
 const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: () => void }) => {
   const list = read(providers)
   const p = () => list().find((x) => x.id === props.id)
   const [remote, setRemote] = createSignal<{ models?: Listed[]; error?: string } | null>(null)
   const [q, setQ] = createSignal("")
   const shown = () => (remote()?.models ?? []).map((m) => m.id).filter((id) => hit(id, q()))
-  /** Ids back to their listing rows (the groups are over ids), to add them as listed. */
   const pick = (ids: readonly string[]) => {
     const rows: ReadonlyMap<string, Listed> = new Map((remote()?.models ?? []).map((m) => [m.id, m]))
     return ids.flatMap((id) => rows.get(id) ?? [])
   }
-  /** Models already in the list on the provider's default protocol that the listing puts on another endpoint
-   *  (connections.ts `staleModels`); 更正 gives them the listing's format. */
   const stale = (x: Provider) => staleModels(x, remote()?.models ?? [])
   const correct = (x: Provider) => void putProvider(correctedModels(x, remote()?.models ?? []))
-  onSettled(() => {
+  let seq = 0
+  const fetchRemote = () => {
+    const run = ++seq
+    setRemote(null)
     void props
       .ready()
       .then(() => listModels(props.id))
       .then(
-        (models) => setRemote({ models }),
-        (e: unknown) => setRemote({ error: e instanceof Error ? e.message : String(e) }),
+        (models) => run === seq && setRemote({ models }),
+        (e: unknown) => run === seq && setRemote({ error: e instanceof Error ? e.message : String(e) }),
       )
-  })
+  }
+  onSettled(fetchRemote)
   return (
     <Show when={p()}>
       {(x) => (
         <>
           <div class="drawer-head">
-            <h3>
-              {x().name} {t("providers.models")}
-            </h3>
+            <h3>{`${x().name} ${t("providers.models")}`}</h3>
             <Show when={remote()?.models}>{(models) => <span class="tag mono">{models().length}</span>}</Show>
             <span class="spacer" />
             <button
@@ -1371,6 +1361,7 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
                 aria-label={t("providers.searchModelsLabel")}
                 value={q()}
                 onInput={(e) => setQ(e.currentTarget.value)}
+                onKeyDown={escapeClear(() => setQ(""))}
               />
             </div>
           </div>
@@ -1387,7 +1378,17 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
           <div class="drawer-body scroller">
             <Show when={remote()} fallback={<p class="none">{t("providers.fetching")}</p>}>
               {(r) => (
-                <Show when={!r().error} fallback={<p class="none err">{r().error}</p>}>
+                <Show
+                  when={!r().error}
+                  fallback={
+                    <div class="none flex flex-col items-center gap-3">
+                      <p class="err m-0">{r().error}</p>
+                      <button type="button" class="btn sm" onClick={fetchRemote}>
+                        {t("common.retry")}
+                      </button>
+                    </div>
+                  }
+                >
                   <ModelGroups
                     ids={shown()}
                     open

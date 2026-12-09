@@ -183,8 +183,27 @@ export const Manager = (props: {
                 <div
                   class="tile card group/card flex-none snap-start grid grid-cols-[minmax(0,1fr)] group-data-[selecting]/mgr:grid-cols-[auto_minmax(0,1fr)] gap-x-3 items-center has-[.preview]:items-start min-h-[40px] py-2 has-[.preview]:py-3 px-3 cursor-default [-webkit-touch-callout:none]"
                   role="listitem"
+                  tabindex={0}
                   aria-current={s().id === lib()?.current ? "true" : undefined}
                   data-checked={checked() ? "" : undefined}
+                  onKeyDown={(e) => {
+                    if (
+                      e.target !== e.currentTarget &&
+                      (e.target as HTMLElement).closest("button, input, a, textarea, select")
+                    )
+                      return
+                    if (e.key !== "Enter" && e.key !== " ") return
+                    e.preventDefault()
+                    if (e.shiftKey) {
+                      rangeTo(s().id)
+                      return
+                    }
+                    if (e.metaKey || e.ctrlKey || selecting()) {
+                      toggle(s().id)
+                      return
+                    }
+                    props.onOpen(s())
+                  }}
                   onPointerDown={(e) => {
                     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return
                     held = false

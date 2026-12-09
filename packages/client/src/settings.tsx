@@ -160,7 +160,10 @@ export const Settings = () => {
         <Providers {...paneOf("providers")} />
       </Show>
       <Show when={at() === "routing"}>
-        <Routing onDecision={() => (paneOf("providers").onPick(DECISION), registry.set(section, "providers"))} />
+        <Routing
+          onDecision={() => (paneOf("providers").onPick(DECISION), registry.set(section, "providers"))}
+          onProviders={() => switchTo("providers")}
+        />
       </Show>
       {at() === "templates" && <Templates {...paneOf("templates")} />}
       {at() === "personas" && <Personas {...paneOf("personas")} />}
@@ -218,6 +221,7 @@ const RoutingCard = (props: {
     onPick: (v: string) => void
   }
   conflicts: readonly ReturnType<typeof mainConflicts>[number][]
+  extra?: JSX.Element
 }) => (
   <div class="setting-card">
     <div class="stage-head">
@@ -233,6 +237,7 @@ const RoutingCard = (props: {
         onPick={props.onPickModel}
       />
     </div>
+    {props.extra}
     <Show when={props.hat}>
       {(h) => (
         <div class="stage-hat" data-active={h().active ? "" : undefined}>
@@ -245,7 +250,7 @@ const RoutingCard = (props: {
   </div>
 )
 
-const Routing = (props: { onDecision: () => void }) => {
+const Routing = (props: { onDecision: () => void; onProviders: () => void }) => {
   const list = read(providers)
   const route = read(routing)
   const hatList = read(hats)
@@ -298,6 +303,14 @@ const Routing = (props: { onDecision: () => void }) => {
               onPick: (v) => applyRoute(withMainHat(v || undefined)),
             }}
             conflicts={mainConflicts(list(), hatList(), route())}
+            extra={
+              <Show when={pairs().length === 0}>
+                <button type="button" class="btn sm ghost self-start" onClick={() => props.onProviders()}>
+                  <span>{t("app.goProviders")}</span>
+                  <Jump aria-hidden="true" />
+                </button>
+              </Show>
+            }
           />
           <FoldThreshold value={route().foldThreshold} onChange={(v) => putRouting(withFoldThreshold(v))} />
         </div>
@@ -1654,6 +1667,7 @@ const Personas = (props: Pane) => {
       }
     }
   }
+  const [draftLen, setDraftLen] = createSignal(() => persona()?.text.length ?? 0)
   const create = async () => {
     const id = newId("persona")
     await putPersona(id, (p) => p)
@@ -1742,7 +1756,7 @@ const Personas = (props: Pane) => {
                   <div class="block-title">
                     <h3>{t("settings.personaText")}</h3>
                     <div class="right">
-                      <span class="tag mono">{t("common.chars", { n: x().text.length })}</span>
+                      <span class="tag mono">{t("common.chars", { n: draftLen() })}</span>
                     </div>
                   </div>
                   <textarea
@@ -1750,6 +1764,7 @@ const Personas = (props: Pane) => {
                     placeholder={t("settings.personaPlaceholder")}
                     aria-label={t("settings.personaText")}
                     value={x().text}
+                    onInput={(e) => setDraftLen(e.currentTarget.value.length)}
                     onChange={(e) => {
                       const text = e.currentTarget.value
                       void putPersona(x().id, (p) => ({ ...p, text }))

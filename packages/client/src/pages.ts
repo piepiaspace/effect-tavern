@@ -1,16 +1,7 @@
 import type { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-// The page over the reader: the one owner of what a page is, over
-// the active tab's page stack (tabs.ts holds the list; a tab switch swaps the stack, #123). Open pushes
-// the page it covers, so close returns there (Settings or Writing from the card page back to the card page, Inspect
-// from the Timeline back to the Timeline), the reader when nothing is under it; each page's load list runs on open. A
-// fresh start lands on home (a home tab: no story, no card; a card entered from it is pushed over home, and Back there
-// lets the card go; a story opened from it takes the tab over); a reload comes back on the tab it left. Landing on a
-// story just opened decides card or reader once (a story begun from a card's page goes to the reader once its opening
-// is there, `begin`): an empty log lands on the card page, and no story at all lands on the first card's page over home. The sidebar's shelf and workspace (#117) go through here
-// too: `browse` is a card picked on the shelf, `showCard` a card's page by id (no story of it yet), `toReader` the way
-// back from any page, which also puts the open story's card back in the view. Landing reads the story's card (stories of every card
-// share one listing) and picks up a turn in flight there. One Escape rule for every page, mounted once by the App. The
-// reader stays mounted under all of it, so a turn in flight keeps streaming; another story only stops reading it.
+// The page over the reader: owns the active tab's page stack (tabs.ts, #123). Open pushes the covered page so close
+// returns there (or to the reader/home at the bottom); each page's load list runs on open. Also owns landing,
+// card/story navigation (`browse`, `showCard`, `toReader`), return-focus restoration, and the App's Escape rule.
 import * as Atom from "./atom.ts"
 import { closable } from "./back.ts"
 import { host } from "./host.ts"
@@ -47,21 +38,15 @@ import * as wire from "./wire.ts"
 import { fetchThemes } from "./theme-wire.ts"
 import type { Listing } from "./wire.ts"
 
-/** What each page reads when it opens; a page not named reads nothing of its own. What it owes after asset writes is
- *  the stage's (stage-sync.ts, revealed from tabs.ts). */
+/** What each page reads when it opens. */
 const loads: Partial<Record<Kind, () => unknown>> = {
   settings: () => Promise.all([wire.fetchSettings(), fetchThemes()]),
   writing: wire.fetchPacks,
   workshop: wire.fetchCards,
 }
-const tab = () => activeOf(registry.get(tabs)) // the page stack is the active tab's (tabs.ts)
-
-/** The pages' code, as the App hands it: ready once the page asked for can be drawn. Nothing to wait for without the
- *  App (tests). */
+const tab = () => activeOf(registry.get(tabs))
 export const pageCode = { ready: async (): Promise<void> => {} }
-/** `go`, waited for until the page it leads to can be drawn: what covers the stage (the phone's drawer) stays until
- *  then, so the page being left is never shown on the way. False when another navigation took its place: the cover is
- *  that one's to lift. A `go` that fails rejects. */
+/** `go`, waited for until the page it leads to can be drawn; false if another navigation superseded it. */
 export const reached = async (go: () => unknown): Promise<boolean> => {
   const going = go()
   const mine = unmoved()
@@ -75,24 +60,40 @@ let pendingCardTab: { card: CardId | "*"; tab: CardTab } | null = null
 export const cardTabReq = Atom.make(0).pipe(Atom.keepAlive)
 export const peekCardTab = () => pendingCardTab
 export const clearCardTab = (cardId?: string): void => {
-  if (
-    pendingCardTab !== null &&
-    (cardId === undefined || pendingCardTab.card === "*" || pendingCardTab.card === cardId)
-  ) {
+  if (pendingCardTab && (cardId === undefined || pendingCardTab.card === "*" || pendingCardTab.card === cardId))
     pendingCardTab = null
-  }
 }
 export const requestCardTab = (next: CardTab, cardId?: CardId | null): void => {
   pendingCardTab = { card: cardId ?? registry.get(focus) ?? registry.get(card)?.id ?? "*", tab: next }
   registry.update(cardTabReq, (n) => n + 1)
 }
-export const openCard = (): void => {
-  requestCardTab("opening")
-  open("card")
+export const openCard = (): void => (requestCardTab("opening"), open("card"))
+export const openGallery = (): void => (requestCardTab("gallery"), open("card"))
+
+const returnFocus: (HTMLElement | null)[] = []
+const canFocus = (el: HTMLElement | null): el is HTMLElement =>
+  !!el && el.isConnected && !el.closest("[inert]") && !el.hasAttribute("disabled")
+const captureReturnFocus = (): void => {
+  if (typeof document === "undefined" || typeof HTMLElement === "undefined") return
+  const el = document.activeElement
+  returnFocus.push(el instanceof HTMLElement && el !== document.body ? el : null)
+  if (returnFocus.length > 16) returnFocus.shift()
 }
-export const openGallery = (): void => {
-  requestCardTab("gallery")
-  open("card")
+const restoreReturnFocus = (saved: HTMLElement | null): void => {
+  if (typeof document === "undefined") return
+  const run = () => {
+    if (canFocus(saved)) return saved.focus()
+    if (
+      tab().page !== "reader" ||
+      typeof window === "undefined" ||
+      window.matchMedia?.("(hover: none), (pointer: coarse)").matches
+    )
+      return
+    const input = document.querySelector<HTMLElement>(".composer textarea")
+    if (canFocus(input)) input.focus()
+  }
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => queueMicrotask(run))
+  else queueMicrotask(run)
 }
 
 /** A page over the current one. The same page again (the Inspect page walking to another node, or the settings moved
@@ -102,6 +103,7 @@ export const open = (p: Page): void => {
   if (p === "reader") return toReader()
   const { page: at, under } = tab()
   if (kindOf(at) === kindOf(p)) return edit({ page: p })
+  captureReturnFocus()
   edit({ page: p, under: at === "reader" ? under : [...under, at] })
   void loads[kindOf(p)]?.()
 }
@@ -128,17 +130,22 @@ export const trade = (): void => {
 /** Back to the page this one covered, the reader when none. Back onto home resets the active tab to home and the
  *  sidebar to the shelf (`toHome`). */
 export const close = (): void => {
-  const { under } = tab()
-  if (!under.length) return toReader()
-  const to = under.at(-1)!
-  if (typeof to === "object" && "story" in to) {
-    const story = registry.get(stories)?.stories.some((row) => row.id === to.story) ? to.story : null
-    edit({ page: to.page, card: to.card, story, under: under.slice(0, -1) })
-    void navigate(restoreReading)
-    return
+  const saved = returnFocus.pop() ?? null
+  try {
+    const { under } = tab()
+    if (!under.length) return toReader()
+    const to = under.at(-1)!
+    if (typeof to === "object" && "story" in to) {
+      const story = registry.get(stories)?.stories.some((row) => row.id === to.story) ? to.story : null
+      edit({ page: to.page, card: to.card, story, under: under.slice(0, -1) })
+      void navigate(restoreReading)
+      return
+    }
+    if (to === "home") return void toHome()
+    edit({ page: to, under: under.slice(0, -1) })
+  } finally {
+    restoreReturnFocus(saved)
   }
-  if (to === "home") return void toHome()
-  edit({ page: to, under: under.slice(0, -1) })
 }
 /** Where a page's Back goes from this tab: the story (or a page over it), home, or nowhere (the bottom of the stack:
  *  the key is not drawn); the workshop when the page was opened from it (a card's page from its manuscript). */
@@ -184,6 +191,7 @@ const arrive = async (valid: () => boolean): Promise<void> => {
  *  browsed from the shelf had replaced it), as is the sidebar's workspace. A tab with no story has no reader: a home
  *  tab goes back to home; on a card tab (home under its card page) and the settings tab this does nothing. */
 export const toReader = (): void => {
+  returnFocus.length = 0
   const t = tab()
   if (isHome(t)) return edit({ page: "home", under: [] })
   const cur = registry.get(stories)?.stories.find((s) => s.id === t.story) // the tab can change before its reads finish
@@ -271,6 +279,7 @@ export const pick = (id: number): void => {
 /** Back to home and the shelf in the active tab: the story (if any) leaves the slots with its composer recorded,
  *  and the card is let go (`layer` derives `"shelf"` from `focus === null`). */
 export const toHome = async (): Promise<void> => {
+  returnFocus.length = 0
   edit({ story: null, card: null, page: "home", under: [], scroll: undefined })
   await navigate(() => reading.activate(null))
 }
@@ -495,31 +504,26 @@ export const deleteStories = async (ids: readonly StoryId[]): Promise<void> =>
 let closeGuard: { page: Kind; run: () => void } | null = null
 /** Let a mounted page intercept Escape's close (e.g. workshop.tsx `leave`, which flushes edits first). */
 export const guardClose = (forPage: Kind, run: () => void): (() => void) => {
-  const entry = { page: forPage, run }
-  closeGuard = entry
+  const entry = (closeGuard = { page: forPage, run })
   return () => {
     if (closeGuard === entry) closeGuard = null
   }
 }
 
-/** What an Escape does over a page, in order: a field that wants it prevented it; an open popover, dialog or drawer
- *  takes its own; in a field it leaves the field (the first Escape, the browser's clear of a search box aside); else
- *  the page closes. */
+/** What an Escape does over a page: prevented or covered -> null; in an input -> blur; else close. */
 export const escaping = (
   e: { defaultPrevented: boolean; target: EventTarget | null },
   covered: boolean,
 ): "close" | "blur" | null => {
   if (e.defaultPrevented || covered) return null
   const el = e.target as HTMLElement | null
-  if (el?.tagName === "INPUT" || el?.tagName === "TEXTAREA" || el?.isContentEditable) return "blur"
-  return "close"
+  return el?.tagName === "INPUT" || el?.tagName === "TEXTAREA" || el?.isContentEditable ? "blur" : "close"
 }
 /** The App's one keydown listener: Escape over any page but the bottoms of a stack (the reader, home). */
 export const onKey = (e: KeyboardEvent): void => {
   const at = registry.get(page)
   if (e.key !== "Escape" || at === "reader" || at === "home") return
-  const covered = !!document.querySelector(":popover-open, dialog[open]")
-  const what = escaping(e, covered)
+  const what = escaping(e, !!document.querySelector(":popover-open, dialog[open]"))
   if (what === "blur") (e.target as HTMLElement).blur()
   else if (what === "close") {
     e.preventDefault()
@@ -533,6 +537,5 @@ const leave = (): void => {
   if (at === "reader" || at === "home") return
   ;(closeGuard?.page === kindOf(at) ? closeGuard.run : close)()
 }
-// The page stack answers the system's back for itself (back.ts): as many steps as closes reach the bottom.
 const offPages = closable({ steps: () => stepsOf(activeOf(tabs())), close: leave })
 import.meta.hot?.dispose(offPages) // a hot reload registers the new module's own

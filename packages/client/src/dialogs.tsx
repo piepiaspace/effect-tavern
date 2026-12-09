@@ -105,6 +105,12 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   )
   const showFollow = () => enabled() && named(t("side.followDefault"))
   const showNone = () => named(t("side.noPersona"))
+  let pickerBox: HTMLDivElement | undefined
+  const topPersonaChoice = (): string | null => {
+    if (showFollow()) return FOLLOW
+    if (showNone()) return NONE
+    return hits()[0]?.id ?? null
+  }
   /** The settings page's personas: the picker and any open phone drawer close (a page is a leave). */
   const manage = () => {
     picker.close()
@@ -369,7 +375,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           when={enabled()}
           fallback={<div class="py-8 px-4 text-center text-ink-3 text-footnote">{t("card.modeAuthor")}</div>}
         >
-          <div class={`picker ${sheetBody}`}>
+          <div class={`picker ${sheetBody}`} ref={(el) => (pickerBox = el)}>
             <div class="input-box sm">
               <Clue aria-hidden="true" />
               <input
@@ -378,6 +384,23 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                 placeholder={t("side.searchPersonas")}
                 aria-label={t("side.searchPersonasLabel")}
                 onInput={(e) => setQ(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.isComposing || e.keyCode === 229) return
+                  if (e.key === "ArrowDown") {
+                    const first = pickerBox?.querySelector<HTMLElement>('[role="option"]')
+                    if (first) {
+                      e.preventDefault()
+                      first.focus()
+                    }
+                  } else if (e.key === "Enter") {
+                    const choice = topPersonaChoice()
+                    if (choice !== null) {
+                      e.preventDefault()
+                      picker.close()
+                      void pick(pickOf(choice))
+                    }
+                  }
+                }}
               />
             </div>
             <Show

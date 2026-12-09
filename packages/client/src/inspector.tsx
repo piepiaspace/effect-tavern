@@ -1227,6 +1227,13 @@ export const Inspect = (props: { id: Id }) => {
             value={q()}
             onInput={(e) => !e.isComposing && setQ(e.currentTarget.value.trim())}
             onCompositionEnd={(e) => setQ(e.currentTarget.value.trim())}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return
+              e.preventDefault()
+              e.stopPropagation()
+              setQ("")
+              e.currentTarget.blur()
+            }}
           />
         </label>
         <Errored fallback={null}>
