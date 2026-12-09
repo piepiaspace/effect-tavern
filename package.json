@@ -19,6 +19,7 @@
     "test": "bun --bun vp test run",
     "verify": "vp check && bun run knip --include files,exports --include-subpath-exports && bun run --cwd packages/client words && bun run test && bun run --cwd packages/app test:go && bun tools/mdlint/index.ts",
     "verify:spec": "bun tools/verify-spec.ts",
+    "release": "bun release/cut.ts",
     "knip": "knip-bun --no-progress",
     "tavern": "TAVERN_DATA=${TAVERN_DATA:-${DATA:-.dev}} bun packages/server/bin/tavern.ts",
     "docs:dev": "bun --bun --cwd=site run dev",

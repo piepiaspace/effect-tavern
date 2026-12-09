@@ -37,6 +37,7 @@ Full-stack harness for AI roleplay and interactive fiction — breaking SillyTav
 - `vp check` — lint, format, and typecheck.
 - `bun run test <name>` (at the root, or inside `provider`, `runtime`, `server`, `client` or `app`) — targeted test, Vitest on Bun (never bare `bun test` or `vp test`); `vp run verify` for the full suite. A new `test/<name>.test.ts` is found by itself (`<name>.node.test.ts` in the client runs without browser conditions). Use `it.effect` / `it.prop` from `@effect/vitest` for virtual time and properties.
 - `vp run verify:ui` (in `packages/client`) — browser UI & Solid diagnostics checks.
+- `bun run release` — preview unreleased changes or cut and push a release tag (`--help` for flags).
 
 ## Monorepo
 
