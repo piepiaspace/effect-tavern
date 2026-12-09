@@ -638,27 +638,24 @@ export const Rewrite = (props: {
   node: Id
 }) => {
   const busy = read(working)
+  const act = (label: Key, run: () => void, icon: JSX.Element) => (
+    <button type="button" class="icon" aria-label={t(label)} title={t(label)} onClick={run}>
+      {icon}
+    </button>
+  )
   return (
     <Show when={!busy()}>
       <span class="spacer" />
       <span class="acts" role="toolbar" aria-label={t("readings.turnActions")}>
         <Show when={props.rerun}>
-          <button type="button" class="icon" aria-label={t("common.swipe")} onClick={() => turn.swipe(props.node)}>
-            <Swipe />
-          </button>
-          <button type="button" class="icon" aria-label={t("common.reword")} onClick={() => turn.reword(props.node)}>
-            <Reword />
-          </button>
+          {act("common.swipe", () => turn.swipe(props.node), <Swipe />)}
+          {act("common.reword", () => turn.reword(props.node), <Reword />)}
         </Show>
-        <button
-          type="button"
-          class="icon"
-          aria-label={t("common.edit")}
-          // the editor opens on the prose in place (App.tsx `Editor`); a second press closes it
-          onClick={() => registry.set(editing, registry.get(editing) === props.node ? null : props.node)}
-        >
-          <Edit />
-        </button>
+        {act(
+          "common.edit",
+          () => registry.set(editing, registry.get(editing) === props.node ? null : props.node),
+          <Edit />,
+        )}
       </span>
     </Show>
   )

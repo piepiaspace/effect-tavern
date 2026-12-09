@@ -313,6 +313,7 @@ export const CardPage = () => {
                       type="button"
                       class="icon sm"
                       aria-label={t("side.workshop")}
+                      title={t("side.workshop")}
                       onClick={() => void editCard(c().id)}
                     >
                       <Edit />
@@ -322,6 +323,7 @@ export const CardPage = () => {
                       href={cardFile(c().id)}
                       download
                       aria-label={t("cards.exportCard")}
+                      title={t("cards.exportCard")}
                       onClick={(e) => void onDownload(e)?.catch(() => {})}
                     >
                       <Export />
@@ -330,6 +332,7 @@ export const CardPage = () => {
                       type="button"
                       class="icon sm"
                       aria-label={t("cards.removeCard")}
+                      title={t("cards.removeCard")}
                       onClick={() => askRemoveCard(c())}
                     >
                       <Trash />

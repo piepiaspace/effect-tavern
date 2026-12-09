@@ -102,7 +102,7 @@ import {
   type Write,
 } from "./inspect.ts"
 import { KeyValues, Reading, Shaped, StageFailure } from "./readings.tsx"
-import { Segment, WrapMark } from "./controls.tsx"
+import { SearchField, Segment, WrapMark } from "./controls.tsx"
 import { Marked, RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
 import { channelOf, fields, lineOf, versions, whens, type Element } from "./record.ts"
@@ -1216,26 +1216,14 @@ export const Inspect = (props: { id: Id }) => {
           </button>
         </span>
         <span class="spacer" />
-        <label class="search">
-          <Clue aria-hidden="true" />
-          <input
-            type="search"
-            enterkeyhint="search"
-            aria-label={t("inspector.searchLabel")}
-            placeholder={t("inspector.searchPlaceholder")}
-            autocomplete="off"
-            value={q()}
-            onInput={(e) => !e.isComposing && setQ(e.currentTarget.value.trim())}
-            onCompositionEnd={(e) => setQ(e.currentTarget.value.trim())}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return
-              e.preventDefault()
-              e.stopPropagation()
-              setQ("")
-              e.currentTarget.blur()
-            }}
-          />
-        </label>
+        <SearchField
+          class="search"
+          trim
+          value={q()}
+          onInput={setQ}
+          placeholder={t("inspector.searchPlaceholder")}
+          label={t("inspector.searchLabel")}
+        />
         <Errored fallback={null}>
           <Loading fallback={null}>
             <Sums id={props.id} />

@@ -41,6 +41,7 @@ import {
   type PromptSource,
 } from "./pack.ts"
 import type { Pack } from "./store.ts"
+import { notify } from "./toast.tsx"
 import { coarse, openingFocus } from "./viewport.ts"
 import { settleAssetWrites } from "./wire.ts"
 
@@ -86,8 +87,8 @@ const charCountOf = (item: PromptItem) => {
 const firstLineOf = (text: string) =>
   text
     .split(/\r?\n/)
-    .map((l) => l.trim())
-    .find(Boolean) ?? ""
+    .find((l) => l.trim())
+    ?.trim() ?? ""
 
 const isEmptyPrompt = (item: PromptItem) =>
   isMultiLayer(item)
@@ -163,24 +164,24 @@ export const PromptsTab = (props: PromptsTabProps) => {
     },
   )
 
-  const clearTimer = () => {
-    clearTimeout(saveTimer)
-    saveTimer = undefined
+  const clearTimer = () => (clearTimeout(saveTimer), (saveTimer = undefined))
+
+  const resetEditor = () => {
+    clearTimer()
+    confirmed = version
+    submitted = undefined
+    setSaving(false)
+    setSaveError("")
+    editor.close()
+    setEditingId(null)
+    setActiveSecId(null)
+    setActiveLayerIdx(0)
   }
 
   createEffect(
     () => props.reload,
     (restored, previous) => {
-      if (previous === undefined || restored === previous) return
-      clearTimer()
-      confirmed = version
-      submitted = undefined
-      setSaving(false)
-      setSaveError("")
-      editor.close()
-      setEditingId(null)
-      setActiveSecId(null)
-      setActiveLayerIdx(0)
+      if (previous !== undefined && restored !== previous) resetEditor()
     },
   )
 
@@ -232,10 +233,11 @@ export const PromptsTab = (props: PromptsTabProps) => {
           submitted = undefined
           setSaving(false)
         },
-        (error: unknown) => {
+        () => {
           if (submitted !== write) return
           submitted = undefined
-          setSaveError(error instanceof Error ? error.message : String(error))
+          setSaveError(t("common.saveFailed"))
+          notify.error(t("common.saveFailed"))
           setSaving(false)
         },
       )
@@ -284,17 +286,12 @@ export const PromptsTab = (props: PromptsTabProps) => {
     return item.sections.find((s) => s.id === secId) ?? null
   })
 
-  const counts = createMemo(() => {
-    let always = 0
-    let auto = 0
-    let manual = 0
-    for (const item of items) {
-      if (item.mode === "always") always++
-      else if (item.mode === "auto") auto++
-      else manual++
-    }
-    return { all: items.length, always, auto, manual }
-  })
+  const counts = createMemo(() => ({
+    all: items.length,
+    always: items.filter((item) => item.mode === "always").length,
+    auto: items.filter((item) => item.mode === "auto").length,
+    manual: items.filter((item) => item.mode === "manual").length,
+  }))
 
   const filtered = createMemo(() => {
     const f = filter()
@@ -375,13 +372,13 @@ export const PromptsTab = (props: PromptsTabProps) => {
     else scheduleSave()
   }
 
-  const openEditor = (id: string) => {
-    blurField()
-    setEditingId(id)
-    setActiveSecId(null)
-    setActiveLayerIdx(0)
+  const openEditor = (id: string) => (
+    blurField(),
+    setEditingId(id),
+    setActiveSecId(null),
+    setActiveLayerIdx(0),
     void editor.open()
-  }
+  )
 
   const onEditorClosed = () => {
     const closedId = editingId()
@@ -595,21 +592,28 @@ export const PromptsTab = (props: PromptsTabProps) => {
         addDisabled={!ready()}
         onAdd={createPrompt}
         transfer={
-          <Show when={props.source === "pack" ? props : undefined}>
-            {(packProps) => (
-              <TabTransferMenu
-                pack={packProps().pack}
-                sections={["entries"]}
-                canExport={(packProps().pack.entries?.length ?? 0) > 0 || items.some((item) => !isEmptyPrompt(item))}
-                fileTag="prompts"
-                beforeTransfer={flushSave}
-                onImported={(id, renamed) => packProps().onTransferred?.(id, renamed)}
-                onNotice={(n) => {
-                  if (n.error) setSaveError(n.text)
-                }}
-              />
-            )}
-          </Show>
+          <>
+            <Show when={saving()}>
+              <span class="text-caption text-ink-3" role="status">
+                {t("common.saving")}
+              </span>
+            </Show>
+            <Show when={props.source === "pack" ? props : undefined}>
+              {(packProps) => (
+                <TabTransferMenu
+                  pack={packProps().pack}
+                  sections={["entries"]}
+                  canExport={(packProps().pack.entries?.length ?? 0) > 0 || items.some((item) => !isEmptyPrompt(item))}
+                  fileTag="prompts"
+                  beforeTransfer={flushSave}
+                  onImported={(id, renamed) => packProps().onTransferred?.(id, renamed)}
+                  onNotice={(n) => {
+                    if (n.error) setSaveError(n.text)
+                  }}
+                />
+              )}
+            </Show>
+          </>
         }
       />
 
@@ -790,6 +794,11 @@ export const PromptsTab = (props: PromptsTabProps) => {
                     />
 
                     <span class="spacer" />
+                    <Show when={saving()}>
+                      <span class="text-caption text-ink-3" role="status">
+                        {t("common.saving")}
+                      </span>
+                    </Show>
 
                     <Show when={showAdvanced()}>
                       <Popover>
@@ -899,15 +908,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           if (props.source === "pack") props.onTransferred?.(props.pack.id, renamed)
                         }}
                         onMoved={(_, renamed) => {
-                          clearTimer()
-                          confirmed = version
-                          submitted = undefined
-                          setSaving(false)
-                          setSaveError("")
-                          setEditingId(null)
-                          setActiveSecId(null)
-                          setActiveLayerIdx(0)
-                          editor.close()
+                          resetEditor()
                           if (props.source === "pack") props.onTransferred?.(props.pack.id, renamed)
                         }}
                       />

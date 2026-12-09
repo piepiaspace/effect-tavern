@@ -20,7 +20,7 @@ import { Back, Export, Import, Plus, Stack, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { leaveInput } from "./layer-tabs.tsx"
 import { added, cardHoles, cardOf, manuscriptOf, same, withCardName, type Manuscript } from "./manuscript.ts"
-import { close, editCard, guardClose, newCard, showCard, takeWorkshopTarget, type WorkshopTab } from "./pages.ts"
+import { browse, close, editCard, guardClose, newCard, takeWorkshopTarget, type WorkshopTab } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { activeOf, cards, characterCards, focus, registry, tabs } from "./store.ts"
@@ -116,16 +116,9 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
       await queue
     },
     clean: () => timer === undefined && running === 0 && !failed && same(cardOf(read, manuscript), shelf),
-    pause: () => {
-      clearTimeout(timer)
-      timer = undefined
-    },
+    pause: () => (clearTimeout(timer), (timer = undefined)),
     /** The page's text given up: what is on the shelf stands, and a save still waiting writes nothing. */
-    letGo: () => {
-      letGone = true
-      clearTimeout(timer)
-      timer = undefined
-    },
+    letGo: () => ((letGone = true), clearTimeout(timer), (timer = undefined)),
   }
 }
 type Desk = ReturnType<typeof desk>
@@ -413,12 +406,7 @@ export const ManuscriptPage = () => {
     <Tabs
       class="status-page workshop-page"
       value={tab()}
-      onValueChange={(next) => {
-        if (next === "card" || next === "prompts") {
-          blurField()
-          setTab(next)
-        }
-      }}
+      onValueChange={(next) => (next === "card" || next === "prompts") && (blurField(), setTab(next))}
     >
       <header class="justify-start gap-2">
         <button type="button" class="icon" aria-label={t("common.back")} onClick={() => void leave(close)}>
@@ -433,6 +421,11 @@ export const ManuscriptPage = () => {
           </TabsList>
         </Show>
         <span class="workshop-end flex items-center ml-auto gap-2 min-w-0">
+          <Show when={standing().is === "saving" || standing().is === "saved"}>
+            <span class="text-caption text-ink-3" role="status">
+              {t(standing().is === "saving" ? "common.saving" : "common.saved")}
+            </span>
+          </Show>
           <Show when={here()?.desk && at()}>
             {(id) => (
               <>
@@ -495,7 +488,7 @@ export const ManuscriptPage = () => {
             type="button"
             class="btn"
             disabled={!here()?.desk}
-            onClick={() => void leave((id) => void showCard(id))}
+            onClick={() => void leave((id) => void browse(id))}
           >
             {t("workshop.play")}
           </button>

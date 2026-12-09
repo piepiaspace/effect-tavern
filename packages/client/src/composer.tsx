@@ -344,6 +344,7 @@ export const Composer = () => {
               type="button"
               class="icon"
               aria-label={t("composer.keepProse")}
+              title={t("composer.keepProse")}
               disabled={!filled() || busy()}
               onPointerDown={keep}
               onClick={() => submit(true)}
@@ -358,6 +359,7 @@ export const Composer = () => {
                 type="submit"
                 class="send"
                 aria-label={t("composer.send")}
+                title={t("composer.send")}
                 disabled={!filled() || busy() || waiting()}
                 onPointerDown={keep}
               >
@@ -369,6 +371,7 @@ export const Composer = () => {
               type="button"
               class="send"
               aria-label={t("composer.stop")}
+              title={t("composer.stop")}
               onPointerDown={keep}
               onClick={() => void turn.stop()}
             >
