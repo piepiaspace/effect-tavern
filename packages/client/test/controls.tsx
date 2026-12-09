@@ -1676,5 +1676,31 @@ const run = async () => {
   )
   closeApp()
   appHost.remove()
+
+  // CommandPalette: open via agent bridge, verify accessible names, fuzzy bilingual search, scope switch, and Escape close.
+  const openCmd = await agent.act({ steps: [{ ref: t("command.open"), action: "press" }] })
+  await quiet()
+  check(openCmd.ok && Boolean(document.querySelector(".cmd-dialog[data-open]")), "CommandPalette opens via trigger")
+  checkAllNamed()
+  const cmdInput = document.querySelector<HTMLInputElement>(".cmd-input")
+  check(Boolean(cmdInput), "CommandPalette mounts search input")
+  if (cmdInput) {
+    cmdInput.focus()
+    cmdInput.value = "深色"
+    cmdInput.dispatchEvent(new Event("input", { bubbles: true }))
+    await quiet()
+    check(
+      Array.from(document.querySelectorAll(".cmd-item")).some((el) =>
+        el.textContent?.includes(t("command.changeTheme")),
+      ),
+      "CommandPalette bilingual keyword search finds theme action",
+    )
+    cmdInput.value = ""
+    cmdInput.dispatchEvent(new Event("input", { bubbles: true }))
+    await quiet()
+    key(cmdInput, "Escape")
+    await quiet()
+  }
+  check(!document.querySelector(".cmd-dialog[data-open]"), "CommandPalette closes cleanly on Escape")
 }
 fixture.run(run, { snapshot: () => agent.snapshot() })

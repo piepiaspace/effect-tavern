@@ -313,7 +313,7 @@ export const ManuscriptPage = () => {
   onSettled(() => {
     const hide = () => void (document.hidden && here()?.desk?.save(true))
     document.addEventListener("visibilitychange", hide)
-    const offEscape = guardClose("manuscript", () => void leave(close))
+    const offEscape = guardClose("manuscript", (next = close) => void leave(() => next()))
     return () => {
       document.removeEventListener("visibilitychange", hide)
       offEscape()

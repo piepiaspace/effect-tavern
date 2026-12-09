@@ -1,6 +1,6 @@
 /* Desktop Command Palette (⌘K): macOS Spotlight geometry, translucent surface, native list conventions. */
 .cmd-trigger {
-  height: 26px;
+  height: var(--control-key);
   padding: 0 var(--space-2);
   display: inline-flex;
   align-items: center;
@@ -21,7 +21,7 @@
   }
   kbd {
     font-family: inherit;
-    font-size: 11px;
+    font-size: var(--text-caption);
     letter-spacing: 0.02em;
     color: var(--ink-3);
   }
@@ -53,6 +53,8 @@
   position: fixed;
   inset: clamp(11vh, 14vh, 152px) auto auto 50%;
   translate: -50% 0;
+  display: none;
+  flex-direction: column;
   width: min(580px, calc(100vw - 32px));
   max-height: min(468px, 68vh);
   margin: 0;
@@ -79,7 +81,6 @@
   }
   &[data-open] {
     display: flex;
-    flex-direction: column;
     opacity: 1;
     @starting-style {
       opacity: 0;
@@ -90,6 +91,9 @@
         scale: 0.985;
       }
     }
+  }
+  &[data-ending-style] {
+    display: flex;
   }
   @media (prefers-reduced-motion: reduce) {
     transition-duration: var(--dur-1);
@@ -118,34 +122,6 @@
   }
 }
 
-.cmd-scopes {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: 0 var(--space-3) var(--space-2);
-  overflow-x: auto;
-  scrollbar-width: none;
-  button {
-    flex: none;
-    height: 22px;
-    padding: 0 var(--space-2);
-    border-radius: var(--radius-pill);
-    color: var(--ink-3);
-    font-size: var(--text-caption);
-    line-height: 1;
-    cursor: default;
-    transition:
-      background var(--dur-1) var(--ease),
-      color var(--dur-1) var(--ease);
-    &[aria-pressed="true"] {
-      background: var(--alpha-2);
-      color: var(--ink);
-      font-weight: 550;
-    }
-  }
-}
-
 .cmd-crumb {
   flex: none;
   display: inline-flex;
@@ -160,6 +136,35 @@
   font-weight: 500;
 }
 
+.cmd-scopes {
+  flex: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-3) var(--space-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cmd-scope-item {
+  flex: none;
+  height: 22px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  color: var(--ink-3);
+  font-size: var(--text-caption);
+  line-height: 1;
+  cursor: default;
+  transition:
+    background var(--dur-1) var(--ease),
+    color var(--dur-1) var(--ease);
+  &[data-checked] {
+    background: var(--alpha-2);
+    color: var(--ink);
+    font-weight: 550;
+  }
+}
+
 .cmd-input {
   flex: 1;
   min-width: 0;
@@ -169,7 +174,7 @@
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-heading);
   &::placeholder {
     color: var(--ink-3);
   }
@@ -181,9 +186,12 @@
   max-height: min(376px, 52vh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--space-2) var(--space-5);
-  mask-image: linear-gradient(to bottom, currentColor 0%, currentColor calc(100% - 28px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, currentColor 0%, currentColor calc(100% - 28px), transparent 100%);
+  padding: 0 var(--space-2) var(--space-6);
+  mask-image: linear-gradient(to bottom, var(--ink) 0%, var(--ink) calc(100% - var(--fade)), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, var(--ink) 0%, var(--ink) calc(100% - var(--fade)), transparent 100%);
+  &:empty {
+    display: none;
+  }
 }
 
 .cmd-empty {
@@ -200,7 +208,7 @@
 .cmd-group-label {
   padding: var(--space-2) var(--space-3) var(--space-1);
   color: var(--ink-3);
-  font-size: 11px;
+  font-size: var(--text-caption);
   font-weight: 550;
   letter-spacing: 0.02em;
 }
@@ -277,7 +285,7 @@
   .cmd-kbd {
     flex: none;
     color: var(--ink-3);
-    font-size: 11px;
+    font-size: var(--text-caption);
     letter-spacing: 0.04em;
   }
   .cmd-chevron {
@@ -288,33 +296,12 @@
   }
 }
 
-.cmd-foot {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-3);
-  height: 28px;
-  padding: 0 var(--space-4) var(--space-1);
-  color: var(--ink-3);
-  font-size: 11px;
-  span {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-  kbd {
-    font-family: inherit;
-    color: var(--ink-2);
-  }
-}
-
 @media (hover: hover) and (pointer: fine) {
   .cmd-trigger:hover {
     background: var(--alpha-2);
     color: var(--ink-2);
   }
-  .cmd-scopes button:hover:not([aria-pressed="true"]) {
+  .cmd-scope-item:hover:not([data-checked]) {
     background: var(--alpha-1);
     color: var(--ink-2);
   }

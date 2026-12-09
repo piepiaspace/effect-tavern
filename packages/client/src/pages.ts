@@ -289,7 +289,7 @@ export const browse = async (id: CardId): Promise<void> => {
   const lib = registry.get(stories)
   const mine = lib?.stories.filter((s) => s.card === id) ?? []
   if (!mine.length) return isFreeChat(id) ? toHome() : showCard(id)
-  if (mine.some((s) => s.id === lib?.current)) return toReader()
+  if (tab().story !== null && mine.some((s) => s.id === tab().story)) return toReader()
   await openStory(latestOf(mine)!.id)
 }
 /** Starts a new free-chat story from a home tab and sends its opening line directly in the reader (no CardPage flash).
@@ -501,14 +501,13 @@ export const deleteStory = async (id: StoryId): Promise<void> => onDelete(await 
 export const deleteStories = async (ids: readonly StoryId[]): Promise<void> =>
   onDelete(await wire.deleteStories(ids), ids)
 
-let closeGuard: { page: Kind; run: () => void } | null = null
-/** Let a mounted page intercept Escape's close (e.g. workshop.tsx `leave`, which flushes edits first). */
-export const guardClose = (forPage: Kind, run: () => void): (() => void) => {
+let closeGuard: { page: Kind; run: (next?: () => void) => void } | null = null
+export const guardClose = (forPage: Kind, run: (next?: () => void) => void): (() => void) => {
   const entry = (closeGuard = { page: forPage, run })
-  return () => {
-    if (closeGuard === entry) closeGuard = null
-  }
+  return () => closeGuard === entry && (closeGuard = null)
 }
+export const leaveWithGuard = (go: () => void): void =>
+  closeGuard?.page === kindOf(tab().page) ? closeGuard.run(go) : go()
 
 /** What an Escape does over a page: prevented or covered -> null; in an input -> blur; else close. */
 export const escaping = (

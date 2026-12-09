@@ -85,7 +85,12 @@ export const Home = () => {
       if (!hovers()) return
       queueMicrotask(() => {
         if (!box || box.disabled) return
-        if (document.querySelector(":popover-open:not([data-slot=toast-region]), dialog[open], .drawer")) return
+        if (
+          document.querySelector(
+            ":popover-open:not([data-slot=toast-region], [data-ending-style]), dialog[open], .drawer",
+          )
+        )
+          return
         box.focus()
       })
     },

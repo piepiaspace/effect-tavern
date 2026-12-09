@@ -1,8 +1,27 @@
+import type { Provider } from "@effect-tavern/provider/src/providers.ts"
+import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
+import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CommandData, CommandDataItem } from "@ui-sdk/solid/command"
 import type { JSX } from "@solidjs/web"
-import { hatOptions, modelOptions, pairKey } from "./connections.ts"
+import { openImportCard } from "./cards.tsx"
+import {
+  HAT_NONE,
+  hatOptions,
+  mainNotes,
+  modelOptions,
+  noteText,
+  pairKey,
+  pairOf,
+  stageHatValue,
+  stageNotes,
+  withDefaultPair,
+  withMainHat,
+  withStageHat,
+  withStagePair,
+} from "./connections.ts"
+import { openPicker } from "./dialogs.tsx"
 import { BrandGlyph } from "./home.tsx"
-import { localePick, t, type Key } from "./i18n.ts"
+import { chooseLocale, localePick, t, type Key } from "./i18n.ts"
 import {
   Card as CardGlyph,
   Chat,
@@ -25,12 +44,25 @@ import {
   Workshop,
   Write,
 } from "./icons.tsx"
-import type { Section } from "./settings-navigation.ts"
-import { cardTitle, characterCards, isFreeChat, type cards, type routing, type StoryRow } from "./store.ts"
-import { pick as themePick } from "./theme.ts"
-import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
-import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import type { Provider } from "@effect-tavern/provider/src/providers.ts"
+import { browse, editCard, leaveWithGuard, open, openStory, toHome } from "./pages.ts"
+import { previewFromPlay } from "./prompt-tree-state.ts"
+import { openSettings, type Section } from "./settings-navigation.ts"
+import { canPickPersona } from "./stories.ts"
+import {
+  cardTitle,
+  characterCards,
+  isFreeChat,
+  type cards,
+  type CardView,
+  type Id,
+  type Page,
+  type routing,
+  type StoryRow,
+} from "./store.ts"
+import { add } from "./tabs.ts"
+import { choose as chooseTheme, pick as themePick } from "./theme.ts"
+import { notify } from "./toast.ts"
+import { putRouting } from "./wire.ts"
 
 export type Scope = "all" | "context" | "actions" | "stories" | "cards" | "settings"
 export type IconFn = (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
@@ -41,6 +73,8 @@ export interface RowMeta {
   active?: boolean
   wrap?: boolean
   sub?: boolean
+  navigates?: boolean
+  run?: () => void
 }
 
 export const SCOPES: readonly Scope[] = ["all", "context", "actions", "stories", "cards", "settings"]
@@ -68,32 +102,28 @@ export const PAGE_LABELS: Record<string, Key> = {
   "act:language": "command.changeLanguage",
 }
 
-const SECTION_META: readonly { id: Section; label: Key; icon: IconFn; keywords: readonly string[] }[] = [
-  { id: "providers", label: "settings.providers", icon: Plugs, keywords: ["provider", "api", "key", "url"] },
-  { id: "routing", label: "settings.routing", icon: Model, keywords: ["routing", "model", "default"] },
-  { id: "templates", label: "settings.templates", icon: Template, keywords: ["template", "hat", "prompt"] },
-  { id: "personas", label: "settings.personas", icon: User, keywords: ["persona", "profile"] },
-  { id: "packs", label: "settings.packs", icon: Package, keywords: ["pack", "writing", "polish"] },
-  { id: "cards", label: "settings.cards", icon: CardGlyph, keywords: ["cards", "library", "import"] },
-  { id: "appearance", label: "settings.appearance", icon: Shade, keywords: ["appearance", "theme", "font"] },
-  { id: "general", label: "settings.general", icon: Sliders, keywords: ["general", "language", "update"] },
-]
+const words = (s: string) => s.split(/\s+/)
 
 export interface BuildInput {
   scope: Scope
+  page: Page
   shelf: ReturnType<typeof cards>
   allStories: readonly StoryRow[]
   providers: readonly Provider[]
   hats: readonly Hat[]
   route: ReturnType<typeof routing>
   busy: boolean
-  hasLine: boolean
-  hasStoryContext: boolean
-  story: StoryRow | undefined
+  lastNode: Id | undefined
+  cardView: CardView | null
+  activeStory: StoryRow | undefined
   cid: CardId | null
-  hasToggleSidebar: boolean
+  onToggleSidebar?: () => void
   sidebarFolded: boolean
 }
+
+const nav = (go: () => void) => () => leaveWithGuard(go)
+const navAsync = (go: () => Promise<unknown>) => () =>
+  leaveWithGuard(() => void go().catch(() => notify.error(t("common.actionFailed"))))
 
 export const buildCommandItems = (input: BuildInput) => {
   const meta = new Map<string, RowMeta>()
@@ -101,25 +131,55 @@ export const buildCommandItems = (input: BuildInput) => {
     meta.set(value, m),
     { value, ...item }
   )
+  const byStage = !!input.route.stages
   const models = modelOptions(input.providers)
   const hats = hatOptions(input.hats)
-  const curModelKey = input.route.default ? pairKey(input.route.default) : ""
-  const curHat = input.route.hat ?? ""
+  const curPair = byStage ? (input.route.stages?.narrate ?? input.route.default) : input.route.default
+  const curModelKey = curPair ? pairKey(curPair) : ""
+  const curHat = byStage ? (stageHatValue(input.route, "narrate") ?? "") : (input.route.hat ?? "")
+  const applyRoute = (edit: (r: BuildInput["route"]) => BuildInput["route"]) => {
+    const before = byStage
+      ? stageNotes(input.providers, input.hats, input.route, "narrate")
+      : mainNotes(input.providers, input.hats, input.route)
+    const after = byStage
+      ? stageNotes(input.providers, input.hats, edit(input.route), "narrate")
+      : mainNotes(input.providers, input.hats, edit(input.route))
+    void putRouting(edit).then(
+      () => {
+        for (const n of after) if (!before.includes(n)) notify.info(noteText(n))
+      },
+      () => notify.error(t("common.saveFailed")),
+    )
+  }
+
+  const pickModel = (key: string) => () =>
+    applyRoute(byStage ? withStagePair("narrate", pairOf(key)) : withDefaultPair(pairOf(key)))
+  const pickHat = (id: string) => () =>
+    applyRoute(byStage ? withStageHat("narrate", id || HAT_NONE) : withMainHat(id || undefined))
+
+  const kwRouting = words(t("command.kwRouting"))
+  const kwTemplates = words(t("command.kwTemplates"))
+  const kwAppearance = words(t("command.kwAppearance"))
+  const kwGeneral = words(t("command.kwGeneral"))
 
   const modelSubItems = models.map((o) =>
     put(
       `model:${o.value}`,
-      { glyph: o.glyph, active: o.value === curModelKey },
-      { label: o.label, keywords: [o.value] },
+      { glyph: o.glyph, active: o.value === curModelKey, run: pickModel(o.value) },
+      { label: o.label, keywords: [o.value, ...kwRouting], disabled: input.busy },
     ),
   )
   const hatSubItems = [
-    put("hat:", { icon: Template, active: curHat === "" }, { label: t("settings.noHat"), keywords: ["none", "clear"] }),
+    put(
+      "hat:",
+      { icon: Template, active: curHat === "" || curHat === HAT_NONE, run: pickHat("") },
+      { label: t("settings.noHat"), keywords: kwTemplates, disabled: input.busy },
+    ),
     ...hats.map((o) =>
       put(
         `hat:${o.value}`,
-        { icon: Template, active: o.value === curHat, wrap: o.wrap },
-        { label: o.label, keywords: [o.value] },
+        { icon: Template, active: o.value === curHat, wrap: o.wrap, run: pickHat(o.value) },
+        { label: o.label, keywords: [o.value, ...kwTemplates], disabled: input.busy },
       ),
     ),
   ]
@@ -130,7 +190,11 @@ export const buildCommandItems = (input: BuildInput) => {
       ["dark", "side.themeDark", Moon],
     ] as const
   ).map(([id, key, icon]) =>
-    put(`theme:${id}`, { icon, active: themePick() === id }, { label: t(key), keywords: [id, "theme"] }),
+    put(
+      `theme:${id}`,
+      { icon, active: themePick() === id, run: () => chooseTheme(id) },
+      { label: t(key), keywords: [id, ...kwAppearance] },
+    ),
   )
   const langSubItems = (
     [
@@ -139,57 +203,99 @@ export const buildCommandItems = (input: BuildInput) => {
       ["en", "general.languageEn"],
     ] as const
   ).map(([id, key]) =>
-    put(`lang:${id}`, { icon: Sliders, active: localePick() === id }, { label: t(key), keywords: [id, "language"] }),
+    put(
+      `lang:${id}`,
+      { icon: Sliders, active: localePick() === id, run: () => chooseLocale(id) },
+      { label: t(key), keywords: [id, ...kwGeneral] },
+    ),
   )
 
-  const contextItems: CommandDataItem[] = []
-  if (input.hasStoryContext) {
-    contextItems.push(
-      put(
-        "ctx:model",
-        { icon: Model, sub: true, meta: models.find((o) => o.value === curModelKey)?.label },
-        {
-          label: t("command.switchModel"),
-          keywords: ["model", "routing", "llm"],
-          disabled: input.busy || modelSubItems.length === 0,
-          items: modelSubItems,
-        },
-      ),
-      put(
-        "ctx:hat",
-        { icon: Template, sub: true, meta: hats.find((o) => o.value === curHat)?.label },
-        {
-          label: t("command.switchTemplate"),
-          keywords: ["template", "hat", "prompt"],
-          disabled: input.busy,
-          items: hatSubItems,
-        },
-      ),
-      put(
-        "ctx:persona",
-        { icon: User },
-        { label: t("command.switchPersona"), keywords: ["persona"], disabled: input.busy },
-      ),
-      put("ctx:writing", { icon: Write }, { label: t("command.switchWriting"), keywords: ["writing", "pack"] }),
-    )
-    if (input.story) {
+  const onSettings = input.page === "settings"
+  const onWorkshopIndex = input.page === "workshop"
+  const inPlayContext = !onSettings && !onWorkshopIndex && Boolean(input.activeStory || input.cid)
+  const storyMatchesCard = Boolean(input.activeStory && input.activeStory.card === input.cid)
+
+  const contextItems: CommandDataItem[] = [
+    put(
+      "ctx:model",
+      { icon: Model, sub: true, meta: models.find((o) => o.value === curModelKey)?.label },
+      {
+        label: t("command.switchModel"),
+        keywords: kwRouting,
+        disabled: input.busy || modelSubItems.length === 0,
+        items: modelSubItems,
+      },
+    ),
+    put(
+      "ctx:hat",
+      { icon: Template, sub: true, meta: hats.find((o) => o.value === curHat)?.label },
+      {
+        label: t("command.switchTemplate"),
+        keywords: kwTemplates,
+        disabled: input.busy,
+        items: hatSubItems,
+      },
+    ),
+  ]
+  if (inPlayContext) {
+    if (canPickPersona(input.cardView, input.cid)) {
       contextItems.push(
-        put("ctx:timeline", { icon: Tree }, { label: t("common.timeline"), keywords: ["timeline", "branch"] }),
         put(
-          "ctx:prompt-tree",
-          { icon: Stack },
-          { label: t("promptTree.title"), keywords: ["prompt", "tree", "preview"] },
+          "ctx:persona",
+          { icon: User, run: () => openPicker() },
+          { label: t("command.switchPersona"), keywords: words(t("command.kwPersonas")), disabled: input.busy },
         ),
       )
-      if (input.hasLine) {
+    }
+    contextItems.push(
+      put(
+        "ctx:writing",
+        { icon: Write, navigates: true, run: nav(() => open("writing")) },
+        { label: t("command.switchWriting"), keywords: words(t("command.kwPacks")) },
+      ),
+    )
+    if (storyMatchesCard) {
+      contextItems.push(
+        put(
+          "ctx:timeline",
+          { icon: Tree, navigates: true, run: nav(() => open("timeline")) },
+          { label: t("common.timeline"), keywords: words(t("command.kwTimeline")) },
+        ),
+        put(
+          "ctx:prompt-tree",
+          {
+            icon: Stack,
+            navigates: true,
+            run: nav(() =>
+              input.lastNode !== undefined
+                ? previewFromPlay({ nodeId: input.lastNode })
+                : input.cid
+                  ? previewFromPlay({ cardId: input.cid })
+                  : undefined,
+            ),
+          },
+          { label: t("promptTree.title"), keywords: words(t("command.kwPromptTree")) },
+        ),
+      )
+      if (input.lastNode !== undefined) {
+        const nodeId = input.lastNode
         contextItems.push(
-          put("ctx:inspect", { icon: Probe }, { label: t("side.inspector"), keywords: ["inspect", "probe"] }),
+          put(
+            "ctx:inspect",
+            { icon: Probe, navigates: true, run: nav(() => open({ inspect: nodeId })) },
+            { label: t("side.inspector"), keywords: words(t("command.kwInspect")) },
+          ),
         )
       }
     }
     if (input.cid && !isFreeChat(input.cid, input.shelf)) {
+      const targetCard = input.cid
       contextItems.push(
-        put("ctx:workshop", { icon: Workshop }, { label: t("side.workshop"), keywords: ["workshop", "edit"] }),
+        put(
+          "ctx:workshop",
+          { icon: Workshop, navigates: true, run: navAsync(() => editCard(targetCard)) },
+          { label: t("command.editCard"), keywords: words(t("command.kwWorkshop")) },
+        ),
       )
     }
   }
@@ -198,32 +304,57 @@ export const buildCommandItems = (input: BuildInput) => {
     .sort((a, b) => b.updated - a.updated)
     .map((s) => {
       const cTitle = cardTitle(input.shelf.find((c) => c.id === s.card) ?? s.card, input.shelf)
+      const label = s.title ?? t("stories.newStory")
+      const metaText = s.title ? cTitle : s.turns > 0 ? `${cTitle} · ${t("common.turnN", { n: s.turns })}` : cTitle
       return put(
         `story:${s.id}`,
-        { icon: Chat, meta: cTitle, active: input.story?.id === s.id },
-        { label: s.title ?? t("stories.newStory"), keywords: [cTitle, String(s.id)] },
+        {
+          icon: Chat,
+          meta: metaText,
+          active: input.activeStory?.id === s.id,
+          navigates: true,
+          run: navAsync(() => openStory(s.id)),
+        },
+        { label, keywords: [cTitle, s.last?.text ?? "", String(s.id)] },
       )
     })
+  const kwCards = words(t("command.kwCards"))
   const cardItems = characterCards(input.shelf).map((c) =>
     put(
       `card:${c.id}`,
-      { icon: CardGlyph, active: input.cid === c.id },
-      { label: cardTitle(c, input.shelf), keywords: [c.id] },
+      { icon: CardGlyph, active: input.cid === c.id, navigates: true, run: navAsync(() => browse(c.id)) },
+      { label: cardTitle(c, input.shelf), keywords: [c.id, ...kwCards] },
     ),
   )
   const actionItems: CommandDataItem[] = [
-    put("act:new-tab", { icon: Plus }, { label: t("side.newTab"), keywords: ["tab", "new"] }),
-    put("act:home", { icon: BrandGlyph }, { label: t("command.goHome"), keywords: ["home", "start"] }),
-    put("act:workshop", { icon: Workshop }, { label: t("side.workshop"), keywords: ["create", "card", "workshop"] }),
-    put("act:import-card", { icon: Import }, { label: t("common.import"), keywords: ["import", "yaml", "card"] }),
-    ...(input.hasToggleSidebar
+    put(
+      "act:new-tab",
+      { icon: Plus, navigates: true, run: navAsync(() => add()) },
+      { label: t("side.newTab"), keywords: words(t("command.kwTab")) },
+    ),
+    put(
+      "act:home",
+      { icon: BrandGlyph, navigates: true, run: navAsync(() => toHome()) },
+      { label: t("command.goHome"), keywords: words(t("command.kwHome")) },
+    ),
+    put(
+      "act:workshop",
+      { icon: Workshop, navigates: true, run: nav(() => open("workshop")) },
+      { label: t("side.workshop"), keywords: words(t("command.kwWorkshop")) },
+    ),
+    put(
+      "act:import-card",
+      { icon: Import, run: () => openImportCard() },
+      { label: t("common.import"), keywords: kwCards },
+    ),
+    ...(input.onToggleSidebar && !onSettings
       ? [
           put(
             "act:sidebar",
-            { icon: SidebarGlyph },
+            { icon: SidebarGlyph, run: () => input.onToggleSidebar?.() },
             {
               label: input.sidebarFolded ? t("side.expand") : t("side.collapse"),
-              keywords: ["sidebar", "toggle", "fold"],
+              keywords: words(t("command.kwSidebar")),
               shortcut: "mod+b",
             },
           ),
@@ -232,21 +363,35 @@ export const buildCommandItems = (input: BuildInput) => {
     put(
       "act:theme",
       { icon: Shade, sub: true },
-      { label: t("command.changeTheme"), keywords: ["theme", "dark", "light"], items: themeSubItems },
+      { label: t("command.changeTheme"), keywords: kwAppearance, items: themeSubItems },
     ),
     put(
       "act:language",
       { icon: Sliders, sub: true },
-      { label: t("command.changeLanguage"), keywords: ["language", "locale"], items: langSubItems },
+      { label: t("command.changeLanguage"), keywords: kwGeneral, items: langSubItems },
     ),
-    put(
-      "act:settings",
-      { icon: SettingsGlyph },
-      { label: t("command.openSettings"), keywords: ["settings", "preferences"], shortcut: "mod+," },
-    ),
+    ...(!onSettings
+      ? [
+          put(
+            "act:settings",
+            { icon: SettingsGlyph, navigates: true, run: nav(() => openSettings()) },
+            { label: t("command.openSettings"), keywords: kwGeneral, shortcut: "mod+," },
+          ),
+        ]
+      : []),
   ]
-  const settingItems = SECTION_META.map((s) =>
-    put(`settings:${s.id}`, { icon: s.icon }, { label: t(s.label), keywords: [...s.keywords, "settings"] }),
+  const settingSections: readonly [Section, Key, IconFn, string[]][] = [
+    ["providers", "settings.providers", Plugs, words(t("command.kwProviders"))],
+    ["routing", "settings.routing", Model, kwRouting],
+    ["templates", "settings.templates", Template, kwTemplates],
+    ["personas", "settings.personas", User, words(t("command.kwPersonas"))],
+    ["packs", "settings.packs", Package, words(t("command.kwPacks"))],
+    ["cards", "settings.cards", CardGlyph, kwCards],
+    ["appearance", "settings.appearance", Shade, kwAppearance],
+    ["general", "settings.general", Sliders, kwGeneral],
+  ]
+  const settingItems = settingSections.map(([id, label, icon, keywords]) =>
+    put(`settings:${id}`, { icon, navigates: true, run: nav(() => openSettings(id)) }, { label: t(label), keywords }),
   )
 
   const groups: Record<Exclude<Scope, "all">, CommandData> = {
@@ -270,9 +415,23 @@ export const buildCommandItems = (input: BuildInput) => {
             items: actionItems.filter((a) => a.value !== "act:language"),
           },
         ]
+  const directModels: CommandData = modelSubItems.length
+    ? [{ type: "group", label: t("settings.mainModel"), items: modelSubItems }]
+    : []
+  const directHats: CommandData = hats.length
+    ? [{ type: "group", label: t("settings.templates"), items: hatSubItems.slice(1) }]
+    : []
   const fullData: CommandData =
     input.scope !== "all"
       ? groups[input.scope]
-      : [...groups.context, ...groups.actions, ...groups.settings, ...groups.cards, ...groups.stories]
+      : [
+          ...groups.context,
+          ...directModels,
+          ...directHats,
+          ...groups.actions,
+          ...groups.settings,
+          ...groups.cards,
+          ...groups.stories,
+        ]
   return { meta, emptyData, fullData }
 }
