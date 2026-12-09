@@ -28,7 +28,7 @@ import {
 } from "@ui-sdk/solid/number-input"
 import { Family } from "./family.tsx"
 import { copyText } from "./host.ts"
-import { Back, Caret, Check, Close, Minus, Plus, User, Wrapped } from "./icons.tsx"
+import { Back, Caret, Check, Close, Clue, Minus, Plus, User, Wrapped } from "./icons.tsx"
 import { names } from "./store.ts"
 import { type Key, t } from "./i18n.ts"
 
@@ -285,6 +285,62 @@ export const Name = (props: {
     />
   </div>
 )
+/** Shared search box with IME-safe Escape-to-clear-and-blur and an optional clear button. */
+export const SearchField = (props: {
+  value: string
+  onInput: (v: string) => void
+  placeholder: string
+  label: string
+  class?: string
+  code?: boolean
+  trim?: boolean
+  clearable?: boolean
+  inputRef?: (el: HTMLInputElement) => void
+  onKeyDown?: (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => void
+}) => {
+  const push = (raw: string) => props.onInput(props.trim ? raw.trim() : raw)
+  return (
+    <label class={props.class ?? "input-box"}>
+      <Clue aria-hidden="true" />
+      <input
+        type="search"
+        enterkeyhint="search"
+        autocomplete="off"
+        autocapitalize={props.code ? "none" : undefined}
+        autocorrect={props.code ? "off" : undefined}
+        spellcheck={props.code ? false : undefined}
+        placeholder={props.placeholder}
+        aria-label={props.label}
+        ref={props.inputRef}
+        value={props.value}
+        onInput={(e) => {
+          if (props.trim && e.isComposing) return
+          push(e.currentTarget.value)
+        }}
+        onCompositionEnd={(e) => {
+          if (props.trim) push(e.currentTarget.value)
+        }}
+        onKeyDown={(e) => {
+          if (e.isComposing || e.keyCode === 229) return
+          if (e.key === "Escape") {
+            e.preventDefault()
+            e.stopPropagation()
+            props.onInput("")
+            e.currentTarget.blur()
+            return
+          }
+          props.onKeyDown?.(e)
+        }}
+      />
+      <Show when={props.clearable !== false && props.value.length > 0}>
+        <button type="button" class="icon sm" aria-label={t("common.clearSearch")} onClick={() => props.onInput("")}>
+          <Close aria-hidden="true" />
+        </button>
+      </Show>
+    </label>
+  )
+}
+
 /** The phone's way from a detail back to its list (hidden on desktop, where both show). */
 export const ToList = (props: { onBack: () => void }) => (
   <button type="button" class="icon back-pane" aria-label={t("controls.backToList")} onClick={() => props.onBack()}>

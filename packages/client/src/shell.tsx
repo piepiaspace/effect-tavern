@@ -19,6 +19,7 @@ import { createDrawerController, Drawer, DrawerBackdrop, DrawerContent } from "@
 import { read } from "./bridge.ts"
 import { ImportCardDialog } from "./cards.tsx"
 import { Confirm } from "./controls.tsx"
+import { AppToasts } from "./toast.tsx"
 import { StoryDialogs } from "./dialogs.tsx"
 import { UpdateDialog } from "./update-dialog.tsx"
 import { BrandGlyph } from "./home.tsx"
@@ -474,6 +475,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
       <ImportCardDialog />
       <UpdateDialog />
       <Confirm />
+      <AppToasts />
       <Lightbox />
     </>
   )

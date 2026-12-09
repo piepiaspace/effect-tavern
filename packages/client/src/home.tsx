@@ -18,6 +18,7 @@ import { open, showCard, startFreeChat } from "./pages.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { cards, characterCards, homeDrafts, homeSending, providers, routing, setHomeDraft, tabs } from "./store.ts"
 import { theme } from "./theme.ts"
+import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
 import { hovers } from "./viewport.ts"
 
@@ -43,8 +44,6 @@ export const Home = () => {
   const sending = () => sendingTabs().has(tabId())
   const setupNeeded = (): "providers" | "routing" | null =>
     providerList().length === 0 ? "providers" : !route().default ? "routing" : null
-  const [sendError, setSendError] = createSignal<number | null>(null)
-  const failed = () => sendError() === tabId()
   const [pulse, setPulse] = createSignal(0)
   const [focused, setFocused] = createSignal(false)
   const initialIndex = loadFigureIndex()
@@ -86,7 +85,7 @@ export const Home = () => {
       if (!hovers()) return
       queueMicrotask(() => {
         if (!box || box.disabled) return
-        if (document.querySelector(":popover-open, dialog[open], .drawer")) return
+        if (document.querySelector(":popover-open:not([data-slot=toast-region]), dialog[open], .drawer")) return
         box.focus()
       })
     },
@@ -96,12 +95,11 @@ export const Home = () => {
     const id = tabId()
     const line = text()
     if (!line.trim() || sending()) return false
-    setSendError((cur) => (cur === id ? null : cur))
     void startFreeChat(line, id).then(
       (ok) => {
-        if (!ok) setSendError(id)
+        if (!ok) notify.error(t("home.startFailed"))
       },
-      () => setSendError(id),
+      () => notify.error(t("home.startFailed")),
     )
     return true
   }
@@ -243,25 +241,18 @@ export const Home = () => {
             box?.focus()
           }}
         >
-          <Show when={failed() || setupNeeded()}>
-            <div class="flex items-center justify-between gap-2 px-2 pb-1.5">
-              <Show when={failed()}>
-                <p class="m-0 text-footnote text-danger" role="alert">
-                  {t("home.startFailed")}
-                </p>
-              </Show>
-              <Show when={setupNeeded()}>
-                {(dest) => (
-                  <button
-                    type="button"
-                    class="py-0.5 px-2 rounded-sm bg-warn-soft text-warn text-footnote font-semibold whitespace-nowrap"
-                    onClick={() => openSettings(dest())}
-                  >
-                    {t(dest() === "providers" ? "app.goProviders" : "app.goDefaultModel")}
-                  </button>
-                )}
-              </Show>
-            </div>
+          <Show when={setupNeeded()}>
+            {(dest) => (
+              <div class="flex items-center justify-between gap-2 px-2 pb-1.5">
+                <button
+                  type="button"
+                  class="py-0.5 px-2 rounded-sm bg-warn-soft text-warn text-footnote font-semibold whitespace-nowrap"
+                  onClick={() => openSettings(dest())}
+                >
+                  {t(dest() === "providers" ? "app.goProviders" : "app.goDefaultModel")}
+                </button>
+              </div>
+            )}
           </Show>
           <div class="home-row">
             <textarea
@@ -274,7 +265,6 @@ export const Home = () => {
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
               onInput={(e) => {
-                if (sendError() === tabId()) setSendError(null)
                 setHomeDraft(tabId(), e.currentTarget.value)
                 setPulse((n) => n + 1)
               }}

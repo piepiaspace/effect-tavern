@@ -523,7 +523,7 @@ export const escaping = (
 export const onKey = (e: KeyboardEvent): void => {
   const at = registry.get(page)
   if (e.key !== "Escape" || at === "reader" || at === "home") return
-  const what = escaping(e, !!document.querySelector(":popover-open, dialog[open]"))
+  const what = escaping(e, !!document.querySelector(":popover-open:not([data-slot=toast-region]), dialog[open]"))
   if (what === "blur") (e.target as HTMLElement).blur()
   else if (what === "close") {
     e.preventDefault()

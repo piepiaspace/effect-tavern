@@ -1,9 +1,9 @@
 import { createDialogController } from "@ui-sdk/solid/dialog"
-import { createToaster } from "@ui-sdk/solid/toast"
 import { createSignal, untrack } from "solid-js"
 import { host, type UpdatePrefs, type UpdateState } from "./host.ts"
 import { t, type Key } from "./i18n.ts"
 import { registry, stories, working } from "./store.ts"
+import { notify } from "./toast.ts"
 
 export const RELEASES_URL = "https://github.com/piepiaspace/effect-tavern/releases"
 
@@ -20,13 +20,11 @@ const [updateState, setUpdateState] = createSignal<UpdateState>(INITIAL_STATE)
 export { updateState }
 
 export const updateDialog = createDialogController()
-export const updateToaster = createToaster({ duration: 4000 })
 let dialogOpen = false
 
 const notifyUpdate = (description: string, type: "info" | "error" = "info"): void => {
-  updateToaster.dismiss()
-  if (type === "error") updateToaster.error({ description })
-  else updateToaster.info({ description })
+  if (type === "error") notify.error(description)
+  else notify.info(description)
 }
 
 export const openUpdateDialog = (): void => {
