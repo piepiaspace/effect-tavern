@@ -38,7 +38,10 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - uses: useblacksmith/checkout@v1
+      - if: ${{ !contains(matrix.runner, 'macos') }}
+        uses: useblacksmith/checkout@v1
+      - if: ${{ contains(matrix.runner, 'macos') }}
+        uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -92,7 +95,13 @@ jobs:
       run:
         working-directory: packages/app
     steps:
-      - uses: useblacksmith/checkout@v1
+      - if: ${{ !contains(matrix.runner, 'macos') }}
+        uses: useblacksmith/checkout@v1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - if: ${{ contains(matrix.runner, 'macos') }}
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           filter: blob:none
