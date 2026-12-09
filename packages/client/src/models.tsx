@@ -22,6 +22,7 @@ import {
 import { Next } from "./icons.tsx"
 import { providers, registry } from "./store.ts"
 import { putProvider, type Listed } from "./wire.ts"
+import { notify } from "./toast.tsx"
 import { type Key, t } from "./i18n.ts"
 
 const EFFORTS: readonly [Effort, Key][] = [
@@ -49,8 +50,10 @@ const OUTPUT_PRESETS: readonly [string, number][] = [
 
 /** Added as listed, one already there with no format of its own taking the listing's too (添加全部 fixes what 更正
  *  would; connections.ts `withModels`). */
-export const addModels = (p: Provider, models: readonly Listed[]) => void putProvider(withModels(p, models))
-export const removeModels = (p: Provider, ids: readonly string[]) => void putProvider(withoutModels(p, ids))
+export const addModels = (p: Provider, models: readonly Listed[]) =>
+  void putProvider(withModels(p, models)).catch(() => notify.error(t("common.saveFailed")))
+export const removeModels = (p: Provider, ids: readonly string[]) =>
+  void putProvider(withoutModels(p, ids)).catch(() => notify.error(t("common.saveFailed")))
 
 // ───────── The model dialog: a draft of one entry, written when the dialog closes ─────────
 
@@ -72,7 +75,9 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
     setEntry(null)
     const stored = x?.models.find((y) => y.id === m?.id)
     if (m && x && JSON.stringify(m) !== JSON.stringify(stored))
-      void putProvider({ ...x, models: x.models.map((y) => (y.id === m.id ? m : y)) })
+      void putProvider({ ...x, models: x.models.map((y) => (y.id === m.id ? m : y)) }).catch(() =>
+        notify.error(t("common.saveFailed")),
+      )
   }
   return (
     <Modal title={entry()?.id ?? ""} controller={el} onClose={commit}>

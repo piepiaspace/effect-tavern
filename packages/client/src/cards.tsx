@@ -232,20 +232,24 @@ export const Cards = (props: Pane) => {
   // the address field is the list's, so what it is refused for shows beside it: a phone has the detail off screen
   // `isCard`: the address was one card's own link, kept so the import is one press away
   const [url, setUrl] = createSignal("")
+  const [adding, setAdding] = createSignal(false)
   const [refusedUrl, setRefusedUrl] = createSignal<{ text: string; isCard?: string } | null>(null)
-  const add = async () => {
+  const add = () => {
     const location = url().trim()
-    if (!location) return
+    if (adding() || !location) return
+    setAdding(true)
     const before = new Set(libs().map((d) => d.id))
-    try {
-      const rows = await addDepot(location)
-      setUrl("")
-      setRefusedUrl(null)
-      const made = rows.find((d) => !before.has(d.id)) ?? rows.find((d) => d.location === location)
-      if (made) pick(made.id)
-    } catch (e) {
-      setRefusedUrl({ text: worded(e).text, ...(codeOf(e) === "depot-is-card" && { isCard: location }) })
-    }
+    void addDepot(location)
+      .then(
+        (rows) => {
+          setUrl("")
+          setRefusedUrl(null)
+          const made = rows.find((d) => !before.has(d.id)) ?? rows.find((d) => d.location === location)
+          if (made) pick(made.id)
+        },
+        (e) => setRefusedUrl({ text: worded(e).text, ...(codeOf(e) === "depot-is-card" && { isCard: location }) }),
+      )
+      .finally(() => setAdding(false))
   }
   const originOf = (o: Origin): string => {
     if (o.via === "depot") return libs().find((d) => d.location === o.depot)?.name ?? o.depot ?? ""
@@ -271,10 +275,7 @@ export const Cards = (props: Pane) => {
     () => depot()?.id,
     (id) => void (id !== undefined && load(id)),
   )
-  const view = () => {
-    const o = opened()
-    return o && o.id === depot()?.id ? o : null
-  }
+  const view = () => (opened()?.id === depot()?.id ? opened() : null)
   // one write to the shelf at a time: a second press while one is in flight would only be refused for the first
   const [writing, setWriting] = createSignal(false) // for the keys; `busy` is the guard, read the moment it is set
   let busy = false
@@ -337,14 +338,14 @@ export const Cards = (props: Pane) => {
                 placeholder="https://…"
                 value={url()}
                 onInput={(e) => (setUrl(e.currentTarget.value), setRefusedUrl(null))}
-                onKeyDown={(e) => e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && void add()}
+                onKeyDown={(e) => e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && add()}
               />
             </div>
             <button
               type="button"
               class="btn sm flex-none h-control-sm"
-              disabled={!url().trim()}
-              onClick={() => void add()}
+              disabled={!url().trim() || adding()}
+              onClick={add}
             >
               {t("common.add")}
             </button>

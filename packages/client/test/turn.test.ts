@@ -58,10 +58,12 @@ const open = (action?: Action) => {
 }
 let stopping: "withdrawn" | "halted" | null = null
 let stops = 0
+const notices: string[] = []
 const turn = createTurn({
   send: open,
   attach: () => open(),
   stop: async () => (stops++, stopping),
+  notifyError: (msg) => void notices.push(msg),
 })
 
 registry.set(card, { input: "act", greetings: [] } as unknown as CardView)
@@ -281,5 +283,37 @@ test("A token-only sibling keeps its frozen labels visible while the new prose s
   registry.set(log, L.of({ nodes: [chip], head: chip.id }))
   turn.swipe(chip.id)
   assert.deepEqual(registry.get(draft)?.invocations, chip.invocations)
+  turn.abandon()
+})
+
+test("checkout updates head optimistically and rolls back on failure", () => {
+  const root = node(0, null, "root")
+  const branchA = node(1, 0, "a", "go a")
+  const leafA = node(2, 1, "a2", "more a")
+  const branchB = node(3, 0, "b", "go b")
+  registry.set(log, L.of({ nodes: [root, branchA, leafA, branchB], head: branchB.id }))
+
+  // Optimistic switch jumps straight to leafA before the server answers
+  turn.checkout(branchA.id)
+  assert.equal(registry.get(log).head, leafA.id)
+  assert.deepEqual(last().action, { kind: "checkout", node: branchA.id })
+
+  // Server failure rolls head back to branchB and reports via notifyError
+  notices.length = 0
+  last().emit({ kind: "error", message: "db locked" })
+  assert.equal(registry.get(log).head, branchB.id)
+  assert.equal(notices.length, 1)
+  dismiss()
+
+  // Confirmed checkout stays on leafA and is not rolled back by later errors
+  notices.length = 0
+  turn.checkout(branchA.id)
+  assert.equal(registry.get(log).head, leafA.id)
+  last().emit({ kind: "change", head: leafA.id })
+  assert.equal(registry.get(log).head, leafA.id)
+  last().emit({ kind: "error", message: "later" })
+  assert.equal(registry.get(log).head, leafA.id)
+  assert.equal(notices.length, 0)
+  dismiss()
   turn.abandon()
 })

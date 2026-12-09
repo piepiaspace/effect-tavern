@@ -12,6 +12,8 @@ import { Sheet } from "./readings.tsx"
 import { ago, kindLabel, matches, pieces, preview, ranked, turnLabel, type Hit } from "./stories.ts"
 import { focus, stories, type StoryRow, working } from "./store.ts"
 import { searchStories, starStory } from "./wire.ts"
+import { pendingTable } from "./pending.ts"
+import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
 
 const ACT_ICON = [
@@ -52,6 +54,16 @@ export const Manager = (props: {
   const [filter, setFilter] = createSignal<"all" | "starred">("all")
   const [picked, setPicked] = createSignal<ReadonlySet<number>>(new Set())
   const [anchor, setAnchor] = createSignal<number | null>(null)
+  const stars = pendingTable<boolean>()
+  const starred = (s: StoryRow) => stars.shown(String(s.id), s.starred)
+  const toggleStar = (s: StoryRow) => {
+    const next = !starred(s)
+    void stars
+      .ask(String(s.id), next, () => starStory(s.id, next))
+      .then((ok) => {
+        if (!ok) notify.error(t("common.saveFailed"))
+      })
+  }
   let search!: HTMLInputElement
   // the search: the title at once, the turns from the server after a pause in the typing; an answer to an older
   // query than the one typed is dropped
@@ -73,7 +85,7 @@ export const Manager = (props: {
   const list = createMemo(
     () =>
       ranked(rows())
-        .filter((s) => filter() === "all" || s.starred)
+        .filter((s) => filter() === "all" || starred(s))
         .filter((s) => matches(s, q(), hits())),
     { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
   )
@@ -282,11 +294,11 @@ export const Manager = (props: {
                       <button
                         type="button"
                         class={[...ACT_ICON, "aria-pressed:text-warn"]}
-                        aria-label={s().starred ? t("manager.unstar") : t("manager.star")}
-                        aria-pressed={s().starred ? "true" : "false"}
-                        onClick={() => void starStory(s().id, !s().starred)}
+                        aria-label={starred(s()) ? t("manager.unstar") : t("manager.star")}
+                        aria-pressed={starred(s()) ? "true" : "false"}
+                        onClick={() => toggleStar(s())}
                       >
-                        <Show when={s().starred} fallback={<Star aria-hidden="true" />}>
+                        <Show when={starred(s())} fallback={<Star aria-hidden="true" />}>
                           <StarFill aria-hidden="true" />
                         </Show>
                       </button>

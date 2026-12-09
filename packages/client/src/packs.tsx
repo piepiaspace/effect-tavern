@@ -20,6 +20,8 @@ import { PolishTab } from "./polish-tab.tsx"
 import { ProductsTab } from "./products-tab.tsx"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { type Key, t } from "./i18n.ts"
+import { pendingTable } from "./pending.ts"
+import { notify } from "./toast.tsx"
 import { deletePack, forkPack, pendingPackWrite, putPack, saveFile } from "./wire.ts"
 
 import { packNavigation, takePackTarget, type PackTab } from "./settings-navigation.ts"
@@ -63,6 +65,7 @@ export const Packs = (props: Pane) => {
     },
   )
   const [promptReload, setPromptReload] = createSignal(0)
+  const defaultPending = pendingTable<boolean>()
 
   /** Shelf cards that explicitly select this pack for new stories. */
   const cardsByPack = createMemo(() => {
@@ -77,18 +80,32 @@ export const Packs = (props: Pane) => {
   const onCards = (id: string) => cardsByPack().get(id) ?? []
 
   const savePack = (id: PackId, edit: (p: Pack) => Pack) => putPack(id, edit)
+  const toggleDefault = async (p: Pack) => {
+    blurField()
+    const next = !defaultPending.shown(p.id, !!p.default)
+    const ok = await defaultPending.ask(p.id, next, () => savePack(p.id, (x) => ({ ...x, default: next })))
+    if (!ok) notify.error(t("common.saveFailed"))
+  }
   const create = async () => {
     blurField()
     const id = newId("pack")
-    await savePack(id, () => ({ id, name: uniqueAssetName(list(), t("packs.newPack")) }))
-    props.onPick(id)
+    try {
+      await savePack(id, () => ({ id, name: uniqueAssetName(list(), t("packs.newPack")) }))
+      props.onPick(id)
+    } catch {
+      notify.error(t("common.saveFailed"))
+    }
   }
   const loadStarter = async () => {
     blurField()
     const id = newId("pack")
     const starter = createStarterPack(id)
-    await savePack(id, () => ({ ...starter, name: uniqueAssetName(list(), starter.name) }))
-    props.onPick(id)
+    try {
+      await savePack(id, () => ({ ...starter, name: uniqueAssetName(list(), starter.name) }))
+      props.onPick(id)
+    } catch {
+      notify.error(t("common.saveFailed"))
+    }
   }
   const exportPack = async (id: string) => {
     blurField()
@@ -116,7 +133,7 @@ export const Packs = (props: Pane) => {
               >
                 <span class="p-name">{x().name}</span>
                 <For each={onCards(x().id)}>{(c) => <span class="tag clip">{c}</span>}</For>
-                <Show when={x().default}>
+                <Show when={defaultPending.shown(x().id, !!x().default)}>
                   <StarFill class="p-mark" aria-label={t("packs.defaultPack")} />
                 </Show>
               </button>
@@ -156,7 +173,9 @@ export const Packs = (props: Pane) => {
                   <Name
                     value={p().name}
                     label={t("packs.packName")}
-                    onCommit={(name) => void savePack(p().id, (x) => ({ ...x, name }))}
+                    onCommit={(name) =>
+                      void savePack(p().id, (x) => ({ ...x, name })).catch(() => notify.error(t("common.saveFailed")))
+                    }
                   />
                   <For each={onCards(p().id)}>{(c) => <span class="tag clip">{c}</span>}</For>
                   <span class="spacer" />
@@ -193,10 +212,10 @@ export const Packs = (props: Pane) => {
                     type="button"
                     class="icon sm"
                     aria-label={t("packs.defaultPack")}
-                    aria-pressed={p().default ? "true" : "false"}
-                    onClick={() => (blurField(), void savePack(p().id, (x) => ({ ...x, default: !x.default })))}
+                    aria-pressed={defaultPending.shown(p().id, !!p().default) ? "true" : "false"}
+                    onClick={() => void toggleDefault(p())}
                   >
-                    <Show when={p().default} fallback={<Star aria-hidden="true" />}>
+                    <Show when={defaultPending.shown(p().id, !!p().default)} fallback={<Star aria-hidden="true" />}>
                       <StarFill aria-hidden="true" />
                     </Show>
                   </button>
@@ -214,7 +233,10 @@ export const Packs = (props: Pane) => {
                     aria-label={t("packs.deletePack")}
                     onClick={() => (
                       blurField(),
-                      ask(t("packs.confirmDelete", { name: p().name }), () => void deletePack(p().id))
+                      ask(
+                        t("packs.confirmDelete", { name: p().name }),
+                        () => void deletePack(p().id).catch(() => notify.error(t("common.deleteFailed"))),
+                      )
                     )}
                   >
                     <Trash />
@@ -247,7 +269,9 @@ export const Packs = (props: Pane) => {
                               onChange={(e) => {
                                 const key = k()
                                 const val = e.currentTarget.value
-                                void savePack(p().id, (x) => withPackName(x, key, val))
+                                void savePack(p().id, (x) => withPackName(x, key, val)).catch(() =>
+                                  notify.error(t("common.saveFailed")),
+                                )
                               }}
                               onKeyDown={leaveInput}
                             />

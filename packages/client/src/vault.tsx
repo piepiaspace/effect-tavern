@@ -8,6 +8,7 @@ import { ask, copyKey, Menu } from "./controls.tsx"
 import { Check, Close, Copy, Eye, EyeOff, Trash } from "./icons.tsx"
 import { providers, secrets } from "./store.ts"
 import { addSecret, deleteSecret, putProvider, secretValue, setSecret } from "./wire.ts"
+import { notify } from "./toast.tsx"
 import { t } from "./i18n.ts"
 
 const AUTH: { value: SecretView["type"]; label: string }[] = [
@@ -24,11 +25,20 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
     type: "api_key",
     value: "",
   })
+  const [adding, setAdding] = createSignal(false)
   const add = async () => {
+    if (adding()) return
     const d = draft()
     if (!d.name.trim() || !d.value.trim()) return
-    await addSecret({ name: d.name.trim(), type: d.type, value: d.value.trim() })
-    setDraft({ ...d, name: "", value: "" })
+    setAdding(true)
+    try {
+      await addSecret({ name: d.name.trim(), type: d.type, value: d.value.trim() })
+      setDraft({ ...d, name: "", value: "" })
+    } catch {
+      notify.error(t("common.saveFailed"))
+    } finally {
+      setAdding(false)
+    }
   }
   return (
     <>
@@ -91,7 +101,7 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
             <button
               type="button"
               class="btn sm"
-              disabled={!draft().name.trim() || !draft().value.trim()}
+              disabled={adding() || !draft().name.trim() || !draft().value.trim()}
               onClick={() => void add()}
             >
               {t("common.add")}
@@ -102,7 +112,14 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
           {(s) => {
             const [plain, setPlain] = createSignal<string | null>(null) // read on the eye's click, dropped on the next
             const [copied, setCopied] = createSignal(false)
-            const flip = async () => setPlain(plain() === null ? await secretValue(s().id) : null)
+            const flip = async () => {
+              if (plain() !== null) return setPlain(null)
+              try {
+                setPlain(await secretValue(s().id))
+              } catch {
+                notify.error(t("common.actionFailed"))
+              }
+            }
             return (
               <div class="setting-card gap-2 p-3">
                 <div class="row">
@@ -114,7 +131,10 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
                       aria-label={t("vault.keyName")}
                       onChange={(e) => {
                         const name = e.currentTarget.value.trim()
-                        if (name) void setSecret(s().id, { name, type: s().type })
+                        if (name)
+                          void setSecret(s().id, { name, type: s().type }).catch(() =>
+                            notify.error(t("common.saveFailed")),
+                          )
                       }}
                     />
                   </div>
@@ -123,13 +143,20 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
                     label={t("vault.auth")}
                     value={s().type}
                     options={AUTH}
-                    onPick={(type) => void setSecret(s().id, { name: s().name, type })}
+                    onPick={(type) =>
+                      void setSecret(s().id, { name: s().name, type }).catch(() => notify.error(t("common.saveFailed")))
+                    }
                   />
                   <button
                     type="button"
                     class="icon sm"
                     aria-label={t("vault.deleteKey")}
-                    onClick={() => ask(t("vault.confirmDelete", { name: s().name }), () => void deleteSecret(s().id))}
+                    onClick={() =>
+                      ask(
+                        t("vault.confirmDelete", { name: s().name }),
+                        () => void deleteSecret(s().id).catch(() => notify.error(t("common.deleteFailed"))),
+                      )
+                    }
                   >
                     <Trash />
                   </button>
@@ -164,7 +191,11 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
                           <button
                             type="button"
                             class="btn xs"
-                            onClick={() => void putProvider({ ...tg(), secret: s().id })}
+                            onClick={() =>
+                              void putProvider({ ...tg(), secret: s().id }).catch(() =>
+                                notify.error(t("common.saveFailed")),
+                              )
+                            }
                           >
                             {t("vault.use")}
                           </button>

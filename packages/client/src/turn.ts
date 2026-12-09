@@ -16,6 +16,7 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { whenActive as watched } from "./host.ts"
+import { t } from "./i18n.ts"
 import {
   card,
   clear,
@@ -46,6 +47,7 @@ export interface Transport {
   stop: () => Promise<"withdrawn" | "halted" | null>
   nodes?: () => Promise<void> // the story's timeline read again (wire.ts `fetchNodes`)
   whenActive?: (go: () => void) => () => void // `go` once the page is watched (host.ts); returns what calls it off
+  notifyError?: (msg: string) => void
 }
 
 // A lost stream (wire.ts `Ends`: the transport failed, typically the phone put in the background) is a lost
@@ -91,7 +93,14 @@ const answered = (a: Action, was: L.Log<Node>): boolean => {
   }
 }
 
-export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenActive = watched }: Transport) => {
+export const createTurn = ({
+  send,
+  attach,
+  stop,
+  nodes = wire.fetchNodes,
+  whenActive = watched,
+  notifyError,
+}: Transport) => {
   let streams: (() => void)[] = [] // every response this story opened: what a story switch closes
   let era = 0 // a story left, or a new action sent: a reconnect begun before it lands nothing
   let waiting: (() => void) | undefined // a reconnect waiting for the page to be active
@@ -101,8 +110,15 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
   // read again only once the stop is answered and did not withdraw the turn.
   let stopping: object | undefined
   let missed = false
+  let reconnecting = false
+  let pendingCheckout: { unsub: () => void } | undefined
+  const clearCheckout = () => {
+    pendingCheckout?.unsub()
+    pendingCheckout = undefined
+  }
   const quiet = () => {
     era++
+    reconnecting = false
     waiting?.()
     waiting = undefined
   }
@@ -125,9 +141,11 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
     // story's)
     for (const close of streams.splice(0)) close()
     const mine = era
+    reconnecting = true
     before ??= registry.get(log) // none taken (a retry with no turn begun here): the timeline as it stands
     const failed = () => {
       if (mine !== era) return
+      reconnecting = false
       if (registry.get(draft)) {
         discardQueuedProse()
         registry.set(lost, true)
@@ -147,20 +165,23 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
         return failed()
       }
       if (mine !== era) return
+      reconnecting = false
       const [was, a, d] = [before!, asked, registry.get(draft)]
       ;[before, asked] = [null, undefined] // the turn is over either way
       // a draft's turn: its node under the draft's parent; none: what its action does (one attached on landing that
       // had none is shown as the timeline now stands)
       if (d ? grew(was, d.parent) : !a || answered(a, was)) {
+        clearCheckout()
         settle(!!d)
         running(null)
       } else apply({ kind: "error", code: "unfinished", message: "" }) // the ghost and its line back, as a failed turn
     }
     streams.push(attach({ lost: (heard) => (heard ? cut() : failed()), idle: () => void over() }))
   }
-  const go = (action: Action) => {
+  const go = (action: Action, snap: L.Log<Node> = registry.get(log)) => {
+    clearCheckout()
     quiet() // this stream is the story's now: a reconnect for an older one would attach to it a second time
-    before = registry.get(log)
+    before = snap
     asked = action
     registry.set(demanded, action.kind === "runStage" && action.stage === "theater" ? action.node : null)
     registry.set(runNode, action.kind === "runStage" || action.kind === "skipStage" ? action.node : null)
@@ -212,7 +233,36 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
       if (registry.get(card)?.greetings.length) go({ kind: "greet", ...(index !== undefined && { greeting: index }) })
     },
     /** Head to a version's newest leaf (the server moves it), or an empty line. */
-    checkout: (id: Id | null): void => go({ kind: "checkout", node: id }),
+    checkout: (id: Id | null): void => {
+      const prev = registry.get(log)
+      const prevHead = prev.head
+      const next = id !== null && prev.nodes.has(id) ? L.checkout(prev, id)[0] : null
+      const optimistic = next && next.head !== prevHead ? next : null
+      registry.set(error, null)
+      if (optimistic) registry.set(log, optimistic)
+      go({ kind: "checkout", node: id }, prev)
+      if (!optimistic) return
+      const targetHead = optimistic.head
+      const failedMsg = t("common.actionFailed")
+      const unsubErr = registry.subscribe(error, (err) => {
+        if (!err || !pendingCheckout) return
+        clearCheckout()
+        const cur = registry.get(log)
+        if (cur.head === targetHead && (prevHead === null || cur.nodes.has(prevHead))) {
+          registry.set(log, L.apply(cur, { head: prevHead }))
+        }
+        notifyError?.(failedMsg)
+      })
+      const unsubLog = registry.subscribe(log, (cur) => {
+        if (!reconnecting && cur !== optimistic) clearCheckout()
+      })
+      pendingCheckout = {
+        unsub: () => {
+          unsubErr()
+          unsubLog()
+        },
+      }
+    },
     swipe: (id: Id): void => {
       const n = node(id)
       start(n.parent, n.input, { kind: "swipe", node: id })
@@ -301,6 +351,7 @@ export const createTurn = ({ send, attach, stop, nodes = wire.fetchNodes, whenAc
     reconnect,
     /** Another story: this client stops reading the old one's streams and drops its draft, nothing withdrawn. */
     abandon: (): void => {
+      clearCheckout()
       quiet()
       ;[before, asked, stopping, missed] = [null, undefined, undefined, false]
       for (const close of streams) close()
@@ -315,4 +366,5 @@ export const turn: Turn = createTurn({
   send: wire.send,
   attach: wire.attach,
   stop: wire.stop,
+  notifyError: (msg) => void import("./toast.ts").then(({ notify }) => notify.error(msg)).catch(() => {}),
 })

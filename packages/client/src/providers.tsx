@@ -26,6 +26,7 @@ import {
   Name,
   newId,
   type Opener,
+  SearchField,
   Switch,
   Segment,
   ToList,
@@ -67,7 +68,9 @@ import {
   type Request,
 } from "./connections.ts"
 import { clear, createProbing, IDLE, land, refused, result, start, type Slot } from "./probe.ts"
+import { pendingTable } from "./pending.ts"
 import { decision, defaultProxy, names, providers, registry, secrets } from "./store.ts"
+import { notify } from "./toast.tsx"
 import { VaultDrawer } from "./vault.tsx"
 import { type Key as I18nKey, t } from "./i18n.ts"
 import {
@@ -82,6 +85,9 @@ import {
   testProvider,
   type Listed,
 } from "./wire.ts"
+
+const saveFail = () => notify.error(t("common.saveFailed"))
+const deleteFail = () => notify.error(t("common.deleteFailed"))
 
 const REFUSED: Record<UrlCode, I18nKey> = {
   "url-empty": "providers.urlEmpty",
@@ -123,13 +129,6 @@ const ModelName = (props: { id: string }) => (
 )
 /** A button inside a group's summary: it acts, the summary does not fold. */
 const quiet = (run: () => void) => (e: MouseEvent) => (e.preventDefault(), e.stopPropagation(), run())
-const escapeClear = (clear: () => void) => (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
-  if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return
-  e.preventDefault()
-  e.stopPropagation()
-  clear()
-  e.currentTarget.blur()
-}
 const setUrl = (p: Provider, f: Format, url: string): Provider["endpoints"] => {
   const { [f]: old, ...rest } = p.endpoints
   return url.trim() ? { ...rest, [f]: { ...old, url: url.trim() } } : rest
@@ -440,6 +439,13 @@ export const SavedProxy = (props: {
   )
 }
 
+const pendingEnabled = pendingTable<boolean>()
+const isEnabled = (p: Provider) => pendingEnabled.shown(p.id, p.enabled)
+const flipEnabled = (p: Provider) => {
+  const next = !isEnabled(p)
+  void pendingEnabled.ask(p.id, next, () => putProvider({ ...p, enabled: next })).then((ok) => !ok && saveFail())
+}
+
 export const Providers = (props: Pane) => {
   const list = read(providers)
   const [search, setSearch] = createSignal("")
@@ -459,17 +465,12 @@ export const Providers = (props: Pane) => {
     <>
       <aside class="master-card" aria-label={t("providers.providers")}>
         <div class="pt-4 px-3 pb-2">
-          <div class="input-box">
-            <Clue aria-hidden="true" />
-            <input
-              type="search"
-              enterkeyhint="search"
-              placeholder={t("providers.searchProviders")}
-              value={search()}
-              onInput={(e) => setSearch(e.currentTarget.value)}
-              onKeyDown={escapeClear(() => setSearch(""))}
-            />
-          </div>
+          <SearchField
+            value={search()}
+            onInput={setSearch}
+            placeholder={t("providers.searchProviders")}
+            label={t("providers.searchProviders")}
+          />
         </div>
         <div class="master-list scroller">
           <For each={shown()} keyed={(p) => p.id}>
@@ -482,7 +483,7 @@ export const Providers = (props: Pane) => {
               >
                 <Avatar name={p().name} />
                 <span class="p-name">{p().name}</span>
-                <span class={{ dot: true, on: p().enabled }} />
+                <span class={{ dot: true, on: isEnabled(p()) }} />
               </button>
             )}
           </For>
@@ -788,7 +789,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
   const p = () => list().find((x) => x.id === props.id)
   const save = (f: (p: Provider) => Provider) => {
     const x = p()
-    if (x) void putProvider(f(x))
+    if (x) void putProvider(f(x)).catch(saveFail)
   }
   const [typed, setTyped] = createSignal("") // a key being typed
   const [reveal, setReveal] = createSignal(false)
@@ -811,17 +812,14 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
   let savingKey: Promise<void> | undefined
   const keySaved = () => savingKey ?? Promise.resolve()
   const storeKey = (): Promise<void> => {
-    const run: Promise<void> = writeKey()
+    const run = writeKey()
       .then((how) => {
-        // a key replaced in place changes nothing the probes watch: they start over here, with the new key (a new
-        // secret changes the provider, and the probes see that themselves)
         if (how === "rekeyed") probing.restart()
-      })
+      }, saveFail)
       .finally(() => {
         if (savingKey === run) savingKey = undefined
       })
-    savingKey = run
-    return run
+    return (savingKey = run)
   }
   /** The key's type is the key's to say (the server reads it off the value); the vault's menu overrides it there. */
   const writeKey = async (): Promise<"rekeyed" | "added" | undefined> => {
@@ -874,15 +872,16 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
               type="button"
               class="icon sm"
               aria-label={t("providers.deleteProvider")}
-              onClick={() => ask(t("providers.confirmDelete", { name: x().name }), () => void deleteProvider(x().id))}
+              onClick={() =>
+                ask(
+                  t("providers.confirmDelete", { name: x().name }),
+                  () => void deleteProvider(x().id).catch(deleteFail),
+                )
+              }
             >
               <Trash />
             </button>
-            <Switch
-              on={x().enabled}
-              label={t("providers.enabled")}
-              onFlip={() => save((y) => ({ ...y, enabled: !y.enabled }))}
-            />
+            <Switch on={isEnabled(x())} label={t("providers.enabled")} onFlip={() => flipEnabled(x())} />
           </header>
           <div class="detail-scroll scroller">
             <div class="flex flex-col gap-2">
@@ -1317,7 +1316,7 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
     return ids.flatMap((id) => rows.get(id) ?? [])
   }
   const stale = (x: Provider) => staleModels(x, remote()?.models ?? [])
-  const correct = (x: Provider) => void putProvider(correctedModels(x, remote()?.models ?? []))
+  const correct = (x: Provider) => void putProvider(correctedModels(x, remote()?.models ?? [])).catch(saveFail)
   let seq = 0
   const fetchRemote = () => {
     const run = ++seq
@@ -1352,18 +1351,13 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
             </button>
           </div>
           <div class="drawer-search">
-            <div class="input-box">
-              <Clue aria-hidden="true" />
-              <CodeInput
-                type="search"
-                enterkeyhint="search"
-                placeholder={t("providers.searchModels")}
-                aria-label={t("providers.searchModelsLabel")}
-                value={q()}
-                onInput={(e) => setQ(e.currentTarget.value)}
-                onKeyDown={escapeClear(() => setQ(""))}
-              />
-            </div>
+            <SearchField
+              code
+              value={q()}
+              onInput={setQ}
+              placeholder={t("providers.searchModels")}
+              label={t("providers.searchModelsLabel")}
+            />
           </div>
           <Show when={stale(x()).length}>
             {(n) => (
@@ -1401,11 +1395,7 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
                           class="icon sm"
                           aria-label={t("providers.addGroup")}
                           disabled={ids.every((id) => x().models.some((m) => m.id === id))}
-                          onClick={(e) => {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            addModels(x(), pick(ids))
-                          }}
+                          onClick={(e) => (e.preventDefault(), e.stopPropagation(), addModels(x(), pick(ids)))}
                         >
                           <Plus />
                         </button>
@@ -1465,26 +1455,35 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
     urls: { "openai-compatible": "", anthropic: "", gemini: "" } as Record<Format, string>,
   })
   const [draft, setDraft] = createSignal(fresh())
+  const [submitting, setSubmitting] = createSignal(false)
   onSettled(() => props.opener(() => (setDraft(fresh()), void el.open())))
   const submit = async (e: SubmitEvent) => {
     e.preventDefault()
-    const d = draft()
-    const id = newId("provider")
-    const s = d.key.trim() ? await addSecret({ name: d.name.trim(), type: "api_key", value: d.key.trim() }) : undefined
-    const firstFilled = FORMATS.find((f) => d.urls[f]?.trim())
-    await putProvider({
-      id,
-      name: d.name.trim(),
-      enabled: true,
-      defaultFormat: d.def ?? firstFilled ?? "openai-compatible",
-      endpoints: Object.fromEntries(
-        FORMATS.filter((f) => d.urls[f]?.trim()).map((f) => [f, { url: d.urls[f].trim() }]),
-      ),
-      ...(s && { secret: s.id }),
-      models: [],
-    })
-    el.close()
-    props.onAdded(id)
+    if (submitting()) return
+    setSubmitting(true)
+    try {
+      const d = draft()
+      const id = newId("provider")
+      const s = d.key.trim()
+        ? await addSecret({ name: d.name.trim(), type: "api_key", value: d.key.trim() })
+        : undefined
+      const filled = FORMATS.filter((f) => d.urls[f]?.trim())
+      await putProvider({
+        id,
+        name: d.name.trim(),
+        enabled: true,
+        defaultFormat: d.def ?? filled[0] ?? "openai-compatible",
+        endpoints: Object.fromEntries(filled.map((f) => [f, { url: d.urls[f].trim() }])),
+        ...(s && { secret: s.id }),
+        models: [],
+      })
+      el.close()
+      props.onAdded(id)
+    } catch {
+      saveFail()
+    } finally {
+      setSubmitting(false)
+    }
   }
   return (
     <Modal title={t("providers.addCustom")} controller={el}>
@@ -1542,7 +1541,7 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
           <button type="button" class="btn" onClick={() => el.close()}>
             {t("common.cancel")}
           </button>
-          <button type="submit" class="btn primary">
+          <button type="submit" class="btn primary" disabled={submitting()}>
             {t("common.add")}
           </button>
         </div>

@@ -9,7 +9,6 @@ import { hatEntryActive, hatToolName, hatWraps, type Hat, type HatEntry } from "
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/solid/slider"
-import { createToaster, Toast, ToastClose, ToastDescription, ToastRegion } from "@ui-sdk/solid/toast"
 import { type JSX } from "@solidjs/web"
 import {
   createContext,
@@ -18,7 +17,6 @@ import {
   createSignal,
   flush,
   For,
-  onCleanup,
   onSettled,
   Show,
   untrack,
@@ -109,8 +107,22 @@ import { Packs } from "./packs.tsx"
 import { DECISION, Providers } from "./providers.tsx"
 import { close } from "./pages.ts"
 import { forgetPreviewHat, openPromptTree } from "./prompt-tree-state.ts"
-import { fromNav, isSinglePane, section, pane, setPane, pickedAtom, type Section } from "./settings-navigation.ts"
+import {
+  fromNav,
+  isSinglePane,
+  section,
+  setSection,
+  pane,
+  setPane,
+  pickedAtom,
+  type Section,
+} from "./settings-navigation.ts"
 import { SettingsNav } from "./settings-nav.tsx"
+import { pendingTable } from "./pending.ts"
+import { notify } from "./toast.tsx"
+
+const saveFail = () => notify.error(t("common.saveFailed"))
+const deleteFail = () => notify.error(t("common.deleteFailed"))
 import {
   activeOf,
   cards,
@@ -139,7 +151,7 @@ export const Settings = () => {
     onPick: (id) => (registry.update(pickedAtom, (p) => ({ ...p, [s]: id })), setPane("detail")),
     onBack: () => setPane("list"),
   })
-  const switchTo = (s: Section) => (registry.set(section, s), setPane(isSinglePane(s) ? "detail" : "list"))
+  const switchTo = (s: Section) => (setSection(s), setPane(isSinglePane(s) ? "detail" : "list"))
   const activePane = () => (pane() === "nav" ? "nav" : isSinglePane(at()) ? "detail" : pane())
   const backToNav = () => activePane() !== "nav" && fromNav()
   return (
@@ -161,7 +173,7 @@ export const Settings = () => {
       </Show>
       <Show when={at() === "routing"}>
         <Routing
-          onDecision={() => (paneOf("providers").onPick(DECISION), registry.set(section, "providers"))}
+          onDecision={() => (paneOf("providers").onPick(DECISION), setSection("providers"))}
           onProviders={() => switchTo("providers")}
         />
       </Show>
@@ -195,9 +207,7 @@ const DecisionSettings = (props: { onDecision: () => void }) => {
         on={!!dec()?.enabled}
         disabled={!dec()}
         label={t("decision.title")}
-        onFlip={() => {
-          void putDecision((c) => c && { ...c, enabled: !c.enabled })
-        }}
+        onFlip={() => void putDecision((c) => c && { ...c, enabled: !c.enabled }).catch(saveFail)}
       />
     </div>
   )
@@ -258,8 +268,6 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
   const hatChoices = createMemo(() => hatOptions(hatList()))
   const stale = (pair: Pair | undefined) => staleModelOption(list(), pair)
   const staleHat = (id: string | null | undefined) => staleHatOption(hatList(), id)
-  const noteToaster = createToaster({ duration: 3800 })
-  onCleanup(() => noteToaster.dismiss())
   const effectiveNotes = (r: ReturnType<typeof route>, stage?: Parameters<typeof stageNotes>[3]) =>
     stage
       ? stageNotes(list(), hatList(), r, stage)
@@ -271,10 +279,9 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
     const next = edit(cur)
     const before = effectiveNotes(cur, stage)
     const after = effectiveNotes(next, stage)
-    void putRouting(edit)
-    for (const n of after) {
-      if (!before.includes(n)) noteToaster.info({ id: `hat-note-${n}`, description: noteText(n) })
-    }
+    void putRouting(edit).then(() => {
+      for (const n of after) if (!before.includes(n)) notify.info(noteText(n))
+    }, saveFail)
   }
   return (
     <section class="detail-card" aria-label={t("settings.routing")}>
@@ -312,7 +319,10 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
               </Show>
             }
           />
-          <FoldThreshold value={route().foldThreshold} onChange={(v) => putRouting(withFoldThreshold(v))} />
+          <FoldThreshold
+            value={route().foldThreshold}
+            onChange={(v) => putRouting(withFoldThreshold(v)).catch(saveFail)}
+          />
         </div>
         <div class="flex flex-col gap-2">
           <div class="block-title">
@@ -361,16 +371,6 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
           </Show>
         </div>
       </div>
-      <ToastRegion toaster={noteToaster} class="routing-toasts" aria-label={t("settings.routingNotices")}>
-        {() => (
-          <Toast class="routing-toast pointer-events-auto flex items-start gap-3 max-w-[34rem] py-3 px-4 rounded-card bg-surface-3 text-ink shadow-pop text-footnote leading-[1.55]">
-            <ToastDescription class="flex-1 min-w-0" />
-            <ToastClose class="icon flex-none -mt-1 -mr-2" aria-label={t("common.dismiss")}>
-              <Close aria-hidden="true" />
-            </ToastClose>
-          </Toast>
-        )}
-      </ToastRegion>
     </section>
   )
 }
@@ -695,7 +695,7 @@ const Templates = (props: Pane) => {
     return name
   }
   const toggleMount = (id: string, stage?: HatStage) =>
-    void putRouting((r) => (stage ? toggleStageHat(r, stage, id) : toggleMainHat(r, id)))
+    void putRouting((r) => (stage ? toggleStageHat(r, stage, id) : toggleMainHat(r, id))).catch(saveFail)
   const openModal = (s: Slot, index: number | null) => {
     const h = hat()
     if (!h) return
@@ -744,12 +744,21 @@ const Templates = (props: Pane) => {
     const editing = draft()
     if (!editing || editing.id !== h.id || editing === h) openPromptTree({ owner: "hat", hatId: h.id })
   }
+  const [creating, setCreating] = createSignal(false)
   const create = async () => {
-    commitPending()
-    const id = newId("hat")
-    await putHat({ id, name: uniqueAssetName(list(), t("settings.newHat")) })
-    setImportError("")
-    props.onPick(id)
+    if (creating()) return
+    setCreating(true)
+    try {
+      commitPending()
+      const id = newId("hat")
+      await putHat({ id, name: uniqueAssetName(list(), t("settings.newHat")) })
+      setImportError("")
+      props.onPick(id)
+    } catch {
+      saveFail()
+    } finally {
+      setCreating(false)
+    }
   }
   const onImportFile = async (f: File) => {
     const fallback = f.name.replace(/(\.hat)?\.json$/i, "").trim() || t("settings.newHat")
@@ -834,7 +843,7 @@ const Templates = (props: Pane) => {
           </For>
         </div>
         <div class="master-foot pack-foot flex items-center gap-2">
-          <button type="button" class="btn" onClick={() => void create()}>
+          <button type="button" class="btn" disabled={creating()} onClick={() => void create()}>
             <Plus /> <span>{t("settings.newHatShort")}</span>
           </button>
           <button
@@ -936,10 +945,14 @@ const Templates = (props: Pane) => {
                     onClick={() => {
                       const { id, name } = h()
                       ask(t("settings.confirmDeleteHat", { name }), async () => {
-                        await saving
-                        await deleteHat(id)
-                        setDraft((current) => (current?.id === id ? null : current))
-                        forgetPreviewHat(id)
+                        try {
+                          await saving
+                          await deleteHat(id)
+                          setDraft((current) => (current?.id === id ? null : current))
+                          forgetPreviewHat(id)
+                        } catch {
+                          deleteFail()
+                        }
                       })
                     }}
                   >
@@ -1668,13 +1681,30 @@ const Personas = (props: Pane) => {
     }
   }
   const [draftLen, setDraftLen] = createSignal(() => persona()?.text.length ?? 0)
+  const [creating, setCreating] = createSignal(false)
+  const pendingDefault = pendingTable<boolean>()
+  const isDefault = (p: { id: PersonaId; default?: boolean }) => pendingDefault.shown(p.id, Boolean(p.default))
+  const toggleDefault = (p: { id: PersonaId; default?: boolean }) => {
+    const next = !isDefault(p)
+    void pendingDefault
+      .ask(p.id, next, () => putPersona(p.id, (cur) => ({ ...cur, default: next })))
+      .then((ok) => !ok && saveFail())
+  }
   const create = async () => {
-    const id = newId("persona")
-    await putPersona(id, (p) => p)
-    props.onPick(id)
-    requestAnimationFrame(() => {
-      if (persona()?.id === id) nameInput?.focus()
-    })
+    if (creating()) return
+    setCreating(true)
+    try {
+      const id = newId("persona")
+      await putPersona(id, (p) => p)
+      props.onPick(id)
+      requestAnimationFrame(() => {
+        if (persona()?.id === id) nameInput?.focus()
+      })
+    } catch {
+      saveFail()
+    } finally {
+      setCreating(false)
+    }
   }
   return (
     <>
@@ -1691,7 +1721,7 @@ const Personas = (props: Pane) => {
                 <Avatar name={x().name} />
                 <span class="p-name">{personaDisplayName(x())}</span>
                 <For each={onCards(x().id)}>{(t) => <span class="tag clip">{t}</span>}</For>
-                <Show when={x().default}>
+                <Show when={isDefault(x())}>
                   <StarFill class="p-mark" aria-label={t("settings.defaultPersona")} />
                 </Show>
               </button>
@@ -1699,7 +1729,7 @@ const Personas = (props: Pane) => {
           </For>
         </div>
         <div class="master-foot row">
-          <button type="button" class="btn" onClick={() => void create()}>
+          <button type="button" class="btn" disabled={creating()} onClick={() => void create()}>
             <Plus /> <span>{t("settings.newPersona")}</span>
           </button>
         </div>
@@ -1730,10 +1760,10 @@ const Personas = (props: Pane) => {
                   type="button"
                   class="icon sm"
                   aria-label={t("settings.defaultPersona")}
-                  aria-pressed={x().default ? "true" : "false"}
-                  onClick={() => void putPersona(x().id, (p) => ({ ...p, default: !p.default }))}
+                  aria-pressed={isDefault(x()) ? "true" : "false"}
+                  onClick={() => toggleDefault(x())}
                 >
-                  <Show when={x().default} fallback={<Star aria-hidden="true" />}>
+                  <Show when={isDefault(x())} fallback={<Star aria-hidden="true" />}>
                     <StarFill aria-hidden="true" />
                   </Show>
                 </button>
@@ -1744,7 +1774,7 @@ const Personas = (props: Pane) => {
                   onClick={() =>
                     ask(
                       t("settings.confirmDeletePersona", { name: personaDisplayName(x()) }),
-                      () => void deletePersona(x().id),
+                      () => void deletePersona(x().id).catch(deleteFail),
                     )
                   }
                 >
@@ -1767,7 +1797,7 @@ const Personas = (props: Pane) => {
                     onInput={(e) => setDraftLen(e.currentTarget.value.length)}
                     onChange={(e) => {
                       const text = e.currentTarget.value
-                      void putPersona(x().id, (p) => ({ ...p, text }))
+                      void putPersona(x().id, (p) => ({ ...p, text })).catch(saveFail)
                     }}
                   />
                 </div>

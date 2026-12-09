@@ -14,6 +14,11 @@ export const SECTION_GROUPS: readonly (readonly Section[])[] = [
 export const isSinglePane = (s: Section): boolean => s === "routing" || s === "appearance" || s === "general"
 /** The section shown: written by every way in, so the settings layer moves to the section asked for. */
 export const section = Atom.make<Section>("providers").pipe(Atom.keepAlive)
+let lastSection: Section = "providers"
+export const setSection = (s: Section) => {
+  lastSection = s
+  registry.set(section, s)
+}
 export type SettingsPane = "nav" | "list" | "detail"
 export const [pane, setPane] = createSignal<SettingsPane>("list")
 /** True when Settings opened via the mobile category index (`openSettings()` with no target section). */
@@ -50,10 +55,12 @@ export const takePackTarget = (id?: string) => {
   pendingPackTarget = undefined
   return target
 }
-/** Open the settings layer. Without a target section, desktop lands on 模型服务 and mobile lands on the category index;
- *  with a section (and optional record `id`), both open directly on that destination so Back returns to the caller. */
+/** Open the settings layer. Without a target section, desktop lands on the last visited section (default 模型服务)
+ *  and mobile lands on the category index; with a section (and optional record `id`), both open directly on that
+ *  destination so Back returns to the caller. */
 export const openSettings = (at?: Section, id?: string, target?: PackTarget) => {
-  const dest: Section = at ?? "providers"
+  const dest: Section = at ?? lastSection
+  if (at) lastSection = at
   pendingPackTarget = dest === "packs" && id && target ? { ...target, id } : undefined
   if (pendingPackTarget) bumpPackNavigation((n) => n + 1)
   const toNav = !at && !wide()
