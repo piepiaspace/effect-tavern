@@ -687,7 +687,7 @@ const Said = (props: {
             type="button"
             class="icon"
             aria-label={t("common.copy")}
-            disabled={!props.node && !props.canCopy}
+            disabled={(!props.node && !props.canCopy) || !(props.input[field()] ?? "")}
             onClick={copy}
           >
             <Show when={copied()} fallback={<Copy />}>

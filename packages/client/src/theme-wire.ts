@@ -14,10 +14,14 @@ const jsonReq = (method: "PUT", body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 })
 
+const isThemeRecord = (x: unknown): x is Theme =>
+  typeof x === "object" && x !== null && typeof (x as { id?: unknown }).id === "string"
+
 const parseThemes = async (res: Response): Promise<readonly Theme[]> => {
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   const data = await res.json()
-  return Array.isArray(data) ? (data as readonly Theme[]) : []
+  if (!Array.isArray(data) || !data.every(isThemeRecord)) throw new Error("themes:invalid")
+  return data
 }
 
 export const fetchThemes = async (): Promise<void> => {

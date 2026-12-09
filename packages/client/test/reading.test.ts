@@ -1,6 +1,6 @@
 import { test } from "vite-plus/test"
 import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { composition, revise, revising, settle, updateComposition } from "../src/store.ts"
+import { composition, draft, revise, revising, settle, updateComposition } from "../src/store.ts"
 import { emptyDraft } from "../src/composition.ts"
 import { timelineNode, token } from "./fixtures.ts"
 // The Reading (src/reading.ts) on a faked wire: a story left keeps its boxes and invoke in a record and gets them back,
@@ -227,6 +227,24 @@ test("revising survives story switch and cancels gracefully if the revised node 
   await r.activate(StoryId.make(301))
   assert.equal(registry.get(revising), null)
   assert.deepEqual(registry.get(composition), line("pre-typed"))
+
+  // Switching away after a revision was already submitted (draft in flight) drops revising so returning
+  // after the server settles does not re-attach the next ordinary message to the old revised parent.
+  story1Nodes = [n1]
+  await r.activate(StoryId.make(302))
+  await r.activate(StoryId.make(301))
+  revise(n1, "text")
+  registry.set(draft, {
+    parent: null,
+    input: { text: "submitted revision" },
+    text: "",
+    invocations: [],
+    fresh: true,
+    composition: line("submitted revision"),
+  })
+  await r.activate(StoryId.make(302))
+  await r.activate(StoryId.make(301))
+  assert.equal(registry.get(revising), null)
 
   r.deactivate()
 })

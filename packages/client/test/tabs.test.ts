@@ -64,7 +64,12 @@ Object.assign(
 // what tabs.ts and pages.ts read on their own: the open story's card, a card by id
 ;(globalThis as any).fetch = async (url: string) => {
   const path = String(url)
-  const body = path === "/api/card" ? { id: cardOf(registry.get(stories)?.current) } : { id: path.split("/").at(-1) }
+  const body =
+    path === "/api/themes"
+      ? []
+      : path === "/api/card"
+        ? { id: cardOf(registry.get(stories)?.current) }
+        : { id: path.split("/").at(-1) }
   return new Response(JSON.stringify(body))
 }
 let top = 0

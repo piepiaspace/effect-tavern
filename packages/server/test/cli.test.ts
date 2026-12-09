@@ -349,10 +349,14 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     const pinnedTurn = pinned.snapshot.nodes.at(-1)
     assert.deepEqual(pinnedTurn.input, { text: "Follow  the river", invoke: ["card:guide"] })
     assert.ok(pinnedTurn.deliveries.some((item: { resourceId: string }) => item.resourceId === "card:guide"))
+    // An invocation-only /pin turn succeeds without extra text.
+    await ok("play", String(story), "--input", "/pin card:guide", "--jsonl")
+    const pinOnly = JSON.parse(await ok("story", "export", String(story), "--json")).snapshot.nodes.at(-1)
+    assert.deepEqual(pinOnly.input, { text: "", invoke: ["card:guide"] })
+    assert.ok(pinOnly.deliveries.some((item: { resourceId: string }) => item.resourceId === "card:guide"))
     // A failing piped line stops all already-buffered later mutations, for command and turn failures.
     for (const [bad, reason] of [
       ["/badcmd", /unknown command/],
-      ["/pin card:guide", /empty input/],
       ["/pin card:missing Look", /not invocable/],
     ] as const) {
       const prior = JSON.parse(await ok("story", "show", String(story), "--json"))

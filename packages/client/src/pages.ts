@@ -70,26 +70,24 @@ export const requestCardTab = (next: CardTab, cardId?: CardId | null): void => {
 export const openCard = (): void => (requestCardTab("opening"), open("card"))
 export const openGallery = (): void => (requestCardTab("gallery"), open("card"))
 
-const returnFocus: (HTMLElement | null)[] = []
+const returnFocus = new Map<number, (HTMLElement | null)[]>()
 const canFocus = (el: HTMLElement | null): el is HTMLElement =>
   !!el && el.isConnected && !el.closest("[inert]") && !el.hasAttribute("disabled")
-const captureReturnFocus = (): void => {
+const captureReturnFocus = (tabId: number): void => {
   if (typeof document === "undefined" || typeof HTMLElement === "undefined") return
+  const stack = returnFocus.get(tabId) ?? []
   const el = document.activeElement
-  returnFocus.push(el instanceof HTMLElement && el !== document.body ? el : null)
-  if (returnFocus.length > 16) returnFocus.shift()
+  stack.push(el instanceof HTMLElement && el !== document.body ? el : null)
+  if (stack.length > 16) stack.shift()
+  returnFocus.set(tabId, stack)
 }
 const restoreReturnFocus = (saved: HTMLElement | null): void => {
   if (typeof document === "undefined") return
   const run = () => {
     if (canFocus(saved)) return saved.focus()
-    if (
-      tab().page !== "reader" ||
-      typeof window === "undefined" ||
-      window.matchMedia?.("(hover: none), (pointer: coarse)").matches
-    )
-      return
-    const input = document.querySelector<HTMLElement>(".composer textarea")
+    if (tab().page !== "reader" || typeof window === "undefined") return
+    if (window.matchMedia?.("(hover: none), (pointer: coarse)").matches) return
+    const input = document.querySelector<HTMLElement>(".composer textarea:not(.note)")
     if (canFocus(input)) input.focus()
   }
   if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => queueMicrotask(run))
@@ -103,7 +101,7 @@ export const open = (p: Page): void => {
   if (p === "reader") return toReader()
   const { page: at, under } = tab()
   if (kindOf(at) === kindOf(p)) return edit({ page: p })
-  captureReturnFocus()
+  captureReturnFocus(tab().id)
   edit({ page: p, under: at === "reader" ? under : [...under, at] })
   void loads[kindOf(p)]?.()
 }
@@ -130,7 +128,9 @@ export const trade = (): void => {
 /** Back to the page this one covered, the reader when none. Back onto home resets the active tab to home and the
  *  sidebar to the shelf (`toHome`). */
 export const close = (): void => {
-  const saved = returnFocus.pop() ?? null
+  const stack = returnFocus.get(tab().id)
+  const saved = stack?.pop() ?? null
+  if (stack && !stack.length) returnFocus.delete(tab().id)
   try {
     const { under } = tab()
     if (!under.length) return toReader()
@@ -191,7 +191,7 @@ const arrive = async (valid: () => boolean): Promise<void> => {
  *  browsed from the shelf had replaced it), as is the sidebar's workspace. A tab with no story has no reader: a home
  *  tab goes back to home; on a card tab (home under its card page) and the settings tab this does nothing. */
 export const toReader = (): void => {
-  returnFocus.length = 0
+  returnFocus.delete(tab().id)
   const t = tab()
   if (isHome(t)) return edit({ page: "home", under: [] })
   const cur = registry.get(stories)?.stories.find((s) => s.id === t.story) // the tab can change before its reads finish
@@ -279,7 +279,7 @@ export const pick = (id: number): void => {
 /** Back to home and the shelf in the active tab: the story (if any) leaves the slots with its composer recorded,
  *  and the card is let go (`layer` derives `"shelf"` from `focus === null`). */
 export const toHome = async (): Promise<void> => {
-  returnFocus.length = 0
+  returnFocus.delete(tab().id)
   edit({ story: null, card: null, page: "home", under: [], scroll: undefined })
   await navigate(() => reading.activate(null))
 }

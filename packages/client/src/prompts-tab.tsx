@@ -193,17 +193,20 @@ export const PromptsTab = (props: PromptsTabProps) => {
     const base = basePack
     if (!base) return
     const written = new Map<string, PromptOrigin>()
-    const next = layerOf(base, snapshot(items), written)
+    const toPersist = snapshot(items).map((row) =>
+      isEmptyPrompt(row) && row.from?.kind === "entry"
+        ? {
+            ...row,
+            body: row.from.raw.text,
+            sections: (row.from.raw.sections ?? []).map((s) => ({ id: s.id, title: s.title ?? "", body: s.text })),
+          }
+        : row,
+    )
+    const next = layerOf(base, toPersist, written)
     const content = promptContent(next)
-    // Compare against the live acknowledged `props.pack` (not lagging `basePack`) when no write is in flight,
-    // so a failed revert back to the original content still retries while an earlier save's post-PUT refresh settles.
-    if (content === (submitted?.content ?? promptContent(props.pack))) {
-      setSaveError("")
-      return
-    }
-
-    // Keep the assigned storage id for subsequent edits (including renames), and keep
-    // the UI id, current section and text exactly as the author is editing them.
+    // Compare against live `props.pack` when idle so a failed revert still retries while an earlier PUT settles.
+    if (content === (submitted?.content ?? promptContent(props.pack))) return void setSaveError("")
+    // Keep assigned storage ids on `row.from` without touching the author's live UI draft.
     setItems((rows) => {
       for (const row of rows) {
         const origin = written.get(row.id)

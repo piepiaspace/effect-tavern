@@ -16,7 +16,7 @@ import { emptyDraft, type DraftModel } from "./composition.ts"
 // before any read, so a switch away mid-read records the line, not the emptied boxes.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { cancelRevise, composition, editing, log, registry, revising, stories, type Revision } from "./store.ts"
+import { cancelRevise, composition, draft, editing, log, registry, revising, stories, type Revision } from "./store.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
 import type { Listing } from "./wire.ts"
@@ -39,7 +39,11 @@ export const createReading = (d: Deps) => {
   const deactivate = (): void => {
     if (active != null) {
       records.delete(active)
-      records.set(active, { composition: registry.get(composition), revising: registry.get(revising) })
+      // Only keep an unsubmitted revision; once a draft is in flight, the server owns settling it.
+      records.set(active, {
+        composition: registry.get(composition),
+        revising: registry.get(draft) ? null : registry.get(revising),
+      })
       if (records.size > cap) records.delete(records.keys().next().value!)
     }
     active = undefined
