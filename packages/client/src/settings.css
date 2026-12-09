@@ -1,11 +1,10 @@
-/* Settings page over the reader: desktop 3-card canvas (nav, list, detail; 2 for routing); mobile single-pane under phone-bar. */
+/* Settings page over the reader: desktop 3-card canvas (nav, list, detail; 2 for single-pane); mobile List-Detail drill-down. */
 .settings {
   position: fixed;
   inset: 0;
   z-index: 30;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   background: var(--surface-1);
   color: var(--ink);
   font-size: var(--text-body);
@@ -39,6 +38,7 @@
     min-height: 0;
   }
   .phone-bar {
+    flex: none;
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -47,6 +47,7 @@
   }
   .master-card,
   .detail-card {
+    flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
@@ -57,9 +58,35 @@
       padding-inline: var(--safe-left) var(--safe-right);
     }
   }
-  &[data-pane="list"] .detail-card,
-  &[data-pane="detail"] .master-card {
-    display: none;
+  @media (width < 72rem) {
+    &[data-pane="nav"] {
+      .nav-card {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: var(--space-2) max(var(--space-4), var(--safe-right)) calc(var(--space-5) + var(--safe-bottom))
+          max(var(--space-4), var(--safe-left));
+      }
+      .master-card,
+      .detail-card {
+        display: none;
+      }
+    }
+    &[data-pane="list"] .detail-card,
+    &[data-pane="detail"] .master-card {
+      display: none;
+    }
+    &[data-pane="detail"]:not([data-layout="single"]) {
+      .phone-bar {
+        display: none;
+      }
+      .detail-header {
+        padding-top: calc(var(--space-2) + var(--safe-top));
+      }
+    }
   }
   .icon.boxed {
     flex: none;
@@ -127,6 +154,19 @@
     flex: none;
     color: var(--ink-3);
   }
+  .nav-label {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nav-chevron {
+    order: 1;
+    width: 15px;
+    height: 15px;
+    color: var(--ink-3);
+  }
   &[aria-current="page"] svg {
     color: var(--ink);
   }
@@ -136,8 +176,49 @@
     height: 7px;
     border-radius: 50%;
     background: var(--brand);
-    margin-left: auto;
     flex: none;
+  }
+}
+@media (width < 72rem) {
+  .settings .nav-card {
+    .nav-group {
+      display: flex;
+      flex-direction: column;
+      border-radius: var(--radius-card);
+      background: var(--surface-2);
+      box-shadow: var(--shadow-1);
+      overflow: hidden;
+    }
+    .nav-item {
+      min-height: 48px;
+      height: auto;
+      padding: var(--space-3) var(--space-4);
+      gap: var(--space-3);
+      border-radius: 0;
+      color: var(--ink);
+      font-weight: 500;
+      svg:not(.nav-chevron) {
+        color: var(--ink-2);
+      }
+      &[aria-current="page"] {
+        background: none;
+        box-shadow: none;
+        font-weight: 500;
+      }
+    }
+    .nav-foot {
+      color: var(--ink-3);
+      opacity: 0.55;
+      font-size: var(--text-caption);
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      user-select: none;
+    }
+    .nav-foot-mark {
+      width: 13px;
+      height: 13px;
+      flex: none;
+    }
   }
 }
 .nav-item[aria-current="page"],
@@ -1299,47 +1380,15 @@
   }
 }
 
-.settings .phone-bar .seg-pill-item[data-dot] {
-  position: relative;
-  &::after {
-    content: "";
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--brand);
-    pointer-events: none;
-  }
-}
-
 .general-update {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: var(--control);
 }
-@media (width < 28rem) {
-  .settings .phone-bar {
-    gap: var(--space-1);
-    .seg-pill {
-      max-width: 100%;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-    .seg-pill-item.glyph {
-      width: 30px;
-      flex: none;
-      svg {
-        width: 16px;
-        height: 16px;
-      }
-    }
-  }
-}
 @media (width >= 72rem) {
   .settings {
+    display: grid;
     top: calc(var(--shell-top) + var(--safe-top));
     grid-template-columns: 13.5rem 16.5rem minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
@@ -1353,7 +1402,8 @@
       }
     }
     .phone-bar,
-    .back-pane {
+    .back-pane,
+    .nav-chevron {
       display: none;
     }
     .nav-card {
@@ -1364,6 +1414,9 @@
       border-radius: var(--radius-dialog);
       background: var(--surface-1);
       box-shadow: var(--shadow-1);
+      .nav-group {
+        display: contents;
+      }
     }
     &[data-pane] :is(.master-card, .detail-card) {
       display: flex;

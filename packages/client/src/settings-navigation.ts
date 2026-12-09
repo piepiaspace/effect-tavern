@@ -6,16 +6,35 @@ import { page, registry } from "./store.ts"
 import { wide } from "./viewport.ts"
 
 export type Section = "providers" | "routing" | "templates" | "personas" | "packs" | "cards" | "appearance" | "general"
+export const SECTION_GROUPS: readonly (readonly Section[])[] = [
+  ["providers", "routing", "templates"],
+  ["personas", "packs", "cards"],
+  ["appearance", "general"],
+]
 export const isSinglePane = (s: Section): boolean => s === "routing" || s === "appearance" || s === "general"
 /** The section shown: written by every way in, so the settings layer moves to the section asked for. */
 export const section = Atom.make<Section>("providers").pipe(Atom.keepAlive)
-export const [pane, setPane] = createSignal<"list" | "detail">("list")
-// Under 72rem the settings show one pane at a time (settings.css), so the system's back from a record's detail returns
-// to the list before the page closes (back.ts). It counts only while the settings are the page on top: under another
-// page the detail is not what a back steps out of. 路由 has no list to return to.
+export type SettingsPane = "nav" | "list" | "detail"
+export const [pane, setPane] = createSignal<SettingsPane>("list")
+/** True when Settings opened via the mobile category index (`openSettings()` with no target section). */
+export const [fromNav, setFromNav] = createSignal(false)
+// Under 72rem the settings follow List-Detail (nav -> list -> detail, or nav -> detail for single-pane sections),
+// so system Back steps out one level at a time before closing the settings layer (back.ts).
+// Direct deep links (`openSettings("routing")`, `openSettings("providers", id)`) skip "nav" so Back returns straight
+// to the originating page once the target is left.
 const offDetail = closable({
-  steps: () => (page() === "settings" && !wide() && pane() === "detail" && !isSinglePane(section()) ? 1 : 0),
-  close: () => setPane("list"),
+  steps: () => {
+    if (page() !== "settings" || wide()) return 0
+    const p = pane()
+    if (p === "nav") return 0
+    const inSub = fromNav() ? 1 : 0
+    const inDetail = p === "detail" && !isSinglePane(section()) ? 1 : 0
+    return inSub + inDetail
+  },
+  close: () => {
+    if (pane() === "detail" && !isSinglePane(section())) setPane("list")
+    else setPane("nav")
+  },
 })
 import.meta.hot?.dispose(offDetail) // a hot reload registers the new module's own
 export const pickedAtom = Atom.make<Partial<Record<Section, string>>>({}).pipe(Atom.keepAlive)
@@ -30,13 +49,16 @@ export const takePackTarget = (id?: string) => {
   pendingPackTarget = undefined
   return target
 }
-/** The settings layer on a section, 模型服务 when none is named: a missing model opens it on 默认模型 (the draft's
- *  error, the card page); Back or Escape returns to the page that opened it. Optional `id` pre-selects a record. */
-export const openSettings = (at: Section = "providers", id?: string, target?: PackTarget) => {
-  pendingPackTarget = at === "packs" && id && target ? { ...target, id } : undefined
+/** Open the settings layer. Without a target section, desktop lands on 模型服务 and mobile lands on the category index;
+ *  with a section (and optional record `id`), both open directly on that destination so Back returns to the caller. */
+export const openSettings = (at?: Section, id?: string, target?: PackTarget) => {
+  const dest: Section = at ?? "providers"
+  pendingPackTarget = dest === "packs" && id && target ? { ...target, id } : undefined
   if (pendingPackTarget) bumpPackNavigation((n) => n + 1)
-  setPane(id ? "detail" : "list")
-  registry.set(section, at)
-  if (id) registry.update(pickedAtom, (p) => ({ ...p, [at]: id }))
+  const toNav = !at && !wide()
+  setFromNav(toNav)
+  setPane(toNav ? "nav" : id || isSinglePane(dest) ? "detail" : "list")
+  registry.set(section, dest)
+  if (id) registry.update(pickedAtom, (p) => ({ ...p, [dest]: id }))
   openSource("settings")
 }

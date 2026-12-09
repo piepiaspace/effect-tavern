@@ -10,7 +10,7 @@ import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/solid/slider"
 import { createToaster, Toast, ToastClose, ToastDescription, ToastRegion } from "@ui-sdk/solid/toast"
-import { Dynamic, type JSX } from "@solidjs/web"
+import { type JSX } from "@solidjs/web"
 import {
   createContext,
   createEffect,
@@ -43,8 +43,6 @@ import {
   type Pane,
 } from "./controls.tsx"
 import {
-  Back,
-  Card as CardIcon,
   Caret,
   Close,
   Down,
@@ -52,21 +50,15 @@ import {
   Export,
   Import,
   Jump,
-  Package,
-  Palette,
   Next,
-  Plugs,
   Restore,
   Send,
-  Model,
   Plus,
-  Sliders,
   Stack,
   Star,
   StarFill,
   Template,
   Trash,
-  User,
 } from "./icons.tsx"
 import {
   conflictText,
@@ -117,7 +109,8 @@ import { Packs } from "./packs.tsx"
 import { DECISION, Providers } from "./providers.tsx"
 import { close } from "./pages.ts"
 import { forgetPreviewHat, openPromptTree } from "./prompt-tree-state.ts"
-import { isSinglePane, section, pane, setPane, pickedAtom, type Section } from "./settings-navigation.ts"
+import { fromNav, isSinglePane, section, pane, setPane, pickedAtom, type Section } from "./settings-navigation.ts"
+import { SettingsNav } from "./settings-nav.tsx"
 import {
   activeOf,
   cards,
@@ -134,25 +127,8 @@ import {
 } from "./store.ts"
 import { personaDisplayName } from "./stories.ts"
 import { type Key, t } from "./i18n.ts"
-import { hasAvailableUpdate } from "./updater.ts"
 import { deleteHat, deletePersona, reloadAsset, putDecision, putHat, putPersona, putRouting, saveFile } from "./wire.ts"
 
-const SECTIONS: [Section, Key, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element][] = [
-  ["providers", "settings.providers", Plugs],
-  ["routing", "settings.routing", Model],
-  ["templates", "settings.templates", Template],
-  ["personas", "settings.personas", User],
-  ["packs", "settings.packs", Package],
-  ["cards", "settings.cards", CardIcon],
-  ["appearance", "settings.appearance", Palette],
-  ["general", "settings.general", Sliders],
-]
-const sectionOption = ([value, key, icon]: (typeof SECTIONS)[number]) => ({
-  value,
-  label: t(key),
-  icon,
-  dot: value === "general" && hasAvailableUpdate(),
-})
 export const Settings = () => {
   const at = read(section)
   const picked = read(pickedAtom)
@@ -163,44 +139,23 @@ export const Settings = () => {
     onPick: (id) => (registry.update(pickedAtom, (p) => ({ ...p, [s]: id })), setPane("detail")),
     onBack: () => setPane("list"),
   })
-  const switchTo = (s: Section) => (registry.set(section, s), setPane("list"))
-  const title = () => t(SECTIONS.find(([s]) => s === at())![1])
+  const switchTo = (s: Section) => (registry.set(section, s), setPane(isSinglePane(s) ? "detail" : "list"))
+  const activePane = () => (pane() === "nav" ? "nav" : isSinglePane(at()) ? "detail" : pane())
+  const backToNav = () => activePane() !== "nav" && fromNav()
   return (
     <div
       class="settings"
       data-section={at()}
       data-layout={isSinglePane(at()) ? "single" : undefined}
-      data-pane={isSinglePane(at()) ? "detail" : pane()}
+      data-pane={activePane()}
     >
-      <nav class="nav-card" aria-label={t("common.settings")}>
-        {/* Back on the desktop is in .shell-top above the canvas */}
-        <div class="flex items-center gap-1 min-h-[var(--control)] pl-3">
-          <h1 class="text-title font-[650]">{t("common.settings")}</h1>
-        </div>
-        <div class="flex flex-col gap-1">
-          <For each={SECTIONS} keyed={(s) => s[0]}>
-            {(s) => (
-              <button
-                type="button"
-                class="nav-item"
-                aria-current={at() === s()[0] ? "page" : undefined}
-                data-update={s()[0] === "general" && hasAvailableUpdate() ? "" : undefined}
-                onClick={() => switchTo(s()[0])}
-              >
-                <Dynamic component={s()[2]} aria-hidden="true" />
-                <span>{t(s()[1])}</span>
-              </button>
-            )}
-          </For>
-        </div>
-      </nav>
-      <header class="phone-bar">
-        <button type="button" class="icon" aria-label={t("settings.close")} onClick={close}>
-          <Back />
-        </button>
-        <span class="flex-1 min-w-0 text-heading font-semibold truncate">{title()}</span>
-        <Segment label={t("common.settings")} value={at()} options={SECTIONS.map(sectionOption)} onPick={switchTo} />
-      </header>
+      <SettingsNav
+        at={at()}
+        activePane={activePane()}
+        backToNav={backToNav()}
+        onPick={switchTo}
+        onBack={() => (backToNav() ? setPane("nav") : close())}
+      />
       <Show when={at() === "providers"} fallback={null}>
         <Providers {...paneOf("providers")} />
       </Show>
