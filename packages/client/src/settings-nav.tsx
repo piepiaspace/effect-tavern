@@ -1,12 +1,12 @@
 import { Dynamic, type JSX } from "@solidjs/web"
 import { For } from "solid-js"
-import { BrandMark } from "./brand-lockup.tsx"
+import { BrandMark, BrandWordmark } from "./brand-lockup.tsx"
 import { Back, Card as CardIcon, Model, Next, Package, Palette, Plugs, Sliders, Template, User } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { SECTION_GROUPS, type Section } from "./settings-navigation.ts"
 import { hasAvailableUpdate } from "./updater.ts"
 
-export const SECTION_META: Record<Section, [Key, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element]> = {
+const SECTION_META: Record<Section, [Key, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element]> = {
   providers: ["settings.providers", Plugs],
   routing: ["settings.routing", Model],
   templates: ["settings.templates", Template],
@@ -71,7 +71,7 @@ export const SettingsNav = (props: {
           aria-hidden="true"
         >
           <BrandMark class="nav-foot-mark" />
-          <span>Effect Tavern</span>
+          <BrandWordmark class="nav-foot-word" />
         </footer>
       </nav>
     </>

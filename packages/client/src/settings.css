@@ -219,6 +219,11 @@
       height: 13px;
       flex: none;
     }
+    .nav-foot-word {
+      height: 10px;
+      width: auto;
+      flex: none;
+    }
   }
 }
 .nav-item[aria-current="page"],

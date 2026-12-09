@@ -1295,7 +1295,7 @@ const MessageFields = (props: {
         {props.barExtra}
       </div>
       <Show when={props.reasoningOpen}>
-        <div class={inline() ? "flex flex-col" : "hat-modal-sub flex flex-col gap-1 py-2 px-4 bg-alpha-1"}>
+        <div class={["flex", "flex-col", !inline() && "hat-modal-sub gap-1 py-2 px-4 bg-alpha-1"]}>
           <span class={inline() ? "msg-sublabel pt-2 px-3" : "hat-field-label"}>{t("settings.reasoning")}</span>
           <textarea
             ref={(el) => {
@@ -1374,7 +1374,7 @@ const MessageFields = (props: {
               />
             </label>
           </div>
-          <label class={inline() ? "flex flex-col" : "flex flex-col gap-1 min-w-0 flex-1 min-h-0 pt-2"}>
+          <label class={["flex", "flex-col", !inline() && "gap-1 min-w-0 flex-1 min-h-0 pt-2"]}>
             <span class={inline() ? "msg-sublabel pt-2 px-3" : "hat-field-label px-4"}>{t("settings.toolResult")}</span>
             <textarea
               ref={(el) => {

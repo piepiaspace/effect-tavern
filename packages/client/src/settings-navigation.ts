@@ -17,7 +17,8 @@ export const section = Atom.make<Section>("providers").pipe(Atom.keepAlive)
 export type SettingsPane = "nav" | "list" | "detail"
 export const [pane, setPane] = createSignal<SettingsPane>("list")
 /** True when Settings opened via the mobile category index (`openSettings()` with no target section). */
-export const [fromNav, setFromNav] = createSignal(false)
+const [fromNav, setFromNav] = createSignal(false)
+export { fromNav }
 // Under 72rem the settings follow List-Detail (nav -> list -> detail, or nav -> detail for single-pane sections),
 // so system Back steps out one level at a time before closing the settings layer (back.ts).
 // Direct deep links (`openSettings("routing")`, `openSettings("providers", id)`) skip "nav" so Back returns straight
