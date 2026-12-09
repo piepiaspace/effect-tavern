@@ -52,9 +52,6 @@
 }
 
 .workshop-manuscript {
-  ::placeholder {
-    color: var(--ink-3);
-  }
   > :is(.workshop-title, .workshop-summary) {
     display: block;
     width: 100%;
@@ -78,9 +75,6 @@
     letter-spacing: -0.02em;
     line-height: var(--leading-tight);
     overflow: hidden;
-    &::placeholder {
-      font-size: inherit;
-    }
   }
   > .workshop-summary {
     margin-top: var(--space-2);

@@ -1155,13 +1155,9 @@
     padding: 0;
     background: none;
     color: var(--ink);
-    font: inherit;
     font-size: var(--text-field);
     line-height: 1.2;
     outline: none;
-    &::placeholder {
-      color: var(--ink-3);
-    }
   }
 }
 .hole-key {

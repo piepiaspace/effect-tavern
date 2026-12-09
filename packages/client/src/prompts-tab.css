@@ -65,11 +65,10 @@
     border: 0;
     background: none;
     color: var(--ink);
-    font: inherit;
     font-size: var(--text-footnote);
     outline: none;
-    &::placeholder {
-      color: var(--ink-3);
+    @media (hover: none), (pointer: coarse) {
+      font-size: var(--text-field);
     }
     &::-webkit-search-cancel-button {
       appearance: none;
@@ -267,12 +266,8 @@
     opacity: 0.56;
   }
 }
-.prompt-title-input {
-  font-family: inherit;
-  &::placeholder {
-    color: var(--ink-3);
-    font-weight: 500;
-  }
+.prompt-title-input::placeholder {
+  font-weight: 500;
 }
 .prompt-tag-field {
   .select.sm {
@@ -311,14 +306,10 @@
   outline: none;
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line);
   color: var(--ink-2);
-  font-family: inherit;
   field-sizing: content;
   transition:
     box-shadow var(--dur-2) var(--ease),
     color var(--dur-2) var(--ease);
-  &::placeholder {
-    color: var(--ink-3);
-  }
   &:focus-visible {
     outline: var(--hairline) solid transparent;
     color: var(--ink);
@@ -337,18 +328,8 @@
     cursor: default;
   }
 }
-.prompt-sec-title-input {
-  font-family: inherit;
-  &::placeholder {
-    color: var(--ink-3);
-    font-weight: 450;
-  }
-}
-.prompt-editor-textarea {
-  font-family: inherit;
-  &::placeholder {
-    color: var(--ink-3);
-  }
+.prompt-sec-title-input::placeholder {
+  font-weight: 450;
 }
 
 .prompt-pop {

@@ -19,6 +19,10 @@ body {
   margin: 0;
   overscroll-behavior: none;
 }
+:where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+}
 :is([data-selectable], input, textarea, [contenteditable]:not([contenteditable="false"])) {
   -webkit-user-select: text;
   user-select: text;
@@ -275,6 +279,9 @@ p {
   font-family: var(--font-prose);
   font-size: var(--text-prose);
   line-height: var(--leading-prose);
+  p {
+    text-wrap: pretty;
+  }
   :is(h1, h2, h3, h4, h5, h6) {
     margin: 0;
     font-size: var(--text-prose);
@@ -716,8 +723,7 @@ a.btn {
   }
 }
 :is(input, textarea)::placeholder {
-  font-family: var(--font-sans);
-  font-size: var(--text-body);
+  font: inherit;
   color: var(--ink-3);
   opacity: 1;
 }
@@ -765,10 +771,6 @@ a.btn {
     #000 calc(100% - var(--space-1)),
     transparent
   );
-  &::placeholder {
-    color: var(--ink-3);
-    opacity: 1;
-  }
 }
 .composer {
   position: relative;
@@ -1022,9 +1024,6 @@ button.chip:active:not(:disabled) {
     font: inherit;
     font-size: var(--text-field);
     outline: none;
-    &::placeholder {
-      color: var(--ink-3);
-    }
     &:focus-visible {
       outline: var(--hairline) solid transparent;
       box-shadow: inset 0 0 0 var(--hairline) var(--line-strong);
