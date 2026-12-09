@@ -4,6 +4,7 @@ import type { JSX } from "@solidjs/web"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { blurField, dialogHandle } from "./controls.tsx"
 import { t } from "./i18n.ts"
+import { notify } from "./toast.ts"
 import { Close, Clue, Plus } from "./icons.tsx"
 
 export interface PackNotice {
@@ -97,7 +98,7 @@ export function usePackEditor<T>(packId: () => string, options?: { onReset?: () 
     options?.onReset?.()
   }
 
-  const beginSave = () => {
+  const beginSave = (failMsg = t("common.saveFailed")) => {
     if (saving()) return null
     const cur = epoch
     setFormError(null)
@@ -107,7 +108,7 @@ export function usePackEditor<T>(packId: () => string, options?: { onReset?: () 
         await work
         return cur === epoch
       } catch {
-        if (cur === epoch) setFormError(t("writing.saveFailed"))
+        if (cur === epoch) notify.error(failMsg)
         return false
       } finally {
         if (cur === epoch) setSaving(false)

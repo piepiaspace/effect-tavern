@@ -20,20 +20,23 @@ import { Back, Export, Import, Plus, Stack, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { leaveInput } from "./layer-tabs.tsx"
 import { added, cardHoles, cardOf, manuscriptOf, same, withCardName, type Manuscript } from "./manuscript.ts"
-import { browse, close, editCard, guardClose, newCard, takeWorkshopTarget, type WorkshopTab } from "./pages.ts"
+import {
+  close,
+  editCard,
+  guardClose,
+  newCard,
+  showCard,
+  takeWorkshopTarget,
+  toReader,
+  type WorkshopTab,
+} from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { activeOf, cards, characterCards, focus, registry, tabs } from "./store.ts"
 import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, wholeCard } from "./wire.ts"
 
-/** How long after the last keystroke the card is written. */
 export const DELAY = 800
-/** Where the card on the desk stands against the shelf. The last three are a save that did not go through. */
-type Standing =
-  | { is: "clean" | "saving" | "saved" }
-  | { is: "refused"; why: string } // the gate's own lines
-  | { is: "failed"; why: string } // the request itself
-  | { is: "changed" } // the card is not the one this page read any more
+type Standing = { is: "clean" | "saving" | "saved" } | { is: "changed" } | { is: "refused" | "failed"; why: string }
 const NOTICE: Record<"refused" | "failed" | "changed", Key> = {
   refused: "workshop.refused",
   failed: "workshop.failed",
@@ -55,14 +58,10 @@ const standingOf = (e: unknown): Standing => {
  *  A save that would change nothing is not sent, so a page nothing was typed on never saves. `wrote` hears each write
  *  the shelf took, the one moment its checkpoint standing can move. */
 const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => void) => {
-  let manuscript = manuscriptOf(read)
-  let shelf = read
-  let rev = at
+  let [manuscript, shelf, rev] = [manuscriptOf(read), read, at]
   let timer: ReturnType<typeof setTimeout> | undefined
   let queue: Promise<boolean> = Promise.resolve(true)
-  let failed = false // the last save did not go through: the page says so until one does, or the text is the card again
-  let letGone = false // the author gave this page's text up (the notice's way out): nothing more of it is written
-  let running = 0 // saves queued or under way
+  let [failed, letGone, running] = [false, false, 0]
   /** Now, not after the delay; true when the shelf holds what the page shows. `last`: on the way out of the window. */
   const save = (last = false): Promise<boolean> => {
     clearTimeout(timer)
@@ -91,15 +90,14 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
         }
         return !failed
       })
-      .finally(() => {
-        running--
-      }))
+      .finally(() => running--))
   }
   return {
     read,
     manuscript: () => manuscript,
     write: (next: Manuscript) => {
       manuscript = next
+      if (!failed) say({ is: "clean" })
       clearTimeout(timer)
       timer = setTimeout(() => void save(), DELAY)
     },
@@ -488,7 +486,13 @@ export const ManuscriptPage = () => {
             type="button"
             class="btn"
             disabled={!here()?.desk}
-            onClick={() => void leave((id) => void browse(id))}
+            onClick={() =>
+              void leave((id) => {
+                const cur = activeOf(registry.get(tabs))
+                if (cur.story !== null && cur.card === id) toReader()
+                else void showCard(id)
+              })
+            }
           >
             {t("workshop.play")}
           </button>

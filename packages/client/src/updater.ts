@@ -23,6 +23,7 @@ export const updateDialog = createDialogController()
 let dialogOpen = false
 
 const notifyUpdate = (description: string, type: "info" | "error" = "info"): void => {
+  notify.dismiss()
   if (type === "error") notify.error(description)
   else notify.info(description)
 }

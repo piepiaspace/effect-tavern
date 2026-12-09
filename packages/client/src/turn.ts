@@ -17,10 +17,12 @@ import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { whenActive as watched } from "./host.ts"
 import { t } from "./i18n.ts"
+import { notify } from "./toast.ts"
 import {
   card,
   clear,
   demanded,
+  dismiss,
   draft,
   apply,
   error,
@@ -111,7 +113,7 @@ export const createTurn = ({
   let stopping: object | undefined
   let missed = false
   let reconnecting = false
-  let pendingCheckout: { unsub: () => void } | undefined
+  let pendingCheckout: { baseHead: Id | null; targetHead: Id | null; unsub: () => void } | undefined
   const clearCheckout = () => {
     pendingCheckout?.unsub()
     pendingCheckout = undefined
@@ -235,28 +237,37 @@ export const createTurn = ({
     /** Head to a version's newest leaf (the server moves it), or an empty line. */
     checkout: (id: Id | null): void => {
       const prev = registry.get(log)
-      const prevHead = prev.head
-      const next = id !== null && prev.nodes.has(id) ? L.checkout(prev, id)[0] : null
-      const optimistic = next && next.head !== prevHead ? next : null
-      registry.set(error, null)
+      const baseHead = pendingCheckout ? pendingCheckout.baseHead : prev.head
+      if (pendingCheckout) {
+        clearCheckout()
+        streams.splice(0).forEach((s) => s())
+      }
+      // Clear any failed ghost before resetting `error`, or `working()` (drafting && !error) would revive it.
+      if (registry.get(draft) && registry.get(error)) dismiss()
+      else registry.set(error, null)
+      const next = id === null ? L.apply(prev, { head: null }) : prev.nodes.has(id) ? L.checkout(prev, id)[0] : null
+      const optimistic = next && next.head !== prev.head ? next : null
       if (optimistic) registry.set(log, optimistic)
       go({ kind: "checkout", node: id }, prev)
-      if (!optimistic) return
-      const targetHead = optimistic.head
+      if (!optimistic && baseHead === prev.head) return
+      const targetHead = optimistic ? optimistic.head : prev.head
       const failedMsg = t("common.actionFailed")
       const unsubErr = registry.subscribe(error, (err) => {
         if (!err || !pendingCheckout) return
         clearCheckout()
         const cur = registry.get(log)
-        if (cur.head === targetHead && (prevHead === null || cur.nodes.has(prevHead))) {
-          registry.set(log, L.apply(cur, { head: prevHead }))
+        if (cur.head === targetHead && (baseHead === null || cur.nodes.has(baseHead))) {
+          registry.set(log, L.apply(cur, { head: baseHead }))
         }
+        registry.set(error, null)
         notifyError?.(failedMsg)
       })
       const unsubLog = registry.subscribe(log, (cur) => {
         if (!reconnecting && cur !== optimistic) clearCheckout()
       })
       pendingCheckout = {
+        baseHead,
+        targetHead,
         unsub: () => {
           unsubErr()
           unsubLog()
@@ -366,5 +377,5 @@ export const turn: Turn = createTurn({
   send: wire.send,
   attach: wire.attach,
   stop: wire.stop,
-  notifyError: (msg) => void import("./toast.ts").then(({ notify }) => notify.error(msg)).catch(() => {}),
+  notifyError: (msg) => notify.error(msg),
 })

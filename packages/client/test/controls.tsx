@@ -42,6 +42,7 @@ import {
   Menu,
   Modal,
   Prompt,
+  SearchField,
   Segment,
   Stepper,
   Switch,
@@ -209,6 +210,7 @@ const [format, setFormat] = createSignal<"openai" | "anthropic" | "gemini">("ope
 const [template, setTemplate] = createSignal<"h-wave" | "h-plain">("h-wave")
 const [deliver, setDeliver] = createSignal<"text" | "tool">("text")
 const [sectionPicked, setSectionPicked] = createSignal<"a" | "b">("a")
+const [searchProbe, setSearchProbe] = createSignal("")
 const [stream, setStream] = createSignal(false)
 const [tickOn, setTickOn] = createSignal(false)
 const [warmth, setWarmth] = createSignal(15)
@@ -323,6 +325,7 @@ render(
         ]}
         onPick={(v) => (setSectionPicked(v), (section = v))}
       />
+      <SearchField value={searchProbe()} onInput={setSearchProbe} placeholder="搜索…" label="共享搜索" />
       <DeliveryTool
         hat={wave()}
         onStage={(h) => (setWave(h), (waveStaged = h))}

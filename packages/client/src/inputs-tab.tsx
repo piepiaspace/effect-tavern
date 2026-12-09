@@ -6,7 +6,6 @@ import { Input } from "@ui-sdk/solid/input"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { ask, Modal, type Option, Segment } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { notify } from "./toast.tsx"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf, type InsertDraft } from "./inserts.ts"
 import type { Save } from "./layer-tabs.tsx"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
@@ -92,9 +91,7 @@ export const InputsTab = (props: {
     if (!e || !v) return
     const finish = ed.beginSave()
     if (!finish) return
-    let failed = false
-    const ok = await finish(persistDraft().catch(() => ((failed = true), notify.error(t("common.saveFailed")))))
-    if (ok && !failed) {
+    if (await finish(persistDraft())) {
       if ((filter() === "format" && e.snippet) || (filter() === "snippets" && !e.snippet)) setFilter("all")
       if (query().trim()) setQuery("")
       dlg.close()
@@ -102,14 +99,12 @@ export const InputsTab = (props: {
   }
 
   const removeEditing = async (e: InputEditing) => {
-    const finish = ed.beginSave()
+    const finish = ed.beginSave(t("common.deleteFailed"))
     if (!finish) return
     const work = e.snippet
       ? setSnips((list) => list.filter((item) => item.id !== e.draft.id))
       : setKeys((list) => list.filter((item) => item.id !== e.draft.id))
-    let failed = false
-    const ok = await finish(work.catch(() => ((failed = true), notify.error(t("common.deleteFailed")))))
-    if (ok && !failed) dlg.close()
+    if (await finish(work)) dlg.close()
   }
 
   const counts = createMemo(() => ({
@@ -371,7 +366,7 @@ export const InputsTab = (props: {
                       const run = () => void removeEditing(item)
                       ask(
                         t("common.confirmDeleteItem", {
-                          name: item.draft.label.trim() || item.draft.text || item.draft.id,
+                          name: item.draft.label.trim() || item.draft.text.trim() || t("prompts.untitled"),
                         }),
                         run,
                       )

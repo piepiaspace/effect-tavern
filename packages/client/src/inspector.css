@@ -127,6 +127,17 @@
       color: var(--ink);
       font: inherit;
       font-size: var(--text-field);
+      &::-webkit-search-cancel-button {
+        display: none;
+      }
+    }
+    .icon.sm {
+      width: 18px;
+      height: 18px;
+      flex: none;
+      &[hidden] {
+        display: none;
+      }
     }
   }
 

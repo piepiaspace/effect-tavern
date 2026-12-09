@@ -8,7 +8,6 @@ import { createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { ask, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { t } from "./i18n.ts"
-import { notify } from "./toast.tsx"
 import type { Save } from "./layer-tabs.tsx"
 import { editedProduct, KIND_LABEL, productKind, type ProductEditDraft, type ProductKind } from "./pack.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
@@ -88,9 +87,7 @@ export const ProductsTab = (props: {
     if (!d || !d.label.trim() || !d.text.trim()) return
     const finish = ed.beginSave()
     if (!finish) return
-    let failed = false
-    const ok = await finish(persistDraft().catch(() => ((failed = true), notify.error(t("common.saveFailed")))))
-    if (ok && !failed) {
+    if (await finish(persistDraft())) {
       if (filter() !== "all" && (d.kind !== "theater" || filter() !== d.trigger)) setFilter("all")
       if (query().trim()) setQuery("")
       dlg.close()
@@ -98,16 +95,14 @@ export const ProductsTab = (props: {
   }
 
   const removeEditing = async (d: EditingProduct) => {
-    const finish = ed.beginSave()
+    const finish = ed.beginSave(t("common.deleteFailed"))
     if (!finish) return
     const work = props.onSave((p) => {
       const next = (p.products ?? []).filter((item) => item.id !== d.id)
       const { products: _, ...rest } = p
       return next.length ? { ...rest, products: next } : rest
     })
-    let failed = false
-    const ok = await finish(work.catch(() => ((failed = true), notify.error(t("common.deleteFailed")))))
-    if (ok && !failed) dlg.close()
+    if (await finish(work)) dlg.close()
   }
 
   const builtIns = createMemo(() => products().filter(isBuiltIn), { equals: sameItems })
@@ -369,7 +364,10 @@ export const ProductsTab = (props: {
                     onClick={() => {
                       const item = d()
                       const run = () => void removeEditing(item)
-                      ask(t("common.confirmDeleteItem", { name: item.label.trim() || editName || item.id }), run)
+                      ask(
+                        t("common.confirmDeleteItem", { name: item.label.trim() || editName || t("prompts.untitled") }),
+                        run,
+                      )
                     }}
                   >
                     {t("common.delete")}

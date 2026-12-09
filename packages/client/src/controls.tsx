@@ -17,6 +17,7 @@ import {
 import { createDialogController, Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@ui-sdk/solid/select"
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
+import { Input, InputClear, InputGroup } from "@ui-sdk/solid/input"
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox"
 import { Switch as Toggle, SwitchThumb } from "@ui-sdk/solid/switch"
 import {
@@ -285,7 +286,7 @@ export const Name = (props: {
     />
   </div>
 )
-/** Shared search box with IME-safe Escape-to-clear-and-blur and an optional clear button. */
+/** Shared search box on @ui-sdk/solid/input with IME-safe Escape-to-clear-and-blur and focus-preserving InputClear. */
 export const SearchField = (props: {
   value: string
   onInput: (v: string) => void
@@ -293,53 +294,43 @@ export const SearchField = (props: {
   label: string
   class?: string
   code?: boolean
-  trim?: boolean
   clearable?: boolean
   inputRef?: (el: HTMLInputElement) => void
   onKeyDown?: (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => void
-}) => {
-  const push = (raw: string) => props.onInput(props.trim ? raw.trim() : raw)
-  return (
-    <label class={props.class ?? "input-box"}>
-      <Clue aria-hidden="true" />
-      <input
-        type="search"
-        enterkeyhint="search"
-        autocomplete="off"
-        autocapitalize={props.code ? "none" : undefined}
-        autocorrect={props.code ? "off" : undefined}
-        spellcheck={props.code ? false : undefined}
-        placeholder={props.placeholder}
-        aria-label={props.label}
-        ref={props.inputRef}
-        value={props.value}
-        onInput={(e) => {
-          if (props.trim && e.isComposing) return
-          push(e.currentTarget.value)
-        }}
-        onCompositionEnd={(e) => {
-          if (props.trim) push(e.currentTarget.value)
-        }}
-        onKeyDown={(e) => {
-          if (e.isComposing || e.keyCode === 229) return
-          if (e.key === "Escape") {
-            e.preventDefault()
-            e.stopPropagation()
-            props.onInput("")
-            e.currentTarget.blur()
-            return
-          }
-          props.onKeyDown?.(e)
-        }}
-      />
-      <Show when={props.clearable !== false && props.value.length > 0}>
-        <button type="button" class="icon sm" aria-label={t("common.clearSearch")} onClick={() => props.onInput("")}>
-          <Close aria-hidden="true" />
-        </button>
-      </Show>
-    </label>
-  )
-}
+}) => (
+  <InputGroup class={props.class ?? "input-box"}>
+    <Clue aria-hidden="true" />
+    <Input
+      type="search"
+      enterkeyhint="search"
+      autocomplete="off"
+      autocapitalize={props.code ? "none" : undefined}
+      autocorrect={props.code ? "off" : undefined}
+      spellcheck={props.code ? false : undefined}
+      placeholder={props.placeholder}
+      aria-label={props.label}
+      ref={props.inputRef}
+      value={props.value}
+      onValueChange={(v) => props.onInput(v)}
+      onKeyDown={(e) => {
+        if (e.isComposing || e.keyCode === 229) return
+        if (e.key === "Escape") {
+          e.preventDefault()
+          e.stopPropagation()
+          props.onInput("")
+          e.currentTarget.blur()
+          return
+        }
+        props.onKeyDown?.(e)
+      }}
+    />
+    <Show when={props.clearable !== false}>
+      <InputClear class="icon sm" aria-label={`${props.label} · ${t("common.clearSearch")}`}>
+        <Close aria-hidden="true" />
+      </InputClear>
+    </Show>
+  </InputGroup>
+)
 
 /** The phone's way from a detail back to its list (hidden on desktop, where both show). */
 export const ToList = (props: { onBack: () => void }) => (

@@ -65,7 +65,9 @@ export const Packs = (props: Pane) => {
     },
   )
   const [promptReload, setPromptReload] = createSignal(0)
-  const defaultPending = pendingTable<boolean>()
+  const defaultPending = pendingTable<string | null>()
+  const activeDefaultId = () => defaultPending.shown("default", list().find((x) => x.default)?.id ?? null)
+  const isDefault = (p: Pack) => activeDefaultId() === p.id
 
   /** Shelf cards that explicitly select this pack for new stories. */
   const cardsByPack = createMemo(() => {
@@ -82,8 +84,10 @@ export const Packs = (props: Pane) => {
   const savePack = (id: PackId, edit: (p: Pack) => Pack) => putPack(id, edit)
   const toggleDefault = async (p: Pack) => {
     blurField()
-    const next = !defaultPending.shown(p.id, !!p.default)
-    const ok = await defaultPending.ask(p.id, next, () => savePack(p.id, (x) => ({ ...x, default: next })))
+    const next = !isDefault(p)
+    const ok = await defaultPending.ask("default", next ? p.id : null, () =>
+      savePack(p.id, (x) => ({ ...x, default: next })),
+    )
     if (!ok) notify.error(t("common.saveFailed"))
   }
   const create = async () => {
@@ -133,7 +137,7 @@ export const Packs = (props: Pane) => {
               >
                 <span class="p-name">{x().name}</span>
                 <For each={onCards(x().id)}>{(c) => <span class="tag clip">{c}</span>}</For>
-                <Show when={defaultPending.shown(x().id, !!x().default)}>
+                <Show when={isDefault(x())}>
                   <StarFill class="p-mark" aria-label={t("packs.defaultPack")} />
                 </Show>
               </button>
@@ -212,10 +216,10 @@ export const Packs = (props: Pane) => {
                     type="button"
                     class="icon sm"
                     aria-label={t("packs.defaultPack")}
-                    aria-pressed={defaultPending.shown(p().id, !!p().default) ? "true" : "false"}
+                    aria-pressed={isDefault(p()) ? "true" : "false"}
                     onClick={() => void toggleDefault(p())}
                   >
-                    <Show when={defaultPending.shown(p().id, !!p().default)} fallback={<Star aria-hidden="true" />}>
+                    <Show when={isDefault(p())} fallback={<Star aria-hidden="true" />}>
                       <StarFill aria-hidden="true" />
                     </Show>
                   </button>

@@ -758,6 +758,8 @@ a[download].icon {
   }
 }
 .app-toast {
+  color: var(--ink);
+  box-shadow: var(--shadow-2);
   opacity: 1;
   translate: var(--toast-swipe-x, 0) var(--toast-swipe-y, 0);
   scale: 1;

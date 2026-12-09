@@ -449,17 +449,10 @@ export const saveUrl = async (href: string): Promise<boolean> => {
   const named = r.headers.get("content-disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1]
   return saveFile(await r.blob(), named ? decodeURIComponent(named) : href.slice(href.lastIndexOf("/") + 1))
 }
-/** A download link's click (`cardFile`, `exportUrl`): the browser's own download (returns `undefined`), or in the app
- *  the file fetched, checked (`!r.ok` throws `responseError` before touching the save dialog) and handed to its host
- *  under the name the server's content-disposition gives it. There the answer is whether it was saved: false when
- *  the player cancelled the picker, so whatever offered the export stays as it was. */
-export const onDownload = (e: MouseEvent & { currentTarget: HTMLAnchorElement }): Promise<boolean> | undefined => {
-  if (!host()) return undefined
-  e.preventDefault()
-  return downloadHref(e.currentTarget.href)
-}
+/** Downloads via browser natively, or fetches and hands to the host app (returning false if picker cancelled). */
+export const onDownload = (e: MouseEvent & { currentTarget: HTMLAnchorElement }): Promise<boolean> | undefined =>
+  host() ? (e.preventDefault(), downloadHref(e.currentTarget.href)) : undefined
 const fetchDepots = async (): Promise<void> => registry.set(depots, await got(call(`${base}/depots`)))
-/** Adds a library by its address and answers the list as it now stands. */
 export const addDepot = async (location: string): Promise<readonly DepotRow[]> => {
   const rows = await got<readonly DepotRow[]>(call(`${base}/depots`, json("POST", { location })))
   registry.set(depots, rows)
@@ -467,32 +460,37 @@ export const addDepot = async (location: string): Promise<readonly DepotRow[]> =
 }
 export const removeDepot = async (id: string): Promise<void> =>
   registry.set(depots, await got(call(`${base}/depots/${enc(id)}`, { method: "DELETE" })))
-/** A library's cards as they stand now, each against the shelf: read from the library on every call. */
 export const viewDepot = (id: string): Promise<DepotView> => got(call(`${base}/depots/${enc(id)}`))
 export const pullCard = (depot: string, entry: string, replace = false): Promise<ShelfCard> =>
   shelved(call(`${base}/depots/${enc(depot)}/pull`, json("POST", { entry, replace })))
 export const fetchNames = async (): Promise<void> => registry.set(names, await got(call(`${base}/models/names`)))
 export const fetchProviders = async (): Promise<void> => registry.set(providers, await got(call(`${base}/providers`)))
-export const putProvider = async ({ id, ...body }: Provider): Promise<void> => {
-  registry.set(providers, await got(call(`${base}/providers/${enc(id)}`, json("PUT", body))))
-  await fetchRouting() // a pair on a model it no longer lists went with it
-}
-export const deleteProvider = async (id: string): Promise<void> => {
-  registry.set(providers, await got(call(`${base}/providers/${enc(id)}`, { method: "DELETE" })))
-  await fetchRouting() // the pairs on it are gone with it
-}
-/** A model as the service lists it (`GET /providers/<id>/models`): the format where the listing puts it off the
- *  provider's default protocol and onto an endpoint the provider has. */
+let providerWrite = Promise.resolve()
+const writeProvider = (run: () => Provider | undefined): Promise<void> =>
+  (providerWrite = providerWrite
+    .catch(() => {})
+    .then(async () => {
+      const entry = run()
+      if (!entry) return
+      const { id, ...body } = entry
+      registry.set(providers, await got(call(`${base}/providers/${enc(id)}`, json("PUT", body))))
+      await fetchRouting()
+    }))
+export const putProvider = (entry: Provider): Promise<void> => writeProvider(() => entry)
+export const patchProvider = (id: Provider["id"], fn: (p: Provider) => Provider): Promise<void> =>
+  writeProvider(() => {
+    const cur = registry.get(providers).find((p) => p.id === id)
+    return cur && fn(cur)
+  })
+export const deleteProvider = async (id: string): Promise<void> => (
+  registry.set(providers, await got(call(`${base}/providers/${enc(id)}`, { method: "DELETE" }))),
+  await fetchRouting()
+)
 export type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
-/** The service's own model list, each with the format it goes under when that is not the provider's default. */
 export const listModels = (id: string): Promise<Listed[]> => got(call(`${base}/providers/${enc(id)}/models`))
-/** The probes (provider `Probe`): with a model one request for a few tokens' answer, without one the listing from
- *  every endpoint the provider has, one per distinct listing URL. A completed probe is one whatever it found; what
- *  throws is the provider's configuration (no key, no endpoint, a bad URL), the server's message. */
 export const testProvider = (id: string, model?: string): Promise<Probe[]> =>
   got(call(`${base}/providers/${enc(id)}/test`, json("POST", model === undefined ? {} : { model })))
 const fetchSecrets = async (): Promise<void> => registry.set(secrets, await got(call(`${base}/secrets`)))
-/** Without a type, the server reads it off the key (`sk-ant-oat…` is a bearer). */
 export const addSecret = async (s: { name: string; type?: SecretView["type"]; value: string }): Promise<SecretView> => {
   const made = await got<SecretView>(call(`${base}/secrets`, json("POST", s)))
   await fetchSecrets()

@@ -1218,7 +1218,6 @@ export const Inspect = (props: { id: Id }) => {
         <span class="spacer" />
         <SearchField
           class="search"
-          trim
           value={q()}
           onInput={setQ}
           placeholder={t("inspector.searchPlaceholder")}
@@ -1243,7 +1242,7 @@ export const Inspect = (props: { id: Id }) => {
         </span>
       </header>
       <AsyncView>
-        <InspectBody id={props.id} q={q()} onOpen={() => setPane("node")} />
+        <InspectBody id={props.id} q={q().trim()} onOpen={() => setPane("node")} />
       </AsyncView>
     </div>
   )

@@ -182,11 +182,8 @@ export const PolishTab = (props: {
   }
 
   const runSave = async (work: Promise<unknown>, err: Key = "common.saveFailed"): Promise<boolean> => {
-    const finish = ed.beginSave()
-    if (!finish) return false
-    let failed = false
-    const ok = await finish(work.catch(() => ((failed = true), notify.error(t(err)))))
-    return ok && !failed
+    const finish = ed.beginSave(t(err))
+    return finish ? finish(work) : false
   }
 
   const persistEditor = async (): Promise<boolean> => {

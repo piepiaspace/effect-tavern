@@ -41,7 +41,6 @@ import {
   type PromptSource,
 } from "./pack.ts"
 import type { Pack } from "./store.ts"
-import { notify } from "./toast.tsx"
 import { coarse, openingFocus } from "./viewport.ts"
 import { settleAssetWrites } from "./wire.ts"
 
@@ -237,7 +236,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
           if (submitted !== write) return
           submitted = undefined
           setSaveError(t("common.saveFailed"))
-          notify.error(t("common.saveFailed"))
           setSaving(false)
         },
       )

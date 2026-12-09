@@ -107,16 +107,7 @@ import { Packs } from "./packs.tsx"
 import { DECISION, Providers } from "./providers.tsx"
 import { close } from "./pages.ts"
 import { forgetPreviewHat, openPromptTree } from "./prompt-tree-state.ts"
-import {
-  fromNav,
-  isSinglePane,
-  section,
-  setSection,
-  pane,
-  setPane,
-  pickedAtom,
-  type Section,
-} from "./settings-navigation.ts"
+import { fromNav, isSinglePane, section, pane, setPane, pickedAtom, type Section } from "./settings-navigation.ts"
 import { SettingsNav } from "./settings-nav.tsx"
 import { pendingTable } from "./pending.ts"
 import { notify } from "./toast.tsx"
@@ -151,7 +142,7 @@ export const Settings = () => {
     onPick: (id) => (registry.update(pickedAtom, (p) => ({ ...p, [s]: id })), setPane("detail")),
     onBack: () => setPane("list"),
   })
-  const switchTo = (s: Section) => (setSection(s), setPane(isSinglePane(s) ? "detail" : "list"))
+  const switchTo = (s: Section) => (registry.set(section, s), setPane(isSinglePane(s) ? "detail" : "list"))
   const activePane = () => (pane() === "nav" ? "nav" : isSinglePane(at()) ? "detail" : pane())
   const backToNav = () => activePane() !== "nav" && fromNav()
   return (
@@ -173,7 +164,7 @@ export const Settings = () => {
       </Show>
       <Show when={at() === "routing"}>
         <Routing
-          onDecision={() => (paneOf("providers").onPick(DECISION), setSection("providers"))}
+          onDecision={() => (paneOf("providers").onPick(DECISION), registry.set(section, "providers"))}
           onProviders={() => switchTo("providers")}
         />
       </Show>
@@ -1682,12 +1673,13 @@ const Personas = (props: Pane) => {
   }
   const [draftLen, setDraftLen] = createSignal(() => persona()?.text.length ?? 0)
   const [creating, setCreating] = createSignal(false)
-  const pendingDefault = pendingTable<boolean>()
-  const isDefault = (p: { id: PersonaId; default?: boolean }) => pendingDefault.shown(p.id, Boolean(p.default))
+  const pendingDefault = pendingTable<string | null>()
+  const isDefault = (p: { id: PersonaId; default?: boolean }) =>
+    pendingDefault.shown("default", people().find((x) => x.default)?.id ?? null) === p.id
   const toggleDefault = (p: { id: PersonaId; default?: boolean }) => {
     const next = !isDefault(p)
     void pendingDefault
-      .ask(p.id, next, () => putPersona(p.id, (cur) => ({ ...cur, default: next })))
+      .ask("default", next ? p.id : null, () => putPersona(p.id, (cur) => ({ ...cur, default: next })))
       .then((ok) => !ok && saveFail())
   }
   const create = async () => {

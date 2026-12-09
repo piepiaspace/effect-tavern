@@ -77,6 +77,7 @@ import {
   addSecret,
   deleteProvider,
   listModels,
+  patchProvider,
   putDecision,
   putProvider,
   secretValue,
@@ -88,7 +89,6 @@ import {
 
 const saveFail = () => notify.error(t("common.saveFailed"))
 const deleteFail = () => notify.error(t("common.deleteFailed"))
-
 const REFUSED: Record<UrlCode, I18nKey> = {
   "url-empty": "providers.urlEmpty",
   "url-invalid": "providers.urlInvalid",
@@ -439,15 +439,16 @@ export const SavedProxy = (props: {
   )
 }
 
-const pendingEnabled = pendingTable<boolean>()
-const isEnabled = (p: Provider) => pendingEnabled.shown(p.id, p.enabled)
-const flipEnabled = (p: Provider) => {
-  const next = !isEnabled(p)
-  void pendingEnabled.ask(p.id, next, () => putProvider({ ...p, enabled: next })).then((ok) => !ok && saveFail())
-}
-
 export const Providers = (props: Pane) => {
   const list = read(providers)
+  const pendingEnabled = pendingTable<boolean>()
+  const isEnabled = (p: Provider) => pendingEnabled.shown(p.id, p.enabled)
+  const flipEnabled = (p: Provider) => {
+    const next = !isEnabled(p)
+    void pendingEnabled
+      .ask(p.id, next, () => patchProvider(p.id, (cur) => ({ ...cur, enabled: next })))
+      .then((ok) => !ok && saveFail())
+  }
   const [search, setSearch] = createSignal("")
   const shown = () => list().filter((p) => p.name.toLowerCase().includes(search().toLowerCase()))
   const dec = read(decision)
@@ -524,7 +525,15 @@ export const Providers = (props: Pane) => {
           fallback={<DecisionDetail onBack={props.onBack} onVault={() => openVault(undefined)} />}
         >
           <Show when={current()?.id} keyed fallback={<div class="empty">{t("providers.none")}</div>}>
-            {(id) => <ProviderDetail id={id} onBack={props.onBack} onVault={() => openVault(id)} />}
+            {(id) => (
+              <ProviderDetail
+                id={id}
+                onBack={props.onBack}
+                onVault={() => openVault(id)}
+                isEnabled={isEnabled}
+                onFlipEnabled={flipEnabled}
+              />
+            )}
           </Show>
         </Show>
         <Drawer open={vaultOpen()} label={t("common.vault")} onClose={() => setVaultOpen(false)}>
@@ -783,17 +792,22 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
   )
 }
 
-const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => void }) => {
+const ProviderDetail = (props: {
+  id: string
+  onBack: () => void
+  onVault: () => void
+  isEnabled: (p: Provider) => boolean
+  onFlipEnabled: (p: Provider) => void
+}) => {
   const list = read(providers)
   const vault = read(secrets)
   const p = () => list().find((x) => x.id === props.id)
   const save = (f: (p: Provider) => Provider) => {
     const x = p()
-    if (x) void putProvider(f(x)).catch(saveFail)
+    if (x) void patchProvider(x.id, f).catch(saveFail)
   }
-  const [typed, setTyped] = createSignal("") // a key being typed
+  const [typed, setTyped] = createSignal("")
   const [reveal, setReveal] = createSignal(false)
-  // the stored key while the eye is open, read on that click and dropped when it closes or the secret changes
   const [plain, setPlain] = createSignal<{ id: string; value: string } | null>(null)
   const [copied, setCopied] = createSignal(false)
   const [mq, setMq] = createSignal("")
@@ -806,9 +820,6 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
   let openModel: (m: ModelEntry) => void = () => {}
   let openAddModel: () => void = () => {}
 
-  /** A typed key goes up once. Retyped on the provider's own secret (the one named after it), the value is replaced in
-   *  place; on a secret the player named in the vault, it is a new secret under the provider's name. */
-  // the key's write in flight: a drawer's first request and the probes wait for it, or they would go out keyless
   let savingKey: Promise<void> | undefined
   const keySaved = () => savingKey ?? Promise.resolve()
   const storeKey = (): Promise<void> => {
@@ -816,12 +827,9 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
       .then((how) => {
         if (how === "rekeyed") probing.restart()
       }, saveFail)
-      .finally(() => {
-        if (savingKey === run) savingKey = undefined
-      })
+      .finally(() => savingKey === run && (savingKey = undefined))
     return (savingKey = run)
   }
-  /** The key's type is the key's to say (the server reads it off the value); the vault's menu overrides it there. */
   const writeKey = async (): Promise<"rekeyed" | "added" | undefined> => {
     const x = p()
     const value = typed().trim()
@@ -881,7 +889,7 @@ const ProviderDetail = (props: { id: string; onBack: () => void; onVault: () => 
             >
               <Trash />
             </button>
-            <Switch on={isEnabled(x())} label={t("providers.enabled")} onFlip={() => flipEnabled(x())} />
+            <Switch on={props.isEnabled(x())} label={t("providers.enabled")} onFlip={() => props.onFlipEnabled(x())} />
           </header>
           <div class="detail-scroll scroller">
             <div class="flex flex-col gap-2">
@@ -1311,10 +1319,7 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
   const [remote, setRemote] = createSignal<{ models?: Listed[]; error?: string } | null>(null)
   const [q, setQ] = createSignal("")
   const shown = () => (remote()?.models ?? []).map((m) => m.id).filter((id) => hit(id, q()))
-  const pick = (ids: readonly string[]) => {
-    const rows: ReadonlyMap<string, Listed> = new Map((remote()?.models ?? []).map((m) => [m.id, m]))
-    return ids.flatMap((id) => rows.get(id) ?? [])
-  }
+  const pick = (ids: readonly string[]) => (remote()?.models ?? []).filter((m) => ids.includes(m.id))
   const stale = (x: Provider) => staleModels(x, remote()?.models ?? [])
   const correct = (x: Provider) => void putProvider(correctedModels(x, remote()?.models ?? [])).catch(saveFail)
   let seq = 0
@@ -1326,7 +1331,7 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
       .then(() => listModels(props.id))
       .then(
         (models) => run === seq && setRemote({ models }),
-        (e: unknown) => run === seq && setRemote({ error: e instanceof Error ? e.message : String(e) }),
+        () => run === seq && setRemote({ error: t("common.loadFailed") }),
       )
   }
   onSettled(fetchRemote)
@@ -1500,10 +1505,7 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
                 required
                 placeholder={t("providers.nameExample")}
                 value={draft().name}
-                onInput={(e) => {
-                  const name = e.currentTarget.value
-                  setDraft((d) => ({ ...d, name }))
-                }}
+                onInput={(e) => setDraft((d) => ({ ...d, name: e.currentTarget.value }))}
               />
             </label>
             <label class="field-group">
@@ -1513,10 +1515,7 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
                 type="password"
                 placeholder={t("providers.enterKey")}
                 value={draft().key}
-                onInput={(e) => {
-                  const key = e.currentTarget.value
-                  setDraft((d) => ({ ...d, key }))
-                }}
+                onInput={(e) => setDraft((d) => ({ ...d, key: e.currentTarget.value }))}
               />
             </label>
           </div>
