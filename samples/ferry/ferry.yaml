@@ -1,7 +1,7 @@
 # 渡口: standard media sample card (#228).
 # Exercises state-driven portraits (`ferryman`, `passenger`), after-paragraph illustrations (`ferry_cg` -> `crossings`),
 # a branch-local track choice (`score` -> `ferry_bgm`: the card declares a track per weather; the client plays none yet),
-# card gallery (`crossings`, `ferryman`), and world-record gating (`world.boat.aboard`).
+# card gallery (`crossings`, `ferryman`), and nested-state gating (`boat.aboard`).
 id: ferry
 title: 渡口
 summary: |-
@@ -48,7 +48,7 @@ fiction:
       就在晚潮拍岸之际，北岸芦苇小径尽头走来另一位赶船的「夜渡客」沈寄舟：二十七八岁年纪，穿一身洗得发白的靛青布衫，肩头斜背一只裹得严严实实的油布长匣，袖口沾着些许松烟墨迹与夜露。她在埠头石阶前停步敛袖，轻声向{{char}}问起过江的船位；神色清隽克制，若尚未登船便安静立在石桩旁等候召唤。
   - id: passenger-aboard
     label: 同船夜渡
-    when: { all: [{ path: 潮位, op: gte, value: 2 }, { path: world.boat.aboard, is: true }] }
+    when: { all: [{ path: 潮位, op: gte, value: 2 }, { path: boat.aboard, is: true }] }
     text: |-
       夜渡客沈寄舟已经踏上跳板入舱，在你对面的竹席上安稳落座，将那只油布长匣横放在膝头，双手轻轻拢着{{char}}递来的粗瓷茶盏。中舱空间不大，船头黄铜风灯的光晕把你、沈寄舟与舱尾掌篙的{{char}}映在同一方小小的乌篷天地里。沈寄舟说话声音清淡温和，谈吐间透出常年走村串镇修补旧书画的见闻，偶有交谈便礼貌接话，不说话时便侧耳听着船底哗哗流过的夜潮声。
   - id: weather-clear
@@ -72,8 +72,8 @@ greetings:
       暮色里的沧江平阔如镜，江心那道暗沙洲还隐约浮着一线浅白水花，海口的晚潮大约要再过片刻才会顶上来。{{char}}放下手里的麻绳，拎起砂铫往粗瓷碗里斟了半碗热茶，搁在舱口的木板上。
 
       “过青石镇的客官？”他往乌篷底下的干爽竹席努了努下巴，嗓音像被江风吹糙的老木头，“官渡收得早，横水渡还得等晚潮漫过沙脊才能走。不嫌船小，先下来歇歇脚、喝口热茶吧。”
-  - do:
-      - { path: 天气, set: 雨 }
+  - patches:
+      - { op: replace, path: /天气, value: 雨 }
     text: |-
       暮云压低沧江的时候，第一阵细雨已经斜斜扫过了白沙渡的芦苇荡。
 
@@ -84,22 +84,31 @@ greetings:
       忙停当了，他转过身，隔着斗笠檐滴落的水珠看见站在埠头石阶上的你，抬手拍了拍蓑衣上的雨水。
 
       “来得巧，再晚半刻雨就密了。”{{char}}侧身让开跳板，伸手稳稳扶住船帮，“江心水还浅，得等晚潮上来才好开船。快进篷里避避雨吧，泥炉上煨着热茶呢。”
-rules:
-  fields:
-    - { path: 潮位, label: 潮位, group: 江面, type: int, min: 0, max: 3, initial: 1 }
-    - { path: 天气, label: 天气, group: 江面, type: enum, options: [晴, 雨], initial: 晴, start: true }
-  readouts:
-    - id: tide
-      text: 这一幕里沧江渡口的水势有无涨落
-      options:
-        - { id: rise, text: 晚潮上涨，江水漫上石阶或将船身托起, do: [{ path: 潮位, add: 1 }] }
-        - { id: hold, text: 水势维持原状，未见明显涨落, do: [] }
-        - { id: ebb, text: 潮水退落，水痕下移或浅滩渐露, do: [{ path: 潮位, add: -1 }] }
-    - id: sky
-      text: 这一幕结束时江面晴雨如何
-      options:
-        - { id: clear, text: 云收天朗，江面晴明无雨, do: [{ path: 天气, set: 晴 }] }
-        - { id: rain, text: 江雨落下，或雨势仍在篷外持续, do: [{ path: 天气, set: 雨 }] }
+state:
+  schema:
+    type: object
+    properties:
+      潮位:
+        type: integer
+        minimum: 0
+        maximum: 3
+        x-group: 江面
+        x-prompt: 这一幕里沧江渡口的水势：晚潮上涨、江水漫上石阶或将船身托起加 1；水势维持原状不变；潮水退落、水痕下移或浅滩渐露减 1
+      天气:
+        enum: [晴, 雨]
+        x-group: 江面
+        x-start: true
+        x-prompt: 这一幕结束时江面的晴雨
+      boat:
+        type: object
+        x-label: 渡船状态
+        x-prompt: 渡船当前的停靠位置与同船渡客：moor 为渡船所在位置；aboard 表示夜渡客沈寄舟是否已登船在舱（已踏上渡船同渡为 true，尚未登船或已离船登岸为 false）。本轮未变动时不改。
+        properties:
+          aboard: { type: boolean }
+          moor: { enum: [岸边, 江心, 对岸] }
+        required: [aboard, moor]
+    required: [潮位, 天气, boat]
+  initial: { 潮位: 1, 天气: 晴, boat: { aboard: false, moor: 岸边 } }
 lore:
   - id: baishadu
     layers:
@@ -133,7 +142,7 @@ lore:
     offer:
       all:
         - { path: 潮位, op: gte, value: 2 }
-        - { path: world.boat.aboard, is: true }
+        - { path: boat.aboard, is: true }
   - id: setting
     title: 沧江白沙渡
     activation: always
@@ -168,7 +177,7 @@ catalogs:
         when:
           all:
             - { path: 潮位, op: gte, value: 2 }
-            - { path: world.boat.aboard, is: true }
+            - { path: boat.aboard, is: true }
         variants: [aboard-1.webp, aboard-2.webp]
   - id: crossings
     kind: image
@@ -197,56 +206,45 @@ catalogs:
         label: 夜雨篷窗
         when: { path: 天气, is: 雨 }
         variants: [night-rain-1.mp3, night-rain-2.mp3]
-products:
-  - id: boat
-    role: world
-    label: 渡船状态
-    shape:
-      kind: record
-      keys:
-        - { key: aboard, type: boolean }
-        - { key: moor, type: enum, options: [岸边, 江心, 对岸] }
-    initial: { aboard: false, moor: 岸边 }
-    text: |-
-      记录渡船当前的停靠位置与同船渡客状态：moor 为渡船所在位置（岸边、江心、对岸）；aboard 表示夜渡客沈寄舟是否已登船在舱（true 为已踏上渡船同渡，false 为尚未登船或已离船登岸）。本轮未发生变动时无需修改。
+theaters:
   - id: ferry_cg
-    role: chronicle
-    feed: false
     label: 渡口插图
-    shape:
-      kind: table
-      max: 2
-      columns:
-        - { key: afterParagraph, type: int }
-        - { key: id, type: enum, catalog: crossings }
+    schema:
+      type: array
+      maxItems: 2
+      items:
+        type: object
+        properties:
+          afterParagraph: { type: integer, minimum: 1 }
+          id: { type: string, x-catalog: crossings }
+        required: [afterParagraph, id]
     text: |-
       若本轮正文呈现出鲜明的渡口风物或江上行船画面，按自然段序号（从 1 开始计数）在对应段落后选配至多两张插图；若画面平淡无须配图，返回空数组。
   - id: score
-    role: chronicle
-    feed: false
     label: 江上曲目
-    shape:
-      kind: table
-      max: 1
-      columns:
-        - { key: id, type: enum, catalog: ferry_bgm }
+    schema:
+      type: array
+      maxItems: 1
+      items:
+        type: object
+        properties:
+          id: { type: string, x-catalog: ferry_bgm }
+        required: [id]
     text: |-
       若本轮开篇或江面晴雨、夜航氛围发生变化，选入一首契合当前意境的江上曲目；若延续上一幕氛围无需换曲，返回空数组。
   - id: inner
-    role: theater
     surface: theater
     label: 船夫心声
-    shape: { kind: text }
     on: false
     text: |-
       这一幕里{{char}}心里闪过却没有说出口的念头，简短一段。
 media:
-  illustrations: [{ product: ferry_cg }]
+  illustrations: [{ theater: ferry_cg }]
   portraits:
     - { catalog: ferryman, label: 船夫 }
     - { catalog: passenger, label: 乘客 }
   gallery: [crossings, ferryman]
-  bgm: { product: score }
+  bgm: { theater: score }
 
 views:
   - id: ferry_hud
@@ -314,12 +312,12 @@ views:
       .avatar { width: 40px; height: 40px; border-radius: 8px; flex: none; }
       .role { font-size: 12px; color: var(--ink-2); }
     html: |
-      <details class="hud" data-open="latest" data-attr-weather="fields.天气" data-var-tide="fields.潮位">
+      <details class="hud" data-open="latest" data-attr-weather="state.天气" data-var-tide="state.潮位">
         <summary>
           <span class="meta">
             <span>白沙渡</span>
-            <span class="badge" data-text="world.boat.moor"></span>
-            <span class="badge" data-text="fields.天气"></span>
+            <span class="badge" data-text="state.boat.moor"></span>
+            <span class="badge" data-text="state.天气"></span>
           </span>
           <span class="tide-bar" aria-hidden="true"><span class="tide-fill"></span></span>
         </summary>
@@ -331,7 +329,7 @@ views:
               <div class="role">守渡船夫</div>
             </div>
           </div>
-          <div class="person" data-if="world.boat.aboard">
+          <div class="person" data-if="state.boat.aboard">
             <div class="avatar" data-media="media.passenger" data-lightbox></div>
             <div>
               <div>沈寄舟</div>

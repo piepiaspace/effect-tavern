@@ -16,7 +16,7 @@ Start from the [minimal template](https://github.com/piepiaspace/effect-tavern/b
 
 <Steps>
   <Step title="Build the mechanism">
-    Use one-line placeholders for prose. Decide whether the player has a character, then add fields, readouts, lore and products. Run `tavern card check` until there are no errors, then use `tavern card test` to lock down key behavior without spending tokens.
+    Use one-line placeholders for prose. Decide whether the player has a character, then add state, lore and theaters. Run `tavern card check` until there are no errors, then use `tavern card test` to lock down key behavior without spending tokens.
   </Step>
   <Step title="Write the prose">
     Once the mechanism is settled, write the setting, characters, openings and each layer of the secrets. Use `tavern card view` to see exactly what the model reads, especially on either side of a state change.
@@ -36,36 +36,36 @@ See the [CLI page](/reference/) for how to use each command.
 | World premise, point of view and style | `lore` with `activation: always` |
 | Characters, and descriptions that change with state | `fiction` |
 | Openings | `greetings` |
-| Fields and questions about what happened in the prose | `rules.fields`, `rules.readouts` |
+| State, and what in the prose changes it | `state` (`x-prompt`), `logic` |
 | Outline, act goals and offscreen plans | `director.playbook` |
 | Gradual reveals and background material | `lore` |
-| World state, memory and side scenes | `products` |
+| Side scenes and options for the player | `theaters` |
 | Chapter changes, time loops and endings | `passages` |
 | Constraints for the director and stock phrases to polish | `guard`, `lexicon` |
 | Images, audio and panels in the story | `catalogs`, `media`, `views` |
 
 ## Three key mechanisms
 
-**Field bands.** Use `bands` to name the ranges of a numeric field. Conditions and views can then share those names instead of repeating thresholds.
+**State bands.** Use `x-bands` to name the ranges of a numeric field. Conditions and views can then share those names instead of repeating thresholds.
 
 **Lore layers and sections.** `layers` hold truths that are revealed gradually. `unlock` sets how many layers are unlocked and never goes back down. `offer` decides whether the next one may be revealed this turn. `sections` hold background material to look up when needed. Give every entry and section a clear title. Entries can also have a summary, so a search can tell what to read.
 
-**Passages.** After each turn is recorded, the first of the `passages` whose condition holds will run. `digest` summarizes the act that just ended and starts the history afresh, while fields, unlocked lore and world state carry over. `end: true` ends the story there.
+**Passages.** After each turn is recorded, the first of the `passages` whose condition holds will run. Its `patches` change state. `boundary: true` starts a new act: the history starts afresh while state and unlocked lore carry over. `end: true` ends the story there.
 
 ## Common mistakes
 
 <Aside type="caution" title="Check these four things once the mechanism is done">
-  1. **Write readout options as visible actions.** "Accepts the token" is easier to judge than "grows fond of them".
-  2. **Let bands describe the present, not the outcome.** If a band already decides the result, its readout has nothing left to measure.
-  3. **Give one-time readouts a "raised, not yet answered" option.** Otherwise the model may record a refusal as soon as a character brings something up.
-  4. **Start fields from what all openings share.** Put each route's differences in its opening's `do`. Keep character descriptions in `fiction`, because always-on `lore` also reaches other stages.
+  1. **Write `x-prompt` in visible actions.** "Accepts the token" is easier to judge than "grows fond of them".
+  2. **Let bands describe the present, not the outcome.** If a band already decides the result, `record` has nothing left to measure.
+  3. **Give one-time switches a "raised, not yet answered" case.** Otherwise the model may record a refusal as soon as a character brings something up.
+  4. **Start state from what all openings share.** Put each route's differences in its opening's `patches`. Keep character descriptions in `fiction`, because always-on `lore` also reaches other stages.
 </Aside>
 
 ## Use the Workshop
 
 The Workshop includes a web editor and command-line tools:
 
-- `compile` writes rules from your intent and leaves existing prose unchanged.
+- `compile` writes the mechanism (state, logic and bindings) from your intent and leaves existing prose unchanged.
 - `sort` places a draft's paragraphs into the card without rewriting them.
 - `review` checks for inconsistencies and reports them without editing the card.
 
@@ -77,9 +77,9 @@ Unroll a V2 or V3 card with `tavern card unroll`, then use this table to move it
 | --- | --- |
 | `description`, `personality`, `mes_example` | `fiction`, with the parts that change with state split into bands |
 | `scenario` | The premise goes in always-on `lore` and the current scene in `fiction` |
-| `first_mes`, `alternate_greetings` | `greetings`, with route differences in `do` |
+| `first_mes`, `alternate_greetings` | `greetings`, with route differences in `patches` |
 | Worldbook | `lore`, with `activation: always` for constant entries, and search or gradual reveals for the rest |
 | Depth injection, Author's Note | Style goes in always-on `lore`, prohibitions in `guard`, stock phrases in `lexicon` and state changes in `fiction` bands |
-| Status bars, MVU, regex scripts | Values go in `rules`, tables and side scenes in `products`, and the interface becomes a [view](/cards/views/) |
+| Status bars, MVU, regex scripts | Variables go in `state` with their update rules in `x-prompt` or `logic`, side scenes in `theaters`, and the interface becomes a [view](/cards/views/) |
 | `{{user}}`, `{{char}}` | Keep them. Set the name for `{{char}}` in `names`; `{{user}}` comes from the player's persona |
-| `{{setvar}}` | Capture the relevant change with a readout and apply its effects to fields |
+| `{{setvar}}` | Say in the field's `x-prompt` what changes it, and `record` writes the change |

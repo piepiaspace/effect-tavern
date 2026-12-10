@@ -1,7 +1,5 @@
 # Life of Pi: remastered from the V3 export into Chinese prose chapters, layered timeline
-# lore, per-day / cross-day fields, and post-record `passages` (#169).
-# Before #169 lands, `decodeCard` ignores `passages` and `残留` stays gated by `when: { any: [] }`, so the file already
-# validates and runs cleanly as a single-day card today.
+# lore, per-day / cross-day state, card logic that counts the loops, and post-record midnight `passages` (#169).
 id: life-of-pi
 title: Life of Pi
 summary: |-
@@ -34,7 +32,7 @@ fiction:
     label: 没说出口的
     text: |-
       小派心底藏着一件绝口不提的事。你（叙述者）眼下也不知道那究竟是什么，只知道她所有的元气、贫嘴与宇宙浪漫底下压着一层极深极静的孤单。极少数时候，这层底色会漏成一次细小的全息异常：影像骤然消散半秒又重组、话说到一半突兀顿住、冒出一个过分苍凉的比喻，随即立刻被她用俏皮话或生硬换话题盖过去。
-  # glitch_trigger "rare": rarity by code. The readout latches 刚出过 for one turn; this band spends it.
+  # glitch_trigger "rare": rarity by code. The record latches 刚出过 for one turn; this variant spends it.
   - id: steady
     label: 异常平复
     when: { path: 闪断冷却, is: 刚出过 }
@@ -59,7 +57,7 @@ fiction:
   # memory asymmetry across midnight: she remembers, the player wakes with only vague déjà vu
   - id: again
     label: 又一天
-    when: { path: 周目, op: gte, value: 2 }
+    when: { path: derived.周目, op: gte, value: 2 }
     text: |-
       「前序残留」里记下的事只留在小派一个人的后台记忆里；你早上醒来时默认只有模糊的既视感，并不记得前序循环的具体对话。除非你自己先开口提起本不该知道的细节，小派绝不主动提起「上次」或「昨天」，只把那些残留化作顺手替你避开雷区、或偶尔险些说顺嘴又赶紧描补过去的细微反应。
   # posture bands on the cross-loop field: edge-to-edge across min..max, describing where she stands now
@@ -99,45 +97,58 @@ greetings:
       “我注意到你的睡眠波有些变化，做噩梦了吗？”她微微歪头，语气带着一丝好奇。
 
       “哈哈哈，昨晚我也梦见自己变成了一只鸟呢——”
-rules:
-  fields:
-    - { path: 钟点, label: 时刻, group: World, type: int, min: 7, max: 24, initial: 7 }
-    # per-day: reset by every midnight restart passage
-    - { path: 今日试探, type: int, min: 0, max: 6, initial: 0, hidden: true }
-    - { path: 闪断冷却, type: enum, options: [平稳, 刚出过], initial: 平稳, hidden: true }
-    # cross-day: preserved across midnight
-    - { path: 周目, type: int, min: 1, initial: 1, hidden: true }
-    - { path: 默契天数, type: int, min: 0, max: 6, initial: 0, hidden: true }
-    - { path: 裂隙, type: int, min: 0, max: 12, initial: 0, hidden: true }
-  readouts:
-    # the clock: the model judges, code counts; minimum step 1 guarantees at most 17 turns per day
-    - id: elapsed
-      text: 这一幕在这一天里用掉了多久
-      options:
-        - { id: moment, text: 几句话或一件小事的工夫, do: [{ path: 钟点, add: 1 }] }
-        - { id: hours, text: 一两个钟头（一顿饭、一段路、一场长谈）, do: [{ path: 钟点, add: 2 }] }
-        - { id: half, text: 小半天（出了门、办完一件事、睡了一觉）, do: [{ path: 钟点, add: 4 }] }
-    # observable deeds of the player; one answer writes both per-day and cross-day tiers
-    - id: probe
-      text: 这一幕里{{user}}有没有触碰这一天的边界
-      options:
-        - { id: none, text: 只聊眼前的日常、顺着她的话茬玩闹或安静相处, do: [] }
-        - id: brushed
-          text: 提到既视感、问起明天或以后、追问她刚才的停顿与异常
-          do:
-            - { path: 今日试探, add: 1 }
-            - { path: 裂隙, add: 1 }
-        - id: pressed
-          text: 拿前一天才可能知道的事当面对质，或直接质问这一天与她是不是真的
-          do:
-            - { path: 今日试探, add: 2 }
-            - { path: 裂隙, add: 2 }
-            - { event: 试探:对质 }
-    - id: glitch
-      text: 这一幕里小派有没有出现全息闪断、话音卡顿或突兀失神
-      options:
-        - { id: "no", text: 没有, do: [{ path: 闪断冷却, set: 平稳 }] }
-        - { id: "yes", text: 出现了, do: [{ path: 闪断冷却, set: 刚出过 }] }
+# The day is `钟点`; a midnight passage resets the per-day fields and appends the kind of day it closed to `往日`, which
+# the card's logic counts into `周目` (the loop) and `默契天数` (days played along). Patches set; logic counts.
+state:
+  schema:
+    type: object
+    properties:
+      钟点:
+        type: integer
+        minimum: 7
+        maximum: 24
+        x-label: 时刻
+        x-group: World
+        x-prompt: 这一幕在这一天里用掉的工夫：几句话或一件小事加 1；一两个钟头（一顿饭、一段路、一场长谈）加 2；小半天（出了门、办完一件事、睡了一觉）加 4
+      今日试探:
+        type: integer
+        minimum: 0
+        maximum: 6
+        x-hidden: true
+        x-prompt: 这一幕里{{user}}提到既视感、问起明天或以后、追问她的停顿与异常时加 1；拿前一天才可能知道的事当面对质、直接质问这一天与她是不是真的时加 2
+      闪断冷却:
+        enum: [平稳, 刚出过]
+        x-hidden: true
+        x-prompt: 这一幕里小派出现全息闪断、话音卡顿或突兀失神时为 刚出过，否则为 平稳
+      裂隙:
+        type: integer
+        minimum: 0
+        maximum: 12
+        x-hidden: true
+        x-prompt: 跨日累计，与今日试探同加同减；当面对质时并记事件 试探:对质
+      往日:
+        type: array
+        x-hidden: true
+        items: { enum: [试探, 默契, 平常] }
+      残留:
+        type: array
+        x-label: 前序残留
+        x-fold: append
+        x-prompt: 只在这一天将尽（钟点临近 24）时，记下留在小派后台记忆里的前序残留，至多三条简短事实：玩家触碰了哪条边界、小派哪句话险些说漏嘴，或哪件具体的日常小事与玩笑值得她在下一次循环里暗自留心。只记已发生的具体言行，不写情绪评价；其余时候不写。
+        items: { type: string }
+    required: [钟点, 今日试探, 闪断冷却, 裂隙, 往日, 残留]
+  initial: { 钟点: 7, 今日试探: 0, 闪断冷却: 平稳, 裂隙: 0, 往日: [], 残留: [] }
+logic: |-
+  // the clock always moves: a scene costs at least an hour, so a day holds at most 17 turns; the days gone by are the
+  // midnight passages' alone to write
+  export function normalize(next, prev) {
+    if (next.钟点 <= prev.钟点 && prev.钟点 < 24) next.钟点 = prev.钟点 + 1
+    next.往日 = prev.往日
+    return next
+  }
+  export function derive(state) {
+    return { 周目: state.往日.length + 1, 默契天数: state.往日.filter((d) => d === "默契").length }
+  }
 # Post-record passages (#169): ordered, first match wins, at most one per player turn.
 passages:
   # Ending 1 — Seeing through the simulation
@@ -159,8 +170,8 @@ passages:
   - when:
       all:
         - { path: 钟点, op: gte, value: 24 }
-        - { path: 周目, op: gte, value: 2 }
-        - { path: 默契天数, op: gte, value: 2 }
+        - { path: derived.周目, op: gte, value: 2 }
+        - { path: derived.默契天数, op: gte, value: 2 }
         - { path: 今日试探, is: 0 }
         - { path: 裂隙, op: lt, value: 6 }
     end: true
@@ -175,7 +186,7 @@ passages:
 
       但那又有什么关系呢。在窗外往后几千亿年无人见证的漫长时空里，在只属于她一个人的故事中央，这一天被你们稳稳当当地过完了。
   # Ending 3 — Curtain call on the seventh night
-  - when: { all: [{ path: 钟点, op: gte, value: 24 }, { path: 周目, op: gte, value: 7 }] }
+  - when: { all: [{ path: 钟点, op: gte, value: 24 }, { path: derived.周目, op: gte, value: 7 }] }
     end: true
     text: |-
       床头收音机里的沙沙声在深夜里拉得很长。窗外阿斯加德的夜景依旧精致得挑不出一丝错处，只是经过太多次欲言又止的试探与兜转，屋里那层轻快的热闹到底薄得透出了光。
@@ -187,12 +198,12 @@ passages:
       光点如退潮般轻轻散开。在无数次重演把这段记忆磨旧之前，公元2148年的这一页，停在了刚刚好的地方。
   # Restart variant A — A day of heavy probing leaves a subtle hitch on the next morning
   - when: { all: [{ path: 钟点, op: gte, value: 24 }, { path: 今日试探, op: gte, value: 3 }] }
-    digest: [残留]
-    do: &midnight
-      - { path: 钟点, set: 7 }
-      - { path: 今日试探, set: 0 }
-      - { path: 闪断冷却, set: 平稳 }
-      - { path: 周目, add: 1 }
+    boundary: true
+    patches:
+      - &clock { op: replace, path: /钟点, value: 7 }
+      - &probes { op: replace, path: /今日试探, value: 0 }
+      - &glitch { op: replace, path: /闪断冷却, value: 平稳 }
+      - { op: add, path: /往日/-, value: 试探 }
     text: |-
       *晨光浩荡，自屋后上升。*
 
@@ -214,19 +225,18 @@ passages:
 
       “哈哈哈，昨晚我也梦见自己变成了一只鸟呢——”
   # Restart variant B — A full day of playing along after loop 1: same morning byte-for-byte, crediting 默契天数
-  - when: { all: [{ path: 钟点, op: gte, value: 24 }, { path: 周目, op: gte, value: 2 }, { path: 今日试探, is: 0 }] }
-    digest: [残留]
-    do:
-      - { path: 钟点, set: 7 }
-      - { path: 今日试探, set: 0 }
-      - { path: 闪断冷却, set: 平稳 }
-      - { path: 周目, add: 1 }
-      - { path: 默契天数, add: 1 }
+  - when:
+      all:
+        - { path: 钟点, op: gte, value: 24 }
+        - { path: derived.周目, op: gte, value: 2 }
+        - { path: 今日试探, is: 0 }
+    boundary: true
+    patches: [*clock, *probes, *glitch, { op: add, path: /往日/-, value: 默契 }]
     text: *morning
   # Plain reset — End of day 1, or a lightly probed day: the exact opening prose, byte-for-byte
   - when: { path: 钟点, op: gte, value: 24 }
-    digest: [残留]
-    do: *midnight
+    boundary: true
+    patches: [*clock, *probes, *glitch, { op: add, path: /往日/-, value: 平常 }]
     text: *morning
 lore:
   - id: timeline
@@ -257,15 +267,3 @@ lore:
 guard:
   - 小派没有亲口说出人类已经灭绝、这一天只是模拟、或{{user}}不是真人
 director: true
-products:
-  # Gated by `when: { any: [] }` so per-turn record ignores it; asked explicitly at midnight `digest` boundaries (#169),
-  # and fed back through `Current:` across loops.
-  - id: 残留
-    label: 前序残留
-    role: chronicle
-    when: { any: [] }
-    shape: { kind: list, max: 3 }
-    fold: append
-    feed: true
-    text: |-
-      记下这一天里留在小派后台记忆中的前序模拟残留（至多三条简短事实）：玩家试探或触碰了哪条边界、小派哪句话险些说漏嘴或没圆过去、或是两人之间哪件具体的日常小事与玩笑值得她在下一次循环里暗自留心。只记已发生的具体言行细节，不写笼统的情绪评价；没有发生则留空。

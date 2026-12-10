@@ -26,10 +26,10 @@ Code and cards share these names. This page gives a one-line definition of the c
 | --- | --- |
 | `Card` | The single card format for every kind of story |
 | `Fragment` / `Band` | A piece of `fiction`, called a band when a condition switches it with state |
-| `Field` / `Cond` | A value, and a condition that tests state |
-| `Readout` | A question after the prose (a choice, a yes or no, or a scale) that decides whether the story changed the state |
+| `State` / `Cond` | The story's state tree, and a condition that tests it |
+| `Patch` | One change to state, from an opening, a passage, `record` or the player |
 | `Lore` / `Section` | Setting that is always on, searchable or revealed in layers, and background material to look up when needed |
-| `Product` | World state or memory extracted from the story, or side scenes for the player only |
+| `Theater` | A side scene or options for the player only, written after the prose |
 | `Catalog` / `ViewShell` | A list of attachments, and a view shown in the story |
 | `Guard` / `Lexicon` | Constraints for direction, and phrases matched for local polish |
 | `StageNotebook` | Notes on the settled turn for the next scene, optionally including outline progress and offscreen events |
@@ -43,8 +43,8 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `Log` / `Node` / `head` | The story tree, one turn on it, and your current node |
 | `swipe` / `reword` / `edit` | Three ways to redo a turn, described under [The log tree](/start/concepts/#the-log-tree) |
 | `Derived` | Results computed along the story's path and never stored separately |
-| `WorldState` / `DomainChange` | The current state, and changes to the world state |
-| `Fold` | How products combine along a path, or how older history is compressed |
+| `Logic` | A card's pure code that keeps state within its rules and computes `derived` values |
+| `Fold` | How patches settle into state along a path, or how older history is compressed |
 | `Head` / `Tail` | The prompt zones before and after the history |
 
 ## Settings and connections
@@ -55,7 +55,7 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `Local` | A card's local tags and names, plus the default persona and pack for its new stories |
 | `Names` | The names that replace `{{key}}` |
 | `Connection` | Settings for a language model endpoint |
-| `DecisionModel` | A connection for structured judgments such as choosing an entry or scoring a readout |
+| `DecisionModel` | A connection for structured judgments such as choosing an entry or deciding whether a theater runs |
 | `Hat` | Message formatting for a particular model, called a prompt template in the interface |
 
 ## Coming from a legacy tavern
@@ -66,8 +66,8 @@ Code and cards share these names. This page gives a one-line definition of the c
 | Character card | `Card` | It also suits ensemble casts, tabletop games and world simulations |
 | Depth injection, Author's Note | Head, tail and `note` | The history stays stable, which makes cache hits more likely |
 | Worldbook and keyword triggers | `Lore` and `lookup` | They use story state and content search instead of keyword matches |
-| Status bars, MVU and regex scripts | Rules, `record` and views | Prose, state and interface are handled separately |
+| Status bars, MVU and regex scripts | State, `record` and views | Prose, state and interface are handled separately |
 | `[OOC: ...]` | `note` | Directions do not stay in the story's history |
 | Long lists of "do not" prompts | `Guard` and `Lexicon` | The director reads constraints and polish edits matching passages |
-| `{{setvar}}` | Fields, readouts and effects | They can be checked, tested and replayed |
+| `{{setvar}}` | State and `x-prompt` | They can be checked, tested and replayed |
 | `swipes` and branch files | The log tree | You can branch from any turn, and the state follows |

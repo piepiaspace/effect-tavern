@@ -11,18 +11,18 @@ bun run tavern card unroll source-card.json --json
 
 Target mapping (preserve author prose verbatim; strip single-completion scaffolding):
 
-| SillyTavern Construct                                  | Effect Tavern Target                                                                                                                                                  |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `description` / `personality`                          | `fiction` fragments (`when`-gated bands for state-dependent posture)                                                                                                  |
-| `scenario`                                             | Global premise in `frame` (`setting`); scene posture in `fiction`                                                                                                     |
-| `mes_example` (`<START>`)                              | Unlabelled voice-sample fragment in `fiction`                                                                                                                         |
-| `first_mes` + `alternate_greetings`                    | `greetings[n].text`, with per-opening deltas in `greetings[n].do`                                                                                                     |
-| `character_book` `constant`                            | Always-on `fiction`, or `lore` with `activation: "always"` when `unlock`-gated                                                                                        |
-| `character_book` `selective`                           | `lore` (`layers` for progressive secrets, `sections` for horizontal appendices; explicit title and optional summary; drop regex keys)                                 |
-| `at_depth`, Author's Note, `post_history_instructions` | Voice/register → `frame`; prohibitions → `guard`; slop → `lexicon`; state reminders → `fiction` bands                                                                 |
-| Inline `<status>` bars, MVU JSON, regexes              | Scalar axes → `rules.fields`; structured state → `world` products; side blocks → `theater`; UI → `views` ([views.md §8](views.md#8-porting-a-sillytavern-status-bar)) |
-| Anti-impersonation / CoT `<thinking>` walls            | Put writing preferences in ordinary standing entries. Hats handle model delivery.                                                                                     |
-| `{{user}}` / `{{char}}` vs. `{{setvar}}` / `{{roll}}`  | Proper nouns → `names`; state writes → `rules.fields`, `Cond`, `Effect_`; remove roll macros                                                                          |
+| SillyTavern Construct                                  | Effect Tavern Target                                                                                                                                                                                  |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `description` / `personality`                          | `fiction` fragments (`when`-gated bands for state-dependent posture)                                                                                                                                  |
+| `scenario`                                             | Global premise in `frame` (`setting`); scene posture in `fiction`                                                                                                                                     |
+| `mes_example` (`<START>`)                              | Unlabelled voice-sample fragment in `fiction`                                                                                                                                                         |
+| `first_mes` + `alternate_greetings`                    | `greetings[n].text`, with per-opening deltas in `greetings[n].do`                                                                                                                                     |
+| `character_book` `constant`                            | Always-on `fiction`, or `lore` with `activation: "always"` when `unlock`-gated                                                                                                                        |
+| `character_book` `selective`                           | `lore` (`layers` for progressive secrets, `sections` for horizontal appendices; explicit title and optional summary; drop regex keys)                                                                 |
+| `at_depth`, Author's Note, `post_history_instructions` | Voice/register → `frame`; prohibitions → `guard`; slop → `lexicon`; state reminders → `fiction` bands                                                                                                 |
+| Inline `<status>` bars, MVU JSON, regexes              | MVU JSON → `state` schema + `initial` (Zod rules → `x-prompt`, schema bounds, `logic.normalize`); side blocks → `theaters`; UI → `views` ([views.md §8](views.md#8-porting-a-sillytavern-status-bar)) |
+| Anti-impersonation / CoT `<thinking>` walls            | Put writing preferences in ordinary standing entries. Hats handle model delivery.                                                                                                                     |
+| `{{user}}` / `{{char}}` vs. `{{setvar}}` / `{{roll}}`  | Proper nouns → `names`; state reads → `Cond` paths; state writes → `record` via `x-prompt`, or greeting/passage `patches`; remove roll macros                                                         |
 
 Workflow: `unroll` → build Hat 1 skeleton (`card init` or copy `examples/starter.yaml`) → place verbatim paragraphs manually or via `tavern card sort` → verify with `scripts/verify-card.sh`.
 
@@ -30,7 +30,7 @@ Workflow: `unroll` → build Hat 1 skeleton (`card init` or copy `examples/start
 
 Uses model route `routing.stages.author` (falling back to `routing.default` / `MODEL`). Auto-discovers a local running server, or pass `--server <url>`. Run `--help` on any subcommand for full flags.
 
-- `tavern card compile <card> --select <path> --intent "<text>" -o <out>` — compiles rules/bindings only; output schema carries no prose fields (new slots stay empty as `empty-text`). If `<card>.scenario.yaml` sits beside `<card>.yaml` and `rules` change, runs zero-token scenario regression automatically.
+- `tavern card compile <card> --select <path> --intent "<text>" -o <out>` — compiles mechanics only (`state`, `logic`, `over`, bindings); output schema carries no prose fields (new slots stay empty as `empty-text`). If `<card>.scenario.yaml` sits beside `<card>.yaml` and the mechanics change, runs zero-token scenario regression automatically.
 - `tavern card sort <card> <notes.md> -o <out>` — places whole paragraphs verbatim into `frame`, `fiction`, `greetings`, or `lore` slots.
 - `tavern card review <card> --json` — read-only semantic consistency check (`review:consistency` warnings).
 - `tavern card install <card>` — validates and installs (blocks on any lint error including `empty-text`).
@@ -40,7 +40,7 @@ Uses model route `routing.stages.author` (falling back to `routing.default` / `M
 `bun run tavern card test <card> [scenario.yaml] [--pack <file>]` runs the full `Session` pipeline under `plain` (or the mounted writing pack from `--pack` / `scenario.yaml` `pack:`) with zero LLM calls (omitting `scenario.yaml` runs a 1-turn smoke test).
 
 ```yaml
-greeting: 0 # 0-based greeting index; omit to start from raw field initials
+greeting: 0 # 0-based greeting index; omit to start from `state.initial`
 # pack: ./noir.pack.json # optional writing pack (relative to scenario file; --pack overrides)
 steps:
   - text: 向前走
@@ -52,25 +52,22 @@ steps:
       narrate:
         - "你走到了门口。"
       record:
-        - notes: 已到门口 # chronicle/theater value by product id
-          hut: { door: 开着, lit: false } # world record: full replacement
-          supplies: [{ name: 罐头, count: 2 }] # world table: rows to insert
-          answers: { warmth: close, door: "true", tone: "3" } # readout_id: option id / "true" | "false" / level index
+        - state: { hp: 2, hut: { door: 开着 } } # the record's partial state draft: merged over the turn's state
+          events: [won] # events the record emits
+          inner: 他松了口气 # a theater's value, by theater id
     expect:
-      state: { hp: 2 } # partial deep-equal on post-turn scalar fields
+      state: { hp: 2, hut: { door: 开着 } } # by state path: objects match the keys given, arrays and scalars exactly
       events: [won] # exact ordered match
       lore: ["secret#1", "secret#2"] # exact ordered match of confirmed disclosures
       # delivered: ["pack:noir/guide", "pack:noir/guide#rain"] # exact ordered resource snapshots newly delivered this turn
       # resident: ["pack:noir/guide"] # exact ordered resource snapshots resident across turns (permanent / in-window)
       end: end # end | over | stopped | truncated
-      products: { notes: 已到门口 } # deep-equal per listed product id
-      world: { hut: { door: 开着 }, supplies: [{ name: 罐头, count: 2 }] }
+      theaters: { inner: 他松了口气 } # per listed theater id, matched like state
 ```
 
 Rules:
 
 - Unknown keys fail strict decoding; every supplied stage queue must be consumed completely without running dry.
-- Every step asserts scalar bounds and that no stage of the turn but a theater failed (`stages.<stage>.status !== "failed"`).
-- In `replies.record`, one object answers all `record` calls of the turn: `theater`/`chronicle` take their value directly; `world` records replace whole; `world` tables insert each listed row with a host-assigned `entityId`.
-- In `expect.world`, records match partially by given keys; tables match exact row count in any order, comparing given columns and ignoring `entityId`.
+- Every step validates the folded state against the schema and asserts that no stage of the turn but a theater failed (`stages.<stage>.status !== "failed"`).
+- In `replies.record`, one object answers all `record` calls of the turn: `state`/`events` the state record, each theater id its own call. A draft array replaces the array unless the schema marks it `x-fold: append`. A theater value the theater's schema refuses fails the step, named.
 - Complete working example: [examples/status-view.scenario.yaml](../examples/status-view.scenario.yaml).

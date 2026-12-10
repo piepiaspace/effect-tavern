@@ -51,10 +51,10 @@ steps:
     replies:
       narrate: ["你走到了门口。"]
       record:
-        - notes: 已到门口
+        - state: { place: 门口 }
     expect:
       end: end
-      products: { notes: 已到门口 }
+      state: { place: 门口 }
 ```
 
 ## Writing packs
@@ -63,7 +63,7 @@ Writing pack files (`.pack.json` or `.yaml`) can be checked offline and managed 
 
 | Command | What it does |
 | --- | --- |
-| `tavern pack check <file>` | Checks schema, palette limits, entries, products, names and unfilled holes offline |
+| `tavern pack check <file>` | Checks schema, palette limits, entries, theaters, names and unfilled holes offline |
 | `tavern pack list` | Lists installed writing packs |
 | `tavern pack install <file>` | Validates and installs a writing pack. Add `--id` to override the ID or `--default` to make it the library default |
 | `tavern pack export <id> -o <file>` | Exports a writing pack as JSON (or YAML when `-o` ends in `.yaml`/`.yml`) |
