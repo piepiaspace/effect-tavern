@@ -12,7 +12,7 @@
       "project": ["src/**/*.ts", "bin/**/*.ts", "support/**/*.ts"]
     },
     "packages/server": {
-      "entry": ["src/dev.ts"],
+      "entry": ["src/dev.ts", "test/sandbox-binary.ts"],
       "project": ["src/**/*.ts", "bin/**/*.ts"]
     },
     "packages/client": {
@@ -20,7 +20,7 @@
       "project": ["src/**/*.{ts,tsx}"]
     },
     "packages/app": {
-      "entry": ["web/entry.ts", "web/guard.ts", "web/proxy-host.ts", "icon/render.ts"],
+      "entry": ["web/entry.ts", "web/guard.ts", "web/proxy-host.ts", "web/sandbox.ts", "icon/render.ts"],
       "project": ["web/**/*.ts", "icon/**/*.ts"]
     }
   }

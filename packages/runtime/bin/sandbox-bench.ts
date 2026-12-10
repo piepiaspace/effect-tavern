@@ -2,7 +2,7 @@ import { parseArgs } from "node:util"
 import { bind, normalize } from "@effect-tavern/provider"
 import { Schema } from "effect"
 import { evaluateScenario, Scenario } from "../support/sandbox-bench.ts"
-import { prepareBunSandbox } from "../src/sandbox/bun.ts"
+import { prepareBunSandbox } from "../../server/src/sandbox-host.ts"
 
 const { values } = parseArgs({
   args: Bun.argv.slice(2),
