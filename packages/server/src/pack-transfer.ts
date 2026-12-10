@@ -13,7 +13,7 @@ import type { Data } from "./data.ts"
 import { MissingPack } from "./sqlite-pack-edits.ts"
 
 const ids = Schema.optionalKey(Schema.Array(Schema.String))
-const selection = Schema.Struct({ entries: ids, products: ids, lexicon: ids, snippets: ids, format: ids, judges: ids })
+const selection = Schema.Struct({ entries: ids, theaters: ids, lexicon: ids, snippets: ids, format: ids, judges: ids })
 const Transfer = Schema.Union([
   Schema.Struct({ action: Schema.Literals(["copy", "move"]), source: Schema.String, target: Schema.String, selection }),
   Schema.Struct({

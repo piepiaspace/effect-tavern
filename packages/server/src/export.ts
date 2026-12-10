@@ -4,7 +4,7 @@
 // judged by. Both are pure over what the library holds, so they are built here and tested without a server.
 import { textOf, type Input } from "@effect-tavern/runtime/src/journal.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import { composer, kindOf, render, type Product } from "@effect-tavern/runtime/src/product.ts"
+import { isComposerTheater, renderTheater, type Theater } from "@effect-tavern/runtime/src/theater.ts"
 import type { Turn } from "@effect-tavern/runtime/src/session.ts"
 import type { StoryRow } from "./data.ts"
 
@@ -12,7 +12,7 @@ export interface Exported {
   card: { id: string; title: string }
   story: StoryRow
   snapshot: L.Snapshot<Turn>
-  products: readonly Pick<Product, "id" | "label" | "shape" | "fold" | "feed" | "recall" | "role" | "surface">[] // the card's, as declared
+  theaters: readonly Pick<Theater, "id" | "label" | "surface">[] // the card's, as declared
 }
 /** The backup: a format name and version first, so a reader knows what it holds before the tree. */
 export const backup = (x: Exported, at = new Date()) => ({
@@ -45,15 +45,15 @@ const asked = (i: Input): string[] => {
   }
   return out
 }
-/** The reply as it reads: the prose whole, then each of the node's 小剧场 (product.ts `kindOf` theater, not a composer list;
- *  either stage) in italics, named, in the card's order. */
-const told = (t: Turn, products: Exported["products"]): string[] => {
+/** The reply as it reads: the prose whole, then each of the node's 小剧场 (not a composer list) in italics, named, in
+ *  the card's order. */
+const told = (t: Turn, theaters: Exported["theaters"]): string[] => {
   const prose = textOf(t.reply).trim()
   const out = prose ? [prose] : []
-  for (const p of products) {
-    const v = t.products[p.id]
-    if (composer(p) || kindOf(p) !== "theater" || v === undefined) continue
-    const text = render(p.shape, v).trim()
+  for (const p of theaters) {
+    const v = t.theaters[p.id]
+    if (isComposerTheater(p) || v === undefined) continue
+    const text = renderTheater(v).trim()
     if (text) out.push(`*（${p.label ?? p.id}）${text}*`)
   }
   return out
@@ -65,7 +65,7 @@ export const markdown = (x: Exported, at = new Date()): string => {
   const head = `# ${x.story.title ?? "New story"}\n\n${x.card.title} · ${x.story.turns} 轮 · 导出于 ${at.toISOString().slice(0, 10)}\n\n---`
   const blocks = line.flatMap((t) => {
     const quote = asked(t.input)
-    return [...(quote.length ? [quote.join("\n")] : []), ...told(t, x.products)]
+    return [...(quote.length ? [quote.join("\n")] : []), ...told(t, x.theaters)]
   })
   return `${[head, ...blocks].join("\n\n")}\n`
 }

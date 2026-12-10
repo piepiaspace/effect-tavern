@@ -18,7 +18,7 @@ import { Effect, Schema } from "effect"
 
 const prompts = {
   compile:
-    "Compile mechanical increments and bindings from selected prose and intent; judged:true creates an empty author rubric, and slots are created only when explicitly requested. `views` names the products each view consumes (and a latest view reads world products): renaming or dropping one leaves that view empty.",
+    "Compile the card's state (a JSON Schema and its initial value), its ending condition, its theaters' wiring and its bindings from selected prose and intent; a theater's text is the author's and stays empty, and slots are created only when explicitly requested. `views` names the theaters each view consumes: renaming or dropping one leaves that view empty.",
   sort: "Place whole paragraph indices at lore.<new-id>.text, fiction.<new-id>, greetings[n], or lore.<id>.layers[n]; append only and combine paragraphs in source order.",
   review: "Report consistency warnings at existing card paths.",
 }

@@ -147,7 +147,6 @@ const FREE_CHAT_PREPARED = prepareCard(
     title: "自由对话",
     fiction: [],
     greetings: [],
-    rules: { fields: [] },
     lore: [],
     guard: [],
   },
@@ -506,17 +505,17 @@ export const library = ({
     id: string,
     change: Toggle,
   ): { ok: true; card: CardRow } | { ok: true; pack: Layer } {
-    const key = kind === "card" && change.kind === "entries" ? "lore" : change.kind
+    // the wire still names a theater toggle `products` (api.ts TogglePayload)
+    const key =
+      change.kind === "products" ? "theaters" : kind === "card" && change.kind === "entries" ? "lore" : change.kind
     const update = <O extends Card | Layer>(owner: O) => {
       const source: Partial<
-        Record<typeof key, readonly { id: string; role?: string; tag?: string; on?: boolean; enabled?: boolean }[]>
+        Record<typeof key, readonly { id: string; tag?: string; on?: boolean; enabled?: boolean }[]>
       > = owner
       const items = source[key]
       const target = items?.find((item) => item.id === change.id)
       if (!target || !items) throw new InvalidRequest({ message: `no ${key} item ${change.id}` })
-      if (key === "products" && target.role === "world")
-        throw new InvalidRequest({ message: "world products are always enabled" })
-      const flag = key === "products" ? "on" : "enabled"
+      const flag = key === "theaters" ? "on" : "enabled"
       const exclusiveTag = kind === "pack" && key === "entries" && change.enabled ? target.tag : undefined
       let dirty = false
       const next = items.map((item) => {
@@ -784,7 +783,7 @@ export const library = ({
       /** The stories (a card's, or every card's) that hold `q` on their head's line (data.ts `Hit`). The title is the
        *  client's to match. */
       search: (q: string, card?: string) => data.stories.search(card, q),
-      /** One story whole for export.ts: its row, the card it is of (and its products, to name the 小剧场), and its log
+      /** One story whole for export.ts: its row, the card it is of (and its theaters, to name the 小剧场), and its log
        *  tree; none when there is no story. A card gone from the shelf exports the prose alone. */
       export: (id: StoryId): Exported | undefined => {
         const story = data.stories.list(undefined, id)[0]
@@ -794,8 +793,8 @@ export const library = ({
           card: found ?? { id: story.card, title: story.card },
           story,
           snapshot: data.store<Logged>(id).read()!,
-          products: found
-            ? cardView(cards.prepared(story.card), rowsOf(story.card, undefined, story.pack)).layer.products
+          theaters: found
+            ? cardView(cards.prepared(story.card), rowsOf(story.card, undefined, story.pack)).layer.theaters
             : [],
         }
       },
