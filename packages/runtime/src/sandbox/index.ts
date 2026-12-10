@@ -1,10 +1,12 @@
+import { EvalFlags } from "quickjs-wasi"
 import { Effect } from "effect"
 import type { TurnSignal } from "../pipeline/signal.ts"
-import { javascript } from "./source.ts"
-import { pureRealm } from "./realm.ts"
-import { stringify } from "./prelude.ts"
+import { compileScript } from "./source.ts"
+import { prepareRealm, restoreRealm } from "./realm.ts"
+
 import { launch, type Port } from "./launcher.ts"
 import {
+  stringifyJson,
   checkSize,
   encode,
   limits,
@@ -29,53 +31,49 @@ export async function prepareSandbox(
   input: Uint8Array<ArrayBuffer> | ArrayBuffer,
   options: { worker?: () => Worker } = {},
 ) {
-  const bytes = new Uint8Array(input instanceof ArrayBuffer ? input.slice(0) : input)
-  const wasm = await WebAssembly.compile(bytes)
-  const freshPure = pureRealm(wasm, limits(PURE, {}))
-  let lastModule: { source: string; bytecode: Uint8Array; length: number } | undefined
+  const wasm = await WebAssembly.compile(input)
+  const image = prepareRealm(wasm, limits(PURE, {}))
 
-  function preparePure(source: string) {
-    if (lastModule?.source !== source) {
-      const compiled = javascript(source, PURE.maxBytes, true)
-      const compiler = freshPure(limits(PURE, {}), () => false)
-      try {
-        // CommonJS exports are local to each call. evalBytecode only creates the
-        // wrapper; module initialization is metered along with the named function.
-        const bytecode = compiler.compile(
-          `(function(select) {
-          const exports = Object.create(null);
-          ${compiled}
-          return exports[select] ?? eval(select);
-        })`,
-          "card.js",
-        )
-        lastModule = { source, bytecode, length: new TextEncoder().encode(source).byteLength }
-      } finally {
-        compiler.dispose()
-      }
+  function compilePure(source: string) {
+    const compiled = compileScript(source, PURE.maxBytes)
+    const compiler = restoreRealm(image, limits(PURE, {}), () => false)
+    let bytecode: Uint8Array
+    try {
+      bytecode = compiler.compile(compiled, "card.js", EvalFlags.TYPE_MODULE)
+    } finally {
+      compiler.dispose()
     }
-    const { bytecode, length } = lastModule
+    const length = new TextEncoder().encode(source).byteLength
     return (fnName: string, args: readonly Json[], policy: Policy = {}): Json => {
       const budget = limits(PURE, policy)
       if (length > budget.maxBytes) throw new RangeError("Sandbox byte limit exceeded")
       if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(fnName)) throw new TypeError("Invalid pure function name")
       const inputJson = encode(args, budget.maxBytes)
-      let deadline = Infinity
+      const wallDeadline = performance.now() + budget.timeoutMs
+      let deadline = wallDeadline
       const expired = () => performance.now() >= deadline
-      const vm = freshPure(budget, expired)
+      const vm = restoreRealm(image, budget, expired)
       try {
         return vm.withScope(() => {
-          const module = vm.evalBytecode(bytecode)
-          const invoke = vm.evalCode(
-            `(function(fn, input) {return (${stringify})(fn(...JSON.parse(input)))})`,
+          const select = vm.evalCode(
+            `(module, name, input) => {
+            let invoke = () => { throw new TypeError("Pure module did not initialize synchronously"); };
+            module.then(ns => { invoke = () => {
+              if (!Object.hasOwn(ns, name) || typeof ns[name] !== "function") throw new TypeError("Missing pure function: " + name);
+              const fn = ns[name];
+              return (${stringifyJson.toString()})(fn(...JSON.parse(input)));
+            }; }, error => { invoke = () => { throw error; }; });
+            return () => invoke();
+          }`,
             "pure.js",
           )
-          const name = vm.newString(fnName)
-          const json = vm.newString(inputJson)
-          deadline = performance.now() + Math.min(budget.cpuMs, budget.timeoutMs)
-          const fn = vm.callFunction(module, vm.undefined, name)
-          if (!fn.isFunction) throw new TypeError("Missing pure function: " + fnName)
-          const output = vm.callFunction(invoke, vm.undefined, fn, json)
+          deadline = Math.min(wallDeadline, performance.now() + budget.cpuMs)
+          const module = vm.evalBytecode(bytecode)
+          const invoke = vm.callFunction(select, vm.undefined, module, vm.newString(fnName), vm.newString(inputJson))
+          while (vm.executePendingJobs(50) === 50) {
+            if (expired()) throw new Error("Sandbox execution timed out")
+          }
+          const output = vm.callFunction(invoke, vm.undefined)
           if (expired()) throw new Error("Sandbox execution timed out")
           if (!output.isString) throw new TypeError("Expected a synchronous JSON result")
           return JSON.parse(checkSize(output.toString(), budget.maxBytes)) as Json
@@ -87,6 +85,16 @@ export async function prepareSandbox(
         vm.dispose()
       }
     }
+  }
+
+  // Loaded cards retain their prepared function. Bound the convenience evalPure cache too.
+  const prepared = new Map<string, ReturnType<typeof compilePure>>()
+  function preparePure(source: string) {
+    const fn = prepared.get(source) ?? compilePure(source)
+    prepared.delete(source)
+    prepared.set(source, fn)
+    if (prepared.size > 4) prepared.delete(prepared.keys().next().value!)
+    return fn
   }
 
   async function runCodeMode(
@@ -118,7 +126,7 @@ export async function prepareSandbox(
     const pending = new Map<number, { trace: CallTrace; start: number }>()
     try {
       if (controller.signal.aborted) throw new Error("Sandbox cancelled")
-      const source = javascript(script, budget.maxBytes)
+      const source = compileScript(script, budget.maxBytes)
       return await new Promise<RunResult>((resolve, reject) => {
         let finished = false
         const fail = (message: string) => {
@@ -147,13 +155,16 @@ export async function prepareSandbox(
               void Promise.resolve()
                 .then(() => {
                   controller.signal.throwIfAborted()
-                  return tools[name](args, controller.signal)
+                  const tool = tools[name]
+                  const input: (Json | undefined)[] = args.slice()
+                  for (const i of event.absent ?? []) input[i] = undefined
+                  return (typeof tool === "function" ? tool : tool.run)(input, controller.signal)
                 })
                 .then((value) => {
                   if (finished || controller.signal.aborted) return
-                  const checked = JSON.parse(encode(value, budget.maxBytes)) as Json
+                  const checked = value === undefined ? undefined : (JSON.parse(encode(value, budget.maxBytes)) as Json)
                   trace.status = "ok"
-                  port?.reply({ id, ok: true, value: checked })
+                  port?.reply(checked === undefined ? { id, ok: true } : { id, ok: true, value: checked })
                 })
                 .catch((cause: unknown) => {
                   if (finished || controller.signal.aborted) return
@@ -169,7 +180,14 @@ export async function prepareSandbox(
         }
         controller.signal.addEventListener("abort", () => fail("Sandbox cancelled"), { once: true })
         timer = setTimeout(() => fail("Sandbox wall timeout"), budget.timeoutMs)
-        port = launch(wasm, bytes, { source, names, budget }, accept, options.worker, policy.launcher === "inline")
+        const decisions = names.filter((name) => typeof tools[name] !== "function" && tools[name].quota === "decision")
+        if (policy.launcher === "worker" && !options.worker) return fail("Sandbox worker factory required")
+        port = launch(
+          image,
+          { source, names, decisions, budget },
+          accept,
+          policy.launcher === "inline" ? undefined : options.worker,
+        )
       })
     } catch (cause) {
       throw new SandboxError({ message: messageOf(cause), calls, console: logs, cause })

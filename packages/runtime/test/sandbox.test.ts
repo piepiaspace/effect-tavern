@@ -4,7 +4,8 @@ import { makeSignal } from "../src/pipeline/signal.ts"
 import { prepareSandbox, SandboxError, type HostTools } from "../src/sandbox/index.ts"
 
 const bytes = await Bun.file(new URL(import.meta.resolve("quickjs-wasi/quickjs.wasm"))).arrayBuffer()
-const sandbox = await prepareSandbox(bytes)
+const worker = () => new Worker(new URL("../src/sandbox/worker.ts", import.meta.url))
+const sandbox = await prepareSandbox(bytes, { worker })
 const signal = () => new AbortController().signal
 
 test("a warmed card function is synchronous and sees a fresh closure, input and seeded random stream on every fold", async () => {
@@ -28,12 +29,18 @@ test("a warmed card function is synchronous and sees a fresh closure, input and 
 })
 
 test("pure logic rejects async results, enforces its CPU and input limits, and can be called after failure", () => {
-  assert.throws(() => sandbox.evalPure("async function derive(){return 1}", "derive", []), /JSON|synchronous/)
-  assert.throws(() => sandbox.evalPure("function derive(){while(true){}}", "derive", []), /timed out/)
-  assert.throws(() => sandbox.evalPure("function f(s){return s}", "f", ["水".repeat(100000)]), /byte limit/)
-  assert.equal(sandbox.evalPure("function f(){return typeof host}", "f", []), "undefined")
+  assert.throws(() => sandbox.evalPure("export async function derive(){return 1}", "derive", []), /JSON|synchronous/)
+  assert.throws(() => sandbox.evalPure("export function derive(){while(true){}}", "derive", []), /timed out/)
+  assert.throws(() => sandbox.evalPure("export function f(s){return s}", "f", ["水".repeat(100000)]), /byte limit/)
+  assert.equal(sandbox.evalPure("export function f(){return typeof host}", "f", []), "undefined")
 })
 
+test("pure calls select named module exports", () => {
+  const select = sandbox.preparePure("const select = 2; export function f(){return select}")
+  assert.equal(select("f", []), 2)
+  assert.throws(() => select("Object", []), /Missing pure function/)
+  assert.throws(() => sandbox.evalPure("function local(){}", "local", []), /Missing pure function/)
+})
 for (const launcher of ["inline", "worker"] as const) {
   const run = (script: string, tools: HostTools = {}, policy = {}) =>
     sandbox.runCodeMode(script, tools, signal(), { launcher, ...policy })
@@ -56,6 +63,55 @@ for (const launcher of ["inline", "worker"] as const) {
       run("console.log('first');\nthrow new Error('second');"),
       (e: unknown) => e instanceof SandboxError && e.message.includes("codemode.js:2") && e.console[0] === "first",
     )
+  })
+  test(`${launcher} preserves absent results and optional argument positions`, async () => {
+    const tools: HostTools = {
+      notebook: () => undefined,
+      recent: (args) => {
+        assert.deepEqual(args, [undefined, null, 1])
+        return { next: "harbor", beats: undefined }
+      },
+    }
+    const result = await run("console.log(await host.notebook()); return await host.recent(undefined, null, 1)", tools)
+    assert.deepEqual(result.console, ["undefined"])
+    assert.deepEqual(result.value, { next: "harbor" })
+    assert.equal(
+      (await run("try { await host.notebook(2n) } catch {} return await host.notebook()", tools)).value,
+      undefined,
+    )
+    assert.equal((await run("console.log('only output')")).value, undefined)
+    assert.equal((await run("return null")).value, null)
+    assert.deepEqual((await run("return {a:undefined, list:[undefined]}")).value, { list: [null] })
+  })
+  test(`${launcher} settles concurrent successes and failures in issue order`, async () => {
+    const first = Promise.withResolvers<number>()
+    const result = await run(
+      "const a=host.a().then(()=>console.log('first', Math.random())); const b=host.b().catch(()=>console.log('second', Math.random())); await Promise.all([a,b]);",
+      {
+        a: () => first.promise,
+        b: () => {
+          setTimeout(() => first.resolve(1), 20)
+          throw Error("second")
+        },
+      },
+      { seed: 9 },
+    )
+    const draws = sandbox.evalPure("export function draw(){return [Math.random(),Math.random()]}", "draw", [], {
+      seed: 9,
+    })
+    assert.ok(Array.isArray(draws))
+    assert.deepEqual(result.console, [`first ${draws[0]}`, `second ${draws[1]}`])
+  })
+  test(`${launcher} reports shadowed globals and suggests registered tools`, async () => {
+    await assert.rejects(
+      run("const console = console;"),
+      (e: unknown) =>
+        e instanceof SandboxError && /console.*rename/i.test(e.message) && !e.message.includes("bridge.js"),
+    )
+    assert.equal((await run("return Object.isFrozen(Object.getPrototypeOf(/a/[Symbol.matchAll]('')))")).value, true)
+    const tools = { "lore.read": () => true }
+    await assert.rejects(run("return await host.lore.reed()", tools), /Did you mean.*lore.read/)
+    assert.equal((await run("return await host.lore_read()", tools)).value, true)
   })
   test(`${launcher} enforces CPU limits on synchronous code and microtasks, detects stalls, caps stack and heap`, async () => {
     for (const source of ["while(true) {}", "while(true) await null"]) {
@@ -109,13 +165,51 @@ for (const launcher of ["inline", "worker"] as const) {
     const roll = "return Math.random()"
     assert.equal((await run(roll, {}, { seed: 5 })).value, (await run(roll, {}, { seed: 5 })).value)
     await assert.rejects(
-      run("await host.decide(); return await host.decide()", { decide: () => true }, { maxDecisions: 1 }),
+      run(
+        "await host.decide(); return await host.decide()",
+        { decide: { quota: "decision", run: () => true } },
+        { maxDecisions: 1 },
+      ),
       /budget/,
     )
-    await assert.rejects(run("return await host.lore.missing()", { "lore.read": () => null }), /Available: read/)
+    await assert.rejects(run("return await host.lore.missing()", { "lore.read": () => null }), /lore.read/)
     await assert.rejects(
       run("return await host.lore.read()", { "lore.read": () => "水".repeat(500) }, { maxBytes: 256 }),
       /limit/,
     )
   })
 }
+
+test("worker admission is bounded across sandboxes and cancels queued calls without starting a worker", async () => {
+  let started = 0
+  const factory = () => {
+    started++
+    return worker()
+  }
+  const [one, two] = await Promise.all([
+    prepareSandbox(bytes, { worker: factory }),
+    prepareSandbox(bytes, { worker: factory }),
+  ])
+  const both = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<number>()
+  let arrived = 0
+  const hold = () => {
+    if (++arrived === 2) both.resolve()
+    return release.promise
+  }
+  const active = [one, two].map((s) => s.runCodeMode("return await host.hold()", { hold }, signal()))
+  try {
+    await both.promise
+    const stop = new AbortController()
+    const queued = one.runCodeMode("return 3", {}, stop.signal)
+    stop.abort()
+    await assert.rejects(queued, /cancelled/)
+    await assert.rejects(one.runCodeMode("return 4", {}, signal(), { timeoutMs: 30 }), /wall timeout/)
+    assert.equal(started, 2)
+  } finally {
+    release.resolve(1)
+    await Promise.all(active)
+  }
+  assert.equal((await one.runCodeMode("return 5", {}, signal())).value, 5)
+  assert.equal(started, 3)
+})

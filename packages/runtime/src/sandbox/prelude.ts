@@ -1,3 +1,4 @@
+import { stringifyJson } from "./policy.ts"
 // These programs run inside QuickJS. Only JSON strings cross its native callback.
 export const lockdown = String.raw`
 (() => {
@@ -18,7 +19,7 @@ export const lockdown = String.raw`
   children(globalThis);
   for (const value of [function*(){}, async function(){}, async function*(){},
       (function*(){})(), (async function*(){})(), [][Symbol.iterator](),
-      new Map().entries(), new Set().values(), ""[Symbol.iterator]()]) visit(Object.getPrototypeOf(value));
+      new Map().entries(), new Set().values(), ""[Symbol.iterator](), /a/[Symbol.matchAll]("")]) visit(Object.getPrototypeOf(value));
   const overridable = new Set(["constructor", "name", "message", "toString", "toLocaleString", "valueOf", "toJSON"]);
   for (let i = 0; i < queue.length; i++) {
     const obj = queue[i];
@@ -43,21 +44,24 @@ export const lockdown = String.raw`
 })()
 `
 
-export const stringify = String.raw`(value) => JSON.stringify(value, (_, item) => {
-  if (item === null || typeof item === "string" || typeof item === "boolean" ||
-      (typeof item === "number" && Number.isFinite(item)) ||
-      (typeof item === "object" && (Array.isArray(item) || Object.getPrototypeOf(item) === Object.prototype || Object.getPrototypeOf(item) === null))) return item;
-  throw new TypeError("Expected a JSON value");
-})`
-
 // The settlement function and raw bridge are lexical capabilities held only by the host.
 export const bootstrap = String.raw`(function(bridge, namesJson) {
   "use strict";
   const pending = new Map(), root = Object.create(null);
   let serial = 0;
-  const encode = ${stringify};
+  const encode = (${stringifyJson.toString()});
+  const tools = Object.create(null), names = JSON.parse(namesJson);
   function send(message) { bridge(encode(message)); }
   function spell(name) { return name.toLowerCase().replace(/[^a-z0-9]/g, ""); }
+  function distance(a, b) {
+    let row = Array.from({length:b.length+1}, (_, i) => i);
+    for (let i=0; i<a.length; i++) {
+      const next = [i+1];
+      for (let j=0; j<b.length; j++) next.push(Math.min(next[j]+1, row[j+1]+1, row[j]+Number(a[i]!==b[j])));
+      row = next;
+    }
+    return row[b.length];
+  }
   function namespace(obj, prefix) {
     for (const key of Object.keys(obj)) {
       if (typeof obj[key] !== "function") obj[key] = namespace(obj[key], prefix + key + ".");
@@ -65,30 +69,38 @@ export const bootstrap = String.raw`(function(bridge, namesJson) {
     Object.freeze(obj);
     return new Proxy(obj, {get(target, key) {
       if (typeof key !== "string" || Object.hasOwn(target, key)) return target[key];
-      const names = Object.keys(target), matching = names.filter(name => spell(name) === spell(key));
-      if (matching.length === 1) return target[matching[0]];
-      throw new TypeError(prefix + key + " does not exist. Available: " + names.join(", "));
+      const path = prefix + key, normalized = spell(path);
+      const matches = Object.keys(target).filter(k => spell(prefix + k) === normalized);
+      const deeper = names.filter(n => n.startsWith(prefix) && n.slice(prefix.length).includes(".") && spell(n) === normalized);
+      if (matches.length + deeper.length === 1) return matches.length ? target[matches[0]] : tools[deeper[0]];
+      const ranked = names.map(n => [n, distance(normalized, spell(n))]).sort((a,b) => a[1]-b[1]);
+      const hints = ranked.slice(0,3).map(([n]) => "host." + n);
+      throw new TypeError("host." + path + " does not exist." + (hints.length ? " Did you mean " + hints.join(", ") + "?" : ""));
     }});
   }
-  for (const name of JSON.parse(namesJson)) {
+  for (const name of names) {
     const path = name.split("."), leaf = path.pop();
     let obj = root;
     for (const key of path) obj = obj[key] ??= Object.create(null);
-    obj[leaf] = (...args) => new Promise((resolve, reject) => {
-      const id = ++serial;
+    tools[name] = obj[leaf] = (...args) => new Promise((resolve, reject) => {
+      const absent = args.flatMap((v, i) => v === undefined ? [i] : []);
+      // Failed argument serialization never consumes a sequence number.
+      const id = serial + 1, wire = encode({kind:"call", id, name, args, absent});
+      serial = id;
       pending.set(id, {resolve, reject});
-      send({kind:"call", id, name, args});
+      bridge(wire);
     });
   }
-  const log = (...args) => send({kind:"log", text:args.map(x => typeof x === "string" ? x : encode(x)).join(" ")});
+  const log = (...args) => send({kind:"log", text:args.map(x => typeof x === "string" ? x : x === undefined ? "undefined" : encode(x)).join(" ")});
   Object.defineProperties(globalThis, {
-    host: {value:namespace(root, "host.")},
+    host: {value:namespace(root, "")},
     console: {value:Object.freeze({log, info:log, warn:log, error:log, debug:log})}
   });
   function fail(e) {
     let message = String(e);
-    if (e instanceof Error && e.stack) message += "\n" + e.stack;
-    if (/\bhost is not initialized\b/.test(message)) message += "\nA local binding hides the global host; rename it.";
+    if (e instanceof Error && e.stack) message += "\n" + e.stack.split("\n").filter(line => !line.includes("bridge.js")).join("\n");
+    const binding = /\b(host|console) is not initialized\b/.exec(message);
+    if (binding) message += "\nA local binding hides the global " + binding[1] + "; rename it.";
     send({kind:"error", message});
   }
   return {
