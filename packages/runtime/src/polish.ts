@@ -299,7 +299,7 @@ const compile = (pattern: string): RegExp | null => {
 /** Whether `pattern` is a non-empty, syntactically valid JS RegExp. */
 export const isValidPattern = (pattern: string): boolean => compile(pattern) !== null
 
-export const forEachNarrationSegment = (
+const forEachNarrationSegment = (
   masked: string,
   start: number,
   end: number,

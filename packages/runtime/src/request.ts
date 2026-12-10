@@ -99,7 +99,7 @@ const RECORD_TOOLS =
 const RECORD_READOUT =
   "Answer each question strictly from what is explicitly settled in <scene>, not from intent or what may happen next. If <scene> does not establish a change for a question, choose the option indicating no change."
 const POLISH =
-  'Each hit-* span marked <target> in <draft> has one or more prose issues identified by its tags and hits, with the corresponding rewrite strategy listed in <guide> above. Rewrite each hit-* span so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each hit-* target by its id with plain text alone, no marks, and never continue <draft>.'
+  'Each span marked <target> in <draft> has one or more prose issues identified by its tags and hits, with the corresponding rewrite strategy listed in <guide> above. Rewrite each <target> so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each target by its id with plain text alone, no marks, and never continue <draft>.'
 /** A harness constant's source: built in, by its id. */
 const builtIn = (id: string): SourceRef => ({ kind: "harness", builtIn: true, path: `harness.${id}`, label: id })
 
@@ -1028,9 +1028,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             a.prose,
             POLISH,
             ...(a.motifs?.length
-              ? [
-                  "For each candidate-* span, return a replacement only if its narration repeats an image or turn of phrase in <recent_motifs>. Omit unrelated candidates entirely. You may return {} when only candidates were supplied and none repeats a motif. Preserve plot facts and intentional references. Also avoid these patterns when revising hit-* spans.",
-                ]
+              ? ["When revising a target, avoid repeating the imagery listed in <recent_motifs>."]
               : []),
           ),
         ],

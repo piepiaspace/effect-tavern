@@ -1,5 +1,5 @@
 // A fresh standalone installation through its HTTP API and the real SDKs, with a local model gateway.
-import { test, vi } from "vite-plus/test"
+import { test } from "vite-plus/test"
 import { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
 import { LLMock } from "@copilotkit/aimock"
 import assert from "node:assert/strict"
@@ -16,7 +16,6 @@ const requests: string[] = []
 test("tavern start prints its exchanges in plain text", async () => {
   const dir = mkdtempSync(join(tmpdir(), "tavern-plain-"))
   const mock = new LLMock({ port: 0 })
-  mock.on({ userMessage: /<draft>/ }, { content: "{}" })
   mock.on({}, { content: "收到" })
   await mock.start()
   const gateway = Bun.serve({
@@ -76,39 +75,30 @@ test("tavern start prints its exchanges in plain text", async () => {
       await api("/routing", "PUT", { default: { provider: "mock", model } })
       story = (await api("/stories", "POST", { card: FREE_CHAT_ID })).current
       const transcript: { who: string; texts: string[] }[] = []
-      for (const input of ["你好", "再见", "继续"]) {
+      let hasLanguagePack = false
+      for (const input of ["你好", "再见", "继续", "晚安"]) {
         if (input === "继续") {
           await api("/packs/language", "PUT", {
             name: "language",
             entries: [{ activation: "always" as const, id: "language", title: "language", text: "请用中文。" }],
           })
           await api(`/stories/${story}`, "PATCH", { pack: "language" })
+          hasLanguagePack = true
         }
         requests.length = 0
         const events = await api("/", "POST", { kind: "act", input: { text: input } })
-        if (input === "继续") {
-          // Three scenes start an independent motifs-only pass. Wait for its trace before changing providers.
-          await vi.waitFor(async () => {
-            const listing = await api("/stories", "GET")
-            assert.equal(listing.stories.find((s: { id: number }) => s.id === story)?.preparing, undefined)
-            assert.equal(requests.length, 2)
-          })
-          assert.match(requests[1], /motifs/)
-        } else assert.equal(requests.length, 1, format + " " + events)
+        assert.equal(requests.length, 1, format + " " + events)
         assert.equal(events.match(/^event: change$/gm)?.length, 1, events)
         assert.match(events, /"end":"end"/)
         const body = requests[0]
         transcript.push({ who: "user", texts: [input] })
-        if (input !== "继续") {
+        if (!hasLanguagePack) {
           assert.ok(!Object.hasOwn(JSON.parse(body), "system"), body)
           assert.ok(!Object.hasOwn(JSON.parse(body), "systemInstruction"), body)
         }
         assert.deepEqual(
           readRequest(body)!.said.map(({ who, texts }) => ({ who, texts })),
-          [
-            ...(input === "继续" ? [{ who: "system", texts: [standing("language", "请用中文。")] }] : []),
-            ...transcript,
-          ],
+          [...(hasLanguagePack ? [{ who: "system", texts: [standing("language", "请用中文。")] }] : []), ...transcript],
           format,
         )
         transcript.push({ who: format === "gemini" ? "model" : "assistant", texts: ["收到"] })
@@ -118,11 +108,8 @@ test("tavern start prints its exchanges in plain text", async () => {
       .trim()
       .split("\n")
       .map((s) => JSON.parse(s))
-    const acts = turns.filter((t) => t.action === "act")
-    const reviews = turns.filter((t) => t.action === "sleepDirect")
-    assert.deepEqual([turns.length, acts.length, reviews.length], [12, 9, 3])
-    assert.ok(acts.every((t) => t.end === "landed" && t.calls.length === 1 && t.calls[0].phase === "narrate"))
-    assert.ok(reviews.every((t) => t.calls.length === 1 && t.calls[0].phase === "direct"))
+    assert.equal(turns.length, 12)
+    assert.ok(turns.every((t) => t.end === "landed" && t.calls.length === 1 && t.calls[0].phase === "narrate"))
 
     // Reload each saved row through the host. Fresh stories isolate the effective head from prior turns.
     const { card } = await api("/cards/new", "POST", {})

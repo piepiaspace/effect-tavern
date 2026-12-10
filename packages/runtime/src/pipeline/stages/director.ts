@@ -118,9 +118,10 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
     const node = path.at(-1)!
     if (node.end !== "end" || (node.stages?.record && node.stages.record.status !== "committed")) return
     const history = recentScenes(epoch(path))
-    const review = history.length >= 3
+    const review = history.length >= 3 && scene.layer().polish?.echo !== false
     const direct = !!spec && !node.notebookEdited
-    if (!direct && !review) return
+    // Free chat can inherit a lexicon. A dormant rule alone never starts a model call.
+    if (!direct && (!review || (node.rawProse === undefined && !calls.hasDecision()))) return
     const current = () => active() && path.every((t) => story.held.log.nodes.get(t.id) === t)
     return emitting(
       (emit) =>

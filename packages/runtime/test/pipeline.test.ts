@@ -400,8 +400,11 @@ test("a successful rerecord invalidates machine preparation and preserves a play
   for (const manual of [{ nextDirection: "Leave quietly." }, {}]) {
     S.setNotebook(node.id, manual)
     await rerecord()
-    await prepare()
-    assert.deepEqual(snapshot().motifs, ["Repeated brass bells"])
+    assert.equal(
+      S.prepareNotebook(node.id, () => true),
+      undefined,
+    )
+    assert.equal(snapshot().motifs, undefined)
     assert.deepEqual(snapshot().notebook, manual)
   }
 })
