@@ -31,7 +31,7 @@ const card: Card = {
       on: true,
     },
   ],
-  rules: { fields: [{ path: "score", type: "int", min: 0, max: 100, initial: 1 }], actions: [] },
+  rules: { fields: [{ path: "score", type: "int", min: 0, max: 100, initial: 1 }] },
 }
 
 const model = fake((call) => {

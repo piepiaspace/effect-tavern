@@ -9,17 +9,17 @@ Use canonical terms from `GLOSSARY.md`: `stage`, `turn`, `slot`, `band`, `readou
 
 ## 1. Core Model
 
-A card is declarative YAML/JSON validated by `Card` (`packages/runtime/src/card.ts`). Runtime stages derive from what the card declares: `rules.actions` enables `decide`; `lore` or `recall` enables `lookup`; `director: true` enables `direct`.
+A card is declarative YAML/JSON validated by `Card` (`packages/runtime/src/card.ts`). Lore and recall can enable lookup. A director can prepare the next scene from an authored playbook.
 
 Two coordinates shape a card's default play mode:
 
 - **Player character (`persona` vs. `hasPlayerCharacter: false`):** Default (or `persona: { name?, text? }`) → `rp` (player inhabits a character; `{{user}}` binds `persona.name`). `hasPlayerCharacter: false` → `novel` (player directs from outside; model writes everyone).
 - **Standing instructions & writing pack:** Reusable standing instructions live in `lore` entries with `activation: "always"` and a single `text` body (`at: "head"` shared in `<standing_context>`, or `at: "tail"` on `narrate` only). Each story selects at most one writing pack (`tavern pack`) whose entries use the same `Entry` shape.
 
-Turn spine: `lookup → decide → settle → gate → direct → narrate → check → polish → record ∥ theater → passage`. A player may continue after a failed record or passage. Design later turns to read the state actually committed. A record rerun refolds descendants, and a passage can open only on a leaf.
+Turn spine: `lookup / direct (when needed) → narrate → polish → record ∥ theater → passage`. A player may continue after a failed record or passage. Design later turns to read the state actually committed. A record rerun refolds descendants, and a passage can open only on a leaf.
 
 - **`narrate`** is the only stage that reads `fiction` and `transcript`. State reaches prose through `when`-gated `fiction` bands, never raw numbers.
-- **Separation of concerns:** Prompt framing belongs to the runtime (`request.ts` / `Hat`); post-prose rules belong to `guard` (`check`); slop rewrites belong to `lexicon` (`polish`); UI status bars, panels, and option buttons belong to `views` (`ViewShell`, never sent to any model).
+- **Separation of concerns:** Prompt framing belongs to the runtime (`request.ts` / `Hat`); story constraints belong to `guard` (director and semantic polish); slop rewrites belong to `lexicon` (`polish`); UI status bars, panels, and option buttons belong to `views` (`ViewShell`, never sent to any model).
 
 ## 2. Two-Hat Workflow
 
@@ -27,11 +27,11 @@ Build or revise cards in strict order:
 
 1. **Hat 1 — Architect (Mechanism & Skeleton)**
    - Keep prose to one-line placeholders.
-   - Set coordinates (`persona` + `input`), `rules.fields` (with `bands` where staged), `actions` vs. `readouts`, `rules.derived`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` conditions, `greetings` (`do`/`note`), `passages`, `products`, `catalogs`, `media`, and `views`.
+   - Set coordinates (`persona` + `input`), `rules.fields` (with `bands` where staged), post-prose `readouts`, `rules.derived`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` conditions, `greetings` (`do`/`note`), `passages`, `products`, `catalogs`, `media`, and `views`.
    - **Done when:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes.
 2. **Hat 2 — Novelist (Prose & Voice)**
    - Freeze the mechanism. Load [references/prose-craft.md](references/prose-craft.md) for prose, authenticity, and standing-instruction discipline. Fill `frame`, `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
-   - **Done when:** `card check` passes (`empty-text`, `field-in-prose`, `inline-product`, `unfilled-name`), `card view` confirms prompt assembly across boundary states (including `--pack` / `--plain`, `--stage check|polish`, `--input` / `--note`, and `omitted` traces), and `card view --views --scenario <file>` confirms every view mounts and binds cleanly.
+   - **Done when:** `card check` passes (`empty-text`, `field-in-prose`, `inline-product`, `unfilled-name`), `card view` confirms prompt assembly across boundary states (including `--pack` / `--plain`, `--stage direct|polish`, `--input` / `--note`, and `omitted` traces), and `card view --views --scenario <file>` confirms every view mounts and binds cleanly.
 
 ## 3. Author Prose Boundaries
 

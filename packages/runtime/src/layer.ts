@@ -12,8 +12,7 @@ import {
 } from "./lore.ts"
 import { Schema } from "effect"
 import { hasCardPersona, normalizeLore, readoutTexts, type CardPersona, type Card } from "./card.ts"
-import { Format, Fragment, Snippet, head, standingAt, type Slotted } from "./fragment.ts"
-import type { State } from "./cond.ts"
+import { Format, Fragment, Snippet, type Slotted } from "./fragment.ts"
 import { expand, nameOk, Names, unfilled } from "./names.ts"
 import { Entry as LexiconEntry, PolishConfig } from "./polish.ts"
 import { Product, validate, type Catalog } from "./product.ts"
@@ -199,18 +198,6 @@ export interface Resolved {
   holes: string[] // the holes nothing fills yet, in order of first appearance
   dropped: { from: From; kind: "name" | "entry"; id: string; why: string }[]
 }
-
-/** Independent checks see the same effective persona and card-owned standing text as the narrator. */
-export const checkBackground = (layer: Resolved, state: State = {}): Slotted[] => [
-  ...head(
-    layer.frame.filter((f) => f.persona),
-    { state },
-  ),
-  ...standingAt(
-    layer.standing.filter((m) => m.source?.kind === "card"),
-    state,
-  ),
-]
 
 export interface ResolvedTrace {
   resolved: Resolved

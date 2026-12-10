@@ -20,7 +20,7 @@ const node = (over: Partial<TimelineNode> = {}): TimelineNode => ({
   theater: {},
   end: "end",
   deliverySummary: [],
-  changeSummary: { fields: 0, checks: 0, deliveries: 0, products: 0 },
+  changeSummary: { fields: 0, deliveries: 0, products: 0 },
   ...over,
 })
 const catalogs: Catalog[] = [

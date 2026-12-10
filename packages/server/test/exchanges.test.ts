@@ -121,7 +121,10 @@ test("model exchanges are kept for the logbook and the trace", async () => {
     assert.ok(under(denied, head(slow, 2, "←")))
 
     // A failed decision pre-check falls back to the language model and still lands.
-    lib.cards.save(id, { ...lib.cards.get(id), guard: ["Retain the setting."] })
+    lib.cards.save(id, {
+      ...lib.cards.get(id),
+      lore: [{ id: "setting", text: "Retain the setting.", activation: "on_demand" }],
+    })
     lib.decision.write({
       mode: "native",
       enabled: true,
@@ -151,7 +154,7 @@ test("model exchanges are kept for the logbook and the trace", async () => {
     )
     assert.equal(entries[1].failedAttempts.at(-1).error, denied)
     assert.equal(entries[2].failedAttempts[0].error, "decision group disabled")
-    assert.equal(entries[2].failedAttempts[0].phase, "check")
+    assert.equal(entries[2].failedAttempts[0].phase, "lookup")
   } finally {
     release.resolve()
     await relay.stop(true)

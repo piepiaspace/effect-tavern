@@ -219,7 +219,7 @@ test("the retired manual invoke is refused", async () => {
       yield* go(active.edit(a.id, { text: "Edited chip-only turn" }))
       assert.deepEqual(
         calls.map((c) => c.phase),
-        ["check", "record"],
+        ["record"],
       )
       assert.ok(text("record").includes("Edited chip-only turn"))
       const kept = yield* go(S.edit(next.id, { input: { text: "continue", invoke: [ResourceId.make("card:guide")] } }))

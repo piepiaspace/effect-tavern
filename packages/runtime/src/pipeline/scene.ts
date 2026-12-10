@@ -7,14 +7,13 @@ import { Effect, Schema } from "effect"
 import type { Card, State } from "../card.ts"
 import { holds, expandState, type State as Paths } from "../cond.ts"
 import type { Node } from "../derived.ts"
-import { textOf as proseOf, type Brief, type Input } from "../journal.ts"
+import { textOf as proseOf, type Input } from "../journal.ts"
 import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
 import type { Guarded } from "./signal.ts"
 import { unpolished, unrecordedTo } from "./outcome.ts"
 import * as Log from "../log.ts"
-import type { Disclosure } from "../lore.ts"
 import type { Assembly } from "../assembly.ts"
-import { lines, expand } from "../names.ts"
+import { expand } from "../names.ts"
 import { cap, shapeSchema, withCatalogs, askedAt, productAsks, type Product } from "../product.ts"
 import { recordTransaction, worldEffects, type RecordResult, type WorldState } from "../world.ts"
 import type { Derived } from "../derived.ts"
@@ -41,16 +40,10 @@ export const unreadable = (node: NodeId, cause: unknown) =>
 export const readScene = <T>(node: NodeId, read: () => T) =>
   Effect.try({ try: read, catch: (cause) => unreadable(node, cause) })
 type Context = ReturnType<ReturnType<Derived["at"]>["context"]>
-/** What check and polish read a node's prose against: its line, the state the narrator was given, the guard lines,
- *  the reveals open to it and its brief. A turn decides them before its prose (`Frame`); a stage run again on a
- *  node reads them back from what the node froze (`readingOf`). */
+/** The pre-turn context used to polish this node. */
 export interface Reading {
   readonly input: Input
   readonly pre: Context
-  readonly guard: readonly string[]
-  readonly open: readonly (Disclosure & { text: string })[]
-  readonly openIds: readonly string[]
-  readonly brief: Brief
 }
 
 export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: ReturnType<typeof callsFor>) => {
@@ -90,7 +83,7 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
     picks: readonly Product[],
     context: WorldState & Paths,
     path: readonly Turn[],
-    scene: Pick<Turn, "input" | "reply" | "deliveries">,
+    scene: Pick<Turn, "input" | "reply" | "deliveries" | "direction">,
     settlement: boolean,
     qs?: { lines: string[] },
     interval = false,
@@ -100,6 +93,7 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
       stage: "record",
       known: fed.known,
       current: fed.current,
+      direction: scene.direction,
       asks: productAsks(picks, context, catalogs()),
       ...(settlement && { tools: true }),
       questions: qs?.lines,
@@ -114,7 +108,7 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
     context: WorldState & Paths,
     path: readonly Turn[],
     state: State,
-    scene: Pick<Turn, "input" | "reply" | "deliveries">,
+    scene: Pick<Turn, "input" | "reply" | "deliveries" | "direction">,
     qs?: { schema: Schema.Top; lines: string[]; asked: ShownReadout[] }, // readouts on the post-settlement state, when the card declares any
     interval = false,
   ) =>
@@ -163,9 +157,9 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
     asked: readonly ShownReadout[],
     state: State,
     world: WorldState["world"],
-    scene: Pick<Turn, "input" | "reply">,
+    scene: Pick<Turn, "input" | "reply" | "direction">,
   ) => {
-    const q = readoutQuestions({ scene: proseOf(scene.reply), input: scene.input, asked })
+    const q = readoutQuestions({ scene: proseOf(scene.reply), input: scene.input, direction: scene.direction, asked })
     return calls.decisionPass(
       emit,
       "record",
@@ -194,14 +188,9 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
       input: { text: "" },
       read: [],
       deliveries: [],
-      opportunities: [],
-      beats: [],
       answers: {},
       end: "end",
-      brief: { must: [], may: [] },
       reply: [],
-      fired: [],
-      violated: [],
       boundary: seed.boundary,
       products: seed.products ?? {},
       changes: seed.changes ?? [],
@@ -246,7 +235,7 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
   const theater = (
     emit: Emit,
     product: Product,
-    scene: Pick<Turn, "input" | "reply" | "deliveries">,
+    scene: Pick<Turn, "input" | "reply" | "deliveries" | "direction">,
     { view, context }: Pick<ReturnType<typeof sceneContext>, "view" | "context">,
     mode: TheaterMode,
   ) =>
@@ -270,10 +259,9 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
       }),
     )
   /** The node's own fold and its descendants', in id order (a child after its parent), on `log`: what a commit that
-   *  changes what they fold from (a record again, a verdict that fired other reveals, a field set) checks on the
+   *  changes what they fold from (recording again or setting a field) checks on the
    *  candidate log before it is written. A fold that throws throws here, and the caller commits nothing. The
-   *  descendants come back: the nodes the commit invalidates. Their stored beats may now resolve otherwise; that is
-   *  what changing a node under them means. */
+   *  descendants come back: the nodes the commit invalidates. Their stored readouts fold over the new state. */
   const refold = (log: Log.Log<Turn>, nodeId: NodeId): NodeId[] => {
     type Settled = ReturnType<Derived["settleTurn"]>
     const settledById = new Map<NodeId, Settled>()
@@ -362,7 +350,7 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
   }
   /** A stage declined on the node as it stands (`skipStage`, at rest or aimed at the stage running): a stage with no
    *  result is marked skipped; a committed polish gives the narrator's prose back; a committed record takes back its
-   *  changes, answers and products, the turns after it folded again. A committed check, theater or passage, and a
+   *  changes, answers and products, the turns after it folded again. A committed theater or passage, and a
    *  stage already skipped, have nothing to decline (undefined). */
   const declined = (t: Turn, stage: PostStageId): { node: Turn; fold: boolean } | undefined => {
     const was = t.stages?.[stage]?.status
@@ -401,21 +389,10 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
     return card.passages.find((p) => holds(p.when, context))
   }
 
-  /** The guard lines expanded as the names stand now (an unnamed hole as written: what the director and check read,
-   *  and check's enum) and the reveals open, with their ids once each (`Literals(openIds)`: a duplicate must never
-   *  reach it). The one construction a turn and a stage run again share. */
-  const sight = (open: Reading["open"]): Pick<Reading, "guard" | "open" | "openIds"> => ({
-    guard: lines(card.guard, layer().names),
-    open,
-    openIds: [...new Set(open.map((d) => d.id))],
-  })
-  /** A landed node's reading: its line, brief and open reveals as it froze them, the state its fold gives before
-   *  its prose (`sceneContext`, the same the narrator was given). */
+  /** The same pre-turn context a narrator received, for polishing a saved node. */
   const readingOf = (t: Turn): Reading => ({
     input: t.input,
     pre: sceneContext(chain(t.parent), t).context,
-    ...sight(t.opportunities),
-    brief: t.brief,
   })
   return {
     card,
@@ -447,7 +424,6 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
     closeScene,
     mark,
     passageView,
-    sight,
     readingOf,
   }
 }

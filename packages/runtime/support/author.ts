@@ -41,9 +41,9 @@ export const scaffold = (id: string, template: (typeof templates)[number]) => {
     ...(template === "rp" ? { persona: { text: "你是一名路过此地的旅人。" } } : { hasPlayerCharacter: false }),
     fiction: [{ id: "setting", text: "雨停了，门外传来脚步声。" }],
     greetings: [{ text: "门被轻轻推开。" }],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     lore: [],
     guard: [],
   }
-  return `# ${template}\n# fiction: 世界、人物与条件变体。\n# rules: 声明字段与动作；lore: 分层知识；guard: 叙事约束。\n# greetings[].do 可设置开场状态。使用 card check / view / test 验证。\n${Bun.YAML.stringify(card)}`
+  return `# ${template}\n# fiction: 世界、人物与条件变体。\n# rules: 声明字段与事后结算判据；lore: 分层知识；guard: 叙事约束。\n# greetings[].do 可设置开场状态。使用 card check / view / test 验证。\n${Bun.YAML.stringify(card)}`
 }

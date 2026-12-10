@@ -25,14 +25,13 @@ const view = (over: Partial<CardView>): CardView => ({
   facets: {
     hasPlayerCharacter: true,
     fields: false,
-    actions: false,
     readouts: false,
     lore: false,
     openings: false,
     tokens: 0,
   },
   fiction: [],
-  rules: { fields: [], actions: [] },
+  rules: { fields: [] },
   local: { id: "local", name: "local", card: CardId.make("t") },
   pack: null,
   persona: null,
@@ -64,7 +63,6 @@ const ri = view({
       { path: "好感度", type: "int", initial: 60 },
       { path: "恋人", type: "boolean", initial: false, hidden: true },
     ],
-    actions: [],
   },
 })
 test("a card's chips name its mode and what it tracks", () => {
@@ -77,24 +75,23 @@ test("a card's chips name its mode and what it tracks", () => {
 
 test("each mechanism the card has, in the shelf's words (no card tags: the player's words are Local.tags, #133)", () => {
   assert.deepEqual(
-    chips(view({ facets: { ...view({}).facets, actions: true, openings: true } })).map((c) => c.label),
-    ["参与模式", "检定", "多开场"],
+    chips(view({ facets: { ...view({}).facets, openings: true } })).map((c) => c.label),
+    ["参与模式", "多开场"],
   )
 })
 
-test("what each chip lists when tapped: fields by label, actions and readouts by id, the lore's size", () => {
-  // what each chip lists when tapped: fields by label, actions and readouts by id, the lore's size, the openings' count
+test("what each chip lists when tapped: fields by label, readouts by id, the lore's size", () => {
+  // what each chip lists when tapped: fields by label, readouts by id, the lore's size, the openings' count
   const all = chips(
     view({
       greetings: [{ text: "a" }, { text: "b" }, { text: "c" }],
       lore: { entries: 4, layers: 7 },
-      facets: { ...view({}).facets, fields: true, actions: true, readouts: true, lore: true, openings: true },
+      facets: { ...view({}).facets, fields: true, readouts: true, lore: true, openings: true },
       rules: {
         fields: [
           { path: "hp", label: "体力", type: "int", initial: 3 },
           { path: "gold", type: "int", initial: 0 },
         ],
-        actions: [{ id: "闪避", text: "dodge", roll: 50 }],
         readouts: [{ id: "心情", text: "mood?", options: [] }],
       },
     }),
@@ -104,7 +101,6 @@ test("what each chip lists when tapped: fields by label, actions and readouts by
     all.slice(1).map((c) => [c.label, c.items]),
     [
       ["状态", ["体力", "gold"]],
-      ["检定", ["dodge"]], // the text, not the id: what the player reads
       ["读数", ["mood?"]],
       ["线索", ["4 条", "7 层"]],
       ["多开场", ["3 个开场白"]],
@@ -116,7 +112,6 @@ test("what each chip lists when tapped: fields by label, actions and readouts by
         { path: "局势", type: "int", initial: 2 },
         { path: "起点", type: "enum", options: ["平静", "血案"], initial: "平静" },
       ],
-      actions: [],
     },
   })
   assert.equal(

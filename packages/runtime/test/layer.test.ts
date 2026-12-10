@@ -17,7 +17,6 @@ import {
 } from "../src/fragment.ts"
 
 import {
-  checkBackground,
   decodeLayer,
   PackPaletteError,
   PALETTE_LIMIT,
@@ -31,7 +30,6 @@ import {
 
 import { makeSession, type Event } from "../src/session.ts"
 import { createStarterPack } from "../src/starter-pack.ts"
-import { worldBlock } from "../src/request.ts"
 import { chat, loadCard } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
@@ -310,11 +308,11 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       [{ ...ri, hasPlayerCharacter: false }, { name: "张三", text: "剑客" }, undefined, undefined],
     ] as const) {
       const r = resolve(card, { persona: pick })
-      const world = worldBlock(checkBackground(r))
+      const persona = staged(r, {}).frame.find((fragment) => fragment.persona)?.persona
       assert.equal(r.names.user, name)
-      assert.equal(world.match(/<name>(.*?)<\/name>/s)?.[1], name)
-      assert.equal(world.match(/<profile>(.*?)<\/profile>/s)?.[1], profile)
-      assert.equal(world.includes('<persona role="player_character">'), Boolean(name || profile))
+      assert.equal(persona?.name || undefined, name)
+      assert.equal(persona?.text || undefined, profile)
+      assert.equal(Boolean(persona), Boolean(name || profile))
     }
   }
   // ───────── The holes, four ways ─────────
@@ -431,7 +429,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
     assert.deepEqual(ensemble.holes, ["char"])
     assert.equal(ensemble.products.find((p) => p.id === "aside")!.text, "{{char}} 的旁白")
   }
-  // Decision receives the resolved identity plus just the card-owned standing body.
+  // The shared frame sees the resolved identity and card-owned standing text.
   {
     const rows = resolve(
       {
@@ -454,7 +452,9 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       { pack: packA },
     )
     assert.deepEqual(
-      checkBackground(rows, { fields: { rank: 3 } }).map((m) => m.text),
+      staged(rows, { fields: { rank: 3 } })
+        .frame.filter((m) => m.persona || m.source?.kind === "card")
+        .map((m) => m.text),
       ["Identity 3", "CARD", "Town"],
     )
   }

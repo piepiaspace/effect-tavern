@@ -49,7 +49,6 @@ rules:
   fields:
     - { path: 局势, label: 局势, group: World, type: int, min: 0, max: 10, initial: 2, start: true }
     - { path: 起点, label: 起点, group: World, type: enum, options: [平静, 血案], initial: 平静, start: true }
-  actions: []
   readouts:
     - id: tension
       text: 这一幕之后，官府与盐帮之间的局势

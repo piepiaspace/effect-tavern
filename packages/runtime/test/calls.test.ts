@@ -37,7 +37,6 @@ const scripted = (fail?: Phase) =>
   fake((o) => {
     const d = readStage(o)
     if (d.phase === fail) {
-      if (fail === "decide") return { text: "", cut: true }
       throw refused()
     }
     if (d.phase === "narrate") return { text: "不是这样而是那样。".repeat(30) }
@@ -73,7 +72,7 @@ test("a turn records every call it made", async () => {
 
   assert.ok(Exit.isSuccess(ok.exit))
   const ran = new Set(stages(ok.events).map((e) => e.phase))
-  for (const p of ["lookup", "decide", "narrate", "check", "polish", "record"] as const) assert.ok(ran.has(p), p)
+  for (const p of ["lookup", "direct", "narrate", "polish", "record"] as const) assert.ok(ran.has(p), p)
   assert.equal(calls(ok.events).length, stages(ok.events).length)
   for (const c of calls(ok.events)) {
     assert.equal(c.fault, undefined)
@@ -91,7 +90,7 @@ test("a product asked for says so and what it asked, though its call fails", asy
 
 test("the output ceiling every stage sends is the model entry's own, and none when the entry names none", async () => {
   // the output ceiling every stage sends is the model entry's own, and none when the entry names none: a thinking model's
-  // reasoning counts as output, so a harness default would starve it (decide/check/polish once sent 1024/4096)
+  // Reasoning counts toward output, so a harness default could starve the model of room for its reply.
   for (const ceiling of [3000, undefined]) {
     const seen = new Map<string, unknown>()
     const model = fake((o) => {
@@ -104,21 +103,19 @@ test("the output ceiling every stage sends is the model entry's own, and none wh
     assert.ok(
       Exit.isSuccess(await Effect.runPromiseExit(Stream.runDrain(S.act(root.id, { text: "我看了看四周。⦅小心⦆" })))),
     )
-    for (const p of ["decide", "narrate", "check", "polish"]) assert.equal(seen.get(p), ceiling, `${p} ${ceiling}`)
+    for (const p of ["direct", "narrate", "polish"]) assert.equal(seen.get(p), ceiling, `${p} ${ceiling}`)
     // record's tool loop sends what is left of its whole-loop total when that is lower (a runaway bound, not a ceiling)
     assert.equal(seen.get("record"), ceiling ?? 16384)
   }
 })
 
-// A stage before the prose that the turn cannot do without (decide, narrate) fails the stream with its call last; so
-// does a theater product asked for. Every other stage's failure is an outcome on the node (lookup degrades, check,
-// polish and record fail there) and the run goes on; its call carries the fault all the same.
+// A failed narration or on-demand theater fails its stream. A failure in lookup, direct, polish or automatic record
+// leaves a stage outcome on the node. The call trace carries the fault in both cases.
 test("failed at each stage: the stage's call carries the fault; a stage the turn needs fails the stream", async () => {
   for (const [phase, demand, fails] of [
     ["lookup", false, false],
-    ["decide", false, true],
+    ["direct", false, false],
     ["narrate", false, true],
-    ["check", false, false],
     ["polish", false, false],
     ["record", false, false],
     ["record", true, true],
@@ -578,17 +575,17 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     assert.equal(seen.length, before)
   }
 
-  // 4. Structured `obj()` stage (`check`) with live `emit.observe` preserves `PROHIBITED_CONTENT` & `usage` on HTTP 200
+  // 4. Structured `obj()` stage (`direct`) with live `emit.observe` preserves `PROHIBITED_CONTENT` & `usage` on HTTP 200
   {
-    const guardedCard = { ...chat, guard: ["Never reveal the password."] }
-    const checkSession = makeSession({
+    const guardedCard = { ...chat, director: true, guard: ["Never reveal the password."] }
+    const directSession = makeSession({
       card: guardedCard,
       rows: () => productsOff,
       model: (phase, onExchange) =>
-        phase === "check"
+        phase === "direct"
           ? bind(
               {
-                id: "g/check",
+                id: "g/direct",
                 format: "gemini",
                 endpoint: { url: "https://generativelanguage.googleapis.com", resolution: "format-default" },
                 credential: { type: "api_key", key: "AIzaSyTest0123456789abcdef" },
@@ -606,19 +603,19 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
             )
           : scripted(),
     })
-    const r0 = checkSession.greet({ text: "Opening." }).node!
-    const checkTurn = await collectEvents(checkSession.act(r0.id, { text: "Speak." }))
-    // check's failure is an outcome on the node; the turn goes on
-    assert.ok(Exit.isSuccess(checkTurn.exit))
-    assert.equal(checkSession.log.nodes.get(NodeId.make(1))?.stages?.check?.status, "failed")
-    const checkCall = calls(checkTurn.events).find((c) => c.phase === "check")!
-    assert.match(checkCall.fault?.message ?? "", /PROHIBITED_CONTENT/)
-    assert.equal(checkCall.usage.input, 12)
-    const checkEx = checkTurn.events.find(
-      (e) => e.kind === "exchange" && e.phase === "check" && e.exchange.kind === "response",
+    const r0 = directSession.greet({ text: "Opening." }).node!
+    const directTurn = await collectEvents(directSession.act(r0.id, { text: "Speak." }))
+    // direct's failure is an outcome on the node; the turn goes on
+    assert.ok(Exit.isSuccess(directTurn.exit))
+    assert.equal(directSession.log.nodes.get(NodeId.make(1))?.stages?.direct?.status, "failed")
+    const directCall = calls(directTurn.events).find((c) => c.phase === "direct")!
+    assert.match(directCall.fault?.message ?? "", /PROHIBITED_CONTENT/)
+    assert.equal(directCall.usage.input, 12)
+    const directEx = directTurn.events.find(
+      (e) => e.kind === "exchange" && e.phase === "direct" && e.exchange.kind === "response",
     )
-    assert.ok(checkEx && checkEx.kind === "exchange" && checkEx.exchange.kind === "response")
-    assert.match(checkEx.exchange.error ?? "", /PROHIBITED_CONTENT/)
+    assert.ok(directEx && directEx.kind === "exchange" && directEx.exchange.kind === "response")
+    assert.match(directEx.exchange.error ?? "", /PROHIBITED_CONTENT/)
   }
 
   // 5. Hat tool handshake fast-fails when `M.tools === false`
@@ -634,9 +631,10 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       },
     }
     let toolsEnabled = false
-    let checkToolsEnabled = false
+    let polishToolsEnabled = false
     const richCard = {
       ...chat,
+      director: true,
       names: { char: "Lin" },
       guard: ["Never break character."],
       lexicon: [{ id: "phrase", pattern: "发白", tag: "cliche" as const }],
@@ -663,7 +661,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
             return { text: `${"夜雨落在廊檐青石上，风声穿过竹林。".repeat(14)}他的指节发白。` }
           return defaultAnswer(doc, { notes: "Recorded." })
         }),
-        tools: phase === "check" ? checkToolsEnabled : toolsEnabled,
+        tools: phase === "polish" ? polishToolsEnabled : toolsEnabled,
         hat: handshakeHat.id,
       }),
     })
@@ -676,18 +674,18 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     )
 
     toolsEnabled = true
-    const blockedCheck = await collectEvents(S.act(root.id, { text: "Speak." }))
-    assert.ok(Exit.isSuccess(blockedCheck.exit))
-    assert.equal(S.log.nodes.get(S.log.head!)?.stages?.check?.status, "failed")
+    const blockedPolish = await collectEvents(S.act(root.id, { text: "Speak." }))
+    assert.ok(Exit.isSuccess(blockedPolish.exit))
+    assert.equal(S.log.nodes.get(S.log.head!)?.stages?.polish?.status, "failed")
     assert.match(
-      calls(blockedCheck.events).find((c) => c.phase === "check")?.fault?.message ?? "",
+      calls(blockedPolish.events).find((c) => c.phase === "polish")?.fault?.message ?? "",
       /hat tool handshake/,
     )
 
-    checkToolsEnabled = true
+    polishToolsEnabled = true
     const okTurn = await collectEvents(S.act(root.id, { text: "Speak." }))
     assert.ok(Exit.isSuccess(okTurn.exit))
-    const checkCall = calls(okTurn.events).find((c) => c.phase === "check")!
-    assert.ok(checkCall.msgs.some((m) => m.role === "tool"))
+    const polishCall = calls(okTurn.events).find((c) => c.phase === "polish")!
+    assert.ok(polishCall.msgs.some((m) => m.role === "tool"))
   }
 })

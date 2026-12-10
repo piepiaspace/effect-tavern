@@ -205,7 +205,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
    *  the model's mode first hands its resolution over (`decided`). */
   const decisionPass = <V>(
     emit: Emit,
-    phase: "lookup" | "decide" | "check" | "polish" | "record",
+    phase: "lookup" | "direct" | "polish" | "record",
     state: string,
     questions: Record<string, Question>,
     read: (

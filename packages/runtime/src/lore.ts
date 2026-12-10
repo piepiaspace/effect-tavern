@@ -139,7 +139,7 @@ export const makeLore = <S, C>(entries: readonly Entry<S, C>[]) => {
       const e = byId.get(id)
       return e && current(e, s, told) > 0 ? unread(e, s, told, held) : undefined
     },
-    /** Next layer of each visible entry whose window is open; never deeper than one step. Feeds the brief as `may`. */
+    /** The next layer to disclose for each visible entry whose offer holds, at most one new layer per turn. */
     offers: (s: S, told: readonly Disclosure[], ctx: C) => {
       const maxLayer = maxLayerById(told)
       const out: { id: string; layer: number; text: string }[] = []

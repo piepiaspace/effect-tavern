@@ -419,8 +419,7 @@ test("the HTTP API over a real listener", () =>
     assert.equal((await fetch(`${base}/calls`)).status, 404)
     const detail = await (await fetch(`${base}/nodes/${node.id}/detail`)).json()
     assert.deepEqual(detail, wired(lib.session(story).detail(node.id)))
-    for (const key of ["turn", "state", "checks", "changes", "delivered", "playerCatalog"])
-      assert.ok(!(key in node), key)
+    for (const key of ["turn", "state", "changes", "delivered", "playerCatalog"]) assert.ok(!(key in node), key)
     for (const e of evs.filter((e) => e.event === "change")) {
       const n = (e.data as Extract<Event, { kind: "change" }>).node
       if (n) assert.ok(!("turn" in n) && !("state" in n))
@@ -815,57 +814,6 @@ test("the HTTP API over a real listener", () =>
     assert.deepEqual(view.layer.holes, [])
     await setting("names", { names: {} })
   }))
-
-// A stop during the correction rewrite, before its first character (#58): the first draft already streamed, so the stop
-// halts the turn rather than withdrawing it, and the first draft stands as the `stopped` reply with its verdict.
-test("A stop during the correction rewrite, before its first character (#58): the first draft stands as it landed", async () => {
-  const drafts = {
-    ...fake((o) => {
-      const doc = readStage(o)
-      return doc.phase === "check"
-        ? { text: JSON.stringify({ violated: ["R"] }) }
-        : doc.phase !== "narrate"
-          ? defaultAnswer(doc, canned)
-          : o.prompt.some((m) => fakeText(m).includes("<correction>"))
-            ? { text: "SECOND DRAFT", delay: 300 } // its first character is 600 ms away: the stop lands before it
-            : { text: "FIRST DRAFT" }
-    }),
-    hat: "h",
-  }
-  const data = stocked(open(":memory:"), { ...chat, guard: ["R"] })
-  const { lib: guarded, handler } = tavern({
-    data,
-    model: () => drafts,
-  })
-  const story = guarded.stories.create(chat.id)
-  const server = createServer(node(handler)).listen(0)
-  const base = `http://localhost:${(server.address() as AddressInfo).port}`
-  const headers = { "x-tavern-story": String(story) }
-  try {
-    const r = await fetch(base, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ kind: "act", parent: null, input: { text: "go" } }),
-    })
-    const reader = r.body!.getReader()
-    let got = ""
-    const narrates = () => got.match(/event: stage\ndata: \{"kind":"stage","phase":"narrate"/g)?.length ?? 0
-    while (narrates() < 2) got += new TextDecoder().decode((await reader.read()).value) // the rewrite has begun
-    assert.ok(!/SECOND/.test(got))
-    assert.deepEqual(await (await fetch(`${base}/stop`, { method: "POST", headers })).json(), { stopped: "halted" })
-    for (let r = await reader.read(); !r.done; r = await reader.read()) got += new TextDecoder().decode(r.value)
-    // the stop ends the run: no rewrite lands, the first draft keeps its verdict, nothing settles after it
-    const stopped = (sse(got).findLast((e) => e.event === "change")!.data as Extract<Event, { kind: "change" }>).node!
-    const kept = guarded.session(story).log.nodes.get(stopped.id)!
-    assert.deepEqual(
-      [stopped.input.text, stopped.end, stopped.prose, kept.violated, kept.stages?.record, kept.sibling],
-      ["go", "end", "FIRST DRAFT", ["R"], undefined, undefined],
-    )
-    assert.equal(guarded.session(story).log.nodes.size, 1)
-  } finally {
-    server.close()
-  }
-})
 
 // Many cards, one process (#116). The library binds no card: an empty one lists nothing and names no story; a card's
 // page is served before any story of it; a story is made of a named card (an unknown one is a 400) and its routes

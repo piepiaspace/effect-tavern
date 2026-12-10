@@ -127,10 +127,7 @@ const read = (n: number) =>
   ])
 const trace: Call[] = [
   call("lookup", 0, 4500, { status: "completed", value: "", trace: [0, 1, 2, 3, 4].map(read) }),
-  call("narrate", 5000, 9000, "阿列笑着接过钥匙。没人来过。"),
-  call("check", 14000, 1000, { fired: [], violated: [] }),
   call("narrate", 15000, 9000, "阿列把灯举高了一点，光只够照到你的手。“钥匙是两把。”"),
-  call("check", 24000, 1000, { fired: ["钥匙少了一把"], violated: [] }),
   // filed as they ended: the theaters before the settlement they started beside
   call(
     "record",
@@ -209,25 +206,37 @@ registry.set(packs, [{ id: "night", name: "夜航写作包" }] as never)
 registry.set(card, {
   id: CardId.make("fixture"),
   title: "雾港教堂",
-  rules: { fields: [{ path: "信任", type: "int", min: 0, max: 10, initial: 2 }], actions: [] },
+  rules: { fields: [{ path: "信任", type: "int", min: 0, max: 10, initial: 2 }] },
   fiction: [],
   layer: { products: [] },
 } as unknown as CardView)
-globalThis.fetch = tracked(async (input: RequestInfo | URL) => {
+const books = new Map([
+  [1, { nextDirection: "追问为什么钟楼锁着。" }],
+  [2, { nextDirection: "等待渡船。" }],
+])
+globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   await new Promise((r) => setTimeout(r, 200)) // as a server's answer: one there in a few ms flashes the fallback
+  const story = Number(new Headers(init?.headers).get("x-tavern-story"))
+  if (url.endsWith("/api") && init?.method === "POST") {
+    if (typeof init.body !== "string") throw Error("expected a JSON body")
+    const write = JSON.parse(init.body)
+    if (write.kind !== "setNotebook" || write.node !== 1) throw Error("unexpected action")
+    books.set(story, write.notebook)
+    const event = { kind: "change", head: 1, node: registry.get(log).nodes.get(NodeId.make(1)) }
+    return new Response(`data: ${JSON.stringify(event)}\n\nevent: end\n\n`)
+  }
   if (url.endsWith("/trace")) return Response.json(trace)
   if (url.endsWith("/detail"))
     return Response.json({
       id: 1,
-      checks: [],
+      notebook: books.get(story),
+      direction: "看守人不肯走开。",
       deliveries: [],
       fieldChanges: [{ path: "信任", was: 2, now: 3 }],
       changes,
       productChanges: [],
       events: [],
-      beats: [],
-      brief: { must: ["钥匙少了一把"], may: [] },
       products: {
         digest: chronicle,
         inner: "他还的是铜的那把。铁的那把不见了。",
@@ -267,10 +276,7 @@ const run = async () => {
       JSON.stringify([
         t("inspector.input"),
         "lookup",
-        `${t("common.draft")} 1`,
-        `${t("common.draft")} 2`,
         "narrate",
-        "check",
         "record",
         t("inspector.settle"),
         `${t("readings.patch")}教堂景况`,
@@ -290,6 +296,44 @@ const run = async () => {
   check(!line(t("inspector.settle"))?.classList.contains("bad"), "a settlement that got past a refusal is not red")
   check(line("record")?.querySelector(".cost")?.textContent === "10.0s", "calls side by side count once")
   check(document.documentElement.scrollWidth <= innerWidth, "the page does not scroll sideways")
+  const notebookPanel = () => $(".pane.pipeline [data-slot='collapsible-panel']")
+  $(".pane.pipeline [data-slot='collapsible-trigger']")!.click()
+  check(
+    await until(() => notebookPanel()?.textContent?.includes(books.get(1)!.nextDirection)),
+    "the completed director note is readable",
+  )
+  check(
+    await until(() => notebookPanel()?.querySelector<HTMLButtonElement>("button")?.disabled === false),
+    "the note is loaded before editing",
+  )
+  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
+  await until(() => notebookPanel()?.querySelector("textarea"))
+  const box = notebookPanel()?.querySelector<HTMLTextAreaElement>("textarea")
+  check(box?.value === books.get(1)!.nextDirection, "editing starts with the stored note")
+  if (box) {
+    box.value = "让钟声打断问话。"
+    box.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  }
+  await quiet()
+  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
+  check(
+    await until(
+      () => books.get(1)!.nextDirection === "让钟声打断问话。" && !notebookPanel()?.querySelector("textarea"),
+    ),
+    `an explicit node notebook replacement lands (stored: ${books.get(1)!.nextDirection}, editor: ${!!notebookPanel()?.querySelector("textarea")})`,
+  )
+  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
+  await until(() => notebookPanel()?.querySelector("textarea"))
+  registry.set(stories, { current: StoryId.make(2), stories: [] })
+  await quiet()
+  check(!notebookPanel()?.querySelector("textarea"), "a same-numbered node in another story drops the previous editor")
+  $(".pane.pipeline [data-slot='collapsible-trigger']")!.click()
+  check(
+    await until(() => notebookPanel()?.textContent?.includes(books.get(2)!.nextDirection)),
+    "the notebook reads the selected story",
+  )
+  registry.set(stories, { current: StoryId.make(1), stories: [] })
+  await quiet()
 
   if (phone) {
     check(shows(".pane.pipeline") && !shows(".pane.node"), "the phone opens on the chain")

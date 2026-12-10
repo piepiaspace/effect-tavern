@@ -31,7 +31,6 @@ const rules = {
     { path: "foe", type: "int", min: 0, initial: 30 },
     { path: "mood", type: "enum", group: "Body", options: ["low", "mid", "high"], initial: "low" },
   ],
-  actions: [],
 } as any
 // A meter is a scale when it reaches below zero or has two or more stages, else a gauge; the card's `view` overrides
 const meter = (f: { min: number; max: number; view?: "gauge" | "scale" }, whens: readonly (Cond | undefined)[] = []) =>
@@ -58,7 +57,6 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
   assert.equal(meter({ min: 0, max: 100, view: "scale" }).scale, true)
   const detail: TurnDetail = {
     id: NodeId.make(1),
-    checks: [{ action: "strike", chance: 0.6, roll: 0.7, hit: false }],
     deliveries: [
       {
         resourceId: ResourceId.make("card:li"),
@@ -77,15 +75,12 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
     changes: [],
     productChanges: [],
     events: [],
-    beats: [],
-    brief: { must: [], may: [], tone: "" },
     products: {},
   }
   assert.deepEqual(record(rules, detail), [
     { kind: "meter", path: "hp", label: "体力", min: 0, max: 100, was: 40, now: 30, cuts: [], scale: false },
     { kind: "value", path: "foe", label: "foe", was: 30, now: 20 },
     { kind: "steps", path: "mood", label: "mood", options: ["low", "mid", "high"], was: 0, now: 2 },
-    { kind: "check", check: { action: "strike", chance: 0.6, roll: 0.7, hit: false } },
     { kind: "clue", id: "card:li", text: "a clue" },
   ])
   assert.equal(fields(rules, detail).length, 3)
@@ -115,7 +110,7 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
   ])
   assert.deepEqual(whens(null), [])
   const g = { ...timelineNode(1, null, "", ""), heading: "亭" }
-  const a = { ...timelineNode(2, 1, "", "go"), changeSummary: { fields: 1, checks: 0, deliveries: 0, products: 0 } }
+  const a = { ...timelineNode(2, 1, "", "go"), changeSummary: { fields: 1, deliveries: 0, products: 0 } }
   const s = { ...timelineNode(3, 1, "", "go"), sibling: "swipe" as const }
   const e = { ...timelineNode(4, 1, "", "stay"), sibling: "edit" as const }
   const o = { ...timelineNode(5, 2, "", ""), input: { text: "", note: "slower" } }
@@ -125,7 +120,7 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
   assert.equal(fieldChanged(s), false)
   assert.equal(marked(a), true)
   assert.equal(marked(s), false)
-  for (const key of ["checks", "deliveries", "products"] as const)
+  for (const key of ["deliveries", "products"] as const)
     assert.equal(marked({ ...s, changeSummary: { ...s.changeSummary, [key]: 1 } }), true)
   assert.deepEqual([g, a, o, b].map(lineOf), ["", "go", "slower", "go"])
   assert.deepEqual([g, a, o, b].map(channelOf), ["greeting", "act", "note", "both"])

@@ -12,7 +12,7 @@
 ### Declarative cards. Deterministic worlds.
 
 A modern app and full-stack harness for AI roleplay and interactive fiction.<br />
-Code runs the turn, dice, and state. Models judge, narrate, and extract.
+Code runs the turn and settles state. Models judge, narrate, and extract.
 
 **[Download](https://github.com/piepiaspace/effect-tavern/releases/latest)** &nbsp;·&nbsp; **[Docs](https://tavern.piepia.space)** &nbsp;·&nbsp; **[Core Concepts](https://tavern.piepia.space/start/concepts/)** &nbsp;·&nbsp; [简体中文](README.md) · **English**
 
@@ -33,7 +33,7 @@ The heart of AI roleplay is runtime logic, not a flashy frontend taped over prom
 
 Effect Tavern is deliberately incompatible with SillyTavern. We started from a clean sheet to return to classical prompt-engineering RP backed by a deterministic world—absorbing the engineering complexity inside the runtime so authoring stays clear, play stays fluid, and expression stays free.
 
-- **Deterministic worlds, pure prose.** Code owns the turn loop, seeded dice, state settlement, and story gating. Narration stays focused on fiction instead of smuggling status bars or fighting regex scripts.
+- **Deterministic worlds, pure prose.** Code owns the turn loop, state settlement, and story gating. Narration stays focused on fiction instead of smuggling status bars or fighting regex scripts.
 - **Layered assembly without presets.** Cards define the story, writing packs shape prose, personas represent the player, and connections manage model endpoints. Strict head-and-tail framing keeps prompt prefix caches intact across turns.
 - **Lossless branching timelines.** Every turn is an immutable node in a tree. Rewind, reroll, reword, edit, or fork at any point—world state, memories, and unlocked lore stay in lockstep on every branch.
 - **One runtime everywhere.** Run the desktop or Android app with no terminal, or drive the exact same engine through the CLI, Termux, or a headless self-hosted server.

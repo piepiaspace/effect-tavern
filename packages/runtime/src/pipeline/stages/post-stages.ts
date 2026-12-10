@@ -4,10 +4,10 @@ import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.
 import { ModelError } from "@effect-tavern/provider"
 import { Effect, Schema } from "effect"
 import { textOf as proseOf } from "../../journal.ts"
+import { epoch } from "../../history.ts"
 import { setStage, type StageRecord } from "../../stage-state.ts"
 import { guard, type TurnSignal } from "../signal.ts"
 import { polishedTo } from "../outcome.ts"
-import { checkBackground } from "../../layer.ts"
 import {
   FLOOR,
   guideOf,
@@ -19,10 +19,7 @@ import {
   splice,
   type Target,
 } from "../../polish.ts"
-import { worldBlock } from "../../request.ts"
 import {
-  checkQuestions,
-  checkVerdict,
   polishGateFilter,
   polishGateQuestions,
   polishParagraphQuestions,
@@ -40,87 +37,10 @@ import { failed, type Scene, type Reading } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 import type { Turn, TurnError } from "../../session.ts"
 
-// An empty enum has no JSON-schema type (Anthropic rejects it, verified live), so a question with no options is not asked.
-const Check = (open: readonly string[], rules: readonly string[]) => {
-  const fired = { fired: Schema.Array(Schema.Literals(open)) }
-  const violated = { violated: Schema.Array(Schema.Literals(rules)) }
-  return open.length && rules.length
-    ? Schema.Struct({ ...fired, ...violated })
-    : open.length
-      ? Schema.Struct(fired)
-      : Schema.Struct(violated)
-}
 export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<typeof callsFor>) => {
-  const { card, named, layer, products, sceneContext, theater, patch, amended, concluded, saveProducts, mark } = scene
+  const { card, named, layer, products, sceneContext, theater, patch, concluded, saveProducts, mark } = scene
   const { turnOf, chain } = story
   const { ask, obj, decisionPass } = calls
-  type Verdict = { readonly fired: readonly string[]; readonly violated: readonly string[] }
-  /** check, a pure verdict on the node's prose before polish (`rawProse` when polish changed it): the reveals it fired
-   *  and the guard rules it broke, committed on the node; when what it fired changed, the turns after the node fold
-   *  again before the commit. In a turn, nothing to judge (no guard lines, nothing open) asks nothing and writes
-   *  nothing; run again on a node (`again`), it is an empty verdict, committed. Skipped or failed: no verdict. */
-  const checkStage = (
-    emit: Emit,
-    signal: TurnSignal,
-    nodeId: NodeId,
-    { guard: rules, open, openIds, brief, pre, input }: Reading,
-    again = false,
-  ): Effect.Effect<"stop" | Verdict | undefined, TurnError> =>
-    Effect.gen(function* () {
-      const nothing = !rules.length && !open.length
-      if (nothing && !again) return undefined
-      const t = turnOf(nodeId)
-      const text = t.rawProse ?? proseOf(t.reply)
-      // The decision model first, when there is one (decision.ts): it settles check only when every answer is clear.
-      // Anything else (a middle answer, no probability, a failed or blocked call) runs the LLM check, whose verdict
-      // stands whole. Its call is on the trace.
-      const judging = Effect.suspend((): Effect.Effect<Verdict, ModelError | NoModel | ConnectionError> => {
-        if (nothing) return Effect.succeed({ fired: [], violated: [] })
-        const { state, questions } = checkQuestions({
-          world: worldBlock(checkBackground(layer(), pre)),
-          draft: text,
-          rules,
-          open,
-        })
-        const fast = decisionPass(emit, "check", state, questions, (answers) => {
-          const v = checkVerdict(answers, rules, openIds, brief.must)
-          return {
-            lines: [...Object.entries(v.p.rules), ...Object.entries(v.p.open)].map(([label, p]) => ({ label, p })),
-            ...(v.pass && { value: { fired: v.fired, violated: [] as readonly string[] } }),
-          }
-        })
-        const llm = obj(
-          emit,
-          "check",
-          Check(openIds, rules),
-          ask(pre, input, {
-            stage: "check",
-            rules,
-            open: open.map(({ id, text }) => ({ id, text })),
-            must: brief.must,
-            prose: text,
-          }),
-        ).pipe(
-          Effect.map((c) => {
-            const r = c as { fired?: readonly string[]; violated?: readonly string[] }
-            return { fired: r.fired ?? [], violated: r.violated ?? [] }
-          }),
-        )
-        return fast.pipe(Effect.flatMap((c) => (c ? Effect.succeed(c) : llm)))
-      })
-      let verdict: Verdict | undefined
-      const g = yield* guard(signal, nodeId, "check", judging)
-      const kind = yield* concluded(emit, nodeId, "check", g, (c) => {
-        verdict = c
-        const fired = open.filter((d) => c.fired.includes(d.id)).map(({ id, layer }) => ({ id, layer }))
-        return amended(emit, nodeId, (cur) => ({
-          node: setStage({ ...cur, fired, violated: [...c.violated] }, "check", { status: "committed" }),
-          fold: JSON.stringify(cur.fired) !== JSON.stringify(fired),
-        }))
-      })
-      return kind === "stop" ? "stop" : verdict
-    })
-
   /** polish: code scans the prose as the narrator wrote it (`rawProse` when an earlier polish changed it) for the
    *  lexicon as it stands now, optional cross-turn echo, and optional semantic judges; adjacent hits in the same
    *  paragraph are merged into sentence-group `<target>` spans, sent in one call keyed by target id, and spliced in.
@@ -142,7 +62,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       // Cross-turn repetition (Echo) detector: enabled by default unless explicitly set to false.
       let echoTargets: Target[] = []
       if (resolved.polish?.echo !== false && text.length >= FLOOR) {
-        const ancestors = chain(t.parent)
+        const ancestors = (t.boundary ? [] : epoch(chain(t.parent)))
           .slice(-5)
           .map((n) => proseOf(n.reply))
           .filter(Boolean)
@@ -160,8 +80,19 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         }
       }
 
-      const activeJudges =
-        text.length >= FLOOR ? (resolved.polish?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim()) : []
+      const activeJudges = [
+        ...(text.length >= FLOOR
+          ? (resolved.polish?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim())
+          : []),
+        ...card.guard
+          .filter((rule) => rule.trim())
+          .map((rule, i) => ({
+            id: `guard-${i}`,
+            label: named(rule),
+            judge: `这一段是否直接违反以下设定？${named(rule)}`,
+            scope: "paragraph" as const,
+          })),
+      ]
 
       // Pure zero-call fast path when nothing deterministic hit and no semantic judges are enabled.
       if (!zeroTargets.length && !cappedTargets.length && !echoTargets.length && !activeJudges.length) {
@@ -233,6 +164,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
           ask(reading.pre, reading.input, {
             stage: "polish",
             guide: guideOf(targets),
+            motifs: t.boundary || t.parent === null ? undefined : turnOf(t.parent).motifs,
             prose: marked(text, targets),
           }),
         )
@@ -269,7 +201,12 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       let failure: ModelError | NoModel | ConnectionError | undefined
       const judged = gated ? list.filter((p) => p.judge && (!p.when || holds(p.when, work.context))) : []
       const q = judged.length
-        ? theaterQuestions({ scene: proseOf(scene.reply), input: scene.input, products: judged })
+        ? theaterQuestions({
+            scene: proseOf(scene.reply),
+            input: scene.input,
+            direction: scene.direction,
+            products: judged,
+          })
         : undefined
       const skip = q
         ? yield* decisionPass(
@@ -341,5 +278,5 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         return saveProducts(emit, nodeId, r.products)
       })
     })
-  return { checkStage, polishStage, theaters, theatersAgain, theaterOutcome }
+  return { polishStage, theaters, theatersAgain, theaterOutcome }
 }

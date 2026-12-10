@@ -52,7 +52,7 @@ test("Inactive record products, readouts and passages have the same persistence 
     card: {
       ...chat,
       products: [{ ...scene, when: never }],
-      rules: { fields: [], actions: [], readouts: [{ id: "time", text: "Time?", when: never, options: [] }] },
+      rules: { fields: [], readouts: [{ id: "time", text: "Time?", when: never, options: [] }] },
       passages: [{ when: never, text: "Next" }],
       fiction: [],
     },
@@ -283,7 +283,6 @@ test("Successful writes followed by failure are discarded; prose was persisted b
       lore: [{ id: "trail", layers: ["Hidden trail."], unlock: inWoods, offer: { any: [] } }],
       rules: {
         fields: [{ path: "score", type: "int", initial: 0 }],
-        actions: [{ id: "explore", text: "Explore", when: inWoods, do: [] }],
         readouts: [
           {
             id: "reward",
@@ -328,8 +327,7 @@ test("Successful writes followed by failure are discarded; prose was persisted b
     assert.equal(light.heading, "woods")
     assert.equal(light.changeSummary.fields, 1)
     assert.deepEqual(T.detail(two.id).fieldChanges, [{ path: "score", was: 0, now: 1 }])
-    for (const key of ["turn", "state", "changes", "checks", "delivered", "playerCatalog"])
-      assert.ok(!(key in light), key)
+    for (const key of ["turn", "state", "changes", "delivered", "playerCatalog"]) assert.ok(!(key in light), key)
     assert.ok(light.deliverySummary.every((d) => !("text" in d)))
     const heavy = T.node(two.id)
     const delivery = {
@@ -470,7 +468,7 @@ test("Successful writes followed by failure are discarded; prose was persisted b
       views: [view],
       fiction: [],
       greetings: [],
-      rules: { fields: [{ path: "open", type: "boolean", initial: false }], actions: [] },
+      rules: { fields: [{ path: "open", type: "boolean", initial: false }] },
     } as const
     assert.deepEqual(
       checkValue(card).diagnostics.filter((d) => d.level === "error"),
@@ -512,22 +510,11 @@ test("Successful writes followed by failure are discarded; prose was persisted b
   // readouts run in declaration order and the player's correction is the last write.
   {
     const scenePatch = (place: string) => ({ world: "scene", patch: { place } })
-    const hasKey = { path: "world.people.key.stance", is: "ready" }
-    const used = { path: "world.scene.place", is: "AFTER_BEAT" }
+
+    const used = { path: "world.scene.place", is: "OPENING" }
     const products = [scene, { ...people, initial: { key: { name: "key", stance: "ready" } } }]
     const roots = {
       fields: [],
-      actions: [
-        {
-          id: "unlock",
-          text: "unlock",
-          when: hasKey,
-          do: [
-            scenePatch("AFTER_BEAT"),
-            { world: "people", entityId: EntityId.make("key"), patch: { stance: "used" } },
-          ],
-        },
-      ],
       readouts: ["first", "last"].map((id) => ({
         id,
         text: id,
@@ -551,7 +538,7 @@ test("Successful writes followed by failure are discarded; prose was persisted b
         fake((o) => {
           const doc = readStage(o)
           prompts.set(doc.phase, JSON.stringify(o.prompt))
-          if (doc.phase === "decide") return { text: JSON.stringify({ next: "unlock" }) }
+
           if (doc.phase === "record")
             return {
               text: "",
@@ -569,10 +556,10 @@ test("Successful writes followed by failure are discarded; prose was persisted b
     )
     const n = T.node((await Effect.runPromise(outcome(T.begin({ greeting: 0 })))).id)
     assert.ok(prompts.get("narrate")?.includes("OPEN_FIXTURE_DOOR"))
-    for (const stage of ["narrate", "record"]) assert.ok(prompts.get(stage)?.includes("place: AFTER_BEAT"), stage)
+    for (const stage of ["narrate", "record"]) assert.ok(prompts.get(stage)?.includes("place: OPENING"), stage)
     assert.deepEqual(
       n.worldChanges.flatMap((c) => (c.kind === "patch_record" ? [c.patch.place] : [])),
-      ["OPENING", "AFTER_BEAT", "MODEL", "first", "last"],
+      ["OPENING", "MODEL", "first", "last"],
     )
     assert.equal((T.context(n.id).world.scene as { place: string }).place, "last")
     T.setField(n.id, [scenePatch("manual")])

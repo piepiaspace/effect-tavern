@@ -6,7 +6,6 @@ import {
   NodeId,
   PackId,
   PersonaId,
-  ProductId,
   ProviderId,
   SecretId,
   StoryId,
@@ -183,7 +182,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     assert.equal(lib.view(id).pack, null)
     await Effect.runPromise(Stream.runDrain(lib.turn(opening).start({ kind: "greet" })))
     assert.ok(messages.at(-1)?.some((m) => m.text.includes("包乙开场")))
-    assert.ok(messages.at(-1)?.some((m) => m.role === "user" && m.text === "从城门说起。"))
+    assert.ok(messages.at(-1)?.some((m) => m.text.includes("<stage_directions>") && m.text.includes("从城门说起。")))
     const reuse = lib.stories.create(id),
       sibling = lib.stories.create(id)
     lib.locals.pack(id, PackId.make("starter"), reuse)
@@ -613,10 +612,8 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
     stageHats: { narrate: "h-narrate", record: null },
   })
   assert.deepEqual(
-    (["narrate", "check", "polish", "record", "lookup", "decide", "direct", "author"] as const).map(
-      (p) => lib.model(p).hat,
-    ),
-    ["h-narrate", "h-main", "h-main", undefined, undefined, undefined, undefined, undefined],
+    (["narrate", "polish", "record", "lookup", "direct", "author"] as const).map((p) => lib.model(p).hat),
+    ["h-narrate", "h-main", undefined, undefined, undefined, undefined],
   )
   lib.hats.del("h-narrate")
   assert.deepEqual(lib.routing.read(), {
@@ -879,47 +876,13 @@ test("A dynamic passage narrates after its parent has settled", async () => {
   assert.equal(S.log.nodes.size, 1)
 })
 
-test("A rewrite clears an first prose draft for a late subscriber as well as a live client", async () => {
-  let narrations = 0
-  let checks = 0
-  const M = fake((o) => {
-    const doc = readStage(o)
-    if (doc.phase === "narrate") return { text: ++narrations === 1 ? "OLD PROSE" : "NEW PROSE", delay: 30 }
-    if (doc.phase === "check") return { text: JSON.stringify({ violated: ++checks === 1 ? [doc.rules[0]] : [] }) }
-    return defaultAnswer(doc, { notes: "", inner: "Thought" })
-  })
-  const S = makeSession({
-    card: {
-      ...chat,
-      lore: [],
-      guard: ["Prose must be present."],
-      products: [{ id: ProductId.make("inner"), role: "theater", shape: { kind: "text" }, text: "Thought" }],
-    },
-    rows: () => ({}),
-    model: () => M,
-  })
-  const T = makeTurn(S, (_, events) => events)
-  let stages = 0
-  let checked = false
-  await Effect.runPromise(
-    Stream.runForEach(T.start({ kind: "act", input: { text: "go" } }), (e) =>
-      Effect.sync(() => {
-        if (e.kind === "stage" && e.phase === "narrate" && ++stages === 2) {
-          const attached = T.attach()!
-          assert.equal(attached.draft?.prev, "OLD PROSE")
-          checked = true
-        }
-      }),
-    ),
-  )
-  assert.equal(checked, true)
-})
-
-// Check's fast pass (#171): the saved decision model reaches a story's session only while it is switched on, read per
-// turn. Off, check runs on its language model alone; on (here an address nothing answers), the fast pass's failed call
-// is filed on the node beside the LLM check that took over.
-test("Check's fast pass (#171): the saved decision model reaches a story's session only while it is switched on", async () => {
-  const guarded: Card = { ...chat, id: CardId.make("guarded"), guard: ["Rule."] }
+// Lookup uses the saved decision connection on the next turn, including after a configuration edit.
+test("lookup reads the current decision connection and files its fallback call", async () => {
+  const guarded: Card = {
+    ...chat,
+    id: CardId.make("lookup"),
+    lore: [{ id: "x", text: "Catalog entry.", activation: "on_demand" }],
+  }
   const M = fake((o) => defaultAnswer(readStage(o), canned))
   const lib = library({ data: stocked(open(":memory:"), guarded), model: () => M })
   const key = lib.secrets.add({ name: "D", value: "decision-test-key" })
@@ -940,7 +903,7 @@ test("Check's fast pass (#171): the saved decision model reaches a story's sessi
     ]
     const node = es.flatMap((e) => (e.kind === "change" && e.node ? [e.node.id] : [])).at(-1)!
     const calls = lib.calls(id).list()[node]
-    return { node, calls: calls.filter((c) => c.phase === "check") }
+    return { node, calls: calls.filter((c) => c.phase === "lookup") }
   }
   const off = await checks(null)
   assert.deepEqual(
@@ -957,7 +920,7 @@ test("Check's fast pass (#171): the saved decision model reaches a story's sessi
   assert.ok((on.calls[0].out as { error?: string }).error)
   // the trace is the calls whole: the fast pass's verdict and the LLM check's messages
   const traced = lib.trace(id, on.node)
-  const checked = traced.filter((c) => c.phase === "check")
+  const checked = traced.filter((c) => c.phase === "lookup")
   assert.equal((checked[0].out as { verdict: string }).verdict, "escalate")
   assert.ok(checked[1].msgs.length > 0)
   lib.decision.write({ ...dec, enabled: true })

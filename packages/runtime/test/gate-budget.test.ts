@@ -45,10 +45,8 @@ test("the gate judges 4,000,000 characters within its memory budget", async () =
     const { chars, said } = JSON.parse(out) as { chars: number; said: string[] }
     assert.equal(chars, CHARS)
     assert.deepEqual(said, [
-      "warn orphan-event rules.actions.strike.miss[1]",
+      "warn orphan-event rules.readouts.strike.options.miss.do[1]",
       ...PATHS.slice(3).map((p) => `warn dead-field rules.fields.${p}`),
-      "warn prose-cannot-move rules.fields.foe",
-      "warn prose-cannot-move rules.fields.hp",
       `error field-in-prose fiction.tome.text: a field next to a number or a comparison: 「${TOLD}」 (${hits})`,
       `error inline-product fiction.tome.text: asks for an output format in the text: 「${TOLD}」 (状态栏)`,
     ])

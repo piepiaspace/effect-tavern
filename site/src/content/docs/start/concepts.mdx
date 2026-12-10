@@ -1,35 +1,35 @@
 ---
 title: Core Concepts
-description: The nine-stage turn, the player's place, the log tree, world state, and prompt zones.
+description: The turn pipeline, the player's place, the log tree, world state, and prompt zones.
 sidebar:
   order: 2
 ---
 
-Effect Tavern keeps narration, settlement and memory separate. Models judge, write and extract. Code runs the turn, rolls the dice and owns the state.
+Effect Tavern keeps narration, settlement and memory separate. Models judge, write and extract. Code applies the recorded changes to each branch’s state.
 
 ## The turn
 
-Each player input passes through nine stages in order. `settle` and `gate` are pure code, and the other seven can call a model.
+The player writes a free-form input. The narrator streams prose, then settlement records what happened. The card can add retrieval, direction, polish and side scenes.
 
 <TurnSpine lang="en" />
 
-Most stages run only when needed. A pure chat card usually needs just `narrate` and `record`.
+A card with no state changes or side scenes to record can finish after narration.
 
-<Disclosure title="When each stage runs and what it does" meta="9 stages">
+<Disclosure title="When each stage runs and what it does">
 
 | Stage | Runs when | What it does |
 | --- | --- | --- |
 | `lookup` | There is lore, a pack entry or memory to search | Finds the material this turn needs |
-| `decide` | There is player input and the card declares actions | Picks an action from the input and estimates its odds if needed |
-| `settle` | An action was chosen | Rolls the dice and applies the effects |
 | `gate` | The card declares `lore` | Works out which lore is unlocked and what may be revealed this turn |
-| `direct` | The director is on and there is lore to reveal this turn | Separates what must be told from what may be, and sets the scene's tone |
+| `direct` | The first turn needs direction, new context was retrieved, or a configured criterion detects a change of course | Reads the playbook, recent scenes and state to prepare direction for this turn |
 | `narrate` | Every turn | Writes the story |
-| `check` | There are prohibitions or required reveals | Judges the prose; a broken rule or a missed reveal has the turn written once more, kept as a new version beside the first |
 | `polish` | A lexicon rule, cross-turn repetition, or enabled semantic check matches | Rewrites only the matching sentence groups or paragraphs outside dialogue, using the pack's voice |
-| `record` | Every turn | Answers readouts, extracts products and updates the world state |
+| `record` | The card declares eligible readouts or products | Records what happened while automatic theaters run in parallel |
+| Background `direct` | A turn has settled and the director is enabled | Reads the settled branch to prepare the next turn’s notebook |
 
 </Disclosure>
+
+With `director: true` or a `director.playbook`, the director can leave a `notebook` while you read. Open the turn in the Inspector to edit its next direction, outline progress or offscreen events. The next turn uses the parent’s note immediately. Sending input or pressing Stop cancels unfinished preparation. A quiet turn can leave the notebook empty.
 
 Once the prose is written it is saved, and nothing after it can lose it. A later stage that fails is marked on the turn and you can keep playing. Retry or skip the stage on that turn. Recalculating an earlier record updates the following turns, and you can retry a passage while its turn has no children. Stop ends the whole turn wherever it is: before any prose nothing is saved, after it the prose written so far stays and nothing more runs.
 
@@ -48,11 +48,11 @@ Each turn's main input joins the history. You can also attach a `note` that dire
 
 Every turn is a node in a tree, and `head` marks where you are. Switching branches never copies the story. There are three ways to redo a turn:
 
-- `swipe` starts at `lookup`, with new retrieval, dice and prose.
-- `reword` keeps the retrieval and dice, and rewrites from `narrate`.
-- `edit` changes the input or prose, saves it at once, then checks and records it again.
+- `swipe` starts at `lookup`, with fresh retrieval, direction and prose.
+- `reword` reuses the frozen deliveries and direction, and rewrites from `narrate`.
+- `edit` changes the input or prose, saves it at once, then records it again.
 
-Nodes store only inputs, random seeds, model output and changes. The current state is computed along the path from the root to `head`, so it always matches the branch you are on.
+Nodes store the input, delivered context, direction, prose, settlement and any notebook. The current state is computed along the path from the root to `head`, so it always matches the branch you are on.
 
 ## State and products
 

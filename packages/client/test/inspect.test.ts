@@ -40,8 +40,7 @@ import {
 
 const usage = { input: 100, output: 10, cacheRead: 50, cacheWrite: 0 }
 const call = (phase: Call["phase"], ms = 1): Call => ({ kind: "call", phase, msgs: [], out: {}, usage, ms })
-const shape = (rs: ReturnType<typeof rows>) =>
-  rs.map((r) => [r.phase, r.status, r.draft].filter((x) => x !== undefined))
+const shape = (rs: ReturnType<typeof rows>) => rs.map((r) => [r.phase, r.status])
 
 // a chat card's turn: narrate and record only, two rows; the other stages are not drawn
 const chat = [call("narrate"), call("record")]
@@ -52,64 +51,29 @@ test("a plain turn shows narrate and record", () => {
   ])
 })
 
-test("the correction rewrite: check fails into a second narrate, both drafts numbered, each draft one tray", () => {
-  const rewrite = rows(
-    [
-      call("lookup"),
-      call("decide"),
-      call("direct"),
-      call("narrate"),
-      call("check"),
-      call("narrate"),
-      call("check"),
-      call("record"),
-    ],
-    { end: "end" },
-  )
-  assert.deepEqual(shape(rewrite), [
-    ["lookup", "ok"],
-    ["decide", "ok"],
-    ["direct", "ok"],
-    ["narrate", "ok", 1],
-    ["check", "failed", 1],
-    ["narrate", "ok", 2],
-    ["check", "ok", 2],
-    ["record", "ok"],
-  ])
-  const drafted = chain(rewrite, { landed: true, untold: true })
-  assert.deepEqual(outline(drafted), [
-    "input",
-    "call:0",
-    "call:1",
-    "call:2",
-    ["draft:1", ["call:3", "call:4"]],
-    ["draft:2", ["call:5", "call:6"]],
-    ["record:7", ["call:7"]],
-    "untold",
-  ])
-  assert.deepEqual(
-    drafted.flatMap((l) => (l.of.kind === "draft" ? [l.of.failed] : [])),
-    [true, false],
-  )
-  // it opens on the record, the kept draft unfolded and the discarded one folded; a line's branches, outermost first
-  assert.equal(landing(drafted), "record:7")
-  assert.deepEqual(unfolded(drafted), ["draft:2", "record:7"])
-  assert.deepEqual(above(drafted, "call:4"), ["draft:1"])
-  assert.deepEqual(above(drafted, "input"), [])
+test("a director call after settlement stays on its own line and leaves record as the landing", () => {
+  const lines = chain(rows([call("narrate"), call("record"), call("direct")], { end: "end" }), {
+    landed: true,
+    untold: true,
+  })
+  assert.deepEqual(outline(lines), ["input", "call:0", ["record:1", ["call:1"]], "call:2", "untold"])
+  assert.equal(landing(lines), "record:1")
+  assert.deepEqual(unfolded(lines), ["record:1"])
+  assert.deepEqual(above(lines, "call:1"), ["record:1"])
 })
 
 const outline = (lines: readonly Line[]): unknown[] => lines.map((l) => (l.kids ? [l.id, outline(l.kids)] : l.id))
 
 const none = { landed: false, untold: false }
 
-test("a stop mid-prose: the narrate is where the player halted, check never ran, record did; one draft, no tray", () => {
+test("a stop mid-prose: the narrate is where the player halted, record still has its own line", () => {
   const stopped = rows([call("lookup"), call("narrate"), call("record")], { end: "stopped" })
   assert.deepEqual(shape(stopped), [
     ["lookup", "ok"],
     ["narrate", "stopped"],
     ["record", "ok"],
   ])
-  assert.ok(chain(stopped, none).every((l) => l.of.kind !== "draft"))
+  assert.deepEqual(outline(chain(stopped, none)), ["input", "call:0", "call:1", ["record:2", ["call:2"]]])
 })
 
 test("without a record it opens on the prose; with no calls kept, on what the node keeps, else on the input", () => {
@@ -191,14 +155,14 @@ test("a narrate request: head to its breakpoint, the fold, history to its breakp
   )
 })
 
-test("a decide request: head, then the ledger and the input unmarked", () => {
+test("a director request: head, then the ledger and the input unmarked", () => {
   assert.deepEqual(
     regions([sys("frame", true), usr("go")]).map((r) => r.name),
     ["Head", "Input"],
   )
 })
 
-test("check and record: no breakpoints, all input", () => {
+test("record: no breakpoints, all input", () => {
   assert.deepEqual(
     regions([sys("Rule: x"), usr("prose")]).map((r) => r.name),
     ["Input"],
@@ -256,9 +220,6 @@ const tool = {
 
 // ───────── heads ─────────
 const facts: Facts = {
-  beats: [{ next: "talk" }, { next: "steal", chance: 0.65 }],
-  checks: [{ action: "steal", chance: 0.65, roll: 0.32, hit: true }],
-  must: ["a", "b"],
   product: (id) =>
     id === "mood"
       ? { id: ProductId.make(id), label: "心情", shape: { kind: "text" }, role: "world", from: "card" }
@@ -270,7 +231,7 @@ const row = (c: Partial<Call>, end: "end" | "stopped" = "end") =>
   rows([{ ...call(c.phase ?? "narrate"), ...c }], { end })[0]
 
 test("the ordinal only when a stage ran twice; a pre-check counts apart from its LLM call", () => {
-  // the ordinal only when a stage ran twice; a pre-check counts apart from its LLM call, lookup's apart from check's
+  // the ordinal only when a stage ran twice; a pre-check counts apart from its LLM call, lookup's apart from direct's
   assert.deepEqual(
     ordinals(
       rows(
@@ -278,8 +239,8 @@ test("the ordinal only when a stage ran twice; a pre-check counts apart from its
           { ...call("lookup"), via: "decision" },
           call("lookup"),
           call("narrate"),
-          { ...call("check"), via: "decision" },
-          call("check"),
+          { ...call("direct"), via: "decision" },
+          call("direct"),
           call("narrate"),
         ],
         { end: "end" },
@@ -298,37 +259,21 @@ test("the first sentence: cut at the first stop (its closing quote kept) or newl
   assert.equal(firstSentence("x".repeat(300)), "x".repeat(300))
 })
 
-test("decide: the judged beat's action, toned by the roll, the roll / chance in grey", () => {
-  // decide: the judged beat's action, toned by the roll, the roll / chance in grey; an unjudged beat its action alone
-  assert.deepEqual(digest(row({ phase: "decide" }), 1, facts), {
-    pills: [{ text: "steal", tone: "ok" }],
-    note: "0.32 / 65%",
-  })
-  assert.deepEqual(digest(row({ phase: "decide" }), 0, facts), { pills: [{ text: "talk" }] })
+test("the digest shows the director note and what each record call wrote", () => {
   const main = row({ phase: "record" })
   const options = row({ phase: "record", product: "options", out: { options: ["a", "b"] } })
   const inner = row({ phase: "record", product: "inner", out: { inner: "他想。走。" } })
   assert.deepEqual(ordinals([main, options, inner]), [undefined, undefined, undefined])
   assert.deepEqual(ordinals([main, options, inner, { ...inner }]), [undefined, undefined, 1, 2])
-  assert.deepEqual(digest(options, 0, facts), { pills: [{ text: "2" }] })
-  assert.deepEqual(digest(inner, 0, facts), { pills: [], line: "他想。" })
-  // direct: must, then may lighter; nothing when the brief is empty
-  assert.deepEqual(digest(row({ phase: "direct", out: { must: ["a"], may: ["c"], tone: "x" } }), 0, facts).pills, [
-    { text: "a" },
-    { text: "c", tone: "soft" },
-  ])
-  assert.deepEqual(digest(row({ phase: "direct", out: {} }), 0, facts).pills, [])
+  assert.deepEqual(digest(options, facts), { pills: [{ text: "2" }] })
+  assert.deepEqual(digest(inner, facts), { pills: [], line: "他想。" })
+  assert.deepEqual(digest(row({ phase: "direct", out: { nextDirection: "天明。" } }), facts).line, "天明。")
+  assert.deepEqual(digest(row({ phase: "direct", out: {} }), facts).pills, [])
   // narrate: the first sentence; a stopped prose one amber pill
-  assert.deepEqual(digest(row({ phase: "narrate", out: "门开了。风进来。" }, "stopped"), 0, facts), {
+  assert.deepEqual(digest(row({ phase: "narrate", out: "门开了。风进来。" }, "stopped"), facts), {
     pills: [{ word: "stopped", tone: "warn" }],
     line: "门开了。",
   })
-  // check: nothing on pass, red pills for the missed must and broken rules
-  assert.deepEqual(digest(row({ phase: "check", out: { fired: ["a", "b"], violated: [] } }), 0, facts).pills, [])
-  assert.deepEqual(digest(row({ phase: "check", out: { fired: ["a"], violated: ["no magic"] } }), 0, facts).pills, [
-    { text: "b", tone: "bad" },
-    { text: "no magic", tone: "bad" },
-  ])
   assert.deepEqual(pre({ lines: [], verdict: "pass" }), [{ word: "precheck" }])
   assert.deepEqual(pre({ lines: [], verdict: "escalate", error: "blocked:x" }), [
     { word: "precheck", tone: "bad", hint: "blocked:x" },
@@ -339,7 +284,7 @@ test("decide: the judged beat's action, toned by the roll, the roll / chance in 
     { text: "李鹤。" },
     { text: "刺青。" },
   ])
-  assert.deepEqual(precheck({ lines: checked, verdict: "escalate" }, "check"), {
+  assert.deepEqual(precheck({ lines: checked, verdict: "escalate" }, "direct"), {
     lines: checked,
     escalate: true,
     delivered: [],
@@ -369,12 +314,12 @@ test("decide: the judged beat's action, toned by the roll, the roll / chance in 
     msgs: [usr('<target id="hit-1">甲。</target><target id="hit-2">乙。</target>')],
     out: { "hit-1": "甲！", "hit-2": "乙。" },
   })
-  assert.deepEqual(digest(polished, 0, facts).pills, [{ word: "sentences", n: 1 }])
+  assert.deepEqual(digest(polished, facts).pills, [{ word: "sentences", n: 1 }])
   const lookup = row({
     phase: "lookup",
     out: { status: "completed", value: "", trace: [step([searched]), step([read], 1)] },
   })
-  assert.deepEqual(digest(lookup, 0, facts).pills, [{ text: "竹林" }])
+  assert.deepEqual(digest(lookup, facts).pills, [{ text: "竹林" }])
   assert.deepEqual(stepOps(step([searched, read]) as never, facts), [
     { kind: "search", query: "竹林 剑", n: 2 },
     { kind: "read", titles: ["竹林"] },
@@ -391,7 +336,7 @@ test("decide: the judged beat's action, toned by the roll, the roll / chance in 
       trace: [],
     },
   })
-  assert.deepEqual(digest(record, 0, facts).pills, [{ text: "心情" }, { text: "notes" }])
+  assert.deepEqual(digest(record, facts).pills, [{ text: "心情" }, { text: "notes" }])
   const ops = [
     { ...searched, name: "patch_mood", toolCallId: "p", result: { ok: true, value: { changed: true } } },
     { ...searched, name: "finish_record", toolCallId: "f", result: { ok: true, value: {} } },
@@ -401,7 +346,7 @@ test("decide: the judged beat's action, toned by the roll, the roll / chance in 
     { kind: "op", verb: "patch", target: "心情" },
     { kind: "op", verb: "insert", target: "npc", error: "invalid_change" },
   ])
-  assert.deepEqual(digest(row({ phase: "lookup", out: { status: "budget_exhausted", trace: [] } }), 0, facts).pills, [
+  assert.deepEqual(digest(row({ phase: "lookup", out: { status: "budget_exhausted", trace: [] } }), facts).pills, [
     { word: "exhausted", tone: "warn" },
   ])
   assert.deepEqual(
@@ -415,18 +360,18 @@ test("decide: the judged beat's action, toned by the roll, the roll / chance in 
     const fault = { code: "upstream" as const, message: "invalid x-api-key", status: 401 }
     const failed: Call = { ...call("record"), out: undefined, fault, model: "m" }
     const decision: Call = {
-      ...call("check"),
+      ...call("direct"),
       via: "decision",
       out: { lines: [], verdict: "escalate", error: "x" },
       fault: { code: "upstream", message: "x" },
     }
-    assert.deepEqual(shape(rows([call("narrate"), decision, call("check"), failed], { end: "end" })), [
+    assert.deepEqual(shape(rows([call("narrate"), decision, call("direct"), failed], { end: "end" })), [
       ["narrate", "ok"],
-      ["check", "ok"],
-      ["check", "ok"],
+      ["direct", "ok"],
+      ["direct", "ok"],
       ["record", "failed"],
     ])
-    assert.deepEqual(digest(rows([failed], { end: "end" })[0], 0, facts).pills, [{ word: "failed", tone: "bad" }])
+    assert.deepEqual(digest(rows([failed], { end: "end" })[0], facts).pills, [{ word: "failed", tone: "bad" }])
   }
   // a step's thinking and text come from its response; a refused call a finished stage got past is counted, not red
   {
@@ -465,10 +410,9 @@ test("decide: the judged beat's action, toned by the roll, the roll / chance in 
 })
 
 // the pre-check (one shape for both stages): its pill, the hand-over only on escalate, lookup's delivered titles
-const pre = (out: unknown, phase: Call["phase"] = "check") =>
-  digest(row({ phase, via: "decision", out }), 0, facts).pills
+const pre = (out: unknown, phase: Call["phase"] = "direct") => digest(row({ phase, via: "decision", out }), facts).pills
 
-// check's lines in their order
+// The probe's lines in their order
 const checked = [
   { label: "no magic", p: 0.1 },
   { label: "a", p: null },

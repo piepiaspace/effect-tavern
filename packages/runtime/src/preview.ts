@@ -1,3 +1,4 @@
+import { withLoreOffers } from "./lore-delivery.ts"
 import { CardId, NodeId, type ResourceId, type StoryId, entryResourceId, parseResourceId } from "./ids.ts"
 import { activeLore } from "./card.ts"
 // Shared `narrate` request preparation and design-time Prompt Tree preview (facets: hat, card, story).
@@ -5,7 +6,7 @@ import { activeLore } from "./card.ts"
 // guaranteeing identical head (<standing_context>, <fiction>), hat, history, turn and tail output.
 import { signedOnly, wire, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
-import { makeCard, readoutOptions, shownGreeting, type Beat, type Card, type Field, type State } from "./card.ts"
+import { makeCard, readoutOptions, shownGreeting, type Card, type Field, type State } from "./card.ts"
 import { holds, lookup, type Cond, type State as Paths } from "./cond.ts"
 import {
   catalogBlock,
@@ -18,7 +19,6 @@ import {
   resourcesAt,
   policy as policyDefaults,
   sectionResources,
-  uniqueDeliveries,
   type DeliverySnapshot,
   type Resource,
 } from "./context.ts"
@@ -36,14 +36,14 @@ import {
   type Slotted,
 } from "./fragment.ts"
 import { boundaryIndex, narratorHistory, policyFor, type Policy } from "./history.ts"
-import { type Input, type Turn as TurnOf } from "./journal.ts"
+import { type Input, type Turn } from "./journal.ts"
 import { type PackEntry, type ResolvedTrace, type Rows } from "./layer.ts"
 import { type Disclosure, type Lore } from "./lore.ts"
 import { expand, expandInput, fill, keepHoles, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { feedsChronicle, type Product } from "./product.ts"
-import { requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
+import { turnDirection, requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
 import {
   type ConditionDetail,
   type DeliveryToolTrace,
@@ -142,9 +142,7 @@ export interface PreviewDiagnostic {
 /** What the director and the lookup are assumed to have done: a preview runs neither. */
 interface Assumed {
   assumedReads?: readonly string[]
-  assumedMust?: readonly string[]
-  assumedMay?: readonly string[]
-  assumedTone?: string
+  assumedDirection?: string
 }
 
 /** One of three nesting facets, each adding materials to the one before: the hat alone, a card at an opening, a
@@ -176,7 +174,7 @@ export type PreviewNarrateInput = {
       packNames?: Readonly<Record<string, string>>
       storyId: StoryId
       nodeId: NodeId | null
-      storyPath: readonly TurnOf<Beat>[]
+      storyPath: readonly Turn[]
       branchHead: NodeId | null
     } & Assumed)
 )
@@ -223,18 +221,10 @@ export interface PreviewCardPart {
       assumedReads: readonly string[]
       rejectedReads: readonly { resourceId: string; message: string }[]
     }
-    decide: {
-      status: "skipped_in_preview" | "not_applicable"
-      availableActions: readonly string[]
-      events: readonly string[]
-    }
     direct: {
       status: "skipped_in_preview" | "not_applicable"
       hasDirector: boolean
-      open: readonly { id: string; text: string; layer: number }[]
-      must: readonly string[]
-      may: readonly string[]
-      tone?: string
+      direction?: string
     }
   }
   /** The state the request read, per declared field. */
@@ -277,13 +267,9 @@ export interface PrepareNarrateInput {
   summarized: boolean
   told: readonly DeliverySnapshot[]
   known?: string
-  outcome: readonly string[]
   current?: string
-  must: readonly (Disclosure & { text: string })[]
-  may: readonly (Disclosure & { text: string })[]
-  tone?: string
+  direction?: string
   input: Input
-  correction?: string
   events?: readonly string[]
   packNames?: Readonly<Record<string, string>>
   extraOmitted?: readonly OmittedItem[]
@@ -616,16 +602,6 @@ export const sourceForDelivery = (
   }
 }
 
-export const sourceForDisclosure = (cardId: CardId, d: Disclosure, rawText?: string): SourceRef => ({
-  kind: "card",
-  cardId,
-  entryId: d.id,
-  layer: d.layer,
-  label: d.id,
-  path: `lore.${d.id}.layers[${d.layer - 1}]`,
-  ...(rawText !== undefined && { rawText }),
-})
-
 /** Shared narrate assembly used identically by live sessions and design-time preview. */
 export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => {
   const { card, resolvedTrace: RT, hat, wire: w, state } = o
@@ -724,10 +700,6 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     }
     return undefined
   }
-  const disclosure = (d: Disclosure & { text: string }) => {
-    const raw = lore.get(d.id)?.layers[d.layer - 1]
-    return { ...d, source: sourceForDisclosure(cardId, d, raw !== d.text ? raw : undefined) }
-  }
   // A reword owns the bodies delivered on that turn, even if an editor has since moved them to the head or tail.
   const frozen = new Set(o.told.map((d) => d.resourceId))
   const useLive = (m: Slotted) => !m.source?.resourceId || !frozen.has(m.source.resourceId)
@@ -742,12 +714,8 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
       sourceRef: sourceForDelivery(cardId, d, o.packNames, rawDelivery(d)),
     })),
     known: o.known,
-    outcome: o.outcome,
     current: o.current,
-    must: o.must.map(disclosure),
-    may: o.may.map(disclosure),
-    tone: o.tone,
-    correction: o.correction,
+    direction: o.direction,
   }
   const common: Common = {
     cardId,
@@ -816,19 +784,16 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   }
 }
 
-/** An action may emit different tokens on each roll. Evaluate each effect sequence as the rules engine would. */
+/** Events available to simulate in the preview. */
 const eventOptions = (card: Card, rpg: ReturnType<typeof makeCard>, state: State): string[] => {
   const events = new Set<string>()
-  const collectEffects = (effects: Card["rules"]["actions"][number]["do"]) => {
+  const collectEffects = (effects: Card["greetings"][number]["do"]) => {
     if (!effects?.some((e) => "event" in e)) return
     for (const token of rpg.apply(
       state,
       effects.filter((e) => !("world" in e)),
     ).events)
       events.add(token)
-  }
-  for (const action of card.rules.actions) {
-    for (const effects of action.roll === undefined ? [action.do] : [action.hit, action.miss]) collectEffects(effects)
   }
   for (const readout of card.rules.readouts ?? [])
     for (const option of readoutOptions(readout)) collectEffects(option.do)
@@ -844,27 +809,22 @@ const staticGreetingTurn = (
   card: Card,
   names: Names,
   greetingIndex: number,
-): { turn?: TurnOf<Beat>; opening?: (typeof card.greetings)[number]["do"]; note?: string } => {
+): { turn?: Turn; opening?: (typeof card.greetings)[number]["do"]; note?: string } => {
   const g = card.greetings[greetingIndex]
   if (!g) return {}
   const note = g.note?.trim() ? expand(g.note, names) : ""
   if (g.text?.trim() && !note) {
     const text = expand(g.text, names)
-    const turn: TurnOf<Beat> = {
+    const turn: Turn = {
       id: NodeId.make(0),
       parent: null,
       input: { text: "" },
       read: [],
       deliveries: [],
-      opportunities: [],
       ...(g.do && { opening: g.do }),
-      beats: [],
       answers: {},
       end: "end",
-      brief: { must: [], may: [] },
       reply: [{ type: "text", text }],
-      fired: [],
-      violated: [],
       products: {},
       changes: [],
     }
@@ -906,7 +866,7 @@ const NO_CARD: Card = {
   title: "",
   fiction: [],
   greetings: [],
-  rules: { fields: [], actions: [] },
+  rules: { fields: [] },
   lore: [],
   guard: [],
 }
@@ -958,7 +918,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         ? (opening.greetingIndex ?? 0)
         : null
 
-  let basePath: readonly TurnOf<Beat>[] = []
+  let basePath: readonly Turn[] = []
   let openingEffects: (typeof card.greetings)[number]["do"] | undefined
   let greetingNote: string | undefined
   if (story) {
@@ -1002,8 +962,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     return next
   }
   const overriddenState: State = sanitizeFields(opened.s, opening?.fields)
-  const actionEvents = opening?.events ?? []
-  const turnEvents = [...opened.events, ...actionEvents]
+  const turnEvents = [...opened.events, ...(opening?.events ?? [])]
   const gateEvents = [...turnEvents, ...here.post]
   const s1Context = here.context(overriddenState, tx.world)
 
@@ -1105,26 +1064,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   // 4. Gate + disclosures + open windows
   const gate = here.gate({ state: overriddenState, world: tx.world, events: turnEvents, before: preDisclosures })
-  const open = gate.open.map((d) => ({ ...d, text: L.text(d) }))
-  const mustIds = assumed.assumedMust !== undefined ? assumed.assumedMust : []
-  const mayIds =
-    assumed.assumedMay !== undefined ? assumed.assumedMay : open.map((d) => d.id).filter((id) => !mustIds.includes(id))
-
-  const revealed = [...gate.disclosures, ...open.filter((d) => mustIds.includes(d.id) || mayIds.includes(d.id))]
-  for (const id of new Set(revealed.map((d) => d.id))) {
-    const e = L.entries.find((x) => x.id === id)
-    if (!e) continue
-    const depth = Math.max(...revealed.filter((d) => d.id === id).map((d) => d.layer))
-    const r = loreResource(e, depth)
-    if (deliveries.some((s) => s.resourceId === r.resourceId && s.revision === r.revision)) continue
-    deliveries.push(
-      freeze(
-        r,
-        [...resident, ...deliveries].findLast((s) => s.resourceId === r.resourceId),
-      ),
-    )
-  }
-  deliveries = uniqueDeliveries(deliveries)
+  const direction = turnDirection(assumed.assumedDirection ?? basePath.at(-1)?.notebook?.nextDirection, input.note)
+  deliveries = withLoreOffers(deliveries, resident, L.entries, gate.offered)
 
   const fed = here.known(false, tx.world)
   const prepped = prepareNarrate({
@@ -1141,11 +1082,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     history: story ? here.history() : narratorHistory(basePath),
     summarized: sum !== undefined,
     told: latest([...resident, ...deliveries]),
-    outcome: actionEvents,
     current: fed.current,
-    must: open.filter((d) => mustIds.includes(d.id)),
-    may: open.filter((d) => mayIds.includes(d.id)),
-    tone: assumed.assumedTone,
+    direction,
     input,
     events: gateEvents,
     packNames,
@@ -1205,7 +1143,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       const text = plainText(msg)
       if (!tr.spans.length) return [text]
       return tr.spans
-        .filter((s) => s.source.label !== "input.note" || s.source.kind !== "runtime")
+        .filter((s) => s.source.label !== "direction" || s.source.kind !== "story")
         .map((s) => text.slice(s.start, s.end))
     })
     .join("\n")
@@ -1228,8 +1166,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const residentMap = new Map([...resident, ...resources.filter((r) => r.position)].map((d) => [d.resourceId, d]))
   const deliveredMap = new Map(deliveries.map((d) => [d.resourceId, d]))
   const seenIds = new Set(seenOnPath.map((s) => s.resourceId))
-  const seenDisclosures: Disclosure[] = basePath.flatMap((t) => [...t.read, ...t.fired])
-  const windowOfferMap = new Map(open.map((d) => [d.id, d.layer]))
+  const seenDisclosures: Disclosure[] = basePath.flatMap((t) => t.read)
+  const windowOfferMap = new Map(gate.offered.map((d) => [d.id, d.layer]))
 
   const resourceViews: ResourceEntryView[] = []
   const sectionViews = (rid: ResourceId, list: readonly Resource[]): ResourceSectionView[] => {
@@ -1429,18 +1367,10 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         assumedReads,
         rejectedReads,
       },
-      decide: {
-        status: card.rules.actions.length ? "skipped_in_preview" : "not_applicable",
-        availableActions: rpg.available(overriddenState, s1Context).map((a) => a.id),
-        events: actionEvents,
-      },
       direct: {
-        status: card.director && open.length ? "skipped_in_preview" : "not_applicable",
+        status: card.director ? "skipped_in_preview" : "not_applicable",
         hasDirector: !!card.director,
-        open: open.map((d) => ({ id: d.id, text: d.text, layer: d.layer })),
-        must: mustIds,
-        may: mayIds,
-        ...(assumed.assumedTone && { tone: assumed.assumedTone }),
+        ...(direction && { direction }),
       },
     },
     fields: card.rules.fields.map((f) => ({

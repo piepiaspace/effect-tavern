@@ -67,7 +67,7 @@ const { meta, ...view } = cardView(
     summary: "卡片的简介，长按可以复制。",
     fiction: [],
     greetings: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     lore: [],
     guard: [],
   },
@@ -90,14 +90,11 @@ const turns = [
 const nodes = { nodes: turns, head: NodeId.make(2) }
 const detail = {
   id: 2,
-  checks: [],
   deliveries: [],
   fieldChanges: [],
   changes: [],
   productChanges: [],
   events: [],
-  beats: [],
-  brief: { must: [], may: [], tone: "" },
   products: {},
 }
 registry.set(providers, [provider])

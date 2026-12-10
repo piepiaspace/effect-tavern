@@ -20,7 +20,7 @@ const card = decodeCard(Bun.YAML.parse(scaffold("workshop", "rp")))
 const input = { card, select: ["fiction.setting"], intent: "mechanism" }
 const good = {
   fields: [{ path: "bond", type: "int", initial: 0, min: 0, max: 10 }],
-  actions: [{ id: "close", do: [{ path: "bond", add: 1 }] }],
+  readouts: [{ id: "close", kind: "boolean", yes: [{ path: "bond", add: 1 }] }],
   bindings: [],
 }
 
@@ -67,7 +67,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
     // Normal compile leaves only author-owned blanks; no repair is spent on empty-text.
     fixture(good)
     const result = await lib.author.compile(input)
-    assert.equal(result.candidate.rules.actions[0].text, "")
+    assert.equal(result.candidate.rules.readouts![0].text, "")
     assert.ok(result.diagnostics.some((d) => d.rule === "empty-text"))
     assert.equal(mock.getRequests().length, 1)
     const privateCard = {
@@ -83,7 +83,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
           initial: "private initial",
         },
       ],
-      rules: { ...card.rules, actions: [{ id: "old", text: "private rubric" }] },
+      rules: { ...card.rules, readouts: [{ id: "old", kind: "boolean" as const, text: "private rubric" }] },
       fiction: [...card.fiction, { id: "private", text: "unselected prose" }],
     }
     fixture(good)
@@ -98,21 +98,30 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
       "private initial",
     ])
       assert.ok(!sent.includes(text))
-    fixture({ ...good, actions: [{ id: "bad", text: "model prose" }] })
-    assert.equal((await lib.author.compile(input)).candidate.rules.actions[0].text, "")
+    fixture({ ...good, readouts: [{ kind: "boolean", id: "bad", text: "model prose" }] })
+    assert.equal((await lib.author.compile(input)).candidate.rules.readouts![0].text, "")
     // Structural repair receives diagnostics but never the empty rubric diagnostics.
     mock.reset()
     mock.on({ userMessage: /"previous"/ }, { content: JSON.stringify(good) })
     mock.on(
       { model: "author-model" },
-      { content: JSON.stringify({ actions: [{ id: "close", do: [{ path: "missing", add: 1 }] }], bindings: [] }) },
+      {
+        content: JSON.stringify({
+          readouts: [{ id: "close", kind: "boolean", yes: [{ path: "missing", add: 1 }] }],
+          bindings: [],
+        }),
+      },
     )
     const repaired = await lib.author.compile(input)
     assert.equal(mock.getRequests().length, 2)
     assert.ok(repaired.diagnostics.every((d) => d.level !== "error" || d.rule === "empty-text"))
     assert.ok(!JSON.stringify(mock.getRequests()[1]).includes("empty-text"))
-    fixture({ actions: [{ id: "close", do: [{ path: "missing", add: 1 }] }], bindings: [] })
-    assert.ok((await lib.author.compile(input)).diagnostics.some((d) => d.rule === "unknown-path"))
+    fixture({ readouts: [{ id: "close", kind: "boolean", yes: [{ path: "missing", add: 1 }] }], bindings: [] })
+    const invalid = await lib.author.compile(input)
+    assert.ok(
+      invalid.diagnostics.some((d) => d.level === "error" && d.message.includes("missing is not a field")),
+      JSON.stringify(invalid.diagnostics),
+    )
     assert.equal(mock.getRequests().length, 2)
     // Three sort fixtures: normal, out-of-range/duplicate, and an extra text field.
     fixture([{ paragraphs: [1, 0], to: "fiction.new" }])
@@ -152,13 +161,13 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
     ]) {
       assert.equal(rejected.status, 400)
       assert.deepEqual(await rejected.json(), {
-        message: "error empty-text rules.actions.close.text: author text is empty",
+        message: "error empty-text rules.readouts.close.text: author text is empty",
         code: "card-invalid",
       })
     }
     const invalidInitial = {
       ...card,
-      rules: { fields: [{ path: "x", type: "int", min: 0, max: 1, initial: 2 }], actions: [] },
+      rules: { fields: [{ path: "x", type: "int", min: 0, max: 1, initial: 2 }] },
     }
     assert.throws(() => lib.cards.install(invalidInitial, { via: "file" }, { replace: true }))
     assert.equal((await install(invalidInitial)).status, 400)
@@ -220,7 +229,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
         out,
         ...remote,
       )
-      assert.equal(decodeCard(Bun.YAML.parse(await Bun.file(out).text())).rules.actions[0].text, "")
+      assert.equal(decodeCard(Bun.YAML.parse(await Bun.file(out).text())).rules.readouts![0].text, "")
       fixture([{ paragraphs: [0], to: "fiction.new" }])
       assert.equal(
         decodeCard(Bun.YAML.parse(await run("sort", file, source, ...remote))).fiction.at(-1)!.text,

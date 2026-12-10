@@ -25,11 +25,10 @@ import { defaultAnswer, lookupAnswer, readStage } from "../support/script.ts"
 // ───────── Scripted model ─────────
 const narrations: Array<"plain" | "fire" | "kill" | "cut" | "long" | "slop"> = []
 const warmths: string[] = [] // scripted readout answers; default "flat"
-const onCheck: Array<() => void> = [] // run inside the next check call, on the session's own path
 let n = 0
 function script(o: FakeCall): FakeReply {
   const doc = readStage(o)
-  const { phase, open, subject: want } = doc
+  const { phase, subject: want } = doc
   const last = o.prompt.at(-1)!
   let out: string
   let reason: "stop" | "length" = "stop"
@@ -37,26 +36,20 @@ function script(o: FakeCall): FakeReply {
   switch (phase) {
     case "lookup":
       return lookupAnswer(o, /about (.+)/i.exec(want)?.[1])
-    case "decide":
-      out = JSON.stringify({ next: /strike/.test(want) ? "strike" : "end" })
-      break
     case "direct":
-      out = JSON.stringify({ must: [], may: open, tone: `TONE#${n}` })
+      out = JSON.stringify({ nextDirection: `TONE#${n}` })
       break
-    case "check": {
-      onCheck.shift()?.()
-      out = JSON.stringify({
-        fired: /tattoo/.test(want) ? open : [],
-        violated: /KILL/.test(want) ? [full.guard[0]] : [],
-      })
-      break
-    }
     case "record": {
       // Each readout question is answered from the script, else "flat"; the script knows the wuxia card's product shapes.
       const answers = Object.fromEntries(
         doc.questions.map(({ id, options }) => {
-          const want = warmths.shift() ?? "flat"
-          return [id, options.includes(want) ? want : options[0]]
+          const chosen =
+            id === "warmth"
+              ? (warmths.shift() ?? "flat")
+              : /strike B/.test(want) && options.includes("hit")
+                ? "hit"
+                : options[0]
+          return [id, chosen]
         }),
       )
       const canned: Record<string, unknown> = {
@@ -75,7 +68,7 @@ function script(o: FakeCall): FakeReply {
         break
       } // resumed after a cut
       const how = narrations.shift() ?? "plain"
-      const mayReveal = o.prompt.some((m) => /^(MAY|MUST) reveal/m.test(fakeText(m)))
+      const mayReveal = o.prompt.some((m) => fakeText(m).includes("白鹤刺青"))
       out = `PROSE#${++n}${how === "fire" && mayReveal ? " the sleeve tears, a crane tattoo" : ""}${how === "kill" ? " KILL" : ""}`
       if (how === "cut") {
         out += " partial"
@@ -106,13 +99,13 @@ const model = () => scripted
 // Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
 // the boundary a block of two behind them.
 const policy = { budget: 0, keep: 2, block: 2 }
-const S = makeSession({ card: full, rows: () => player, model, policy }) // the self-check RPG card
-test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a cut prose is continued", async () => {
+const S = makeSession({ card: full, rows: () => player, model, policy }) // the RPG card
+test("scripted turns preserve streaming, state, deliveries, caching and branch edits", async () => {
   assert.equal(S.meta.hasPlayerCharacter, true) // the default channel the client opens on: undeclared is act
   const N = makeSession({ card: { ...full, hasPlayerCharacter: false }, rows: () => player, model })
   assert.equal(N.meta.hasPlayerCharacter, false)
   assert.deepEqual(N.layer.snippets, S.layer.snippets)
-  // its stripped copy: no actions, no lore, no guard; it takes a prefill, so a cut prose is continued (the `cut` turn)
+  // With no readouts, lore or director, it takes a prefill, so truncated prose can continue (the `cut` turn)
   const C = makeSession({ card: chat, rows: () => player, model: () => ({ ...scripted, prefill: true }) })
   // every product off and no readouts: a turn is narrate alone, record has nothing to ask and makes no call
   const Q = makeSession({
@@ -128,7 +121,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
   const program = Effect.gen(function* () {
     const c0 = yield* go(C.act(null, { text: "hello" }))
     assert.deepEqual(calls(), ["narrate", "record", "record"])
-    assert.deepEqual([c0.read, c0.beats, c0.brief, c0.fired], [[], [], { must: [], may: [] }, []])
+    assert.deepEqual([c0.read, c0.direction], [[], undefined])
     assert.deepEqual(c0.answers, {}) // no readouts declared: record only takes the products
     assert.ok(!/Questions/.test(str(prompts("record")[0])))
     // The event stream: a stage announced before each call, the prose streamed by part, the node last.
@@ -164,7 +157,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     const t1 = yield* go(S.act(null, { text: "ask about li" }))
     // the lookup's index names every entry by its hook, a lore entry's first sentence included
     assert.ok(!str(prompts("lookup")[0]).includes("Index:"))
-    assert.deepEqual(since(i), ["lookup", "decide", "narrate", "check", "record", "record"])
+    assert.deepEqual(since(i), ["lookup", "direct", "narrate", "record", "record"])
     assert.deepEqual(t1.read, [{ id: "li", layer: 1 }])
     assert.equal(S.node(t1.id).delivered[0].text, full.lore.find((e) => e.id === "li")!.layers![0])
     assert.ok(
@@ -172,7 +165,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
         !str(lastNarr()).includes(full.lore.find((e) => e.id === "li")!.layers![1]),
     )
     // Readout: asked at record, answered by enum, no number anywhere the prose stages can see.
-    assert.deepEqual(t1.answers, { warmth: "flat" })
+    assert.equal(t1.answers.warmth, "flat")
     const rec1 = str(prompts("record").at(-1)!)
     assert.ok(/Questions: warmth: 这一幕里裴青舟对待你的态度/.test(rec1) && !/bond|State:/.test(rec1))
     assert.ok(str(lastNarr()).includes(full.fiction[1].text!) && !/bond/.test(str(lastNarr())))
@@ -190,30 +183,22 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     }
     assert.equal(calls().length, beforePin)
 
-    // Turn 2: no lookup: li#1 is on the path and t1's people row is not readable while t1 is in the unfolded tail (its
-    // prose is still verbatim in the transcript); one strike settles, window opens, director, reveal fired. The narrator gets the feed record as `Current:` after the outcome.
+    // Turn 2 has no lookup delivery. Record settles the strike after the narrator receives the current scene.
     i = calls().length
     narrations.push("fire")
     warmths.push("warm")
     const t2 = yield* go(S.act(t1.id, { text: "strike B", note: "NOTE#2" }))
-    assert.deepEqual([t2.answers, S.node(t2.id).state.bond], [{ warmth: "warm" }, 4])
-    assert.deepEqual(since(i), ["lookup", "decide", "direct", "narrate", "check", "record", "record"])
+    assert.deepEqual([t2.answers.warmth, S.node(t2.id).state.bond], ["warm", 4])
+    assert.deepEqual(since(i), ["lookup", "narrate", "record", "record"])
     assert.deepEqual(S.node(t2.id).playerCatalog, []) // the row's node is in the tail
     assert.deepEqual(t2.read, [])
     assert.ok(/^Current: scene=place: P#2; present: name=B, mood=calm$/m.test(str(lastNarr())))
     assert.ok(
       /^Current: scene=/m.test(str(prompts("record").at(-1)!)) && !/^Current/m.test(str(prompts("direct").at(-1)!)),
     )
-    assert.equal(t2.beats.length, 1) // one beat a turn, whatever the input's wording asks
-    assert.ok(S.node(t2.id).events.some((e) => e.startsWith("strike:")))
-    assert.deepEqual([t2.brief.may, t2.fired], [["li"], [{ id: "li", layer: 2 }]])
-    assert.ok(
-      str(lastNarr()).includes(`MAY reveal: ${full.lore.find((e) => e.id === "li")!.layers![1]}`) &&
-        str(lastNarr()).includes("NOTE#2") &&
-        str(lastNarr()).includes(`Tone: TONE#`),
-    )
-    // Director never saw prose; narrator never saw the ledger.
-    assert.ok(!/PROSE#/.test(str(prompts("direct").at(-1)!)) && !/Ledger/.test(str(lastNarr())))
+    assert.equal(t2.direction, "Player note: NOTE#2")
+    assert.ok(str(lastNarr()).includes(t2.direction))
+    assert.ok(!str(lastNarr()).includes("<ledger>"))
 
     // Turn 3: history carries both lore layers; the previous note and tone are gone; head is byte-identical. The input
     // asks about Li, but t1's row is still in the tail: nothing to look up.
@@ -221,13 +206,13 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     warmths.push("warm")
     const t3 = yield* go(S.act(t2.id, { text: "speak about Li" }))
     const v3 = str(lastNarr())
-    assert.deepEqual(t3.read, [])
+    assert.deepEqual(t3.read, [{ id: "li", layer: 2 }])
     assert.ok(
       v3.includes(full.lore.find((e) => e.id === "li")!.layers![1]) &&
         v3.includes(full.lore.find((e) => e.id === "li")!.layers![0]) &&
         v3.includes(prose(t2)),
     )
-    assert.ok(!v3.includes("NOTE#2") && !v3.includes(t2.brief.tone!))
+    assert.ok(!v3.includes("Player note: NOTE#2"))
     assert.ok(v3.includes(full.fiction[1].text!)) // bond was 4 when this head was built; the answer lands after the prose
     assert.equal(S.node(t3.id).state.bond, 8)
     assert.deepEqual(prompts("narrate").at(-1)!.slice(0, 2), prompts("narrate").at(-2)!.slice(0, 2))
@@ -240,8 +225,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
       fiction,
       `<fiction>\n${full.fiction[0].text!}\n\n${full.fiction[1].text!}\n\n${full.fiction.at(-1)!.text!}\n</fiction>`,
     )
-    assert.deepEqual(since(i), ["lookup", "decide", "narrate", "check", "record", "record"])
-    assert.deepEqual(t3.brief, { must: [], may: [] }) // no beat event this turn, t2's readout emitted none: no window
+    assert.deepEqual(since(i), ["lookup", "direct", "narrate", "record", "record"])
     // Cache breakpoints: the head's last message and the last history message (t2's reply, what next turn resends
     // verbatim) carry markers; this turn's input and tail do not.
     const marks = prompts("narrate")
@@ -268,29 +252,18 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     assert.equal(resumed.role, "assistant")
     assert.deepEqual([C.log.nodes.size, S.log.nodes.size], [2, 3])
 
-    // Guardrail: a draft that kills Pei is re-asked once with the broken rule in the tail; the correction never enters history.
     i = calls().length
-    narrations.push("kill", "plain")
+    narrations.push("kill")
     warmths.push("close")
     const t5 = yield* go(S.act(t3.id, { text: "finish him" }))
-    assert.deepEqual(since(i), ["decide", "narrate", "check", "narrate", "check", "record", "record"])
-    assert.match(str(prompts("narrate").at(-1)!), new RegExp(`<correction>\\n[^<]+\\nrule "${full.guard[0]}"`))
-    assert.deepEqual(t5.violated, [])
+    assert.equal(since(i).filter((s) => s === "narrate").length, 1)
+    assert.match(prose(t5), /KILL/)
     // The band switched: bond reached 8 at t3's record, so t5's head reads the warm fragment and not the cool one.
     const v5 = str(lastNarr())
     assert.ok(v5.includes(full.fiction[2].text!) && !v5.includes(full.fiction[1].text!))
     // prefix intact: the frame message, and the fiction block's text up to the band
     assert.equal(msgText(prompts("narrate").at(-1)![0]), standing)
     assert.ok(msgText(prompts("narrate").at(-1)![1]).startsWith(`<fiction>\n${full.fiction[0].text!}\n\n`))
-    // A stop that comes while check runs ends the whole run: no rewrite, no record; the first draft stands as it landed.
-    i = calls().length
-    narrations.push("kill")
-    // Fired from inside the check call, not from the consumer: the body runs on its own fiber.
-    const late = makeSignal()
-    onCheck.push(() => late.send({ kind: "stop" }))
-    const t5s = yield* go(S.act(t3.id, { text: "finish him" }, late.signal))
-    assert.deepEqual(since(i), ["decide", "narrate", "check"])
-    assert.deepEqual([t5s.end, t5s.stages?.record, prose(t5s).endsWith("KILL")], ["end", undefined, true])
     // nothing to run from: an act of nothing, an edit of nothing
     for (const ex of [yield* Effect.exit(go(S.act(t3.id, { text: "" }))), yield* Effect.exit(go(S.edit(t3.id, {})))])
       assert.ok(ex._tag === "Failure" && /empty input|nothing to edit/.test(String(Cause.squash(ex.cause))))
@@ -298,13 +271,13 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     const t6 = yield* go(S.act(t5.id, { text: "rest" }))
     assert.ok(!str(lastNarr()).includes("<correction>"))
     // A readout option can emit an event. It shows in the ledger the structured stages read next turn, and it opens a
-    // window on that next turn: t5's "close" is carried into t6's gate, li's third layer is offered, the director runs.
+    // window on that next turn: t5's "close" is carried into t6's gate, li's third layer is offered, the new layer is delivered.
     // At four turns on the path the first block (t1, t2) folds, and t1's people row enters the lookup's Index.
-    assert.ok(S.node(t5.id).events.includes("warmth:close") && /warmth:close/.test(str(prompts("decide").at(-1)!)))
-    assert.deepEqual(since(i), ["lookup", "decide", "direct", "narrate", "check", "record", "record"])
+    assert.ok(S.node(t5.id).events.includes("warmth:close"))
+    assert.deepEqual(since(i), ["narrate", "record", "record"])
     assert.ok(!str(prompts("lookup").at(-1)!).includes("Index:"))
-    assert.deepEqual(t6.brief.may, ["li"])
-    assert.ok(str(lastNarr()).includes(`MAY reveal: ${full.lore.find((e) => e.id === "li")!.layers![2]}`))
+    assert.ok(t6.read.some((d) => d.id === "li" && d.layer === 3))
+    assert.ok(str(lastNarr()).includes(full.lore.find((e) => e.id === "li")!.layers![2]))
     assert.equal(S.node(t6.id).state.bond, 16)
 
     // Compression in the loop: at 4 turns on the path, the first block (t1, t2) is folded.
@@ -325,27 +298,11 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     // fully delivered on the folded nodes), and the lookup reads t1's row, now folded.
     i = calls().length
     const t7 = yield* go(S.act(t6.id, { text: "speak about Li" }))
-    assert.deepEqual(since(i), ["lookup", "decide", "narrate", "check", "record", "record"])
-    assert.deepEqual(t7.read, [
-      { id: "li", layer: 1 },
-      { id: "li", layer: 2 },
-    ])
+    assert.deepEqual(since(i), ["narrate", "record", "record"])
+    assert.deepEqual(t7.read, [])
     assert.ok(!t7.deliveries.some((d) => d.source === "memory")) // t3 delivered this revision, still in the window
     assert.match(str(lastNarr()), /entityId=e_\w+, name=Li, note=N#2/)
     assert.ok(str(lastNarr()).includes("Summary:") && str(lastNarr()).includes(prose(t3)))
-    // The ledger folds at the same boundary: decide gets the narrator's own Summary, then lines for the tail turns only.
-    const block = (p: readonly Message[], name: string) =>
-      new RegExp(`<${name}>\\n[\\s\\S]*?\\n</${name}>`).exec(p.map(msgText).join("\n"))?.[0]
-    const led = prompts("decide").at(-1)!
-    assert.ok(block(led, "story_summary")?.includes("Summary:"))
-    assert.equal(block(led, "story_summary"), block(lastNarr(), "story_summary"))
-    assert.deepEqual(
-      block(led, "ledger")!
-        .split("\n")
-        .slice(1, -1)
-        .map((l) => l.split(" → ")[0]),
-      [t3, t5, t6].map((t) => t.input.text),
-    )
     yield* go(S.act(t7.id, { text: "wait more" }))
     const v8 = str(lastNarr())
     assert.ok(!v8.includes("name=Li, note=N#2")) // the snapshot on t3 has left the window
@@ -358,32 +315,32 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     assert.ok(v7b.includes(prose(t3)) && v7b.includes(prose(t5)) && !v7b.includes(prose(t2)))
     assert.notEqual(summary(v7b), summary(v8))
 
-    // reword: narrate, check, record only; read/beats/brief kept; sibling under the same parent.
+    // Reword keeps the frozen direction and deliveries under the same parent.
     i = calls().length
     const w = yield* go(S.reword(t2.id))
-    assert.deepEqual(since(i), ["narrate", "check", "record", "record"])
-    assert.deepEqual([w.parent, w.read, w.beats, w.brief], [t2.parent, t2.read, t2.beats, t2.brief])
+    assert.deepEqual(since(i), ["narrate", "record", "record"])
+    assert.deepEqual([w.parent, w.read, w.deliveries, w.direction], [t2.parent, t2.read, t2.deliveries, t2.direction])
     assert.deepEqual([t2.sibling, t7b.sibling, w.sibling], [undefined, "swipe", "reword"]) // which action made it, for a version list
     // a reword with a word to the narrator: it rides as this sibling's note, in the request and on the record
     const w2 = yield* go(S.reword(t2.id, "plainer"))
     assert.equal(w2.input.note, "NOTE#2\nplainer") // joined to the note the turn already had
-    assert.ok(str(lastNarr()).includes("plainer")) // t2 is a note-only turn: the note is the user message itself
+    assert.ok(str(lastNarr()).includes("plainer"))
 
     // A greeting with an opening: its effects fold into the state before the first turn (the head reads the warm band,
     // not the initial cool one), and its events are carried into that turn's gate like a readout's: bond 8 floors li at
-    // layer 2, so the window opens layer 3 on turn 1 of this branch without a single beat, over layers 1 and 2 nobody
-    // read. An opened entry delivers every unread layer up to the opened one (issue #9): 1 and 2 as read (told), 3 as MAY.
+    // layer 2, so the window opens layer 3 on turn 1 of this branch over layers 1 and 2 nobody
+    // read. An opened entry delivers every unread layer up to the opened one (issue #9): all three are frozen deliveries.
     const g = S.greet({ text: "G", do: [{ path: "bond", set: 8 }, { event: "warmth:close" }] }).node!
     assert.equal(g.state.bond, 8)
     i = calls().length
     const t9 = yield* go(S.act(g.turn.id, { text: "wait" }))
-    assert.deepEqual(since(i), ["lookup", "decide", "direct", "narrate", "check", "record", "record"])
-    assert.deepEqual([t9.beats, t9.brief.may], [[], ["li"]])
+    assert.deepEqual(since(i), ["lookup", "direct", "narrate", "record", "record"])
     assert.deepEqual(t9.read, [
       { id: "li", layer: 1 },
       { id: "li", layer: 2 },
+      { id: "li", layer: 3 },
     ])
-    assert.ok(str(lastNarr()).includes(`MAY reveal: ${full.lore.find((e) => e.id === "li")!.layers![2]}`))
+    assert.ok(str(lastNarr()).includes(full.lore.find((e) => e.id === "li")!.layers![2]))
     assert.ok(
       full.lore
         .find((e) => e.id === "li")!
@@ -391,7 +348,6 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
         .every((l) => str(lastNarr()).includes(l)),
     )
     assert.deepEqual(S.node(t9.id).playerCatalog, []) // nothing under the window is left unread
-    assert.deepEqual(readStage({ prompt: prompts("check").at(-1)! } as unknown as FakeCall).open, ["li"]) // li opened once
     assert.ok(str(lastNarr()).includes(full.fiction[2].text!) && str(lastNarr()).includes("G"))
     // A reword reads t9's read back with the window's layers already in it: delivered once, not twice.
     assert.deepEqual((yield* go(S.reword(t9.id))).read, t9.read)
@@ -399,7 +355,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     for (const t of S.log.nodes.values()) S.node(t.id) // replay: every projection from recorded outputs, no call
     assert.equal(calls().length, i)
     // An opening edited: the player's prose replaces the greeting's in a sibling root, the opening's effects kept, no
-    // call made (there is no line or note for check or record to read the prose against).
+    // call made (there is no line or note for record to read the prose against).
     const ge = yield* go(S.edit(g.turn.id, { text: "G2" }))
     assert.deepEqual([since(i), ge.parent, prose(ge), ge.opening, ge.sibling], [[], null, "G2", g.turn.opening, "edit"])
     assert.equal(S.node(ge.id).state.bond, 8)
@@ -422,31 +378,29 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     assert.equal(S.node(t3.id).turn.products.inner, d.products.inner) // the amended node is what the path sees
 
     // ───────── Player actions on a node ─────────
-    // edit: the player's prose stands as the reply of a sibling of t2; check and record run over it, narrate never does.
-    // The edited text mentions the tattoo, so the reveal that was open at t2 fires from the player's own words.
+    // Edit settles the player's prose on a sibling of t2, using its frozen pre-turn context.
     i = calls().length
     const e = yield* go(S.edit(t2.id, { text: "EDITED: the sleeve tears, a crane tattoo" }))
-    assert.deepEqual(since(i), ["check", "record", "record"])
+    assert.deepEqual(since(i), ["record", "record"])
     assert.deepEqual(
-      [e.parent, e.read, e.beats, e.brief, prose(e)],
-      [t2.parent, t2.read, t2.beats, t2.brief, "EDITED: the sleeve tears, a crane tattoo"],
+      [e.parent, e.read, e.direction, prose(e)],
+      [t2.parent, t2.read, t2.direction, "EDITED: the sleeve tears, a crane tattoo"],
     )
-    assert.deepEqual(e.fired, [{ id: "li", layer: 2 }])
     assert.equal(e.sibling, "edit")
-    assert.ok(str(prompts("check").at(-1)!).includes("EDITED"))
+    assert.ok(str(prompts("record").at(-1)!).includes("EDITED"))
     // edit with the line revised and the prose kept: the same sibling shape, the record redone over the new words
     i = calls().length
     const r = yield* go(S.edit(t2.id, { input: { text: "REVISED line" } }))
-    assert.deepEqual(since(i), ["check", "record", "record"])
+    assert.deepEqual(since(i), ["record", "record"])
     assert.deepEqual(
-      [r.parent, r.input.text, prose(r), r.beats, r.sibling],
-      [t2.parent, "REVISED line", prose(t2), t2.beats, "edit"],
+      [r.parent, r.input.text, prose(r), r.direction, r.sibling],
+      [t2.parent, "REVISED line", prose(t2), t2.direction, "edit"],
     )
     assert.ok(str(prompts("record").at(-1)!).includes("REVISED line"))
-    // edit whose prose breaks a rule: the verdict is recorded and the player's words stand, never rewritten
+    // edit whose prose breaks a rule: the player's words stand when record runs
     i = calls().length
     const v = yield* go(S.edit(t2.id, { text: "EDITED: KILL" }))
-    assert.deepEqual([since(i), v.violated, prose(v)], [["check", "record", "record"], [full.guard[0]], "EDITED: KILL"])
+    assert.deepEqual([since(i), prose(v)], [["record", "record"], "EDITED: KILL"])
 
     // setField: an effect kept on t3 and folded last; every descendant's state moves with it (t6 was 16: t5's +8 on 20), no call made.
     // A value outside the field is refused and the node is untouched.
@@ -470,7 +424,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
         Stream.tap((e) => Effect.sync(() => e.kind === "delta" && halt.send({ kind: "stop" }))),
       ),
     )
-    assert.deepEqual(since(i), ["lookup", "decide", "narrate"])
+    assert.deepEqual(since(i), ["lookup", "narrate"])
     assert.equal(t12.end, "stopped")
     assert.ok(prose(t12).startsWith("PROSE#") && prose(t12).length < 100, prose(t12))
     assert.equal(made().findLast((e) => e.phase === "narrate")!.out, prose(t12)) // the narrate call reports what was kept
@@ -489,7 +443,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     assert.deepEqual([since(i), q0.products], [["narrate"], {}])
 
     // ───────── Derived lore counters in the window (§8 item 4), and a card's patch on the player's notes ─────────
-    // The counters themselves are test/derived.test.ts; here the window the gate opens reaches direct and check. The same card
+    // The counters themselves are test/derived.test.ts; here the gated delivery reaches the narrator. The same card
     // rewords the default pack's notes by id; the rest keep the pack's wording.
     const echo = {
       id: "echo",
@@ -516,7 +470,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     })
     narrations.push("fire")
     const a = yield* go(E.act(null, { text: "wait" }))
-    assert.deepEqual([a.brief.may, a.fired], [["echo"], [{ id: "echo", layer: 2 }]])
+    assert.ok(a.read.some((d) => d.id === "echo" && d.layer === 2))
     assert.ok(/^notes: ASK#notes$/m.test(str(prompts("record").at(-1)!)))
     assert.ok(/One or two plain sentences/.test(str(prompts("record").at(-2)!)))
 
@@ -610,7 +564,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     )
     assert.deepEqual([since(i), p4.end, /went white/.test(prose(p4))], [["narrate"], "stopped", true])
 
-    // An ancestor edit validates every branch before writing. Reopening keeps both the tree and the beat sequence.
+    // An ancestor edit validates every branch before writing. Reopening restores every branch.
     let saved: Log.Snapshot<Turn> | undefined
     const store: Log.Store<Turn> = {
       read: () => saved,
@@ -624,22 +578,16 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
         fiction: [],
         rules: {
           fields: [{ path: "hp", type: "int" as const, initial: 10, min: 0, max: 10 }],
-          actions: [{ id: "strike", text: "strike", when: { path: "hp", op: "gt" as const, value: 0 }, roll: 0.5 }],
         },
       },
       rows: () => player,
-      model: () =>
-        fake((o) =>
-          readStage(o).phase === "decide"
-            ? { text: JSON.stringify({ next: /strike/.test(fakeText(o.prompt.at(-1)!)) ? "strike" : "end" }) }
-            : script(o),
-        ),
+      model,
       store,
     }
     const tree = makeSession(opts)
     const root = tree.greet({ text: "opening" }).node!.id
     const branch = yield* go(tree.act(root, { text: "strike" }))
-    yield* go(tree.act(root, { text: "rest" })) // head is on a branch with no gated beat
+    yield* go(tree.act(root, { text: "rest" })) // head is on the other branch
     const correction = tree.setField(root, [{ path: "hp", set: 0 }])
     assert.ok(correction.invalidated?.includes(branch.id))
     assert.equal(tree.node(branch.id).state.hp, 0)
@@ -648,29 +596,7 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     assert.equal(tree.node(branch.id).state.hp, 5)
     const reopened = makeSession(opts)
     assert.deepEqual(reopened.snapshot(), tree.snapshot())
-    const max = Math.max(...[...tree.log.nodes.values()].flatMap((t) => t.beats.map((b) => b.seed)))
-    const next = yield* go(reopened.act(branch.id, { text: "strike" }))
-    assert.equal(next.beats[0].seed, max + 1)
-
-    // The provider's structured-output validation rejects a judged choice without chance, before narration or a write.
-    const judged: { chance?: number } = {}
-    const judge = makeSession({
-      card: {
-        ...opts.card,
-        rules: { fields: [], actions: [{ id: "jump", text: "jump", roll: { judge: "difficulty" } }] },
-      },
-      rows: () => player,
-      model: () =>
-        fake((o) =>
-          readStage(o).phase === "decide" ? { text: JSON.stringify({ next: "jump", ...judged }) } : script(o),
-        ),
-    })
-    const failed = yield* Effect.exit(go(judge.act(null, { text: "jump" })))
-    assert.equal(failed._tag, "Failure")
-    assert.equal(judge.log.nodes.size, 0)
-    judged.chance = 0.5
-    const jumped = yield* go(judge.act(null, { text: "jump" }))
-    assert.equal(jumped.beats[0].chance, 0.5)
+    assert.equal((yield* go(reopened.act(branch.id, { text: "strike" }))).parent, branch.id)
 
     // A dynamic opening (#148): a greeting with a note, the player's opening on a `start` field after the greeting's `do`
     // and the player's note after the card's. Node 0 is a narrated turn on the opened state: the warm band is in the
@@ -689,17 +615,16 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     })
     i = calls().length
     const d0 = yield* go(perform(dyn, { kind: "greet", opening: [{ path: "bond", set: 8 }], note: "a wish" }))
-    assert.deepEqual(since(i), ["lookup", "decide", "direct", "narrate", "check", "record", "record"])
+    assert.deepEqual(since(i), ["lookup", "direct", "narrate", "record", "record"])
     assert.deepEqual(
       [d0.parent, d0.input, d0.opening],
       [null, { text: "", note: "OPEN the scene\n\na wish" }, [{ event: "warmth:close" }, { path: "bond", set: 8 }]],
     )
     assert.equal(dyn.node(d0.id).state.bond, 8)
     assert.ok(str(lastNarr()).includes(full.fiction[2].text!) && !str(lastNarr()).includes("SHOWN")) // text not prepended
-    assert.deepEqual(d0.brief.may, ["li"])
-    // record reads the prose alone: the note goes to narrator and director only (request.ts), so a profile the opening
-    // asks for is extracted from what the prose shows (#148 §2.4, open)
-    assert.ok(!str(prompts("record").at(-1)!).includes("a wish"))
+    assert.ok(d0.read.some((d) => d.id === "li" && d.layer === 3))
+    // Record receives the same frozen direction as narration; its scene still consists of the published prose.
+    assert.ok(str(prompts("record").at(-1)!).includes(d0.direction!))
     // a swipe and a reword of the dynamic root keep its opening, and their state is the opened one
     const ds = yield* go(perform(dyn, { kind: "swipe", node: d0.id }))
     const dr = yield* go(perform(dyn, { kind: "reword", node: d0.id }))
@@ -716,8 +641,8 @@ test("its stripped copy: no actions, no lore, no guard; it takes a prefill, so a
     // so its turn 1 reads them (li offered there, not under the dynamic root)
     const d1 = yield* go(dyn.act(d0.id, { text: "wait" }))
     const s1 = yield* go(dyn.act(st.id, { text: "wait" }))
-    assert.deepEqual([d1.brief.may, d1.opportunities], [[], []])
-    assert.deepEqual([s1.brief.may, s1.opportunities.map((d) => d.id)], [["li"], ["li"]])
+    assert.deepEqual(d1.read, [])
+    assert.ok(s1.read.some((d) => d.id === "li" && d.layer === 3))
     // only `start` fields: hp is not one, and an event is no field at all
     assert.match(
       (yield* Effect.flip(Stream.runDrain(dyn.begin({ opening: [{ path: "hp", set: 5 }] })))).message,

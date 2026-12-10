@@ -45,7 +45,7 @@ fiction:
     text: 江边的渡口。
 greetings:
   - text: 雾散了。
-rules: { fields: [], actions: [] }
+rules: { fields: [] }
 lore: []
 guard: []
 views:

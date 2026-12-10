@@ -204,16 +204,6 @@ const withPin = (r: Rows, title: string): Rows => ({
   pack: { ...r.pack!, entries: r.pack!.entries!.map((e) => (e.id === "pin" ? { ...e, title } : e)) },
 })
 const kept: Record<string, (c: Card, r: Rows) => { card: Card; rows: Rows }> = {
-  "rules.actions": (c, r) => ({
-    card: {
-      ...c,
-      rules: {
-        ...c.rules,
-        actions: [{ id: "pole", text: "撑篙离岸", roll: 0.5, hit: [{ path: "潮位", add: 1 }], miss: [] }],
-      },
-    },
-    rows: r,
-  }),
   "rules.readouts": (c, r) => ({
     card: { ...c, rules: { ...c.rules, readouts: c.rules.readouts!.filter((q) => q.id !== "sky") } },
     rows: r,

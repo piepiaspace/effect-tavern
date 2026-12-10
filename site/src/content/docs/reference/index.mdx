@@ -39,7 +39,7 @@ The first five commands work on local files and call no models. The last three u
 | `tavern card sort <card> <draft>` | Places a draft into the card, paragraph by paragraph |
 | `tavern card review <card>` | Checks the card for inconsistencies |
 
-With `view`, use `--stage` (`narrate`, `direct`, `record`, `lookup`, `check`, `polish`) to choose a stage, `--pack` or `--plain` to switch the writing pack, `--input` / `--note` / `--prose` to supply sample text, `--state` to change field values, and `--hat` to load a hat file. With `test`, pass `--pack` (or `pack:` in `scenario.yaml`) and assert delivered resource IDs with `expect.delivered`. With `compile` and `sort`, use `-o` to write the result to a new file.
+With `view`, use `--stage` (`narrate`, `direct`, `record`, `lookup`, `polish`) to choose a stage, `--pack` or `--plain` to switch the writing pack, `--input` / `--note` / `--prose` to supply sample text, `--state` to change field values, and `--hat` to load a hat file. With `test`, pass `--pack` (or `pack:` in `scenario.yaml`) and assert delivered resource IDs with `expect.delivered`. With `compile` and `sort`, use `-o` to write the result to a new file.
 
 A test scenario is a YAML file:
 
@@ -113,6 +113,7 @@ Add `--model fake` to try it without spending tokens. `--input` runs one line an
 | `/act <text>`, `/note <text>` | Sends an action or a direction to the narrator |
 | `/pin <entry> <text>` | Sends the text and uses that entry for the turn |
 | `/set <field=value>` | Changes a field |
+| `/notebook [json]` | Shows the current turn’s notebook. Supply JSON to replace it, or `{}` to clear it. |
 | `/swipe [node]`, `/reword [note]` | Redoes the whole turn, or only its prose |
 | `/checkout <node\|root>` | Switches branches, or returns to the start |
 | `/tree`, `/context`, `/detail [node]`, `/inspect [node]` | Shows the story tree, current state, turn details or model calls |

@@ -117,14 +117,14 @@ it("calls with no node change ride a node-less change under a node already there
   assert.deepEqual(data.calls(story).get(NodeId.make(0)), [call("narrate", "a"), call("record", "late")])
   // an amend upserts the node in place: its trace stays, and the calls it carries join it
   h.commit(L.amend(h.log, NodeId.make(0), { text: "a'" }))
-  h.commit(L.amend(h.log, NodeId.make(0), { text: "a''" }), { node: NodeId.make(0), calls: [call("check")] })
+  h.commit(L.amend(h.log, NodeId.make(0), { text: "a''" }), { node: NodeId.make(0), calls: [call("polish")] })
   assert.equal(data.store<N>(story).read()!.nodes[0].text, "a''")
   assert.deepEqual(
     data
       .calls(story)
       .get(NodeId.make(0))
       .map((c) => c.phase),
-    ["narrate", "record", "check"],
+    ["narrate", "record", "polish"],
   )
   // a story removed under a late filing: nothing written, nothing thrown
   data.stories.del(story)

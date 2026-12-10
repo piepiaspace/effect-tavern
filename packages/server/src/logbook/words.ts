@@ -3,11 +3,11 @@
 // server (never importing packages/client). A stage is named by its phase id, as the Inspector's row names it; numbers are
 // the Inspector's glyphs (↑ ↓ ↻ +), never words. The banner, a host that did not start and a log file that cannot be
 // written are the host's own lines (`host`).
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
+import type { ObservedAction } from "../turn.ts"
 import type { Lang } from "../term/index.ts"
 
 /** What a turn's line calls the action: its kind, or "theater" for a theater product asked for on a node. */
-export type Doing = Action["kind"] | "theater"
+export type Doing = ObservedAction["kind"] | "theater"
 
 export interface Words {
   /** An action that is not an ordinary new turn, by the client's word for it. */
@@ -52,6 +52,8 @@ export const words: Record<Lang, Words> = {
       runStage: "重试",
       theater: "小剧场",
       greet: "开始",
+      sleepDirect: "场记",
+      setNotebook: "编辑场记",
       skipStage: "跳过",
     },
     precheck: "预检",
@@ -84,6 +86,8 @@ export const words: Record<Lang, Words> = {
       runStage: "Retry",
       theater: "Theater",
       greet: "Begin",
+      sleepDirect: "Notebook",
+      setNotebook: "Edit notebook",
       skipStage: "Skip",
     },
     precheck: "pre-check",

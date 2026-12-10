@@ -1,4 +1,4 @@
-import type { CardId, DepotId, PackId, PersonaId, StoryId } from "./ids.ts"
+import type { CardId, DepotId, NodeId, PackId, PersonaId, StoryId } from "./ids.ts"
 // Shared library records and read contracts, independent of persistence and transport.
 import type { Card, ShownGreeting as Greeting, Rules } from "./card.ts"
 import type { CompiledView } from "./view-shell.ts"
@@ -99,6 +99,7 @@ export interface StoredStory {
 }
 export interface StoryRow extends StoredStory {
   busy: Phase | null
+  preparing?: NodeId
 }
 export interface Listing {
   current: StoryId | null

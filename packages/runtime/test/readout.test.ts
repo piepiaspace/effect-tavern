@@ -1,6 +1,6 @@
 // #314 slice B: readouts in three forms (choice / boolean / score), settled by one decision call when the turn writes no
-// product (`readoutPass`), by record's tool loop otherwise, to the same answers and the same folded state; and decide's
-// native pre-check in front of the decide LLM. The decision model is scripted (provider `fakeDecision`).
+// product (`readoutPass`), by record's tool loop otherwise, to the same answers and the same folded state.
+// The decision model is scripted (provider `fakeDecision`).
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { fake, fakeDecision, type BoundDecision, type ScriptedAnswers } from "@effect-tavern/provider"
@@ -33,7 +33,6 @@ const card: Card = {
   ],
   rules: {
     fields,
-    actions: [],
     readouts: [
       {
         id: "warmth",
@@ -72,11 +71,11 @@ const score = (s: number) => ({ type: "score" as const, score: s })
 
 /** One turn on `c`: its node, its state, the calls but narrate's by `phase[:via]`; record's tool loop answers
  *  `ANSWERS`. */
-const turn = (c: Card, decision?: BoundDecision, decide: unknown = { next: "end" }) =>
+const turn = (c: Card, decision?: BoundDecision) =>
   Effect.gen(function* () {
     const model = fake((o) => {
       const doc = readStage(o)
-      return doc.phase === "decide" ? { text: JSON.stringify(decide) } : defaultAnswer(doc, { answers: ANSWERS })
+      return defaultAnswer(doc, { answers: ANSWERS })
     })
     const S = makeSession({ card: c, rows: () => productsOff, model: () => model, decision: () => decision })
     const g = S.greet({ text: "G" }).node!
@@ -157,65 +156,8 @@ it.effect("readouts: an unclear answer, a failed call or a product to write goes
   }),
 )
 
-it.effect("decide: a native pre-check settles a clear beat in one call; anything unclear goes to the decide LLM", () =>
-  Effect.gen(function* () {
-    const fighting: Card = {
-      ...chat,
-      rules: {
-        fields,
-        actions: [
-          { id: "rest", text: "Rest", do: [{ path: "trust", add: 1 }] },
-          { id: "strike", text: "Strike", roll: { judge: "a tired guard" }, hit: [{ path: "mood", set: 2 }], miss: [] },
-        ],
-      },
-    }
-    const clear = yield* turn(fighting, scripted({ next: choice("strike", 0.9), intent: yes(0.9), c1: score(3) }).D)
-    const decided = (r: { phases: string[] }) => r.phases.filter((p) => p.startsWith("decide"))
-    assert.deepEqual(decided(clear), ["decide:decision"])
-    assert.equal(clear.t.beats.length, 1)
-    assert.deepEqual([clear.t.beats[0].next, clear.t.beats[0].chance], ["strike", 0.75])
-    const ended = yield* turn(fighting, scripted({ next: choice("end", 0.95), intent: yes(0.1), c1: score(3) }).D)
-    assert.deepEqual([decided(ended), ended.t.beats], [["decide:decision"], []])
-    // unclear: the action under HI, a vague line, or no score for a judged action → the decide LLM, its answer stands
-    yield* Effect.forEach(
-      [
-        { next: choice("strike", 0.6), intent: yes(0.9), c1: score(3) },
-        { next: choice("strike", 0.9), intent: yes(0.5), c1: score(3) },
-        { next: choice("end", 0.9), intent: yes(0.5), c1: score(3) },
-      ],
-      (answers) =>
-        turn(fighting, scripted(answers).D, { next: "rest" }).pipe(
-          Effect.map((r) => {
-            assert.deepEqual(decided(r), ["decide:decision", "decide"])
-            assert.deepEqual(
-              r.t.beats.map((b) => b.next),
-              ["rest"],
-            )
-          }),
-        ),
-    )
-    // an LLM-mode decision model sends nothing in front of decide: the decide call is already one structured call
-    const llm = scripted({ next: choice("strike"), intent: yes(0.9), c1: score(3) }, "llm")
-    const sent = yield* turn(fighting, llm.D, { next: "rest" })
-    assert.deepEqual(decided(sent), ["decide"])
-    assert.equal(llm.asked(), 0)
-    // no action available: `end` is the only answer, settled with no call at all
-    const shut: Card = {
-      ...fighting,
-      rules: { ...fighting.rules, actions: fighting.rules.actions.map((a) => ({ ...a, when: { any: [] } })) },
-    }
-    const idle = scripted({ next: choice("end", 0.95), intent: yes(0.1) })
-    const none = yield* turn(shut, idle.D, { next: "rest" })
-    assert.deepEqual([decided(none), none.t.beats, idle.asked()], [[], [], 0])
-  }),
-)
-
-it("makeCard: no action takes decide's `end`", () => {
-  assert.throws(() => makeCard({ fields, actions: [{ id: "end", text: "End", do: [] }] }), /end is reserved/)
-})
-
 it("makeCard: a readout writes declared fields with values they hold; a score writes a number field", () => {
-  const rules = (readout: unknown) => ({ fields, actions: [], readouts: [readout] }) as Card["rules"]
+  const rules = (readout: unknown) => ({ fields, readouts: [readout] }) as Card["rules"]
   assert.throws(
     () => makeCard(rules({ kind: "boolean", id: "b", text: "?", yes: [{ path: "nope", set: true }] })),
     /nope is not a field/,

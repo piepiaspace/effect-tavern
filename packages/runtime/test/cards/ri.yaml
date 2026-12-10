@@ -2,8 +2,8 @@
 # 地点 → frame (setting); "你是新来的牧师" → frame (persona). 角色信息 / NPC信息 → fiction prose fragments.
 # 变量分阶段-好感度 (seven named bands) → six fiction fragments with `when` on 好感度. 理.好感度 [-30,100]
 # → an int field (initial 0; openings 0 and 2 set 15 and 60), moved by a readout in record. <user>.与理的关系 (恋人 / 哥哥)
-# → two hidden booleans. 角色事件-告白 → a two-layer lore entry whose offer is the confession condition, opened by the
-# director as MUST and settled by a readout once the player answers.
+# → two hidden booleans. 角色事件-告白 → a two-layer lore entry whose offer is the confession condition.
+# A readout settles the relationship once the player answers.
 id: ri
 title: 理
 summary: 一对一：青空理，小镇教堂的圣女；好感度随每一幕的相处变化，理的态度随之分段。
@@ -250,7 +250,6 @@ rules:
         - { id: devot, min: 90, label: 全心相守 }
     - { path: 恋人, label: 恋人, group: People, type: boolean, initial: false, hidden: true }
     - { path: 哥哥, label: 哥哥, group: People, type: boolean, initial: false, hidden: true }
-  actions: []
   readouts:
     - id: affinity
       text: 这一幕里，理在言行间对你流露出的亲疏变化

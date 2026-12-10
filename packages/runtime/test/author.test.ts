@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { decodeCard, readoutOptions, rollOf, type Card } from "../src/card.ts"
+import { decodeCard, readoutOptions, type Card } from "../src/card.ts"
 import type { Rows } from "../src/layer.ts"
 import { view } from "../src/view.ts"
 import { checkCard, scaffold } from "../support/author.ts"
@@ -129,7 +129,9 @@ test("the card commands author, check, preview and run a card", async () => {
       director: true,
       rules: {
         fields: [{ path: "hp", type: "int", initial: 1, min: 0, max: 2 }],
-        actions: [{ id: "win", text: "Win", roll: 1, hit: [{ path: "hp", add: 10 }, { event: "won" }] }],
+        readouts: [
+          { kind: "boolean", id: "win", text: "Did the player win?", yes: [{ path: "hp", add: 10 }, { event: "won" }] },
+        ],
         over: { path: "hp", is: 2 },
       },
       lore: [
@@ -143,45 +145,19 @@ test("the card commands author, check, preview and run a card", async () => {
       ],
     }
     const scenario = {
-      seed: 42,
       greeting: 0,
       steps: [
         {
           text: "win",
-          replies: { decide: [{ next: "win" }], check: [{ fired: ["secret"], violated: [] }] },
+          replies: { record: [{ answers: { win: "true" } }] },
           expect: {
             state: { hp: 2 },
             events: ["won"],
-            windows: ["secret#2"],
-            lore: ["secret#1", "secret#2"],
+            lore: [],
             end: "over",
           },
         },
       ],
-    }
-    // A nontrivial roll observes the supplied seed, not a hard-coded fake outcome.
-    const chanceCard: Card = {
-      ...card,
-      lore: [],
-      rules: {
-        ...card.rules,
-        actions: [
-          {
-            id: "win",
-            text: "Try",
-            roll: 0.5,
-            hit: [{ path: "hp", set: 2 }],
-            miss: [{ path: "hp", set: 0 }],
-          },
-        ],
-      },
-    }
-    for (const seed of [0, 42, 123]) {
-      const rolled = await runScenario(chanceCard, {
-        seed,
-        steps: [{ text: "try", replies: { decide: [{ next: "win" }] } }],
-      })
-      assert.equal(rolled[0].state.hp, rollOf(seed + 1) < 0.5 ? 2 : 0)
     }
     assert.throws(
       () => view({ ...card, lore: card.lore.map((e) => ({ ...e, access: undefined })) }, {}, { pin: "secret" }),
@@ -194,12 +170,12 @@ test("the card commands author, check, preview and run a card", async () => {
       /step 1: state.hp/,
     )
     await assert.rejects(
-      runScenario(card, { steps: [{ text: "continue", replies: { decide: [{ next: "end" }, { next: "win" }] } }] }),
-      /unused decide/,
+      runScenario(card, { steps: [{ text: "continue", replies: { narrate: ["one", "unused"] } }] }),
+      /unused narrate/,
     )
     const v = view(card, {}, { state: { hp: "2" }, events: ["won"], stage: "direct", pin: "secret" })
     assert.deepEqual(v.windows, ["secret→2"])
-    assert.match(v.text, /Open: secret=Secret/)
+    assert.match(v.text, /<recalled_context>[\s\S]*Secret\./)
     assert.match(view(card, {}).text, /lore\.secret\.offer\.all\[0\]: false/)
     assert.match(view(card, {}).text, /current hp=1/)
     assert.throws(() => view(card, {}, { pin: "missing" }), /not available/)
@@ -247,7 +223,6 @@ test("the card commands author, check, preview and run a card", async () => {
       ],
       rules: {
         ...card.rules,
-        actions: [{ id: "act", text: "Act", when }],
         readouts: [{ id: "q", text: "Question", when, options: [{ id: "yes", text: "Yes", do: [] }] }],
       },
       products: [
@@ -262,13 +237,7 @@ test("the card commands author, check, preview and run a card", async () => {
       ],
     }
     const gates = view(gated, {}).sections.find((s) => s.name === "gates")!.text
-    for (const path of [
-      "fiction.conditional.when",
-      "actions.act.when",
-      "readouts.q.when",
-      "products.options.when",
-      "rules.over",
-    ])
+    for (const path of ["fiction.conditional.when", "readouts.q.when", "products.options.when", "rules.over"])
       assert.ok(gates.includes(`${path}: false`), path)
     assert.doesNotMatch(gates, /fiction.plain/)
 
@@ -288,28 +257,18 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   const base = decodeCard(Bun.YAML.parse(scaffold("workshop", "rp")))
   const candidate = applyCompile(base, wiring)
   assert.equal(candidate.fiction[0].text, base.fiction[0].text)
-  assert.equal(candidate.rules.actions[0].text, "")
   assert.equal(readoutOptions(candidate.rules.readouts![0])[0].text, "")
   assert.ok(
     checkCard(Bun.YAML.stringify(candidate))
       .diagnostics.filter((d) => d.level === "error")
       .every((d) => d.rule === "empty-text"),
   )
+  const decodeCompile = Schema.decodeUnknownSync(CompileOutput)
   const authored = {
     ...candidate,
-    rules: {
-      ...candidate.rules,
-      actions: [{ ...candidate.rules.actions[0], text: "Author rubric", roll: { judge: "Author odds" } }],
-    },
+    rules: { ...candidate.rules, readouts: candidate.rules.readouts?.map((q) => ({ ...q, text: "Author rubric" })) },
   }
-  assert.equal(applyCompile(authored, wiring).rules.actions[0].text, "Author rubric")
-  assert.deepEqual(applyCompile(authored, wiring).rules.actions[0].roll, { judge: "Author odds" })
-  const decodeCompile = Schema.decodeUnknownSync(CompileOutput)
-  assert.equal(
-    applyCompile(base, decodeCompile({ ...wiring, actions: [{ ...wiring.actions[0], text: "injected" }] })).rules
-      .actions[0].text,
-    "",
-  )
+  assert.equal(applyCompile(authored, wiring).rules.readouts?.[0].text, "Author rubric")
   assert.throws(() => decodeCompile({ ...wiring, fields: [{ ...wiring.fields[0], path: "two words" }] }))
   assert.deepEqual(decodeCompile({ bindings: [], text: "injected" }), { bindings: [] })
   // The JSON Schema sent to the model must carry identifier `pattern` constraints on every identifier field.
@@ -328,11 +287,6 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   const rootProps = doc.schema.properties as Record<string, Record<string, unknown>>
   const fieldProps = (deref(deref(rootProps.fields).items).properties ?? {}) as Record<string, Record<string, unknown>>
   assert.equal(typeof deref(fieldProps.path).pattern, "string", "fields[].path must carry pattern")
-  const actionProps = (deref(deref(rootProps.actions).items).properties ?? {}) as Record<
-    string,
-    Record<string, unknown>
-  >
-  assert.equal(typeof deref(actionProps.id).pattern, "string", "actions[].id must carry pattern")
   const overBranches = (deref(rootProps.over).anyOf as unknown[]).map(deref)
   const overEvent = overBranches.find((b) => (b.properties as Record<string, unknown> | undefined)?.event)
   assert.ok(overEvent, "over schema must include event branch")
@@ -387,11 +341,10 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
     guard: [""],
     lore: [{ id: "l", layers: [""], unlock: { all: [] }, offer: { any: [] } }],
     products: [{ id: "custom", text: "", shape: { kind: "text" }, role: "theater" }],
-    rules: { ...candidate.rules, actions: [{ id: "a", text: "", roll: { judge: "" } }] },
   }
   assert.equal(
     checkCard(Bun.YAML.stringify(emptyEverywhere)).diagnostics.filter((d) => d.rule === "empty-text").length,
-    9,
+    7,
   )
   // Every binding family and every newly created rubric stays on the mechanical side.
   const layered = {
@@ -405,7 +358,6 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
       { to: "greetings[0].do", do: [{ event: "letter:open" }] },
     ],
     slots: ["fiction.unwritten", "greetings[1]", "lore.unwritten.layers[0]"],
-    actions: [{ id: "judge", roll: { judged: true } }],
     products: [{ id: "custom", role: "theater", shape: { kind: "text" } }],
   })
   assert.deepEqual(linked.lore[0].layers, layered.lore[0].layers)
@@ -417,7 +369,6 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   assert.equal(linked.greetings[1].text, "")
   assert.equal(linked.lore[1].layers![0], "")
   assert.equal(linked.products![0].text, "")
-  assert.deepEqual(linked.rules.actions[0].roll, { judge: "" })
   assert.throws(() =>
     decodeCompile({
       bindings: [],
@@ -496,7 +447,6 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
           group: "PRIVATE GROUP",
         },
       ],
-      actions: [],
     },
     products: [
       {
@@ -661,15 +611,13 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
     ...detailed,
     rules: {
       ...detailed.rules,
-      actions: [
-        {
-          id: "a.dot",
-          text: "A",
-          when: { all: [{ path: "mode", is: "text" }, { not: { path: "mode", is: "other" } }] },
-        },
-      ],
       readouts: [
-        { id: "r.dot", text: "R", when: { path: "mode", is: "text" }, options: [{ id: "yes", text: "Yes", do: [] }] },
+        {
+          id: "r.dot",
+          text: "R",
+          when: { all: [{ path: "mode", is: "text" }, { not: { path: "mode", is: "other" } }] },
+          options: [{ id: "yes", text: "Yes", do: [] }],
+        },
       ],
     },
     products: [
@@ -692,7 +640,7 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
     .sections.find((s) => s.name === "gates")!
     .text.split("\n")
   for (const line of gates) assert.ok(paths.has(line.slice(0, line.indexOf(": "))), line)
-  assert.ok(gates.some((x) => x.startsWith("rules.actions.a.dot.when.all[1].not:")))
+  assert.ok(gates.some((x) => x.startsWith("rules.readouts.r.dot.when.all[1].not:")))
   assert.ok(gates.some((x) => x.startsWith("lore.dotted.id.unlock:")))
   const catalogError = lint(addresses).find((d) => d.rule === "unknown-catalog")!
   assert.equal(catalogError.path, "products.memory.shape.keys[0].shape.columns[0].catalog")
@@ -701,7 +649,6 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
 
 const wiring = {
   fields: [{ path: "bond", type: "int" as const, initial: 0, min: 0, max: 10 }],
-  actions: [{ id: "close", do: [{ path: "bond", add: 1 }] }],
   readouts: [{ id: "warmth", options: [{ id: "yes", do: [{ path: "bond", add: 1 }] }] }],
   bindings: [{ to: "fiction.setting.when", when: { path: "bond", op: "gte" as const, value: 1 } }],
 }
@@ -717,7 +664,7 @@ test("Scenario `expect.world`: a record compares the keys given", async () => {
     id: "world",
     fiction: [{ id: "s", text: "门外。" }],
     greetings: [{ text: "开场。" }],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     lore: [],
     guard: [],
     products: [
@@ -795,7 +742,7 @@ test("Scenario `expect.world`: a record compares the keys given", async () => {
     id: "faces",
     fiction: [{ id: "s", text: "门外。" }],
     greetings: [{ text: "开场。" }],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     lore: [],
     guard: [],
     catalogs: [{ id: "faces", items: [{ id: "smile" }, { id: "frown" }] }],
@@ -844,7 +791,7 @@ test("Scenario `expect.world`: a record compares the keys given", async () => {
     id: "drops",
     fiction: [{ id: "s", text: "门外。" }],
     greetings: [{ text: "开场。" }],
-    rules: { fields: [{ path: "天气", type: "enum", options: ["晴", "雨"], initial: "晴" }], actions: [] },
+    rules: { fields: [{ path: "天气", type: "enum", options: ["晴", "雨"], initial: "晴" }] },
     lore: [],
     guard: [],
     catalogs: [

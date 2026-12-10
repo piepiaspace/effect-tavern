@@ -649,7 +649,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     assert.equal(hasReadings(undefined), false)
     assert.equal(hasReadings(fullView), true)
     const bareView = makeFullView({
-      rules: { fields: [{ path: "secret", type: "int", initial: 0, hidden: true }], actions: [] },
+      rules: { fields: [{ path: "secret", type: "int", initial: 0, hidden: true }] },
       layer: { ...ferryProjection.layer, products: ferryProjection.layer.products.filter((p) => p.role !== "world") },
       media: undefined,
     })

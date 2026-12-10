@@ -162,7 +162,6 @@ it.effect("a passage's own record can close and reopen the leaf while preserving
       fiction: [],
       rules: {
         fields: [{ path: "clock", type: "int", initial: 0 }],
-        actions: [],
         readouts: [
           { id: "time", text: "Time?", options: [{ id: "tick", text: "tick", do: [{ path: "clock", add: 1 }] }] },
         ],
@@ -355,7 +354,7 @@ it.effect("retired ancestor readouts reject every stage re-entry without a write
       },
     })
     yield* Effect.forEach(
-      ["check", "polish", "record", "passage", "theater"] as const,
+      ["polish", "record", "passage", "theater"] as const,
       (stage) =>
         Effect.gen(function* () {
           const action = { kind: "runStage" as const, node: child!.id, stage }

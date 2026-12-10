@@ -16,7 +16,7 @@ const sampleCard = () =>
     persona: { name: "旅人", text: "站在栈桥边。" },
     fiction: [{ id: "setting", text: "潮水拍打木桩。" }],
     greetings: [{ text: "雾气散开了。" }],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     lore: [
       {
         id: "ledger",
@@ -149,7 +149,7 @@ entries:
   )
 })
 
-test("view supports pack/plain, check/polish stages, input/note, pin section unlock, and omitted trace", () => {
+test("view supports pack/plain, direct/polish stages, input/note, pin section unlock, and omitted trace", () => {
   const card = sampleCard()
   const pack = samplePack()
 
@@ -164,10 +164,10 @@ test("view supports pack/plain, check/polish stages, input/note, pin section unl
   const narratePlain = view(card, plain)
   assert.ok(!narratePlain.text.includes("冷硬笔法"))
 
-  const checkView = view(card, { pack }, { stage: "check", prose: "你被迫坐下。" })
-  assert.ok(checkView.text.includes("<standing_context>"))
-  assert.ok(checkView.text.includes("不得替玩家做决定"))
-  assert.ok(checkView.text.includes("你被迫坐下"))
+  const directView = view(card, { pack }, { stage: "direct", prose: "你被迫坐下。" })
+  assert.ok(directView.text.includes("<standing_context>"))
+  assert.ok(directView.text.includes("不得替玩家做决定"))
+  assert.ok(directView.text.includes("你被迫坐下"))
 
   const polishView = view(card, { pack }, { stage: "polish", prose: "灯火仿佛梦境一般摇晃。" })
   assert.ok(polishView.text.includes("<standing_context>"))

@@ -40,6 +40,9 @@ export interface Manuscript {
   title: string
   summary: string
   hasPlayerCharacter: boolean
+  director: boolean
+  deviationJudge: string
+  playbook: string
   personaName: string
   personaText: string
   names: Readonly<Record<string, string>>
@@ -136,6 +139,9 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   title: card.title ?? "",
   summary: card.summary ?? "",
   hasPlayerCharacter: card.hasPlayerCharacter !== false,
+  director: !!card.director,
+  deviationJudge: typeof card.director === "object" ? (card.director.deviationJudge ?? "") : "",
+  playbook: typeof card.director === "object" ? card.director.playbook : "",
   personaName: card.persona?.name ?? "",
   personaText: card.persona?.text ?? "",
   names: card.names ? { ...card.names } : {},
@@ -147,6 +153,8 @@ export const manuscriptOf = (card: Card): Manuscript => ({
 export const cardHoles = (m: Manuscript, card?: Card): string[] => {
   const text = [
     m.personaText,
+    m.playbook,
+    m.deviationJudge,
     ...m.openings.flatMap((o) => [o.text, o.note ?? ""]),
     ...m.prompts.flatMap((p) => [
       p.title,
@@ -155,12 +163,8 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
       ...(p.layers ?? [p.body]),
       ...p.sections.flatMap((s) => [s.title, s.body]),
     ]),
-    ...(card?.passages ?? []).flatMap((g) => [g.text ?? "", g.note ?? ""]),
     ...(card?.guard ?? []),
-    ...(card?.rules.actions ?? []).flatMap((a) => [
-      a.text,
-      a.roll && typeof a.roll === "object" && "judge" in a.roll ? a.roll.judge : "",
-    ]),
+    ...(card?.passages ?? []).flatMap((g) => [g.text ?? "", g.note ?? ""]),
     ...(card?.rules.readouts ?? []).flatMap((q) => readoutTexts(q).map(([, t]) => t)),
     ...(card?.products ?? []).flatMap((p) => [p.text ?? "", p.judge ?? ""]),
   ].join("\n")
@@ -301,6 +305,21 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
   next = put(next, "summary", word(m.summary, card.summary))
   if (m.hasPlayerCharacter !== (card.hasPlayerCharacter !== false))
     next = put(next, "hasPlayerCharacter", m.hasPlayerCharacter ? undefined : false)
+  const director = card.director
+  const priorBook = typeof director === "object" ? director.playbook : ""
+  const priorJudge = typeof director === "object" ? (director.deviationJudge ?? "") : ""
+  if (m.director !== !!director || m.playbook !== priorBook || m.deviationJudge !== priorJudge) {
+    const codeMode = typeof director === "object" ? director.codeMode : undefined
+    const spec =
+      m.playbook.trim() || m.deviationJudge.trim() || codeMode !== undefined
+        ? {
+            playbook: m.playbook,
+            ...(m.deviationJudge.trim() && { deviationJudge: m.deviationJudge }),
+            ...(codeMode !== undefined && { codeMode }),
+          }
+        : true
+    next = put(next, "director", m.director ? spec : undefined)
+  }
   const name = word(m.personaName, card.persona?.name)
   const text = word(m.personaText, card.persona?.text)
   if (name !== card.persona?.name || text !== card.persona?.text)

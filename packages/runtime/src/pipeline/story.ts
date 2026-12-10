@@ -3,10 +3,10 @@ import * as Log from "../log.ts"
 import type { Emit } from "./events.ts"
 import type { Turn, Call, Store, Filed } from "../session.ts"
 
-export const storyLog = (store: Store | undefined, seed: number) => {
+export const storyLog = (store: Store | undefined) => {
   const held = Log.hold<Turn, Filed>(store)
   for (const t of held.log.nodes.values()) {
-    if (!t.changes || !t.deliveries || !t.opportunities)
+    if (!t.changes || !t.deliveries)
       throw new Error(
         "unsupported story format (requires transactions and delivery snapshots); export or migrate it before opening",
       )
@@ -39,7 +39,6 @@ export const storyLog = (store: Store | undefined, seed: number) => {
     (named?: NodeId) =>
     (calls: readonly Call[], last: NodeId | undefined): void =>
       file(last ?? named, calls)
-  let seeds = [...held.log.nodes.values()].reduce((n, t) => t.beats.reduce((n, b) => Math.max(n, b.seed), n), seed)
-  return { held, chain, turnOf, commit, file, rest, nextSeed: () => ++seeds }
+  return { held, chain, turnOf, commit, file, rest }
 }
 export type StoryLog = ReturnType<typeof storyLog>

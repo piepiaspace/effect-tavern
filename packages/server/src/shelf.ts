@@ -37,7 +37,7 @@ const blank = (id: string, title?: string): Card => ({
   ...(title && { title }),
   fiction: [],
   greetings: [],
-  rules: { fields: [], actions: [] },
+  rules: { fields: [] },
   lore: [],
   guard: [],
 })

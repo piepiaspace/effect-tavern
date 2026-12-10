@@ -83,7 +83,7 @@ const { meta, ...view } = cardView(
     title: CARD_TITLE,
     fiction: [],
     greetings: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     lore: [],
     guard: [],
   },

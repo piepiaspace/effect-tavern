@@ -20,8 +20,6 @@ test("Hand-built StageDoc & raw JSON Schema variants", () => {
   const legacyDoc: StageDoc = {
     phase: "record",
     subject: "scene",
-    open: [],
-    rules: [],
     known: [],
     questions: [],
     asked: ["notes", "custom_cg"],
@@ -259,7 +257,6 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (chronicle, auto th
     fiction: [],
     rules: {
       fields: [{ path: "weather", type: "enum", options: ["clear", "rain"], initial: "clear", start: true }],
-      actions: [],
     },
     catalogs: [
       {

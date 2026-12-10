@@ -2,7 +2,7 @@ import { test } from "vite-plus/test"
 import { NodeId, ProductId, ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { Effect, Fiber, Stream } from "effect"
-import { fake } from "@effect-tavern/provider"
+import { fake, fakeDecision } from "@effect-tavern/provider"
 import { makeSession, outcome } from "../src/session.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { decodeCard, type Card } from "../src/card.ts"
@@ -19,7 +19,6 @@ const card: Card = {
   greetings: [{ text: "old dawn" }],
   rules: {
     fields: [{ path: "clock", type: "int", initial: 0 }],
-    actions: [],
     readouts: [{ id: "time", text: "time?", options: [{ id: "tick", text: "tick", do: [{ path: "clock", add: 1 }] }] }],
   },
   passages: [
@@ -42,7 +41,7 @@ test("A passage can fire after plain narration even when no record call is due",
   const T = create({
     ...card,
     products: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     passages: [{ when: { all: [] }, text: "Ending", end: true }],
   })
   const ending = await Effect.runPromise(outcome(T.act(null, { text: "end" })))
@@ -297,9 +296,18 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
       },
     ],
   }
+  const lookupDecisions: string[] = []
   const V = makeSession({
     card: dynamicCard,
     rows: () => ({}),
+    decision: () =>
+      fakeDecision(({ state, questions }) => {
+        if (questions.u0) {
+          assert.ok(typeof state === "string")
+          lookupDecisions.push(state)
+        }
+        return {} // leave the ordinary lookup and readout paths active as well
+      }),
     model: () =>
       fake((o) => {
         const doc = readStage(o)
@@ -339,6 +347,10 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
     if (["lookup", "narrate", "record"].includes(phase)) assert.ok(text.includes("digest evidence"), phase)
   }
   assert.ok(openingPrompts.some((p) => p.phase === "lookup"))
+  assert.match(lookupDecisions[0], /old dawn/)
+  const afterDigest = lookupDecisions.filter((state) => state.includes("new morning"))
+  assert.ok(afterDigest.length > 0)
+  for (const state of afterDigest) assert.doesNotMatch(state, /old prose evidence/)
   assert.ok(openingPrompts.some((p) => p.phase === "direct"))
   assert.ok(openingPrompts.some((p) => p.phase === "narrate" && p.text.includes("permanent evidence")))
   // Skipping an in-flight digest through the run's signal cuts it; the run writes skipped and nothing else.
@@ -485,7 +497,7 @@ test("a filtered dynamic ending lands its fragment without checking or polishing
   })
   const child = await Effect.runPromise(outcome(session.act(null, { text: "begin" })))
   assert.deepEqual(
-    [child.passage, child.end, child.stages?.narrate?.status, child.stages?.check],
+    [child.passage, child.end, child.stages?.narrate?.status, child.stages?.record],
     [true, "truncated", "failed", undefined],
   )
 })

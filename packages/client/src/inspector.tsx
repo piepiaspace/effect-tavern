@@ -1,3 +1,4 @@
+import { Notebook } from "./notebook.tsx"
 import { dynamic } from "@solidjs/web"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/solid/tree"
@@ -41,10 +42,8 @@ import {
   Change,
   Chat,
   Check,
-  Close,
   Clue,
   Copy,
-  Die,
   Edit,
   EyeOff,
   Insert,
@@ -59,7 +58,6 @@ import {
   Read,
   Record as RecordIcon,
   Reword,
-  Stack,
   Status,
   Trash,
   Warning,
@@ -197,10 +195,8 @@ type Glyph = typeof Check
 const VERB: Record<string, Glyph> = { insert: Plus, remove: Trash, patch: Edit, replace: Edit, read: Read }
 const STAGE = {
   lookup: Clue,
-  decide: Die,
   direct: List,
   narrate: Feather,
-  check: Check,
   polish: Reword,
   record: Edit,
 } as const
@@ -225,8 +221,6 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
       return Chat
     case "untold":
       return EyeOff
-    case "draft":
-      return Stack
     case "record":
       return RecordIcon
     case "step": {
@@ -236,7 +230,6 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
     case "call": {
       const c = of.row.call
       if (c.via === "decision") return Status
-      if (c.phase === "check" && of.row.status === "failed") return Close
       return c.product ? productGlyph(facts, c.product) : STAGE[c.phase]
     }
   }
@@ -265,7 +258,7 @@ const spent = (line: Line): { ms?: number; usage?: Call["usage"] } => {
   const of = line.of
   if (of.kind === "call") return { ms: of.row.call.ms, usage: of.row.call.usage }
   if (of.kind === "step") return { ms: of.step.ms, usage: of.step.usage }
-  if ((of.kind === "draft" || of.kind === "record") && of.rows.length) return { ms: busy(of.rows.map((r) => r.call)) }
+  if (of.kind === "record" && of.rows.length) return { ms: busy(of.rows.map((r) => r.call)) }
   return {}
 }
 
@@ -315,13 +308,6 @@ const Name = (props: { line: Line; facts: Facts }) => (
     <Match when={props.line.of.kind === "input"}>{t("inspector.input")}</Match>
     <Match when={props.line.of.kind === "untold"}>{t("inspector.untold")}</Match>
     <Match when={props.line.of.kind === "record"}>{props.line.of.kind}</Match>
-    <Match when={is(props.line.of, "draft")}>
-      {(of) => (
-        <>
-          {t("common.draft")} {of().draft}
-        </>
-      )}
-    </Match>
     <Match when={is(props.line.of, "call")}>
       {(of) => (
         <>
@@ -361,7 +347,7 @@ interface Shown {
 const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
   const head = createMemo(() => {
     const of = props.line.of
-    return of.kind === "call" ? digest(of.row, of.nth, props.facts) : undefined
+    return of.kind === "call" ? digest(of.row, props.facts) : undefined
   })
   return (
     <span class="sum flex-1 min-w-0 items-center gap-1 overflow-hidden text-ink-3 whitespace-nowrap">
@@ -378,7 +364,6 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
           <span class="min-w-0 truncate">{props.shown.input}</span>
         </Match>
         <Match when={props.line.of.kind === "untold"}>{props.shown.untold}</Match>
-        <Match when={is(props.line.of, "draft")?.failed}>{t("inspector.discarded")}</Match>
         <Match when={head()}>
           {(h) => (
             <>
@@ -406,7 +391,6 @@ const Lines = (props: { lines: readonly Line[]; shown: Shown }) => (
               "ln flex items-center gap-2 px-2 rounded-base cursor-pointer select-none": true,
               step: line().of.kind === "step",
               bad: trouble(line()).bad,
-              "opacity-60": !!is(line().of, "draft")?.failed,
             }}
           >
             <Icon of={glyphOf(line(), facts())} />
@@ -427,7 +411,7 @@ const Lines = (props: { lines: readonly Line[]; shown: Shown }) => (
           </TreeItemLabel>
           <Show when={line().kids}>
             {(kids) => (
-              <TreeGroup class={{ kids: true, "opacity-60": !!is(line().of, "draft")?.failed }}>
+              <TreeGroup class="kids">
                 <Lines lines={kids()} shown={props.shown} />
               </TreeGroup>
             )}
@@ -553,8 +537,6 @@ const Products = (props: { of: Readonly<Record<string, unknown>>; facts: Facts }
     )}
   </For>
 )
-/** decide's pre-check asks two questions of its own (runtime decision.ts `decideQuestions`); the rest are the card's. */
-const DECIDE_LINE: Record<string, Key> = { next: "inspector.decideNext", intent: "inspector.decideIntent" }
 /** The readouts' answers: each question's id and the option taken. */
 const Answers = (props: { of: Readonly<Record<string, string>> }) => (
   <Show when={Object.keys(props.of).length}>
@@ -568,7 +550,7 @@ const Fault = (props: { call: Call }) => (
 )
 
 /** What one call answered. */
-const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
+const Answer = (props: { row: Row; facts: Facts; q: string }) => {
   const c = () => props.row.call
   const value = () => {
     const { product, out } = c()
@@ -604,8 +586,7 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
             <>
               <Show when={trace().status !== "completed"}>
                 <p class="m-0 text-danger wrap-anywhere">
-                  <Pills pills={digest(props.row, props.nth, props.facts).pills.filter((p) => p.tone)} />{" "}
-                  {trace().reason}
+                  <Pills pills={digest(props.row, props.facts).pills.filter((p) => p.tone)} /> {trace().reason}
                 </p>
               </Show>
               <For each={readItems()} keyed={false}>
@@ -633,7 +614,7 @@ const Answer = (props: { row: Row; nth: number; facts: Facts; q: string }) => {
                   <div class="grid grid-cols-[minmax(0,1fr)_8rem_3ch] items-center gap-x-3">
                     <span class={{ "min-w-0 truncate": true, "text-ok": !!l().read }}>
                       <Show when={l().choice}>{(ch) => <span class="font-mono me-2 text-ink">{ch()}</span>}</Show>
-                      {DECIDE_LINE[l().label] && props.row.phase === "decide" ? t(DECIDE_LINE[l().label]) : l().label}
+                      {l().label}
                     </span>
                     <span
                       class="bar"
@@ -901,6 +882,13 @@ const Detail = (props: {
                   </For>
                 </div>
               </Show>
+              <Show when={props.node.direction}>
+                {(direction) => (
+                  <Part icon={List} title={t("notebook.direction")}>
+                    <p class={PTEXT}>{direction()}</p>
+                  </Part>
+                )}
+              </Show>
             </Match>
             <Match when={is(of(), "untold")}>
               <For each={props.hooks} keyed={(r) => r.resourceId}>
@@ -936,25 +924,14 @@ const Detail = (props: {
                 <p class="dim">{t("readings.none")}</p>
               </Show>
             </Match>
-            <Match when={is(of(), "record") ?? is(of(), "draft")}>
+            <Match when={is(of(), "record")}>
               {(x) => (
                 <For each={x().rows} keyed={false}>
-                  {(r, i) => (
-                    <Show
-                      when={x().kind === "draft"}
-                      fallback={<Answer row={r()} nth={i} facts={facts()} q={props.q} />}
-                    >
-                      <Part icon={STAGE[r().phase]} title={r().phase}>
-                        <Answer row={r()} nth={i} facts={facts()} q={props.q} />
-                      </Part>
-                    </Show>
-                  )}
+                  {(r) => <Answer row={r()} facts={facts()} q={props.q} />}
                 </For>
               )}
             </Match>
-            <Match when={is(of(), "call")}>
-              {(x) => <Answer row={x().row} nth={x().nth} facts={facts()} q={props.q} />}
-            </Match>
+            <Match when={is(of(), "call")}>{(x) => <Answer row={x().row} facts={facts()} q={props.q} />}</Match>
             <Match when={is(of(), "step")}>{(x) => <StepDetail step={x().step} facts={facts()} q={props.q} />}</Match>
           </Switch>
         </TabsPanel>
@@ -1011,16 +988,13 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
     return n ? { ...n, ...detail() } : undefined
   })
   const cache = createMemo(() => cached(trace()))
-  // the node's readings, drawn by the Record's own elements; only the fields (checks and clues are in the chain)
+  // The Record renders the node's field changes.
   const changes = createMemo(() => {
     const r = view()?.rules
     const n = node()
     return r && n ? fields(r, n, whens(view())) : []
   })
   const facts = createMemo((): Facts => ({
-    beats: node()?.beats ?? [],
-    checks: node()?.checks ?? [],
-    must: node()?.brief.must ?? [],
     product: (id) => view()?.layer.products.find((p) => p.id === id),
     fields: (answers) => {
       const r = view()?.rules
@@ -1090,6 +1064,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                   </Show>
                 )}
               </For>
+              <Notebook id={n().id} />
               {/* arrow keys read along the chain; a press or Enter is what opens the detail's tab on a phone */}
               <Tree
                 class="chain"

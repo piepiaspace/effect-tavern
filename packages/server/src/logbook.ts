@@ -15,7 +15,8 @@ import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // modes give the path to the full failed request.
 // An owned TTY with colour can redraw one live row (screen.ts `screenOn`: no escapes without colour). Redirected output has dated summaries and a one-minute wait notice
 // in full and turn modes. A guest on Vite's terminal writes permanent lines immediately, without the banner.
-import type { Action, Event, Events, Phase } from "@effect-tavern/runtime/src/session.ts"
+import type { Event, Events, Phase } from "@effect-tavern/runtime/src/session.ts"
+import type { ObservedAction } from "./turn.ts"
 import { Cause, Effect, Exit, Stream } from "effect"
 import { join } from "node:path"
 import { homedir } from "node:os"
@@ -40,7 +41,7 @@ import { turnsFile } from "./logbook/file.ts"
 import { words, type Doing } from "./logbook/words.ts"
 import type { StageMap } from "@effect-tavern/runtime/src/stage-state.ts"
 /** The action as a turn's line names it: a theater product asked for on a node is "theater". */
-const doing = (a: Action): Doing => (a.kind === "runStage" && a.stage === "theater" ? "theater" : a.kind)
+const doing = (a: ObservedAction): Doing => (a.kind === "runStage" && a.stage === "theater" ? "theater" : a.kind)
 import { terminalText } from "./term/screen.ts"
 import {
   block,
@@ -69,7 +70,7 @@ export interface Logbook {
   host(fact: { url: string; data: string; version: string; model?: string } | { failed: unknown }): void
   /** One story's turns: wraps a turn's event stream, unchanged, observed from start to exit. `title` is read as each
    *  turn starts, so a renamed story or card is named anew. */
-  turn(story: StoryId, title: () => Title): (action: Action, events: Events) => Events
+  turn(story: StoryId, title: () => Title): (action: ObservedAction, events: Events) => Events
 }
 
 /** A step that must never reach the turn: whatever it throws stays here. */
@@ -398,7 +399,10 @@ export const openLogbook = (
           if (i >= 0) running.splice(i, 1)
           timing()
           // the entry's node: the last one the stream reported, or the one a stage action is about
-          const named = action.kind === "runStage" || action.kind === "skipStage" ? action.node : undefined
+          const named =
+            action.kind === "runStage" || action.kind === "skipStage" || action.kind === "sleepDirect"
+              ? action.node
+              : undefined
           const at = node ?? named
           const interrupted = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
           const failed = Exit.isFailure(exit) && !interrupted

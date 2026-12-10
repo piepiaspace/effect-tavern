@@ -15,7 +15,7 @@ import { Button } from "@ui-sdk/solid/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
 import { type DialogHandle, dialogHandle } from "./controls.tsx"
-import { Back, Change, Close, Clue, Die, Edit, Guarded, More, Record, Reword, Swipe, Warning } from "./icons.tsx"
+import { Back, Change, Close, Clue, Die, Edit, More, Record, Reword, Swipe, Warning } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { activePortraits, illustrationTheaterIds } from "./media.ts"
 import { close } from "./pages.ts"
@@ -94,11 +94,7 @@ export const StageFailure = (props: { code: string | undefined }) => (
   </Show>
 )
 
-const pct = (x: number) => `${Math.round(x * 100)}%`
-
-/** Which sibling action made a version (GLOSSARY sibling: swipe / reword / edit, and the pipeline's own rewrite when
- *  check found the first draft broke a rule), as its icon; a plain act draws the fallback (nothing unless given). The
- *  reader's version list and the Timeline draw with it. */
+/** The version action shown in the reader and timeline. */
 export const SiblingKind = (props: { of: Node["sibling"]; class?: string; fallback?: JSX.Element }) => (
   <Switch fallback={props.fallback}>
     <Match when={props.of === "swipe"}>
@@ -109,9 +105,6 @@ export const SiblingKind = (props: { of: Node["sibling"]; class?: string; fallba
     </Match>
     <Match when={props.of === "edit"}>
       <Edit class={props.class} aria-label={t("common.edit")} />
-    </Match>
-    <Match when={props.of === "rewrite"}>
-      <Guarded class={props.class} aria-label={t("common.rewrite")} />
     </Match>
   </Switch>
 )
@@ -221,7 +214,7 @@ const changeLabel = (kind: "insert" | "patch" | "remove" | "replace") => {
   }
 }
 
-const postStages = ["check", "polish", "record", "theater", "passage"] as const
+const postStages = ["polish", "record", "theater", "passage"] as const
 const stageLabel = (stage: (typeof postStages)[number]) =>
   t(stage === "theater" ? "readings.aside" : stage === "passage" ? "readings.passage" : stageNames[stage])
 
@@ -272,14 +265,7 @@ export const Settlement = (props: { node: Node }) => {
   )
 }
 
-const StageMenuPopup = (props: {
-  node: Node
-  n: number
-  check: boolean
-  polish: boolean
-  record: boolean
-  autoOpen?: boolean
-}) => {
+const StageMenuPopup = (props: { node: Node; n: number; polish: boolean; record: boolean; autoOpen?: boolean }) => {
   const ctrl = createMenuController()
   onSettled(() => {
     if (props.autoOpen) void ctrl.open()
@@ -290,18 +276,13 @@ const StageMenuPopup = (props: {
       presentation="auto"
       onAction={(id) => {
         if (id === "restore") turn.skipStage(props.node.id, "polish")
-        if (id === "check" || id === "polish" || id === "record") turn.runStage(props.node.id, id)
+        if (id === "polish" || id === "record") turn.runStage(props.node.id, id)
       }}
     >
       <MenuTrigger class="icon" aria-label={t("readings.stagesOf", { n: props.n })}>
         <More />
       </MenuTrigger>
       <MenuContent class="popup-list" side="top" align="end" sideOffset={4}>
-        <Show when={props.check}>
-          <MenuItem class="item" value="check">
-            {t("readings.recheck")}
-          </MenuItem>
-        </Show>
         <Show when={props.polish}>
           <MenuItem class="item" value="polish">
             {t("readings.repolish")}
@@ -325,7 +306,6 @@ const StageMenuPopup = (props: {
 export const StageMenu = (props: { node: Node; n: number; lazy?: boolean }) => {
   const busy = read(working)
   const [armed, setArmed] = createSignal(false)
-  const check = () => props.node.hasOpportunities || !!storyCard.current?.guard || !!props.node.stages?.check
   const polish = () =>
     props.node.canUnpolish ||
     !!props.node.stages?.polish ||
@@ -339,7 +319,7 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean }) => {
       when={
         !busy() &&
         (props.node.input.text || props.node.input.note || props.node.input.invoke?.length) &&
-        (check() || polish() || record())
+        (polish() || record())
       }
     >
       <Show when={isUnsettledHead(props.node.id)}>
@@ -362,14 +342,7 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean }) => {
           </button>
         }
       >
-        <StageMenuPopup
-          node={props.node}
-          n={props.n}
-          check={check()}
-          polish={polish()}
-          record={record()}
-          autoOpen={armed()}
-        />
+        <StageMenuPopup node={props.node} n={props.n} polish={polish()} record={record()} autoOpen={armed()} />
       </Show>
     </Show>
   )
@@ -525,28 +498,6 @@ export const Reading = (props: { el: Element }) => (
         </div>
       )}
     </Match>
-    <Match when={is(props.el, "check")}>
-      {(el) => (
-        <div
-          class="check"
-          role="img"
-          aria-label={`${el().check.action}: ${el().check.hit ? t("readings.hit") : t("readings.miss")}, ${pct(el().check.chance)}`}
-        >
-          <div class="row">
-            <Die aria-hidden="true" />
-            <span class="label">{el().check.action}</span>
-            <span class={{ tag: true, ok: el().check.hit, bad: !el().check.hit }}>
-              {el().check.hit ? t("readings.hit") : t("readings.miss")}
-            </span>
-            <span class="num">{pct(el().check.chance)}</span>
-          </div>
-          <div class="track">
-            <i class="zone" style={{ width: pct(el().check.chance) }} />
-            <i class="dot" style={{ left: pct(el().check.roll) }} />
-          </div>
-        </div>
-      )}
-    </Match>
     <Match when={is(props.el, "clue")}>
       {(el) => (
         <div class="clue">
@@ -629,8 +580,8 @@ const TurnRecord = (props: { node: Node }) => (
   </AsyncView>
 )
 
-/** The sibling actions on a node: Swipe (the turn again, dice and all), Reword (the same turn from narrate, keeping
- *  this turn's lookup, rolls and director brief) and Edit (the prose editable in place, App.tsx `Editor`). Three icons
+/** The sibling actions on a node: Swipe (the turn again), Reword (the same turn from narrate, keeping
+ *  this turn's deliveries and direction) and Edit (the prose editable in place, App.tsx `Editor`). Three icons
  *  at the end of the row under each turn's prose (App.tsx `Section`'s footer, after the Record pill and the version
  *  count), shown the way the line's bubble shows its own (reader.css). 小剧场 is not one of them (`Demand`). */
 export const Rewrite = (props: {
@@ -877,16 +828,15 @@ const RecordPill = (props: { node: Node; n: number }) => {
   )
 }
 
-const SKIP_SETTLE: Record<"check" | "polish" | "record", Key> = {
-  check: "readings.skipCheck",
+const SKIP_SETTLE: Record<"polish" | "record", Key> = {
   polish: "readings.skipPolish",
   record: "readings.skipRecord",
 }
 
 export const RecordSheet = (props: { node: Node; n: number }) => {
-  const activeStage = (): "check" | "polish" | "record" => {
+  const activeStage = (): "polish" | "record" => {
     const s = stage()
-    return s === "check" || s === "polish" || s === "record" ? s : "record"
+    return s === "polish" || s === "record" ? s : "record"
   }
   return (
     <Switch>

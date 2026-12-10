@@ -37,7 +37,6 @@ const eventsOf = (c: Cond) => leaves(c).flatMap((l) => ("event" in l ? [l.event]
 const conds = (card: Card): [string, Cond][] => [
   ...(card.passages ?? []).map((p, i): [string, Cond] => [`passages[${i}].when`, p.when]),
   ...whenPaths("fiction", card.fiction),
-  ...whenPaths("rules.actions", card.rules.actions),
   ...whenPaths("rules.readouts", card.rules.readouts ?? []),
   ...(card.rules.over ? [["rules.over", card.rules.over] as [string, Cond]] : []),
   ...card.lore.flatMap((e): [string, Cond][] => [
@@ -55,11 +54,6 @@ const effects = (card: Card): [string, Effect][] => {
   const at = (base: string, es: readonly Effect[] | undefined) =>
     (es ?? []).map((e, i): [string, Effect] => [`${base}[${i}]`, e])
   return [
-    ...card.rules.actions.flatMap((a) => [
-      ...at(`rules.actions.${a.id}.hit`, a.hit),
-      ...at(`rules.actions.${a.id}.miss`, a.miss),
-      ...at(`rules.actions.${a.id}.do`, a.do),
-    ]),
     ...(card.rules.readouts ?? []).flatMap((q) =>
       readoutOptions(q).flatMap((o) => at(`rules.readouts.${q.id}.${o.at}`, o.do)),
     ),
@@ -67,7 +61,7 @@ const effects = (card: Card): [string, Effect][] => {
     ...(card.passages ?? []).flatMap((g, i) => at(`passages[${i}].do`, g.do)),
   ]
 }
-const written = (card: Card, by: "rules.actions." | "rules.readouts." | "greetings[" | "passages[") =>
+const written = (card: Card, by: "rules.readouts." | "greetings[" | "passages[") =>
   new Set(effects(card).flatMap(([p, e]) => (p.startsWith(by) && "path" in e ? [e.path] : [])))
 /** An emitted event with `{path}` interpolation names a family: `hp:{hp}` emits `hp:3`, which `{ event: "hp:3" }` reads. */
 const emits = (template: string, name: string) =>
@@ -443,12 +437,7 @@ const rules: Rule[] = [
       ]),
       ...card.guard.map((t, i): [string, string] => [`guard[${i}]`, t]),
       ...loreTexts(card.lore),
-      ...card.rules.actions.flatMap((a): [string, string][] => [
-        [`rules.actions.${a.id}.text`, a.text],
-        ...(a.roll && typeof a.roll === "object" && "judge" in a.roll
-          ? [[`rules.actions.${a.id}.roll.judge`, a.roll.judge] as [string, string]]
-          : []),
-      ]),
+      ...(typeof card.director === "object" ? [["director.playbook", card.director.playbook] as [string, string]] : []),
       ...(card.rules.readouts ?? []).flatMap(readoutTexts),
       ...(card.products ?? []).flatMap((p): [string, string | undefined][] => [
         [`products.${p.id}.text`, p.text],
@@ -561,9 +550,6 @@ const rules: Rule[] = [
         ...("path" in e ? [[p, e.path] as [string, string]] : []),
         ...("add" in e && typeof e.add === "object" ? [[p, e.add.path] as [string, string]] : []),
       ]),
-      ...card.rules.actions.flatMap((a): [string, string][] =>
-        a.roll && typeof a.roll === "object" && "path" in a.roll ? [[`rules.actions.${a.id}.roll`, a.roll.path]] : [],
-      ),
     ]
     // heading may also name `<product>.<key>`, a key of one of the card's record products
     const heading = card.heading?.replace(/^world\./, "").split(".")[0]
@@ -607,7 +593,7 @@ const rules: Rule[] = [
           rule: "orphan-event",
           level: "error" as const,
           path,
-          message: `reads event "${name}", which no action, readout option or greeting emits`,
+          message: `reads event "${name}", which no readout option or opening emits`,
           hint: "emit it from an effect, or read an event that is emitted",
         })),
       ...emitted
@@ -624,11 +610,7 @@ const rules: Rule[] = [
   // A field nothing writes in play never moves, unless a story's opening sets it (`start` or a greeting's `do`): that is
   // an opening switch. A hidden field or an opening switch nothing reads is a switch wired to nothing.
   (card) => {
-    const moved = new Set([
-      ...written(card, "rules.actions."),
-      ...written(card, "rules.readouts."),
-      ...written(card, "passages["),
-    ])
+    const moved = new Set([...written(card, "rules.readouts."), ...written(card, "passages[")])
     const opening = new Set([
       ...card.rules.fields.flatMap((f) => (f.start ? [f.path] : [])),
       ...written(card, "greetings["),
@@ -636,9 +618,6 @@ const rules: Rule[] = [
     const read = new Set([
       ...conds(card).flatMap(([, c]) => reads(c).map(fieldPath)),
       ...(card.heading ? [fieldPath(card.heading)] : []),
-      ...card.rules.actions.flatMap((a) =>
-        a.roll && typeof a.roll === "object" && "path" in a.roll ? [a.roll.path] : [],
-      ),
       ...effects(card).flatMap(([, e]) => ("add" in e && typeof e.add === "object" ? [e.add.path] : [])),
     ])
     return card.rules.fields.flatMap((f) => [
@@ -649,8 +628,8 @@ const rules: Rule[] = [
               rule: "dead-field",
               level: "warn" as const,
               path: `rules.fields.${f.path}`,
-              message: `no action or readout writes ${f.path}: it never moves in play`,
-              hint: "write it from an action or a readout option, or drop the field",
+              message: `no readout or passage writes ${f.path}: it never moves in play`,
+              hint: "write it from a readout option or a passage, or drop the field",
             },
           ]),
       ...(f.hidden && !read.has(f.path)
@@ -675,25 +654,6 @@ const rules: Rule[] = [
             ]
           : []),
     ])
-  },
-  // Who writes a field decides what the prose may do to it. The narrator sees bands, never numbers, so a field only
-  // actions write is a mechanical quantity the prose cannot move ("the innkeeper hands you three coins" leaves gold
-  // where it was); a field the fiction may move needs a readout. A warn, not enforced: the author decides. A card with
-  // no readouts at all has chosen mechanical everywhere (the self-test RPG), so nothing is said there.
-  (card) => {
-    const byActions = written(card, "rules.actions.")
-    const byReadouts = written(card, "rules.readouts.")
-    return byReadouts.size
-      ? [...byActions]
-          .filter((p) => !byReadouts.has(p))
-          .map((p) => ({
-            rule: "prose-cannot-move",
-            level: "warn" as const,
-            path: `rules.fields.${p}`,
-            message: `${p}: written by actions only; the prose cannot move it.`,
-            hint: "Add a readout, or keep it mechanical.",
-          }))
-      : []
   },
   // Fiction variants on one numeric field are read as alternatives: exactly one should hold everywhere in min..max.
   (card) => {

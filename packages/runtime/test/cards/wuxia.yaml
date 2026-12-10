@@ -1,5 +1,5 @@
 # The self-check card: a wuxia duel with layered lore, a readout and one guard line. `chat` (index.ts) is the same card
-# with everything structured switched off: no actions, lore or director, so a turn is narrate + record only (README §2).
+# with everything structured switched off: no lore or director, so a turn is narrate + record only (README §2).
 id: wuxia
 title: 竹林
 summary: |-
@@ -77,16 +77,12 @@ rules:
           do:
             - { path: bond, add: 8 }
             - { event: warmth:close }
-  actions:
     - id: strike
-      text: 拔剑向裴青舟出手试探或进攻
-      roll: 0.6
-      hit:
-        - { path: foe, add: -10 }
-        - { event: strike:hit }
-      miss:
-        - { path: hp, add: -10 }
-        - { event: strike:miss }
+      text: 这一幕交锋的结果
+      options:
+        - { id: none, text: 双方没有交手或尚未分出结果, do: [] }
+        - { id: hit, text: 裴青舟受伤, do: [{ path: foe, add: -10 }, { event: "strike:hit" }] }
+        - { id: miss, text: 玩家受伤, do: [{ path: hp, add: -10 }, { event: "strike:miss" }] }
   over:
     any:
       - { path: hp, is: 0 }
@@ -98,8 +94,7 @@ lore:
     text: |-
       故事发生在暮春雨后的越州苦竹岭。竹林深处有一座废弃的歇脚茶亭，你此行是为寻访故人李鹤的下落，在亭中遇上了独自守着孤坟的剑客裴青舟。
   # The lock: layer 2 is unlocked once Pei has trusted the player (bond ≥ 8, and it stays unlocked when bond falls back);
-  # layer 3 only ever comes through a window. The moments: layer 2 is offered on a beat event (settled before the
-  # prose); layer 3 on a readout event, emitted after the prose and so opening the window next turn.
+  # layer 3 only ever comes through a window. The moments: strike and warmth are settled after the prose and can open a window next turn.
   - id: li
     layers:
       - |-

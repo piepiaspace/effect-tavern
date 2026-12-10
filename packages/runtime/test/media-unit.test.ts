@@ -288,7 +288,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     id: "legacy",
     fiction: [],
     greetings: [{ text: "开场。" }],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     lore: [],
     guard: [],
   })
@@ -320,7 +320,6 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
         { path: "潮位", type: "int", min: 0, max: 3, initial: 1, label: "潮位", group: "江面" },
         { path: "天气", type: "enum", options: ["晴", "雨"], initial: "晴", start: true, label: "天气", group: "江面" },
       ],
-      actions: [],
       readouts: [
         {
           id: "tide_shift",

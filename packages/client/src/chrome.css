@@ -288,7 +288,7 @@ button.record-pill:active {
     }
   }
 }
-:is(.meter.scale, .check) .dot {
+.meter.scale .dot {
   position: absolute;
   top: 50%;
   width: 12px;
@@ -297,12 +297,6 @@ button.record-pill:active {
   background: var(--ink);
   translate: -50% -50%;
   box-shadow: 0 0 0 2px var(--surface-3);
-}
-.check .zone {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: var(--radius-pill);
-  background: var(--ok-soft);
 }
 .clue {
   display: flex;

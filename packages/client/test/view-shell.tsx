@@ -42,7 +42,6 @@ greetings:
 rules:
   fields:
     - { path: 好感度, label: 好感度, type: int, min: -30, max: 100, initial: 15 }
-  actions: []
   readouts:
     - id: affinity
       text: 亲疏变化

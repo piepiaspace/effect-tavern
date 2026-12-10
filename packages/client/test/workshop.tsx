@@ -1,3 +1,4 @@
+import { t } from "../src/i18n.ts"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The workshop in a real browser (test/ui.ts builds this beside test/cards.tsx): its two pages as the app mounts them,
 // over a stand-in for the server's shelf. Verifies the dual-tab ManuscriptPage (Tab 1: 卡面与开场, Tab 2: 提示词
@@ -26,7 +27,7 @@ const blank = (id: string, title?: string): Card => ({
   ...(title && { title }),
   fiction: [],
   greetings: [],
-  rules: { fields: [], actions: [] },
+  rules: { fields: [] },
   lore: [],
   guard: [],
 })
@@ -39,7 +40,7 @@ const made: Card = {
     { id: "reply", text: "请进。", role: "assistant" },
   ],
   greetings: [{ note: "从雨里写起。" }],
-  rules: { fields: [{ path: "warmth", type: "int", min: 0, max: 10, initial: 0 }], actions: [] },
+  rules: { fields: [{ path: "warmth", type: "int", min: 0, max: 10, initial: 0 }] },
   lore: [
     { id: "信", layers: ["一封信。", "信是她写的。"], unlock: { all: [] }, offer: { any: [] } },
     { id: "暗格", title: "书房暗格", text: "暗格里藏着盐引。" },
@@ -246,6 +247,20 @@ const run = async () => {
     `Tab 1 fields saved: ${JSON.stringify(last())}`,
   )
 
+  await press(t("workshop.director"))
+  await type(t("workshop.playbook"), "第二幕从沈青离城写起。")
+  await type(t("workshop.deviationJudge"), "玩家是否阻拦沈青？")
+  await settled()
+  const director = last().director
+  check(
+    typeof director === "object" &&
+      director.playbook === "第二幕从沈青离城写起。" &&
+      director.deviationJudge === "玩家是否阻拦沈青？",
+    "the workshop saves the playbook and its optional deviation criterion",
+  )
+  await press(t("workshop.director"))
+  await settled()
+  check(!last().director, "the creator can turn direction off")
   // Add an opening, confirm empty opening is not saved until typed
   const beforeOpening = saves.length
   await press("添加开场")

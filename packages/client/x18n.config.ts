@@ -122,15 +122,8 @@ export default {
     },
     { term: "主线", translations: { en: "main line" } },
     { term: "检索", translations: { en: "Lookup" }, forms: { en: ["lookup", "looking up"] }, note: "the lookup stage" },
-    { term: "判定", translations: { en: "Decide" }, forms: { en: ["decid"] }, note: "the decide stage" },
     { term: "导演", translations: { en: "Direct" }, forms: { en: ["direct"] }, note: "the direct stage" },
     { term: "叙事", translations: { en: "Narrate" }, forms: { en: ["narrat"] }, note: "the narrate stage" },
-    {
-      term: "校验",
-      translations: { en: "Check" },
-      forms: { en: ["check"] },
-      note: "the check stage; not 检查 (the Inspector's word)",
-    },
     { term: "润色", translations: { en: "Polish" }, forms: { en: ["polish"] }, note: "the polish stage" },
     {
       term: "结算",

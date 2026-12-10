@@ -22,7 +22,7 @@ Target mapping (preserve author prose verbatim; strip single-completion scaffold
 | `at_depth`, Author's Note, `post_history_instructions` | Voice/register → `frame`; prohibitions → `guard`; slop → `lexicon`; state reminders → `fiction` bands                                                                 |
 | Inline `<status>` bars, MVU JSON, regexes              | Scalar axes → `rules.fields`; structured state → `world` products; side blocks → `theater`; UI → `views` ([views.md §8](views.md#8-porting-a-sillytavern-status-bar)) |
 | Anti-impersonation / CoT `<thinking>` walls            | Put writing preferences in ordinary standing entries. Hats handle model delivery.                                                                                     |
-| `{{user}}` / `{{char}}` vs. `{{setvar}}` / `{{roll}}`  | Proper nouns → `names`; stateful/random macros → `rules.fields`, `Cond`, `Effect_`, `Action.roll`                                                                     |
+| `{{user}}` / `{{char}}` vs. `{{setvar}}` / `{{roll}}`  | Proper nouns → `names`; state writes → `rules.fields`, `Cond`, `Effect_`; remove roll macros                                                                          |
 
 Workflow: `unroll` → build Hat 1 skeleton (`card init` or copy `examples/starter.yaml`) → place verbatim paragraphs manually or via `tavern card sort` → verify with `scripts/verify-card.sh`.
 
@@ -40,7 +40,6 @@ Uses model route `routing.stages.author` (falling back to `routing.default` / `M
 `bun run tavern card test <card> [scenario.yaml] [--pack <file>]` runs the full `Session` pipeline under `plain` (or the mounted writing pack from `--pack` / `scenario.yaml` `pack:`) with zero LLM calls (omitting `scenario.yaml` runs a 1-turn smoke test).
 
 ```yaml
-seed: 42 # first die uses seed + 1, incrementing per roll (default 0)
 greeting: 0 # 0-based greeting index; omit to start from raw field initials
 # pack: ./noir.pack.json # optional writing pack (relative to scenario file; --pack overrides)
 steps:
@@ -50,12 +49,8 @@ steps:
     replies:
       # lookup:
       #   - { read: ["pack:noir/guide#rain", "card:secret#note"] }
-      decide:
-        - { next: win } # action id or "end"; add chance: 0.6 for { judge } rolls
       narrate:
         - "你走到了门口。"
-      check:
-        - { fired: [secret], violated: [] }
       record:
         - notes: 已到门口 # chronicle/theater value by product id
           hut: { door: 开着, lit: false } # world record: full replacement
@@ -64,7 +59,6 @@ steps:
     expect:
       state: { hp: 2 } # partial deep-equal on post-turn scalar fields
       events: [won] # exact ordered match
-      windows: ["secret#2"] # exact ordered match of open lore windows
       lore: ["secret#1", "secret#2"] # exact ordered match of confirmed disclosures
       # delivered: ["pack:noir/guide", "pack:noir/guide#rain"] # exact ordered resource snapshots newly delivered this turn
       # resident: ["pack:noir/guide"] # exact ordered resource snapshots resident across turns (permanent / in-window)

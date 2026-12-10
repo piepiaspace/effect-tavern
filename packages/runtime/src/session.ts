@@ -1,6 +1,6 @@
 // One story's log, public projections and action protocol. Each action captures a fresh assembly.
 // The turn and its single-stage actions share the pipeline in pipeline/run.ts.
-import { HatId, ModelId, NodeId, ProductId, ProviderId, ResourceId } from "./ids.ts"
+import { HatId, ModelId, type NodeId, ProviderId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { timelineNode, turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
@@ -16,12 +16,14 @@ import {
   type Fault,
 } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
-import { Effect_, type Beat, type Card } from "./card.ts"
+import type { Effect_, Card } from "./card.ts"
 import { derivedFor, makeTurnMemoCore, type Node } from "./derived.ts"
 import type { Hat } from "./fragment.ts"
 import { policyFor, type Policy } from "./history.ts"
-import type { Input, Turn as TurnOf } from "./journal.ts"
-import { PostStageId, PatchStageId } from "./stage-state.ts"
+import type { StageNotebook, Input, Turn as TurnOf } from "./journal.ts"
+import type { PostStageId } from "./stage-state.ts"
+import type { Action, StageAction } from "./session-action.ts"
+export { Action, StageAction, decodeAction } from "./session-action.ts"
 import { unsignalled, type TurnSignal } from "./pipeline/signal.ts"
 import * as Log from "./log.ts"
 import { shown, type Resolved, type Rows } from "./layer.ts"
@@ -29,6 +31,7 @@ import { assemble, prepareCard, preparedOf, type Assembly, type PreparedCard } f
 import { residency, viewMount } from "./view-shell.ts"
 import { displayedImages, viewBindings } from "./view-bindings.ts"
 import { nodeCondition, projectNodeMedia } from "./media.ts"
+import { turnDirection } from "./request.ts"
 import { expandInput } from "./names.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Product } from "./product.ts"
@@ -37,10 +40,10 @@ import { pipelineFor } from "./pipeline/run.ts"
 import { storyLog } from "./pipeline/story.ts"
 import { emitting } from "./pipeline/events.ts"
 
-export type Turn = TurnOf<Beat>
-export const phases = ["lookup", "decide", "direct", "narrate", "check", "polish", "record"] as const
+export type Turn = TurnOf
+export const phases = ["lookup", "direct", "narrate", "polish", "record"] as const
 export type Phase = (typeof phases)[number]
-export const hatPhases = ["narrate", "check", "polish", "record"] as const
+export const hatPhases = ["narrate", "polish", "record"] as const
 export type HatPhase = (typeof hatPhases)[number]
 export const Pair = Schema.Struct({ provider: ProviderId, model: ModelId })
 export const Routing = Schema.Struct({
@@ -67,18 +70,16 @@ export type Pair = typeof Pair.Type
 
 export type { Node } from "./derived.ts" // internal complete projection; clients use projection.ts
 /** Where a narration's prose streams before its node lands: under `parent`, with the turn's line (a passage's has
- *  none). `replace`: the node a rewrite stands in for (its prose greys under the new one; it stays as the version
- *  before it). A narrate stage with no target goes on in the draft already open (a continuation). */
+ *  none). A narrate stage with no target goes on in the draft already open (a continuation). */
 export interface DraftTarget {
   readonly parent: NodeId | null
   readonly input: Input
-  readonly replace?: NodeId
 }
 export type Event =
   | { kind: "exchange"; phase: Phase; attempt: number; model: string; exchange: Exchange }
   | { kind: "stage"; phase: Phase; draft?: DraftTarget }
   | { kind: "delta"; part: Part }
-  // `via: "decision"`: lookup's or check's pass on the decision model (`decisionPass`), not a language model call
+  // `via: "decision"`: a stage's pass on the decision model (`decisionPass`), not a language model call
   // every call a stage makes, landed or failed: `model` the model's own id, `fault` (provider fault.ts) when it failed
   // (the stream fails right after); only an interrupted turn's call in flight may report nothing
   | {
@@ -160,15 +161,13 @@ export const makeSession = ({
   store,
   hat,
   policy: P = policyFor(),
-  seed = 0,
 }: {
-  seed?: number // initial deterministic beat seed for offline scenarios
   /** The card: one fixed card, or its latest version read on every request (library.ts: the shelf's `prepared`), so a
    *  card edit reaches an open story with no new session. */
   card: Card | (() => PreparedCard)
   rows: () => Rows // the player's rows on this card, read on every request (library.ts)
   /** The model each stage runs on (provider `bind`), asked on every call like `hat`: the library's routing, in force
-   *  from the next request. lookup and check can take a light model; record answers readouts (state judgement), not
+   *  from the next request. lookup and direct can take a light model; record answers readouts (state judgement), not
    *  pure extraction: never route it down by default. */
   model: (phase: Phase, onExchange?: OnExchange) => Model
   /** The install's enabled Decision connection, resolved on demand with the caller's exchange observer. */
@@ -181,7 +180,7 @@ export const makeSession = ({
 }) => {
   const fixed = typeof card === "function" ? undefined : prepareCard(card, 0)
   const getPrepared = typeof card === "function" ? card : () => fixed!
-  const story = storyLog(store, seed)
+  const story = storyLog(store)
   const { held, chain, turnOf, rest, commit } = story
   let policy: Policy | undefined // one read for a synchronous snapshot; never retained across requests
   const policyOf = () => (typeof P === "function" ? P() : P)
@@ -445,7 +444,7 @@ export const makeSession = ({
     },
     /** A node and its descendants gone for good: deleting a thread is dropping its root. */
     drop: (id: NodeId): Change => now().moveHead(Log.drop(held.log, id)),
-    /** The card's rules as data, for a client that draws state: field bounds and options, action ids. */
+    /** The card's rules as data, for a client that draws state: field bounds and readout options. */
     get rules() {
       return getPrepared().card.rules
     },
@@ -469,24 +468,39 @@ export const makeSession = ({
     // Siblings: the same input under the same parent, started at a later stage. Nothing of the original is reused
     // except what the stage order already fixed before the start point.
     swipe: (nodeId: NodeId, signal: TurnSignal = unsignalled()): Events => now().sibling(nodeId, "lookup", signal),
-    /** A rewrite may carry a word to the narrator ("plainer"): it joins the input's note, this sibling's only. */
+    /** A reword may carry a word to the narrator ("plainer"): it joins the input's note, this sibling's only. */
     reword: (nodeId: NodeId, note?: string, signal: TurnSignal = unsignalled()): Events => {
-      const i = turnOf(nodeId).input
+      const turn = turnOf(nodeId)
       const S = now()
-      const joined = [i.note, note && S.named(note)].filter(Boolean).join("\n")
-      return S.sibling(nodeId, "narrate", signal, joined ? { input: { ...i, note: joined } } : undefined)
+      const extra = note && S.named(note)
+      return S.sibling(
+        nodeId,
+        "narrate",
+        signal,
+        extra
+          ? {
+              input: { ...turn.input, note: [turn.input.note, extra].filter(Boolean).join("\n") },
+              direction: turnDirection(turn.direction, extra),
+            }
+          : undefined,
+      )
     },
-    /** The player rewrites the prose, or their own line under it, or both: a sibling carrying the new text, landed at
-     *  once (whatever the models do after, the player's prose is saved), with check and record run over it, so what
-     *  enters the record is only what the edit fired and answered (README §5 direction 3). Revising the line while
-     *  keeping the prose is for a change of wording, not of what happened: the beats stay. A new version keeps none of
-     *  the old one's stage outcomes and no `rawProse`. */
+    /** The player's edit lands immediately as a sibling and settles its own prose. */
     edit: (nodeId: NodeId, patch: { text?: string; input?: Input }, signal: TurnSignal = unsignalled()): Events => {
       if (patch.text === undefined && !patch.input)
         return Stream.fail(new Rejected({ message: `node ${nodeId}: nothing to edit` }))
       const S = now()
-      const { id: _, stages: __, rawProse: ___, stageRevision: _rev, beforeOver, ...t } = turnOf(nodeId)
-      // an opening (no line, no note): there is nothing for check or record to read the prose against, so the sibling
+      const {
+        id: _,
+        stages: __,
+        rawProse: ___,
+        stageRevision: _rev,
+        notebook: _notebook,
+        motifs: _motifs,
+        beforeOver,
+        ...t
+      } = turnOf(nodeId)
+      // an opening (no line, no note): there is nothing for record to read the prose against, so the sibling
       // root is the greeting with the player's prose in its place, its effects kept, and no call is made
       if (!patch.input && !t.input.text && !t.input.note && !t.input.invoke?.length)
         return emitting(
@@ -510,11 +524,18 @@ export const makeSession = ({
             }),
           rest(),
         )
-      return S.sibling(nodeId, "check", signal, {
+      return S.sibling(nodeId, "record", signal, {
         ...(patch.text !== undefined && { reply: [{ type: "text", text: patch.text }] }),
         ...(patch.input && { input: expandInput(patch.input, S.layer().names) }),
       })
     },
+    prepareNotebook: (id: NodeId, active: () => boolean): Events | undefined => {
+      if (!getPrepared().card.director) return
+      const A = assembly()
+      return scope(A).prepareNotebook(id, () => active() && assembly() === A)
+    },
+    setNotebook: (id: NodeId, notebook: StageNotebook): Change =>
+      now().amend(id, (cur) => ({ node: { ...cur, notebook }, fold: false }))!,
     /** The player sets fields on a node (a status bar's +/-): effects appended to the node's `adjust`, validated against
      *  the card's bounds and enums now, replayed in the fold after everything the turn itself did. Every descendant sees
      *  it. A value outside the field throws and leaves the node as it was. */
@@ -537,57 +558,6 @@ export const makeSession = ({
 }
 export type Session = ReturnType<typeof makeSession>
 
-// ───────── The action vocabulary as data: what a client sends, decoded at the trust boundary ─────────
-
-const InputSchema = Schema.Struct({
-  text: Schema.String,
-  note: Schema.optionalKey(Schema.String),
-  invoke: Schema.optionalKey(Schema.Array(ResourceId)),
-})
-/** One stage of a node: run it (`runStage`; a theater names the product it
- *  asks for) or decline it (`skipStage`). A product is representable on the theater member alone. */
-export const StageAction = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("runStage"),
-    node: NodeId,
-    stage: Schema.Literals([...PatchStageId.literals, "passage"]),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("runStage"),
-    node: NodeId,
-    stage: Schema.Literal("theater"),
-    product: Schema.optionalKey(ProductId),
-  }),
-  Schema.Struct({ kind: Schema.Literal("skipStage"), node: NodeId, stage: PostStageId }),
-])
-export type StageAction = typeof StageAction.Type
-export const Action = Schema.Union([
-  Schema.Struct({
-    kind: Schema.Literal("act"),
-    parent: Schema.optionalKey(Schema.NullOr(NodeId)), // absent: under head; null: a root
-    input: InputSchema,
-  }),
-  // a new root from the card's opening, with the player's start effects and note (Session.begin)
-  Schema.Struct({
-    kind: Schema.Literal("greet"),
-    greeting: Schema.optionalKey(Schema.Int),
-    opening: Schema.optionalKey(Schema.Array(Effect_)),
-    note: Schema.optionalKey(Schema.String),
-  }),
-  Schema.Struct({ kind: Schema.Literal("checkout"), node: Schema.NullOr(NodeId) }), // head to a version's newest leaf, or an empty line
-  Schema.Struct({ kind: Schema.Literal("swipe"), node: NodeId }),
-  Schema.Struct({ kind: Schema.Literal("reword"), node: NodeId, note: Schema.optionalKey(Schema.String) }),
-  Schema.Struct({
-    kind: Schema.Literal("edit"),
-    node: NodeId,
-    text: Schema.optionalKey(Schema.String), // the prose rewritten
-    input: Schema.optionalKey(InputSchema), // the player's line revised, the prose kept
-  }),
-  Schema.Struct({ kind: Schema.Literal("setField"), node: NodeId, effects: Schema.Array(Effect_) }),
-  ...StageAction.members,
-])
-export type Action = typeof Action.Type
-export const decodeAction = Schema.decodeUnknownSync(Action)
 /** One action, one stream, whatever its kind: the synchronous ones become a single `change` event. `signal`: the
  *  player's Stop and a running stage's skip (pipeline/signal.ts); none, nothing stops the run. */
 export const perform = (s: Session, a: Action, signal: TurnSignal = unsignalled()): Events =>
@@ -608,6 +578,8 @@ export const perform = (s: Session, a: Action, signal: TurnSignal = unsignalled(
           return s.reword(a.node, a.note, signal)
         case "edit":
           return s.edit(a.node, a, signal)
+        case "setNotebook":
+          return Stream.succeed<Event>({ kind: "change", ...s.setNotebook(a.node, a.notebook) })
         case "setField":
           return Stream.succeed<Event>({ kind: "change", ...s.setField(a.node, a.effects) })
         case "runStage":

@@ -16,7 +16,7 @@ sidebar:
 
 <Steps>
   <Step title="搭好机制">
-    正文先用一句话占位。先确定玩家是否扮演角色，再写字段、动作、读数、设定和产物。运行 `tavern card check`，直到没有错误；再用 `tavern card test` 固定关键行为，这一步不消耗 Token。
+    正文先用一句话占位。先确定玩家是否扮演角色，再写字段、读数、设定和产物。运行 `tavern card check`，直到没有错误；再用 `tavern card test` 固定关键行为，这一步不消耗 Token。
   </Step>
   <Step title="再写文字">
     机制确定后，再写设定、人物、开场和各层秘密。用 `tavern card view` 查看模型实际读到的内容，重点检查状态变化前后的差别。
@@ -36,11 +36,12 @@ sidebar:
 | 世界前提、视角和文风 | `lore`，设为 `activation: always` |
 | 人物，以及随状态变化的描写 | `fiction` |
 | 开场 | `greetings` |
-| 数值、动作、掷骰和剧情判断 | `rules` |
+| 字段与根据正文判定状态变化的问题 | `rules.fields`、`rules.readouts` |
+| 大纲、幕次目标和幕后行动计划 | `director.playbook` |
 | 逐步揭示的设定和背景资料 | `lore` |
 | 世界状态、记忆和小剧场 | `products` |
 | 章节切换、时间循环和结局 | `passages` |
-| 写完后检查的禁令和套话 | `guard`、`lexicon` |
+| 给导演的约束、正文里需要润色的套话 | `guard`、`lexicon` |
 | 图片、音频，以及正文里的面板 | `catalogs`、`media`、`views` |
 
 ## 三个关键机制
@@ -81,4 +82,4 @@ sidebar:
 | 深度插入、作者注释 | 文风放进常驻 `lore`，禁令放进 `guard`，套话放进 `lexicon`，状态变化放进 `fiction` 分段 |
 | 状态栏、MVU、正则脚本 | 数值放进 `rules`，表格和小剧场放进 `products`，界面用[视图](/zh/cards/views/)重做 |
 | `{{user}}`、`{{char}}` | 保留；`{{char}}` 的名字写进 `names`，`{{user}}` 取自玩家人设 |
-| `{{setvar}}`、`{{roll}}` | 改成字段、条件、效果和动作掷骰 |
+| `{{setvar}}` | 用读数判断正文中的变化，再用效果更新字段 |

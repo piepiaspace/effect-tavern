@@ -89,7 +89,6 @@ greetings:
   - text: The fog lifts.
 rules:
   fields: []
-  actions: []
 lore: []
 guard:
   - Never control the player.
@@ -126,13 +125,13 @@ views:
     assert.equal(rem.code, 0)
     assert.deepEqual(JSON.parse(rem.out), { id: "noir", removed: true })
 
-    // 4. card view with --pack, --plain, excess property rejection, --stage check/polish, --input/--note
+    // 4. card view with --pack, --plain, excess property rejection, --stage polish, --input/--note
     const typoPackPath = join(dir, "typo.pack.json")
     writeFileSync(typoPackPath, JSON.stringify({ id: "typo", name: "Typo", entrys: [] }))
     const typoView = await runCli(["card", "view", cardPath, "--pack", typoPackPath], dir, data)
     assert.equal(typoView.code, 1)
     const viewed = await runCli(
-      ["card", "view", cardPath, "--pack", packPath, "--stage", "check", "--prose", "Draft line.", "--json"],
+      ["card", "view", cardPath, "--pack", packPath, "--stage", "polish", "--prose", "Draft line.", "--json"],
       dir,
       data,
     )

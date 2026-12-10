@@ -349,7 +349,7 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
     card: {
       id: CardId.make("sandbox"),
       fiction: [],
-      rules: { fields: [], actions: [] },
+      rules: { fields: [] },
       greetings: [],
       guard: [],
       lore: [],
@@ -410,7 +410,7 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
     card: {
       id: CardId.make("sandbox"),
       fiction: [],
-      rules: { fields: [], actions: [] },
+      rules: { fields: [] },
       greetings: [],
       guard: [],
       lore: [],
@@ -511,7 +511,7 @@ test('Structured Hat slots (`lead`, `head`, `turn`, `tail`), `role: "tool"` hand
     card: {
       id: CardId.make("sandbox"),
       fiction: [],
-      rules: { fields: [], actions: [] },
+      rules: { fields: [] },
       greetings: [],
       guard: [],
       lore: [],
@@ -559,7 +559,7 @@ test("The delivery tool and the wrap (#220, #221): the preview as the outline dr
   const sandboxCard = {
     id: CardId.make("sandbox"),
     fiction: [{ id: "shore", text: "The shore at dawn." }],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     greetings: [],
     guard: [],
     lore: [],

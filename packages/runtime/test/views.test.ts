@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { folded, makeSummaries, policyFor } from "../src/history.ts"
 import type { Turn } from "../src/journal.ts"
 
-function turn(id: number, parent: number | null, note: string): Turn<never> {
+function turn(id: number, parent: number | null, note: string): Turn {
   return {
     id: NodeId.make(id),
     parent: parent === null ? null : NodeId.make(parent),
@@ -12,20 +12,15 @@ function turn(id: number, parent: number | null, note: string): Turn<never> {
     products: { notes: note },
     changes: [],
     deliveries: [],
-    opportunities: [],
     read: [],
-    beats: [],
     answers: {},
     end: "end",
-    brief: { must: [], may: [] },
     reply: [],
-    fired: [],
-    violated: [],
   }
 }
 
 // An amendment keeps the turn id. Both branches must see the notes from the prefix they pass in.
-const summaries = makeSummaries<never>()
+const summaries = makeSummaries()
 const sources = [
   { id: ProductId.make("notes"), role: "chronicle", shape: { kind: "text" }, text: "", on: true, feed: true },
 ] as const
@@ -50,7 +45,7 @@ test("a compressed range uses the amended node", () => {
 // fewer than `keep` turns in the tail. Growing a path never moves it back, so the summary is stable between moves.
 test("The fold boundary (§18.4): the fewest leading turns, in blocks, that leave the tail within the token budget", () => {
   const line = Array.from({ length: 40 }, (_, id) => turn(id, id === 0 ? null : id - 1, ""))
-  const along = (cost: (t: Turn<never>) => number, p = { budget: 10, keep: 2, block: 2 }) =>
+  const along = (cost: (t: Turn) => number, p = { budget: 10, keep: 2, block: 2 }) =>
     line.map((_, i) => folded(line.slice(0, i + 1), cost, p))
   assert.deepEqual(along(() => 3).slice(0, 12), [0, 0, 0, 2, 2, 4, 4, 6, 6, 8, 8, 10]) // three turns fit
   assert.ok(along(() => 0.2).every((n) => n === 0)) // under budget: never folds

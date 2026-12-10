@@ -29,24 +29,12 @@ const card: Card = {
   passages: [{ when: { all: [] }, text: "次日。", digest: ["notes"] }],
 }
 const FIRST = "第一稿：不是这样而是那样。".repeat(24)
-const SECOND = "第二稿：不是此处而是彼处。".repeat(24)
 const canned = { notes: "N", options: ["A", "B"], people: [], scene: { place: "P", present: [] } }
 
-/** Where a call is in the run: its phase, which narration (the first draft, the rewrite), which record-phase call. */
-type Point =
-  | "lookup"
-  | "direct"
-  | "decide"
-  | "narrate"
-  | "check"
-  | "rewrite"
-  | "polish"
-  | "record"
-  | "theater"
-  | "passage"
-const pointOf = (o: FakeCall, narrations: number): Point => {
+/** Where a call is held, distinguishing the three record-phase tasks. */
+type Point = "lookup" | "direct" | "narrate" | "polish" | "record" | "theater" | "passage"
+const pointOf = (o: FakeCall): Point => {
   const d = readStage(o)
-  if (d.phase === "narrate") return narrations > 1 ? "rewrite" : "narrate"
   if (d.phase !== "record") return d.phase
   if (d.subject.includes("preceding story transcript")) return "passage"
   return d.tools.includes("finish_record") ? "record" : "theater"
@@ -65,15 +53,12 @@ const story = (
   gates: Partial<Record<Point, ReturnType<typeof gate> & { after?: boolean }>>,
   scene: { fail?: Point } = {},
 ) => {
-  let narrations = 0
   let asked = 0
   const log: Point[] = []
   const model = fake((o) => {
     const d = readStage(o)
-    if (pointOf(o, narrations) === scene.fail) throw new Error("scripted failure")
-    if (d.phase === "narrate") return { text: narrations === 1 ? FIRST : SECOND }
-    if (d.phase === "check")
-      return { text: JSON.stringify({ fired: [], violated: narrations === 1 ? [card.guard[0]] : [] }) }
+    if (pointOf(o) === scene.fail) throw new Error("scripted failure")
+    if (d.phase === "narrate") return { text: FIRST }
     return defaultAnswer(d, canned)
   })
   const sdk = model.model
@@ -82,8 +67,8 @@ const story = (
   const stream = sdk.doStream.bind(sdk)
   sdk.doGenerate = async (o) => {
     asked++
-    log.push(pointOf(o, narrations))
-    const g = gates[pointOf(o, narrations)]
+    log.push(pointOf(o))
+    const g = gates[pointOf(o)]
     if (g) {
       g.enter()
       await g.wait
@@ -92,9 +77,8 @@ const story = (
   }
   sdk.doStream = async (o) => {
     asked++
-    narrations++
-    log.push(pointOf(o, narrations))
-    const g = gates[pointOf(o, narrations)]
+    log.push(pointOf(o))
+    const g = gates[pointOf(o)]
     if (g && !g.after) {
       g.enter()
       await g.wait
@@ -127,13 +111,9 @@ const story = (
 
 const points: readonly { at: Point; after?: boolean; withdrawn: boolean }[] = [
   { at: "lookup", withdrawn: true },
-  { at: "decide", withdrawn: true },
   { at: "direct", withdrawn: true },
   { at: "narrate", withdrawn: true },
   { at: "narrate", after: true, withdrawn: false },
-  { at: "check", withdrawn: false },
-  { at: "rewrite", withdrawn: false },
-  { at: "rewrite", after: true, withdrawn: false },
   { at: "polish", withdrawn: false },
   { at: "record", withdrawn: false },
   { at: "theater", withdrawn: false },
@@ -155,9 +135,7 @@ test("a Stop at every point of a run: withdrawn before any word or node, halted 
         lib.submit(id, { kind: "act", input: { text: "我拔剑。" } }).pipe(
           Stream.tap((e) =>
             Effect.sync(() => {
-              // the rewrite's own words: those after the narrate stage that names the version it replaces
-              if (e.kind === "stage" && e.phase === "narrate")
-                armed = at !== "rewrite" || e.draft?.replace !== undefined
+              if (e.kind === "stage" && e.phase === "narrate") armed = true
               if (e.kind === "delta" && armed) heard.resolve()
             }),
           ),
@@ -195,26 +173,16 @@ test("a Stop at every point of a run: withdrawn before any word or node, halted 
         case "narrate":
           assert.deepEqual([versions.length, turn.end, FIRST.startsWith(prose(turn))], [1, "stopped", true], label)
           break
-        case "rewrite":
-          if (after) {
-            assert.deepEqual([versions.length, turn.sibling, turn.end], [2, "rewrite", "stopped"], label)
-            assert.ok(SECOND.startsWith(prose(turn)), label)
-            // the first draft's verdict is its own: a rewrite cut before its check claims none
-            assert.deepEqual(
-              [versions[0].stages?.check, turn.stages?.check],
-              [{ status: "committed" }, undefined],
-              label,
-            )
-          } else assert.deepEqual([versions.length, prose(turn)], [1, FIRST], label)
-          break
-        case "check":
-          assert.deepEqual([versions.length, turn.stages?.check, turn.violated], [1, undefined, []], label)
-          break
-        default:
-          assert.equal(at === "decide" ? undefined : turn.stages?.[at], undefined, label)
+        case "direct":
+        case "lookup":
+        case "polish":
+        case "record":
+        case "theater":
+        case "passage":
+          assert.equal(turn.stages?.[at], undefined, label)
       }
       // the call the stop cut is filed with the node, said cancelled (a halted narration lands what it wrote)
-      const phase = at === "rewrite" ? "narrate" : ["record", "theater", "passage"].includes(at) ? "record" : at
+      const phase = ["record", "theater", "passage"].includes(at) ? "record" : at
       if (!after)
         assert.ok(
           filed.some((c) => c.phase === phase && (c.out as { status?: string } | undefined)?.status === "cancelled"),
@@ -261,6 +229,7 @@ test("skipping the record while it runs beside a theater cuts the record alone; 
   const { lib, data, id } = story({ record, theater })
   try {
     const s = lib.session(id)
+    await collect(lib.submit(id, { kind: "greet" }))
     const root = s.log.head
     const run = collect(lib.submit(id, { kind: "act", input: { text: "我拔剑。" } }))
     await Promise.all([record.entered, theater.entered])
@@ -268,7 +237,7 @@ test("skipping the record while it runs beside a theater cuts the record alone; 
     assert.throws(() => lib.submit(id, { kind: "skipStage", node: [...s.log.nodes.keys()][0], stage: "record" }), {
       _tag: "tavern/Busy",
     })
-    assert.throws(() => lib.submit(id, { kind: "skipStage", node: turn.id, stage: "check" }), { _tag: "tavern/Busy" })
+    assert.throws(() => lib.submit(id, { kind: "skipStage", node: turn.id, stage: "polish" }), { _tag: "tavern/Busy" })
     const skipped = await collect(lib.submit(id, { kind: "skipStage", node: turn.id, stage: "record" }))
     assert.equal(skipped.at(-1)?.kind, "change")
     assert.equal(s.log.nodes.get(turn.id)!.stages?.record?.status, "skipped")

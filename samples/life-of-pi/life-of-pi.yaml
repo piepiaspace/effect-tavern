@@ -109,7 +109,6 @@ rules:
     - { path: 周目, type: int, min: 1, initial: 1, hidden: true }
     - { path: 默契天数, type: int, min: 0, max: 6, initial: 0, hidden: true }
     - { path: 裂隙, type: int, min: 0, max: 12, initial: 0, hidden: true }
-  actions: []
   readouts:
     # the clock: the model judges, code counts; minimum step 1 guarantees at most 17 turns per day
     - id: elapsed

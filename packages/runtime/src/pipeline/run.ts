@@ -3,7 +3,7 @@ import { Rejected } from "../rejected.ts"
 import { Effect, Stream } from "effect"
 import { Effect_, type Greeting } from "../card.ts"
 import type { Input } from "../journal.ts"
-import { setStage, type StageMap, type PostStageId } from "../stage-state.ts"
+import { setStage, type PostStageId } from "../stage-state.ts"
 import { guard, skippable, type TurnSignal } from "./signal.ts"
 import { recordedTo } from "./outcome.ts"
 import * as Log from "../log.ts"
@@ -13,7 +13,8 @@ import type { RecordResult } from "../world.ts"
 import type { Derived } from "../derived.ts"
 import { callsFor, type ModelServices } from "./calls.ts"
 import { emitting, type Emit } from "./events.ts"
-import { narrationFor, narrated, type Landed } from "./stages/narration.ts"
+import { narrationFor, type Landed } from "./stages/narration.ts"
+import { directorFor } from "./stages/director.ts"
 import { postStagesFor } from "./stages/post-stages.ts"
 import { readScene, unreadable, sceneFor, type Transition, type Passage } from "./scene.ts"
 import type { StoryLog } from "./story.ts"
@@ -22,8 +23,9 @@ import type { Turn, Change, TurnError, StageAction, Events } from "../session.ts
 export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, models: ModelServices) => {
   const calls = callsFor(A, models)
   const scene = sceneFor(A, story, derived, calls)
-  const compose = narrationFor(scene, story, calls, models.hat)
-  const { checkStage, polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
+  const director = directorFor(scene, story, calls)
+  const compose = narrationFor(scene, story, calls, models.hat, director)
+  const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
     catalogs,
     named,
@@ -43,41 +45,13 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
   } = scene
   const { held, chain, turnOf, commit, file, rest } = story
   const whole = (t: Turn) => t.end === "end" || t.end === "over"
-  /** Everything after a node lands: check; when the first draft broke a guard rule or missed a MUST, one rewrite that
-   *  lands as its sibling (the first draft stays as the version before it); polish; then the scene settles. A stopped
-   *  node ends the run; a truncated one is not judged or polished (its prose is a fragment), only settled. */
+  /** A stopped draft stands immediately. A truncated one settles without polishing its fragment. */
   const after = (emit: Emit, signal: TurnSignal, { id, frame }: Landed): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
-      let at = id
-      if (turnOf(at).end === "stopped") return
-      if (whole(turnOf(at))) {
-        const verdict = yield* checkStage(emit, signal, at, frame)
-        if (verdict === "stop") return
-        const missed = verdict ? frame.brief.must.filter((m) => !verdict.fired.includes(m)) : []
-        // the player's own prose (an edit) is never rewritten: its verdict is recorded and stands
-        if (verdict && frame.from !== "check" && (verdict.violated.length || missed.length)) {
-          if (yield* signal.isStopped) return
-          const correction = [...verdict.violated.map((r) => `rule "${r}"`), ...missed.map((m) => `missed MUST ${m}`)]
-          const again = yield* Effect.result(frame.narrate({ ...frame.target, replace: at }, correction.join("; ")))
-          if (again._tag === "Failure" || again.success.kind === "none") {
-            file(at, emit.take()) // the rewrite's calls are the first draft's, which stands
-            // stopped before its first character: the run ends on the first draft; failed before it: it goes on there
-            if (again._tag === "Success" || signal.stopped()) return
-          } else {
-            const n = again.success
-            // the rewrite shares the first draft's lookup and brief, so their marks; the first draft's verdict (and
-            // anything else decided on it) is the first draft's alone
-            const { lookup, direct } = turnOf(id).stages ?? {}
-            const shared: StageMap = { ...(lookup && { lookup }), ...(direct && { direct }) }
-            at = yield* frame.land(n.parts, n.end, narrated(shared, n), "rewrite")
-            if (n.end === "stopped") return
-            if (n.end === "end" && (yield* checkStage(emit, signal, at, frame)) === "stop") return
-          }
-        }
-        if (frame.from !== "check" && whole(turnOf(at)) && (yield* polishStage(emit, signal, at, frame)) === "stop")
-          return
-      }
-      yield* settle(emit, signal, at)
+      const node = turnOf(id)
+      if (node.end === "stopped") return
+      if (frame.from !== "record" && whole(node) && (yield* polishStage(emit, signal, id, frame)) === "stop") return
+      yield* settle(emit, signal, id)
     })
 
   const EMPTY_RECORD: RecordResult = { changes: [], products: {}, answers: {} }
@@ -147,15 +121,10 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
       input: { text: "" },
       read: [],
       deliveries: [],
-      opportunities: [],
       ...(g.do ? { opening: g.do } : {}),
-      beats: [],
       answers: {},
       end: "end",
-      brief: { must: [], may: [] },
       reply: [{ type: "text", text: named(g.text ?? "") }], // the transcript holds the names as they stand now
-      fired: [],
-      violated: [],
       products: {},
       changes: [],
       ...transition,
@@ -239,14 +208,19 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
     signal: TurnSignal,
     parent: NodeId | null,
     submitted: Input,
-    from: "lookup" | "narrate" | "check",
+    from: "lookup" | "narrate" | "record",
     base?: Turn,
     start?: readonly (typeof Effect_.Type)[],
   ): Effect.Effect<void, TurnError> =>
     compose(emit, signal, parent, submitted, from, base, start).pipe(
       Effect.flatMap((landed) => (landed ? after(emit, signal, landed) : Effect.void)),
     )
-  const sibling = (nodeId: NodeId, from: "lookup" | "narrate" | "check", signal: TurnSignal, patch?: Partial<Turn>) => {
+  const sibling = (
+    nodeId: NodeId,
+    from: "lookup" | "narrate" | "record",
+    signal: TurnSignal,
+    patch?: Partial<Turn>,
+  ) => {
     const original = turnOf(nodeId)
     const base = { ...original, ...patch, input: original.input }
     return emitting((emit) => turn(emit, signal, base.parent, patch?.input ?? base.input, from, base), rest(), signal)
@@ -265,12 +239,13 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
       return scene.recordTargets(pre, context)
     },
     change,
+    prepareNotebook: director.prepareNotebook,
     amend: scene.amend,
     turn,
     sibling,
     greet,
     /** One stage of a node run now (`StageAction`), on any node, whatever that stage left there and whatever follows the
-     *  node: check (a verdict alone, never a rewrite), polish (from the narrator's prose, against the lexicon now),
+     *  node: polish (from the narrator's prose, against the lexicon now),
      *  record (in place of any record before it, the turns after it folded again before the commit; a leaf's end
      *  decided again and its passage opened), theater (one product asked for, or those that failed and the automatic
      *  ones the node lacks), passage (on a leaf only). A stage that fails on a node holding no result of it is an
@@ -281,13 +256,11 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
       const refuse = (message: string) => Stream.fail(new Rejected({ message }))
       const run = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>) => emitting(body, rest(a.node), signal)
       switch (a.stage) {
-        case "check":
         case "polish": {
           return run((emit) =>
             Effect.gen(function* () {
               const reading = yield* readScene(a.node, () => scene.readingOf(t))
-              if (a.stage === "check") yield* checkStage(emit, signal, a.node, reading, true)
-              else yield* polishStage(emit, signal, a.node, reading, true)
+              yield* polishStage(emit, signal, a.node, reading, true)
             }),
           )
         }

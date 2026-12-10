@@ -117,7 +117,7 @@ test("The workshop writes the shelf itself: a blank card is a card at once", () 
     id: made.id,
     fiction: [],
     greetings: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     lore: [],
     guard: [],
   }

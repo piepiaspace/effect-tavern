@@ -69,7 +69,7 @@ export const full = await loadCard("wuxia")
 const { lexicon: _lexicon, names: _names, ...bare } = full
 export const chat: Card = {
   ...bare,
-  rules: { fields: full.rules.fields, actions: [] },
+  rules: { fields: full.rules.fields },
   lore: [],
   guard: [],
   director: false,

@@ -136,7 +136,7 @@ const rule = (head: string, groups: readonly (readonly string[])[], cells: numbe
   )
 }
 
-const PIPELINE: readonly Phase[] = ["lookup", "decide", "direct", "narrate", "check", "polish", "record"]
+const PIPELINE: readonly Phase[] = ["lookup", "direct", "narrate", "polish", "record"]
 /** The stages that ran, in pipeline order, by phase id: `narrate record`, `record ×2` when a stage made more than one
  *  call. A call is a request sent (each step of a tool stage is one, each `#n` of the call heads); where no request was
  *  observed, a stage's own call. A pre-check on the decision model is its pill's, not a stage's call. */
@@ -163,7 +163,7 @@ const pills = (e: Entry, lang: Lang): string[] => {
   const s = e.stages ?? {}
   for (const k of ["lookup", "direct"] as const) if (s[k]?.status === "failed") out.push(`${k} ${w.degraded}`)
   if (s.narrate?.status === "failed") out.push(w.truncated)
-  for (const k of ["check", "polish", "record", "theater", "passage"] as const) {
+  for (const k of ["polish", "record", "theater", "passage"] as const) {
     if (s[k]?.status === "failed") out.push(`${k} ${w.failed}`)
     if (s[k]?.status === "skipped") out.push(`${k} ${w.skipped}`)
   }

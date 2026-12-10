@@ -6,11 +6,11 @@ import { ProductId } from "./ids.ts"
 // turn's (server turn.ts: the `stage` events and `attach`), never stored. runtime, server and client read this file.
 
 /** The stages that patch their own node in place. */
-export const PatchStageId = Schema.Literals(["check", "polish", "record"])
+export const PatchStageId = Schema.Literals(["polish", "record"])
 export type PatchStageId = typeof PatchStageId.Type
 
 /** The stages after narrate that a player action names (`runStage`, `skipStage`). */
-export const PostStageId = Schema.Literals(["check", "polish", "record", "theater", "passage"])
+export const PostStageId = Schema.Literals(["polish", "record", "theater", "passage"])
 export type PostStageId = typeof PostStageId.Type
 
 /** "committed": the stage produced and its product is on the node; "failed": it tried and failed, and the node held no
@@ -26,14 +26,13 @@ export const StageRecord = Schema.Struct({
 })
 export type StageRecord = typeof StageRecord.Type
 
-/** A node's stage outcomes, sparse. decide never has a key: a failed decide lands no node. lookup and direct are keyed
+/** A node's stage outcomes, sparse. lookup and direct are keyed
  *  only when they degraded (failed, the turn went on without them); narrate only when its prose was cut off upstream
  *  (`end: "truncated"`). */
 export const StageMap = Schema.Struct({
   lookup: Schema.optionalKey(StageRecord),
   direct: Schema.optionalKey(StageRecord),
   narrate: Schema.optionalKey(StageRecord),
-  check: Schema.optionalKey(StageRecord),
   polish: Schema.optionalKey(StageRecord),
   record: Schema.optionalKey(StageRecord),
   theater: Schema.optionalKey(StageRecord),
@@ -48,9 +47,8 @@ export type StageKey = keyof StageMap
 export const TurnEnd = Schema.Literals(["end", "over", "stopped", "truncated"])
 export type TurnEnd = typeof TurnEnd.Type
 
-/** Which action made a sibling version: "rewrite" is the pipeline's own, when check found the first draft broke a guard
- *  rule or missed a MUST; the first draft stays as the version before it. */
-export const SiblingKind = Schema.Literals(["swipe", "reword", "edit", "rewrite"])
+/** The player action that created a sibling. */
+export const SiblingKind = Schema.Literals(["swipe", "reword", "edit"])
 export type SiblingKind = typeof SiblingKind.Type
 
 /** A node's stages with one stage's outcome set (or removed with `undefined`); no key left is no map. */

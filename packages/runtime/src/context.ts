@@ -145,11 +145,6 @@ export const turnDeliveries = (resources: readonly Resource[], selected: readonl
   ...selected.filter((r) => !r.position),
 ]
 
-/** Preserve every delivered version in the journal, while request assembly selects the latest. */
-export const uniqueDeliveries = (snapshots: readonly DeliverySnapshot[]) => [
-  ...new Map(snapshots.map((s) => [`${s.resourceId}#${s.revision}`, s])).values(),
-]
-
 export const freeze = (r: Resource, previous?: DeliverySnapshot): DeliverySnapshot => ({
   resourceId: r.resourceId,
   revision: r.revision,

@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import { Effect, Stream } from "effect"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import { fake, type FakeCall } from "@effect-tavern/provider/src/fake.ts"
-import type { Beat, Card } from "../src/card.ts"
+import type { Card } from "../src/card.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
 import type { Hat } from "../src/fragment.ts"
 import type { Rows } from "../src/layer.ts"
@@ -76,7 +76,6 @@ test("Spans match content slices verbatim & omitted records explain yields, over
     guard: [],
     rules: {
       fields: [{ path: "hp", label: "HP", type: "int", min: 0, max: 10, initial: 3 }],
-      actions: [{ id: "rest", text: "Rest", do: [{ path: "hp", add: 1 }] }],
     },
     names: { char: "Marin" },
   }
@@ -153,10 +152,6 @@ test("Spans match content slices verbatim & omitted records explain yields, over
   assert.equal(
     spans.find((s) => s.source.resourceId === "card:harbor")?.source.rawText,
     "Harbor lore hook. Hi {{user}}.\n\nSecret for {{char}}.",
-  )
-  assert.equal(
-    spans.find((s) => s.source.entryId === "harbor" && s.source.layer === 2)?.source.rawText,
-    "Secret for {{char}}.",
   )
   assert.ok(!res.messages.some((m) => JSON.stringify(m.content).includes("Write to ")))
   // Offsets address the rendered message, even when substitution changes its length.
@@ -295,7 +290,7 @@ test("Exact SDK message parity: makeSession live `narrate` vs previewNarrate + w
         { activation: "always" as const, id: "voice", text: "Terse nautical tone" },
       ],
       guard: [],
-      rules: { fields: [], actions: [] },
+      rules: { fields: [] },
       names: { char: "Pi" },
     }
     const hat: Hat = {
@@ -328,7 +323,6 @@ test("Exact SDK message parity: makeSession live `narrate` vs previewNarrate + w
           if (phase === "narrate") {
             sdkCaptured.push(o.prompt)
           }
-          if (o.responseFormat?.type === "json") return { text: JSON.stringify({ fired: [] }) }
           return { text: phase === "narrate" ? "First reply prose." : "done" }
         })
         if (phase === "narrate") {
@@ -479,7 +473,7 @@ test("Resident face + unread section side by side & parts wholeMessage trace", a
       },
     ],
     guard: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
   }
   const s = makeSession({
     card,
@@ -514,17 +508,12 @@ test("Resident face + unread section side by side & parts wholeMessage trace", a
         residency: "window",
       },
     ],
-    opportunities: [],
-    beats: [],
     answers: {},
     end: "end",
-    brief: { must: [], may: [] },
     reply: [
       { type: "reasoning", text: "Internal reasoning" },
       { type: "text", text: "Spoken prose." },
     ],
-    fired: [],
-    violated: [],
     products: {},
     changes: [],
   })
@@ -584,7 +573,7 @@ test("Unconfigured routing (`format: undefined`), scoped `unfilled_holes`, and h
     greetings: [{ text: "Unused greeting with {{unused_hole}}." }],
     lore: [{ activation: "always" as const, id: "setting", text: "A quiet room." }],
     guard: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
   }
   const pv = as(
     "card",
@@ -613,7 +602,7 @@ test("Unconfigured routing (`format: undefined`), scoped `unfilled_holes`, and h
   assert.equal(evOmitted.source.whenDetails?.[0]?.passed, false)
 })
 
-// 7. Short-circuit `any`/`all` in real session & preview, dynamic greeting outcome separation, explicit `assumedMay: []`,
+// 7. Short-circuit `any`/`all` in real session & preview, dynamic greeting outcome separation, explicit `assumedDirection`,
 //    field sanitization, and multi-turn lore depth + superseded resident `modelSelectable`
 test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outcome separation", async () => {
   // 7a. Short-circuit condition: `any` first branch true, second branch compares enum field as number
@@ -656,7 +645,6 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
         { path: "phase", type: "enum", options: ["intro", "mid"], initial: "intro" },
         { path: "depth", type: "int", min: 0, max: 5, initial: 1 },
       ],
-      actions: [],
     },
   }
 
@@ -664,15 +652,12 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
   const scSession = makeSession({
     card: scCard,
     rows: () => ({}),
-    model: () =>
-      fake((o) =>
-        o.responseFormat?.type === "json" ? { text: JSON.stringify({ fired: [] }) } : { text: "Safe reply." },
-      ),
+    model: () => fake(() => ({ text: "Safe reply." })),
   })
   await Effect.runPromise(Stream.runDrain(scSession.act(null, { text: "Go" })))
 
   // Preview on short-circuited `any` marks 2nd detail as `skipped: true`, does not leak opening `alarm` into Outcome,
-  // respects explicit `assumedMay: []`, and sanitizes out-of-range/unknown fields.
+  // respects explicit `assumedDirection`, and sanitizes out-of-range/unknown fields.
   const scPreview = as(
     "card",
     previewNarrate({
@@ -682,18 +667,17 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
       facet: "card",
       greetingIndex: 0,
       fields: { depth: 999, typo: 42 },
-      assumedMay: [],
+      assumedDirection: "Stay by the lantern.",
     }),
   )
   const scSpan = scPreview.traces.flatMap((t) => t.spans).find((sp) => sp.source.fragmentId === "sc-frag")
   assert.ok(scSpan)
   assert.equal(scSpan.source.whenDetails?.[0]?.passed, true)
   assert.equal(scSpan.source.whenDetails?.[1]?.skipped, true)
-  // Dynamic greeting event opens lore window (`alarm`), but must NOT emit `Outcome: alarm` in narrator `<turn>`
-  assert.ok(!JSON.stringify(scPreview.messages).includes("Outcome: alarm"))
-  assert.equal(scPreview.upstream.direct.open.length, 1)
-  assert.deepEqual(scPreview.upstream.direct.may, [])
-  assert.ok(!JSON.stringify(scPreview.messages).includes("MAY reveal:"))
+  // The opening's alarm discloses the secret before narration even without a director.
+  assert.equal(scPreview.resources.find((r) => r.resourceId === "card:secret")?.windowNextLayer, 2)
+  assert.match(JSON.stringify(scPreview.messages), /Secret layer 2\./)
+  assert.match(scPreview.upstream.direct.direction!, /Stay by the lantern/)
   // Field sanitization: `depth` clamped to max 5, undeclared `typo` dropped
   assert.equal(scPreview.fields.find((f) => f.path === "depth")?.value, 5)
   assert.deepEqual(
@@ -730,16 +714,6 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
         ...openingCard,
         rules: {
           ...openingCard.rules,
-          actions: [
-            {
-              id: "strike",
-              text: "Strike",
-              roll: 0.5,
-              do: [{ event: "unused" }],
-              hit: [{ event: "hit:{depth}" }],
-              miss: [{ event: "miss" }],
-            },
-          ],
           readouts: [{ id: "look", text: "Look", options: [{ id: "yes", text: "Yes", do: [{ event: "seen" }] }] }],
         },
         lore: [{ ...openingCard.lore[0], offer: { not: { event: "night" } } }],
@@ -750,7 +724,7 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
       input: { text: "trial", note: "aside" },
     }),
   )
-  assert.deepEqual(trial.opening.eventOptions, ["hit:2", "miss", "seen", "night"])
+  assert.deepEqual(trial.opening.eventOptions, ["seen", "night"])
   assert.ok(trial.messages.some((m) => typeof m.content === "string" && m.content.includes("Begin.\n\naside")))
   const session = makeSession({ card: openingCard, rows: () => ({}), model: () => fake(() => ({ text: "ok" })) })
   const openingCalls = await Effect.runPromise(Stream.runCollect(session.begin({ greeting: 0 })))
@@ -760,11 +734,8 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
   assert.equal(opening.fields.find((f) => f.path === "depth")?.value, 2)
 
   // 7b. Superseded resident lore entry: resident at layer 1, now unlocked to layer 2 -> inCatalog && modelSelectable
-  // the story facet takes no field overrides: the path's own beat sets the depth that unlocks layer 2
-  const descendCard: Card = {
-    ...scCard,
-    rules: { ...scCard.rules, actions: [{ id: "descend", text: "Descend", do: [{ path: "depth", set: 2 }] }] },
-  }
+  // The story facet reads the path's field adjustment, which sets the depth that unlocks layer 2.
+  const descendCard = scCard
   const supersededPv = as(
     "story",
     previewNarrate({
@@ -790,15 +761,12 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
               residency: "window",
             },
           ],
-          opportunities: [],
-          beats: [{ next: "descend", seed: 0 }],
+
+          adjust: [{ path: "depth", set: 2 }],
           answers: {},
           end: "over",
           stages: { passage: { status: "failed" } },
-          brief: { must: [], may: [] },
           reply: [{ type: "text", text: "Reply 1." }],
-          fired: [],
-          violated: [],
           products: {},
           changes: [],
         },
@@ -829,7 +797,7 @@ test('Hat.deliver === "tool": lead span attribution, session parity, `deliver_ne
     greetings: [{ text: "Evening." }],
     lore: [{ activation: "always" as const, id: "setting", text: "Harbor at dusk." }],
     guard: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
   }
   const toolHat: Hat = {
     id: HatId.make("tool-hat"),
@@ -957,7 +925,7 @@ test('Hat.deliver === "tool": lead span attribution, session parity, `deliver_ne
     assert.equal(blank.traces[at - 1]?.zone, "history")
     assert.equal(blank.traces[at - 1]?.role, "assistant")
     assert.deepEqual([blank.traces[at]?.role, blank.traces[at]?.chars], ["user", 0])
-    assert.equal(blank.traces[at]?.source?.label, "input.text")
+    assert.equal(blank.traces[at]?.source?.label, "input")
     assert.equal(blank.wireError, undefined)
     assert.deepEqual(blank.diagnostics, [])
   }
@@ -984,7 +952,7 @@ test("Protocol-shell Hat: all 4 narrate slots, paired tool handshakes, assistant
         on: true,
       },
     ],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     names: { char: "Astra" },
   }
   const rows: Rows = {}
@@ -1195,7 +1163,7 @@ test("The delivery tool (#221) and the hat's wrap (#220) through preview: `{{too
     greetings: [{ text: "Evening." }],
     lore: [{ activation: "always" as const, id: "setting", text: "Harbor at dusk." }],
     guard: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     names: { char: "Lin" },
   }
   // Text delivery treats {{tool}} as an ordinary name.
@@ -1348,7 +1316,7 @@ test("Pack entries in Prompt Tree preview: explicit title/summary, sections life
     greetings: [{ text: "Opening." }],
     lore: [{ activation: "always", id: "setting", at: "tail", text: "Harbor." }],
     guard: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     names: { char: "Marin" },
   }
   const rows: Rows = {
@@ -1435,23 +1403,18 @@ test("#219 §3: lookup runs only on a turn with input (session.ts `hasInput`)", 
     greetings: [{ text: "Hello." }],
     lore: [{ id: "map", layers: ["The map."], unlock: { all: [] }, offer: { all: [] } }],
     guard: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
   }
   const connection = { format: "openai-compatible", prefill: true, reasoningBack: true } as const
-  const turn: TurnOf<Beat> = {
+  const turn: TurnOf = {
     id: NodeId.make(0),
     parent: null,
     input: { text: "" },
     read: [],
     deliveries: [],
-    opportunities: [],
-    beats: [],
     answers: {},
     end: "end",
-    brief: { must: [], may: [] },
     reply: [{ type: "text", text: "Hello." }],
-    fired: [],
-    violated: [],
     products: {},
     changes: [],
   }
@@ -1574,7 +1537,7 @@ test("#219 §3: lookup runs only on a turn with input (session.ts `hasInput`)", 
     previewNarrate({
       card: {
         ...card,
-        rules: { fields: [{ path: "hp", type: "int", initial: 0 }], actions: [] },
+        rules: { fields: [{ path: "hp", type: "int", initial: 0 }] },
         lore: [{ ...card.lore[0], unlock: { all: [{ path: "hp", op: "gte", value: 99 }] } }],
       },
       rows: {},
@@ -1596,12 +1559,12 @@ test("#219 §3: lookup runs only on a turn with input (session.ts `hasInput`)", 
   const noteSpan = noted.traces
     .flatMap((t) => t.spans.map((s) => ({ s, text: plainOf(noted.messages[t.index]).slice(s.start, s.end) })))
     .find(({ text }) => text === "Player note: Keep it short.")!
-  assert.equal(noteSpan.s.source.label, "input.note")
+  assert.equal(noteSpan.s.source.label, "direction")
   assert.equal(noteSpan.s.source.rawText, undefined)
 
   // Turns before the last passage boundary: one row, the request's history starts at the boundary
   const pathOf = (cut: boolean) =>
-    [0, 1, 2, 3].map((id): TurnOf<Beat> => ({
+    [0, 1, 2, 3].map((id): TurnOf => ({
       ...turn,
       id: NodeId.make(id),
       parent: id ? NodeId.make(id - 1) : null,
@@ -1609,7 +1572,7 @@ test("#219 §3: lookup runs only on a turn with input (session.ts `hasInput`)", 
       reply: [{ type: "text", text: `Prose ${id}.` }],
       ...(cut && id === 2 && { boundary: true }),
     }))
-  const story = (storyPath: readonly TurnOf<Beat>[]) =>
+  const story = (storyPath: readonly TurnOf[]) =>
     as(
       "story",
       previewNarrate({
@@ -1647,7 +1610,7 @@ test("Unselected mutually-exclusive palette entries are excluded from `omitted`"
     title: "Palette Test",
     fiction: [],
     greetings: [{ text: "Hi." }],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     lore: [],
     guard: [],
   }

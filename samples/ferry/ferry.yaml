@@ -88,7 +88,6 @@ rules:
   fields:
     - { path: 潮位, label: 潮位, group: 江面, type: int, min: 0, max: 3, initial: 1 }
     - { path: 天气, label: 天气, group: 江面, type: enum, options: [晴, 雨], initial: 晴, start: true }
-  actions: []
   readouts:
     - id: tide
       text: 这一幕里沧江渡口的水势有无涨落

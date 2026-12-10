@@ -145,12 +145,14 @@ test("tavern start prints its exchanges in plain text", async () => {
     assert.equal(requests.length, 1)
     const opening = readRequest(requests[0])!.said
     assert.deepEqual(
-      opening.map(({ who, texts }) => [who, texts]),
+      opening.slice(0, 2).map(({ who, texts }) => [who, texts]),
       [
         ["system", [standing("style", "Pack style")]],
-        ["user", ["写开场"]],
+        ["user", ["Continue."]],
       ],
     )
+    assert.equal(opening[2].who, "system")
+    assert.match(opening[2].texts.join(""), /<stage_directions>\nPlayer note: 写开场\n<\/stage_directions>/)
   } finally {
     host.kill()
     await host.exited

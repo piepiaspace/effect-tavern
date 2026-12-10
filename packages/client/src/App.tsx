@@ -30,7 +30,6 @@ import {
 } from "solid-js"
 import { read } from "./bridge.ts"
 import { Composer } from "./composer.tsx"
-import { dust } from "./dust.ts"
 import { copyText } from "./host.ts"
 import { Home } from "./home.tsx"
 import { imeController } from "./ime.ts"
@@ -92,6 +91,7 @@ import {
   working,
 } from "./store.ts"
 import { turn } from "./turn.ts"
+import { fetchStories } from "./wire.ts"
 import { leadKind, settleKind, TurnStatus } from "./turn-status.tsx"
 import { mountBack } from "./back.ts"
 import { close, onKey, pageCode } from "./pages.ts"
@@ -152,7 +152,7 @@ const paragraphs = blocks // the reader's own cut, so the editor opens on the pa
  *  opens (a textarea re-flowed the whole turn: its own padding, and a blank line where the paragraph gap was). The
  *  host is a rich one, so Enter is a paragraph as the browser makes it (a <p>, with the reader's gap) and ⇧↵ a newline
  *  in it, both what innerText reads back and `paragraphs` splits (in prose that newline is a paragraph on the way back); formatting and pasted markup are refused, text is
- *  text. ⌘↵ sends it as an `edit` sibling (check and record run over the player's text, nothing is narrated), Escape
+ *  text. ⌘↵ sends it as an `edit` sibling (record runs over the player's text, nothing is narrated), Escape
  *  cancels, and so does sending it unchanged or empty. Two keys under it do the same for a touch screen, which has
  *  neither. The paragraphs are plain DOM the editor fills once: the player's typing mutates them, and nothing reactive
  *  must own what it did not write. */
@@ -534,7 +534,7 @@ const Latest = () => {
 }
 
 /** The node being written: anchored at the top when it starts, quiet status before first character, live cursor while
- *  streaming, dust transition on rewrite, settling pill once prose finishes. A failed turn stays as a grey ghost with
+ *  streaming, settling pill once prose finishes. A failed turn stays as a grey ghost with
  *  the error under it (its line is back in the box unless the reader already started typing, and copy remains available). */
 export const Draft = (props: {
   d: DraftState
@@ -552,7 +552,6 @@ export const Draft = (props: {
   // until the reader is uncovered, where the full accumulated text lands in a single frame (#313).
   const renderedText = createMemo<string>((prev) => (props.covered ? (prev ?? "") : props.d.text))
   const hasProse = () => renderedText().length > 0
-  const rewriting = () => writing() && hasProse() && Boolean(props.d.prev)
   return (
     <section class={{ draft: true, dead: props.error !== null }}>
       <Said
@@ -561,13 +560,6 @@ export const Draft = (props: {
         canCopy={props.error !== null}
       />
       <div class="drafts">
-        <Show when={props.d.prev} keyed>
-          {(p) => (
-            <div class="prev" aria-hidden="true" ref={(el: HTMLElement) => void dust(el)}>
-              <Prose text={p} />
-            </div>
-          )}
-        </Show>
         <div class="now">
           <Show
             when={hasProse() || !writing()}
@@ -575,7 +567,7 @@ export const Draft = (props: {
               <TurnStatus
                 kind={leadKind(props.phase, props.d)}
                 variant="lead"
-                immediate={Boolean(props.d.prev) || (props.phase !== null && props.phase !== "narrate")}
+                immediate={props.phase !== null && props.phase !== "narrate"}
               />
             }
           >
@@ -591,9 +583,9 @@ export const Draft = (props: {
           </Show>
         </div>
       </div>
-      <Show when={done() || rewriting()}>
+      <Show when={done()}>
         <footer class="actions">
-          <TurnStatus kind={done() ? settleKind(props.phase) : "rewriting"} variant="pill" />
+          <TurnStatus kind={settleKind(props.phase)} variant="pill" />
         </footer>
       </Show>
       <Show when={props.error}>
@@ -1010,6 +1002,14 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
 export const App = () => {
   const pg = drawnPage(read(page))
   const covered = createMemo(() => pg() !== "reader")
+  // Refresh the shelf while any foreground turn or director rehearsal is running.
+  onSettled(() => {
+    const id = setInterval(() => {
+      if (registry.get(stories)?.stories.some((s) => s.busy !== null || s.preparing !== undefined))
+        fetchStories().catch(() => {}) // the dots stay until a read succeeds
+    }, 5000)
+    return () => clearInterval(id)
+  })
   // one Escape rule for every page over the reader, and the system's back one step out of what is on top (back.ts)
   onSettled(() => {
     addEventListener("keydown", onKey)

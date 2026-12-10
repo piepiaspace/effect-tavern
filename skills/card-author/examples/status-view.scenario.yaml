@@ -2,7 +2,6 @@
 #   bun run tavern card test skills/card-author/examples/status-view.yaml skills/card-author/examples/status-view.scenario.yaml
 # Each `record` reply holds, by product id, what the model would have produced: theater values as they are (`voices`, `options`), a world record whole (`hut`, replaced), and world table rows to
 # add (`supplies`, each row inserted with a new entityId). `answers` picks each readout's option by id.
-seed: 1
 greeting: 0
 steps:
   - text: 我往炉子里添了一块柴，问她电台还有声音吗。

@@ -18,7 +18,7 @@ import {
   type DeliverySnapshot,
 } from "./context.ts"
 import { holds, type Cond, type State as Paths } from "./cond.ts"
-import type { Beat, Check, Rpg, State } from "./card.ts"
+import type { Rpg, State } from "./card.ts"
 import {
   epoch,
   boundaryIndex,
@@ -29,7 +29,7 @@ import {
   makeSummaries,
   type Policy,
 } from "./history.ts"
-import { deliveredIn, deliveredOn, textOf as proseOf, type Turn as TurnOf } from "./journal.ts"
+import { deliveredIn, deliveredOn, textOf as proseOf, type Turn } from "./journal.ts"
 import { key, type Disclosure } from "./lore.ts"
 import { feedsChronicle, fold, render, type Product, type Catalog } from "./product.ts"
 import {
@@ -54,7 +54,6 @@ const title = (ref: string, fields: State, world: Record<string, unknown>): stri
   return value !== "" && (typeof value === "string" || typeof value === "number") ? String(value) : undefined
 }
 
-type Turn = TurnOf<Beat>
 /** Internal runtime projection. HTTP exposes projection.ts contracts instead of this complete journal view. */
 export interface Node {
   id: NodeId
@@ -64,7 +63,6 @@ export interface Node {
   worldChanges: readonly DomainChange[]
   heading?: string
   events: readonly string[]
-  checks: readonly Check[] // this turn's judged beats, in order; what the Record's check track draws
   delivered: readonly DeliverySnapshot[]
   playerCatalog: readonly PlayerCatalogItem[]
 }
@@ -105,29 +103,27 @@ const makeMechanics = (rpg: Rpg, products: readonly Product[], catalogs: readonl
     const tx = worldEffects(world, catalogs, w, false, validators)
     tx.replay(seed?.changes ?? [])
     const o = rpg.apply(s, opening ?? [], tx.write)
-    return { o, tx, fold: (beats: readonly Beat[]) => rpg.fold(o.s, beats, tx.write) }
+    return { o, tx }
   }
-  // A turn's state: the opening (a greeting's effects), then beats before the prose, then readout answers after it. All
+  // A turn's state: the opening (a greeting's effects), then readout answers after it. All
   // code folds over recorded outputs. The player's `adjust` goes last: a correction wins over everything the turn did.
   // `post` is what this turn emitted that no gate of its own could read: a greeting has no gate and a readout is answered
   // after the prose, so both open windows on the next turn.
   const settleFresh = (s: State, t: Turn, w: World) => {
-    const { o, tx, fold } = open(s, w, t.opening, t.passageSeed)
-    const b = fold(t.beats)
-    const pre = { fields: b.s, world: tx.world }
+    const { o, tx } = open(s, w, t.opening, t.passageSeed)
+    const pre = { fields: o.s, world: tx.world }
     tx.replay(t.changes)
-    const r = rpg.settleReadouts(b.s, t.answers, tx.write)
+    const r = rpg.settleReadouts(o.s, t.answers, tx.write)
     const a = rpg.apply(r.s, t.adjust ?? [], tx.write)
     // a static greeting had no gate, so its opening's events wait for the next turn's; a narrated root read them in its own
     const gated = !!(t.input.text || t.input.note || t.input.invoke?.length)
     return {
       s: a.s,
-      events: [...o.events, ...b.events, ...r.events, ...a.events],
-      checks: b.checks,
+      events: [...o.events, ...r.events, ...a.events],
       post: [...(gated ? [] : o.events), ...r.events, ...a.events],
       world: tx.world,
       worldChanges: tx.changes,
-      pre, // after opening and beats, before readouts and adjustments: what the turn's record saw
+      pre, // after opening, before readouts and adjustments: what the turn's record saw
     }
   }
   // Memoized per turn on the state it was settled from: a path's states are the same objects every time it is folded
@@ -162,7 +158,7 @@ export type MechanicsCache = ReturnType<typeof makeMechanics>
  *  that changes them settles under its own key. */
 export interface TurnMemoCore {
   readonly costs: WeakMap<Turn, number>
-  readonly summaries: ReturnType<typeof makeSummaries<Beat>>
+  readonly summaries: ReturnType<typeof makeSummaries>
   settledFor(mechanicsKey: string, rpg: Rpg, products: readonly Product[], catalogs: readonly Catalog[]): MechanicsCache
 }
 const MECHANICS_KEPT = 4
@@ -170,7 +166,7 @@ export const makeTurnMemoCore = (): TurnMemoCore => {
   const mechanics = new Map<string, MechanicsCache>() // insertion order is recency
   return {
     costs: new WeakMap(),
-    summaries: makeSummaries<Beat>(),
+    summaries: makeSummaries(),
     settledFor: (key, rpg, products, catalogs) => {
       const m = mechanics.get(key) ?? makeMechanics(rpg, products, catalogs)
       mechanics.delete(key)
@@ -409,22 +405,17 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       along().at(-1) ?? {
         s: rpg.initial,
         events: [],
-        checks: [],
         post: [],
         pre: { fields: rpg.initial, world: initial },
         world: initial,
         worldChanges: [],
       }
-    const text = (d: Disclosure) => L.text(d)
     return {
       get state(): State {
         return last().s
       },
       get events(): readonly string[] {
         return last().events
-      },
-      get checks(): readonly Check[] {
-        return last().checks
       },
       get pre() {
         return last().pre
@@ -457,7 +448,6 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
         return ledger(path, (t) => eventsByTurn.get(t)!, retained().summary, retained().start, retained().chronicles)
       },
       known: (recall = false, world = last().world) => known(path, world, recall),
-      text,
       /** A candidate turn settled on top of the path (setField's adjusted node, demand's `pre`). */
       settle: (t: Turn) => settleTurn(last().s, t, last().world),
       /** The node projection of the path's last turn. */
@@ -472,15 +462,12 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
           state: settled.s, // the fold to t's end
           ...(heading ? { heading: title(heading, settled.s, settled.world) } : {}),
           events: settled.events,
-          checks: settled.checks,
           delivered: t.deliveries,
           playerCatalog: withCatalog ? playerCatalog(ownResources()) : [],
         }
       },
-      /** The gate of the turn being made on this path: its settled state and beat events, what it read before the gate
-       *  (lookup and player auto invocations). The window reads the turn's events
-       *  plus what the turn before emitted after its own gate (readout events; a greeting's opening events): without
-       *  that carry a readout-only card never opened a window at all (found by the yandao card: no beat events). */
+      /** Evaluate offers after lookup and player invocations. The window also reads the parent's settlement
+       *  events, so a readout in one scene can disclose a layer in the next. */
       gate: ({
         state,
         events,
@@ -499,9 +486,8 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
         const offered = I.offers(g1, ds1, [...events, ...last().post]).map(({ id, layer }) => ({ id, layer }))
         // Story knowledge and request residency are separate. Previously disclosed lower layers do not
         // count as a new reveal; the caller freezes the full offered context and reuses it on a reword.
-        const disclosures = once([...before, ...offered.flatMap((d) => I.read(g1, ds1, ds1, d.id) ?? [])])
-        const open: Disclosure[] = offered
-        return { offered, disclosures, open, context: g1 }
+        const disclosures = once([...before, ...offered.flatMap((d) => I.read(g1, ds1, ds1, d.id) ?? []), ...offered])
+        return { offered, disclosures, context: g1 }
       },
     }
   }

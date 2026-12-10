@@ -1,10 +1,7 @@
 import type { StageStep, StageEvent, StageBudget } from "@effect-tavern/provider/src/stage.ts"
 // The Inspect projection: one turn as a chain of lines (`chain`), each naming what the detail beside it draws. `rows`
-// names each call's place: a check followed by a narrate failed into the second draft, the last narrate of a stopped
-// turn is where the player halted. A stage without a call takes no line. `chain` folds a two-draft turn's narrate and
-// check pairs, and one run of record calls (the settlement first, then the theaters in the order they started), each
-// into one line over its calls; a tool stage's steps are lines under their call. The last record line is what the node
-// keeps, so it stands without calls too (they go past the story's last 200 nodes). `writes` reads a settlement's changes
+// marks the last narrate of a stopped turn and groups record calls (settlement followed by theaters).
+// Tool steps sit below their call. The last record line is what the node keeps, so it stands without calls too (they go past the story's last 200 nodes). `writes` reads a settlement's changes
 // as what they wrote over what was there. `regions` splits a request at its cache breakpoints: the head (byte-stable),
 // the folded summary, recent history, this turn's input; a request without breakpoints is all input. Token counts are
 // per call (what the provider reports); a region's size is its characters.
@@ -20,15 +17,11 @@ export interface Row {
   phase: Phase
   status: Status
   call: Call
-  draft?: number // narrate and check: which draft; set only when the turn had two
 }
 
-export const rows = (calls: readonly Call[], turn: Pick<Turn<unknown>, "end">): Row[] => {
-  let draft = 0
-  const narrates = calls.filter((c) => c.phase === "narrate").length
+export const rows = (calls: readonly Call[], turn: Pick<Turn, "end">): Row[] => {
+  const lastNarrate = calls.findLastIndex((c) => c.phase === "narrate")
   return calls.map((c, i) => {
-    const drafting = c.phase === "narrate"
-    if (drafting) draft++
     const native = nativeTrace(c.out)
     // a call that failed (its `fault`; a fast pass's failure is an escalation, not the stage's) is the turn's last
     const status: Status =
@@ -38,13 +31,10 @@ export const rows = (calls: readonly Call[], turn: Pick<Turn<unknown>, "end">): 
           ? "stopped"
           : native && native.status !== "completed"
             ? "failed"
-            : c.phase === "check" && calls[i + 1]?.phase === "narrate"
-              ? "failed"
-              : drafting && draft === narrates && turn.end === "stopped"
-                ? "stopped"
-                : "ok"
-    const drafted = narrates > 1 && (c.phase === "narrate" || c.phase === "check")
-    return { phase: c.phase, status, call: c, ...(drafted && { draft }) }
+            : i === lastNarrate && turn.end === "stopped"
+              ? "stopped"
+              : "ok"
+    return { phase: c.phase, status, call: c }
   })
 }
 
@@ -52,9 +42,8 @@ export const rows = (calls: readonly Call[], turn: Pick<Turn<unknown>, "end">): 
 export type Subject =
   | { kind: "input" }
   | { kind: "untold" }
-  | { kind: "draft"; draft: number; rows: Row[]; failed: boolean } // failed: the draft was discarded
   | { kind: "record"; rows: Row[]; landed: boolean } // landed: its detail is what the node keeps
-  | { kind: "call"; row: Row; nth: number; ord?: number } // nth: its place among the calls of its stage
+  | { kind: "call"; row: Row; ord?: number }
   | { kind: "step"; row: Row; step: StageStep }
 export interface Line {
   id: string // stable as calls are filed: their place in the trace
@@ -73,9 +62,7 @@ export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolea
       of: {
         kind: "call",
         row,
-        // decide's nth reads the nth beat: a decision pre-check in front of its call is not one
-        nth: rs.slice(0, i).filter((x) => x.phase === row.phase && x.call.via !== "decision").length,
-        ...(ords[i] !== undefined && row.draft === undefined && { ord: ords[i] }), // a draft's line has its number
+        ...(ords[i] !== undefined && { ord: ords[i] }),
       },
       ...(steps.length && {
         kids: steps.map((step): Line => ({ id: `${id}:${step.index}`, of: { kind: "step", row, step } })),
@@ -88,26 +75,17 @@ export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolea
     if (row.phase === "record") {
       if (last.kind === "record") last.rows.push(row)
       else out.push({ id: `record:${rs.indexOf(row)}`, of: { kind: "record", rows: [row], landed: false } })
-    } else if (row.draft === undefined) out.push(call(row))
-    else if (last.kind === "draft" && last.draft === row.draft) {
-      last.rows.push(row)
-      last.failed ||= row.status !== "ok"
-    } else
-      out.push({
-        id: `draft:${row.draft}`,
-        of: { kind: "draft", draft: row.draft, rows: [row], failed: row.status !== "ok" },
-      })
+    } else out.push(call(row))
   }
-  const end = out.at(-1)!.of
-  if (end.kind === "record") end.landed = true
+  const end = out.findLast((line) => line.of.kind === "record")?.of
+  if (end?.kind === "record") end.landed = true
   else if (has.landed) out.push({ id: "record", of: { kind: "record", rows: [], landed: true } })
   for (const line of out) {
     if (line.of.kind === "record")
       line.of.rows.sort(
         (a, b) => Number(!!a.call.product) - Number(!!b.call.product) || (a.call.at ?? 0) - (b.call.at ?? 0),
       )
-    if ((line.of.kind === "record" || line.of.kind === "draft") && line.of.rows.length)
-      line.kids = line.of.rows.map(call)
+    if (line.of.kind === "record" && line.of.rows.length) line.kids = line.of.rows.map(call)
   }
   if (has.untold) out.push({ id: "untold", of: { kind: "untold" } })
   return out
@@ -120,12 +98,10 @@ export const landing = (lines: readonly Line[]): string =>
     lines.findLast((l) => l.of.kind === "record") ??
     flat(lines).findLast((l) => l.of.kind === "call" && l.of.row.phase === "narrate")
   )?.id ?? "input"
-/** The branches open at first: all but a discarded draft and lookup's steps. */
+/** The branches open at first: all but lookup's steps. */
 export const unfolded = (lines: readonly Line[]): string[] =>
   lines.flatMap((l) =>
-    !l.kids || (l.of.kind === "draft" && l.of.failed) || (l.of.kind === "call" && l.of.row.phase === "lookup")
-      ? []
-      : [l.id, ...unfolded(l.kids)],
+    !l.kids || (l.of.kind === "call" && l.of.row.phase === "lookup") ? [] : [l.id, ...unfolded(l.kids)],
   )
 /** The branches over a line, outermost first. */
 export const above = (lines: readonly Line[], id: string): string[] => {
@@ -404,7 +380,7 @@ export const byProduct = (ws: readonly Write[]): { id: string; writes: Write[] }
 // ───────── A row's head and its opened result, as data (inspector.tsx draws) ─────────
 
 /** The ordinal after a stage's name, only when that stage ran more than once in the node; a stage's pre-check
- *  (`via: "decision"`) counts apart from its LLM call, and lookup's apart from check's. */
+ *  (`via: "decision"`) counts apart from its LLM call, with separate counts for each phase. */
 export const ordinals = (rs: readonly Row[]): (number | undefined)[] => {
   const key = (r: Row) =>
     r.call.product ? `${r.phase}:product:${r.call.product}` : r.call.via ? `${r.phase}:${r.call.via}` : r.phase
@@ -436,11 +412,7 @@ export interface Digest {
   note?: string // grey, after the pills
   line?: string // the prose's first sentence, ellipsed by its column
 }
-/** What a head reads besides the call: the node's beats and checks, the brief's must, a product as declared. */
 export interface Facts {
-  beats: readonly { next: string; chance?: number }[]
-  checks: readonly { action: string; chance: number; roll: number; hit: boolean }[]
-  must: readonly string[]
   product: (id: string) => Asked | undefined
   /** The labels of the fields the chosen readout options write (a readout's answer moves fields, not products). */
   fields: (answers: Readonly<Record<string, string>>) => string[]
@@ -569,11 +541,7 @@ const abnormal = (status: string): Pill | undefined =>
       : status === "failed"
         ? { word: "failed", tone: "bad" }
         : undefined
-const ids = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : [])
-
-/** A row's head: what the stage decided, from the call's answer and the node's facts. `nth`: the row's place among
- *  the node's rows of its stage (decide reads the nth beat). A stage with nothing to say gives no pills. */
-export const digest = (r: Row, nth: number, f: Facts): Digest => {
+export const digest = (r: Row, f: Facts): Digest => {
   const out = r.call.out
   const o = (out ?? {}) as Record<string, unknown>
   const native = nativeTrace(out)
@@ -597,24 +565,8 @@ export const digest = (r: Row, nth: number, f: Facts): Digest => {
     }
   }
   switch (r.phase) {
-    case "decide": {
-      const beat = f.beats[nth]
-      if (beat?.chance === undefined) return { pills: [{ text: beat?.next ?? "end" }] }
-      const c = f.checks[f.beats.slice(0, nth + 1).filter((b) => b.chance !== undefined).length - 1]
-      return c
-        ? {
-            pills: [{ text: c.action, tone: c.hit ? "ok" : "bad" }],
-            note: `${c.roll.toFixed(2)} / ${Math.round(c.chance * 100)}%`,
-          }
-        : { pills: [{ text: beat.next }] }
-    }
     case "direct":
-      return {
-        pills: [
-          ...ids(o.must).map((text) => ({ text })),
-          ...ids(o.may).map((text) => ({ text, tone: "soft" as const })),
-        ],
-      }
+      return { pills: [], ...(typeof o.nextDirection === "string" && { line: firstSentence(o.nextDirection) }) }
     case "narrate": {
       return {
         pills: r.status === "stopped" ? [{ word: "stopped", tone: "warn" }] : [],
@@ -625,15 +577,6 @@ export const digest = (r: Row, nth: number, f: Facts): Digest => {
       const value = r.call.product && o[r.call.product]
       if (typeof value === "string" && value.trim()) return { pills: [], line: firstSentence(value) }
       return { pills: Array.isArray(value) && value.length ? [{ text: String(value.length) }] : [] }
-    }
-    case "check": {
-      const fired = ids(o.fired)
-      return {
-        pills: [
-          ...f.must.filter((id) => !fired.includes(id)).map((text) => ({ text, tone: "bad" as const })),
-          ...ids(o.violated).map((text) => ({ text, tone: "bad" as const })),
-        ],
-      }
     }
     case "polish":
       return { pills: [{ word: "sentences", n: polishPairs(r.call).filter((x) => x.before !== x.after).length }] }

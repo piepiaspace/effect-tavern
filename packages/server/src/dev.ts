@@ -39,26 +39,16 @@ const data = open(`${dir}/tavern.db`)
 void refresh(data) // the model-name table, in the background: startup never waits on models.dev
 
 let n = 0
-/** By phase: lookup reads nothing, decide ends, direct opens what the gate offered, check is clean, record answers each
- *  question with its first option and fills the asked products with canned rows. Prose streams a numbered paragraph.
- *  A line containing 重写 is the slow demo: longer prose at reading pace, a second of check and of record, and the
- *  rewrite — the first draft says 一稿, check fails it, the correction draft says 二稿. */
+/** A slow scripted narration gives the player time to exercise Stop while prose streams. */
 const answer = (o: FakeCall) => {
   // a hat's wrap (#220) moves the request's text into the delivery tool's description: read it there too
   const tools = (o.tools ?? []).flatMap((t) => (t.type === "function" ? [t] : []))
   const text = [...o.prompt.map(fakeText), ...tools.map((t) => t.description ?? "")].join("\n")
   const doc = readStage(o)
-  const demo = /重写|一稿|二稿/.test(text)
+  const demo = text.includes("重写")
   switch (doc.phase) {
     case "lookup":
       return { ...defaultAnswer(doc), delay: demo ? 1500 : 0 } // room to stop before the first character
-    case "direct":
-      return { text: JSON.stringify({ must: [], may: doc.open, tone: "平静" }) }
-    case "check":
-      return {
-        text: JSON.stringify({ fired: [], violated: text.includes("一稿") ? [doc.rules[0] ?? ""] : [] }),
-        delay: demo ? 1000 : 0,
-      }
     case "record": {
       // canned rows for the starter pack's products (runtime starter-pack.ts); any other product decodes to nothing here
       const canned: Record<string, unknown> = {
@@ -78,11 +68,11 @@ const answer = (o: FakeCall) => {
       const through = (r: { text: string; delay: number }) =>
         tools[0] ? { text: "", toolCalls: [{ name: tools[0].name, input: { text: r.text } }], delay: r.delay } : r
       return through({
-        text: `第${++n}段。${text.includes("<correction>") ? "二稿。" : demo ? "一稿。" : ""}${"雨刚停，屋檐上的水还在一滴一滴往下落。"}${"对方站在三步开外，没有说话，目光落在你带来的东西上。".repeat(demo ? 6 : 2)}`,
+        text: `第${++n}段。雨刚停，屋檐上的水还在一滴一滴往下落。${"对方站在三步开外，没有说话，目光落在你带来的东西上。".repeat(demo ? 6 : 2)}`,
         delay: demo ? 120 : 20,
       })
     }
-    default: // decide ends, polish hands every marked sentence back unchanged (a pass-through, so the prose stands)
+    default:
       return defaultAnswer(doc)
   }
 }
