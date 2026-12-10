@@ -13,7 +13,6 @@ export type TagsMap = Readonly<Record<string, readonly string[]>>
 /** The presence facets and the key of the word each is drawn by: the shelf's `#` words, the card page's chips. */
 export const FLAGS = [
   ["fields", "card.specState"],
-  ["readouts", "card.facetReadouts"],
   ["lore", "card.facetLore"],
   ["openings", "card.facetOpenings"],
 ] as const satisfies readonly (readonly [string, Key])[]

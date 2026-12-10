@@ -316,9 +316,9 @@ export const createTurn = ({
       if (registry.get(working)) streams.push(send({ kind: "skipStage", node: id, stage }, {}))
       else go({ kind: "skipStage", node: id, stage })
     },
-    setField: (id: Id, effects: Extract<Action, { kind: "setField" }>["effects"]): void =>
-      go({ kind: "setField", node: id, effects }),
-    /** One product asked for over a node's scene: a record call, the answer kept on the node, no turn and no draft. */
+    setField: (id: Id, patches: Extract<Action, { kind: "setField" }>["patches"]): void =>
+      go({ kind: "setField", node: id, patches }),
+    /** One 小剧场 asked for over a node's scene: a record call, the answer kept on the node, no turn and no draft. */
     demand: (id: Id, product: ProductId): void => {
       registry.set(error, null)
       go({ kind: "runStage", node: id, stage: "theater", product })

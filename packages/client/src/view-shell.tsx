@@ -29,6 +29,7 @@ import { updateComposition, working, type CardView } from "./store.ts"
 import { read } from "./bridge.ts"
 import { MediaFrame } from "./lightbox.tsx"
 import { presentation, safeCatalogUrl } from "./media.ts"
+import { compiledOf } from "./card-state.ts"
 import frameCss from "./lightbox.css?inline"
 
 const scalar = (v: unknown) => (["string", "boolean", "number"].includes(typeof v) ? String(v) : undefined)
@@ -71,9 +72,9 @@ export const ViewBlock = (props: Props) => {
     return viewBindings({
       view: props.view,
       node: props.node,
-      products: props.card.layer.products,
+      theaters: props.card.layer.theaters,
       names: props.card.layer.names,
-      fields: props.card.rules?.fields ?? [],
+      compiledState: compiledOf(props.card.state),
       ...(context && { context }),
     })
   })

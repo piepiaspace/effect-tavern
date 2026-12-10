@@ -1259,14 +1259,8 @@ export const PromptTreePage = () => {
                       const localVal = () =>
                         Object.hasOwn(mem().fields, f().path) ? mem().fields[f().path] : f().value
                       const changed = () => localVal() !== f().initial
-                      const fieldText = () => {
-                        const value = localVal()
-                        return typeof value === "string" ? value : ""
-                      }
-                      const numVal = (): number => {
-                        const v = localVal()
-                        return typeof v === "number" ? v : 0
-                      }
+                      const fieldText = () => (typeof localVal() === "string" ? (localVal() as string) : "")
+                      const numVal = () => (typeof localVal() === "number" ? (localVal() as number) : 0)
                       return (
                         <div class={{ "pt-field": true, changed: changed() }}>
                           <div class="flex items-center gap-1 min-w-0 flex-1 select-none">
@@ -1286,18 +1280,16 @@ export const PromptTreePage = () => {
                               <span class={DOT} aria-label={t("promptTree.modified")} />
                             </Show>
                           </div>
-
-                          <Show when={f().type === "int" || f().type === "number"}>
+                          <Show when={f().type === "integer" || f().type === "number"}>
                             <Stepper
                               label={f().label}
                               value={numVal()}
                               min={f().min}
                               max={f().max}
-                              step={f().type === "int" ? 1 : 0.5}
+                              step={f().type === "integer" ? 1 : 0.5}
                               onChange={(n) => setField(f().path, n, "step")}
                             />
                           </Show>
-
                           <Show when={f().type === "boolean"}>
                             <Switch
                               on={Boolean(localVal())}
@@ -1305,7 +1297,6 @@ export const PromptTreePage = () => {
                               onFlip={() => setField(f().path, !localVal())}
                             />
                           </Show>
-
                           <Show when={f().type === "enum" && f().options?.length}>
                             <Menu
                               small
@@ -1315,8 +1306,7 @@ export const PromptTreePage = () => {
                               onPick={(v) => setField(f().path, v)}
                             />
                           </Show>
-
-                          <Show when={f().type === "enum" && !f().options?.length}>
+                          <Show when={f().type === "string"}>
                             <input
                               type="text"
                               class="pt-input hairline"
@@ -1328,6 +1318,11 @@ export const PromptTreePage = () => {
                               value={fieldText()}
                               onInput={(e) => setField(f().path, e.currentTarget.value, "text")}
                             />
+                          </Show>
+                          <Show when={f().type === "array" || f().type === "object"}>
+                            <span class="mono text-footnote text-ink-3 truncate min-w-0">
+                              {JSON.stringify(localVal())}
+                            </span>
                           </Show>
                         </div>
                       )

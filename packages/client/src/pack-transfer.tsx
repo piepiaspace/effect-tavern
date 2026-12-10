@@ -14,7 +14,7 @@ import { pendingPackWrite, saveFile, transferPackItems } from "./wire.ts"
 
 const sectionNames: Record<PackTransferSection, Key> = {
   entries: "prompts.tab",
-  products: "packs.tabProducts",
+  theaters: "packs.tabProducts",
   lexicon: "packs.lexicon",
   judges: "polish.judges",
   snippets: "writing.snippets",
@@ -57,7 +57,7 @@ function failure(error: unknown) {
 }
 
 export function slotNotice(renamed: readonly RenamedItem[]) {
-  const slots = renamed.filter((item) => item.section === "products").map(({ before, after }) => before + " → " + after)
+  const slots = renamed.filter((item) => item.section === "theaters").map(({ before, after }) => before + " → " + after)
   return slots.length ? t("packs.newSlots", { slots: slots.join(", ") }) : ""
 }
 

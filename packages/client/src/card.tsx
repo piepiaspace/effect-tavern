@@ -8,6 +8,7 @@
 // the player's first words start it.
 import type { ShownGreeting as Greeting } from "@effect-tavern/runtime/src/card.ts"
 import type { ActiveContextView } from "@effect-tavern/runtime/src/projection.ts"
+import { catalogOfTheater } from "@effect-tavern/runtime/src/theater.ts"
 import { tokens } from "@effect-tavern/runtime/src/tokens.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
@@ -47,10 +48,9 @@ export { openCard, openGallery, requestCardTab, type CardTab }
 const catalogTitle = (c: CardView, catalogId: string): string => {
   const slot = c.media?.portraits?.find((s) => s.catalog === catalogId && s.label)
   if (slot?.label) return slot.label
-  const boundIds = new Set(c.media?.illustrations?.map((b) => b.product) ?? [])
-  for (const p of c.layer.products) {
-    if (!boundIds.has(p.id) || !p.label || p.shape.kind !== "table") continue
-    if (p.shape.columns.some((col) => col.key === "id" && col.catalog === catalogId)) return p.label
+  const boundIds = new Set(c.media?.illustrations?.map((b) => b.theater) ?? [])
+  for (const p of c.layer.theaters) {
+    if (boundIds.has(p.id) && p.label && catalogOfTheater(p) === catalogId) return p.label
   }
   return catalogId
 }
@@ -166,7 +166,7 @@ export const CardPage = () => {
     return resolveGallery(view(), {
       storyOpen: openForCard,
       pathNodes: openForCard ? line() : [],
-      headContext: h ? { worldState: { ...h.context.worldState }, products: h.context.products } : null,
+      headContext: h ? { state: h.context.state, derived: h.context.derived } : null,
       headEvents: h?.events,
       showAll: showAll(),
       peekedKeys: peeked(),

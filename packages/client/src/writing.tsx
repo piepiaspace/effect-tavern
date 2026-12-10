@@ -129,7 +129,7 @@ export const WritingPage = () => {
   }
   const outputs = pendingTable<boolean>()
   const outputKey = (p: Output) => JSON.stringify([p.from, p.id])
-  const outputOn = (p: Output) => outputs.shown(outputKey(p), !!p.on)
+  const outputOn = (p: Output) => outputs.shown(outputKey(p), p.on !== false)
   const toggleOutput = async (p: Output) => {
     const on = !outputOn(p)
     const owner = p.from === "card" ? "cards" : "packs"

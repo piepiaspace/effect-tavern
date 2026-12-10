@@ -1,6 +1,6 @@
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
-import type { Product } from "@effect-tavern/runtime/src/product.ts"
+import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { Textarea } from "@ui-sdk/solid/textarea"
@@ -20,8 +20,8 @@ interface EditingProduct extends ProductEditDraft {
   on: boolean
 }
 
-const isBuiltIn = (p: Product) => productKind(p) !== "theater"
-const sameItems = (a: readonly Product[], b: readonly Product[]) =>
+const isBuiltIn = (p: Theater) => productKind(p) !== "theater"
+const sameItems = (a: readonly Theater[], b: readonly Theater[]) =>
   a.length === b.length && a.every((item, i) => item === b[i])
 
 export const ProductsTab = (props: {
@@ -31,7 +31,7 @@ export const ProductsTab = (props: {
   onTransferred?: (id: string, renamed: readonly RenamedItem[]) => void
 }) => {
   const packId = createMemo(() => props.pack.id)
-  const products = (): readonly Product[] => props.pack.products ?? []
+  const products = (): readonly Theater[] => props.pack.theaters ?? []
 
   const [filter, setFilter] = createSignal<TheaterFilter>("all")
   const [query, setQuery] = createSignal("")
@@ -53,7 +53,7 @@ export const ProductsTab = (props: {
     })
   }
 
-  const openEdit = (p: Product) => {
+  const openEdit = (p: Theater) => {
     editName = p.label ?? p.id
     ed.open({
       id: p.id,
@@ -71,13 +71,13 @@ export const ProductsTab = (props: {
     const d = editing()
     if (!d || !d.label.trim() || !d.text.trim()) return false
     await props.onSave((pack) => {
-      const list = pack.products ?? []
+      const list = pack.theaters ?? []
       const base = editedProduct(
         list.find((p) => p.id === d.id),
         d,
       )
-      const item: Product = { ...base, on: d.on }
-      return { ...pack, products: d.isNew ? [...list, item] : list.map((p) => (p.id === d.id ? item : p)) }
+      const item: Theater = { ...base, on: d.on }
+      return { ...pack, theaters: d.isNew ? [...list, item] : list.map((p) => (p.id === d.id ? item : p)) }
     })
     return true
   }
@@ -98,9 +98,9 @@ export const ProductsTab = (props: {
     const finish = ed.beginSave(t("common.deleteFailed"))
     if (!finish) return
     const work = props.onSave((p) => {
-      const next = (p.products ?? []).filter((item) => item.id !== d.id)
-      const { products: _, ...rest } = p
-      return next.length ? { ...rest, products: next } : rest
+      const next = (p.theaters ?? []).filter((item) => item.id !== d.id)
+      const { theaters: _, ...rest } = p
+      return next.length ? { ...rest, theaters: next } : rest
     })
     if (await finish(work)) dlg.close()
   }
@@ -118,7 +118,7 @@ export const ProductsTab = (props: {
     return { all: products().length, demand, turn }
   })
 
-  const matchesQuery = (p: Product, needle: string) =>
+  const matchesQuery = (p: Theater, needle: string) =>
     !needle ||
     (p.label ?? "").toLowerCase().includes(needle) ||
     p.id.toLowerCase().includes(needle) ||
@@ -154,7 +154,6 @@ export const ProductsTab = (props: {
   const kindOptions = (): readonly Option<ProductKind>[] => [
     { value: "theater", label: t(KIND_LABEL.theater) },
     { value: "composer", label: t(KIND_LABEL.composer) },
-    { value: "chronicle", label: t(KIND_LABEL.chronicle) },
   ]
 
   const triggerOptions = (): readonly Option<"demand" | "turn">[] => [
@@ -178,9 +177,9 @@ export const ProductsTab = (props: {
         transfer={
           <TabTransferMenu
             pack={props.pack}
-            sections={["products"]}
+            sections={["theaters"]}
             canExport={products().length > 0}
-            fileTag="products"
+            fileTag="theaters"
             onImported={(id, renamed) => props.onTransferred?.(id, renamed)}
             onNotice={ed.setNotice}
           />
@@ -255,7 +254,7 @@ export const ProductsTab = (props: {
                   <ItemTransferActions
                     pack={props.pack}
                     packs={props.packs ?? []}
-                    section="products"
+                    section="theaters"
                     itemId={d().id}
                     itemName={d().label}
                     beforeTransfer={persistDraft}

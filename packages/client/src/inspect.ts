@@ -1,13 +1,13 @@
 import type { StageStep, StageEvent, StageBudget } from "@effect-tavern/provider/src/stage.ts"
 // The Inspect projection: one turn as a chain of lines (`chain`), each naming what the detail beside it draws. `rows`
 // marks the last narrate of a stopped turn and groups record calls (settlement followed by theaters).
-// Tool steps sit below their call. The last record line is what the node keeps, so it stands without calls too (they go past the story's last 200 nodes). `writes` reads a settlement's changes
-// as what they wrote over what was there. `regions` splits a request at its cache breakpoints: the head (byte-stable),
+// Tool steps sit below their call. The last record line is what the node keeps, so it stands without calls too (they go past the story's last 200 nodes). `drafted` reads a settlement's
+// answer as the values it wrote, by the fields' names. `regions` splits a request at its cache breakpoints: the head (byte-stable),
 // the folded summary, recent history, this turn's input; a request without breakpoints is all input. Token counts are
 // per call (what the provider reports); a region's size is its characters.
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
 import type { Asked, Event, Phase } from "@effect-tavern/runtime/src/session.ts"
-import type { DomainChange } from "@effect-tavern/runtime/src/world.ts"
+import { tokensToPointer } from "@effect-tavern/runtime/src/state.ts"
 import type { Line as DecisionLine } from "@effect-tavern/runtime/src/decision.ts"
 
 export type Call = Extract<Event, { kind: "call" }>
@@ -302,80 +302,34 @@ export const recovered = (r: Row): number =>
     ? (nativeTrace(r.call.out)?.steps.reduce((n, s) => n + s.calls.filter((c) => !c.result.ok).length, 0) ?? 0)
     : 0
 
-/** What a settlement returned; nothing from one that did not finish. */
+/** What a settlement returned (runtime scene.ts `record`): the state draft it wrote and the events it named; nothing
+ *  from one that did not finish. */
 export interface Recorded {
-  changes: readonly DomainChange[]
-  products: Readonly<Record<string, unknown>>
-  answers: Readonly<Record<string, string>>
+  state?: unknown
+  events: readonly string[]
 }
 export const recorded = (r: Row): Recorded | undefined => {
-  if (r.phase !== "record" || r.call.product || nativeTrace(r.call.out)?.status !== "completed") return undefined
-  const v = (r.call.out as { value?: Partial<Recorded> }).value ?? {}
-  return { changes: v.changes ?? [], products: v.products ?? {}, answers: v.answers ?? {} }
+  if (r.phase !== "record" || r.call.product || r.call.via === "decision" || r.call.fault) return undefined
+  const out = r.call.out
+  if (!out || typeof out !== "object" || "status" in out) return undefined
+  const v = out as { state?: unknown; events?: readonly string[] }
+  return { ...(v.state !== undefined && { state: v.state }), events: v.events ?? [] }
 }
 
-/** One value a change moved: both sides of a rewrite, `now` alone for a new one, `was` alone for a removed one. */
+/** One value a draft wrote, by the shown name of its path. */
 export interface Delta {
   key: string
-  was?: unknown
-  now?: unknown
-}
-export interface Write {
-  product: string
-  verb: "insert" | "patch" | "remove" | "replace"
-  entity?: string // the row a patch is of: its first column's value, else its id
-  deltas?: Delta[]
-  whole?: { was?: unknown; now: unknown } // a replaced value that is no record, drawn by its shape
+  now: unknown
 }
 const isRow = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-/** The keys of `next` over `prev`, a nested record by its own keys. */
-const deltas = (prev: Record<string, unknown>, next: Record<string, unknown>, under = ""): Delta[] =>
-  Object.entries(next).flatMap(([k, now]) => {
-    const was = prev[k]
-    if (isRow(was) && isRow(now)) return deltas(was, now, `${under}${k}.`)
-    return [{ key: under + k, ...(was !== undefined && !same(was, now) && { was }), now }]
-  })
-export const writes = (changes: readonly DomainChange[], product: Facts["product"]): Write[] =>
-  changes.map((c): Write => {
-    switch (c.kind) {
-      case "replace": {
-        if (!isRow(c.value)) return { product: c.product, verb: "replace", whole: { was: c.prev, now: c.value } }
-        const prev = isRow(c.prev) ? c.prev : {}
-        const value = c.value
-        const gone = Object.keys(prev).filter((k) => !(k in value))
-        return {
-          product: c.product,
-          verb: "replace",
-          deltas: [...deltas(prev, value), ...gone.map((key) => ({ key, was: prev[key] }))],
-        }
-      }
-      case "patch_record":
-        return { product: c.product, verb: "patch", deltas: deltas(c.prev, c.patch) }
-      case "insert_entity":
-        return { product: c.collection, verb: "insert", deltas: deltas({}, c.data) }
-      case "patch_entity": {
-        const shape = product(c.collection)?.shape
-        const first = shape?.kind === "table" ? c.prev[shape.columns[0]?.key ?? ""] : undefined
-        return {
-          product: c.collection,
-          verb: "patch",
-          entity: first === undefined ? c.entityId : shownValue(first),
-          deltas: deltas(c.prev, c.patch),
-        }
-      }
-      case "remove_entity":
-        return {
-          product: c.collection,
-          verb: "remove",
-          deltas: Object.entries(c.prev).map(([key, was]) => ({ key, was })),
-        }
-    }
-  })
-
-/** Writes by the product they are of, in the order it was first touched. */
-export const byProduct = (ws: readonly Write[]): { id: string; writes: Write[] }[] =>
-  [...new Set(ws.map((w) => w.product))].map((id) => ({ id, writes: ws.filter((w) => w.product === id) }))
+/** The pointers a draft writes: a nested record by its own keys, a list or a scalar whole. */
+const leaves = (draft: unknown, tokens: readonly string[] = []): { pointer: string; now: unknown }[] =>
+  isRow(draft) && (tokens.length === 0 || Object.keys(draft).length)
+    ? Object.entries(draft).flatMap(([k, v]) => leaves(v, [...tokens, k]))
+    : [{ pointer: tokensToPointer(tokens), now: draft }]
+/** A settlement's draft as what it wrote, each value by its field's shown name. */
+export const drafted = (draft: unknown, f: Pick<Facts, "label">): Delta[] =>
+  draft === undefined ? [] : leaves(draft).map(({ pointer, now }) => ({ key: f.label(pointer), now }))
 
 // ───────── A row's head and its opened result, as data (inspector.tsx draws) ─────────
 
@@ -414,13 +368,13 @@ export interface Digest {
 }
 export interface Facts {
   product: (id: string) => Asked | undefined
-  /** The labels of the fields the chosen readout options write (a readout's answer moves fields, not products). */
-  fields: (answers: Readonly<Record<string, string>>) => string[]
+  /** A state path's shown name: the field's `x-label`, else its dot path. */
+  label: (pointer: string) => string
 }
 
-/** A product's shown name. */
+/** A theater's shown name. */
 export const labelOf = (f: Pick<Facts, "product">, id: string): string => f.product(id)?.label ?? id
-/** The facts as the calls saw them: a product as the last of them that asked for it declared it, else as it is now. */
+/** The facts as the calls saw them: a theater as the last of them that asked for it declared it, else as it is now. */
 export const asAsked = (rs: readonly Row[], f: Facts): Facts => ({
   ...f,
   product: (id) => rs.flatMap((r) => r.call.asks ?? []).findLast((p) => p.id === id) ?? f.product(id),
@@ -436,24 +390,10 @@ const readTitles = (calls: readonly StageStep["calls"][number][]): string[] => [
     ),
   ),
 ]
-/** The products a record wrote: the world products its changes touched and the scene products it finished with. */
-const written = (value: unknown, f: Pick<Facts, "product" | "fields">): string[] => {
-  const v = (value ?? {}) as {
-    changes?: { product?: string; collection?: string }[]
-    products?: Record<string, unknown>
-    answers?: Record<string, string>
-  }
-  return [
-    ...new Set([
-      ...f.fields(v.answers ?? {}),
-      ...(v.changes ?? [])
-        .flatMap((c) => [c.product ?? c.collection ?? ""])
-        .filter(Boolean)
-        .map((id) => labelOf(f, id)),
-      ...Object.entries(v.products ?? {}).flatMap(([k, x]) => (x === undefined || x === "" ? [] : [labelOf(f, k)])),
-    ]),
-  ]
-}
+/** The fields a settlement wrote, by their shown names. */
+const written = (r: Row, f: Pick<Facts, "label">): string[] => [
+  ...new Set(drafted(recorded(r)?.state, f).map((d) => d.key)),
+]
 const unescapeAttr = (s: string) =>
   s
     .replace(/&gt;/g, ">")
@@ -547,9 +487,8 @@ export const digest = (r: Row, f: Facts): Digest => {
   const native = nativeTrace(out)
   if (native) {
     const bad = abnormal(native.status)
-    const value = (out as { value?: unknown }).value
     const calls = native.steps.flatMap((s) => s.calls)
-    const names = r.phase === "lookup" ? readTitles(calls) : written(value, f)
+    const names = r.phase === "lookup" ? readTitles(calls) : []
     return { pills: [...(bad ? [bad] : []), ...names.map((text) => ({ text }))] }
   }
   // a call that failed has no answer: the row says so, and the page words the fault (inspector.tsx)
@@ -574,7 +513,8 @@ export const digest = (r: Row, f: Facts): Digest => {
       }
     }
     case "record": {
-      const value = r.call.product && o[r.call.product]
+      if (!r.call.product) return { pills: written(r, f).map((text) => ({ text })) }
+      const value = o[r.call.product]
       if (typeof value === "string" && value.trim()) return { pills: [], line: firstSentence(value) }
       return { pills: Array.isArray(value) && value.length ? [{ text: String(value.length) }] : [] }
     }
@@ -585,14 +525,13 @@ export const digest = (r: Row, f: Facts): Digest => {
   }
 }
 
-/** One item of a tool step's line: a search and its hit count, the titles read, a record operation on a product by
- *  its shown name, or the completion call as what it wrote. A step that did nothing has no items, and no line. */
+/** One item of a tool step's line: a search and its hit count, the titles read, or any other tool by its name. A step
+ *  that did nothing has no items, and no line. */
 export type Op =
   | { kind: "search"; query: string; n?: number; error?: string }
   | { kind: "read"; titles: string[]; error?: string }
-  | { kind: "op"; verb: string; target: string; error?: string }
-  | { kind: "wrote"; names: string[]; error?: string }
-export const stepOps = (step: StageStep, f: Pick<Facts, "product" | "fields">): Op[] =>
+  | { kind: "op"; verb: string; error?: string }
+export const stepOps = (step: StageStep): Op[] =>
   step.calls.flatMap((c): Op[] => {
     const error = c.result.ok ? undefined : c.result.code
     const e = error === undefined ? {} : { error }
@@ -608,12 +547,5 @@ export const stepOps = (step: StageStep, f: Pick<Facts, "product" | "fields">): 
       ]
     }
     if (c.name === "read_context") return [{ kind: "read", titles: readTitles([c]), ...e }]
-    if (c.name === "finish_record") {
-      const names = c.result.ok ? written(c.result.value, f) : []
-      return names.length || error !== undefined ? [{ kind: "wrote", names, ...e }] : []
-    }
-    const m = /^(read|replace|patch|insert|remove)_(.+)$/.exec(c.name)
-    return [
-      m ? { kind: "op", verb: m[1], target: labelOf(f, m[2]), ...e } : { kind: "op", verb: c.name, target: "", ...e },
-    ]
+    return [{ kind: "op", verb: c.name, ...e }]
   })
