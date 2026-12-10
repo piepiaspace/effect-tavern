@@ -390,9 +390,13 @@ const run = async () => {
     check(places() === before, "no line moves as the detail changes")
   }
 
-  // a step: its own thinking, input and answer, and no request
+  // a step: clicking anywhere on a branch row capsule toggles expand and collapse
   if (!phone) {
-    line("lookup")!.querySelector<HTMLElement>(".tw")!.click()
+    line("lookup")!.click()
+    check(await until(() => line("条目 0")), "clicking a collapsed branch row expands it")
+    line("lookup")!.click()
+    check(await until(() => !line("条目 0")), "clicking an expanded branch row collapses it")
+    line("lookup")!.click()
     await until(() => line("条目 0"))
   } else {
     toPane(t("inspector.pipeline"))

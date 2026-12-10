@@ -970,14 +970,12 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                 class="chain"
                 aria-label={t("inspector.pipeline")}
                 activation="automatic"
-                expandOnPress={false}
                 value={currentId() ?? null}
                 onValueChange={(id) => id && choose(id)}
                 expanded={opened()}
                 onExpandedChange={(open) => setUnfold({ node: props.id, open })}
                 onAction={(id) => {
-                  if (!opened().includes(id)) setUnfold({ node: props.id, open: [...opened(), id] })
-                  props.onOpen()
+                  if (!flat(lines()).find((l) => l.id === id)?.kids) props.onOpen()
                 }}
               >
                 <Lines

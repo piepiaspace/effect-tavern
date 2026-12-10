@@ -32,7 +32,7 @@ export const Notebook = (props: { id: NodeId; detail?: () => TurnDetail }) => {
         const [open, setOpen] = createSignal(false)
         return (
           <Collapsible open={open()} onOpenChange={setOpen}>
-            <CollapsibleTrigger class="inline-flex items-center gap-1 text-footnote text-ink-2">
+            <CollapsibleTrigger class="flex w-full items-center gap-1.5 px-2 py-1.5 rounded-base text-footnote text-ink-2 cursor-pointer transition-colors hover:bg-surface-2">
               <Caret aria-hidden="true" />
               {t("notebook.title")}
             </CollapsibleTrigger>
