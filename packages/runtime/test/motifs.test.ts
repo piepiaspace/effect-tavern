@@ -55,8 +55,8 @@ test("only a confirmed motif paragraph reaches the writer", async () => {
     return { text: answer }
   })
   const s = makeSession({
-    card: { ...chat, products: [] },
-    rows: () => ({ pack: { ...pack, products: [], lexicon: [], polish: { echo } } }),
+    card: { ...chat, state: undefined, theaters: [] },
+    rows: () => ({ pack: { ...pack, theaters: [], lexicon: [], polish: { echo } } }),
     decision: () => (connected ? decision : undefined),
     model: () => model,
   })
@@ -111,8 +111,8 @@ test("a directorless writing pack without Decision prepares motifs only after an
   const phases: Phase[] = []
   let answer = ""
   const s = makeSession({
-    card: { ...chat, products: [] },
-    rows: () => ({ pack: { ...pack, products: [] } }),
+    card: { ...chat, state: undefined, theaters: [] },
+    rows: () => ({ pack: { ...pack, theaters: [] } }),
     model: () =>
       fake((call) => {
         const doc = readStage(call)

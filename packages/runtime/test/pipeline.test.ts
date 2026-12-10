@@ -16,10 +16,10 @@ const card = {
   director: true,
   lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)),
   lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }],
-  passages: [{ when: { all: [] }, text: "次日。", digest: ["notes"] }],
+  passages: [{ when: { all: [] }, note: "次日。", boundary: true }],
 }
 const FIRST = "第一稿：不是这样而是那样。".repeat(24)
-const canned = { notes: "N", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }
+const canned = { options: ["A", "B", "C", "D"] }
 
 /** The stages a fault can be put in, and the three faults a model can give: a failed call, no model, a broken
  *  connection. The narrator always answers. */
@@ -28,12 +28,9 @@ type Faulted = (typeof STAGES)[number]
 const Fault = Schema.Literals(["none", "call", "no-model", "connection"])
 type Fault = typeof Fault.Type
 
-const digesting = (o: FakeCall) => readStage(o).subject.includes("preceding story transcript")
-/** Which of the faulted stages a record-phase call is: the settlement, a theater, or a passage's digest. */
-const recordKind = (o: FakeCall): Faulted => {
-  const d = readStage(o)
-  return digesting(o) ? "passage" : d.tools.includes("finish_record") ? "record" : "theater"
-}
+const isPassageCall = (o: FakeCall) => JSON.stringify(o.prompt).includes("次日。")
+/** Which of the faulted stages a record-phase call is: the settlement or a theater. */
+const recordKind = (o: FakeCall): Faulted => (readStage(o).asked.length > 0 ? "theater" : "record")
 
 const scripted = (faults: Partial<Record<Faulted, Fault>>) => {
   const replyOf = (o: FakeCall): FakeReply => {
@@ -43,6 +40,7 @@ const scripted = (faults: Partial<Record<Faulted, Fault>>) => {
   }
   const failsHere = (o: FakeCall) => {
     const d = readStage(o)
+    if (isPassageCall(o)) return faults.passage !== undefined && faults.passage !== "none"
     const stage = d.phase === "record" ? recordKind(o) : d.phase === "narrate" ? undefined : d.phase
     const fault = stage && faults[stage]
     // the record-phase stages share one model, so every fault of theirs goes in as a failed call
@@ -112,7 +110,7 @@ it.effect.prop(
       else assert.notEqual(turn.stages?.polish?.status, "failed")
       assert.equal(turn.stages?.record?.status, on("record") ? "failed" : "committed")
       if (on("theater")) assert.deepEqual(turn.stages?.theater?.failedProducts, ["options"])
-      else assert.deepEqual(turn.products.options, canned.options)
+      else assert.deepEqual(turn.theaters.options, canned.options)
       // a passage opens only on a committed record; a failed one is the passage's outcome on the turn's node
       const child = [...S.log.nodes.values()].find((t) => t.parent === turn.id)
       if (on("record")) assert.deepEqual([turn.stages?.passage, child], [undefined, undefined])
@@ -191,7 +189,8 @@ test("direction refreshes only for a decisive deviation, including after a quiet
     const S = makeSession({
       card: {
         ...chat,
-        products: [],
+        state: undefined,
+        theaters: [],
         director,
       },
       rows: () => ({}),
@@ -242,7 +241,7 @@ test("a guard with no director uses paragraph polish and preserves the narrator'
     return { text: JSON.stringify({ "hit-1": "The lantern flickered." }) }
   })
   const S = makeSession({
-    card: { ...chat, products: [], guard: [rule] },
+    card: { ...chat, state: undefined, theaters: [], guard: [rule] },
     rows: () => ({}),
     model: () => model,
     decision: () =>
@@ -269,7 +268,7 @@ test("a quiet director leaves both the foreground direction and the settled note
   })
   const book = {
     ...chat,
-    products: [],
+    theaters: [],
     director: { playbook: "Leave quiet scenes open." },
     lore: [
       {
@@ -287,7 +286,7 @@ test("a quiet director leaves both the foreground direction and the settled note
   })
   const other = await Effect.runPromise(outcome(S.act(null, { text: "the other branch" })))
   const node = await Effect.runPromise(outcome(S.act(null, { text: "watch the harbor" })))
-  S.setField(node.id, [{ path: "hp", set: 22 }])
+  S.setField(node.id, [{ op: "replace", path: "/hp", value: 22 }])
   S.checkout(other.id)
   await Effect.runPromise(Stream.runDrain(S.prepareNotebook(node.id, () => true)!))
   assert.equal(node.direction, undefined)
@@ -306,7 +305,7 @@ test("a quiet director leaves both the foreground direction and the settled note
   assert.doesNotMatch(background, /the other branch/)
   calls.length = 0
   await Effect.runPromise(outcome(S.act(node.id, { text: "listen" })))
-  assert.deepEqual(calls, ["narrate"])
+  assert.deepEqual(calls, ["narrate", "record"])
 })
 
 test("outline and offscreen memory cross quiet turns and transcript cuts only on their branch", async () => {
@@ -314,9 +313,9 @@ test("outline and offscreen memory cross quiet turns and transcript cuts only on
   const S = makeSession({
     card: {
       ...chat,
-      products: [],
+      theaters: [],
       director: true,
-      passages: [{ when: { path: "hp", is: 10 }, digest: [], note: "Begin the new day." }],
+      passages: [{ when: { path: "hp", is: 10 }, boundary: true, note: "Begin the new day." }],
     },
     rows: () => ({}),
     model: () =>
@@ -343,7 +342,7 @@ test("outline and offscreen memory cross quiet turns and transcript cuts only on
   assert.match(requests.at(-1)!, /Guard relieved.*Courier at sea/)
   const sibling = await Effect.runPromise(outcome(S.act(root.id, { text: "take another road" })))
   S.setNotebook(sibling.id, { offscreen: ["Sibling-only plan"] })
-  S.setField(quiet.id, [{ path: "hp", set: 10 }])
+  S.setField(quiet.id, [{ op: "replace", path: "/hp", value: 10 }])
   const opening = await Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: quiet.id, stage: "passage" })))
   assert.equal(opening.boundary, true)
   const assertMemory = (request: string) => {
@@ -362,7 +361,7 @@ test("director can clear resolved beats and offscreen threads with empty lists",
   const requests: string[] = []
   let reply = JSON.stringify({ offscreen: [] })
   const S = makeSession({
-    card: { ...chat, products: [], director: true },
+    card: { ...chat, theaters: [], director: true },
     rows: () => ({}),
     model: () =>
       fake((o) => {
@@ -386,7 +385,7 @@ test("director can clear resolved beats and offscreen threads with empty lists",
   assert.match(requests.at(-1)!, /"beats":\["Act 1"\]/)
   assert.doesNotMatch(requests.at(-1)!, /Courier at sea/)
   // Ancestor setField invalidates descendant machine preparation while preserving player edits.
-  S.setField(root.id, [{ path: "hp", set: 8 }])
+  S.setField(root.id, [{ op: "replace", path: "/hp", value: 8 }])
   assert.equal(S.log.nodes.get(first.id)!.notebook, undefined)
   assert.deepEqual(S.log.nodes.get(root.id)!.notebook, { beats: ["Act 1"], offscreen: ["Courier at sea"] })
 })
@@ -461,8 +460,8 @@ test("sleep-time motifs belong to this prose window and only reach the next turn
       ...chat,
       director: true,
       lexicon: card.lexicon,
-      products: [],
-      passages: [{ when: { path: "hp", is: 10 }, digest: [], note: "Start a new passage." }],
+      theaters: [],
+      passages: [{ when: { path: "hp", is: 10 }, boundary: true, note: "Start a new passage." }],
     },
     model: () => model,
     rows: () => ({}),
@@ -506,14 +505,14 @@ test("sleep-time motifs belong to this prose window and only reach the next turn
     const child = await act(parent.id, "look around")
     assert.deepEqual(
       prompts.map((p) => p.phase),
-      ["narrate", "polish"],
+      ["narrate", "polish", "record"],
     )
     assert.ok(!prompts[0].text.includes(motif))
     assert.equal(prompts[1].text.includes(motif), parent === river)
     if (parent === river) {
       await prepare(child)
       assert.deepEqual(S.log.nodes.get(child.id)?.motifs, [motif])
-      S.setField(child.id, [{ path: "hp", set: 10 }])
+      S.setField(child.id, [{ op: "replace", path: "/hp", value: 10 }])
       prompts.length = 0
       const opening = await Effect.runPromise(
         outcome(S.runStage({ kind: "runStage", node: child.id, stage: "passage" })),

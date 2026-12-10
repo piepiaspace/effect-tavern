@@ -52,9 +52,9 @@ test("A session: known and unknown names at each entry point", async () => {
       { id: "held", layers: ["HELD {{given}}."], unlock: { all: [] }, offer: { any: [] } },
       { activation: "always" as const, id: "style", text: "FRAME {{char}}" },
     ],
-    products: [
-      { role: "theater" as const, id: ProductId.make("kept"), text: "ASK {{char}}", shape: { kind: "text" } },
-      { role: "theater" as const, id: ProductId.make("blk"), text: "BLOCK {{char}}", shape: { kind: "text" } },
+    theaters: [
+      { id: ProductId.make("kept"), text: "ASK {{char}}" },
+      { id: ProductId.make("blk"), text: "BLOCK {{char}}" },
     ],
   }
   const pack: Layer = {
@@ -67,9 +67,9 @@ test("A session: known and unknown names at each entry point", async () => {
       { activation: "always" as const, id: "setting", text: "PACK {{place}}" },
     ],
 
-    products: [
-      { role: "theater", shape: { kind: "text" }, id: ProductId.make("town"), text: "TOWN {{place}}", on: true },
-      { role: "theater", shape: { kind: "text" }, id: ProductId.make("gone"), text: "TOWN-NO {{missing}}", on: true },
+    theaters: [
+      { id: ProductId.make("town"), text: "TOWN {{place}}", on: true },
+      { id: ProductId.make("gone"), text: "TOWN-NO {{missing}}", on: true },
     ],
   }
   const local = { id: "local", name: "local", card: card.id }
@@ -158,8 +158,8 @@ test("A session: known and unknown names at each entry point", async () => {
   assert.ok(has(record, "kept: ASK 依瑞丝"))
   assert.ok(has(record, "REVIEW 依瑞丝"))
   const n1 = nodeOf(first)
-  assert.equal(n1.turn.products.kept, "K")
-  assert.equal(n1.turn.products.gone, "GONE")
+  assert.equal(n1.turn.theaters.kept, "K")
+  assert.equal(n1.turn.theaters.gone, "GONE")
   assert.equal(n1.turn.input.text, "依瑞丝 typed")
   assert.deepEqual(
     n1.delivered.map((d) => d.text),
@@ -187,7 +187,7 @@ test("A session: known and unknown names at each entry point", async () => {
     S.runStage({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("blk") }),
   )
   assert.ok(has(doc(asked, "record"), "blk: BLOCK 依瑞丝"))
-  assert.equal(nodeOf(asked).turn.products.blk, "DEMANDED")
+  assert.equal(nodeOf(asked).turn.theaters.blk, "DEMANDED")
   // Replay: the name that filled a told entry taken away, the old node keeps what it was told and nothing throws; the
   // card's own text now has an open hole, and the next turn still runs.
   rows = { ...player, local }
@@ -229,16 +229,6 @@ test("A session: known and unknown names at each entry point", async () => {
       [{ lore: [{ activation: "always" as const, id: "style", text: "F {{missing}}" }] }, "narrate", "F {{missing}}"],
       [{ fiction: [{ id: "f", text: "F {{missing}}" }] }, "narrate", "F {{missing}}"],
       [{ director: true, guard: ["别替 {{user}} 说话"] }, "direct", "<rules>\n别替 {{user}} 说话"], // the guard line kept, the literal in it
-      [
-        {
-          rules: {
-            ...chat.rules,
-            readouts: [{ id: "r", text: "R {{missing}}", options: [{ id: "a", text: "{{missing}}", do: [] }] }],
-          },
-        },
-        "record",
-        "r: R {{missing}} [a: {{missing}}]",
-      ],
       [{ lore: [{ id: "l", layers: ["L {{missing}}."], ...always }] }, "narrate", "L {{missing}}."],
       [{ lore: [{ id: "l", layers: ["L."], sections: [{ id: "s", text: "S {{missing}}." }], ...always }] }, "", ""],
     ] as [Partial<Card>, string, string][]) {
@@ -248,14 +238,12 @@ test("A session: known and unknown names at each entry point", async () => {
       assert.ok(nodeOf(es), JSON.stringify(c))
       if (seen) assert.ok(has(doc(es, phase), seen), seen)
     }
-    // a card's product with an open hole is asked with the literal, on demand too
+    // a card's theater with an open hole is asked with the literal, on demand too
     const Q = at({
-      products: [
+      theaters: [
         {
-          role: "theater" as const,
           id: ProductId.make("q"),
           text: "Q {{missing}}",
-          shape: { kind: "text" as const },
           on: false,
         },
       ],
@@ -291,11 +279,9 @@ test("A session: known and unknown names at each entry point", async () => {
         ...plain,
         pack: {
           ...kit,
-          products: [
+          theaters: [
             {
               id: ProductId.make("aside"),
-              role: "theater",
-              shape: { kind: "text" },
               text: "{{char}} 的旁白",
               on: true,
             },
@@ -305,7 +291,7 @@ test("A session: known and unknown names at each entry point", async () => {
       model: () => scripted,
     })
     assert.deepEqual([Y.layer.holes, Y.layer.entries[0].text], [["char"], "{{char}} 的往事。"])
-    assert.equal(Y.layer.products.find((p) => p.id === "aside")!.text, "{{char}} 的旁白")
+    assert.equal(Y.layer.theaters.find((p) => p.id === "aside")!.text, "{{char}} 的旁白")
     const ran = await collect(Y.begin({ note: "开始" }))
     assert.ok(nodeOf(ran))
     assert.ok(!doc(ran, "narrate").some((m) => m.includes("{{char}}")))
@@ -317,22 +303,6 @@ test("A session: known and unknown names at each entry point", async () => {
     const es = await collect(session.act(null, { text: "hi" }))
     assert.ok(has(doc(es, "direct"), "RULE 依瑞丝"))
     assert.ok(!has(doc(es, "narrate"), "RULE 依瑞丝"))
-  }
-  // Readouts: the question and its options expanded.
-  {
-    const opt = (text: string) => [{ id: "a", text, do: [] }]
-    const R = makeSession({
-      card: {
-        ...chat,
-        names: { char: "依瑞丝" },
-        rules: { ...chat.rules, readouts: [{ id: "r", text: "READ {{char}}", options: opt("OPT {{char}}") }] },
-      },
-      rows: () => plain,
-      model: () => scripted,
-    })
-    const es = await collect(R.act(null, { text: "hi" }))
-    assert.ok(has(doc(es, "record"), "r: READ 依瑞丝 [a: OPT 依瑞丝]"))
-    assert.deepEqual(nodeOf(es).turn.answers, { r: "a" })
   }
 })
 
@@ -378,9 +348,7 @@ test("What a client reads: the holes nothing fills, derived from the text", () =
       { activation: "always" as const, id: "style", text: "{{a}} {{user}}" },
       { activation: "always" as const, id: "voice", text: "{{off}}", enabled: false },
     ],
-    products: [
-      { role: "theater" as const, id: ProductId.make("q"), text: "{{f}}", shape: { kind: "text" }, on: false },
-    ], // off is still demandable
+    theaters: [{ id: ProductId.make("q"), text: "{{f}}", on: false }], // off is still demandable
   }
   const kit: Layer = {
     id: PackId.make("k"),
@@ -390,7 +358,7 @@ test("What a client reads: the holes nothing fills, derived from the text", () =
       { id: "x", text: "{{h}}" },
       { activation: "always" as const, id: "setting", text: "{{g}}" },
     ],
-    products: [{ role: "theater", shape: { kind: "text" }, id: ProductId.make("t"), text: "{{i}}" }],
+    theaters: [{ id: ProductId.make("t"), text: "{{i}}" }],
     snippets: [{ id: "quick", name: "s", text: "{{j}}", after: "{{k}}" }],
     names: { h: "H" },
   }
@@ -401,17 +369,10 @@ test("What a client reads: the holes nothing fills, derived from the text", () =
   // a player's name fills it; a slot the player's fragment overrides does not go out, so its hole is not one
   const mine = { ...on, entries: [{ activation: "always" as const, id: "style", text: "plain" }], names: { b: "B" } }
   assert.deepEqual(view(shelf, { local: mine }), ["c", "d", "e", "a", "user", "f"])
-  // guard lines and readouts
-  assert.deepEqual(
-    view({
-      ...chat,
-      guard: ["{{m}}"],
-      rules: { ...chat.rules, readouts: [{ id: "r", text: "{{n}}", options: [{ id: "a", text: "{{o}}", do: [] }] }] },
-    }),
-    ["m", "n", "o"],
-  )
+  // guard lines
+  assert.deepEqual(view({ ...chat, guard: ["{{m}}"] }), ["m"])
   // the persona's own text is scanned; its name fills `user`
-  assert.deepEqual(view({ ...chat, fiction: [], products: [] }, { persona: { name: "N", text: "{{z}} {{user}}" } }), [
+  assert.deepEqual(view({ ...chat, fiction: [], theaters: [] }, { persona: { name: "N", text: "{{z}} {{user}}" } }), [
     "z",
   ])
 })

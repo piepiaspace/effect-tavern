@@ -9,7 +9,7 @@ import { decodeCard, type Card } from "../src/card.ts"
 import { catalogBlock, contextLookup, loreResource } from "../src/context.ts"
 import { lookupQuestions } from "../src/decision.ts"
 import { ProductId } from "../src/ids.ts"
-import { validate, type Product } from "../src/product.ts"
+import { validateTheater, type Theater } from "../src/theater.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
@@ -58,10 +58,9 @@ it.effect("judge is allowed on on_demand entries and automatic theaters only", (
       /model-readable/,
     )
     decodeCard({ ...chat, lore: [lore("a", JUDGE)] })
-    const theater: Product = { id: ProductId.make("aside"), role: "theater", text: "aside", shape: { kind: "text" } }
-    validate({ ...theater, judge: JUDGE })
-    assert.throws(() => validate({ ...theater, trigger: "demand", judge: JUDGE }), /automatic theater/)
-    assert.throws(() => validate({ ...theater, role: "chronicle", judge: JUDGE }), /automatic theater/)
+    const theater: Theater = { id: ProductId.make("aside"), text: "aside" }
+    validateTheater({ ...theater, judge: JUDGE })
+    assert.throws(() => validateTheater({ ...theater, trigger: "demand", judge: JUDGE }), /automatic theater/)
   }),
 )
 
@@ -76,7 +75,7 @@ const lookupSession = (entries: Card["lore"], decision: BoundDecision) => {
   })
   const other = fake((o) => defaultAnswer(readStage(o)))
   const S = makeSession({
-    card: { ...chat, lore: entries, products: [] },
+    card: { ...chat, lore: entries, theaters: [] },
     rows: () => ({}),
     model: (p) => (p === "lookup" ? light : other),
     decision: () => decision,
@@ -145,13 +144,13 @@ it.effect("native mode: one call over the whole catalog, a judged entry over HI,
 // failed or blocked call, or no decision model all generate it. A plain theater beside it is never asked about.
 const theaterRun = (decision: BoundDecision | undefined) =>
   Effect.gen(function* () {
-    const products: Product[] = [
-      { id: ProductId.make("aside"), role: "theater", text: "aside", shape: { kind: "text" }, on: true, judge: JUDGE },
-      { id: ProductId.make("plain"), role: "theater", text: "plain", shape: { kind: "text" }, on: true },
+    const theaters: Theater[] = [
+      { id: ProductId.make("aside"), text: "aside", on: true, judge: JUDGE },
+      { id: ProductId.make("plain"), text: "plain", on: true },
     ]
     const model = fake((o) => defaultAnswer(readStage(o), { aside: "an aside", plain: "a line" }))
     const S = makeSession({
-      card: { ...chat, products },
+      card: { ...chat, theaters },
       rows: () => ({}),
       model: () => model,
       ...(decision && { decision: () => decision }),
@@ -175,8 +174,8 @@ it.effect("an automatic theater is skipped only on a clear no", () =>
         const no = gate(() => ({ aside: yes(0.1) }), mode)
         const { t, calls } = yield* theaterRun(no.decision)
         assert.deepEqual(no.asked, [["aside"]])
-        assert.equal(t.products.aside, undefined)
-        assert.equal(t.products.plain, "a line")
+        assert.equal(t.theaters.aside, undefined)
+        assert.equal(t.theaters.plain, "a line")
         assert.deepEqual(t.stages?.theater, { status: "committed" })
         assert.ok(!calls.some((c) => c.product === "aside"))
         const row = calls.find((c) => c.via === "decision")!
@@ -187,7 +186,7 @@ it.effect("an automatic theater is skipped only on a clear no", () =>
     )
     yield* Effect.forEach([0.6, 0.9], (p) =>
       theaterRun(gate(() => ({ aside: yes(p) })).decision).pipe(
-        Effect.map(({ t }) => assert.equal(t.products.aside, "an aside")),
+        Effect.map(({ t }) => assert.equal(t.theaters.aside, "an aside")),
       ),
     )
     const failing = [
@@ -205,14 +204,14 @@ it.effect("an automatic theater is skipped only on a clear no", () =>
     const errors = yield* Effect.forEach(failing, (answer) =>
       theaterRun(gate(answer).decision).pipe(
         Effect.map(({ t, calls }) => {
-          assert.equal(t.products.aside, "an aside")
+          assert.equal(t.theaters.aside, "an aside")
           assert.deepEqual(t.stages?.theater, { status: "committed" })
           return (calls.find((c) => c.via === "decision")!.out as { error: string }).error
         }),
       ),
     )
     assert.deepEqual(errors, ["upstream down", "blocked:safety"])
-    assert.equal((yield* theaterRun(undefined)).t.products.aside, "an aside")
+    assert.equal((yield* theaterRun(undefined)).t.theaters.aside, "an aside")
   }),
 )
 
@@ -223,12 +222,10 @@ it.effect("a blank judge is no judge: nothing is asked and the theater generates
     const S = makeSession({
       card: {
         ...chat,
-        products: [
+        theaters: [
           {
             id: ProductId.make("aside"),
-            role: "theater",
             text: "aside",
-            shape: { kind: "text" },
             on: true,
             judge: " \n ",
           },
@@ -243,7 +240,7 @@ it.effect("a blank judge is no judge: nothing is asked and the theater generates
         }),
     })
     const { t, calls } = yield* run(S, S.log.head)
-    assert.deepEqual([asked, t.products.aside], [0, "an aside"])
+    assert.deepEqual([asked, t.theaters.aside], [0, "an aside"])
     assert.ok(!calls.some((c) => c.via === "decision"))
   }),
 )
@@ -254,12 +251,10 @@ it.effect("every automatic theater skipped is not a failure", () =>
     const S = makeSession({
       card: {
         ...chat,
-        products: [
+        theaters: [
           {
             id: ProductId.make("aside"),
-            role: "theater",
             text: "aside",
-            shape: { kind: "text" },
             on: true,
             judge: JUDGE,
           },
@@ -270,7 +265,7 @@ it.effect("every automatic theater skipped is not a failure", () =>
       decision: () => fakeDecision(() => ({ aside: yes(0.05) })),
     })
     const { t } = yield* run(S, S.log.head)
-    assert.deepEqual([t.products, t.stages?.theater], [{}, undefined])
+    assert.deepEqual([t.theaters, t.stages?.theater], [{}, undefined])
   }),
 )
 
@@ -281,12 +276,10 @@ it.effect("a rerun of a theater its judge skipped generates it, with no decision
     const S = makeSession({
       card: {
         ...chat,
-        products: [
+        theaters: [
           {
             id: ProductId.make("aside"),
-            role: "theater",
             text: "aside",
-            shape: { kind: "text" },
             on: true,
             judge: JUDGE,
           },
@@ -301,8 +294,8 @@ it.effect("a rerun of a theater its judge skipped generates it, with no decision
         }),
     })
     const { t } = yield* run(S, S.log.head)
-    assert.deepEqual([asked, t.products], [1, {}])
+    assert.deepEqual([asked, t.theaters], [1, {}])
     const again = yield* outcome(S.runStage({ kind: "runStage", stage: "theater", node: t.id }))
-    assert.deepEqual([asked, again.products.aside], [1, "an aside"])
+    assert.deepEqual([asked, again.theaters.aside], [1, "an aside"])
   }),
 )

@@ -12,7 +12,7 @@ names:
 persona:
   text: |-
     你是替故人李鹤送还遗物的旧友。三年前李鹤在江南犯下大案、遭官府与师门两道追索，在关外与你结识并托付了随身短剑，只说若有朝一日听闻他的死讯，便去越州苦竹岭找他的同门师兄裴青舟。你并不知道当年江南那桩旧案的内情，只为践行诺言、寻访故人死因而来。
-# Bands of the readout are `when` fragments: the narrator reads the band's text, never the number.
+# The fiction's variants read `bond` through `when`: the narrator reads the variant's text, never the number.
 fiction:
   - id: pei
     label: 裴青舟
@@ -41,8 +41,8 @@ greetings:
       听见你的脚步声在阶前停住，那人没有回头，只有右手无声地垂落下来，停在了腰间那柄乌木鞘长剑的剑柄上方。
 
       「苦竹岭早就没茶了。」裴青舟的声音像竹林里的冷雾一样平淡，「山路湿滑，过路的客人若只是避雨，歇过脚便请下山吧。」
-  - do:
-      - { path: bond, set: 4 }
+  - patches:
+      - { op: replace, path: /bond, value: 4 }
     text: |-
       雨丝斜斜地掠过竹林荒亭，在石桌上积起一层薄薄的水光。你没有拐弯抹角，进亭之后便解下腰间那柄跟了你三年的牛皮鞘旧短剑，平平地推到了石桌中央。
 
@@ -51,42 +51,66 @@ greetings:
       亭外竹叶沙沙作响，过了好半晌，裴青舟才缓缓收回按剑的手，抬起那双布满血丝的眼看向你，声音比刚才哑了几分：
 
       「这把剑，他从不离身……你是从何处得来的？他临走前，到底跟你说过什么？」
-rules:
-  fields:
-    - { path: hp, label: 体力, group: Body, type: int, min: 0, max: 100, initial: 40 }
-    - { path: foe, label: 敌手, group: People, type: int, min: 0, initial: 30 }
-    # a readout: never settled before the prose
-    - { path: bond, label: 交情, group: People, type: int, min: -30, max: 100, initial: 0, start: true }
-  readouts:
-    - id: warmth
-      text: 这一幕里裴青舟对待你的态度
-      options:
-        - id: cold
-          text: 敌意加深，出言驱赶、拔剑相向或厉声喝止
-          do:
-            - { path: bond, add: -5 }
-        - id: flat
-          text: 冷淡审视，只做试探盘问而未见触动
-          do: []
-        - id: warm
-          text: 有所触动，戒心稍缓并肯听你细说或接话
-          do:
-            - { path: bond, add: 4 }
-        - id: close
-          text: 防线大开，为你所言所行深深震动、流露悲恸或吐露实情
-          do:
-            - { path: bond, add: 8 }
-            - { event: warmth:close }
-    - id: strike
-      text: 这一幕交锋的结果
-      options:
-        - { id: none, text: 双方没有交手或尚未分出结果, do: [] }
-        - { id: hit, text: 裴青舟受伤, do: [{ path: foe, add: -10 }, { event: "strike:hit" }] }
-        - { id: miss, text: 玩家受伤, do: [{ path: hp, add: -10 }, { event: "strike:miss" }] }
-  over:
-    any:
-      - { path: hp, is: 0 }
-      - { path: foe, is: 0 }
+# One state tree (JSON Schema). A field's `x-prompt` is what the record judges on the scene; the events it names open
+# the lore windows next turn.
+state:
+  schema:
+    type: object
+    properties:
+      hp:
+        type: integer
+        minimum: 0
+        maximum: 100
+        x-label: 体力
+        x-group: Body
+        x-prompt: 这一幕交锋玩家受伤时减 10，并记事件 strike:miss
+      foe:
+        type: integer
+        minimum: 0
+        x-label: 敌手
+        x-group: People
+        x-prompt: 这一幕交锋裴青舟受伤时减 10，并记事件 strike:hit
+      bond:
+        type: integer
+        minimum: -30
+        maximum: 100
+        x-label: 交情
+        x-group: People
+        x-start: true
+        x-prompt: |-
+          这一幕里裴青舟对待你的态度：敌意加深、出言驱赶或拔剑相向减 5；冷淡审视、只作试探不变；有所触动、肯听你细说加 4；防线大开、流露悲恸或吐露实情加 8，并记事件 warmth:close
+      scene:
+        type: object
+        x-label: 场景
+        x-prompt: 当前场景所在的位置，以及眼下在场的人物（用姓名，玩家写「玩家」）与各自此刻的神态。
+        properties:
+          place: { type: string }
+          present:
+            type: array
+            items:
+              type: object
+              properties:
+                name: { type: string }
+                mood: { enum: [calm, tense] }
+              required: [name, mood]
+        required: [place, present]
+      people:
+        type: array
+        x-label: 新人物
+        x-fold: append
+        x-prompt: 这一幕新出场或新提及、不在卡片固有设定中（排除裴青舟、李鹤与玩家）且尚未记入的旁人，每人一行；没有则不写。
+        items:
+          type: object
+          properties:
+            name: { type: string }
+            note: { type: string }
+          required: [name, note]
+    required: [hp, foe, bond, scene, people]
+  initial: { hp: 40, foe: 30, bond: 0, scene: { place: "", present: [] }, people: [] }
+over:
+  any:
+    - { path: hp, is: 0 }
+    - { path: foe, is: 0 }
 lore:
   - id: setting
     title: 苦竹岭荒亭
@@ -122,35 +146,3 @@ lexicon:
   - { id: fingers, pattern: "手指.{0,12}?松开", tag: cliche }
   - { id: collar, pattern: "摩挲.{0,12}?衣领", tag: cliche }
 director: true
-# World products (src/product.ts), one of each shape the card adds: a feed record with a nested table (scene: read
-# back to the model as `Current:`), and an entity table with recall (people: maintained by upsert/remove transactions
-# along the path, which the lookup stage can deliver later, like lore). `options` is the player's toggle.
-products:
-  - id: scene
-    role: world
-    label: 场景
-    text: |-
-      当前场景所在的位置，以及眼下在场的人物（用姓名，玩家写「玩家」）与各自此刻的神态。
-    shape:
-      kind: record
-      keys:
-        - { key: place, type: text }
-        - key: present
-          shape:
-            kind: table
-            columns:
-              - { key: name, type: text }
-              - { key: mood, type: enum, options: [calm, tense] }
-    feed: true
-  - id: people
-    role: world
-    label: 新人物
-    text: |-
-      这一幕新出场或新提及、不在卡片固有设定中（排除裴青舟、李鹤与玩家）且尚未记入已知列表的旁人，每人一行；没有则留空。
-    shape:
-      kind: table
-      columns:
-        - { key: name, type: text }
-        - { key: note, type: text }
-      max: 8
-    recall: name

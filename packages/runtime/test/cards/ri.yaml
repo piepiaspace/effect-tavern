@@ -1,9 +1,9 @@
 # 青空 理: the MVU example card, remastered into prose chapters and conditional bands.
 # 地点 → frame (setting); "你是新来的牧师" → frame (persona). 角色信息 / NPC信息 → fiction prose fragments.
 # 变量分阶段-好感度 (seven named bands) → six fiction fragments with `when` on 好感度. 理.好感度 [-30,100]
-# → an int field (initial 0; openings 0 and 2 set 15 and 60), moved by a readout in record. <user>.与理的关系 (恋人 / 哥哥)
+# → an integer with seven `x-bands` (initial 0; openings 0 and 2 set 15 and 60), judged by record. <user>.与理的关系 (恋人 / 哥哥)
 # → two hidden booleans. 角色事件-告白 → a two-layer lore entry whose offer is the confession condition.
-# A readout settles the relationship once the player answers.
+# The record settles the relationship once the player answers.
 id: ri
 title: 理
 summary: 一对一：青空理，小镇教堂的圣女；好感度随每一幕的相处变化，理的态度随之分段。
@@ -148,8 +148,8 @@ fiction:
       独处反应：两人独处之时，她早已完全褪去了曾经的拘谨与心绪不宁，会毫无保留地依偎在你的怀抱之中，用饱含深情的目光凝视着你的双眼。她常常像温顺的小猫般紧贴在你胸前轻声撒娇，自然而然地说出「我爱你」之类的情话，如今的她能坦率自在地表达满溢的爱意。你们会充满期待地共同细致规划着属于彼此的未来蓝图，她兴奋地讨论着理想中的家园或是更长远的相伴细节，眼里闪耀着憧憬的光；夜深人静之际，她尤其喜欢与你十指相扣一同静默祷告，虔诚地感谢神明赐予的相遇与相爱，并祈愿这份幸福能绵延至永恒。
       独处话语示例：「能够像现在这样真实地拥抱着你，毫无保留地诉说着心底的爱意，这对我而言是超越过往所有想象的奇迹…谢谢你赋予我这份安心与勇气。」「或许听起来有些心急，但我已经在悄悄构思未来我们家的布置细节了…因为我坚信那一天一定会到来，和你共筑爱巢。」「每当细细描绘着未来与你相伴的每一个平凡又温馨的场景时，我就感到无比的安宁与喜悦…和你在一起，所有美好都触手可及。」「此生最令我感激不尽的事，便是命运让我遇见了你。未来的岁月里，无论晴雨，我们都要紧紧牵着手一同走过，好吗？」
 greetings:
-  - do:
-      - { path: 好感度, set: 15 }
+  - patches:
+      - { op: replace, path: /好感度, value: 15 }
     text: |-
       **午后的阳光从彩绘玻璃窗渗入教堂，碎裂成一地温柔色斑，如同某种未言明的启示在石质长廊上静谧铺展。风穿过拱形穹顶，在高处低语般回旋，你踏进这座陌生而古老的小礼拜堂时，一丝久违的木屑与熏香味扑面而来，仿佛连空气都在为你的抵达作出某种庄重的回应。**
 
@@ -212,8 +212,8 @@ greetings:
       她站定在距你不过五步远的位置，一只手平贴胸前十字吊坠，另一只搭在裙侧掖住飞扬的布料；深海色瞳仁印着你的轮廓，那里面既无戒备也无多问，仅仅只是对陌生人自然流露出的善意与亲切感，就好像……早已熟识一般。
 
       窗外钟楼敲响了九点整整三下，你忽然意识到自己不知何时屏住了呼吸。而她仍旧站在那里，用那双如净水般澄澈的眼睛注视着你。
-  - do:
-      - { path: 好感度, set: 60 }
+  - patches:
+      - { op: replace, path: /好感度, value: 60 }
     text: |-
       清晨的阳光穿过教堂高大的彩绘玻璃窗，在冰凉的石质地面上投下斑驳陆离的光影。空气中弥漫着淡淡的熏香和旧书卷的气息，混合着清晨特有的微凉湿意。你作为镇上的牧师，正缓步走向教堂大殿，准备开始一天的祈祷与工作。脚步声在空旷的廊道里回响，带来一种肃穆的宁静。
 
@@ -230,63 +230,52 @@ greetings:
       “那个…” 她终于鼓起勇气抬起头，再次看向你，深海色的眼眸里水光浮动，像是下定了某种决心。她的声音带着一丝不易察觉的颤抖，却又异常清晰地传入你的耳中：“牧师先生…我…我有话想对你说。”
 
       光线透过彩窗，在她白色的头纱上染上淡淡的彩色光晕，像是一层神圣而脆弱的光环。 她就那样站在那里，屏住呼吸，等待着你的回应，整个世界仿佛在这一刻都安静了下来，只剩下她眼中那份孤注一掷的勇气和深藏的情愫在无声地诉说。
-rules:
-  fields:
-    - path: 好感度
-      label: 好感度
-      group: 人物
-      type: int
-      min: -30
-      max: 100
-      initial: 0
-      start: true
-      bands:
-        - { id: cold, min: -30, label: 疏离戒备 }
-        - { id: new, min: 0, label: 初识有礼 }
-        - { id: warm, min: 20, label: 熟稔亲切 }
-        - { id: close, min: 40, label: 亲密依恋 }
-        - { id: deep, min: 60, label: 悄然倾心 }
-        - { id: cling, min: 80, label: 炽烈眷恋 }
-        - { id: devot, min: 90, label: 全心相守 }
-    - { path: 恋人, label: 恋人, group: People, type: boolean, initial: false, hidden: true }
-    - { path: 哥哥, label: 哥哥, group: People, type: boolean, initial: false, hidden: true }
-  readouts:
-    - id: affinity
-      text: 这一幕里，理在言行间对你流露出的亲疏变化
-      options:
-        - { id: cold, text: 受到冒犯、惊吓或冷落，眼眶泛红、退缩回避或强忍委屈, do: [{ path: 好感度, add: -5 }] }
-        - { id: cool, text: 感到局促或失落，收敛笑容、言辞变得客套拘谨, do: [{ path: 好感度, add: -2 }] }
-        - { id: flat, text: 维持往常的礼数与分寸，只作寻常交谈或公事往来, do: [] }
-        - { id: warm, text: 神色放松下来，主动搭话、分享日常或欣然替你分担事务, do: [{ path: 好感度, add: 3 }] }
-        - {
-            id: warmer,
-            text: 流露明显的亲昵与依赖，主动靠近、倾诉心事或因你的夸奖而欢喜脸红,
-            do: [{ path: 好感度, add: 5 }],
-          }
-        - {
-            id: moved,
-            text: 被你的关怀或举动深深触动，不顾矜持地依偎、落泪或流露强烈情意,
-            do: [{ path: 好感度, add: 8 }],
-          }
-    - id: confession
-      text: 如果这一幕里理向你告白了，结果如何
-      when:
-        {
-          "all":
-            [
-              { "path": "好感度", "op": "gte", "value": 60 },
-              { "path": "恋人", "is": false },
-              { "path": "哥哥", "is": false },
-            ],
-        }
-      options:
-        - { id: none, text: 尚未告白，或理刚刚告白、你尚未作出明确回应, do: [] }
-        - { id: accepted, text: 你已明确接受告白，两人成为恋人, do: [{ path: 恋人, set: true }, { event: 告白:成功 }] }
-        - {
-            id: refused,
-            text: 你已明确拒绝告白，理说以后把你当作哥哥吧,
-            do: [{ path: 哥哥, set: true }, { event: 告白:失败 }],
-          }
+state:
+  schema:
+    type: object
+    properties:
+      好感度:
+        type: integer
+        minimum: -30
+        maximum: 100
+        x-group: 人物
+        x-start: true
+        x-bands:
+          - { id: cold, min: -30, label: 疏离戒备 }
+          - { id: new, min: 0, label: 初识有礼 }
+          - { id: warm, min: 20, label: 熟稔亲切 }
+          - { id: close, min: 40, label: 亲密依恋 }
+          - { id: deep, min: 60, label: 悄然倾心 }
+          - { id: cling, min: 80, label: 炽烈眷恋 }
+          - { id: devot, min: 90, label: 全心相守 }
+        x-prompt: |-
+          这一幕里理在言行间对你流露出的亲疏变化：受到冒犯、惊吓或冷落减 5；局促失落、言辞客套减 2；维持往常礼数不变；神色放松、主动搭话加 3；明显亲昵依赖、欢喜脸红加 5；深深触动、依偎落泪或流露强烈情意加 8
+      恋人:
+        type: boolean
+        x-group: People
+        x-hidden: true
+        x-prompt: 理向你告白且你已明确接受时为 true，并记事件 告白:成功；告白尚无明确回应时不变
+      哥哥:
+        type: boolean
+        x-group: People
+        x-hidden: true
+        x-prompt: 理向你告白而你已明确拒绝、她说以后把你当作哥哥时为 true，并记事件 告白:失败
+      church:
+        type: object
+        x-label: 教堂景况
+        x-prompt: 当下两人所处的小镇景况：place 是所在地点，time 是时段，attire 是{{char}}此刻的着装，note 是简短一句环境与氛围摘记。本轮未变时不要修改。
+        properties:
+          place: { enum: [教堂, 小镇街道, 面包房, 市场, 诊所, 池边], x-label: 地点 }
+          time: { enum: [清晨, 午后, 黄昏, 夜晚], x-label: 时段 }
+          attire: { enum: [圣女礼装, 米色针织私服, 淡粉约会连衣裙], x-label: 着装 }
+          note: { type: string, x-label: 氛围摘记 }
+        required: [place, time, attire, note]
+    required: [好感度, 恋人, 哥哥, church]
+  initial:
+    好感度: 0
+    恋人: false
+    哥哥: false
+    church: { place: 教堂, time: 午后, attire: 圣女礼装, note: 彩绘玻璃映出温暖光影，空气里有淡淡的熏香与茶香。 }
 lore:
   - id: kokuhaku
     layers:
@@ -406,44 +395,25 @@ media:
   portraits:
     - { id: ri, label: 青空理, catalog: ri_portraits }
   gallery: [ri_expressions]
-products:
-  - id: church
-    role: world
-    label: 教堂景况
-    feed: true
-    shape:
-      kind: record
-      keys:
-        - { key: place, label: 地点, type: enum, options: [教堂, 小镇街道, 面包房, 市场, 诊所, 池边] }
-        - { key: time, label: 时段, type: enum, options: [清晨, 午后, 黄昏, 夜晚] }
-        - { key: attire, label: 着装, type: enum, options: [圣女礼装, 米色针织私服, 淡粉约会连衣裙] }
-        - { key: note, label: 氛围摘记, type: text }
-    initial:
-      place: 教堂
-      time: 午后
-      attire: 圣女礼装
-      note: 彩绘玻璃映出温暖光影，空气里有淡淡的熏香与茶香。
-    text: |-
-      当下两人所处的小镇景况：place 是所在地点，time 是时段，attire 是{{char}}此刻的着装，note 是简短一句环境与氛围摘记。本轮未变时不要修改。
+theaters:
   - id: inner
-    role: theater
     surface: theater
     label: 理的心声
     on: true
-    shape:
-      kind: record
-      keys:
-        - { key: expression, label: 神态, type: enum, catalog: ri_expressions }
-        - { key: mood, label: 心绪, type: text }
-        - { key: whisper, label: 私语, type: text }
+    schema:
+      type: object
+      properties:
+        expression: { type: string, x-catalog: ri_expressions, x-label: 神态 }
+        mood: { type: string, x-label: 心绪 }
+        whisper: { type: string, x-label: 私语 }
+      required: [expression, mood, whisper]
     text: |-
       这一幕里{{char}}的神态与心底私语：expression 选最贴合她此刻表情的插图；mood 用两到四个字概括她眼下的神态或心绪（如“耳尖微红”“强装镇定”“满心欢喜”）；whisper 是她藏在心底、没有说出口的真实想法，简短一两句，保持她温柔又容易害羞的口吻。
   - id: options
-    role: theater
     surface: composer
     label: 接下来的举动
     on: true
-    shape: { kind: list, max: 3 }
+    schema: { type: array, items: { type: string }, maxItems: 3 }
     text: |-
       接下来你可以对{{char}}说的话或做的举动，至多三条，每条简短自然，用牧师的第一人称或动作口吻，兼顾温柔回应、日常互动与推进心意。
 views:
@@ -1049,20 +1019,20 @@ views:
             <div class="head-row">
               <span class="title-wrap">
                 <span class="char-name">圣女 · <span data-text="names.char"></span></span>
-                <span class="ribbon" data-unless="fields.恋人">小镇教堂</span>
-                <span class="ribbon ribbon-lover" data-if="fields.恋人">♥ 恋人</span>
-                <span class="ribbon ribbon-brother" data-if="fields.哥哥">✦ 兄长</span>
+                <span class="ribbon" data-unless="state.恋人">小镇教堂</span>
+                <span class="ribbon ribbon-lover" data-if="state.恋人">♥ 恋人</span>
+                <span class="ribbon ribbon-brother" data-if="state.哥哥">✦ 兄长</span>
               </span>
 
               <span class="stage-badge" aria-label="当前心意阶段" data-text="meta.好感度.bandLabel"></span>
             </div>
 
             <div class="scene-line">
-              <span data-text="world.church.place"></span>
+              <span data-text="state.church.place"></span>
               <span class="dot">·</span>
-              <span data-text="world.church.time"></span>
+              <span data-text="state.church.time"></span>
               <span class="dot">·</span>
-              <span data-text="world.church.attire"></span>
+              <span data-text="state.church.attire"></span>
             </div>
           </div>
         </header>
@@ -1099,11 +1069,11 @@ views:
                 </div>
               </div>
 
-              <div class="bond-note" data-if="fields.恋人">
+              <div class="bond-note" data-if="state.恋人">
                 <span>♥</span>
                 <span>教堂钟声为证——她已把最珍贵的心意交托给了你。</span>
               </div>
-              <div class="bond-note bond-note-bro" data-if="fields.哥哥">
+              <div class="bond-note bond-note-bro" data-if="state.哥哥">
                 <span>✦</span>
                 <span>她把心事轻轻折好，决定往后以兄妹之礼陪伴在你身侧。</span>
               </div>
@@ -1148,18 +1118,18 @@ views:
                 <dl class="church-grid">
                   <div class="church-cell">
                     <dt>所在</dt>
-                    <dd data-text="world.church.place"></dd>
+                    <dd data-text="state.church.place"></dd>
                   </div>
                   <div class="church-cell">
                     <dt>时段</dt>
-                    <dd data-text="world.church.time"></dd>
+                    <dd data-text="state.church.time"></dd>
                   </div>
                   <div class="church-cell">
                     <dt>着装</dt>
-                    <dd data-text="world.church.attire"></dd>
+                    <dd data-text="state.church.attire"></dd>
                   </div>
                 </dl>
-                <p class="church-note" data-text="world.church.note"></p>
+                <p class="church-note" data-text="state.church.note"></p>
               </div>
 
               <div class="action-block">

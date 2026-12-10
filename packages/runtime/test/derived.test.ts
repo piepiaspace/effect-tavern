@@ -1,19 +1,25 @@
 import { test } from "vite-plus/test"
-import { EntityId, NodeId, ProductId, ResourceId } from "../src/ids.ts"
+import { NodeId, ResourceId } from "../src/ids.ts"
 // Tests for src/derived.ts: the facts code folds along a path, over hand-written Turns on the self-check card. No model,
 // no session: the gate's counters and floors, the readable list, and the fold boundary asserted directly.
 import assert from "node:assert/strict"
 import { assemble, prepareCard } from "../src/assembly.ts"
 import type { Card } from "../src/card.ts"
+import { holds } from "../src/cond.ts"
 import { makeDerived } from "../src/derived.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
+import { prepareSandbox } from "../src/sandbox/index.ts"
 import { full } from "./cards/index.ts"
+
+const sandbox = await prepareSandbox(
+  await Bun.file(new URL(import.meta.resolve("quickjs-wasi/quickjs.wasm"))).arrayBuffer(),
+)
 
 type Turn = TurnOf
 // Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
 // the boundary a block of two behind them.
 const derivedOf = (card: Card, policy = { budget: 0, keep: 2, block: 2 }) => {
-  const A = assemble(prepareCard(card, 0), {})
+  const A = assemble(prepareCard(card, 0, undefined, { preparePure: sandbox.preparePure }), {})
   return makeDerived(
     () => A,
     () => policy,
@@ -24,16 +30,16 @@ let next = 0
 const add = (path: readonly Turn[], t: Partial<Turn> = {}): Turn[] => [
   ...path,
   {
-    changes: [],
+    patches: [],
+    events: [],
     deliveries: [],
     id: NodeId.make(next++),
     parent: path.at(-1)?.id ?? null,
     input: { text: "wait" },
     read: [],
-    answers: {},
     end: "end",
     reply: [{ type: "text", text: `PROSE#${next}` }],
-    products: {},
+    theaters: {},
     ...t,
   },
 ]
@@ -81,10 +87,13 @@ test("Derived lore counters in the window (§8 item 4) A recurring entry", () =>
 
 test("Unlock is shared by model resources and player catalog, while permissions are independent", () => {
   const D = derivedOf({ ...full, lore: full.lore.map((e) => ({ ...e, access: { model: true, player: true } })) })
-  const a = add(add([], { answers: { warmth: "warm" } }), { answers: { warmth: "warm" } })
-  const b = add(a, { answers: { warmth: "cold" } })
-  assert.equal(D.at(b).state.bond, 3)
-  assert.equal(D.at(b).gated().lore.li.floor, 2)
+  const bond = (value: number) => ({ patches: [{ op: "replace" as const, path: "/bond", value }] })
+  const a = add(add([], bond(4)), bond(8))
+  const b = add(a, bond(3))
+  assert.equal((D.at(b).state as { bond: number }).bond, 3)
+  assert.equal((D.at(add([], bond(4))).gated().lore as Record<string, { floor: number }>).li.floor, 1)
+  // the floor is a high-water mark: bond fell back under 8, layer 2 stays unlocked
+  assert.equal((D.at(b).gated().lore as Record<string, { floor: number }>).li.floor, 2)
   assert.ok(
     D.at(b)
       .resources()
@@ -93,201 +102,44 @@ test("Unlock is shared by model resources and player catalog, while permissions 
   )
 })
 
-// A tail patch cannot stand in for the entity's complete snapshot. Identity survives rename.
-test("A tail patch cannot stand in for the entity's complete snapshot", () => {
-  const D = derivedOf(full)
-  const a = add([], {
-    changes: [
-      {
-        kind: "insert_entity",
-        collection: "people",
-        entityId: EntityId.make("e_li"),
-        data: { name: "Li", note: "Origin" },
-      },
-    ],
-  })
-  const old = D.at(a)
-    .resources()
-    .find((r) => r.resourceId === "memory:people/e_li")!
-  assert.ok(
-    D.at(a)
-      .lookup()
-      .readable()
-      .some((r) => r.resourceId === old.resourceId),
-  )
-  const b = add(a, { deliveries: [old] })
-  assert.ok(
-    !D.at(b)
-      .lookup()
-      .readable()
-      .some((r) => r.resourceId === old.resourceId),
-  )
-  const c = add(b, {
-    changes: [
-      {
-        kind: "patch_entity",
-        collection: "people",
-        entityId: EntityId.make("e_li"),
-        patch: { name: "Renamed" },
-        prev: { name: "Li", note: "Origin" },
-      },
-    ],
-  })
-  const next = D.at(c)
-    .lookup()
-    .readable()
-    .find((r) => r.resourceId === old.resourceId)!
-  assert.notEqual(next.revision, old.revision)
-  assert.match(next.text, /Origin/)
-  assert.match(next.text, /Renamed/)
-  const d = add(c, { deliveries: [next] })
-  assert.ok(
-    !D.at(d)
-      .lookup()
-      .readable()
-      .some((r) => r.resourceId === old.resourceId),
-  )
-  const unloaded = add(add(add(d)))
-  assert.ok(
-    D.at(unloaded)
-      .lookup()
-      .readable()
-      .some((r) => r.resourceId === old.resourceId),
-  )
-  assert.equal(
-    D.at(b)
-      .resources()
-      .find((r) => r.resourceId === old.resourceId)!.revision,
-    old.revision,
-  )
-  const deleted = add(d, {
-    changes: [
-      {
-        kind: "remove_entity",
-        collection: "people",
-        entityId: EntityId.make("e_li"),
-        prev: { name: "Renamed", note: "Origin" },
-      },
-    ],
-  })
-  assert.ok(
-    !D.at(deleted)
-      .resources()
-      .some((r) => r.resourceId === old.resourceId),
-  )
-  const recreated = add(deleted, {
-    changes: [
-      {
-        kind: "insert_entity",
-        collection: "people",
-        entityId: EntityId.make("e_other"),
-        data: { name: "Li", note: "Other" },
-      },
-    ],
-  })
-  assert.ok(
-    D.at(recreated)
-      .resources()
-      .some((r) => r.resourceId === "memory:people/e_other"),
-  )
-})
-
-test("Full Current injection makes that revision resident without claiming prose contains it", () => {
-  const card = { ...full, products: full.products!.map((p) => (p.id === "people" ? { ...p, feed: true } : p)) }
-  const D = derivedOf(card)
-  const a = add([], {
-    changes: [
-      {
-        kind: "insert_entity",
-        collection: "people",
-        entityId: EntityId.make("e_li"),
-        data: { name: "Li", note: "Origin" },
-      },
-    ],
-  })
-  assert.ok(D.at(a).known().current!.includes("Origin"))
-  assert.ok(
-    !D.at(a)
-      .lookup()
-      .readable()
-      .some((r) => r.resourceId.startsWith("memory:")),
-  )
-})
-
-test("World participates in settlement dependencies, including an amended ancestor with unchanged scalar state", () => {
+test("Settlements are shared by every read of one path; an amended ancestor refolds only its own branch", () => {
+  const { over: _over, heading: _heading, ...rest } = full
   const card: Card = {
-    ...full,
+    ...rest,
     lore: [],
-    rules: { fields: [] },
-    products: [
-      {
-        id: ProductId.make("scene"),
-        role: "world",
-        text: "Scene",
-        shape: { kind: "record", keys: [{ key: "open", type: "boolean" }] },
-        initial: { open: true },
+    fiction: [],
+    state: {
+      schema: {
+        type: "object",
+        properties: { scene: { type: "object", properties: { open: { type: "boolean" } }, required: ["open"] } },
+        required: ["scene"],
       },
-    ],
-  }
-  const prepared = prepareCard(card, 0)
-  const { rpg } = prepared
-  let folds = 0
-  const counted = {
-    ...prepared,
-    rpg: {
-      ...rpg,
-      settleReadouts: (...args: Parameters<typeof rpg.settleReadouts>) => {
-        folds++
-        return rpg.settleReadouts(...args)
-      },
+      initial: { scene: { open: true } },
     },
   }
-  const A = assemble(counted, {})
-  const D = makeDerived(
-    () => A,
-    () => ({ budget: 0, keep: 2, block: 2 }),
-  )
-  const parent = add([], { changes: [{ kind: "patch_record", product: "scene", patch: { open: true }, prev: {} }] })
+  const D = derivedOf(card)
+  const open = (value: boolean) => ({ patches: [{ op: "replace" as const, path: "/scene/open", value }] })
+  const parent = add([], open(true))
   const path = add(parent)
-  assert.deepEqual(D.at(path).state, {})
-  const firstFolds = folds
-  D.at(path).node()
-  D.at(path).context()
-  assert.equal(folds, firstFolds, "reads of the same world path must reuse settlements")
-  const amended = {
-    ...parent[0],
-    changes: [{ kind: "patch_record" as const, product: "scene", patch: { open: false }, prev: {} }],
-  }
-  assert.deepEqual(D.at([amended, path[1]]).context().world, { scene: { open: false } })
-  assert.deepEqual(D.at(path).context().world, { scene: { open: true } }) // original branch still correct
-  const adjusted = {
-    ...path[1],
-    changes: [{ kind: "patch_record" as const, product: "scene", patch: { open: false }, prev: {} }],
-  }
-  assert.deepEqual(D.at([parent[0], adjusted]).context().world, { scene: { open: false } })
-  assert.deepEqual(D.at(path).context().world, { scene: { open: true } })
+  assert.deepEqual(D.at(path).state, { scene: { open: true } })
+  // the same state object, not an equal one: reads of the same path reuse the settlement
+  assert.equal(D.at(path).state, D.at(path).state)
+  assert.equal(D.at(path).node().state, D.at(path).context().state)
+  const amended = { ...parent[0], ...open(false) }
+  assert.deepEqual(D.at([amended, path[1]]).context().state, { scene: { open: false } })
+  assert.deepEqual(D.at(path).context().state, { scene: { open: true } }) // original branch still correct
+  const adjusted = { ...path[1], adjustPatch: open(false).patches }
+  assert.deepEqual(D.at([parent[0], adjusted]).context().state, { scene: { open: false } })
+  assert.deepEqual(D.at(path).context().state, { scene: { open: true } })
 })
 
-test("Re-read the same immutable branch after changing the active chronicle selection", () => {
-  const defs = ["timeline", "diary"].map((id) => ({
-    id: ProductId.make(id),
-    role: "chronicle" as const,
-    text: id,
-    shape: { kind: "text" as const },
-    on: true,
-    feed: true,
-  }))
-  let active = defs
-  // a new assembly per read, as a session takes one per request: the chronicle selection is the card's as it stands
-  const d = makeDerived(
-    () => assemble(prepareCard({ ...full, lore: [], products: active }, 0), {}),
-    () => ({ budget: 0, keep: 2, block: 2 }),
-  )
+test("The summary, history, ledger and residency read one window over the same immutable branch", () => {
+  const d = derivedOf({ ...full, lore: [] })
   let path: Turn[] = []
   for (let i = 0; i < 4; i++) {
     path = add(path, {
       input: { text: i === 2 ? "" : String(i) },
-      products: { diary: "D" + i, timeline: "T" + i },
+      events: ["T" + i, "D" + i],
       deliveries: [
         {
           resourceId: ResourceId.make("card:" + i),
@@ -301,97 +153,121 @@ test("Re-read the same immutable branch after changing the active chronicle sele
     })
   }
   const view = () => d.at(path)
+  // two turns folded into the summary, built from their events
+  assert.equal(view().fold(), 2)
   assert.equal(view().summary()?.text, "Summary: T0 D0 T1 D1")
-  assert.deepEqual(view().known(), { known: "Known: T0; D0; T1; D1; T2; D2; T3; D3", current: undefined })
-  active = defs.slice(1)
-  assert.equal(view().summary()?.text, "Summary: D0 D1")
-  active = []
-  assert.equal(view().summary(), undefined)
-  assert.equal(view().known().known, "")
+  assert.equal(view().summary(), view().summary())
+  // the folded window starts at the first turn with a line: turn 2 is a passage (none), so history starts at 3
   assert.deepEqual(
     view()
       .history()
       .map((m) => m.role),
-    ["user", "assistant"],
+    ["system", "user", "assistant"],
   )
-  assert.equal(view().history()[0]?.text, "3")
+  assert.equal(view().history()[1]?.text, "3")
   assert.deepEqual(
     view()
       .resident()
       .map((d) => d.resourceId),
     [],
   )
-  assert.equal(view().ledger()[0]?.text, " → -; read -\n3 → -; read -")
+  assert.deepEqual(
+    view()
+      .ledger()
+      .map((m) => m.text),
+    ["Summary: T0 D0 T1 D1", " → T2,D2; read -\n3 → T3,D3; read -"],
+  )
 })
 
-test("derived values follow a card's own rules", () => {
+test("derived values follow a card's own logic", () => {
   const card: Card = {
     ...full,
     lore: [],
-    products: [
-      {
-        id: ProductId.make("bag"),
-        role: "world",
-        text: "Items",
-        shape: {
-          kind: "table",
-          filter: { path: "mass", op: "gt", value: 100 },
-          columns: [{ key: "mass", type: "int" }],
+    fiction: [],
+    over: undefined,
+    heading: undefined,
+    state: {
+      schema: {
+        type: "object",
+        properties: {
+          bag: {
+            type: "object",
+            additionalProperties: { type: "object", properties: { mass: { type: "integer" } }, required: ["mass"] },
+          },
         },
-        initial: { key: { mass: 2 }, stone: { mass: 5 } },
+        required: ["bag"],
       },
-    ],
-    rules: {
-      fields: [],
-      derived: [
-        { id: "total", op: "sum", table: "bag", column: "mass" },
-        { id: "heavy", op: "count", table: "bag", where: { path: "mass", op: "gte", value: 4 } },
-        { id: "hasKey", op: "any", table: "bag", where: { path: "entityId", is: "key" } },
-      ],
+      initial: { bag: { key: { mass: 2 }, stone: { mass: 5 } } },
     },
+    logic: [
+      "export function derive(state) {",
+      "  const items = Object.entries(state.bag)",
+      "  return {",
+      "    total: items.reduce((s, [, v]) => s + v.mass, 0),",
+      "    heavy: items.filter(([, v]) => v.mass >= 4).length,",
+      '    hasKey: items.some(([k]) => k === "key"),',
+      "  }",
+      "}",
+    ].join("\n"),
   }
   const d = derivedOf(card)
   assert.deepEqual(d.at([]).context().derived, { total: 7, heavy: 1, hasKey: true })
   const empty = add([], {
-    changes: ["key", "stone"].map((id) => ({
-      kind: "remove_entity" as const,
-      collection: "bag",
-      entityId: EntityId.make(id),
-      prev: {},
-    })),
+    patches: ["key", "stone"].map((id) => ({ op: "remove" as const, path: "/bag/" + id })),
   })
   assert.deepEqual(d.at(empty).context().derived, { total: 0, heavy: 0, hasKey: false })
+  assert.deepEqual(d.at(empty).node().derived, { total: 0, heavy: 0, hasKey: false })
+  // a Cond reads the derived view by its namespace
+  assert.ok(holds({ path: "derived.hasKey", is: true }, d.at([]).context()))
+  assert.ok(holds({ path: "/derived/total", op: "lt", value: 1 }, d.at(empty).context()))
 })
 
-// A digest can introduce the very entity consumed by the passage opening.
-// The model's patch and the player's adjustment settle after that pre snapshot.
-test("A digest can introduce the very entity consumed by the passage opening", () => {
+// A passage's opening lands first, then the record's patch, then the player's correction; the events a gate of its own
+// could not read (\`post\`) wait for the next turn.
+test("An opening settles before the record's patches and the player's correction last", () => {
   const D = derivedOf({
     ...full,
     lore: [],
-    rules: { fields: [] },
-    products: [
-      {
-        id: ProductId.make("bag"),
-        role: "world",
-        text: "inventory",
-        shape: { kind: "table", columns: [{ key: "charges", type: "int" }] },
+    fiction: [],
+    over: undefined,
+    heading: undefined,
+    state: {
+      schema: {
+        type: "object",
+        properties: {
+          bag: {
+            type: "object",
+            additionalProperties: {
+              type: "object",
+              properties: { charges: { type: "integer" } },
+              required: ["charges"],
+            },
+          },
+        },
+        required: ["bag"],
       },
-    ],
+      initial: { bag: {} },
+    },
   })
-  const product = { collection: "bag", entityId: EntityId.make("key") }
-  const node = D.at(
-    add([], {
-      passageSeed: { products: {}, changes: [{ kind: "insert_entity", ...product, data: { charges: 3 } }] },
-      opening: [{ world: "bag", entityId: EntityId.make("key"), patch: { charges: 2 } }],
-      changes: [{ kind: "patch_entity", ...product, prev: { charges: 2 }, patch: { charges: 1 } }],
-      adjust: [{ world: "bag", entityId: EntityId.make("key"), remove: true }],
-    }),
-  )
-  assert.deepEqual(node.pre.world.bag, { key: { charges: 2 } })
-  assert.deepEqual(node.context().world.bag, {})
-  assert.deepEqual(
-    node.node().worldChanges.map((c) => c.kind),
-    ["insert_entity", "patch_entity", "patch_entity", "remove_entity"],
-  )
+  const turn = {
+    input: { text: "" },
+    opening: {
+      patches: [
+        { op: "add" as const, path: "/bag/key", value: { charges: 3 } },
+        { op: "replace" as const, path: "/bag/key/charges", value: 2 },
+      ],
+      events: ["opened"],
+    },
+    patches: [{ op: "replace" as const, path: "/bag/key/charges", value: 1 }],
+    adjustPatch: [{ op: "remove" as const, path: "/bag/key" }],
+    events: ["spent"],
+  }
+  const node = D.at(add([], turn))
+  assert.deepEqual((node.pre as { bag: unknown }).bag, { key: { charges: 2 } })
+  assert.deepEqual((node.context().state as { bag: unknown }).bag, {})
+  assert.deepEqual(node.node().events, ["opened", "spent"])
+  assert.deepEqual(node.post, ["opened", "spent"]) // a static opening has no gate of its own
+  const gated = D.at(add([], { ...turn, input: { text: "go" } }))
+  assert.deepEqual(gated.node().events, ["opened", "spent"])
+  assert.deepEqual(gated.post, ["spent"]) // a narrated opening's gate read its own events
 })

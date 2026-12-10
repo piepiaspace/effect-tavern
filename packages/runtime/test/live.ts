@@ -143,7 +143,7 @@ const print = (e: Event) => {
       const { turn: t, state, events } = e.node
       console.log(`  node: read=${show(t.read)} end=${t.end} events=${show(events)}`)
       console.log(`        direction=${show(t.direction)}`)
-      console.log(`        answers=${show(t.answers)} state=${show(state)} products=${show(t.products)}`)
+      console.log(`        patches=${show(t.patches)} state=${show(state)} theaters=${show(t.theaters)}`)
       console.log(`        reply has ${t.reply.filter((p) => p.type === "reasoning").length} reasoning part(s)`)
       console.log(`  prose: ${clip(prose(t), 600)}`)
     }

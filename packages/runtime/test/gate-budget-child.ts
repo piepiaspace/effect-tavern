@@ -14,17 +14,26 @@ export type Card = keyof typeof BLOCKS
 if (import.meta.main) {
   const { validateCard } = await import("../src/author.ts")
   const { full } = await import("./cards/index.ts")
-  assert.deepEqual(
-    full.rules.fields.map((f) => f.path),
-    PATHS.slice(0, 3),
-  )
-  const fields = [...full.rules.fields, ...PATHS.slice(3).map((path) => ({ path, type: "int" as const, initial: 0 }))]
+  const baseProps = (full.state!.schema as { properties: Record<string, unknown> }).properties
+  assert.deepEqual(Object.keys(baseProps).slice(0, 3), PATHS.slice(0, 3))
+  const properties = {
+    ...baseProps,
+    ...Object.fromEntries(PATHS.slice(3).map((path) => [path, { type: "integer" }])),
+  }
+  const initial = {
+    ...(full.state!.initial as Record<string, unknown>),
+    ...Object.fromEntries(PATHS.slice(3).map((path) => [path, 0])),
+  }
   const block = BLOCKS[process.argv[2] as Card]
   // the told sentence, padded to whole blocks by a run of terminators (a sentence of its own), sits 100 blocks from the
   // end, so the gate quotes it alone
   const told = TOLD.padStart(Math.ceil(TOLD.length / block.length) * block.length, "。")
   const text = block.repeat(CHARS / block.length - 100) + told + block.repeat(100 - told.length / block.length)
-  const { diagnostics } = validateCard({ ...full, rules: { ...full.rules, fields }, fiction: [{ id: "tome", text }] })
+  const { diagnostics } = validateCard({
+    ...full,
+    state: { schema: { ...full.state!.schema, properties }, initial },
+    fiction: [{ id: "tome", text }],
+  })
   const said = diagnostics.map((d) => `${d.level} ${d.rule} ${d.path}${d.level === "error" ? `: ${d.message}` : ""}`)
   console.log(JSON.stringify({ chars: text.length, said }))
 }

@@ -2,75 +2,77 @@ import { test } from "vite-plus/test"
 import { NodeId, ProductId, ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { Effect, Fiber, Stream } from "effect"
-import { fake, fakeDecision } from "@effect-tavern/provider"
+import { fake, fakeDecision, type FakeCall } from "@effect-tavern/provider"
 import { makeSession, outcome } from "../src/session.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import { assemble, prepareCard } from "../src/assembly.ts"
 import { makeDerived } from "../src/derived.ts"
 import { narratorHistory } from "../src/history.ts"
-import { lint } from "../src/lint.ts"
-import { chat, productsOff } from "./cards/index.ts"
+import { chat, theatersOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
+
+const clock = (value: number) => ({ op: "replace" as const, path: "/clock", value })
+const { heading: _heading, ...chatNoHeading } = chat
 const card: Card = {
-  ...chat,
-  products: [...(chat.products ?? []), { ...productsOff.pack!.products!.find((p) => p.id === "notes")!, on: true }],
+  ...chatNoHeading,
   fiction: [],
   greetings: [{ text: "old dawn" }],
-  rules: {
-    fields: [{ path: "clock", type: "int", initial: 0 }],
-    readouts: [{ id: "time", text: "time?", options: [{ id: "tick", text: "tick", do: [{ path: "clock", add: 1 }] }] }],
-  },
-  passages: [
-    {
-      when: { path: "fields.clock", op: "gte", value: 1 },
-      text: "new dawn",
-      digest: [],
-      do: [{ path: "clock", set: 0 }],
+  state: {
+    schema: {
+      type: "object",
+      properties: {
+        clock: { type: "integer", minimum: 0 },
+        scene: { type: "object", properties: { place: { type: "string" } }, required: ["place"] },
+      },
+      required: ["clock", "scene"],
     },
-  ],
+    initial: { clock: 0, scene: { place: "old-world-place" } },
+  },
+  passages: [{ when: { path: "clock", op: "gte", value: 1 }, text: "new dawn", boundary: true, patches: [clock(0)] }],
 }
+const tick = { state: { clock: 1 }, events: ["day note"] }
 const create = (c = card) =>
   makeSession({
     card: c,
-    rows: () => productsOff,
-    model: () => fake((o) => defaultAnswer(readStage(o), { notes: "day note" })),
+    rows: () => theatersOff,
+    model: () => fake((o) => defaultAnswer(readStage(o), tick)),
   })
+const clockOf = (s: ReturnType<typeof create>, id: NodeId) => (s.context(id).state as { clock: number }).clock
+const said = (o: FakeCall) => JSON.stringify(o.prompt)
 const S = create()
 test("A passage can fire after plain narration even when no record call is due", async () => {
-  const T = create({
-    ...card,
-    products: [],
-    rules: { fields: [] },
-    passages: [{ when: { all: [] }, text: "Ending", end: true }],
-  })
+  const T = create({ ...card, state: undefined, passages: [{ when: { all: [] }, text: "Ending", end: true }] })
   const ending = await Effect.runPromise(outcome(T.act(null, { text: "end" })))
   assert.equal(ending.end, "over")
   assert.equal(ending.passage, true)
   assert.equal(T.log.nodes.get(ending.parent!)!.stages?.passage?.status, "committed")
+  assert.equal(T.log.nodes.get(ending.parent!)!.stages?.record, undefined)
 })
 
-test("a passage's text with a hole nothing fills commits with the literal (#170: names.ts)", async () => {
+test("a passage opens a new window over the state it carries on", async () => {
   const root = S.greet(card.greetings[0])
   const p = await Effect.runPromise(outcome(S.act(root.head, { text: "old day" })))
   assert.equal(p.passage, true)
   assert.equal(p.boundary, true)
-  assert.equal(S.context(p.id).fields.clock, 0)
+  assert.deepEqual(p.opening, { patches: [clock(0)], events: [] })
+  assert.equal(clockOf(S, p.id), 0)
+  assert.equal(clockOf(S, p.parent!), 1)
   const path = [...S.log.nodes.values()]
   assert.equal(path.length, 3)
   assert.equal(p.parent, path[1].id)
-  const A = assemble(prepareCard({ ...card, lore: [] }, 0), productsOff)
+  const A = assemble(prepareCard({ ...card, lore: [] }, 0), theatersOff)
   const D = makeDerived(
     () => A,
     () => ({ budget: 0, keep: 2, block: 2 }),
   )
   assert.equal(D.at(path).summary(), undefined)
-  assert.equal(D.at(path).known().known, "Known: ")
   assert.deepEqual(
     narratorHistory(path).map((m) => m.text),
     ["new dawn"],
   )
   assert.ok(!JSON.stringify(D.at(path).ledger()).includes("old day"))
+  assert.ok(!JSON.stringify(D.at(path).ledger()).includes("day note"))
   const E = create({ ...card, passages: [{ when: { all: [] }, text: "ending", end: true }, ...card.passages!] })
   const e0 = E.greet(card.greetings[0])
   const e = await Effect.runPromise(outcome(E.act(e0.head, { text: "end" })))
@@ -81,74 +83,42 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   const U = create({ ...card, passages: [{ when: { all: [] }, text: "ending {{user}}", end: true }] })
   const u = await Effect.runPromise(outcome(U.act(U.greet(card.greetings[0]).head, { text: "end" })))
   assert.deepEqual(u.reply, [{ type: "text", text: "ending {{user}}" }])
-  const O = create({
-    ...card,
-    passages: undefined,
-    rules: { ...card.rules, over: { path: "fields.clock", op: "gte", value: 1 } },
-  })
+  const O = create({ ...card, passages: undefined, over: { path: "clock", op: "gte", value: 1 } })
   const o0 = O.greet(card.greetings[0])
   assert.equal((await Effect.runPromise(outcome(O.act(o0.head, { text: "end" })))).end, "over")
-  const N = create({ ...card, passages: [{ when: { all: [] }, note: "new dawn", digest: [], end: true }] })
+  const N = create({ ...card, passages: [{ when: { all: [] }, note: "new dawn", boundary: true, end: true }] })
   const n0 = N.greet(card.greetings[0])
   const n = await Effect.runPromise(outcome(N.act(n0.head, { text: "day" })))
   assert.equal(n.end, "over")
   assert.equal(n.boundary, true)
   assert.equal(N.log.nodes.size, 3)
   assert.equal(decodeCard(card).passages?.length, 1)
-  assert.ok(
-    lint({ ...card, passages: [{ when: { all: [] }, text: "x", digest: ["missing"] }] }).some(
-      (d) => d.rule === "unknown-product",
-    ),
-  )
-  const dc: Card = {
-    ...card,
-    products: [
-      {
-        id: ProductId.make("memory"),
-        role: "chronicle",
-        text: "Remember this day",
-        shape: { kind: "text" },
-        on: true,
-        feed: true,
-        when: { any: [] },
-      },
-    ],
-    passages: [{ ...card.passages![0], digest: ["memory"] }],
-  }
-  // A free narrator remembers the author's plan. Both settlement paths see only the scenes it wrote.
+  // A free narrator remembers the author's plan. The record sees only the scenes it wrote.
   {
     const plan = "下一幕让县令辞官，这幕先写送信"
     const prose = "信使把信递给了门房。"
-    const scenes = { narrate: [] as string[], record: [] as string[], digest: [] as string[] }
+    const scenes = { narrate: [] as string[], record: [] as string[] }
+    let day = 0
     const s = makeSession({
       rows: () => ({}),
       card: {
-        ...dc,
+        ...card,
         hasPlayerCharacter: false,
-        products: [
-          ...dc.products!,
-          {
-            id: ProductId.make("notes"),
-            role: "chronicle",
-            text: "Record this scene",
-            shape: { kind: "text" },
-            feed: true,
-            on: true,
-          },
-        ],
-        passages: [{ ...dc.passages![0], when: { path: "fields.clock", is: 3 } }],
+        passages: [{ ...card.passages![0], when: { path: "clock", is: 3 } }],
       },
       policy: { budget: 0, keep: 2, block: 1 },
       model: () =>
         fake((o) => {
           const doc = readStage(o)
           if (doc.phase === "narrate") {
-            scenes.narrate.push(JSON.stringify(o.prompt))
+            scenes.narrate.push(said(o))
             return { text: prose }
           }
-          if (doc.phase === "record")
-            scenes[doc.asked.includes("memory") ? "digest" : "record"].push(JSON.stringify(o.prompt))
-          return defaultAnswer(doc, { notes: "收到了来信", memory: prose })
+          if (doc.phase === "record") {
+            scenes.record.push(said(o))
+            return { text: JSON.stringify({ state: { clock: ++day }, events: ["收到了来信"] }) }
+          }
+          return defaultAnswer(doc)
         }),
     })
     const first = await Effect.runPromise(outcome(s.act(null, { text: plan })))
@@ -156,52 +126,44 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
     const third = await Effect.runPromise(outcome(s.act(second.id, { text: "把信交给县令" })))
     assert.equal(third.passage, true)
     assert.ok(scenes.narrate[1].includes(plan))
-    assert.deepEqual([scenes.record.length, scenes.digest.length], [3, 1])
-    const digest = JSON.parse(scenes.digest[0]) as { role: string; content: unknown }[]
-    const fold = digest.findIndex((m) => JSON.stringify(m.content).includes("<story_summary>"))
-    assert.ok(fold >= 0 && JSON.stringify(digest[fold].content).includes("收到了来信"))
-    assert.deepEqual(
-      digest.slice(fold + 1).map((m) => m.role),
-      ["user", "assistant", "user", "assistant", "user"],
-    )
-    assert.doesNotMatch(scenes.digest[0], /继续送信|把信交给县令/)
-    for (const request of [...scenes.record, ...scenes.digest]) {
+    assert.equal(scenes.record.length, 3)
+    for (const request of scenes.record) {
       assert.ok(request.includes(prose))
       assert.ok(!request.includes("辞官") && !request.includes("Player's line:"))
     }
   }
+  // A failed passage is its outcome on the node it would follow; the turn itself stands, and the passage asked again
+  // lands without rerunning the player's record.
+  const dynamic: Card = {
+    ...card,
+    passages: [{ when: { path: "clock", op: "gte", value: 1 }, note: "new dawn", boundary: true, patches: [clock(0)] }],
+  }
   const R = makeSession({
-    card: dc,
+    card: dynamic,
     rows: () => ({}),
     model: () =>
       fake((o) => {
         const doc = readStage(o)
-        if (doc.phase === "record" && doc.asked.includes("memory")) {
-          if (failDigest) throw new Error("digest unavailable")
-          return defaultAnswer(doc, { memory: "remembered day" })
-        }
-        if (doc.phase === "record") records++
-        return defaultAnswer(doc, { notes: "old day note" })
+        const passage = said(o).includes("new dawn")
+        if (passage && doc.phase === "narrate" && failPassage) throw new Error("passage unavailable")
+        if (doc.phase === "record" && !passage) records++
+        return defaultAnswer(doc, passage ? {} : { state: { clock: 1 }, events: ["old day note"] })
       }),
   })
-  const r0 = R.greet(dc.greetings[0])
-  // A failed digest is the passage's outcome on the node; the turn itself stands.
+  const r0 = R.greet(dynamic.greetings[0])
   await Effect.runPromise(outcome(R.act(r0.head, { text: "old day" })))
   const pending = R.log.head!
   assert.equal(R.log.nodes.get(pending)?.stages?.passage?.status, "failed")
-  assert.match(R.log.nodes.get(pending)?.stages?.passage?.error ?? "", /digest unavailable/)
-  failDigest = false
+  assert.match(R.log.nodes.get(pending)?.stages?.passage?.error ?? "", /passage unavailable/)
+  failPassage = false
   const r = await Effect.runPromise(outcome(R.runStage({ kind: "runStage", node: pending, stage: "passage" })))
   assert.equal(records, 1)
-  assert.equal(r.products.memory, "remembered day")
+  assert.equal(r.passage, true)
+  assert.equal(r.stages?.record?.status, "committed")
+  assert.equal(clockOf(R, r.id), 0)
   assert.equal(R.log.nodes.size, 3)
-  const rdA = assemble(prepareCard({ ...dc, lore: [] }, 0), {})
-  const rd = makeDerived(
-    () => rdA,
-    () => ({ budget: 0, keep: 2, block: 2 }),
-  )
-  assert.deepEqual(rd.at([...R.log.nodes.values()]).known(), { known: "Known: remembered day", current: undefined })
-  const ldA = assemble(prepareCard({ ...card, lore: [entry] }, 0), productsOff)
+  // A boundary retires window deliveries, but permanent context and unlock floors survive the reset.
+  const ldA = assemble(prepareCard({ ...card, lore: [entry] }, 0), theatersOff)
   const ld = makeDerived(
     () => ldA,
     () => ({ budget: 0, keep: 2, block: 2 }),
@@ -225,8 +187,8 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
     ld
       .at(lp)
       .resident()
-      .map((d) => d.resourceId),
-    ["card:secret"],
+      .map((d) => d.residency),
+    ["permanent"],
   )
   assert.equal((ld.at(lp).context().lore as Record<string, { floor: number }>).secret.floor, 1)
   const longer = [
@@ -236,63 +198,51 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
       id: NodeId.make(id),
       parent: NodeId.make(id - 1),
       boundary: undefined,
-      products: { notes: "new epoch" },
+      events: ["new epoch"],
     })),
   ]
   assert.ok(ld.at(longer).summary()?.text.includes("new epoch"))
   assert.ok(!ld.at(longer).summary()?.text.includes("day note"))
   // A failed passage is the node's outcome; skipping it preserves the committed player record.
   assert.equal(R.timelineNode(pending).stages?.record?.status, "committed")
-  failDigest = true
+  failPassage = true
   await Effect.runPromise(outcome(R.act(r.id, { text: "another day" })))
   const failedPassage = R.log.head!
   assert.equal(R.timelineNode(failedPassage).stages?.passage?.status, "failed")
   assert.equal(R.log.nodes.get(failedPassage)!.stages?.record?.status, "committed")
-  const beforeSkip = R.context(failedPassage).fields.clock
+  const beforeSkip = clockOf(R, failedPassage)
   R.skipStage(failedPassage, "passage")
   assert.equal(R.timelineNode(failedPassage).stages?.passage?.status, "skipped")
   assert.equal(R.timelineNode(failedPassage).stages?.passage?.error, undefined)
-  assert.equal(R.context(failedPassage).fields.clock, beforeSkip)
-  failDigest = false
+  assert.equal(clockOf(R, failedPassage), beforeSkip)
+  failPassage = false
   await Effect.runPromise(outcome(R.act(failedPassage, { text: "continue after skip" })))
+  // A dynamic passage reads its own opening and the new window from lookup through record, before its node exists.
   const dynamicCard: Card = {
-    ...dc,
+    ...card,
     director: true,
-    products: [
-      ...dc.products!,
-      {
-        id: ProductId.make("scene"),
-        role: "world",
-        text: "Scene",
-        on: true,
-        feed: true,
-        shape: { kind: "record", keys: [{ key: "place", type: "text" }] },
-        initial: { place: "old-world-place" },
-        when: { any: [] },
-      },
-    ],
-    rules: { ...dc.rules, fields: [{ path: "clock", type: "int", initial: 1 }] },
+    state: { ...card.state!, initial: { clock: 1, scene: { place: "old-world-place" } } },
     lore: [
       {
         id: "morning",
         layers: ["morning baseline", "fresh morning"],
         unlock: { all: [] },
-        offer: { path: "fields.clock", is: 0 },
+        offer: { path: "clock", is: 0 },
       },
       ...(["window", "permanent"] as const).map((residency) => ({
         id: residency,
         layers: [`${residency} baseline`, `${residency} evidence`],
         residency,
         unlock: { all: [] },
-        offer: { path: "fields.clock", is: 1 },
+        offer: { path: "clock", is: 1 },
       })),
     ],
     passages: [
       {
-        when: { path: "fields.clock", op: "gte", value: 2 },
+        when: { path: "clock", op: "gte", value: 2 },
         note: "new morning",
-        digest: ["memory", "scene"],
-        do: [{ path: "clock", set: 0 }],
+        boundary: true,
+        patches: [clock(0), { op: "replace", path: "/scene/place", value: "new-world-place" }],
       },
     ],
   }
@@ -306,25 +256,18 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
           assert.ok(typeof state === "string")
           lookupDecisions.push(state)
         }
-        return {} // leave the ordinary lookup and readout paths active as well
+        return {} // leave the ordinary lookup path active as well
       }),
     model: () =>
       fake((o) => {
         const doc = readStage(o)
-        if (doc.phase === "record" && doc.asked.includes("memory")) {
-          digested = true
-          const answer = defaultAnswer(doc, { memory: "digest evidence" })
-          return {
-            ...answer,
-            toolCalls: [{ name: "patch_scene", input: { patch: { place: "new-world-place" } } }, ...answer.toolCalls!],
-          }
-        }
-        if (digested) {
-          openingPrompts.push({ phase: doc.phase, text: JSON.stringify(o.prompt) })
+        const opening = said(o).includes("new-world-place")
+        if (opening) {
+          openingPrompts.push({ phase: doc.phase, text: said(o) })
           if (failOpening && doc.phase === "narrate") throw new Error("opening unavailable")
         }
-        if (doc.phase === "narrate") return { text: digested ? "new prose" : "old prose evidence" }
-        return defaultAnswer(doc, { notes: digested ? "new note" : "old note evidence" })
+        if (doc.phase === "narrate") return { text: opening ? "new prose" : "old prose evidence" }
+        return defaultAnswer(doc, opening ? {} : { state: { clock: 2 }, events: ["old note evidence"] })
       }),
   })
   const v0 = V.greet(dynamicCard.greetings[0])
@@ -337,23 +280,24 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   assert.equal(v.passage, true)
   assert.equal(V.timelineNode(failedOpening).stages?.passage?.status, "committed")
   assert.equal(V.log.nodes.size, 3)
-  assert.deepEqual(V.context(v.id).world.scene, { place: "new-world-place" })
+  assert.deepEqual(V.context(v.id).state, { clock: 0, scene: { place: "new-world-place" } })
   for (const { phase, text } of openingPrompts) {
     assert.ok(!text.includes("old prose evidence"), phase)
     assert.ok(!text.includes("old input evidence"), phase)
     assert.ok(!text.includes("old note evidence"), phase)
-    if (["lookup", "narrate", "record"].includes(phase)) assert.ok(text.includes("new-world-place"), phase)
     assert.ok(!text.includes("window evidence"), phase)
-    if (["lookup", "narrate", "record"].includes(phase)) assert.ok(text.includes("digest evidence"), phase)
   }
-  assert.ok(openingPrompts.some((p) => p.phase === "lookup"))
+  for (const phase of ["lookup", "direct", "narrate", "record"])
+    assert.ok(
+      openingPrompts.some((p) => p.phase === phase),
+      phase,
+    )
   assert.match(lookupDecisions[0], /old dawn/)
-  const afterDigest = lookupDecisions.filter((state) => state.includes("new morning"))
-  assert.ok(afterDigest.length > 0)
-  for (const state of afterDigest) assert.doesNotMatch(state, /old prose evidence/)
-  assert.ok(openingPrompts.some((p) => p.phase === "direct"))
+  const afterOpening = lookupDecisions.filter((state) => state.includes("new morning"))
+  assert.ok(afterOpening.length > 0)
+  for (const state of afterOpening) assert.doesNotMatch(state, /old prose evidence/)
   assert.ok(openingPrompts.some((p) => p.phase === "narrate" && p.text.includes("permanent evidence")))
-  // Skipping an in-flight digest through the run's signal cuts it; the run writes skipped and nothing else.
+  // Skipping an in-flight passage through the run's signal cuts it; the run writes skipped and nothing else.
   let entered!: () => void
   let release!: () => void
   const ready = new Promise<void>((r) => {
@@ -362,22 +306,29 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   const wait = new Promise<void>((r) => {
     release = r
   })
-  const fast = fake((o) => defaultAnswer(readStage(o), { notes: "day", memory: "late digest" }))
+  const fast = fake((o) => defaultAnswer(readStage(o), tick))
   const original = fast.model as any
   const slow = {
     ...fast,
     model: Object.assign(Object.create(original), {
       doGenerate: async (o: any) => {
-        if (readStage(o).asked.includes("memory")) {
+        if (JSON.stringify(o.prompt).includes("new dawn")) {
           entered()
           await wait
         }
         return original.doGenerate(o)
       },
+      doStream: async (o: any) => {
+        if (JSON.stringify(o.prompt).includes("new dawn")) {
+          entered()
+          await wait
+        }
+        return original.doStream(o)
+      },
     }),
   }
-  const Q = makeSession({ card: dc, rows: () => ({}), model: () => slow })
-  const q0 = Q.greet(dc.greetings[0])
+  const Q = makeSession({ card: dynamic, rows: () => ({}), model: () => slow })
+  const q0 = Q.greet(dynamic.greetings[0])
   const qs = makeSignal()
   const fiber = Effect.runFork(Stream.runCollect(Q.act(q0.head, { text: "day" }, qs.signal)))
   await ready
@@ -389,18 +340,16 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   assert.equal(Q.timelineNode(q).stages?.passage?.status, "skipped")
   assert.equal(Q.timelineNode(q).stages?.record?.status, "committed")
   assert.equal(Q.log.nodes.size, 2)
+  // After a dynamic node lands, a record failure belongs to that node; skipping it must leave no blocked ancestor.
   const C = makeSession({
     card: dynamicCard,
     rows: () => ({}),
     model: () =>
       fake((o) => {
         const doc = readStage(o)
-        if (doc.phase === "record" && doc.asked.includes("memory")) {
-          inOpening = true
-          return defaultAnswer(doc, { memory: "digest evidence" })
-        }
-        if (inOpening && doc.phase === "record") throw new Error("opening record unavailable")
-        return defaultAnswer(doc, { notes: "day" })
+        const opening = said(o).includes("new-world-place")
+        if (opening && doc.phase === "record") throw new Error("opening record unavailable")
+        return defaultAnswer(doc, { state: { clock: 2 } })
       }),
   })
   const c0 = C.greet(dynamicCard.greetings[0])
@@ -410,31 +359,25 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   assert.equal(C.timelineNode(child.id).stages?.record?.status, "failed")
   assert.equal(C.timelineNode(child.parent!).stages?.record?.status, "committed")
   C.skipStage(child.id, "record")
-  inOpening = false
   await Effect.runPromise(outcome(C.act(child.id, { text: "continue" })))
-  // A passage's own settlement must never leak into its on-demand reconstruction of the digest or catalog.
+  // A theater asked again on a node reads the scene that node's own run read: a passage's opening, never its record.
   {
     const prompts: unknown[] = []
     const order: string[] = []
     const T = makeSession({
       card: {
         ...card,
-        products: [
-          ...card.products!,
+        theaters: [
           {
             id: ProductId.make("track"),
-            role: "theater",
-            on: true,
             text: "Choose a track.",
-            shape: { kind: "table", columns: [{ key: "id", type: "enum", catalog: "tracks" }] },
+            schema: { type: "array", items: { type: "string", "x-catalog": "tracks" } },
           },
         ],
         catalogs: [{ id: "tracks", items: [{ id: "pre" }, { id: "post", when: { path: "clock", is: 1 } }] }],
-        passages: [
-          { when: { path: "clock", is: 1 }, note: "new day", digest: ["notes"], do: [{ path: "clock", set: 0 }] },
-        ],
+        passages: [{ when: { path: "clock", is: 1 }, note: "new day", patches: [clock(0)] }],
       },
-      rows: () => productsOff,
+      rows: () => theatersOff,
       model: () =>
         fake((o) => {
           const d = readStage(o)
@@ -442,14 +385,13 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
             prompts.push([o.prompt, o.responseFormat])
             order.push("track")
           }
-          const digest = d.subject.includes("preceding story transcript")
-          if (digest) order.push("digest")
-          return defaultAnswer(d, { notes: digest ? "interval digest" : "scene note", track: [{ id: "pre" }] })
+          return defaultAnswer(d, { ...tick, track: ["pre"] })
         }),
     })
     const child = await Effect.runPromise(outcome(T.act(null, { text: "day" })))
-    assert.deepEqual(order, ["track", "digest", "track"])
+    assert.deepEqual(order, ["track", "track"])
     assert.equal(child.passage, true)
+    assert.equal(clockOf(T as never, child.id), 1)
     for (const [i, id] of [child.parent!, child.id].entries()) {
       await Effect.runPromise(
         outcome(T.runStage({ kind: "runStage", node: id, stage: "theater", product: ProductId.make("track") })),
@@ -460,8 +402,7 @@ test("a passage's text with a hole nothing fills commits with the literal (#170:
   }
 })
 
-// Explicit digest bypasses the ordinary gate, and a failed digest resumes without rerunning the player's record.
-let failDigest = true
+let failPassage = true
 
 let records = 0
 
@@ -469,19 +410,13 @@ let records = 0
 const entry = {
   id: "secret",
   layers: ["secret"],
-  unlock: { path: "fields.clock", op: "gte", value: 1 },
+  unlock: { path: "clock", op: "gte", value: 1 },
   offer: { any: [] },
 } as const
-
-// A dynamic passage sees the new epoch and digest from lookup through record, before its node exists.
-let digested = false
 
 let failOpening = true
 
 const openingPrompts: { phase: string; text: string }[] = []
-
-// After a dynamic node lands, a record failure belongs to that node; skipping it must leave no blocked ancestor.
-let inOpening = false
 
 test("a filtered dynamic ending lands its fragment without checking or polishing it", async () => {
   let streams = 0
@@ -490,8 +425,9 @@ test("a filtered dynamic ending lands its fragment without checking or polishing
     if (d.phase === "narrate" && ++streams === 2) return { text: "partial ending", finishReason: "content-filter" }
     return defaultAnswer(d)
   })
+  const { state: _state, ...chatNoState } = chat
   const session = makeSession({
-    card: { ...chat, guard: ["Check."], products: [], passages: [{ when: { all: [] }, note: "End it", end: true }] },
+    card: { ...chatNoState, guard: ["Check."], passages: [{ when: { all: [] }, note: "End it", end: true }] },
     rows: () => ({}),
     model: () => model,
   })

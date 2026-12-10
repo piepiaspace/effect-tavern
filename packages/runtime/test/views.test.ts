@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { NodeId, ProductId } from "../src/ids.ts"
+import { NodeId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { folded, makeSummaries, policyFor } from "../src/history.ts"
 import type { Turn } from "../src/journal.ts"
@@ -9,36 +9,30 @@ function turn(id: number, parent: number | null, note: string): Turn {
     id: NodeId.make(id),
     parent: parent === null ? null : NodeId.make(parent),
     input: { text: "continue" },
-    products: { notes: note },
-    changes: [],
+    theaters: {},
+    patches: [],
+    events: note ? [note] : [],
     deliveries: [],
     read: [],
-    answers: {},
     end: "end",
     reply: [],
   }
 }
 
-// An amendment keeps the turn id. Both branches must see the notes from the prefix they pass in.
+// An amendment keeps the turn id. Both branches must see the events from the prefix they pass in.
 const summaries = makeSummaries()
-const sources = [
-  { id: ProductId.make("notes"), role: "chronicle", shape: { kind: "text" }, text: "", on: true, feed: true },
-] as const
 const root = turn(0, null, "The door is shut.")
 const child = turn(1, 0, "Li finds a key.")
 const tail = turn(2, 1, "Li waits.")
-const amended = { ...root, products: { notes: "The door is open." } }
+const amended = { ...root, events: ["The door is open."] }
 test("a compressed range uses the amended node", () => {
-  assert.deepEqual(summaries.compress([root, child, tail], 1, sources), {
+  assert.deepEqual(summaries.compress([root, child, tail], 1), {
     from: 0,
     to: 1,
     text: "Summary: The door is shut. Li finds a key.",
   })
-  assert.equal(
-    summaries.compress([amended, child, tail], 1, sources)?.text,
-    "Summary: The door is open. Li finds a key.",
-  )
-  assert.equal(summaries.compress([root, child, tail], 1, sources)?.text, "Summary: The door is shut. Li finds a key.")
+  assert.equal(summaries.compress([amended, child, tail], 1)?.text, "Summary: The door is open. Li finds a key.")
+  assert.equal(summaries.compress([root, child, tail], 1)?.text, "Summary: The door is shut. Li finds a key.")
 })
 
 // The fold boundary (§18.4): the fewest leading turns, in blocks, that leave the tail within the token budget, never

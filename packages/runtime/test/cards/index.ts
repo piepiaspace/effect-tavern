@@ -5,47 +5,34 @@ import type { Card } from "../../src/card.ts"
 import { readCard } from "../../support/author.ts"
 export * from "../../support/rows.ts"
 import type { Rows } from "../../src/layer.ts"
-import type { Product } from "../../src/product.ts"
+import type { Theater } from "../../src/theater.ts"
 
-const fixtureProducts: readonly Product[] = [
+const fixtureTheaters: readonly Theater[] = [
   {
     id: ProductId.make("options"),
     label: "行动选项",
-    role: "theater",
     surface: "composer",
-    shape: { kind: "list", max: 4 },
+    schema: { type: "array", items: { type: "string" }, maxItems: 4 },
     on: true,
     text: "Four inputs that could come next.",
   },
   {
-    id: ProductId.make("notes"),
-    label: "事件摘要",
-    role: "chronicle",
-    shape: { kind: "text" },
-    fold: "append",
-    feed: true,
-    on: false,
-    text: "One or two plain sentences in the third person recording what <scene> settled on the page.",
-  },
-  {
     id: ProductId.make("inner"),
     label: "人物心声",
-    role: "theater",
     surface: "theater",
-    shape: { kind: "text" },
     on: false,
     text: "What the character thought this scene but did not say.",
   },
 ]
 
-/** Explicit opt-ins for fixtures that exercise per-turn settlement and compressed history: `notes` and `options`
- *  switched on, one standing language entry, and no switches or lexicon. */
+/** Explicit opt-ins for fixtures that exercise per-turn settlement and compressed history: `options` switched on,
+ *  one standing language entry, and no switches or lexicon. */
 export const recordingPlayer: Rows = {
   pack: {
     id: PackId.make("starter"),
     name: "基础写作包",
     entries: [{ id: "language", title: "语言", text: "使用自然、舒展的现代中文写作。", activation: "always" }],
-    products: fixtureProducts.map((p) => (p.id === "notes" ? { ...p, on: true } : p)),
+    theaters: fixtureTheaters,
     snippets: [
       { id: "aside", name: "场外", text: "", note: true },
       { id: "again", name: "继续", text: "继续。", note: true },
@@ -54,22 +41,21 @@ export const recordingPlayer: Rows = {
   },
 }
 
-/** Three standard product shapes, every one off: a theater product (`inner`) to demand, nothing else asked. */
-export const productsOff: Rows = {
-  pack: { id: PackId.make("starter"), name: "基础写作包", products: fixtureProducts.map((p) => ({ ...p, on: false })) },
+/** The standard theaters, every one off: a theater (`inner`) to demand, nothing else asked. */
+export const theatersOff: Rows = {
+  pack: { id: PackId.make("starter"), name: "基础写作包", theaters: fixtureTheaters.map((t) => ({ ...t, on: false })) },
 }
 
 export const cardNames = ["wuxia", "yandao", "banxing", "ri"]
 export const cardFile = (name: string) => new URL(`${name}.yaml`, import.meta.url)
 export const loadCard = async (name: string): Promise<Card> => readCard(cardFile(name))
 
-/** 竹林, the self-check card; `chat` is the same card with everything structured switched off: no actions, lore or
- *  director, so a turn is narrate + record only (README §2). */
+/** 竹林, the self-check card; `chat` is the same card with everything structured switched off but its state: no
+ *  ending, lore or director, so a turn is narrate + record only (README §2). */
 export const full = await loadCard("wuxia")
-const { lexicon: _lexicon, names: _names, ...bare } = full
+const { lexicon: _lexicon, names: _names, over: _over, ...bare } = full
 export const chat: Card = {
   ...bare,
-  rules: { fields: full.rules.fields },
   lore: [],
   guard: [],
   director: false,

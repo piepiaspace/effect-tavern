@@ -43,7 +43,7 @@ const asks: Record<Ask["stage"], Ask> = {
   direct: {
     stage: "direct",
     rules: ["B does not die"],
-    state: { fields: { hp: 40 }, world: {} },
+    state: { state: { hp: 40 } },
     playbook: "Find Li",
     history: [{ input: "hello", prose: "PROSE#1" }],
   },
@@ -53,7 +53,7 @@ const asks: Record<Ask["stage"], Ask> = {
     history,
     summarized: false,
     told: [{ title: "Li", text: "A's lost friend." }],
-    current: "Current: scene=place: P",
+    state: '{"scene":{"place":"P"}}',
     direction: turnDirection("quiet", drawn.note),
   },
   polish: {
@@ -63,11 +63,9 @@ const asks: Record<Ask["stage"], Ask> = {
   },
   record: {
     stage: "record",
-    tools: true,
-    known: "Known: N1",
-    current: "Current: scene=place: P",
+    state: '{"scene":{"place":"P"}}',
+    schema: "type State = { scene: { place: string } };",
     asks: ["notes: Notes are the record", "options: Four things"],
-    questions: ["warmth: how A treated the player [cold: cold | flat: indifferent]"],
     prose: "PROSE#2",
   },
 }
@@ -203,7 +201,7 @@ test("narrate turn message ordering, recalled entry privacy, and omissions", () 
   const iDir = turn.indexOf("<stage_directions>")
   assert.ok(iRecalled < iState && iState < iDir)
   assert.ok(turn.includes('<entry title="Li">\nA\'s lost friend.\n</entry>'))
-  assert.ok(turn.includes("Current: scene=place: P"))
+  assert.ok(turn.includes('{"scene":{"place":"P"}}'))
   assert.ok(turn.includes("quiet\nPlayer note: 虚晃一招"))
   assert.ok(!/revision=|\[li|supersedes/.test(doc(narrate)))
 
@@ -254,7 +252,7 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
 
   assert.equal(
     text(line.direct[2]),
-    '<playbook>\nFind Li\n</playbook>\n\n<rules>\nB does not die\n</rules>\n\n<recent_scenes>\n<scene>\nPlayer\'s line: hello\n\nPROSE#1\n</scene>\n</recent_scenes>\n\n<state>\n{"fields":{"hp":40},"world":{}}\n</state>\n\nPlayer note: 虚晃一招',
+    '<playbook>\nFind Li\n</playbook>\n\n<rules>\nB does not die\n</rules>\n\n<recent_scenes>\n<scene>\nPlayer\'s line: hello\n\nPROSE#1\n</scene>\n</recent_scenes>\n\n<state>\n{"hp":40}\n</state>\n\nPlayer note: 虚晃一招',
   )
   assert.match(text(line.direct[3]), /^<input>\n我拔剑。\n<\/input>\n\n\S/)
 
@@ -265,31 +263,19 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.equal(noGuide.length, 3)
   assert.ok(!doc(noGuide).includes("<guide>\n"))
 
-  // record: state above, <scene> with player line + prose, asks, optional tool/readout guidance, no <invoked_context>
-  assert.equal(text(line.record[2]), "<state>\nKnown: N1\nCurrent: scene=place: P\n</state>")
+  // record: state + schema above, <scene> with player line + prose, asks, no <invoked_context>
+  assert.equal(
+    text(line.record[2]),
+    '<state>\n{"scene":{"place":"P"}}\n</state>\n\n<state_schema>\ntype State = { scene: { place: string } };\n</state_schema>',
+  )
   const recordUser = text(line.record[3])
   assert.ok(recordUser.startsWith("<scene>\nPlayer's line: 我拔剑。\n\nPROSE#2\n</scene>\n\n"))
   assert.ok(recordUser.includes("notes: Notes are the record\noptions: Four things"))
-  assert.ok(recordUser.includes("Questions: warmth: how A treated the player [cold: cold | flat: indifferent]"))
-  assert.ok(recordUser.includes("finish_record"), "record with tools: true includes finish_record tool guidance")
   assert.ok(!doc(line.record).includes("<invoked_context>"))
 
-  // record with tools: false omits tool-calling guidance while preserving asks and questions.
-  const noToolsRecord = request(c({ text: "我拔剑。" }), {
-    ...(asks.record as Extract<Ask, { stage: "record" }>),
-    tools: false,
-  })
-  assert.ok(!text(noToolsRecord.at(-1)!).includes("finish_record"))
-  assert.ok(text(noToolsRecord.at(-1)!).includes("notes: Notes are the record\noptions: Four things"))
-
-  // record without tools or questions appends nothing after asks; quiet record omits Questions.
-  const quietRecord = request(c({ text: "x" }), { ...asks.record, questions: undefined, current: undefined } as Ask)
-  assert.equal(quietRecord.length, 4)
-  assert.ok(!doc(quietRecord).includes("Questions:"))
   for (const h of [undefined, [{ role: "assistant", text: "Earlier scene" }] as const]) {
     const plainRecord = request(c({ text: "go" }), {
       stage: "record",
-      known: "",
       history: h,
       asks: ["options: Imagine what the player could do next."],
       prose: "Scene",
@@ -308,9 +294,7 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.equal(read("lookup").phase, "lookup")
   for (const s of ["lookup", "direct"] as const) assert.equal(read(s).subject, "我拔剑。", s)
   assert.equal(read("record").subject, "Player's line: 我拔剑。\n\nPROSE#2")
-  assert.deepEqual(read("record").known, ["N1"])
   assert.deepEqual(read("record").asked, ["notes", "options"])
-  assert.deepEqual(read("record").questions, [{ id: "warmth", options: ["cold", "flat"] }])
   assert.deepEqual(read("polish").targets, [["hit-1", "指节发白。"]])
 })
 
@@ -334,10 +318,10 @@ test("no empty XML containers or bare comment messages in any stage", () => {
   const bareComment = /^<!--[^\n]*-->$/
   const bareAsks: Ask[] = [
     { stage: "lookup", ledger: [], context: [], catalog: "Available (0, complete):" },
-    { stage: "direct", rules: [], state: { fields: {}, world: {} }, history: [] },
+    { stage: "direct", rules: [], state: { state: {} }, history: [] },
     bareNarrate,
     { stage: "polish", guide: [], prose: "P" },
-    { stage: "record", known: "", asks: [], prose: "P" },
+    { stage: "record", asks: [], prose: "P" },
   ]
   for (const common of [c(drawn), { frame: [], tail: [], input: { text: "x" } }]) {
     for (const a of [...stages.map((s) => asks[s]), ...bareAsks]) {
@@ -598,7 +582,6 @@ test("requestDetailed trace spans, turn placement, and XML attribute escaping", 
       ...(asks.narrate as Extract<Ask, { stage: "narrate" }>),
       history: [{ role: "system", text: "Summary: N1" }, ...history],
       summarized: true,
-      known: "Known: N1",
     },
     { hat, ttl: "1h" },
   )
