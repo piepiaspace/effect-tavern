@@ -11,7 +11,7 @@
     "verify": "bun run test",
     "start": "bun bin/tavern.ts start",
     "names": "bun src/names.ts",
-    "compile": "bun build --compile ${TARGET:+--target=$TARGET} --define TAVERN_VERSION=\\\"${VERSION:-dev}\\\" --define TAVERN_ASSET=\\\"${ASSET:-}\\\" bin/tavern.ts --asset ../client/dist --outfile dist/${ASSET:-tavern} && rm -f .*.bun-build",
+    "compile": "bun build --compile ${TARGET:+--target=$TARGET} --define TAVERN_VERSION=\\\"${VERSION:-dev}\\\" --define TAVERN_ASSET=\\\"${ASSET:-}\\\" bin/tavern.ts src/sandbox-worker.ts --asset ../client/dist --outfile dist/${ASSET:-tavern} && rm -f .*.bun-build",
     "start:headless": "bun bin/tavern.ts start --headless",
     "cli": "bun bin/tavern.ts"
   },
