@@ -117,6 +117,8 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       Effect.tapError((e) => emit({ ...failedCall(phase, [], undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
     )
+  // Binding a Decision connection is local. Only decide() sends a request.
+  const hasDecision = () => Effect.runSync(configured(() => !!decisionFor?.()).pipe(Effect.orElseSucceed(() => false)))
   const resolveDecision = (phase: Phase, emit: Emit) =>
     Effect.gen(function* () {
       yield* running(emit.stopped)
@@ -307,5 +309,5 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
         ),
       )
     })
-  return { ask, resolveModel, resolveDecision, obj, native, decisionPass }
+  return { ask, resolveModel, resolveDecision, hasDecision, obj, native, decisionPass }
 }

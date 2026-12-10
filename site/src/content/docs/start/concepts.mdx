@@ -23,13 +23,15 @@ A card with no state changes or side scenes to record can finish after narration
 | `gate` | The card declares `lore` | Works out which lore is unlocked and what may be revealed this turn |
 | `direct` | The first turn needs direction, new context was retrieved, or a connected decision model detects a sharp change of course | Reads the playbook, recent scenes and state to prepare direction for this turn |
 | `narrate` | Every turn | Writes the story |
-| `polish` | A lexicon rule, cross-turn repetition, an enabled semantic check matches, or the previous turn supplied recurring motifs for review | Rewrites only the matching sentence groups or paragraphs outside dialogue, using the pack's voice |
+| `polish` | A lexicon rule, cross-turn repetition, or a semantic check matches | Rewrites only the matching sentence groups or paragraphs outside dialogue, using the pack's voice |
 | `record` | The card declares eligible readouts or products | Records what happened while automatic theaters run in parallel |
-| Background `direct` | After settlement, when the director is enabled or the passage has at least three prose scenes | Prepares the director’s notebook when enabled. Reviews up to five recent scenes for recurring imagery to guide the next polish |
+| Background `direct` | After settlement, when preparing a director’s notebook or reviewing recurring imagery | Prepares notes for the next turn and can flag recurring imagery across the last three to five prose scenes |
 
 </Disclosure>
 
 With `director: true` or a `director.playbook`, the director can leave a `notebook` while you read. Open the turn in the Inspector to edit its next direction, outline progress or offscreen events. The next direction applies once. Outline progress and offscreen events stay on the branch across quiet turns and passage boundaries. Sending input or pressing Stop cancels unfinished preparation.
+
+With cross-turn repetition enabled, the director can collect recurring motifs in its existing request. A separate background review runs only with a decision connection or after another polish rule changed the prose. For drafts of at least 200 characters, the decision model can flag a repeated motif by paragraph. The prose model rewrites only flagged targets.
 
 Once the prose is written it is saved, and nothing after it can lose it. A later stage that fails is marked on the turn and you can keep playing. Retry or skip the stage on that turn. Recalculating an earlier record updates the following turns, and you can retry a passage while its turn has no children. Stop ends the whole turn wherever it is: before any prose nothing is saved, after it the prose written so far stays and nothing more runs.
 

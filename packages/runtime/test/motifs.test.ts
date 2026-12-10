@@ -1,80 +1,142 @@
 import assert from "node:assert/strict"
-import { fake, fakeText } from "@effect-tavern/provider"
+import { fake, fakeDecision, fakeText } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import { test } from "vite-plus/test"
-import { defaultAnswer, readStage } from "../support/script.ts"
+import { readStage } from "../support/script.ts"
 import { prose } from "../src/journal.ts"
 import { makeSession, outcome, type Phase, type Turn } from "../src/session.ts"
+import { createStarterPack } from "../src/starter-pack.ts"
 import { chat } from "./cards/index.ts"
 
-test("a directorless story reviews published prose and edits only a sentence that repeats its motif", async () => {
-  const motif = "Light compared with bright metal."
-  const repeated = "The moon flashed like copper."
-  const raw = `Mira opened the gate. ${repeated}\n\n「The silver moon.」`
+const recent = [
+  "The dusk glinted like steel.",
+  "Sunlight shone like polished nickel.",
+  "Brassy light illuminated the door.",
+]
+const clean =
+  "Mira counted the crates against the manifest before asking the first passenger for his ticket. The clerk had entered the date twice and left a whole row blank. She put her finger on the empty line and waited for him to find the missing name."
+const repeat = "The moon flashed like copper."
+const motif = "Light compared with bright metal."
+
+test("only a confirmed motif paragraph reaches the writer", async () => {
   const phases: Phase[] = []
-  const reviews: string[] = []
-  const polishes: string[] = []
-  const settings: string[][] = []
+  const probes: string[][] = []
   let answer = ""
+  let connected = true
+  let echo = true
+  const pack = createStarterPack()
+  const decision = fakeDecision(({ state, questions }) => {
+    assert.ok(typeof state === "string")
+    probes.push(Object.keys(questions))
+    return Object.fromEntries(
+      Object.entries(questions).map(([id, q]) => {
+        assert.ok(q.instructions?.includes(motif))
+        return [id, { type: "boolean", probability: state.includes(repeat) && id === "j0_p1" ? 0.99 : 0.02 }]
+      }),
+    )
+  })
   const model = fake((o) => {
     const doc = readStage(o)
-    phases.push(doc.phase)
     const prompt = o.prompt.map(fakeText).join("\n")
+    phases.push(doc.phase)
     if (doc.phase === "direct") {
-      reviews.push(prompt)
-      settings.push(Object.keys(doc.schemas ?? {}))
+      assert.deepEqual(Object.keys(doc.schemas ?? {}), ["motifs"])
+      for (const text of recent) assert.ok(prompt.includes(text))
+      assert.doesNotMatch(prompt, /private note|<state>|<standing_context>|<notebook>/)
       return { text: JSON.stringify({ motifs: [motif] }) }
     }
-    if (doc.phase === "narrate") {
-      assert.ok(!prompt.includes(motif))
-      return { text: answer }
-    }
     if (doc.phase === "polish") {
-      polishes.push(prompt)
-      const replacement = prompt.includes(repeated) ? { "candidate-2": "Moonlight reached the water." } : {}
-      return { text: JSON.stringify(replacement) }
+      assert.deepEqual(doc.targets, [["hit-1", repeat]])
+      assert.deepEqual(Object.keys(doc.schemas ?? {}), ["hit-1"])
+      assert.ok(prompt.includes(`<recent_motifs>\n${motif}\n</recent_motifs>`))
+      return { text: JSON.stringify({ "hit-1": "Moonlight reached the water." }) }
     }
-    return defaultAnswer(doc)
+    assert.ok(!prompt.includes(motif))
+    return { text: answer }
   })
   const s = makeSession({
-    card: { ...chat, director: false, products: [], guard: [], lexicon: [] },
-    rows: () => ({}),
+    card: { ...chat, products: [] },
+    rows: () => ({ pack: { ...pack, products: [], lexicon: [], polish: { echo } } }),
+    decision: () => (connected ? decision : undefined),
     model: () => model,
   })
-  const act = async (parent: Turn["parent"], text: string) => {
+  const act = (parent: Turn["parent"], text: string) => {
     answer = text
-    return Effect.runPromise(outcome(s.act(parent, { text: "private player instruction", note: "private note" })))
+    return Effect.runPromise(outcome(s.act(parent, { text: "continue", note: "private note" })))
   }
-  const a = await act(null, "The dusk glinted like steel.")
-  const b = await act(a.id, "Sunlight shone like polished nickel.")
+  const first = await act(null, recent[0])
+  const second = await act(first.id, recent[1])
   assert.equal(
-    s.prepareNotebook(b.id, () => true),
+    s.prepareNotebook(second.id, () => true),
     undefined,
   )
-  const c = await act(b.id, "Brassy light crept under the door.")
-  await Effect.runPromise(Stream.runDrain(s.prepareNotebook(c.id, () => true)!))
-  assert.deepEqual(phases, ["narrate", "narrate", "narrate", "direct"])
-  assert.deepEqual(settings, [["motifs"]])
-  assert.match(reviews[0], /steel[\s\S]*nickel[\s\S]*Brassy/)
-  assert.doesNotMatch(reviews[0], /private player instruction|private note|<state>|<standing_context>|<notebook>/)
-  assert.deepEqual(s.log.nodes.get(c.id)?.motifs, [motif])
-  assert.equal(s.detail(c.id).notebook, undefined)
-  phases.length = 0
-  const edited = await act(c.id, raw)
-  assert.deepEqual(phases, ["narrate", "polish"])
-  assert.equal(edited.rawProse, raw)
-  assert.equal(prose(edited), "Mira opened the gate. Moonlight reached the water.\n\n「The silver moon.」")
-  assert.match(polishes[0], /<target id="candidate-2"[^>]*>The moon flashed like copper\.<\/target>/)
-  assert.doesNotMatch(polishes[0], /<target[^>]*>[^<]*silver moon/)
-  assert.ok(polishes[0].includes(motif))
-  phases.length = 0
-  const quiet = await act(c.id, "Mira waited by the gate.")
-  assert.deepEqual(phases, ["narrate", "polish"])
-  assert.equal(prose(quiet), "Mira waited by the gate.")
-  assert.equal(quiet.rawProse, undefined)
+  const third = await act(second.id, recent[2])
+  await Effect.runPromise(Stream.runDrain(s.prepareNotebook(third.id, () => true)!))
+  assert.deepEqual(phases.splice(0), ["narrate", "narrate", "narrate", "direct"])
+  assert.deepEqual(s.log.nodes.get(third.id)?.motifs, [motif])
+  assert.equal(s.detail(third.id).notebook, undefined)
+
+  const short = await act(third.id, repeat)
+  assert.equal(prose(short), repeat)
+  assert.deepEqual(phases.splice(0), ["narrate"])
+  assert.deepEqual(probes, [])
+
+  const quiet = await act(third.id, clean)
+  assert.deepEqual(phases.splice(0), ["narrate"])
+  assert.deepEqual(probes.splice(0), [["j0_p0"]])
   assert.equal(quiet.stages?.polish, undefined)
-  phases.length = 0
-  const speech = await act(c.id, "「The silver moon.」")
-  assert.deepEqual(phases, ["narrate"])
-  assert.equal(prose(speech), "「The silver moon.」")
+
+  const raw = `${clean}\n\n${repeat}\n\n「The silver moon.」`
+  const edited = await act(third.id, raw)
+  assert.deepEqual(phases.splice(0), ["narrate", "polish"])
+  assert.deepEqual(probes.splice(0), [["j0_p0", "j0_p1", "j0_p2"]])
+  assert.equal(prose(edited), raw.replace(repeat, "Moonlight reached the water."))
+
+  for (const disabled of ["decision", "echo"]) {
+    connected = disabled !== "decision"
+    echo = disabled !== "echo"
+    const child = await act(third.id, raw)
+    assert.equal(
+      s.prepareNotebook(child.id, () => true),
+      undefined,
+    )
+    assert.deepEqual(phases.splice(0), ["narrate"], disabled)
+    assert.deepEqual(probes, [], disabled)
+    assert.equal(prose(child), raw)
+  }
+})
+
+test("a directorless writing pack without Decision prepares motifs only after another polish rule fires", async () => {
+  const pack = createStarterPack()
+  const phases: Phase[] = []
+  let answer = ""
+  const s = makeSession({
+    card: { ...chat, products: [] },
+    rows: () => ({ pack: { ...pack, products: [] } }),
+    model: () =>
+      fake((call) => {
+        const doc = readStage(call)
+        phases.push(doc.phase)
+        if (doc.phase === "direct") return { text: JSON.stringify({ motifs: [motif] }) }
+        if (doc.phase === "narrate") return { text: answer }
+        assert.equal(doc.phase, "polish")
+        return { text: JSON.stringify({ "hit-1": "他走上甲板。" }) }
+      }),
+  })
+  let parent: Turn["parent"] = null
+  for (const text of [...recent, clean]) {
+    answer = text
+    const turn: Turn = await Effect.runPromise(outcome(s.act(parent, { text: "continue" })))
+    parent = turn.id
+    assert.equal(
+      s.prepareNotebook(turn.id, () => true),
+      undefined,
+    )
+  }
+  assert.deepEqual(phases.splice(0), ["narrate", "narrate", "narrate", "narrate"])
+  answer = clean + "\n他深吸了一口气。"
+  const hit = await Effect.runPromise(outcome(s.act(parent, { text: "go on" })))
+  await Effect.runPromise(Stream.runDrain(s.prepareNotebook(hit.id, () => true)!))
+  assert.deepEqual(phases, ["narrate", "polish", "direct"])
+  assert.deepEqual(s.log.nodes.get(hit.id)?.motifs, [motif])
 })
