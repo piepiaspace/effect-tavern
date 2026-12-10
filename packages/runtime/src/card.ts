@@ -299,7 +299,6 @@ export const DirectorSpec = Schema.Union([
   Schema.Boolean,
   Schema.Struct({
     playbook: Schema.String,
-    deviationJudge: Schema.optionalKey(Schema.String),
     codeMode: Schema.optionalKey(Schema.Boolean),
   }),
 ])

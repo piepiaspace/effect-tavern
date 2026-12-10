@@ -104,6 +104,8 @@ import { Database } from "bun:sqlite"
 
 const storyColumns =
   "id integer primary key autoincrement, card text not null, title text, head integer, next integer not null default 0, updated integer not null, starred integer not null default 0, persona text"
+// Advance the shelf order and Inspector revision even for trace-only writes in the same tick.
+const nextStoryUpdate = "max(?, coalesce((select max(updated) from story), 0) + 1)"
 const schema = `
 create table if not exists persona (id text primary key, name text not null, json text not null);
 create table if not exists hat (id text primary key, name text not null, json text not null);
@@ -960,7 +962,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       create: (card: CardId, persona: PersonaId | null = null, yields = false, pack: PackId | null = null): StoryId =>
         StoryId.make(
           Number(
-            q("insert into story (card, updated, persona, yields, pack) values (?, ?, ?, ?, ?)").run(
+            q(`insert into story (card, updated, persona, yields, pack) values (?, ${nextStoryUpdate}, ?, ?, ?)`).run(
               card,
               Date.now(),
               persona,
@@ -1032,7 +1034,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         const { turns, lastInput } = storySummary(log)
         steps.push(
           run(
-            "update story set head=?, next=?, updated=?, turns=?, last_input=? where id=?",
+            `update story set head=?, next=?, updated=${nextStoryUpdate}, turns=?, last_input=? where id=?`,
             log.head,
             log.next,
             Date.now(),

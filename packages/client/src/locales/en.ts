@@ -701,10 +701,9 @@ const en: Dict = {
     beats: "Story beats",
     offscreen: "Offscreen action",
     direction: "Direction for this turn",
-    stop: "Stop director rehearsal",
+    stop: "Stop background preparation",
   },
   workshop: {
-    deviationJudge: "When to reconsider the direction",
     director: "Director",
     playbook: "Director playbook",
     playerCharacter: "Fixed player character",

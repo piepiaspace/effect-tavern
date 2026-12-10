@@ -51,6 +51,7 @@ import {
 } from "./fragment.ts"
 import type { DeliverySnapshot, Unit } from "./context.ts"
 import type { Input, StageNotebook } from "./journal.ts"
+import type { WorldState } from "./world.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
 import type {
@@ -90,7 +91,7 @@ const DIRECT =
 const SLEEP_DIRECT =
   "Read the settled state and recent scenes. Prepare a brief nextDirection for the following turn only if the scene has a concrete next beat. Record beats only for actual outline progress and offscreen only for consequential off-stage movement. Prefer an empty object on quiet turns. Never invent activity to fill a field or write the player's next move."
 const REVIEW_MOTIFS =
-  "For the prose editor, use the separate motifs field only for distinctive images or turns of phrase that recur across several of these scenes. Give one short description per repeated pattern. Keep editorial observations out of nextDirection, beats and offscreen. The motifs field may stand alone."
+  "List a motif only when a distinctive image or turn of phrase recurs across several of these scenes. Give one short description per repeated pattern in the motifs field. Omit it when none recur."
 const RECORD_TOOLS =
   "Use the native tools only for facts already established in <scene>; never continue the story, write prose, or infer events beyond <scene>. Read current values before updating. Insert creates an entity with a host-generated ID; patch changes defined fields; remove deletes an entity. Omit unchanged data. Finish by calling finish_record once with the required fields, even if no world data changed."
 /** The readouts' rule of evidence, once, before the Questions line (#83: a question the scene raised but did not settle
@@ -98,7 +99,7 @@ const RECORD_TOOLS =
 const RECORD_READOUT =
   "Answer each question strictly from what is explicitly settled in <scene>, not from intent or what may happen next. If <scene> does not establish a change for a question, choose the option indicating no change."
 const POLISH =
-  'Each span marked <target> in <draft> has one or more prose issues identified by its tags and hits, with the corresponding rewrite strategy listed in <guide> above. Rewrite each <target> so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each target by its id with plain text alone, no marks, and never continue <draft>.'
+  'Each hit-* span marked <target> in <draft> has one or more prose issues identified by its tags and hits, with the corresponding rewrite strategy listed in <guide> above. Rewrite each hit-* span so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each hit-* target by its id with plain text alone, no marks, and never continue <draft>.'
 /** A harness constant's source: built in, by its id. */
 const builtIn = (id: string): SourceRef => ({ kind: "harness", builtIn: true, path: `harness.${id}`, label: id })
 
@@ -138,10 +139,11 @@ export type Ask =
       playbook?: string
       rules: readonly string[]
       history: readonly { input: string; prose: string }[]
-      state: string
+      state: Pick<WorldState, "fields" | "world" | "derived">
       notebook?: StageNotebook
       recalled?: readonly string[]
     }
+  | { stage: "direct"; sleep: "motifs"; history: readonly { prose: string }[] }
   | {
       stage: "narrate"
       fiction: readonly Slotted[]
@@ -719,6 +721,12 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         omitted,
       }
     case "direct":
+      if (a.sleep === "motifs")
+        return {
+          messages: [sys(STAGE_ROLE), tagged("draft", a.history.map((s) => s.prose).join("\n\n"), REVIEW_MOTIFS)],
+          traces: [],
+          omitted,
+        }
       return {
         messages: [
           ...offstage(false),
@@ -730,7 +738,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
               a.history.map((scene) => sceneBody({ text: scene.input }, scene.prose)),
               "\n\n",
             ),
-            tag("state", a.state),
+            tag("state", JSON.stringify({ fields: a.state.fields, world: a.state.world, derived: a.state.derived })),
             ...lines("notebook", a.notebook ? [JSON.stringify(a.notebook)] : []),
             ...lines("recalled_context", a.recalled ?? [], "\n\n"),
             ...(!a.sleep ? noteLine(c.input) : []),
@@ -1020,7 +1028,9 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             a.prose,
             POLISH,
             ...(a.motifs?.length
-              ? ["When revising a target, avoid repeating the imagery listed in <recent_motifs>."]
+              ? [
+                  "For each candidate-* span, return a replacement only if its narration repeats an image or turn of phrase in <recent_motifs>. Omit unrelated candidates entirely. You may return {} when only candidates were supplied and none repeats a motif. Preserve plot facts and intentional references. Also avoid these patterns when revising hit-* spans.",
+                ]
               : []),
           ),
         ],

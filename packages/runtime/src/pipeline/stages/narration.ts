@@ -20,7 +20,6 @@ import type { SiblingKind, StageKey, StageMap, StageRecord } from "../../stage-s
 import { untilStop, type TurnSignal } from "../signal.ts"
 import * as Log from "../../log.ts"
 import type { Disclosure } from "../../lore.ts"
-import { epoch } from "../../history.ts"
 import { expandInput } from "../../names.ts"
 import { prepareNarrate, stripTraceRawText } from "../../preview.ts"
 import { turnDirection, type DetailedRequest } from "../../request.ts"
@@ -287,11 +286,12 @@ export const narrationFor = (
       if (gate) deliveries = withLoreOffers(deliveries, resident, L().entries, gate.offered)
       let direction = base?.direction
       if (!reused) {
-        const recent = boundary ? [] : epoch(path)
-        const ready = recent.at(-1)?.notebook?.nextDirection
+        const ready = boundary ? undefined : path.at(-1)?.notebook?.nextDirection
         const directed = yield* untilStop(
           signal,
-          Effect.result(director.direction(emit, recent, pre, input, deliveries, lookup.delivered.length > 0)),
+          Effect.result(
+            director.direction(emit, path, pre, input, deliveries, lookup.delivered.length > 0, !!boundary),
+          ),
         )
         if (Option.isNone(directed)) return undefined
         if (directed.value._tag === "Failure") stages.direct = failed(directed.value.failure)

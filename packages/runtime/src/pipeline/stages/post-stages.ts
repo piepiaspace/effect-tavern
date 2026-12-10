@@ -10,9 +10,12 @@ import { guard, type TurnSignal } from "../signal.ts"
 import { polishedTo } from "../outcome.ts"
 import {
   FLOOR,
+  MAX_TARGETS,
+  forEachNarrationSegment,
   guideOf,
   marked,
   mergeTargets,
+  parseProse,
   scan,
   scanEcho,
   selectTargets,
@@ -37,6 +40,31 @@ import { failed, type Scene, type Reading } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 import type { Turn, TurnError } from "../../session.ts"
 
+/** When motifs are available, the editor can select additional sentences outside the already targeted spans.
+ *  Quoted dialogue is masked by the same parser as the lexicon. Only a returned candidate can change the prose. */
+const motifCandidates = (text: string, targets: readonly Target[]): Target[] => {
+  if (targets.length >= MAX_TARGETS) return []
+  const { spans, masked } = parseProse(text)
+  const candidates: Target[] = []
+  for (const [start, end] of spans) {
+    if (targets.some((t) => t.start < end && start < t.end)) continue
+    forEachNarrationSegment(masked, start, end, undefined, (begin, end) => {
+      const raw = text.slice(begin, end)
+      const part = raw.trim()
+      if (!/[\p{L}\p{N}]/u.test(part)) return
+      const from = begin + raw.indexOf(part)
+      candidates.push({
+        id: `candidate-${candidates.length + 1}`,
+        start: from,
+        end: from + part.length,
+        hits: [],
+        tags: [],
+      })
+    })
+  }
+  return candidates
+}
+
 export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<typeof callsFor>) => {
   const { card, named, layer, products, sceneContext, theater, patch, concluded, saveProducts, mark } = scene
   const { turnOf, chain } = story
@@ -50,6 +78,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     Effect.gen(function* () {
       const t = turnOf(nodeId)
       const text = t.rawProse ?? proseOf(t.reply)
+      const motifs = t.boundary || t.parent === null ? undefined : turnOf(t.parent).motifs
       const resolved = layer()
       const polished = (to: (cur: Turn) => string) =>
         patch(emit, nodeId, (cur) => setStage(polishedTo(cur, to(cur)), "polish", { status: "committed" }))
@@ -95,7 +124,13 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       ]
 
       // Pure zero-call fast path when nothing deterministic hit and no semantic judges are enabled.
-      if (!zeroTargets.length && !cappedTargets.length && !echoTargets.length && !activeJudges.length) {
+      if (
+        !motifs?.length &&
+        !zeroTargets.length &&
+        !cappedTargets.length &&
+        !echoTargets.length &&
+        !activeJudges.length
+      ) {
         if (again) yield* polished((cur) => cur.rawProse ?? proseOf(cur.reply))
         return undefined
       }
@@ -156,19 +191,29 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         const targets = selectTargets(
           mergeTargets(text, [...keptZero, ...cappedTargets, ...echoTargets, ...judgeTargets]),
         )
-        if (!targets.length) return undefined
+        const candidates = motifs?.length ? motifCandidates(text, targets) : []
+        if (!targets.length && !candidates.length) return undefined
+        const byPosition = (a: Target, b: Target) => a.start - b.start
         const out = yield* obj(
           emit,
           "polish",
-          Schema.Struct(Object.fromEntries(targets.map((x) => [x.id, Schema.String]))),
+          Schema.Struct({
+            ...Object.fromEntries(targets.map((x) => [x.id, Schema.String] as const)),
+            ...Object.fromEntries(candidates.map((x) => [x.id, Schema.optionalKey(Schema.String)] as const)),
+          }),
           ask(reading.pre, reading.input, {
             stage: "polish",
             guide: guideOf(targets),
-            motifs: t.boundary || t.parent === null ? undefined : turnOf(t.parent).motifs,
-            prose: marked(text, targets),
+            motifs,
+            prose: marked(text, [...targets, ...candidates].sort(byPosition)),
           }),
         )
-        return { targets, out }
+        const edits = candidates.filter(
+          (c) => typeof out[c.id] === "string" && out[c.id] !== text.slice(c.start, c.end),
+        )
+        const selected = [...targets, ...edits.slice(0, MAX_TARGETS - targets.length)].sort(byPosition)
+        if (!selected.length) return undefined
+        return { targets: selected, out }
       })
 
       const g = yield* guard(signal, nodeId, "polish", work)

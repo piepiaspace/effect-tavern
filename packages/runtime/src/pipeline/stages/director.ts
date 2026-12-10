@@ -13,10 +13,26 @@ import type { StoryLog } from "../story.ts"
 import type { Events, Turn } from "../../session.ts"
 
 const Direction = Schema.Struct({ nextDirection: Schema.optionalKey(Schema.String) })
-const EditorialNotes = Schema.Struct({
-  ...StageNotebook.fields,
-  motifs: Schema.optionalKey(Schema.Array(Schema.String)),
-})
+const Motifs = Schema.Struct({ motifs: Schema.optionalKey(Schema.Array(Schema.String)) })
+const EditorialNotes = Schema.Struct({ ...StageNotebook.fields, ...Motifs.fields })
+const DEVIATION =
+  "Does the player's new input sharply redirect the story away from the previous scene, stage directions or established outline? Answer yes only for a material change of course that needs fresh direction. An ordinary continuation, pause or stylistic request is no."
+
+/** A turn consumes the preceding direction once. Outline and offscreen progress can outlive quiet turns
+ *  and transcript cuts. A player's replacement is authoritative for every field, even when empty. */
+const branchNotebook = (path: readonly Turn[], nextDirection?: string): StageNotebook | undefined => {
+  let beats: StageNotebook["beats"]
+  let offscreen: StageNotebook["offscreen"]
+  for (let i = path.length - 1; i >= 0; i--) {
+    const node = path[i]
+    beats ??= node.notebook?.beats
+    offscreen ??= node.notebook?.offscreen
+    if (node.notebookEdited || (beats && offscreen)) break
+  }
+  return nextDirection || beats || offscreen
+    ? { ...(nextDirection && { nextDirection }), ...(beats && { beats }), ...(offscreen && { offscreen }) }
+    : undefined
+}
 
 const recentScenes = (path: readonly Turn[]) => {
   const scenes: { input: string; prose: string }[] = []
@@ -44,7 +60,7 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
       playbook,
       rules: lines(scene.card.guard, scene.layer().names),
       history,
-      state: JSON.stringify(state),
+      state,
       notebook,
       recalled: recalled.map((entry) => entry.text),
     })
@@ -56,29 +72,31 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
     input: Input,
     recalled: readonly DeliverySnapshot[],
     lookedUp: boolean,
+    boundary: boolean,
   ) =>
     Effect.gen(function* () {
-      const parent = path.at(-1)
-      const notebook = parent?.notebook
-      const ready = notebook?.nextDirection
+      const parent = !boundary ? path.at(-1) : undefined
+      const ready = parent?.notebook?.nextDirection
       if (!spec) return ready
-      const first = !notebook && (!parent || (path.length === 1 && !parent.input.text && !parent.input.note))
+      const notebook = branchNotebook(path, ready)
+      const first = !parent || (!parent.notebook && parent.parent === null && !parent.input.text && !parent.input.note)
       if (!first && !lookedUp) {
-        const criterion = typeof spec === "object" && spec.deviationJudge?.trim()
-        if (!criterion || !ready) return ready
         const material = [
           tag("scene", prose(parent)),
-          tag("stage_directions", ready),
+          playbook && tag("playbook", playbook),
+          notebook && tag("notebook", JSON.stringify(notebook)),
           tag("input", [input.text, input.note].filter(Boolean).join("\n")),
-        ].join("\n\n")
+        ]
+          .filter(Boolean)
+          .join("\n\n")
         const deviated = yield* calls.decisionPass(
           emit,
           "direct",
           material,
-          { deviation: { type: "boolean", instructions: scene.named(criterion) } },
+          { deviation: { type: "boolean", instructions: DEVIATION } },
           (answers) => {
             const p = probabilityOf(answers.deviation)
-            return { lines: [{ label: criterion, p, band: [HI, HI] }], value: p !== null && p > HI }
+            return { lines: [{ label: DEVIATION, p, band: [HI, HI] }], value: p !== null && p > HI }
           },
           { semantic: true },
         )
@@ -88,7 +106,7 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
         emit,
         "direct",
         Direction,
-        guide(recentScenes(path), state, input, notebook, recalled),
+        guide(boundary ? [] : recentScenes(epoch(path)), state, input, notebook, recalled),
       )
       return result.nextDirection?.trim() || undefined
     })
@@ -99,19 +117,29 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
     const path = story.chain(nodeId)
     const node = path.at(-1)!
     if (node.end !== "end" || (node.stages?.record && node.stages.record.status !== "committed")) return
+    const history = recentScenes(epoch(path))
+    const review = history.length >= 3
+    const direct = !!spec && !node.notebookEdited
+    if (!direct && !review) return
     const current = () => active() && path.every((t) => story.held.log.nodes.get(t.id) === t)
     return emitting(
       (emit) =>
         Effect.gen(function* () {
           const state = scene.derived.at(path).context()
-          const recent = epoch(path)
-          const history = recentScenes(recent)
-          const review = history.length >= 3
           const notes: typeof EditorialNotes.Type = yield* calls.obj(
             emit,
             "direct",
-            review ? EditorialNotes : StageNotebook,
-            guide(history, state, node.input, recent.at(-2)?.notebook, node.deliveries, review ? "review" : "notebook"),
+            direct ? (review ? EditorialNotes : StageNotebook) : Motifs,
+            direct
+              ? guide(
+                  history,
+                  state,
+                  node.input,
+                  branchNotebook(path.slice(0, -1)),
+                  node.deliveries,
+                  review ? "review" : "notebook",
+                )
+              : calls.ask(state, node.input, { stage: "direct", sleep: "motifs", history }),
           )
           const direction = notes.nextDirection?.trim()
           const progress = notes.beats?.filter((s) => s.trim())
@@ -126,7 +154,7 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
             ...(Object.keys(notebook).length && { notebook }),
             ...(motifs.length && { motifs }),
           }
-          // A quiet rerecord leaves an existing notebook (including a player edit) intact.
+          // A quiet turn adds nothing to the branch. Rerecord already invalidated the machine's previous outputs.
           if (!Object.keys(changeSet).length || !current()) return
           const change = scene.amend(nodeId, (cur) => ({ node: { ...cur, ...changeSet }, fold: false }), emit)!
           yield* emit({ kind: "change", ...change })

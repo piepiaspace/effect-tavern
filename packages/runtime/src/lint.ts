@@ -255,6 +255,7 @@ const constStrings = (path: string, v: ConstValue): [string, string][] =>
       : []
 const named = (card: Card): [string, string][] => [
   ...texts(card),
+  ...(typeof card.director === "object" ? [["director.playbook", card.director.playbook] as [string, string]] : []),
   ...(card.views ?? []).flatMap((v) => constStrings("views." + v.id + ".consts", v.consts ?? {})),
   ...(card.products ?? []).flatMap((p): [string, string][] => [
     ...(p.text ? [[`products.${p.id}.text`, p.text] as [string, string]] : []),

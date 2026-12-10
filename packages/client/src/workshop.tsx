@@ -244,7 +244,6 @@ const EMPTY: Manuscript = {
   hasPlayerCharacter: true,
   director: false,
   playbook: "",
-  deviationJudge: "",
   personaName: "",
   personaText: "",
   names: {},

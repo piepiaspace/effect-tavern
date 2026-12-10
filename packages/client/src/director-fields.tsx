@@ -24,16 +24,6 @@ export const DirectorFields = (props: {
           onInput={(e) => props.write((m) => ({ ...m, playbook: e.currentTarget.value }))}
         />
       </label>
-      <label class="grid gap-1 mt-2 text-footnote text-ink-2">
-        {t("workshop.deviationJudge")}
-        <textarea
-          class="field"
-          rows={2}
-          aria-label={t("workshop.deviationJudge")}
-          value={props.manuscript.deviationJudge}
-          onInput={(e) => props.write((m) => ({ ...m, deviationJudge: e.currentTarget.value }))}
-        />
-      </label>
     </Show>
   </>
 )

@@ -8,6 +8,7 @@ import { makeSession, outcome, type Event, type Phase, type Turn } from "../src/
 import { prose } from "../src/journal.ts"
 import * as Log from "../src/log.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
+import { view } from "../src/view.ts"
 import { chat, full, recordingPlayer } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 const card = {
@@ -171,8 +172,8 @@ test("an edit lands the player's prose first, whatever the models do after, with
   }
 })
 
-test("the narrator consumes a frozen direction; only a configured and decisive deviation refreshes it", async () => {
-  for (const deviationJudge of [undefined, "Has the player left the harbor?"]) {
+test("direction refreshes only for a decisive deviation, including after a quiet turn", async () => {
+  for (const director of [true, { playbook: "The harbor stays closed until dawn." }]) {
     const directInputs: string[] = []
     const probes: string[] = []
     const model = fake((o) => {
@@ -191,7 +192,7 @@ test("the narrator consumes a frozen direction; only a configured and decisive d
       card: {
         ...chat,
         products: [],
-        director: { playbook: "The harbor stays closed until dawn.", ...(deviationJudge && { deviationJudge }) },
+        director,
       },
       rows: () => ({}),
       model: () => model,
@@ -206,15 +207,18 @@ test("the narrator consumes a frozen direction; only a configured and decisive d
     })
     const root = await Effect.runPromise(outcome(S.act(null, { text: "arrive" })))
     assert.equal(root.direction, "Wait for the ferryman.")
-    assert.match(directInputs[0], /The harbor stays closed until dawn/)
+    if (typeof director === "object") assert.match(directInputs[0], /The harbor stays closed until dawn/)
     S.setNotebook(root.id, { nextDirection: "Listen to the tide.", beats: ["harbor"] })
     const calm = await Effect.runPromise(outcome(S.act(root.id, { text: "listen", note: "keep it short" })))
     assert.equal(calm.direction, "Listen to the tide.\nPlayer note: keep it short")
-    const changed = await Effect.runPromise(outcome(S.act(root.id, { text: "leave for the forest" })))
-    assert.equal(changed.direction, deviationJudge ? "Use the forest path." : "Listen to the tide.")
-    assert.equal(directInputs.length, deviationJudge ? 2 : 1)
-    assert.equal(probes.length, deviationJudge ? 2 : 0)
-    if (deviationJudge) assert.match(directInputs[1], /hello world[\s\S]+Listen to the tide/)
+    const changed = await Effect.runPromise(outcome(S.act(calm.id, { text: "leave for the forest" })))
+    assert.equal(changed.direction, "Use the forest path.")
+    assert.equal(directInputs.length, 2)
+    assert.equal(probes.length, 2)
+    assert.match(directInputs[1], /"beats":\["harbor"\]/)
+    assert.doesNotMatch(directInputs[1], /Listen to the tide/)
+    assert.match(probes[0], /Listen to the tide/)
+    assert.doesNotMatch(probes[1], /Listen to the tide/)
     S.setNotebook(root.id, { nextDirection: "Call the boat back." })
     const reword = await Effect.runPromise(outcome(S.reword(calm.id)))
     assert.equal(reword.direction, calm.direction)
@@ -263,8 +267,21 @@ test("a quiet director leaves both the foreground direction and the settled note
     if (d.phase === "direct") offstage.push(o.prompt.map(fakeText).join("\n"))
     return defaultAnswer(d)
   })
+  const book = {
+    ...chat,
+    products: [],
+    director: { playbook: "Leave quiet scenes open." },
+    lore: [
+      {
+        id: "secret_identity_of_the_killer",
+        layers: ["A concealed murderer."],
+        unlock: { any: [] },
+        offer: { any: [] },
+      },
+    ],
+  }
   const S = makeSession({
-    card: { ...chat, products: [], director: { playbook: "Leave quiet scenes open." } },
+    card: book,
     rows: () => ({}),
     model: () => model,
   })
@@ -279,10 +296,114 @@ test("a quiet director leaves both the foreground direction and the settled note
   assert.match(background, /Leave quiet scenes open/)
   assert.match(background, /watch the harbor[\s\S]+hello world/)
   assert.match(background, /"hp":22/)
+  const preview = view(book, {}, { stage: "direct" })
+    .doc.map((m) => JSON.stringify(m.content))
+    .join("\n")
+  for (const request of [...offstage, preview]) {
+    assert.doesNotMatch(request, /secret_identity_of_the_killer|A concealed murderer|"since"|"meta"/)
+    assert.match(request, /<state>/)
+  }
   assert.doesNotMatch(background, /the other branch/)
   calls.length = 0
   await Effect.runPromise(outcome(S.act(node.id, { text: "listen" })))
   assert.deepEqual(calls, ["narrate"])
+})
+
+test("outline and offscreen memory cross quiet turns and transcript cuts only on their branch", async () => {
+  const requests: string[] = []
+  const S = makeSession({
+    card: {
+      ...chat,
+      products: [],
+      director: true,
+      passages: [{ when: { path: "hp", is: 10 }, digest: [], note: "Begin the new day." }],
+    },
+    rows: () => ({}),
+    model: () =>
+      fake((o) => {
+        const d = readStage(o)
+        if (d.phase === "direct") {
+          requests.push(o.prompt.map(fakeText).join("\n"))
+          return { text: "{}" }
+        }
+        return defaultAnswer(d)
+      }),
+  })
+  const root = S.greet({ text: "Old scene only." }).node!
+  S.setNotebook(root.id, {
+    beats: ["Guard relieved"],
+    offscreen: ["Courier at sea"],
+    nextDirection: "Ask about the tide.",
+  })
+  const quiet = await Effect.runPromise(outcome(S.act(root.id, { text: "drink tea" })))
+  assert.equal(quiet.direction, "Ask about the tide.")
+  await Effect.runPromise(Stream.runDrain(S.prepareNotebook(quiet.id, () => true)!))
+  assert.equal(S.detail(quiet.id).notebook, undefined)
+  assert.match(requests.at(-1)!, /Guard relieved.*Courier at sea/)
+  const sibling = await Effect.runPromise(outcome(S.act(root.id, { text: "take another road" })))
+  S.setNotebook(sibling.id, { offscreen: ["Sibling-only plan"] })
+  S.setField(quiet.id, [{ path: "hp", set: 10 }])
+  const opening = await Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: quiet.id, stage: "passage" })))
+  assert.equal(opening.boundary, true)
+  const assertMemory = (request: string) => {
+    assert.match(request, /Guard relieved.*Courier at sea/)
+    assert.doesNotMatch(request, /drink tea|Old scene only|Ask about the tide|Sibling-only plan/)
+  }
+  assertMemory(requests.at(-1)!)
+  await Effect.runPromise(Stream.runDrain(S.prepareNotebook(opening.id, () => true)!))
+  assertMemory(requests.at(-1)!)
+  S.setNotebook(quiet.id, {})
+  await Effect.runPromise(Stream.runDrain(S.prepareNotebook(opening.id, () => true)!))
+  assert.doesNotMatch(requests.at(-1)!, /Guard relieved|Courier at sea|Sibling-only plan/)
+})
+
+test("a successful rerecord invalidates machine preparation and preserves a player's replacement", async () => {
+  let quiet = false
+  let broken = false
+  const S = makeSession({
+    card: { ...chat, director: true },
+    rows: () => recordingPlayer,
+    model: () =>
+      fake((o) => {
+        const d = readStage(o)
+        if (d.phase === "record" && broken) throw new Error("record unavailable")
+        if (d.phase === "direct")
+          return {
+            text: quiet ? "{}" : JSON.stringify({ nextDirection: "Open the gate.", motifs: ["Repeated brass bells"] }),
+          }
+        return defaultAnswer(d, canned)
+      }),
+  })
+  const root = S.greet({ text: "A guard." }).node!
+  const first = await Effect.runPromise(outcome(S.act(root.id, { text: "approach" })))
+  const node = await Effect.runPromise(outcome(S.act(first.id, { text: "ring the bell" })))
+  const prepare = () => Effect.runPromise(Stream.runDrain(S.prepareNotebook(node.id, () => true)!))
+  const rerecord = () =>
+    Effect.runPromise(Stream.runDrain(S.runStage({ kind: "runStage", node: node.id, stage: "record" })))
+  const snapshot = () => S.log.nodes.get(node.id)!
+  await prepare()
+  const generated = snapshot().notebook
+  assert.equal(generated?.nextDirection, "Open the gate.")
+  assert.deepEqual(snapshot().motifs, ["Repeated brass bells"])
+  broken = true
+  await assert.rejects(rerecord(), /record unavailable/)
+  assert.deepEqual(snapshot().notebook, generated)
+  assert.deepEqual(snapshot().motifs, ["Repeated brass bells"])
+  broken = false
+  quiet = true
+  await rerecord()
+  assert.equal(snapshot().notebook, undefined)
+  assert.equal(snapshot().motifs, undefined)
+  await prepare()
+  assert.equal(snapshot().notebook, undefined)
+  quiet = false
+  for (const manual of [{ nextDirection: "Leave quietly." }, {}]) {
+    S.setNotebook(node.id, manual)
+    await rerecord()
+    await prepare()
+    assert.deepEqual(snapshot().motifs, ["Repeated brass bells"])
+    assert.deepEqual(snapshot().notebook, manual)
+  }
 })
 
 test("sleep-time motifs belong to this prose window and only reach the next turn's polish", async () => {

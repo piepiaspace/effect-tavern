@@ -71,7 +71,6 @@ test("A new standing entry is visible to background stages unless its author sel
   assert.deepEqual(m, {
     director: false,
     playbook: "",
-    deviationJudge: "",
     title: "",
     summary: "",
     hasPlayerCharacter: true,
@@ -278,14 +277,13 @@ test("Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`
       },
     ],
     guard: ["不替玩家说话"],
-    director: { playbook: "留出答话的空隙。", codeMode: false, deviationJudge: "玩家是否离席？" },
+    director: { playbook: "留出答话的空隙。", codeMode: false },
   }
   const m = manuscriptOf(made)
   assert.ok(same(cardOf(made, m), made))
   assert.deepEqual(cardOf(made, { ...m, playbook: "留意门外的人。" }).director, {
     playbook: "留意门外的人。",
     codeMode: false,
-    deviationJudge: "玩家是否离席？",
   })
   assert.equal(cardOf(made, { ...m, director: false }).director, undefined)
   assert.equal(m.prompts[3].layers?.length, 2)

@@ -200,7 +200,23 @@ registry.set(
   log,
   L.of({ nodes: [timelineNode(1, null, "正文", "我把钥匙递过去，问他今晚有没有人来过。")], head: NodeId.make(1) }),
 )
-registry.set(stories, { current: StoryId.make(1), stories: [] })
+const listing = (id: number, updated = 1, preparing?: NodeId) => ({
+  current: StoryId.make(id),
+  stories: [1, 2].map((key) => ({
+    id: StoryId.make(key),
+    card: CardId.make("fixture"),
+    updated: key === id ? updated : 1,
+    preparing: key === id ? preparing : undefined,
+    title: null,
+    starred: false,
+    pack: null,
+    persona: null,
+    turns: 1,
+    last: null,
+    busy: null,
+  })),
+})
+registry.set(stories, listing(1))
 registry.set(packs, [{ id: "night", name: "夜航写作包" }] as never)
 // the card has since dropped every product it asked for: the page reads them off the calls
 registry.set(card, {
@@ -214,6 +230,8 @@ const books = new Map([
   [1, { nextDirection: "追问为什么钟楼锁着。" }],
   [2, { nextDirection: "等待渡船。" }],
 ])
+let detailReads = 0
+let traceReads = 0
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   await new Promise((r) => setTimeout(r, 200)) // as a server's answer: one there in a few ms flashes the fallback
@@ -226,8 +244,13 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     const event = { kind: "change", head: 1, node: registry.get(log).nodes.get(NodeId.make(1)) }
     return new Response(`data: ${JSON.stringify(event)}\n\nevent: end\n\n`)
   }
-  if (url.endsWith("/trace")) return Response.json(trace)
-  if (url.endsWith("/detail"))
+  if (url.endsWith("/stories")) return Response.json(registry.get(stories))
+  if (url.endsWith("/trace")) {
+    traceReads++
+    return Response.json(trace)
+  }
+  if (url.endsWith("/detail")) {
+    detailReads++
     return Response.json({
       id: 1,
       notebook: books.get(story),
@@ -243,6 +266,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
         next: ["问他钟楼最近有谁上去过", "把铁钥匙放到桌上"],
       },
     })
+  }
   return Response.json({
     worldState: { fields: {}, world: {}, lore: {} },
     products: {},
@@ -297,6 +321,7 @@ const run = async () => {
   check(line("record")?.querySelector(".cost")?.textContent === "10.0s", "calls side by side count once")
   check(document.documentElement.scrollWidth <= innerWidth, "the page does not scroll sideways")
   const notebookPanel = () => $(".pane.pipeline [data-slot='collapsible-panel']")
+  const loadedReads = detailReads
   $(".pane.pipeline [data-slot='collapsible-trigger']")!.click()
   check(
     await until(() => notebookPanel()?.textContent?.includes(books.get(1)!.nextDirection)),
@@ -305,6 +330,22 @@ const run = async () => {
   check(
     await until(() => notebookPanel()?.querySelector<HTMLButtonElement>("button")?.disabled === false),
     "the note is loaded before editing",
+  )
+  check(detailReads === loadedReads, "opening the Inspector notebook reuses its loaded detail")
+  const priorTraceReads = traceReads
+  books.set(1, { nextDirection: "抬眼看钟。" })
+  registry.set(stories, listing(1, 2))
+  check(
+    await until(() => notebookPanel()?.textContent?.includes("抬眼看钟。") && traceReads > priorTraceReads),
+    "a completed background write refreshes detail and trace even if preparing was never observed",
+  )
+  registry.set(stories, listing(1, 2, NodeId.make(1)))
+  await quiet()
+  books.set(1, { nextDirection: "等待钟楼落锁。" })
+  registry.set(stories, listing(1, 2))
+  check(
+    await until(() => notebookPanel()?.textContent?.includes("等待钟楼落锁。")),
+    "observed background completion refreshes the open notebook",
   )
   notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
   await until(() => notebookPanel()?.querySelector("textarea"))
@@ -315,17 +356,33 @@ const run = async () => {
     box.dispatchEvent(new InputEvent("input", { bubbles: true }))
   }
   await quiet()
+  const priorLog = registry.get(log)
   notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
   check(
     await until(
-      () => books.get(1)!.nextDirection === "让钟声打断问话。" && !notebookPanel()?.querySelector("textarea"),
+      () =>
+        registry.get(log) !== priorLog &&
+        books.get(1)!.nextDirection === "让钟声打断问话。" &&
+        !notebookPanel()?.querySelector("textarea"),
     ),
     `an explicit node notebook replacement lands (stored: ${books.get(1)!.nextDirection}, editor: ${!!notebookPanel()?.querySelector("textarea")})`,
   )
   notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
   await until(() => notebookPanel()?.querySelector("textarea"))
-  registry.set(stories, { current: StoryId.make(2), stories: [] })
+  const beforeCheckout = registry.get(log)
+  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
+  registry.set(log, L.apply(beforeCheckout, { head: null }))
   await quiet()
+  check(registry.get(log).head === null, "a notebook save cannot undo a later checkout in the same story")
+  registry.set(log, beforeCheckout)
+  await quiet()
+  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
+  await until(() => notebookPanel()?.querySelector("textarea"))
+  const oldStoryLog = registry.get(log)
+  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
+  registry.set(stories, listing(2))
+  await quiet()
+  check(registry.get(log) === oldStoryLog, "a delayed save on the previous story cannot amend the current story")
   check(!notebookPanel()?.querySelector("textarea"), "a same-numbered node in another story drops the previous editor")
   $(".pane.pipeline [data-slot='collapsible-trigger']")!.click()
   check(

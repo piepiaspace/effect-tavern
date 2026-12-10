@@ -16,6 +16,7 @@ import {
   Errored,
   For,
   Loading,
+  isPending,
   Match,
   onSettled,
   Show,
@@ -970,14 +971,8 @@ const Detail = (props: {
 const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
   const all = read(log)
   const view = read(card)
-  const trace = createMemo(() => {
-    all()
-    return fetchTrace(props.id)
-  })
-  const detail = createMemo(() => {
-    all()
-    return fetchDetail(props.id)
-  })
+  const trace = createMemo(() => fetchTrace(props.id))
+  const detail = createMemo(() => fetchDetail(props.id))
   const context = createMemo(() => {
     all()
     view()
@@ -1047,7 +1042,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
   )
   // an element, not a bare <Show>: that is a value its parent reads, outside this boundary, and the page broke on it
   return (
-    <div class="cols">
+    <div class="cols" aria-busy={isPending(lines) ? "true" : "false"}>
       <Show when={node()} fallback={<p class="dim">{t("inspector.noSuchNode")}</p>}>
         {(n) => (
           <>
@@ -1064,7 +1059,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                   </Show>
                 )}
               </For>
-              <Notebook id={n().id} />
+              <Notebook id={n().id} detail={detail} />
               {/* arrow keys read along the chain; a press or Enter is what opens the detail's tab on a phone */}
               <Tree
                 class="chain"
@@ -1115,11 +1110,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
 
 /** The turn's totals in the head; nothing while they load, or when no calls are kept. */
 const Sums = (props: { id: Id }) => {
-  const all = read(log)
-  const trace = createMemo(() => {
-    all()
-    return fetchTrace(props.id)
-  })
+  const trace = createMemo(() => fetchTrace(props.id))
   const sums = createMemo(() => totals(trace()))
   return (
     <span class="contents">

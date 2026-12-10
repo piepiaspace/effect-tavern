@@ -115,7 +115,7 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
   - Reserved field names (`reserved-path`): `fields`, `world`, `lore`, `meta`, `derived`.
 - **`names`:** `{ user?, char?, [key]: string }` single-pass `{{key}}` expansion (`unfilled-name` warn, `unsupported-macro` error).
 - **`guard`:** Story constraints for the director and optional post-prose paragraph review.
-- **`director`:** `true` enables a general director. Use `{ playbook: "…" }` for a written outline. An optional `deviationJudge` asks the configured decision model whether the current input calls for a fresh direction. After settlement the director reads the recent branch and may leave a notebook with `nextDirection`, `beats` or `offscreen`. A quiet scene can leave all three empty.
+- **`director`:** `true` enables a general director. Use `{ playbook: "…" }` for a written outline. With a decision connection, the director checks whether the player has changed course. After settlement it may leave a notebook with `nextDirection` for the immediate child and branch notes in `beats` or `offscreen`. A quiet turn can leave no notebook.
 - **`lexicon`:** `[{ id, label?, pattern, tag?, max?, enabled? }]`
   - `label`: optional human-readable rule name shown in UI (falls back to `pattern`).
   - `pattern`: standard JS RegExp body without leading/trailing `/`, compiled with `g` (e.g. `深吸了?一口气`, `嘴角.{0,12}?(勾起|挂着)`, `(仿佛|宛如|犹如)`). Scanned per non-dialogue segment inside each sentence so `.` never crosses newlines, sentence bounds, or dialogue quotes while inline short `“…”` scare-quotes stay visible.

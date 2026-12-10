@@ -349,6 +349,7 @@ test("unfilled-name: a hole the card gives no default, wherever its text is; `us
     ...base,
     names: { char: "依瑞丝" },
     persona: { text: "{{char}} 与 {{user}}，{{a}}" },
+    director: { playbook: "让{{char}}把信交给{{courier}}。" },
     fiction: [{ id: "f", text: "{{b}}" }],
     greetings: [{ text: "{{c}}" }],
     lore: [
@@ -370,6 +371,7 @@ test("unfilled-name: a hole the card gives no default, wherever its text is; `us
     "warn lore.l.layers[0]: {{d}} has no default in the card's names",
     "warn lore.l.sections.map.title: {{dock}} has no default in the card's names",
     "warn greetings[0].text: {{c}} has no default in the card's names",
+    "warn director.playbook: {{courier}} has no default in the card's names",
     "warn products.town.text: {{f}} has no default in the card's names",
     "warn guard[0]: {{g}} has no default in the card's names",
     "warn rules.readouts.q.text: {{h}} has no default in the card's names",
