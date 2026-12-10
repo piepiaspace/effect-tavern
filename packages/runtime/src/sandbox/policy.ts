@@ -1,7 +1,16 @@
 import { Schema } from "effect"
 
 export type Json = Schema.Json
-export type HostTools = Readonly<Record<string, (args: readonly Json[], signal: AbortSignal) => Json | Promise<Json>>>
+type HostValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly HostValue[]
+  | { readonly [key: string]: HostValue }
+type HostCall = (args: readonly (Json | undefined)[], signal: AbortSignal) => HostValue | Promise<HostValue>
+export type HostTools = Readonly<Record<string, HostCall | { quota: "decision"; run: HostCall }>>
 
 export interface Budget {
   cpuMs: number
@@ -9,6 +18,7 @@ export interface Budget {
   memoryBytes: number
   maxBytes: number
   maxCalls: number
+  maxLogs: number
   maxDecisions: number
 }
 export type Policy = Partial<Budget> & { seed?: number }
@@ -18,6 +28,7 @@ export const PURE: Budget = {
   memoryBytes: 8 << 20,
   maxBytes: 256 << 10,
   maxCalls: 0,
+  maxLogs: 0,
   maxDecisions: 0,
 }
 export const OFFSTAGE: Budget = {
@@ -26,6 +37,7 @@ export const OFFSTAGE: Budget = {
   memoryBytes: 32 << 20,
   maxBytes: 256 << 10,
   maxCalls: 32,
+  maxLogs: 256,
   maxDecisions: 4,
 }
 
@@ -33,7 +45,11 @@ export function limits(defaults: Budget, policy: Policy) {
   const budget = { ...defaults }
   for (const key of Object.keys(defaults) as (keyof Budget)[]) {
     const n = policy[key] ?? defaults[key]
-    if (!Number.isSafeInteger(n) || n < (key === "maxCalls" || key === "maxDecisions" ? 0 : 1) || n > defaults[key])
+    if (
+      !Number.isSafeInteger(n) ||
+      n < (key === "maxCalls" || key === "maxDecisions" || key === "maxLogs" ? 0 : 1) ||
+      n > defaults[key]
+    )
       throw new RangeError(`Invalid sandbox budget: ${key}`)
     budget[key] = n
   }
@@ -48,9 +64,11 @@ export function checkSize(text: string, max: number) {
   return text
 }
 
-export function encode(value: unknown, max: number): string {
-  const text = JSON.stringify(value, (_key, v: unknown) => {
+// This closed function is also installed in QuickJS. Keep it independent of host bindings.
+export function stringifyJson(value: unknown): string | undefined {
+  return JSON.stringify(value, (_key, v: unknown) => {
     if (
+      v === undefined ||
       v === null ||
       typeof v === "boolean" ||
       typeof v === "string" ||
@@ -61,36 +79,41 @@ export function encode(value: unknown, max: number): string {
       return v
     throw new TypeError("Expected a JSON value")
   })
+}
+
+export function encode(value: unknown, max: number): string {
+  const text = stringifyJson(value)
+  if (text === undefined) throw new TypeError("Expected a JSON value")
   return checkSize(text, max)
 }
 
 export interface Start {
   source: string
   names: string[]
+  decisions: string[]
   budget: ReturnType<typeof limits>
 }
 export type GuestEvent =
-  | { kind: "call"; id: number; name: string; args: Json[] }
+  | { kind: "call"; id: number; name: string; args: Json[]; absent?: number[] }
   | { kind: "log"; text: string }
-  | { kind: "done"; value: Json }
+  | { kind: "done"; value?: Json }
   | { kind: "error"; message: string }
-export type Reply = { id: number; ok: true; value: Json } | { id: number; ok: false; message: string }
-export interface CallTrace {
-  name: string
-  status: "ok" | "error" | "cancelled"
-  ms: number
-}
+export type Reply = { id: number; ok: true; value?: Json } | { id: number; ok: false; message: string }
+const CallTrace = Schema.Struct({
+  name: Schema.String,
+  status: Schema.mutableKey(Schema.Literals(["ok", "error", "cancelled"])),
+  ms: Schema.mutableKey(Schema.Number),
+})
+export type CallTrace = typeof CallTrace.Type
 export interface RunResult {
-  value: Json
+  value: Json | undefined
   calls: readonly CallTrace[]
   console: readonly string[]
 }
 export class SandboxError extends Schema.TaggedError<SandboxError>()("tavern/SandboxError", {
   message: Schema.String,
   cause: Schema.optional(Schema.Defect({ excludeCause: true })),
-  calls: Schema.Array(
-    Schema.Struct({ name: Schema.String, status: Schema.Literals(["ok", "error", "cancelled"]), ms: Schema.Number }),
-  ),
+  calls: Schema.Array(CallTrace),
   console: Schema.Array(Schema.String),
 }) {}
 

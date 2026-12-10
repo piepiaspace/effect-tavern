@@ -1,22 +1,19 @@
-import type { JSValueHandle, QuickJS } from "quickjs-wasi"
+import { EvalFlags, type JSValueHandle, type QuickJS } from "quickjs-wasi"
 import { bootstrap } from "./prelude.ts"
-import { realm } from "./realm.ts"
+import { restoreRealm, type Realm } from "./realm.ts"
 import { checkSize, messageOf, type GuestEvent, type Reply, type Start } from "./policy.ts"
 
 // VM execution is synchronous between host replies. Charge those intervals only;
 // an outstanding host request consumes wall time but no guest CPU allowance.
-export function startGuest(
-  wasm: WebAssembly.Module,
-  request: Start,
-  post: (event: GuestEvent) => void,
-  stopped: () => boolean,
-) {
+export function startGuest(image: Realm, request: Start, post: (event: GuestEvent) => void, stopped: () => boolean) {
   const { budget } = request
   const wallDeadline = performance.now() + budget.timeoutMs
   let remaining = budget.cpuMs,
     deadline = Infinity
   let vm: QuickJS | undefined
   let receive: JSValueHandle | undefined
+  const early = new Map<number, Reply>()
+  let nextReply = 1
   let finished = false
   let pending = 0,
     calls = 0,
@@ -36,17 +33,17 @@ export function startGuest(
     try {
       const event = JSON.parse(checkSize(wire.toString(), budget.maxBytes + 1024)) as GuestEvent
       if (event.kind === "call") {
-        if (++calls > budget.maxCalls || (event.name === "decide" && ++decisions > budget.maxDecisions))
+        if (++calls > budget.maxCalls || (request.decisions.includes(event.name) && ++decisions > budget.maxDecisions))
           throw new RangeError("Host call budget exhausted")
         checkSize(JSON.stringify(event.args), budget.maxBytes)
         pending++
         post(event)
       } else if (event.kind === "log") {
         logBytes += new TextEncoder().encode(event.text).length
-        if (++logs > 256 || logBytes > budget.maxBytes) throw new RangeError("Console output limit exceeded")
+        if (++logs > budget.maxLogs || logBytes > budget.maxBytes) throw new RangeError("Console output limit exceeded")
         post(event)
       } else {
-        if (event.kind === "done") checkSize(JSON.stringify(event.value), budget.maxBytes)
+        if (event.kind === "done" && event.value !== undefined) checkSize(JSON.stringify(event.value), budget.maxBytes)
         finish(event)
       }
     } catch (cause) {
@@ -73,8 +70,8 @@ export function startGuest(
       deadline = Infinity
     }
   }
-  drive(() => {
-    vm = realm(wasm, budget, interrupted)
+  try {
+    vm = restoreRealm(image, budget, interrupted)
     vm.withScope((scope) => {
       const raw = vm!.newFunction("bridge", (wire) => {
         bridge(wire)
@@ -87,18 +84,27 @@ export function startGuest(
         vm!.newString(JSON.stringify(request.names)),
       )
       receive = scope.escape(controller.getProp("reply"))
-      const thunk = vm!.evalCode("(async () => {" + request.source + "\n})", "codemode.js")
-      vm!.callFunction(controller.getProp("run"), vm!.undefined, thunk)
+      drive(() => {
+        const thunk = vm!.evalCode("(async () => {" + request.source + "\n})", "codemode.js", EvalFlags.STRICT)
+        vm!.callFunction(controller.getProp("run"), vm!.undefined, thunk)
+      })
     })
-  })
+  } catch (cause) {
+    finish({ kind: "error", message: messageOf(cause) })
+  }
   return {
     reply(r: Reply) {
-      drive(() =>
-        vm!.withScope(() => {
-          pending--
-          vm!.callFunction(receive!, vm!.undefined, vm!.newString(JSON.stringify(r)))
-        }),
-      )
+      early.set(r.id, r)
+      while (!finished && !stopped() && early.has(nextReply)) {
+        const ready = early.get(nextReply)!
+        early.delete(nextReply++)
+        drive(() =>
+          vm!.withScope(() => {
+            pending--
+            vm!.callFunction(receive!, vm!.undefined, vm!.newString(JSON.stringify(ready)))
+          }),
+        )
+      }
     },
     close() {
       finished = true
