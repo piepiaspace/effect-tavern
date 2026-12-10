@@ -36,3 +36,6 @@ jobs:
 
       - name: Run full verification
         run: bun run verify
+
+      - name: Verify compiled sandbox hosts
+        run: bun run verify:sandbox

@@ -1,8 +1,6 @@
-import { prepareSandbox } from "../src/sandbox/index.ts"
+import type { preparePageSandbox } from "../web/sandbox.ts"
 
-async function smoke() {
-  const bytes = await (await fetch("/quickjs.wasm")).arrayBuffer()
-  const sandbox = await prepareSandbox(bytes, { worker: () => new Worker("/worker.js", { type: "module" }) })
+export async function smoke(sandbox: Awaited<ReturnType<typeof preparePageSandbox>>) {
   const pure = sandbox.preparePure("let n=0; export function derive(x:number){return [x, ++n, Math.random()]}")
   const fold = () => pure("derive", [20], { seed: 42 })
   const one = fold()
@@ -31,8 +29,3 @@ async function smoke() {
   }
   return { one, again: fold(), result }
 }
-
-void smoke().then(
-  (data) => fetch("/result", { method: "POST", body: JSON.stringify(data) }),
-  (cause) => fetch("/result", { method: "POST", body: JSON.stringify({ error: String(cause) }) }),
-)

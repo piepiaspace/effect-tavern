@@ -14,6 +14,7 @@
     "@effect-tavern/runtime": "workspace:*",
     "@effect-tavern/server": "workspace:*",
     "@mygo-plugins/fetch": "1.0.0-beta.8",
+    "quickjs-wasi": "3.7.1",
     "yaml": "2.9.1"
   },
   "devDependencies": {

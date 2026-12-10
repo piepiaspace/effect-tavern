@@ -22,6 +22,20 @@ export const bundleServer = (o: { outdir?: string; version: string }) =>
     ],
   })
 
+// A lazy entry beside server.js. The page owns the host bridge and the Worker receives only the VM image.
+export const bundleSandbox = (outdir: string) =>
+  Bun.build({
+    entrypoints: [
+      at("./sandbox.ts"),
+      fileURLToPath(import.meta.resolve("@effect-tavern/runtime/src/sandbox/worker.ts")),
+    ],
+    outdir,
+    naming: { entry: "[name].js", asset: "[name].[ext]" },
+    target: "browser",
+    format: "esm",
+    minify: true,
+  })
+
 /** The watch for a start that fails (failure.ts `watch`), as one classic script to inline: it has to be listening
  *  before the server's script is fetched, and must not itself be a file that could fail to load. */
 export const bundleGuard = async (): Promise<string> => {
