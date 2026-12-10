@@ -164,7 +164,7 @@ test("a hidden page shows streamed text at once", () => {
   assert.equal(registry.get(draft)?.text, "甲")
   apply({ kind: "delta", part: { type: "text-delta", id: "b", text: "丙" } })
   assert.equal(registry.get(draft)?.text, "甲丙")
-  const latestContext = { fields: {}, world: {} }
+  const latestContext = { state: {}, derived: {} }
   apply({ kind: "change", head: NodeId.make(11), node: { ...node(11, 1, "甲丙"), latestContext } })
   apply({ kind: "change", head: NodeId.make(12), node: { ...node(12, 11, "次"), latestContext } })
   apply({ kind: "streamEnd" })

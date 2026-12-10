@@ -30,7 +30,8 @@ import zh from "../src/locales/zh-CN.ts"
 const off = {
   hasPlayerCharacter: true,
   fields: false,
-  readouts: false,
+  logic: false,
+  theaters: false,
   lore: false,
   openings: false,
   tokens: 9,

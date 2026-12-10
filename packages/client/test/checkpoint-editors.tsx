@@ -225,13 +225,13 @@ async function editPrompts() {
 }
 
 async function transferItems() {
-  const products = [{ id: "slot", label: "Aside", text: "Scene", role: "theater", shape: { kind: "text" } }]
+  const theaters = [{ id: "slot", label: "Aside", text: "Scene" }]
   await put("packs/transfer-source", {
     name: "Source",
-    products,
+    theaters,
     entries: [{ id: "rain", title: "Rain", text: "{{city}}" }],
   })
-  await put("packs/transfer-target", { name: "Target", products })
+  await put("packs/transfer-target", { name: "Target", theaters })
   await fetchPacks()
   openSettings("packs", "transfer-source")
   await quiet()
@@ -263,10 +263,10 @@ async function transferItems() {
   const latest = () => registry.get(packs)
   const moved = latest().find((p) => p.id === "transfer-target")
   check(moved?.entries?.[0]?.text === "{{city}}", "moving keeps raw name holes")
-  check(moved?.products?.length === 2 && moved.products[1].id !== "slot", "collision creates a second product slot")
+  check(moved?.theaters?.length === 2 && moved.theaters[1].id !== "slot", "collision creates a second theater slot")
   check(!latest().find((p) => p.id === "transfer-source")?.entries?.length, "the source lost its selected entry")
   check(
-    document.querySelector(".pack-detail-card [role=status]")?.textContent.includes(moved.products[1].id),
+    document.querySelector(".pack-detail-card [role=status]")?.textContent.includes(moved.theaters[1].id),
     "new result slot is visible",
   )
   if (!el(".pack-foot").getClientRects().length) await click(t("controls.backToList"))

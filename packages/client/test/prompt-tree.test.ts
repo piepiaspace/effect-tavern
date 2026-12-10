@@ -246,8 +246,8 @@ test("Source destination mapping & disabled reasons", () => {
   for (const [path, tab, itemId] of [
     ["entries.intro", "prompts", "intro"],
     ["entries.my.intro.sections.dawn", "prompts", "my.intro"],
-    ["products.inner", "products", "inner"],
-    ["products.inner.alt", "products", "inner.alt"],
+    ["theaters.inner", "products", "inner"],
+    ["theaters.inner.alt", "products", "inner.alt"],
     ["entries", "prompts", undefined],
     ["lexicon.grin", "lexicon", "grin"],
   ] as const) {
@@ -349,7 +349,6 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
     card: {
       id: CardId.make("sandbox"),
       fiction: [],
-      rules: { fields: [] },
       greetings: [],
       guard: [],
       lore: [],
@@ -372,7 +371,7 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
   const withHidden = {
     ...outline,
     fields: [
-      { path: "secret", label: "secret", type: "int" as const, initial: 0, value: 1, hidden: true, start: false },
+      { path: "secret", label: "secret", type: "integer" as const, initial: 0, value: 1, hidden: true, start: false },
     ],
     traces: [{ ...outline.traces[0], spans: [fixed, secretSpan] }],
   }
@@ -394,8 +393,8 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
   const scrubbedExplicit = scrubPlayPreview({
     ...outline,
     fields: [
-      { path: "裂隙", label: "裂隙", type: "int" as const, initial: 0, value: 1, hidden: true, start: false },
-      { path: "公开", label: "公开", type: "int" as const, initial: 0, value: 0, hidden: false, start: false },
+      { path: "裂隙", label: "裂隙", type: "integer" as const, initial: 0, value: 1, hidden: true, start: false },
+      { path: "公开", label: "公开", type: "integer" as const, initial: 0, value: 0, hidden: false, start: false },
     ],
     traces: [{ ...outline.traces[0], spans: [fixed, explicitFieldSpan] }],
     omitted: [explicitOmitted, publicOmitted],
@@ -410,7 +409,6 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
     card: {
       id: CardId.make("sandbox"),
       fiction: [],
-      rules: { fields: [] },
       greetings: [],
       guard: [],
       lore: [],
@@ -511,7 +509,6 @@ test('Structured Hat slots (`lead`, `head`, `turn`, `tail`), `role: "tool"` hand
     card: {
       id: CardId.make("sandbox"),
       fiction: [],
-      rules: { fields: [] },
       greetings: [],
       guard: [],
       lore: [],

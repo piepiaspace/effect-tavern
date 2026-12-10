@@ -25,13 +25,13 @@ const view = (over: Partial<CardView>): CardView => ({
   facets: {
     hasPlayerCharacter: true,
     fields: false,
-    readouts: false,
+    logic: false,
+    theaters: false,
     lore: false,
     openings: false,
     tokens: 0,
   },
   fiction: [],
-  rules: { fields: [] },
   local: { id: "local", name: "local", card: CardId.make("t") },
   pack: null,
   persona: null,
@@ -40,7 +40,7 @@ const view = (over: Partial<CardView>): CardView => ({
   layer: {
     frame: [],
     tail: [],
-    products: [],
+    theaters: [],
     entries: [],
     lexicon: [],
     snippets: [],
@@ -52,18 +52,14 @@ const view = (over: Partial<CardView>): CardView => ({
   timelineKey: "",
   ...over,
 })
+const state = (properties: Record<string, unknown>) => ({ schema: { type: "object", properties }, initial: {} })
 const ri = view({
   fiction: [
     { id: "ri", label: "理" },
     { id: "band-20", label: "理（好感 20–40）", when: { path: "好感度", op: "gte", value: 20 } },
     { id: "examples" },
   ],
-  rules: {
-    fields: [
-      { path: "好感度", type: "int", initial: 60 },
-      { path: "恋人", type: "boolean", initial: false, hidden: true },
-    ],
-  },
+  state: state({ 好感度: { type: "integer" }, 恋人: { type: "boolean", "x-hidden": true } }),
 })
 test("a card's chips name its mode and what it tracks", () => {
   assert.deepEqual(chips(ri), [{ label: "参与模式" }, { label: "状态", items: ["好感度"] }]) // no module label, no hidden field
@@ -80,20 +76,13 @@ test("each mechanism the card has, in the shelf's words (no card tags: the playe
   )
 })
 
-test("what each chip lists when tapped: fields by label, readouts by id, the lore's size", () => {
-  // what each chip lists when tapped: fields by label, readouts by id, the lore's size, the openings' count
+test("what each chip lists when tapped: fields by label, the lore's size, the openings' count", () => {
   const all = chips(
     view({
       greetings: [{ text: "a" }, { text: "b" }, { text: "c" }],
       lore: { entries: 4, layers: 7 },
-      facets: { ...view({}).facets, fields: true, readouts: true, lore: true, openings: true },
-      rules: {
-        fields: [
-          { path: "hp", label: "体力", type: "int", initial: 3 },
-          { path: "gold", type: "int", initial: 0 },
-        ],
-        readouts: [{ id: "心情", text: "mood?", options: [] }],
-      },
+      facets: { ...view({}).facets, fields: true, lore: true, openings: true },
+      state: state({ hp: { type: "integer", "x-label": "体力" }, gold: { type: "integer" } }),
     }),
   )
   assert.equal(all[0]?.items, undefined) // the mode chip lists nothing: a plain pill
@@ -101,34 +90,29 @@ test("what each chip lists when tapped: fields by label, readouts by id, the lor
     all.slice(1).map((c) => [c.label, c.items]),
     [
       ["状态", ["体力", "gold"]],
-      ["读数", ["mood?"]],
       ["线索", ["4 条", "7 层"]],
       ["多开场", ["3 个开场白"]],
     ],
   )
   const yandao = view({
-    rules: {
-      fields: [
-        { path: "局势", type: "int", initial: 2 },
-        { path: "起点", type: "enum", options: ["平静", "血案"], initial: "平静" },
-      ],
-    },
+    state: state({
+      局势: { type: "integer" },
+      起点: { type: "string", enum: ["平静", "血案"] },
+      暗线: { type: "string", "x-hidden": true },
+    }),
   })
-  assert.equal(
-    openingTag(yandao, {
-      text: "x",
-      do: [{ path: "局势", set: 7 }, { path: "起点", set: "血案" }, { event: "冲突:升级" }],
-    }),
-    "起点 = 血案",
-  )
-  assert.deepEqual(
-    openingTags(yandao, {
-      text: "x",
-      do: [{ path: "局势", set: 7 }, { path: "起点", set: "血案" }, { event: "冲突:升级" }],
-    }),
-    ["起点 = 血案", "局势 = 7"],
-  )
-  assert.equal(openingTag(yandao, { text: "x", do: [{ path: "局势", set: 7 }] }), "局势 = 7")
+  const route = {
+    text: "x",
+    patches: [
+      { op: "replace", path: "/局势", value: 7 },
+      { op: "replace", path: "/起点", value: "血案" },
+      { op: "replace", path: "/暗线", value: "内鬼" },
+    ],
+    events: ["冲突:升级"],
+  } as const
+  assert.equal(openingTag(yandao, route), "起点 = 血案")
+  assert.deepEqual(openingTags(yandao, route), ["起点 = 血案", "局势 = 7"]) // a hidden field is no tag
+  assert.equal(openingTag(yandao, { text: "x", patches: [{ op: "replace", path: "/局势", value: 7 }] }), "局势 = 7")
   assert.equal(openingTag(yandao, { text: "x" }), undefined)
   assert.equal(admitsOpening(yandao, bloody, ""), true)
   assert.equal(admitsOpening(yandao, bloody, "盐津 血案"), true) // matches across prose and state tag
@@ -136,10 +120,10 @@ test("what each chip lists when tapped: fields by label, readouts by id, the lor
   assert.equal(admitsOpening(yandao, bloody, "平静"), false)
   assert.equal(firstLine("  黄昏。盐津镇的石板街上\r\n第二段"), "黄昏。盐津镇的石板街上")
   assert.equal(firstLine("**午后的阳光**从彩绘玻璃窗渗入\n\n*第二段*"), "午后的阳光从彩绘玻璃窗渗入")
-  assert.ok(chips(view({ rules: full.rules })).some((c) => c.label === "状态" && c.items?.includes("体力")))
+  assert.ok(chips(view({ state: full.state! })).some((c) => c.label === "状态" && c.items?.includes("体力")))
 })
 
-const bloody = { text: "黄昏。盐津镇的石板街上", do: [{ path: "起点", set: "血案" }] }
+const bloody = { text: "黄昏。盐津镇的石板街上", patches: [{ op: "replace", path: "/起点", value: "血案" }] } as const
 
 test("Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard", () => {
   // Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard (`activeStoryMatchesCard`) + `{ event }` check

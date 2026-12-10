@@ -1,5 +1,6 @@
 import { test } from "vite-plus/test"
 import { NodeId, ProductId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
+import { compileState } from "@effect-tavern/runtime/src/state.ts"
 import assert from "node:assert/strict"
 import type { Cond } from "@effect-tavern/runtime/src/cond.ts"
 import type { TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
@@ -12,7 +13,6 @@ import {
   fieldChanged,
   fields,
   heading,
-  kindOf,
   lineOf,
   marked,
   parentOf,
@@ -25,16 +25,29 @@ import {
   whens,
   type Element,
 } from "../src/record.ts"
-const rules = {
-  fields: [
-    { path: "hp", label: "体力", group: "Body", type: "int", min: 0, max: 100, initial: 40 },
-    { path: "foe", type: "int", min: 0, initial: 30 },
-    { path: "mood", type: "enum", group: "Body", options: ["low", "mid", "high"], initial: "low" },
-  ],
-} as any
-// A meter is a scale when it reaches below zero or has two or more stages, else a gauge; the card's `view` overrides
-const meter = (f: { min: number; max: number; view?: "gauge" | "scale" }, whens: readonly (Cond | undefined)[] = []) =>
-  reading({ path: "x", type: "int", initial: 0, ...f }, 0, 0, whens) as Extract<Element, { kind: "meter" }>
+const compiled = compileState({
+  schema: {
+    type: "object",
+    properties: {
+      hp: { type: "integer", minimum: 0, maximum: 100, "x-label": "体力", "x-group": "Body" },
+      foe: { type: "integer", minimum: 0 },
+      mood: { type: "string", enum: ["low", "mid", "high"], "x-group": "Body" },
+      scene: { type: "object", properties: { place: { type: "string", "x-label": "地点" } } },
+      log: { type: "array", items: { type: "string" }, "x-fold": "append", "x-label": "纪事" },
+      secret: { type: "integer", "x-hidden": true },
+    },
+  },
+  initial: { hp: 40, foe: 30, mood: "low", log: [] },
+})
+// A meter is a scale when it reaches below zero or has two or more stages, else a gauge; the field's `x-view` overrides
+const meter = (
+  f: { min: number; max: number; view?: "gauge" | "scale" },
+  whens: readonly (Cond | undefined)[] = [],
+) => {
+  const x = { type: "integer", minimum: f.min, maximum: f.max, ...(f.view && { "x-view": f.view }) }
+  const node = compileState({ schema: { type: "object", properties: { x } }, initial: {} }).resolvePointer("/x")!
+  return reading(node, 0, 0, whens) as Extract<Element, { kind: "meter" }>
+}
 test("a composer list is offered above the input box, whatever its id; a 小剧场 list is not", () => {
   assert.deepEqual([meter({ min: 0, max: 100 }).cuts, meter({ min: 0, max: 100 }).scale], [[], false])
   assert.equal(meter({ min: 0, max: 10 }, [{ path: "x", op: "gte", value: 6 }]).scale, false)
@@ -67,41 +80,50 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
         residency: "window",
       },
     ],
-    fieldChanges: [
-      { path: "hp", was: 40, now: 30 },
-      { path: "foe", was: 30, now: 20 },
-      { path: "mood", was: "low", now: "high" },
+    // patches in no particular order: the ledger reads them in the card's
+    patches: [
+      { op: "replace", path: "/mood", value: "high" },
+      { op: "replace", path: "/hp", value: 30 },
+      { op: "replace", path: "/foe", value: 20 },
+      { op: "add", path: "/scene", value: { place: "渡口" } },
+      { op: "add", path: "/log/1", value: "过江" },
+      { op: "add", path: "/extra", value: 1 },
     ],
-    changes: [],
-    productChanges: [],
+    beforeState: { hp: 40, foe: 30, mood: "low", log: ["启程"] },
+    afterState: { hp: 30, foe: 20, mood: "high", scene: { place: "渡口" }, log: ["启程", "过江"], extra: 1 },
     events: [],
-    products: {},
+    theaters: {},
   }
-  assert.deepEqual(record(rules, detail), [
-    { kind: "meter", path: "hp", label: "体力", min: 0, max: 100, was: 40, now: 30, cuts: [], scale: false },
-    { kind: "value", path: "foe", label: "foe", was: 30, now: 20 },
-    { kind: "steps", path: "mood", label: "mood", options: ["low", "mid", "high"], was: 0, now: 2 },
+  assert.deepEqual(record(compiled, detail), [
+    { kind: "meter", path: "/hp", label: "体力", min: 0, max: 100, was: 40, now: 30, cuts: [], scale: false },
+    { kind: "value", path: "/foe", label: "foe", was: 30, now: 20 },
+    { kind: "steps", path: "/mood", label: "mood", options: ["low", "mid", "high"], was: 0, now: 2 },
+    // an object written whole is read by its own fields
+    { kind: "value", path: "/scene/place", label: "地点", was: undefined, now: "渡口" },
+    // an appended chronicle shows what it gained
+    { kind: "data", path: "/log", label: "纪事", value: ["过江"] },
+    // a path no field covers still shows
+    { kind: "value", path: "/extra", label: "extra", was: undefined, now: 1 },
     { kind: "clue", id: "card:li", text: "a clue" },
   ])
-  assert.equal(fields(rules, detail).length, 3)
-  for (const change of ["insert", "patch", "remove", "replace"] as const) {
-    const value = [{ name: "李", stance: "ready" }]
-    const rows = record(rules, { ...detail, productChanges: [{ id: "people", change, value }] }, [
-      { id: ProductId.make("people"), role: "world", shape },
-    ])
-    assert.deepEqual(rows.at(-1), { kind: "product", id: "people", label: "people", shape, change, value })
-  }
-  assert.equal(kindOf({ role: "world" }), "world")
-  assert.equal(kindOf({ role: "chronicle" }), "context")
-  assert.equal(kindOf({ role: "theater" }), "theater")
+  assert.equal(fields(compiled, detail).length, 6)
+  // a list rewritten, not appended to, is shown as it now is
   assert.deepEqual(
-    status(rules, { hp: 30, foe: 20, mood: "high" }).map((g) => [
+    fields(compiled, {
+      patches: [{ op: "replace", path: "/log/0", value: "改" }],
+      beforeState: { log: ["启程"] },
+      afterState: { log: ["改"] },
+    }),
+    [{ kind: "data", path: "/log", label: "纪事", value: ["改"] }],
+  )
+  assert.deepEqual(
+    status(compiled, { hp: 30, foe: 20, mood: "high", log: ["启程"], secret: 3 }).map((g) => [
       g.group,
       g.items.map((e) => ("path" in e ? e.path : e.kind)),
     ]),
     [
-      [undefined, ["foe"]],
-      ["Body", ["hp", "mood"]],
+      [undefined, ["/foe", "/scene/place", "/log"]],
+      ["Body", ["/hp", "/mood"]],
     ],
   )
   assert.deepEqual(whens({ fiction: [{ id: "a", when: { path: "hp", op: "lt", value: 3 } }, { id: "b" }] }), [
@@ -110,7 +132,7 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
   ])
   assert.deepEqual(whens(null), [])
   const g = { ...timelineNode(1, null, "", ""), heading: "亭" }
-  const a = { ...timelineNode(2, 1, "", "go"), changeSummary: { fields: 1, deliveries: 0, products: 0 } }
+  const a = { ...timelineNode(2, 1, "", "go"), changeSummary: { patches: 1, deliveries: 0, theaters: 0 } }
   const s = { ...timelineNode(3, 1, "", "go"), sibling: "swipe" as const }
   const e = { ...timelineNode(4, 1, "", "stay"), sibling: "edit" as const }
   const o = { ...timelineNode(5, 2, "", ""), input: { text: "", note: "slower" } }
@@ -120,8 +142,9 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
   assert.equal(fieldChanged(s), false)
   assert.equal(marked(a), true)
   assert.equal(marked(s), false)
-  for (const key of ["deliveries", "products"] as const)
-    assert.equal(marked({ ...s, changeSummary: { ...s.changeSummary, [key]: 1 } }), true)
+  assert.equal(marked({ ...s, changeSummary: { ...s.changeSummary, deliveries: 1 } }), true)
+  // a 小剧场 is drawn on the page, not in the ledger
+  assert.equal(marked({ ...s, changeSummary: { ...s.changeSummary, theaters: 1 } }), false)
   assert.deepEqual([g, a, o, b].map(lineOf), ["", "go", "slower", "go"])
   assert.deepEqual([g, a, o, b].map(channelOf), ["greeting", "act", "note", "both"])
   assert.equal(parentOf(log, g), undefined)
@@ -146,26 +169,12 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
     {
       id: ProductId.make("next"),
       label: "行动选项",
-      role: "theater" as const,
       surface: "composer" as const,
-      shape: { kind: "list" as const },
+      schema: { type: "array", items: { type: "string" } },
       on: true,
     },
-    {
-      id: ProductId.make("inner"),
-      label: "人物心声",
-      role: "theater" as const,
-      shape: { kind: "text" as const },
-      on: false,
-    },
-    {
-      id: ProductId.make("diary"),
-      label: "日记",
-      role: "theater" as const,
-      shape: { kind: "text" as const },
-      on: true,
-      trigger: "demand" as const,
-    },
+    { id: ProductId.make("inner"), label: "人物心声", on: false },
+    { id: ProductId.make("diary"), label: "日记", on: true, trigger: "demand" as const },
   ]
   assert.deepEqual(demandable(declaredTheaters, { theater: {} }), [{ value: "diary", label: "日记" }])
   assert.deepEqual(demandable(declaredTheaters, { theater: { diary: "written" } }), [])
@@ -176,8 +185,6 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
   ])
   assert.deepEqual(suggestions(undefined, { theater: { next: ["走"] } }), [])
 })
-
-const shape = { kind: "table", columns: [{ key: "name", type: "text" }] } as const
 
 test("versions are told apart from the sentence where they differ, not from the opening they share", () => {
   assert.deepEqual(apart(["她笑了。“好啊。”她点头。", "她笑了。“好啊。”她摇头。", "她笑了。“不行。”"]), [

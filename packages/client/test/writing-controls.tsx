@@ -40,11 +40,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     greetings: [],
     guard: [],
     lore: [{ id: "secret", text: "Hidden lore reveal." }],
-    rules: { fields: [] },
-    products: [
-      { id: ProductId.make("notes"), role: "chronicle", shape: { kind: "text" }, text: "Record events.", on: false },
-      { id: ProductId.make("world"), role: "world", shape: { kind: "text" }, text: "Hidden world rule." },
-    ],
+    theaters: [{ id: ProductId.make("notes"), text: "Record events.", on: false }],
   }
   const shared: Pack = {
     id: PackId.make("starter"),
@@ -60,13 +56,11 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     ],
     names: { place: "渡口" },
     lexicon: [{ id: "ban", pattern: "Hidden ban." }],
-    products: [
-      { id: ProductId.make("notes"), role: "chronicle", shape: { kind: "text" }, text: "Shadowed notes." },
+    theaters: [
+      { id: ProductId.make("notes"), text: "Shadowed notes." },
       ...Array.from({ length: 9 }, (_, i) => ({
         id: ProductId.make("item-" + i),
         label: "记事 " + i,
-        role: "theater" as const,
-        shape: { kind: "text" as const },
         text: "Theater body " + i,
         on: i === 0,
       })),
@@ -148,7 +142,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     }
     if (path === "/cards/blank/toggle") {
       if (!(await held(body.kind))) return new Response(null, { status: 503 })
-      asset = { ...asset, products: asset.products!.map((p) => (p.id === body.id ? { ...p, on: body.enabled } : p)) }
+      asset = { ...asset, theaters: asset.theaters!.map((p) => (p.id === body.id ? { ...p, on: body.enabled } : p)) }
       return Response.json({ ok: true, card: view(false) })
     }
     if (path === "/packs/starter/toggle") {
@@ -167,7 +161,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
         }
         return {
           ...p,
-          products: p.products?.map((product) => (product.id === body.id ? { ...product, on: body.enabled } : product)),
+          theaters: p.theaters?.map((theater) => (theater.id === body.id ? { ...theater, on: body.enabled } : theater)),
         }
       })
       return Response.json({ ok: true, pack: library.find((p) => p.id === "starter") })
@@ -274,7 +268,6 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     for (const forbidden of [
       "Hidden card fiction.",
       "Hidden lore reveal.",
-      "Hidden world rule.",
       "Hidden ban.",
       "Untagged instruction.",
       "Shadowed notes.",
@@ -500,7 +493,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     await act(unnamed, "setOpen", false)
     await act(output(unnamed, "toggle"), "setChecked", true)
     check(
-      last().path === "/cards/blank/toggle" && last().body.id === "notes" && asset.products![0].on,
+      last().path === "/cards/blank/toggle" && last().body.id === "notes" && asset.theaters![0].on,
       "shelf switch writes to its card",
     )
     await act(t("prompts.filterLabel"), "setValue", t("writing.filterActive"))

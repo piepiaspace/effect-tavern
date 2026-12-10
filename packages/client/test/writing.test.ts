@@ -36,11 +36,9 @@ test("Only the effective persona supplies `user`; other names remain editable", 
       { id: "竹叶青", text: "烈酒" },
     ],
     lexicon: [{ id: "l", pattern: "眸子", tag: "cliche" }],
-    products: [
+    theaters: [
       {
         id: ProductId.make("reading"),
-        role: "theater",
-        shape: { kind: "text" },
         label: "阅读体",
         text: "{{char}}与{{user}}观影",
         on: false,
@@ -70,41 +68,29 @@ test("one order whether a key is filled or not: a field does not move when its n
   assert.deepEqual(cardNameKeys(["npc"], { place: "临安" }), cardNameKeys(["place", "npc"], {}))
   assert.deepEqual(cardNameKeys([], { user: "林默", char: "伴星" }), ["char"])
   assert.deepEqual(cardNameKeys(undefined, undefined), [])
-  const declaredProducts = [
+  const declaredTheaters = [
     {
       id: ProductId.make("p-composer"),
       label: "行动选项",
-      role: "theater" as const,
       surface: "composer" as const,
-      shape: { kind: "list" as const, max: 4 },
+      schema: { type: "array", items: { type: "string" }, maxItems: 4 },
       on: true,
       text: "Four inputs that could come next.",
     },
     {
-      id: ProductId.make("p-chronicle"),
-      role: "chronicle" as const,
-      shape: { kind: "text" as const },
-      fold: "append" as const,
-      feed: true,
-      text: "Record what settled.",
-    },
-    {
       id: ProductId.make("p-theater"),
-      role: "theater" as const,
       surface: "theater" as const,
-      shape: { kind: "text" as const },
       text: "Aside.",
     },
   ]
   assert.deepEqual(
-    declaredProducts.map((p) => [p.id, productKind(p)]),
+    declaredTheaters.map((p) => [p.id, productKind(p)]),
     [
       ["p-composer", "composer"],
-      ["p-chronicle", "chronicle"],
       ["p-theater", "theater"],
     ],
   )
-  for (const item of declaredProducts) {
+  for (const item of declaredTheaters) {
     const edited = editedProduct(item, {
       id: item.id,
       isNew: false,
@@ -113,7 +99,7 @@ test("one order whether a key is filled or not: a field does not move when its n
       text: item.text,
       trigger: "turn",
     })
-    assert.deepEqual(edited.shape, item.shape)
+    assert.deepEqual(edited.schema, item.schema)
     assert.equal(edited.label, "Updated")
     assert.equal(edited.id, item.id)
   }
@@ -166,7 +152,7 @@ test("one order whether a key is filled or not: a field does not move when its n
       { id: "language", title: "语言", text: "使用现代中文写作。", activation: "always" },
       { id: "pacing", title: "节奏", text: "留白克制。", activation: "always" },
     ],
-    products: declaredProducts,
+    theaters: declaredTheaters,
     lexicon: [{ id: "l", pattern: "指节.{0,12}?白", tag: "cliche" }],
   }
   const seedItems = promptsOf(seedPack)

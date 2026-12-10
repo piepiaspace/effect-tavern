@@ -19,51 +19,15 @@ const phone = matchMedia("(width < 64rem)").matches
 const fixture = createBrowserFixture({ prefix: phone ? "phone" : "desktop" })
 const { failures, check } = fixture
 
-const scene: Asked = {
-  id: ProductId.make("scene"),
-  label: "教堂景况",
-  shape: {
-    kind: "record",
-    keys: [
-      { key: "烛火", type: "text" },
-      { key: "钟楼", type: "text" },
-    ],
-  },
-  role: "world",
-  from: "card",
-}
-const people: Asked = {
-  id: ProductId.make("people"),
-  label: "在场人物",
-  shape: {
-    kind: "table",
-    columns: [
-      { key: "姓名", type: "text" },
-      { key: "态度", type: "text" },
-    ],
-  },
-  role: "world",
-  from: "card",
-}
-const digestOf: Asked = {
-  id: ProductId.make("digest"),
-  label: "编年史",
-  shape: { kind: "text" },
-  role: "chronicle",
-  from: "night",
-}
 const inner: Asked = {
   id: ProductId.make("inner"),
   label: "阿列没说出口的话",
-  shape: { kind: "text" },
-  role: "theater",
   from: "card",
 }
 const next: Asked = {
   id: ProductId.make("next"),
   label: "接下来的行动",
-  shape: { kind: "list" },
-  role: "theater",
+  schema: { type: "array", items: { type: "string" } },
   surface: "composer",
   from: "night",
 }
@@ -99,34 +63,57 @@ const step = (index: number, ms: number, calls: unknown[], thought = "") => ({
   usage: usage(6000 + index * 500, 300),
   response: [{ role: "assistant", content: thought ? [{ type: "reasoning", text: thought }] : [] }],
 })
-const changes = [
-  {
-    kind: "patch_record",
-    product: "scene",
-    patch: { 烛火: "四支，靠祭坛一侧全灭", 钟楼: "门虚掩" },
-    prev: { 烛火: "七支", 钟楼: "锁着" },
-  },
-  {
-    kind: "insert_entity",
-    collection: "people",
-    entityId: "e1",
-    data: { 姓名: "守夜人 阿列", 态度: "戒备，但没有喊人" },
-  },
+const beforeState = { 信任: 2, 烛火: "七支", 钟楼: "锁着" }
+const afterState = { 信任: 3, 烛火: "四支，靠祭坛一侧全灭", 钟楼: "门虚掩" }
+const patches = [
+  { op: "replace", path: "/信任", value: 3 },
+  { op: "replace", path: "/烛火", value: "四支，靠祭坛一侧全灭" },
+  { op: "replace", path: "/钟楼", value: "门虚掩" },
 ]
-const chronicle = "第三夜，玩家以还钥匙为由进入教堂。守夜人阿列没有声张。"
-const read = (n: number) =>
-  step(n, 900, [
-    tool(
-      "read_context",
-      { refs: [`r${n}`] },
-      {
-        ok: true,
-        value: [{ resourceId: `r${n}`, title: `条目 ${n}`, text: "钥匙有两把，一铜一铁。" }],
-      },
-    ),
-  ])
+const read = (n: number, thought = "") =>
+  step(
+    n,
+    900,
+    [
+      tool(
+        "read_context",
+        { refs: [`r${n}`] },
+        {
+          ok: true,
+          value: [{ resourceId: `r${n}`, title: `条目 ${n}`, text: "钥匙有两把，一铜一铁。" }],
+        },
+      ),
+    ],
+    thought,
+  )
+const refusedStep = step(1, 900, [
+  tool(
+    "read_context",
+    { refs: ["alie"] },
+    {
+      ok: false,
+      code: "invalid_change",
+      message: "alie: entity does not exist",
+    },
+  ),
+])
 const trace: Call[] = [
-  call("lookup", 0, 4500, { status: "completed", value: "", trace: [0, 1, 2, 3, 4].map(read) }),
+  call("lookup", 0, 4500, {
+    status: "completed",
+    value: "",
+    trace: [
+      read(0, "钟楼的门在正文里已经开了。"),
+      refusedStep,
+      read(2),
+      read(3),
+      read(4),
+      read(5),
+      read(6),
+      read(7),
+      read(8),
+      read(9),
+    ],
+  }),
   call("narrate", 15000, 9000, "阿列把灯举高了一点，光只够照到你的手。“钥匙是两把。”"),
   // filed as they ended: the theaters before the settlement they started beside
   call(
@@ -151,50 +138,7 @@ const trace: Call[] = [
       mode: "demand",
     },
   ),
-  call(
-    "record",
-    25000,
-    10000,
-    {
-      status: "completed",
-      budget: { maxSteps: 8 },
-      value: { changes, products: { digest: chronicle }, answers: { trust: "半信半疑" } },
-      trace: [
-        step(
-          0,
-          4000,
-          [tool("patch_scene", { patch: { 钟楼: "门虚掩" } }, { ok: true, value: { changed: true } })],
-          "钟楼的门在正文里已经开了。",
-        ),
-        step(1, 2000, [
-          tool(
-            "patch_people",
-            { entityId: "alie", patch: { 态度: "戒备" } },
-            {
-              ok: false,
-              code: "invalid_change",
-              message: "alie: entity does not exist",
-            },
-          ),
-        ]),
-        step(2, 2000, [
-          tool("insert_people", { data: { 姓名: "守夜人 阿列" } }, { ok: true, value: { entityId: "e1" } }),
-          tool("discard_error", { target: "people:alie" }, { ok: true, value: { discarded: "people:alie" } }),
-        ]),
-        step(3, 2000, [
-          tool(
-            "finish_record",
-            {},
-            {
-              ok: true,
-              value: { changes, products: { digest: chronicle }, answers: { trust: "半信半疑" } },
-            },
-          ),
-        ]),
-      ],
-    },
-    { asks: [scene, people, digestOf] },
-  ),
+  call("record", 25000, 10000, { state: afterState, events: ["钟楼门开"] }),
 ]
 registry.set(
   log,
@@ -218,13 +162,23 @@ const listing = (id: number, updated = 1, preparing?: NodeId) => ({
 })
 registry.set(stories, listing(1))
 registry.set(packs, [{ id: "night", name: "夜航写作包" }] as never)
-// the card has since dropped every product it asked for: the page reads them off the calls
+// the card has since dropped every theater it asked for: the page reads them off the calls
 registry.set(card, {
   id: CardId.make("fixture"),
   title: "雾港教堂",
-  rules: { fields: [{ path: "信任", type: "int", min: 0, max: 10, initial: 2 }] },
+  state: {
+    schema: {
+      type: "object",
+      properties: {
+        信任: { type: "integer", minimum: 0, maximum: 10 },
+        烛火: { type: "string" },
+        钟楼: { type: "string" },
+      },
+    },
+    initial: beforeState,
+  },
   fiction: [],
-  layer: { products: [] },
+  layer: { theaters: [] },
 } as unknown as CardView)
 const books = new Map([
   [1, { nextDirection: "追问为什么钟楼锁着。" }],
@@ -256,20 +210,19 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       notebook: books.get(story),
       direction: "看守人不肯走开。",
       deliveries: [],
-      fieldChanges: [{ path: "信任", was: 2, now: 3 }],
-      changes,
-      productChanges: [],
-      events: [],
-      products: {
-        digest: chronicle,
+      patches,
+      beforeState,
+      afterState,
+      events: ["钟楼门开"],
+      theaters: {
         inner: "他还的是铜的那把。铁的那把不见了。",
         next: ["问他钟楼最近有谁上去过", "把铁钥匙放到桌上"],
       },
     })
   }
   return Response.json({
-    worldState: { fields: {}, world: {}, lore: {} },
-    products: {},
+    state: afterState,
+    derived: {},
     playerCatalog: [{ resourceId: "x", title: "铁钥匙", summary: "十年前失踪的那一把。" }],
   })
 })
@@ -303,21 +256,14 @@ const run = async () => {
         "narrate",
         "record",
         t("inspector.settle"),
-        `${t("readings.patch")}教堂景况`,
-        `${t("readings.patch")}在场人物invalid_change`,
-        `${t("readings.insert")}在场人物discard_error`,
-        "教堂景况，在场人物，编年史",
         "阿列没说出口的话",
         "接下来的行动",
         t("inspector.untold"),
       ]),
     `the chain: ${JSON.stringify(names())}`,
   )
-  check(
-    line(t("inspector.settle"))?.querySelector(".under")?.textContent === "1",
-    "one refusal the settlement got past",
-  )
-  check(!line(t("inspector.settle"))?.classList.contains("bad"), "a settlement that got past a refusal is not red")
+  check(line("lookup")?.querySelector(".under")?.textContent === "1", "one refusal the lookup got past")
+  check(!line("lookup")?.classList.contains("bad"), "a lookup that got past a refusal is not red")
   check(line("record")?.querySelector(".cost")?.textContent === "10.0s", "calls side by side count once")
   check(document.documentElement.scrollWidth <= innerWidth, "the page does not scroll sideways")
   const notebookPanel = () => $(".pane.pipeline [data-slot='collapsible-panel']")
@@ -424,15 +370,7 @@ const run = async () => {
     await until(() => shows(".pane.node"))
   } else {
     check(shows(".pane.pipeline") && shows(".pane.node") && !shows(".panes"), "the desktop shows both, and no tabs")
-    for (const text of [
-      "七支",
-      "四支，靠祭坛一侧全灭",
-      "守夜人 阿列",
-      "半信半疑",
-      chronicle,
-      "铁的那把不见了",
-      "把铁钥匙放到桌上",
-    ])
+    for (const text of ["七支", "四支，靠祭坛一侧全灭", "钟楼门开", "铁的那把不见了", "把铁钥匙放到桌上"])
       check(body().includes(text), `the record shows ${text}`)
     check(body().includes("夜航写作包"), "a product names the pack it is from")
     check($(".dscroll .meter"), "a field is drawn as the Record draws it")
@@ -453,19 +391,21 @@ const run = async () => {
   }
 
   // a step: its own thinking, input and answer, and no request
-  line(`${t("readings.patch")}教堂景况`)?.click()
-  if (phone) {
+  if (!phone) {
+    line("lookup")!.querySelector<HTMLElement>(".tw")!.click()
+    await until(() => line("条目 0"))
+  } else {
     toPane(t("inspector.pipeline"))
     await until(() => shows(".pane.pipeline"))
-    line(`${t("readings.patch")}教堂景况`)!.click()
   }
+  line("条目 0")!.click()
   check(await until(() => body().includes("钟楼的门在正文里已经开了。")), "a step shows its thinking")
   check(tabs().join() === [t("inspector.result"), t("inspector.json")].join(), `a step's views: ${tabs().join()}`)
   if (phone) {
     toPane(t("inspector.pipeline"))
     await until(() => shows(".pane.pipeline"))
   }
-  line(`${t("readings.patch")}在场人物`)!.click()
+  line("invalid_change")!.click()
   check(await until(() => body().includes("alie: entity does not exist")), "a refused call shows why")
   if (phone) {
     toPane(t("inspector.pipeline"))
@@ -487,6 +427,6 @@ const run = async () => {
     await until(() => picked()?.includes("invalid_change") && $(".dscroll mark")),
     `a query opens the line it is in, not ${picked()}`,
   )
-  check(line(t("inspector.settle"))?.querySelector(".hits")?.textContent === "1", "a line sums the matches under it")
+  check(line("lookup")?.querySelector(".hits")?.textContent === "1", "a line sums the matches under it")
 }
 if (location.hash !== "#look") fixture.run(run)

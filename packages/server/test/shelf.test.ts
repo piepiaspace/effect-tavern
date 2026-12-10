@@ -48,7 +48,7 @@ test("a shelf installs, replaces and removes cards", () => {
   assert.deepEqual([held.card, held.bytes], [full, data.cards.snapshot("wuxia")!.json.length])
 
   // the gate: text that is no document, a document that is no card, a card the lint refuses. Nothing is written.
-  for (const bad of ["{ unclosed", "just: a map", { ...full, rules: { fields: "wrong" } }, { ...full, guard: [" "] }]) {
+  for (const bad of ["{ unclosed", "just: a map", { ...full, state: { schema: "wrong" } }, { ...full, guard: [" "] }]) {
     assert.throws(() => cards.install(bad, file, { replace: true }), refused("card-invalid"))
     assert.deepEqual(cards.get(CardId.make("wuxia")), full)
   }
@@ -117,7 +117,6 @@ test("The workshop writes the shelf itself: a blank card is a card at once", () 
     id: made.id,
     fiction: [],
     greetings: [],
-    rules: { fields: [] },
     lore: [],
     guard: [],
   }

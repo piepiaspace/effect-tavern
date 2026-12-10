@@ -14,6 +14,15 @@ import { openLogbook } from "../src/logbook.ts"
 import { Busy } from "../src/turn.ts"
 import { collect, parseSse, wired, withServer, withTempDir } from "./helpers.ts"
 
+const stateOf = (initial: number): NonNullable<Card["state"]> => ({
+  schema: {
+    type: "object",
+    properties: { score: { type: "integer", minimum: 0, maximum: 100 } },
+    required: ["score"],
+  },
+  initial: { score: initial },
+})
+
 const card: Card = {
   id: CardId.make("headless"),
   title: "Original",
@@ -21,17 +30,8 @@ const card: Card = {
   greetings: [{ text: "Hello" }],
   lore: [],
   guard: [],
-  products: [
-    {
-      id: ProductId.make("notes"),
-      text: "Summarize the scene.",
-      shape: { kind: "text" },
-      role: "chronicle",
-      fold: "append",
-      on: true,
-    },
-  ],
-  rules: { fields: [{ path: "score", type: "int", min: 0, max: 100, initial: 1 }] },
+  theaters: [{ id: ProductId.make("notes"), text: "Summarize the scene.", on: true }],
+  state: stateOf(1),
 }
 
 const model = fake((call) => {
@@ -69,30 +69,19 @@ test("a host without a page serves the API alone", async () => {
       assert.deepEqual(wired(localEvents), remoteEvents)
       assert.ok(!JSON.stringify(localEvents).includes("PRIVATE FICTION"))
 
-      for (const product of [
-        { id: "aside", role: "theater", text: "Aside", shape: { kind: "text" }, feed: true },
-        {
-          id: "people",
-          role: "world",
-          text: "People",
-          shape: { kind: "table", columns: [{ key: "name", type: "text" }] },
-          initial: { e1: { name: 17 } },
-        },
+      for (const invalid of [
+        { ...card, theaters: [{ id: "aside", text: "Aside", surface: "bad" }] },
+        { ...card, state: { ...card.state!, initial: { score: "bad" } } },
       ]) {
-        const invalid = { ...card, products: [product] }
         assert.throws(() => lib.cards.save(card.id, invalid))
         assert.throws(() => put(invalid))
         assert.equal((await http(remote, "/cards?replace=1", "POST", invalid)).status, 400)
         assert.deepEqual(lib.cards.get(card.id), card) // the installed card stands
       }
-      put({
-        ...card,
-        title: "Installed",
-        rules: { ...card.rules, fields: [{ ...card.rules.fields[0], initial: 7 }] },
-      })
+      put({ ...card, title: "Installed", state: stateOf(7) })
       const installed = lib.session(direct)
       assert.equal(installed.meta.title, "Installed")
-      assert.equal(installed.node(NodeId.make(0)).state.score, 7) // old logs deliberately reinterpret current rules
+      assert.equal((installed.node(NodeId.make(0)).state as { score: number }).score, 7) // old logs deliberately reinterpret current state schema
       const context = await (await http(direct, "/context?node=0")).json()
       assert.deepEqual(context, wired(installed.activeContext(NodeId.make(0))))
       assert.equal(lib.cards.list().filter((c) => c.id === card.id).length, 1)
@@ -122,11 +111,7 @@ test("a host without a page serves the API alone", async () => {
       const attachment = lib.attach(direct)!
       assert.equal(attachment.phase, "record")
       const attached = collect(attachment.events)
-      put({
-        ...card,
-        title: "Next",
-        rules: { ...card.rules, fields: [{ ...card.rules.fields[0], initial: 9 }] },
-      })
+      put({ ...card, title: "Next", state: stateOf(9) })
       // the running turn keeps the assembly it began on; the story's own reads, and an idle sibling's, see the new card
       assert.equal(lib.session(direct), installed)
       assert.equal(lib.session(direct).meta.title, "Next")
@@ -136,7 +121,7 @@ test("a host without a page serves the API alone", async () => {
       const finished = await done
       assert.ok((await attached).some((e) => e.kind === "change" && e.node?.stages?.record?.status === "skipped"))
       assert.ok(finished.every((e) => e.kind !== "change" || !e.node || !("turn" in e.node)))
-      assert.equal(lib.session(direct).node(node).state.score, 9) // a projection folds on the card as it stands
+      assert.equal((lib.session(direct).node(node).state as { score: number }).score, 9) // a projection folds on the card as it stands
       assert.equal(lib.session(direct).meta.title, "Next")
       assert.equal(lib.attach(direct), undefined)
       assert.equal(lib.stop(direct), null)
@@ -158,13 +143,12 @@ test("Hold one model response until the other branch has published its change on
     const scripted = fake((o) => {
       const d = readStage(o)
       if (d.phase !== "record") return defaultAnswer(d)
-      const settlement = d.tools.includes("finish_record")
+      const settlement = Object.hasOwn(d.schemas ?? {}, "state")
       requests.push(settlement ? "settlement" : d.asked.join(","))
       if (settlement) assert.ok(!d.asked.includes("options"))
-      else assert.ok(!JSON.stringify(o.prompt).includes("Use the native tools"))
       if (fail && ((slow === "failure" && d.asked.includes("forum")) || (slow === "retry" && settlement)))
         throw Error("scripted failure")
-      return defaultAnswer(d, { notes: "N", options: ["A"], forum: "F" })
+      return defaultAnswer(d, { options: ["A"], forum: "F" })
     })
     const sdk = scripted.model
     assert.ok(typeof sdk === "object" && sdk.specificationVersion === "v4")
@@ -173,7 +157,7 @@ test("Hold one model response until the other branch has published its change on
       const d = readStage(o)
       if (
         d.phase === "record" &&
-        (((slow === "settlement" || slow === "skip") && d.tools.includes("finish_record")) ||
+        (((slow === "settlement" || slow === "skip") && Object.hasOwn(d.schemas ?? {}, "state")) ||
           (slow !== "settlement" && d.asked.includes("options")))
       )
         await release.promise
@@ -187,24 +171,15 @@ test("Hold one model response until the other branch has published its change on
           {
             ...card,
             ...(slow === "stop-passage" && { passages: [{ when: { all: [] }, text: "Next scene" }] }),
-            products: [
-              {
-                id: "notes",
-                text: "Summarize the scene.",
-                shape: { kind: "text" },
-                role: "chronicle",
-                fold: "append",
-                on: true,
-              },
+            theaters: [
               {
                 id: "options",
                 text: "List the next actions.",
-                shape: { kind: "list" },
-                role: "theater",
+                schema: { type: "array", items: { type: "string" } },
                 surface: "composer",
                 on: true,
               },
-              { id: "forum", role: "theater", text: "Forum", shape: { kind: "text" }, on: true },
+              { id: "forum", text: "Forum", on: true },
             ],
           },
           { via: "file" },
@@ -220,9 +195,9 @@ test("Hold one model response until the other branch has published its change on
                 const t = s.log.nodes.get(e.node.id)!
                 if (
                   slow === "skip"
-                    ? t.products.forum
+                    ? t.theaters.forum
                     : slow === "settlement"
-                      ? t.products.options
+                      ? t.theaters.options
                       : t.stages?.record !== undefined
                 )
                   ready.resolve()
@@ -235,7 +210,7 @@ test("Hold one model response until the other branch has published its change on
         const node = s.log.head!
         const before = s.log.nodes.get(node)!
         if (slow === "settlement") assert.equal(before.stages?.record, undefined)
-        else assert.equal(before.products.options, undefined)
+        else assert.equal(before.theaters.options, undefined)
         if (slow === "skip") {
           // the skip cuts the record alone: the theaters beside it go on to their answers
           await collect(lib.submit(id, { kind: "skipStage", node, stage: "record" }))
@@ -243,7 +218,7 @@ test("Hold one model response until the other branch has published its change on
           release.resolve()
           await ended
           assert.equal(s.log.nodes.get(node)!.stages?.record?.status, "skipped")
-          assert.deepEqual(s.log.nodes.get(node)!.products, { forum: "F", options: ["A"] })
+          assert.deepEqual(s.log.nodes.get(node)!.theaters, { forum: "F", options: ["A"] })
           assert.equal(lib.attach(id), undefined)
           return
         }
@@ -267,11 +242,11 @@ test("Hold one model response until the other branch has published its change on
         } else assert.ok(events.every((e) => e.kind !== "error"))
         assert.equal(s.log.nodes.get(node)!.stages?.record?.status, "committed")
         if (slow === "stop" || slow === "stop-passage") {
-          assert.equal(s.log.nodes.get(node)!.products.options, undefined)
+          assert.equal(s.log.nodes.get(node)!.theaters.options, undefined)
           await collect(lib.submit(id, act))
         } else {
           if (slow === "failure") {
-            assert.equal(s.log.nodes.get(node)!.products.forum, undefined)
+            assert.equal(s.log.nodes.get(node)!.theaters.forum, undefined)
             assert.ok(lib.trace(id, node).some((c) => c.product === "forum" && c.fault))
             assert.deepEqual(s.log.nodes.get(node)!.stages?.theater, {
               status: "failed",
@@ -281,7 +256,7 @@ test("Hold one model response until the other branch has published its change on
             })
             await collect(lib.submit(id, { kind: "runStage", node, stage: "theater", product: "forum" }))
           }
-          assert.deepEqual(s.log.nodes.get(node)!.products, { options: ["A"], forum: "F", notes: "N" })
+          assert.deepEqual(s.log.nodes.get(node)!.theaters, { options: ["A"], forum: "F" })
         }
       } finally {
         release.resolve()

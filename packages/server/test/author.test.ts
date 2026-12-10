@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
+import { ModelId, ProductId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { LLMock } from "@copilotkit/aimock"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
@@ -18,11 +18,15 @@ import { Schema } from "effect"
 const card = decodeCard(Bun.YAML.parse(scaffold("workshop", "rp")))
 
 const input = { card, select: ["fiction.setting"], intent: "mechanism" }
-const good = {
-  fields: [{ path: "bond", type: "int", initial: 0, min: 0, max: 10 }],
-  readouts: [{ id: "close", kind: "boolean", yes: [{ path: "bond", add: 1 }] }],
-  bindings: [],
+const state = {
+  schema: { type: "object", properties: { bond: { type: "integer", minimum: 0, maximum: 10 } }, required: ["bond"] },
+  initial: { bond: 0 },
 }
+const good = { state, theaters: [{ id: "close" }], bindings: [] }
+// an `over` on a path the state does not have: an error the compile repairs and the gate refuses
+const missing = { ...good, over: { path: "missing", is: 0 } }
+const blank = (c: { theaters?: readonly { id: string; text: string }[] }) =>
+  c.theaters?.find((t) => t.id === "close")?.text
 
 test("the workshop compiles, sorts and reviews a card through the host", async () => {
   const mock = new LLMock({ port: 0 })
@@ -64,26 +68,19 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
   const dir = mkdtempSync(join(tmpdir(), "workshop-"))
 
   try {
-    // Normal compile leaves only author-owned blanks; no repair is spent on empty-text.
+    // Normal compile leaves only author-owned blanks; no repair is spent on an empty theater.
     fixture(good)
     const result = await lib.author.compile(input)
-    assert.equal(result.candidate.rules.readouts![0].text, "")
-    assert.ok(result.diagnostics.some((d) => d.rule === "empty-text"))
+    assert.equal(blank(result.candidate), "")
+    assert.deepEqual(result.candidate.state, state)
     assert.equal(mock.getRequests().length, 1)
     const privateCard = {
       ...card,
       guard: ["private guard"],
       greetings: [{ note: "private opening" }],
-      products: [
-        {
-          id: "aside",
-          role: "theater" as const,
-          text: "private question",
-          shape: { kind: "text" as const },
-          initial: "private initial",
-        },
+      theaters: [
+        { id: ProductId.make("aside"), label: "private label", text: "private question", judge: "private judge" },
       ],
-      rules: { ...card.rules, readouts: [{ id: "old", kind: "boolean" as const, text: "private rubric" }] },
       fiction: [...card.fiction, { id: "private", text: "unselected prose" }],
     }
     fixture(good)
@@ -91,35 +88,29 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
     const sent = JSON.stringify(mock.getRequests())
     for (const text of [
       "private guard",
-      "private rubric",
+      "private label",
+      "private judge",
       "unselected prose",
       "private opening",
       "private question",
-      "private initial",
     ])
       assert.ok(!sent.includes(text))
-    fixture({ ...good, readouts: [{ kind: "boolean", id: "bad", text: "model prose" }] })
-    assert.equal((await lib.author.compile(input)).candidate.rules.readouts![0].text, "")
-    // Structural repair receives diagnostics but never the empty rubric diagnostics.
+    // the model never writes a theater's text
+    fixture({ ...good, theaters: [{ id: "close", text: "model prose" }] })
+    assert.equal(blank((await lib.author.compile(input)).candidate), "")
+    // Structural repair receives the errors but never the author's blank.
     mock.reset()
     mock.on({ userMessage: /"previous"/ }, { content: JSON.stringify(good) })
-    mock.on(
-      { model: "author-model" },
-      {
-        content: JSON.stringify({
-          readouts: [{ id: "close", kind: "boolean", yes: [{ path: "missing", add: 1 }] }],
-          bindings: [],
-        }),
-      },
-    )
+    mock.on({ model: "author-model" }, { content: JSON.stringify(missing) })
     const repaired = await lib.author.compile(input)
     assert.equal(mock.getRequests().length, 2)
     assert.ok(repaired.diagnostics.every((d) => d.level !== "error" || d.rule === "empty-text"))
-    assert.ok(!JSON.stringify(mock.getRequests()[1]).includes("empty-text"))
-    fixture({ readouts: [{ id: "close", kind: "boolean", yes: [{ path: "missing", add: 1 }] }], bindings: [] })
+    const repair = JSON.stringify(mock.getRequests()[1])
+    assert.ok(repair.includes("state-path") && !repair.includes("empty-text"), repair)
+    fixture(missing)
     const invalid = await lib.author.compile(input)
     assert.ok(
-      invalid.diagnostics.some((d) => d.level === "error" && d.message.includes("missing is not a field")),
+      invalid.diagnostics.some((d) => d.level === "error" && d.message === 'unknown state path "missing"'),
       JSON.stringify(invalid.diagnostics),
     )
     assert.equal(mock.getRequests().length, 2)
@@ -150,24 +141,28 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
     assert.deepEqual((await lib.author.review({ card })).diagnostics, [])
     fixture([{ ...warning, level: "error" }])
     await assert.rejects(lib.author.review({ card }))
-    // Every way onto the shelf has the same gate: a candidate with the author's blank still in it is refused whole, by
-    // an install, by the workshop's save and over HTTP, and the card on the shelf stands.
-    assert.throws(() => lib.cards.install(result.candidate, { via: "file" }, { replace: true }), /empty-text/)
-    assert.throws(() => lib.cards.save(card.id, result.candidate), /empty-text/)
+    // Every way onto the shelf has the same gate: a candidate the compile left in error is refused whole, by an
+    // install, by the workshop's save and over HTTP, and the card on the shelf stands.
+    assert.throws(() => lib.cards.install(invalid.candidate, { via: "file" }, { replace: true }), /state-path/)
+    assert.throws(() => lib.cards.save(card.id, invalid.candidate), /state-path/)
     const wholeUrl = `/cards/${card.id}/whole`
     for (const rejected of [
-      await install(result.candidate),
-      await request(wholeUrl, "PUT", { card: result.candidate }),
+      await install(invalid.candidate),
+      await request(wholeUrl, "PUT", { card: invalid.candidate }),
     ]) {
       assert.equal(rejected.status, 400)
       assert.deepEqual(await rejected.json(), {
-        message: "error empty-text rules.readouts.close.text: author text is empty",
+        message:
+          'error empty-text theaters.close.text: author text is empty\nerror state-path over: unknown state path "missing"',
         code: "card-invalid",
       })
     }
     const invalidInitial = {
       ...card,
-      rules: { fields: [{ path: "x", type: "int", min: 0, max: 1, initial: 2 }] },
+      state: {
+        schema: { type: "object", properties: { x: { type: "integer", minimum: 0, maximum: 1 } } },
+        initial: { x: 2 },
+      },
     }
     assert.throws(() => lib.cards.install(invalidInitial, { via: "file" }, { replace: true }))
     assert.equal((await install(invalidInitial)).status, 400)
@@ -229,7 +224,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
         out,
         ...remote,
       )
-      assert.equal(decodeCard(Bun.YAML.parse(await Bun.file(out).text())).rules.readouts![0].text, "")
+      assert.equal(blank(decodeCard(Bun.YAML.parse(await Bun.file(out).text()))), "")
       fixture([{ paragraphs: [0], to: "fiction.new" }])
       assert.equal(
         decodeCard(Bun.YAML.parse(await run("sort", file, source, ...remote))).fiction.at(-1)!.text,
@@ -238,6 +233,25 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
       fixture([warning])
       assert.deepEqual(JSON.parse(await run("review", file, "--json", ...remote)), [warning])
     }
+    // The author's blank is the author's: a candidate with it still in it is refused whole, by an install, by the
+    // workshop's save and over HTTP, and the card on the shelf stands.
+    assert.ok(
+      result.diagnostics.some((d) => d.rule === "empty-text"),
+      JSON.stringify(result.diagnostics),
+    )
+    assert.throws(() => lib.cards.install(result.candidate, { via: "file" }, { replace: true }), /empty-text/)
+    assert.throws(() => lib.cards.save(card.id, result.candidate), /empty-text/)
+    for (const rejected of [
+      await install(result.candidate),
+      await request(wholeUrl, "PUT", { card: result.candidate }),
+    ]) {
+      assert.equal(rejected.status, 400)
+      assert.deepEqual(await rejected.json(), {
+        message: "error empty-text theaters.close.text: author text is empty",
+        code: "card-invalid",
+      })
+    }
+    assert.deepEqual(((await (await request(wholeUrl)).json()) as { card: unknown }).card, card)
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()))
     data.close()

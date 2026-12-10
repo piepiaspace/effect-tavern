@@ -251,21 +251,20 @@ const fillView = (id: string, html: string): CompiledView => ({
 })
 const fills = fillView(
   "fills",
-  '<button class="fill-padded" data-fill="fields.padded">照抄</button><button class="fill-blank" data-fill="fields.blank">空白</button>',
+  '<button class="fill-padded" data-fill="state.padded">照抄</button><button class="fill-blank" data-fill="state.blank">空白</button>',
 )
 const nameless = fillView(
   "nameless",
-  '<button class="fill-text" data-fill="value" data-text="fields.empty"></button><button class="fill-hidden" data-fill="value"><span aria-hidden="true">→</span></button><button class="fill-unless" data-fill="value"><span data-unless="value">无</span></button>',
+  '<button class="fill-text" data-fill="value" data-text="state.empty"></button><button class="fill-hidden" data-fill="value"><span aria-hidden="true">→</span></button><button class="fill-unless" data-fill="value"><span data-unless="value">无</span></button>',
 )
 const fillCard = {
   id: CardId.make("fills"),
-  rules: { fields: [] },
-  layer: { products: [{ id: ProductId.make("diary"), role: "theater", shape: { kind: "text" } }], names: {} },
+  layer: { theaters: [{ id: ProductId.make("diary"), text: "" }], names: {} },
 } as unknown as CardView
 const fillNode = {
   ...timelineNode(9, null, "正文"),
   theater: { diary: "雨停了" },
-  fields: { padded: "  留下  ", blank: "   ", empty: "" },
+  state: { padded: "  留下  ", blank: "   ", empty: "" },
 }
 const sheet = dialogHandle()
 const prompt = dialogHandle()
@@ -679,31 +678,25 @@ const run = async () => {
   const priorLog = registry.get(log)
   const priorCard = registry.get(card)!
   const priorTabs = registry.get(tabs)
-  const note = {
-    id: ProductId.make("notes"),
-    label: "纪事",
-    role: "chronicle" as const,
-    on: true,
-    text: "Notes",
-    shape: { kind: "text" as const },
-    from: "card",
-    rawText: "Notes",
+  const state = {
+    schema: { type: "object", properties: { notes: { type: "string", title: "纪事" } } },
+    initial: { notes: "" },
   }
-  registry.set(card, { ...priorCard, layer: { ...priorCard.layer, products: [...priorCard.layer.products, note] } })
+  registry.set(card, { ...priorCard, state })
   registry.set(tabs, {
     active: 1,
     list: [{ id: 1, story: StoryId.make(1), card: priorCard.id, page: "reader", under: [] }],
   })
-  const missing = { ...timelineNode(1, null, "正文"), recordTargets: { products: ["notes"], readouts: [] } }
-  const noMatch = { ...timelineNode(3, 1, "正文"), recordTargets: { products: [], readouts: [] } }
+  const missing = timelineNode(1, null, "正文")
+  const settled = { ...timelineNode(3, 1, "正文"), stages: { record: { status: "committed" as const } } }
   const settleButton = () =>
     [...document.querySelectorAll<HTMLButtonElement>("footer.actions button")].find(
       (b) => b.textContent === t("readings.settleTurn"),
     )
-  registry.set(log, Log.of({ nodes: [missing, noMatch], head: noMatch.id }))
+  registry.set(log, Log.of({ nodes: [missing, settled], head: settled.id }))
   await quiet()
-  check(!settleButton(), "neither a historical turn nor a head with no questions offers settlement")
-  registry.set(log, Log.of({ nodes: [missing, noMatch], head: missing.id }))
+  check(!settleButton(), "neither a historical turn nor a settled head offers settlement")
+  registry.set(log, Log.of({ nodes: [missing, settled], head: missing.id }))
   await quiet()
   check(settleButton()?.type === "button", "a head interrupted before its requested record offers settlement")
   registry.set(card, priorCard)
@@ -1216,8 +1209,12 @@ const run = async () => {
       greetings: [{ text: "第一幕开场" }, { text: "第二幕开场" }],
       lore: [{ id: "note", layers: ["一段线索"], unlock: { all: [] }, offer: { any: [] } }],
       guard: [],
-      rules: {
-        fields: [{ path: "clue", label: "线索度", type: "int", initial: 0, min: 0, max: 10 }],
+      state: {
+        schema: {
+          type: "object",
+          properties: { clue: { type: "integer", title: "线索度", minimum: 0, maximum: 10 } },
+        },
+        initial: { clue: 0 },
       },
     },
     { local: localRow },
@@ -1528,12 +1525,10 @@ const run = async () => {
   const [prodPack, setProdPack] = createSignal<import("../src/store.ts").Pack>({
     id: PackId.make("prod-fixture"),
     name: "产物测试包",
-    products: [
+    theaters: [
       {
         id: ProductId.make("th-1"),
         label: "小剧场",
-        role: "theater",
-        shape: { kind: "text" },
         text: "写一段小剧场",
         trigger: "demand",
       },
@@ -1565,7 +1560,7 @@ const run = async () => {
   })
   await quiet()
   check(
-    editProd.ok && (await until(() => untrack(prodPack).products?.[0].trigger === "turn")),
+    editProd.ok && (await until(() => untrack(prodPack).theaters?.[0].trigger === "turn")),
     "ProductsTab modal updates trigger via Segment and saves",
   )
   closeProd()

@@ -67,7 +67,6 @@ const { meta, ...view } = cardView(
     summary: "卡片的简介，长按可以复制。",
     fiction: [],
     greetings: [],
-    rules: { fields: [] },
     lore: [],
     guard: [],
   },
@@ -91,11 +90,11 @@ const nodes = { nodes: turns, head: NodeId.make(2) }
 const detail = {
   id: 2,
   deliveries: [],
-  fieldChanges: [],
-  changes: [],
-  productChanges: [],
+  patches: [],
+  beforeState: {},
+  afterState: {},
   events: [],
-  products: {},
+  theaters: {},
 }
 registry.set(providers, [provider])
 registry.set(cards, [{ ...meta, origin: { via: "file" } }])
@@ -119,8 +118,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   // the Inspect page's answers take a moment, as a server's do: one there in a few ms flashes its fallback
   if (/\/nodes\/\d+\/(detail|trace|context)/.test(path)) await new Promise((r) => setTimeout(r, 200))
   if (method === "GET" && path.endsWith("/detail")) return Response.json(detail)
-  if (method === "GET" && path.includes("/context"))
-    return Response.json({ worldState: { fields: {}, world: {}, lore: {} }, products: {}, playerCatalog: [] })
+  if (method === "GET" && path.includes("/context")) return Response.json({ state: {}, derived: {}, playerCatalog: [] })
   if (path.startsWith("/stories")) return Response.json({ current: 10, stories: [storyRow] })
   if (method === "GET" && path === "/turn") return new Response(null, { status: 204 })
   return Response.json([])

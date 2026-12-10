@@ -1,6 +1,6 @@
 // What the media suites share. Pure data: media-reactive.test.ts loads the app only after its `document` stands.
 import { CardId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import type { Product } from "@effect-tavern/runtime/src/product.ts"
+import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import type { StoryRow } from "../src/store.ts"
 
 export const storyRow = (id: number, cardId: string): StoryRow => ({
@@ -17,22 +17,25 @@ export const storyRow = (id: number, cardId: string): StoryRow => ({
 })
 
 /** A theater of the player's own making, under an id no code knows. */
-export const customSketch = {
+export const customSketch: Theater = {
   id: ProductId.make("player_custom_sketch"),
   label: "玩家自定速写",
-  role: "theater",
   trigger: "demand",
   on: true,
   text: "补画速写",
-  shape: {
-    kind: "table",
-    max: 2,
-    columns: [
-      { key: "afterParagraph", type: "int" },
-      { key: "id", type: "enum", catalog: "crossings" },
-    ],
+  schema: {
+    type: "array",
+    maxItems: 2,
+    items: {
+      type: "object",
+      properties: {
+        afterParagraph: { type: "integer", minimum: 1 },
+        id: { type: "string", "x-catalog": "crossings" },
+      },
+      required: ["afterParagraph", "id"],
+    },
   },
-} as const satisfies Product
+}
 
 /** The shelf's own fields on the ferry card's view. */
 export const ferryShelf = {

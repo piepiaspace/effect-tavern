@@ -6,6 +6,7 @@ import {
   NodeId,
   PackId,
   PersonaId,
+  ProductId,
   ProviderId,
   SecretId,
   StoryId,
@@ -46,24 +47,27 @@ const stocked = (data: Data, ...cards: Card[]) => {
 }
 const canned = { notes: "N1", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }
 
-// A card-owned product can be enabled on the stand with no pack. The very next turn records it.
-test("A card-owned product can be enabled on the stand with no pack", async () => {
-  const card = await loadCard("yandao")
+// A card-owned theater can be enabled on the stand with no pack. The very next turn records it.
+test("A card-owned theater can be enabled on the stand with no pack", async () => {
+  const card: Card = {
+    ...(await loadCard("yandao")),
+    theaters: [{ id: ProductId.make("notes"), text: "Summarize.", on: false }],
+  }
   const lib = library({
     data: stocked(open(":memory:"), card),
     model: () => fake((o) => defaultAnswer(readStage(o), canned)),
   })
   lib.locals.pack(card.id, null)
   const story = lib.stories.create(card.id)
-  assert.equal(lib.session(story).layer.products.find((p) => p.id === "notes")?.on, false)
+  assert.equal(lib.session(story).layer.theaters.find((p) => p.id === "notes")?.on, false)
   lib.toggle("card", card.id, { kind: "products", id: "notes", enabled: true })
-  assert.equal(lib.cards.get(card.id).products?.find((p) => p.id === "notes")?.on, true)
+  assert.equal(lib.cards.get(card.id).theaters?.find((p) => p.id === "notes")?.on, true)
   assert.equal(lib.cards.list().find((c) => c.id === card.id)?.origin.edited, true)
   await Effect.runPromise(
     Stream.runDrain(lib.turn(story).start({ kind: "act", parent: null, input: { text: "推开城门。" } })),
   )
   const log = lib.session(story).log
-  assert.equal(log.nodes.get(log.head!)!.products.notes, "N1")
+  assert.equal(log.nodes.get(log.head!)!.theaters.notes, "N1")
 })
 
 test("A library over `data` with chat and `other` on its shelf", async () => {
@@ -447,18 +451,18 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     lib.packs.put({
       id: "k",
       name: "K",
-      products: [{ id: "town", label: "T", text: "gossip", role: "theater", shape: { kind: "text" }, on: false }],
+      theaters: [{ id: "town", label: "T", text: "gossip", on: false }],
     })
     const town = (ps: readonly { id: string; label?: string | undefined }[]) => ps.find((x) => x.id === "town")?.label
-    assert.equal(town(lib.view(chat.id).layer.products), "T")
-    assert.equal(town(lib.session(a).layer.products), "T")
-    assert.equal(town(lib.stories.export(a)!.products), "T")
+    assert.equal(town(lib.view(chat.id).layer.theaters), "T")
+    assert.equal(town(lib.session(a).layer.theaters), "T")
+    assert.equal(town(lib.stories.export(a)!.theaters), "T")
     lib.packs.del("k")
     assert.deepEqual(
       [lib.locals.read(chat.id).pack, lib.locals.read(CardId.make("other")).pack, lib.view(chat.id, a).pack],
       [undefined, undefined, null],
     )
-    assert.equal(town(lib.view(chat.id).layer.products), undefined)
+    assert.equal(town(lib.view(chat.id).layer.theaters), undefined)
     assert.equal(quick(lib.view(chat.id).layer.snippets), false)
     assert.equal(quick(lib.session(a).layer.snippets), false)
     lib.packs.del("l")

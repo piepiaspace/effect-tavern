@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { EntityId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
+import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { nativeTrace } from "../src/inspect.ts"
 // The pipeline projection: only the calls that ran, the second-draft loop and a stop read off the order, the drafts
 // folded into trays, a request split into regions at its cache breakpoints, one turn's totals.
@@ -9,6 +9,7 @@ import {
   count,
   defaultView,
   digest,
+  drafted,
   firstSentence,
   above,
   allHits,
@@ -24,7 +25,6 @@ import {
   recovered,
   said,
   unfolded,
-  writes,
   type Line,
   ordinals,
   polishPairs,
@@ -220,11 +220,9 @@ const tool = {
 
 // ───────── heads ─────────
 const facts: Facts = {
-  product: (id) =>
-    id === "mood"
-      ? { id: ProductId.make(id), label: "心情", shape: { kind: "text" }, role: "world", from: "card" }
-      : undefined,
-  fields: (a) => (a["affinity"] ? ["好感度"] : []),
+  product: (id) => (id === "mood" ? { id: ProductId.make(id), label: "心情", from: "card" } : undefined),
+  label: (pointer) =>
+    pointer === "/affinity" ? "好感度" : pointer === "/mood" ? "心情" : pointer.replace(/^\//, "").replaceAll("/", "."),
 }
 
 const row = (c: Partial<Call>, end: "end" | "stopped" = "end") =>
@@ -320,40 +318,30 @@ test("the digest shows the director note and what each record call wrote", () =>
     out: { status: "completed", value: "", trace: [step([searched]), step([read], 1)] },
   })
   assert.deepEqual(digest(lookup, facts).pills, [{ text: "竹林" }])
-  assert.deepEqual(stepOps(step([searched, read]) as never, facts), [
+  assert.deepEqual(stepOps(step([searched, read]) as never), [
     { kind: "search", query: "竹林 剑", n: 2 },
     { kind: "read", titles: ["竹林"] },
   ])
   const record = row({
     phase: "record",
     out: {
-      status: "completed",
-      value: {
-        changes: [{ kind: "patch_record", product: "mood", patch: {}, prev: {} }],
-        products: { notes: "x", empty: "" },
-        answers: {},
-      },
-      trace: [],
+      state: { mood: "calm", notes: "x" },
+      events: ["door_opened"],
     },
   })
   assert.deepEqual(digest(record, facts).pills, [{ text: "心情" }, { text: "notes" }])
   const ops = [
-    { ...searched, name: "patch_mood", toolCallId: "p", result: { ok: true, value: { changed: true } } },
-    { ...searched, name: "finish_record", toolCallId: "f", result: { ok: true, value: {} } },
+    { ...searched, name: "check_scene", toolCallId: "p", result: { ok: true, value: { changed: true } } },
     { ...searched, name: "insert_npc", toolCallId: "i", result: { ok: false, code: "invalid_change", message: "" } },
   ]
-  assert.deepEqual(stepOps(step(ops) as never, facts), [
-    { kind: "op", verb: "patch", target: "心情" },
-    { kind: "op", verb: "insert", target: "npc", error: "invalid_change" },
+  assert.deepEqual(stepOps(step(ops) as never), [
+    { kind: "op", verb: "check_scene" },
+    { kind: "op", verb: "insert_npc", error: "invalid_change" },
   ])
   assert.deepEqual(digest(row({ phase: "lookup", out: { status: "budget_exhausted", trace: [] } }), facts).pills, [
     { word: "exhausted", tone: "warn" },
   ])
-  assert.deepEqual(
-    stepOps(step([finish({ changes: [], products: { mood: "x" }, answers: { affinity: "warm" } })]) as never, facts),
-    [{ kind: "wrote", names: ["好感度", "心情"] }],
-  )
-  assert.deepEqual(stepOps(step([]) as never, facts), [])
+  assert.deepEqual(stepOps(step([]) as never), [])
   // a failed call (its `fault`, filed with the node it failed under) is a failed row with the failed pill; a fast pass's
   // failure stays an escalation, its own row reading the precheck
   {
@@ -404,7 +392,7 @@ test("the digest shows the director note and what each record call wrote", () =>
     assert.equal(allHits(lines[1], ""), 0)
   }
   // a settlement's result, only once it finished; a theater's is its own shape
-  assert.deepEqual(recorded(record)!.products, { notes: "x", empty: "" })
+  assert.deepEqual(recorded(record), { state: { mood: "calm", notes: "x" }, events: ["door_opened"] })
   assert.equal(recorded(row({ phase: "record", out: { status: "budget_exhausted", trace: [] } })), undefined)
   assert.equal(recorded(inner), undefined)
 })
@@ -445,22 +433,10 @@ const read = {
   ms: 1,
 }
 
-// finish_record is what it wrote (fields a readout moved first); a step that did nothing has no items
-const finish = (value: unknown) => ({
-  toolCallId: "f",
-  name: "finish_record",
-  input: {},
-  result: { ok: true, value },
-  ms: 0,
-  replayed: false,
-})
-
 test("a product is what the call asked for, even after its declaration changed or went", () => {
   const asked = {
     id: ProductId.make("gone"),
     label: "旧名",
-    shape: { kind: "text" },
-    role: "theater",
     from: "pack-1",
   } as const
   const then = asAsked([row({ phase: "record", product: "gone", asks: [asked] })], facts)
@@ -469,68 +445,14 @@ test("a product is what the call asked for, even after its declaration changed o
   assert.equal(labelOf(facts, "gone"), "gone")
 })
 
-test("what each change wrote over what was there", () => {
-  const people = {
-    id: ProductId.make("people"),
-    shape: {
-      kind: "table",
-      columns: [
-        { key: "name", type: "text" },
-        { key: "mood", type: "text" },
-      ],
-    },
-    role: "world",
-    from: "card",
-  } as const
-  assert.deepEqual(
-    writes(
-      [
-        { kind: "replace", product: "line", value: "b", prev: "a" },
-        { kind: "replace", product: "scene", value: { light: 4, door: "open" }, prev: { light: 7, fog: true } },
-        {
-          kind: "patch_record",
-          product: "scene",
-          patch: { at: { hour: 2 }, light: 4 },
-          prev: { at: { hour: 1, day: 3 }, light: 4 },
-        },
-        { kind: "insert_entity", collection: "people", entityId: EntityId.make("e1"), data: { name: "阿列" } },
-        {
-          kind: "patch_entity",
-          collection: "people",
-          entityId: EntityId.make("e1"),
-          patch: { mood: "calm" },
-          prev: { name: "阿列", mood: "wary" },
-        },
-        { kind: "patch_entity", collection: "other", entityId: EntityId.make("e2"), patch: { x: 1 }, prev: {} },
-        { kind: "remove_entity", collection: "people", entityId: EntityId.make("e1"), prev: { name: "阿列" } },
-      ],
-      (id) => (id === "people" ? people : undefined),
-    ),
-    [
-      { product: "line", verb: "replace", whole: { was: "a", now: "b" } },
-      {
-        product: "scene",
-        verb: "replace",
-        deltas: [
-          { key: "light", was: 7, now: 4 },
-          { key: "door", now: "open" },
-          { key: "fog", was: true },
-        ],
-      },
-      {
-        product: "scene",
-        verb: "patch",
-        deltas: [
-          { key: "at.hour", was: 1, now: 2 },
-          { key: "light", now: 4 },
-        ],
-      },
-      { product: "people", verb: "insert", deltas: [{ key: "name", now: "阿列" }] },
-      { product: "people", verb: "patch", entity: "阿列", deltas: [{ key: "mood", was: "wary", now: "calm" }] },
-      { product: "other", verb: "patch", entity: "e2", deltas: [{ key: "x", now: 1 }] },
-      { product: "people", verb: "remove", deltas: [{ key: "name", was: "阿列" }] },
-    ],
-  )
+test("drafted flattens nested state drafts to leaf values by their field labels", () => {
+  assert.deepEqual(drafted(undefined, facts), [])
+  assert.deepEqual(drafted({ affinity: 5, scene: { light: 4, door: "open" }, tags: ["雨夜", "渡口"] }, facts), [
+    { key: "好感度", now: 5 },
+    { key: "scene.light", now: 4 },
+    { key: "scene.door", now: "open" },
+    { key: "tags", now: ["雨夜", "渡口"] },
+  ])
 })
 
 test("polishPairs extracts target tags, judges, and unescaped hits without duplicating judge names", () => {

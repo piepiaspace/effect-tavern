@@ -87,7 +87,7 @@ test("late notebook commits compare the captured branch and author guidance befo
     const { lib, story, s, root, anchor, data, card, release } = await holdingDirector()
     try {
       // Mutate directly so these cases exercise the commit guard independently of host preemption.
-      if (change === "ancestor") s.setField(root, [{ path: "bond", set: 4 }])
+      if (change === "ancestor") s.setField(root, [{ op: "replace", path: "/bond", value: 4 }])
       if (change === "notebook") s.setNotebook(anchor, { nextDirection: "The player's plan." })
       if (change === "playbook") lib.cards.save(card.id, { ...card, director: { playbook: "Stay in the tower." } })
       release.resolve()

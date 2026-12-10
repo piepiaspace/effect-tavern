@@ -8,16 +8,16 @@ import assert from "node:assert/strict"
 import { backup, disposition, markdown, type Exported } from "../src/export.ts"
 
 const turn = (id: number, parent: number | null, input: Turn["input"], reply: Turn["reply"]): Turn => ({
-  changes: [],
+  patches: [],
+  events: [],
   deliveries: [],
   id: NodeId.make(id),
   parent: parent === null ? null : NodeId.make(parent),
   input,
   read: [],
-  answers: {},
   end: "end",
   reply,
-  products: {},
+  theaters: {},
 })
 const story = {
   id: StoryId.make(7),
@@ -38,8 +38,8 @@ const x: Exported = {
       turn(0, null, { text: "" }, [{ type: "text", text: "暮春的雨刚歇。\n\n竹叶间还在滴水。" }]),
       {
         ...turn(1, 0, { text: "我放下短剑。", note: "慢一点" }, [{ type: "text", text: "他看着剑。" }]),
-        // theater (inner), context (notes) and options: only the theater one is printed
-        products: { inner: "远处有人。", notes: "李放下剑。", options: ["走"], stray: "undeclared" },
+        // a theater (inner), the composer's options and one the card does not declare: only the theater is printed
+        theaters: { inner: "远处有人。", options: ["走"], stray: "undeclared" },
       },
       turn(2, 0, { text: "another branch" }, [{ type: "text", text: "never on the line" }]),
       turn(3, 1, { text: "", note: "让他开口" }, [{ type: "text", text: "「这把剑……」" }]),
@@ -47,23 +47,9 @@ const x: Exported = {
     head: NodeId.make(3),
     next: NodeId.make(4),
   },
-  products: [
-    {
-      role: "chronicle",
-      id: ProductId.make("notes"),
-      label: "事件摘要",
-      shape: { kind: "text" },
-      fold: "append",
-      feed: true,
-    },
-    {
-      role: "theater",
-      id: ProductId.make("options"),
-      label: "行动选项",
-      shape: { kind: "list", max: 4 },
-      surface: "composer",
-    },
-    { role: "theater", id: ProductId.make("inner"), label: "人物心声", shape: { kind: "text" } },
+  theaters: [
+    { id: ProductId.make("options"), label: "行动选项", surface: "composer" },
+    { id: ProductId.make("inner"), label: "人物心声" },
   ],
 }
 const at = new Date("2026-10-28T12:00:00Z")

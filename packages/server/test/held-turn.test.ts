@@ -22,23 +22,22 @@ const card: Card = {
   greetings: [{ text: "门开了。" }],
   lore: [{ id: "gate", text: "OLD LORE 渡口旧事。" }],
   guard: [],
-  products: [{ id: ProductId.make("notes"), role: "chronicle", text: "Summarize.", shape: { kind: "text" }, on: true }],
-  rules: { fields: [{ path: "score", type: "int", min: 0, max: 100, initial: 1 }] },
+  theaters: [{ id: ProductId.make("notes"), text: "Summarize.", on: true }],
+  state: {
+    schema: {
+      type: "object",
+      properties: { score: { type: "integer", minimum: 0, maximum: 100 } },
+      required: ["score"],
+    },
+    initial: { score: 1 },
+  },
 }
-/** What a rules save adds: a question the record call asks after the prose. */
-const readout = {
-  id: "tone",
-  text: "TONE 这一幕的气氛",
-  options: [
-    { id: "calm", text: "平静", do: [{ path: "mood", add: -1 }] },
-    { id: "tense", text: "紧张", do: [{ path: "mood", add: 1 }] },
-  ],
-}
+const moodPrompt = "TONE 这一幕的气氛"
 const pack: Layer = {
   id: PackId.make("p"),
   name: "P",
   entries: [],
-  products: [{ id: ProductId.make("aside"), role: "chronicle", text: "Aside.", shape: { kind: "text" }, on: true }],
+  theaters: [{ id: ProductId.make("aside"), text: "Aside.", on: true }],
 }
 
 /** The library over `data` with every `store(story).read()` counted: a read of the story's node table. */
@@ -108,7 +107,7 @@ test("a held turn records on the assembly it began with; what follows is on the 
   const turn = collect(lib.submit(story, { kind: "act", input: { text: "go" } }))
   await entered.promise
 
-  // under the held turn: a pack product toggle, a save of the card's lore and heading, a save of its rules, a timeline
+  // under the held turn: a pack theater toggle, a save of the card's lore and heading, a save of its state, a timeline
   assert.equal(
     (await send(`/packs/${pack.id}/toggle`, "PUT", { kind: "products", id: "aside", enabled: false })).status,
     200,
@@ -116,10 +115,16 @@ test("a held turn records on the assembly it began with; what follows is on the 
   await save((c) => ({ ...c, heading: "score", lore: [{ id: "gate", text: "NEW LORE 渡口新事。" }] }))
   await save((c) => ({
     ...c,
-    rules: {
-      ...c.rules,
-      fields: [...c.rules.fields, { path: "mood", type: "int", min: 0, max: 9, initial: 4 }],
-      readouts: [readout],
+    state: {
+      schema: {
+        type: "object",
+        properties: {
+          score: { type: "integer", minimum: 0, maximum: 100 },
+          mood: { type: "integer", minimum: 0, maximum: 9, "x-prompt": moodPrompt },
+        },
+        required: ["score", "mood"],
+      },
+      initial: { score: 1, mood: 4 },
     },
   }))
   const during = await send("/nodes")
@@ -133,10 +138,10 @@ test("a held turn records on the assembly it began with; what follows is on the 
   release.resolve()
   const events = await turn
   assert.ok(!events.some((e) => e.kind === "error"), JSON.stringify(events.filter((e) => e.kind === "error")))
-  // the held turn's record: the products and the rules it began with
-  const held = records.at(-1)!
-  assert.deepEqual([...held.doc.asked].sort(), ["aside", "notes"])
-  assert.ok(!held.prompt.includes(readout.text))
+  // the held turn's record: the theaters and the state schema it began with
+  assert.deepEqual(records.flatMap((r) => r.doc.asked).sort(), ["aside", "notes"])
+  const heldSettlement = records.find((r) => Object.hasOwn(r.doc.schemas ?? {}, "state"))!
+  assert.ok(heldSettlement && !heldSettlement.prompt.includes(moodPrompt))
 
   // after it: no session reopened, no node read, no card read; every request on the new card and pack
   assert.equal(lib.session(story), session)
@@ -152,15 +157,18 @@ test("a held turn records on the assembly it began with; what follows is on the 
     timeline.nodes.map((n: { heading?: string }) => n.heading),
     ["1", "1"],
   )
-  assert.equal(session.node(head).state.mood, 4)
-  assert.deepEqual(context.worldState.fields, { score: 1, mood: 4 })
+  assert.equal((session.node(head).state as { mood: number }).mood, 4)
+  assert.deepEqual(context.state, { score: 1, mood: 4 })
   assert.ok(previewed.includes("NEW LORE") && !previewed.includes("OLD LORE"))
   records.length = 0
   const next = await collect(lib.submit(story, { kind: "act", input: { text: "again" } }))
   assert.ok(!next.some((e) => e.kind === "error"))
-  const after = records.at(-1)!
-  assert.deepEqual(after.doc.asked, ["notes"]) // the pack's product is off
-  assert.ok(after.prompt.includes(readout.text)) // the readout the rules save added
+  assert.deepEqual(
+    records.flatMap((r) => r.doc.asked),
+    ["notes"],
+  ) // the pack's theater is off
+  const afterSettlement = records.find((r) => Object.hasOwn(r.doc.schemas ?? {}, "state"))!
+  assert.ok(afterSettlement && afterSettlement.prompt.includes(moodPrompt)) // the state prompt the save added
   assert.deepEqual(reads, { nodes: 0, cards: 0 })
   data.close()
 })

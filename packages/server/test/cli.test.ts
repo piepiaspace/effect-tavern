@@ -288,7 +288,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       tree.nodes.map((n: { input: { text: string } }) => n.input.text),
       ["remote hello"],
     )
-    assert.deepEqual((await readCommand("/context", "context")).worldState.lore, {})
+    assert.deepEqual((await readCommand("/context", "context")).state, {})
     assert.equal((await readCommand("/detail 0", "detail")).id, 0)
     assert.deepEqual(JSON.parse(await ok("story", "remove", String(remote), "--server", url, "--json")), {
       id: remote,

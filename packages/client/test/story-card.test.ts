@@ -69,11 +69,10 @@ test("a card read again keeps every keyed row and propagates leaf edits in place
   const view = storyCard.current!
   // every nested list the reader reads has a key: `id`, or `path` for a rule field
   const rows = () => ({
-    product: view.layer.products.find((p) => p.id === "inner"),
+    theater: view.layer.theaters.find((p) => p.id === "inner"),
     view: view.views?.find((v) => v.id === "ferry_hud"),
     catalog: view.catalogs?.find((c) => c.id === "crossings"),
     item: view.catalogs?.find((c) => c.id === "crossings")?.items[0],
-    field: view.rules.fields[0],
   })
   const before = rows()
   for (const [name, row] of Object.entries(before)) assert.ok(row, `the ferry card has a ${name} row`)
@@ -85,22 +84,22 @@ test("a card read again keeps every keyed row and propagates leaf edits in place
   for (const key of Object.keys(before) as (keyof typeof before)[])
     assert.equal(same[key], before[key], `${key} keeps its identity`)
 
-  // one product switched on (`inner` ships off)
+  // one theater switched on (`inner` ships off)
   const switched = ferry()
-  const i = switched.layer.products.findIndex((p) => p.id === "inner")
-  ;(switched.layer.products as { on?: boolean }[])[i] = { ...switched.layer.products[i], on: true }
+  const i = switched.layer.theaters.findIndex((p) => p.id === "inner")
+  ;(switched.layer.theaters as { on?: boolean }[])[i] = { ...switched.layer.theaters[i], on: true }
   registry.set(card, switched)
   flush()
-  assert.equal(view.layer.products.find((p) => p.id === "inner")?.on, true)
+  assert.equal(view.layer.theaters.find((p) => p.id === "inner")?.on, true)
 
-  // the products reordered: each row follows its id
+  // the theaters reordered: each row follows its id
   const turned = ferry()
-  ;(turned.layer.products as unknown[]).reverse()
+  ;(turned.layer.theaters as unknown[]).reverse()
   registry.set(card, turned)
   flush()
   assert.equal(
-    view.layer.products.find((p) => p.id === "inner"),
-    before.product,
+    view.layer.theaters.find((p) => p.id === "inner"),
+    before.theater,
     "a moved row keeps its identity",
   )
 

@@ -83,7 +83,6 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
         title: "自由对话",
         fiction: [],
         greetings: [],
-        rules: { fields: [] },
         lore: [],
         guard: [],
       },

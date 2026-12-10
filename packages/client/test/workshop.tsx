@@ -27,7 +27,6 @@ const blank = (id: string, title?: string): Card => ({
   ...(title && { title }),
   fiction: [],
   greetings: [],
-  rules: { fields: [] },
   lore: [],
   guard: [],
 })
@@ -36,11 +35,14 @@ const made: Card = {
   ...blank("made", "盐道"),
   fiction: [
     { id: "town", label: "镇子", text: "盐道上的镇子。" },
-    { id: "warm", text: "她笑了。", when: { path: "fields.warmth", op: "gte", value: 5 } },
+    { id: "warm", text: "她笑了。", when: { path: "/warmth", op: "gte", value: 5 } },
     { id: "reply", text: "请进。", role: "assistant" },
   ],
   greetings: [{ note: "从雨里写起。" }],
-  rules: { fields: [{ path: "warmth", type: "int", min: 0, max: 10, initial: 0 }] },
+  state: {
+    schema: { type: "object", properties: { warmth: { type: "integer", minimum: 0, maximum: 10 } } },
+    initial: { warmth: 0 },
+  },
   lore: [
     { id: "信", layers: ["一封信。", "信是她写的。"], unlock: { all: [] }, offer: { any: [] } },
     { id: "暗格", title: "书房暗格", text: "暗格里藏着盐引。" },

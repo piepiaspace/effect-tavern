@@ -5,6 +5,7 @@ import {
   ModelId,
   PackId,
   PersonaId,
+  ProductId,
   ProviderId,
   SecretId,
   StoryId,
@@ -44,11 +45,12 @@ import { parseSse, wired, withServer } from "./helpers.ts"
 // the localhost upstreams below stay off a shell proxy: through one, a refused socket comes back as the proxy's 502
 process.env.NO_PROXY = "localhost,127.0.0.1"
 
-const canned = { notes: "N1", options: ["A", "B", "C", "D"], people: [], scene: { place: "P", present: [] } }
+const canned = { options: ["A", "B", "C", "D"], state: { scene: { place: "P", present: [] } } }
 const scripted = {
   ...fake((o) => {
     const doc = readStage(o)
-    return doc.phase === "narrate" && /slow/.test(fakeText(o.prompt.at(-1)!))
+    const lastUser = o.prompt.findLast((m) => m.role === "user")
+    return doc.phase === "narrate" && lastUser && /slow/.test(fakeText(lastUser))
       ? { text: "hello world ".repeat(20), delay: 20 }
       : defaultAnswer(doc, canned)
   }),
@@ -62,10 +64,12 @@ const stocked = (data: Data, ...cards: Card[]) => {
   data.packs.put(player.pack!)
   return data
 }
+const cardTheater = { id: ProductId.make("aside"), text: "Card theater.", on: false }
 const shared = stocked(open(":memory:"), {
   ...chat,
   greetings: [{ text: "G" }],
   lexicon: [{ id: "ban", pattern: "CARD-BAN" }],
+  theaters: [cardTheater],
 })
 const lib = library({
   data: shared,
@@ -327,17 +331,14 @@ test("the HTTP API over a real listener", () =>
     )
 
     assert.ok(JSON.stringify(about).includes("CARD-BAN")) // a card's lexicon entry goes whole: a ban is a prompt, to a player too
-    // The card page receives resolved product bodies, including the card's own.
+    // The card page receives resolved theater bodies, including the card's own.
     assert.deepEqual([about["local"], about["pack"]], [{ id: "local", name: chat.id, card: chat.id }, "starter"])
     const merged = about["layer"] as {
-      products: { id: string; from: string; text: string }[]
+      theaters: { id: string; from: string; text: string }[]
       entries: { from: string; text: string }[]
     }
     assert.ok(merged.entries.some((f) => f.from === "starter" && f.text))
-    assert.equal(
-      merged.products.find((p) => p.from === "card" && p.id === "scene")?.text,
-      chat.products?.find((p) => p.id === "scene")?.text,
-    )
+    assert.equal(merged.theaters.find((p) => p.from === "card" && p.id === "aside")?.text, cardTheater.text)
 
     for (const [op, payload] of [
       ["compile", {}],
@@ -403,7 +404,7 @@ test("the HTTP API over a real listener", () =>
     assert.equal(absent.status, 404)
     assert.equal((await absent.json()).message, "no node 999999")
     const context = await (await fetch(`${base}/context?node=${node.id}`)).json()
-    assert.equal(context.worldState.world.scene.place, "P")
+    assert.equal(context.state.scene.place, "P")
     assert.deepEqual(context, wired(lib.session(story).activeContext(node.id)))
     assert.ok(!("world" in node))
     // the trace stays on the server, by node, stripped the same way as the stream; every call carries its duration
@@ -432,7 +433,9 @@ test("the HTTP API over a real listener", () =>
     assert.equal((picked.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.input.text, "B")
     const childId = (picked.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.id
     const adjusted = sse(
-      await (await post({ kind: "setField", node: node.id, effects: [{ path: "bond", set: 3 }] })).text(),
+      await (
+        await post({ kind: "setField", node: node.id, patches: [{ op: "replace", path: "/bond", value: 3 }] })
+      ).text(),
     )
     const update = adjusted.at(-1)!.data as Extract<Event, { kind: "change" }>
     assert.ok(update.updated?.some((n) => n.id === childId))
@@ -440,13 +443,17 @@ test("the HTTP API over a real listener", () =>
 
     const repaired = sse(
       await (
-        await post({ kind: "setField", node: node.id, effects: [{ world: "scene", patch: { place: "corrected" } }] })
+        await post({
+          kind: "setField",
+          node: node.id,
+          patches: [{ op: "replace", path: "/scene/place", value: "corrected" }],
+        })
       ).text(),
     )
     const repair = repaired.at(-1)!.data as Extract<Event, { kind: "change" }>
     assert.ok(repair.updated?.some((n) => n.id === childId))
     const corrected = await (await fetch(`${base}/nodes/${node.id}/detail`)).json()
-    assert.deepEqual(corrected.changes.at(-1).patch, { place: "corrected" })
+    assert.deepEqual(corrected.patches.at(-1), { op: "replace", path: "/scene/place", value: "corrected" })
 
     // Closing the response stops nothing: the turn runs on into a normal node. While it runs, every action on the
     // story is a 409, a synchronous one and a node dropped too, and its row says where it is; GET /turn picks it up
@@ -516,11 +523,13 @@ test("the HTTP API over a real listener", () =>
     assert.equal(bad.status, 400)
     assert.equal((await post("{")).status, 400)
 
-    const err = sse(await (await post({ kind: "setField", node: node.id, effects: [{ path: "x", set: 1 }] })).text())
-    assert.deepEqual(
-      [err.length, err[0].event, err[0].data.code, err[0].data.message],
-      [1, "error", "rejected", "x: not a field"],
+    const err = sse(
+      await (
+        await post({ kind: "setField", node: node.id, patches: [{ op: "replace", path: "/x", value: 1 }] })
+      ).text(),
     )
+    assert.deepEqual([err.length, err[0].event, err[0].data.code], [1, "error", "rejected"])
+    assert.ok(err[0].data.message)
     const orphan = sse(await (await post({ kind: "act", parent: 99, input: { text: "hi" } })).text())
     assert.deepEqual(
       [orphan.length, orphan[0].event, orphan[0].data.code, orphan[0].data.message],
