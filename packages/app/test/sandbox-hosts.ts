@@ -27,6 +27,7 @@ async function binary(root: string) {
       "build",
       "--compile",
       at("../../server/test/sandbox-binary.ts"),
+      at("../../server/src/sandbox-worker.ts"),
       "--asset",
       asset,
       "--outfile",
