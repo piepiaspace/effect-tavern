@@ -19,6 +19,7 @@ import {
   type CompileOptions,
 } from "@effect-tavern/provider"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
+import { bunPreparePure } from "@effect-tavern/runtime/support/sandbox.ts"
 import { mkdirSync } from "node:fs"
 import { resolve } from "node:path"
 import { announce as announceAt, local } from "./announce.ts"
@@ -100,6 +101,7 @@ const { handler: wire } = tavern({
   ...(key && { seed: { key } }), // a first start puts the local key in the vault (tavern.ts `seed`)
   scripted,
   page: true, // Vite serves it
+  preparePure: bunPreparePure,
   // a guest on Vite's terminal: finished turns and failures only (logbook.ts), its file beside the library
   logbook: openLogbook({
     guest: true,
