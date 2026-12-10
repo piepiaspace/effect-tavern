@@ -6,15 +6,16 @@
 // needs a browser. CHROME names the binary when it is not the macOS default. Fixtures named as arguments run alone:
 // `bun test/ui.ts test/back.tsx`.
 import assert from "node:assert/strict"
-import { existsSync, rmSync } from "node:fs"
-import { dirname, extname, resolve } from "node:path"
+import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { availableParallelism, tmpdir } from "node:os"
+import { dirname, extname, join, resolve } from "node:path"
 import { deflateSync } from "node:zlib"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { open as openData } from "../../server/src/data.ts"
 import { app } from "../../server/src/serve.ts"
 import { tavern } from "../../server/src/tavern.ts"
-import { $ } from "bun"
+import { buildBrowserFixture } from "./build-browser.ts"
 import type {
   FixtureResultPayload,
   MediaControlCommand,
@@ -779,97 +780,184 @@ async function navigateWithViewport(
   return ws
 }
 
+// Longest fixtures start first so concurrent workers do not leave a heavy run as a lone tail.
+const HEAVY_ORDER = [
+  "test/media-ui.tsx",
+  "test/controls.tsx",
+  "test/workshop.tsx",
+  "test/swipe.tsx",
+  "test/checkpoint-editors.tsx",
+  "test/back.tsx",
+  "test/writing-page.tsx",
+  "test/play-sheet.tsx",
+  "test/touch.tsx",
+  "test/routing.tsx",
+]
+
+async function runFixture(
+  chrome: string,
+  entry: FixtureEntry,
+  getPage: (fixture: string) => Promise<string>,
+): Promise<string> {
+  const [fixture, passed, flags = [], inlineHost] = entry
+  const page = await getPage(fixture)
+  const hostSetup = inlineHost ?? hosts[fixture]
+  const host = typeof hostSetup === "function" ? await hostSetup() : hostSetup
+  const media = createMediaTransportServer()
+  const result = Promise.withResolvers<{ failures: string[]; snapshot: unknown[] }>()
+  const server = Bun.serve({
+    port: 0,
+    idleTimeout: 0,
+    fetch: async (req) => {
+      const url = new URL(req.url)
+      const { pathname } = url
+      if ((req.method === "GET" || req.method === "HEAD") && pathname === "/__sw.js") {
+        return new Response(req.method === "HEAD" ? null : SERVICE_WORKER_JS, {
+          headers: {
+            "content-type": "text/javascript; charset=utf-8",
+            "service-worker-allowed": "/",
+            "cache-control": "no-store",
+          },
+        })
+      }
+      if ((req.method === "GET" || req.method === "POST") && pathname === "/__media-control") {
+        return media.handleControl(req)
+      }
+      if ((req.method === "GET" || req.method === "HEAD") && pathname.startsWith("/__media/")) {
+        return media.handleMedia(req, url)
+      }
+      if (req.method === "POST" && pathname === "/__result") {
+        const payload = (await req.json()) as FixtureResultPayload
+        result.resolve({ failures: payload.failures, snapshot: payload.snapshot ?? [] })
+        return new Response()
+      }
+      const customRoute = host?.routes?.[pathname]
+      if (customRoute !== undefined) {
+        return serveRoute(customRoute, req)
+      }
+      if ((req.method === "GET" || req.method === "HEAD") && pathname === "/__fixture/ferry.yaml") {
+        return new Response(req.method === "HEAD" ? null : Bun.file(ferryYamlFile), {
+          headers: { "content-type": "application/yaml; charset=utf-8", "cache-control": "no-store" },
+        })
+      }
+      if (pathname === "/api" || pathname.startsWith("/api/")) {
+        if (host?.api) return host.api(req)
+        return new Response("not found", { status: 404 })
+      }
+      if (pathname.startsWith("/__")) {
+        return new Response("not found", { status: 404 })
+      }
+      if (req.method === "POST") {
+        const payload = (await req.json()) as FixtureResultPayload
+        result.resolve({ failures: payload.failures, snapshot: payload.snapshot ?? [] })
+        return new Response()
+      }
+      return new Response(Bun.file(page))
+    },
+  })
+  const profileDir = mkdtempSync(join(tmpdir(), "tavern-chrome-"))
+  const winSize = parseWindowSize(flags)
+  const targetUrl = `http://localhost:${server.port}/`
+  const baseArgs = [chrome, "--headless=new", "--disable-gpu", `--user-data-dir=${profileDir}`, ...flags]
+  const browser = winSize
+    ? Bun.spawn([...baseArgs, "--remote-debugging-port=0", "about:blank"], {
+        stdout: "ignore",
+        stderr: "pipe",
+      })
+    : Bun.spawn([...baseArgs, targetUrl], {
+        stdout: "ignore",
+        stderr: "ignore",
+      })
+  let cdpWs: WebSocket | undefined
+  const timer = setTimeout(() => result.reject(new Error(`${fixture} posted no result in 60s`)), 60_000)
+  try {
+    if (winSize && browser.stderr && typeof browser.stderr !== "number") {
+      cdpWs = await navigateWithViewport(browser.stderr, winSize, flags.includes(COARSE), targetUrl)
+    }
+    const { failures, snapshot } = await result.promise
+    assert.deepEqual(failures, [], fixture)
+    return passed(snapshot)
+  } finally {
+    clearTimeout(timer)
+    cdpWs?.close()
+    media.close()
+    browser.kill()
+    await browser.exited.catch(() => {})
+    void server.stop(true)
+    await host?.close?.()
+    rmSync(profileDir, { recursive: true, force: true })
+  }
+}
+
 if (import.meta.main) {
   const chrome = process.env["CHROME"] ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   assert.ok(existsSync(chrome), `no Chrome at ${chrome}; set CHROME`)
   const only = process.argv.slice(2)
   const unknown = only.filter((name) => !fixtures.some(([file]) => file === name))
   assert.deepEqual(unknown, [], "no such fixture")
-  for (const [fixture, passed, flags = [], inlineHost] of fixtures) {
-    if (only.length && !only.includes(fixture)) continue
-    const page = (await $`bun test/build-browser.ts ${fixture}`.text()).trim()
-    const hostSetup = inlineHost ?? hosts[fixture]
-    const host = typeof hostSetup === "function" ? await hostSetup() : hostSetup
-    const media = createMediaTransportServer()
-    const result = Promise.withResolvers<{ failures: string[]; snapshot: unknown[] }>()
-    const server = Bun.serve({
-      port: 0,
-      idleTimeout: 0,
-      fetch: async (req) => {
-        const url = new URL(req.url)
-        const { pathname } = url
-        if ((req.method === "GET" || req.method === "HEAD") && pathname === "/__sw.js") {
-          return new Response(req.method === "HEAD" ? null : SERVICE_WORKER_JS, {
-            headers: {
-              "content-type": "text/javascript; charset=utf-8",
-              "service-worker-allowed": "/",
-              "cache-control": "no-store",
-            },
-          })
-        }
-        if ((req.method === "GET" || req.method === "POST") && pathname === "/__media-control") {
-          return media.handleControl(req)
-        }
-        if ((req.method === "GET" || req.method === "HEAD") && pathname.startsWith("/__media/")) {
-          return media.handleMedia(req, url)
-        }
-        if (req.method === "POST" && pathname === "/__result") {
-          const payload = (await req.json()) as FixtureResultPayload
-          result.resolve({ failures: payload.failures, snapshot: payload.snapshot ?? [] })
-          return new Response()
-        }
-        const customRoute = host?.routes?.[pathname]
-        if (customRoute !== undefined) {
-          return serveRoute(customRoute, req)
-        }
-        if ((req.method === "GET" || req.method === "HEAD") && pathname === "/__fixture/ferry.yaml") {
-          return new Response(req.method === "HEAD" ? null : Bun.file(ferryYamlFile), {
-            headers: { "content-type": "application/yaml; charset=utf-8", "cache-control": "no-store" },
-          })
-        }
-        if (pathname === "/api" || pathname.startsWith("/api/")) {
-          if (host?.api) return host.api(req)
-          return new Response("not found", { status: 404 })
-        }
-        if (pathname.startsWith("/__")) {
-          return new Response("not found", { status: 404 })
-        }
-        if (req.method === "POST") {
-          const payload = (await req.json()) as FixtureResultPayload
-          result.resolve({ failures: payload.failures, snapshot: payload.snapshot ?? [] })
-          return new Response()
-        }
-        return new Response(Bun.file(page))
-      },
-    })
-    const winSize = parseWindowSize(flags)
-    const targetUrl = `http://localhost:${server.port}/`
-    const browser = winSize
-      ? Bun.spawn([chrome, "--headless=new", "--disable-gpu", "--remote-debugging-port=0", ...flags, "about:blank"], {
-          stdout: "ignore",
-          stderr: "pipe",
-        })
-      : Bun.spawn([chrome, "--headless=new", "--disable-gpu", ...flags, targetUrl], {
-          stdout: "ignore",
-          stderr: "ignore",
-        })
-    let cdpWs: WebSocket | undefined
-    const timer = setTimeout(() => result.reject(new Error(`${fixture} posted no result in 45s`)), 45_000)
-    try {
-      if (winSize && browser.stderr && typeof browser.stderr !== "number") {
-        cdpWs = await navigateWithViewport(browser.stderr, winSize, flags.includes(COARSE), targetUrl)
-      }
-      const { failures, snapshot } = await result.promise
-      assert.deepEqual(failures, [], fixture)
-      console.log(`ui: ${passed(snapshot)}`)
-    } finally {
-      clearTimeout(timer)
-      cdpWs?.close()
-      media.close()
-      browser.kill()
-      void server.stop(true)
-      await host?.close?.()
-      rmSync(dirname(page), { recursive: true, force: true })
+
+  const selected = (only.length ? fixtures.filter(([file]) => only.includes(file)) : [...fixtures]).sort((a, b) => {
+    const ai = HEAVY_ORDER.indexOf(a[0])
+    const bi = HEAVY_ORDER.indexOf(b[0])
+    return (ai === -1 ? HEAVY_ORDER.length : ai) - (bi === -1 ? HEAVY_ORDER.length : bi)
+  })
+
+  const envConcurrency = Number(process.env["UI_CONCURRENCY"])
+  const concurrency = Math.max(
+    1,
+    Math.min(
+      Number.isInteger(envConcurrency) && envConcurrency > 0 ? envConcurrency : Math.min(availableParallelism(), 8),
+      selected.length,
+    ),
+  )
+
+  const pages = new Map<string, Promise<string>>()
+  const getPage = (fixture: string) => {
+    let built = pages.get(fixture)
+    if (!built) {
+      built = buildBrowserFixture(fixture)
+      pages.set(fixture, built)
     }
+    return built
+  }
+
+  const startedAt = performance.now()
+  let nextIndex = 0
+  const failed: { fixture: string; message: string }[] = []
+
+  try {
+    await Promise.all(
+      Array.from({ length: concurrency }, async () => {
+        while (nextIndex < selected.length) {
+          const entry = selected[nextIndex++]
+          const t0 = performance.now()
+          try {
+            const summary = await runFixture(chrome, entry, getPage)
+            const elapsed = ((performance.now() - t0) / 1000).toFixed(1)
+            console.log(`ui: ${summary} (${elapsed}s)`)
+          } catch (error) {
+            const elapsed = ((performance.now() - t0) / 1000).toFixed(1)
+            const message = error instanceof Error ? (error.stack ?? error.message) : String(error)
+            console.error(`ui: FAIL ${entry[0]} (${elapsed}s)\n${message}`)
+            failed.push({ fixture: entry[0], message })
+          }
+        }
+      }),
+    )
+  } finally {
+    const builtPages = await Promise.allSettled(pages.values())
+    for (const settled of builtPages) {
+      if (settled.status === "fulfilled") {
+        rmSync(dirname(settled.value), { recursive: true, force: true })
+      }
+    }
+  }
+
+  const totalElapsed = ((performance.now() - startedAt) / 1000).toFixed(1)
+  console.log(
+    `ui: ${selected.length - failed.length}/${selected.length} passed in ${totalElapsed}s (concurrency=${concurrency})`,
+  )
+  if (failed.length > 0) {
+    process.exit(1)
   }
 }
