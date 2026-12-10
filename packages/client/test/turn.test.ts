@@ -176,7 +176,7 @@ test("(g) a demand runs a stage with no draft: the composer is held all the same
   last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
   assert.equal(registry.get(working), false)
   assert.equal(registry.get(revising), revision)
-  turn.setField(NodeId.make(1), [{ path: "hp", set: 5 }])
+  turn.setField(NodeId.make(1), [{ op: "replace", path: "/hp", value: 5 }])
   last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
   assert.equal(registry.get(revising), revision)
   updateComposition({ text: "revised", note: "", noteOpen: false })

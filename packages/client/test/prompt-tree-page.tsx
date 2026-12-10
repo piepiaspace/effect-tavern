@@ -28,7 +28,10 @@ const card: Card = {
   ],
   greetings: [],
   guard: [],
-  rules: { fields: [{ path: "score", type: "int", initial: 0, min: 0, max: 10 }] },
+  state: {
+    schema: { type: "object", properties: { score: { type: "integer", minimum: 0, maximum: 10 } } },
+    initial: { score: 0 },
+  },
   lore: [
     { id: "vault", title: "Locked vault", layers: ["Locked vault"], unlock: { any: [] }, offer: { all: [] } },
     { id: "lamp", title: "Lamp", layers: ["Lamp oil"], access: { model: true, player: false } },
@@ -69,8 +72,9 @@ const storyPath = Array.from({ length: 4 }, (_, i) => ({
   answers: {},
   end: "end" as const,
   reply: [{ type: "text" as const, text: `Day ${i + 1}.` }],
-  products: {},
-  changes: [],
+  theaters: {},
+  patches: [],
+  events: [],
 }))
 const storyFor = (nodeId?: number | null) =>
   previewNarrate({
@@ -98,7 +102,7 @@ globalThis.fetch = tracked(async (input, init) => {
   if (typeof init?.body !== "string") throw Error("Expected preview request")
   const req = JSON.parse(init.body)
   requests.push(req)
-  if (req.fields?.score !== undefined) steps.push(req.fields.score)
+  if (req.fields?.["/score"] !== undefined) steps.push(req.fields["/score"])
   await hold
   const hat = hatsById.get(req.hatId)
   const connection = {

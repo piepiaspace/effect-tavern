@@ -646,7 +646,7 @@ test("the preview's turns, through the real path, as a pipe gets them and on a t
     assert.equal(raws.size, 4)
     for (const r of rows) if (!raws.has(r)) assert.ok(width(r) <= columns - 1, r)
     assert.ok(!rows.some((r) => r.includes("\x1b")))
-    assert.ok(rows.includes("[system]") && rows.includes("[assistant]") && rows.includes("[finish_record]"))
+    assert.ok(rows.includes("[system]") && rows.includes("[user]"))
     // the card's setting: its blank rows, indents and runs of spaces come back exactly; the head (the default pack's
     // writing after it) ends on a breakpoint's hairline
     const kept = shaped.split("\n").map((l) => (l ? `  ${l}` : ""))
@@ -657,12 +657,12 @@ test("the preview's turns, through the real path, as a pipe gets them and on a t
     // a call's #n counts across the turn (session.ts `emitting`): narrate #1, the settlement #2, its repair #3
     assert.ok(rows.some((r) => r.startsWith("→ 伴星 #1 · narrate · #1")))
     assert.ok(rows.some((r) => r.startsWith("→ 伴星 #1 · record · #2")))
-    assert.ok(rows.some((r) => r.startsWith("→ 理 · 竹林夜谈 · record · #3")))
-    // every summary names what ran, in pipeline order; a stage that called twice is counted
+    assert.ok(rows.some((r) => r.startsWith("→ 理 · 竹林夜谈 · record · #2")))
+    // every summary names what ran, in pipeline order
     const said = summaries(rows)
     assert.equal(said.length, 4)
     assert.match(said[0], /✓ 伴星 #1 ─ narrate record · /)
-    assert.match(said[1], /✓ 理 · 竹林夜谈 ─ narrate record ×2 · /)
+    assert.match(said[1], /✓ 理 · 竹林夜谈 ─ narrate record · /)
     assert.match(said[2], /✗ 雾港 · 第一夜 ─ narrate 失败 · /)
     assert.match(said[3], /✗ 伴星 #1 ─ narrate 失败 · /)
     const tty = memoryScreen({ columns, color: true, live: true })

@@ -39,46 +39,42 @@ fiction:
     text: 温柔照看礼拜堂的圣女。
 greetings:
   - text: 午后阳光透过彩窗洒在礼拜堂石阶上。
-rules:
-  fields:
-    - { path: 好感度, label: 好感度, type: int, min: -30, max: 100, initial: 15 }
-  readouts:
-    - id: affinity
-      text: 亲疏变化
-      options:
-        - { id: flat, text: 寻常往来, do: [] }
-        - { id: warm, text: 亲切欣喜, do: [{ path: 好感度, add: 8 }] }
+state:
+  schema:
+    type: object
+    properties:
+      好感度:
+        type: integer
+        minimum: -30
+        maximum: 100
+      place:
+        type: object
+        x-label: 所在之处
+        properties:
+          spot: { type: string }
+        required: [spot]
+    required: [好感度, place]
+  initial: { 好感度: 15, place: { spot: 石砌礼拜堂 } }
 lore: []
 guard: []
-products:
-  - id: place
-    role: world
-    label: 所在之处
-    initial: { spot: 石砌礼拜堂 }
-    shape:
-      kind: record
-      keys:
-        - { key: spot, type: text }
-    text: 记录当前所在地点。
+theaters:
   - id: inner
-    role: theater
     surface: theater
     label: 理的心声
-    shape: { kind: text }
     on: true
     text: 写一段{{char}}此刻未说出口的心声。
   - id: note_slip
-    role: theater
     surface: theater
     label: 祭坛便签
-    shape: { kind: text }
     on: true
     text: 写一张简短便签。
   - id: options
-    role: theater
     surface: composer
     label: 行动建议
-    shape: { kind: list, max: 3 }
+    schema:
+      type: array
+      maxItems: 3
+      items: { type: string }
     on: true
     text: 给出两条下一步行动建议。
 views:
@@ -90,10 +86,10 @@ views:
       :host { display: block; }
       .parchment { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); }
     html: |
-      <div class="parchment" data-var-aff="fields.好感度">
+      <div class="parchment" data-var-aff="state.好感度">
         <span class="char" data-text="names.char"></span>
-        <span class="aff" data-text="fields.好感度"></span>
-        <span class="spot" data-text="world.place.spot"></span>
+        <span class="aff" data-text="state.好感度"></span>
+        <span class="spot" data-text="state.place.spot"></span>
         <input type="radio" name="hudtab" id="hudtab1" checked>
         <div class="inner-thought" data-if="theater.inner" data-text="theater.inner"></div>
         <ul class="hud-next" data-if="theater.options" data-each="theater.options" data-as="opt">
@@ -135,7 +131,7 @@ async function run() {
     id: "letter",
     consumes: ["inner"],
     css: ".panel { display:none } #next:checked ~ .panel { display:block }",
-    html: '<details data-open="latest" data-attr-weather="value.weather" data-var-level="value.level"><summary>Log</summary><ol data-each="value.rows" data-as="row"><li><b data-text="row.$num"></b><span data-text="row"></span><input id="pick" type="checkbox"><label for="pick"></label></li></ol><label for="tab">Tab</label><input type="radio" name="tabs" id="tab" checked data-attr-weather="value.weather"><input type="radio" name="tabs" id="next"><em class="panel">Two</em><p data-if="fields.secret">private</p></details>',
+    html: '<details data-open="latest" data-attr-weather="value.weather" data-var-level="value.level"><summary>Log</summary><ol data-each="value.rows" data-as="row"><li><b data-text="row.$num"></b><span data-text="row"></span><input id="pick" type="checkbox"><label for="pick"></label></li></ol><label for="tab">Tab</label><input type="radio" name="tabs" id="tab" checked data-attr-weather="value.weather"><input type="radio" name="tabs" id="next"><em class="panel">Two</em><p data-if="state.secret">private</p></details>',
   }
   const [view, setView] = createSignal<CompiledView>({ ...source, tree: compileView(source) })
   const [latest, setLatest] = createSignal(true)
@@ -351,8 +347,7 @@ async function run() {
         {
           prose: "她笑。",
           canned: {
-            place: { spot: "花园长廊" },
-            answers: { affinity: "warm" },
+            state: { 好感度: 23, place: { spot: "花园长廊" } },
           },
           recordDelay: 750,
         },
@@ -475,9 +470,7 @@ async function run() {
     // yet still claims `inner` (#248), and where the turn view's fill button stays disabled.
     await modelControl({
       clear: true,
-      turns: [
-        { prose: "她低头。", canned: { place: { spot: "钟楼" }, answers: { affinity: "flat" } }, recordDelay: 750 },
-      ],
+      turns: [{ prose: "她低头。", canned: { state: { place: { spot: "钟楼" } } }, recordDelay: 750 }],
       demands: [{ inner: "第二轮心声", delay: 750 }, { note_slip: "第二张便签" }, { options: ["告辞", "留下"] }],
     })
     const pressed = await agent.act({ steps: [{ ref: "询问礼拜日程", action: "press" }] })

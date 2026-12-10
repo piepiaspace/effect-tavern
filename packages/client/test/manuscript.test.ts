@@ -16,7 +16,6 @@ const blank: Card = {
   id: CardId.make("card-1"),
   fiction: [],
   greetings: [],
-  rules: { fields: [] },
   lore: [],
   guard: [],
 }
@@ -249,29 +248,35 @@ test("Promoted fiction colliding with an edited existing lore entry yields to th
   )
 })
 
-// Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`), gated lore (`unlock` / `offer`), and note/do openings roundtrip losslessly.
+// Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`), gated lore (`unlock` / `offer`), and note/patches openings roundtrip losslessly.
 test("Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`), gated lore (`unlock` / `offer`)", () => {
   const made: Card = {
     ...blank,
-    heading: "fields.mood",
+    heading: "mood",
     fiction: [
       { id: "a", text: "甲。" },
-      { id: "warm", text: "她笑了。", when: { path: "fields.warmth", op: "gte", value: 5 } },
+      { id: "warm", text: "她笑了。", when: { path: "warmth", op: "gte", value: 5 } },
       { id: "b", label: "乙", text: "乙。", role: "system" },
     ],
-    greetings: [{ note: "从雨里写起。" }, { text: "门开了。", do: [{ path: "warmth", set: 3 }] }],
-    rules: { fields: [{ path: "warmth", type: "int", min: 0, max: 10, initial: 0 }] },
+    greetings: [
+      { note: "从雨里写起。" },
+      { text: "门开了。", patches: [{ op: "replace", path: "/warmth", value: 3 }], events: ["门:开"] },
+    ],
+    state: {
+      schema: { type: "object", properties: { warmth: { type: "integer", minimum: 0, maximum: 10 } } },
+      initial: { warmth: 0 },
+    },
     lore: [
       {
         id: "信",
         layers: ["一封信。", "信是她写的。"],
-        unlock: [{ all: [] }, { path: "fields.warmth", op: "gte", value: 8 }],
+        unlock: [{ all: [] }, { path: "warmth", op: "gte", value: 8 }],
         offer: { any: [] },
       },
       {
         id: "盐帮",
         text: "盐帮。",
-        unlock: { path: "fields.warmth", op: "gte", value: 2 },
+        unlock: { path: "warmth", op: "gte", value: 2 },
         offer: { any: [] },
         residency: "permanent",
       },
@@ -287,7 +292,7 @@ test("Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`
   })
   assert.equal(cardOf(made, { ...m, director: false }).director, undefined)
   assert.equal(m.prompts[3].layers?.length, 2)
-  // Editing constrained fiction keeps `when`/`role` and order; editing layered/gated lore keeps `unlock`/`offer`; editing opening keeps `note`/`do`
+  // Editing constrained fiction keeps `when`/`role` and order; editing layered/gated lore keeps `unlock`/`offer`; editing an opening keeps `note` and its effects
   const edited = cardOf(made, {
     ...m,
     openings: [
@@ -305,7 +310,7 @@ test("Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`
   assert.deepEqual(edited.fiction[1], { ...made.fiction[1], text: "她微微一笑。" })
   assert.deepEqual(edited.greetings, [
     { note: "从雨里写起。", text: "雨夜开场" },
-    { text: "门开了，风进来。", do: [{ path: "warmth", set: 3 }] },
+    { text: "门开了，风进来。", patches: [{ op: "replace", path: "/warmth", value: 3 }], events: ["门:开"] },
   ])
   assert.deepEqual(edited.lore[0].layers, ["一封旧信。", "信是她写的。"])
   assert.deepEqual(edited.lore[0].unlock, made.lore[0].unlock)
@@ -324,7 +329,7 @@ test("An opening emptied that was a note's caption keeps its `note`; one that wa
   assert.ok(same(cardOf(noted, cleared), cardOf(noted, cleared)))
 })
 
-test("Media bindings, catalogs, and bound products survive untouched roundtrips and edits", () => {
+test("Media bindings, catalogs, and bound theaters survive untouched roundtrips and edits", () => {
   const mediaCard: Card = {
     ...blank,
     title: "渡口",
@@ -338,25 +343,24 @@ test("Media bindings, catalogs, and bound products survive untouched roundtrips 
         items: [{ id: "misty_pier", label: "渡口薄雾", variants: ["misty-1.webp", "misty-2.webp"] }],
       },
     ],
-    products: [
+    theaters: [
       {
         id: ProductId.make("ferry_cg"),
-        role: "chronicle",
-        feed: false,
         label: "渡口插图",
         text: "按段落挑出插图",
-        shape: {
-          kind: "table",
-          max: 2,
-          columns: [
-            { key: "afterParagraph", type: "int" },
-            { key: "id", type: "enum", catalog: "crossings" },
-          ],
+        schema: {
+          type: "array",
+          maxItems: 2,
+          items: {
+            type: "object",
+            properties: { afterParagraph: { type: "integer" }, id: { type: "string", "x-catalog": "crossings" } },
+            required: ["afterParagraph", "id"],
+          },
         },
       },
     ],
     media: {
-      illustrations: [{ product: "ferry_cg" }],
+      illustrations: [{ theater: "ferry_cg" }],
       portraits: [{ catalog: "crossings", label: "渡口" }],
       gallery: ["crossings"],
     },
@@ -370,7 +374,7 @@ test("Media bindings, catalogs, and bound products survive untouched roundtrips 
   })
   assert.deepEqual(errors(edited), [])
   assert.deepEqual(edited.catalogs, mediaCard.catalogs)
-  assert.deepEqual(edited.products, mediaCard.products)
+  assert.deepEqual(edited.theaters, mediaCard.theaters)
   assert.deepEqual(edited.media, mediaCard.media)
 })
 
@@ -386,29 +390,17 @@ test("The shipped `samples/ferry/ferry.yaml` sample card roundtrips key-for-key 
   assert.deepEqual(errors(cardOf(ferry, m)), [])
 })
 
-test("cardHoles(m, card) also scans read-only card fields (passages, playbook, rules, products)", () => {
+test("cardHoles(m, card) also scans read-only card fields (passages, playbook, guard, theaters)", () => {
   const cardWithMacros: Card = {
     ...blank,
     passages: [{ when: { path: "step", op: "gte", value: 1 }, text: "来到{{town}}。", note: "{{guide}}带路。" }],
     guard: ["不要替{{user}}做决定，也别漏掉{{oath}}。"],
     director: { playbook: "{{lord}}向{{envoy}}索回应兑现的诺言。" },
-    rules: {
-      fields: [],
-      readouts: [
-        {
-          id: "mood",
-          text: "{{host}}的反应",
-          options: [{ id: "calm", text: "对{{guest}}保持冷静", do: [] }],
-        },
-      ],
-    },
-    products: [
-      { id: ProductId.make("note"), role: "world", shape: { kind: "text" }, label: "记录", text: "记下{{item}}的去向" },
-    ],
+    theaters: [{ id: ProductId.make("note"), label: "记录", text: "记下{{item}}的去向", judge: "{{host}}在场" }],
   }
   const found = cardHoles(manuscriptOf(cardWithMacros), cardWithMacros)
   assert.ok(!found.includes("user"))
-  for (const key of ["town", "guide", "oath", "lord", "envoy", "host", "guest", "item"]) {
+  for (const key of ["town", "guide", "oath", "lord", "envoy", "host", "item"]) {
     assert.ok(found.includes(key), `expected ${key} in ${found.join(",")}`)
   }
 })

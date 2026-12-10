@@ -12,7 +12,6 @@ import { resolve } from "node:path"
 test("media URLs, variants, theaters, portraits and the gallery", async () => {
   const { validateCard } = await import("@effect-tavern/runtime/src/author.ts")
   const { projectNodeMedia } = await import("@effect-tavern/runtime/src/media.ts")
-  const { validate: validateProduct } = await import("@effect-tavern/runtime/src/product.ts")
   const { cardView } = await import("@effect-tavern/runtime/src/session.ts")
   const { parseCard } = await import("@effect-tavern/runtime/support/author.ts")
   const {
@@ -153,13 +152,13 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
       ...timelineNode(7, 1, complexProse),
       media: {
         illustrations: [
-          { productId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 0 },
-          { productId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 2 },
-          { productId: "ferry_cg", catalog: "crossings", id: "unlabeled_cg", afterParagraph: 2 },
-          { productId: "ferry_cg", catalog: "crossings", id: "unlabeled_cg", afterParagraph: 5 },
-          { productId: "ferry_cg", catalog: "crossings", id: "unlabeled_cg", afterParagraph: 1.5 },
-          { productId: "ferry_cg", catalog: "crossings", id: "unlabeled_cg", afterParagraph: -2 },
-          { productId: "ferry_cg", catalog: "crossings", id: "unlabeled_cg", afterParagraph: 4 },
+          { theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 0 },
+          { theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 2 },
+          { theaterId: "ferry_cg", catalog: "crossings", id: "unlabeled_cg", afterParagraph: 2 },
+          { theaterId: "ferry_cg", catalog: "crossings", id: "unlabeled_cg", afterParagraph: 5 },
+          { theaterId: "ferry_cg", catalog: "crossings", id: "unlabeled_cg", afterParagraph: 1.5 },
+          { theaterId: "ferry_cg", catalog: "crossings", id: "unlabeled_cg", afterParagraph: -2 },
+          { theaterId: "ferry_cg", catalog: "crossings", id: "unlabeled_cg", afterParagraph: 4 },
         ],
       },
     }
@@ -175,8 +174,8 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
       occurrence: 1,
       label: "夜航潮涨",
       url: "https://media.tavern.example/ferry/crossings/n1.webp",
+      theaterId: "ferry_cg",
     })
-    assert.equal("theaterProductId" in p2[0], false)
     assert.deepEqual(p2[1], {
       catalog: "crossings",
       id: "unlabeled_cg",
@@ -184,6 +183,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
       occurrence: 0,
       label: "unlabeled_cg",
       url: "https://media.tavern.example/ferry/crossings/u0.webp",
+      theaterId: "ferry_cg",
     })
     assert.equal(byParagraph.get(4)?.[0]?.occurrence, 4)
     assert.equal(resolveNodeIllustrations(null, viewWithFourVariants).size, 0)
@@ -192,24 +192,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
   testParagraphBucketing()
   // ───────── 4. Custom-ID theater attribution & `countEffectiveIllustrations` (zero name hardcoding) ─────────
   function testTheaterAttributionAndDeduplication() {
-    const secondTheater: Product = {
-      id: ProductId.make("filtered_cut"),
-      label: "带过滤分镜",
-      role: "theater",
-      trigger: "demand",
-      on: true,
-      text: "过滤分镜",
-      shape: {
-        kind: "table",
-        max: 2,
-        filter: { path: "id", is: "night_crossing" },
-        columns: [
-          { key: "afterParagraph", type: "int" },
-          { key: "id", type: "enum", catalog: "crossings" },
-        ],
-      },
-    }
-    const disabledTheater: Product = {
+    const disabledTheater: Theater = {
       ...customSketch,
       id: ProductId.make("off_sketch"),
       on: false,
@@ -217,18 +200,10 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
 
     const mediaDecl = {
       ...ferryProjection.media,
-      illustrations: [
-        { product: "ferry_cg" },
-        { product: "player_custom_sketch" },
-        { product: "filtered_cut" },
-        { product: "off_sketch" },
-      ],
+      illustrations: [{ theater: "ferry_cg" }, { theater: "player_custom_sketch" }, { theater: "off_sketch" }],
     }
 
-    assert.deepEqual(
-      [...illustrationTheaterIds(mediaDecl)],
-      ["ferry_cg", "player_custom_sketch", "filtered_cut", "off_sketch"],
-    )
+    assert.deepEqual([...illustrationTheaterIds(mediaDecl)], ["ferry_cg", "player_custom_sketch", "off_sketch"])
     assert.equal(illustrationTheaterIds(undefined).size, 0)
 
     const twoParaProse = "第一段江风。\n\n第二段夜潮。"
@@ -271,14 +246,6 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     )
     assert.equal(
       countEffectiveIllustrations(
-        secondTheater,
-        { prose: twoParaProse, theater: { filtered_cut: [{ afterParagraph: 1, id: "misty_pier" }] } },
-        ferryProjection.catalogs,
-      ),
-      0,
-    )
-    assert.equal(
-      countEffectiveIllustrations(
         customSketch,
         {
           prose: twoParaProse,
@@ -294,77 +261,49 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
       1,
     )
 
-    const runtimeProducts: Product[] = [
-      ...(ferryCard.products ?? []).map((p) => validateProduct(p)),
-      customSketch,
-      secondTheater,
-      disabledTheater,
-    ]
-    const layerProducts: CardView["layer"]["products"] = [
-      ...ferryProjection.layer.products,
+    const runtimeTheaters: Theater[] = [...(ferryCard.theaters ?? []), customSketch, disabledTheater]
+    const layerTheaters: CardView["layer"]["theaters"] = [
+      ...ferryProjection.layer.theaters,
       { ...customSketch, from: "card" },
-      { ...secondTheater, from: "card" },
       { ...disabledTheater, from: "card" },
     ]
-    const turnProducts = {
+    const turnTheaters = {
       ferry_cg: [{ afterParagraph: 1, id: "night_crossing" }],
       player_custom_sketch: [{ afterParagraph: 1, id: "night_crossing" }],
-      filtered_cut: [{ afterParagraph: 2, id: "misty_pier" }],
       off_sketch: [{ afterParagraph: 2, id: "misty_pier" }],
     }
+    const baseState = { 潮位: 2, 天气: "晴", boat: { aboard: false } }
     const projected = projectNodeMedia({
       media: mediaDecl,
-      products: runtimeProducts,
+      theaters: runtimeTheaters,
       catalogs: ferryProjection.catalogs!,
-      turnProducts,
-      fields: { 潮位: 2, 天气: "晴" },
+      turnTheaters,
+      state: baseState,
       events: [],
-      context: () => ({ fields: { 潮位: 2, 天气: "晴" }, world: { boat: { aboard: false } }, lore: {} }),
+      context: () => ({ state: baseState, derived: {} }),
     })!
 
     const customView = makeFullView({
       media: mediaDecl,
-      layer: { ...ferryProjection.layer, products: layerProducts },
+      layer: { ...ferryProjection.layer, theaters: layerTheaters },
     })
     const nodeWithTheater = {
       ...timelineNode(12, 1, twoParaProse),
       media: projected,
       theater: {
-        player_custom_sketch: turnProducts.player_custom_sketch,
-        filtered_cut: turnProducts.filtered_cut,
-        off_sketch: turnProducts.off_sketch,
+        ferry_cg: turnTheaters.ferry_cg,
+        player_custom_sketch: turnTheaters.player_custom_sketch,
+        off_sketch: turnTheaters.off_sketch,
       },
     }
     const resolved = resolveNodeIllustrations(nodeWithTheater, customView)
     const p1 = resolved.get(1)!
     assert.equal(p1.length, 2)
-    assert.equal(p1[0].theaterProductId, undefined)
+    assert.equal(p1[0].theaterId, "ferry_cg")
     assert.equal(p1[0].occurrence, 0)
-    assert.equal(p1[1].theaterProductId, "player_custom_sketch")
+    assert.equal(p1[1].theaterId, "player_custom_sketch")
     assert.equal(p1[1].occurrence, 1)
-    assert.equal(resolved.get(2)?.[0]?.theaterProductId, undefined)
-
-    const sandwichMedia = {
-      ...mediaDecl,
-      illustrations: [{ product: "ferry_cg" }, { product: "player_custom_sketch" }, { product: "other_cg" }],
-    }
-    const sandwichProjection = projectNodeMedia({
-      media: sandwichMedia,
-      products: [...runtimeProducts, { ...customSketch, id: ProductId.make("other_cg"), role: "chronicle" }],
-      catalogs: ferryProjection.catalogs!,
-      turnProducts: { ...turnProducts, other_cg: turnProducts.ferry_cg },
-      fields: { 潮位: 2, 天气: "晴" },
-      events: [],
-      context: () => ({ fields: { 潮位: 2, 天气: "晴" }, world: { boat: { aboard: false } }, lore: {} }),
-    })!
-    const sandwichRows = resolveNodeIllustrations(
-      { ...nodeWithTheater, media: sandwichProjection },
-      makeFullView({ media: sandwichMedia, layer: { ...ferryProjection.layer, products: layerProducts } }),
-    )
-    assert.deepEqual(
-      sandwichRows.get(1)?.map((ill) => ill.theaterProductId),
-      [undefined, "player_custom_sketch", undefined],
-    )
+    assert.equal(resolved.get(2)?.[0]?.theaterId, undefined)
   }
   testTheaterAttributionAndDeduplication()
   // ───────── 5. Portrait resolution, `activeStoryMatchesCard`, & reactive `activePortraits()` ─────────
@@ -507,7 +446,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
         id: 2,
         prose: twoParagraphs,
         media: {
-          illustrations: [{ productId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
+          illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
           portraits: [
             { id: "ferryman", catalog: "ferryman", item: "high_tide" },
             { id: "passenger", catalog: "passenger", item: "aboard_night" },
@@ -518,7 +457,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
         id: 7,
         prose: twoParagraphs,
         media: {
-          illustrations: [{ productId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 2 }],
+          illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 2 }],
           portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }],
         },
       },
@@ -529,7 +468,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
       },
     ]
     const sunnyEbbedCtx = {
-      worldState: { fields: { 潮位: 1, 天气: "晴" }, world: { boat: { aboard: false } }, lore: {} },
+      state: { 潮位: 1, 天气: "晴", boat: { aboard: false } },
     }
     const sunnyGal = resolveGallery(view, {
       storyOpen: true,
@@ -584,12 +523,12 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
         id: 10,
         prose: twoParagraphs,
         media: {
-          illustrations: [{ productId: "ferry_cg", catalog: "crossings", id: "rain_lantern", afterParagraph: 2 }],
+          illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "rain_lantern", afterParagraph: 2 }],
           portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
         },
       },
     ]
-    const rainyCtx = { worldState: { fields: { 潮位: 1, 天气: "雨" }, world: { boat: { aboard: false } }, lore: {} } }
+    const rainyCtx = { state: { 潮位: 1, 天气: "雨", boat: { aboard: false } } }
     const rainyGal = resolveGallery(view, {
       storyOpen: true,
       pathNodes: rainyPath,
@@ -611,28 +550,28 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
           media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }] },
         },
       ],
-      headContext: { worldState: { fields: { 潮位: 2, 天气: "雨" }, world: { boat: { aboard: true } }, lore: {} } },
+      headContext: { state: { 潮位: 2, 天气: "雨", boat: { aboard: true } } },
     })
     assert.equal(rainyHighGal.unlockedCount, 6)
 
     const otherCardGal = resolveGallery(view, {
       storyOpen: false,
       pathNodes: sunnyPath,
-      headContext: { worldState: { fields: { 潮位: 3, 天气: "雨" }, world: {}, lore: {} } },
+      headContext: { state: { 潮位: 3, 天气: "雨" } },
     })
     assert.equal(otherCardGal.unlockedCount, 2)
     assert.equal(byKey(otherCardGal).get("crossings/night_crossing")?.masked, true)
 
     const eventGalClosed = resolveGallery(mixedView, {
       storyOpen: true,
-      headContext: { worldState: { fields: {} } },
+      headContext: { state: {} },
       headEvents: [],
     })
     assert.equal(byKey(eventGalClosed).get("implicit_image/sketch_1")?.masked, true)
 
     const eventGalOpen = resolveGallery(mixedView, {
       storyOpen: true,
-      headContext: { worldState: { fields: {} } },
+      headContext: { state: {} },
       headEvents: ["docked"],
     })
     assert.equal(byKey(eventGalOpen).get("implicit_image/sketch_1")?.unlocked, true)
@@ -649,79 +588,49 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     assert.equal(hasReadings(undefined), false)
     assert.equal(hasReadings(fullView), true)
     const bareView = makeFullView({
-      rules: { fields: [{ path: "secret", type: "int", initial: 0, hidden: true }] },
-      layer: { ...ferryProjection.layer, products: ferryProjection.layer.products.filter((p) => p.role !== "world") },
+      facets: { ...ferryMeta.facets, fields: false },
+      state: {
+        schema: { type: "object", properties: { secret: { type: "integer", "x-hidden": true } } },
+        initial: { secret: 0 },
+      },
       media: undefined,
     })
     assert.equal(hasReadings(bareView), false)
     assert.equal(hasReadings({ ...bareView, media: { portraits: [{ catalog: "ferryman", label: "船夫" }] } }), true)
 
-    const filteredSketch: Product = {
-      id: ProductId.make("filtered_cut"),
-      label: "带过滤分镜",
-      role: "theater",
-      trigger: "demand",
-      on: true,
-      text: "过滤分镜",
-      shape: {
-        kind: "table",
-        max: 2,
-        filter: { path: "id", is: "night_crossing" },
-        columns: [
-          { key: "afterParagraph", type: "int" },
-          { key: "id", type: "enum", catalog: "crossings" },
-        ],
-      },
-    }
-    const disabledSketch: Product = {
+    const disabledSketch: Theater = {
       ...customSketch,
       id: ProductId.make("off_sketch"),
       label: "停用速写",
       on: false,
     }
-    const diary: Product = {
+    const diary: Theater = {
       id: ProductId.make("diary"),
       label: "船夫手记",
-      role: "theater",
       trigger: "demand",
       on: true,
       text: "手记",
-      shape: { kind: "text" },
     }
-    const optionsProd: Product = {
+    const optionsTheater: Theater = {
       id: ProductId.make("options"),
       label: "行动选项",
-      role: "theater",
       surface: "composer",
       on: true,
       text: "选项",
-      shape: { kind: "list" },
+      schema: { type: "array", items: { type: "string" } },
     }
-    const allProducts = [
-      ...ferryProjection.layer.products,
-      customSketch,
-      filteredSketch,
-      disabledSketch,
-      diary,
-      optionsProd,
-    ]
+    const allTheaters = [customSketch, disabledSketch, diary, optionsTheater]
     const mediaDecl = {
       ...ferryProjection.media,
-      illustrations: [
-        { product: "ferry_cg" },
-        { product: "player_custom_sketch" },
-        { product: "filtered_cut" },
-        { product: "off_sketch" },
-      ],
+      illustrations: [{ theater: "ferry_cg" }, { theater: "player_custom_sketch" }, { theater: "off_sketch" }],
     }
     const twoParaProse = "第一段江风。\n\n第二段夜潮。"
 
-    // Initial (`undefined`): custom illustration theaters + ordinary theater are demandable; chronicle, options, and off are excluded.
+    // Initial (`undefined`): custom illustration theater + ordinary theater are demandable; composer and off are excluded.
     assert.deepEqual(
-      demandable(allProducts, { prose: twoParaProse, theater: {} }, mediaDecl, ferryProjection.catalogs),
+      demandable(allTheaters, { prose: twoParaProse, theater: {} }, mediaDecl, ferryProjection.catalogs),
       [
         { value: "player_custom_sketch", label: "玩家自定速写" },
-        { value: "filtered_cut", label: "带过滤分镜" },
         { value: "diary", label: "船夫手记" },
       ],
     )
@@ -729,48 +638,40 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     // Ordinary theater leaves once answered (`""` or `"..."`), while empty `[]` illustration table stays demandable!
     assert.deepEqual(
       demandable(
-        allProducts,
-        { prose: twoParaProse, theater: { diary: "今夜潮急。", player_custom_sketch: [], filtered_cut: [] } },
+        allTheaters,
+        { prose: twoParaProse, theater: { diary: "今夜潮急。", player_custom_sketch: [] } },
         mediaDecl,
         ferryProjection.catalogs,
       ),
-      [
-        { value: "player_custom_sketch", label: "玩家自定速写" },
-        { value: "filtered_cut", label: "带过滤分镜" },
-      ],
+      [{ value: "player_custom_sketch", label: "玩家自定速写" }],
     )
 
-    // Out-of-range `afterParagraph` or filtered-out row (`0` effective rows) stays in `Demand` menu!
+    // Out-of-range `afterParagraph` (`0` effective rows) stays in `Demand` menu!
     assert.deepEqual(
       demandable(
-        allProducts,
+        allTheaters,
         {
           prose: twoParaProse,
           theater: {
             diary: "今夜潮急。",
             player_custom_sketch: [{ afterParagraph: 5, id: "misty_pier" }],
-            filtered_cut: [{ afterParagraph: 1, id: "misty_pier" }],
           },
         },
         mediaDecl,
         ferryProjection.catalogs,
       ),
-      [
-        { value: "player_custom_sketch", label: "玩家自定速写" },
-        { value: "filtered_cut", label: "带过滤分镜" },
-      ],
+      [{ value: "player_custom_sketch", label: "玩家自定速写" }],
     )
 
     // Once `>= 1` effective in-range row renders, the illustration theater leaves `Demand` (re-roll moves to `.illust` `<Die />`).
     assert.deepEqual(
       demandable(
-        allProducts,
+        allTheaters,
         {
           prose: twoParaProse,
           theater: {
             diary: "今夜潮急。",
             player_custom_sketch: [{ afterParagraph: 2, id: "misty_pier" }],
-            filtered_cut: [{ afterParagraph: 1, id: "night_crossing" }],
           },
         },
         mediaDecl,
@@ -782,7 +683,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
   testDemandableEffectiveRows()
 })
 
-import type { Catalog, Product } from "@effect-tavern/runtime/src/product.ts"
+import type { Catalog, Theater } from "@effect-tavern/runtime/src/theater.ts"
 
 import type { CardView } from "../src/store.ts"
 

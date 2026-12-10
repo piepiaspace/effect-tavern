@@ -2,7 +2,7 @@ import { it } from "@effect/vitest"
 import { CardId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // A toggle over the wire (serve.ts, library.ts `toggle`, shelf.ts `edit`): the card toggle answers with the shelf row as
 // it now stands, through the full card gate; the pack toggle with the pack. The card's view carries `timelineKey`,
-// which a product or lexicon toggle leaves and a lore toggle moves.
+// which a theater or lexicon toggle leaves and a lore toggle moves.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { CardRow, CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
@@ -15,22 +15,8 @@ import { handle } from "../src/serve.ts"
 const card: Card = {
   ...chat,
   id: CardId.make("toggled"),
-  products: [
-    ...(chat.products ?? []).filter((p) => p.id !== "notes"),
-    {
-      id: ProductId.make("notes"),
-      label: "事件摘要",
-      role: "chronicle",
-      shape: { kind: "text" },
-      on: false,
-      text: "What the scene settled.",
-    },
-  ],
-  lore: [
-    { id: "gate", text: "渡口旧事。" },
-    // parked: an output format asked in the text passes the gate only while it is off (lint `inline-product`)
-    { id: "backup", enabled: false, text: "在每轮末尾列出四个选项。" },
-  ],
+  theaters: [{ id: ProductId.make("notes"), label: "事件摘要", on: false, text: "What the scene settled." }],
+  lore: [{ id: "gate", text: "渡口旧事。" }],
   lexicon: [{ id: "sigh", pattern: "不由得.{0,8}" }],
 }
 
@@ -64,8 +50,8 @@ it("a card toggle answers with the row as it now stands", async () => {
   assert.equal(on.status, 200)
   assert.deepEqual(on.body, { ok: true, card: row() })
   assert.equal(on.body.card.origin.edited, true)
-  assert.equal(lib.cards.get(card.id).products?.find((p) => p.id === "notes")?.on, true)
-  // a product toggle reaches no timeline: the key stands
+  assert.equal(lib.cards.get(card.id).theaters?.find((t) => t.id === "notes")?.on, true)
+  // a theater toggle reaches no timeline: the key stands
   assert.equal((await view()).timelineKey, before.timelineKey)
 
   // nor does a banned word: the polish stage is its only reader
@@ -84,15 +70,6 @@ it("a card toggle answers with the row as it now stands", async () => {
   assert.equal(off.status, 200)
   assert.deepEqual(off.body, { ok: true, card: row() })
   assert.notEqual((await view()).timelineKey, before.timelineKey)
-})
-
-it("a toggle that enables an entry the gate refuses is card-invalid and writes nothing", async () => {
-  const { lib, toggle } = setup()
-  const refused = await toggle({ kind: "entries", id: "backup", enabled: true })
-  assert.equal(refused.status, 400)
-  assert.equal(refused.body.code, "card-invalid")
-  assert.match(refused.body.message, /inline-product/)
-  assert.equal(lib.cards.get(card.id).lore.find((e) => e.id === "backup")?.enabled, false)
 })
 
 it("a story's card view carries the same key as the library's", async () => {

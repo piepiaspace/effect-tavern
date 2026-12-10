@@ -21,23 +21,26 @@ const card: Card = {
   director: true,
   lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)),
   lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }],
-  products: [
-    ...full.products!,
-    { id: ProductId.make("notes"), role: "chronicle", text: "Notes.", shape: { kind: "text" }, feed: true, on: true },
-    { id: ProductId.make("options"), role: "theater", text: "Options.", shape: { kind: "list", max: 4 }, on: true },
+  theaters: [
+    ...(full.theaters ?? []),
+    {
+      id: ProductId.make("options"),
+      text: "Options.",
+      schema: { type: "array", items: { type: "string" }, maxItems: 4 },
+      on: true,
+    },
   ],
-  passages: [{ when: { all: [] }, text: "次日。", digest: ["notes"] }],
+  passages: [{ when: { all: [] }, note: "次日。", boundary: true }],
 }
 const FIRST = "第一稿：不是这样而是那样。".repeat(24)
 const canned = { notes: "N", options: ["A", "B"], people: [], scene: { place: "P", present: [] } }
 
 /** Where a call is held, distinguishing the three record-phase tasks. */
 type Point = "lookup" | "direct" | "narrate" | "polish" | "record" | "theater" | "passage"
-const pointOf = (o: FakeCall): Point => {
+const pointOf = (o: FakeCall, sawRecord = false): Point => {
   const d = readStage(o)
-  if (d.phase !== "record") return d.phase
-  if (d.subject.includes("preceding story transcript")) return "passage"
-  return d.tools.includes("finish_record") ? "record" : "theater"
+  if (d.phase !== "record") return sawRecord ? "passage" : d.phase
+  return Object.hasOwn(d.schemas ?? {}, "state") ? "record" : "theater"
 }
 
 /** A gate: the call that reaches it says so, and waits until it opens. */
@@ -54,10 +57,11 @@ const story = (
   scene: { fail?: Point } = {},
 ) => {
   let asked = 0
+  let settled = false
   const log: Point[] = []
   const model = fake((o) => {
     const d = readStage(o)
-    if (pointOf(o) === scene.fail) throw new Error("scripted failure")
+    if (pointOf(o, settled) === scene.fail) throw new Error("scripted failure")
     if (d.phase === "narrate") return { text: FIRST }
     return defaultAnswer(d, canned)
   })
@@ -67,8 +71,10 @@ const story = (
   const stream = sdk.doStream.bind(sdk)
   sdk.doGenerate = async (o) => {
     asked++
-    log.push(pointOf(o))
-    const g = gates[pointOf(o)]
+    const pt = pointOf(o, settled)
+    if (pt === "record") settled = true
+    log.push(pt)
+    const g = gates[pt]
     if (g) {
       g.enter()
       await g.wait
@@ -77,8 +83,9 @@ const story = (
   }
   sdk.doStream = async (o) => {
     asked++
-    log.push(pointOf(o))
-    const g = gates[pointOf(o)]
+    const pt = pointOf(o, settled)
+    log.push(pt)
+    const g = gates[pt]
     if (g && !g.after) {
       g.enter()
       await g.wait
@@ -182,7 +189,7 @@ test("a Stop at every point of a run: withdrawn before any word or node, halted 
           assert.equal(turn.stages?.[at], undefined, label)
       }
       // the call the stop cut is filed with the node, said cancelled (a halted narration lands what it wrote)
-      const phase = ["record", "theater", "passage"].includes(at) ? "record" : at
+      const phase = ["record", "theater"].includes(at) ? "record" : at === "passage" ? "lookup" : at
       if (!after)
         assert.ok(
           filed.some((c) => c.phase === phase && (c.out as { status?: string } | undefined)?.status === "cancelled"),
@@ -216,7 +223,9 @@ test("a Stop while a record runs again leaves the record failed as it was, and a
     assert.equal(asked(), at0)
     assert.equal(JSON.stringify(s.log.nodes.get(node.id)), was)
     const filed = lib.calls(id).get(node.id)
-    assert.ok(filed.some((c) => c.phase === "record" && (c.out as { status?: string }).status === "cancelled"))
+    assert.ok(
+      filed.some((c) => c.phase === "record" && (c.out as { status?: string } | undefined)?.status === "cancelled"),
+    )
   } finally {
     for (const g of Object.values(gates)) g.open()
     data.close()
@@ -245,7 +254,7 @@ test("skipping the record while it runs beside a theater cuts the record alone; 
     const events = await run
     assert.ok(events.every((e) => e.kind !== "error"))
     const done = s.log.nodes.get(turn.id)!
-    assert.deepEqual([done.stages?.record?.status, done.products.options], ["skipped", canned.options])
+    assert.deepEqual([done.stages?.record?.status, done.theaters.options], ["skipped", canned.options])
     assert.deepEqual(done.stages?.theater, { status: "committed" })
     // a record skipped opens no passage
     assert.ok(![...s.log.nodes.values()].some((t) => t.passage))

@@ -42,14 +42,14 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     const postPreview = (body: unknown, headers?: Record<string, string>) => post(base, "/preview", body, headers)
     // Card facet ignores stale x-tavern-story, creates zero stories, and never persists FREE_CHAT_ID
     const r2 = await postPreview(
-      { facet: "card", cardId: lifeOfPi.id, greetingIndex: 0, fields: { 裂隙: 2 } },
+      { facet: "card", cardId: lifeOfPi.id, greetingIndex: 0, fields: { "/裂隙": 2 } },
       { "x-tavern-story": "99999" },
     )
     assert.equal(r2.status, 200)
     const p2 = as("card", (await r2.json()) as PreviewNarrateResult)
     assert.equal(p2.connection.routingSource, "none")
     assert.equal(p2.connection.format, undefined)
-    assert.equal(valueOf(p2, "裂隙"), 2)
+    assert.equal(valueOf(p2, "/裂隙"), 2)
     assert.equal(lib.stories.list().length, 0)
 
     const noGreeting = as(
@@ -213,11 +213,11 @@ test("Story facet branches independently and reflects PUT /hats edits without mu
     }
     const rootNode = await act({ kind: "greet" })
     const branchA = await act({ kind: "act", parent: rootNode.id, input: { text: "Branch A move" } })
-    await act({ kind: "setField", node: branchA.id, effects: [{ path: "bond", set: 3 }] })
+    await act({ kind: "setField", node: branchA.id, patches: [{ op: "replace", path: "/bond", value: 3 }] })
     const branchB = await act({ kind: "act", parent: rootNode.id, input: { text: "Branch B move" } })
-    await act({ kind: "setField", node: branchB.id, effects: [{ path: "bond", set: 9 }] })
+    await act({ kind: "setField", node: branchB.id, patches: [{ op: "replace", path: "/bond", value: 9 }] })
     const branchASwipe = await act({ kind: "swipe", node: branchA.id })
-    await act({ kind: "setField", node: branchASwipe.id, effects: [{ path: "bond", set: 2 }] })
+    await act({ kind: "setField", node: branchASwipe.id, patches: [{ op: "replace", path: "/bond", value: 2 }] })
 
     const prevA = as(
       "story",
@@ -238,12 +238,12 @@ test("Story facet branches independently and reflects PUT /hats edits without mu
       ).json()) as PreviewNarrateResult,
     )
 
-    assert.equal(valueOf(prevA, "bond"), 3)
+    assert.equal(valueOf(prevA, "/bond"), 3)
     assert.ok(JSON.stringify(prevA.messages).includes("Reply A #1"))
     assert.ok(!JSON.stringify(prevA.messages).includes("Branch B move"))
-    assert.equal(valueOf(prevASwipe, "bond"), 2)
+    assert.equal(valueOf(prevASwipe, "/bond"), 2)
     assert.ok(JSON.stringify(prevASwipe.messages).includes("Reply A #3"))
-    assert.equal(valueOf(prevB, "bond"), 9)
+    assert.equal(valueOf(prevB, "/bond"), 9)
     assert.ok(JSON.stringify(prevB.messages).includes("Reply B #2"))
 
     const prevRoot = as(

@@ -1,6 +1,6 @@
 import { CardId, NodeId, PackId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The reader under the Writing page and a shelf card's page (store.ts `storyCard`), in a real browser (test/ui.ts), over
-// the whole App on a stand-in server with a story of 50 turns. From the Writing page a chronicle output, a composer
+// the whole App on a stand-in server with a story of 50 turns. From the Writing page a theater output, a composer
 // output and a palette switch are flipped, each written and the card read again; then another card's page is opened
 // over the story, which puts that card in `card`. Every one of these leaves the covered reader as it was: no
 // computation under `<Reader>`'s Section, Prose, Theater, Demand or RecordSheet runs again, and the reader keeps the
@@ -48,18 +48,19 @@ let asset: Card = {
   greetings: [],
   guard: [],
   lore: [],
-  rules: { fields: [{ path: "hp", label: "体力", type: "int", min: 0, max: 10, initial: 5 }] },
-  products: [
-    { id: ProductId.make("notes"), label: "纪事", role: "chronicle", shape: { kind: "text" }, text: "Record events." },
+  state: {
+    schema: { type: "object", properties: { hp: { type: "integer", title: "体力", minimum: 0, maximum: 10 } } },
+    initial: { hp: 5 },
+  },
+  theaters: [
     {
       id: ProductId.make("hints"),
       label: "下一句",
-      role: "theater",
       surface: "composer",
-      shape: { kind: "list" },
+      schema: { type: "array", items: { type: "string" } },
       text: "Offer next lines.",
     },
-    { id: ProductId.make("aside"), label: "旁白", role: "theater", shape: { kind: "text" }, text: "A side scene." },
+    { id: ProductId.make("aside"), label: "旁白", text: "A side scene." },
   ],
 }
 const otherAsset: Card = {
@@ -69,8 +70,7 @@ const otherAsset: Card = {
   greetings: [],
   guard: [],
   lore: [],
-  rules: { fields: [] },
-  products: [{ id: ProductId.make("notes"), role: "chronicle", shape: { kind: "text" }, text: "Other notes." }],
+  theaters: [{ id: ProductId.make("notes"), text: "Other notes." }],
 }
 let pack: Pack = {
   id: PackId.make("starter"),
@@ -112,7 +112,7 @@ const listing = () => ({ current: story.id, stories: [story] })
 const nodes = Array.from({ length: 50 }, (_, i) => ({
   ...timelineNode(i + 1, i === 0 ? null : i, `第 ${i + 1} 段，船行江上。\n\n雾里有灯。`),
   theater: { aside: `旁白 ${i + 1}`, ...(i === 49 && { hints: ["靠岸", "再往前"] }) },
-  changeSummary: { fields: 0, deliveries: 0, products: 1 },
+  changeSummary: { patches: 0, deliveries: 0, theaters: 1 },
 }))
 const timeline = { nodes, head: NodeId.make(50) }
 
@@ -132,7 +132,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   const body = typeof init?.body === "string" ? JSON.parse(init.body) : {}
   requests.push(`${method} ${path}`)
   if (method === "PUT" && path === "/cards/ferry/toggle") {
-    asset = { ...asset, products: asset.products!.map((p) => (p.id === body.id ? { ...p, on: body.enabled } : p)) }
+    asset = { ...asset, theaters: asset.theaters!.map((p) => (p.id === body.id ? { ...p, on: body.enabled } : p)) }
     return Response.json({ ok: true, card: viewOf(asset, true) })
   }
   if (method === "PUT" && path === "/packs/starter/toggle") {
@@ -188,7 +188,7 @@ const act = async (ref: string | undefined, action: string, ...args: unknown[]) 
   check(res.ok, `${ref} ${action}: ${res.error?.message}`)
   await quiet()
 }
-const storyProduct = (id: string) => storyCard.current?.layer.products.find((p) => p.id === id)
+const storyProduct = (id: string) => storyCard.current?.layer.theaters.find((p) => p.id === id)
 
 const run = async () => {
   // the story read in as a start reads it (boot): open, its nodes, its card, its turn
@@ -211,16 +211,9 @@ const run = async () => {
     if (hit) reruns.set(hit, [...(reruns.get(hit) ?? []), `${event.nodeName} in ${path.join(" ")}`])
   })
   try {
-    // a chronicle output switched off
+    // a composer output switched off
     const cardReads = () => requests.filter((r) => r === "GET /card").length
     let reads = cardReads()
-    await act(output("纪事"), "setChecked", false)
-    await until(() => storyProduct("notes")?.on === false)
-    check(storyProduct("notes")?.on === false && cardReads() > reads, "the chronicle switch is written and read back")
-    check(total() === 0, `the chronicle switch re-runs nothing in the reader: ${counted()}`)
-
-    // a composer output switched off
-    reads = cardReads()
     await act(output("下一句"), "setChecked", false)
     await until(() => storyProduct("hints")?.on === false)
     check(storyProduct("hints")?.on === false && cardReads() > reads, "the composer switch is written and read back")

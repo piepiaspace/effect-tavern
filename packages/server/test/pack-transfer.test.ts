@@ -22,7 +22,7 @@ test("a pack exports and imports with its assets", async () => {
       snippets: [{ id: "s", name: "Say", text: "Say" }],
       format: [{ id: "f", label: "()", text: "(", after: ")" }],
       lexicon: [{ id: "x", pattern: "echo" }],
-      products: [{ id: ProductId.make("p"), text: "Next", role: "theater", shape: { kind: "text" } }],
+      theaters: [{ id: ProductId.make("p"), text: "Next" }],
     } as const
     data.packs.put(source)
     const imported = transferPack(data, { action: "import", target: null, name: "A", file: source })
@@ -31,7 +31,7 @@ test("a pack exports and imports with its assets", async () => {
     assert.notEqual(copy.name, source.name)
     assert.deepEqual(copy.names, source.names)
     for (const section of packSections) assert.deepEqual(copy[section], source[section])
-    const selection = { entries: ["two", "one"], products: ["p"], format: ["f"], lexicon: ["x"], snippets: ["s"] }
+    const selection = { entries: ["two", "one"], theaters: ["p"], format: ["f"], lexicon: ["x"], snippets: ["s"] }
     const partial = selectPackItems(source, selection)
     assert.equal(partial.entries![0].id, "one")
     assert.ok(!("names" in partial))
@@ -103,7 +103,7 @@ test("a pack exports and imports with its assets", async () => {
     await check(importing(null), "invalid-file")
     await check(importing({ unexpected: [] }), "invalid-file")
     await check(importing({ format: [source.format[0], { id: "broken" }] }), "invalid-item", "format", 1)
-    await check(importing({ products: [{ ...source.products[0], role: "world" }] }), "invalid-item", "products", 0)
+    await check(importing({ theaters: [{ ...source.theaters[0], surface: "bad" }] }), "invalid-item", "theaters", 0)
     await check(importing({ entries: [{ id: "empty", text: "" }] }), "invalid-item", "entries", 0)
     await check(importing({ lexicon: [...source.lexicon, ...source.lexicon] }), "duplicate-id", "lexicon", 1)
     await check(importing({ polish: { judges: [{ id: "j-bad", label: "x" }] } }), "invalid-item", "judges", 0)

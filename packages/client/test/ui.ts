@@ -555,7 +555,7 @@ type ScriptedTurnPlan = {
 
 const SKETCH_FERRY_YAML = `id: sketch_ferry
 title: 渡口速写
-summary: 验证自定义产品 ID 的按需插图小剧场去重与重选。
+summary: 验证自定义剧场 ID 的按需插图小剧场去重与重选。
 version: "1.0"
 source: hand
 fiction:
@@ -567,9 +567,14 @@ greetings:
       北岸青石阶上风平浪静。
 
       老艄公坐在船尾温着热茶。
-rules:
-  fields:
-    - { path: 潮位, label: 潮位, group: 江面, type: int, min: 0, max: 3, initial: 1 }
+state:
+  schema:
+    type: object
+    properties:
+      潮位: { type: integer, minimum: 0, maximum: 3, x-label: 潮位, x-group: 江面 }
+    required: [潮位]
+  initial:
+    潮位: 1
 lore:
   - id: setting
     title: 江岸
@@ -578,7 +583,7 @@ lore:
 guard: []
 views:
   - id: gauge
-    html: '<details data-open="latest"><summary>江面</summary><span data-text="fields.潮位"></span></details>'
+    html: '<details data-open="latest"><summary>江面</summary><span data-text="state.潮位"></span></details>'
 catalogs:
   - id: crossings
     kind: image
@@ -591,31 +596,35 @@ catalogs:
       - id: pier_sketch
         label: 埠头速写
         variants: [pier-sketch-1.png, pier-sketch-2.png]
-products:
+theaters:
   - id: custom_sketch
-    role: theater
     trigger: demand
     label: 江岸速写
-    shape:
-      kind: table
-      max: 2
-      columns:
-        - { key: afterParagraph, type: int }
-        - { key: id, type: enum, catalog: crossings }
+    schema:
+      type: array
+      maxItems: 2
+      items:
+        type: object
+        properties:
+          afterParagraph: { type: integer }
+          id: { type: string, x-catalog: crossings }
+        required: [afterParagraph, id]
     text: 按需为当前段落配一张江岸速写。
   - id: aside_memo
-    role: theater
     trigger: demand
     label: 渡客随笔
-    shape:
-      kind: table
-      max: 2
-      columns:
-        - { key: speaker, type: text }
-        - { key: line, type: text }
+    schema:
+      type: array
+      maxItems: 2
+      items:
+        type: object
+        properties:
+          speaker: { type: string }
+          line: { type: string }
+        required: [speaker, line]
     text: 记一笔岸边随感。
 media:
-  illustrations: [{ product: custom_sketch }]
+  illustrations: [{ theater: custom_sketch }]
   gallery: [crossings]
 `
 
@@ -635,34 +644,38 @@ function createMediaUiHost(): FixtureHost {
       }
     }
     if (doc.phase === "record") {
-      if (!doc.tools.includes("finish_record")) {
+      if (doc.asked.length > 0) {
         const index = demandPlans.findIndex((plan) => doc.asked.some((id) => Object.hasOwn(plan, id)))
-        const [plan] = index >= 0 ? demandPlans.splice(index, 1) : []
-        if (typeof plan?.fail === "string") throw new Error(plan.fail)
-        return { ...defaultAnswer(doc, plan), ...(typeof plan?.delay === "number" && { delay: plan.delay }) }
+        if (index >= 0) {
+          const [plan] = demandPlans.splice(index, 1)
+          if (typeof plan?.fail === "string") throw new Error(plan.fail)
+          return { ...defaultAnswer(doc, plan), ...(typeof plan?.delay === "number" && { delay: plan.delay }) }
+        }
+        const turn = currentTurn
+        const canned: Record<string, unknown> = {
+          ...turn?.canned,
+          ...(turn?.cg !== undefined && { ferry_cg: turn.cg }),
+          ...(turn?.score !== undefined && { score: turn.score }),
+        }
+        return {
+          ...defaultAnswer(doc, canned),
+          ...(turn?.recordDelay ? { delay: turn.recordDelay } : {}),
+        }
       }
       const plan = currentTurn
-      currentTurn = undefined
       if (!plan) return defaultAnswer(doc)
+      const statePatch: Record<string, unknown> = {
+        ...(plan.canned?.state as Record<string, unknown> | undefined),
+        ...(plan.tide !== undefined && { 潮位: plan.tide }),
+        ...(plan.sky !== undefined && { 天色: plan.sky }),
+        ...(plan.boat !== undefined && { boat: plan.boat }),
+      }
       const canned: Record<string, unknown> = {
         ...plan.canned,
-        ...(plan.cg !== undefined && { ferry_cg: plan.cg }),
-        ...(plan.score !== undefined && { score: plan.score }),
-        ...((plan.tide !== undefined || plan.sky !== undefined) && {
-          answers: {
-            ...(plan.tide !== undefined && { tide: plan.tide }),
-            ...(plan.sky !== undefined && { sky: plan.sky }),
-          },
-        }),
+        ...(Object.keys(statePatch).length > 0 && { state: statePatch }),
       }
-      const base = defaultAnswer(doc, canned)
-      const toolCalls = [
-        ...(plan.boat ? [{ name: "replace_boat", input: { value: plan.boat } }] : []),
-        ...(base.toolCalls ?? []),
-      ]
       return {
-        ...base,
-        toolCalls,
+        ...defaultAnswer(doc, canned),
         ...(plan.recordDelay ? { delay: plan.recordDelay } : {}),
       }
     }

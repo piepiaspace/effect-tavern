@@ -243,7 +243,7 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 23)
+    assert.equal(db.query("pragma user_version").values()[0][0], 24)
     assert.equal(db.query("select count(*) from checkpoint where kind='local'").values()[0][0], 0)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
@@ -403,9 +403,9 @@ test("A v13 working row, its independently pinned pack, and a failed upgrade ret
       extra,
       { ...migratedEntry("custom-pov", "本卡视角"), title: "自定义视角（迁移备份）", enabled: false },
     ])
-    assert.deepEqual(rescue.products, [
-      { id: "migrated-scene-2", text: "改写", trigger: "demand", role: "theater", shape: { kind: "text" }, on: false },
-      { ...row.products[1], role: "theater", shape: { kind: "text" } },
+    assert.deepEqual(rescue.theaters, [
+      { id: "migrated-scene-2", text: "改写", trigger: "demand", on: false },
+      row.products[1],
     ])
     assert.deepEqual(
       [rescue.lexicon, rescue.snippets, rescue.format],
@@ -433,8 +433,8 @@ test("A v13 working row, its independently pinned pack, and a failed upgrade ret
       packs.some((p) => p.id === "migrated-locked"),
       false,
     )
-    assert.deepEqual(packs.find((p) => p.id === "migrated-mounted-default")?.products, [
-      { ...createStarterPack().products?.find((p) => p.id === "inner"), ...playerPatch },
+    assert.deepEqual(packs.find((p) => p.id === "migrated-mounted-default")?.theaters, [
+      { ...createStarterPack().theaters?.find((p) => p.id === "inner"), ...playerPatch },
     ])
     assert.equal(packs.length, 5)
     upgraded.close()
@@ -565,14 +565,9 @@ test("A v14 file with real pins upgrades both copies", () => {
     )
     assert.deepEqual(
       restored.lore.map((e) => [e.text, e.enabled !== false]),
-      [
-        ["  原视角  ", true],
-        ["  列出所有选项，并显示状态栏。  ", false],
-      ],
+      [["  原视角  ", true]],
     )
-    assert.deepEqual(restored.products, [
-      { ...createStarterPack().products?.find((p) => p.id === "notes"), text: "旧记事" },
-    ])
+    assert.deepEqual(restored.theaters, [{ id: "broken", text: "  列出所有选项，并显示状态栏。  " }])
     data.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -1036,7 +1031,7 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
       )
       const [overlay, kit, older] = ["starter", "kit", "older"].map((id) => d.packs.list().find((p) => p.id === id)!)
       assert.equal(d.packs.default(), "starter")
-      const [options, notes, inner] = s.products!
+      const [options, inner] = s.theaters!
       assert.deepEqual(overlay, {
         ...s,
         entries: [
@@ -1045,11 +1040,10 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
           migratedEntry("style", "S"),
           ...switchEntries(s, ["pov.first", "echo.false", "agency.free"]),
         ],
-        products: [
+        theaters: [
           { ...options, on: true },
-          notes,
           { ...inner, on: false },
-          { id: "town", label: "T", text: "gossip", on: true, role: "theater", shape: { kind: "text" } },
+          { id: "town", label: "T", text: "gossip", on: true },
         ],
         lexicon: [...s.lexicon!, { id: `lexicon-${s.lexicon!.length + 1}`, pattern: "x", tag: "cliche" }],
         snippets: [...s.snippets!, { id: "snippets-6", name: "q", text: "Q" }],
@@ -1058,7 +1052,7 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
       assert.deepEqual(kit, {
         id: "kit",
         name: "Kit",
-        products: [{ id: "town", text: "pack", role: "theater", shape: { kind: "text" } }],
+        theaters: [{ id: "town", text: "pack" }],
         snippets: [{ id: "snippets-1", name: "p", text: "P" }],
       })
       assert.deepEqual(older, { id: "older", name: "Older" })
@@ -1135,16 +1129,11 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
     put(old, "kit", "Kit", {})
     old.close()
     const s = createStarterPack()
-    const [options, notes, inner] = s.products!
+    const [options, inner] = s.theaters!
     const merged = {
       ...s,
 
-      products: [
-        options,
-        { ...notes, label: "OVER", text: "BASE", on: false },
-        inner,
-        { id: "town", text: "gossip", role: "theater", shape: { kind: "text" } },
-      ],
+      theaters: [options, inner, { id: "town", text: "gossip" }],
       entries: [
         ...s.entries!.filter((e) => e.tag === undefined),
         { id: "e", text: "E." },
@@ -1253,13 +1242,13 @@ test("Nodes written before Step 2/3 (holding `reply` and `products` without `set
   const migrated = snap.nodes[0]
   assert.deepEqual(migrated["stages"], { record: { status: "committed" } })
   assert.equal("settlementStatus" in migrated, false)
+  assert.equal("products" in migrated, false)
+  assert.equal("changes" in migrated, false)
   assert.deepEqual(migrated["deliveries"], [])
   assert.deepEqual(migrated["opportunities"], [])
-  assert.deepEqual(migrated["products"], { notes: "N" })
-  assert.deepEqual(migrated["changes"], [
-    { kind: "replace", product: "scene", value: { place: "亭", present: [] } },
-    { kind: "insert_entity", collection: "people", entityId: "e_0_1", data: { name: "李鹤", note: "故人" } },
-  ])
+  assert.deepEqual(migrated["patches"], [])
+  assert.deepEqual(migrated["events"], [])
+  assert.deepEqual(migrated["theaters"], { notes: "N" })
   opened.close()
   rmSync(dir, { recursive: true, force: true })
 })
@@ -1425,10 +1414,9 @@ test("The default pack (#239)", () => {
     {
       id: "kit",
       name: "kit",
-      products: [
-        { id: "town", text: "OWN", role: "theater", shape: { kind: "text" } },
-        { id: "mine", on: true, text: "ASKED-MINE", role: "theater", shape: { kind: "text" } },
-        { ...s.products!.find((p) => p.id === "notes"), text: "ASKED-NOTES" },
+      theaters: [
+        { id: "town", text: "OWN" },
+        { id: "mine", on: true, text: "ASKED-MINE" },
       ],
     },
   )
@@ -1438,14 +1426,13 @@ test("The default pack (#239)", () => {
     card: "wuxia",
     pack: "migrated-wuxia",
   })
-  assert.deepEqual(plain.packs.list().find((p) => p.id === "migrated-wuxia")?.products, [
-    { ...s.products!.find((p) => p.id === "notes"), text: "ASKED-NOTES" },
-    { id: "town", text: "ASKED-TOWN", role: "theater", shape: { kind: "text" } },
-    { id: "mine", text: "ASKED-MINE", role: "theater", shape: { kind: "text" } },
+  assert.deepEqual(plain.packs.list().find((p) => p.id === "migrated-wuxia")?.theaters, [
+    { id: "town", text: "ASKED-TOWN" },
+    { id: "mine", text: "ASKED-MINE" },
   ])
   plain.close()
 
-  const [options, notes, inner] = s.products!
+  const [options, inner] = s.theaters!
   const custom = before("custom.db", {
     harness: {
       fragments: [
@@ -1476,9 +1463,8 @@ test("The default pack (#239)", () => {
       migratedEntry("voice", "V"),
       ...switchEntries(s, ["pov.third", "echo.true", "agency.strict", "verbosity.concise"]),
     ],
-    products: [
+    theaters: [
       { ...options, on: false },
-      { ...notes, on: true, text: "MY-NOTES" },
       { ...inner, text: "MY-INNER" },
     ],
     lexicon: [
@@ -1538,4 +1524,204 @@ test("The lock: one process per library file", async () => {
     assert.ok(!existsSync(`${file}.lock`))
     rmSync(dir, { recursive: true })
   })
+})
+
+test("v23 -> v24 migration converts cards, packs, anchors, facets, and nodes to the unified state tree", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-v23-v24-"))
+  const file = join(dir, "tavern.db")
+  try {
+    const seed = open(file)
+    seed.close()
+    const db = new Database(file)
+    const legacyCard = {
+      id: "legacy",
+      title: "Legacy",
+      fiction: [{ id: "f", text: "Scene." }],
+      greetings: [{ text: "Hi", do: [{ path: "hp", set: 5 }] }],
+      lore: [],
+      guard: [],
+      rules: {
+        fields: [{ path: "hp", type: "int", min: 0, max: 100, initial: 10 }],
+        over: { path: "hp", op: "lte", value: 0 },
+      },
+      products: [
+        {
+          id: "options",
+          role: "theater",
+          text: "Next.",
+          shape: { kind: "list", max: 3 },
+          when: { all: [] },
+          surface: "composer",
+          on: true,
+        },
+        {
+          id: "cast",
+          role: "theater",
+          text: "Cast.",
+          shape: {
+            kind: "table",
+            max: 5,
+            columns: [
+              { key: "name", type: "text" },
+              { key: "role", type: "enum", catalog: "roles" },
+            ],
+          },
+        },
+        {
+          id: "status",
+          role: "theater",
+          text: "Status.",
+          shape: {
+            kind: "record",
+            keys: [
+              { key: "n", type: "int" },
+              { key: "ok", type: "boolean" },
+              { key: "mood", type: "enum", options: ["a", "b"] },
+            ],
+          },
+        },
+        { id: "aside", role: "theater", text: "Aside.", shape: { kind: "text" } },
+        { id: "short", role: "theater", text: "Short.", shape: { kind: "text", max: 120 } },
+        { id: "scene", role: "world", text: "World.", shape: { kind: "record", keys: [] } },
+        { id: "notes", role: "chronicle", text: "Notes.", shape: { kind: "text" } },
+        { id: "inner", on: false },
+      ],
+      passages: [{ when: { all: [] }, text: "Next.", do: [{ path: "hp", set: 1 }], digest: ["notes"] }],
+      media: {
+        illustrations: [{ product: "scene" }],
+        bgm: { product: "bgm" },
+      },
+    }
+    const legacyPack = {
+      id: "legacy-pack",
+      name: "Legacy Pack",
+      products: [
+        { id: "gossip", role: "theater", text: "Gossip.", shape: { kind: "text" }, when: { all: [] } },
+        { id: "notes", role: "chronicle", text: "Notes.", shape: { kind: "text" } },
+        { id: "options", on: false },
+      ],
+    }
+    const { id: _pid, name: _pname, ...legacyPackBody } = legacyPack
+    db.query("insert into card(id,title,json,updated,facets,origin) values(?,?,?,0,null,?)").run(
+      "legacy",
+      "Legacy",
+      JSON.stringify(legacyCard),
+      JSON.stringify({ via: "file" }),
+    )
+    db.query("insert into pack(id,name,json) values(?,?,?)").run(
+      "legacy-pack",
+      "Legacy Pack",
+      JSON.stringify(legacyPackBody),
+    )
+    const seedAnchor = (kind: string, entityId: string, value: unknown) => {
+      const body = canonicalJson(value)
+      const hash = hashUtf8(body)
+      db.query("insert or ignore into blob values(?,'utf8',?,?,0)").run(hash, body, Buffer.byteLength(body))
+      db.query("insert into checkpoint(kind,entity_id,hash,origin_edited,updated_at) values(?,?,?,0,null)").run(
+        kind,
+        entityId,
+        hash,
+      )
+    }
+    seedAnchor("card", "legacy", legacyCard)
+    seedAnchor("pack", "legacy-pack", legacyPack)
+    db.query("insert into story(id,card,head,next,updated) values(1,'legacy',0,1,1)").run()
+    db.query("insert into node(story,id,parent,json) values(1,0,null,?)").run(
+      JSON.stringify({
+        id: 0,
+        parent: null,
+        input: { text: "go" },
+        read: [],
+        deliveries: [],
+        end: "end",
+        reply: [{ type: "text", text: "prose" }],
+        changes: [{ kind: "replace", product: "scene", value: {} }],
+        answers: { q: "a" },
+        adjust: [{ path: "hp", set: 2 }],
+        opening: [{ path: "hp", set: 5 }],
+        passageSeed: 1,
+        recordTargets: ["scene"],
+        products: { aside: "A" },
+      }),
+    )
+    db.exec("pragma user_version = 23")
+    db.close()
+
+    const data = open(file)
+    try {
+      const lib = library({ data })
+      const card = lib.cards.get(CardId.make("legacy")) as Record<string, unknown>
+      assert.equal("rules" in card, false)
+      assert.equal("products" in card, false)
+      assert.deepEqual(card.over, { path: "hp", op: "lte", value: 0 })
+      assert.deepEqual(card.greetings, [{ text: "Hi" }])
+      assert.deepEqual(card.passages, [{ when: { all: [] }, text: "Next.", boundary: true }])
+      assert.deepEqual(card.media, {
+        illustrations: [{ theater: "scene" }],
+        bgm: { theater: "bgm" },
+      })
+      assert.deepEqual(card.theaters, [
+        {
+          id: "options",
+          text: "Next.",
+          schema: { type: "array", items: { type: "string" }, maxItems: 3 },
+          when: { all: [] },
+          surface: "composer",
+          on: true,
+        },
+        {
+          id: "cast",
+          text: "Cast.",
+          schema: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { name: { type: "string" }, role: { type: "string", "x-catalog": "roles" } },
+              required: ["name", "role"],
+              additionalProperties: false,
+            },
+            maxItems: 5,
+          },
+        },
+        {
+          id: "status",
+          text: "Status.",
+          schema: {
+            type: "object",
+            properties: {
+              n: { type: "integer" },
+              ok: { type: "boolean" },
+              mood: { type: "string", enum: ["a", "b"] },
+            },
+            required: ["n", "ok", "mood"],
+            additionalProperties: false,
+          },
+        },
+        { id: "aside", text: "Aside." },
+        { id: "short", text: "Short.", schema: { type: "string", maxLength: 120 } },
+      ])
+      const pack = data.packs.get("legacy-pack")!
+      assert.equal("products" in pack, false)
+      assert.deepEqual(pack.theaters, [{ id: "gossip", text: "Gossip." }])
+      assert.equal(lib.checkpoints.get("card", "legacy").standing.status, "clean")
+      assert.equal(lib.checkpoints.get("pack", "legacy-pack").standing.status, "clean")
+
+      const node = data.store<Record<string, unknown> & L.Noded>(StoryId.make(1)).read()!.nodes[0]
+      for (const oldKey of ["changes", "answers", "adjust", "opening", "passageSeed", "recordTargets", "products"])
+        assert.equal(oldKey in node, false, oldKey)
+      assert.deepEqual(node["patches"], [])
+      assert.deepEqual(node["events"], [])
+      assert.deepEqual(node["theaters"], { aside: "A" })
+
+      const row = data.cards.list().find((c) => c.id === "legacy")
+      assert.equal(row?.facets?.theaters, true)
+    } finally {
+      data.close()
+    }
+    const raw = new Database(file, { readonly: true })
+    assert.equal(raw.query("pragma user_version").values()[0][0], 24)
+    raw.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

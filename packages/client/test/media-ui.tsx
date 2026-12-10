@@ -225,11 +225,9 @@ const runPhaseOne = async (isDesktop: boolean) => {
   await putPack(PackId.make(packId), (p) => ({
     ...p,
     name: "心声信纸",
-    products: [
+    theaters: [
       {
         id: ProductId.make("postcard"),
-        role: "theater",
-        shape: { kind: "text" },
         label: "信纸",
         trigger: "demand",
         text: "写一封短信",
@@ -254,7 +252,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
   const savedProduct = registry
     .get(packs)
     .find((p) => p.id === packId)
-    ?.products?.find((p) => p.id === "postcard")
+    ?.theaters?.find((p) => p.id === "postcard")
   check(
     savedProduct?.label === "信纸" && savedProduct.trigger === "demand" && savedProduct.text === "写一封短信",
     `a rejected empty product preserves the original text, label and trigger: ${JSON.stringify(savedProduct)}`,
@@ -563,15 +561,13 @@ const runPhaseOne = async (isDesktop: boolean) => {
           "第二段：沈寄舟背着油布长匣踏上跳板入舱。",
           "第三段：老艄公递过一盏温热的粗梗老茶。",
         ].join("\n\n"),
-        boat: { aboard: true, moor: "岸边" },
+        canned: { state: { 潮位: 2, 天气: "晴", boat: { aboard: true, moor: "岸边" } } },
         // Occurrence 0 (`afterParagraph: 99`) is skipped as out-of-range; occurrence 1 picks uncached `misty-pier-2.webp`!
         cg: [
           { afterParagraph: 99, id: "misty_pier" },
           { afterParagraph: 1, id: "misty_pier" },
         ],
         score: [{ id: "clear_water" }],
-        tide: "rise",
-        sky: "clear",
         recordDelay: 750,
       },
     ],
@@ -653,7 +649,10 @@ const runPhaseOne = async (isDesktop: boolean) => {
     "Turn 1 .illust is inserted strictly after paragraph 1 and before paragraph 2",
   )
   check(illustsNode2[0]?.getAttribute("data-state") === "loading", "held .illust stays in loading placeholder state")
-  check(!illustsNode2[0]?.querySelector(".acts button"), "chronicle illustration omits theater re-roll button")
+  check(
+    Boolean(illustsNode2[0]?.querySelector(`.acts button[aria-label="${t("readings.again")}"]`)),
+    "theater illustration renders re-roll button",
+  )
 
   // Assert the text selection and its viewport position stayed intact across `settleRecord` DOM insertion while image is held!
   check(
@@ -731,19 +730,15 @@ const runPhaseOne = async (isDesktop: boolean) => {
     turns: [
       {
         prose: "竹篙一点，乌篷船滑入中流。\n\n黄铜风灯映着深黑的夜潮，沙洲已在船腹之下。",
-        boat: { aboard: true, moor: "江心" },
+        canned: { state: { 潮位: 2, 天气: "晴", boat: { aboard: true, moor: "江心" } } },
         cg: [{ afterParagraph: 2, id: "night_crossing" }],
         score: [],
-        tide: "hold",
-        sky: "clear",
       },
       {
         prose: Array.from({ length: 18 }, () => "渡船拢向南岸青石镇埠头，晚潮渐退。").join("\n\n"),
-        boat: { aboard: false, moor: "对岸" },
+        canned: { state: { 潮位: 1, 天气: "晴", boat: { aboard: false, moor: "对岸" } } },
         cg: [],
         score: [],
-        tide: "ebb",
-        sky: "clear",
       },
     ],
   })
@@ -770,7 +765,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
   await waitTurnSettled(3)
   check(
     await until(() => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 2),
-    "following a long settled turn keeps its inline HUD and actions in reach",
+    `following a long settled turn keeps its inline HUD and actions in reach (gap=${scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop})`,
   )
 
   if (isDesktop) {
@@ -819,17 +814,15 @@ const runPhaseOne = async (isDesktop: boolean) => {
     turns: [
       {
         prose: "暮雨忽然斜斜掠过芦苇荡，晚潮同时漫过青石阶。",
+        canned: { state: { 潮位: 2, 天气: "雨", boat: { aboard: false, moor: "岸边" } } },
         cg: [],
         score: [],
-        tide: "rise",
-        sky: "rain",
       },
       {
         prose: "细雨敲打竹篾乌篷。\n\n船头黄铜风灯在雨雾里晕开暖黄光圈。",
+        canned: { state: { 潮位: 2, 天气: "雨", boat: { aboard: false, moor: "岸边" } } },
         cg: [{ afterParagraph: 2, id: "rain_lantern" }],
         score: [{ id: "night_rain" }],
-        tide: "hold",
-        sky: "rain",
       },
     ],
   })
@@ -893,7 +886,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
   check(await until(() => registry.get(page) === "reader"), "history.back() returns to Reader")
   await quiet()
 
-  // ── (f) Ancestor `setField` on `sunny0` (`潮位 = 0`) -> invalidates descendants & updates portraits (`passenger` leaves on `sunny1`) ──
+  // ── (f) Ancestor `setField` on `sunny1` (`潮位 = 0`) -> invalidates descendant `sunny2` & updates portraits (`passenger` leaves) ──
   // Drop `#3` (`sunny3`) via Timeline UI and checkout `#2` (`sunny2`, currently showing 2 portraits: `high_tide` + `aboard_night`)
   await press(t("common.timeline"))
   check(await until(() => registry.get(page) === "timeline"), "Timeline page opens")
@@ -923,18 +916,18 @@ const runPhaseOne = async (isDesktop: boolean) => {
   )
   const beforeEdit = hud()!.querySelector("details")!
   beforeEdit.open = false
-  turn.setField(NodeId.make(0), [{ path: "潮位", set: 0 }])
+  turn.setField(NodeId.make(1), [{ op: "replace", path: "/潮位", value: 0 }])
   check(
     await until(() => {
-      const sunny1Portraits = registry.get(log).nodes.get(NodeId.make(1))?.media?.portraits ?? []
+      const sunny2Portraits = registry.get(log).nodes.get(NodeId.make(2))?.media?.portraits ?? []
       const domCount = isDesktop
         ? hud()?.querySelectorAll(".media-frame").length
         : document.querySelectorAll(".strip-avatar").length
       return (
-        sunny1Portraits.length === 1 && sunny1Portraits[0]?.item === "calm" && domCount === 1 && !registry.get(working)
+        sunny2Portraits.length === 1 && sunny2Portraits[0]?.item === "calm" && domCount === 1 && !registry.get(working)
       )
     }),
-    "ancestor setField(sunny0, 潮位=0) invalidates sunny1..2, removing passenger and updating ferryman to calm!",
+    "ancestor setField(sunny1, 潮位=0) invalidates sunny2, removing passenger and updating ferryman to calm!",
   )
   await quiet()
 
@@ -1149,11 +1142,9 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   await putPack(PackId.make(packId), (p) => ({
     ...p,
     name: "心声信纸",
-    products: [
+    theaters: [
       {
         id: ProductId.make("postcard"),
-        role: "theater",
-        shape: { kind: "text" },
         label: "信纸",
         text: "写一封短信",
         trigger: "demand",

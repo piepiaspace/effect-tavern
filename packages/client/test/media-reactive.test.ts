@@ -34,7 +34,6 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     { createMemo, createRoot, flush },
     { blocks },
     { activePortraits, resolveNodeIllustrations },
-    { hasReadings },
     { apply, card, draft, log, path, prose, registry, stories },
     { timelineNode },
   ] = await Promise.all([
@@ -46,7 +45,6 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     import("solid-js"),
     import("../src/markdown.ts"),
     import("../src/media.ts"),
-    import("../src/record.ts"),
     import("../src/store.ts"),
     import("./fixtures.ts"),
   ])
@@ -153,30 +151,11 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
 
     scope.dispose()
 
-    // `hasReadings(view)` gate: false with no visible fields/world/portraits, true when portraits are declared.
-    assert.equal(hasReadings(null), false)
-    assert.equal(hasReadings(undefined), false)
-    assert.equal(hasReadings(view), true)
-    const bareView = {
-      ...view,
-      rules: { fields: [{ path: "secret", type: "int" as const, initial: 0, hidden: true }] },
-      layer: { ...view.layer, products: view.layer.products.filter((p) => p.role !== "world") },
-      media: undefined,
-    }
-    assert.equal(hasReadings(bareView), false)
-    assert.equal(
-      hasReadings({
-        ...bareView,
-        media: { portraits: [{ catalog: "ferryman", label: "船夫" }] },
-      }),
-      true,
-    )
-
     // Late `record` / `demand` illustration amendment keeps block text memos untouched (selection stability).
     const sketchView = {
       ...view,
-      media: { ...view.media, illustrations: [{ product: "ferry_cg" }, { product: "player_custom_sketch" }] },
-      layer: { ...view.layer, products: [...view.layer.products, { ...customSketch, from: "card" as const }] },
+      media: { ...view.media, illustrations: [{ theater: "ferry_cg" }, { theater: "player_custom_sketch" }] },
+      layer: { ...view.layer, theaters: [...view.layer.theaters, { ...customSketch, from: "card" as const }] },
     }
     const pendingTurn = timelineNode(20, 1, "第一段渡口晚风。\n\n第二段芦苇摇晃。")
     registry.set(card, sketchView)
@@ -204,14 +183,14 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     assert.equal(blockParses, 2)
     assert.equal(proseScope.readBuckets().size, 0)
 
-    // the record amends node 20 with chronicle illustration; block text memo does NOT re-run!
+    // the record amends node 20 with theater illustration; block text memo does NOT re-run!
     apply({
       kind: "change",
       node: {
         ...pendingTurn,
         stages: { record: { status: "committed" as const } },
         media: {
-          illustrations: [{ productId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
+          illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
         },
       },
       head: NodeId.make(20),
@@ -219,7 +198,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     flush()
     assert.equal(blockParses, 2)
     assert.equal(proseScope.readBuckets().get(1)?.[0]?.id, "misty_pier")
-    assert.equal(proseScope.readBuckets().get(1)?.[0]?.theaterProductId, undefined)
+    assert.equal(proseScope.readBuckets().get(1)?.[0]?.theaterId, "ferry_cg")
 
     // Subsequent `demand` amends node 20 with custom theater illustration; block text memo STILL does NOT re-run!
     apply({
@@ -229,8 +208,8 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
         stages: { record: { status: "committed" as const } },
         media: {
           illustrations: [
-            { productId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 },
-            { productId: "player_custom_sketch", catalog: "crossings", id: "night_crossing", afterParagraph: 2 },
+            { theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 },
+            { theaterId: "player_custom_sketch", catalog: "crossings", id: "night_crossing", afterParagraph: 2 },
           ],
         },
         theater: { player_custom_sketch: [{ afterParagraph: 2, id: "night_crossing" }] },
@@ -239,7 +218,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     })
     flush()
     assert.equal(blockParses, 2)
-    assert.equal(proseScope.readBuckets().get(2)?.[0]?.theaterProductId, "player_custom_sketch")
+    assert.equal(proseScope.readBuckets().get(2)?.[0]?.theaterId, "player_custom_sketch")
 
     proseScope.dispose()
   }
