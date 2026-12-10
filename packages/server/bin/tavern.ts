@@ -25,7 +25,7 @@ import {
   resolveScenarioPack,
 } from "@effect-tavern/runtime/support/pack.ts"
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
-import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
+import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
 import { existsSync, unlinkSync } from "node:fs"
@@ -70,6 +70,8 @@ const Version = GlobalFlag.Action({
   run: (_, { version }) => Console.log(`tavern ${version}`),
 })
 // effect/cli's --wizard, --completions and --log-level are left out: the built-ins are help and version only.
+/** What a compile can change that a scenario plays: the state tree, its logic and the ending. */
+const mechanics = (c: Card) => JSON.stringify([c.state, c.logic, c.over])
 const builtIns = CliConfig.layer({ builtIns: [GlobalFlag.Help, Version] })
 
 /** The client build: an asset inside the compiled binary, packages/client/dist from source. */
@@ -230,7 +232,7 @@ const tree = (world: World) => {
         const card = await load(file)
         const result = await host.author.compile({ card, select, intent })
         const scenario = at(file).replace(/\.ya?ml$/, "") + ".scenario.yaml"
-        if (existsSync(scenario) && JSON.stringify(card.rules) !== JSON.stringify(result.candidate.rules)) {
+        if (existsSync(scenario) && mechanics(card) !== mechanics(result.candidate)) {
           try {
             const parsedScenario = Bun.YAML.parse(await Bun.file(scenario).text())
             const scenarioPack = await resolveScenarioPack(parsedScenario, scenario)

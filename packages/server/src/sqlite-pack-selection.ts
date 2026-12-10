@@ -2,20 +2,17 @@
 import { migrateWildcardPattern, POLISH_TAGS, type PolishTag } from "@effect-tavern/runtime/src/polish.ts"
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import type { Database } from "bun:sqlite"
-import { Schema } from "effect"
-import { Product, validate } from "@effect-tavern/runtime/src/product.ts"
-import { decodeLayer, PALETTE_LIMIT, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
+import { PALETTE_LIMIT, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import { legacySentences, legacyStarter } from "./sqlite-starter.ts"
-import { freeId } from "./sqlite-writing.ts"
+import { freeId, type LegacyProduct } from "./sqlite-writing.ts"
 import { facets } from "@effect-tavern/runtime/src/assembly.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { checkpointObject, checkpointValue } from "./checkpoint.ts"
+import { checkpointObject } from "./checkpoint.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
 import { gcSteps } from "./sqlite-queries.ts"
 
 type Asset = Record<string, unknown>
 type Kind = "pack" | "card"
-const decodeProduct = Schema.decodeUnknownSync(Product)
 const presets = new Map<string, { title: string; text: string; tag: PaletteTag }>(
   legacySentences.map(([key, title, text, tag]) => [key, { title, text, tag }]),
 )
@@ -58,20 +55,13 @@ function convert(kind: Kind, raw: Asset) {
     )
   }
   if (Array.isArray(asset.products))
-    asset.products = asset.products.flatMap((p: Partial<Product> & { id: string }) => {
+    asset.products = asset.products.flatMap((p: LegacyProduct) => {
       // Bare enable bits have no authored content. Named or shaped overrides can inherit a known question.
       const known = legacyStarter.products.find((d) => d.id === p.id)
       if (!p.text?.trim() && (!known || Object.keys(p).every((k) => ["id", "on", "text"].includes(k)))) return []
-      try {
-        const base = p.shape && p.role && p.text?.trim() ? {} : (known ?? { role: "theater", shape: { kind: "text" } })
-        const product = decodeProduct({ ...base, ...p, text: p.text?.trim() ? p.text : known?.text })
-        validate(product)
-        if (kind === "pack") decodeLayer({ id: "migration", name: "", products: [product] })
-        return [product]
-      } catch {
-        if (p.text?.trim()) entry("product-backup", p.label ?? "产物", p.text, false)
-        return []
-      }
+      // the shape is checked where products end (v24, sqlite-state-tree.ts), which keeps the theaters alone
+      const base = p.shape && p.role && p.text?.trim() ? {} : (known ?? { role: "theater", shape: { kind: "text" } })
+      return [{ ...base, ...p, text: p.text?.trim() ? p.text : known?.text }]
     })
   if (entries.length) asset[field] = entries
   for (const collection of [
@@ -123,7 +113,7 @@ export function migratePackSelection(db: Database) {
     .all()
   for (const a of anchors) {
     const value = convert(a.kind, JSON.parse(a.body))
-    const obj = checkpointObject(checkpointValue(a.kind, value))
+    const obj = checkpointObject(value)
     for (const step of anchorSteps(a.kind, a.entity_id, obj, !!a.origin_edited, a.updated_at))
       db.query(step.sql).run(...(step.params ?? []))
   }

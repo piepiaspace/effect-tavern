@@ -32,6 +32,7 @@ const has = (s: string) => (req: { messages?: unknown }) => JSON.stringify(req.m
 /** Every sample turn through one library and its logbook on `screen`. */
 export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => {
   const mock = new LLMock({ port: 0 })
+  const isRecord = (req: { messages?: unknown }) => JSON.stringify(req.messages ?? "").includes("<state_schema>")
   mock.on({ predicate: has("上岸") }, { error: { message: forbidden, type: "permission_denied" }, status: 403 })
   mock.on(
     { predicate: has("一起看吧") },
@@ -39,14 +40,10 @@ export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => 
     { truncateAfterChunks: 1 },
   )
   mock.on(
-    { toolName: "finish_record", toolResultContains: "invalid_tool_call" },
-    { toolCalls: [{ id: "f2", name: "finish_record", arguments: { notes: "竹林起雾，远处有箫声。" } }] },
+    { predicate: (req) => isRecord(req) && has("竹林")(req) },
+    { content: JSON.stringify({ state: { place: "竹林" }, events: ["竹林起雾，远处有箫声。"] }) },
   )
-  mock.on(
-    { toolName: "finish_record", predicate: has("竹林") },
-    { toolCalls: [{ id: "f1", name: "finish_record", arguments: {} }] },
-  )
-  mock.on({ toolName: "finish_record" }, { toolCalls: [{ id: "f0", name: "finish_record", arguments: { notes: "" } }] })
+  mock.on({ predicate: isRecord }, { content: JSON.stringify({ state: { place: "观星台" } }) })
   mock.on({ predicate: has("竹林") }, { content: "竹影摇动，远处传来箫声。" })
   mock.on({}, { content: "（她从星图上抬起头）\n\n伴星：「你好。今晚的星星很亮，要一起看吗？」" })
   await mock.start()
@@ -76,13 +73,16 @@ export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => 
         secret: secret.id,
         models: [{ id: ModelId.make(model) }],
       })
-    lib.toggle("pack", "starter", { kind: "products", id: "notes", enabled: true })
     lib.toggle("pack", "starter", { kind: "products", id: "options", enabled: false })
     const story = (title: string, o: { setting?: string; named?: string } = {}) => {
       const { id } = lib.cards.create()
       lib.cards.save(id, {
         ...lib.cards.get(id),
         title,
+        state: {
+          schema: { type: "object", properties: { place: { type: "string" } }, required: ["place"] },
+          initial: { place: "" },
+        },
         ...(o.setting && { lore: [{ id: "setting", activation: "always", text: o.setting }] }),
       })
       const s = lib.stories.create(id)

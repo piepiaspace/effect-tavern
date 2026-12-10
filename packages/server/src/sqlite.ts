@@ -68,6 +68,7 @@ import {
   migrateStarterTags,
 } from "./sqlite-pack-selection.ts"
 import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite-writing.ts"
+import { migrateStateTree } from "./sqlite-state-tree.ts"
 import {
   checkpointStore,
   migrateCheckpoints,
@@ -75,7 +76,6 @@ import {
   anchorSteps,
   initialAnchor,
 } from "./sqlite-checkpoints.ts"
-
 import { storyCalls } from "./sqlite-calls.ts"
 import {
   objects,
@@ -95,7 +95,6 @@ import { isTurnInput, migrateNodeSearch, searchStories, upsertNodeTextStep } fro
 export { fold } from "./sqlite-search.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
-
 import { legacyStarter } from "./sqlite-starter.ts"
 import type { Change, Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
 import type { Filed } from "@effect-tavern/runtime/src/session.ts"
@@ -434,6 +433,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migrateNodeSearch,
   migratePolishTags,
   THEME_TABLES_SQL,
+  migrateStateTree,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {

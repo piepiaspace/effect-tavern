@@ -55,7 +55,7 @@ function toggleDefaults(value: unknown, collections: string[]) {
   const result: Record<string, unknown> = { ...value }
   for (const key of collections) {
     const list = result[key]
-    const flag = key === "products" ? "on" : "enabled"
+    const flag = key === "theaters" ? "on" : "enabled"
     if (Array.isArray(list))
       result[key] = list.map((item) => {
         if (item[flag] !== true) return item
@@ -69,11 +69,11 @@ function toggleDefaults(value: unknown, collections: string[]) {
 export function checkpointValue(kind: CheckpointKind, value: unknown) {
   switch (kind) {
     case "card":
-      return toggleDefaults(value, ["lore", "fiction", "lexicon", "products"])
+      return toggleDefaults(value, ["lore", "fiction", "lexicon", "theaters"])
     case "hat":
       return normalizeHatDelivery(decodeStoredHat(value))
     case "pack":
-      return toggleDefaults(decodeStoredLayer(value), ["entries", "lexicon", "products"])
+      return toggleDefaults(decodeStoredLayer(value), ["entries", "lexicon", "theaters"])
     case "persona":
       return checkpointPersona(value)
   }

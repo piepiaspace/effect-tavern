@@ -2,13 +2,28 @@ import { PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // v13 stored authoring fields on both packs and card-local rows.
 import type { Database } from "bun:sqlite"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
-import type { Product } from "@effect-tavern/runtime/src/product.ts"
 import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import { checkpointObject } from "./checkpoint.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
 import { gcSteps } from "./sqlite-queries.ts"
 
-export type LegacyProduct = { id: string } & Partial<Omit<Product, "id">>
+/** A product row as libraries before v24 stored it (the runtime's `Product` then): read by the migrations only. */
+export type LegacyProduct = {
+  id: string
+  label?: string
+  text?: string
+  shape?: unknown
+  role?: "world" | "chronicle" | "theater"
+  initial?: unknown
+  fold?: unknown
+  when?: unknown
+  on?: boolean
+  trigger?: "demand" | "turn"
+  feed?: boolean
+  recall?: unknown
+  surface?: "theater" | "composer"
+  judge?: string
+}
 type OldWriting = {
   pov?: string
   povText?: string
@@ -102,7 +117,10 @@ export function migrateLocalAssembly(db: Database) {
         .filter(
           (p) =>
             (p.text !== undefined && p.role && p.shape) ||
-            base?.products?.some((d) => d.id === p.id && d.text !== undefined),
+            ((base?.products ?? (base as { theaters?: LegacyProduct[] } | undefined)?.theaters)?.some(
+              (d) => d.id === p.id && d.text !== undefined,
+            ) ??
+              false),
         )
         .map((p) => p.id),
     )

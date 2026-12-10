@@ -1,5 +1,7 @@
 import { NodeId, StoryId, isResourceId } from "@effect-tavern/runtime/src/ids.ts"
-import { composer } from "@effect-tavern/runtime/src/product.ts"
+import type { Schema } from "effect"
+import { isComposerTheater } from "@effect-tavern/runtime/src/theater.ts"
+import { getAtPointer, normalizePointer } from "@effect-tavern/runtime/src/state.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { terminalText } from "./term/screen.ts"
 import type { CliEvent, CliHost } from "./cli-host.ts"
@@ -8,19 +10,18 @@ const idOf = (text: string) => {
   if (!/^\d+$/.test(text)) throw new Error(`expected node id, got ${text}`)
   return NodeId.make(Number(text))
 }
-/** A field value as typed: JSON when it parses (`3`, `true`, `"a b"`), the raw text otherwise. */
-const scalar = (raw: string) => {
-  let value: unknown
+/** A state value as typed: JSON when it parses (`3`, `true`, `"a b"`, `["x"]`), the raw text otherwise. */
+const jsonOf = (raw: string): Schema.Json => {
   try {
-    value = JSON.parse(raw)
+    return JSON.parse(raw) as Schema.Json
   } catch {
-    value = raw
+    return raw
   }
-  if (!["number", "boolean", "string"].includes(typeof value)) throw new Error("field value must be scalar")
-  return value as string | number | boolean
 }
+/** `path=value` as the patch op that sets it: `add` on an object member replaces it or creates it (RFC 6902). */
+const setOp = (path: string, raw: string) => ({ op: "add" as const, path: normalizePointer(path), value: jsonOf(raw) })
 const help =
-  "/greet [index], /act text, /note text, /pin resource-id text, /set field=value, /notebook [json], /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop, /quit"
+  "/greet [index], /act text, /note text, /pin resource-id text, /set /path=value, /notebook [json], /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop, /quit"
 
 export const play = async (
   host: CliHost,
@@ -44,7 +45,7 @@ export const play = async (
   if (options.user?.trim()) await host.wearName(story, options.user.trim())
   let head = (await host.timeline(story)).head
   const view = await host.card(story)
-  const suggestions = view.layer.products.filter(composer)
+  const suggestions = view.layer.theaters.filter(isComposerTheater)
   const emit = (event: CliEvent) => {
     if (event.kind === "change") head = event.head
     if (options.jsonl) console.log(JSON.stringify(event))
@@ -78,9 +79,12 @@ export const play = async (
       console.log()
       if (head !== null) {
         const detail = await host.detail(story, head)
-        for (const f of detail.fieldChanges) console.log(`${f.path}: ${f.was} → ${f.now}`)
+        for (const p of detail.patches)
+          console.log(
+            `${p.path}: ${JSON.stringify(getAtPointer(detail.beforeState, p.path)) ?? "—"} → ${JSON.stringify(getAtPointer(detail.afterState, p.path)) ?? "—"}`,
+          )
         for (const p of suggestions)
-          if (detail.products[p.id] !== undefined) console.log(JSON.stringify(detail.products[p.id]))
+          if (detail.theaters[p.id] !== undefined) console.log(JSON.stringify(detail.theaters[p.id]))
         if (action.kind === "greet" && !streamed)
           console.log((await host.timeline(story)).nodes.find((n) => n.id === head)?.prose ?? "")
       }
@@ -117,12 +121,8 @@ export const play = async (
       }
       case "/set": {
         const split = rest.indexOf("=")
-        if (split < 1) throw new Error("use /set field=value (strings may be JSON quoted)")
-        return send({
-          kind: "setField",
-          node: node(),
-          effects: [{ path: rest.slice(0, split), set: scalar(rest.slice(split + 1)) }],
-        })
+        if (split < 1) throw new Error("use /set /path=value (values may be JSON)")
+        return send({ kind: "setField", node: node(), patches: [setOp(rest.slice(0, split), rest.slice(split + 1))] })
       }
       case "/notebook":
         if (!rest) return show("notebook", (await host.detail(story, node())).notebook ?? {})
@@ -166,9 +166,7 @@ export const play = async (
       await send({
         kind: "greet",
         ...(options.greeting !== undefined && { greeting: options.greeting }),
-        ...(options.set && {
-          opening: Object.entries(options.set).map(([path, v]) => ({ path, set: scalar(v) })),
-        }),
+        ...(options.set && { patches: Object.entries(options.set).map(([path, v]) => setOp(path, v)) }),
         ...(options.note !== undefined && { note: options.note }),
       })
     if (options.input !== undefined) return await line(options.input)
