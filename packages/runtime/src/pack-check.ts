@@ -9,7 +9,7 @@ import {
   Layer,
   nameProblem,
   packIdCollections,
-  packProductProblem,
+  packTheaterProblem,
   paletteIssues,
 } from "./layer.ts"
 import type { Diagnostic } from "./lint.ts"
@@ -28,7 +28,7 @@ export interface PackCheckReport {
   counts: {
     entries: number
     enabledEntries: number
-    products: number
+    theaters: number
     lexicon: number
     snippets: number
     format: number
@@ -39,7 +39,7 @@ export interface PackCheckReport {
 const emptyReport = (diagnostics: Diagnostic[] = []): PackCheckReport => ({
   diagnostics,
   holes: [],
-  counts: { entries: 0, enabledEntries: 0, products: 0, lexicon: 0, snippets: 0, format: 0 },
+  counts: { entries: 0, enabledEntries: 0, theaters: 0, lexicon: 0, snippets: 0, format: 0 },
   tokens: 0,
 })
 
@@ -174,10 +174,9 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
     }
   }
 
-  // Writing pack product constraints + Product `validate`.
-  for (const [index, product] of (pack.products ?? []).entries()) {
-    const message = packProductProblem(product)
-    if (message) diagnostics.push({ rule: "product", level: "error", path: `products[${index}]`, message })
+  for (const [index, theater] of (pack.theaters ?? []).entries()) {
+    const message = packTheaterProblem(theater)
+    if (message) diagnostics.push({ rule: "theater", level: "error", path: `theaters[${index}]`, message })
   }
 
   // Names validation (mirrors `resolveWithTrace`).
@@ -192,7 +191,7 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
   const enabledEntries = (pack.entries ?? []).filter((e) => e.enabled !== false)
   const texts: string[] = [
     ...enabledEntries.flatMap(entryTexts),
-    ...(pack.products ?? []).flatMap((p) => [p.text, p.judge ?? ""]),
+    ...(pack.theaters ?? []).flatMap((t) => [t.text, t.judge ?? ""]),
     ...(pack.snippets ?? []).flatMap((s) => [s.text, s.after ?? ""]),
     ...(pack.polish?.judges ?? []).filter((j) => j.enabled !== false).flatMap((j) => [j.label, j.judge]),
   ]
@@ -222,7 +221,7 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
     counts: {
       entries: pack.entries?.length ?? 0,
       enabledEntries: enabledEntries.length,
-      products: pack.products?.length ?? 0,
+      theaters: pack.theaters?.length ?? 0,
       lexicon: pack.lexicon?.length ?? 0,
       snippets: pack.snippets?.length ?? 0,
       format: pack.format?.length ?? 0,

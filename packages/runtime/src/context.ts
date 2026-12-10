@@ -1,12 +1,9 @@
-import { type ResourceId, entryResourceId, memoryResourceId } from "./ids.ts"
+import { type ResourceId, entryResourceId } from "./ids.ts"
 // Resource identity, immutable deliveries and request-local residency. Story unlocks are
 // resolved by derived.ts; a lookup can only see this already-authorized resource set.
 import type { State as Paths } from "./cond.ts"
-import { holds } from "./cond.ts"
 import type { Lore } from "./lore.ts"
 import type { PackEntry } from "./layer.ts"
-import { feedsChronicle, itemText, type Product } from "./product.ts"
-import { worldValue, type WorldState } from "./world.ts"
 import type { PlayerCatalogItem } from "./projection.ts"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex } from "@noble/hashes/utils.js"
@@ -32,7 +29,6 @@ export interface Resource extends DeliverySnapshot {
   activation: "always" | "on_demand"
   position?: "head" | "tail"
   disclosures: readonly Disclosure[]
-  product?: string
   of?: ResourceId // a section's entry resource (`card:<entry>` or `pack:<row>/<entry>`); never frozen into the snapshot
 }
 const encoder = new TextEncoder()
@@ -427,21 +423,17 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
   return { tools, readable, units, search, catalog, read, told, delivered, disclosures }
 }
 
-/** Materialize unlocked lore, pack entries and recalled rows before applying reader permissions. */
+/** Materialize unlocked lore and pack entries before applying reader permissions. */
 export const resourcesAt = ({
   lore: I,
   state: s,
   seen,
   packs,
-  products,
-  chronicle = {},
 }: {
   lore: Lore<Paths, readonly string[]>
-  state: WorldState & Paths
+  state: Paths
   seen: readonly Disclosure[]
   packs: readonly PackEntry[]
-  products: readonly Product[]
-  chronicle?: Record<string, unknown>
 }): Resource[] => {
   const entries: Resource[] = I.entries.flatMap((e) => {
     const depth = I.current(e, s, seen)
@@ -457,37 +449,5 @@ export const resourcesAt = ({
     }
     entries.push(...cached)
   }
-  const ps = products.filter((p) => p.on && p.recall !== undefined)
-  const memory: Resource[] = ps.flatMap((p) => {
-    const value = p.role === "world" ? worldValue(p, s.world[p.id]) : chronicle[p.id]
-    if (!Array.isArray(value)) return []
-    return value.flatMap((item): Resource[] => {
-      if (p.shape.kind === "table" && p.shape.filter && !holds(p.shape.filter, item)) return []
-      const rev = revision(item)
-      const identity =
-        p.role === "world" && p.shape.kind === "table"
-          ? item.entityId
-          : typeof p.fold === "object"
-            ? item[p.fold.key]
-            : rev
-      const text = itemText(item)
-      return [
-        {
-          resourceId: memoryResourceId(p.id, String(identity)),
-          revision: rev,
-          title: p.shape.kind === "table" ? String(item[p.recall as string]) : String(item),
-          text,
-          source: "memory",
-          ...policy("memory"),
-          product: p.id,
-          disclosures: [],
-        },
-      ]
-    })
-  })
-  return [...new Map([...entries, ...memory].map((r) => [r.resourceId, r])).values()]
+  return [...new Map(entries.map((r) => [r.resourceId, r])).values()]
 }
-
-/** Feed rows are already held through Current, so lookup does not ask for them again. */
-export const fedResources = (resources: readonly Resource[], products: readonly Product[]) =>
-  resources.filter((r) => r.product && products.some((p) => p.id === r.product && !feedsChronicle(p) && p.on && p.feed))

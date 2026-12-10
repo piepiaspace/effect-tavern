@@ -15,8 +15,8 @@ import {
   type BoundDecision,
   type Fault,
 } from "@effect-tavern/provider"
-import { Effect, Schema, Stream } from "effect"
-import type { Effect_, Card } from "./card.ts"
+import { Effect, Schema, Stream, type JsonPatch } from "effect"
+import type { Card } from "./card.ts"
 import { derivedFor, makeTurnMemoCore, type Node } from "./derived.ts"
 import type { Hat } from "./fragment.ts"
 import { policyFor, type Policy } from "./history.ts"
@@ -34,8 +34,8 @@ import { nodeCondition, projectNodeMedia } from "./media.ts"
 import { turnDirection } from "./request.ts"
 import { expandInput } from "./names.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
-import type { Product } from "./product.ts"
-import { worldEffects, worldValue } from "./world.ts"
+import type { Theater } from "./theater.ts"
+import { applyPatch, StateError } from "./state.ts"
 import { pipelineFor } from "./pipeline/run.ts"
 import { storyLog } from "./pipeline/story.ts"
 import { emitting } from "./pipeline/events.ts"
@@ -115,7 +115,7 @@ export type Call = Extract<Event, { kind: "call" }>
 export type Filed = { readonly node: NodeId; readonly calls: readonly Call[] }
 export type Store = Log.Store<Turn, Filed>
 /** A product as a call asked for it: what its answer is called, how it is drawn, and whose it is (layer.ts `From`). */
-export type Asked = Pick<Product, "id" | "label" | "shape" | "role" | "surface"> & { from: string }
+export type Asked = Pick<Theater, "id" | "label" | "schema" | "surface"> & { from: string }
 export type TheaterMode = "auto" | "demand" | "interval"
 /** An action the story's state refuses now; the message is the reason, shown as the turn's error. */
 export { Rejected } from "./rejected.ts"
@@ -144,9 +144,9 @@ export const cardView = (card: Card | PreparedCard, rows: Rows = {}) => {
   return {
     meta: prepared.meta,
     greetings: prepared.greetings,
-    rules: c.rules,
+    ...(c.state !== undefined && { state: c.state }),
     fiction: prepared.fiction,
-    catalogs: a.catalogs.length ? a.catalogs : c.catalogs, // attachments by id as declared: a gallery draws them, a reader resolves a node's id
+    catalogs: a.catalogs.length ? a.catalogs : c.catalogs,
     ...(prepared.views.length && { views: prepared.views }),
     ...(c.media !== undefined && { media: c.media }),
     layer: shown(a.resolved),
@@ -192,7 +192,7 @@ export const makeSession = ({
   const scope = (A: Assembly) => {
     const derived = derivedFor(core, A, () => policy ?? policyOf())
     const pipeline = pipelineFor(A, story, derived, { model: modelFor, decision: decisionFor, hat })
-    const { card, products, catalogs, layer, change } = pipeline
+    const { card, compiledState, theaters, catalogs, layer, change } = pipeline
     const views = A.prepared.views
     const moveHead = (next: Parameters<typeof held.commit>[0]) => {
       const old = held.log.head
@@ -202,70 +202,49 @@ export const makeSession = ({
       return { ...result, invalidated: affected }
     }
 
-    const expandedWorld = (state: ReturnType<ReturnType<typeof derived.at>["context"]>) =>
-      Object.fromEntries(
-        products()
-          .filter((p) => p.role === "world")
-          .map((p) => [p.id, worldValue(p, state.world[p.id])]),
-      )
-
     const toTimeline = (parents: readonly Turn[], n: Node): TimelineNode => {
-      let state: ReturnType<ReturnType<typeof derived.at>["context"]> | undefined
-      let world: Record<string, unknown> | undefined
-      const context = () => (state ??= derived.at([...parents, n.turn]).context())
+      let ctx: ReturnType<ReturnType<typeof derived.at>["context"]> | undefined
+      const context = () => (ctx ??= derived.at([...parents, n.turn]).context())
       const matches = nodeCondition(n.state, n.events, context)
       const media = projectNodeMedia({
         views,
         media: card.media,
-        products: products(),
+        theaters: theaters(),
         catalogs: catalogs(),
-        turnProducts: n.turn.products,
-        fields: n.state,
+        turnTheaters: n.turn.theaters,
+        state: n.state,
         events: n.events,
         context,
       })
       const titles = A.packTitles
-      const node = timelineNode(n, derived.at(parents).state, card.rules, products(), media, (id) =>
+      const node = timelineNode(n, derived.at(parents).state, compiledState, theaters(), media, (id) =>
         Object.hasOwn(titles, id) ? titles[id] : undefined,
       )
-      // Earlier journals only prove interruption when the narrator itself stopped.
-      if (!node.recordTargets && !node.stages?.record && node.end === "stopped")
-        node.recordTargets = pipeline.recordTargets(parents, n.turn)
       const applicable = views.filter((v) => !v.when || matches(v.when))
-      const turnFields = views.some((v) => residency(v) === "turn")
-      if (turnFields) node.fields = n.state
-      const latestContext = {
-        ...(card.rules.derived?.length && { derived: context().derived! }),
-        fields: n.state,
-        get world() {
-          return (world ??= expandedWorld(context()))
-        },
-      }
+      const visible = compiledState.visibleState(n.state)
+      if (views.some((v) => residency(v) === "turn")) node.state = visible
+      const latestContext = { state: visible, derived: n.derived }
 
-      // Evaluate each shell as it could appear on its turn. Only displayed images travel with history.
       const gallery = card.media?.gallery
       const viewImages = gallery?.length
         ? applicable.flatMap((view) => {
-            // as on its own turn, where a `latest` view is on the head: only a turn view with nothing to show is out
             if (viewMount(view, { applies: true, head: true, theater: node.theater }) === "turn-nothing") return []
             const bindings = viewBindings({
               view,
               node,
-              products: products(),
+              theaters: theaters(),
               names: layer().names,
-              fields: card.rules.fields,
+              compiledState,
               ...(residency(view) === "latest" && { context: latestContext }),
             })
             return displayedImages(view.tree, bindings).filter((hit) => gallery.includes(hit.catalog))
           })
         : []
       const head = n.id === held.log.head
-      // drawn here or on its own turn: everything that applies but a `latest` view off the head
       const rendered = applicable.filter(
         (v) => viewMount(v, { applies: true, head, theater: node.theater }) !== "latest-not-head",
       )
-      if (rendered.some((v) => residency(v) === "latest")) node.latestContext = { ...latestContext }
-      // a `latest` view applies on history too, though it mounts only on the head: its claim on `consumes` holds there
+      if (rendered.some((v) => residency(v) === "latest")) node.latestContext = latestContext
       if (views.some((v) => v.when)) node.applicableViews = applicable.filter((v) => v.when).map((v) => v.id)
       if (!head && media?.viewMedia) {
         const slots = media.viewMedia.filter((slot) => rendered.some((v) => v.id === slot.viewId))
@@ -276,7 +255,7 @@ export const makeSession = ({
       return node
     }
 
-    return { ...pipeline, moveHead, expandedWorld, toTimeline }
+    return { ...pipeline, moveHead, toTimeline }
   }
   let cachedAssembly:
     | {
@@ -321,7 +300,7 @@ export const makeSession = ({
     if (
       cachedAssembly &&
       cachedAssembly.prepared === prepared &&
-      (!fixed || sameFlags(cachedAssembly.onFlags, fixed.card.products)) &&
+      (!fixed || sameFlags(cachedAssembly.onFlags, fixed.card.theaters)) &&
       sameValue(cachedAssembly.pack, r.pack) &&
       sameValue(cachedAssembly.local, r.local) &&
       sameValue(cachedAssembly.persona, r.persona)
@@ -337,7 +316,7 @@ export const makeSession = ({
       pack: r.pack,
       local: r.local,
       persona: r.persona,
-      onFlags: fixed?.card.products?.map((p) => p.on),
+      onFlags: fixed?.card.theaters?.map((t) => t.on),
       value,
     }
     return value
@@ -351,31 +330,38 @@ export const makeSession = ({
      *  A greeting with text and no note is the static root above; otherwise node 0 is narrated from the note on the
      *  opened state, its text never prepended. */
     begin: (
-      a: { greeting?: number; opening?: readonly (typeof Effect_.Type)[]; note?: string },
+      a: { greeting?: number; patches?: readonly JsonPatch.JsonPatchOperation[]; note?: string },
       signal: TurnSignal = unsignalled(),
     ): Events => {
       const S = now()
-      const { card } = S
+      const { card, compiledState } = S
       const i = a.greeting ?? 0
       const g = card.greetings[i] ?? (!card.greetings.length && a.note ? {} : undefined)
       if (!g) return Stream.fail(new Rejected({ message: `no greeting ${i}` }))
-      for (const e of a.opening ?? []) {
-        const f = "path" in e ? card.rules.fields.find((f) => f.path === e.path) : undefined
-        if (!f?.start || f.hidden)
-          return Stream.fail(
-            new Rejected({
-              message: `${"path" in e ? e.path : JSON.stringify(e)}: not a field the player sets at the start`,
-            }),
-          )
+      for (const op of a.patches ?? []) {
+        const node = compiledState.resolvePointer(op.path)
+        if (!node?.annotations.start || node.annotations.hidden)
+          return Stream.fail(new Rejected({ message: `${op.path}: not a field the player sets at the start` }))
       }
-      const opening = [...(g.do ?? []), ...(a.opening ?? [])]
-      // text and note count when they say something (lint `empty-greeting` reads them the same way)
+      const patches = [...(g.patches ?? []), ...(a.patches ?? [])]
+      const events = g.events ?? []
       const note = [g.note?.trim() && g.note, a.note?.trim() && a.note].filter(Boolean).join("\n\n")
       if (g.text?.trim() && !note)
-        return Stream.succeed<Event>({ kind: "change", ...S.greet({ ...g, ...(opening.length && { do: opening }) }) })
+        return Stream.succeed<Event>({
+          kind: "change",
+          ...S.greet({ ...g, ...(patches.length && { patches }) }),
+        })
       return emitting(
         (emit) =>
-          S.turn(emit, signal, null, { text: "", note }, "lookup", undefined, opening.length ? opening : undefined),
+          S.turn(
+            emit,
+            signal,
+            null,
+            { text: "", note },
+            "lookup",
+            undefined,
+            patches.length || events.length ? { patches, events } : undefined,
+          ),
         rest(),
         signal,
       )
@@ -393,11 +379,10 @@ export const makeSession = ({
       if (nodeId !== null && !held.log.nodes.has(nodeId)) throw new Rejected({ message: "no node " + nodeId })
       const S = now()
       const here = S.derived.at(chain(nodeId))
-      const state = here.context()
       return {
-        worldState: state,
+        state: S.compiledState.visibleState(here.state),
+        derived: here.derived,
         playerCatalog: here.playerCatalog(),
-        products: S.expandedWorld(state),
       }
     },
     projectTimeline: (n: Node): TimelineNode => now().toTimeline(chain(n.parent), n),
@@ -424,7 +409,7 @@ export const makeSession = ({
       return turnDetail(
         S.derived.at(path).node(false),
         S.derived.at(path.slice(0, -1)).state,
-        S.card.rules,
+        S.compiledState,
         resolveNotebook(path, t.notebook?.nextDirection),
       )
     },
@@ -451,9 +436,11 @@ export const makeSession = ({
     },
     /** A node and its descendants gone for good: deleting a thread is dropping its root. */
     drop: (id: NodeId): Change => now().moveHead(Log.drop(held.log, id)),
-    /** The card's rules as data, for a client that draws state: field bounds and readout options. */
-    get rules() {
-      return getPrepared().card.rules
+    get stateSpec() {
+      return getPrepared().card.state
+    },
+    get compiledState() {
+      return getPrepared().state
     },
     /** The card's name and size (`cardView`), as its latest version has them. */
     get meta() {
@@ -521,9 +508,9 @@ export const makeSession = ({
                   Log.add(held.log, {
                     ...t,
                     end: beforeOver ?? t.end,
-                    changes: [],
-                    answers: {},
-                    products: t.passageSeed?.products ?? {},
+                    patches: [],
+                    events: [],
+                    theaters: {},
                     reply: [{ type: "text", text: patch.text! }],
                     sibling: "edit",
                   }),
@@ -543,23 +530,27 @@ export const makeSession = ({
     },
     setNotebook: (id: NodeId, notebook: StageNotebook): Change =>
       now().amend(id, (cur) => ({ node: { ...cur, notebook, notebookEdited: true }, fold: false }))!,
-    /** The player sets fields on a node (a status bar's +/-): effects appended to the node's `adjust`, validated against
-     *  the card's bounds and enums now, replayed in the fold after everything the turn itself did. Every descendant sees
-     *  it. A value outside the field throws and leaves the node as it was. */
-    setField: (nodeId: NodeId, effects: readonly (typeof Effect_.Type)[]): Change => {
+    /** Player sovereignty: validates each patch op against its target sub-schema on the current node and appends to
+     *  `adjustPatch` (applied last in the fold). Never refuses a player edit because of old descendant branches. */
+    setField: (nodeId: NodeId, patches: readonly JsonPatch.JsonPatchOperation[]): Change => {
       const S = now()
       const t = turnOf(nodeId)
-      if (effects.some((e) => "event" in e)) throw new Rejected({ message: "setField cannot emit events" })
-      const current = S.derived.at(chain(nodeId)).context()
-      const world = worldEffects(S.products(), S.catalogs(), current.world, true)
+      const currentState = S.derived.at(chain(nodeId)).state
       try {
-        S.rpg.apply(current.fields, effects, world.write)
+        for (const op of patches) {
+          const targetPath = op.path.endsWith("/-") ? op.path.slice(0, -2) + "/0" : op.path
+          const node = S.compiledState.resolvePointer(targetPath)
+          if (!node) throw new Rejected({ message: `${op.path}: unknown state path` })
+          if ((op.op === "add" || op.op === "replace") && node.validate) node.validate(op.value)
+        }
+        applyPatch(currentState, patches)
       } catch (cause) {
-        if (Schema.isSchemaError(cause)) throw new Rejected({ message: cause.message })
-        throw cause
+        if (cause instanceof Rejected) throw cause
+        if (cause instanceof StateError || Schema.isSchemaError(cause)) throw new Rejected({ message: cause.message })
+        throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
       }
-      const adjust = [...(t.adjust ?? []), ...effects]
-      return { invalidated: [], ...S.amend(nodeId, (cur) => ({ node: { ...cur, adjust }, fold: true }))! }
+      const adjustPatch = [...(t.adjustPatch ?? []), ...patches]
+      return { invalidated: [], ...S.amend(nodeId, (cur) => ({ node: { ...cur, adjustPatch }, fold: true }))! }
     },
   }
 }
@@ -588,7 +579,7 @@ export const perform = (s: Session, a: Action, signal: TurnSignal = unsignalled(
         case "setNotebook":
           return Stream.succeed<Event>({ kind: "change", ...s.setNotebook(a.node, a.notebook) })
         case "setField":
-          return Stream.succeed<Event>({ kind: "change", ...s.setField(a.node, a.effects) })
+          return Stream.succeed<Event>({ kind: "change", ...s.setField(a.node, a.patches) })
         case "runStage":
           return s.runStage(a, signal)
         case "skipStage":

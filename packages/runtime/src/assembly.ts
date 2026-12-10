@@ -1,31 +1,29 @@
-import type { CardId } from "./ids.ts"
-// A card worked once per version (`PreparedCard`), and one request's world on it (`Assembly`): the card under the
-// player's rows, merged once, with the keys that say what two assemblies share (settlement: `mechanicsKey`; the
-// timeline: `timelineKey`). Pure values. session.ts stands every turn and read on one; the shelf (server shelf.ts) keeps
-// the prepared form of the cards it holds; preview.ts assembles the same way a turn does.
 import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
 import { canonicalJson } from "./canonical-json.ts"
-import { activeLore, loreLayers, makeCard, shownGreeting, type Card, type Rpg, type ShownGreeting } from "./card.ts"
+import { activeLore, loreLayers, shownGreeting, type Card, type ShownGreeting } from "./card.ts"
 import type { State as Paths } from "./cond.ts"
 import { gateOf } from "./derived.ts"
+import type { CardId } from "./ids.ts"
 import { catalogsOf, resolve, resolveWithTrace, type Resolved, type ResolvedTrace, type Rows } from "./layer.ts"
 import { makeLore, namedLore, type Lore } from "./lore.ts"
 import { expand } from "./names.ts"
-import type { Catalog, Product } from "./product.ts"
+import { cardLogicSource, compileState, type CompiledState } from "./state.ts"
+import { compileCardLogic, type CompiledLogic, type PureInvoker } from "./state-check.ts"
+import type { Catalog, Theater } from "./theater.ts"
 import { tokens } from "./tokens.ts"
-import { compileCardViews } from "./view-template.ts"
 import type { CompiledView } from "./view-shell.ts"
+import { compileCardViews } from "./view-template.ts"
 
-/** What a card is, read off its structure: the harness's closed vocabulary (the
- *  player's own filing words are `Local.tags`, #133). `mode` is the default channel; each flag is whether the card has that mechanism (a
- *  visible field, an action, a readout, a lore entry, more than one opening); `tokens` is what the card's own text
- *  costs each turn, estimated (tokens.ts): the persona, fixed entries and fiction, as if all held. The keys are
- *  identifiers; a client draws them in its own words. Feeds both GET /cards rows and `cardView`. */
-export const facets = (card: Card, personaLines = [card.persona?.name, card.persona?.text].filter(Boolean)) => ({
+export const facets = (
+  card: Card,
+  personaLines = [card.persona?.name, card.persona?.text].filter(Boolean),
+  compiled: CompiledState = compileState(card.state),
+) => ({
   hasPlayerCharacter: card.hasPlayerCharacter !== false,
-  fields: card.rules.fields.some((f) => !f.hidden),
-  readouts: !!card.rules.readouts?.length,
+  fields: compiled.listFields().some((f) => !f.annotations.hidden),
+  logic: !!card.logic,
+  theaters: !!card.theaters?.length,
   lore: card.lore.length > 0,
   openings: card.greetings.length > 1,
   tokens: tokens(
@@ -41,70 +39,85 @@ export const facets = (card: Card, personaLines = [card.persona?.name, card.pers
 export type Facets = ReturnType<typeof facets>
 
 const digest = (value: unknown) => bytesToHex(sha256(utf8ToBytes(canonicalJson(value))))
-const cardMeta = (card: Card) => {
-  const f = facets(card) // once: the shelf row's facets and the head size are the same reading
+
+const cardMeta = (card: Card, compiled: CompiledState) => {
+  const f = facets(card, [card.persona?.name, card.persona?.text].filter(Boolean), compiled)
   return {
     id: card.id,
     title: card.title ?? card.id,
     summary: card.summary,
-    creator: card.creator, // the author's three facts about the card, for the card page
+    creator: card.creator,
     version: card.version,
     source: card.source,
     heading: card.heading,
     hasPlayerCharacter: f.hasPlayerCharacter,
     director: !!card.director,
     guard: card.guard.length,
-    lore: { entries: card.lore.length, layers: card.lore.reduce((n, e) => n + loreLayers(e).length, 0) }, // the card's size; what is readable now is on the node
-    tokens: { head: f.tokens }, // what the card's own text costs each turn, estimated (`facets`)
-    facets: f, // what the card is: the shelf's `#facet` filter, the same function GET /cards rows read
-  } // leaves as JSON, which drops undefined
+    lore: { entries: card.lore.length, layers: card.lore.reduce((n, e) => n + loreLayers(e).length, 0) },
+    tokens: { head: f.tokens },
+    facets: f,
+  }
 }
 export type CardMeta = ReturnType<typeof cardMeta>
-/** The fiction's modules without their text: id, shown name, and the state condition that makes one a variant. */
 export type ShownFiction = Pick<Card["fiction"][number], "id" | "label" | "when">
 
-/** One version of a card, worked once: everything that reads the card alone and not the player's rows. The shelf keeps
- *  one per card it holds (server shelf.ts); a session and `cardView` read it instead of working the card again. `bytes`
- *  is the stored JSON's length, what the shelf's cache weighs it by. */
 export interface PreparedCard {
   readonly card: Card
   readonly bytes: number
-  readonly meta: CardMeta // `facets` and the head size included
+  readonly meta: CardMeta
   readonly greetings: readonly ShownGreeting[]
   readonly fiction: readonly ShownFiction[]
   readonly views: readonly CompiledView[]
-  readonly rpg: Rpg
-  readonly activeLore: ReturnType<typeof activeLore> // normalized: layers, unlock and offer filled
-  readonly cardMechanicsKey: string // the card's rules, world products and catalogs: what settlement reads off it
+  readonly state: CompiledState
+  readonly logic?: CompiledLogic
+  readonly activeLore: ReturnType<typeof activeLore>
+  readonly cardMechanicsKey: string
 }
+
 const isPrepared = (x: Card | PreparedCard): x is PreparedCard => "cardMechanicsKey" in x
-/** A prepared card as given, or a card prepared on the spot (weighed 0: it is in no cache). */
-export const preparedOf = (card: Card | PreparedCard): PreparedCard => (isPrepared(card) ? card : prepareCard(card, 0))
-/** A card prepared; with `previous` (an earlier version of the same card), what is unchanged is taken from it: the
- *  compiled views when the views are the same, the rules engine when the mechanics are. */
-export const prepareCard = (card: Card, bytes: number, previous?: PreparedCard): PreparedCard => {
+
+export const preparedOf = (
+  card: Card | PreparedCard,
+  options?: { readonly preparePure?: (source: string) => PureInvoker },
+): PreparedCard => (isPrepared(card) ? card : prepareCard(card, 0, undefined, options))
+
+export const prepareCard = (
+  card: Card,
+  bytes: number,
+  previous?: PreparedCard,
+  options?: { readonly preparePure?: (source: string) => PureInvoker },
+): PreparedCard => {
   const cardMechanicsKey = digest({
-    rules: card.rules,
-    world: (card.products ?? []).filter((p) => p.role === "world"),
+    state: card.state,
+    logic: card.logic,
+    over: card.over,
     catalogs: card.catalogs ?? [],
   })
+  const sameMechanics = previous?.cardMechanicsKey === cardMechanicsKey
+  const logic =
+    sameMechanics && previous.logic
+      ? previous.logic
+      : card.logic && options?.preparePure
+        ? compileCardLogic(cardLogicSource(card.logic), options.preparePure)
+        : undefined
+  const state = sameMechanics
+    ? previous.state
+    : compileState(card.state, logic?.hasNormalize ? (next, prev) => logic.normalize(next, prev) : undefined)
   const sameViews = previous && canonicalJson(previous.card.views ?? []) === canonicalJson(card.views ?? [])
   return {
     card,
     bytes,
-    meta: cardMeta(card),
+    meta: cardMeta(card, state),
     greetings: card.greetings.map(shownGreeting),
     fiction: card.fiction.map(({ id, label, when }) => ({ id, label, when })),
     views: sameViews ? previous.views : compileCardViews(card.views),
-    rpg: previous?.cardMechanicsKey === cardMechanicsKey ? previous.rpg : makeCard(card.rules),
+    state,
+    ...(logic ? { logic } : {}),
     activeLore: activeLore(card),
     cardMechanicsKey,
   }
 }
 
-/** One request's world: a prepared card under the player's rows as they stand, merged once (layer.ts), its lore engine
- *  and names, and the keys that say what it shares with another. A value: a turn holds the one it began with from lookup
- *  to record, and a toggle or a card edit meanwhile makes a new one beside it. */
 export interface Assembly {
   readonly prepared: PreparedCard
   readonly rows: Rows
@@ -112,16 +125,16 @@ export interface Assembly {
   readonly resolved: Resolved
   readonly lore: Lore<Paths, readonly string[]>
   readonly packNames: Readonly<Record<string, string>>
-  readonly packTitles: Readonly<Record<string, string>> // `packTitles`
+  readonly packTitles: Readonly<Record<string, string>>
   readonly catalogs: readonly Catalog[]
-  readonly mechanicsKey: string // equal keys settle every turn alike (derived.ts `settledFor`)
-  readonly timelineKey: string // equal keys project every node alike (`timelineKey`); worked when first read
+  readonly mechanicsKey: string
+  readonly timelineKey: string
 }
+
 export const assemble = (prepared: PreparedCard, rows: Rows, cardId: CardId = prepared.card.id): Assembly => {
   const { card } = prepared
   const trace = resolveWithTrace(card, rows, { cardId })
   const resolved = trace.resolved
-  // Pack resources bypass the story disclosure engine, so a same-named Pack can never unlock card lore.
   const lore = makeLore<Paths, readonly string[]>(
     namedLore(
       prepared.activeLore.map((e) => ({ ...e, source: "card" as const, ...gateOf(e.id, e.offer) })),
@@ -130,7 +143,6 @@ export const assemble = (prepared: PreparedCard, rows: Rows, cardId: CardId = pr
   )
   const catalogs = catalogsOf(card, rows)
   const ownCatalogs = catalogs === card.catalogs || (!card.catalogs?.length && !catalogs.length)
-  const otherWorld = resolved.products.filter((p) => p.role === "world" && p.from !== "card")
   let key: string | undefined
   return {
     prepared,
@@ -141,18 +153,13 @@ export const assemble = (prepared: PreparedCard, rows: Rows, cardId: CardId = pr
     packNames: rows.pack ? { [rows.pack.id]: rows.pack.name } : {},
     packTitles: packTitles(rows, resolved.names),
     catalogs,
-    mechanicsKey:
-      ownCatalogs && !otherWorld.length
-        ? prepared.cardMechanicsKey
-        : digest({ card: prepared.cardMechanicsKey, world: otherWorld, catalogs }),
+    mechanicsKey: ownCatalogs ? prepared.cardMechanicsKey : digest({ card: prepared.cardMechanicsKey, catalogs }),
     get timelineKey() {
       return (key ??= timelineKey(card, rows, resolved))
     },
   }
 }
-/** The title of every entry of the mounted pack, enabled or not, by the `<pack>/<entry>` id an invocation names, with
- *  the names in force: what an invoked pack face's chip on a past turn is called (`toTimeline`). Read off the raw
- *  rows, never `Resolved.entries` (enabled entries only), so turning an entry off does not blank its history. */
+
 export const packTitles = (rows: Rows, names: Resolved["names"]): Readonly<Record<string, string>> =>
   Object.fromEntries(
     (rows.pack?.entries ?? []).flatMap((e) =>
@@ -160,33 +167,22 @@ export const packTitles = (rows: Rows, names: Resolved["names"]): Readonly<Recor
     ),
   )
 
-/** Media bindings read a product's shape (media.ts `projectNodeMedia`), whatever its role: a bound chronicle stays. */
-const mediaBound = (card: Card) =>
-  new Set([
-    ...(card.media?.illustrations ?? []).map((b) => b.product),
-    ...(card.media?.bgm ? [card.media.bgm.product] : []),
-  ])
-/** A product as the timeline reads it: `id`, `role`, `shape`, `when`, and a world product's `initial`. */
-const timelineProduct = (p: Product) => ({
-  id: p.id,
-  role: p.role,
-  shape: p.shape,
-  initial: p.initial,
-  when: p.when,
+const timelineTheater = (t: Theater) => ({
+  id: t.id,
+  schema: t.schema,
+  when: t.when,
+  surface: t.surface,
 })
-const timelineProducts = (products: readonly Product[] | undefined, bound: ReadonlySet<string>) =>
-  products?.filter((p) => p.role !== "chronicle" || bound.has(p.id)).map(timelineProduct)
 
-/** What decides `timeline()` for a card under the player's rows, as an opaque digest: two equal keys project every node
- *  the same, so a client compares keys with `===` and re-reads nodes only when they differ (`CardView.timelineKey`). */
-export const timelineKey = (card: Card, rows: Rows, resolved: Resolved = resolve(card, rows)): string => {
-  const bound = mediaBound(card)
-  return digest({
+export const timelineKey = (card: Card, rows: Rows, resolved: Resolved = resolve(card, rows)): string =>
+  digest({
     card: {
       id: card.id,
       heading: card.heading,
       hasPlayerCharacter: card.hasPlayerCharacter,
-      rules: card.rules,
+      state: card.state,
+      logic: card.logic,
+      over: card.over,
       catalogs: card.catalogs,
       media: card.media,
       views: card.views,
@@ -201,9 +197,8 @@ export const timelineKey = (card: Card, rows: Rows, resolved: Resolved = resolve
         unlock: e.unlock,
         offer: e.offer,
       })),
-      products: timelineProducts(card.products, bound),
+      theaters: card.theaters?.map(timelineTheater),
     },
-    layer: { names: resolved.names, products: timelineProducts(resolved.products, bound) },
+    layer: { names: resolved.names, theaters: resolved.theaters.map(timelineTheater) },
     packTitles: packTitles(rows, resolved.names),
   })
-}

@@ -51,7 +51,6 @@ import {
 } from "./fragment.ts"
 import type { DeliverySnapshot, Unit } from "./context.ts"
 import type { Input, StageNotebook } from "./journal.ts"
-import type { WorldState } from "./world.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
 import type {
@@ -92,12 +91,8 @@ const SLEEP_DIRECT =
   "Review the settled state and recent scenes. Set a brief nextDirection for the following turn only if a concrete next beat is emerging. Keep beats and offscreen as concise lists of currently active outline progress and consequential off-stage developments—carry forward what is still active, drop what has resolved (return an empty list to clear a resolved list), and leave fields unset on quiet turns. Never invent activity to fill a field or dictate the player's next move."
 const REVIEW_MOTIFS =
   "List a motif only when a distinctive image or turn of phrase recurs across multiple scenes above. Give one short description per repeated pattern in motifs, or omit it when none recur."
-const RECORD_TOOLS =
-  "Use the native tools only for facts already established in <scene>; never continue the story, write prose, or infer events beyond <scene>. Read current values before updating. Insert creates an entity with a host-generated ID; patch changes defined fields; remove deletes an entity. Omit unchanged data. Finish by calling finish_record once with the required fields, even if no world data changed."
-/** The readouts' rule of evidence, once, before the Questions line (#83: a question the scene raised but did not settle
- *  reads as nothing changed). */
-const RECORD_READOUT =
-  "Answer each question strictly from what is explicitly settled in <scene>, not from intent or what may happen next. If <scene> does not establish a change for a question, choose the option indicating no change."
+const RECORD_STATE =
+  "Update only the state fields and events explicitly established in <scene>; never continue the story, write prose, or infer events beyond <scene>. Omit unchanged fields."
 const POLISH =
   'Each span marked <target> in <draft> has one or more prose issues identified by its tags and hits, with the corresponding rewrite strategy listed in <guide> above. Rewrite each <target> so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each target by its id with plain text alone, no marks, and never continue <draft>.'
 /** A harness constant's source: built in, by its id. */
@@ -130,7 +125,7 @@ export type Ask =
       stage: "lookup"
       ledger: readonly Msg[]
       context: readonly (DeliverySnapshot & Pick<Unit, "sections">)[]
-      current?: string
+      state?: string
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
     }
   | {
@@ -139,7 +134,7 @@ export type Ask =
       playbook?: string
       rules: readonly string[]
       history: readonly { input: string; prose: string }[]
-      state: Pick<WorldState, "fields" | "world" | "derived">
+      state: { state: unknown; derived?: Readonly<Record<string, unknown>> }
       notebook?: StageNotebook
       recalled?: readonly string[]
     }
@@ -149,21 +144,18 @@ export type Ask =
       fiction: readonly Slotted[]
       history: readonly Msg[]
       summarized: boolean // history[0] is the fold
-      told: readonly { title: string; text: string; sourceRef?: SourceRef }[] // recalled snapshots, each rendered as <entry> with its title when distinct from the body
-      known?: string // digest at the opening of a new passage
-      current?: string
+      told: readonly { title: string; text: string; sourceRef?: SourceRef }[]
+      state?: string // visible world state snapshot when non-empty
       direction?: string
     }
   | { stage: "polish"; guide: readonly string[]; prose: string; motifs?: readonly string[] }
   | {
       stage: "record"
       history?: readonly Msg[]
-      tools?: boolean // settlement: the world tools and RECORD_TOOLS
-      known: string
+      state?: string // current state JSON snapshot
+      schema?: string // compact TS State signature with @x-prompt annotations
       direction?: string
-      current?: string
-      asks: readonly string[] // `<product>: <question>` lines
-      questions?: readonly string[] // readout lines, when the card declares any
+      asks?: readonly string[] // companion theater prompts
       prose: string
     }
 
@@ -711,7 +703,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ...reference(
             ...ledgerBlocks(a.ledger),
             ...lines("recalled_context", a.context.map(lookupEntry), "\n\n"),
-            ...lines("state", a.current ? [a.current] : []),
+            ...lines("state", a.state ? [a.state] : []),
             a.catalog,
             ...noteLine(c.input),
           ),
@@ -745,7 +737,14 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
               a.history.map((scene) => tag("scene", sceneBody({ text: scene.input }, scene.prose))),
               "\n\n",
             ),
-            tag("state", JSON.stringify({ fields: a.state.fields, world: a.state.world, derived: a.state.derived })),
+            tag(
+              "state",
+              JSON.stringify(
+                a.state.derived && Object.keys(a.state.derived).length
+                  ? { state: a.state.state, derived: a.state.derived }
+                  : a.state.state,
+              ),
+            ),
             ...lines("notebook", a.notebook ? [JSON.stringify(a.notebook)] : []),
             ...lines("recalled_context", a.recalled ?? [], "\n\n"),
             ...(!a.sleep ? noteLine(c.input) : []),
@@ -942,11 +941,9 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       })
 
       // 4. This turn's reference and directions: one system message after the input, the boundary comment first
-      const state: Piece[] = []
-      if (a.known)
-        state.push({ text: a.known, kind: "turn", source: { kind: "story", label: "known", path: "products" } })
-      if (a.current)
-        state.push({ text: a.current, kind: "turn", source: { kind: "story", label: "current", path: "products" } })
+      const state: Piece[] = a.state
+        ? [{ text: a.state, kind: "turn", source: { kind: "story", label: "state", path: "state" } }]
+        : []
       const directions: Piece[] = a.direction
         ? [{ text: a.direction, kind: "turn", source: { kind: "story", label: "direction", path: "direction" } }]
         : []
@@ -1048,7 +1045,8 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         messages: [
           ...offstage(true),
           ...reference(
-            ...lines("state", [a.known, a.current ?? ""].filter(Boolean)),
+            ...lines("state", a.state ? [a.state] : []),
+            ...lines("state_schema", a.schema ? [a.schema] : []),
             ...lines("stage_directions", a.direction ? [a.direction] : []),
           ),
           ...recordHistory(a.history ?? [], c.hasPlayerCharacter, w),
@@ -1059,8 +1057,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
               : c.hasPlayerCharacter === false
                 ? a.prose
                 : sceneBody(c.input, a.prose),
-            [...a.asks, ...(a.tools ? [RECORD_TOOLS] : [])].join("\n"),
-            a.questions ? `${RECORD_READOUT}\nQuestions: ${a.questions.join("\n")}` : "",
+            a.asks?.length ? a.asks.join("\n") : RECORD_STATE,
           ),
         ],
         traces: [],

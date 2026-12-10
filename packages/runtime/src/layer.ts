@@ -11,11 +11,11 @@ import {
   judgeMisplaced,
 } from "./lore.ts"
 import { Schema } from "effect"
-import { hasCardPersona, normalizeLore, readoutTexts, type CardPersona, type Card } from "./card.ts"
+import { hasCardPersona, normalizeLore, type CardPersona, type Card } from "./card.ts"
 import { Format, Fragment, Snippet, type Slotted } from "./fragment.ts"
 import { expand, nameOk, Names, unfilled } from "./names.ts"
 import { Entry as LexiconEntry, PolishConfig } from "./polish.ts"
-import { Product, validate, type Catalog } from "./product.ts"
+import { Theater, validateTheater, type Catalog } from "./theater.ts"
 import type { OmittedItem, SourceRef } from "./trace.ts"
 const paletteTag = Schema.Literals(PALETTE_TAGS)
 export type PaletteTag = typeof paletteTag.Type
@@ -24,7 +24,7 @@ export type PackEntry = typeof PackEntry.Type
 export const Layer = Schema.Struct({
   id: PackId,
   name: Schema.String,
-  products: Schema.optionalKey(Schema.Array(Product)),
+  theaters: Schema.optionalKey(Schema.Array(Theater)),
   entries: Schema.optionalKey(Schema.Array(PackEntry)), // indexed as `<row>/<entry>`: one layer, no Cond
   lexicon: Schema.optionalKey(Schema.Array(LexiconEntry)),
   polish: Schema.optionalKey(PolishConfig),
@@ -105,24 +105,16 @@ export function paletteIssues(entries: unknown): PackPaletteError[] {
 }
 
 export const packIdCollections = (row: Layer): readonly [string, readonly { id: string }[] | undefined][] => [
-  ...(["entries", "lexicon", "snippets", "format", "products"] as const).map(
+  ...(["entries", "lexicon", "snippets", "format", "theaters"] as const).map(
     (field): [string, readonly { id: string }[] | undefined] => [field, row[field]],
   ),
   ["polish.judges", row.polish?.judges],
 ]
 
-export const packProductProblem = (p: Product): string | undefined => {
-  if (
-    p.role === "world" ||
-    (p.shape.kind !== "text" && p.shape.kind !== "list") ||
-    p.when ||
-    p.recall !== undefined ||
-    p.initial !== undefined ||
-    (p.fold !== undefined && p.fold !== "latest" && p.fold !== "append")
-  )
-    return "unsupported writing pack product (must be chronicle/theater, text/list shape, no when/recall/initial)"
+export const packTheaterProblem = (t: Theater): string | undefined => {
+  if (t.when) return "writing pack theaters cannot declare state-dependent when conditions"
   try {
-    validate(p)
+    validateTheater(t)
     return undefined
   } catch (error) {
     return error instanceof Error ? error.message : String(error)
@@ -151,9 +143,9 @@ const readLayer = (value: unknown, decode: typeof decodeRow): Layer => {
   }
   const row = decode(value)
   for (const [field, items] of packIdCollections(row)) checkAssetIds(field, items)
-  for (const [index, p] of (row.products ?? []).entries()) {
-    const detail = packProductProblem(p)
-    if (detail) throw new AssetValidationError({ field: "products", index, reason: "invalid-item", detail })
+  for (const [index, t] of (row.theaters ?? []).entries()) {
+    const detail = packTheaterProblem(t)
+    if (detail) throw new AssetValidationError({ field: "theaters", index, reason: "invalid-item", detail })
   }
   return row
 }
@@ -181,14 +173,14 @@ export interface Rows {
 }
 export type From = string // "card" | "local" | "harness" | a pack's id
 export type Item<T> = T & { from: From; persona?: CardPersona }
-type ResolvedProduct = Item<Product> & {
+export type ResolvedTheater = Item<Theater> & {
   rawText?: string // original wording when name expansion changed the text
 }
 export interface Resolved {
   standing: Slotted[] // fixed entry bodies shared by every stage
   frame: Item<Fragment>[] // effective persona
   tail: Item<Fragment>[]
-  products: ResolvedProduct[]
+  theaters: ResolvedTheater[]
   entries: Item<PackEntry>[] // the lookup index's player-layer entries
   lexicon: Item<LexiconEntry>[]
   polish?: PolishConfig | undefined
@@ -289,18 +281,17 @@ export const resolveWithTrace = (
       }),
     })
   }
-  const cardIds = new Set(card.products?.map((p) => p.id))
+  const cardIds = new Set(card.theaters?.map((t) => t.id))
   const raw = [
-    ...(card.products ?? []).map((p) => ({ ...validate(p), from: "card" })),
-    ...(pack?.products?.filter((p) => !cardIds.has(p.id)).map((p) => ({ ...validate(p), from: pack.id })) ?? []),
+    ...(card.theaters ?? []).map((t) => ({ ...validateTheater(t, card.catalogs), from: "card" })),
+    ...(pack?.theaters?.filter((t) => !cardIds.has(t.id)).map((t) => ({ ...validateTheater(t), from: pack.id })) ?? []),
   ]
-  const asked = raw.map((p) => {
-    const text = expand(p.text, names)
-    // a blank judge is no judge: nothing to ask (as context.ts `loreResource` reads an entry's)
-    const { judge: raw, ...bare } = p
-    const judge = raw?.trim() ? expand(raw.trim(), names) : undefined
+  const asked = raw.map((t) => {
+    const text = expand(t.text, names)
+    const { judge: rawJudge, ...bare } = t
+    const judge = rawJudge?.trim() ? expand(rawJudge.trim(), names) : undefined
     const q = judge === undefined ? bare : { ...bare, judge }
-    return text === p.text ? q : { ...q, text, rawText: p.text }
+    return text === t.text ? q : { ...q, text, rawText: t.text }
   })
 
   // ───────── entries, the quick inputs, the format keys, the lexicon ─────────
@@ -417,8 +408,7 @@ export const resolveWithTrace = (
       ]),
     ...written.flatMap(entryTexts),
     ...card.guard,
-    ...(card.rules.readouts ?? []).flatMap((q) => readoutTexts(q).map(([, t]) => t)),
-    ...raw.flatMap((p) => [p.text, p.judge ?? ""]),
+    ...raw.flatMap((t) => [t.text, t.judge ?? ""]),
     ...allSnippets.flatMap((s) => [s.text, s.after ?? ""]),
     ...(pack?.polish?.judges ?? []).filter((j) => j.enabled !== false).flatMap((j) => [j.label, j.judge]),
   ]
@@ -453,7 +443,7 @@ export const resolveWithTrace = (
       standing,
       frame: frameEntries.map((x) => x.item),
       tail: tailEntries.map((x) => x.item),
-      products: asked,
+      theaters: asked,
       entries,
       lexicon: (() => {
         const packPatterns = new Set((pack?.lexicon ?? []).map((e) => e.pattern.trim()).filter(Boolean))

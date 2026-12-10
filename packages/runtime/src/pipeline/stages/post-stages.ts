@@ -31,7 +31,7 @@ import {
   theaterSkips,
 } from "../../decision.ts"
 import { holds } from "../../cond.ts"
-import type { Product } from "../../product.ts"
+import { isAutoTheater, type Theater } from "../../theater.ts"
 import type { callsFor } from "../calls.ts"
 import type { Emit } from "../events.ts"
 import { failed, type Scene, type Reading } from "../scene.ts"
@@ -39,7 +39,18 @@ import type { StoryLog } from "../story.ts"
 import type { Turn, TurnError } from "../../session.ts"
 
 export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<typeof callsFor>) => {
-  const { card, named, layer, products, sceneContext, theater, patch, concluded, saveProducts, mark } = scene
+  const {
+    card,
+    named,
+    layer,
+    theaters: listTheaters,
+    sceneContext,
+    theater,
+    patch,
+    concluded,
+    saveTheaters,
+    mark,
+  } = scene
   const { turnOf, chain } = story
   const { ask, obj, decisionPass } = calls
   /** polish: code scans the prose as the narrator wrote it (`rawProse` when an earlier polish changed it) for the
@@ -199,7 +210,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
   const theaters = (
     emit: Emit,
     nodeId: NodeId,
-    list: readonly Product[],
+    list: readonly Theater[],
     work: Pick<ReturnType<typeof sceneContext>, "view" | "context">,
     scene: Turn,
     {
@@ -208,7 +219,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     }: { buffer?: boolean; gated?: boolean } = {},
   ) =>
     Effect.gen(function* () {
-      const products: Record<string, unknown> = {}
+      const outputs: Record<string, unknown> = {}
       let ran = false
       const failedProducts: ProductId[] = []
       let failure: ModelError | NoModel | ConnectionError | undefined
@@ -241,8 +252,8 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
             Effect.flatMap((got) => {
               if (!Object.keys(got).length) return Effect.void
               ran = true
-              if (!buffer) return saveProducts(emit, nodeId, got)
-              Object.assign(products, got)
+              if (!buffer) return saveTheaters(emit, nodeId, got)
+              Object.assign(outputs, got)
               return Effect.void
             }),
             Effect.catch((e) =>
@@ -254,7 +265,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
           ),
         { concurrency: 4, discard: true },
       )
-      return { ran, failedProducts, failure, products }
+      return { ran, failedProducts, failure, theaters: outputs }
     })
   /** The theaters' outcome on the node: the products that failed, or committed. */
   const theaterOutcome = (r: { failedProducts: readonly ProductId[]; failure?: TurnError | undefined }): StageRecord =>
@@ -266,12 +277,8 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     Effect.gen(function* () {
       const t = turnOf(nodeId)
       const was = t.stages?.theater
-      const list = products().filter(
-        (p) =>
-          p.role === "theater" &&
-          p.on &&
-          p.trigger !== "demand" &&
-          (was?.failedProducts?.includes(p.id) || !(p.id in t.products)),
+      const list = listTheaters().filter(
+        (p) => isAutoTheater(p) && (was?.failedProducts?.includes(p.id) || !(p.id in t.theaters)),
       )
       if (!list.length && was?.status !== "failed")
         return yield* new Rejected({ message: `node ${nodeId}: no theater to run again` })
@@ -288,7 +295,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
             : Effect.void
         if (was?.status !== "committed") return mark(emit, nodeId, "theater", theaterOutcome(r))
         if (r.failure) return Effect.fail(r.failure)
-        return saveProducts(emit, nodeId, r.products)
+        return saveTheaters(emit, nodeId, r.theaters)
       })
     })
   return { polishStage, theaters, theatersAgain, theaterOutcome }

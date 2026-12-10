@@ -1,6 +1,7 @@
 import type { CardId, DepotId, NodeId, PackId, PersonaId, StoryId } from "./ids.ts"
 // Shared library records and read contracts, independent of persistence and transport.
-import type { Card, ShownGreeting as Greeting, Rules } from "./card.ts"
+import type { Card, ShownGreeting as Greeting } from "./card.ts"
+import type { StateSpec } from "./state.ts"
 import type { CompiledView } from "./view-shell.ts"
 import type { Cond } from "./cond.ts"
 import type { Input } from "./journal.ts"
@@ -66,7 +67,7 @@ export interface CardView {
   catalogs?: Card["catalogs"]
   media?: Card["media"]
   views?: readonly CompiledView[]
-  rules: Rules
+  state?: StateSpec
   local: Local
   pack: PackId | null
   persona: PersonaId | null // the persona this view wears: its story's, with no story the card's (server library.ts `personaFor`)

@@ -1,19 +1,22 @@
-// The installation gate over a value, shared by hosts and authoring tools. No platform IO.
-import { decodeCard, makeCard, drawn, type Card } from "./card.ts"
-import { resolve, type Rows } from "./layer.ts"
+import { Effect } from "effect"
+import { decodeCard, drawn, type Card } from "./card.ts"
+import type { Rows } from "./layer.ts"
 import { lint, type Diagnostic } from "./lint.ts"
-import { initialWorld } from "./world.ts"
+import { cardLogicSource, compileState, fieldLabel } from "./state.ts"
+import { checkCardLogicEffect, compileCardLogic, type PureInvoker } from "./state-check.ts"
 import { fields, openings, view } from "./view.ts"
 
 const CARD_ID = /^[\p{L}\p{N}_.-]+$/u
 
-/** A card's id is its address on the wire and in a file name: one path segment that survives a URL. */
 export const cardIdError = (id: string): string | undefined =>
   !CARD_ID.test(id) || id === "." || id === ".."
     ? "card id must contain only letters, digits, _, - and ., and cannot be . or .."
     : undefined
 
-export const validateCard = (value: unknown): { card?: Card; diagnostics: Diagnostic[] } => {
+export const validateCard = (
+  value: unknown,
+  options?: { readonly preparePure?: (source: string) => PureInvoker },
+): { card?: Card; diagnostics: Diagnostic[] } => {
   let card: Card | undefined
   const diagnostics: Diagnostic[] = []
   try {
@@ -23,23 +26,42 @@ export const validateCard = (value: unknown): { card?: Card; diagnostics: Diagno
         : undefined
     if (idError) diagnostics.push({ rule: "schema", level: "error", path: "id", message: idError })
     card = decodeCard(value)
-    const rpg = makeCard(card.rules)
-    rpg.validate(rpg.initial)
-    initialWorld(resolve(card, {}).products, card.catalogs)
-    diagnostics.push(...lint(card))
+    const compiled = compileState(card.state)
+    let derivedKeys: ReadonlySet<string> | undefined
+    if (card.logic && options?.preparePure) {
+      const logic = compileCardLogic(cardLogicSource(card.logic), options.preparePure)
+      if (logic.hasDerive) {
+        const initDerived = logic.derive(compiled.initial)
+        derivedKeys = new Set(Object.keys(initDerived))
+      }
+      const report = Effect.runSync(checkCardLogicEffect(compiled, logic, { count: 8, seed: 42 }))
+      for (const issue of report.issues) {
+        diagnostics.push({
+          rule: `logic:${issue.kind}`,
+          level: "error",
+          path: `logic.${issue.fn}`,
+          message: issue.message,
+        })
+      }
+    }
+    diagnostics.push(...lint(card, { derivedKeys }))
   } catch (e) {
-    diagnostics.push({ rule: "schema", level: "error", path: "$", message: String(e) })
+    diagnostics.push({ rule: "schema", level: "error", path: "$", message: e instanceof Error ? e.message : String(e) })
   }
   return { card, diagnostics }
 }
 
-export const checkValue = (value: unknown, rows: Rows = {}) => {
+export const checkValue = (
+  value: unknown,
+  rows: Rows = {},
+  options?: { readonly preparePure?: (source: string) => PureInvoker },
+) => {
   const diagnostics: Diagnostic[] = []
   let card: Card | undefined
   let preview: ReturnType<typeof view> | undefined
   let greetings: string[] = []
   try {
-    const checked = validateCard(value)
+    const checked = validateCard(value, options)
     card = checked.card
     diagnostics.push(...checked.diagnostics)
     if (card && !diagnostics.some((d) => d.level === "error")) {
@@ -47,19 +69,29 @@ export const checkValue = (value: unknown, rows: Rows = {}) => {
       greetings = openings(card, rows)
     }
   } catch (e) {
-    diagnostics.push({ rule: "schema", level: "error", path: "$", message: String(e) })
+    diagnostics.push({ rule: "schema", level: "error", path: "$", message: e instanceof Error ? e.message : String(e) })
   }
-
+  const compiled = card ? compileState(card.state) : undefined
   return {
     diagnostics,
     fields:
-      card?.rules.fields.map((f) => ({
-        ...f,
-        drawn: drawn(
-          f,
-          card.fiction.map((f) => f.when),
-        ),
-      })) ?? [],
+      compiled && card
+        ? compiled.listFields().map((f) => ({
+            path: f.pointer,
+            label: fieldLabel(f),
+            group: f.annotations.group,
+            kind: f.kind,
+            hidden: !!f.annotations.hidden,
+            start: !!f.annotations.start,
+            min: f.min,
+            max: f.max,
+            options: f.enumValues?.map(String),
+            drawn: drawn(
+              f,
+              card.fiction.map((x) => x.when),
+            ),
+          }))
+        : [],
     fieldLines: card ? fields(card) : [],
     greetings,
     sections: preview?.sections ?? [],

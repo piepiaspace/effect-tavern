@@ -185,35 +185,21 @@ export const createStarterPack = (id: PackId = "starter" as PackId): Layer => ({
       enabled: false,
     },
   ],
-  products: [
+  theaters: [
     {
       // oxlint-disable-next-line tavern/no-id-assertion -- built-in product name is a nonempty trimmed literal.
       id: "options" as ProductId,
       label: "行动选项",
-      role: "theater",
       surface: "composer",
-      shape: { kind: "list", max: 4 },
+      schema: { type: "array", items: { type: "string" }, maxItems: 4 },
       on: true,
       text: "Four inputs that could come next, each one short line and distinct in kind: something the player character says (the exact words, in quotes) or does, or a direction for where the story goes next.",
     },
     {
       // oxlint-disable-next-line tavern/no-id-assertion -- built-in product name is a nonempty trimmed literal.
-      id: "notes" as ProductId,
-      label: "事件摘要",
-      role: "chronicle",
-      shape: { kind: "text" },
-      fold: "append",
-      feed: true,
-      on: false,
-      text: "One or two plain sentences in the third person recording what <scene> settled on the page: what was done, decided, promised, refused or learned, or, where <scene> was talk, what was raised and how it was met. Name characters by name. Keep only what later scenes will stand on; never continue the story, infer what comes after <scene>, or repeat Known. When nothing was settled, an empty string.",
-    },
-    {
-      // oxlint-disable-next-line tavern/no-id-assertion -- built-in product name is a nonempty trimmed literal.
       id: "inner" as ProductId,
       label: "人物心声",
-      role: "theater",
       surface: "theater",
-      shape: { kind: "text" },
       on: false,
       text: "What the character thought this scene but did not say, one short paragraph.",
     },

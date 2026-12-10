@@ -49,8 +49,7 @@ export async function prepareSandbox(
       if (length > budget.maxBytes) throw new RangeError("Sandbox byte limit exceeded")
       if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(fnName)) throw new TypeError("Invalid pure function name")
       const inputJson = encode(args, budget.maxBytes)
-      const wallDeadline = performance.now() + budget.timeoutMs
-      let deadline = wallDeadline
+      let deadline = Number.POSITIVE_INFINITY
       const expired = () => performance.now() >= deadline
       const vm = restoreRealm(image, budget, expired)
       try {
@@ -67,7 +66,7 @@ export async function prepareSandbox(
           }`,
             "pure.js",
           )
-          deadline = Math.min(wallDeadline, performance.now() + budget.cpuMs)
+          deadline = performance.now() + Math.min(budget.timeoutMs, budget.cpuMs)
           const module = vm.evalBytecode(bytecode)
           const invoke = vm.callFunction(select, vm.undefined, module, vm.newString(fnName), vm.newString(inputJson))
           while (vm.executePendingJobs(50) === 50) {

@@ -5,7 +5,7 @@ export { LO, HI, LOOKUP } from "./decision-thresholds.ts"
 // This module is pure and the client reads its thresholds (inspector.tsx): it imports TYPES ONLY from the provider.
 // A value import here pulls the whole provider package, Node-only code included, into the browser (a white page,
 // #180); client test/imports.test.ts holds the line.
-import type { DecisionMode, Question, ScoreQuestion } from "@effect-tavern/provider"
+import type { Question } from "@effect-tavern/provider"
 import type { Unit } from "./context.ts"
 import { sectionTitle } from "./lore.ts"
 import { POLISH_GUIDE, type BuiltinTag, type Target } from "./polish.ts"
@@ -140,90 +140,6 @@ export const theaterSkips = (
 export const probabilityOf = (a: unknown): number | null => {
   const x = (a as { probability?: unknown } | undefined)?.probability
   return typeof x === "number" ? x : null
-}
-// ───────── record: readouts settled without the tool loop (#314) ─────────
-const READOUT_ASK =
-  "只按 <scene> 里已经写定的事作答，不按意图或接下来可能发生的事；<scene> 没有确立变化的，按没有变化作答。\n问题："
-/** A readout as record asks it (card.ts `shown`): its form, its question and each answer's id and text. */
-export interface ShownReadout {
-  id: string
-  kind: "choice" | "boolean" | "score"
-  text: string
-  options: readonly { id: string; text: string }[]
-}
-/** The node's line and prose as state, and one question per asked readout (`r<i>`) in its own form: a choice over its
- *  option ids, a boolean, a score over its levels. */
-export const readoutQuestions = (o: {
-  scene: string
-  input: { text?: string; note?: string }
-  direction?: string
-  asked: readonly ShownReadout[]
-}): { state: string; questions: Record<string, Question> } => ({
-  state: sceneState(o.scene, o.input, o.direction),
-  questions: Object.fromEntries(
-    o.asked.map((q, i): [string, Question] => {
-      const instructions = READOUT_ASK + q.text
-      if (q.kind === "boolean") return [`r${i}`, boolQ(instructions)]
-      if (q.kind === "score")
-        return [
-          `r${i}`,
-          {
-            type: "score",
-            instructions,
-            criteria: q.options.map((x) => x.text) as unknown as ScoreQuestion["criteria"],
-          }, // a score has 2+ levels (card.ts)
-        ]
-      return [
-        `r${i}`,
-        { type: "choice", instructions, criteria: Object.fromEntries(q.options.map((x) => [x.id, x.text])) },
-      ]
-    }),
-  ),
-})
-type Answered = { choice?: unknown; probabilities?: Record<string, unknown>; score?: unknown; scale?: unknown }
-const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null)
-/** A choice answer's option and that option's probability (null: none came back, as from an LLM-mode model). */
-const chosen = (a: unknown) => {
-  const n = a as Answered | undefined
-  const c = typeof n?.choice === "string" ? n.choice : undefined
-  return { c, x: c === undefined ? null : num(n?.probabilities?.[c]) }
-}
-/** The readouts' answers as the node stores them, when every one is clear: a choice taken at HI or above (an LLM's
- *  structured choice as it stands: it gives no probabilities), a boolean under LO or over HI, a score rounded to its
- *  level. Anything else (`answers` undefined) goes to record's tool loop, which asks them all. */
-export const readoutSelect = (
-  answers: Readonly<Record<string, unknown>>,
-  asked: readonly ShownReadout[],
-  mode: DecisionMode,
-): { lines: Line[]; answers?: Record<string, string> } => {
-  const read = asked.map((q, i): { line: Line; answer?: string } => {
-    const a = answers[`r${i}`] as Answered | undefined
-    if (q.kind === "boolean") {
-      const x = probabilityOf(a)
-      return {
-        line: { label: q.text, p: x },
-        answer: x === null ? undefined : x < LO ? "false" : x > HI ? "true" : undefined,
-      }
-    }
-    if (q.kind === "score") {
-      const v = num(a?.score)
-      const level = v === null ? undefined : String(Math.round(v))
-      return {
-        line: { label: q.text, p: null, ...(v !== null && { score: { value: v, scale: q.options.length - 1 } }) },
-        answer: q.options.some((x) => x.id === level) ? level : undefined,
-      }
-    }
-    const { c, x } = chosen(a)
-    const clear = c !== undefined && q.options.some((o) => o.id === c) && (mode === "llm" || (x ?? 0) >= HI)
-    return {
-      line: { label: q.text, p: x, band: [HI, HI], ...(c !== undefined && { choice: c }) },
-      answer: clear ? c : undefined,
-    }
-  })
-  const lines = read.map((r) => r.line)
-  return read.every((r) => r.answer !== undefined)
-    ? { lines, answers: Object.fromEntries(asked.map((q, i) => [q.id, read[i].answer!])) }
-    : { lines }
 }
 
 // ───────── polish: false-positive gate & optional semantic judges (#267 / #314) ─────────

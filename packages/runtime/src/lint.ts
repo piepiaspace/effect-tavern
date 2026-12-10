@@ -1,20 +1,29 @@
-import { worldChange } from "./world.ts"
-import { inspectView, type ViewProblem } from "./view-template.ts"
-import { checkViewBindings, closest, worldPathProblem } from "./view-check.ts"
-import { consumableSurface, type TemplateNode, type ConstValue } from "./view-shell.ts"
 // Card lint (issue #27): what a card author's type checker says about a card. Pure: a card in, facts and fixes out; no
-// I/O, no console. The throws in `makeCard` / `resolve` stay decode-time invariants; lint reports what decodes but is
-// wired wrong (topology: events, fields, bands, layers) or written where code should do the work (prose: numbers and
-// output formats in the text). Rules are the list at the bottom; there is no plugin system and no config.
-import { unlocks, unlockPath, whenPaths } from "./paths.ts"
-import { fieldMeta } from "./field-meta.ts"
-import type { Card, Effect_, Field } from "./card.ts"
-import { type Cond, holds, reads, namespaceOf, stateNamespaces, STATE_HOLE } from "./cond.ts"
-import { hasCardPersona, normalizeLore, readoutOptions, readoutTexts } from "./card.ts"
+// I/O, no console. Decode keeps its invariants; lint reports what decodes but is wired wrong (topology: state paths,
+// events, bands, layers, views, media) or written where code should do the work (prose: numbers and output formats in
+// the text). Rules are the list at the bottom; there is no plugin system and no config.
+import type { Card } from "./card.ts"
+import { hasCardPersona, normalizeLore } from "./card.ts"
+import { type Cond, holds, reads, STATE_HOLE, stateNamespaces } from "./cond.ts"
 import { mediaAspectError, mediaBaseUrlError, mediaFileError, mediaFocusError } from "./media.ts"
-import { colsAt, type Product, type Shape } from "./product.ts"
 import { HOLE, unfilled } from "./names.ts"
+import { unlockPath, unlocks, whenPaths } from "./paths.ts"
 import { isValidPattern, type Rule as PolishRule, scan } from "./polish.ts"
+import {
+  cardLogicSource,
+  compileState,
+  fieldMeta,
+  normalizePointer,
+  pointerToTokens,
+  tokensToPointer,
+  type CompiledState,
+  type ResolvedNode,
+} from "./state.ts"
+import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
+import { catalogOfTheater, compileTheaterSchema, DEFAULT_THEATER_SCHEMA, type Theater } from "./theater.ts"
+import { checkViewBindings, closest } from "./view-check.ts"
+import { consumableSurface, type ConstValue, type TemplateNode } from "./view-shell.ts"
+import { inspectView, type ViewProblem } from "./view-template.ts"
 
 const dupes = (ids: readonly string[]) => [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))]
 export const identifier = /^[\p{L}\p{N}_:.\-{}]+$/u
@@ -22,55 +31,74 @@ export const identifier = /^[\p{L}\p{N}_:.\-{}]+$/u
 export interface Diagnostic {
   rule: string
   level: "error" | "warn"
-  path: string // the place in the card: `lore.li.layers[0]`, `rules.fields.bond`, `fiction.pei-cool.text`
+  path: string // the place in the card: `lore.li.layers[0]`, `state.schema.properties.bond`, `fiction.pei-cool.text`
   message: string
   hint?: string
 }
-type Effect = typeof Effect_.Type
-type Rule = (card: Card) => Diagnostic[]
+export interface LintOptions {
+  readonly derivedKeys?: ReadonlySet<string> // what card.logic.derive returned on the initial state
+}
+type Rule = (card: Card, compiled: CompiledState, options: LintOptions) => Diagnostic[]
 
 // ───────── the card's own graph ─────────
-const leaves = (c: Cond): Cond[] =>
+type Leaf = Exclude<Cond, { all: unknown } | { any: unknown } | { not: unknown }>
+type PathLeaf = Extract<Cond, { path: string }>
+const leaves = (c: Cond): Leaf[] =>
   "all" in c ? c.all.flatMap(leaves) : "any" in c ? c.any.flatMap(leaves) : "not" in c ? leaves(c.not) : [c]
+const pathLeaves = (c: Cond) => leaves(c).filter((l): l is PathLeaf => "path" in l)
 const eventsOf = (c: Cond) => leaves(c).flatMap((l) => ("event" in l ? [l.event] : []))
-/** Every Cond over state in the card, with its place. Product table filters read rows, not state, and are left out. */
+/** Every Cond over state in the card, with its place. */
 const conds = (card: Card): [string, Cond][] => [
   ...(card.passages ?? []).map((p, i): [string, Cond] => [`passages[${i}].when`, p.when]),
   ...whenPaths("fiction", card.fiction),
-  ...whenPaths("rules.readouts", card.rules.readouts ?? []),
-  ...(card.rules.over ? [["rules.over", card.rules.over] as [string, Cond]] : []),
+  ...(card.over ? [["over", card.over] as [string, Cond]] : []),
   ...card.lore.flatMap((e): [string, Cond][] => [
     ...unlocks(e).map((c, i): [string, Cond] => [unlockPath(e, i), c]),
     ...(e.offer ? [[`lore.${e.id}.offer`, e.offer] as [string, Cond]] : []),
   ]),
-  ...whenPaths("products", card.products ?? []),
+  ...whenPaths("theaters", card.theaters ?? []),
   ...(card.views ?? []).flatMap((v): [string, Cond][] => (v.when ? [["views." + v.id + ".when", v.when]] : [])),
   ...(card.catalogs ?? []).flatMap((c) =>
     c.items.flatMap((i): [string, Cond][] => (i.when ? [[`catalogs.${c.id}.items.${i.id}.when`, i.when]] : [])),
   ),
 ]
-/** Every effect in the card, with its place: actions, readout options, greeting openings. */
-const effects = (card: Card): [string, Effect][] => {
-  const at = (base: string, es: readonly Effect[] | undefined) =>
-    (es ?? []).map((e, i): [string, Effect] => [`${base}[${i}]`, e])
-  return [
-    ...(card.rules.readouts ?? []).flatMap((q) =>
-      readoutOptions(q).flatMap((o) => at(`rules.readouts.${q.id}.${o.at}`, o.do)),
-    ),
-    ...card.greetings.flatMap((g, i) => at(`greetings[${i}].do`, g.do)),
-    ...(card.passages ?? []).flatMap((g, i) => at(`passages[${i}].do`, g.do)),
-  ]
+const openings = (card: Card) => [
+  ...card.greetings.map((g, i) => ({ ...g, path: `greetings[${i}]` })),
+  ...(card.passages ?? []).map((g, i) => ({ ...g, path: `passages[${i}]` })),
+]
+
+// ───────── what a Cond path names ─────────
+// A path reads one of four places (cond.ts): the state tree, a lore entry's counters, a derived value, or a field's
+// metadata (`meta.<field>.<key>`). A field's place in the card is its node in the state schema.
+type Var =
+  | { ns: "state"; pointer: string }
+  | { ns: "meta"; pointer: string; key: string }
+  | { ns: "lore" | "derived"; key: string }
+const varOf = (path: string): Var => {
+  const [head, ...rest] = pointerToTokens(path)
+  if (head === "meta") return { ns: "meta", pointer: tokensToPointer(rest.slice(0, -1)), key: rest.at(-1) ?? "" }
+  if (head === "lore" || head === "derived") return { ns: head, key: rest.join(".") }
+  return { ns: "state", pointer: head === "state" ? tokensToPointer(rest) : normalizePointer(path) }
 }
-const written = (card: Card, by: "rules.readouts." | "greetings[" | "passages[") =>
-  new Set(effects(card).flatMap(([p, e]) => (p.startsWith(by) && "path" in e ? [e.path] : [])))
-/** An emitted event with `{path}` interpolation names a family: `hp:{hp}` emits `hp:3`, which `{ event: "hp:3" }` reads. */
-const emits = (template: string, name: string) =>
-  new RegExp(
-    `^${template
-      .split(/\{[^}]+\}/)
-      .map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-      .join(".*")}$`,
-  ).test(name)
+const varKey = (v: Var) => ("pointer" in v ? "s:" + v.pointer : v.ns + ":" + v.key)
+const dotted = (pointer: string) => pointerToTokens(pointer).join(".")
+/** A field's place in the card: its node in the state schema. */
+const schemaPath = (pointer: string) =>
+  "state.schema" +
+  pointerToTokens(pointer)
+    .map((t) => (/^\d+$|^-$/.test(t) ? ".items" : ".properties." + t))
+    .join("")
+const put = (doc: unknown, pointer: string, value: unknown): Record<string, unknown> => {
+  const root = structuredClone(doc && typeof doc === "object" ? doc : {}) as Record<string, unknown>
+  const tokens = pointerToTokens(pointer)
+  let cur = root
+  for (const t of tokens.slice(0, -1)) {
+    if (!cur[t] || typeof cur[t] !== "object") cur[t] = {}
+    cur = cur[t] as Record<string, unknown>
+  }
+  if (tokens.length) cur[tokens.at(-1)!] = value
+  return root
+}
 
 // ───────── values a field can take, piecewise ─────────
 // Every Cond leaf is a threshold, so the truth of any Cond over one numeric field is constant between thresholds: the
@@ -81,24 +109,27 @@ interface Piece {
   closed: boolean // a point [lo, lo] when true, the open interval (lo, hi) otherwise
   at: number // the sample the Conds are evaluated at
 }
-const counter = /^lore\.[^.]+\.(since|shown)$/ // lore counters: readable like a field, never declared
-const fieldOf = (
-  fields: ReadonlyMap<string, Field>,
-  path: string,
-): Pick<Field, "type" | "min" | "max" | "options" | "bands"> =>
-  fields.get(path.replace(/^fields\./, "")) ?? (counter.test(path) ? { type: "int", min: 0 } : { type: "number" })
-const pieces = (f: Pick<Field, "type" | "min" | "max">, cuts: readonly number[]): Piece[] => {
-  const int = f.type === "int"
+interface Numeric {
+  int: boolean
+  min?: number
+  max?: number
+}
+const numeric = (node: ResolvedNode | undefined): Numeric => ({
+  int: node?.kind === "integer",
+  ...(node?.min !== undefined && { min: node.min }),
+  ...(node?.max !== undefined && { max: node.max }),
+})
+const pieces = (f: Numeric, cuts: readonly number[]): Piece[] => {
   const lo = f.min ?? -Infinity
   const hi = f.max ?? Infinity
-  const pts = [...new Set([lo, hi, ...cuts].flatMap((x) => (int ? [Math.floor(x), Math.ceil(x)] : [x])))]
+  const pts = [...new Set([lo, hi, ...cuts].flatMap((x) => (f.int ? [Math.floor(x), Math.ceil(x)] : [x])))]
     .filter((x) => Number.isFinite(x) && x >= lo && x <= hi)
     .sort((a, b) => a - b)
   if (!pts.length) return [{ lo, hi, closed: false, at: 0 }]
   const out: Piece[] = []
   const gap = (a: number, b: number) => {
-    const at = !Number.isFinite(a) ? b - 1 : !Number.isFinite(b) ? a + 1 : int ? a + 1 : (a + b) / 2
-    if (!int || at < b) out.push({ lo: a, hi: b, closed: false, at })
+    const at = !Number.isFinite(a) ? b - 1 : !Number.isFinite(b) ? a + 1 : f.int ? a + 1 : (a + b) / 2
+    if (!f.int || at < b) out.push({ lo: a, hi: b, closed: false, at })
   }
   if (lo === -Infinity) gap(lo, pts[0])
   pts.forEach((x, i) => {
@@ -109,7 +140,7 @@ const pieces = (f: Pick<Field, "type" | "min" | "max">, cuts: readonly number[])
   return out
 }
 const show = (x: number) => (x === Infinity ? "∞" : x === -Infinity ? "-∞" : String(x))
-/** A run of pieces as an interval: `9..12` for an int field, `[0.5, 1)` for a number. */
+/** A run of pieces as an interval: `9..12` for an integer field, `[0.5, 1)` for a number. */
 const span = (int: boolean, run: readonly Piece[]) => {
   const a = run[0]
   const b = run.at(-1)!
@@ -127,40 +158,51 @@ const safely = (c: Cond, s: Record<string, unknown>, events: readonly string[] =
     return false // a type mismatch (lt on a boolean) holds nowhere
   }
 }
-const fieldPath = (path: string) =>
-  path.startsWith("meta.") ? path.slice(5, path.lastIndexOf(".")) : path.replace(/^fields\./, "")
-type PathCondition = Extract<Cond, { path: string }>
-const fieldCuts = (c: PathCondition, f: Pick<Field, "min" | "max" | "bands">) => {
-  if ("band" in c || (c.path.startsWith("meta.") && !c.path.endsWith(".ratio"))) return f.bands?.map((b) => b.min) ?? []
-  const n = "value" in c ? c.value : c.is
+const cutsOf = (l: PathLeaf, v: Var, node: ResolvedNode | undefined): number[] => {
+  if ("band" in l || (v.ns === "meta" && v.key.startsWith("band")))
+    return node?.annotations.bands?.map((b) => b.min) ?? []
+  const n = "value" in l ? l.value : l.is
   if (typeof n !== "number") return []
-  return c.path.startsWith("meta.") && f.min !== undefined && f.max !== undefined ? [f.min + n * (f.max - f.min)] : [n]
+  return v.ns === "meta" && v.key === "ratio" && node?.min !== undefined && node.max !== undefined
+    ? [node.min + n * (node.max - node.min)]
+    : [n]
+}
+/** The scope holds() reads: the initial state with each sampled variable set, and the metadata over it. */
+const scopeOf = (compiled: CompiledState, values: ReadonlyMap<string, readonly [Var, unknown]>) => {
+  let state: unknown = compiled.initial
+  const buckets: Record<"lore" | "derived", Record<string, unknown>> = { lore: {}, derived: {} }
+  for (const [v, x] of values.values()) {
+    if ("pointer" in v) state = put(state, v.pointer, x)
+    else buckets[v.ns] = { ...put(buckets[v.ns], tokensToPointer(v.key.split(".")), x), [v.key]: x }
+  }
+  return { state, meta: fieldMeta(compiled, state), ...buckets }
 }
 /** Whether some state inside the fields' bounds, and some set of this turn's events, satisfies `c`. Exhaustive over the
- *  pieces of each field it reads. ponytail: a cartesian product, fine for the handful of fields one Cond reads. */
-const satisfiable = (c: Cond, fields: ReadonlyMap<string, Field>): boolean => {
-  const ls = leaves(c).filter((l): l is Extract<Cond, { path: string }> => "path" in l)
-  const values = (path: string): unknown[] => {
-    const f = fieldOf(fields, path)
-    if (f.type === "boolean") return [true, false]
-    if (f.type === "enum") return [...(f.options ?? [])]
-    const own = ls.filter((l) => fieldPath(l.path) === path)
-    const cuts = own.flatMap((l) => fieldCuts(l, f))
-    return [
-      ...pieces(f, cuts).map((p) => p.at),
-      ...own.flatMap((l) => ("is" in l && typeof l.is !== "number" && !fields.has(path) ? [l.is] : [])),
-    ]
+ *  pieces of each variable it reads; a band or metadata leaf samples the field it stands on. ponytail: a cartesian
+ *  product, fine for the handful of fields one Cond reads. */
+const satisfiable = (c: Cond, compiled: CompiledState): boolean => {
+  const sample = (v: Var): Var => (v.ns === "meta" ? { ns: "state", pointer: v.pointer } : v)
+  const ls = pathLeaves(c).map((l) => ({ l, v: varOf(l.path) }))
+  const vars = new Map(ls.map(({ v }) => [varKey(v), sample(v)]))
+  const values = (v: Var): unknown[] => {
+    const own = ls.filter(({ v: w }) => varKey(w) === varKey(v))
+    const node = "pointer" in v ? compiled.resolvePointer(v.pointer) : undefined
+    const cuts = own.flatMap(({ l, v: w }) => cutsOf(l, w, node))
+    if (v.ns === "lore") return pieces({ int: true, min: 0 }, cuts).map((p) => p.at)
+    if (node?.kind === "boolean") return [true, false]
+    if (node?.enumValues?.length) return [...node.enumValues]
+    if (node && node.kind !== "integer" && node.kind !== "number")
+      return [...own.flatMap(({ l, v: w }) => ("is" in l && w.ns === "state" ? [l.is] : [])), "\u0000"]
+    return pieces(numeric(node), cuts).map((p) => p.at)
   }
-  const paths = [...new Set(ls.map((l) => fieldPath(l.path)))]
-  const evs = [...new Set(eventsOf(c))]
-  const states = paths.reduce<Record<string, unknown>[]>(
-    (acc, p) => acc.flatMap((s) => values(p).map((v) => ({ ...s, [p]: v }))),
-    [{}],
+  const states = [...vars].reduce<Map<string, readonly [Var, unknown]>[]>(
+    (acc, [k, v]) => acc.flatMap((s) => values(v).map((x) => new Map(s).set(k, [v, x] as const))),
+    [new Map()],
   )
+  const evs = [...new Set(eventsOf(c))]
   const subsets = evs.reduce<string[][]>((acc, e) => acc.flatMap((x) => [x, [...x, e]]), [[]])
   return states.some((s) => {
-    const declared = Object.fromEntries([...fields.keys()].map((p) => [p, s[p]]))
-    const scope = { ...s, fields: declared, meta: fieldMeta([...fields.values()], declared) }
+    const scope = scopeOf(compiled, s)
     return subsets.some((es) => safely(c, scope, es))
   })
 }
@@ -187,10 +229,6 @@ const loreTexts = (entries: Card["lore"]): [string, string][] =>
           ]
     }),
   ])
-const openings = (card: Card) => [
-  ...card.greetings.map((g, i) => ({ ...g, path: `greetings[${i}]` })),
-  ...(card.passages ?? []).map((g, i) => ({ ...g, path: `passages[${i}]` })),
-]
 const texts = (card: Card): [string, string][] => [
   ...(card.persona?.text ? [["persona.text", card.persona.text] as [string, string]] : []),
   ...card.fiction.flatMap((f): [string, string][] => (f.text ? [[`fiction.${f.id}.text`, f.text]] : [])),
@@ -221,15 +259,16 @@ const DIGITS = "0123456789".split("")
 const COMPARE = ["大于", "小于", "高于", "低于", "超过", "不足", "达到", "不到", ">=", "<=", "≥", "≤", ">", "<"]
 const DIGIT_ALT = `(${DIGITS.join("|")})`
 const DIGIT_OR_COMPARE_ALT = `(${[...DIGITS, ...COMPARE].map(escapeRe).join("|")})`
-/** The lexicon `field-in-prose` scans the card's prose with: each field next to a digit or a comparison (2 patterns per field, #320). */
-export const fieldLexicon = (fields: Card["rules"]["fields"]): PolishRule[] =>
-  fields.flatMap((f) => [
-    { pattern: `${escapeRe(f.path)}.{0,18}?${DIGIT_OR_COMPARE_ALT}` },
-    { pattern: `${DIGIT_ALT}.{0,18}?${escapeRe(f.path)}` },
+/** The lexicon `field-in-prose` scans the card's prose with: each field (its dot path) next to a digit or a comparison
+ *  (2 patterns per field, #320). */
+export const fieldLexicon = (paths: readonly string[]): PolishRule[] =>
+  paths.flatMap((p) => [
+    { pattern: `${escapeRe(p)}.{0,18}?${DIGIT_OR_COMPARE_ALT}` },
+    { pattern: `${DIGIT_ALT}.{0,18}?${escapeRe(p)}` },
   ])
-const STATUS = "state is a field the client draws, a record or table product, or the card's `heading`"
-const MENU = "options are the `options` product, asked in record after the prose"
-const TAIL = "what comes after the prose each turn is a product (record stage), never an ask in the text"
+const STATUS = "state is a field the client draws, a view, or the card's `heading`"
+const MENU = "options are a composer theater (surface: composer), asked after the prose"
+const TAIL = "what comes after the prose each turn is a theater, never an ask in the text"
 const INLINE: readonly { pattern: string; hint: string }[] = [
   { pattern: "状态栏", hint: STATUS },
   { pattern: "状态面板", hint: STATUS },
@@ -246,24 +285,59 @@ const INLINE: readonly { pattern: string; hint: string }[] = [
   { pattern: "end of each response", hint: TAIL },
 ]
 
-/** The card's text a hole can sit in: the prose, its products' questions, its guard lines, its readouts. */
+/** The card's text a hole can sit in: the prose, its theaters' asks, its guard lines, its view constants. */
 const constStrings = (path: string, v: ConstValue): [string, string][] =>
   typeof v === "string"
     ? [[path, v]]
     : typeof v === "object"
       ? Object.entries(v).flatMap(([k, x]) => constStrings(path + "." + k, x))
       : []
+const theaterTexts = (card: Card): [string, string | undefined][] =>
+  (card.theaters ?? []).flatMap((t): [string, string | undefined][] => [
+    [`theaters.${t.id}.text`, t.text],
+    [`theaters.${t.id}.judge`, t.judge],
+  ])
 const named = (card: Card): [string, string][] => [
   ...texts(card),
   ...(typeof card.director === "object" ? [["director.playbook", card.director.playbook] as [string, string]] : []),
   ...(card.views ?? []).flatMap((v) => constStrings("views." + v.id + ".consts", v.consts ?? {})),
-  ...(card.products ?? []).flatMap((p): [string, string][] => [
-    ...(p.text ? [[`products.${p.id}.text`, p.text] as [string, string]] : []),
-    ...(p.judge ? [[`products.${p.id}.judge`, p.judge] as [string, string]] : []),
-  ]),
+  ...theaterTexts(card).filter((x): x is [string, string] => x[1] !== undefined),
   ...card.guard.map((g, i): [string, string] => [`guard[${i}]`, g]),
-  ...(card.rules.readouts ?? []).flatMap(readoutTexts),
 ]
+
+// ───────── JSON Schema fragments: catalogs and media shapes ─────────
+/** The `x-catalog` names a JSON Schema carries, each with its place. */
+const catalogRefs = (node: unknown, path: string): [string, string][] => {
+  if (!node || typeof node !== "object") return []
+  if (Array.isArray(node)) return node.flatMap((x, i) => catalogRefs(x, `${path}[${i}]`))
+  return Object.entries(node).flatMap(([k, v]): [string, string][] =>
+    k === "x-catalog" && typeof v === "string" ? [[path + ".x-catalog", v]] : catalogRefs(v, path + "." + k),
+  )
+}
+const obj = (v: unknown): Record<string, unknown> | undefined =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined
+const catalogString = (s: unknown) => obj(s)?.type === "string" && typeof obj(s)?.["x-catalog"] === "string"
+/** media.ts reads an illustration theater as rows of `{ afterParagraph, id }`, the id an item of the catalog. */
+const illustrationShapeOk = (t: Theater) => {
+  const s = obj(t.schema)
+  const p = obj(obj(s?.items)?.properties)
+  return (
+    s?.type === "array" &&
+    !!p &&
+    Object.keys(p).length === 2 &&
+    obj(p.afterParagraph)?.type === "integer" &&
+    catalogString(p.id)
+  )
+}
+/** A track: one catalog id, as text, as `{ id }`, or as a list of at most one of them (media.ts takes the first). */
+const bgmShapeOk = (t: Theater) => {
+  const track = (s: Record<string, unknown> | undefined) => {
+    const p = obj(s?.properties)
+    return catalogString(s) || (s?.type === "object" && !!p && Object.keys(p).length === 1 && catalogString(p.id))
+  }
+  const s = obj(t.schema ?? DEFAULT_THEATER_SCHEMA)
+  return track(s) || (s?.type === "array" && s.maxItems === 1 && track(obj(s.items)))
+}
 
 // ───────── the rules ─────────
 
@@ -290,101 +364,43 @@ const rules: Rule[] = [
           },
         ]
       : [],
+  // `state`, `lore`, `derived` and `meta` are the namespaces a Cond reads (cond.ts): a field so named is never reached.
   (card) =>
-    effects(card).flatMap(([path, e]): Diagnostic[] => {
-      if (!("world" in e)) return []
-      try {
-        worldChange(
-          (card.products ?? []).flatMap((p) => (p.shape && p.role ? [{ id: p.id, role: p.role, shape: p.shape }] : [])),
-          card.catalogs ?? [],
-          e,
+    Object.keys(obj(card.state?.schema.properties) ?? {})
+      .filter((k) => (stateNamespaces as readonly string[]).includes(k))
+      .map((k) => ({
+        rule: "reserved-path",
+        level: "error" as const,
+        path: schemaPath("/" + k),
+        message: `${k} is a reserved state namespace`,
+        hint: "rename the field",
+      })),
+  (_, compiled) => {
+    const out: Diagnostic[] = []
+    for (const f of compiled.listFields()) {
+      const bands = f.annotations.bands
+      if (!bands) continue
+      const bad = (message: string) =>
+        out.push({ rule: "bad-band", level: "error", path: schemaPath(f.pointer) + ".x-bands", message })
+      if (f.kind !== "integer" && f.kind !== "number") bad("bands need a numeric field")
+      for (const [i, b] of bands.entries()) {
+        if (!identifier.test(b.id) || bands.some((x, j) => x.id === b.id && j < i))
+          bad("invalid or duplicate band id " + b.id)
+        if (
+          (i === 0 && f.min !== undefined && b.min !== f.min) ||
+          (f.kind === "integer" && !Number.isInteger(b.min)) ||
+          b.min > (f.max ?? Infinity)
         )
-        return []
-      } catch (cause) {
-        return [{ rule: "bad-world-effect", level: "error", path, message: String(cause) }]
-      }
-    }),
-  (card) => {
-    const out: Diagnostic[] = []
-    const seen = new Set<string>()
-    for (const d of card.rules.derived ?? []) {
-      const path = "rules.derived." + d.id
-      const bad = (message: string) => out.push({ rule: "bad-derived", level: "error", path, message })
-      if (!d.id || /\s/.test(d.id) || stateNamespaces.includes(d.id) || seen.has(d.id))
-        bad("invalid or duplicate derived id " + d.id)
-      seen.add(d.id)
-      const shape = card.products?.find((p) => p.id === d.table && p.role === "world")?.shape
-      if (shape?.kind !== "table") {
-        bad(d.table + " must be a top-level world table")
-        continue
-      }
-      if (d.op === "sum" && !shape.columns.some((c) => c.key === d.column && c.type === "int"))
-        bad("sum needs an int column: " + d.column)
-      for (const l of d.where ? leaves(d.where) : []) {
-        if (!("path" in l) || "band" in l) {
-          bad("where reads only row columns and entityId")
-          continue
-        }
-        const col = shape.columns.find((c) => c.key === l.path)
-        const type = l.path === "entityId" ? "text" : col?.type
-        const expected = type === "int" ? "number" : type === "boolean" ? "boolean" : "string"
-        if (!type || ("op" in l && type !== "int") || ("is" in l && typeof l.is !== expected)) {
-          bad("invalid where column or comparison: " + l.path)
-        } else if (col?.type === "enum" && "is" in l && typeof l.is === "string") {
-          const ids = col.options ?? card.catalogs?.find((c) => c.id === col.catalog)?.items.map((i) => i.id)
-          if (ids && !ids.includes(l.is)) {
-            const near = closest(l.is, ids)
-            bad("unknown enum value " + l.is + " for " + l.path + (near ? ": did you mean " + near + "?" : ""))
-          }
-        }
+          bad("invalid lower bound for " + b.id)
       }
     }
-    return out
-  },
-  (card) => {
-    const out: Diagnostic[] = []
-    const bad = (path: string, message: string) => out.push({ rule: "bad-band", level: "error", path, message })
-    for (const f of card.rules.fields)
-      if (f.bands) {
-        const path = "rules.fields." + f.path + ".bands"
-        if (!["int", "number"].includes(f.type) || !f.bands.length)
-          bad(path, "bands need a numeric field and at least one entry")
-        for (const [i, b] of f.bands.entries()) {
-          if (!identifier.test(b.id) || f.bands.some((x, j) => x.id === b.id && j < i))
-            bad(path, "invalid or duplicate band id " + b.id)
-          if (
-            (i === 0 && f.min !== undefined && b.min !== f.min) ||
-            (i > 0 && b.min <= f.bands[i - 1].min) ||
-            (f.type === "int" && !Number.isInteger(b.min)) ||
-            b.min > (f.max ?? Infinity)
-          )
-            bad(path, "invalid lower bound for " + b.id)
-        }
-      }
-    for (const [path, cond] of conds(card))
-      for (const l of leaves(cond))
-        if ("band" in l) {
-          const ids =
-            card.rules.fields.find((f) => f.path === l.path.replace(/^fields\./, ""))?.bands?.map((b) => b.id) ?? []
-          const wanted = typeof l.band === "string" ? [l.band] : l.band
-          if (!ids.length || !wanted.length) bad(path, "band requires a declared field with bands and at least one id")
-          for (const id of wanted)
-            if (!ids.includes(id))
-              bad(path, "unknown band " + id + (closest(id, ids) ? "; did you mean " + closest(id, ids) + "?" : ""))
-        }
-    const checkRows = (s: Shape, path: string) => {
-      if (s.kind === "table" && s.filter && leaves(s.filter).some((l) => "band" in l))
-        bad(path, "a table row filter cannot read field bands")
-      if (s.kind === "record") for (const k of s.keys) if ("shape" in k) checkRows(k.shape, path + "." + k.key)
-    }
-    for (const p of card.products ?? []) if (p.shape) checkRows(p.shape, "products." + p.id)
     return out
   },
   (card) => {
     const out: Diagnostic[] = []
     // half of a surrogate pair alone is no character: a file cannot carry it (YAML writes it as U+FFFD) (#254). In a
-    // /u pattern \p{Cs} matches only an unpaired surrogate. A key is text too: the author names the keys of `names`, a
-    // world table's `initial` entities, a record's rows.
+    // /u pattern \p{Cs} matches only an unpaired surrogate. A key is text too: the author names the keys of `names`,
+    // the state's properties and initial values, a view's constants.
     const broken = (s: string, path: string, what: string) => {
       if (/\p{Cs}/u.test(s))
         out.push({
@@ -395,14 +411,12 @@ const rules: Rule[] = [
           hint: "Retype or paste the text again around the broken character.",
         })
     }
+    // a pointer (a patch's or a Cond's path) is a token per segment
+    const token = (key: string, v: string) =>
+      key === "path" ? pointerToTokens(v).every((t) => identifier.test(t)) : identifier.test(v)
     const visit = (v: unknown, path: string, key = "", data = false) => {
       if (typeof v === "string") broken(v, path, "text")
-      if (
-        !data &&
-        typeof v === "string" &&
-        ["id", "path", "event", "options", "key"].includes(key) &&
-        !identifier.test(v)
-      )
+      if (!data && typeof v === "string" && ["id", "path", "event", "events"].includes(key) && !token(key, v))
         out.push({
           rule: "bad-identifier",
           level: "warn",
@@ -414,23 +428,25 @@ const rules: Rule[] = [
         Object.entries(v).forEach(([k, x]) => {
           const at = path ? `${path}.${k}` : k
           broken(k, at, "the key")
+          // the state tree, a theater's schema, a view's constants and a patch's value are data, not the card's ids
           const payload =
-            /^views\[\d+\]\.consts$|^products\[\d+\]\.initial$/.test(at) ||
-            (Object.hasOwn(v, "world") && ["replace", "put", "patch"].includes(k))
+            /^state$|^views\[\d+\]\.consts$|^theaters\[\d+\]\.schema$/.test(at) || (k === "value" && "op" in v)
           visit(x, at, k, data || payload)
         })
     }
     visit(card, "")
     return out
   },
-  (card) => {
+  (card, compiled) => {
     const texts: [string, string | undefined][] = [
-      ...card.rules.fields.flatMap((f) =>
-        (f.bands ?? []).map((b, i): [string, string] => [
-          "rules.fields." + f.path + ".bands[" + i + "].label",
-          b.label,
-        ]),
-      ),
+      ...compiled
+        .listFields()
+        .flatMap((f) =>
+          (f.annotations.bands ?? []).map((b, i): [string, string] => [
+            schemaPath(f.pointer) + ".x-bands[" + i + "].label",
+            b.label,
+          ]),
+        ),
       ...card.fiction.map((f): [string, string] => [`fiction.${f.id}.text`, f.text ?? ""]),
       ...openings(card).flatMap((g): [string, string | undefined][] => [
         [`${g.path}.text`, g.text],
@@ -439,11 +455,7 @@ const rules: Rule[] = [
       ...card.guard.map((t, i): [string, string] => [`guard[${i}]`, t]),
       ...loreTexts(card.lore),
       ...(typeof card.director === "object" ? [["director.playbook", card.director.playbook] as [string, string]] : []),
-      ...(card.rules.readouts ?? []).flatMap(readoutTexts),
-      ...(card.products ?? []).flatMap((p): [string, string | undefined][] => [
-        [`products.${p.id}.text`, p.text],
-        [`products.${p.id}.judge`, p.judge],
-      ]),
+      ...theaterTexts(card),
       ...(card.catalogs ?? []).flatMap((c) =>
         c.items.map((i): [string, string | undefined] => [`catalogs.${c.id}.items.${i.id}.label`, i.label]),
       ),
@@ -477,38 +489,33 @@ const rules: Rule[] = [
           ]
         : [],
     ),
-  (card) => {
-    const products = card.products ?? []
-    return (card.passages ?? []).flatMap((p, i) =>
-      (p.digest ?? []).flatMap((id, j): Diagnostic[] =>
-        products.some((q) => q.id === id)
-          ? []
-          : [
-              {
-                rule: "unknown-product",
-                level: "error",
-                path: `passages[${i}].digest[${j}]`,
-                message: `${id}: digest requires a product declared on the card`,
-              },
-            ],
-      ),
-    )
-  },
-  // `lore` is the gate's derived counters, not a card field.
+  // An opening's patches land on the state and must keep it valid (state-check.ts).
+  (card, compiled) =>
+    openings(card).flatMap((g) =>
+      g.patches?.length ? checkPatchAgainstState(g.patches, compiled, g.path + ".patches") : [],
+    ),
+  // An id a node or a reader names an item by: two under one id are one.
   (card) =>
-    card.rules.fields
-      .filter((f) => namespaceOf(f.path) !== undefined)
-      .map((f) => ({
-        rule: "reserved-path",
+    (
+      [
+        ["fiction", card.fiction],
+        ["lore", card.lore],
+        ["theaters", card.theaters ?? []],
+      ] as const
+    ).flatMap(([zone, items]) =>
+      dupes(items.map((x) => x.id)).map((id) => ({
+        rule: "duplicate-id",
         level: "error" as const,
-        path: `rules.fields.${f.path}`,
-        message: `${f.path} is a reserved state namespace`,
+        path: `${zone}.${id}`,
+        message: `${id} is declared twice`,
       })),
-  // A hole with no default: it goes out as the literal `{{key}}` (names.ts) until a pack or the player names it, so a typo
-  // (`{{chr}}`) reaches the model as written. A warn, since leaving one to the player may be the card's design. The effective persona supplies `user`.
+    ),
+  // A hole with no default: it goes out as the literal `{{key}}` (names.ts) until a pack or the player names it, so a
+  // typo (`{{chr}}`) reaches the model as written. A warn, since leaving one to the player may be the card's design. The
+  // effective persona supplies `user`.
   (card) =>
     named(card).flatMap(([path, t]) =>
-      unfilled(t, { user: "", ...card.names }).map((k) => ({
+      unfilled(t.replace(STATE_HOLE, ""), { user: "", ...card.names }).map((k) => ({
         rule: "unfilled-name",
         level: "warn" as const,
         path,
@@ -529,176 +536,158 @@ const rules: Rule[] = [
           level: "error" as const,
           path,
           message: `${m} is not a name: only a plain {{key}} is filled`,
-          hint: "write the text out; state and randomness are fields, actions and products",
+          hint: "write the text out; state is card.state, and what is computed is card.logic",
         }),
       ),
     ),
-  // A path no field declares throws only when evaluation reaches it (holds, apply), and decode never sees it.
-  (card) => {
-    const known = new Set([
-      ...(card.rules.derived ?? []).map((d) => "derived." + d.id),
-      ...card.rules.fields.flatMap((f) => [f.path, `fields.${f.path}`]),
-      ...card.rules.fields.flatMap((f) =>
-        Object.keys(fieldMeta([f], { [f.path]: f.bands?.at(-1)?.min ?? f.initial })[f.path]).map(
-          (k) => "meta." + f.path + "." + k,
-        ),
-      ),
-      ...card.lore.flatMap((e) => [`lore.${e.id}.since`, `lore.${e.id}.shown`, `lore.${e.id}.floor`]),
-    ])
-    const used: [string, string][] = [
-      ...conds(card).flatMap(([p, c]) => reads(c).map((r): [string, string] => [p, r])),
-      ...effects(card).flatMap(([p, e]): [string, string][] => [
-        ...("path" in e ? [[p, e.path] as [string, string]] : []),
-        ...("add" in e && typeof e.add === "object" ? [[p, e.add.path] as [string, string]] : []),
-      ]),
-    ]
-    // heading may also name `<product>.<key>`, a key of one of the card's record products
-    const heading = card.heading?.replace(/^world\./, "").split(".")[0]
-    if (card.heading && !(card.products ?? []).some((p) => p.id === heading)) used.push(["heading", card.heading])
-    return used.flatMap(([path, r]): Diagnostic[] => {
-      if (known.has(r)) return []
-      // A condition may read a world product: its path is walked as a latest view's would be (view-check.ts).
-      const read = conds(card).some(([p]) => p === path)
-      const miss = read && r.startsWith("world.") ? worldPathProblem(card, r) : null
-      if (miss === undefined) return []
-      if (miss)
-        return [
-          {
-            rule: "unknown-path",
-            level: "error",
-            path,
-            message: `${r}: ${miss.message}`,
-            hint: miss.hint ?? "the condition never holds on a key the product does not have",
-          },
-        ]
-      return [
-        {
-          rule: "unknown-path",
+  // A path the schema does not have holds nowhere, and decode never sees it: every Cond and the heading are checked
+  // against the compiled state (state-check.ts); a lore counter names a declared entry, metadata a declared field.
+  (card, compiled, options) => {
+    const out: Diagnostic[] = []
+    const entries = new Set(card.lore.map((e) => e.id))
+    for (const [at, c] of conds(card)) {
+      const state: PathLeaf[] = []
+      for (const l of pathLeaves(c)) {
+        const v = varOf(l.path)
+        const miss = (message: string, hint: string) =>
+          out.push({ rule: "state-path", level: "error", path: at, message: `${l.path}: ${message}`, hint })
+        if (v.ns === "lore") {
+          const dot = v.key.lastIndexOf(".")
+          if (!entries.has(v.key.slice(0, dot)) || !["since", "shown", "floor"].includes(v.key.slice(dot + 1)))
+            miss(
+              "not a counter of a declared lore entry",
+              "read lore.<id>.since, .shown or .floor of an entry the card has",
+            )
+        } else if (v.ns === "meta") {
+          const node = compiled.resolvePointer(v.pointer)
+          const keys = !node
+            ? []
+            : [
+                "label",
+                ...(node.min !== undefined ? ["min"] : []),
+                ...(node.max !== undefined ? ["max"] : []),
+                ...(node.min !== undefined && node.max !== undefined ? ["ratio"] : []),
+                ...(node.annotations.bands ? ["band", "bandLabel"] : []),
+              ]
+          if (!keys.includes(v.key))
+            miss(
+              node
+                ? `${dotted(v.pointer)} has no metadata ${v.key}`
+                : `${dotted(v.pointer)} is not a field of card.state`,
+              node ? `its metadata: ${keys.join(", ")}` : "fix the spelling, or declare the field",
+            )
+        } else state.push(l)
+      }
+      if (state.length) out.push(...checkCondAgainstState({ all: state }, compiled, at, options))
+    }
+    if (card.heading) {
+      const node = compiled.resolvePointer(card.heading)
+      if (!node)
+        out.push({
+          rule: "state-path",
           level: "error",
-          path,
-          message: `${r} is not a declared field (nor lore.<id>.since / .shown)`,
-          hint: "declare it in rules.fields, or fix the spelling",
-        },
-      ]
-    })
+          path: "heading",
+          message: `heading "${card.heading}" is not a field of card.state`,
+        })
+      else if (!["string", "integer", "number", "enum"].includes(node.kind))
+        out.push({
+          rule: "state-type",
+          level: "error",
+          path: "heading",
+          message: `heading "${card.heading}" must point to a string, number, or enum (got ${node.kind})`,
+        })
+    }
+    return out
   },
-  // A lore offer, a fiction band or an unlock that reads an event nothing emits never holds (b52f7db deleted such an
-  // action by hand). The reverse is a warn: the event still reaches the narrator and the ledger, nothing else reads it.
+  // An opening's event reaches the narrator and the ledger; nothing else reads it unless a Cond does. The record's
+  // events are judged in play (the fields' x-prompt), so a Cond on an event has nothing in the card to match against.
   (card) => {
-    const emitted = effects(card).flatMap(([p, e]): [string, string][] => ("event" in e ? [[p, e.event]] : []))
-    const listened = conds(card).flatMap(([p, c]) => eventsOf(c).map((name): [string, string] => [p, name]))
-    return [
-      ...listened
-        .filter(([, name]) => !emitted.some(([, t]) => emits(t, name)))
-        .map(([path, name]) => ({
-          rule: "orphan-event",
-          level: "error" as const,
-          path,
-          message: `reads event "${name}", which no readout option or opening emits`,
-          hint: "emit it from an effect, or read an event that is emitted",
-        })),
-      ...emitted
-        .filter(([, t]) => !listened.some(([, name]) => emits(t, name)))
-        .map(([path, t]) => ({
-          rule: "orphan-event",
-          level: "warn" as const,
-          path,
-          message: `emits event "${t}", which no condition reads`,
-          hint: "read it in a lore offer or a fiction `when`, or drop it if the ledger line is not needed",
-        })),
-    ]
-  },
-  // A field nothing writes in play never moves, unless a story's opening sets it (`start` or a greeting's `do`): that is
-  // an opening switch. A hidden field or an opening switch nothing reads is a switch wired to nothing.
-  (card) => {
-    const moved = new Set([...written(card, "rules.readouts."), ...written(card, "passages[")])
-    const opening = new Set([
-      ...card.rules.fields.flatMap((f) => (f.start ? [f.path] : [])),
-      ...written(card, "greetings["),
-    ])
-    const read = new Set([
-      ...conds(card).flatMap(([, c]) => reads(c).map(fieldPath)),
-      ...(card.heading ? [fieldPath(card.heading)] : []),
-      ...effects(card).flatMap(([, e]) => ("add" in e && typeof e.add === "object" ? [e.add.path] : [])),
-    ])
-    return card.rules.fields.flatMap((f) => [
-      ...(moved.has(f.path) || opening.has(f.path)
-        ? []
-        : [
-            {
-              rule: "dead-field",
-              level: "warn" as const,
-              path: `rules.fields.${f.path}`,
-              message: `no readout or passage writes ${f.path}: it never moves in play`,
-              hint: "write it from a readout option or a passage, or drop the field",
-            },
-          ]),
-      ...(f.hidden && !read.has(f.path)
-        ? [
-            {
-              rule: "dead-field",
-              level: "warn" as const,
-              path: `rules.fields.${f.path}`,
-              message: `${f.path} is hidden and nothing reads it (no when, unlock, offer or heading)`,
-              hint: "read it in a condition, or drop the field",
-            },
-          ]
-        : !f.hidden && !moved.has(f.path) && opening.has(f.path) && !read.has(f.path)
-          ? [
+    const listened = new Set(conds(card).flatMap(([, c]) => eventsOf(c)))
+    return openings(card).flatMap((g) =>
+      (g.events ?? []).flatMap((e, i): Diagnostic[] =>
+        listened.has(e)
+          ? []
+          : [
               {
-                rule: "dead-field",
-                level: "warn" as const,
-                path: `rules.fields.${f.path}`,
-                message: `${f.path} is an opening switch and nothing reads it (no when, unlock, offer or heading)`,
-                hint: "read it in a condition, or drop the field",
+                rule: "orphan-event",
+                level: "warn",
+                path: `${g.path}.events[${i}]`,
+                message: `emits event "${e}", which no condition reads`,
+                hint: "read it in a lore offer or a fiction `when`, or drop it if the ledger line is not needed",
               },
-            ]
-          : []),
-    ])
+            ],
+      ),
+    )
+  },
+  // A hidden field the player never sees and nothing reads is a switch wired to nothing.
+  (card, compiled) => {
+    const read = [
+      ...conds(card).flatMap(([, c]) =>
+        reads(c).flatMap((r) => {
+          const v = varOf(r)
+          return "pointer" in v ? [v.pointer] : []
+        }),
+      ),
+      ...(card.heading ? [normalizePointer(card.heading)] : []),
+    ]
+    const logic = card.logic ? cardLogicSource(card.logic) : ""
+    return compiled
+      .listFields()
+      .filter(
+        (f) =>
+          f.annotations.hidden &&
+          !read.some((p) => p === f.pointer || p.startsWith(f.pointer + "/")) &&
+          !logic.includes(pointerToTokens(f.pointer).at(-1)!),
+      )
+      .map((f) => ({
+        rule: "dead-field",
+        level: "warn" as const,
+        path: schemaPath(f.pointer),
+        message: `${dotted(f.pointer)} is hidden and nothing reads it (no when, unlock, offer, heading or logic)`,
+        hint: "read it in a condition, or drop the field",
+      }))
   },
   // Fiction variants on one numeric field are read as alternatives: exactly one should hold everywhere in min..max.
-  (card) => {
-    return card.rules.fields
-      .filter((f) => f.type === "int" || f.type === "number")
+  (card, compiled) =>
+    compiled
+      .listFields()
+      .filter((f) => f.kind === "integer" || f.kind === "number")
       .flatMap((f) => {
+        const own = (path: string) => {
+          const v = varOf(path)
+          return "pointer" in v && v.pointer === f.pointer
+        }
         const bands = card.fiction.filter(
-          (x) =>
-            x.when &&
-            !eventsOf(x.when).length &&
-            reads(x.when).length &&
-            reads(x.when).every((p) => fieldPath(p) === f.path),
+          (x) => x.when && !eventsOf(x.when).length && reads(x.when).length && reads(x.when).every(own),
         )
         if (bands.length < 2) return [] // one conditional fragment is an addition, not a set of alternatives
-        const cuts = bands.flatMap((x) => leaves(x.when!).flatMap((l) => ("path" in l ? fieldCuts(l, f) : [])))
-        const ps = pieces(f, cuts).map((p) => ({
+        const cuts = bands.flatMap((x) => pathLeaves(x.when!).flatMap((l) => cutsOf(l, varOf(l.path), f)))
+        const at = (x: number) =>
+          scopeOf(compiled, new Map([["s:" + f.pointer, [{ ns: "state", pointer: f.pointer }, x]]]))
+        const ps = pieces(numeric(f), cuts).map((p) => ({
           p,
-          on: bands
-            .filter((x) => safely(x.when!, { fields: { [f.path]: p.at }, meta: fieldMeta([f], { [f.path]: p.at }) }))
-            .map((x) => x.id),
+          on: bands.filter((x) => safely(x.when!, at(p.at))).map((x) => x.id),
         }))
+        const kindOf = (on: readonly string[]) => (on.length === 0 ? "gap" : on.length > 1 ? "overlap" : undefined)
         const out: Diagnostic[] = []
         for (let i = 0; i < ps.length;) {
-          const kind = ps[i].on.length === 0 ? "gap" : ps[i].on.length > 1 ? "overlap" : undefined
+          const kind = kindOf(ps[i].on)
           let j = i + 1
-          while (
-            j < ps.length &&
-            (ps[j].on.length === 0 ? "gap" : ps[j].on.length > 1 ? "overlap" : undefined) === kind
-          )
-            j++
+          while (j < ps.length && kindOf(ps[j].on) === kind) j++
           if (kind) {
             const run = ps.slice(i, j)
             const where = span(
-              f.type === "int",
+              f.kind === "integer",
               run.map((x) => x.p),
             )
             const ids = [...new Set(run.flatMap((x) => x.on))]
             out.push({
               rule: "band-gap",
               level: "warn",
-              path: `rules.fields.${f.path}`,
+              path: schemaPath(f.pointer),
               message:
                 kind === "gap"
-                  ? `no fiction variant on ${f.path} holds at ${where} (variants: ${bands.map((x) => x.id).join(", ")})`
+                  ? `no fiction variant on ${dotted(f.pointer)} holds at ${where} (variants: ${bands.map((x) => x.id).join(", ")})`
                   : `fiction variants ${ids.join(", ")} all hold at ${where}`,
               hint: "make the variants' `when` meet edge to edge (lt 8 / gte 8)",
             })
@@ -706,17 +695,15 @@ const rules: Rule[] = [
           i = j
         }
         return out
-      })
-  },
+      }),
   // A layer no state reaches: an unlock no state inside the bounds satisfies (with the layers before it, since the floor
   // is the leading layers that hold at one state), or layers past every unlock behind an offer that never holds.
-  (card) => {
-    const fields = new Map(card.rules.fields.map((f) => [f.path, f]))
-    return card.lore.map(normalizeLore).flatMap((e): Diagnostic[] => {
+  (card, compiled) =>
+    card.lore.map(normalizeLore).flatMap((e): Diagnostic[] => {
       const cs = unlocks(e)
       if (cs[0] && NEVER(cs[0])) return [] // deliberately out of play
       let floor = 0
-      while (floor < cs.length && satisfiable({ all: cs.slice(0, floor + 1) }, fields)) floor++
+      while (floor < cs.length && satisfiable({ all: cs.slice(0, floor + 1) }, compiled)) floor++
       const out: Diagnostic[] = []
       if (floor < cs.length)
         out.push({
@@ -727,9 +714,9 @@ const rules: Rule[] = [
             floor === 0
               ? `no state within the fields' bounds satisfies layer 1's unlock: ${e.id} is never in play`
               : `no state within the fields' bounds satisfies layer ${floor + 1}'s unlock together with the layers before it`,
-          hint: floor === 0 ? "write `{ any: [] }` if that is meant" : "move the threshold inside the field's min..max",
+          hint: floor === 0 ? "write `{ any: [] }` if that is meant" : "move the threshold inside the field's bounds",
         })
-      if (floor > 0 && e.layers.length > floor && !satisfiable(e.offer, fields))
+      if (floor > 0 && e.layers.length > floor && !satisfiable(e.offer, compiled))
         out.push({
           rule: "unreachable-layer",
           level: "warn",
@@ -738,30 +725,44 @@ const rules: Rule[] = [
           hint: "add an unlock per layer, or an offer that can open",
         })
       return out
-    })
-  },
+    }),
   // The narrator never sees a number: a field next to a digit or a comparison in the text is a band written as prose.
-  (card) =>
+  (card, compiled) =>
     prose(
       card,
       "field-in-prose",
-      fieldLexicon(card.rules.fields),
+      fieldLexicon(compiled.listFields().map((f) => dotted(f.pointer))),
       "a field next to a number or a comparison",
-      "the narrator never sees numbers: put the text in a fiction variant with `when`, or in a readout",
+      "the narrator never sees numbers: put the text in a fiction variant with `when`",
     ),
-  // An enum column's catalog is resolved by id at record time; a name no catalog has fails the settlement.
+  // A theater's declaration: its schema compiles, and a judge gates only an automatic theater.
   (card) =>
-    (card.products ?? []).flatMap((p) =>
-      (p.shape ? colsAt(p.shape, `products.${p.id}.shape`) : [])
-        .filter(([, c]) => c.catalog !== undefined && !card.catalogs?.some((x) => x.id === c.catalog))
-        .map(([path, c]) => ({
-          rule: "unknown-catalog",
-          level: "error" as const,
-          path: `${path}.catalog`,
-          message: `${c.catalog} is not a catalog of this card`,
-          hint: "declare it in catalogs, or fix the spelling",
-        })),
-    ),
+    (card.theaters ?? []).flatMap((t): Diagnostic[] => {
+      const out: Diagnostic[] = []
+      const bad = (message: string) =>
+        out.push({ rule: "bad-theater", level: "error", path: `theaters.${t.id}`, message })
+      if (t.judge !== undefined && t.trigger === "demand") bad("judge applies only to automatic theaters")
+      try {
+        compileTheaterSchema(t)
+      } catch (cause) {
+        bad(`schema: ${cause instanceof Error ? cause.message : String(cause)}`)
+      }
+      return out
+    }),
+  // An x-catalog is resolved by id when the model picks; a name no catalog has fails the settlement.
+  (card) =>
+    [
+      ...catalogRefs(card.state?.schema, "state.schema"),
+      ...(card.theaters ?? []).flatMap((t) => catalogRefs(t.schema, `theaters.${t.id}.schema`)),
+    ]
+      .filter(([, c]) => !card.catalogs?.some((x) => x.id === c))
+      .map(([path, c]) => ({
+        rule: "unknown-catalog",
+        level: "error" as const,
+        path,
+        message: `${c} is not a catalog of this card`,
+        hint: "declare it in catalogs, or fix the spelling",
+      })),
   // A catalog and an item are named by id (a node stores only the item's): two under one id are one.
   (card) => {
     const cs = card.catalogs ?? []
@@ -789,12 +790,13 @@ const rules: Rule[] = [
     }
     return out
   },
-  // Closed media bindings (`Card.media`), `Catalog.kind` consistency, and production HTTPS asset paths on bound catalogs.
-  (card) => {
+  // Views, the closed media bindings (`Card.media`), `Catalog.kind` consistency, and production HTTPS asset paths on
+  // bound catalogs.
+  (card, compiled) => {
     if (!card.media && !card.views?.length) return []
     const media = card.media ?? {}
     const out: Diagnostic[] = []
-    const products = new Map<string, Partial<Product> & { id: string }>((card.products ?? []).map((p) => [p.id, p]))
+    const theaters = new Map((card.theaters ?? []).map((t) => [t.id as string, t]))
     const catalogs = new Map((card.catalogs ?? []).map((c) => [c.id, c]))
     const consumers: { catalog: string; expected: "image" | "audio"; path: string }[] = []
 
@@ -810,26 +812,25 @@ const rules: Rule[] = [
       for (const [i, cid] of (view.consumes ?? []).entries()) {
         const at = `${path}.consumes[${i}]`
         if (!cid.trim()) {
-          bad("consumes holds an empty product id", at)
+          bad("consumes holds an empty theater id", at)
           continue
         }
         if (consumed.has(cid)) {
           if (view.consumes!.indexOf(cid) !== i) bad(`${cid} is listed twice in consumes`, at)
-          else bad(`duplicate consumed product across views: ${cid}`, at, "a product is drawn by one view only")
+          else bad(`duplicate consumed theater across views: ${cid}`, at, "a theater is drawn by one view only")
           continue
         }
         consumed.add(cid)
-        const p = products.get(cid)
-        if (!consumableSurface(p, media.illustrations))
+        const t = theaters.get(cid)
+        if (!consumableSurface(t, media.illustrations)) {
+          const near = closest(cid, theaters.keys())
           bad(
-            !p
-              ? `${cid} is not a product of this card: a view consumes a role: theater product the card declares`
-              : p.role !== "theater"
-                ? `${cid} has role: ${p.role}, and only role: theater products can be consumed`
-                : `${cid} is bound in media.illustrations, which draws it as pictures in the prose; a view cannot consume it too`,
+            !t
+              ? `${cid} is not a theater of this card${near ? `: did you mean ${near}?` : ""}`
+              : `${cid} is bound in media.illustrations, which draws it as pictures in the prose; a view cannot consume it too`,
             at,
-            p?.role === "world" ? `read it as world.${cid} in a residency: latest view` : undefined,
           )
+        }
       }
       for (const [i, slot] of (view.media ?? []).entries()) {
         if (!catalogs.has(slot.catalog))
@@ -841,14 +842,11 @@ const rules: Rule[] = [
         else consumers.push({ catalog: slot.catalog, expected: "image", path })
       }
       const inspected = inspectView(view)
-      const bound = checkViewBindings(inspected, view, card)
-      // A view that consumes a composer product takes its chips away: without a data-fill button nothing is chosen.
+      const bound = checkViewBindings(inspected, view, card, compiled)
+      // A view that consumes a composer theater takes its chips away: without a data-fill button nothing is chosen.
       const fills = (nodes: TemplateNode[]): boolean =>
         nodes.some((n) => typeof n !== "string" && ("data-fill" in n.attrs || fills(n.children)))
-      const offered = (view.consumes ?? []).filter((cid) => {
-        const p = products.get(cid)
-        return p?.role === "theater" && p.surface === "composer"
-      })
+      const offered = (view.consumes ?? []).filter((cid) => theaters.get(cid)?.surface === "composer")
       if (offered.length && !fills(inspected.tree))
         bad(
           `${offered.join(", ")} ${offered.length > 1 ? "are" : "is"} offered above the input box (surface: composer), and this view takes ${offered.length > 1 ? "their" : "its"} place without a data-fill button: the options are drawn but cannot be chosen`,
@@ -865,84 +863,52 @@ const rules: Rule[] = [
       for (const p of [...inspected.problems, ...bound.problems].sort(byPlace))
         bad(p.message, p.block ? `${path}.${p.block}${p.line ? `:${p.line}:${p.column}` : ""}` : path, p.hint, p.level)
     }
-    const illustrationShapeOk = (s: Shape | undefined): boolean => {
-      if (s?.kind !== "table" || s.columns.length !== 2) return false
-      const after = s.columns.find((c) => c.key === "afterParagraph")
-      const idCol = s.columns.find((c) => c.key === "id")
-      return (
-        after?.type === "int" &&
-        after.options === undefined &&
-        after.catalog === undefined &&
-        idCol?.type === "enum" &&
-        idCol.catalog !== undefined &&
-        idCol.options === undefined
-      )
-    }
-    const bgmShapeOk = (s: Shape | undefined): boolean => {
-      if (s?.kind !== "table" || s.max !== 1 || s.columns.length !== 1) return false
-      const idCol = s.columns[0]
-      return idCol.key === "id" && idCol.type === "enum" && idCol.catalog !== undefined && idCol.options === undefined
-    }
 
+    const bindTheater = (
+      id: string,
+      path: string,
+      expected: "image" | "audio",
+      ok: (t: Theater) => boolean,
+      shape: string,
+    ) => {
+      const t = theaters.get(id)
+      if (!t) {
+        out.push({ rule: "unknown-theater", level: "error", path, message: `${id} is not a theater of this card` })
+        return
+      }
+      const catId = catalogOfTheater(t)
+      if (catId !== undefined) consumers.push({ catalog: catId, expected, path })
+      if (!ok(t)) out.push({ rule: "bad-media-theater", level: "error", path, message: `${id}: ${shape}` })
+    }
     const seenIllust = new Set<string>()
     for (const [i, b] of (media.illustrations ?? []).entries()) {
-      const path = `media.illustrations[${i}].product`
-      if (seenIllust.has(b.product)) {
+      const path = `media.illustrations[${i}].theater`
+      if (seenIllust.has(b.theater)) {
         out.push({
           rule: "duplicate-media-binding",
           level: "error",
           path,
-          message: `${b.product} is bound twice in media.illustrations`,
+          message: `${b.theater} is bound twice in media.illustrations`,
         })
         continue
       }
-      seenIllust.add(b.product)
-      const p = products.get(b.product)
-      if (!p) {
-        out.push({
-          rule: "unknown-product",
-          level: "error",
-          path,
-          message: `${b.product} is not a product of this card`,
-        })
-        continue
-      }
-      const catId = p.shape?.kind === "table" ? p.shape.columns.find((c) => c.key === "id")?.catalog : undefined
-      if (catId !== undefined) consumers.push({ catalog: catId, expected: "image", path })
-      if ((p.role !== "chronicle" && p.role !== "theater") || !illustrationShapeOk(p.shape)) {
-        out.push({
-          rule: "bad-media-product",
-          level: "error",
-          path,
-          message: `${b.product}: media.illustrations requires a chronicle or theater table with exact columns afterParagraph (int) and id (catalog enum)`,
-        })
-      }
+      seenIllust.add(b.theater)
+      bindTheater(
+        b.theater,
+        path,
+        "image",
+        illustrationShapeOk,
+        "media.illustrations requires a theater whose schema is an array of { afterParagraph: integer, id: string with x-catalog }",
+      )
     }
-
-    if (media.bgm) {
-      const path = "media.bgm.product"
-      const b = media.bgm
-      const p = products.get(b.product)
-      if (!p) {
-        out.push({
-          rule: "unknown-product",
-          level: "error",
-          path,
-          message: `${b.product} is not a product of this card`,
-        })
-      } else {
-        const catId = p.shape?.kind === "table" ? p.shape.columns.find((c) => c.key === "id")?.catalog : undefined
-        if (catId !== undefined) consumers.push({ catalog: catId, expected: "audio", path })
-        if ((p.role !== "chronicle" && p.role !== "theater") || !bgmShapeOk(p.shape)) {
-          out.push({
-            rule: "bad-media-product",
-            level: "error",
-            path,
-            message: `${b.product}: media.bgm requires a chronicle or theater table with max: 1 and exact column id (catalog enum)`,
-          })
-        }
-      }
-    }
+    if (media.bgm)
+      bindTheater(
+        media.bgm.theater,
+        "media.bgm.theater",
+        "audio",
+        bgmShapeOk,
+        "media.bgm requires a theater whose schema is a string with x-catalog, or an object with only such an id",
+      )
 
     const seenSlots = new Set<string>()
     for (const [i, slot] of (media.portraits ?? []).entries()) {
@@ -1117,11 +1083,11 @@ const rules: Rule[] = [
           : []),
       ]
     }),
-  // Output formats asked in the text are products and `heading`.
+  // Output formats asked in the text are theaters, views and `heading`.
   (card) =>
     prose(
       card,
-      "inline-product",
+      "inline-theater",
       INLINE.map(({ pattern }) => ({ pattern })),
       "asks for an output format in the text",
       (hits) => INLINE.find((entry) => hits.some((h) => new RegExp(entry.pattern).test(h)))?.hint ?? TAIL,
@@ -1142,4 +1108,19 @@ const rules: Rule[] = [
     ),
 ]
 
-export const lint = (card: Card): Diagnostic[] => rules.flatMap((r) => r(card))
+export const lint = (card: Card, options: LintOptions = {}): Diagnostic[] => {
+  let compiled: CompiledState
+  try {
+    compiled = compileState(card.state)
+  } catch (cause) {
+    return [
+      {
+        rule: "state-schema",
+        level: "error",
+        path: "state",
+        message: cause instanceof Error ? cause.message : String(cause),
+      },
+    ]
+  }
+  return rules.flatMap((r) => r(card, compiled, options))
+}
