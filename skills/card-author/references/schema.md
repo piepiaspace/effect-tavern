@@ -1,6 +1,6 @@
 # Card Schema & Placement Reference
 
-Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore.ts`, `context.ts`, `product.ts`, `world.ts`, `derived.ts`, `media.ts`, `view-shell.ts`, `lint.ts`.
+Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `theater.ts`, `fragment.ts`, `cond.ts`, `lore.ts`, `context.ts`, `derived.ts`, `media.ts`, `view-shell.ts`, `lint.ts`.
 
 ## Stage Visibility Matrix
 
@@ -10,13 +10,13 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 | Fixed tail entries (`activation: always`, `at: tail`)            | `narrate` tail only (must be unsectioned and model-readable).                                                                                                            |
 | `fiction`                                                        | `narrate` only                                                                                                                                                           |
 | `lore` (`layers`, `sections`)                                    | `lookup` (catalog/search/read), `gate` (offers), `direct` (delivered context), `narrate` (delivered text)                                                                |
-| `rules.readouts`                                                 | `record` (post-prose choice / yes-no / scale), settled by code                                                                                                           |
-| `rules.derived`                                                  | `Cond`, state interpolation, and `residency: latest` views (`derived.<id>`)                                                                                              |
-| `products` + `catalogs`                                          | `record`, including interval `digest` on passages                                                                                                                        |
+| `state` (schema, `x-prompt`)                                     | `record` (writes a partial draft; the host merges, normalizes, validates and stores a JsonPatch); visible fields reach `narrate` as state; `Cond`, views                 |
+| `logic`                                                          | Host only: `normalize` on every record write, `derive` on every fold (`derived.<key>` in `Cond`, interpolation and views); never sent to any model                       |
+| `theaters` + `catalogs`                                          | One `record`-stage call per theater after the prose                                                                                                                      |
 | `guard`                                                          | Director constraints and post-prose paragraph review with a decision model                                                                                               |
 | `lexicon`                                                        | `polish` only (rewrites matched sentences outside dialogue)                                                                                                              |
-| `greetings`                                                      | Node `0` (`do` settles initial state/world/events; `note` triggers dynamic narration)                                                                                    |
-| `passages`                                                       | Post-`record` transition child node (first-match `when`; `do`, optional `digest` epoch `boundary`, optional `end`)                                                       |
+| `greetings`                                                      | Node `0` (`patches`/`events` open the state; `note` triggers dynamic narration)                                                                                          |
+| `passages`                                                       | Post-`record` transition child node (first-match `when`; `patches`/`events`, optional `boundary`, optional `end`)                                                        |
 | `media` + `views`                                                | Host validation & client Shadow DOM / `MediaFrame` rendering only (never sent to any model)                                                                              |
 | `title`, `summary`, `version`, `source`                          | Card page metadata only (never sent to any model)                                                                                                                        |
 
@@ -38,48 +38,33 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 
 - Array of `Fragment`: `{ id, label?, text, role?, enabled?, when? }`.
 - `label` names the module on the Card Page without exposing `text`.
-- `when` turns a fragment into a state-gated **band**. Bands gating on one scalar field should cover `[min, max]` without gaps (`band-gap` lint).
+- `when` turns a fragment into a state-gated **band**.
 
 ### 3. `greetings` & `passages`
 
-- **`greetings`**: `[{ text?, do?, note? }]` (at least `text` or `note` required; `empty-greeting` lint).
-  - `do`: `Effect_[]` applied on node `0` (supports scalar and world ops; emitted events reach turn 1's `gate`).
+- **`greetings`**: `[{ text?, note?, patches?, events? }]` (at least `text` or `note`; `empty-greeting` lint).
+  - `patches`: RFC 6902 ops opening node `0` over `state.initial` (a route, a later date, a tenser town); `events` reach turn 1's `gate`. A record rerun on the node never touches them.
   - Static opening: `text` alone commits verbatim at zero token cost.
-  - Dynamic opening: `note` (or player `--note` / `Field.start` overrides) runs `narrate` over settled opening state.
-- **`passages`**: `[{ when: Cond, text?, note?, do?, digest?: string[], end?: boolean }]`.
+  - Dynamic opening: `note` (or the player's `--note` / `x-start` fields) runs `narrate` over the opened state.
+- **`passages`**: `[{ when: Cond, text?, note?, patches?, events?, boundary?: boolean, end?: boolean }]`.
   - Evaluated first-match-wins, non-reentrantly, after a player turn's `record` commits.
-  - `digest` (product IDs, checked by `unknown-product`; `digest: []` marks a pure boundary) runs interval `record` over the ending epoch and sets `boundary: true`—slicing `narratorHistory`, `ledger`, `Known:`, and `window` lore while keeping `fields`, `lore` unlock floors, and `world`/`chronicle` state folded across the path.
+  - Patches set values; they never compute. A counter is an append (`{ op: add, path: /days/-, value: … }`) that `logic.derive` counts.
+  - `boundary: true` starts a new transcript window (a chapter break): `narratorHistory`, `ledger` and `window` lore restart while state and lore floors keep folding over the whole path.
   - `end: true` marks the passage node `end: "over"`.
 
-### 4. `rules`: Fields, Bands, Actions, Readouts, Derived & Effects
+### 4. `state`, `logic` & `over`
 
-- **`fields`**: `{ path, type: "int" | "number" | "boolean" | "enum", initial, min?, max?, options?, bands?, label?, group?, hidden?, start?, view? }`.
-  - Flat paths; strings live inside `enum` (`options` required).
-  - `hidden: true` hides internal switches from UI while keeping them active in `settle` and `Cond`.
-  - `start: true` exposes the field at story start (`greet` / `tavern play --set`); never combine with `hidden: true`.
-  - **`bands`** (optional on `int` / `number`): `[{ id, min, label }]`, strictly increasing `min` (`bands[0].min === field.min` when `field.min` is set; all `min <= field.max`; checked by `bad-band`).
-    - Exposes read-only **`meta.<field>`** in `Cond` and `views`: `label`, `min?`, `max?`, `ratio?` (clamped `0..1` when both `min` and `max` exist), `band?` (active `id`), `bandLabel?` (active `label`).
-  - **UI meter derivation (`drawn`):** `enum` → `steps`; bounded `int` → `scale` if `min < 0` or bands/`fiction` cut ≥ 2 thresholds, else `gauge` (override with `view: "gauge" | "scale"`); everything else → `value`.
-- **`readouts`**: three forms, each `{ id, text, when? }` plus:
-  - choice (`kind` omitted or `"choice"`): `options: [{ id, text, do }]`; the answer is the option `id`.
-  - `kind: "boolean"`: `yes?: Effect_[]`, `no?: Effect_[]`; the answer is `"true"` / `"false"`.
-  - `kind: "score"`: `levels: string[]` (2+ ordered anchors, low to high), `into?: { path, mode: "set" | "add", step?, offset? }`; the answer is the level index `"0".."K"`, and `into` writes `offset + level * step` (defaults `0` / `1`) to an `int` / `number` field (5 levels from `-2`: `offset: -2`).
-  - `when` gates which readouts `record` asks; answers settle in card declaration order. Loading the card rejects a readout effect on an undeclared field, a value the field cannot hold, or a score `into` that is not a number field.
-  - When a turn has no product to write, one decision-model call may answer every readout (a choice taken at ≥ 0.75, a yes-no under 0.25 or over 0.75, a score rounded to its level); anything unclear goes to `record`'s tool loop, which answers them all.
-- **`derived`** (optional): closed pure aggregations over top-level `role: world` tables (reads full table rows regardless of `TableShape.filter`; checked by `bad-derived`), exposed at **`derived.<id>`** in `Cond`, interpolation, and `latest` views:
-  - `{ id, label?, op: "count", table, where? }` → `number`
-  - `{ id, label?, op: "sum", table, column, where? }` → `number` (`column` must be `int`)
-  - `{ id, label?, op: "any", table, where? }` → `boolean`
-  - `where` is a row-level `Cond` reading `"entityId"` or declared columns of `table` (no `{ event }` or `{ band }`).
-- **`Effect_`** (used in `greetings[].do`, `passages[].do`, `readouts`, and player `setField`—except `event` is forbidden in `setField`):
-  - Scalar: `{ path, set }`, `{ path, add }` (number or `{ path }`, clamped to `[min, max]`), `{ event }` (`{path}` interpolates post-effect state).
-  - World (validated against the product's static schema & limits; `bad-world-effect` lint):
-    - `{ world, replace }` (`text` | `list` | `record`)
-    - `{ world, patch }` (`record`)
-    - `{ world, entityId, put }` (`table`, idempotent upsert)
-    - `{ world, entityId, patch }` (`table`, updates existing entity)
-    - `{ world, entityId, remove: true }` (`table`)
-- **Single-turn settlement order** (folds `{ fields, world }` together): `opening/passage → beats (pre) → record changes + readout.do → player adjust`.
+- **`state`**: `{ schema, initial }` — one JSON Schema (draft 2020-12) tree for the whole story, any depth: integers with bounds, enums, booleans, strings, nested objects, arrays, dictionaries (`additionalProperties`). Declared objects are closed. `initial` must validate.
+- **`x-*` annotations** (any node):
+  - `x-label` shown name (default: the path as written, `scene.place`); `x-group` status-panel section; `x-hidden: true` never shown to the player or the narrator (an ending switch), still folded and readable by `Cond`; `x-start: true` settable by the player when a story opens (never with `x-hidden`).
+  - `x-bands: [{ id, min, label }]` on a number: stages exposed as `meta.<path>.band` / `bandLabel` and `{ path, band }` Conds; `x-view: gauge | scale` overrides the meter.
+  - `x-prompt`: the one line `record` judges this subtree by. Name observable deeds and the change each makes (`冷淡不变；触动加 4；防线大开加 8，并记事件 warmth:close`), and the events it should emit.
+  - `x-fold: append` on an array: a record draft's items are appended (a chronicle, a roster of new names); without it a draft array replaces the whole array.
+  - `x-catalog: <id>` on a string: its value is a catalog item id (record narrows the choice to open items).
+- **`meta.<path>`** (read-only, `Cond` and views): `label`, `min?`, `max?`, `ratio?` (`0..1` when both bounds exist), `band?`, `bandLabel?`.
+- **UI meter (`drawn`)**: enum → `steps`; bounded integer → `scale` when `min < 0` or bands/`fiction` cut ≥ 2 thresholds, else `gauge`; anything else → `value`.
+- **`logic`** (optional, Tier 2 pure JS, no I/O, CPU-capped): `export function normalize(next, prev)` runs on every record write before validation (clamps, invariants, conserved sums, keeping a passage-owned field untouched); `export function derive(state)` returns a JSON object read as `derived.<key>`. A rule the model must never break is code here, not words in an `x-prompt`.
+- **Settlement order on a node**: `opening (greeting/passage patches) → record patches → player adjustPatch`. A player's edit (`setField`) wins last and is never refused because of later branches.
 - **`over`**: `Cond` for code-decided story termination.
 
 ### 5. `lore`: Progressive Layers, Sections & `ContextPolicy`
@@ -91,28 +76,25 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 - **`sections`:** Horizontal appendices (`card:<entry>#<section>`, max 8, unique IDs without `#`, `bad-section`). Available to `lookup` whenever the parent entry is visible.
 - **`ContextPolicy`** (omit unless overriding): `access: { model: true, player: false }`, `activation: "on_demand" | "always"`, `residency: "window" | "permanent" | "turn"`.
 
-### 6. `products` & `catalogs`
+### 6. `theaters` & `catalogs`
 
-- **`products`**: `{ id, label?, text, shape, role, initial?, fold?, when?, on?, trigger?, feed?, recall?, surface?, judge? }` (`on` defaults to `true`; `judge`: automatic theaters only, one line the decision model reads after `when` holds; a clear no skips that turn's call).
-  - **Shapes:** `text` (`max?`), `list` (`max?`), `record` (`keys`: columns or `{ key, label?, shape }` nested arbitrarily), `table` (`columns` of `{ key, label?, type: text | int | boolean | enum }`, `max?`, row `filter?`). Optional `label` sets the player-facing display name in Status / Ledger (falling back to `key`) without changing the model-facing key.
-  - **Roles:**
-    1. `world`: Current mutable world state (`WorldState.world`). Updated via sparse ops in `record` or deterministic `Effect_`. No `fold`, identifier `id`, no `entityId` column (host-assigned; `initial` for tables is `{ entityId: row }`, while `read_<table>`, `Current:`, and views see `{ entityId, ...columns }[]`). Supports `feed: true`, `recall: "<col>"`, and **`catalog` enum columns** (per-turn tool plans narrow writable columns/ops to currently live catalog items while preserving stored values).
-    2. `chronicle`: Path-accumulated memory (`fold`: `"append"`, `"latest"`, or `{ key }`). Supports `feed`, `recall`, and `catalog` columns.
-    3. `theater`: Player-only output (`surface: "theater" | "composer"`, `trigger: "turn" | "demand"`). Never `feed` or `recall`. Each theater product runs an independent `record` call.
+- **`theaters`**: `{ id, label?, text, schema?, when?, on?, trigger?, surface?, judge? }` — reader-facing companion outputs (inner voice, a radio, forum replies, move suggestions). They never write state.
+  - `schema`: a JSON Schema fragment for the value (default `{ type: string }`); `x-catalog` strings pick images or tracks; `x-label` names a property in the reader.
+  - `surface: composer` offers the value (an array of strings) above the input box; default `theater` draws it under the prose. `trigger: demand` waits for the player; `on` defaults to `true`; `judge` (automatic theaters only) is one line the decision model reads after `when` holds — a clear no skips that turn's call.
 - **`catalogs`**: `[{ id, kind?, baseUrl?, items: [{ id, label?, when?, focus?, aspect?, variants? }] }]`.
-  - `kind`: `image` or `audio` (`media-kind-mismatch`). `focus: [x, y]` (`0..1`), `aspect: "W / H"` (`0.25..4`).
-  - Referenced by `enum` columns (`catalog: "<id>"`) on `world`, `chronicle`, or `theater` products. `item.when` restricts pickable choices at `record` time only; stored values validate against the full static catalog.
+  - `kind`: `image` or `audio`. `focus: [x, y]` (`0..1`), `aspect: "W / H"` (`0.25..4`).
+  - Referenced by `x-catalog` strings in `state` or a theater `schema`. `item.when` restricts what record may pick; stored values validate against the full catalog.
 
 ### 7. `media` & `views`
 
-- **`media`**: `{ illustrations?: [{ product }], portraits?: [{ id?, label?, catalog }], gallery?: string[], bgm?: { product } }`. Bound catalogs require `https://` `baseUrl` and relative `variants`. `bgm` is a runtime contract only (no client audio player yet).
+- **`media`**: `{ illustrations?: [{ theater }], portraits?: [{ id?, label?, catalog }], gallery?: string[], bgm?: { theater } }`. An illustration theater's value is `[{ afterParagraph, id }]` with `id` an `x-catalog` string. Bound catalogs require `https://` `baseUrl` and relative `variants`. `bgm` is a runtime contract only (no client audio player yet).
 - **`views` (`ViewShell`)**: `[{ id, label?, consumes?: string[], residency?: "latest" | "turn", when?: Cond, consts?: Record<string, ConstValue>, media?: [{ id, catalog, label? }], html, css? }]`. Full reference in [views.md](views.md).
 
 ### 8. `Cond`, `names`, `guard`, `lexicon` & `heading`
 
 - **`Cond`:** `{ path, is }`, `{ path, op: "lt" | "lte" | "gt" | "gte", value }`, `{ path, band: string | string[] }`, `{ all: Cond[] }`, `{ any: Cond[] }`, `{ not: Cond }`, `{ event: string }`.
-  - Paths: `<field>` (or `fields.<field>`), `meta.<field>.<prop>`, `derived.<id>`, `world.<record>.<key>`, `world.<table>.<entityId>.<col>` (for table length/aggregates, declare `rules.derived`), `lore.<id>.since | shown`.
-  - Reserved field names (`reserved-path`): `fields`, `world`, `lore`, `meta`, `derived`.
+  - Paths: a JSON Pointer or dot path into state (`/scene/place`, `scene.place`, `bond`), `derived.<key>`, `meta.<path>.<prop>`, `lore.<id>.since | shown | floor`.
+  - Reserved top-level state keys: `state`, `derived`, `lore`, `meta`.
 - **`names`:** `{ user?, char?, [key]: string }` single-pass `{{key}}` expansion (`unfilled-name` warn, `unsupported-macro` error).
 - **`guard`:** Story constraints for the director and optional post-prose paragraph review.
 - **`director`:** `true` enables a general director. Use `{ playbook: "…" }` for a written outline. With a decision connection, the director checks whether the player has changed course. After settlement it may leave a notebook with `nextDirection` for the immediate child and branch notes in `beats` or `offscreen`. A quiet turn can leave no notebook.
@@ -124,11 +106,10 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 - **Writing pack `polish` (pack `Layer` only):** `{ echo?: boolean, judges?: [{ id, label, judge, scope?: "tail" | "paragraph", enabled? }] }`.
   - `echo`: cross-turn repetition detector over the last 5 turns (default `true`; set `echo: false` to disable). Automatically whitelists `names` and standing/lore titles.
   - `judges`: optional semantic checks run via `BoundDecision` (silent no-op when unconfigured or blocked). `scope: "tail"` inspects only the last 2 paragraphs; `scope: "paragraph"` (default) pinpoints offending paragraphs (chunked to at most 12 blocks). Supports `{{name}}` expansion.
-- **`heading`:** `<field>` or `<worldOrRecordProduct>.<key>` shown as the turn's scene heading.
+- **`heading`:** a state path (`scene.place`) whose value titles each turn.
 
 ---
 
 ## Static Checks (`card check`)
 
-Schema decode + `packages/runtime/src/lint.ts` enforce:
-`unknown-path`, `reserved-path`, `orphan-event`, `dead-field`, `prose-cannot-move`, `band-gap`, `bad-band`, `bad-derived`, `bad-world-effect`, `unreachable-layer`, `field-in-prose`, `inline-product`, `unfilled-name`, `unsupported-macro`, `unknown-catalog`, `duplicate-catalog-item`, `bad-view`, `bad-media-product`, `bad-media-slot`, `bad-media-url`, `bad-media-variant`, `media-focus`, `media-aspect`, `media-kind-mismatch`, `duplicate-media-binding`, `duplicate-media-slot`, `bad-section`, `bad-identifier`, `unknown-product`, `empty-greeting`, `empty-text` (error), `broken-text` (error).
+Schema decode + `packages/runtime/src/lint.ts` / `state-check.ts` / `view-check.ts`. Every JSON Pointer in a `Cond`, a greeting or passage patch, `heading` and a view binding is checked against the state schema (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`); the others are `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `view`, `view-binding`, `media`, `lore`, `lexicon`, `theater`. `card check --json` lists each with its path.

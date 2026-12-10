@@ -25,15 +25,15 @@ views:
       <div class="gauge" role="meter" aria-label="炉温" data-var-ratio="meta.warmth.ratio" data-attr-band="meta.warmth.band">
         <span class="fill"></span>
       </div>
-      <p><span data-text="meta.warmth.bandLabel"></span> (<span data-text="fields.warmth"></span> / <span data-text="meta.warmth.max"></span>)</p>
+      <p><span data-text="meta.warmth.bandLabel"></span> (<span data-text="state.warmth"></span> / <span data-text="meta.warmth.max"></span>)</p>
 ```
 
 ## 显示在哪一轮
 
-- `latest`：只显示在最新一轮，可以读取世界状态。没有接管产物时，默认使用这种方式。
-- `turn`：显示在每个有对应产物的回合，只读取那一轮的数据。接管了产物时，默认使用这种方式。
+- `latest`：只显示在最新一轮，可以读取 `derived` 值。没有接管小剧场时，默认使用这种方式。
+- `turn`：显示在每个有对应小剧场的回合，只读取那一轮的数据。接管了小剧场时，默认使用这种方式。
 
-`consumes` 用来接管小剧场产物，让视图代替默认界面。由 `latest` 视图接管的产物，不会在历史回合显示；需要保留时，请改用 `turn` 视图。
+`consumes` 用来接管小剧场，让视图代替默认界面。由 `latest` 视图接管的小剧场，不会在历史回合显示；需要保留时，请改用 `turn` 视图。
 
 ## 可以读取什么
 
@@ -41,11 +41,11 @@ views:
 
 | 路径 | 内容 | 限制 |
 | --- | --- | --- |
-| `fields.*` | 字段原值 | 无 |
+| `state.*` | 那一轮的状态 | 无 |
 | `meta.*` | 字段的名称、范围、比例和分段 | 无 |
-| `world.*`、`derived.*` | 世界状态和汇总值 | 仅 `latest` |
+| `derived.*` | 卡片 `logic` 算出的值 | 仅 `latest` |
 | `theater.*` | 本轮小剧场 | 无 |
-| `value` | 被接管产物的值 | 只接管一个产物时可用 |
+| `value` | 被接管小剧场的值 | 只接管一个小剧场时可用 |
 | `consts.*`、`names.*`、`media.*` | 固定内容、代称和图片 | 无 |
 
 ## 常用指令

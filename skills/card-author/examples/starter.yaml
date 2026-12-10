@@ -2,7 +2,7 @@
 # Copy this file to start a new card: replace names, prose, fields, and view styling.
 id: starter
 title: 起点模板
-summary: 中立最小模板卡：演示字段阶梯（bands/meta）、世界表派生量（derived）、视图常量（consts）与流内视图。
+summary: 中立最小模板卡：演示状态树与阶梯（x-bands/meta）、卡片逻辑派生量（derived）、视图常量（consts）与流内视图。
 version: "1.0"
 source: hand
 names:
@@ -23,67 +23,59 @@ fiction:
     text: "{{char}}神色放松下来，愿意与你分享沿途见闻和随身物件。"
 greetings:
   - text: 壁炉里的木柴轻轻爆了一声。{{char}}抬眼看你，把桌上空着的茶杯推近半寸：“先坐吧，外头风大。”
-rules:
-  fields:
-    - path: trust
-      label: 信任
-      type: int
-      min: 0
-      max: 10
-      initial: 3
-      start: true
-      bands:
-        - { id: cold, min: 0, label: 戒备 }
-        - { id: neutral, min: 3, label: 平和 }
-        - { id: warm, min: 7, label: 熟稔 }
-  readouts:
-    - id: rapport
-      text: 这一幕里，{{char}}对你表现出的态度变化
-      options:
-        - { id: cool, text: 话题受阻、对方明显退后一步或结束交谈, do: [{ path: trust, add: -2 }] }
-        - { id: flat, text: 维持寻常寒暄或静默共处, do: [] }
-        - { id: warm, text: 主动递物、分享消息或放松神态继续交谈, do: [{ path: trust, add: 2 }] }
-  derived:
-    - id: pack_total
-      label: 物件总数
-      op: sum
-      table: pack
-      column: count
+state:
+  schema:
+    type: object
+    properties:
+      trust:
+        type: integer
+        minimum: 0
+        maximum: 10
+        x-label: 信任
+        x-start: true
+        x-bands:
+          - { id: cold, min: 0, label: 戒备 }
+          - { id: neutral, min: 3, label: 平和 }
+          - { id: warm, min: 7, label: 熟稔 }
+        x-prompt: 这一幕里{{char}}对你的态度：话题受阻、退后一步或结束交谈减 2；寻常寒暄或静默共处不变；主动递物、分享消息或放松神态加 2
+      scene:
+        type: object
+        x-label: 驿站景况
+        x-prompt: 当前所在位置（place）与时段（time）。本轮未变时不写。
+        properties:
+          place: { enum: [大堂, 炉边, 门廊] }
+          time: { enum: [傍晚, 深夜, 清晨] }
+        required: [place, time]
+      pack:
+        type: array
+        x-label: 随身物件
+        x-prompt: 桌上或随身可见的物件，每样一项：name 是名称，count 是数量。有变化时写出完整清单，没有变化时不写。
+        items:
+          type: object
+          properties:
+            name: { type: string }
+            count: { type: integer, minimum: 0 }
+          required: [name, count]
+    required: [trust, scene, pack]
+  initial:
+    trust: 3
+    scene: { place: 炉边, time: 傍晚 }
+    pack: [{ name: 热茶, count: 2 }, { name: 提灯, count: 1 }]
+logic: |-
+  export function derive(state) {
+    return { pack_total: state.pack.reduce((n, item) => n + item.count, 0) }
+  }
 lore:
   - id: setting
     title: 场景前提
     activation: always
     text: 一座安静的驿站，壁炉正暖，窗外天色将晚。
 guard: []
-products:
-  - id: scene
-    role: world
-    label: 驿站景况
-    feed: true
-    shape:
-      kind: record
-      keys:
-        - { key: place, type: enum, options: [大堂, 炉边, 门廊] }
-        - { key: time, type: enum, options: [傍晚, 深夜, 清晨] }
-    initial: { place: 炉边, time: 傍晚 }
-    text: 当前所在位置（place）与时段（time）。本轮未变时不要修改。
-  - id: pack
-    role: world
-    label: 随身物件
-    shape:
-      kind: table
-      columns:
-        - { key: name, type: text }
-        - { key: count, type: int }
-    initial:
-      tea: { name: 热茶, count: 2 }
-      lantern: { name: 提灯, count: 1 }
-    text: 桌上或随身可见的物件，每样一行：name 是名称，count 是数量。本轮未变时不要修改。
+theaters:
   - id: options
-    role: theater
     surface: composer
     label: 接下来
-    shape: { kind: list, max: 3 }
+    schema: { type: array, items: { type: string }, maxItems: 3 }
     text: 接下来你可以说的话或做的举动，至多三条，每条一句。
 views:
   - id: hud
@@ -110,7 +102,7 @@ views:
       <section class="card" data-var-ratio="meta.trust.ratio" data-attr-band="meta.trust.band">
         <div class="row">
           <strong data-text="names.char"></strong>
-          <span class="meta"><span data-text="world.scene.place"></span> · <span data-text="world.scene.time"></span> · <span data-text="meta.trust.bandLabel"></span></span>
+          <span class="meta"><span data-text="state.scene.place"></span> · <span data-text="state.scene.time"></span> · <span data-text="meta.trust.bandLabel"></span></span>
         </div>
         <div class="bar" role="meter" aria-label="信任"><span class="fill"></span></div>
         <div class="meta">随身物件：<span data-text="derived.pack_total"></span> 件</div>

@@ -51,10 +51,10 @@ steps:
     replies:
       narrate: ["你走到了门口。"]
       record:
-        - notes: 已到门口
+        - state: { place: 门口 }
     expect:
       end: end
-      products: { notes: 已到门口 }
+      state: { place: 门口 }
 ```
 
 ## 写作包
@@ -63,7 +63,7 @@ steps:
 
 | 命令 | 作用 |
 | --- | --- |
-| `tavern pack check <文件>` | 离线检查格式、调色盘上限、条目、产物、命名与未填占位符 |
+| `tavern pack check <文件>` | 离线检查格式、调色盘上限、条目、小剧场、命名与未填占位符 |
 | `tavern pack list` | 列出已安装的写作包 |
 | `tavern pack install <文件>` | 校验并安装写作包；加 `--id` 覆盖 ID，加 `--default` 设为库默认 |
 | `tavern pack export <id> -o <文件>` | 导出写作包为 JSON（`-o` 以 `.yaml`/`.yml` 结尾时输出 YAML） |

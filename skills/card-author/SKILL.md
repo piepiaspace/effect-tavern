@@ -1,11 +1,11 @@
 ---
 name: card-author
-description: Author, revise, test, or remaster cards for Effect Tavern. Trigger when editing a card YAML, designing state/lore/products/views/openings, porting a SillyTavern card, or running `tavern card` tools.
+description: Author, revise, test, or remaster cards for Effect Tavern. Trigger when editing a card YAML, designing state/lore/theaters/views/openings, porting a SillyTavern card, or running `tavern card` tools.
 ---
 
 # Card Author
 
-Use canonical terms from `GLOSSARY.md`: `stage`, `turn`, `slot`, `band`, `readout`, `passage`, `boundary`, `lore`, `section`, `ContextPolicy`, `product`, `role`, `fold`, `catalog`, `ViewShell`.
+Use canonical terms from `GLOSSARY.md`: `stage`, `turn`, `slot`, `band`, `state`, `patch`, `passage`, `boundary`, `lore`, `section`, `ContextPolicy`, `theater`, `catalog`, `ViewShell`.
 
 ## 1. Core Model
 
@@ -18,7 +18,8 @@ Two coordinates shape a card's default play mode:
 
 Turn spine: `lookup / direct (when needed) → narrate → polish → record ∥ theater → passage`. A player may continue after a failed record or passage. Design later turns to read the state actually committed. A record rerun refolds descendants, and a passage can open only on a leaf.
 
-- **`narrate`** is the only stage that reads `fiction` and `transcript`. State reaches prose through `when`-gated `fiction` bands, never raw numbers.
+- **`narrate`** is the only stage that reads `fiction` and `transcript`. Numbers reach prose through `when`-gated `fiction` bands; the narrator also sees the visible state tree, never `x-hidden` fields.
+- **`record`** reads the prose and writes a partial state draft guided by each field's `x-prompt`; the host merges it, runs `logic.normalize`, validates it against the schema, and stores a JsonPatch.
 - **Separation of concerns:** Prompt framing belongs to the runtime (`request.ts` / `Hat`); story constraints belong to `guard` (director and semantic polish); slop rewrites belong to `lexicon` (`polish`); UI status bars, panels, and option buttons belong to `views` (`ViewShell`, never sent to any model).
 
 ## 2. Two-Hat Workflow
@@ -27,17 +28,17 @@ Build or revise cards in strict order:
 
 1. **Hat 1 — Architect (Mechanism & Skeleton)**
    - Keep prose to one-line placeholders.
-   - Set coordinates (`persona` + `input`), `rules.fields` (with `bands` where staged), post-prose `readouts`, `rules.derived`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` conditions, `greetings` (`do`/`note`), `passages`, `products`, `catalogs`, `media`, and `views`.
+   - Set coordinates (`persona` + `input`), the `state` tree (`x-bands` where staged, an `x-prompt` per judged subtree), `logic` for invariants and counts, `over`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` conditions, `greetings` (`patches`/`note`), `passages`, `theaters`, `catalogs`, `media`, and `views`.
    - **Done when:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes.
 2. **Hat 2 — Novelist (Prose & Voice)**
    - Freeze the mechanism. Load [references/prose-craft.md](references/prose-craft.md) for prose, authenticity, and standing-instruction discipline. Fill `frame`, `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
-   - **Done when:** `card check` passes (`empty-text`, `field-in-prose`, `inline-product`, `unfilled-name`), `card view` confirms prompt assembly across boundary states (including `--pack` / `--plain`, `--stage direct|polish`, `--input` / `--note`, and `omitted` traces), and `card view --views --scenario <file>` confirms every view mounts and binds cleanly.
+   - **Done when:** `card check` passes (`empty-text`, `unfilled-name`), `card view` confirms prompt assembly across boundary states (including `--pack` / `--plain`, `--stage direct|polish`, `--input` / `--note`, and `omitted` traces), and `card view --views --scenario <file>` confirms every view mounts and binds cleanly.
 
 ## 3. Author Prose Boundaries
 
 When editing an existing card or running Workshop tools (`compile` / `sort` / `review`):
 
-- **Preserve author prose verbatim** (`frame`, `fiction`, `lore`, `greetings`, `Action.text`, `Readout.text`, option `text`, score `levels`, `Chance.judge`) unless explicitly asked to rewrite.
+- **Preserve author prose verbatim** (`persona`, `fiction`, `lore`, `greetings`, `passages`, `x-prompt`, theater `text`, `judge`) unless explicitly asked to rewrite.
 - **Leave newly created prose or rubric slots empty** when compiling mechanics (`empty-text` blocks install until filled).
 - **`sort` moves whole paragraphs** in source order without paraphrasing.
 
@@ -45,8 +46,8 @@ When editing an existing card or running Workshop tools (`compile` / `sort` / `r
 
 Start from a working file rather than from scratch, and verify offline with zero model tokens:
 
-- **[examples/starter.yaml](examples/starter.yaml)** — Minimal neutral template (`Field.bands` + `meta.*`, `rules.derived`, `views[].consts`, `world` + `theater` products, `ViewShell`). Copy to start a new card.
-- **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — Full view showcase (`latest` HUD + `turn` history view, state & model-picked `catalog` images, tabs, `data-fill` buttons, `derived`, `consts`).
+- **[examples/starter.yaml](examples/starter.yaml)** — Minimal neutral template (state tree with `x-bands` + `meta.*`, `logic.derive`, `views[].consts`, a composer theater, `ViewShell`). Copy to start a new card.
+- **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — Full view showcase (`latest` HUD + `turn` history view, state-driven & theater-picked `catalog` images, tabs, `data-fill` buttons, `derived`, `consts`).
 - **[scripts/verify-card.sh](scripts/verify-card.sh)** — One-command offline check loop:
   ```sh
   skills/card-author/scripts/verify-card.sh <card.yaml> [scenario.yaml]
@@ -55,8 +56,8 @@ Start from a working file rather than from scratch, and verify offline with zero
 
 ## 5. References (Load On Demand)
 
-- **[references/schema.md](references/schema.md)** — Load when mapping concepts to `Card` fields, `Field.bands`/`meta`, `rules.derived`, world `Effect_` ops, `lore`/`sections`/`ContextPolicy`, `products`/`catalogs`, `Cond`, or static lint codes.
+- **[references/schema.md](references/schema.md)** — Load when mapping concepts to `Card` fields: the `state` tree and its `x-*` annotations, `logic`, patches, `lore`/`sections`/`ContextPolicy`, `theaters`/`catalogs`, `Cond`, or static lint codes.
 - **[references/views.md](references/views.md)** — Load when writing or debugging `views` (`ViewShell`): data scope, `residency`/`consumes`, directives, HTML/CSS whitelist, patterns, and preview loop.
 - **[references/prose-craft.md](references/prose-craft.md)** — Load during Hat 2 (Novelist) when writing card prose, `greetings`, or standing voice/pacing instructions: authenticity, committing to a premise's internal logic, and collaborative vs. wishful prompts.
-- **[references/pitfalls.md](references/pitfalls.md)** — Load when designing `readouts`, multi-opening state, `frame` vs. `fiction` placement, or surveying live-verified fixture cards.
+- **[references/pitfalls.md](references/pitfalls.md)** — Load when writing `x-prompt` judgments, multi-opening state, `persona` vs. `fiction` placement, or surveying live-verified fixture cards.
 - **[references/workshop-and-testing.md](references/workshop-and-testing.md)** — Load when porting a SillyTavern V2/V3 card (`unroll` → `sort`), running Workshop CLI commands, or authoring `scenario.yaml` assertions.

@@ -8,7 +8,7 @@ sidebar:
     label: Play
 ---
 
-A writing pack holds prompts, chronicle and theater products, polish rules, snippets, format keys and name bindings. Each story uses one pack, or none.
+A writing pack holds prompts, theaters, polish rules, snippets, format keys and name bindings. Each story uses one pack, or none.
 
 ## Choose a pack
 
@@ -55,12 +55,12 @@ When authoring a pack JSON by hand, put rules under `lexicon` and `polish`:
 
 ## Packs and cards
 
-Content from the card and the pack works together. In the same position, card entries come first. If both define a product with the same ID, the card's version is used. If both define a lexicon rule with the same pattern, the pack overrides the card (you can set `enabled: false` in the pack to silence a card's rule).
+Content from the card and the pack works together. In the same position, card entries come first. If both define a theater with the same ID, the card's version is used. If both define a lexicon rule with the same pattern, the pack overrides the card (you can set `enabled: false` in the pack to silence a card's rule).
 
 Names come from the card, then the pack, then the names you set for that card, with later ones taking priority. `{{user}}` always uses the active persona's name.
 
 ## Organize and share
 
-Open a prompt, product, format key or snippet under **Settings → Writing packs** to export it, or to copy or move it to another pack. If its ID is already taken, the incoming item gets a new one. If the target palette group already has an active prompt, the incoming prompt starts disabled. Banned phrases are imported and exported as a whole list.
+Open a prompt, theater, format key or snippet under **Settings → Writing packs** to export it, or to copy or move it to another pack. If its ID is already taken, the incoming item gets a new one. If the target palette group already has an active prompt, the incoming prompt starts disabled. Banned phrases are imported and exported as a whole list.
 
 Single items and whole packs both export as JSON. When importing, create a new pack or merge into an existing one.

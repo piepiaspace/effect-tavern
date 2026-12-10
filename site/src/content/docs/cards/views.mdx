@@ -25,15 +25,15 @@ views:
       <div class="gauge" role="meter" aria-label="炉温" data-var-ratio="meta.warmth.ratio" data-attr-band="meta.warmth.band">
         <span class="fill"></span>
       </div>
-      <p><span data-text="meta.warmth.bandLabel"></span> (<span data-text="fields.warmth"></span> / <span data-text="meta.warmth.max"></span>)</p>
+      <p><span data-text="meta.warmth.bandLabel"></span> (<span data-text="state.warmth"></span> / <span data-text="meta.warmth.max"></span>)</p>
 ```
 
 ## Which turns show it
 
-- `latest` appears only on the newest turn and can read world state. It is the default when the view takes over no products.
-- `turn` appears on every turn with a matching product and reads only that turn's data. It is the default when the view takes over a product.
+- `latest` appears only on the newest turn and can read `derived` values. It is the default when the view takes over no theater.
+- `turn` appears on every turn with a matching theater and reads only that turn's data. It is the default when the view takes over a theater.
 
-Use `consumes` to take over a theater product, so the view replaces its default display. A product taken over by a `latest` view does not appear on past turns. To keep it there, use a `turn` view.
+Use `consumes` to take over a theater, so the view replaces its default display. A theater taken over by a `latest` view does not appear on past turns. To keep it there, use a `turn` view.
 
 ## What it can read
 
@@ -41,11 +41,11 @@ Each directive reads one path. Expressions and macros are not supported.
 
 | Path | Content | Limit |
 | --- | --- | --- |
-| `fields.*` | Raw field values | None |
+| `state.*` | The state at that turn | None |
 | `meta.*` | A field's label, range, ratio and band | None |
-| `world.*`, `derived.*` | World state and aggregates | `latest` only |
+| `derived.*` | Values computed by the card's `logic` | `latest` only |
 | `theater.*` | This turn's side scenes | None |
-| `value` | The value of the product taken over | Only when there is exactly one |
+| `value` | The value of the theater taken over | Only when there is exactly one |
 | `consts.*`, `names.*`, `media.*` | Fixed content, names and images | None |
 
 ## Common directives

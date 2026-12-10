@@ -24,7 +24,7 @@ A card with no state changes or side scenes to record can finish after narration
 | `direct` | The first turn needs direction, new context was retrieved, or a connected decision model detects a sharp change of course | Reads the playbook, recent scenes and state to prepare direction for this turn |
 | `narrate` | Every turn | Writes the story |
 | `polish` | A lexicon rule, cross-turn repetition, or a semantic check matches | Rewrites only the matching sentence groups or paragraphs outside dialogue, using the pack's voice |
-| `record` | The card declares eligible readouts or products | Records what happened while automatic theaters run in parallel |
+| `record` | The card declares state or theaters | Records what the prose changed while automatic theaters run in parallel |
 | Background `direct` | After settlement, when preparing a director’s notebook or reviewing recurring imagery | Prepares notes for the next turn and can flag recurring imagery across the last three to five prose scenes |
 
 </Disclosure>
@@ -35,7 +35,7 @@ With cross-turn repetition enabled, the director can collect recurring motifs in
 
 Once the prose is written it is saved, and nothing after it can lose it. A later stage that fails is marked on the turn and you can keep playing. Retry or skip the stage on that turn. Recalculating an earlier record updates the following turns, and you can retry a passage while its turn has no children. Stop ends the whole turn wherever it is: before any prose nothing is saved, after it the prose written so far stays and nothing more runs.
 
-`narrate` never sees raw field values. When state should affect the prose, conditional `fiction` bands describe it. `record` updates values and tables after the prose is written, so nothing is scraped from the story with regex.
+`narrate` reads the visible state, never fields marked `x-hidden`. When a number should change how the prose reads, conditional `fiction` bands describe it. After the prose is written, `record` drafts the changes it shows; the host checks them against the card's schema and stores them as a patch, so nothing is scraped from the story with regex.
 
 ## The player's place
 
@@ -56,15 +56,13 @@ Every turn is a node in a tree, and `head` marks where you are. Switching branch
 
 Nodes store the input, delivered context, direction, prose, settlement and any notebook. The current state is computed along the path from the root to `head`, so it always matches the branch you are on.
 
-## State and products
+## State and theaters
 
-Conditions can read fields, world state and lore progress. Every product is one of three kinds:
+A card's `state` is one tree, described by a JSON Schema: numbers, choices, switches, nested objects and lists. A field's `x-prompt` says what in the prose changes it. The card's optional `logic` is pure code that enforces the rules a model must not break and computes `derived` values. Conditions read state, `derived` values and lore progress.
 
-| Kind | Use | Sent to models? |
-| --- | --- | --- |
-| `world` | World state that changes, such as a scene, people or a bag | As the card declares |
-| `chronicle` | Memory that builds up along the story, such as notes | As the card declares |
-| `theater` | Side scenes and options for the player only | Never |
+Each turn settles in a fixed order: the patches of an opening or passage, then what `record` wrote, then your own edits, which always have the last word.
+
+`theaters` hold side scenes and options for the player only. They are written after the prose, never change state and are never sent back to the story.
 
 ## Prompts have a head and a tail
 
