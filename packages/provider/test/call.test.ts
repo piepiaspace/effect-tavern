@@ -871,14 +871,14 @@ test("openai-compatible object(): strict schema shape, json mode carries the sch
         },
       },
     )
-  // schema: json_schema non-strict, the schema as it is (optional keys optional)
+  // schema: json_schema sends optional keys as nullable + required so strict gateways accept them, and strips synthetic nulls
   const plain = await Effect.runPromise(
-    object(compatModel("schema", '{"next":"end","who":null}'), Decide, msgs, { name: "decide" }),
+    object(compatModel("schema", '{"next":"end","again":null,"who":null}'), Decide, msgs, { name: "decide" }),
   )
   assert.deepEqual(plain.value, { next: "end", who: null })
   const js = sent[0].response_format.json_schema
   assert.equal(js.strict, false)
-  assert.deepEqual(js.schema.required, ["next", "who"])
+  assert.deepEqual(js.schema.required, ["next", "again", "who"])
   // json: json_object, the schema (and so the word "json") in the last system message
   const json = await Effect.runPromise(
     object(compatModel("json", '{"next":"strike","again":true,"who":"x"}'), Decide, msgs, { name: "decide" }),
