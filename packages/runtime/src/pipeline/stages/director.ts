@@ -8,6 +8,7 @@ import { tag } from "../../request.ts"
 import type { DeliverySnapshot } from "../../context.ts"
 import type { callsFor } from "../calls.ts"
 import { emitting, type Emit } from "../events.ts"
+import { buildSleepNotes, echoEnabled, resolveNotebook } from "../notebook.ts"
 import type { Reading, Scene } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 import type { Events, Turn } from "../../session.ts"
@@ -17,26 +18,6 @@ const Motifs = Schema.Struct({ motifs: Schema.optionalKey(Schema.Array(Schema.St
 const EditorialNotes = Schema.Struct({ ...StageNotebook.fields, ...Motifs.fields })
 const DEVIATION =
   "Does the player's new input sharply redirect the story away from the previous scene, stage directions or established outline? Answer yes only for a material change of course that needs fresh direction. An ordinary continuation, pause or stylistic request is no."
-
-/** A turn consumes the preceding direction once. Outline and offscreen progress can outlive quiet turns
- *  and transcript cuts. A player's replacement is authoritative for every field, even when empty. */
-const branchNotebook = (path: readonly Turn[], nextDirection?: string): StageNotebook | undefined => {
-  let beats: StageNotebook["beats"]
-  let offscreen: StageNotebook["offscreen"]
-  for (let i = path.length - 1; i >= 0; i--) {
-    const node = path[i]
-    if (beats === undefined && node.notebook?.beats !== undefined) beats = node.notebook.beats
-    if (offscreen === undefined && node.notebook?.offscreen !== undefined) offscreen = node.notebook.offscreen
-    if (node.notebookEdited || (beats !== undefined && offscreen !== undefined)) break
-  }
-  return nextDirection || beats?.length || offscreen?.length
-    ? {
-        ...(nextDirection && { nextDirection }),
-        ...(beats?.length && { beats }),
-        ...(offscreen?.length && { offscreen }),
-      }
-    : undefined
-}
 
 const recentScenes = (path: readonly Turn[]) => {
   const scenes: { input: string; prose: string }[] = []
@@ -82,7 +63,7 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
       const parent = !boundary ? path.at(-1) : undefined
       const ready = parent?.notebook?.nextDirection
       if (!spec) return ready
-      const notebook = branchNotebook(path, ready)
+      const notebook = resolveNotebook(path, ready)
       const first = !parent || (!parent.notebook && parent.parent === null && !parent.input.text && !parent.input.note)
       if (!first && !lookedUp) {
         const material = [
@@ -122,7 +103,7 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
     const node = path.at(-1)!
     if (node.end !== "end" || (node.stages?.record && node.stages.record.status !== "committed")) return
     const history = recentScenes(epoch(path))
-    const review = history.length >= 3 && scene.layer().polish?.echo !== false
+    const review = history.length >= 3 && echoEnabled(scene.layer().polish?.echo)
     const direct = !!spec && !node.notebookEdited
     // Free chat can inherit a lexicon. A dormant rule alone never starts a model call.
     if (!direct && (!review || (node.rawProse === undefined && !calls.hasDecision()))) return
@@ -131,7 +112,7 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
       (emit) =>
         Effect.gen(function* () {
           const state = scene.derived.at(path).context()
-          const inherited = direct ? branchNotebook(path.slice(0, -1)) : undefined
+          const inherited = direct ? resolveNotebook(path.slice(0, -1)) : undefined
           const notes: typeof EditorialNotes.Type = yield* calls.obj(
             emit,
             "direct",
@@ -140,22 +121,9 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
               ? guide(history, state, node.input, inherited, node.deliveries, review ? "review" : "notebook")
               : calls.ask(state, node.input, { stage: "direct", sleep: "motifs", history }),
           )
-          const direction = notes.nextDirection?.trim()
-          const progress = notes.beats?.map((s) => s.trim()).filter(Boolean)
-          const movements = notes.offscreen?.map((s) => s.trim()).filter(Boolean)
-          const motifs = review ? [...new Set(notes.motifs?.map((s) => s.trim()).filter(Boolean))] : []
-          const notebook: StageNotebook = {
-            ...(direction && { nextDirection: direction }),
-            ...(progress !== undefined && (progress.length > 0 || inherited?.beats?.length) && { beats: progress }),
-            ...(movements !== undefined &&
-              (movements.length > 0 || inherited?.offscreen?.length) && { offscreen: movements }),
-          }
-          const changeSet = {
-            ...(Object.keys(notebook).length && { notebook }),
-            ...(motifs.length && { motifs }),
-          }
+          const changeSet = buildSleepNotes(notes, inherited, review)
           // A quiet turn adds nothing to the branch. Rerecord already invalidated the machine's previous outputs.
-          if (!Object.keys(changeSet).length || !current()) return
+          if (!changeSet || !current()) return
           const change = scene.amend(nodeId, (cur) => ({ node: { ...cur, ...changeSet }, fold: false }), emit)!
           yield* emit({ kind: "change", ...change })
         }),

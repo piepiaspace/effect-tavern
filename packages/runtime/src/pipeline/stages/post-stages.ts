@@ -7,6 +7,7 @@ import { textOf as proseOf } from "../../journal.ts"
 import { epoch } from "../../history.ts"
 import { setStage, type StageRecord } from "../../stage-state.ts"
 import { guard, type TurnSignal } from "../signal.ts"
+import { polishEchoEnabled } from "../notebook.ts"
 import { polishedTo } from "../outcome.ts"
 import {
   FLOOR,
@@ -51,7 +52,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       const t = turnOf(nodeId)
       const text = t.rawProse ?? proseOf(t.reply)
       const resolved = layer()
-      const reviewEcho = resolved.polish?.echo !== false && text.length >= FLOOR
+      const reviewEcho = polishEchoEnabled(resolved.polish?.echo, text.length)
       const motifs = reviewEcho && !t.boundary && t.parent !== null ? turnOf(t.parent).motifs : undefined
       const polished = (to: (cur: Turn) => string) =>
         patch(emit, nodeId, (cur) => setStage(polishedTo(cur, to(cur)), "polish", { status: "committed" }))

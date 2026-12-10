@@ -274,7 +274,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     // window on that next turn: t5's "close" is carried into t6's gate, li's third layer is offered, the new layer is delivered.
     // At four turns on the path the first block (t1, t2) folds, and t1's people row enters the lookup's Index.
     assert.ok(S.node(t5.id).events.includes("warmth:close"))
-    assert.deepEqual(since(i), ["narrate", "record", "record"])
+    assert.deepEqual(since(i), ["direct", "narrate", "record", "record"])
     assert.ok(!str(prompts("lookup").at(-1)!).includes("Index:"))
     assert.ok(t6.read.some((d) => d.id === "li" && d.layer === 3))
     assert.ok(str(lastNarr()).includes(full.lore.find((e) => e.id === "li")!.layers![2]))

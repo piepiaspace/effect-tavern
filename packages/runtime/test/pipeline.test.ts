@@ -338,7 +338,8 @@ test("outline and offscreen memory cross quiet turns and transcript cuts only on
   const quiet = await Effect.runPromise(outcome(S.act(root.id, { text: "drink tea" })))
   assert.equal(quiet.direction, "Ask about the tide.")
   await Effect.runPromise(Stream.runDrain(S.prepareNotebook(quiet.id, () => true)!))
-  assert.equal(S.detail(quiet.id).notebook, undefined)
+  assert.equal(S.log.nodes.get(quiet.id)!.notebook, undefined)
+  assert.deepEqual(S.detail(quiet.id).notebook, { beats: ["Guard relieved"], offscreen: ["Courier at sea"] })
   assert.match(requests.at(-1)!, /Guard relieved.*Courier at sea/)
   const sibling = await Effect.runPromise(outcome(S.act(root.id, { text: "take another road" })))
   S.setNotebook(sibling.id, { offscreen: ["Sibling-only plan"] })
@@ -377,12 +378,17 @@ test("director can clear resolved beats and offscreen threads with empty lists",
   S.setNotebook(root.id, { beats: ["Act 1"], offscreen: ["Courier at sea"] })
   const first = await Effect.runPromise(outcome(S.act(root.id, { text: "wait" })))
   await Effect.runPromise(Stream.runDrain(S.prepareNotebook(first.id, () => true)!))
-  assert.deepEqual(S.detail(first.id).notebook, { offscreen: [] })
+  assert.deepEqual(S.log.nodes.get(first.id)!.notebook, { offscreen: [] })
+  assert.deepEqual(S.detail(first.id).notebook, { beats: ["Act 1"] })
   reply = "{}"
   const second = await Effect.runPromise(outcome(S.act(first.id, { text: "continue" })))
   await Effect.runPromise(Stream.runDrain(S.prepareNotebook(second.id, () => true)!))
   assert.match(requests.at(-1)!, /"beats":\["Act 1"\]/)
   assert.doesNotMatch(requests.at(-1)!, /Courier at sea/)
+  // Ancestor setField invalidates descendant machine preparation while preserving player edits.
+  S.setField(root.id, [{ path: "hp", set: 8 }])
+  assert.equal(S.log.nodes.get(first.id)!.notebook, undefined)
+  assert.deepEqual(S.log.nodes.get(root.id)!.notebook, { beats: ["Act 1"], offscreen: ["Courier at sea"] })
 })
 
 test("a successful rerecord invalidates machine preparation and preserves a player's replacement", async () => {
