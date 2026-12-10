@@ -1,0 +1,331 @@
+import { Arbitrary, Effect, JsonPatch, Schema } from "effect"
+import { canonicalJson } from "./canonical-json.ts"
+import type { Json, Policy } from "./sandbox/policy.ts"
+import { applyPatch, pointerToTokens, StateError, tokensToPointer, type CompiledState } from "./state.ts"
+
+// ───────── Tier 2 Card Logic (Pure Synchronous QuickJS WASM) ─────────
+
+export type PureInvoker = (fnName: string, args: readonly Json[], policy?: Policy) => Json
+
+export interface CompiledLogic {
+  readonly source: string
+  readonly hasNormalize: boolean
+  readonly hasDerive: boolean
+  readonly normalize: (next: Schema.Json, prev: Schema.Json, seed?: number) => Schema.Json
+  readonly derive: (state: Schema.Json, seed?: number) => Readonly<Record<string, Schema.Json>>
+}
+
+const exportsName = (source: string, name: string): boolean =>
+  new RegExp(String.raw`\bexport\s+(?:function|const|let|var)\s+${name}\b|\bexport\s*\{[^}]*\b${name}\b`).test(source)
+
+export const compileCardLogic = (source: string, preparePure: (src: string) => PureInvoker): CompiledLogic => {
+  const invoke = preparePure(source)
+  const hasNormalize = exportsName(source, "normalize")
+  const hasDerive = exportsName(source, "derive")
+  return {
+    source,
+    hasNormalize,
+    hasDerive,
+    normalize: (next, prev, seed) => {
+      if (!hasNormalize) return next
+      return invoke("normalize", [next, prev], seed !== undefined ? { seed } : undefined)
+    },
+    derive: (state, seed) => {
+      if (!hasDerive) return {}
+      const out = invoke("derive", [state], seed !== undefined ? { seed } : undefined)
+      if (!out || typeof out !== "object" || Array.isArray(out)) {
+        throw new StateError({ message: "card.logic.derive must return a plain JSON object" })
+      }
+      return out as Record<string, Schema.Json>
+    },
+  }
+}
+
+// ───────── Static Compiler Diagnostics (Cond & JsonPatch vs CompiledState) ─────────
+
+export interface StateDiagnostic {
+  readonly rule: "state-path" | "state-type" | "state-band" | "state-patch"
+  readonly level: "error" | "warn"
+  readonly path: string
+  readonly message: string
+  readonly hint?: string
+}
+
+export interface CondLeaf {
+  readonly path?: string
+  readonly is?: string | number | boolean | null
+  readonly op?: "lt" | "lte" | "gt" | "gte"
+  readonly value?: number
+  readonly band?: string | readonly string[]
+  readonly event?: string
+  readonly all?: readonly CondLeaf[]
+  readonly any?: readonly CondLeaf[]
+  readonly not?: CondLeaf
+}
+
+const walkCondLeaves = (c: CondLeaf): CondLeaf[] =>
+  c.all ? c.all.flatMap(walkCondLeaves) : c.any ? c.any.flatMap(walkCondLeaves) : c.not ? walkCondLeaves(c.not) : [c]
+
+export const checkCondAgainstState = (
+  cond: CondLeaf,
+  compiled: CompiledState,
+  at: string,
+  options: { readonly derivedKeys?: ReadonlySet<string> } = {},
+): readonly StateDiagnostic[] => {
+  const diagnostics: StateDiagnostic[] = []
+  for (const leaf of walkCondLeaves(cond)) {
+    if (leaf.event !== undefined || leaf.path === undefined) continue
+    const tokens = pointerToTokens(leaf.path)
+    const head = tokens[0]
+    if (head === "lore") continue
+    if (head === "derived") {
+      if (options.derivedKeys && tokens.length >= 2 && !options.derivedKeys.has(tokens[1])) {
+        diagnostics.push({
+          rule: "state-path",
+          level: "warn",
+          path: at,
+          message: `derived key "${tokens[1]}" was not present in card.logic.derive(initial)`,
+        })
+      }
+      continue
+    }
+    const statePath = head === "state" ? tokensToPointer(tokens.slice(1)) : leaf.path
+    const node = compiled.resolvePointer(statePath)
+    if (!node) {
+      const known = compiled.listFields().map((f) => f.pointer)
+      diagnostics.push({
+        rule: "state-path",
+        level: "error",
+        path: at,
+        message: `unknown state path "${leaf.path}"`,
+        ...(known.length ? { hint: `available paths: ${known.slice(0, 8).join(", ")}` } : {}),
+      })
+      continue
+    }
+    if (leaf.op !== undefined) {
+      if (node.kind !== "number" && node.kind !== "integer") {
+        diagnostics.push({
+          rule: "state-type",
+          level: "error",
+          path: at,
+          message: `numeric comparison "${leaf.op}" on "${node.pointer}" requires number/integer, got ${node.kind}`,
+        })
+      }
+    } else if (leaf.band !== undefined) {
+      const bands = node.annotations.bands
+      if (!bands?.length) {
+        diagnostics.push({
+          rule: "state-band",
+          level: "error",
+          path: at,
+          message: `"${node.pointer}" has no x-bands declaration`,
+        })
+      } else {
+        const wanted = typeof leaf.band === "string" ? [leaf.band] : leaf.band
+        const validIds = new Set(bands.map((b) => b.id))
+        for (const id of wanted) {
+          if (!validIds.has(id)) {
+            diagnostics.push({
+              rule: "state-band",
+              level: "error",
+              path: at,
+              message: `unknown band "${id}" on "${node.pointer}" (expected one of: ${[...validIds].join(", ")})`,
+            })
+          }
+        }
+      }
+    } else if (leaf.is !== undefined) {
+      if (leaf.is === null) {
+        if (!node.nullable && node.kind !== "null") {
+          diagnostics.push({
+            rule: "state-type",
+            level: "error",
+            path: at,
+            message: `"${node.pointer}" is not nullable`,
+          })
+        }
+      } else if (node.enumValues && !node.enumValues.includes(leaf.is)) {
+        diagnostics.push({
+          rule: "state-type",
+          level: "error",
+          path: at,
+          message: `value ${JSON.stringify(leaf.is)} is not in enum for "${node.pointer}" (${node.enumValues.map((v) => JSON.stringify(v)).join(", ")})`,
+        })
+      } else if (node.validate) {
+        try {
+          node.validate(leaf.is)
+        } catch (cause) {
+          diagnostics.push({
+            rule: "state-type",
+            level: "error",
+            path: at,
+            message: `value ${JSON.stringify(leaf.is)} is invalid for "${node.pointer}": ${cause instanceof Error ? cause.message : String(cause)}`,
+          })
+        }
+      }
+    }
+  }
+  return diagnostics
+}
+
+export const checkPatchAgainstState = (
+  patch: readonly JsonPatch.JsonPatchOperation[],
+  compiled: CompiledState,
+  at: string,
+): readonly StateDiagnostic[] => {
+  const diagnostics: StateDiagnostic[] = []
+  for (let i = 0; i < patch.length; i++) {
+    const op = patch[i]
+    const opAt = `${at}[${i}]`
+    if (!op.path.startsWith("/") && op.path !== "") {
+      diagnostics.push({
+        rule: "state-patch",
+        level: "error",
+        path: opAt,
+        message: `JSON Patch path "${op.path}" must start with "/"`,
+      })
+      continue
+    }
+    const targetPath = op.path.endsWith("/-") ? op.path.slice(0, -2) + "/0" : op.path
+    const node = compiled.resolvePointer(targetPath)
+    if (!node) {
+      diagnostics.push({
+        rule: "state-path",
+        level: "error",
+        path: opAt,
+        message: `patch target "${op.path}" does not match card.state.schema`,
+      })
+      continue
+    }
+    if ((op.op === "add" || op.op === "replace") && node.validate) {
+      try {
+        node.validate(op.value)
+      } catch (cause) {
+        diagnostics.push({
+          rule: "state-type",
+          level: "error",
+          path: opAt,
+          message: `patch value at "${op.path}" failed schema check: ${cause instanceof Error ? cause.message : String(cause)}`,
+        })
+      }
+    }
+  }
+  if (!diagnostics.length && patch.length) {
+    try {
+      const next = applyPatch(compiled.initial, patch)
+      compiled.validate(next)
+    } catch (cause) {
+      diagnostics.push({
+        rule: "state-patch",
+        level: "error",
+        path: at,
+        message: `applying patch to initial state failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+      })
+    }
+  }
+  return diagnostics
+}
+
+// ───────── Effect Arbitrary Property Testing for card.logic ─────────
+
+export interface LogicCheckIssue {
+  readonly fn: "normalize" | "derive"
+  readonly kind: "error" | "schema" | "nondeterministic" | "non-idempotent"
+  readonly message: string
+  readonly sample: Schema.Json
+}
+
+export interface LogicCheckResult {
+  readonly samples: number
+  readonly issues: readonly LogicCheckIssue[]
+}
+
+export const checkCardLogicEffect = (
+  compiled: CompiledState,
+  logic: CompiledLogic,
+  options: { readonly count?: number; readonly seed?: number } = {},
+): Effect.Effect<LogicCheckResult, StateError> =>
+  Effect.gen(function* () {
+    const count = options.count ?? 12
+    const seed = options.seed ?? 42
+    const arb = Arbitrary.schema(compiled.codec as Schema.Codec<Schema.Json>)
+    const generated = yield* Arbitrary.sampleEffect(arb, { count, seed }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new StateError({
+            message: `failed to sample states from card.state.schema: ${cause._tag}`,
+          }),
+      ),
+    )
+    const samples: Schema.Json[] = [compiled.initial, ...generated]
+    const issues: LogicCheckIssue[] = []
+
+    for (const sample of samples) {
+      if (logic.hasNormalize) {
+        try {
+          const r1 = logic.normalize(sample, sample, seed)
+          const r2 = logic.normalize(sample, sample, seed)
+          if (canonicalJson(r1) !== canonicalJson(r2)) {
+            issues.push({
+              fn: "normalize",
+              kind: "nondeterministic",
+              message: "normalize(s, s) returned different outputs for identical input",
+              sample,
+            })
+            continue
+          }
+          try {
+            compiled.validate(r1)
+          } catch (cause) {
+            issues.push({
+              fn: "normalize",
+              kind: "schema",
+              message: `normalize output failed card.state.schema validation: ${cause instanceof Error ? cause.message : String(cause)}`,
+              sample,
+            })
+            continue
+          }
+          const r3 = logic.normalize(r1, r1, seed)
+          if (canonicalJson(r1) !== canonicalJson(r3)) {
+            issues.push({
+              fn: "normalize",
+              kind: "non-idempotent",
+              message: "normalize is not idempotent: normalize(normalize(s, s)) !== normalize(s, s)",
+              sample,
+            })
+          }
+        } catch (cause) {
+          issues.push({
+            fn: "normalize",
+            kind: "error",
+            message: cause instanceof Error ? cause.message : String(cause),
+            sample,
+          })
+        }
+      }
+
+      if (logic.hasDerive) {
+        try {
+          const d1 = logic.derive(sample, seed)
+          const d2 = logic.derive(sample, seed)
+          if (canonicalJson(d1) !== canonicalJson(d2)) {
+            issues.push({
+              fn: "derive",
+              kind: "nondeterministic",
+              message: "derive(s) returned different outputs for identical input",
+              sample,
+            })
+          }
+        } catch (cause) {
+          issues.push({
+            fn: "derive",
+            kind: "error",
+            message: cause instanceof Error ? cause.message : String(cause),
+            sample,
+          })
+        }
+      }
+    }
+
+    return { samples: samples.length, issues }
+  })

@@ -45,7 +45,10 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
       playbook,
       rules: lines(scene.card.guard, scene.layer().names),
       history,
-      state,
+      state: {
+        state: scene.compiledState.visibleState(state.state as import("effect").Schema.Json),
+        derived: state.derived as Readonly<Record<string, unknown>> | undefined,
+      },
       notebook,
       recalled: recalled.map((entry) => entry.text),
     })

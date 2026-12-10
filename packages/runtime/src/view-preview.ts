@@ -4,8 +4,9 @@
 // view-bindings.ts, the functions the client's ViewBlock (packages/client/src/view-shell.tsx) draws with, so the report
 // cannot drift from the app. Whether a view is mounted (`viewMount`) is view-shell.ts's, the reader's own.
 import { resolveCatalogUrl, type MediaVariantTarget } from "./media.ts"
-import type { Catalog, Product } from "./product.ts"
 import type { TimelineNode } from "./projection.ts"
+import type { CompiledState } from "./state.ts"
+import type { Catalog, Theater } from "./theater.ts"
 import {
   accessibleName,
   contentDirective,
@@ -29,14 +30,11 @@ import {
 export interface PreviewInput {
   views: readonly CompiledView[]
   node: TimelineNode
-  /** `cardView(card, rows)`'s `layer.products`, `layer.names` and `catalogs`: what the client draws a view by. */
-  products: readonly (Pick<Product, "id" | "shape"> & Partial<Pick<Product, "role" | "on" | "trigger">>)[]
-  fields?: readonly import("./card.ts").Field[]
+  theaters: readonly (Pick<Theater, "id" | "schema"> & Partial<Pick<Theater, "on" | "trigger">>)[]
+  compiledState?: CompiledState
   names: import("./names.ts").Names
   catalogs: readonly Catalog[] | undefined
-  /** The node is the line's head and settled: a `latest` view mounts only there. */
   head: boolean
-  /** The node is an opening (no turn ran): no theater product can hold a value yet. */
   opening: boolean
 }
 
@@ -109,24 +107,22 @@ export interface ViewReport {
 export interface ScopeShape {
   consts: string[]
   derived: string[] | null
-  fields: string[] | null // null: a latest view reads them from latestContext, a turn view from the node; absent when neither
-  world: Record<string, string> | null // product id → its shape as a view sees it; null for a turn view
+  state: Record<string, string> | null
   theater: Record<string, string>
   media: string[]
   names: string[]
-  value?: string // when the view consumes exactly one product
-  aliases?: string[] // a single consumed record's keys, addressable bare
+  value?: string
+  aliases?: string[]
 }
 
-/** The view's bindings on this node, in the client's terms (latest views read the head's fields and world). */
 const bindingsOf = (input: PreviewInput, view: CompiledView) => {
   const context = residency(view) === "latest" ? input.node.latestContext : undefined
   return viewBindings({
     view,
     node: input.node,
-    products: input.products,
+    theaters: input.theaters,
     names: input.names,
-    fields: input.fields,
+    compiledState: input.compiledState,
     ...(context && { context }),
   })
 }
@@ -294,14 +290,12 @@ const shapeOfValue = (v: unknown): string => {
 /** What the view can address on this node, top level: the keys a path may start with and what each holds. */
 const scopeShape = (view: CompiledView, scope: Scope, aliases: Record<string, string>): ScopeShape => {
   const obj = (v: unknown) => (v && typeof v === "object" ? (v as Scope) : undefined)
-  const fields = obj(scope.fields)
-  const world = obj(scope.world)
+  const state = obj(scope.state)
   return {
-    fields: fields ? Object.keys(fields) : null,
-    world: world ? Object.fromEntries(Object.entries(world).map(([k, v]) => [k, shapeOfValue(v)])) : null,
+    state: state ? Object.fromEntries(Object.entries(state).map(([k, v]) => [k, shapeOfValue(v)])) : null,
     theater: Object.fromEntries(Object.entries(obj(scope.theater) ?? {}).map(([k, v]) => [k, shapeOfValue(v)])),
     consts: Object.keys(obj(scope.consts) ?? {}),
-    derived: residency(view) === "latest" && world ? Object.keys(obj(scope.derived) ?? {}) : null,
+    derived: residency(view) === "latest" ? Object.keys(obj(scope.derived) ?? {}) : null,
     media: Object.keys(obj(scope.media) ?? {}),
     names: Object.keys(obj(scope.names) ?? {}),
     ...(view.consumes?.length === 1 && { value: shapeOfValue(scope.value) }),
@@ -332,10 +326,10 @@ export const previewViews = (input: PreviewInput): ViewReport[] =>
     if (input.opening && (consumes.length || readsTheater(view.tree)))
       notes.push("opening node: theater products exist only after a turn; play a scenario (--scenario) to see them")
     for (const c of consumes) {
-      const p = input.products.find((p) => p.id === c.id)
-      if (!c.value && p && (!p.on || p.trigger === "demand"))
+      const p = input.theaters.find((t) => t.id === c.id)
+      if (!c.value && p && (p.on === false || p.trigger === "demand"))
         notes.push(
-          `${c.id} is made only when the player asks for it (${p.on ? "trigger: demand" : "on: false"}); a scenario never asks`,
+          `${c.id} is made only when the player asks for it (${p.on !== false ? "trigger: demand" : "on: false"}); a scenario never asks`,
         )
     }
     return {
@@ -398,14 +392,13 @@ export const previewText = (reports: readonly ViewReport[]): string => {
     out.push("scope")
     if (s.derived?.length) out.push("  derived  " + s.derived.join(", "))
     if (s.consts.length) out.push("  consts   " + s.consts.join(", "))
-    out.push(`  fields   ${s.fields ? s.fields.join(" ") || "(none)" : "(none)"}`)
     out.push(
-      `  world    ${
-        s.world
-          ? Object.entries(s.world)
+      `  state    ${
+        s.state
+          ? Object.entries(s.state)
               .map(([k, v]) => `${k} ${v}`)
               .join("; ") || "(none)"
-          : "absent for a turn view"
+          : "(none)"
       }`,
     )
     out.push(
@@ -420,8 +413,6 @@ export const previewText = (reports: readonly ViewReport[]): string => {
     if (s.value !== undefined) out.push(`  value    ${s.value}`)
     if (s.aliases) out.push(`  aliases  ${s.aliases.join(" ")} (the consumed record's keys, bare)`)
   }
-  if (reports.some((r) => r.scope.world && Object.values(r.scope.world).some((v) => v.includes("{entityId"))))
-    out.push("", "A world table reaches a view as an array of { entityId, ...columns }.")
   return out.join("\n")
 }
 const keysOfList = (keys: readonly string[]) => `{${keys.join(", ")}}`

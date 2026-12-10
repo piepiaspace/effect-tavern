@@ -1,0 +1,120 @@
+import { Schema } from "effect"
+import { Cond, expandState, holds, type State } from "./cond.ts"
+import { ProductId } from "./ids.ts"
+import { compileJsonSchema, resolveCatalogsInJsonSchema } from "./state.ts"
+
+// ───────── Media & Attachment Catalogs ─────────
+
+export const CatalogItem = Schema.Struct({
+  id: Schema.String,
+  label: Schema.optionalKey(Schema.String),
+  when: Schema.optionalKey(Cond), // pickable only while it holds; absent = always
+  focus: Schema.optionalKey(Schema.Tuple([Schema.Number, Schema.Number])),
+  aspect: Schema.optionalKey(Schema.String),
+  variants: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type CatalogItem = typeof CatalogItem.Type
+
+export const Catalog = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.optionalKey(Schema.Literals(["image", "audio"])),
+  baseUrl: Schema.optionalKey(Schema.String),
+  items: Schema.Array(CatalogItem),
+})
+export type Catalog = typeof Catalog.Type
+
+// ───────── Companion Theaters (Reader-Facing Only) ─────────
+
+export const DEFAULT_THEATER_SCHEMA: Readonly<Record<string, unknown>> = { type: "string" }
+
+/**
+ * A reader-facing companion theater (e.g., character inner thoughts, forum reactions, composer move suggestions,
+ * or media/illustration selectors). Never mutates world state — world state lives exclusively in `card.state`.
+ *
+ * `schema` is a standard JSON Schema Draft 2020-12 fragment (default `{ type: "string" }`).
+ * String properties may carry `"x-catalog": "<catalogId>"` to constrain picks to currently-open catalog items.
+ */
+export const Theater = Schema.Struct({
+  id: ProductId,
+  label: Schema.optionalKey(Schema.String),
+  text: Schema.String,
+  schema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  when: Schema.optionalKey(Cond),
+  on: Schema.optionalKey(Schema.Boolean), // default true
+  trigger: Schema.optionalKey(Schema.Literals(["demand", "turn"])), // default "turn"
+  surface: Schema.optionalKey(Schema.Literals(["theater", "composer"])), // default "theater"
+  judge: Schema.optionalKey(Schema.String), // automatic theater only: semantic skip gate (#314)
+})
+export type Theater = typeof Theater.Type
+export const decodeTheaters = Schema.decodeUnknownSync(Schema.Array(Theater))
+
+export const isComposerTheater = (t: Pick<Theater, "surface">): boolean => t.surface === "composer"
+
+export const isAutoTheater = (t: Pick<Theater, "on" | "trigger">): boolean => t.on !== false && t.trigger !== "demand"
+
+/**
+ * Compiles a theater's JSON Schema with live `x-catalog` filtering against the current state context.
+ * Returns `undefined` when a required catalog-backed field or array element has 0 open items (skipping the model call).
+ */
+export const compileTheaterSchema = (
+  theater: Theater,
+  catalogs: readonly Catalog[] = [],
+  stateContext?: State,
+): Schema.Top | undefined => {
+  const raw = theater.schema ?? DEFAULT_THEATER_SCHEMA
+  const isOpen = stateContext ? (when: unknown) => holds(when as Cond, stateContext) : () => true
+  const resolved = catalogs.length ? resolveCatalogsInJsonSchema(raw, catalogs, isOpen) : raw
+  if (!resolved) return undefined
+  return compileJsonSchema(resolved)
+}
+
+/** A theater's value as one line of reading text (an export, a terminal): text as written, a list's items and an
+ *  object's `key: value` pairs joined by `; `. Generic over the JSON value, never over a declared shape. */
+export const renderTheater = (value: unknown): string => {
+  if (value === null || value === undefined) return ""
+  if (Array.isArray(value)) return value.map(renderTheater).filter(Boolean).join("; ")
+  if (typeof value === "object")
+    return Object.entries(value)
+      .filter(([, v]) => v !== undefined && v !== null)
+      .map(([k, v]) => `${k}: ${typeof v === "object" ? `(${renderTheater(v)})` : String(v)}`)
+      .join("; ")
+  return typeof value === "string" ? value : JSON.stringify(value)
+}
+
+/** Expands state placeholders in a theater's prompt text. */
+export const theaterAsk = (theater: Theater, stateContext: State): string => expandState(theater.text, stateContext)
+
+/** Finds the first `x-catalog` reference in a theater's JSON Schema (used by media.ts for illustrations/bgm). */
+export const catalogOfTheater = (theater: Theater): string | undefined => {
+  const walk = (node: unknown): string | undefined => {
+    if (!node || typeof node !== "object") return undefined
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        const hit = walk(item)
+        if (hit) return hit
+      }
+      return undefined
+    }
+    const obj = node as Record<string, unknown>
+    if (typeof obj["x-catalog"] === "string") return obj["x-catalog"]
+    for (const v of Object.values(obj)) {
+      const hit = walk(v)
+      if (hit) return hit
+    }
+    return undefined
+  }
+  return walk(theater.schema)
+}
+
+/** Validates a theater's static declaration (e.g., judge only on automatic theaters, valid JSON Schema). */
+export const validateTheater = (theater: Theater, catalogs: readonly Catalog[] = []): Theater => {
+  if (theater.judge && theater.trigger === "demand") {
+    throw new Error(`${theater.id}: judge applies only to automatic theaters`)
+  }
+  const catId = catalogOfTheater(theater)
+  if (catId && catalogs.length > 0 && !catalogs.some((c) => c.id === catId)) {
+    throw new Error(`${theater.id}: unknown catalog ${catId}`)
+  }
+  compileTheaterSchema(theater, catalogs)
+  return theater
+}

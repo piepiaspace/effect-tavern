@@ -6,7 +6,7 @@ import type { Turn, Call, Store, Filed } from "../session.ts"
 export const storyLog = (store: Store | undefined) => {
   const held = Log.hold<Turn, Filed>(store)
   for (const t of held.log.nodes.values()) {
-    if (!t.changes || !t.deliveries)
+    if (!t.patches || !t.deliveries)
       throw new Error(
         "unsupported story format (requires transactions and delivery snapshots); export or migrate it before opening",
       )

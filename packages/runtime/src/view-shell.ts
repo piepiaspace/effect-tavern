@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import type { Product } from "./product.ts"
+import type { Theater } from "./theater.ts"
 import { Cond } from "./cond.ts"
 
 export type ConstValue = string | number | boolean | readonly ConstValue[] | { readonly [key: string]: ConstValue }
@@ -38,10 +38,10 @@ export type TemplateNode =
   | { tag: string; svg: boolean; attrs: Record<string, string>; children: TemplateNode[] }
 
 export function consumableSurface(
-  product: (Pick<Product, "id"> & { role?: string }) | undefined,
-  illustrations?: readonly { product: string }[],
+  theater: Pick<Theater, "id"> | undefined,
+  illustrations?: readonly { theater: string }[],
 ) {
-  return !!product && product.role === "theater" && !illustrations?.some((i) => i.product === product.id)
+  return !!theater && !illustrations?.some((i) => i.theater === theater.id)
 }
 
 /** The HTML elements with no end tag and no content: the template parser's and a static drawing's one list. */

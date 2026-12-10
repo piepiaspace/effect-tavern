@@ -6,13 +6,12 @@ import { activeLore } from "./card.ts"
 // guaranteeing identical head (<standing_context>, <fiction>), hat, history, turn and tail output.
 import { signedOnly, wire, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
-import { makeCard, readoutOptions, shownGreeting, type Card, type Field, type State } from "./card.ts"
+import { shownGreeting, type Card } from "./card.ts"
 import { holds, lookup, type Cond, type State as Paths } from "./cond.ts"
 import {
   catalogBlock,
   contextLookup,
   turnDeliveries,
-  fedResources,
   freeze,
   latest,
   loreResource,
@@ -42,7 +41,8 @@ import { type Disclosure, type Lore } from "./lore.ts"
 import { expand, expandInput, fill, keepHoles, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
-import { feedsChronicle, type Product } from "./product.ts"
+import { applyPatch, compileState, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
+import type { Schema } from "effect"
 import { turnDirection, requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
 import {
   type ConditionDetail,
@@ -162,7 +162,7 @@ export type PreviewNarrateInput = {
       rows: Rows
       packNames?: Readonly<Record<string, string>>
       greetingIndex?: number | null
-      fields?: State
+      fields?: Record<string, Schema.Json>
       events?: readonly string[]
     } & Assumed)
   | ({
@@ -197,7 +197,7 @@ export interface PreviewCut {
 export interface PreviewFieldView {
   path: string
   label: string
-  type: Field["type"]
+  type: FieldKind
   hidden: boolean
   start: boolean
   min?: number
@@ -266,8 +266,7 @@ export interface PrepareNarrateInput {
   history: readonly Msg[]
   summarized: boolean
   told: readonly DeliverySnapshot[]
-  known?: string
-  current?: string
+  stateText?: string
   direction?: string
   input: Input
   events?: readonly string[]
@@ -607,7 +606,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   const { card, resolvedTrace: RT, hat, wire: w, state } = o
   const R = RT.resolved
   const cardId = card.id
-  const by = labels(card.rules)
+  const by = labels(compileState(card.state))
 
   const frameInputs: HeadInput[] = R.frame.map((f, i) => ({
     ...f,
@@ -713,8 +712,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
       text: d.text,
       sourceRef: sourceForDelivery(cardId, d, o.packNames, rawDelivery(d)),
     })),
-    known: o.known,
-    current: o.current,
+    state: o.stateText,
     direction: o.direction,
   }
   const common: Common = {
@@ -785,18 +783,9 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
 }
 
 /** Events available to simulate in the preview. */
-const eventOptions = (card: Card, rpg: ReturnType<typeof makeCard>, state: State): string[] => {
+const eventOptions = (card: Card): string[] => {
   const events = new Set<string>()
-  const collectEffects = (effects: Card["greetings"][number]["do"]) => {
-    if (!effects?.some((e) => "event" in e)) return
-    for (const token of rpg.apply(
-      state,
-      effects.filter((e) => !("world" in e)),
-    ).events)
-      events.add(token)
-  }
-  for (const readout of card.rules.readouts ?? [])
-    for (const option of readoutOptions(readout)) collectEffects(option.do)
+  for (const g of card.greetings) for (const ev of g.events ?? []) events.add(ev)
   const collect = (c: Cond) => {
     if ("event" in c) events.add(c.event)
     else for (const [, child] of conditionChildren("", c)) collect(child)
@@ -809,7 +798,12 @@ const staticGreetingTurn = (
   card: Card,
   names: Names,
   greetingIndex: number,
-): { turn?: Turn; opening?: (typeof card.greetings)[number]["do"]; note?: string } => {
+): {
+  turn?: Turn
+  patches?: (typeof card.greetings)[number]["patches"]
+  events?: (typeof card.greetings)[number]["events"]
+  note?: string
+} => {
   const g = card.greetings[greetingIndex]
   if (!g) return {}
   const note = g.note?.trim() ? expand(g.note, names) : ""
@@ -818,39 +812,33 @@ const staticGreetingTurn = (
     const turn: Turn = {
       id: NodeId.make(0),
       parent: null,
+      seed: 0,
       input: { text: "" },
       read: [],
       deliveries: [],
-      ...(g.do && { opening: g.do }),
-      answers: {},
       end: "end",
       reply: [{ type: "text", text }],
-      products: {},
-      changes: [],
+      ...((g.patches?.length || g.events?.length) && { opening: { patches: g.patches ?? [], events: g.events ?? [] } }),
+      patches: [],
+      events: [],
+      theaters: {},
     }
     return { turn }
   }
-  return { opening: g.do, note: note || undefined }
+  return { patches: g.patches, events: g.events, note: note || undefined }
 }
 
-/** Whether lookup could ever read anything here: the catalog's own materials (context.ts `resourcesAt`) with every
- *  lore layer taken as unlocked — active card lore and the layers' pack entries — leave something `contextLookup` can
- *  read, or an enabled product recalls rows into memory that no feed already holds. */
 const lookupReachable = (
   L: Lore<Paths, readonly string[]>,
   packs: readonly PackEntry[],
-  products: readonly Product[],
   state: Parameters<typeof resourcesAt>[0]["state"],
 ): boolean => {
-  if (products.some((p) => p.on && p.recall !== undefined && !(p.feed && !feedsChronicle(p)))) return true
   const resources = resourcesAt({
     lore: L,
     state,
     seen: L.entries.map((e) => ({ id: e.id, layer: e.layers.length })),
     packs,
-    products: [],
   })
-  // A player-only face can enter the request by invocation, opening its sections to lookup.
   const invoked = resources.filter((r) => r.access.player && !r.access.model && !r.position)
   return (
     contextLookup(
@@ -866,29 +854,25 @@ const NO_CARD: Card = {
   title: "",
   fiction: [],
   greetings: [],
-  rules: { fields: [] },
   lore: [],
   guard: [],
 }
 
 export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult => {
   const { hat, connection } = opts
-  // the hat facet assembles on NO_CARD with no rows; the card facet at an opening; the story facet at a story's node
   const carded = opts.facet === "hat" ? undefined : opts
   const opening = opts.facet === "card" ? opts : undefined
   const story = opts.facet === "story" ? opts : undefined
   const assumed: Assumed = carded ?? {}
   const rows: Rows = carded?.rows ?? {}
-  // the same assembly a turn would stand on (session.ts `assemble`): the card's prepared form, its catalogs as the rows
-  // make them, and, on a story, the story's memo core, so its settlements are read, not redone
   const A = assemble(preparedOf(carded?.card ?? NO_CARD), rows, carded?.cardId)
   const card = A.prepared.card
+  const compiledState = A.prepared.state
   const cardId = carded?.cardId ?? card.id
   const packNames = carded?.packNames ?? A.packNames
   const RT = A.trace
   const R = A.resolved
-  const by = labels(card.rules)
-  const rpg = A.prepared.rpg
+  const by = labels(compiledState)
   const L = A.lore
   const policy = opts.policy ?? policyFor(connection.contextTokens, connection.foldThreshold)
   const derived = derivedFor(story?.memo ?? makeTurnMemoCore(), A, () => policy)
@@ -919,7 +903,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         : null
 
   let basePath: readonly Turn[] = []
-  let openingEffects: (typeof card.greetings)[number]["do"] | undefined
+  let openingPatches: (typeof card.greetings)[number]["patches"] | undefined
+  let openingEvents: readonly string[] = []
   let greetingNote: string | undefined
   if (story) {
     basePath = story.storyPath
@@ -927,7 +912,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     const sgt = staticGreetingTurn(card, R.names, greetingIndex)
     if (sgt.turn) basePath = [sgt.turn]
     else {
-      openingEffects = sgt.opening
+      openingPatches = sgt.patches
+      openingEvents = sgt.events ?? []
       greetingNote = sgt.note
     }
   }
@@ -938,33 +924,23 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     : rawInput
 
   const here = derived.at(basePath)
-  const { tx, o: opened } = here.open(openingEffects)
-  const sanitizeFields = (base: State, overrides?: State): State => {
+  const openedState: Schema.Json = openingPatches?.length ? applyPatch(here.state, openingPatches) : here.state
+  const applyOverrides = (base: Schema.Json, overrides?: Record<string, Schema.Json>): Schema.Json => {
     if (!overrides) return base
-    const next: State = { ...base }
-    for (const f of card.rules.fields) {
-      if (!Object.hasOwn(overrides, f.path)) continue
-      const v = overrides[f.path]
-      if (f.type === "int" || f.type === "number") {
-        if (typeof v !== "number" || !Number.isFinite(v)) continue
-        let n = f.type === "int" ? Math.trunc(v) : v
-        if (f.min !== undefined && n < f.min) n = f.min
-        if (f.max !== undefined && n > f.max) n = f.max
-        next[f.path] = n
-      } else if (f.type === "boolean") {
-        if (typeof v === "boolean") next[f.path] = v
-      } else if (f.type === "enum") {
-        if (typeof v === "string" && (!f.options || f.options.includes(v))) next[f.path] = v
-      } else if (typeof v === "string") {
-        next[f.path] = v
+    let cur = base
+    for (const [path, value] of Object.entries(overrides)) {
+      try {
+        cur = applyPatch(cur, compiledState.setAtPointer(cur, path, value))
+      } catch {
+        // ignore invalid preview override
       }
     }
-    return next
+    return cur
   }
-  const overriddenState: State = sanitizeFields(opened.s, opening?.fields)
-  const turnEvents = [...opened.events, ...(opening?.events ?? [])]
+  const overriddenState: Schema.Json = applyOverrides(openedState, opening?.fields)
+  const turnEvents = [...openingEvents, ...(opening?.events ?? [])]
   const gateEvents = [...turnEvents, ...here.post]
-  const s1Context = here.context(overriddenState, tx.world)
+  const s1Context = here.context(overriddenState)
 
   // Story facet: a failed settlement and a missing summary are facts on `story` (neither holds the next turn back);
   // what refuses the next turn is a diagnostic
@@ -1015,9 +991,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   // Resources + residency + simulation (session.ts exact delivery semantics)
   const seenOnPath = basePath.flatMap((t) => t.deliveries)
-  const resources: Resource[] = here.resources(overriddenState, tx.world)
+  const resources: Resource[] = here.resources(overriddenState)
   const resident = story ? here.resident() : []
-  const currentRes = fedResources(resources, R.products).map((r) => freeze(r))
 
   // 1. Player invocations (check access.player cleanly without mutating story)
   const invokedIds = [...new Set(input.invoke ?? [])]
@@ -1045,7 +1020,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const preDisclosures: Disclosure[] = initial.flatMap((r) => r.disclosures)
 
   // 3. Simulated model lookup reads via contextLookup.read() (never bypassing access.model or parent-face rules)
-  const preInjected = latest([...resident, ...currentRes, ...deliveries])
+  const preInjected = latest([...resident, ...deliveries])
   const lookupCtx = contextLookup(resources, preInjected)
   const catalogBefore = lookupCtx.catalog(input.text || input.note || "")
   const readableBefore = lookupCtx.readable().map((r) => r.resourceId)
@@ -1063,11 +1038,10 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   preDisclosures.push(...lookupCtx.disclosures)
 
   // 4. Gate + disclosures + open windows
-  const gate = here.gate({ state: overriddenState, world: tx.world, events: turnEvents, before: preDisclosures })
+  const gate = here.gate({ state: overriddenState, events: turnEvents, before: preDisclosures })
   const direction = turnDirection(assumed.assumedDirection ?? basePath.at(-1)?.notebook?.nextDirection, input.note)
   deliveries = withLoreOffers(deliveries, resident, L.entries, gate.offered)
 
-  const fed = here.known(false, tx.world)
   const prepped = prepareNarrate({
     card,
     resolvedTrace: RT,
@@ -1082,7 +1056,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     history: story ? here.history() : narratorHistory(basePath),
     summarized: sum !== undefined,
     told: latest([...resident, ...deliveries]),
-    current: fed.current,
+    stateText: compiledState.isEmpty ? undefined : JSON.stringify(compiledState.visibleState(overriddenState)),
     direction,
     input,
     events: gateEvents,
@@ -1159,7 +1133,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   }
 
   // Build Resource Lifecycle Panel with parallel independent states
-  const postInjected = latest([...resident, ...currentRes, ...deliveries])
+  const postInjected = latest([...resident, ...deliveries])
   const lookupAfter = contextLookup(resources, postInjected)
   const unitsAfter = new Map(lookupAfter.units().map((u) => [u.resourceId, u]))
   const resourceMap = new Map(resources.map((r) => [r.resourceId, r]))
@@ -1331,7 +1305,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       text: r.text,
       policy: r,
       playerSelectable: r.access.player,
-      source: { kind: "story", resourceId: r.resourceId, path: r.product ? `products.${r.product}` : undefined },
+      source: { kind: "story", resourceId: r.resourceId },
     })
   }
 
@@ -1354,7 +1328,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     resources: resourceViews,
     upstream: {
       lookup: {
-        status: !lookupReachable(L, R.entries, R.products, s1Context)
+        status: !lookupReachable(L, R.entries, s1Context)
           ? "not_applicable"
           : assumedReads.length
             ? "simulated_assumed"
@@ -1373,17 +1347,17 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         ...(direction && { direction }),
       },
     },
-    fields: card.rules.fields.map((f) => ({
-      path: f.path,
-      label: f.label ?? f.path,
-      type: f.type,
-      hidden: !!f.hidden,
-      start: !!f.start,
+    fields: compiledState.listFields().map((f) => ({
+      path: f.pointer,
+      label: fieldLabel(f),
+      type: f.kind,
+      hidden: !!f.annotations.hidden,
+      start: !!f.annotations.start,
       ...(f.min !== undefined && { min: f.min }),
       ...(f.max !== undefined && { max: f.max }),
-      ...(f.options !== undefined && { options: f.options }),
-      value: lookup({ fields: overriddenState }, f.path),
-      initial: lookup({ fields: opened.s }, f.path),
+      ...(f.enumValues !== undefined && { options: f.enumValues.map(String) }),
+      value: getAtPointer(overriddenState, f.pointer),
+      initial: getAtPointer(openedState, f.pointer),
     })),
   }
   if (story)
@@ -1409,7 +1383,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     opening: {
       greetings: greetingsMeta,
       greetingIndex,
-      eventOptions: eventOptions(card, rpg, overriddenState),
+      eventOptions: eventOptions(card),
     },
   }
 }

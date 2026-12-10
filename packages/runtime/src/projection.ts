@@ -1,17 +1,13 @@
-import { type NodeId, isResourceId, type ResourceId, type StoryId } from "./ids.ts"
-// Public read contracts. The journal and complete path state never travel with a timeline.
-import type { Id } from "./log.ts"
-import type { Input, RecordTargets } from "./journal.ts"
-import type { Phase } from "./session.ts"
-import type { Rules, State } from "./card.ts"
+import { JsonPatch, type Schema } from "effect"
 import type { DeliverySnapshot, Source } from "./context.ts"
 import type { Node } from "./derived.ts"
-import type { Turn } from "./journal.ts"
+import { isResourceId, type NodeId, type ResourceId, type StoryId } from "./ids.ts"
+import type { Input, Turn } from "./journal.ts"
+import type { Change, Id } from "./log.ts"
 import type { NodeMedia } from "./media.ts"
-import type { Product } from "./product.ts"
-import { type DomainChange, type WorldState } from "./world.ts"
-import type { Event } from "./session.ts"
-import type { Change } from "./log.ts"
+import type { Event, Phase } from "./session.ts"
+import type { CompiledState } from "./state.ts"
+import type { Theater } from "./theater.ts"
 
 export type { NodeMedia } from "./media.ts"
 
@@ -20,15 +16,17 @@ export interface InvocationToken {
   title: string
   source: Source
 }
+
 export interface PlayerCatalogItem extends InvocationToken {
   category: string
   summary?: string
   available: boolean
 }
+
 export interface TimelineNode {
-  latestContext?: { fields: State; world: Record<string, unknown>; derived?: Record<string, number | boolean> }
-  fields?: State
-  applicableViews?: readonly string[] // conditional views whose `when` held at this node
+  latestContext?: { state: Schema.Json; derived: Readonly<Record<string, Schema.Json>> }
+  state?: Schema.Json
+  applicableViews?: readonly string[]
   id: NodeId
   parent: NodeId | null
   input: Turn["input"]
@@ -39,151 +37,122 @@ export interface TimelineNode {
   heading?: string
   end: Turn["end"]
   sibling?: Turn["sibling"]
-  stages?: Turn["stages"] // the stages' outcomes (stage-state.ts); what runs now is the turn in flight's (`Attach`)
+  stages?: Turn["stages"]
   stageRevision?: number
-  recordTargets?: RecordTargets
-  canUnpolish?: boolean // polish changed the prose: the narrator's own (`TurnDetail.rawProse`) can be restored
+  canUnpolish?: boolean
   deliverySummary: readonly Omit<DeliverySnapshot, "text" | "residency" | "superseded">[]
-  changeSummary: { fields: number; deliveries: number; products: number }
+  changeSummary: { patches: number; deliveries: number; theaters: number }
 }
-export interface ProductChange {
-  id: string
-  change: "insert" | "patch" | "remove" | "replace"
-  value: unknown
-}
+
 export interface TurnDetail {
   id: NodeId
   deliveries: readonly DeliverySnapshot[]
-  fieldChanges: readonly { path: string; was: State[string]; now: State[string] }[]
-  changes: readonly DomainChange[]
-  productChanges: readonly ProductChange[]
+  patches: readonly JsonPatch.JsonPatchOperation[]
+  beforeState: Schema.Json
+  afterState: Schema.Json
   events: readonly string[]
   direction?: string
   notebook?: Turn["notebook"]
-  products: Record<string, unknown>
-  rawProse?: string // the narrator's prose, kept when polish changed it
+  theaters: Readonly<Record<string, unknown>>
+  rawProse?: string
 }
+
 export interface ActiveContextView {
-  worldState: WorldState
-  products: Record<string, unknown>
+  state: Schema.Json
+  derived: Readonly<Record<string, Schema.Json>>
   playerCatalog: readonly PlayerCatalogItem[]
 }
+
 export type InspectorTrace = readonly Extract<Event, { kind: "call" }>[]
 
 export type TimelineEvent =
   | Exclude<Event, { kind: "call" | "change" | "exchange" }>
   | ({ kind: "change"; updated?: readonly TimelineNode[] } & Change<TimelineNode>)
 
-const fieldChanges = (n: Node, before: State, rules: Rules) =>
-  rules.fields
-    .filter((f) => !f.hidden && before[f.path] !== n.state[f.path])
-    .map((f) => ({ path: f.path, was: before[f.path], now: n.state[f.path] }))
+export const visiblePatches = (compiled: CompiledState, before: Schema.Json, after: Schema.Json): JsonPatch.JsonPatch =>
+  JsonPatch.get(compiled.visibleState(before), compiled.visibleState(after))
 
 export const timelineNode = (
   n: Node,
-  before: State,
-  rules: Rules,
-  products: readonly Product[],
+  before: Schema.Json,
+  compiled: CompiledState,
+  theaters: readonly Theater[],
   media?: NodeMedia,
   packTitle?: (id: string) => string | undefined,
-): TimelineNode => ({
-  id: n.id,
-  parent: n.parent,
-  input: n.turn.input,
-  invocations: (n.turn.input.invoke ?? []).flatMap((resourceId) => {
-    if (!isResourceId(resourceId)) return [] // older journals could store arbitrary invocation strings
-    const d = n.turn.deliveries.findLast((d) => d.resourceId === resourceId)
-    if (d) return [{ resourceId: d.resourceId, title: d.title, source: d.source }]
-    // An explicitly invoked standing pack face lives in the head and has no frozen delivery.
-    if (!resourceId.startsWith("pack:")) return []
-    const entryId = resourceId.slice("pack:".length)
-    return [
-      {
-        resourceId,
-        title: packTitle?.(entryId) ?? "",
-        source: "pack" as const,
-      },
-    ]
-  }),
-  prose: n.turn.reply
-    .filter((p) => p.type === "text")
-    .map((p) => (p as { text: string }).text)
-    .join(""),
-  theater: Object.fromEntries(
-    products
-      .filter((p) => p.role === "theater" && n.turn.products[p.id] !== undefined)
-      .map((p) => [p.id, n.turn.products[p.id]]),
-  ),
-  ...(media && { media }),
-  heading: n.heading,
-  end: n.turn.end,
-  sibling: n.turn.sibling,
-  ...(n.turn.stageRevision && { stageRevision: n.turn.stageRevision }),
-  ...(n.turn.stages && { stages: n.turn.stages }),
-  ...(!n.turn.stages?.record && n.turn.recordTargets && { recordTargets: n.turn.recordTargets }),
-  ...(n.turn.rawProse !== undefined && { canUnpolish: true }),
-  deliverySummary: n.delivered.map(({ resourceId, title, source, revision }) => ({
-    resourceId,
-    title,
-    source,
-    revision,
-  })),
-  changeSummary: {
-    fields: fieldChanges(n, before, rules).length,
-    deliveries: n.delivered.length,
-    products: n.worldChanges.length,
-  },
-})
+): TimelineNode => {
+  const theater = Object.fromEntries(
+    theaters.filter((t) => n.turn.theaters[t.id] !== undefined).map((t) => [t.id, n.turn.theaters[t.id]]),
+  )
+  return {
+    id: n.id,
+    parent: n.parent,
+    input: n.turn.input,
+    invocations: (n.turn.input.invoke ?? []).flatMap((resourceId) => {
+      if (!isResourceId(resourceId)) return []
+      const d = n.turn.deliveries.findLast((d) => d.resourceId === resourceId)
+      if (d) return [{ resourceId: d.resourceId, title: d.title, source: d.source }]
+      if (!resourceId.startsWith("pack:")) return []
+      const entryId = resourceId.slice("pack:".length)
+      return [{ resourceId, title: packTitle?.(entryId) ?? "", source: "pack" as const }]
+    }),
+    prose: n.turn.reply
+      .filter((p) => p.type === "text")
+      .map((p) => (p as { text: string }).text)
+      .join(""),
+    theater,
+    ...(media && { media }),
+    heading: n.heading,
+    end: n.turn.end,
+    sibling: n.turn.sibling,
+    ...(n.turn.stageRevision && { stageRevision: n.turn.stageRevision }),
+    ...(n.turn.stages && { stages: n.turn.stages }),
+    ...(n.turn.rawProse !== undefined && { canUnpolish: true }),
+    deliverySummary: n.delivered.map(({ resourceId, title, source, revision }) => ({
+      resourceId,
+      title,
+      source,
+      revision,
+    })),
+    changeSummary: {
+      patches: visiblePatches(compiled, before, n.state).length,
+      deliveries: n.delivered.length,
+      theaters: Object.keys(theater).length,
+    },
+  }
+}
 
 export const turnDetail = (
   n: Node,
-  before: State,
-  rules: Rules,
+  before: Schema.Json,
+  compiled: CompiledState,
   notebook: Turn["notebook"] = n.turn.notebook,
-): TurnDetail => ({
-  id: n.id,
-  deliveries: n.delivered,
-  fieldChanges: fieldChanges(n, before, rules),
-  changes: n.worldChanges,
-  productChanges: n.worldChanges.map((c): ProductChange => ({
-    id: "product" in c ? c.product : c.collection,
-    change:
-      c.kind === "insert_entity"
-        ? "insert"
-        : c.kind === "remove_entity"
-          ? "remove"
-          : c.kind === "replace"
-            ? "replace"
-            : "patch",
-    value:
-      c.kind === "insert_entity"
-        ? [c.data]
-        : c.kind === "patch_entity"
-          ? [{ ...c.prev, ...c.patch }]
-          : c.kind === "remove_entity"
-            ? [c.prev]
-            : c.kind === "patch_record"
-              ? c.patch
-              : c.value,
-  })),
-  events: n.events,
-  ...(n.turn.direction && { direction: n.turn.direction }),
-  ...(notebook && { notebook }),
-  products: n.turn.products,
-  ...(n.turn.rawProse !== undefined && { rawProse: n.turn.rawProse }),
-})
+): TurnDetail => {
+  const beforeState = compiled.visibleState(before)
+  const afterState = compiled.visibleState(n.state)
+  return {
+    id: n.id,
+    deliveries: n.delivered,
+    patches: JsonPatch.get(beforeState, afterState),
+    beforeState,
+    afterState,
+    events: n.events,
+    ...(n.turn.direction && { direction: n.turn.direction }),
+    ...(notebook && { notebook }),
+    theaters: n.turn.theaters,
+    ...(n.turn.rawProse !== undefined && { rawProse: n.turn.rawProse }),
+  }
+}
 
 export interface Draft {
   parent: Id | null
   input: Input
   invocations?: readonly InvocationToken[]
   text: string
-  fresh?: boolean // the line is nowhere else (an act): a client that attaches and sees it fail puts it back in the box
+  fresh?: boolean
 }
-/** A late subscriber's snapshot of the turn in flight: its stage, the node it is on once one is (what a stage running
- *  there reads: the run, not the node, knows it runs), and the draft open. */
+
 export type Attach = { kind: "attach"; phase: Phase | null; node?: NodeId; draft: Draft | null }
-/** A turn failure on the reader. Internal defects carry a log reference. */
+
 export interface Failure {
   message: string
   code?: string

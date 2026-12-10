@@ -3,10 +3,10 @@ import { sha256 } from "@noble/hashes/sha2.js"
 import { Schema } from "effect"
 import { residency, type CompiledView } from "./view-shell.ts"
 import { holds, needsContext, type State } from "./cond.ts"
-import { rows, type Catalog, type Product } from "./product.ts"
+import { catalogOfTheater, type Catalog, type Theater } from "./theater.ts"
 
 export const IllustrationBinding = Schema.Struct({
-  product: Schema.String,
+  theater: Schema.String,
 })
 export type IllustrationBinding = typeof IllustrationBinding.Type
 
@@ -18,7 +18,7 @@ export const PortraitSlot = Schema.Struct({
 export type PortraitSlot = typeof PortraitSlot.Type
 
 export const BgmBinding = Schema.Struct({
-  product: Schema.String,
+  theater: Schema.String,
 })
 export type BgmBinding = typeof BgmBinding.Type
 
@@ -32,68 +32,90 @@ export type Media = typeof Media.Type
 
 export interface NodeMedia {
   viewImages?: readonly MediaVariantTarget[]
-  illustrations?: readonly { productId: string; catalog: string; id: string; afterParagraph: number }[]
+  illustrations?: readonly { theaterId: string; catalog: string; id: string; afterParagraph: number }[]
   viewMedia?: readonly { viewId: string; id: string; catalog: string; item: string }[]
   portraits?: readonly { id: string; catalog: string; item: string }[]
   bgm?: { catalog: string; id: string }
 }
 
-export function nodeCondition(fields: State, events: readonly string[], context: () => State) {
-  const fieldState = { fields }
+export function nodeCondition(state: unknown, events: readonly string[], context: () => State) {
+  const base = { state }
   let fullState: State | undefined
   return (when: NonNullable<Catalog["items"][number]["when"]>) => {
-    return holds(when, needsContext(when) ? (fullState ??= context()) : fieldState, events)
+    return holds(when, needsContext(when) ? (fullState ??= context()) : base, events)
   }
 }
 
-/** Project a node's semantic media view from declared card bindings, merged products, effective catalogs, and path context. */
+/** Project a node's semantic media view from declared card bindings, merged theaters, effective catalogs, and path context. */
 export const projectNodeMedia = ({
   media,
-  products,
+  theaters,
   catalogs,
-  turnProducts,
+  turnTheaters,
   views,
-  fields,
+  state,
   events,
   context,
 }: {
   views?: readonly CompiledView[] | undefined
   media: Media | undefined
-  products: readonly Product[]
+  theaters: readonly Theater[]
   catalogs: readonly Catalog[]
-  turnProducts: Readonly<Record<string, unknown>>
-  fields: State
+  turnTheaters: Readonly<Record<string, unknown>>
+  state: unknown
   events: readonly string[]
   context: () => State
 }): NodeMedia | undefined => {
   if (!media && !views?.length) return undefined
 
   // Replay checks catalog membership; an item's selection-time guard may have closed since.
-  const picks = (productId: string) => {
-    const shape = products.find((p) => p.id === productId)?.shape
-    const value = turnProducts[productId]
-    if (shape?.kind !== "table" || !Array.isArray(value)) return []
-    const catalogId = shape.columns.find((c) => c.key === "id")?.catalog
-    const catalog = catalogs.find((c) => c.id === catalogId)
+  const picks = (theaterId: string) => {
+    const theater = theaters.find((t) => t.id === theaterId)
+    if (!theater) return []
+    const catalogId = catalogOfTheater(theater)
+    const catalog = catalogId ? catalogs.find((c) => c.id === catalogId) : undefined
     if (!catalog) return []
-    return rows(shape, value).flatMap(({ row }) => {
-      const id = row?.id
-      return typeof id === "string" && catalog.items.some((item) => item.id === id)
-        ? [{ catalog: catalog.id, id, afterParagraph: row.afterParagraph }]
+    const value = turnTheaters[theaterId]
+    if (typeof value === "string") {
+      return catalog.items.some((item) => item.id === value)
+        ? [{ catalog: catalog.id, id: value, afterParagraph: undefined as number | undefined }]
         : []
-    })
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap((row) => {
+        if (!row || typeof row !== "object") return []
+        const rec = row as Record<string, unknown>
+        const id = rec.id
+        return typeof id === "string" && catalog.items.some((item) => item.id === id)
+          ? [
+              {
+                catalog: catalog.id,
+                id,
+                afterParagraph: typeof rec.afterParagraph === "number" ? rec.afterParagraph : undefined,
+              },
+            ]
+          : []
+      })
+    }
+    if (value && typeof value === "object") {
+      const id = (value as Record<string, unknown>).id
+      return typeof id === "string" && catalog.items.some((item) => item.id === id)
+        ? [{ catalog: catalog.id, id, afterParagraph: undefined as number | undefined }]
+        : []
+    }
+    return []
   }
-  const illustrations = media?.illustrations?.flatMap(({ product }) =>
-    picks(product).flatMap(({ catalog, id, afterParagraph }) =>
+  const illustrations = media?.illustrations?.flatMap(({ theater }) =>
+    picks(theater).flatMap(({ catalog, id, afterParagraph }) =>
       typeof afterParagraph === "number" && Number.isInteger(afterParagraph)
-        ? [{ productId: product, catalog, id, afterParagraph }]
+        ? [{ theaterId: theater, catalog, id, afterParagraph }]
         : [],
     ),
   )
-  const track = media?.bgm && picks(media.bgm.product)[0]
+  const track = media?.bgm && picks(media.bgm.theater)[0]
   const bgm = track && { catalog: track.catalog, id: track.id }
 
-  const matches = nodeCondition(fields, events, context)
+  const matches = nodeCondition(state, events, context)
   const select = (slot: PortraitSlot) => {
     const cat = catalogs.find((c) => c.id === slot.catalog)
     const matched = cat?.items.find((i) => !i.when || matches(i.when))
@@ -104,7 +126,7 @@ export const projectNodeMedia = ({
     ?.filter(
       (v) =>
         (!v.when || matches(v.when)) &&
-        (residency(v) === "latest" || !v.consumes?.length || v.consumes.some((id) => turnProducts[id] !== undefined)),
+        (residency(v) === "latest" || !v.consumes?.length || v.consumes.some((id) => turnTheaters[id] !== undefined)),
     )
     .flatMap((v) => (v.media ?? []).flatMap(select).map((hit) => ({ ...hit, viewId: v.id })))
   if (!illustrations?.length && !portraits?.length && !viewMedia?.length && !bgm) return undefined

@@ -1,58 +1,110 @@
-import { statePathKeys } from "./cond.ts"
-import { fieldMeta } from "./field-meta.ts"
-import type { Field } from "./card.ts"
-import type { ConstValue } from "./view-shell.ts"
+import { SchemaRepresentation, type Schema } from "effect"
+import type { MediaVariantTarget, NodeMedia } from "./media.ts"
 import { expand, type Names } from "./names.ts"
-import type { CompiledView, TemplateNode } from "./view-shell.ts"
-import type { NodeMedia, MediaVariantTarget } from "./media.ts"
-import { rows, type Product, type Shape, type TableShape } from "./product.ts"
+import {
+  compileJsonSchema,
+  deref,
+  fieldMeta,
+  mergeAnnotations,
+  pointerToTokens,
+  readAnnotations,
+  repAnnotations,
+  type CompiledState,
+} from "./state.ts"
+import { DEFAULT_THEATER_SCHEMA, type Theater } from "./theater.ts"
+import type { CompiledView, ConstValue, TemplateNode } from "./view-shell.ts"
+
 export type Scope = Record<string, unknown>
-export const VIEW_ROOTS = new Set([
-  "value",
-  "names",
-  "media",
-  "fields",
-  "world",
-  "theater",
-  "consts",
-  "meta",
-  "derived",
-])
-export const readPath = (scope: Scope, path: string) => {
+
+export const VIEW_ROOTS = new Set(["value", "names", "media", "state", "theater", "consts", "meta", "derived"])
+
+export const readPath = (scope: Scope, path: string): unknown => {
   if (Object.hasOwn(scope, path)) return scope[path]
-  return statePathKeys(path, (id) => Object.hasOwn(scope.meta ?? {}, id)).reduce<unknown>(
-    (v, k) => (v && typeof v === "object" && Object.hasOwn(v, k) ? (v as Scope)[k] : undefined),
-    scope,
-  )
-}
-export const truth = (v: unknown) => (Array.isArray(v) ? v.length > 0 : Boolean(v))
-export const safeRows = (shape: TableShape, value: unknown) => {
-  try {
-    return rows(shape, value)
-  } catch {
-    return []
+  const tokens = pointerToTokens(path)
+  if (!tokens.length) return scope
+  let cur: unknown = scope
+  for (const token of tokens) {
+    if (cur === null || cur === undefined || typeof cur !== "object") return undefined
+    if (Array.isArray(cur)) {
+      if (token === "length") {
+        cur = cur.length
+        continue
+      }
+      const idx = Number(token)
+      if (!Number.isInteger(idx) || idx < 0 || idx >= cur.length) return undefined
+      cur = cur[idx]
+    } else if (Object.hasOwn(cur, token)) {
+      cur = (cur as Scope)[token]
+    } else {
+      return undefined
+    }
   }
+  return cur
 }
 
-// Keep column provenance alongside the concrete path. A string elsewhere in a product cannot authorize an image.
-function productImages(
-  shape: Shape,
+export const truth = (v: unknown) => (Array.isArray(v) ? v.length > 0 : Boolean(v))
+
+// Collect image references strictly from schema nodes annotated with `x-catalog`.
+function schemaImages(
+  rep: SchemaRepresentation.Representation,
+  refs: SchemaRepresentation.References,
   value: unknown,
-  path = "value",
+  path: string,
+  inheritedCatalog?: string,
+  seen = new Set<string>(),
 ): { catalog: string; item: string; path: string }[] {
-  if (!value || typeof value !== "object") return []
-  const refs = (row: Record<string, unknown>, columns: readonly { key: string; catalog?: string }[], prefix: string) =>
-    columns.flatMap((c) => {
-      const id = row?.[c.key]
-      return c.catalog && typeof id === "string" ? [{ catalog: c.catalog, item: id, path: prefix + "." + c.key }] : []
+  if (value === null || value === undefined) return []
+  if (rep._tag === "Reference") {
+    if (seen.has(rep.$ref)) return []
+    const target = refs[rep.$ref]
+    if (!target) return []
+    const nextSeen = new Set(seen)
+    nextSeen.add(rep.$ref)
+    return schemaImages(target, refs, value, path, inheritedCatalog, nextSeen)
+  }
+  const cur = deref(rep, refs)
+  const ann = readAnnotations(repAnnotations(cur))
+  const catalog = inheritedCatalog ?? ann.catalog
+  if (catalog && typeof value === "string") return [{ catalog, item: value, path }]
+  if (cur._tag === "Arrays" && Array.isArray(value)) {
+    return value.flatMap((item, i) => {
+      const elRep = i < cur.elements.length ? cur.elements[i].type : cur.rest[0]
+      return elRep ? schemaImages(elRep, refs, item, `${path}.${i}`, undefined, seen) : []
     })
-  if (shape.kind === "table" && Array.isArray(value))
-    return safeRows(shape, value).flatMap(({ row, i }) => refs(row, shape.columns, path + "." + i))
-  if (shape.kind !== "record") return []
-  const row = value as Record<string, unknown>
-  return shape.keys.flatMap((k) =>
-    "shape" in k ? productImages(k.shape, row[k.key], path + "." + k.key) : refs(row, [k], path),
-  )
+  }
+  if (cur._tag === "Objects" && typeof value === "object" && !Array.isArray(value)) {
+    const obj = value as Scope
+    const out: { catalog: string; item: string; path: string }[] = []
+    for (const prop of cur.propertySignatures) {
+      const key = String(prop.name)
+      if (!Object.hasOwn(obj, key)) continue
+      const propAnn = mergeAnnotations(
+        readAnnotations(prop.annotations),
+        readAnnotations(repAnnotations(deref(prop.type, refs))),
+      )
+      out.push(...schemaImages(prop.type, refs, obj[key], `${path}.${key}`, propAnn.catalog, seen))
+    }
+    if (cur.indexSignatures.length > 0) {
+      const declared = new Set(cur.propertySignatures.map((p) => String(p.name)))
+      for (const [k, v] of Object.entries(obj)) {
+        if (declared.has(k)) continue
+        out.push(...schemaImages(cur.indexSignatures[0].type, refs, v, `${path}.${k}`, undefined, seen))
+      }
+    }
+    return out
+  }
+  return []
+}
+
+const theaterRepCache = new WeakMap<object, SchemaRepresentation.Document>()
+const theaterRepOf = (t: Pick<Theater, "schema">): SchemaRepresentation.Document => {
+  const raw = t.schema ?? DEFAULT_THEATER_SCHEMA
+  let doc = theaterRepCache.get(raw)
+  if (!doc) {
+    doc = SchemaRepresentation.toRepresentation(compileJsonSchema(raw).ast)
+    theaterRepCache.set(raw, doc)
+  }
+  return doc
 }
 
 function expandConst(value: ConstValue, names: Names): ConstValue {
@@ -66,34 +118,29 @@ function expandConst(value: ConstValue, names: Names): ConstValue {
 export function viewBindings({
   view,
   node,
-  products,
-  fields,
+  theaters,
+  compiledState,
   names = {},
   context,
 }: {
   view: CompiledView
-  node: { id: number; media?: NodeMedia; fields?: Scope; theater?: Readonly<Scope> }
-  products?: readonly (Pick<Product, "id" | "shape"> & Partial<Pick<Product, "role">>)[]
-  fields?: readonly Field[]
+  node: { id: number; media?: NodeMedia; state?: unknown; theater?: Readonly<Scope> }
+  theaters?: readonly Pick<Theater, "id" | "schema">[]
+  compiledState?: CompiledState
   names?: Names | undefined
-  context?: { fields?: unknown; world?: unknown; derived?: unknown }
+  context?: { state?: Schema.Json; derived?: Readonly<Record<string, Schema.Json>> }
 }) {
   const allTheater = node.theater ?? {}
   const consumed = view.consumes ?? []
   const scope: Scope = {}
   let aliases: Record<string, string> = {}
-  let primaryShape: Shape | undefined
+  let primaryTheater: Pick<Theater, "id" | "schema"> | undefined
   let primaryValue: unknown
   if (consumed.length === 1) {
     const primaryId = consumed[0]
-    primaryShape = products?.find((p) => p.id === primaryId)?.shape
+    primaryTheater = theaters?.find((t) => t.id === primaryId)
     primaryValue = allTheater[primaryId]
-    if (
-      primaryShape?.kind === "record" &&
-      primaryValue &&
-      typeof primaryValue === "object" &&
-      !Array.isArray(primaryValue)
-    ) {
+    if (primaryValue && typeof primaryValue === "object" && !Array.isArray(primaryValue)) {
       const record = primaryValue as Scope
       Object.assign(scope, record)
       aliases = Object.fromEntries(
@@ -107,23 +154,32 @@ export function viewBindings({
   scope.names = names
   const hits = node.media?.viewMedia?.filter((m) => m.viewId === view.id) ?? []
   scope.media = Object.fromEntries(hits.map((m) => [m.id, m]))
-  scope.fields = context?.fields ?? node.fields
-  Object.defineProperty(scope, "world", { enumerable: true, configurable: true, get: () => context?.world })
+  scope.state = context?.state ?? node.state
   scope.consts = expandConst(view.consts ?? {}, names)
-  scope.meta = scope.fields && fieldMeta(fields ?? [], scope.fields as Scope)
+  scope.meta = compiledState && scope.state !== undefined ? fieldMeta(compiledState, scope.state) : undefined
   scope.derived = context?.derived
   scope.theater = allTheater
-  let refs: ReturnType<typeof productImages> | undefined
+
+  let refs: { catalog: string; item: string; path: string }[] | undefined
   const collectRefs = () => {
-    const out: ReturnType<typeof productImages> = []
-    if (primaryShape) out.push(...productImages(primaryShape, primaryValue, "value"))
-    for (const p of products ?? []) {
-      if (p.role === "world" && context?.world && typeof context.world === "object")
-        out.push(...productImages(p.shape, (context.world as Scope)[p.id], "world." + p.id))
-      if (Object.hasOwn(allTheater, p.id)) out.push(...productImages(p.shape, allTheater[p.id], "theater." + p.id))
+    const out: { catalog: string; item: string; path: string }[] = []
+    if (primaryTheater) {
+      const doc = theaterRepOf(primaryTheater)
+      out.push(...schemaImages(doc.representation, doc.references, primaryValue, "value"))
+    }
+    if (compiledState && scope.state !== undefined) {
+      const doc = compiledState.representation
+      out.push(...schemaImages(doc.representation, doc.references, scope.state, "state"))
+    }
+    for (const t of theaters ?? []) {
+      if (Object.hasOwn(allTheater, t.id)) {
+        const doc = theaterRepOf(t)
+        out.push(...schemaImages(doc.representation, doc.references, allTheater[t.id], `theater.${t.id}`))
+      }
     }
     return out
   }
+
   function image(binding: string, locals: Record<string, string>): MediaVariantTarget | undefined {
     if (binding.includes(":")) {
       const [catalog, path] = binding.split(":")
@@ -141,35 +197,37 @@ export function viewBindings({
   }
   return { scope, aliases, image }
 }
+
 export const canonicalPath = (path: string, aliases: Record<string, string>) => {
   const [root, ...keys] = path.split(".")
   return [Object.hasOwn(aliases, root) ? aliases[root] : root, ...keys].join(".")
 }
+
 export function contentDirective(a: Record<string, string>) {
   if ("data-text" in a) return "text"
   if ("data-media" in a) return "media"
   if ("data-each" in a) return "each"
   return "children"
 }
+
 export const rowScope = (scope: Scope, alias: string, item: unknown, index: number) =>
   Object.create(null, {
     ...Object.getOwnPropertyDescriptors(scope),
     ...Object.getOwnPropertyDescriptors({ [alias]: item, [alias + ".$num"]: index + 1 }),
   }) as Scope
+
 export const rowAliases = (aliases: Record<string, string>, alias: string, path: string, index: number) => ({
   ...aliases,
   [alias]: canonicalPath(path, aliases) + "." + index,
 })
+
 export const visibleElement = (a: Record<string, string>, scope: Scope) =>
   (!a["data-if"] || truth(readPath(scope, a["data-if"]))) &&
   (!a["data-unless"] || !truth(readPath(scope, a["data-unless"])))
 
-/** A subtree an assistive technology skips when it names a control: `hidden`, or `aria-hidden="true"`. */
 export const hiddenFromName = (a: Record<string, string>) => "hidden" in a || a["aria-hidden"] === "true"
 type Element = Exclude<TemplateNode, string>
-/** The name a view's element has with this data, as the browser computes it from the content the template renders: a
- *  non-blank aria-label, else the shown text (a data-text value, written text, a data-each's rows), leaving out what
- *  data-if / data-unless hide and every hidden subtree. Empty when the element has no name. */
+
 export function accessibleName(n: Element, scope: Scope): string {
   const content = (e: Element, scope: Scope): string => {
     const label = e.attrs["aria-label"]?.trim()

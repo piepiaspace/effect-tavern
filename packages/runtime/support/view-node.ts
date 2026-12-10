@@ -49,15 +49,15 @@ export const viewNode = async (card: Card, at: At = {}): Promise<PreviewInput & 
     where = `opening ${i}`
   }
   const head = session.log.head!
-  const effects = overrides(card, at.state)
-  if (effects.length) session.setField(head, effects)
+  const patches = overrides(session.compiledState, session.node(head).state, at.state)
+  if (patches.length) session.setField(head, patches)
   const node = session.timelineNode(head)
   const view = cardView(card, at.pack ? { pack: at.pack } : plain)
   return {
     views: view.views ?? [],
     node,
-    products: view.layer.products,
-    fields: card.rules.fields,
+    theaters: view.layer.theaters,
+    compiledState: session.compiledState,
     names: view.layer.names,
     catalogs: view.catalogs,
     head: true,

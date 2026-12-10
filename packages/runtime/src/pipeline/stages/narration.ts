@@ -3,7 +3,6 @@ import { NodeId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
 import {
   catalogBlock,
-  fedResources,
   contextLookup,
   turnDeliveries,
   freeze,
@@ -12,10 +11,10 @@ import {
   type Unit,
 } from "../../context.ts"
 import { ModelError, modelError, streamed, type Message, type Model, type Usage } from "@effect-tavern/provider"
-import { Effect, Option, Stream } from "effect"
-import { Effect_ } from "../../card.ts"
+import { Effect, Option, Stream, type Schema } from "effect"
+import { applyPatch } from "../../state.ts"
 import type { Hat } from "../../fragment.ts"
-import { textOf as proseOf, type Input } from "../../journal.ts"
+import { textOf as proseOf, type Input, type Opening } from "../../journal.ts"
 import type { SiblingKind, StageKey, StageMap, StageRecord } from "../../stage-state.ts"
 import { untilStop, type TurnSignal } from "../signal.ts"
 import * as Log from "../../log.ts"
@@ -137,7 +136,7 @@ export const narrationFor = (
   hat: ModelServices["hat"],
   director: ReturnType<typeof directorFor>,
 ) => {
-  const { card, derived, layer, layerTrace, packNames, L, products, change, passageDone, passageView } = scene
+  const { card, compiledState, derived, layer, layerTrace, packNames, L, change, passageDone } = scene
   const { held, chain, turnOf, commit } = story
   const { ask, resolveModel, resolveDecision, native, decisionPass } = calls
   /** One turn up to its node: lookup and direct degrade in place (their failure is a stage outcome on the node, the turn
@@ -150,34 +149,25 @@ export const narrationFor = (
     submitted: Input,
     from: Start,
     base?: Turn,
-    start?: readonly (typeof Effect_.Type)[], // a new root's opening (a dynamic greet); a sibling carries its base's
+    start?: Opening, // a new root's or passage's opening; a sibling carries its base's
     transition?: Transition,
   ): Effect.Effect<Landed | undefined, TurnError> =>
     Effect.gen(function* () {
       const input = base ? submitted : expandInput(submitted, layer().names)
-      // no line, no note, and no manual invocation: nothing to run the narrator from (an act of nothing, or a sibling
-      // of an opening; an edit of the prose alone starts at record and needs none)
       if (from !== "record" && !input.text.trim() && !input.note?.trim() && !input.invoke?.length)
         return yield* new Rejected({ message: base ? `node ${base.id}: nothing to rerun` : "empty input" })
       const path = chain(parent)
-      // nothing a stage left on the line holds a turn back: a failed record or passage is the node's own outcome, and
-      // a failed passage is simply passed by once its node has a child
       if (parent !== null && turnOf(parent).end === "over")
         return yield* new Rejected({ message: "terminal node cannot accept children" })
-      const seed = transition ?? base?.passageSeed
       const boundary = transition?.boundary ?? base?.boundary
-      const viewPath = seed ? passageView(path, { ...seed, boundary }) : path
-      const here = derived.at(viewPath)
-      // a root's opening settles first, as the fold does (derived.ts `settleFresh`); its events reach this turn's gate
+      const here = derived.at(path)
       const opening = start ?? base?.opening
-      const { tx, o } = (seed ? derived.at(path) : here).open(
-        opening,
-        seed && { products: seed.products ?? {}, changes: seed.changes ?? [] },
-      )
-      const pre = here.context(o.s, tx.world)
-      const resources = here.resources(o.s, tx.world)
-      const resident = here.resident()
-      const current = fedResources(resources, products()).map((r) => freeze(r))
+      const openPatches = opening?.patches ?? []
+      const openEvents = opening?.events ?? []
+      const openState: Schema.Json = openPatches.length ? applyPatch(here.state, openPatches) : here.state
+      const pre = here.context(openState)
+      const resources = here.resources(openState)
+      const resident = here.resident(!!boundary)
       const reused = from !== "lookup"
       const invoked = [...new Set(input.invoke ?? [])]
       const selected = resources.filter((r) => invoked.includes(r.resourceId) && r.access.player)
@@ -195,7 +185,6 @@ export const narrationFor = (
             ),
           )
       const looked: Disclosure[] = reused ? [...base!.read] : initial.flatMap((r) => r.disclosures)
-      // An edit keeps its original context, but newly selected player tools still need a frozen delivery.
       if (reused) {
         const added = selected.filter((r) => !r.position && !base!.input.invoke?.includes(r.resourceId))
         deliveries.push(
@@ -210,10 +199,10 @@ export const narrationFor = (
         )
         looked.push(...added.flatMap((r) => r.disclosures))
       }
-      // the pre stages' outcomes: lookup and direct are keyed only when they degraded
       const stages: { -readonly [K in StageKey]?: StageRecord } = {}
       const hasInput = !!(input.text || input.note || input.invoke?.length)
-      const lookup = contextLookup(resources, latest([...resident, ...current, ...deliveries]))
+      const lookup = contextLookup(resources, latest([...resident, ...deliveries]))
+      const visibleStateText = compiledState.isEmpty ? undefined : JSON.stringify(compiledState.visibleState(openState))
       if (!reused && hasInput && lookup.readable().length) {
         // One catalog view per turn (#168), two exclusive readers: a complete one goes to a native decision model when
         // there is one, and its answer settles lookup alone (an entry's `judge`, #314, asked in place of its title). On
@@ -258,10 +247,10 @@ export const narrationFor = (
             "lookup",
             ask(pre, input, {
               stage: "lookup",
-              ledger: here.ledger(),
+              ledger: boundary ? [] : here.ledger(),
               // lookup's own reading: an entry's unread sections listed under it; narrate's `told` stays bare
               context: latest([...resident, ...deliveries, ...lookup.delivered]).map(lookup.told),
-              current: here.known(false, tx.world).current,
+              state: visibleStateText,
               catalog: catalogBlock(view),
             }),
             {
@@ -280,8 +269,8 @@ export const narrationFor = (
         looked.push(...lookup.disclosures)
       }
       const end: Turn["end"] = reused && base!.end === "over" && !base!.beforeOver ? "over" : "end"
-      const gateEvents = [...o.events, ...derived.at(path).post]
-      const gate = reused ? undefined : here.gate({ state: o.s, world: tx.world, events: o.events, before: looked })
+      const gateEvents = [...openEvents, ...here.post]
+      const gate = reused ? undefined : here.gate({ state: openState, events: openEvents, before: looked })
       const disclosures = gate?.disclosures ?? looked
       if (gate) deliveries = withLoreOffers(deliveries, resident, L().entries, gate.offered)
       let direction = base?.direction
@@ -296,9 +285,7 @@ export const narrationFor = (
         if (directed.value._tag === "Failure") stages.direct = failed(directed.value.failure)
         direction = turnDirection(directed.value._tag === "Success" ? directed.value.success : ready, input.note)
       }
-      const fed = here.known(false, pre.world)
-      const transcript = seed ? derived.at(path) : here
-      const sum = transcript.summary()
+      const sum = boundary ? undefined : here.summary()
       /** narrate, streamed: a stop halts the stream and keeps what it wrote; a `length` finish is asked to go on once
        *  with the partial as a trailing assistant message when the connection declares `prefill`. */
       const narrate = (target: DraftTarget): Effect.Effect<Narrated, TurnError> =>
@@ -406,11 +393,10 @@ export const narrationFor = (
               ttl: M.ttl,
             },
             state: pre,
-            history: boundary ? [] : transcript.history(),
+            history: boundary ? [] : here.history(),
             summarized: sum !== undefined,
             told: latest([...resident, ...deliveries]),
-            known: boundary ? fed.known : undefined,
-            current: fed.current,
+            stateText: visibleStateText,
             direction,
             input,
             events: gateEvents,
@@ -462,22 +448,21 @@ export const narrationFor = (
         sibling: SiblingKind | undefined,
       ): Omit<Turn, "id"> => ({
         parent,
+        seed: held.log.next,
         input,
         read: disclosures,
         deliveries,
         ...(direction && { direction }),
-        recordTargets: scene.recordTargets(o.s, pre),
-        answers: {},
         reply,
-        ...(opening && { opening }),
         ...(sibling && { sibling }),
         ...(base?.passage && { passage: true as const }),
         ...(base?.boundary && { boundary: true as const }),
         ...transition,
         end: ended === "end" ? (transition?.end ?? end) : ended,
-        ...(seed && { passageSeed: { products: seed.products ?? {}, changes: seed.changes ?? [] } }),
-        changes: [],
-        products: seed?.products ?? {},
+        ...((openPatches.length || openEvents.length) && { opening: { patches: openPatches, events: openEvents } }),
+        patches: [],
+        events: [],
+        theaters: {},
         ...(Object.keys(outcomes).length ? { stages: outcomes } : {}),
       })
       /** The node lands, with the calls since the last filing; a passage's first node closes its parent's passage in

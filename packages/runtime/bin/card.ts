@@ -8,7 +8,8 @@ import { checkCard, readCard, scaffold, templates } from "../support/author.ts"
 import { readPack, resolveScenarioPack } from "../support/pack.ts"
 import { runScenario } from "../support/scenario.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "../src/fragment.ts"
-import { stages, view } from "../src/view.ts"
+import { view } from "../src/view.ts"
+import { phases } from "../src/session.ts"
 import { previewText, previewViews } from "../src/view-preview.ts"
 import { plain, starter } from "../support/rows.ts"
 import { viewNode } from "../support/view-node.ts"
@@ -203,7 +204,7 @@ const show = Command.make(
       Flag.optional,
     ),
     greeting: Flag.Int("greeting").pipe(Flag.withDescription("apply greetings[n].do first (0-based)"), Flag.optional),
-    stage: Flag.Literals("stage", stages).pipe(
+    stage: Flag.Literals("stage", phases).pipe(
       Flag.withDescription("the stage whose document to print (default narrate)"),
       Flag.optional,
     ),
@@ -337,7 +338,7 @@ const views = (
       catch: (e) => (e instanceof Error ? e.message : String(e)),
     })
     const reports = previewViews(input)
-    const where = `${c.id} at ${JSON.stringify(input.node.fields ?? input.node.latestContext?.fields ?? {})}, ${input.where} (node ${input.node.id})`
+    const where = `${c.id} at ${JSON.stringify(input.node.state ?? input.node.latestContext?.state ?? {})}, ${input.where} (node ${input.node.id})`
     if (json)
       yield* Console.log(
         JSON.stringify({

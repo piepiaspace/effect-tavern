@@ -18,7 +18,7 @@ export const packCheckCommand = Command.make("check", { file }, ({ file: name })
         onFailure: (error): ReturnType<typeof checkPack> => ({
           diagnostics: [{ rule: "io", level: "error", path: name, message: error.message }],
           holes: [],
-          counts: { entries: 0, enabledEntries: 0, products: 0, lexicon: 0, snippets: 0, format: 0 },
+          counts: { entries: 0, enabledEntries: 0, theaters: 0, lexicon: 0, snippets: 0, format: 0 },
           tokens: 0,
         }),
       }),
@@ -33,7 +33,7 @@ export const packCheckCommand = Command.make("check", { file }, ({ file: name })
       const { counts } = report
       const label = [report.id, report.name].filter(Boolean).join(" · ") || name
       yield* Console.log(
-        `${label}: ${counts.enabledEntries}/${counts.entries} entries, ${counts.products} products, ${counts.lexicon} lexicon, ${counts.snippets} snippets, ${counts.format} format (~${report.tokens} standing tokens)`,
+        `${label}: ${counts.enabledEntries}/${counts.entries} entries, ${counts.theaters} theaters, ${counts.lexicon} lexicon, ${counts.snippets} snippets, ${counts.format} format (~${report.tokens} standing tokens)`,
       )
     }
     const errors = report.diagnostics.filter((d) => d.level === "error").length

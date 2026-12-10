@@ -1,8 +1,8 @@
 import { Predicate, Schema } from "effect"
-import { Effect_ } from "./card.ts"
 import { NodeId, ProductId, ResourceId } from "./ids.ts"
 import { StageNotebook } from "./journal.ts"
 import { PatchStageId, PostStageId } from "./stage-state.ts"
+import { JsonPatchSchema } from "./state.ts"
 
 const InputSchema = Schema.Struct({
   text: Schema.String,
@@ -32,11 +32,10 @@ export const Action = Schema.Union([
     parent: Schema.optionalKey(Schema.NullOr(NodeId)), // absent: under head; null: a root
     input: InputSchema,
   }),
-  // a new root from the card's opening, with the player's start effects and note (Session.begin)
   Schema.Struct({
     kind: Schema.Literal("greet"),
     greeting: Schema.optionalKey(Schema.Int),
-    opening: Schema.optionalKey(Schema.Array(Effect_)),
+    patches: Schema.optionalKey(JsonPatchSchema),
     note: Schema.optionalKey(Schema.String),
   }),
   Schema.Struct({ kind: Schema.Literal("checkout"), node: Schema.NullOr(NodeId) }), // head to a version's newest leaf, or an empty line
@@ -48,7 +47,7 @@ export const Action = Schema.Union([
     text: Schema.optionalKey(Schema.String), // the prose rewritten
     input: Schema.optionalKey(InputSchema), // the player's line revised, the prose kept
   }),
-  Schema.Struct({ kind: Schema.Literal("setField"), node: NodeId, effects: Schema.Array(Effect_) }),
+  Schema.Struct({ kind: Schema.Literal("setField"), node: NodeId, patches: JsonPatchSchema }),
   ...StageAction.members,
   Schema.Struct({
     kind: Schema.Literal("setNotebook"),

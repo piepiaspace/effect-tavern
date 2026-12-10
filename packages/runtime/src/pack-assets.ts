@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import type { Layer } from "./layer.ts"
 
-export const packSections = ["entries", "products", "lexicon", "snippets", "format"] as const
+export const packSections = ["entries", "theaters", "lexicon", "snippets", "format"] as const
 export type PackSection = (typeof packSections)[number]
 export const packTransferSections = [...packSections, "judges"] as const
 export type PackTransferSection = (typeof packTransferSections)[number]
