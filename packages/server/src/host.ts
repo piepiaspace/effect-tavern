@@ -15,8 +15,10 @@ export const openHost = async (
   logbook?: Logbook, // the running server's (start.ts); a command's library keeps a silent one
 ) => {
   mkdirSync(dir, { recursive: true })
-  const { bunPreparePure } = await import("@effect-tavern/runtime/support/sandbox.ts")
-  return standalone(open(libraryFile(dir)), { scripted, page, preparePure: bunPreparePure }, logbook)
+  const preparePure = import.meta.url.includes("$bunfs")
+    ? (await (await import("./sandbox-host.ts")).prepareBunSandbox()).preparePure
+    : (await import("@effect-tavern/runtime/support/sandbox.ts")).bunPreparePure
+  return standalone(open(libraryFile(dir)), { scripted, page, preparePure }, logbook)
 }
 
 /** The standalone tavern over a library already open: `openHost`'s, and the app's (packages/app), whose host holds the file. */
