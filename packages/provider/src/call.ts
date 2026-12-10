@@ -16,6 +16,7 @@ import {
 } from "ai"
 import { Cause, Effect, Queue, Schema, Stream } from "effect"
 import type { Capabilities } from "./capabilities.ts"
+import { compatStrictSchema } from "./compat-schema.ts"
 import type { Observer } from "./exchange.ts"
 import {
   NARRATIVE_PARAM_DESCRIPTION,
@@ -639,12 +640,11 @@ export const object = <S extends Schema.Top & Schema.Constraint & Schema.Constra
       const toolName = eff.name || "structured_output"
       const decode = Schema.decodeUnknownPromise(schema)
 
-      // openai-compatible: `schema` goes out non-strict. @ai-sdk/openai-compatible defaults to strict, which takes an
-      // object only with every key required and no other; gateways in front of other models enforce that and more (no
-      // $ref inside a union), and our schemas have optional keys and recursion. `json` is a json_object request, which
-      // carries no schema and needs "json" in the prompt (OpenAI's rule): the schema goes in as the last system word.
+      // openai-compatible: gateways often enforce strict JSON Schema (`required` = all keys) even when `strict: false`.
+      // `compatStrictSchema` maps optional keys to nullable required keys on the wire and strips synthetic nulls on decode.
       const compat = !toolMode && m.format === "openai-compatible"
       const jsonOnly = compat && m.structured === "json"
+      const wireOutput = compat && !jsonOnly ? compatStrictSchema(output) : output
       const callOpts = compat
         ? {
             ...eff,
@@ -673,7 +673,7 @@ export const object = <S extends Schema.Top & Schema.Constraint & Schema.Constra
           abortSignal,
           ...(toolMode
             ? { tools, toolChoice: structuredToolChoice(m.format, modelId, eff.effort, toolName) }
-            : { output: Output.object({ schema: output, name: eff.name }) }),
+            : { output: Output.object({ schema: wireOutput, name: eff.name }) }),
           ...settings(m.format, callOpts, modelId),
         })
       } catch (err) {
