@@ -147,21 +147,9 @@
     overflow-wrap: anywhere;
   }
 }
-.workshop-notice {
-  flex: none;
-  width: min(44rem, calc(100% - 2 * var(--space-5)));
-  max-height: 30%;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  margin: 0 auto var(--space-2);
-  padding: var(--space-3);
-  pre {
-    margin: 0;
-    max-width: 100%;
-    font-size: var(--text-footnote);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
+.workshop-error-btn {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 @media (hover: hover) and (pointer: fine) {

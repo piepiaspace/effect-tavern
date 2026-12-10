@@ -35,7 +35,6 @@ const en: Dict = {
     card: "Card",
     facetLore: "lore",
     facetOpenings: "openings",
-    facetReadouts: "readouts",
     gallery: "Gallery",
     modeAuthor: "author",
     modeParticipant: "participant",
@@ -250,7 +249,6 @@ const en: Dict = {
     detail: "Detail",
     settle: "Settle",
     reasoning: "Thinking",
-    readouts: "Readouts",
   },
   manager: {
     all: "All",
@@ -701,7 +699,9 @@ const en: Dict = {
   },
   workshop: {
     director: "Director",
+    errorDetails: "Save diagnostics",
     playbook: "Director playbook",
+    playbookPlaceholder: "Outline, act goals, or offstage threads (optional)…",
     playerCharacter: "Fixed player character",
     addOpening: "Add an opening",
     changed: "This card was changed elsewhere; the changes here are not saved",

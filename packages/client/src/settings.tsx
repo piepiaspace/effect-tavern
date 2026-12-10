@@ -129,6 +129,7 @@ import {
   type Pair,
 } from "./store.ts"
 import { personaDisplayName } from "./stories.ts"
+import { wide } from "./viewport.ts"
 import { type Key, t } from "./i18n.ts"
 import { deleteHat, deletePersona, reloadAsset, putDecision, putHat, putPersona, putRouting, saveFile } from "./wire.ts"
 
@@ -159,21 +160,23 @@ export const Settings = () => {
         onPick={switchTo}
         onBack={() => (backToNav() ? setPane("nav") : close())}
       />
-      <Show when={at() === "providers"} fallback={null}>
-        <Providers {...paneOf("providers")} />
+      <Show when={wide() || activePane() !== "nav"}>
+        <Show when={at() === "providers"} fallback={null}>
+          <Providers {...paneOf("providers")} />
+        </Show>
+        <Show when={at() === "routing"}>
+          <Routing
+            onDecision={() => (paneOf("providers").onPick(DECISION), registry.set(section, "providers"))}
+            onProviders={() => switchTo("providers")}
+          />
+        </Show>
+        {at() === "templates" && <Templates {...paneOf("templates")} />}
+        {at() === "personas" && <Personas {...paneOf("personas")} />}
+        {at() === "packs" && <Packs {...paneOf("packs")} />}
+        {at() === "cards" && <Cards {...paneOf("cards")} />}
+        {at() === "appearance" && <Appearance />}
+        {at() === "general" && <General />}
       </Show>
-      <Show when={at() === "routing"}>
-        <Routing
-          onDecision={() => (paneOf("providers").onPick(DECISION), registry.set(section, "providers"))}
-          onProviders={() => switchTo("providers")}
-        />
-      </Show>
-      {at() === "templates" && <Templates {...paneOf("templates")} />}
-      {at() === "personas" && <Personas {...paneOf("personas")} />}
-      {at() === "packs" && <Packs {...paneOf("packs")} />}
-      {at() === "cards" && <Cards {...paneOf("cards")} />}
-      {at() === "appearance" && <Appearance />}
-      {at() === "general" && <General />}
     </div>
   )
 }

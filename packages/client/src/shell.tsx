@@ -457,7 +457,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
       </div>
       <Show when={!wide()}>
         {/* the phone: the sidebar as a drawer from the left */}
-        <Drawer controller={drawer} side="left">
+        <Drawer controller={drawer} side="left" physics={{ response: 0.22, dampingRatio: 1 }}>
           <DrawerBackdrop class="nav-scrim" />
           <DrawerContent class="drawer" aria-label={t("side.navigation")}>
             <Sidebar inDrawer onLeave={leaveDrawer} />

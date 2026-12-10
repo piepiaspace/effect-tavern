@@ -34,7 +34,6 @@ const zh = {
     card: "卡片",
     facetLore: "线索",
     facetOpenings: "多开场",
-    facetReadouts: "读数",
     gallery: "画廊",
     modeAuthor: "作者模式",
     modeParticipant: "参与模式",
@@ -249,7 +248,6 @@ const zh = {
     detail: "详情",
     settle: "结算",
     reasoning: "思考",
-    readouts: "读数",
   },
   manager: {
     all: "全部",
@@ -697,7 +695,9 @@ const zh = {
   },
   workshop: {
     director: "导演",
+    errorDetails: "保存诊断",
     playbook: "导演大纲",
+    playbookPlaceholder: "大纲底本、幕次目标或幕后角色动线（可选）……",
     playerCharacter: "有固定玩家角色",
     addOpening: "添加开场",
     changed: "这张卡在别处被改过了，这里的修改没有保存",

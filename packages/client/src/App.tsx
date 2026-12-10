@@ -130,11 +130,9 @@ const loading = (p: Page): Promise<void> | undefined => {
   )
 }
 pageCode.ready = async () => loading(registry.get(page))
-/** The page the stage draws: the one asked for, once its code is here (#226). The first entry to a lazily loaded page
- *  loads its chunk before the page changes, so what was on screen (home, or the page under it) stays until the new one
- *  can be drawn whole, instead of an empty stage under the fallback for a frame. A chunk that fails is the page's own
- *  error to show (`LazyPage`, with its retry), so the page is drawn then too. A cold start has nothing on screen to
- *  keep: its page is drawn at once, under its fallback. */
+export const preloadPages = () =>
+  Promise.all(Object.keys(chunks).map((k) => Promise.resolve(loading(k as Page)))).then(() => {})
+/** Holds the current page until a lazy page's chunk lands (#226); cold starts render immediately under LazyPage. */
 const drawnPage = (asked: () => Page) => {
   let first = true
   return createMemo((): Page | Promise<Page> => {
