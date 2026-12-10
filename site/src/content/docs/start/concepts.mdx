@@ -19,12 +19,12 @@ A card with no state changes or side scenes to record can finish after narration
 
 | Stage | Runs when | What it does |
 | --- | --- | --- |
-| `lookup` | There is lore, a pack entry or memory to search | Finds the material this turn needs |
+| `lookup` | There is unlocked lore or a pack entry to search | Finds the material this turn needs |
 | `gate` | The card declares `lore` | Works out which lore is unlocked and what may be revealed this turn |
 | `direct` | The first turn needs direction, new context was retrieved, or a connected decision model detects a sharp change of course | Reads the playbook, recent scenes and state to prepare direction for this turn |
 | `narrate` | Every turn | Writes the story |
 | `polish` | A lexicon rule, cross-turn repetition, or a semantic check matches | Rewrites only the matching sentence groups or paragraphs outside dialogue, using the pack's voice |
-| `record` | The card declares state or theaters | Records what the prose changed while automatic theaters run in parallel |
+| `record` | The card declares `state` | Records what the prose changed into validated state patches (automatic `theaters` run in parallel in their own calls) |
 | Background `direct` | After settlement, when preparing a director’s notebook or reviewing recurring imagery | Prepares notes for the next turn and can flag recurring imagery across the last three to five prose scenes |
 
 </Disclosure>
