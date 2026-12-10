@@ -30,7 +30,7 @@ import type { ActiveContextView, TurnDetail } from "@effect-tavern/runtime/src/p
 // stream); `GET /turn` picks up the turn in flight on a story the client lands on (204 when there is none).
 import type { DecisionConfig, DecisionProbe } from "@effect-tavern/provider/src/decision.ts"
 import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
-import type { Card, State } from "@effect-tavern/runtime/src/card.ts"
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import { acceptListing, callStory as call, fetchStories, postAction, readStoryEvents } from "./story-wire.ts"
@@ -131,7 +131,7 @@ export type PreviewRequest = { hatId?: string | null; candidateHat?: Hat; input?
       cardId?: string
       candidateCard?: Card
       greetingIndex?: number | null
-      fields?: State
+      fields?: Readonly<Record<string, string | number | boolean>> // a value per state pointer, over the opening's
       events?: readonly string[]
     } & PreviewAssumed)
   | ({ facet: "story"; storyId: StoryId; nodeId?: NodeId | null } & PreviewAssumed)

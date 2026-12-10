@@ -1,6 +1,5 @@
 import type { CardId, NodeId, StoryId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
 // Pure state, per-tab return memory, and source navigation helpers for Prompt Tree.
-import type { State } from "@effect-tavern/runtime/src/card.ts"
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import type {
   DeliveryToolTrace,
@@ -195,7 +194,7 @@ export const buildPreviewRequest = (mem: PromptTreeMemory): PreviewRequest => {
     }
   }
 
-  const fields: State = {}
+  const fields: Record<string, string | number | boolean> = {}
   for (const [k, v] of Object.entries(mem.fields)) {
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") fields[k] = v
   }
@@ -257,7 +256,7 @@ export const forgetPreviewHat = (id: string): void => {
     })
 }
 
-/** Only the first dot separates the field. Entry, section and product IDs can themselves contain dots. */
+/** Only the first dot separates the field. Entry, section and theater IDs can themselves contain dots. */
 const packTarget = ({ path = "", sectionId }: SourceRef): PackTarget => {
   const dot = path.indexOf(".")
   const field = dot < 0 ? "" : path.slice(0, dot)
@@ -267,7 +266,7 @@ const packTarget = ({ path = "", sectionId }: SourceRef): PackTarget => {
       const suffix = sectionId && `.sections.${sectionId}`
       return { tab: "prompts", itemId: suffix && id.endsWith(suffix) ? id.slice(0, -suffix.length) : id }
     }
-    case "products":
+    case "theaters":
       return { tab: "products", itemId: id }
     case "lexicon":
       return { tab: "lexicon", itemId: id }

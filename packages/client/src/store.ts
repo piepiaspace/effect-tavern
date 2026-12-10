@@ -44,6 +44,7 @@ import { createMemo, createProjection } from "solid-js"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
 import { closable, type Closable } from "./back.ts"
+import { compiledOf } from "./card-state.ts"
 import { type Key, t } from "./i18n.ts"
 
 export const stageNames: Record<Phase, Key> = {
@@ -256,22 +257,19 @@ export const tabs = Atom.make<Tabs>({
 export const activeOf = (s: Tabs): Tab => s.list.find((t) => t.id === s.active)!
 /** What the stage shows: the active tab's page, written through the tab (pages.ts). */
 export const page = Atom.make((get) => activeOf(get(tabs)).page)
-/** A missing record is actionable only on the visible reader's head. */
+/** A missing record is actionable only on the visible reader's head: a player's turn with no record stage written,
+ *  on a card whose state a record moves (runtime scene.ts: no state, no record). */
 const unsettledHead = Atom.make((get) => {
   if (get(page) !== "reader") return null
   const tree = get(log)
   const head = tree.head
   if (head === null) return null
   const node = tree.nodes.get(head)
-  const targets = node?.recordTargets
-  if (!targets || node.stages?.record) return null
+  if (!node || node.stages?.record) return null
+  const { text, note, invoke } = node.input
+  if (!text && !note && !invoke?.length) return null
   const view = storyCard.current
-  return view?.rules?.readouts?.some((q) => targets.readouts.includes(q.id)) ||
-    view?.layer.products.some(
-      (p) => p.on && p.role !== "theater" && p.trigger !== "demand" && targets.products.includes(p.id),
-    )
-    ? head
-    : null
+  return view && !compiledOf(view.state).isEmpty ? head : null
 })
 export const isUnsettledHead = Atom.selector<Id>(() => unsettledHead())
 /** The card the sidebar's workspace layer is on (#117): the active tab's card, its story's card or one browsed from

@@ -6,7 +6,7 @@ import type { Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Layer, PackEntry, PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import type { EntrySection } from "@effect-tavern/runtime/src/lore.ts"
 import { holes } from "@effect-tavern/runtime/src/names.ts"
-import type { Product } from "@effect-tavern/runtime/src/product.ts"
+import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { type Key, t } from "./i18n.ts"
 
 const PALETTE_LABEL: Record<PaletteTag, () => string> = {
@@ -97,23 +97,21 @@ export const cleanReferenceEntry = (
   }
 }
 
-/** What a player's product is for: 记忆摘要 (a chronicle), 输入建议 (a
- *  theater list offered above the input box) or 小剧场 (any other theater). */
-export type ProductKind = "chronicle" | "composer" | "theater"
+/** What a player's theater is for: 输入建议 (a list offered above the input box) or 小剧场 (any other). */
+export type ProductKind = "composer" | "theater"
 export const KIND_LABEL: Record<ProductKind, Key> = {
-  chronicle: "writing.kindContext",
   composer: "writing.kindComposer",
   theater: "writing.kindTheater",
 }
-/** A row's kind by its declaration; a patch, which declares nothing, is a 小剧场 as a new id is (layer.ts `patched`). */
-export const productKind = (p: Pick<Product, "role" | "surface">): ProductKind =>
-  p.role === "chronicle" ? "chronicle" : p.surface === "composer" ? "composer" : "theater"
-/** Switching kinds replaces the structural fields of the product (`withProduct` drops undefined keys). */
-const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<Product, "id" | "text"> => {
-  const none = { surface: undefined, fold: undefined, feed: undefined, trigger: undefined }
-  if (kind === "chronicle") return { ...none, role: "chronicle", shape: { kind: "text" }, fold: "append", feed: true }
-  if (kind === "composer") return { ...none, role: "theater", surface: "composer", shape: { kind: "list", max: 4 } }
-  return { ...none, role: "theater", shape: { kind: "text" }, trigger }
+/** A row's kind by its declaration. */
+export const productKind = (p: Pick<Theater, "surface">): ProductKind =>
+  p.surface === "composer" ? "composer" : "theater"
+/** Switching kinds replaces the structural fields of the theater (JSON drops the undefined keys). */
+const kindFields = (kind: ProductKind, trigger: "demand" | "turn"): Omit<Theater, "id" | "text"> => {
+  const none = { surface: undefined, schema: undefined, trigger: undefined }
+  if (kind === "composer")
+    return { ...none, surface: "composer", schema: { type: "array", items: { type: "string" }, maxItems: 4 } }
+  return { ...none, trigger }
 }
 
 /** The proper-noun holes in a row's own texts, plus any keys already in `p.names`. */
@@ -127,7 +125,7 @@ export const packHoles = (p: Partial<Layer>): string[] => {
       x.text,
       ...(x.sections ?? []).flatMap((s) => [s.title ?? "", s.text]),
     ]),
-    ...(p.products ?? []).flatMap((x) => [x.text ?? "", x.judge ?? ""]),
+    ...(p.theaters ?? []).flatMap((x) => [x.text, x.judge ?? ""]),
     ...(p.snippets ?? []).flatMap((x) => [x.text, x.after ?? ""]),
     ...(p.polish?.judges ?? []).flatMap((j) => [j.label, j.judge]),
   ].join("\n")
@@ -167,7 +165,7 @@ export interface ProductEditDraft {
   judge?: string
 }
 
-export function editedProduct(original: Product | undefined, draft: ProductEditDraft): Product {
+export function editedProduct(original: Theater | undefined, draft: ProductEditDraft): Theater {
   const { judge: _, ...fields } =
     original && draft.kind === productKind(original) ? original : kindFields(draft.kind, draft.trigger)
   const auto = draft.kind === "composer" || (draft.kind === "theater" && draft.trigger === "turn")

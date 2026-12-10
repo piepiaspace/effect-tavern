@@ -19,7 +19,7 @@ import { KIND_LABEL, productKind } from "./pack.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { card, cardTitle, packs } from "./store.ts"
 
-export type Output = CardView["layer"]["products"][number]
+export type Output = CardView["layer"]["theaters"][number]
 
 function kind(product: Output) {
   const name = t(KIND_LABEL[productKind(product)])
@@ -36,11 +36,7 @@ export function OutputsSection(props: {
 }) {
   const view = read(card)
   const list = read(packs)
-  const products = createProjection(
-    () => view()?.layer.products.filter((p) => p.role !== "world") ?? [],
-    [] as Output[],
-    { key: "id" },
-  )
+  const products = createProjection(() => view()?.layer.theaters ?? [], [] as Output[], { key: "id" })
   const activeCount = createMemo(() => {
     let count = 0
     for (const p of products) if (props.on(p)) count++

@@ -1,5 +1,3 @@
-import type { ProductId } from "@effect-tavern/runtime/src/ids.ts"
-import { safeRows } from "@effect-tavern/runtime/src/view-bindings.ts"
 // Browser-safe client media projections: node illustrations + theater attribution, portraits, and card gallery.
 import { holds, type Cond, type State } from "@effect-tavern/runtime/src/cond.ts"
 import {
@@ -18,7 +16,9 @@ import {
   type NodeMedia,
   type PortraitSlot,
 } from "@effect-tavern/runtime/src/media.ts"
-import type { Catalog, Product } from "@effect-tavern/runtime/src/product.ts"
+import type { StateSpec } from "@effect-tavern/runtime/src/state.ts"
+import { catalogOfTheater, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
+import { compiledOf, condScope } from "./card-state.ts"
 import { createMemo, createRoot, runWithOwner, type Accessor } from "solid-js"
 import { blocks } from "./markdown.ts"
 import { path, storyCard } from "./store.ts"
@@ -61,7 +61,7 @@ export interface ResolvedIllustration extends Presentation {
   readonly occurrence: number
   readonly label: string
   readonly url: string | undefined
-  readonly theaterProductId?: ProductId
+  readonly theaterId?: Theater["id"] // the 小剧场 that picked it, enabled: its dice asks it again
 }
 
 export interface ResolvedPortrait extends Presentation {
@@ -104,13 +104,12 @@ export interface ResolveGalleryOptions {
   readonly storyOpen?: boolean
   readonly pathNodes?: readonly {
     readonly id: number
-    readonly fields?: State
     readonly applicableViews?: readonly string[]
     readonly prose: string
     readonly theater?: Readonly<Record<string, unknown>>
     readonly media?: NodeMedia
   }[]
-  readonly headContext?: { readonly worldState?: State; readonly products?: Record<string, unknown> } | null
+  readonly headContext?: { readonly state: unknown; readonly derived?: Readonly<Record<string, unknown>> } | null
   readonly headEvents?: readonly string[]
   readonly showAll?: boolean
   readonly peekedKeys?: ReadonlySet<string>
@@ -120,9 +119,10 @@ export type MediaViewLike = {
   readonly id?: string
   readonly catalogs?: readonly Catalog[]
   readonly media?: Media
+  readonly state?: StateSpec
   readonly layer?: {
     readonly names?: unknown
-    readonly products?: readonly Pick<Product, "id" | "role" | "on" | "shape">[]
+    readonly theaters?: readonly Pick<Theater, "id" | "on" | "schema" | "surface">[]
   }
 }
 
@@ -152,20 +152,22 @@ type RawIllustrationRow = {
   readonly afterParagraph: number
 }
 
-const extractProductIllustrations = (
-  product: Pick<Product, "shape">,
+/** A theater's rows that place a picture (runtime media.ts `projectNodeMedia`): `{ id, afterParagraph }` with an
+ *  item of the theater's `x-catalog` and a whole paragraph number. */
+const extractTheaterIllustrations = (
+  theater: Pick<Theater, "schema">,
   value: unknown,
   catalogs: readonly Catalog[] | undefined,
 ): RawIllustrationRow[] => {
-  if (product.shape.kind !== "table" || !Array.isArray(value)) return []
-  const catalogId = product.shape.columns.find((c) => c.key === "id")?.catalog
+  if (!Array.isArray(value)) return []
+  const catalogId = catalogOfTheater(theater as Theater)
   if (!catalogId) return []
   const cat = catalogs?.find((c) => c.id === catalogId)
   if (!cat) return []
   const out: RawIllustrationRow[] = []
-  for (const { row } of safeRows(product.shape, value)) {
-    const id = row?.id
-    const afterParagraph = row?.afterParagraph
+  for (const row of value) {
+    if (!row || typeof row !== "object") continue
+    const { id, afterParagraph } = row as Record<string, unknown>
     if (
       typeof id === "string" &&
       typeof afterParagraph === "number" &&
@@ -182,17 +184,17 @@ const emptyIds: ReadonlySet<string> = new Set()
 
 export const illustrationTheaterIds = (media: Media | null | undefined): ReadonlySet<string> => {
   if (!media?.illustrations?.length) return emptyIds
-  return new Set(media.illustrations.map((b) => b.product))
+  return new Set(media.illustrations.map((b) => b.theater))
 }
 
 export const countEffectiveIllustrations = (
-  product: Pick<Product, "id" | "shape">,
+  theater: Pick<Theater, "id" | "schema">,
   node: { readonly prose: string; readonly theater: Readonly<Record<string, unknown>> },
   catalogs: readonly Catalog[] | undefined,
 ): number => {
-  const value = node.theater[product.id]
+  const value = node.theater[theater.id]
   if (!Array.isArray(value) || value.length === 0) return 0
-  const validRows = extractProductIllustrations(product, value, catalogs)
+  const validRows = extractTheaterIllustrations(theater, value, catalogs)
   if (!validRows.length) return 0
   const blockCount = blocks(node.prose).length
   if (blockCount < 1) return 0
@@ -248,8 +250,8 @@ export const resolveNodeIllustrations = (
       item: ill.id,
       occurrence,
     })
-    const producer = view?.layer?.products?.find((p) => p.id === ill.productId)
-    const theaterProductId = producer?.role === "theater" && producer.on !== false ? producer.id : undefined
+    const producer = view?.layer?.theaters?.find((p) => p.id === ill.theaterId)
+    const theaterId = producer && producer.on !== false ? producer.id : undefined
     const resolved: ResolvedIllustration = {
       ...presentation(entry),
       catalog: ill.catalog,
@@ -258,7 +260,7 @@ export const resolveNodeIllustrations = (
       occurrence,
       label,
       url,
-      ...(theaterProductId !== undefined && { theaterProductId }),
+      ...(theaterId !== undefined && { theaterId }),
     }
     const list = buckets.get(ill.afterParagraph)
     if (list) list.push(resolved)
@@ -437,19 +439,16 @@ export const resolveGallery = (
         for (const p of n.media.portraits) {
           const key = `${p.catalog}\0${p.item}`
           pathRevealed.add(key)
-          const url = safeCatalogUrl(view.catalogs, {
-            kind: "portrait",
-            slot: p.id,
-            catalog: p.catalog,
-            item: p.item,
-          })
+          const url = safeCatalogUrl(view.catalogs, { kind: "portrait", slot: p.id, catalog: p.catalog, item: p.item })
           if (url !== undefined) pathUrls.set(key, url)
         }
       }
     }
   }
 
-  const headState = storyOpen ? options.headContext?.worldState : undefined
+  const head = storyOpen ? options.headContext : undefined
+  let scope: State | undefined
+  const headScope = () => (scope ??= condScope(compiledOf(view.state), head!.state, head!.derived))
   const catalogsOut: ResolvedGalleryCatalog[] = []
   const itemsOut: ResolvedGalleryItem[] = []
   let unlockedCount = 0
@@ -467,9 +466,7 @@ export const resolveGallery = (
       const gated = when !== undefined
       if (gated) hasGated = true
       const unlocked =
-        !gated ||
-        (storyOpen &&
-          (pathRevealed.has(key) || (headState !== undefined && safeHolds(when, headState, options.headEvents))))
+        !gated || (storyOpen && (pathRevealed.has(key) || (!!head && safeHolds(when, headScope(), options.headEvents))))
       const revealed = unlocked || showAll || Boolean(options.peekedKeys?.has(key))
       const masked = !revealed
       if (unlocked) unlockedCount++
@@ -496,12 +493,5 @@ export const resolveGallery = (
   }
 
   if (!itemsOut.length) return emptyGallery
-  return {
-    catalogs: catalogsOut,
-    items: itemsOut,
-    unlockedCount,
-    revealedCount,
-    totalCount: itemsOut.length,
-    hasGated,
-  }
+  return { catalogs: catalogsOut, items: itemsOut, unlockedCount, revealedCount, totalCount: itemsOut.length, hasGated }
 }

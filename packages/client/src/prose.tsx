@@ -180,7 +180,7 @@ const sameIllustration = (a: ResolvedIllustration, b: ResolvedIllustration): boo
   a.aspect === b.aspect &&
   a.focus?.[0] === b.focus?.[0] &&
   a.focus?.[1] === b.focus?.[1] &&
-  a.theaterProductId === b.theaterProductId
+  a.theaterId === b.theaterId
 
 const sameIllustrationBuckets = (
   a: ReadonlyMap<number, readonly ResolvedIllustration[]> | undefined,
@@ -240,7 +240,7 @@ export const Prose = (props: {
         a.every((x, i) => {
           const y = b[i]
           return (
-            x.productId === y.productId &&
+            x.theaterId === y.theaterId &&
             x.catalog === y.catalog &&
             x.id === y.id &&
             x.afterParagraph === y.afterParagraph
@@ -288,8 +288,8 @@ export const Prose = (props: {
                       lazy={props.lazyMedia}
                       lightbox
                     >
-                      <Show when={ill().theaterProductId}>
-                        {(productId) => (
+                      <Show when={ill().theaterId}>
+                        {(theaterId) => (
                           <span class="acts">
                             <button
                               type="button"
@@ -299,7 +299,7 @@ export const Prose = (props: {
                               onClick={() => {
                                 if (!props.node) return
                                 dismiss()
-                                turn.demand(props.node.id, productId())
+                                turn.demand(props.node.id, theaterId())
                               }}
                             >
                               <Die />

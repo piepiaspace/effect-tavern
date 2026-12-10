@@ -7,7 +7,7 @@ import type { TimelineNode as Node, InvocationToken } from "@effect-tavern/runti
 // section carries the Options container, whose rows fill
 // the composer and never send. The frame around it is the shell's (shell.tsx, #117): the sidebar of cards and
 // stories with the persona and writing rows, the reader's keys (Timeline, Inspector, 读数), and under 72rem the
-// phone's drawer and sheets. The pages (home, card, Timeline, Settings, Writing, 读数: Status, the world products;
+// phone's drawer and sheets. The pages (home, card, Timeline, Settings, Writing, 读数: Status and the portraits;
 // Inspect) fill the stage card over the reader, which stays mounted under them so
 // a turn in flight keeps streaming. The sheets are dialogs and the snippet menu a popover over the box, both
 // @ui-sdk's (#181): it holds the behaviour, the styles are ours. This file is the reader: the flow and the column; readings.tsx draws the
@@ -37,7 +37,7 @@ import { Back, Check, Close, Copy, Down, Edit, Insert, Next, Prev, Warning } fro
 import { blocks } from "./markdown.ts"
 import { plain, Prose } from "./prose.tsx"
 import {
-  claimedNodeProducts,
+  claimedNodeTheaters,
   Demand,
   eligibleNodeViews,
   Failed,
@@ -370,11 +370,13 @@ const Latest = () => {
         return
       }
       if (!follow.checkout) {
-        // Automatic products can finish after the node commits. Follow once their controls have mounted,
-        // even when the section already fits and the ResizeObserver sees no change.
         if (settled && settledHead !== curLog.head) {
-          settledHead = curLog.head
-          if (follow.on && !hasSelection() && performance.now() - follow.touched >= 150) stick()
+          const target = curLog.head
+          requestAnimationFrame(() => {
+            if (all().head !== target || settledHead === target) return
+            settledHead = target
+            if (follow.on && !hasSelection() && performance.now() - follow.touched >= 150) stick()
+          })
         }
         return
       }
@@ -857,10 +859,10 @@ const Section = (props: { node: Node; n: number; last: boolean; recent: boolean;
     { equals: sameViews },
   )
   const consumedIds = createMemo(
-    () => (storyCard.current?.views?.length ? claimedNodeProducts(storyCard.current, props.node) : emptyConsumed),
+    () => (storyCard.current?.views?.length ? claimedNodeTheaters(storyCard.current, props.node) : emptyConsumed),
     { equals: sameIds },
   )
-  const options = () => suggestions(storyCard.current?.layer.products, props.node, consumedIds())
+  const options = () => suggestions(storyCard.current?.layer.theaters, props.node, consumedIds())
   // the editor's close: with text, the edit is sent; without (Escape, unchanged, empty), it is only closed
   const done = (text?: string) => {
     registry.set(editing, null)
@@ -883,7 +885,7 @@ const Section = (props: { node: Node; n: number; last: boolean; recent: boolean;
         <Settlement node={props.node} />
       </Show>
       <Show when={hasOwnKeys(props.node.theater)}>
-        <Theater products={props.node.theater} consumedIds={consumedIds()} node={props.node} />
+        <Theater values={props.node.theater} consumedIds={consumedIds()} node={props.node} />
       </Show>
       <Show when={views().length}>
         <StateViews views={views()} view={storyCard.current} node={props.node} latest={props.last} />

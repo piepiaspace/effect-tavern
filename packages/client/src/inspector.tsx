@@ -8,7 +8,7 @@ import type { SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import { AsyncView } from "./async-view.tsx"
 import { fetchDetail, fetchTrace, fetchContext } from "./wire.ts"
 import { HI, LO, LOOKUP } from "@effect-tavern/runtime/src/decision.ts"
-import { readoutOptions } from "@effect-tavern/runtime/src/card.ts"
+import { labels } from "@effect-tavern/runtime/src/phrase.ts"
 import {
   createEffect,
   createMemo,
@@ -54,13 +54,11 @@ import {
   Next,
   Package,
   Play,
-  Plus,
   Prev,
   Read,
   Record as RecordIcon,
   Reword,
   Status,
-  Trash,
   Warning,
   Write as Feather,
 } from "./icons.tsx"
@@ -69,11 +67,11 @@ import {
   allHits,
   asAsked,
   busy,
-  byProduct,
   cached,
   chain,
   defaultView,
   digest,
+  drafted,
   flat,
   labelOf,
   landing,
@@ -91,16 +89,16 @@ import {
   stepOps,
   totals,
   unfolded,
-  writes,
   type Call,
   type Facts,
   type Line,
   type Op,
   type Pill,
+  type Recorded,
   type Row,
-  type Write,
 } from "./inspect.ts"
-import { KeyValues, Reading, Shaped, StageFailure } from "./readings.tsx"
+import { compiledOf } from "./card-state.ts"
+import { KeyValues, Reading, StageFailure, Value } from "./readings.tsx"
 import { SearchField, Segment, WrapMark } from "./controls.tsx"
 import { Marked, RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
@@ -186,14 +184,12 @@ const Pills = (props: { pills: readonly Pill[] }) => {
   )
 }
 
-// a record operation's word, the Record's own (readings.tsx); a tool this page does not know keeps its name
-const verb = (v: string) =>
-  v === "insert" || v === "patch" || v === "remove" || v === "replace" ? t(`readings.${v}`) : v
 const is = <T extends { kind: string }, K extends T["kind"]>(o: T, k: K) =>
   o.kind === k ? (o as Extract<T, { kind: K }>) : undefined
 
 type Glyph = typeof Check
-const VERB: Record<string, Glyph> = { insert: Plus, remove: Trash, patch: Edit, replace: Edit, read: Read }
+/** A tool call's glyph by its name: lookup's two, any other a change. */
+const toolGlyph = (name: string): Glyph => (name === "search_context" ? Clue : name === "read_context" ? Read : Change)
 const STAGE = {
   lookup: Clue,
   direct: List,
@@ -202,19 +198,8 @@ const STAGE = {
   record: Edit,
 } as const
 const opGlyph = (o: Op): Glyph =>
-  o.error !== undefined
-    ? Warning
-    : o.kind === "search"
-      ? Clue
-      : o.kind === "read"
-        ? Read
-        : o.kind === "wrote"
-          ? Check
-          : (VERB[o.verb] ?? Change)
-const productGlyph = (f: Facts, id: string): Glyph => {
-  const p = f.product(id)
-  return p?.role === "theater" ? (p.surface === "composer" ? Insert : Play) : p?.role === "world" ? Edit : RecordIcon
-}
+  o.error !== undefined ? Warning : o.kind === "search" ? Clue : o.kind === "read" ? Read : Change
+const theaterGlyph = (f: Facts, id: string): Glyph => (f.product(id)?.surface === "composer" ? Insert : Play)
 const glyphOf = (line: Line, facts: Facts): Glyph => {
   const of = line.of
   switch (of.kind) {
@@ -225,13 +210,13 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
     case "record":
       return RecordIcon
     case "step": {
-      const ops = stepOps(of.step, facts)
+      const ops = stepOps(of.step)
       return ops.some((o) => o.error !== undefined) ? Warning : ops[0] ? opGlyph(ops[0]) : Model
     }
     case "call": {
       const c = of.row.call
       if (c.via === "decision") return Status
-      return c.product ? productGlyph(facts, c.product) : STAGE[c.phase]
+      return c.product ? theaterGlyph(facts, c.product) : STAGE[c.phase]
     }
   }
 }
@@ -284,17 +269,7 @@ const Ops = (props: { ops: readonly Op[] }) => (
               )}
             </Match>
             <Match when={is(op(), "read")}>{(o) => <span class={TRUNC}>{o().titles.join("，")}</span>}</Match>
-            <Match when={is(op(), "op")}>
-              {(o) => (
-                <>
-                  <Show when={o().verb !== "read"}>
-                    <b class="shrink-0 font-medium">{verb(o().verb)}</b>
-                  </Show>
-                  <span class={TRUNC}>{o().target}</span>
-                </>
-              )}
-            </Match>
-            <Match when={is(op(), "wrote")}>{(o) => <span class={TRUNC}>{o().names.join("，")}</span>}</Match>
+            <Match when={is(op(), "op")}>{(o) => <span class={TRUNC}>{o().verb}</span>}</Match>
           </Switch>
           <Show when={op().error}>{(e) => <span class="font-mono text-caption">{e()}</span>}</Show>
         </span>
@@ -327,7 +302,7 @@ const Name = (props: { line: Line; facts: Facts }) => (
     </Match>
     <Match when={is(props.line.of, "step")}>
       {(of) => {
-        const ops = createMemo(() => stepOps(of().step, props.facts))
+        const ops = createMemo(() => stepOps(of().step))
         return (
           <Show when={ops().length} fallback={t("inspector.reasoning")}>
             <Ops ops={ops()} />
@@ -460,91 +435,48 @@ const Part = (props: { icon: Glyph; title: JSX.Element; from?: string; children?
   </section>
 )
 
-/** The changes by the product they wrote, in the order it was first touched. */
-const Writes = (props: { of: readonly Write[]; facts: Facts }) => (
-  <For each={byProduct(props.of)} keyed={(g) => g.id}>
-    {(group) => (
-      <Part
-        icon={VERB[group().writes.length === 1 ? group().writes[0].verb : "patch"]}
-        title={labelOf(props.facts, group().id)}
-        from={props.facts.product(group().id)?.from}
-      >
-        <For each={group().writes} keyed={false}>
-          {(w) => (
-            <div class="mt-2 first:mt-0">
-              <Show when={group().writes.length > 1 || w().entity}>
-                <p class="mt-0 mb-1">
-                  <span class="tag">{verb(w().verb)}</span> {w().entity}
-                </p>
-              </Show>
-              <Show when={w().deltas}>
-                {(ds) => (
-                  <dl class="m-0 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-y-1 gap-x-4 text-body leading-[1.55]">
-                    <For each={ds()} keyed={(d) => d.key}>
-                      {(d) => (
-                        <>
-                          <dt class="text-ink-3 wrap-anywhere">{d().key}</dt>
-                          <dd class="m-0 whitespace-pre-wrap wrap-anywhere">
-                            <Show when={d().was !== undefined}>
-                              <del class="text-ink-3">{shownValue(d().was)}</del>
-                            </Show>
-                            <Show when={d().was !== undefined && d().now !== undefined}>
-                              <Change class="inline-block size-3 mx-1 align-[-1px] text-ink-3" aria-hidden="true" />
-                            </Show>
-                            <Show when={d().now !== undefined}>{shownValue(d().now)}</Show>
-                          </dd>
-                        </>
-                      )}
-                    </For>
-                  </dl>
-                )}
-              </Show>
-              <Show when={w().whole}>
-                {(v) => (
+/** A settlement's answer: the events it named, then each value its draft wrote under its field's name. */
+const Draft = (props: { of: Recorded; facts: Facts }) => {
+  const deltas = createMemo(() => drafted(props.of.state, props.facts))
+  return (
+    <Show when={props.of.events.length || deltas().length}>
+      <Part icon={Status} title={t("inspector.state")}>
+        <Show when={props.of.events.length}>
+          <div class="flex flex-wrap gap-1">
+            <For each={props.of.events}>{(e) => <span class="tag">{e}</span>}</For>
+          </div>
+        </Show>
+        <Show when={deltas().length ? deltas() : undefined}>
+          {(ds) => (
+            <dl class="m-0 grid grid-cols-[fit-content(40%)_minmax(0,1fr)] gap-y-1 gap-x-4 text-body leading-[1.55]">
+              <For each={ds()} keyed={(d) => d.key}>
+                {(d) => (
                   <>
-                    <Show when={typeof v().was === "string" && v().was !== v().now}>
-                      <p class="val">
-                        <del class="text-ink-3">{v().was as string}</del>
-                      </p>
-                    </Show>
-                    <Show
-                      when={props.facts.product(w().product)?.shape}
-                      fallback={<p class="val">{shownValue(v().now)}</p>}
-                    >
-                      {(shape) => <Shaped shape={shape()} value={v().now} />}
-                    </Show>
+                    <dt class="text-ink-3 wrap-anywhere">{d().key}</dt>
+                    <dd class="m-0 whitespace-pre-wrap wrap-anywhere">{shownValue(d().now)}</dd>
                   </>
                 )}
-              </Show>
-            </div>
+              </For>
+            </dl>
           )}
-        </For>
+        </Show>
       </Part>
-    )}
-  </For>
-)
-const Products = (props: { of: Readonly<Record<string, unknown>>; facts: Facts }) => (
+    </Show>
+  )
+}
+/** The 小剧场 a node or a call holds, each by its value. */
+const Theaters = (props: { of: Readonly<Record<string, unknown>>; facts: Facts }) => (
   <For each={Object.entries(props.of).filter(([, v]) => v !== undefined && v !== "")} keyed={([id]) => id}>
     {(e) => (
       <Part
-        icon={productGlyph(props.facts, e()[0])}
+        icon={theaterGlyph(props.facts, e()[0])}
         title={labelOf(props.facts, e()[0])}
         from={props.facts.product(e()[0])?.from}
       >
-        <Show when={props.facts.product(e()[0])?.shape} fallback={<p class="val">{shownValue(e()[1])}</p>}>
-          {(shape) => <Shaped shape={shape()} value={e()[1]} />}
-        </Show>
+        <Value value={e()[1]} schema={props.facts.product(e()[0])?.schema} />
       </Part>
     )}
   </For>
-)
-/** The readouts' answers: each question's id and the option taken. */
-const Answers = (props: { of: Readonly<Record<string, string>> }) => (
-  <Show when={Object.keys(props.of).length}>
-    <Part icon={Status} title={t("inspector.readouts")}>
-      <KeyValues of={props.of} />
-    </Part>
-  </Show>
 )
 const Fault = (props: { call: Call }) => (
   <Show when={props.call.fault}>{(f) => <p class="m-0 text-danger wrap-anywhere">{failureText(f())}</p>}</Show>
@@ -573,15 +505,7 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
         <Fault call={c()} />
       </Show>
       <Switch>
-        <Match when={recorded(props.row)}>
-          {(r) => (
-            <>
-              <Writes of={writes(r().changes, props.facts.product)} facts={props.facts} />
-              <Answers of={r().answers} />
-              <Products of={r().products} facts={props.facts} />
-            </>
-          )}
-        </Match>
+        <Match when={recorded(props.row)}>{(r) => <Draft of={r()} facts={props.facts} />}</Match>
         <Match when={nativeTrace(c().out)}>
           {(trace) => (
             <>
@@ -680,7 +604,7 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
             )}
           </For>
         </Match>
-        <Match when={value()}>{(v) => <Products of={v()} facts={props.facts} />}</Match>
+        <Match when={value()}>{(v) => <Theaters of={v()} facts={props.facts} />}</Match>
         <Match when={c().out}>{(out) => <KeyValues of={out()} />}</Match>
       </Switch>
     </>
@@ -708,7 +632,7 @@ const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]
     </Show>
     <For each={props.step.calls} keyed={(c) => c.toolCallId}>
       {(c) => (
-        <Part icon={c().result.ok ? (VERB[/^[a-z]+/.exec(c().name)?.[0] ?? ""] ?? Change) : Warning} title={c().name}>
+        <Part icon={c().result.ok ? toolGlyph(c().name) : Warning} title={c().name}>
           <pre>
             <Marked text={shownValue(c().input)} q={props.q} />
           </pre>
@@ -820,15 +744,7 @@ const Detail = (props: {
       setTimeout(() => setCopied(false), 1500)
     })
   }
-  const answers = () => {
-    const x = of()
-    return x.kind === "record" ? (x.rows.flatMap((r) => recorded(r) ?? []).at(-1)?.answers ?? {}) : {}
-  }
-  const bare = () =>
-    !props.changes.length &&
-    !props.node.changes.length &&
-    !Object.keys(props.node.products).length &&
-    !Object.keys(answers()).length
+  const bare = () => !props.changes.length && !props.node.events.length && !Object.keys(props.node.theaters).length
   return (
     <Tabs class={COL} value={view()} onValueChange={(v) => v && setPick({ q: props.q, view: v })}>
       <header class="dhead">
@@ -918,9 +834,7 @@ const Detail = (props: {
                   </div>
                 </Part>
               </Show>
-              <Writes of={writes(props.node.changes, facts().product)} facts={facts()} />
-              <Answers of={answers()} />
-              <Products of={props.node.products} facts={facts()} />
+              <Theaters of={props.node.theaters} facts={facts()} />
               <Show when={bare()}>
                 <p class="dim">{t("readings.none")}</p>
               </Show>
@@ -985,28 +899,19 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
   const cache = createMemo(() => cached(trace()))
   // The Record renders the node's field changes.
   const changes = createMemo(() => {
-    const r = view()?.rules
+    const v = view()
     const n = node()
-    return r && n ? fields(r, n, whens(view())) : []
+    return v && n ? fields(compiledOf(v.state), n, whens(v)) : []
   })
-  const facts = createMemo((): Facts => ({
-    product: (id) => view()?.layer.products.find((p) => p.id === id),
-    fields: (answers) => {
-      const r = view()?.rules
-      const paths = Object.entries(answers).flatMap(([q, o]) => {
-        const x = r?.readouts?.find((x) => x.id === q)
-        return (
-          (x ? readoutOptions(x) : []).find((x) => x.id === o)?.do.flatMap((e) => ("path" in e ? [e.path] : [])) ?? []
-        )
-      })
-      return [...new Set(paths)].map((p) => r?.fields.find((f) => f.path === p)?.label ?? p)
-    },
-  }))
+  const facts = createMemo((): Facts => {
+    const v = view()
+    return { product: (id) => v?.layer.theaters.find((p) => p.id === id), label: labels(compiledOf(v?.state)) }
+  })
   const lines = createMemo(() => {
     const n = node()
     return n
       ? chain(rows(trace(), n), {
-          landed: !!(changes().length || n.events.length || n.changes.length || Object.keys(n.products).length),
+          landed: !!(changes().length || n.events.length || Object.keys(n.theaters).length),
           untold: context().playerCatalog.length > 0,
         })
       : []

@@ -5,7 +5,6 @@ import { AsyncView } from "./async-view.tsx"
 // The Record's pieces: one renderer per reading element (src/record.ts projects them; this file only draws), the
 // full-page sheet they sit in on the phone, the sibling actions a turn's row holds, the Status
 // table, and the 读数 page they make up. The reader (App.tsx) and the inspector (inspector.tsx) draw with these.
-import type { Shape } from "@effect-tavern/runtime/src/product.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { type JSX } from "@solidjs/web"
 import { type ComponentProps, createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
@@ -20,12 +19,11 @@ import { MediaFrame } from "./lightbox.tsx"
 import { activePortraits, illustrationTheaterIds } from "./media.ts"
 import { close } from "./pages.ts"
 import { openSettings, type Section } from "./settings-navigation.ts"
+import { compiledOf } from "./card-state.ts"
 import {
   demandable,
-  fresh,
   hasReadings,
   heading,
-  kindOf,
   marked,
   record,
   status,
@@ -47,7 +45,6 @@ import {
   isUnsettledHead,
   latest,
   log,
-  path,
   registry,
   stage,
   stageNames,
@@ -122,97 +119,107 @@ export const KeyValues = (props: { of: Record<string, unknown> }) => (
     </For>
   </dl>
 )
-/** A product's value by its declared shape (src/product.ts): a list as items, a table as rows, a record as key →
- *  value with its nested shapes, text as a line. The Record and the Inspector draw with it. */
-export const Shaped = (props: { shape: Shape; value: unknown }) => {
-  const table = () => (props.shape.kind === "table" ? props.shape : undefined)
-  const rec = () => (props.shape.kind === "record" ? props.shape : undefined)
-  const cell = (v: unknown) => (typeof v === "string" ? v : v === undefined || v === null ? "" : JSON.stringify(v))
-  return (
-    <Switch fallback={<p class="val">{cell(props.value)}</p>}>
-      <Match when={props.shape.kind === "list"}>
-        <Show
-          when={((props.value as unknown[] | undefined) ?? []).length}
-          fallback={<p class="dim">{t("readings.none")}</p>}
-        >
-          <ul class="items">
-            <For each={props.value as unknown[]} keyed={false}>
-              {(v) => <li>{cell(v())}</li>}
-            </For>
-          </ul>
-        </Show>
-      </Match>
-      <Match when={table()}>
-        {(tbl) => (
+type JsonSchema = Readonly<Record<string, unknown>>
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
+/** The schema under a key (`properties[key]`) or of a list's items. */
+const subSchema = (schema: JsonSchema | undefined, key: string | null): JsonSchema | undefined => {
+  const s = key === null ? schema?.items : isRecord(schema?.properties) ? schema.properties[key] : undefined
+  return isRecord(s) ? s : undefined
+}
+/** A key's shown name: its schema's `x-label` (or `title`), else the key. */
+const keyLabel = (schema: JsonSchema | undefined, key: string): string => {
+  const s = subSchema(schema, key)
+  const label = s?.["x-label"] ?? s?.title
+  return typeof label === "string" ? label : key
+}
+const present = (v: unknown) => v !== undefined && v !== null
+const cell = (v: unknown) =>
+  typeof v === "string"
+    ? v
+    : typeof v === "number" || typeof v === "boolean"
+      ? String(v)
+      : present(v)
+        ? JSON.stringify(v)
+        : ""
+const Cell = (props: { value: unknown; schema?: JsonSchema | undefined }) => (
+  <Show when={typeof props.value === "object" && props.value !== null} fallback={cell(props.value)}>
+    <Value value={props.value} schema={props.schema} />
+  </Show>
+)
+/** A JSON value as a reader reads it, generic over its form and never over a declared shape: text as prose, a list as
+ *  items, a list of records as rows, a record as label → value with its nested values drawn the same way. Labels are
+ *  the schema's `x-label` where it gives one. The Record, the 小剧场 and the Inspector draw with it. */
+export const Value = (props: { value: unknown; schema?: JsonSchema | undefined }) => (
+  <Switch fallback={<p class="val">{cell(props.value)}</p>}>
+    <Match when={Array.isArray(props.value) ? (props.value as unknown[]) : undefined}>
+      {(list) => (
+        <Show when={list().length} fallback={<p class="dim">{t("readings.none")}</p>}>
           <Show
-            when={((props.value as unknown[] | undefined) ?? []).length}
-            fallback={<p class="dim">{t("readings.none")}</p>}
-          >
-            <table class="rows">
-              <thead>
-                <tr>
-                  <For each={tbl().columns} keyed={(c) => c.key}>
-                    {(c) => <th>{c().label ?? c().key}</th>}
-                  </For>
-                </tr>
-              </thead>
-              <tbody>
-                <For each={(props.value as Record<string, unknown>[] | undefined) ?? []} keyed={false}>
-                  {(r) => (
-                    <tr>
-                      <For each={tbl().columns} keyed={(c) => c.key}>
-                        {(c) => <td>{cell(r()[c().key])}</td>}
-                      </For>
-                    </tr>
+            when={list().every(isRecord) ? (list() as Record<string, unknown>[]) : undefined}
+            fallback={
+              <ul class="items">
+                <For each={list()} keyed={false}>
+                  {(v) => (
+                    <li>
+                      <Cell value={v()} schema={subSchema(props.schema, null)} />
+                    </li>
                   )}
                 </For>
-              </tbody>
-            </table>
-          </Show>
-        )}
-      </Match>
-      <Match when={rec()}>
-        {(r) => (
-          <dl class="kv">
-            <For
-              each={r().keys.filter((k) => (props.value as Record<string, unknown> | undefined)?.[k.key] !== undefined)}
-              keyed={(k) => k.key}
-            >
-              {(k) => (
-                <>
-                  <dt>{k().label ?? k().key}</dt>
-                  <dd>
-                    <Show
-                      when={"shape" in k() ? (k() as { shape: Shape }).shape : undefined}
-                      fallback={cell((props.value as Record<string, unknown> | undefined)?.[k().key])}
-                    >
-                      {(sh) => (
-                        <Shaped shape={sh()} value={(props.value as Record<string, unknown> | undefined)?.[k().key]} />
+              </ul>
+            }
+          >
+            {(rows) => {
+              const items = () => subSchema(props.schema, null)
+              const columns = createMemo(() => [...new Set(rows().flatMap((r) => Object.keys(r)))], {
+                equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
+              })
+              return (
+                <table class="rows">
+                  <thead>
+                    <tr>
+                      <For each={columns()}>{(k) => <th>{keyLabel(items(), k)}</th>}</For>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <For each={rows()} keyed={false}>
+                      {(r) => (
+                        <tr>
+                          <For each={columns()}>
+                            {(k) => (
+                              <td>
+                                <Cell value={r()[k]} schema={subSchema(items(), k)} />
+                              </td>
+                            )}
+                          </For>
+                        </tr>
                       )}
-                    </Show>
-                  </dd>
-                </>
-              )}
-            </For>
-          </dl>
-        )}
-      </Match>
-    </Switch>
-  )
-}
-
-const changeLabel = (kind: "insert" | "patch" | "remove" | "replace") => {
-  switch (kind) {
-    case "insert":
-      return t("readings.insert")
-    case "patch":
-      return t("readings.patch")
-    case "remove":
-      return t("readings.remove")
-    case "replace":
-      return t("readings.replace")
-  }
-}
+                    </For>
+                  </tbody>
+                </table>
+              )
+            }}
+          </Show>
+        </Show>
+      )}
+    </Match>
+    <Match when={isRecord(props.value) ? props.value : undefined}>
+      {(rec) => (
+        <dl class="kv">
+          <For each={Object.entries(rec()).filter(([, v]) => present(v))} keyed={([k]) => k}>
+            {(e) => (
+              <>
+                <dt>{keyLabel(props.schema, e()[0])}</dt>
+                <dd>
+                  <Cell value={e()[1]} schema={subSchema(props.schema, e()[0])} />
+                </dd>
+              </>
+            )}
+          </For>
+        </dl>
+      )}
+    </Match>
+  </Switch>
+)
 
 const postStages = ["polish", "record", "theater", "passage"] as const
 const stageLabel = (stage: (typeof postStages)[number]) =>
@@ -310,10 +317,7 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean }) => {
     props.node.canUnpolish ||
     !!props.node.stages?.polish ||
     !!storyCard.current?.layer.lexicon?.some((e) => e.enabled !== false)
-  const record = () =>
-    !!props.node.stages?.record ||
-    !!storyCard.current?.rules?.readouts?.length ||
-    !!storyCard.current?.layer.products.some((p) => p.on && p.role !== "theater" && p.trigger !== "demand")
+  const record = () => !!props.node.stages?.record || !compiledOf(storyCard.current?.state).isEmpty
   return (
     <Show
       when={
@@ -349,6 +353,7 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean }) => {
 }
 
 type El<K extends Element["kind"]> = Extract<Element, { kind: K }>
+const scalarText = (v: unknown) => (typeof v === "object" && v !== null ? JSON.stringify(v) : String(v))
 const is = <K extends Element["kind"]>(el: Element, kind: K): El<K> | undefined =>
   el.kind === kind ? (el as El<K>) : undefined
 
@@ -491,9 +496,9 @@ export const Reading = (props: { el: Element }) => (
           <span class="label">{el().label}</span>
           <span class="num">
             <Show when={el().was !== el().now}>
-              {String(el().was)} <Change aria-hidden="true" />
+              {scalarText(el().was)} <Change aria-hidden="true" />
             </Show>
-            {String(el().now)}
+            {scalarText(el().now)}
           </span>
         </div>
       )}
@@ -506,13 +511,11 @@ export const Reading = (props: { el: Element }) => (
         </div>
       )}
     </Match>
-    <Match when={is(props.el, "product")}>
+    <Match when={is(props.el, "data")}>
       {(el) => (
         <div class="product">
-          <span class="plabel">
-            {el().label} · {changeLabel(el().change)}
-          </span>
-          <Shaped shape={el().shape} value={el().value} />
+          <span class="plabel">{el().label}</span>
+          <Value value={el().value} />
         </div>
       )}
     </Match>
@@ -559,8 +562,8 @@ const RecordBody = (props: { node: Node }) => {
   // must not re-run its rows ([UNSTABLE_MEMO_OUTPUT] under the diagnostics when the card view is read again)
   const els = createMemo(
     () => {
-      const r = view()?.rules
-      return r ? record(r, detail(), view()?.layer?.products, whens(view())) : []
+      const v = view()
+      return v ? record(compiledOf(v.state), detail(), whens(v)) : []
     },
     { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   )
@@ -662,7 +665,7 @@ export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet
   const failed = read(error)
   const [armed, setArmed] = createSignal(false)
   const demands = () =>
-    demandable(view()?.layer?.products ?? [], props.node, view()?.media, view()?.catalogs, props.consumedIds)
+    demandable(view()?.layer?.theaters ?? [], props.node, view()?.media, view()?.catalogs, props.consumedIds)
   return (
     <>
       <Show when={demands().length}>
@@ -697,17 +700,17 @@ export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet
   )
 }
 
-/** A turn's 小剧场 between its prose and its row: each unconsumed theater product the node has an answer for (on by
- *  default, or demanded), drawn by its shape, with one key that asks for it again (the same id demanded: history.ts
- *  replaces it in place). Custom `ViewShell`s render bare in the column via `StateViews` without this `.product.theater`
- *  wrapper, while their consumed products are skipped here and re-rollable via `Demand`. */
+/** A turn's 小剧场 between its prose and its row: each unconsumed theater the node has an answer for (on by default,
+ *  or demanded), drawn by its value, with one key that asks for it again (the same id demanded: history.ts replaces it
+ *  in place). Custom `ViewShell`s render bare in the column via `StateViews` without this `.product.theater` wrapper,
+ *  while the theaters they consume are skipped here and re-rollable via `Demand`. */
 const emptyConsumed: ReadonlySet<string> = new Set()
 
 export const sameViews = (a: readonly CompiledView[], b: readonly CompiledView[]) =>
   a.length === b.length && a.every((v, i) => v === b[i])
 export const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
   a.size === b.size && [...a].every((id) => b.has(id))
-const consumedProducts = (views: readonly CompiledView[]): ReadonlySet<string> => {
+const consumedTheaters = (views: readonly CompiledView[]): ReadonlySet<string> => {
   const ids = new Set<string>()
   for (const v of views) {
     for (const id of v.consumes ?? []) ids.add(id)
@@ -727,10 +730,10 @@ export const eligibleNodeViews = (
   applicableNodeViews(view, node).filter(
     (v) => viewMount(v, { applies: true, head: last && settled, theater: node.theater }) === undefined,
   )
-/** Products the default chrome leaves alone on a node: all an applicable view consumes, mounted there or not (a
+/** Theaters the default chrome leaves alone on a node: all an applicable view consumes, mounted there or not (a
  *  `latest` view on history, or on the head until `record` settles), so `.theater` never flashes or sprouts. */
-export const claimedNodeProducts = (view: CardView | null | undefined, node: Node): ReadonlySet<string> =>
-  consumedProducts(applicableNodeViews(view, node))
+export const claimedNodeTheaters = (view: CardView | null | undefined, node: Node): ReadonlySet<string> =>
+  consumedTheaters(applicableNodeViews(view, node))
 export const StateViews = (props: {
   views: readonly CompiledView[]
   view: CardView | null | undefined
@@ -749,7 +752,7 @@ export const StateViews = (props: {
   </Show>
 )
 export const Theater = (props: {
-  products: Readonly<Record<string, unknown>>
+  values: Readonly<Record<string, unknown>>
   consumedIds?: ReadonlySet<string>
   node?: Node
 }) => {
@@ -758,8 +761,8 @@ export const Theater = (props: {
   const answered = () => {
     const illustIds = illustrationTheaterIds(view()?.media)
     const skip = props.consumedIds
-    return theater(view()?.layer?.products ?? []).filter(
-      (p) => !illustIds.has(p.id) && !skip?.has(p.id) && props.products[p.id] !== undefined,
+    return theater(view()?.layer?.theaters ?? []).filter(
+      (p) => !illustIds.has(p.id) && !skip?.has(p.id) && props.values[p.id] !== undefined,
     )
   }
   return (
@@ -783,7 +786,7 @@ export const Theater = (props: {
               )}
             </Show>
           </div>
-          <Shaped shape={p().shape} value={props.products[p().id]} />
+          <Value value={props.values[p().id]} schema={p().schema} />
         </div>
       )}
     </For>
@@ -828,11 +831,6 @@ const RecordPill = (props: { node: Node; n: number }) => {
   )
 }
 
-const SKIP_SETTLE: Record<"polish" | "record", Key> = {
-  polish: "readings.skipPolish",
-  record: "readings.skipRecord",
-}
-
 export const RecordSheet = (props: { node: Node; n: number }) => {
   const activeStage = (): "polish" | "record" => {
     const s = stage()
@@ -843,7 +841,7 @@ export const RecordSheet = (props: { node: Node; n: number }) => {
       <Match when={isSettlingNode(props.node.id)}>
         <TurnStatus kind={activeStage()} variant="pill" />
         <Button class="btn ghost sm" onClick={() => turn.skipStage(props.node.id, activeStage())}>
-          {t(SKIP_SETTLE[activeStage()])}
+          {activeStage() === "polish" ? t("readings.skipPolish") : t("readings.skipRecord")}
         </Button>
       </Match>
       <Match when={marked(props.node)}>
@@ -864,9 +862,8 @@ const StatusTable = () => {
   // equal by content, like the Record's: the card view read again must not re-run unchanged rows
   const groups = createMemo(
     () => {
-      const r = view()?.rules
-      const l = last()
-      return r && l ? status(r, current().worldState.fields, whens(view())) : []
+      const v = view()
+      return v && last() ? status(compiledOf(v.state), current().state, whens(v)) : []
     },
     { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
   )
@@ -885,35 +882,6 @@ const StatusTable = () => {
         )}
       </For>
     </div>
-  )
-}
-
-/** The active world's server projection, fetched only while the readings page is open. */
-const World = () => {
-  const view = read(card)
-  const line = read(path)
-  const current = createMemo(() => {
-    // Reading the path tracks both checkout and a settlement amendment at the same ID.
-    const last = line().at(-1)
-    view()
-    return fetchContext(last?.id ?? null)
-  })
-  const now = createMemo(() => {
-    const ws = (view()?.layer?.products ?? []).filter((p) => kindOf(p) === "world")
-    const v = current().products
-    return ws.filter((p) => fresh(v[p.id])).map((p) => ({ p, value: v[p.id] }))
-  })
-  return (
-    <For each={now()} keyed={(x) => x.p.id}>
-      {(x) => (
-        <section class="world">
-          <h2>{x().p.label ?? x().p.id}</h2>
-          <div class="product">
-            <Shaped shape={x().p.shape} value={x().value} />
-          </div>
-        </section>
-      )}
-    </For>
   )
 }
 
@@ -952,8 +920,8 @@ const StandingPortraits = () => {
   )
 }
 
-/** 读数, a page over the reader: the world now, the active portraits beside Status and the world products' folded
- *  values (one over the other on a narrow stage). A turn's change is its Record pill's (`RecordSheet`), not this page's. */
+/** 读数, a page over the reader: the world now, the active portraits beside Status (one over the other on a narrow
+ *  stage). A turn's change is its Record pill's (`RecordSheet`), not this page's. */
 export const StatusPage = () => (
   <div class="status-page">
     <header>
@@ -971,9 +939,6 @@ export const StatusPage = () => (
             <StatusTable />
           </AsyncView>
         </section>
-        <AsyncView>
-          <World />
-        </AsyncView>
       </div>
     </div>
   </div>
