@@ -349,7 +349,13 @@ export interface Pane {
 // ───────── Shells ─────────
 /** A modal drawer for the settings detail, with the same focus and dismissal rules on phones and desktop. */
 export const Drawer = (props: { open: boolean; label: string; onClose: () => void; children: JSX.Element }) => (
-  <SdkDrawer side="right" modal={true} open={props.open} onOpenChange={(open) => !open && props.onClose()}>
+  <SdkDrawer
+    side="right"
+    modal={true}
+    physics={{ response: 0.22, dampingRatio: 1 }}
+    open={props.open}
+    onOpenChange={(open) => !open && props.onClose()}
+  >
     <DrawerBackdrop class="drawer-scrim" />
     <DrawerContent class="side-drawer" aria-label={props.label}>
       {props.children}

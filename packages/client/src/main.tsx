@@ -1,6 +1,6 @@
 import "./theme.ts"
 import { render } from "@solidjs/web"
-import { App } from "./App.tsx"
+import { App, preloadPages } from "./App.tsx"
 import { flushHiddenProse } from "./store.ts"
 import { boot } from "./pages.ts"
 import { installPress } from "./press.ts"
@@ -28,6 +28,8 @@ if (import.meta.env.DEV && "serviceWorker" in navigator) {
     .catch(() => {})
 }
 
-// Settle the initial snapshot and active tab before mounting the DOM so a reload paints once in its final state.
+// Settle the initial snapshot and active tab before mounting so a reload paints once in its final state,
+// then warm the lazy page chunks right after first paint so in-app navigation stays instant.
 await boot().catch(() => {})
 render(() => <App />, document.getElementById("root")!)
+requestAnimationFrame(() => void preloadPages())

@@ -12,7 +12,7 @@ import { ask, blurField, dialogHandle, Modal, Switch } from "./controls.tsx"
 import { DirectorFields } from "./director-fields.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Plus, Stack, Trash } from "./icons.tsx"
-import { type Key, t } from "./i18n.ts"
+import { t } from "./i18n.ts"
 import { leaveInput } from "./layer-tabs.tsx"
 import { added, cardHoles, cardOf, manuscriptOf, same, withCardName, type Manuscript } from "./manuscript.ts"
 import {
@@ -28,17 +28,13 @@ import {
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { PromptsTab } from "./prompts-tab.tsx"
 import { activeOf, cards, characterCards, focus, registry, tabs } from "./store.ts"
+import { notify } from "./toast.ts"
 import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, wholeCard } from "./wire.ts"
+import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
 
 export const DELAY = 800
-type Standing = { is: "clean" | "saving" | "saved" } | { is: "changed" } | { is: "refused" | "failed"; why: string }
-const NOTICE: Record<"refused" | "failed" | "changed", Key> = {
-  refused: "workshop.refused",
-  failed: "workshop.failed",
-  changed: "workshop.changed",
-}
-type Unsaved = Extract<Standing, { is: keyof typeof NOTICE }>
-const unsaved = (s: Standing): s is Unsaved => s.is in NOTICE
+type Standing = { is: "clean" | "saving" | "saved" } | UnsavedStanding
+const unsaved = (s: Standing): s is UnsavedStanding => s.is in NOTICE
 const standingOf = (e: unknown): Standing => {
   const why = e instanceof Error ? e.message : String(e)
   const code = e instanceof Error && "code" in e ? e.code : undefined
@@ -261,6 +257,12 @@ export const ManuscriptPage = () => {
   const [opened, setOpened] = createSignal<{ id: CardId; desk: Desk | null; card: Card | null } | null>(null)
   const [manuscript, setManuscript] = createSignal<Manuscript>(EMPTY)
   const [standing, setStanding] = createSignal<Standing>({ is: "clean" })
+  const errorDialog = dialogHandle()
+  const reportStanding = (next: Standing) => {
+    setStanding(next)
+    if (unsaved(next)) notify.error(t(NOTICE[next.is]))
+    else errorDialog.close()
+  }
   // the checkpoint standing is read again after a write the shelf took, never on a save that sent nothing (#317)
   const [checkpointTick, setCheckpointTick] = createSignal(0)
   type PageDesk = { id: CardId; desk?: Desk }
@@ -271,12 +273,13 @@ export const ManuscriptPage = () => {
     owner.desk = desk(
       card,
       rev,
-      (state) => active === owner && setStanding(state),
+      (state) => active === owner && reportStanding(state),
       () => active === owner && setCheckpointTick((n) => n + 1),
     )
     setManuscript(owner.desk.manuscript())
     setPromptReload((n) => n + 1)
     setStanding({ is: "clean" })
+    errorDialog.close()
     if (again) setCheckpointTick((n) => n + 1)
     setOpened({ id: owner.id, desk: owner.desk, card })
   }
@@ -368,7 +371,7 @@ export const ManuscriptPage = () => {
       (whole) => install(owner, whole),
       (error) => {
         if (active !== owner) return
-        if (hadDesk) setStanding(standingOf(error))
+        if (hadDesk) reportStanding(standingOf(error))
         else setOpened({ id: owner.id, desk: null, card: null })
       },
     )
@@ -421,6 +424,18 @@ export const ManuscriptPage = () => {
               {t(standing().is === "saving" ? "common.saving" : "common.saved")}
             </span>
           </Show>
+          <Show when={notice()}>
+            {(n) => (
+              <button
+                type="button"
+                class="btn sm workshop-error-btn"
+                title={t(NOTICE[n().is])}
+                onClick={() => void errorDialog.open()}
+              >
+                {t("workshop.failed")}
+              </button>
+            )}
+          </Show>
           <Show when={here()?.desk && at()}>
             {(id) => (
               <>
@@ -443,7 +458,7 @@ export const ManuscriptPage = () => {
                     void (async () => {
                       if (d && !(await d.flush())) return
                       await saveUrl(href)
-                    })().catch((err) => setStanding(standingOf(err)))
+                    })().catch((err) => reportStanding(standingOf(err)))
                   }}
                 >
                   <Export />
@@ -459,7 +474,7 @@ export const ManuscriptPage = () => {
                       {
                         before: () => d?.pause(),
                         onRemoved: () => d?.letGo(),
-                        onFail: (err) => setStanding(standingOf(err)),
+                        onFail: (err) => reportStanding(standingOf(err)),
                       },
                     )
                   }}
@@ -495,34 +510,6 @@ export const ManuscriptPage = () => {
           </button>
         </span>
       </header>
-      {/* above the scrolling text, so it is in view wherever the author is on the page */}
-      <Show when={notice()}>
-        {(n) => (
-          <div class="workshop-notice flex flex-col items-start gap-2 rounded-base bg-danger-soft" role="alert">
-            <p class="m-0 font-semibold">{t(NOTICE[n().is])}</p>
-            <Show when={n().is !== "changed"}>
-              <pre>{((s: Unsaved) => ("why" in s ? s.why : ""))(n())}</pre>
-            </Show>
-            <div class="flex gap-2">
-              <Show when={n().is === "failed"}>
-                <button type="button" class="btn sm" onClick={() => void here()?.desk?.save()}>
-                  {t("workshop.retry")}
-                </button>
-              </Show>
-              {/* reading again lets the page's own text go: asked first, unless the page is already behind the shelf */}
-              <button
-                type="button"
-                class="btn sm"
-                onClick={() =>
-                  n().is === "changed" ? reread() : ask(t("workshop.confirmReread"), reread, "workshop.reread")
-                }
-              >
-                {t("workshop.reread")}
-              </button>
-            </div>
-          </div>
-        )}
-      </Show>
       <Show when={here()?.desk === null}>
         <div class="workshop-body flex-1 min-h-0 overflow-y-auto overscroll-contain">
           <div class="workshop-none flex flex-col items-center justify-center min-h-[60%] gap-3 text-ink-3">
@@ -688,6 +675,12 @@ export const ManuscriptPage = () => {
           )}
         </Show>
       </Modal>
+      <WorkshopDiagnosticsModal
+        controller={errorDialog}
+        notice={notice()}
+        onRetry={() => void here()?.desk?.save()}
+        onReread={reread}
+      />
     </Tabs>
   )
 }

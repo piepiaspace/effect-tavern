@@ -250,12 +250,18 @@ const run = async () => {
   )
 
   await press(t("workshop.director"))
+  await press(t("workshop.playbook"))
   await type(t("workshop.playbook"), "第二幕从沈青离城写起。")
   await settled()
   const director = last().director
   check(
     typeof director === "object" && director.playbook === "第二幕从沈青离城写起。",
     "the workshop saves the director's playbook",
+  )
+  await press("关闭")
+  check(
+    key(t("workshop.playbook"))?.innerText.includes("第二幕从沈青离城写起。"),
+    "playbook row previews the saved text",
   )
   await press(t("workshop.director"))
   await settled()
@@ -296,25 +302,31 @@ const run = async () => {
   await press("进阶设置")
   await press("关闭")
 
-  // Gate refusal on prompt text shows notice, and Play stays on the page
+  // Gate refusal on prompt text shows header error button + diagnostic modal, and Play stays on the page
   const beforeRefuse = saves.length
   document.querySelector<HTMLButtonElement>(".prompt-row")?.click()
   await quiet()
   await type("提示词正文", "盐帮。{{setvar::x::1}}")
   await settled()
-  const notice = flat(document.querySelector<HTMLElement>(".workshop-notice")?.innerText)
   check(
-    notice.includes("没有保存") && notice.includes("unsupported-macro") && saves.length === beforeRefuse,
-    `a refused save says why: ${notice}`,
+    Boolean(document.querySelector(".workshop-error-btn")) && saves.length === beforeRefuse,
+    "a refused save shows the header error button",
   )
   await press("关闭")
+  await press("保存失败")
+  const notice = flat(document.querySelector<HTMLElement>('[role="dialog"]')?.innerText)
+  check(notice.includes("没有保存") && notice.includes("unsupported-macro"), `a refused save modal says why: ${notice}`)
+  await press("关闭")
   await press("去游玩")
-  check(Boolean(document.querySelector(".workshop-notice")), "Play stays on a refused save")
+  check(Boolean(document.querySelector(".workshop-error-btn")), "Play stays on a refused save")
   document.querySelector<HTMLButtonElement>(".prompt-row")?.click()
   await quiet()
   await type("提示词正文", "盐帮是城里最大的帮会。")
   await settled()
-  check(!document.querySelector(".workshop-notice") && saves.length === beforeRefuse, "text put back clears the notice")
+  check(
+    !document.querySelector(".workshop-error-btn") && saves.length === beforeRefuse,
+    "text put back clears the error button",
+  )
   await press("关闭")
 
   // Check accessible names on Tab 2
@@ -394,20 +406,27 @@ const run = async () => {
   const stood = saves.length
   await type("一句话简介", "这一页的旧稿")
   await settled()
-  const stale = flat(document.querySelector<HTMLElement>(".workshop-notice")?.innerText)
   check(
-    stale.includes("在别处被改过了") && saves.length === stood && held.get("made")!.title === "终端装的",
-    `a card changed elsewhere is not written over: ${stale}`,
+    Boolean(document.querySelector(".workshop-error-btn")) &&
+      saves.length === stood &&
+      held.get("made")!.title === "终端装的",
+    "a card changed elsewhere is not written over",
   )
   await press("请求预览")
-  check(pg() === "manuscript" && words().includes("在别处被改过了"), "a conflict keeps Preview on the manuscript")
+  check(
+    pg() === "manuscript" && Boolean(document.querySelector(".workshop-error-btn")),
+    "a conflict keeps Preview on the manuscript",
+  )
+  await press("保存失败")
+  const stale = flat(document.querySelector<HTMLElement>('[role="dialog"]')?.innerText)
+  check(stale.includes("在别处被改过了"), `conflict modal explains why: ${stale}`)
   await press("重新读取")
   check(
     await until(
       () =>
         fields("卡片名")[0]?.value === "终端装的" &&
         fields("一句话简介")[0]?.value === "" &&
-        !document.querySelector(".workshop-notice"),
+        !document.querySelector(".workshop-error-btn"),
     ),
     `read again, the page is the shelf's card: ${fields("卡片名")[0]?.value}`,
   )
@@ -430,8 +449,8 @@ const run = async () => {
   await press("删除卡片")
   await press("删除", document.querySelector(".confirm")!)
   check(
-    await until(() => pg() === "manuscript" && Boolean(document.querySelector(".workshop-notice"))),
-    "failed delete surfaces error notice on ManuscriptPage",
+    await until(() => pg() === "manuscript" && Boolean(document.querySelector(".workshop-error-btn"))),
+    "failed delete surfaces error status on ManuscriptPage",
   )
   await type("卡片名", "删失败后仍能保存")
   check(

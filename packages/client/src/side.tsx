@@ -92,16 +92,17 @@ const THEME_NAME = { system: "side.themeSystem", light: "side.themeLight", dark:
 /** The install's keys: settings (a door, not a toggle: the open settings are the page, its tab and the strip's Back;
  *  the key there does nothing, so it never resets the section the player is on), the theme (one key round three picks, the system's side, light, dark: theme.ts) and
  *  the interface's language (a flip). `onLeave` is the drawer's, closed before settings opens. */
-export const InstallKeys = (props: { onLeave?: () => void }) => {
+export const InstallKeys = (props: { onLeave?: () => void; leaveFor?: (go: () => unknown) => Promise<void> }) => {
   const pg = read(page)
+  const toSettings = () =>
+    latest(pg) === "settings"
+      ? props.onLeave?.()
+      : props.leaveFor
+        ? void props.leaveFor(() => openSettings())
+        : (props.onLeave?.(), openSettings())
   return (
     <>
-      <button
-        type="button"
-        class="icon sm settings-entry-btn"
-        aria-label={t("common.settings")}
-        onClick={() => (props.onLeave?.(), latest(pg) !== "settings" && openSettings())}
-      >
+      <button type="button" class="icon sm settings-entry-btn" aria-label={t("common.settings")} onClick={toSettings}>
         <Settings />
         <Show when={hasAvailableUpdate()}>
           <span class="update-dot" aria-hidden="true" />
@@ -787,7 +788,7 @@ export const Sidebar = (props: {
         <footer class="side-foot">
           {/* the phone has no top strip: the install's keys stay at the drawer's foot */}
           <span class="left">
-            <InstallKeys onLeave={props.onLeave} />
+            <InstallKeys onLeave={props.onLeave} leaveFor={leaveFor} />
           </span>
         </footer>
       </Show>

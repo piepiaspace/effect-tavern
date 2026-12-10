@@ -444,6 +444,7 @@ const run = async () => {
     "a rejected workshop revision blocks snapshot actions",
   )
   await click(t("checkpoint.title"))
+  await click(t("workshop.failed"))
   await click(t("workshop.reread"))
   check(title().value === "Editor B", "reread shows the other editor's saved text")
 
@@ -490,7 +491,7 @@ const run = async () => {
   )
   check(
     !document.querySelector('[aria-labelledby="workshop-openings"] .workshop-block') &&
-      !document.querySelector(".workshop-notice") &&
+      !document.querySelector(".workshop-error-btn") &&
       title().value === "Baseline" &&
       trigger.dataset.status === "clean" &&
       trigger.title !== t("checkpoint.reloadFailed") &&
