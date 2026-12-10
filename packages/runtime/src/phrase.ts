@@ -1,7 +1,7 @@
 // Declared rules as phrases: a condition, an effect, a chance, in the words a player reads on the card page (and an
 // author edits by, later, in the workbench). The declarations are unsettled: no state, no before and after (that is
 // record.ts). Paths show by their field label, events by their name. Pure: no Solid, no DOM.
-import type { Chance, Effect_, Rules } from "./card.ts"
+import type { Effect_, Rules } from "./card.ts"
 import type { Cond } from "./cond.ts"
 
 export type Label = (path: string) => string
@@ -39,6 +39,3 @@ export const effect = (e: typeof Effect_.Type, by: Label): string =>
         : typeof e.add === "number"
           ? `${by(e.path)} ${e.add < 0 ? "−" : "+"}${Math.abs(e.add)}`
           : `${by(e.path)} + ${by(e.add.path)}`
-/** `60%`, `by 体力`, or `judged` (the model names the odds inside decide; the question is detail). */
-export const chance = (c: typeof Chance.Type, by: Label): string =>
-  typeof c === "number" ? `${Math.round(c * 100)}%` : "judge" in c ? "judged" : `by ${by(c.path)}`

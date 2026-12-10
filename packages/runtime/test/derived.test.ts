@@ -4,12 +4,12 @@ import { EntityId, NodeId, ProductId, ResourceId } from "../src/ids.ts"
 // no session: the gate's counters and floors, the readable list, and the fold boundary asserted directly.
 import assert from "node:assert/strict"
 import { assemble, prepareCard } from "../src/assembly.ts"
-import type { Beat, Card } from "../src/card.ts"
+import type { Card } from "../src/card.ts"
 import { makeDerived } from "../src/derived.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
 import { full } from "./cards/index.ts"
 
-type Turn = TurnOf<Beat>
+type Turn = TurnOf
 // Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
 // the boundary a block of two behind them.
 const derivedOf = (card: Card, policy = { budget: 0, keep: 2, block: 2 }) => {
@@ -26,18 +26,13 @@ const add = (path: readonly Turn[], t: Partial<Turn> = {}): Turn[] => [
   {
     changes: [],
     deliveries: [],
-    opportunities: [],
     id: NodeId.make(next++),
     parent: path.at(-1)?.id ?? null,
     input: { text: "wait" },
     read: [],
-    beats: [],
     answers: {},
     end: "end",
-    brief: { must: [], may: [] },
     reply: [{ type: "text", text: `PROSE#${next}` }],
-    fired: [],
-    violated: [],
     products: {},
     ...t,
   },
@@ -66,15 +61,21 @@ test("Derived lore counters in the window (§8 item 4) A recurring entry", () =>
   assert.deepEqual(counters([]), { since: Infinity, shown: 0, floor: 1 })
   const g0 = gate([])
   assert.deepEqual(
-    [g0.offered, g0.disclosures, g0.open],
-    [[{ id: "echo", layer: 2 }], [{ id: "echo", layer: 1 }], [{ id: "echo", layer: 2 }]],
+    [g0.offered, g0.disclosures],
+    [
+      [{ id: "echo", layer: 2 }],
+      [
+        { id: "echo", layer: 1 },
+        { id: "echo", layer: 2 },
+      ],
+    ],
   )
-  const a = add([], { read: g0.disclosures, fired: [{ id: "echo", layer: 2 }] })
+  const a = add([], { read: g0.disclosures })
   assert.deepEqual([counters(a), gate(a).offered], [{ since: 1, shown: 1, floor: 1 }, []]) // since = 1
   const b = add(a)
   assert.deepEqual([counters(b), gate(b).offered], [{ since: 2, shown: 1, floor: 1 }, [{ id: "echo", layer: 3 }]])
   // shown twice: the window never opens again
-  const c = add(add(add(b, { fired: [{ id: "echo", layer: 3 }] })))
+  const c = add(add(add(b, { read: [{ id: "echo", layer: 3 }] })))
   assert.deepEqual([counters(c), gate(c).offered], [{ since: 3, shown: 2, floor: 1 }, []])
 })
 
@@ -217,7 +218,7 @@ test("World participates in settlement dependencies, including an amended ancest
   const card: Card = {
     ...full,
     lore: [],
-    rules: { fields: [], actions: [{ id: "pass", text: "Pass", when: { path: "world.scene.open", is: true } }] },
+    rules: { fields: [] },
     products: [
       {
         id: ProductId.make("scene"),
@@ -235,9 +236,9 @@ test("World participates in settlement dependencies, including an amended ancest
     ...prepared,
     rpg: {
       ...rpg,
-      fold: (...args: Parameters<typeof rpg.fold>) => {
+      settleReadouts: (...args: Parameters<typeof rpg.settleReadouts>) => {
         folds++
-        return rpg.fold(...args)
+        return rpg.settleReadouts(...args)
       },
     },
   }
@@ -247,7 +248,7 @@ test("World participates in settlement dependencies, including an amended ancest
     () => ({ budget: 0, keep: 2, block: 2 }),
   )
   const parent = add([], { changes: [{ kind: "patch_record", product: "scene", patch: { open: true }, prev: {} }] })
-  const path = add(parent, { beats: [{ next: "pass", seed: 0 }] })
+  const path = add(parent)
   assert.deepEqual(D.at(path).state, {})
   const firstFolds = folds
   D.at(path).node()
@@ -320,7 +321,7 @@ test("Re-read the same immutable branch after changing the active chronicle sele
       .map((d) => d.resourceId),
     [],
   )
-  assert.equal(view().ledger()[0]?.text, " → -; read -; fired -\n3 → -; read -; fired -")
+  assert.equal(view().ledger()[0]?.text, " → -; read -\n3 → -; read -")
 })
 
 test("derived values follow a card's own rules", () => {
@@ -341,7 +342,6 @@ test("derived values follow a card's own rules", () => {
       },
     ],
     rules: {
-      actions: [],
       fields: [],
       derived: [
         { id: "total", op: "sum", table: "bag", column: "mass" },
@@ -369,7 +369,7 @@ test("A digest can introduce the very entity consumed by the passage opening", (
   const D = derivedOf({
     ...full,
     lore: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     products: [
       {
         id: ProductId.make("bag"),

@@ -33,6 +33,7 @@ import {
   discardQueuedProse,
   composition,
   prose,
+  preparing,
   registry,
   revising,
   runNode,
@@ -189,8 +190,8 @@ export const createTurn = ({
     registry.set(runNode, action.kind === "runStage" || action.kind === "skipStage" ? action.node : null)
     streams.push(send(action, ends))
   }
-  /** A draft under `parent`, then the action. `text`: an edit's draft is the player's prose, shown while check and
-   *  record run over it. A fresh line (an act, a revised line) is nowhere else: a failed turn puts it back in the box. */
+  /** A draft under `parent`, then the action. `text`: an edit's draft is the player's prose, shown while
+   *  record runs over it. A fresh line (an act, a revised line) is nowhere else: a failed turn puts it back in the box. */
   const start = (parent: Id | null, input: Input, action: Action, text = "", submitted?: DraftModel) => {
     registry.set(error, null)
     registry.set(draft, {
@@ -283,7 +284,7 @@ export const createTurn = ({
       const input = { ...n.input, note: [n.input.note, note].filter(Boolean).join("\n") || undefined } // joined as the session joins it
       start(n.parent, input, { kind: "reword", node: id, ...(note !== undefined && { note }) })
     },
-    /** The prose rewritten by the player: check and record run over it, nothing is narrated. */
+    /** The prose rewritten by the player: record runs over it, nothing is narrated. */
     edit: (id: Id, text: string): void => {
       const n = node(id)
       start(n.parent, n.input, { kind: "edit", node: id, text }, text)
@@ -321,7 +322,17 @@ export const createTurn = ({
       go({ kind: "runStage", node: id, stage: "theater", product })
     },
     stop: async (): Promise<void> => {
-      if (!registry.get(working)) return
+      if (!registry.get(working)) {
+        if (registry.get(preparing) !== undefined) {
+          try {
+            await stop()
+            await wire.fetchStories()
+          } catch {
+            notifyError?.(t("common.actionFailed"))
+          }
+        }
+        return
+      }
       const mine = streams
       const asking = (stopping = {})
       let how: Awaited<ReturnType<typeof stop>> | "undelivered"

@@ -1,11 +1,5 @@
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
-// The workshop: where a card is written. Two pages. `Workshop` is its own list of
-// the install's cards with New at its head, on any tab; `ManuscriptPage` is one card open in a two-tab workbench:
-// Tab 1 (卡面与开场): title, one-line summary, default POV, default player persona, and openings.
-// Tab 2 (提示词): the shared `PromptsTab(source="card")` editing `card.lore` and `card.fiction`.
-//
-// Both tabs share one `desk` (debounced autosave with `rev` optimistic locking and `CheckpointControl`), so switching
-// tabs or leaving via Back / Play / Preview always flushes cleanly without overwriting unseen changes.
+// The manuscript and prompt tabs share one desk so leaving either tab flushes edits at the card's revision.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { JSX } from "@solidjs/web"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
@@ -15,6 +9,7 @@ import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { ask, blurField, dialogHandle, Modal, Switch } from "./controls.tsx"
+import { DirectorFields } from "./director-fields.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Plus, Stack, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
@@ -247,6 +242,9 @@ const EMPTY: Manuscript = {
   title: "",
   summary: "",
   hasPlayerCharacter: true,
+  director: false,
+  playbook: "",
+  deviationJudge: "",
   personaName: "",
   personaText: "",
   names: {},
@@ -595,6 +593,9 @@ export const ManuscriptPage = () => {
                 </ul>
               </Part>
             </Show>
+            <Part id="workshop-director" title={t("workshop.director")}>
+              <DirectorFields manuscript={manuscript()} write={write} />
+            </Part>
             <Show when={otherNames().length > 0}>
               <Part id="workshop-names" title={t("packs.names")}>
                 <div class="name-chips mt-2">

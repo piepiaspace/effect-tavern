@@ -10,7 +10,7 @@
 // view or the node (one module, no eager node object): the field
 // rows alone, the Status dot and the pill's yes/no (`fields`, `fieldChanged`, `marked`), a product's kind (`kindOf`), the input line and its channel, the parent,
 // the versions, the scene.
-import { drawn, type Check, type Field, type Rules, type State } from "@effect-tavern/runtime/src/card.ts"
+import { drawn, type Field, type Rules, type State } from "@effect-tavern/runtime/src/card.ts"
 import type { Cond } from "@effect-tavern/runtime/src/cond.ts"
 import { composer, kindOf, type Catalog, type Product, type Shape } from "@effect-tavern/runtime/src/product.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -33,7 +33,6 @@ export type Element =
       scale: boolean
     } // int with both bounds; cuts: the stage thresholds inside (min, max), sorted; scale: a point on an axis, not a stock
   | { kind: "value"; path: string; label: string; was: State[string]; now: State[string] } // any other change
-  | { kind: "check"; check: Check }
   | { kind: "clue"; id: string; text: string }
   | {
       kind: "product"
@@ -139,7 +138,7 @@ export { kindOf }
  *  by presence. */
 export const fresh = (v: unknown) => v !== undefined && !(Array.isArray(v) && v.length === 0)
 
-/** A turn's ledger: what it changed (field rows, checks, clues delivered) and the world products' new values or
+/** A turn's ledger: what it changed (field rows, clues delivered) and the world products' new values or
  *  rows. The model's chronicle (context) and the player's 小剧场 (theater) are not in it. */
 export const record = (
   rules: Rules,
@@ -148,7 +147,6 @@ export const record = (
   whens: readonly (Cond | undefined)[] = [],
 ): Element[] => {
   const out: Element[] = fields(rules, detail, whens)
-  for (const check of detail.checks) out.push({ kind: "check", check })
   for (const d of detail.deliveries) out.push({ kind: "clue", id: d.resourceId, text: d.text })
   for (const c of detail.productChanges) {
     const p = products.find((p) => p.id === c.id)

@@ -228,7 +228,6 @@ section {
     background: var(--surface-1);
   }
 }
-.drafts .prev,
 .dead .now {
   color: var(--ink-3);
   transition: color var(--dur-3) var(--ease);

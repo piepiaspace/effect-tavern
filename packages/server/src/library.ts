@@ -147,7 +147,7 @@ const FREE_CHAT_PREPARED = prepareCard(
     title: "自由对话",
     fiction: [],
     greetings: [],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     lore: [],
     guard: [],
   },
@@ -167,9 +167,7 @@ const PreviewHead = {
 }
 const PreviewAssumed = {
   assumedReads: Schema.optional(Schema.Array(Schema.String)),
-  assumedMust: Schema.optional(Schema.Array(Schema.String)),
-  assumedMay: Schema.optional(Schema.Array(Schema.String)),
-  assumedTone: Schema.optional(Schema.String),
+  assumedDirection: Schema.optional(Schema.String),
 }
 /** The facet a preview cuts: the hat alone; a card at an opening (`cardId` or `candidateCard`); a story's node (`nodeId`
  *  absent: the story's head; null: before its first turn). */
@@ -226,8 +224,9 @@ export const library = ({
   const liveCards = new Map<CardId, number>()
   const sessions = sessionCache<StoryId, { session: Session; turn: Turn; card: CardId }>({
     capacity: sessionCap,
-    pinned: (s) => s.turn.busy !== null || s.turn.pendingFailure,
+    pinned: (s) => s.turn.busy !== null || s.turn.preparing !== undefined || s.turn.pendingFailure,
     dropped: (s) => {
+      s.turn.abort()
       const n = (liveCards.get(s.card) ?? 0) - 1
       if (n <= 0) liveCards.delete(s.card)
       else liveCards.set(s.card, n)
@@ -255,10 +254,10 @@ export const library = ({
   }
   const secretOf = (id?: SecretId) => (id === undefined ? undefined : data.secrets.get(id))
   const decision = (): DecisionConfig | undefined => data.decision.read() as DecisionConfig | undefined
-  /** The hat id a routed phase wears: narrate + review stages (check, polish, record) only; an explicit null opts out
+  /** The hat id a routed phase wears: narrate + review stages (polish, record) only; an explicit null opts out
    *  of the main hat, undefined inherits it, and non-hat stages stay bare. */
   const hatFor = (r: Routing, phase: Phase | "author"): string | undefined => {
-    if (phase !== "narrate" && phase !== "check" && phase !== "polish" && phase !== "record") return undefined
+    if (phase !== "narrate" && phase !== "polish" && phase !== "record") return undefined
     const stageHat = r.stages ? r.stageHats?.[phase] : undefined
     return stageHat === null ? undefined : (stageHat ?? r.hat)
   }
@@ -627,6 +626,10 @@ export const library = ({
     return opened
   }
   const session = (id: StoryId): Session => open(id).session
+  const activity = (id: StoryId) => {
+    const turn = sessions.peek(id)?.turn
+    return { busy: turn?.busy ?? null, ...(turn?.preparing !== undefined && { preparing: turn.preparing }) }
+  }
   const timelineChange = (s: Session, { invalidated, node, ...change }: Change) => ({
     ...change,
     ...(node && { node: s.projectTimeline(node) }),
@@ -683,6 +686,9 @@ export const library = ({
     },
     policy,
     session,
+    abort: () => {
+      for (const { turn } of sessions.values()) turn.abort()
+    },
     /** A story's turn in flight (turn.ts), beside its session. */
     turn: (id: StoryId): Turn => open(id).turn,
     submit: (id: StoryId, action: unknown) => {
@@ -732,8 +738,7 @@ export const library = ({
        *  one's input, the time, and `busy`: the phase of a turn in flight, or null. A card's stories all open on the
        *  same greeting, so no line of the text tells them apart: a name the player gave does, and the last line they
        *  wrote recalls where the story stands. Every card's when `card` is absent. */
-      list: (card?: string): StoryRow[] =>
-        data.stories.list(card).map((s) => ({ ...s, busy: sessions.peek(s.id)?.turn.busy ?? null })),
+      list: (card?: string): StoryRow[] => data.stories.list(card).map((s) => ({ ...s, ...activity(s.id) })),
       useCardPack: (id: StoryId) => {
         if (sessions.peek(id)?.turn.busy) throw new Busy()
         if (!data.stories.useCardPack(id))
@@ -755,7 +760,7 @@ export const library = ({
           storedOnly(change.persona),
         )
         if (!story) throw new NoStory({ id })
-        return { ...story, busy: sessions.peek(id)?.turn.busy ?? null }
+        return { ...story, ...activity(id) }
       },
       /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the
        *  card's pick or the install's default leaves it alone. Throws when there is no such card. */
@@ -1007,11 +1012,9 @@ export const library = ({
         throw new PreviewError({ status: 404, message: `no card ${id}`, code: "no-card" })
       }
 
-      const assumed = ({ assumedReads, assumedMust, assumedMay, assumedTone }: Assumed) => ({
+      const assumed = ({ assumedReads, assumedDirection }: Assumed) => ({
         ...(assumedReads !== undefined && { assumedReads }),
-        ...(assumedMust !== undefined && { assumedMust }),
-        ...(assumedMay !== undefined && { assumedMay }),
-        ...(assumedTone !== undefined && { assumedTone }),
+        ...(assumedDirection !== undefined && { assumedDirection }),
       })
       const packNamesOf = (rows: Rows) => (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
 

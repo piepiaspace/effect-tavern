@@ -14,7 +14,6 @@ import { defaultAnswer, readStage } from "./script.ts"
 const Expect = Schema.Struct({
   state: Schema.optionalKey(Schema.Record(Schema.String, Schema.Union([Schema.Number, Schema.String, Schema.Boolean]))),
   events: Schema.optionalKey(Schema.Array(Schema.String)),
-  windows: Schema.optionalKey(Schema.Array(Schema.String)),
   lore: Schema.optionalKey(Schema.Array(Schema.String)),
   delivered: Schema.optionalKey(Schema.Array(Schema.String)),
   resident: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -23,7 +22,6 @@ const Expect = Schema.Struct({
   world: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
 })
 const Scenario = Schema.Struct({
-  seed: Schema.optionalKey(Schema.Int),
   greeting: Schema.optionalKey(Schema.Int),
   pack: Schema.optionalKey(Schema.String),
   steps: Schema.Array(
@@ -218,7 +216,7 @@ export const playScenario = async (
     }
     return defaultAnswer(doc, { notes: "", options: [] })
   })
-  const session = makeSession({ card, rows: () => rows, model: () => model, seed: scenario.seed })
+  const session = makeSession({ card, rows: () => rows, model: () => model })
   if (scenario.greeting !== undefined) {
     const greeting = card.greetings[scenario.greeting]
     if (!greeting) throw new Error(`unknown greeting ${scenario.greeting}`)
@@ -233,7 +231,7 @@ export const playScenario = async (
       scripted = new Map()
       replies = Object.fromEntries(Object.entries(step.replies ?? {}).map(([phase, queue]) => [phase, [...queue]]))
       for (const phase of Object.keys(replies))
-        if (!["lookup", "decide", "direct", "narrate", "check", "polish", "record"].includes(phase))
+        if (!["lookup", "direct", "narrate", "polish", "record"].includes(phase))
           throw new Error(`unknown phase ${phase}`)
       for (const reply of replies.record ?? []) vet(reply)
       const failed: { product: string; message: string }[] = []
@@ -261,8 +259,7 @@ export const playScenario = async (
         state: node.state,
         events: node.events,
         end: node.turn.end,
-        windows: node.turn.opportunities.map((d) => `${d.id}#${d.layer}`),
-        lore: [...node.turn.read, ...node.turn.fired].map((d) => `${d.id}#${d.layer}`),
+        lore: node.turn.read.map((d) => `${d.id}#${d.layer}`),
         delivered: node.delivered.map((d) => d.resourceId),
         resident: session.resident(node.id).map((d) => d.resourceId),
         products: node.turn.products,

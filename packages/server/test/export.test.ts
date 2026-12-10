@@ -10,18 +10,13 @@ import { backup, disposition, markdown, type Exported } from "../src/export.ts"
 const turn = (id: number, parent: number | null, input: Turn["input"], reply: Turn["reply"]): Turn => ({
   changes: [],
   deliveries: [],
-  opportunities: [],
   id: NodeId.make(id),
   parent: parent === null ? null : NodeId.make(parent),
   input,
   read: [],
-  beats: [],
   answers: {},
   end: "end",
-  brief: { must: [], may: [] },
   reply,
-  fired: [],
-  violated: [],
   products: {},
 })
 const story = {

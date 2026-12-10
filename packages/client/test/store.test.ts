@@ -3,8 +3,7 @@ import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { CLOCKED } from "./settle.ts"
 import { emptyDraft } from "../src/composition.ts"
 import { timelineNode as node } from "./fixtures.ts"
-// The reducer on a scripted event sequence: path follows head, a draft grows by frames and starts over on the rewrite,
-// a change event lands it and moves head.
+// The reducer follows checkout, plays streamed prose by frame, and lands each change under its own parent.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics"
 import assert from "node:assert/strict"
@@ -64,24 +63,15 @@ test("the path runs to head and follows a checkout", () => {
 
 let n = 0
 
-test("a narrate with no target is a continuation (prefill resume); a rewrite names the version it stands in for", () => {
+test("a narrate without a target resumes the same prose and a passage starts beneath its parent", () => {
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "!" } })
   while (registry.get(draft)!.text !== "hello!" && n++ < 200) tick()
-  assert.deepEqual([registry.get(draft)!.text, registry.get(draft)!.prev], ["hello!", undefined])
-  // the first draft lands, check judges it, and the rewrite opens beside it with its prose greyed
+  assert.equal(registry.get(draft)!.text, "hello!")
   apply({ kind: "change", node: node(3, 1, "hello!"), head: NodeId.make(3) })
-  apply({ kind: "stage", phase: "check" })
-  apply({
-    kind: "stage",
-    phase: "narrate",
-    draft: { parent: NodeId.make(1), input: { text: "x" }, replace: NodeId.make(3) },
-  })
-  n = 0
-  while (registry.get(draft)?.prev !== "hello!" && n++ < 200) tick()
-  assert.deepEqual([registry.get(draft)!.text, registry.get(draft)!.prev], ["", "hello!"])
+  apply({ kind: "stage", phase: "narrate", draft: { parent: NodeId.make(3), input: { text: "" } } })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "again" } })
-  apply({ kind: "change", node: node(4, 1, "again"), head: NodeId.make(4) })
+  apply({ kind: "change", node: node(4, 3, "again"), head: NodeId.make(4) })
   assert.notEqual(registry.get(draft), null) // the node waits behind the queued graphemes
   n = 0
   while (registry.get(draft) !== null && n++ < 120) tick()
@@ -89,34 +79,24 @@ test("a narrate with no target is a continuation (prefill resume); a rewrite nam
   assert.equal(registry.get(log).nodes.size, 5)
   assert.deepEqual(
     registry.get(path).map((n) => n.id),
-    [0, 1, 4],
+    [0, 1, 3, 4],
   )
   tick() // a frame left over from before the node must not resurrect a draft
   assert.equal(registry.get(draft), null)
 })
 
 test("A stage that arrives while graphemes are still queued waits behind them", async () => {
-  // A stage that arrives while graphemes are still queued waits behind them (the cursor and the Record slot never
-  // overtake the prose); the rewrite waits too, so the whole first draft greys; the calls file under the node.
+  // The record indicator waits until the queued prose has finished playing.
   registry.set(draft, { parent: NodeId.make(4), input: { text: "y" }, text: "" })
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "slow words" } })
   apply({ kind: "change", node: node(5, 4, "slow words"), head: NodeId.make(5) })
-  apply({ kind: "stage", phase: "check" })
+  apply({ kind: "stage", phase: "record" })
   tick()
   assert.equal(registry.get(stage), "narrate")
-  apply({
-    kind: "stage",
-    phase: "narrate",
-    draft: { parent: NodeId.make(4), input: { text: "y" }, replace: NodeId.make(5) },
-  })
-  apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "second" } })
-  apply({ kind: "change", node: node(6, 4, "second"), head: NodeId.make(6) })
   n = 0
-  while (registry.get(draft)?.prev !== "slow words" && n++ < 200) tick()
-  assert.deepEqual([registry.get(draft)!.prev, registry.get(stage)], ["slow words", "narrate"])
-  while (registry.get(draft) !== null && n++ < 400) tick()
-  assert.deepEqual([registry.get(draft), registry.get(log).head], [null, 6])
+  while (registry.get(draft) !== null && n++ < 200) tick()
+  assert.deepEqual([registry.get(draft), registry.get(log).head, registry.get(stage)], [null, 5, "record"])
   const { artifact } = await captureArtifact(
     () => {
       registry.set(draft, { parent: null, input: { text: "saved input" }, text: "saved prose", fresh: true })

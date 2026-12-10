@@ -16,7 +16,7 @@ Start from the [minimal template](https://github.com/piepiaspace/effect-tavern/b
 
 <Steps>
   <Step title="Build the mechanism">
-    Use one-line placeholders for prose. Decide whether the player has a character, then add fields, actions, readouts, lore and products. Run `tavern card check` until there are no errors, then use `tavern card test` to lock down key behavior without spending tokens.
+    Use one-line placeholders for prose. Decide whether the player has a character, then add fields, readouts, lore and products. Run `tavern card check` until there are no errors, then use `tavern card test` to lock down key behavior without spending tokens.
   </Step>
   <Step title="Write the prose">
     Once the mechanism is settled, write the setting, characters, openings and each layer of the secrets. Use `tavern card view` to see exactly what the model reads, especially on either side of a state change.
@@ -36,11 +36,12 @@ See the [CLI page](/reference/) for how to use each command.
 | World premise, point of view and style | `lore` with `activation: always` |
 | Characters, and descriptions that change with state | `fiction` |
 | Openings | `greetings` |
-| Values, actions, dice and story judgements | `rules` |
+| Fields and questions about what happened in the prose | `rules.fields`, `rules.readouts` |
+| Outline, act goals and offscreen plans | `director.playbook` |
 | Gradual reveals and background material | `lore` |
 | World state, memory and side scenes | `products` |
 | Chapter changes, time loops and endings | `passages` |
-| Prohibitions and stock phrases to check after writing | `guard`, `lexicon` |
+| Constraints for the director and stock phrases to polish | `guard`, `lexicon` |
 | Images, audio and panels in the story | `catalogs`, `media`, `views` |
 
 ## Three key mechanisms
@@ -81,4 +82,4 @@ Unroll a V2 or V3 card with `tavern card unroll`, then use this table to move it
 | Depth injection, Author's Note | Style goes in always-on `lore`, prohibitions in `guard`, stock phrases in `lexicon` and state changes in `fiction` bands |
 | Status bars, MVU, regex scripts | Values go in `rules`, tables and side scenes in `products`, and the interface becomes a [view](/cards/views/) |
 | `{{user}}`, `{{char}}` | Keep them. Set the name for `{{char}}` in `names`; `{{user}}` comes from the player's persona |
-| `{{setvar}}`, `{{roll}}` | Fields, conditions, effects and action rolls |
+| `{{setvar}}` | Capture the relevant change with a readout and apply its effects to fields |

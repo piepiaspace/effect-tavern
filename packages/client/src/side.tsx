@@ -78,14 +78,13 @@ import {
   locals,
   page,
   personas,
-  registry,
   stories,
   type StoryRow,
 } from "./store.ts"
 import { writingLine } from "./pack.ts"
 import { cycle, pick } from "./theme.ts"
 import { hasAvailableUpdate } from "./updater.ts"
-import { cardFile, fetchStories, onDownload, putLocalMetadata, searchStories } from "./wire.ts"
+import { cardFile, onDownload, putLocalMetadata, searchStories } from "./wire.ts"
 import { t } from "./i18n.ts"
 
 /** What the theme key is called on each pick: its name says the state it is in, as the language key's does. */
@@ -322,14 +321,6 @@ export const Sidebar = (props: {
       equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
     },
   )
-  // a turn in flight anywhere on the shelf: the listing is read again every few seconds while a dot shows, so the
-  // dots go out when the turns land (the open story's own stream refreshes it on its own)
-  onSettled(() => {
-    const id = setInterval(() => {
-      if (registry.get(stories)?.stories.some((s) => s.busy !== null)) fetchStories().catch(() => {}) // the dots stay until a read succeeds
-    }, 5000)
-    return () => clearInterval(id)
-  })
   const toShelf = () => void toHome()
   const pickCard = (id: CardId) => void leaveFor(() => browse(id))
   const pickStory = (s: StoryRow) =>

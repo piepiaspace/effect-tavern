@@ -3,7 +3,7 @@ import { CardId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // The workshop's reading of a card and its way back (src/manuscript.ts): every fixture card comes back byte-for-byte
 // untouched, Tab 1 edits title/summary/player character/persona/greetings losslessly, and Tab 2 shares PromptsTab(source="card")
 // over card.fiction and card.lore.
-import { checkBackground, resolve } from "@effect-tavern/runtime/src/layer.ts"
+import { resolve } from "@effect-tavern/runtime/src/layer.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { cardNames, loadCard } from "../../runtime/test/cards/index.ts"
@@ -16,7 +16,7 @@ const blank: Card = {
   id: CardId.make("card-1"),
   fiction: [],
   greetings: [],
-  rules: { fields: [], actions: [] },
+  rules: { fields: [] },
   lore: [],
   guard: [],
 }
@@ -69,6 +69,9 @@ test("Editing either half preserves the other; clearing the last meaningful fiel
 test("A new standing entry is visible to background stages unless its author selects narration only", () => {
   let m = manuscriptOf(blank)
   assert.deepEqual(m, {
+    director: false,
+    playbook: "",
+    deviationJudge: "",
     title: "",
     summary: "",
     hasPlayerCharacter: true,
@@ -105,6 +108,7 @@ test("A new standing entry is visible to background stages unless its author sel
     sections: [],
   }
   const typed: Manuscript = {
+    ...m,
     title: " 雨夜 ",
     summary: "",
     hasPlayerCharacter: false,
@@ -150,14 +154,14 @@ test("A new standing entry is visible to background stages unless its author sel
   const again = manuscriptOf(card)
   assert.ok(same(cardOf(card, again), card))
 
-  assert.ok(checkBackground(resolve(card, {})).some((m) => m.text === newStanding.body))
+  assert.ok(resolve(card, {}).standing.some((m) => m.text === newStanding.body))
   const asTail = cardOf(card, {
     ...again,
     prompts: [{ ...again.prompts[0], narrationOnly: true, position: "tail" }, again.prompts[1]],
   })
   assert.deepEqual(asTail.fiction, [{ id: "prompt-1", label: "盐 帮", text: "盐帮是城里最大的帮会。", at: "tail" }])
   assert.equal(asTail.lore.length, 1)
-  assert.ok(!checkBackground(resolve(asTail, {})).some((m) => m.text === newStanding.body))
+  assert.ok(!resolve(asTail, {}).standing.some((m) => m.text === newStanding.body))
   const reread = manuscriptOf(asTail)
   const shared = cardOf(asTail, {
     ...reread,
@@ -257,7 +261,7 @@ test("Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`
       { id: "b", label: "乙", text: "乙。", role: "system" },
     ],
     greetings: [{ note: "从雨里写起。" }, { text: "门开了。", do: [{ path: "warmth", set: 3 }] }],
-    rules: { fields: [{ path: "warmth", type: "int", min: 0, max: 10, initial: 0 }], actions: [] },
+    rules: { fields: [{ path: "warmth", type: "int", min: 0, max: 10, initial: 0 }] },
     lore: [
       {
         id: "信",
@@ -274,9 +278,16 @@ test("Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`
       },
     ],
     guard: ["不替玩家说话"],
+    director: { playbook: "留出答话的空隙。", codeMode: false, deviationJudge: "玩家是否离席？" },
   }
   const m = manuscriptOf(made)
   assert.ok(same(cardOf(made, m), made))
+  assert.deepEqual(cardOf(made, { ...m, playbook: "留意门外的人。" }).director, {
+    playbook: "留意门外的人。",
+    codeMode: false,
+    deviationJudge: "玩家是否离席？",
+  })
+  assert.equal(cardOf(made, { ...m, director: false }).director, undefined)
   assert.equal(m.prompts[3].layers?.length, 2)
   // Editing constrained fiction keeps `when`/`role` and order; editing layered/gated lore keeps `unlock`/`offer`; editing opening keeps `note`/`do`
   const edited = cardOf(made, {
@@ -377,20 +388,14 @@ test("The shipped `samples/ferry/ferry.yaml` sample card roundtrips key-for-key 
   assert.deepEqual(errors(cardOf(ferry, m)), [])
 })
 
-test("cardHoles(m, card) also scans read-only card fields (passages, guard, rules, products)", () => {
+test("cardHoles(m, card) also scans read-only card fields (passages, playbook, rules, products)", () => {
   const cardWithMacros: Card = {
     ...blank,
     passages: [{ when: { path: "step", op: "gte", value: 1 }, text: "来到{{town}}。", note: "{{guide}}带路。" }],
     guard: ["不要替{{user}}做决定，也别漏掉{{oath}}。"],
+    director: { playbook: "{{lord}}向{{envoy}}索回应兑现的诺言。" },
     rules: {
       fields: [],
-      actions: [
-        {
-          id: "talk",
-          text: "向{{lord}}汇报",
-          roll: { judge: "评估{{lord}}对{{envoy}}的信任" },
-        },
-      ],
       readouts: [
         {
           id: "mood",

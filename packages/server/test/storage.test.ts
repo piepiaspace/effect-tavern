@@ -179,7 +179,4 @@ const ask: Ask = {
   history: [],
   summarized: false,
   told: [],
-  outcome: [],
-  must: [],
-  may: [],
 }

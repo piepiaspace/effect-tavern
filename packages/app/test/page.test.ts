@@ -910,18 +910,18 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
           ms: 0,
           usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         }
-        const check: Call = { ...call, phase: "check", msgs: [], out: i === 1 ? firstOnly : head }
+        const recorded: Call = { ...call, phase: "record", msgs: [], out: i === 1 ? firstOnly : head }
         sent.length = received.length = 0
         // the store's filing (sqlite.ts `store`): one read, then its steps in the store's one write batch
-        batch(page, calls.file(NodeId.make(i), [call, check]))
+        batch(page, calls.file(NodeId.make(i), [call, recorded]))
         assert.equal(sent.length, 2, `write at node ${i}`)
         if (i > 1) assert.ok(!sent.some((body) => body.includes(head) || body.includes(history.at(-1)!)))
         history.push(prose)
         if ([5, 50, traced + 1].includes(i)) {
           sent.length = received.length = 0
-          assert.deepEqual(calls.get(NodeId.make(i)), [call, check])
+          assert.deepEqual(calls.get(NodeId.make(i)), [call, recorded])
           assert.equal(sent.length, 1)
-          assert.deepEqual(calls.list()[NodeId.make(i)], [call, check])
+          assert.deepEqual(calls.list()[NodeId.make(i)], [call, recorded])
           assert.equal(sent.length, 2)
           assert.equal(received[1].split(head).length - 1, 1)
         }
@@ -929,7 +929,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       const phases = db.query(
         "select json_extract(c.json,'$.call.phase') from call c join call_ref r on r.seq=c.seq join blob b on b.hash=r.hash where c.story=? and c.node=? and b.body=? order by c.seq",
       )
-      assert.deepEqual(phases.values(again.current, traced + 1, head), [["narrate"], ["check"]])
+      assert.deepEqual(phases.values(again.current, traced + 1, head), [["narrate"], ["record"]])
       assert.deepEqual(phases.values(again.current, traced + 1, history.at(-1)!), [["narrate"]])
       assert.deepEqual(calls.get(NodeId.make(1)), [])
       assert.equal(db.query("select 1 from blob where body=?").get(firstOnly), null)

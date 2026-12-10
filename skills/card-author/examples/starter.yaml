@@ -36,7 +36,6 @@ rules:
         - { id: cold, min: 0, label: 戒备 }
         - { id: neutral, min: 3, label: 平和 }
         - { id: warm, min: 7, label: 熟稔 }
-  actions: []
   readouts:
     - id: rapport
       text: 这一幕里，{{char}}对你表现出的态度变化

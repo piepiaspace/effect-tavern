@@ -570,7 +570,6 @@ greetings:
 rules:
   fields:
     - { path: 潮位, label: 潮位, group: 江面, type: int, min: 0, max: 3, initial: 1 }
-  actions: []
 lore:
   - id: setting
     title: 江岸

@@ -195,7 +195,7 @@ const show = Command.make(
     ),
     note: Flag.String("note").pipe(Flag.withDescription("sample player note for request assembly"), Flag.optional),
     prose: Flag.String("prose").pipe(
-      Flag.withDescription("sample narrator prose for check, polish, or record stage preview"),
+      Flag.withDescription("sample narrator prose for direct, polish, or record stage preview"),
       Flag.optional,
     ),
     state: Flag.KeyValuePair("state").pipe(

@@ -10,8 +10,7 @@ import { InvalidRequest } from "./errors.ts"
 // runs (session.ts); which of the two is this module's state. A `skipStage` sent while a run is in flight is the
 // signal's too: it cuts that stage alone and the run writes it `skipped`. `busy` is the phase running, or null; a story
 // runs one turn at a time (the wire answers a second action 409). `attach` is the late subscriber's: the snapshot (the
-// phase, and the draft: the parent it hangs under, the player's input, the prose so far, the first draft a rewrite
-// stands in for; a stage run on a node has none until it narrates) then the live events, no replay. A turn that fails with nobody subscribed keeps its failure for the next `attach`, which consumes it
+// phase, and the draft: its parent, input and prose so far) then live events. An unheard failure reaches the next attach
 // (snapshot, then the `error`); a new action clears it. The action's stream passes through `observe` (the server's
 // logbook, a reader only: the session's store files the calls with their nodes), whoever listens. The broadcast is
 // one Queue per subscriber, private to the run.
@@ -22,7 +21,6 @@ import {
   decodeAction,
   perform,
   type Action,
-  type DraftTarget,
   type Event,
   type Events,
   type Phase,
@@ -41,7 +39,7 @@ const first: Partial<Record<Action["kind"], Phase>> = {
   act: "lookup",
   swipe: "lookup",
   reword: "narrate",
-  edit: "check",
+  edit: "record",
 }
 /** The draft an action puts up, as the client draws it (client turn.ts): none for the ones that narrate nothing. */
 const draftInput = (s: Session, a: Action): Draft | null => {
@@ -84,21 +82,40 @@ interface Run {
   fiber?: Fiber.Fiber<void>
   subs: Set<Queue.Queue<Out, Cause.Done>>
 }
-/** The draft a narrate stage opens where it says its prose streams: a rewrite's shows the version it stands in for. */
-const draftAt = (s: Session, d: DraftTarget): Draft => {
-  const replaced = d.replace === undefined ? undefined : s.log.nodes.get(d.replace)
-  return { parent: d.parent, input: d.input, text: "", ...(replaced && { prev: textOf(replaced.reply) }) }
-}
-
 import { Busy } from "./errors.ts"
 export { Busy } from "./errors.ts"
 
+export type ObservedAction = Action | { readonly kind: "sleepDirect"; readonly node: NodeId }
 export const makeTurn = (
   s: Session,
-  observe: (action: Action, events: Events) => Events,
+  observe: (action: ObservedAction, events: Events) => Events,
   settled: () => void = () => {}, // the story may be idle now: its run ended, or its unheard failure was heard
 ) => {
   let run: Run | undefined
+  let preparing: { readonly node: NodeId; fiber?: Fiber.Fiber<void, unknown> } | undefined
+  const cancelPreparation = () => {
+    const job = preparing
+    preparing = undefined
+    if (job?.fiber) Effect.runFork(Fiber.interrupt(job.fiber))
+    return job !== undefined
+  }
+  const prepare = (node: NodeId) => {
+    const job: NonNullable<typeof preparing> = { node }
+    const events = s.prepareNotebook(node, () => preparing === job)
+    if (!events) return
+    preparing = job
+    job.fiber = Effect.runFork(
+      Stream.runDrain(observe({ kind: "sleepDirect", node }, events)).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (preparing !== job) return
+            preparing = undefined
+            settled()
+          }),
+        ),
+      ),
+    )
+  }
   let failed: { phase: Phase; draft: Draft | null; at: number; cause: Cause.Cause<unknown> } | undefined
   const subscribe = (r: Run): Stream.Stream<Out> => {
     const q = Effect.runSync(Queue.unbounded<Out, Cause.Done>())
@@ -106,11 +123,14 @@ export const makeTurn = (
     return Stream.fromQueue(q).pipe(Stream.ensuring(Effect.sync(() => void r.subs.delete(q))))
   }
   /** The run over: no longer the story's, every subscriber's stream ends. Idempotent. */
-  const end = (r: Run) => {
+  const end = (r: Run, prepareAt?: NodeId) => {
     const mine = run === r
     if (mine) run = undefined
     for (const q of r.subs) Queue.endUnsafe(q)
-    if (mine) settled()
+    if (mine) {
+      if (prepareAt !== undefined) prepare(prepareAt)
+      settled()
+    }
   }
   const track = (r: Run, e: Event) => {
     if (e.kind === "change" && e.node) {
@@ -120,13 +140,10 @@ export const makeTurn = (
     }
     if (e.kind === "stage") {
       r.phase = e.phase
-      // the draft is where the stage says (a rewrite beside its first draft, a passage under its parent); the run's
-      // own opening draft (an act's, its line and invocations) stays while nothing of the run has landed. A narrate
-      // with no target goes on in the open draft (a continuation); a stage after the prose leaves none open (a
-      // rewrite that failed before its first character: its first draft shows again).
+      // A new passage opens under its own parent. Keep an act's original draft with its resolved invocations.
       if (e.draft) {
-        if (!(r.draft && r.node === undefined && e.draft.replace === undefined)) r.draft = draftAt(s, e.draft)
-      } else if (e.phase === "check" || e.phase === "polish" || e.phase === "record") r.draft = null
+        if (!r.draft || r.node !== undefined) r.draft = { parent: e.draft.parent, input: e.draft.input, text: "" }
+      } else if (e.phase === "polish" || e.phase === "record") r.draft = null
     }
     if (e.kind === "delta" && e.part.type === "text-delta") {
       r.halts = true // reasoning is not prose: the client counts the same
@@ -153,6 +170,9 @@ export const makeTurn = (
     get pendingFailure(): boolean {
       return failed !== undefined
     },
+    get preparing(): NodeId | undefined {
+      return preparing?.node
+    },
     /** Decodes and submits an action; a busy turn accepts only a skip of one of its stages. */
     start: (raw: unknown): Stream.Stream<Out> => {
       const a = readInput(decodeAction, raw, "Invalid turn action")
@@ -160,6 +180,7 @@ export const makeTurn = (
         if (a.kind === "skipStage") return skip(run, a.node, a.stage)
         throw new Busy()
       }
+      cancelPreparation()
       failed = undefined
       const about = a.kind === "runStage" || a.kind === "skipStage"
       const { signal, send } = makeSignal()
@@ -174,6 +195,7 @@ export const makeTurn = (
       }
       run = r
       const events = subscribe(r)
+      let prepareAt: NodeId | undefined
       r.fiber = Effect.runFork(
         Stream.runForEach(observe(a, perform(s, a, signal)), (e) =>
           Effect.sync(() => {
@@ -181,6 +203,14 @@ export const makeTurn = (
             for (const q of r.subs) Queue.offerUnsafe(q, e)
           }),
         ).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (r.node === undefined) return
+              // A passage may be the last node the run landed. Use that node even when the action named its parent.
+              const landed = r.node >= r.next && (a.kind !== "greet" || !!s.log.nodes.get(r.next)?.input.note)
+              if (landed || (a.kind === "runStage" && a.stage === "record")) prepareAt = r.node
+            }),
+          ),
           Effect.catchCause((cause) =>
             Effect.sync(() => {
               if (Cause.hasInterruptsOnly(cause)) return
@@ -190,7 +220,7 @@ export const makeTurn = (
               else failed = { phase: r.phase, at, draft: r.draft, cause } // nobody heard it: the next attach does
             }),
           ),
-          Effect.ensuring(Effect.sync(() => end(r))),
+          Effect.ensuring(Effect.sync(() => end(r, signal.stopped() ? undefined : prepareAt))),
         ),
       )
       return events
@@ -198,14 +228,20 @@ export const makeTurn = (
     drop: (node: NodeId) => {
       if (run) throw new Busy()
       if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
-      return s.drop(node)
+      const change = s.drop(node)
+      if (cancelPreparation()) settled()
+      return change
     },
     /** "withdrawn" before the first character with nothing of the run landed (nothing is saved, the story is free at
      *  once), "halted" after it (the run ends at once on the same streams: narrate's prose so far lands as a `stopped`
      *  node, a later stage is cut, nothing after it runs), null when nothing runs. */
     stop: (): "withdrawn" | "halted" | null => {
       const r = run
-      if (!r) return null
+      if (!r) {
+        if (!cancelPreparation()) return null
+        settled()
+        return "halted"
+      }
       // the session commits on this thread, so its log says at once whether a node of the run landed, ahead of the
       // run's events reaching `track`
       if (r.halts || s.log.next !== r.next) {
@@ -218,6 +254,7 @@ export const makeTurn = (
     },
     /** Interrupts any turn in flight at once without saving a node, when the story or its card is being removed. */
     abort: () => {
+      cancelPreparation()
       failed = undefined
       const r = run
       if (!r) return

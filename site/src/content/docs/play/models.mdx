@@ -13,12 +13,7 @@ A `Connection` stores settings such as the endpoint, model and output limit, alo
 
 ## The decision model
 
-A `DecisionModel` scores yes-or-no questions and writes no text. It is optional and supports Google, OpenAI and TypeSafe. Once it is set up, turn on **Pre-check** under **Default model** to use it in two stages:
-
-- `lookup`: when the catalog is small enough, it picks this turn's entries directly.
-- `check`: when every result is clearly fine, it passes the prose directly.
-
-If the catalog is too large, a result is unclear or the call fails, that stage's language model takes over. The decision model never triggers a rewrite itself.
+A decision connection answers structured questions. Lookup can use it to select entries from a small catalog, record can score eligible readouts, and automatic theaters and semantic polish can use author-defined criteria. A director with a `deviationJudge` can ask whether the new input calls for revising a prepared direction before narration.
 
 ## Hats
 
@@ -30,9 +25,9 @@ Some models need a particular message format to continue a story well. A `Hat` h
 | `narrate.head` | After the setting and before the history |
 | `narrate.turn` | After the history and before the player's input |
 | `narrate.tail` | At the very end of the narration request |
-| `review.head` | After the shared setting in `check`, `polish` and `record` |
+| `review.head` | After the shared setting in `polish` and `record` |
 
-`lookup`, `decide` and `direct` never use a hat. A slot can hold role messages or a tool handshake. If the connection does not support prefill, the narration request cannot end with an `assistant` message.
+`lookup` and `direct` never use a hat. A slot can hold role messages or a tool handshake. If the connection does not support prefill, the narration request cannot end with an `assistant` message.
 
 ## Deliver prose through a tool
 

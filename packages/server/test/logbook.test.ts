@@ -71,27 +71,22 @@ const scripts: Record<string, { action: Action; steps: Step[]; end?: "fail" | "i
       stage("narrate"),
       ...prose,
       call("narrate", 6400, u(3100, 642, 2900)),
-      stage("check"),
-      call("check", 900, u(2500, 20, 2000)),
+      stage("polish"),
+      call("polish", 900, u(2500, 20, 2000)),
       change(7),
       stage("record"),
       call("record", 2100, u(2600, 300, 2000)),
       change(7),
     ],
   },
-  rewrite: {
+  swipe: {
     action: { kind: "swipe", node: NodeId.make(6) },
     steps: [
       stage("narrate"),
       ...prose,
       call("narrate", 5000, u(3000, 600)),
-      stage("check"),
-      call("check", 800, u(2400, 30)),
-      stage("narrate"),
-      ...prose,
-      call("narrate", 5200, u(3300, 610)),
-      stage("check"),
-      call("check", 700, u(2600, 20)),
+      stage("polish"),
+      call("polish", 700, u(2600, 20)),
       change(8),
       stage("record"),
       call("record", 1900, u(2600, 280)),
@@ -113,12 +108,12 @@ const scripts: Record<string, { action: Action; steps: Step[]; end?: "fail" | "i
     end: "fail",
   },
 }
-// failed at each kind of stage: a native one (lookup, record), an object one (decide, check, polish), the streamed prose
-for (const phase of ["lookup", "decide", "narrate", "check", "polish", "record"] as const) {
+// failed at each kind of stage: a native one (lookup, record), an object one (direct, polish), the streamed prose
+for (const phase of ["lookup", "direct", "narrate", "polish", "record"] as const) {
   const before: Step[] =
     phase === "lookup"
       ? []
-      : phase === "decide"
+      : phase === "direct"
         ? [stage("lookup"), call("lookup", 1000, u(1800, 60))]
         : [
             stage("lookup"),
@@ -127,12 +122,11 @@ for (const phase of ["lookup", "decide", "narrate", "check", "polish", "record"]
             ...prose,
             call("narrate", 4000, u(3000, 500)),
           ]
-  const landed = phase === "record" ? [stage("check"), call("check", 500, u(2000, 20)), change(10)] : []
+  const landed = phase === "record" ? [stage("polish"), call("polish", 500, u(2000, 20)), change(10)] : []
   scripts[`failed-${phase}`] = {
     action: { kind: "act", input: { text: "go" } },
     steps: [
       ...before,
-      ...(phase === "polish" ? [stage("check"), call("check", 500, u(2000, 20))] : []),
       ...landed,
       stage(phase),
       call(phase, 3100, u(0, 0), { fault }),
@@ -302,7 +296,7 @@ const summaries = (rows: readonly string[]) =>
 const golden = async (columns: number, lang: Lang, level: "quiet" | "turn" | "full" = "turn") => {
   const { screen } = await playAll({ columns, lang, level }, [
     "landed",
-    "rewrite",
+    "swipe",
     "stopped",
     "withdrawn",
     "failed-narrate",
@@ -314,7 +308,9 @@ test("a turn's log at each width and language", async () => {
   for (const columns of [48, 100]) {
     for (const lang of ["zh", "en"] as const) {
       const lines = await golden(columns, lang)
-      assert.ok(summaries(lines).some((l) => l.includes("─ lookup narrate check record · 10.9s ↑10,200 ↓1,042 ↻8,400")))
+      assert.ok(
+        summaries(lines).some((l) => l.includes("─ lookup narrate polish record · 10.9s ↑10,200 ↓1,042 ↻8,400")),
+      )
       assert.ok(lines.includes(refused.responseBody))
       for (const l of lines.filter((l) => l !== refused.responseBody)) assert.ok(width(l) <= columns - 1, l)
       const quiet = await golden(columns, lang, "quiet")
@@ -331,7 +327,7 @@ test("A failed attempt can recover", async () => {
   const error = "group denied\n\u001b[2J"
   const request: Event = {
     kind: "exchange",
-    phase: "check",
+    phase: "lookup",
     model: "m",
     attempt: 1,
     exchange: { kind: "request", url: "https://example.test", body },
@@ -344,7 +340,7 @@ test("A failed attempt can recover", async () => {
     await run(
       book.turn(StoryId.make(3), card)(
         { kind: "act", input: { text: "" } },
-        Stream.fromIterable([request, response, call("check", 100, u(0, 0), { via: "decision" }).e, change(8).e]),
+        Stream.fromIterable([request, response, call("lookup", 100, u(0, 0), { via: "decision" }).e, change(8).e]),
       ),
     )
     const shown = screen.shown().join("\n")
@@ -392,7 +388,7 @@ test("colour, and the live row on a terminal we own", async () => {
   // date); at 48 columns the facts run on under it; no live row stays
   assert.equal(
     rows.at(-2),
-    "\x1b[2m──\x1b[22m \x1b[2m14:02\x1b[22m \x1b[32m✓\x1b[39m 伴星 \x1b[2m#3\x1b[22m\x1b[2m ─ \x1b[22mlookup narrate check",
+    "\x1b[2m──\x1b[22m \x1b[2m14:02\x1b[22m \x1b[32m✓\x1b[39m 伴星 \x1b[2m#3\x1b[22m\x1b[2m ─ \x1b[22mlookup narrate polish",
   )
   assert.ok(screen.raw().includes("\r\x1b[K"))
   assert.equal(rows.at(-1), "   record · 10.9s ↑10,200 ↓1,042 ↻8,400 \x1b[2m──\x1b[22m")
@@ -745,9 +741,9 @@ test("what ran and the Inspector's pills, from a turn's exchanges and calls", as
     book.turn(StoryId.make(3), card)(
       { kind: "act", input: { text: "go" } },
       Stream.fromIterable([
-        sent("check", 1),
-        back("check", 1),
-        call("check", 100, u(0, 0), { via: "decision", out: { verdict: "escalate" } }).e,
+        sent("lookup", 1),
+        back("lookup", 1),
+        call("lookup", 100, u(0, 0), { via: "decision", out: { verdict: "escalate" } }).e,
         sent("narrate", 2),
         back("narrate", 2),
         call("narrate", 100, u(1000, 10)).e,
@@ -763,7 +759,7 @@ test("what ran and the Inspector's pills, from a turn's exchanges and calls", as
   )
   const said = summaries(screen.shown())
   assert.equal(said.length, 1)
-  assert.match(said[0], /─ narrate record ×2 · check 预检 转交 · record 超出预算 · [\d.]+s ↑2,200 ↓30 ↻1,100 ─/)
+  assert.match(said[0], /─ narrate record ×2 · lookup 预检 转交 · record 超出预算 · [\d.]+s ↑2,200 ↓30 ↻1,100 ─/)
 })
 
 test("a failed stage that is the last one listed takes its pill in place", () => {
@@ -900,6 +896,8 @@ test("words table parity in zh and en (self-contained without importing packages
       runStage: "重试",
       theater: "小剧场",
       greet: "开始",
+      sleepDirect: "场记",
+      setNotebook: "编辑场记",
       skipStage: "跳过",
     },
     precheck: "预检",
@@ -926,6 +924,8 @@ test("words table parity in zh and en (self-contained without importing packages
       runStage: "Retry",
       theater: "Theater",
       greet: "Begin",
+      sleepDirect: "Notebook",
+      setNotebook: "Edit notebook",
       skipStage: "Skip",
     },
     precheck: "pre-check",

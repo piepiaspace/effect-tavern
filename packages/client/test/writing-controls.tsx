@@ -40,7 +40,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     greetings: [],
     guard: [],
     lore: [{ id: "secret", text: "Hidden lore reveal." }],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     products: [
       { id: ProductId.make("notes"), role: "chronicle", shape: { kind: "text" }, text: "Record events.", on: false },
       { id: ProductId.make("world"), role: "world", shape: { kind: "text" }, text: "Hidden world rule." },

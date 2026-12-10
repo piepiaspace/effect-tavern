@@ -7,8 +7,6 @@ import type { Phase } from "../src/session.ts"
 export interface StageDoc {
   phase: Phase
   subject: string // the unwrapped <input> / <draft> / <scene> text, or the last message's text on narrate
-  open: string[] // Open: ids
-  rules: string[] // <rules> lines
   known: string[] // record's Known: items
   questions: { id: string; options: string[] }[] // record's readout questions, option ids
   asked: string[] // record's product asks
@@ -63,7 +61,6 @@ export const readStage = (o: FakeCall): StageDoc => {
   const msgs = o.prompt.map(fakeText)
   const last = msgs.at(-1) ?? ""
   const lines = msgs.flatMap((m) => m.split("\n"))
-  const rules = /<rules>\n([\s\S]*?)\n<\/rules>/.exec(msgs.join("\n"))?.[1]?.split("\n") ?? []
   const recordTask = last.split("\n</scene>\n\n")[1]?.split("\nQuestions: ")[0]?.split("\n") ?? []
   const qs =
     msgs
@@ -90,8 +87,6 @@ export const readStage = (o: FakeCall): StageDoc => {
       : tools.includes("search_context")
         ? "lookup"
         : (o.responseFormat?.type === "json" && o.responseFormat.name) || "narrate") as Phase,
-    open: (after(lines, "Open: ")?.split(" | ") ?? []).map((e) => head(e, "=")),
-    rules,
     known: after(lines, "Known: ")?.split("; ").filter(Boolean) ?? [],
     questions: qs.flatMap((l) => {
       const m = /^(\S+): .*\[(.*)\]$/.exec(l)
@@ -105,20 +100,16 @@ export const readStage = (o: FakeCall): StageDoc => {
   }
 }
 
-/** A well-formed answer for the stage, in `fake()`'s reply shape: lookup reads nothing, decide ends, direct opens what
- *  the gate offered, check is clean, polish echoes every target, record answers each question with its first option,
+/** A well-formed answer for the stage, in `fake()`'s reply shape: lookup reads nothing, direct leaves the notebook
+ *  empty, polish echoes every target, record answers each question with its first option,
  *  fills each asked product from `canned`, and synthesizes one row for any uncanned enum-table schema, narrate says hello. */
 export const defaultAnswer = (doc: StageDoc, canned: Record<string, unknown> = {}): FakeReply => {
   const json = (v: unknown) => ({ text: JSON.stringify(v) })
   switch (doc.phase) {
     case "lookup":
       return { text: "No additional context needed." }
-    case "decide":
-      return json({ next: "end" })
     case "direct":
-      return json({ must: [], may: doc.open, tone: "quiet" })
-    case "check":
-      return json({ fired: [], violated: [] })
+      return { text: "{}" }
     case "polish":
       return json(Object.fromEntries(doc.targets))
     case "record": {

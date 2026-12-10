@@ -12,18 +12,18 @@ const base: Card = {
   id: CardId.make("t"),
   fiction: [],
   greetings: [{ text: "开场。" }],
-  rules: { fields: [], actions: [] },
+  rules: { fields: [] },
   lore: [],
   guard: [],
 }
 
 test("The lore namespace is reserved for derived counters, including paths a card tries to declare below it", () => {
   for (const path of ["lore", "lore.li.since", "lore.custom"]) {
-    const ds = lint({ ...base, rules: { fields: [{ path, type: "int", initial: 0 }], actions: [] } })
+    const ds = lint({ ...base, rules: { fields: [{ path, type: "int", initial: 0 }] } })
     assert.ok(ds.some((d) => d.rule === "reserved-path" && d.level === "error" && d.path === `rules.fields.${path}`))
   }
   assert.ok(
-    !lint({ ...base, rules: { fields: [{ path: "lorekeeper", type: "int", initial: 0 }], actions: [] } }).some(
+    !lint({ ...base, rules: { fields: [{ path: "lorekeeper", type: "int", initial: 0 }] } }).some(
       (d) => d.rule === "reserved-path",
     ),
   )
@@ -105,9 +105,9 @@ test("orphan-event: a window on an event nothing emits is an error; an emitted e
       ...base,
       rules: {
         fields: [bond],
-        actions: [
-          { id: "talk", text: "说话", do: [{ event: "talked" }] },
-          { id: "gift", text: "送礼", do: [{ event: "gift:{bond}" }] },
+        readouts: [
+          { kind: "boolean", id: "talk", text: "说话", yes: [{ event: "talked" }] },
+          { kind: "boolean", id: "gift", text: "送礼", yes: [{ event: "gift:{bond}" }] },
         ],
       },
       lore: [
@@ -119,7 +119,7 @@ test("orphan-event: a window on an event nothing emits is an error; an emitted e
         },
       ],
     }).filter((d) => d.includes("orphan-event")),
-    ["error orphan-event lore.x.offer", "warn orphan-event rules.actions.talk.do[0]"],
+    ["error orphan-event lore.x.offer", "warn orphan-event rules.readouts.talk.yes[0]"],
   )
 })
 
@@ -130,14 +130,13 @@ test("dead-field: nothing writes it in play; a hidden field nothing reads", () =
         ...base,
         rules: {
           fields: [bond, { path: "end", type: "boolean", initial: false, hidden: true }],
-          actions: [],
           readouts: [readout],
         },
       },
       "dead-field",
     ),
     [
-      "warn rules.fields.end: no action or readout writes end: it never moves in play",
+      "warn rules.fields.end: no readout or passage writes end: it never moves in play",
       "warn rules.fields.end: end is hidden and nothing reads it (no when, unlock, offer or heading)",
     ],
   )
@@ -152,11 +151,6 @@ test("dead-field: nothing writes it in play; a hidden field nothing reads", () =
     }),
     [],
   )
-  assert.deepEqual(
-    said({ ...base, rules: { fields: [bond, gold], actions: [pay], readouts: [readout] } }, "prose-cannot-move"),
-    ["warn rules.fields.gold: gold: written by actions only; the prose cannot move it."],
-  )
-  assert.deepEqual(said({ ...base, rules: { fields: [gold], actions: [pay] } }, "prose-cannot-move"), [])
   assert.deepEqual(
     said(banded({ path: "bond", op: "lt", value: 8 }, { path: "bond", op: "gte", value: 8 }), "band-gap"),
     [],
@@ -220,25 +214,20 @@ const when = { path: "line", is: "b" } as const
 const line = { path: "line", type: "enum", options: ["a", "b"], initial: "a" } as const
 
 const opened = (fields: Card["rules"]["fields"], extra: Partial<Card> = {}) =>
-  said({ ...base, rules: { fields, actions: [] }, ...extra }, "dead-field")
-
-// prose-cannot-move: written by actions only while the card has readouts. No readouts at all = mechanical by choice.
-const gold = { path: "gold", type: "int", min: 0, initial: 0 } as const
-
-const pay = { id: "pay", text: "付钱", do: [{ path: "gold", add: 3 }] }
+  said({ ...base, rules: { fields }, ...extra }, "dead-field")
 
 // band-gap: variants on one field cover 0..20 edge to edge, or the lint names the hole / the overlap.
 const banded = (...whens: Card["fiction"][number]["when"][]): Card => ({
   ...base,
   fiction: whens.map((when, i) => ({ id: `b${i}`, text: "带。", when })),
-  rules: { fields: [bond], actions: [], readouts: [readout] },
+  rules: { fields: [bond], readouts: [readout] },
 })
 
 // unreachable-layer: an unlock outside the bounds; layers past every unlock behind an offer that never holds.
 // `{ any: [] }` as layer 1's unlock is the card saying "not in play" and is left alone.
 const lored = (lore: Card["lore"]): Card => ({
   ...base,
-  rules: { fields: [bond], actions: [], readouts: [readout] },
+  rules: { fields: [bond], readouts: [readout] },
   lore,
 })
 
@@ -294,15 +283,14 @@ test("unknown-path: a Cond, an effect or a roll naming a path no field declares"
       fiction: [{ id: "f", text: "带。", when: { path: "lore.x.shown", is: 0 } }],
       rules: {
         fields: [bond],
-        actions: [{ id: "a", text: "动", roll: { path: "luck" }, hit: [{ path: "gold", add: 1 }] }],
-        readouts: [readout],
+        readouts: [readout, { id: "a", kind: "boolean", text: "动", yes: [{ path: "gold", add: { path: "luck" } }] }],
       },
     }).filter((d) => d.includes("unknown-path")),
     [
       "error unknown-path fiction.f.when",
       "error unknown-path lore.l.unlock",
-      "error unknown-path rules.actions.a.hit[0]",
-      "error unknown-path rules.actions.a.roll",
+      "error unknown-path rules.readouts.a.yes[0]",
+      "error unknown-path rules.readouts.a.yes[0]",
       "error unknown-path heading",
     ],
   )
@@ -314,7 +302,7 @@ test("catalogs: an item's `when` is a Cond like any (unknown-path); a column nam
   assert.deepEqual(
     of({
       ...base,
-      rules: { fields: [bond], actions: [] },
+      rules: { fields: [bond] },
       catalogs: [
         {
           id: "cg",
@@ -427,7 +415,7 @@ test("empty-greeting: a greeting is text, a note, or both; with neither there is
 test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank labels", () => {
   const validMedia: Card = {
     ...base,
-    rules: { fields: [bond], actions: [], readouts: [readout] },
+    rules: { fields: [bond], readouts: [readout] },
     catalogs: [
       {
         id: "crossings",
@@ -595,7 +583,6 @@ test("bad-view (#248): a view's bindings are resolved against the card, every pr
         { path: "天气", type: "enum", options: ["晴", "雨"], initial: "晴" },
         { path: "a.b", type: "boolean", initial: false },
       ],
-      actions: [],
     },
     fiction: [
       { id: "moor", text: "船。", when: { path: "world.boat.mor", is: "江心" } },
@@ -868,9 +855,7 @@ test("bad-view (#248): a view's bindings are resolved against the card, every pr
 // The fixture cards (test/cards): no errors, and exactly these warnings (a new one fails here until it is meant).
 const templates: Record<string, string[]> = {
   wuxia: [
-    "warn orphan-event rules.actions.strike.miss[1]", // the miss reaches the narrator as a ledger line; nothing opens on it
-    "warn prose-cannot-move rules.fields.foe", // the duel is mechanical
-    "warn prose-cannot-move rules.fields.hp",
+    "warn orphan-event rules.readouts.strike.options.miss.do[1]", // the miss reaches the narrator as a ledger line; nothing opens on it
   ],
   banxing: [],
   ri: [
@@ -892,7 +877,7 @@ test("A band union covers adjacent intervals; invalid names and non-uniform cons
   ]
   const card: Card = {
     ...base,
-    rules: { fields: [{ path: "heat", type: "int", min: 0, max: 9, initial: 0, bands }], actions: [] },
+    rules: { fields: [{ path: "heat", type: "int", min: 0, max: 9, initial: 0, bands }] },
     fiction: [
       { id: "a", text: "A", when: { path: "heat", band: ["low", "mid"] } },
       { id: "b", text: "B", when: { path: "heat", band: "high" } },
@@ -934,7 +919,6 @@ test("derived values over a world table name real tables and columns", () => {
     ],
     rules: {
       fields: [],
-      actions: [],
       derived: [
         { id: "attending.total", table: "guests", op: "count", where: { path: "age", op: "gte", value: 18 } },
         { id: "senior", table: "guests", op: "any", where: { path: "age", op: "gt", value: 60 } },
@@ -1033,7 +1017,6 @@ test("dead fields, a band gap and bad views are reported", () => {
           ],
         },
       ],
-      actions: [],
     },
     fiction: [
       { id: "mode", text: "Yes", when: { path: "fields.mode", is: true } },

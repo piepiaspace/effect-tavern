@@ -10,19 +10,10 @@ export {
   type Drawn,
 } from "./card-display.ts"
 import { CardId, EntityId } from "./ids.ts"
-// §22: the card as DATA. `Card` is the whole thing: persona, narrative POV, fiction fragments, greetings, rules, lore, guard lines.
-// Everything the loop needs is derived from it (a card with no actions has no decide stage; no lore, no lookup).
-// The RPG half, `Rules`: fields with bounds, actions whose only branch is the die, effects that are
-// mutations (set / add / event) and a termination condition. Every node is a GUI control, a structured-
-// output target (the NL compile step) and directly evaluable — §16.4's admission test.
-// The LLM has two entries into settlement: a probability (`chance: { judge }`, answered inside the decide call and
-// recorded on the beat, so `reroll` keeps the GM's difficulty and re-rolls the die, §7.1) and a readout option (answered
-// inside the record call, after the prose, recorded on the node; see `Readout`).
-// Ceilings (developer modules, same `settle` signature): parameterised actions over tables, formulas beyond one path
-// reference, dynamic entities, time. Fields are flat paths for now.
+// Card mechanics settle opening effects, readout answers and manual adjustments along a branch.
 import { Rejected } from "./rejected.ts"
 import { entryFields, fixedPosition, checkAssetIds, checkContextPolicies, judgeMisplaced } from "./lore.ts"
-import { Effect, Random, Schema } from "effect"
+import { Schema } from "effect"
 import { fieldMeta } from "./field-meta.ts"
 import { Cond, holds, expandState, type State as Paths } from "./cond.ts"
 import { Fragment } from "./fragment.ts"
@@ -54,11 +45,6 @@ export const Field = Schema.Struct({
   start: Schema.optionalKey(Schema.Boolean), // the player may set it when a story opens (a greet's opening); `hidden` fields never
   view: Schema.optionalKey(Schema.Literals(["gauge", "scale"])), // how a two-bounded int is drawn when `drawn` would guess wrong: a stock with bands on it is still a gauge
 })
-export const Chance = Schema.Union([
-  Num,
-  Schema.Struct({ path: Schema.String }),
-  Schema.Struct({ judge: Schema.String }),
-])
 const row = Schema.Record(Schema.String, Schema.Unknown)
 export const WorldEffect = Schema.Union([
   Schema.Struct({ world: Schema.String, replace: Schema.Unknown }),
@@ -74,19 +60,8 @@ export const Effect_ = Schema.Union([
   Schema.Struct({ path: Schema.String, add: Schema.Union([Num, Schema.Struct({ path: Schema.String })]) }),
   Schema.Struct({ event: Schema.String }), // `{path}` interpolates the post-effect state; feeds narrator and ledger
 ])
-export const Action = Schema.Struct({
-  id: Schema.String,
-  text: Schema.String, // what the model sees as the option
-  when: Schema.optionalKey(Cond), // availability gate: an unavailable action is not a decodable answer
-  roll: Schema.optionalKey(Chance),
-  hit: Schema.optionalKey(Schema.Array(Effect_)),
-  miss: Schema.optionalKey(Schema.Array(Effect_)),
-  do: Schema.optionalKey(Schema.Array(Effect_)),
-})
 // A readout is a question asked AFTER the prose (record stage): the model answers, code applies the effects of the
-// answer. The model never sees the number; bands of the number are `when` fragments in the head. Same closed
-// vocabulary as actions, no die: a readout is a judgement about what the prose did, not a chance. Three forms, one
-// answer on the node (`Answers`, a string): a choice's option id, a boolean's "true" / "false", a score's level index.
+// answer. A choice stores its option id, a boolean stores true/false, and a score stores its level.
 const readoutHead = {
   id: Schema.String,
   text: Schema.String, // the question
@@ -133,37 +108,19 @@ export type DerivedDef = typeof DerivedDef.Type
 export const Rules = Schema.Struct({
   fields: Schema.Array(Field),
   derived: Schema.optionalKey(Schema.Array(DerivedDef)),
-  actions: Schema.Array(Action),
   readouts: Schema.optionalKey(Schema.Array(Readout)),
   over: Schema.optionalKey(Cond), // code-decided ending; `end` stays the model's
 })
 export type Rules = typeof Rules.Type
-export type Action = typeof Action.Type
 export type Field = typeof Field.Type
 export type State = Record<string, number | boolean | string>
-export interface Beat {
-  next: string
-  chance?: number
-  seed: number
-} // next = action id; chance only when the roll is a judge
 export type Answers = Record<string, string> // readout id → its answer (`readoutOptions` id), as recorded on the node
 export type Effect_ = typeof Effect_.Type
-/** A judged beat as it settled: the chance it was rolled against, the roll (0..1, from the seed), and which side it fell on. */
-export interface Check {
-  action: string
-  chance: number
-  roll: number
-  hit: boolean
-}
-
 export const decodeRules = Schema.decodeUnknownSync(Rules)
-export const rollOf = (seed: number) => Effect.runSync(Random.next.pipe(Random.withSeed(seed)))
 
 export const makeCard = (r: Rules) => {
   for (const f of r.fields)
     if (/^(fields|world|lore|meta|derived)(\.|$)/.test(f.path)) throw new Error(`${f.path}: reserved state namespace`)
-  // `end` is decide's answer for "no action": an action of that id could never be taken
-  if (r.actions.some((a) => a.id === "end")) throw new Error("rules.actions.end: end is reserved for taking no action")
   const fields = new Map(r.fields.map((f) => [f.path, f]))
   const initial: State = Object.fromEntries(r.fields.map((f) => [f.path, f.initial]))
   const fieldSchema = (f: typeof Field.Type) => {
@@ -201,8 +158,6 @@ export const makeCard = (r: Rules) => {
     return v
   }
   const fieldContext = (context: Paths, fields: State) => ({ ...context, fields, meta: fieldMeta(r.fields, fields) })
-  const available = (s: State, context: Paths = s) =>
-    r.actions.filter((a) => !a.when || holds(a.when, fieldContext(context, s)))
   const apply = (s: State, effects: readonly (typeof Effect_.Type)[], write?: WriteWorld) => {
     if (!effects.length) return { s, events: [] }
     const out = { ...s }
@@ -223,59 +178,6 @@ export const makeCard = (r: Rules) => {
     }
     return { s: validate(out), events }
   }
-  const chanceOf = (s: State, a: Action, b: Beat) => {
-    if (a.roll === undefined) return undefined
-    if (typeof a.roll === "number") return a.roll
-    if ("path" in a.roll) return num(s, a.roll.path)
-    if (b.chance === undefined) throw new Error(`${a.id}: judge chance missing on the beat`)
-    return b.chance
-  }
-  const settle = (s: State, b: Beat, write?: WriteWorld) => {
-    const a = r.actions.find((x) => x.id === b.next)
-    if (!a) throw new Error(`${b.next}: unknown action`)
-    const p = chanceOf(s, a, b)
-    if (p === undefined) return { ...apply(s, a.do ?? [], write), check: undefined }
-    const roll = rollOf(b.seed)
-    const hit = roll < p
-    return { ...apply(s, hit ? (a.hit ?? []) : (a.miss ?? []), write), check: { action: a.id, chance: p, roll, hit } }
-  }
-  const fold = (s: State, beats: readonly Beat[], write?: WriteWorld) =>
-    beats.reduce<{ s: State; events: string[]; checks: Check[] }>(
-      (acc, b) => {
-        const r = settle(acc.s, b, write)
-        return { s: r.s, events: [...acc.events, ...r.events], checks: r.check ? [...acc.checks, r.check] : acc.checks }
-      },
-      { s, events: [], checks: [] },
-    )
-  /** Decide schema for the current state: the enum is the gate; `chance` exists only when some available action is judged.
-   *  A turn is one beat at most (session.ts). */
-  const decideSchema = (s: State, context: Paths = s) => {
-    const acts = available(s, context)
-    const judged = acts.filter((a) => a.roll !== undefined && typeof a.roll === "object" && "judge" in a.roll)
-    const next = Schema.Literals([...acts.map((a) => a.id), "end"])
-    return judged.length
-      ? Schema.Struct({
-          next,
-          chance: Schema.optionalKey(Num.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
-        }).check(
-          Schema.makeFilter((d) =>
-            d.chance === undefined && judged.some((a) => a.id === d.next) ? "judge chance missing" : undefined,
-          ),
-        ) // keep an object schema on the wire; require chance when decoding a judged choice
-      : Schema.Struct({ next })
-  }
-
-  /** The available actions as decide offers them: the text expanded, the judge where the die is the model's estimate. */
-  const offered = (s: State, context: Paths = s) =>
-    available(s, context).map((a) => ({
-      id: a.id,
-      text: expandState(a.text, fieldContext(context, s)),
-      ...(a.roll &&
-        typeof a.roll === "object" &&
-        "judge" in a.roll && { judge: expandState(a.roll.judge, fieldContext(context, s)) }),
-    }))
-  const menu = (s: State, context: Paths = s) =>
-    offered(s, context).map((a) => `${a.id}: ${a.text}${a.judge !== undefined ? ` (estimate chance: ${a.judge})` : ""}`)
   // Readouts: asked on the post-settlement state; the enum of answers per question is the gate. Nothing asked → no
   // schema. With `names`, the wording expanded; a hole nothing fills stays as written (names.ts).
   const asked = (s: State, names?: Names, context: Paths = s): Readout[] =>
@@ -328,13 +230,7 @@ export const makeCard = (r: Rules) => {
     rules: r,
     initial,
     validate,
-    apply, // effects outside a beat or readout: a greeting's opening
-    available,
-    settle,
-    fold,
-    decideSchema,
-    offered,
-    menu,
+    apply,
     asked,
     shown,
     readoutSchema,
@@ -399,6 +295,16 @@ export type CardPersona = typeof CardPersona.Type
 export const hasCardPersona = (card: { persona?: CardPersona }) =>
   Boolean(card.persona?.name?.trim() || card.persona?.text?.trim())
 
+export const DirectorSpec = Schema.Union([
+  Schema.Boolean,
+  Schema.Struct({
+    playbook: Schema.String,
+    deviationJudge: Schema.optionalKey(Schema.String),
+    codeMode: Schema.optionalKey(Schema.Boolean),
+  }),
+])
+export type DirectorSpec = typeof DirectorSpec.Type
+
 export const Card = Schema.Struct({
   id: CardId,
   title: Schema.optionalKey(Schema.String), // shown in the client's header; the id when absent. Never reaches the model
@@ -414,8 +320,8 @@ export const Card = Schema.Struct({
   passages: Schema.optionalKey(Schema.Array(Passage)),
   rules: Rules,
   lore: Schema.Array(LoreEntry),
-  guard: Schema.Array(Schema.String), // checked after the prose, never shown to the narrator
-  director: Schema.optionalKey(Schema.Boolean),
+  guard: Schema.Array(Schema.String), // offstage constraints for the director and paragraph review
+  director: Schema.optionalKey(DirectorSpec),
   views: Schema.optionalKey(Schema.Array(ViewShell)),
   catalogs: Schema.optionalKey(Schema.Array(Catalog)), // attachments by id: an enum column's `catalog` names one
   products: Schema.optionalKey(Schema.Array(Product)),

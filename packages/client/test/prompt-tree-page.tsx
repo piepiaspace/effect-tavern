@@ -28,7 +28,7 @@ const card: Card = {
   ],
   greetings: [],
   guard: [],
-  rules: { fields: [{ path: "score", type: "int", initial: 0, min: 0, max: 10 }], actions: [] },
+  rules: { fields: [{ path: "score", type: "int", initial: 0, min: 0, max: 10 }] },
   lore: [
     { id: "vault", title: "Locked vault", layers: ["Locked vault"], unlock: { any: [] }, offer: { all: [] } },
     { id: "lamp", title: "Lamp", layers: ["Lamp oil"], access: { model: true, player: false } },
@@ -66,14 +66,9 @@ const storyPath = Array.from({ length: 4 }, (_, i) => ({
   input: { text: `Walk ${i + 1}` },
   read: [],
   deliveries: [],
-  opportunities: [],
-  beats: [],
   answers: {},
   end: "end" as const,
-  brief: { must: [], may: [] },
   reply: [{ type: "text" as const, text: `Day ${i + 1}.` }],
-  fired: [],
-  violated: [],
   products: {},
   changes: [],
 }))

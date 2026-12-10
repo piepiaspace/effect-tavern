@@ -20,6 +20,7 @@ import {
   updateComposition,
   cancelRevise,
   path,
+  preparing,
   registry,
   revising,
   storyCard,
@@ -31,6 +32,7 @@ import { t } from "./i18n.ts"
 
 export const Composer = () => {
   const busy = read(working)
+  const preheating = read(preparing)
   const model = read(composition)
   const text = () => model().text
   const noteText = () => model().note
@@ -350,6 +352,18 @@ export const Composer = () => {
               onClick={() => submit(true)}
             >
               <Check />
+            </button>
+          </Show>
+          <Show when={!busy() && preheating() !== undefined}>
+            <button
+              type="button"
+              class="icon"
+              aria-label={t("notebook.stop")}
+              title={t("notebook.stop")}
+              onPointerDown={keep}
+              onClick={() => void turn.stop()}
+            >
+              <Stop />
             </button>
           </Show>
           <Show

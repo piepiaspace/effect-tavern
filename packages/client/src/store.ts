@@ -3,8 +3,7 @@ import type { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The client's state as atoms, fed by the wire's events. The log tree lives in `log`, a replica of the server's
 // (src/log.ts: the same code, fed by the snapshot and by `change` events; head is where the reader is, and the server
 // keeps it). `draft` is the node being written: its prose grows by `delta`; a narrate stage says where it streams (the
-// runtime's `DraftTarget`): a rewrite opens a new draft beside the first draft it stands in for (that prose greyed as
-// `prev` until the rewrite lands as its sibling), a passage one under the node it follows. A failed turn keeps its draft
+// runtime's `DraftTarget`). A passage opens under the node it follows. A failed turn keeps its draft
 // as a ghost under `error`.
 import {
   isFreeChatCard,
@@ -49,10 +48,8 @@ import { type Key, t } from "./i18n.ts"
 
 export const stageNames: Record<Phase, Key> = {
   lookup: "settings.stageLookup",
-  decide: "settings.stageDecide",
   direct: "settings.stageDirect",
   narrate: "settings.stageNarrate",
-  check: "settings.stageCheck",
   polish: "settings.stagePolish",
   record: "settings.stageRecord",
 }
@@ -80,6 +77,10 @@ export const card = Atom.make<CardView | null>(null).pipe(Atom.keepAlive)
 export const stories = Atom.make<{ current: StoryId | null; stories: readonly StoryRow[] } | null>(null).pipe(
   Atom.keepAlive,
 )
+export const preparing = Atom.make((get) => {
+  const listing = get(stories)
+  return listing?.stories.find((s) => s.id === listing.current)?.preparing
+})
 type Library = { readonly current: StoryId | null; readonly stories: readonly StoryRow[] } | null
 /** The card the open story plays: none with no story open. */
 const activeStoryCard = (lib: Library = stories()): CardId | undefined =>
@@ -180,12 +181,12 @@ export const inputOf = (text: string, note: string): Input => ({
   ...(note && { note }),
 })
 export const stage = Atom.make<Phase | null>(null)
-/** The prose is done and the turn settles (check, polish, record): the queue plays out. */
-export const settling = (phase: Phase | null): boolean => phase === "check" || phase === "polish" || phase === "record"
+/** The prose is done and the turn settles (polish, record): the queue plays out. */
+export const settling = (phase: Phase | null): boolean => phase === "polish" || phase === "record"
 /** The node the turn in flight is on once it is on one (the last it landed, or the node a stage action is about): a
  *  stage running there is the run's to say, never the node's (a node stores outcomes only). */
 export const runNode = Atom.make<Id | null>(null)
-/** The post-prose stage running on `id` now (`check`, `polish`, or `record`). */
+/** The post-prose stage running on `id` now (`polish` or `record`). */
 export const isSettlingNode = Atom.selector<Id>(() => (working() && settling(stage()) ? runNode() : null))
 export const editing = Atom.make<Id | null>(null) // the node whose prose is a textarea in place (Edit), until sent or cancelled
 export const isEditing = Atom.selector<Id>(() => editing())
@@ -344,7 +345,7 @@ export const prose = (n: Node): string => n.prose
 // sustained inbound rate — fast model fast, slow model slow — pulled toward a small cushion sized to the stalls this
 // stream has shown (a decaying peak of gaps that dwarf its own cadence, clamped to FLOOR..CAP seconds), so a gap
 // does not underrun into a stutter. Nothing is dropped: a backlog past the ceiling plays faster. One deviation: when
-// the prose has ended (stage check) the rest plays out at the rate instead of being dumped in one frame.
+// the prose has ended (stage polish or record) the rest plays out at the rate instead of being dumped in one frame.
 const segmenter = new Intl.Segmenter()
 const FLOOR = 0.08
 const CAP = 0.8
@@ -477,7 +478,7 @@ const tick = () => {
   if (queued() > 0 || held.length > 0) play.frame ??= requestAnimationFrame(tick)
 }
 
-// An event that arrives while graphemes are still queued waits behind them, so the stage, the rewrite, the node and an
+// An event that arrives while graphemes are still queued waits behind them, so the stage, the node and an
 // error never overtake the prose on screen (a fast model ends narrate with a cushion still to play). Deltas flow while
 // nothing waits; behind a waiting event they wait too, in order.
 let held: Wire[] = []
@@ -561,32 +562,23 @@ const applyNow = (e: Wire): void => {
       registry.set(stage, e.phase)
       running(e.phase)
       // A narrate names where its prose streams: the run's own opening draft (an act's line, its invocations) while
-      // nothing of the run has landed; else a new draft there (a rewrite beside the first draft it stands in for, that
-      // prose greyed as `prev`; a passage under the node it follows). A narrate with no target is a continuation
+      // nothing has landed; a passage starts a new draft under its parent. A narrate without a target
       // (session.ts prefill resume) and appends to the prose already written.
       if (e.phase === "narrate") {
         const target = e.draft
         if (target) {
           resetPlay()
           const open = registry.get(draft)
-          if (open && registry.get(runNode) === null && target.replace === undefined)
-            registry.set(draft, { ...open, text: "", thinking: undefined })
+          if (open && registry.get(runNode) === null) registry.set(draft, { ...open, text: "", thinking: undefined })
           else {
-            const replaced = target.replace === undefined ? undefined : registry.get(log).nodes.get(target.replace)
             registry.set(draft, {
               parent: target.parent,
               input: target.input,
               text: "",
-              ...(replaced && { prev: prose(replaced) }),
             })
           }
         }
         play.ended = false
-      } else if (settling(e.phase) && registry.get(draft) && !registry.get(error)) {
-        // a stage after the prose with a draft still open: a rewrite that failed before its first character, so its
-        // first draft stands and shows again
-        resetPlay()
-        registry.set(draft, null)
       }
       if (settling(e.phase)) play.ended = true // the prose is complete: the queue plays out
       return

@@ -3,7 +3,7 @@ import type { FakeCall, Message } from "@effect-tavern/provider"
 import assert from "node:assert/strict"
 import type { Hat, Msg, Slotted } from "../src/fragment.ts"
 import { CardId, HatId, ResourceId } from "../src/ids.ts"
-import { request, requestDetailed, worldBlock, type Ask, type Common } from "../src/request.ts"
+import { request, requestDetailed, turnDirection, type Ask, type Common } from "../src/request.ts"
 import { readStage } from "../support/script.ts"
 
 const frame: Slotted[] = [
@@ -22,10 +22,6 @@ const reply: Msg = {
   ],
 }
 const history: Msg[] = [{ role: "user", text: "hello" }, reply]
-const open = [
-  { id: "li", text: "B is Li." },
-  { id: "echo", text: "E2, with a comma" },
-]
 const drawn = { text: "我拔剑。", note: "虚晃一招" }
 
 const asks: Record<Ask["stage"], Ask> = {
@@ -44,27 +40,22 @@ const asks: Record<Ask["stage"], Ask> = {
     ],
     catalog: "Available (1, complete):\ncard:li Li.",
   },
-  decide: {
-    stage: "decide",
-    ledger: [{ role: "system", text: "hello → -" }],
+  direct: {
+    stage: "direct",
+    rules: ["B does not die"],
     state: '{"hp":40}',
-    menu: ["strike: attack B", "talk: talk"],
+    playbook: "Find Li",
+    history: [{ input: "hello", prose: "PROSE#1" }],
   },
-  direct: { stage: "direct", ledger: [], rules: ["B does not die"], open, events: ["strike:hit"] },
   narrate: {
     stage: "narrate",
     fiction,
     history,
     summarized: false,
     told: [{ title: "Li", text: "A's lost friend." }],
-    outcome: ["strike:hit"],
     current: "Current: scene=place: P",
-    must: [open[0]],
-    may: [open[1]],
-    tone: "quiet",
-    correction: "rule",
+    direction: turnDirection("quiet", drawn.note),
   },
-  check: { stage: "check", rules: ["B does not die"], open, must: ["li"], prose: "PROSE#2" },
   polish: {
     stage: "polish",
     guide: ["- cliche: stock image"],
@@ -88,9 +79,6 @@ const bareNarrate: Extract<Ask, { stage: "narrate" }> = {
   history: [],
   summarized: false,
   told: [],
-  outcome: [],
-  must: [],
-  may: [],
 }
 
 const c = (input: Common["input"]): Common => ({ frame, input })
@@ -106,17 +94,15 @@ const marks = (ms: Message[]) =>
     .filter((i) => i >= 0)
 const cc = (m: Message) => (m.providerOptions!.anthropic as { cacheControl: { ttl?: string } }).cacheControl
 const allStages = (input: Common["input"]) =>
-  Object.fromEntries(stages.map((s) => [s, request(c(input), asks[s])])) as Record<Ask["stage"], Message[]>
-
-test("worldBlock renders persona and world entries and returns empty string when empty", () => {
-  assert.equal(worldBlock([]), "")
-  const rendered = worldBlock([frame[1], frame[2]])
-  assert.match(rendered, /^<world>\n<!--[^\n]+-->\n/)
-  assert.ok(rendered.endsWith("\n</world>"))
-  assert.ok(rendered.includes('<persona role="player_character">\n<name>张三</name>\n</persona>'))
-  assert.ok(rendered.includes("边境小镇。"))
-  assert.ok(rendered.indexOf("<persona") < rendered.indexOf("边境小镇。"))
-})
+  Object.fromEntries(
+    stages.map((s) => [
+      s,
+      request(
+        c(input),
+        s === "narrate" ? ({ ...asks.narrate, direction: turnDirection("quiet", input.note) } as Ask) : asks[s],
+      ),
+    ]),
+  ) as Record<Ask["stage"], Message[]>
 
 test("stage skeletons, authored head order, and visibility boundaries", () => {
   // Bare narrate produces only the player's user message.
@@ -154,10 +140,10 @@ test("stage skeletons, authored head order, and visibility boundaries", () => {
     assert.ok(text(ms[1]).includes("用第二人称写玩家"), s)
   }
 
-  // Only narrate sees card fiction and transcript history.
+  // Only narrate sees card fiction. Direct reads recent prose in its own off-stage reference.
   for (const s of stages) {
     assert.equal(doc(line[s]).includes("A: swordsman"), s === "narrate", s)
-    assert.equal(doc(line[s]).includes("PROSE#1"), s === "narrate", s)
+    assert.equal(doc(line[s]).includes("PROSE#1"), s === "narrate" || s === "direct", s)
   }
 
   // Empty frame omits <standing_context> and places the cache breakpoint on the off-stage role message.
@@ -204,9 +190,9 @@ test("stage skeletons, authored head order, and visibility boundaries", () => {
   }
 })
 
-test("narrate turn message ordering, recalled entry privacy, omissions, and correction", () => {
+test("narrate turn message ordering, recalled entry privacy, and omissions", () => {
   const narrate = request(c(drawn), asks.narrate)
-  assert.equal(roles(narrate), "system system user assistant user system system")
+  assert.equal(roles(narrate), "system system user assistant user system")
   assert.equal(text(narrate[4]), "我拔剑。")
 
   // Turn message sits directly after player input with sections in fixed order.
@@ -217,13 +203,9 @@ test("narrate turn message ordering, recalled entry privacy, omissions, and corr
   const iDir = turn.indexOf("<stage_directions>")
   assert.ok(iRecalled < iState && iState < iDir)
   assert.ok(turn.includes('<entry title="Li">\nA\'s lost friend.\n</entry>'))
-  assert.ok(turn.includes("Outcome: strike:hit\nCurrent: scene=place: P"))
-  assert.ok(turn.includes("MUST reveal: B is Li.\nMAY reveal: E2, with a comma\nTone: quiet\nPlayer note: 虚晃一招"))
+  assert.ok(turn.includes("Current: scene=place: P"))
+  assert.ok(turn.includes("quiet\nPlayer note: 虚晃一招"))
   assert.ok(!/revision=|\[li|supersedes/.test(doc(narrate)))
-
-  // Correction sits in its own system message after the turn message.
-  const corr = text(narrate[6])
-  assert.match(corr, /^<correction>\n[\s\S]+\nrule\n<\/correction>$/)
 
   // Untitled recalled entry omits the title attribute.
   const untitled = request(c({ text: "x" }), {
@@ -259,43 +241,22 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.ok(lookupRef.includes("Player note: 虚晃一招"))
   assert.match(text(line.lookup[3]), /^<input>\n我拔剑。\n<\/input>\n\n\S/)
 
-  // decide: ledger + state/actions; summary leads ledger as <story_summary>
-  assert.equal(
-    text(line.decide[2]),
-    '<ledger>\nhello → -\n</ledger>\n\n<state>\nState: {"hp":40}\nActions: strike: attack B | talk: talk\n</state>',
-  )
-  assert.match(text(line.decide[3]), /^<input>\n我拔剑。\n<\/input>\n\n\S/)
   const withSummary = request(c({ text: "x" }), {
-    stage: "decide",
+    stage: "lookup",
     ledger: [
       { role: "system", text: "Summary: N1", summaryRange: { from: 1, to: 2 } },
       { role: "system", text: "hello → -" },
     ],
-    state: "{}",
-    menu: [],
+    context: [],
+    catalog: "Available (0, complete):",
   })
   assert.ok(text(withSummary[2]).startsWith("<story_summary>\nSummary: N1\n</story_summary>\n\n<ledger>"))
 
-  // direct: rules, open/events state, player note, <input> + task
   assert.equal(
     text(line.direct[2]),
-    "<rules>\nB does not die\n</rules>\n\n<state>\nOpen: li=B is Li. | echo=E2, with a comma\nEvents: strike:hit\n</state>\n\nPlayer note: 虚晃一招",
+    '<playbook>\nFind Li\n</playbook>\n\n<rules>\nB does not die\n</rules>\n\n<recent_scenes>\nPlayer\'s line: hello\n\nPROSE#1\n</recent_scenes>\n\n<state>\n{"hp":40}\n</state>\n\nPlayer note: 虚晃一招',
   )
   assert.match(text(line.direct[3]), /^<input>\n我拔剑。\n<\/input>\n\n\S/)
-
-  // check: rules + open/must state; guard-only turn omits <state> and Open/Must labels
-  assert.equal(
-    text(line.check[2]),
-    "<rules>\nB does not die\n</rules>\n\n<state>\nOpen: li=B is Li. | echo=E2, with a comma\nMust: li\n</state>",
-  )
-  assert.match(text(line.check[3]), /^<draft>\nPROSE#2\n<\/draft>\n\n\S/)
-  const guardOnly = request(c({ text: "我拔剑。" }), {
-    ...(asks.check as Extract<Ask, { stage: "check" }>),
-    open: [],
-    must: [],
-  })
-  assert.equal(text(guardOnly[2]), "<rules>\nB does not die\n</rules>")
-  assert.ok(!doc(guardOnly).includes("Open:") && !doc(guardOnly).includes("Must:"))
 
   // polish: <guide> omitted when empty, marked <draft> + task
   assert.equal(text(line.polish[2]), "<guide>\n- cliche: stock image\n</guide>")
@@ -345,13 +306,8 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.equal(read("narrate").phase, "narrate")
   assert.equal(read("record").phase, "record")
   assert.equal(read("lookup").phase, "lookup")
-  for (const s of ["lookup", "decide", "direct"] as const) assert.equal(read(s).subject, "我拔剑。", s)
-  assert.equal(read("check").subject, "PROSE#2")
+  for (const s of ["lookup", "direct"] as const) assert.equal(read(s).subject, "我拔剑。", s)
   assert.equal(read("record").subject, "Player's line: 我拔剑。\n\nPROSE#2")
-  for (const s of ["direct", "check"] as const) {
-    assert.deepEqual(read(s).open, ["li", "echo"], s)
-    assert.deepEqual(read(s).rules, ["B does not die"], s)
-  }
   assert.deepEqual(read("record").known, ["N1"])
   assert.deepEqual(read("record").asked, ["notes", "options"])
   assert.deepEqual(read("record").questions, [{ id: "warmth", options: ["cold", "flat"] }])
@@ -365,11 +321,11 @@ test("player note routing and note-only input across stages", () => {
   }
 
   const noteOnly = allStages({ text: "", note: "继续。" })
-  for (const s of ["lookup", "decide", "direct"] as const) {
+  for (const s of ["lookup", "direct"] as const) {
     assert.match(text(noteOnly[s].at(-1)!), /^<input>\n继续。\n<\/input>\n\n/, s)
   }
-  assert.equal(text(noteOnly.narrate[4]), "继续。")
-  assert.ok(!doc(noteOnly.narrate).includes("Player note:"))
+  assert.equal(text(noteOnly.narrate[4]), "Continue.")
+  assert.equal(doc(noteOnly.narrate).split("继续。").length, 2)
   assert.match(text(noteOnly.record.at(-1)!), /^<scene>\nPROSE#2\n<\/scene>\n\n/)
 })
 
@@ -378,10 +334,8 @@ test("no empty XML containers or bare comment messages in any stage", () => {
   const bareComment = /^<!--[^\n]*-->$/
   const bareAsks: Ask[] = [
     { stage: "lookup", ledger: [], context: [], catalog: "Available (0, complete):" },
-    { stage: "decide", ledger: [], state: "{}", menu: [] },
-    { stage: "direct", ledger: [], rules: [], open: [], events: [] },
+    { stage: "direct", rules: [], state: "{}", history: [] },
     bareNarrate,
-    { stage: "check", rules: [], open: [], must: [], prose: "P" },
     { stage: "polish", guide: [], prose: "P" },
     { stage: "record", known: "", asks: [], prose: "P" },
   ]
@@ -454,14 +408,14 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
   ])
   assert.deepEqual(marks(n), [4, 6])
 
-  // review.head applies only to check, polish, record (with breakpoint on it); lookup/decide/direct ignore hat & tail.
-  for (const s of ["check", "polish", "record"] as const) {
+  // review.head applies only to polish and record (with breakpoint on it); lookup/direct ignore hat & tail.
+  for (const s of ["polish", "record"] as const) {
     assert.equal(text(worn(s)[2]), "REVIEW", s)
     assert.deepEqual(marks(worn(s)), [2], s)
   }
   for (const s of stages) assert.equal(/HAT-SYS|HS-|TAIL-/.test(doc(worn(s))), s === "narrate", s)
-  for (const s of ["lookup", "decide", "direct"] as const) assert.deepEqual(worn(s), line[s], s)
-  for (const s of ["check", "record"] as const) assert.ok(!doc(worn(s)).includes("PLAYER-TAIL"), s)
+  for (const s of ["lookup", "direct"] as const) assert.deepEqual(worn(s), line[s], s)
+  assert.ok(!doc(worn("record")).includes("PLAYER-TAIL"))
   assert.ok(doc(worn("polish")).includes("<writing_tail>") && doc(worn("polish")).includes("PLAYER-TAIL"))
 
   // Blank hat rows are ignored in every slot and stage.
@@ -609,7 +563,7 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
   )
 
   // review.head compiles tool handshakes + reasoning inside the cached prefix on review stages.
-  for (const s of ["check", "polish", "record"] as const) {
+  for (const s of ["polish", "record"] as const) {
     const rev = request(c(drawn), asks[s], { hat: shellHat, ttl: "5m" })
     assert.deepEqual(
       rev.slice(2, 5).map((m) => m.role),
@@ -687,7 +641,7 @@ test("requestDetailed trace spans, turn placement, and XML attribute escaping", 
   }
   assert.deepEqual(slice("summary"), ["Summary: N1"])
   assert.deepEqual(slice("standing_context"), ["Write in Chinese.", "张三", "边境小镇。", "用第二人称写玩家。"])
-  assert.equal(slice("correction").at(-1), "rule")
+  assert.equal(slice("turn").at(-1), turnDirection("quiet", drawn.note))
   assert.deepEqual(slice("tail"), ["TAIL-1", "TAIL-2"])
   assert.equal(rich.traces[rich.traces.find((t) => t.subzone === "turn")!.index - 1].subzone, "input")
 

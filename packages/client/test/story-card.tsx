@@ -48,7 +48,7 @@ let asset: Card = {
   greetings: [],
   guard: [],
   lore: [],
-  rules: { fields: [{ path: "hp", label: "体力", type: "int", min: 0, max: 10, initial: 5 }], actions: [] },
+  rules: { fields: [{ path: "hp", label: "体力", type: "int", min: 0, max: 10, initial: 5 }] },
   products: [
     { id: ProductId.make("notes"), label: "纪事", role: "chronicle", shape: { kind: "text" }, text: "Record events." },
     {
@@ -69,7 +69,7 @@ const otherAsset: Card = {
   greetings: [],
   guard: [],
   lore: [],
-  rules: { fields: [], actions: [] },
+  rules: { fields: [] },
   products: [{ id: ProductId.make("notes"), role: "chronicle", shape: { kind: "text" }, text: "Other notes." }],
 }
 let pack: Pack = {
@@ -112,7 +112,7 @@ const listing = () => ({ current: story.id, stories: [story] })
 const nodes = Array.from({ length: 50 }, (_, i) => ({
   ...timelineNode(i + 1, i === 0 ? null : i, `第 ${i + 1} 段，船行江上。\n\n雾里有灯。`),
   theater: { aside: `旁白 ${i + 1}`, ...(i === 49 && { hints: ["靠岸", "再往前"] }) },
-  changeSummary: { fields: 0, checks: 0, deliveries: 0, products: 1 },
+  changeSummary: { fields: 0, deliveries: 0, products: 1 },
 }))
 const timeline = { nodes, head: NodeId.make(50) }
 

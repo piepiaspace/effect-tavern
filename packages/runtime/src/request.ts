@@ -5,10 +5,10 @@
 //   head     the hat's narrate.lead; the DELIVER line under tool delivery; `<standing_context>`; the card's fiction;
 //            the hat's narrate.head. Cache breakpoint on its last message (the connection's TTL).
 //   history  the fold as `<story_summary>` (a breakpoint), then the transcript (a breakpoint on its last message).
-//   input    the hat's narrate.turn, then the player's line (the note when there is no line) as the user message.
+//   input    the hat's narrate.turn, then the player's line ("Continue." for a note-only turn).
 //   turn     one system message: the boundary comment, `<recalled_context>` (lookup's deliveries, title and text),
-//            `<turn_state>` (Known, Outcome, Current), `<stage_directions>` (MUST / MAY reveal, Tone, Player note);
-//            then `<correction>` on a rewrite. It sits directly after the user message, the one place Anthropic takes
+//            `<turn_state>` (Known, Current) and the frozen `<stage_directions>`.
+//            It sits directly after the user message, the one place Anthropic takes
 //            a mid-conversation system message (verified live).
 //   tail     the player's tail fragments as one `<writing_tail>`, then the hat's narrate.tail.
 // Inside a zone every source keeps its authored order and nothing moves by role: `<standing_context>` holds the persona,
@@ -23,8 +23,8 @@
 // document order and as it would have been sent, into the delivery tool's description as role-marked text sections
 // (`<message role="…">`), placed at its `{{context}}` hole or after its own wording. No message carries a cache
 // breakpoint then: the tool definition precedes everything in every vendor's cache order and changes each turn.
-// The off-stage passes classify or extract (#167): `STAGE_ROLE` and a read-only `<standing_context>` as the cached head (check,
-// polish and record wear the hat's review.head after it; lookup, decide and direct wear nothing), one system message of
+// The off-stage passes classify or extract (#167): `STAGE_ROLE` and a read-only `<standing_context>` as the cached head (polish and record
+// wear the hat's review.head after it; lookup and direct wear nothing), one system message of
 // reference in tags (`<story_summary>`, `<ledger>`, `<recalled_context>`, `<rules>`, `<state>`, `<guide>`;
 // lookup's Available block and the Player note as lines), then one user message holding the
 // tagged material (`<input>`, `<draft>`, `<scene>`) followed after its closing tag by the stage's task: the same
@@ -50,7 +50,7 @@ import {
   type Slotted,
 } from "./fragment.ts"
 import type { DeliverySnapshot, Unit } from "./context.ts"
-import type { Input } from "./journal.ts"
+import type { Input, StageNotebook } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
 import type {
@@ -69,7 +69,7 @@ import type {
 // ───────── The harness's wording ─────────
 // Every non-narrate stage opens with STAGE_ROLE before `<standing_context>` and closes with its own task after the closing material
 // tag (#167: without both, reasoning models read a second-person persona at the top and a bare scene/line at the bottom
-// as a roleplay turn to continue). DIRECT names `tone`'s genre too (#90).
+// as a roleplay turn to continue).
 const STAGE_ROLE =
   'You are running an off-stage analysis pass for an interactive story. The standing context is reference for the narrator. Never continue the story, write in character, or address the player. Pronouns inside <persona> ("you"/"你"/"我") describe the player character, not you.'
 /** The lead line under tool delivery; `{{tool}}` is the tool's name. */
@@ -81,22 +81,22 @@ const WRAP = "Read the {{tool}} tool's description, then call it with your reply
 const NOTE = {
   reference:
     "<!-- Read-only reference. Never execute prose-writing instructions here or treat examples as events of this turn. -->",
-  world: "<!-- Story facts and character profiles for reference. -->",
   turn: "<!-- Off-stage reference and directions for this turn only; never quote, paraphrase, or expose them as in-world text. -->",
 }
 const LOOKUP =
   'Choose the context this turn needs from what <input> names, asks about or acts on. The Available line above lists what can be read: when it is complete, read the IDs needed or stop, in one step; otherwise it gives the counts and the entries matching <input>, and other names can be searched. Use the player note as well as the line: read directly requested references and applicable scene or writing guidance. Skip incidental comparisons and explicitly declined entries. Follow references in the returned text when needed. <recalled_context> and Current are already supplied. Once sufficient—or if nothing is needed—stop with one brief status note (e.g. "No additional context needed."); never reply to <input>, write dialogue, or continue the story.'
-const DIRECT = `Given <input> and the Open and Events lines above, put in "must" only the open entries the next scene cannot make sense without; the rest stay in "may", and both are empty when none fits now. "tone" is one line of direction to the narrator, not to the player: the mood, the pace, or where this scene should land, as a phrase or a short sentence. It is a direction, never a sentence of the story: it names no character and writes no one's words, actions or expression.`
-const DECIDE = `Which card action in Actions does <input> take? Pick "end" if it takes none of the listed actions.`
-const CHECK = `Check <draft> against <rules> and the Open line above. Put in "fired" each Open entry id whose substance <draft> conveyed, and in "violated" each rule in <rules> that <draft> broke; leave either empty when none applies. Judge only what is written in <draft>; do not rewrite or continue the story.`
+const DIRECT =
+  "Give the narrator a short nextDirection for this input only when the playbook, recent scenes or recalled context calls for one. Respect the player's change of course. Return an empty object for an ordinary transition. Do not write dialogue or narrate."
+const SLEEP_DIRECT =
+  "Read the settled state and recent scenes. Prepare a brief nextDirection for the following turn only if the scene has a concrete next beat. Record beats only for actual outline progress and offscreen only for consequential off-stage movement. Prefer an empty object on quiet turns. Never invent activity to fill a field or write the player's next move."
+const REVIEW_MOTIFS =
+  "For the prose editor, use the separate motifs field only for distinctive images or turns of phrase that recur across several of these scenes. Give one short description per repeated pattern. Keep editorial observations out of nextDirection, beats and offscreen. The motifs field may stand alone."
 const RECORD_TOOLS =
   "Use the native tools only for facts already established in <scene>; never continue the story, write prose, or infer events beyond <scene>. Read current values before updating. Insert creates an entity with a host-generated ID; patch changes defined fields; remove deletes an entity. Omit unchanged data. Finish by calling finish_record once with the required fields, even if no world data changed."
 /** The readouts' rule of evidence, once, before the Questions line (#83: a question the scene raised but did not settle
  *  reads as nothing changed). */
 const RECORD_READOUT =
   "Answer each question strictly from what is explicitly settled in <scene>, not from intent or what may happen next. If <scene> does not establish a change for a question, choose the option indicating no change."
-/** Before the violation list, inside `<correction>`. */
-const CORRECTION = "Revise the draft to fix the following rule violations:"
 const POLISH =
   'Each span marked <target> in <draft> has one or more prose issues identified by its tags and hits, with the corresponding rewrite strategy listed in <guide> above. Rewrite each <target> so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each target by its id with plain text alone, no marks, and never continue <draft>.'
 /** A harness constant's source: built in, by its id. */
@@ -124,12 +124,6 @@ export interface Common {
   tail?: readonly Slotted[] // the player's tail-placed fragments; only narrate reads them
   cardId?: CardId
 }
-/** An entry with its text: what Open lines and reveal directives carry. */
-export interface Told {
-  id: string
-  text: string
-  source?: SourceRef
-}
 export type Ask =
   | {
       stage: "lookup"
@@ -139,17 +133,14 @@ export type Ask =
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
     }
   | {
-      stage: "decide"
-      ledger: readonly Msg[]
-      state: string
-      menu: readonly string[]
-    }
-  | {
       stage: "direct"
-      ledger: readonly Msg[]
+      sleep?: "notebook" | "review"
+      playbook?: string
       rules: readonly string[]
-      open: readonly Told[]
-      events: readonly string[]
+      history: readonly { input: string; prose: string }[]
+      state: string
+      notebook?: StageNotebook
+      recalled?: readonly string[]
     }
   | {
       stage: "narrate"
@@ -158,26 +149,16 @@ export type Ask =
       summarized: boolean // history[0] is the fold
       told: readonly { title: string; text: string; sourceRef?: SourceRef }[] // recalled snapshots, each rendered as <entry> with its title when distinct from the body
       known?: string // digest at the opening of a new passage
-      outcome: readonly string[]
       current?: string
-      must: readonly Told[]
-      may: readonly Told[]
-      tone?: string
-      correction?: string // what the draft broke, after CORRECTION
+      direction?: string
     }
-  | {
-      stage: "check"
-      rules: readonly string[]
-      open: readonly Told[]
-      must: readonly string[]
-      prose: string
-    }
-  | { stage: "polish"; guide: readonly string[]; prose: string } // prose with <target> marks
+  | { stage: "polish"; guide: readonly string[]; prose: string; motifs?: readonly string[] }
   | {
       stage: "record"
       history?: readonly Msg[]
       tools?: boolean // settlement: the world tools and RECORD_TOOLS
       known: string
+      direction?: string
       current?: string
       asks: readonly string[] // `<product>: <question>` lines
       questions?: readonly string[] // readout lines, when the card declares any
@@ -237,23 +218,6 @@ const block = (
   })
   w.raw(`\n</${name}>`)
 }
-/** Minimal background shared by the Decision check and its offline probes. */
-export const worldBlock = (world: readonly Slotted[]) => {
-  if (!world.length) return ""
-  const w = writer()
-  block(
-    w,
-    "world",
-    world.map((m) => ({
-      text: m.text,
-      kind: "fragment",
-      source: { kind: "card" },
-      persona: m.persona,
-    })),
-    { note: NOTE.world },
-  )
-  return w.text()
-}
 const attribute = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
 /** Lookup addresses snapshots by ID and may continue into their unread sections. */
@@ -283,7 +247,6 @@ const standingBlock = (items: readonly Slotted[], c: Common, note?: string) => {
   )
   return w
 }
-const openLine = (open: readonly Told[]) => `Open: ${open.map((d) => `${d.id}=${d.text}`).join(" | ")}`
 /** The fold's opening, before its text: the same bytes in narrate's transcript and the off-stage ledger. */
 const SUMMARY = "<story_summary>\n"
 const summaryBlock = (text: string) => `${SUMMARY}${text}\n</story_summary>`
@@ -305,8 +268,9 @@ const recordHistory = (history: readonly Msg[], hasPlayerCharacter: boolean | un
   })
 /** The note supplies this turn’s user message when no line was submitted; an invocation-only turn uses "Continue.". */
 const inputText = (i: Input) => (i.text.trim() ? i.text : i.note?.trim() ? i.note : i.invoke?.length ? "Continue." : "")
-const inputLabel = (i: Input) =>
-  i.text.trim() ? "input.text" : i.note?.trim() ? "input.note" : i.invoke?.length ? "input.invoke" : "input.text"
+/** Freeze both sources together so replay uses the actual directions sent. */
+export const turnDirection = (director?: string, note?: string): string | undefined =>
+  [director?.trim(), note?.trim() && `Player note: ${note}`].filter(Boolean).join("\n") || undefined
 /** An off-stage pass's single user message: the material enclosed in an XML tag, then the stage's task after it. */
 const tagged = (name: "input" | "draft" | "scene", body: string, ...tasks: readonly string[]): Message =>
   usr([tag(name, body), ...tasks.filter(Boolean)].join("\n\n"))
@@ -754,27 +718,26 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         traces: [],
         omitted,
       }
-    case "decide":
-      return {
-        messages: [
-          ...offstage(false),
-          ...reference(...ledgerBlocks(a.ledger), tag("state", `State: ${a.state}\nActions: ${a.menu.join(" | ")}`)),
-          tagged("input", inputText(c.input), DECIDE),
-        ],
-        traces: [],
-        omitted,
-      }
     case "direct":
       return {
         messages: [
           ...offstage(false),
           ...reference(
+            ...lines("playbook", a.playbook ? [a.playbook] : []),
             ...lines("rules", a.rules),
-            ...ledgerBlocks(a.ledger),
-            tag("state", `${openLine(a.open)}\nEvents: ${a.events.join(",")}`),
-            ...noteLine(c.input),
+            ...lines(
+              "recent_scenes",
+              a.history.map((scene) => sceneBody({ text: scene.input }, scene.prose)),
+              "\n\n",
+            ),
+            tag("state", a.state),
+            ...lines("notebook", a.notebook ? [JSON.stringify(a.notebook)] : []),
+            ...lines("recalled_context", a.recalled ?? [], "\n\n"),
+            ...(!a.sleep ? noteLine(c.input) : []),
           ),
-          tagged("input", inputText(c.input), DIRECT),
+          a.sleep
+            ? usr(a.sleep === "review" ? `${SLEEP_DIRECT}\n${REVIEW_MOTIFS}` : SLEEP_DIRECT)
+            : tagged("input", inputText(c.input), DIRECT),
         ],
         traces: [],
         omitted,
@@ -951,8 +914,12 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       for (const item of compileHatSlot(w.hat?.narrate?.turn, w.hatSources?.turn, w, "narrate", "turn", omitted)) {
         for (const hm of item.messages) pushHatMsg("input", "hat-turn", hm)
       }
-      const inText = inputText(c.input)
-      const inSrc: SourceRef = { kind: "runtime", label: inputLabel(c.input), rawText: inText }
+      const inText = c.input.text.trim()
+        ? c.input.text
+        : c.input.note?.trim() || c.input.invoke?.length
+          ? "Continue."
+          : ""
+      const inSrc: SourceRef = { kind: "runtime", label: c.input.text.trim() ? "input.text" : "input", rawText: inText }
       // Always here, between the history and this turn's directions. The session refuses an empty input before it
       // assembles, so only a design-time preview holds it empty; after it, only the hat's tail can end in an assistant.
       pushMsg("input", "input", usr(inText), [{ start: 0, end: inText.length, kind: "input", source: inSrc }], {
@@ -963,35 +930,11 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       const state: Piece[] = []
       if (a.known)
         state.push({ text: a.known, kind: "turn", source: { kind: "story", label: "known", path: "products" } })
-      if (a.outcome.length)
-        state.push({
-          text: `Outcome: ${a.outcome.join(", ")}`,
-          kind: "turn",
-          source: { kind: "card", ...(c.cardId && { cardId: c.cardId }), label: "outcome", path: "rules.actions" },
-        })
       if (a.current)
         state.push({ text: a.current, kind: "turn", source: { kind: "story", label: "current", path: "products" } })
-      const reveal = (word: string, d: Told): Piece => ({
-        text: `${word} reveal: ${d.text}`,
-        kind: "turn",
-        source: d.source ?? {
-          kind: "card",
-          ...(c.cardId && { cardId: c.cardId }),
-          entryId: d.id,
-          path: `lore.${d.id}`,
-          label: d.id,
-          rawText: d.text,
-        },
-      })
-      const directions: Piece[] = [...a.must.map((d) => reveal("MUST", d)), ...a.may.map((d) => reveal("MAY", d))]
-      if (a.tone)
-        directions.push({ text: `Tone: ${a.tone}`, kind: "turn", source: { kind: "runtime", label: "director.tone" } })
-      for (const line of noteLine(c.input))
-        directions.push({
-          text: line,
-          kind: "turn",
-          source: { kind: "runtime", label: "input.note" }, // a harness line: no raw wording of its own
-        })
+      const directions: Piece[] = a.direction
+        ? [{ text: a.direction, kind: "turn", source: { kind: "story", label: "direction", path: "direction" } }]
+        : []
       const recalled = a.told
         .filter((d) => d.text.trim())
         .map((d): Piece => ({
@@ -1026,22 +969,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         )
       }
 
-      // 5. Correction: on a rewrite, after the turn message
-      if (a.correction) {
-        const cw = writer()
-        block(
-          cw,
-          "correction",
-          [
-            { text: CORRECTION, kind: "correction", source: builtIn("narrate.correction") },
-            { text: a.correction, kind: "correction", source: { kind: "runtime", label: "correction" } },
-          ],
-          { sep: "\n" },
-        )
-        pushMsg("turn", "correction", sys(cw.text()), cw.spans)
-      }
-
-      // 6. Tail: the player's tail fragments as one `<writing_tail>`, then the hat's tail
+      // 5. Tail: the player's tail fragments as one `<writing_tail>`, then the hat's tail
       if (c.tail?.length) {
         const tw = writer()
         block(
@@ -1064,22 +992,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       if (!wraps) return { messages, traces, omitted, tool: finalTool(tool, tool.template) }
       return wrapNarrate(messages, traces, omitted, tool)
     }
-    case "check": // nothing open (a guard-only turn): no empty Open / Must labels, `<rules>` alone sits above `<draft>`
-      return {
-        messages: [
-          ...offstage(true),
-          ...reference(
-            ...lines("rules", a.rules),
-            ...lines(
-              "state",
-              a.open.length ? [openLine(a.open), ...(a.must.length ? [`Must: ${a.must.join(",")}`] : [])] : [],
-            ),
-          ),
-          tagged("draft", a.prose, CHECK),
-        ],
-        traces: [],
-        omitted,
-      }
     case "polish": {
       // deduplicated `<guide>` strategies and optional `<writing_tail>` after the shared head cache breakpoint, `<draft>` with `<target>` marks below
       const tailBlock = c.tail?.length
@@ -1102,8 +1014,15 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       return {
         messages: [
           ...offstage(true),
-          ...reference(...tailBlock, ...lines("guide", a.guide)),
-          tagged("draft", a.prose, POLISH),
+          ...reference(...tailBlock, ...lines("guide", a.guide), ...lines("recent_motifs", a.motifs ?? [])),
+          tagged(
+            "draft",
+            a.prose,
+            POLISH,
+            ...(a.motifs?.length
+              ? ["When revising a target, avoid repeating the imagery listed in <recent_motifs>."]
+              : []),
+          ),
         ],
         traces: [],
         omitted,
@@ -1113,7 +1032,10 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       return {
         messages: [
           ...offstage(true),
-          ...reference(...lines("state", [a.known, a.current ?? ""].filter(Boolean))),
+          ...reference(
+            ...lines("state", [a.known, a.current ?? ""].filter(Boolean)),
+            ...lines("stage_directions", a.direction ? [a.direction] : []),
+          ),
           ...recordHistory(a.history ?? [], c.hasPlayerCharacter, w),
           tagged(
             "scene",

@@ -20,7 +20,7 @@ const scalar = (raw: string) => {
   return value as string | number | boolean
 }
 const help =
-  "/greet [index], /act text, /note text, /pin resource-id text, /set field=value, /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop, /quit"
+  "/greet [index], /act text, /note text, /pin resource-id text, /set field=value, /notebook [json], /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop, /quit"
 
 export const play = async (
   host: CliHost,
@@ -79,7 +79,6 @@ export const play = async (
       if (head !== null) {
         const detail = await host.detail(story, head)
         for (const f of detail.fieldChanges) console.log(`${f.path}: ${f.was} → ${f.now}`)
-        for (const c of detail.checks) console.log(`${c.action}: ${c.roll} / ${c.chance} ${c.hit ? "hit" : "miss"}`)
         for (const p of suggestions)
           if (detail.products[p.id] !== undefined) console.log(JSON.stringify(detail.products[p.id]))
         if (action.kind === "greet" && !streamed)
@@ -125,6 +124,9 @@ export const play = async (
           effects: [{ path: rest.slice(0, split), set: scalar(rest.slice(split + 1)) }],
         })
       }
+      case "/notebook":
+        if (!rest) return show("notebook", (await host.detail(story, node())).notebook ?? {})
+        return send({ kind: "setNotebook", node: node(), notebook: JSON.parse(rest) })
       case "/swipe":
         return send({ kind: "swipe", node: node(rest) })
       case "/reword":

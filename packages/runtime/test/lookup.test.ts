@@ -114,7 +114,7 @@ test("A standing card face exposes sections on turn one", async () => {
   })
   const next = await f.go(reopened.act(first.id, { text: "continue" }))
   assert.deepEqual(next.deliveries, [])
-  assert.deepEqual(next.opportunities, [])
+  assert.deepEqual(next.read, [])
   assert.doesNotMatch(seen.join(" "), /Standing atlas body|Dock coordinates|First clue|Last clue/)
   assert.deepEqual(reopened.log.nodes.get(first.id)!.deliveries, first.deliveries)
   const replay = await f.go(reopened.reword(first.id))
@@ -551,7 +551,7 @@ test("In the turn: a complete catalog settled by the decision model, no LLM look
     const questions = Object.values(c.questions).map((q) => q.instructions)
     assert.ok(typeof c.state === "string")
     sent.push({ state: c.state, questions })
-    // lookup: whatever is about Mira; check is not asked (chat has no guard and nothing open)
+    // Lookup selects the catalog units about Mira.
     return Object.fromEntries(
       Object.keys(c.questions).map((k, i) => [
         k,

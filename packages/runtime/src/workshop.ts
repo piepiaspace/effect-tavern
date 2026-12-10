@@ -1,16 +1,7 @@
 import { ProductId } from "./ids.ts"
 // Model outputs contain wiring only; pure application consumes decoded values.
 import { Schema, Struct } from "effect"
-import {
-  Action,
-  BooleanReadout,
-  type Card,
-  ChoiceReadout,
-  Field,
-  loreLayers,
-  type Readout,
-  ScoreReadout,
-} from "./card.ts"
+import { BooleanReadout, type Card, ChoiceReadout, Field, loreLayers, type Readout, ScoreReadout } from "./card.ts"
 import type { Cond } from "./cond.ts"
 import { identifier } from "./lint.ts"
 import { Col, Product, type RecordShape, type Shape as ProductShape } from "./product.ts"
@@ -69,7 +60,7 @@ export const mechanical = (card: Card) => {
     id: card.id,
     heading: card.heading,
     hasPlayerCharacter: card.hasPlayerCharacter,
-    director: card.director,
+    director: typeof card.director === "object" ? { codeMode: card.director.codeMode } : card.director,
     fiction: card.fiction.map(fragment),
     greetings: card.greetings.map((g) => ({ do: g.do })),
     ...(card.passages && { passages: card.passages.map(({ text: _text, note: _note, ...p }) => p) }),
@@ -80,10 +71,6 @@ export const mechanical = (card: Card) => {
         ...(bands && { bands: bands.map(({ id, min }) => ({ id, min })) }),
       })),
       ...(card.rules.derived && { derived: card.rules.derived.map(({ label: _label, ...d }) => d) }),
-      actions: card.rules.actions.map(({ text: _t, roll, ...wiring }) => ({
-        ...wiring,
-        roll: roll && typeof roll === "object" && "judge" in roll ? { judged: true } : roll,
-      })),
       readouts: card.rules.readouts?.map(({ text: _t, ...q }) =>
         q.kind === "boolean"
           ? q
@@ -155,17 +142,6 @@ const Fields = Field.mapFields((f) => ({
   path: Token,
   initial: Scalar,
   options: optional(Schema.Array(Token)),
-}))
-const Actions = Action.mapFields((f) => ({
-  ...Struct.omit(f, ["text"]),
-  id: Token,
-  when: optional(Condition),
-  roll: optional(
-    Schema.Union([Schema.Number, Schema.Struct({ path: Token }), Schema.Struct({ judged: Schema.Literal(true) })]),
-  ),
-  hit: optional(Effects),
-  miss: optional(Effects),
-  do: optional(Effects),
 }))
 // a score's levels are prose: the model names how many, the author writes them
 const Readouts = Schema.Union([
@@ -243,7 +219,6 @@ const Binding = Schema.Union([
 ])
 export const CompileOutput = Schema.Struct({
   fields: optional(Schema.Array(Fields)),
-  actions: optional(Schema.Array(Actions)),
   readouts: optional(Schema.Array(Readouts)),
   over: optional(Condition),
   bindings: Schema.Array(Binding),
@@ -343,22 +318,6 @@ const replace = <T extends { id: string }>(old: readonly T[], next: readonly T[]
 export const applyCompile = (card: Card, output: CompileOutput): Card => {
   let result = card
   for (const slot of output.slots ?? []) result = place(result, slot, "")
-  const actions = (output.actions ?? []).map((a) => {
-    const old = card.rules.actions.find((x) => x.id === a.id)
-    const roll =
-      a.roll && typeof a.roll === "object" && "judged" in a.roll
-        ? { judge: old?.roll && typeof old.roll === "object" && "judge" in old.roll ? old.roll.judge : "" }
-        : a.roll
-    if (
-      old?.roll &&
-      typeof old.roll === "object" &&
-      "judge" in old.roll &&
-      roll !== undefined &&
-      !(typeof roll === "object" && "judge" in roll)
-    )
-      throw new Error("cannot remove authored judge")
-    return { ...a, ...(roll !== undefined && { roll }), text: old?.text ?? "" } as Card["rules"]["actions"][number]
-  })
   // a readout is replaced whole: its form may change (choice → score); the author's text stays by id or level index
   const readouts = (output.readouts ?? []).map((q): Readout => {
     const was = card.rules.readouts?.find((x) => x.id === q.id)
@@ -389,7 +348,6 @@ export const applyCompile = (card: Card, output: CompileOutput): Card => {
     rules: {
       ...card.rules,
       fields: merge(card.rules.fields, output.fields ?? [], (x) => x.path),
-      actions: merge(card.rules.actions, actions, (x) => x.id),
       ...(output.readouts && { readouts: replace(card.rules.readouts ?? [], readouts) }),
       ...(output.over && { over: output.over }),
     },

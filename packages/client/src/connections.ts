@@ -24,7 +24,7 @@ export { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import type { Listed } from "./wire.ts"
 
 export const FORMATS: Format[] = ["openai-compatible", "anthropic", "gemini"]
-export const HAT_STAGES = ["narrate", "record", "check", "polish"] as const
+export const HAT_STAGES = ["narrate", "record", "polish"] as const
 export type HatStage = (typeof HAT_STAGES)[number]
 
 // ───────── The model list against the listing ─────────
@@ -382,23 +382,20 @@ export const stalePair = (
 // What the settings page's 默认模型 section and the reader's play sheet (#223) both draw and write: the menus' options
 // and their stale markers, the edits as transforms of a Routing (handed to `putRouting`), what a stage resolves to, and
 // the conflicts shown under a card and their words. The stage tables hold keys; the caller draws them with `t()`.
-/** A stage a model can be routed to; the hat stages are the four of them a template applies to. */
+/** A stage a model can be routed to; the hat stages are the ones a template applies to. */
 export type RouteStage = keyof NonNullable<Routing["stages"]>
 /** The routed stages in the page's order, each with its label's key. */
 export const ROUTE_STAGES: readonly (readonly [RouteStage, Key])[] = [
   ["narrate", "settings.stageNarrate"],
   ["record", "settings.stageRecord"],
-  ["decide", "settings.stageDecide"],
   ["direct", "settings.stageDirect"],
   ["lookup", "settings.stageLookup"],
-  ["check", "settings.stageCheck"],
   ["polish", "settings.stagePolish"],
   ["author", "settings.stageAuthor"],
 ]
 export const HAT_STAGE_KEYS: Record<HatStage, Key> = {
   narrate: "settings.stageNarrate",
   record: "settings.stageRecord",
-  check: "settings.stageCheck",
   polish: "settings.stagePolish",
 }
 export const isHatStage = (s: RouteStage): s is HatStage => (HAT_STAGES as readonly string[]).includes(s)

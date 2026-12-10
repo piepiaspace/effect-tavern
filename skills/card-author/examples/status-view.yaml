@@ -35,7 +35,6 @@ rules:
         - { id: warm, min: 5, label: 稳定 }
         - { id: bright, min: 8, label: 旺盛 }
     - { path: weather, type: enum, options: [晴, 风雪, 暴雪], initial: 风雪, label: 天气 }
-  actions: []
   readouts:
     - id: fire
       text: 这一幕之后，炉火怎样了？

@@ -54,7 +54,6 @@ import rotateCcw from "kubai-icons/line/icons/rotate-ccw"
 import scale from "kubai-icons/line/icons/scale"
 import search from "kubai-icons/line/icons/search"
 import settings from "kubai-icons/line/icons/settings"
-import shieldCheck from "kubai-icons/line/icons/shield-check"
 import sidebar from "kubai-icons/line/icons/sidebar"
 import sliders from "kubai-icons/line/icons/sliders"
 import square from "kubai-icons/line/icons/square"
@@ -177,7 +176,6 @@ export const Tree = /* @__PURE__ */ make(storyFork) // custom: the Timeline — 
 export const Probe = /* @__PURE__ */ make(promptProbe) // custom: the Inspector — looking into the request, not a terminal
 export const Reword = /* @__PURE__ */ make(wand)
 export const Edit = /* @__PURE__ */ make(squarePen)
-export const Guarded = /* @__PURE__ */ make(shieldCheck) // a version the pipeline rewrote when check found the first broke a rule
 export const Write = /* @__PURE__ */ make(feather) // the Writing workbench (side.tsx, shell.tsx), distinct from Edit
 export const Clue = /* @__PURE__ */ make(search)
 export const Read = /* @__PURE__ */ make(bookOpen) // lookup's read of entries (inspector.tsx)

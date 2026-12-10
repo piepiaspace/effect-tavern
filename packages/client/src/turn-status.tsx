@@ -1,51 +1,33 @@
 // Live turn status in the reader (#208): one monochrome thinking-orb (20px inline preset from thinking-orbs/engine)
-// beside a quiet bell-shimmer phrase. Used for the three moments a reader wonders what is happening: before prose
-// starts (lookup / decide / direct / narrate / thinking), while a check-rejected draft dissolves into dust and rewrites,
-// and after prose finishes while the turn settles (check / polish / record). Pure 2D canvas, follows theme(), pauses
-// offscreen and on hidden tabs, and renders a deterministic static frame under prefers-reduced-motion.
+// beside a quiet phrase before prose or during settlement. Pauses offscreen and on hidden tabs, and renders a deterministic static frame under prefers-reduced-motion.
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js"
 import { MODE_DRAWS, resolvePreset, type OrbState } from "thinking-orbs/engine"
 import { type Key, t } from "./i18n.ts"
 import { theme } from "./theme.ts"
 
-export type TurnStatusKind =
-  | "waiting"
-  | "lookup"
-  | "decide"
-  | "direct"
-  | "narrate"
-  | "thinking"
-  | "rewriting"
-  | "check"
-  | "polish"
-  | "record"
+export type TurnStatusKind = "waiting" | "lookup" | "direct" | "narrate" | "thinking" | "polish" | "record"
 
 const SPECS: Record<TurnStatusKind, { orb: OrbState; label: Key }> = {
   waiting: { orb: "breathing", label: "app.waiting" },
   lookup: { orb: "searching", label: "app.phaseLookup" },
-  decide: { orb: "solving", label: "app.phaseDecide" },
   direct: { orb: "weaving", label: "app.phaseDirect" },
   narrate: { orb: "breathing", label: "app.phaseNarrate" },
   thinking: { orb: "working", label: "app.phaseThinking" },
-  rewriting: { orb: "shaping", label: "app.phaseRewriting" },
-  check: { orb: "connecting", label: "app.phaseCheck" },
   polish: { orb: "shaping", label: "app.phasePolish" },
   record: { orb: "composing", label: "app.phaseRecord" },
 }
 
-/** Which pre-prose status to show before the first character lands. A rewrite always explains why the previous draft
- *  turned to dust; reasoning-delta distinguishes active thinking from waiting for the first token. */
-export const leadKind = (phase: Phase | null, d: { prev?: string; thinking?: boolean }): TurnStatusKind => {
-  if (d.prev) return "rewriting"
+/** Reasoning deltas distinguish thinking from waiting for the first token. */
+export const leadKind = (phase: Phase | null, d: { thinking?: boolean }): TurnStatusKind => {
   if (d.thinking) return "thinking"
-  if (phase === "lookup" || phase === "decide" || phase === "direct" || phase === "narrate") return phase
+  if (phase === "lookup" || phase === "direct" || phase === "narrate") return phase
   return "waiting"
 }
 
 /** Which post-prose status to show in the turn footer while the turn settles. */
 export const settleKind = (phase: Phase | null): TurnStatusKind =>
-  phase === "check" || phase === "polish" || phase === "record" ? phase : "record"
+  phase === "polish" || phase === "record" ? phase : "record"
 
 const SIZE = 20
 

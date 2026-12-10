@@ -266,13 +266,22 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     const remote = Number(await ok("story", "new", "cli", "--server", url))
     await ok("play", String(remote), "--server", url, "--input", "remote hello", "--jsonl")
     assert.match(await ok("story", "export", String(remote), "--server", url), /remote hello/)
-    await ok("play", String(remote), "--server", url, "--input", "/checkout root", "--jsonl")
     const readCommand = async (command: string, kind: string) => {
       const output = await ok("play", String(remote), "--server", url, "--input", command, "--jsonl")
       const result = JSON.parse(output.trimEnd().split("\n").at(-1)!)
       assert.equal(result.kind, kind)
       return result.value
     }
+    const playArgs = ["play", String(remote), "--server", url, "--jsonl", "--input"]
+    await ok(...playArgs, '/notebook {"nextDirection":"Follow the river."}')
+    const typo = await spawned(...playArgs, '/notebook {"nextDirections":"misspelled"}')
+    assert.equal(typo.code, 1)
+    assert.match(typo.err, /Invalid turn action/)
+    assert.deepEqual(await readCommand("/notebook", "notebook"), { nextDirection: "Follow the river." })
+    assert.deepEqual((await readCommand("/detail 0", "detail")).notebook, { nextDirection: "Follow the river." })
+    await ok(...playArgs, "/notebook {}")
+    assert.deepEqual(await readCommand("/notebook", "notebook"), {})
+    await ok(...playArgs, "/checkout root")
     const tree = await readCommand("/tree", "tree")
     assert.equal(tree.head, null)
     assert.deepEqual(

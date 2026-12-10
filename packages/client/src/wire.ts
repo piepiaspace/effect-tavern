@@ -33,6 +33,7 @@ import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/pr
 import type { Card, State } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
+import { callStory as call, readNodeDetail } from "./story-wire.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
@@ -78,16 +79,6 @@ import {
 } from "./store.ts"
 
 const base = "/api"
-/** Every request names the story this client is on (`x-tavern-story`): the server keeps no open story, so two tabs on
- *  two stories never move each other. Before the listing arrives, or with no story at all, it names none: the
- *  install's routes answer, a story's are a 404. */
-const call = (url: string, init: RequestInit = {}): Promise<Response> => {
-  const id = registry.get(stories)?.current
-  if (id == null) return fetch(url, init)
-  const headers = new Headers(init.headers)
-  headers.set("x-tavern-story", String(id))
-  return fetch(url, { ...init, headers })
-}
 /** A body or its {error}: a non-2xx answer throws the server's reason. */
 const got = async <T>(res: Promise<Response>): Promise<T> => responseValue<T>(await res)
 
@@ -100,7 +91,7 @@ const readKey = (node: NodeId | null) => `${registry.get(stories)?.current}/${no
 export const fetchContext = (node: NodeId | null): Promise<ApiSuccess<"story", "context">> =>
   contexts(readKey(node), registry.get(contextVersion), () => got(call(`${base}/context?node=${node ?? "root"}`)))
 export const fetchDetail = (node: NodeId): Promise<ApiSuccess<"story", "nodeDetail">> =>
-  details(readKey(node), registry.get(log), () => got(call(`${base}/nodes/${node}/detail`)))
+  details(readKey(node), registry.get(log), () => readNodeDetail(node))
 export const fetchTrace = (node: NodeId): Promise<readonly Call[]> =>
   traces(readKey(node), registry.get(log), () => got(call(`${base}/nodes/${node}/trace`)))
 
@@ -120,9 +111,7 @@ export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise
 /** What the director and the lookup are assumed to have done: a preview runs neither. */
 type PreviewAssumed = {
   assumedReads?: readonly string[]
-  assumedMust?: readonly string[]
-  assumedMay?: readonly string[]
-  assumedTone?: string
+  assumedDirection?: string
 }
 
 /** The body of `POST /preview`: one of three nesting facets, the template alone, a card at an opening, or a story's

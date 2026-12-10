@@ -228,7 +228,7 @@ test("A session: known and unknown names at each entry point", async () => {
     for (const [c, phase, seen] of [
       [{ lore: [{ activation: "always" as const, id: "style", text: "F {{missing}}" }] }, "narrate", "F {{missing}}"],
       [{ fiction: [{ id: "f", text: "F {{missing}}" }] }, "narrate", "F {{missing}}"],
-      [{ guard: ["别替 {{user}} 说话"] }, "check", "<rules>\n别替 {{user}} 说话"], // the guard line kept, the literal in it
+      [{ director: true, guard: ["别替 {{user}} 说话"] }, "direct", "<rules>\n别替 {{user}} 说话"], // the guard line kept, the literal in it
       [
         {
           rules: {
@@ -310,24 +310,13 @@ test("A session: known and unknown names at each entry point", async () => {
     assert.ok(nodeOf(ran))
     assert.ok(!doc(ran, "narrate").some((m) => m.includes("{{char}}")))
   }
-  // Guard lines, per line: expanded for check and its enum; none, no check at all.
+  // The director reads the guard with this story's names.
   {
-    const violating = fake((o) => {
-      const d = readStage(o)
-      if (d.phase === "check") return { text: JSON.stringify({ violated: d.rules.slice(0, 1) }) }
-      return d.phase === "narrate" ? prose : defaultAnswer(d, canned)
-    })
-    const guarded: Card = { ...card, lore: [], guard: ["RULE {{char}}"] }
-    const G = makeSession({ card: guarded, rows: () => plain, model: () => violating })
-    const es = await collect(G.act(null, { text: "hi" }))
-    assert.ok(has(doc(es, "check"), "<rules>\nRULE 依瑞丝"))
-    assert.deepEqual(nodeOf(es).turn.violated, ["RULE 依瑞丝"])
-    const none = makeSession({
-      card: { ...guarded, guard: [] },
-      rows: () => plain,
-      model: () => violating,
-    })
-    assert.equal(doc(await collect(none.act(null, { text: "hi" })), "check").length, 0)
+    const guarded: Card = { ...card, director: true, lore: [], guard: ["RULE {{char}}"] }
+    const session = makeSession({ card: guarded, rows: () => plain, model: () => scripted })
+    const es = await collect(session.act(null, { text: "hi" }))
+    assert.ok(has(doc(es, "direct"), "RULE 依瑞丝"))
+    assert.ok(!has(doc(es, "narrate"), "RULE 依瑞丝"))
   }
   // Readouts: the question and its options expanded.
   {

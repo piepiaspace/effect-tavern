@@ -9,7 +9,7 @@ export const timelineNode = (id: number, parent: number | null, prose: string, t
   theater: {},
   end: "end",
   deliverySummary: [],
-  changeSummary: { fields: 0, checks: 0, deliveries: 0, products: 0 },
+  changeSummary: { fields: 0, deliveries: 0, products: 0 },
 })
 export const token = (resourceId: string) => ({
   resourceId: ResourceId.make(resourceId),

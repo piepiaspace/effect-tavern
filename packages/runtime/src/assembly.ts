@@ -25,7 +25,6 @@ import type { CompiledView } from "./view-shell.ts"
 export const facets = (card: Card, personaLines = [card.persona?.name, card.persona?.text].filter(Boolean)) => ({
   hasPlayerCharacter: card.hasPlayerCharacter !== false,
   fields: card.rules.fields.some((f) => !f.hidden),
-  actions: card.rules.actions.length > 0,
   readouts: !!card.rules.readouts?.length,
   lore: card.lore.length > 0,
   openings: card.greetings.length > 1,

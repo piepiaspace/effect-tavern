@@ -4,7 +4,6 @@ import { canonicalJson } from "../src/canonical-json.ts"
 import { assemble, prepareCard } from "../src/assembly.ts"
 import { derivedFor, makeTurnMemoCore } from "../src/derived.ts"
 import { NodeId } from "../src/ids.ts"
-import type { Beat } from "../src/card.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
 import { full } from "./cards/index.ts"
 
@@ -48,7 +47,7 @@ test("canonicalJson() matches JSON.stringify/parse sorted output for edge cases"
 })
 
 test("derived incremental gated() stays accurate across multi-turn paths, amendments, and lore edits", () => {
-  type Turn = TurnOf<Beat>
+  type Turn = TurnOf
   let nextId = 0
   const mkTurn = (parent: NodeId | null, patch: Partial<Turn> = {}): Turn => ({
     id: NodeId.make(nextId++),
@@ -56,15 +55,10 @@ test("derived incremental gated() stays accurate across multi-turn paths, amendm
     input: { text: "go" },
     read: [],
     deliveries: [],
-    opportunities: [],
-    beats: [],
     answers: {},
     changes: [],
     end: "end",
-    brief: { must: [], may: [] },
     reply: [{ type: "text", text: "ok" }],
-    fired: [],
-    violated: [],
     products: {},
     ...patch,
   })

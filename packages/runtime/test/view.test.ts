@@ -21,8 +21,7 @@ import { runCard } from "./command.ts"
 const yandao = await loadCard("yandao")
 const answers: Record<string, string> = {
   lookup: '{"read":[],"more":false}',
-  direct: '{"must":[],"may":[],"tone":""}',
-  check: '{"fired":[],"violated":[]}',
+  direct: "{}",
   record: '{"notes":"","options":[],"answers":{"tension":"same"}}',
 }
 const scripted = fake((o) =>
@@ -52,7 +51,7 @@ const sent = (phase: string) => calls.get(phase)!.map(text)
 /** A turn's reference message less its ledger, which a preview has no path for. */
 const unledgered = (m: string) => m.replace(/<ledger>\n[\s\S]*?\n<\/ledger>(?:\n\n)?/, "")
 const at = (stage: "narrate" | "lookup" | "record") =>
-  view(yandao, player, { greeting: 1, state: { 局势: "8" }, stage })
+  view(yandao, player, { greeting: 1, state: { 局势: "8" }, note: "继续", stage })
 
 // narrate: the prefix messages match the preview document, and every active fragment printed in `head` is in them
 const n = at("narrate")
@@ -73,8 +72,7 @@ test("the view shows the narrate document the session sends", () => {
   assert.match(sent("narrate")[1], /<fiction>.*白描/s)
 })
 
-test("lookup and record: preview has no path ledger; the final message is the session's note/prose", () => {
-  // lookup and record: preview has no path ledger; the final message is the session's note/prose (empty in preview).
+test("lookup preview matches the live reference block after removing the path ledger", () => {
   assert.deepEqual(sent("lookup").map(unledgered).slice(0, -1), at("lookup").doc.map(text).slice(0, -1))
 })
 
@@ -139,7 +137,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     id: CardId.make("bad"),
     fiction: [],
     greetings: [{ text: "开场。" }],
-    rules: { fields: [], actions: [] },
+    rules: { fields: [] },
     lore: [{ id: "x", layers: ["一层。"], unlock: { all: [] }, offer: { event: "nobody" } }],
     guard: [],
   }
@@ -257,6 +255,12 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
           unlock: { all: [] },
           offer: { any: [] },
         },
+        {
+          id: "clue",
+          layers: ["Clue in the index.", "The seal is broken."],
+          unlock: [{ all: [] }, { any: [] }],
+          offer: { path: "lore.manual.shown", is: 1 },
+        },
         { id: "quiet", layers: ["SEARCHABLE"], unlock: { all: [] }, offer: { any: [] } },
         { id: "auto", layers: ["AUTOMATIC"], activation: "always", unlock: { all: [] }, offer: { any: [] } },
         {
@@ -269,7 +273,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       ],
     }
     const preview = (stage: "narrate" | "lookup" | "record", pin?: string) =>
-      view(card, player, { stage, pin, lore: true })
+      view(card, player, { stage, pin, lore: true, note: "继续" })
     const listed = section(preview("lookup"), "lore")!
     assert.match(listed, /quiet  layer 1\/1  in the index/)
     assert.doesNotMatch(listed, /manual[^\n]*in the index|auto[^\n]*in the index/)
@@ -296,6 +300,10 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
           }),
       ),
     )
+    const clue = /The seal is broken\./
+    assert.doesNotMatch(preview("narrate").doc.map(text).join("\n"), clue)
+    assert.match(preview("narrate", "manual").doc.map(text).join("\n"), clue)
+    assert.match(sent("narrate").join("\n"), clue)
     for (const stage of ["lookup", "record"] as const) {
       const actual = sent(stage).map(unledgered).slice(0, -1)
       assert.deepEqual(actual, preview(stage, "manual").doc.map(text).slice(0, -1))

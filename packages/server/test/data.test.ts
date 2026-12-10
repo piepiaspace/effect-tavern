@@ -112,7 +112,7 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
       }),
     )
     old.query("update persona set name=? where id='p'").run("{{old}}")
-    const blank = { frame: [], fiction: [], greetings: [], rules: { fields: [], actions: [] }, lore: [], guard: [] }
+    const blank = { frame: [], fiction: [], greetings: [], rules: { fields: [] }, lore: [], guard: [] }
     const insertCard = old.query("insert into card(id,title,json,updated,origin) values(?,?,?,0,?)")
     const conditional = { id: "persona", text: "guest", when: { all: [] } }
     const dialogue = { id: "example", text: "hello", role: "assistant" }

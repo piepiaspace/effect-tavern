@@ -1,3 +1,4 @@
+import { withLoreOffers } from "./lore-delivery.ts"
 import { entryResourceId } from "./ids.ts"
 import { activeLore } from "./card.ts"
 import { fieldMeta } from "./field-meta.ts"
@@ -16,7 +17,7 @@ import { makeLore, namedLore } from "./lore.ts"
 import { expand, lines, fill } from "./names.ts"
 import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
 import { prepareHat } from "./preview.ts"
-import { requestDetailed, type Ask } from "./request.ts"
+import { requestDetailed, turnDirection, type Ask } from "./request.ts"
 import { cond, effect, labels } from "./phrase.ts"
 import { catalogBlock, contextLookup, turnDeliveries, freeze, latest, resourcesAt, fedResources } from "./context.ts"
 import { floorAt, currentAt } from "./derived.ts"
@@ -26,7 +27,7 @@ import { evalDerived, initialWorld, worldEffects } from "./world.ts"
 import { feedsChronicle, withCatalogs, askedAt, productAsks } from "./product.ts"
 import { tokens } from "./tokens.ts"
 
-export const stages = ["narrate", "direct", "record", "lookup", "check", "polish"] as const
+export const stages = ["narrate", "direct", "record", "lookup", "polish"] as const
 export type Stage = (typeof stages)[number]
 export interface Options {
   state?: Record<string, string> // field path → value as typed (`--state bond=10`), set after the greeting
@@ -35,7 +36,7 @@ export interface Options {
   pin?: string
   input?: string // player input text for lookup catalog matching and request assembly
   note?: string // player note for request assembly
-  prose?: string // sample prose for check / polish / record preview
+  prose?: string // sample prose for polish / record preview
   stage?: Stage
   lore?: boolean // list every lore entry; by default the fully unlocked ones with no window are one count line
   hat?: Hat // a hat worn on the stage: its messages, and on narrate its delivery tool and wrap
@@ -147,12 +148,20 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const pin = o.pin?.includes(":") ? o.pin : o.pin ? `card:${o.pin}` : undefined
   const pinned = resources.find((r) => r.resourceId === pin)
   if (pin && !pinned?.access.player) throw new Error(`pin ${o.pin}: entry is not available to the player`)
-  const frozen = latest(turnDeliveries(resources, pinned ? [pinned] : []).map((r) => freeze(r)))
+  const initial = turnDeliveries(resources, pinned ? [pinned] : [])
+  const frozen = latest(initial.map((r) => freeze(r)))
   const held = [...frozen, ...fedResources(resources, R.products).map((r) => freeze(r))]
   const lookupContext = contextLookup(resources, held)
   const readable = new Set(lookupContext.readable().map((r) => r.resourceId))
 
-  const windows = new Map(L.offers(gated, [], events).map((d) => [d.id, d.layer]))
+  const before = initial.flatMap((r) => r.disclosures)
+  const counters = L.counters([before])
+  const offerState = {
+    ...gated,
+    lore: Object.fromEntries(Array.from(floors, ([id, floor]) => [id, { ...counters[id], floor }])),
+  }
+  const offered = L.offers(offerState, before, events)
+  const windows = new Map(offered.map((d) => [d.id, d.layer]))
   const listed = own.map((e) => {
     const at = L.current(
       L.entries.find((x) => x.id === e.id)!,
@@ -163,7 +172,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     return {
       // an always-on entry spends request tokens every turn: it is never part of the quiet remainder
       settled: at === e.layers.length && !w && e.activation !== "always",
-      text: `${e.id}  layer ${at}/${e.layers.length}${e.sections?.length ? `  ${e.sections.length} sections` : ""}${readable.has(entryResourceId("card", e.id)) ? "  in the index" : ""}${w ? `  window opens layer ${w} next turn` : ""}\n    ${e.summary ?? e.title ?? ""}${(e.sections ?? []).map((x) => `\n    #${x.id} ${x.title ?? ""}`).join("")}`,
+      text: `${e.id}  layer ${at}/${e.layers.length}${e.sections?.length ? `  ${e.sections.length} sections` : ""}${readable.has(entryResourceId("card", e.id)) ? "  in the index" : ""}${w ? `  offers layer ${w} this turn` : ""}\n    ${e.summary ?? e.title ?? ""}${(e.sections ?? []).map((x) => `\n    #${x.id} ${x.title ?? ""}`).join("")}`,
     }
   })
   const settled = o.lore ? 0 : listed.filter((r) => r.settled).length
@@ -179,10 +188,10 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     }),
   ]
 
-  const offered = L.offers(gated, [], events)
-  const explain = (path: string, c: Cond, ev: readonly string[] = []): string[] => [
-    `${path}: ${holds(c, gated, ev)} — ${cond(c, labels(card.rules))}${"path" in c ? ` (current ${c.path}=${String(lookup(gated, c.path))})` : ""}`,
-    ...conditionChildren(path, c).flatMap(([path, child]) => explain(path, child, ev)),
+  const sent = latest(withLoreOffers(frozen, [], L.entries, offered))
+  const explain = (path: string, c: Cond, ev: readonly string[] = [], state = gated): string[] => [
+    `${path}: ${holds(c, state, ev)} — ${cond(c, labels(card.rules))}${"path" in c ? ` (current ${c.path}=${String(lookup(state, c.path))})` : ""}`,
+    ...conditionChildren(path, c).flatMap(([path, child]) => explain(path, child, ev, state)),
   ]
   // Explain declared predicates consistently; unconditional entries have no gate to diagnose.
   const whens = (zone: string, entries: readonly { id: string; when?: Cond }[]) =>
@@ -191,7 +200,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ...whens("frame", R.frame),
     ...whens("tail", R.tail),
     ...whens("fiction", fiction),
-    ...whens("rules.actions", card.rules.actions),
     ...whens("rules.readouts", card.rules.readouts ?? []),
     ...whens("products", R.products),
     ...(card.rules.over ? explain("rules.over", card.rules.over) : []),
@@ -200,7 +208,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const constant = (c: Cond) => ("all" in c && !c.all.length) || ("any" in c && !c.any.length)
   const loreGates = activeLore(card).flatMap((e) => [
     ...unlocks(e).flatMap((c, i) => (constant(c) ? [] : explain(unlockPath(e, i), c))),
-    ...(constant(e.offer) ? [] : explain(`lore.${e.id}.offer`, e.offer, events)),
+    ...(constant(e.offer) ? [] : explain(`lore.${e.id}.offer`, e.offer, events, offerState)),
   ])
 
   // ───────── record ─────────
@@ -224,10 +232,11 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     stage === "direct"
       ? {
           stage,
-          ledger: [],
+          history: proseText ? [{ input: inputText, prose: proseText }] : [],
+          playbook: typeof card.director === "object" ? expand(card.director.playbook, R.names) : undefined,
           rules: lines(card.guard, R.names),
-          open: offered.map((d) => ({ id: d.id, text: d.text })),
-          events,
+          state: JSON.stringify(gated),
+          recalled: sent.map((d) => d.text),
         }
       : stage === "lookup"
         ? {
@@ -237,41 +246,32 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
             catalog: catalogBlock(lookupContext.catalog(expand(inputText || o.note || "", R.names))),
             ledger: [],
           }
-        : stage === "check"
+        : stage === "polish"
           ? {
               stage,
-              rules: lines(card.guard, R.names),
-              open: offered.map((d) => ({ id: d.id, text: d.text })),
-              must: [],
-              prose: proseText,
+              guide: guideOf(polishTargets),
+              prose: polishTargets.length ? marked(proseText, polishTargets) : proseText,
             }
-          : stage === "polish"
+          : stage === "record"
             ? {
                 stage,
-                guide: guideOf(polishTargets),
-                prose: polishTargets.length ? marked(proseText, polishTargets) : proseText,
+                known: R.products.some(feedsChronicle) ? "Known: " : "",
+                current: currentAt(R.products, world, {}, true),
+                asks,
+                tools: true,
+                direction: turnDirection(undefined, o.note && expand(o.note, R.names)),
+                questions,
+                prose: proseText,
               }
-            : stage === "record"
-              ? {
-                  stage,
-                  known: R.products.some(feedsChronicle) ? "Known: " : "",
-                  current: currentAt(R.products, world, {}, true),
-                  asks,
-                  tools: true,
-                  questions,
-                  prose: proseText,
-                }
-              : {
-                  stage,
-                  fiction: head(fiction, { state: context }),
-                  history: [],
-                  summarized: false,
-                  told: frozen,
-                  current: currentAt(R.products, world),
-                  outcome: events,
-                  must: [],
-                  may: offered.map((d) => ({ id: d.id, text: d.text })),
-                }
+            : {
+                stage,
+                fiction: head(fiction, { state: context }),
+                history: [],
+                summarized: false,
+                told: sent,
+                current: currentAt(R.products, world),
+                direction: turnDirection(undefined, o.note && expand(o.note, R.names)),
+              }
   // a hat, when given, is worn as the session wears it (its names and delivery tool filled): narrate under its delivery
   // tool prints the tool, and under its wrap the description that carries the story context
   const worn = o.hat && prepareHat(o.hat, R.names)

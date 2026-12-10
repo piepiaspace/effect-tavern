@@ -3,7 +3,7 @@ import { type NodeId, isResourceId, type ResourceId, type StoryId } from "./ids.
 import type { Id } from "./log.ts"
 import type { Input, RecordTargets } from "./journal.ts"
 import type { Phase } from "./session.ts"
-import type { Beat, Check, Rules, State } from "./card.ts"
+import type { Rules, State } from "./card.ts"
 import type { DeliverySnapshot, Source } from "./context.ts"
 import type { Node } from "./derived.ts"
 import type { Turn } from "./journal.ts"
@@ -31,21 +31,20 @@ export interface TimelineNode {
   applicableViews?: readonly string[] // conditional views whose `when` held at this node
   id: NodeId
   parent: NodeId | null
-  input: Turn<Beat>["input"]
+  input: Turn["input"]
   invocations: readonly InvocationToken[]
   prose: string
   theater: Record<string, unknown>
   media?: NodeMedia
   heading?: string
-  end: Turn<Beat>["end"]
-  sibling?: Turn<Beat>["sibling"]
-  stages?: Turn<Beat>["stages"] // the stages' outcomes (stage-state.ts); what runs now is the turn in flight's (`Attach`)
+  end: Turn["end"]
+  sibling?: Turn["sibling"]
+  stages?: Turn["stages"] // the stages' outcomes (stage-state.ts); what runs now is the turn in flight's (`Attach`)
   stageRevision?: number
   recordTargets?: RecordTargets
-  hasOpportunities?: boolean
   canUnpolish?: boolean // polish changed the prose: the narrator's own (`TurnDetail.rawProse`) can be restored
   deliverySummary: readonly Omit<DeliverySnapshot, "text" | "residency" | "superseded">[]
-  changeSummary: { fields: number; checks: number; deliveries: number; products: number }
+  changeSummary: { fields: number; deliveries: number; products: number }
 }
 export interface ProductChange {
   id: string
@@ -54,14 +53,13 @@ export interface ProductChange {
 }
 export interface TurnDetail {
   id: NodeId
-  checks: readonly Check[]
   deliveries: readonly DeliverySnapshot[]
   fieldChanges: readonly { path: string; was: State[string]; now: State[string] }[]
   changes: readonly DomainChange[]
   productChanges: readonly ProductChange[]
   events: readonly string[]
-  beats: readonly Beat[]
-  brief: Turn<Beat>["brief"]
+  direction?: string
+  notebook?: Turn["notebook"]
   products: Record<string, unknown>
   rawProse?: string // the narrator's prose, kept when polish changed it
 }
@@ -123,7 +121,6 @@ export const timelineNode = (
   ...(n.turn.stageRevision && { stageRevision: n.turn.stageRevision }),
   ...(n.turn.stages && { stages: n.turn.stages }),
   ...(!n.turn.stages?.record && n.turn.recordTargets && { recordTargets: n.turn.recordTargets }),
-  ...(n.turn.opportunities.length > 0 && { hasOpportunities: true }),
   ...(n.turn.rawProse !== undefined && { canUnpolish: true }),
   deliverySummary: n.delivered.map(({ resourceId, title, source, revision }) => ({
     resourceId,
@@ -133,7 +130,6 @@ export const timelineNode = (
   })),
   changeSummary: {
     fields: fieldChanges(n, before, rules).length,
-    checks: n.checks.length,
     deliveries: n.delivered.length,
     products: n.worldChanges.length,
   },
@@ -141,7 +137,6 @@ export const timelineNode = (
 
 export const turnDetail = (n: Node, before: State, rules: Rules): TurnDetail => ({
   id: n.id,
-  checks: n.checks,
   deliveries: n.delivered,
   fieldChanges: fieldChanges(n, before, rules),
   changes: n.worldChanges,
@@ -167,8 +162,8 @@ export const turnDetail = (n: Node, before: State, rules: Rules): TurnDetail => 
               : c.value,
   })),
   events: n.events,
-  beats: n.turn.beats,
-  brief: n.turn.brief,
+  ...(n.turn.direction && { direction: n.turn.direction }),
+  ...(n.turn.notebook && { notebook: n.turn.notebook }),
   products: n.turn.products,
   ...(n.turn.rawProse !== undefined && { rawProse: n.turn.rawProse }),
 })
@@ -178,7 +173,6 @@ export interface Draft {
   input: Input
   invocations?: readonly InvocationToken[]
   text: string
-  prev?: string
   fresh?: boolean // the line is nowhere else (an act): a client that attaches and sees it fail puts it back in the box
 }
 /** A late subscriber's snapshot of the turn in flight: its stage, the node it is on once one is (what a stage running

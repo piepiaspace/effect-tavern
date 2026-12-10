@@ -23,7 +23,7 @@ const card: Card = {
   lore: [{ id: "gate", text: "OLD LORE 渡口旧事。" }],
   guard: [],
   products: [{ id: ProductId.make("notes"), role: "chronicle", text: "Summarize.", shape: { kind: "text" }, on: true }],
-  rules: { fields: [{ path: "score", type: "int", min: 0, max: 100, initial: 1 }], actions: [] },
+  rules: { fields: [{ path: "score", type: "int", min: 0, max: 100, initial: 1 }] },
 }
 /** What a rules save adds: a question the record call asks after the prose. */
 const readout = {

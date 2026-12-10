@@ -249,7 +249,7 @@ const nameless = fillView(
 )
 const fillCard = {
   id: CardId.make("fills"),
-  rules: { fields: [], actions: [] },
+  rules: { fields: [] },
   layer: { products: [{ id: ProductId.make("diary"), role: "theater", shape: { kind: "text" } }], names: {} },
 } as unknown as CardView
 const fillNode = {
@@ -353,7 +353,7 @@ render(
             stages: {
               polish: { status: "failed", error: "private SDK message sk-example123" },
               record: { status: "failed", code: "no-model" },
-              check: { status: "failed", code: "provider-no-key" },
+              theater: { status: "failed", code: "provider-no-key" },
             },
           }}
         />
@@ -710,6 +710,21 @@ const run = async () => {
   await quiet()
   const sendBtn = () => document.querySelector<HTMLButtonElement>(`button[aria-label="${t("composer.send")}"]`)
   check(sendBtn()?.disabled === false, "a failed stage leaves the composer open")
+  const storyListing = registry.get(stories)
+  if (storyListing?.current !== null && storyListing?.current !== undefined) {
+    registry.set(stories, {
+      ...storyListing,
+      stories: storyListing.stories.map((row) =>
+        row.id === storyListing.current ? { ...row, preparing: failed.id } : row,
+      ),
+    })
+    await quiet()
+    check(
+      sendBtn()?.disabled === false && document.querySelector(`button[aria-label="${t("notebook.stop")}"]`),
+      "sleep-time direction can be stopped independently while Send remains available",
+    )
+    registry.set(stories, storyListing)
+  }
   registry.set(stage, "narrate")
   flush()
   check(
@@ -1186,7 +1201,6 @@ const run = async () => {
       guard: [],
       rules: {
         fields: [{ path: "clue", label: "线索度", type: "int", initial: 0, min: 0, max: 10 }],
-        actions: [],
       },
     },
     { local: localRow },

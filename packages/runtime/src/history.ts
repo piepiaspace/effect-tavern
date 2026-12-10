@@ -5,7 +5,7 @@ import { prose, type Turn } from "./journal.ts"
 import { render, type Product } from "./product.ts"
 
 /** Values in resolved product order. Older text products stored a list of sentences per turn. */
-export const factsOf = <B>(t: Turn<B>, sources: readonly Product[]) =>
+export const factsOf = (t: Turn, sources: readonly Product[]) =>
   sources.flatMap((p) => {
     const value = t.products[p.id]
     if (value == null) return []
@@ -15,29 +15,29 @@ export const factsOf = <B>(t: Turn<B>, sources: readonly Product[]) =>
     return line ? [line] : []
   })
 
-export const boundaryIndex = <B>(path: readonly Turn<B>[]) =>
+export const boundaryIndex = (path: readonly Turn[]) =>
   Math.max(
     0,
     path.findLastIndex((t) => t.boundary === true),
   )
-export const epoch = <B>(path: readonly Turn<B>[]) => path.slice(boundaryIndex(path))
+export const epoch = (path: readonly Turn[]) => path.slice(boundaryIndex(path))
 
 export interface Summary {
   from: number
   to: number
   text: string
 }
-export const makeSummaries = <B>() => {
+export const makeSummaries = () => {
   // Keyed by range, kept with the turns it was folded from. Ids name a range but not its content: `Log.amend` (setField,
   // demand) replaces a node in place under the same id, as a new object. An entry is served only while every turn it
   // covers is still that same object; an amended one refolds the range and replaces the entry. Checking identity rather
   // than keying on notes covers everything a fold reads off a node (notes, and recall items stored on it) for a pointer
   // compare per turn, and an unchanged log still hits.
-  const table = new Map<string, { sum: Summary; over: readonly Turn<B>[]; sources: string }>()
-  const current = (over: readonly Turn<B>[], path: readonly Turn<B>[]) =>
+  const table = new Map<string, { sum: Summary; over: readonly Turn[]; sources: string }>()
+  const current = (over: readonly Turn[], path: readonly Turn[]) =>
     over.length <= path.length && over.every((t, i) => t === path[i])
   return {
-    compress: (path: readonly Turn<B>[], keepLast: number, sources: readonly Product[]): Summary | undefined => {
+    compress: (path: readonly Turn[], keepLast: number, sources: readonly Product[]): Summary | undefined => {
       if (!sources.length) return undefined
       const range = path.slice(0, Math.max(0, path.length - keepLast))
       if (!range.length) return undefined
@@ -53,7 +53,6 @@ export const makeSummaries = <B>() => {
     },
   }
 }
-export type Summaries<B> = ReturnType<typeof makeSummaries<B>>
 
 export interface Policy {
   budget: number // estimated tokens (tokens.ts) the unfolded tail may hold
@@ -80,7 +79,7 @@ export const policyFor = (contextTokens?: number, threshold = share): Policy => 
  *  never fewer than `keep` turns in the tail. A longer path only adds cost to every tail, so the count is monotone
  *  non-decreasing along a path and moves in blocks: the summary is byte-stable between moves. Walks back from the end
  *  and stops at the budget, so a call costs the tail, not the path. */
-export const folded = <B>(path: readonly Turn<B>[], cost: (t: Turn<B>) => number, p: Policy) => {
+export const folded = (path: readonly Turn[], cost: (t: Turn) => number, p: Policy) => {
   const cap = Math.max(0, Math.floor((path.length - p.keep) / p.block) * p.block)
   let j = path.length // the smallest j whose tail path[j..] fits
   for (let sum = 0; j > 0 && (sum += cost(path[j - 1])) <= p.budget; j--);
@@ -90,7 +89,7 @@ export const folded = <B>(path: readonly Turn<B>[], cost: (t: Turn<B>) => number
  * Context is injected separately from residentOn(), shared with lookup; history never resolves live resources.
  *  `sum` is the summary the POLICY chose for this path (what `compress` returned); the side table is a cache and a cache
  *  never decides what a view contains, so the view is a function of (path, policy) and identical across branches. */
-export const narratorHistory = <B>(path: readonly Turn<B>[], sum?: Summary, start = 0): Msg[] => {
+export const narratorHistory = (path: readonly Turn[], sum?: Summary, start = 0): Msg[] => {
   path = epoch(path).slice(start)
   // A clipped transcript starts at a player turn, even when a bridge has no input.
   if (start > 0) {
@@ -130,11 +129,11 @@ export const narratorHistory = <B>(path: readonly Turn<B>[], sum?: Summary, star
   ]
 }
 
-/** Lookup / director / decide: facts only — input, events, read, fired, notes. No prose anywhere. The folded prefix is the narrator's
+/** Lookup ledger: input, events, disclosures and recorded facts. No prose anywhere. The folded prefix is the narrator's
  *  own summary (its events are already in the state the stage reads), then one line per tail turn. */
-export const ledger = <B>(
-  path: readonly Turn<B>[],
-  eventsOf: (t: Turn<B>) => readonly string[],
+export const ledger = (
+  path: readonly Turn[],
+  eventsOf: (t: Turn) => readonly string[],
   sum: Summary | undefined,
   start: number,
   sources: readonly Product[],
@@ -149,7 +148,7 @@ export const ledger = <B>(
             text: `${tail
               .map(
                 (t) =>
-                  `${t.input.text} → ${eventsOf(t).join(",") || "-"}; read ${[...new Set(t.read.map((d) => d.id))].join(",") || "-"}; fired ${t.fired.map((d) => d.id).join(",") || "-"}${factsOf(
+                  `${t.input.text} → ${eventsOf(t).join(",") || "-"}; read ${[...new Set(t.read.map((d) => d.id))].join(",") || "-"}${factsOf(
                     t,
                     sources,
                   )

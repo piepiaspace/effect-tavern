@@ -92,7 +92,7 @@ export const skippable = <A, E, R>(
     Effect.map((g) => (g.kind === "failed" && signal.stopped() ? ({ kind: "stop" } as const) : g)),
   )
 
-/** Work before any node lands (lookup, decide, direct): none once the run is stopped. */
+/** Work before any node lands (lookup or direct): none once the run is stopped. */
 export const untilStop = <A, E, R>(
   signal: TurnSignal,
   effect: Effect.Effect<A, E, R>,

@@ -27,12 +27,12 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `Card` | The single card format for every kind of story |
 | `Fragment` / `Band` | A piece of `fiction`, called a band when a condition switches it with state |
 | `Field` / `Cond` | A value, and a condition that tests state |
-| `Action` / `Beat` | A mechanical move before the prose, and the record of its result |
 | `Readout` | A question after the prose (a choice, a yes or no, or a scale) that decides whether the story changed the state |
 | `Lore` / `Section` | Setting that is always on, searchable or revealed in layers, and background material to look up when needed |
 | `Product` | World state or memory extracted from the story, or side scenes for the player only |
 | `Catalog` / `ViewShell` | A list of attachments, and a view shown in the story |
-| `Guard` / `Lexicon` | Prohibitions to check after writing, and stock phrases to rewrite |
+| `Guard` / `Lexicon` | Constraints for direction, and phrases matched for local polish |
+| `StageNotebook` | Notes on the settled turn for the next scene, optionally including outline progress and offscreen events |
 | `Passage` / `Boundary` | A transition after recording, and the start of a new act |
 
 ## Turns and the story tree
@@ -55,7 +55,7 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `Local` | A card's local tags and names, plus the default persona and pack for its new stories |
 | `Names` | The names that replace `{{key}}` |
 | `Connection` | Settings for a language model endpoint |
-| `DecisionModel` | A model that only scores yes-or-no questions, used for pre-checks |
+| `DecisionModel` | A connection for structured judgments such as choosing an entry or scoring a readout |
 | `Hat` | Message formatting for a particular model, called a prompt template in the interface |
 
 ## Coming from a legacy tavern
@@ -68,6 +68,6 @@ Code and cards share these names. This page gives a one-line definition of the c
 | Worldbook and keyword triggers | `Lore` and `lookup` | They use story state and content search instead of keyword matches |
 | Status bars, MVU and regex scripts | Rules, `record` and views | Prose, state and interface are handled separately |
 | `[OOC: ...]` | `note` | Directions do not stay in the story's history |
-| Long lists of "do not" prompts | `Guard` and `Lexicon` | Checks happen after writing and stay out of the narration prompt |
-| `{{setvar}}`, `{{roll}}` | Fields, conditions, effects and actions | They can be checked, tested and replayed |
+| Long lists of "do not" prompts | `Guard` and `Lexicon` | The director reads constraints and polish edits matching passages |
+| `{{setvar}}` | Fields, readouts and effects | They can be checked, tested and replayed |
 | `swipes` and branch files | The log tree | You can branch from any turn, and the state follows |

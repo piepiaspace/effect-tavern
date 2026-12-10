@@ -1,4 +1,5 @@
 // Timeline: log-tree page over the reader (lanes.ts layout, .inspect chrome, timeline.css rail/node pane).
+import { Notebook } from "./notebook.tsx"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { createMemo, createProjection, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js"
@@ -551,6 +552,7 @@ export const Timeline = () => {
                     </Show>
                   </div>
                 </Show>
+                <Notebook id={n().id} />
                 <div class="flex flex-col gap-[var(--gap-item)] font-prose text-prose leading-prose text-ink">
                   <Prose text={prose(n())} />
                 </div>

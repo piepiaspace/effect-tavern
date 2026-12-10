@@ -8,16 +8,16 @@ import { setStage } from "../stage-state.ts"
 
 /** The prose of `reply` replaced: it is the text parts joined, so it goes back as the first and the others drop; the
  *  other parts (reasoning) stand. */
-const withProse = <B>(reply: Turn<B>["reply"], text: string): Turn<B>["reply"] => {
+const withProse = (reply: Turn["reply"], text: string): Turn["reply"] => {
   let first = true
-  return reply.flatMap((p): Turn<B>["reply"][number][] =>
+  return reply.flatMap((p): Turn["reply"][number][] =>
     p.type !== "text" ? [p] : first ? ((first = false), [{ ...p, text }]) : [],
   )
 }
 
 /** The node with its prose polished to `text`: the narrator's prose kept as `rawProse` when the polish changed it, and
  *  gone (the reply back to it) when the polish leaves it as written. */
-export const polishedTo = <B>(t: Turn<B>, text: string): Turn<B> => {
+export const polishedTo = (t: Turn, text: string): Turn => {
   const raw = t.rawProse ?? textOf(t.reply)
   const { rawProse: _, ...rest } = t
   if (text !== raw) return { ...rest, reply: withProse(t.reply, text), rawProse: raw }
@@ -25,19 +25,19 @@ export const polishedTo = <B>(t: Turn<B>, text: string): Turn<B> => {
 }
 
 /** The node's polish taken back: the reply is the narrator's prose again, no `rawProse`, the polish declined. */
-export const unpolished = <B>(t: Turn<B>): Turn<B> =>
+export const unpolished = (t: Turn): Turn =>
   setStage(polishedTo(t, t.rawProse ?? textOf(t.reply)), "polish", { status: "skipped" })
 
 /** The node's products with nothing a record wrote: what is not a record's (`recorded` false: a theater's, one the card
  *  no longer declares) stays, and a passage node's digest (its seed) is back where the record may have written over it. */
-const unrecorded = <B>(t: Turn<B>, recorded: (id: string) => boolean): Turn<B>["products"] => ({
+const unrecorded = (t: Turn, recorded: (id: string) => boolean): Turn["products"] => ({
   ...Object.fromEntries(Object.entries(t.products).filter(([id]) => !recorded(id))),
   ...Object.fromEntries(Object.entries(t.passageSeed?.products ?? {}).filter(([id]) => recorded(id))),
 })
 
 /** The node with a record's answer in, in place of any record before it: its products over the node's without the last
  *  record's (a theater's stays), its changes and readout answers whole, the record committed. */
-export const recordedTo = <B>(t: Turn<B>, rec: RecordResult, recorded: (id: string) => boolean): Turn<B> =>
+export const recordedTo = (t: Turn, rec: RecordResult, recorded: (id: string) => boolean): Turn =>
   setStage(
     { ...t, products: { ...unrecorded(t, recorded), ...rec.products }, changes: rec.changes, answers: rec.answers },
     "record",
@@ -45,5 +45,5 @@ export const recordedTo = <B>(t: Turn<B>, rec: RecordResult, recorded: (id: stri
   )
 
 /** The node's record taken back: no changes, no answers, none of its products, the record declined. */
-export const unrecordedTo = <B>(t: Turn<B>, recorded: (id: string) => boolean): Turn<B> =>
+export const unrecordedTo = (t: Turn, recorded: (id: string) => boolean): Turn =>
   setStage({ ...t, products: unrecorded(t, recorded), changes: [], answers: {} }, "record", { status: "skipped" })

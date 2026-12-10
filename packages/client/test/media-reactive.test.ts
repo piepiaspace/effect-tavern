@@ -159,7 +159,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     assert.equal(hasReadings(view), true)
     const bareView = {
       ...view,
-      rules: { fields: [{ path: "secret", type: "int" as const, initial: 0, hidden: true }], actions: [] },
+      rules: { fields: [{ path: "secret", type: "int" as const, initial: 0, hidden: true }] },
       layer: { ...view.layer, products: view.layer.products.filter((p) => p.role !== "world") },
       media: undefined,
     }

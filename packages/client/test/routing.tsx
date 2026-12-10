@@ -144,12 +144,12 @@ const run = async () => {
   await quiet()
 
   const heads = stageHeads()
-  check(heads.length === 8, `expected 8 stages, got ${heads.length}: ${heads.join(", ")}`)
+  check(heads.length === 6, `expected 6 stages, got ${heads.length}: ${heads.join(", ")}`)
   check(heads.includes("制卡"), `expected 制卡 stage in [${heads.join(", ")}]`)
   check(triggerOf("制卡")?.querySelector(".label")?.textContent === "跟随主模型", "author starts following main")
 
   // Only the 4 hat-bearing stages have a template selector
-  for (const s of ["叙事", "结算", "校验", "润色"]) check(triggerOf(`${s}提示词模板`), `expected template menu on ${s}`)
+  for (const s of ["叙事", "结算", "润色", "润色"]) check(triggerOf(`${s}提示词模板`), `expected template menu on ${s}`)
   for (const s of ["判定", "导演", "检索", "制卡"])
     check(!triggerOf(`${s}提示词模板`), `did not expect template menu on ${s}`)
 
@@ -360,14 +360,10 @@ const run = async () => {
   await quiet()
   const mountItems = [...document.querySelectorAll<HTMLElement>(".hat-mount-pop .hat-mount-item")]
   const mountMainTick = mountItems.find((el) => el.textContent?.includes("默认提示词模板"))
-  check(mountMainTick && mountItems.length === 5, `mount popover lists 5 targets, got ${mountItems.length}`)
-  if (mountItems.length === 5) {
+  check(mountMainTick && mountItems.length === 4, `mount popover lists 4 targets, got ${mountItems.length}`)
+  if (mountItems.length === 4) {
     const popBox = document.querySelector<HTMLElement>(".hat-mount-pop")!.getBoundingClientRect()
     const leftBoxes = [mountItems[0], mountItems[1], mountItems[3]].map((el) => ({
-      cb: el.querySelector<HTMLElement>(".checkbox")!.getBoundingClientRect(),
-      txt: el.querySelector<HTMLElement>("span")!.getBoundingClientRect(),
-    }))
-    const rightBoxes = [mountItems[2], mountItems[4]].map((el) => ({
       cb: el.querySelector<HTMLElement>(".checkbox")!.getBoundingClientRect(),
       txt: el.querySelector<HTMLElement>("span")!.getBoundingClientRect(),
     }))
@@ -376,11 +372,6 @@ const run = async () => {
         Math.abs(leftBoxes[0].txt.left - leftBoxes[1].txt.left) < 1 &&
         Math.abs(leftBoxes[1].txt.left - leftBoxes[2].txt.left) < 1,
       "main row and left-column stages align both checkboxes and labels on the same x axis",
-    )
-    check(
-      Math.abs(rightBoxes[0].cb.left - rightBoxes[1].cb.left) < 1 &&
-        Math.abs(rightBoxes[0].txt.left - rightBoxes[1].txt.left) < 1,
-      "right-column stages align both checkboxes and labels on the same x axis",
     )
     check(
       leftBoxes[1].txt.left - leftBoxes[1].cb.right <= 12 && popBox.width < 200,
@@ -392,8 +383,8 @@ const run = async () => {
   const writesBeforeMount = writes.length
   mountMainTick?.querySelector<HTMLElement>('[data-slot="checkbox"]')?.click()
   await until(() => writes.length > writesBeforeMount)
-  const mountCheck = mountItems.find((el) => el.textContent?.trim() === "校验")
-  mountCheck?.querySelector<HTMLElement>('[data-slot="checkbox"]')?.click()
+  const mountPolish = mountItems.find((el) => el.textContent?.trim() === "润色")
+  mountPolish?.querySelector<HTMLElement>('[data-slot="checkbox"]')?.click()
   firstMount.resolve()
   routingDelay = undefined
   await quiet()
@@ -401,7 +392,7 @@ const run = async () => {
   check(
     writes.length === writesBeforeMount + 2 &&
       mountedRoute.hat === "hat-gemini" &&
-      mountedRoute.stageHats?.check === "hat-gemini",
+      mountedRoute.stageHats?.polish === "hat-gemini",
     `consecutive mount clicks keep both targets: ${JSON.stringify(mountedRoute)}`,
   )
   check(

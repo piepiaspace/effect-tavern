@@ -56,7 +56,13 @@ const defaultRemote = async (url: string, c: Pick<Config, "fake" | "data">, owne
 /** The library opened here, its own requests answered by the same handler a listener mounts. */
 const defaultInProcess = async (c: Pick<Config, "data" | "fake">): Promise<CliHost> => {
   const { lib, data } = await openHost({ data: c.data, fake: c.fake })
-  return { ...host(handle(lib, { dirs: true, scripted: c.fake })), close: () => data.close() }
+  return {
+    ...host(handle(lib, { dirs: true, scripted: c.fake })),
+    close: () => {
+      lib.abort()
+      data.close()
+    },
+  }
 }
 
 export const reachEffect = (

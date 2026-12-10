@@ -8,13 +8,12 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `persona`, fixed head entries (`activation: always`, `at: head`) | Shared `<standing_context>` cached prefix across all LLM stages. Independent `DecisionModel` reads `<world>` (effective `persona` + card-owned fixed head entries only). |
 | Fixed tail entries (`activation: always`, `at: tail`)            | `narrate` tail only (must be unsectioned and model-readable).                                                                                                            |
-| `fiction` + `transcript`                                         | `narrate` only                                                                                                                                                           |
-| `lore` (`layers`, `sections`)                                    | `lookup` (catalog/search/read), `gate` / `direct` (windows), `narrate` (delivered text)                                                                                  |
-| `rules.actions`                                                  | `decide` (menu + `{ judge }` chance), `settle` (deterministic code)                                                                                                      |
+| `fiction`                                                        | `narrate` only                                                                                                                                                           |
+| `lore` (`layers`, `sections`)                                    | `lookup` (catalog/search/read), `gate` (offers), `direct` (delivered context), `narrate` (delivered text)                                                                |
 | `rules.readouts`                                                 | `record` (post-prose choice / yes-no / scale), settled by code                                                                                                           |
 | `rules.derived`                                                  | `Cond`, state interpolation, and `residency: latest` views (`derived.<id>`)                                                                                              |
 | `products` + `catalogs`                                          | `record`, including interval `digest` on passages                                                                                                                        |
-| `guard`                                                          | `direct` (when `director: true`) and `check` (fast `DecisionModel` pass when configured, then LLM `check`)                                                               |
+| `guard`                                                          | Director constraints and post-prose paragraph review with a decision model                                                                                               |
 | `lexicon`                                                        | `polish` only (rewrites matched sentences outside dialogue)                                                                                                              |
 | `greetings`                                                      | Node `0` (`do` settles initial state/world/events; `note` triggers dynamic narration)                                                                                    |
 | `passages`                                                       | Post-`record` transition child node (first-match `when`; `do`, optional `digest` epoch `boundary`, optional `end`)                                                       |
@@ -61,9 +60,6 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
   - **`bands`** (optional on `int` / `number`): `[{ id, min, label }]`, strictly increasing `min` (`bands[0].min === field.min` when `field.min` is set; all `min <= field.max`; checked by `bad-band`).
     - Exposes read-only **`meta.<field>`** in `Cond` and `views`: `label`, `min?`, `max?`, `ratio?` (clamped `0..1` when both `min` and `max` exist), `band?` (active `id`), `bandLabel?` (active `label`).
   - **UI meter derivation (`drawn`):** `enum` → `steps`; bounded `int` → `scale` if `min < 0` or bands/`fiction` cut ≥ 2 thresholds, else `gauge` (override with `view: "gauge" | "scale"`); everything else → `value`.
-- **`actions`**: `{ id, text, when?, roll?, hit?, miss?, do? }`.
-  - `when` gates selection in `decide`; recorded beats replay by `action.id` + `seed`.
-  - `roll`: number (`0..1`), `{ path }`, or `{ judge: "<rubric>" }`.
 - **`readouts`**: three forms, each `{ id, text, when? }` plus:
   - choice (`kind` omitted or `"choice"`): `options: [{ id, text, do }]`; the answer is the option `id`.
   - `kind: "boolean"`: `yes?: Effect_[]`, `no?: Effect_[]`; the answer is `"true"` / `"false"`.
@@ -75,7 +71,7 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
   - `{ id, label?, op: "sum", table, column, where? }` → `number` (`column` must be `int`)
   - `{ id, label?, op: "any", table, where? }` → `boolean`
   - `where` is a row-level `Cond` reading `"entityId"` or declared columns of `table` (no `{ event }` or `{ band }`).
-- **`Effect_`** (used in `greetings[].do`, `passages[].do`, `actions`, `readouts`, and player `setField`—except `event` is forbidden in `setField`):
+- **`Effect_`** (used in `greetings[].do`, `passages[].do`, `readouts`, and player `setField`—except `event` is forbidden in `setField`):
   - Scalar: `{ path, set }`, `{ path, add }` (number or `{ path }`, clamped to `[min, max]`), `{ event }` (`{path}` interpolates post-effect state).
   - World (validated against the product's static schema & limits; `bad-world-effect` lint):
     - `{ world, replace }` (`text` | `list` | `record`)
@@ -118,7 +114,8 @@ Source of truth: `packages/runtime/src/card.ts`, `fragment.ts`, `cond.ts`, `lore
   - Paths: `<field>` (or `fields.<field>`), `meta.<field>.<prop>`, `derived.<id>`, `world.<record>.<key>`, `world.<table>.<entityId>.<col>` (for table length/aggregates, declare `rules.derived`), `lore.<id>.since | shown`.
   - Reserved field names (`reserved-path`): `fields`, `world`, `lore`, `meta`, `derived`.
 - **`names`:** `{ user?, char?, [key]: string }` single-pass `{{key}}` expansion (`unfilled-name` warn, `unsupported-macro` error).
-- **`guard`:** `string[]` (post-prose checks in `check`).
+- **`guard`:** Story constraints for the director and optional post-prose paragraph review.
+- **`director`:** `true` enables a general director. Use `{ playbook: "…" }` for a written outline. An optional `deviationJudge` asks the configured decision model whether the current input calls for a fresh direction. After settlement the director reads the recent branch and may leave a notebook with `nextDirection`, `beats` or `offscreen`. A quiet scene can leave all three empty.
 - **`lexicon`:** `[{ id, label?, pattern, tag?, max?, enabled? }]`
   - `label`: optional human-readable rule name shown in UI (falls back to `pattern`).
   - `pattern`: standard JS RegExp body without leading/trailing `/`, compiled with `g` (e.g. `深吸了?一口气`, `嘴角.{0,12}?(勾起|挂着)`, `(仿佛|宛如|犹如)`). Scanned per non-dialogue segment inside each sentence so `.` never crosses newlines, sentence bounds, or dialogue quotes while inline short `“…”` scare-quotes stay visible.

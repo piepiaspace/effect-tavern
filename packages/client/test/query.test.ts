@@ -30,7 +30,6 @@ import zh from "../src/locales/zh-CN.ts"
 const off = {
   hasPlayerCharacter: true,
   fields: false,
-  actions: false,
   readouts: false,
   lore: false,
   openings: false,
@@ -42,7 +41,7 @@ const shelf: ShelfCard[] = [
     id: CardId.make("wuxia"),
     title: "竹林",
     summary: "苦竹岭的剑客",
-    facets: { ...off, actions: true, lore: true },
+    facets: { ...off, fields: true, lore: true },
     origin,
   },
   { id: CardId.make("banxing"), title: "伴星 Star", facets: off, origin },
@@ -60,18 +59,18 @@ test("plain words match title, summary and tags", () => {
   assert.deepEqual(ids("对"), ["wuxia"]) // plain over a tag, by substring
   assert.deepEqual(ids("#对"), []) // `#` is exact
   assert.deepEqual(ids("#日常"), ["banxing"]) // a player's word
-  assert.deepEqual(ids("#检定"), ["wuxia"]) // a facet's word
+  assert.deepEqual(ids("#状态"), ["wuxia"]) // a facet's word
   assert.deepEqual(ids("#作者模式"), ["yandao"]) // the mode facet
   assert.deepEqual(ids("#参与模式"), ["wuxia", "banxing"])
   assert.deepEqual(ids("#多开场"), ["yandao"])
-  assert.deepEqual(ids("-#检定"), ["banxing", "yandao", "table"]) // negated
+  assert.deepEqual(ids("-#状态"), ["banxing", "yandao", "table"]) // negated
   assert.deepEqual(ids("-竹"), ["banxing", "yandao", "table"])
   assert.deepEqual(ids("#参与模式 -#武侠"), ["banxing"]) // AND across terms
   assert.deepEqual(ids("#线索 star"), [])
 })
 
 test("the facet panel stays open over `#` terms alone or a `#…` being typed; a plain word closes it", () => {
-  assert.deepEqual(["", "#作者模式 -#检定 ", "竹 #", "竹 #作", "竹", "#作者模式 竹"].map(facetsWanted), [
+  assert.deepEqual(["", "#作者模式 -#状态 ", "竹 #", "竹 #作", "竹", "#作者模式 竹"].map(facetsWanted), [
     true,
     true,
     true,
@@ -91,7 +90,7 @@ test("the facet panel: system facets and the player's tags in separate groups", 
     {
       facets: [
         ["参与模式", 2],
-        ["检定", 1],
+        ["状态", 1],
         ["线索", 1],
       ],
       tags: [
@@ -101,7 +100,7 @@ test("the facet panel: system facets and the player's tags in separate groups", 
       ],
     },
   )
-  assert.deepEqual([isFacet("参与模式"), isFacet("检定"), isFacet("武侠")], [true, true, false])
+  assert.deepEqual([isFacet("参与模式"), isFacet("状态"), isFacet("武侠")], [true, true, false])
 })
 
 test("only the plain, positive words are marked; several at once", () => {

@@ -422,7 +422,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   }
   const noTools = { provider: ProviderId.make("p"), model: ModelId.make("no-tools") }
   const withTools = { provider: ProviderId.make("p"), model: ModelId.make("ok") }
-  for (const stage of ["check", "polish", "record"] as const) {
+  for (const stage of ["polish", "record"] as const) {
     const route = { default: withTools, hat: reviewHat.id, stages: { [stage]: noTools } }
     assert.deepEqual(hatTemplateConflicts([conflictProv], route, reviewHat), ["handshake_tools"])
     assert.deepEqual(hatTemplateConflicts([conflictProv], { ...route, stageHats: { [stage]: null } }, reviewHat), [])
@@ -600,7 +600,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   assert.equal(staleHatOption([], undefined), undefined)
   assert.equal(staleHatOption([], null), undefined)
   assert.deepEqual(staleHatOption([], "gone"), { value: "gone", label: "gone", reason: "removed" })
-  assert.ok(isHatStage("record") && !isHatStage("decide") && !isHatStage("author"))
+  assert.ok(isHatStage("record") && !isHatStage("direct") && !isHatStage("author"))
   // what a "follow main" row names: the menu's own words for the pair or template, stale ones too
   assert.equal(pairLabel([p], pair), "Proxy · a")
   assert.equal(pairLabel([p, off], { provider: ProviderId.make("q"), model: ModelId.make("z") }), "Off · z")
@@ -623,15 +623,15 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   assert.deepEqual(withMainHat(undefined)(base), { default: pair })
   assert.equal("hat" in withMainHat(undefined)(base), false)
   const staged: Routing = { ...base, stages: {}, stageHats: { narrate: "h2" } }
-  assert.deepEqual(withStageHat("check", "h3")(staged), {
+  assert.deepEqual(withStageHat("polish", "h3")(staged), {
     ...base,
     stages: {},
-    stageHats: { narrate: "h2", check: "h3" },
+    stageHats: { narrate: "h2", polish: "h3" },
   })
-  assert.deepEqual(withStageHat("check", HAT_NONE)(staged), {
+  assert.deepEqual(withStageHat("polish", HAT_NONE)(staged), {
     ...base,
     stages: {},
-    stageHats: { narrate: "h2", check: null },
+    stageHats: { narrate: "h2", polish: null },
   })
   assert.deepEqual(withStageHat("narrate", "")(staged), { ...base, stages: {} }) // follow main, and no empty stageHats
   assert.equal("stageHats" in withStageHat("narrate", "")(staged), false)
@@ -643,17 +643,17 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   assert.deepEqual(flipByStage({ ...staged, stages: { narrate: other } }), base) // off drops stages and stageHats
   assert.deepEqual(stagePair(base, "narrate"), pair)
   assert.deepEqual(stagePair({ ...base, stages: { narrate: other } }, "narrate"), other)
-  assert.deepEqual(stagePair({ ...base, stages: { narrate: other } }, "check"), pair)
+  assert.deepEqual(stagePair({ ...base, stages: { narrate: other } }, "polish"), pair)
   assert.equal(routedHatId(staged, "narrate"), "h2")
-  assert.equal(routedHatId(staged, "check"), "h1")
+  assert.equal(routedHatId(staged, "polish"), "h1")
   assert.equal(routedHatId({ ...staged, stages: undefined }, "narrate"), "h1") // stageHats apply only by stage
   // The two conflict lists: by stage off, the main template's review slots conflict on a model without tools while its
   // narrate slots do not; the main card says so, the narrate stage's card does not
   const offRoute: Routing = { default: noTools, hat: reviewHat.id }
   assert.deepEqual(mainConflicts([conflictProv], [reviewHat], offRoute), ["handshake_tools"])
   assert.deepEqual(stageConflicts([conflictProv], [reviewHat], offRoute, "narrate"), [])
-  assert.deepEqual(stageConflicts([conflictProv], [reviewHat], offRoute, "check"), ["handshake_tools"])
-  assert.deepEqual(stageConflicts([conflictProv], [reviewHat], offRoute, "decide"), []) // not a template stage
+  assert.deepEqual(stageConflicts([conflictProv], [reviewHat], offRoute, "polish"), ["handshake_tools"])
+  assert.deepEqual(stageConflicts([conflictProv], [reviewHat], offRoute, "direct"), []) // not a template stage
   assert.deepEqual(mainConflicts([conflictProv], [reviewHat], { ...offRoute, stages: {} }), []) // by stage: per card
   assert.deepEqual(mainConflicts([conflictProv], [], offRoute), []) // the template gone
   assert.deepEqual(
@@ -733,7 +733,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   assert.deepEqual(hatNotes([geminiProv], [wrapHat], onGemini, wrapHat.id), ["wrap", "gemini_unstreamed"])
   assert.deepEqual(hatNotes([geminiProv], [plainTool], onGemini, plainTool.id), ["gemini_unstreamed"])
   assert.deepEqual(hatNotes([geminiProv], [baseHat], onGemini, baseHat.id), []) // text delivery streams
-  assert.deepEqual(hatNotes([geminiProv], [wrapHat], onGemini, wrapHat.id, "check"), []) // review stages deliver no prose
+  assert.deepEqual(hatNotes([geminiProv], [wrapHat], onGemini, wrapHat.id, "polish"), []) // review stages deliver no prose
   assert.deepEqual(
     hatNotes([conflictProv], [wrapHat], { provider: ProviderId.make("p"), model: ModelId.make("ok") }, wrapHat.id),
     ["wrap"],
@@ -751,7 +751,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
     "gemini_unstreamed",
   ])
   assert.deepEqual(
-    stageNotes([geminiProv], [wrapHat], { default: onGemini, hat: wrapHat.id, stages: {} }, "decide"),
+    stageNotes([geminiProv], [wrapHat], { default: onGemini, hat: wrapHat.id, stages: {} }, "direct"),
     [],
   )
   // the wrap still needs native tools: that stays a conflict, beside the note
