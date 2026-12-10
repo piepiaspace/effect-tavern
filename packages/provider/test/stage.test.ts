@@ -349,3 +349,23 @@ test("Preserve signed reasoning metadata across tool steps even when historical 
     assistant.content.some((p) => p.type === "reasoning" && p.providerOptions?.anthropic?.signature === "signed"),
   )
 })
+
+test("a successful probe continues and a valid commit closes on the same tool call", async () => {
+  const o: StageOptions = {
+    tools: {
+      run_code: stageTool(Schema.Struct({ kind: Schema.String }), "Inspect or commit", async ({ kind }) => ({
+        ok: true,
+        value: kind,
+      })),
+    },
+    completion: { tool: "run_code", when: (value) => value === "commit" },
+    budget: { maxSteps: 3 },
+  }
+  for (const rounds of [["commit"], ["inspect", "commit"]]) {
+    const { model, requests } = script(rounds.map((kind, i) => [call(String(i), "run_code", { kind })]))
+    const out = await run(model, o)
+    assert.equal(out.status, "completed")
+    assert.equal(requests.length, rounds.length)
+    if (rounds.length === 2) assert.match(JSON.stringify(requests[1].prompt), /inspect/)
+  }
+})

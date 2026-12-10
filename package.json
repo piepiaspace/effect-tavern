@@ -18,7 +18,6 @@
     "dev": "cd packages/client && bun --bun vp dev",
     "test": "bun --bun vp test run",
     "verify": "vp check && bun run knip --include files,exports --include-subpath-exports && bun run --cwd packages/client words && bun run test && bun run --cwd packages/app test:go && bun tools/mdlint/index.ts",
-    "sandbox:bench": "bun packages/runtime/bin/sandbox-bench.ts",
     "verify:sandbox": "bun packages/app/test/sandbox-hosts.ts",
     "verify:spec": "bun tools/verify-spec.ts",
     "release": "bun release/cut.ts",
