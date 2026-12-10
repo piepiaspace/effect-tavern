@@ -25,13 +25,7 @@ import {
 export { SandboxError } from "./policy.ts"
 export type { HostTools, Policy, RunResult } from "./policy.ts"
 
-// Supply the shipped quickjs-wasi/quickjs.wasm bytes (Bun.file or a bundled web asset).
-// This preparation also owns the stripped source cache; callers can drop it with their card.
-export async function prepareSandbox(
-  input: Uint8Array<ArrayBuffer> | ArrayBuffer,
-  options: { worker?: () => Worker } = {},
-) {
-  const wasm = await WebAssembly.compile(input)
+function makePureCompiler(wasm: WebAssembly.Module) {
   const image = prepareRealm(wasm, limits(PURE, {}))
 
   function compilePure(source: string) {
@@ -95,6 +89,23 @@ export async function prepareSandbox(
     if (prepared.size > 4) prepared.delete(prepared.keys().next().value!)
     return fn
   }
+
+  return { image, preparePure }
+}
+
+/** Synchronous pure-only sandbox compiler for Bun / Node hosts (CLI, card check, server). */
+export function preparePureSync(input: Uint8Array<ArrayBuffer> | ArrayBuffer) {
+  return makePureCompiler(new WebAssembly.Module(input)).preparePure
+}
+
+// Supply the shipped quickjs-wasi/quickjs.wasm bytes (Bun.file or a bundled web asset).
+// This preparation also owns the stripped source cache; callers can drop it with their card.
+export async function prepareSandbox(
+  input: Uint8Array<ArrayBuffer> | ArrayBuffer,
+  options: { worker?: () => Worker } = {},
+) {
+  const wasm = await WebAssembly.compile(input)
+  const { image, preparePure } = makePureCompiler(wasm)
 
   const awaitAbort = (signal: AbortSignal): Effect.Effect<void> =>
     Effect.callback<void>((resume) => {

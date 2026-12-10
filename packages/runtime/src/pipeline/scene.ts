@@ -91,7 +91,7 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
       const msgs = ask(context, scene.input, {
         stage: "record",
         state: JSON.stringify(baseState),
-        schema: compiledState.tsSignature,
+        schema: expand(compiledState.tsSignature, layer().names),
         direction: scene.direction,
         prose: proseOf(scene.reply),
       })

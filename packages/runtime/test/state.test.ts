@@ -11,9 +11,15 @@ import {
   compileCardLogic,
 } from "../src/state-check.ts"
 import { expandState, holds } from "../src/cond.ts"
-import { ProductId } from "../src/ids.ts"
+import { CardId, ProductId } from "../src/ids.ts"
 import { catalogOfTheater, compileTheaterSchema, type Catalog, type Theater } from "../src/theater.ts"
 import { Schema } from "effect"
+import { fake } from "@effect-tavern/provider"
+import type { Card } from "../src/card.ts"
+import { validateCard } from "../src/author.ts"
+import { makeSession, outcome } from "../src/session.ts"
+import { bunPreparePure } from "../support/sandbox.ts"
+import { defaultAnswer, readStage } from "../support/script.ts"
 
 const require = createRequire(import.meta.url)
 const wasmBytes = new Uint8Array(readFileSync(require.resolve("quickjs-wasi/quickjs.wasm")))
@@ -363,5 +369,97 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
       "greetings[1].patches",
     )
     assert.equal(badPatch[0]?.rule, "state-type")
+
+    // Empty-state card rejects invalid state.* bindings in ViewShell, and STATE_HOLE catches unknown pointers
+    const emptyWithBadView = validateCard({
+      id: "empty-view",
+      fiction: [{ id: "s", text: "Ghost {{state.ghost}}." }],
+      greetings: [],
+      lore: [],
+      guard: [],
+      views: [{ id: "hud", html: '<span data-text="state.nonexistent"></span>' }],
+    })
+    assert.isTrue(emptyWithBadView.diagnostics.some((d) => d.rule === "bad-view" && d.message.includes("nonexistent")))
+    assert.isTrue(emptyWithBadView.diagnostics.some((d) => d.rule === "state-path" && d.message.includes("ghost")))
+  })
+
+  it("runs a multi-turn RPG session with card.logic normalize + derive to its over ending", async () => {
+    const rpgCard: Card = {
+      id: CardId.make("rpg-contract"),
+      title: "渡江期限",
+      fiction: [{ id: "base", text: "渡口风急。" }],
+      greetings: [{ text: "第一日清晨。" }],
+      lore: [],
+      guard: [],
+      state: {
+        ...rpgSpec,
+        schema: {
+          ...rpgSpec.schema,
+          properties: {
+            ...(rpgSpec.schema.properties as Record<string, unknown>),
+            day: {
+              ...(rpgSpec.schema.properties as Record<string, Record<string, unknown>>).day,
+              "x-prompt": "记录 {{user}} 的日程。\n每轮推进日期。",
+            },
+          },
+        },
+      },
+      logic: [
+        "export function normalize(next, prev) {",
+        "  if (next.day <= prev.day && prev.day < 75) next.day = prev.day + 1;",
+        "  return next;",
+        "}",
+        "export function derive(state) {",
+        "  return { phase: state.day >= 60 ? 'endgame' : 'midgame', canFinish: state.day >= 75 };",
+        "}",
+      ].join("\n"),
+      over: { path: "derived.canFinish", is: true },
+    }
+
+    // validateCard runs card.logic via bunPreparePure and validates derived keys
+    const checked = validateCard(rpgCard, { preparePure: bunPreparePure })
+    assert.deepEqual(
+      checked.diagnostics.filter((d) => d.level === "error"),
+      [],
+    )
+
+    let recordSchemaSeen = ""
+    let turnIndex = 0
+    const drafts = [
+      { state: { day: 1, boat: { aboard: true } }, events: ["登船"] }, // day <= prev.day -> normalize bumps to 2
+      { state: { day: 75, boat: { moor: "对岸" } }, events: ["抵岸"] }, // triggers derived.canFinish -> over
+    ]
+    const session = makeSession({
+      card: rpgCard,
+      rows: () => ({ persona: { name: "林渡", text: "" } }),
+      preparePure: bunPreparePure,
+      model: () =>
+        fake((o) => {
+          const doc = readStage(o)
+          if (doc.phase === "record") {
+            recordSchemaSeen = o.prompt.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n")
+            return defaultAnswer(doc, drafts[turnIndex++])
+          }
+          return defaultAnswer(doc)
+        }),
+    })
+
+    const g = session.greet(rpgCard.greetings[0])
+    const t1 = await Effect.runPromise(outcome(session.act(g.head, { text: "上船" })))
+    // x-prompt expanded {{user}} and flattened the newline inside the single-line TS comment
+    assert.isTrue(recordSchemaSeen.includes("@x-prompt 记录 林渡 的日程。 每轮推进日期。"))
+    assert.equal(getAtPointer(session.context(t1.id).state, "/day"), 2)
+    assert.equal((session.context(t1.id).derived as Record<string, unknown>).phase, "midgame")
+    assert.equal(t1.end, "end")
+
+    // setField refuses removing a required property
+    assert.throws(() => session.setField(t1.id, [{ op: "remove", path: "/day" }]), /required/)
+
+    const t2 = await Effect.runPromise(outcome(session.act(t1.id, { text: "到对岸" })))
+    assert.equal(getAtPointer(session.context(t2.id).state, "/day"), 75)
+    assert.equal((session.context(t2.id).derived as Record<string, unknown>).canFinish, true)
+    assert.equal(t2.end, "over")
+    const afterOver = await Effect.runPromiseExit(outcome(session.act(t2.id, { text: "继续" })))
+    assert.equal(afterOver._tag, "Failure")
   })
 })

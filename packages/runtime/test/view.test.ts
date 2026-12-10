@@ -130,7 +130,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
   writeFileSync(file, Bun.YAML.stringify(bad))
   const failed = await run("check", file)
   assert.equal(failed.exitCode, 1)
-  assert.match(failed.stdout, /error state-type lore\.x\.offer/)
+  assert.match(failed.stdout, /error state-path lore\.x\.offer/)
   const missing = await run("view", "nope")
   assert.equal(missing.exitCode, 1)
   assert.match(missing.stderr, /nope/)

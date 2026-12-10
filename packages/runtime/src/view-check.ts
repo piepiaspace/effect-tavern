@@ -77,7 +77,8 @@ const repToTy = (
       )
       keys.set(String(prop.name), repToTy(prop.type, refs, propAnn.catalog, seen))
     }
-    const index = rep.indexSignatures[0] ? repToTy(rep.indexSignatures[0].type, refs, undefined, seen) : undefined
+    const liveIdx = rep.indexSignatures.find((idx) => deref(idx.type, refs)._tag !== "Never")
+    const index = liveIdx ? repToTy(liveIdx.type, refs, undefined, seen) : undefined
     return { t: "record", what: "an object", keys, ...(index && { index }) }
   }
   return { t: "any" }
@@ -191,6 +192,7 @@ export function checkViewBindings(
   view: ViewShell,
   card: Pick<Card, "state" | "logic" | "names" | "theaters" | "media" | "catalogs">,
   compiledState?: CompiledState,
+  derivedKeys?: ReadonlySet<string>,
 ): ViewBindingCheck {
   const problems: ViewProblem[] = []
   const imageCatalogs = new Set<string>()
@@ -271,7 +273,13 @@ export function checkViewBindings(
   roots.set(
     "derived",
     latest
-      ? { t: "record", what: "derived values", keys: new Map(), index: { t: "any" } }
+      ? derivedKeys
+        ? {
+            t: "record",
+            what: "derived values",
+            keys: new Map([...derivedKeys].map((k) => [k, { t: "any" }])),
+          }
+        : { t: "record", what: "derived values", keys: new Map(), index: { t: "any" } }
       : { t: "absent", message: "derived values require residency: latest", hint: "read derived on a latest view" },
   )
 

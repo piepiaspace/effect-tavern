@@ -74,7 +74,7 @@ const at = (p: Pick<ViewProblem, "line" | "column">) => (p.line ? ` at ${p.line}
 // The rejected constructs an author reaches for first, each with what to write instead.
 const NO_CODE = "a view runs no code: build tabs from radio inputs and :checked in css, folding from <details>"
 const elementHints: Record<string, string> = {
-  img: 'show a catalog image with data-media on an element: data-media="media.<slot>" (the view\'s media) or "<catalog>:<path>" (a product column)',
+  img: 'show a catalog image with data-media on an element: data-media="media.<slot>" (the view\'s media) or "<catalog>:<path>" (an x-catalog string)',
   image: 'show a catalog image with data-media="media.<slot>" on an HTML element',
   script: NO_CODE,
   a: "a view links nowhere: use a <span> with a class",
@@ -472,10 +472,10 @@ function checkMacros(source: string, block: "html" | "css", problems: ViewProble
       message: `${text} is shown as written: a view does not interpolate${path ? "" : " or run macros"}`,
       hint:
         block === "css"
-          ? `css holds no data: put the text in the html with data-text="${path ?? "fields.<x>"}", or bind a number with data-var-<name> and read var(--<name>)`
+          ? `css holds no data: put the text in the html with data-text="${path ?? "state.<x>"}", or bind a number with data-var-<name> and read var(--<name>)`
           : path
             ? `write <span data-text="${path}"></span>`
-            : 'read a field with data-text="fields.<x>"; state and randomness are fields, actions and products',
+            : 'read state with data-text="state.<x>"; state and randomness belong in card.state, card.logic and theaters',
     })
   }
 }
