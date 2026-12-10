@@ -25,7 +25,9 @@
     "@noble/hashes": "2.4.0",
     "css-tree": "3.1.0",
     "effect": "4.2.0",
-    "parse5": "7.3.0"
+    "parse5": "7.3.0",
+    "quickjs-wasi": "3.7.1",
+    "sucrase": "3.35.1"
   },
   "devDependencies": {
     "@effect/platform-bun": "4.2.0",
