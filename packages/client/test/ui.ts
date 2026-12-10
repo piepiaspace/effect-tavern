@@ -716,11 +716,12 @@ function parseWindowSize(flags: readonly string[]): { width: number; height: num
   return undefined
 }
 
-async function navigateWithViewport(
+const ANIMATION_PLAYBACK_RATE = 50
+
+async function navigateWithCdp(
   stderr: ReadableStream<Uint8Array>,
-  size: { width: number; height: number },
-  mobile: boolean,
   targetUrl: string,
+  options: { size?: { width: number; height: number }; mobile: boolean; playbackRate: number },
 ): Promise<WebSocket> {
   const reader = stderr.getReader()
   const dec = new TextDecoder()
@@ -769,29 +770,36 @@ async function navigateWithViewport(
   const attached = (await cdp("Target.attachToTarget", { targetId: pageTarget.targetId, flatten: true })) as {
     sessionId: string
   }
-  await cdp(
-    "Emulation.setDeviceMetricsOverride",
-    { width: size.width, height: size.height, deviceScaleFactor: 1, mobile },
-    attached.sessionId,
-  )
+  if (options.size) {
+    await cdp(
+      "Emulation.setDeviceMetricsOverride",
+      { width: options.size.width, height: options.size.height, deviceScaleFactor: 1, mobile: options.mobile },
+      attached.sessionId,
+    )
+  }
   // A headless tab navigated through DevTools needs focus for native blur-to-save controls.
   await cdp("Emulation.setFocusEmulationEnabled", { enabled: true }, attached.sessionId)
+  if (options.playbackRate !== 1) {
+    await cdp("Animation.enable", {}, attached.sessionId)
+    await cdp("Animation.setPlaybackRate", { playbackRate: options.playbackRate }, attached.sessionId)
+  }
   await cdp("Page.navigate", { url: targetUrl }, attached.sessionId)
   return ws
 }
 
 // Longest fixtures start first so concurrent workers do not leave a heavy run as a lone tail.
 const HEAVY_ORDER = [
-  "test/media-ui.tsx",
-  "test/controls.tsx",
   "test/workshop.tsx",
   "test/swipe.tsx",
+  "test/media-ui.tsx",
+  "test/controls.tsx",
   "test/checkpoint-editors.tsx",
-  "test/back.tsx",
   "test/writing-page.tsx",
-  "test/play-sheet.tsx",
-  "test/touch.tsx",
+  "test/back.tsx",
+  "test/view-shell.tsx",
   "test/routing.tsx",
+  "test/cards.tsx",
+  "test/stage-sync.tsx",
 ]
 
 async function runFixture(
@@ -858,21 +866,30 @@ async function runFixture(
   const profileDir = mkdtempSync(join(tmpdir(), "tavern-chrome-"))
   const winSize = parseWindowSize(flags)
   const targetUrl = `http://localhost:${server.port}/`
-  const baseArgs = [chrome, "--headless=new", "--disable-gpu", `--user-data-dir=${profileDir}`, ...flags]
-  const browser = winSize
-    ? Bun.spawn([...baseArgs, "--remote-debugging-port=0", "about:blank"], {
-        stdout: "ignore",
-        stderr: "pipe",
-      })
-    : Bun.spawn([...baseArgs, targetUrl], {
-        stdout: "ignore",
-        stderr: "ignore",
-      })
+  const browser = Bun.spawn(
+    [
+      chrome,
+      "--headless=new",
+      "--disable-gpu",
+      `--user-data-dir=${profileDir}`,
+      ...flags,
+      "--remote-debugging-port=0",
+      "about:blank",
+    ],
+    {
+      stdout: "ignore",
+      stderr: "pipe",
+    },
+  )
   let cdpWs: WebSocket | undefined
   const timer = setTimeout(() => result.reject(new Error(`${fixture} posted no result in 60s`)), 60_000)
   try {
-    if (winSize && browser.stderr && typeof browser.stderr !== "number") {
-      cdpWs = await navigateWithViewport(browser.stderr, winSize, flags.includes(COARSE), targetUrl)
+    if (browser.stderr && typeof browser.stderr !== "number") {
+      cdpWs = await navigateWithCdp(browser.stderr, targetUrl, {
+        size: winSize,
+        mobile: flags.includes(COARSE),
+        playbackRate: ANIMATION_PLAYBACK_RATE,
+      })
     }
     const { failures, snapshot } = await result.promise
     assert.deepEqual(failures, [], fixture)

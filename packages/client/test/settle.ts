@@ -25,13 +25,20 @@ export const tracked = (serve: (input: RequestInfo | URL, init?: RequestInit) =>
     },
     { preconnect: () => {} },
   )
-/** The page at rest: no request unanswered, no animation running, three frames in a row. */
+/** The page at rest: no request unanswered, no finite time-based animation running, three frames in a row. */
 export const quiet = async () => {
   let still = 0
   return until(() => {
     const busy =
       flying > 0 ||
-      document.getAnimations().some((a) => a.playState === "running" && a.effect?.getTiming().iterations !== Infinity)
+      document
+        .getAnimations()
+        .some(
+          (a) =>
+            a.playState === "running" &&
+            a.timeline instanceof DocumentTimeline &&
+            a.effect?.getTiming().iterations !== Infinity,
+        )
     still = busy ? 0 : still + 1
     return still >= 3
   })
