@@ -1,11 +1,10 @@
-import { Effect, Semaphore } from "effect"
+import { Deferred, Effect, Exit, Semaphore } from "effect"
 import type { Realm } from "./realm.ts"
 import { startGuest } from "./guest.ts"
 import { messageOf, type GuestEvent, type Reply, type Start } from "./policy.ts"
 
 export interface Port {
-  reply(value: Reply): void
-  close(): void
+  readonly reply: (value: Reply) => void
 }
 export interface WorkerStart {
   request: Start
@@ -15,81 +14,92 @@ export interface WorkerStart {
 export type WorkerRequest = { kind: "start"; data: WorkerStart } | { kind: "reply"; value: Reply }
 
 const workerSlots = Semaphore.makeUnsafe(2)
-export function launch(
+
+export const withPort = <A, E>(
   image: Realm,
   request: Start,
   post: (event: GuestEvent) => void,
-  makeWorker?: () => Worker,
-): Port {
+  makeWorker: (() => Worker) | undefined,
+  use: (port: Port) => Effect.Effect<A, E>,
+): Effect.Effect<A, E | Error> => {
   if (!makeWorker) {
-    let closed = false
-    let guest: ReturnType<typeof startGuest> | undefined
-    queueMicrotask(() => {
-      if (!closed)
-        guest = startGuest(
-          image,
-          request,
-          (e) =>
-            queueMicrotask(() => {
-              if (!closed) post(e)
-            }),
-          () => closed,
-        )
-    })
-    return {
-      reply: (value) => {
-        if (!closed) guest?.reply(value)
-      },
-      close: () => {
-        closed = true
-        guest?.close()
-      },
-    }
-  }
-  // A Bun worker in WASM cannot receive a stop message. The VM polls the shared
-  // bit; in a non-isolated browser the host can directly terminate its Web Worker.
-  const stop = typeof SharedArrayBuffer === "function" ? new Int32Array(new SharedArrayBuffer(4)) : undefined
-  const controller = new AbortController()
-  let worker: Worker | undefined
-  let ownsSlot = false
-  const release = () => {
-    if (ownsSlot) {
-      ownsSlot = false
-      Effect.runSync(workerSlots.release(1))
-    }
-  }
-  const close = () => {
-    controller.abort()
-    if (stop) Atomics.store(stop, 0, 1)
-    if (worker) {
-      worker.terminate()
-      // Bun acknowledges actual termination with close. Web Workers have no exit event.
-      if (!("unref" in worker)) release()
-    }
-  }
-  void Effect.runPromise(workerSlots.take(1), { signal: controller.signal }).then(
-    () => {
-      ownsSlot = true
-      if (controller.signal.aborted) return release()
-      try {
-        worker = makeWorker()
-        worker.addEventListener("close", () => {
-          release()
-          if (!controller.signal.aborted) post({ kind: "error", message: "Sandbox worker closed" })
+    return Effect.acquireUseRelease(
+      Effect.sync(() => {
+        let closed = false
+        let guest: ReturnType<typeof startGuest> | undefined
+        queueMicrotask(() => {
+          if (!closed)
+            guest = startGuest(
+              image,
+              request,
+              (e) =>
+                queueMicrotask(() => {
+                  if (!closed) post(e)
+                }),
+              () => closed,
+            )
         })
-        worker.onmessage = (e: MessageEvent<GuestEvent>) => post(e.data)
-        worker.onerror = (e) => post({ kind: "error", message: e.message || "Sandbox worker failed" })
-        worker.onmessageerror = () => post({ kind: "error", message: "Invalid sandbox worker message" })
-        worker.postMessage({ kind: "start", data: { image, request, stop } } satisfies WorkerRequest)
-      } catch (cause) {
-        if (worker) close()
-        else release()
-        post({ kind: "error", message: messageOf(cause) })
-      }
-    },
-    (cause) => {
-      if (!controller.signal.aborted) post({ kind: "error", message: messageOf(cause) })
-    },
+        return {
+          reply: (value: Reply) => {
+            if (!closed) guest?.reply(value)
+          },
+          close: () => {
+            closed = true
+            guest?.close()
+          },
+        }
+      }),
+      use,
+      (port) => Effect.sync(() => port.close()),
+    )
+  }
+
+  return workerSlots.withPermits(1)(
+    Effect.suspend(() => {
+      // A Bun worker in WASM cannot receive a stop message. The VM polls the shared
+      // bit; in a non-isolated browser the host can directly terminate its Web Worker.
+      const stop = typeof SharedArrayBuffer === "function" ? new Int32Array(new SharedArrayBuffer(4)) : undefined
+      const closed = Deferred.makeUnsafe<void>()
+      let terminating = false
+      return Effect.acquireUseRelease(
+        Effect.try({
+          try: () => {
+            const instance = makeWorker()
+            try {
+              instance.addEventListener(
+                "close",
+                () => {
+                  Deferred.doneUnsafe(closed, Exit.void)
+                  if (!terminating) post({ kind: "error", message: "Sandbox worker closed" })
+                },
+                { once: true },
+              )
+              instance.onmessage = (e: MessageEvent<GuestEvent>) => post(e.data)
+              instance.onerror = (e) => post({ kind: "error", message: e.message || "Sandbox worker failed" })
+              instance.onmessageerror = () => post({ kind: "error", message: "Invalid sandbox worker message" })
+              instance.postMessage({ kind: "start", data: { image, request, stop } } satisfies WorkerRequest)
+              return instance
+            } catch (cause) {
+              terminating = true
+              instance.terminate()
+              throw cause
+            }
+          },
+          catch: (cause) => new Error(messageOf(cause)),
+        }),
+        (worker) =>
+          use({
+            reply: (value: Reply) => worker.postMessage({ kind: "reply", value } satisfies WorkerRequest),
+          }),
+        (instance) =>
+          Effect.gen(function* () {
+            terminating = true
+            if (stop) Atomics.store(stop, 0, 1)
+            instance.terminate()
+            // Bun acknowledges actual termination with `close`; Web Workers have no exit event.
+            if ("unref" in instance) yield* Deferred.await(closed).pipe(Effect.timeoutOption(1000))
+          }),
+      )
+    }),
   )
-  return { close, reply: (value) => worker?.postMessage({ kind: "reply", value } satisfies WorkerRequest) }
 }
