@@ -1,10 +1,10 @@
 import { EvalFlags } from "quickjs-wasi"
-import { Effect } from "effect"
+import { Deferred, Effect, Exit, Option } from "effect"
 import type { TurnSignal } from "../pipeline/signal.ts"
 import { compileScript } from "./source.ts"
 import { prepareRealm, restoreRealm } from "./realm.ts"
 
-import { launch, type Port } from "./launcher.ts"
+import { withPort, type Port } from "./launcher.ts"
 import {
   stringifyJson,
   checkSize,
@@ -97,44 +97,53 @@ export async function prepareSandbox(
     return fn
   }
 
-  async function runCodeMode(
+  const awaitAbort = (signal: AbortSignal): Effect.Effect<void> =>
+    Effect.callback<void>((resume) => {
+      if (signal.aborted) return resume(Effect.void)
+      const onAbort = () => resume(Effect.void)
+      signal.addEventListener("abort", onAbort, { once: true })
+      return Effect.sync(() => signal.removeEventListener("abort", onAbort))
+    })
+
+  function runCodeModeEffect(
     script: string,
     tools: HostTools,
     signal: AbortSignal | TurnSignal,
     policy: Policy & { launcher?: "worker" | "inline" } = {},
-  ): Promise<RunResult> {
-    const budget = limits(OFFSTAGE, policy)
-    const names = Object.keys(tools)
-    for (const name of names) {
-      if (!name.split(".").every((s) => /^[A-Za-z_$][\w$]*$/.test(s)) || names.some((n) => n.startsWith(name + ".")))
-        throw new TypeError(`Invalid host tool: ${name}`)
-    }
-    const calls: CallTrace[] = [],
-      logs: string[] = []
-    const controller = new AbortController()
-    const abort = () => controller.abort()
-    const unsubscribe =
-      "onStop" in signal
-        ? Effect.runCallback(signal.onStop.pipe(Effect.tap(() => Effect.sync(abort))))
-        : (() => {
-            signal.addEventListener("abort", abort)
-            return () => signal.removeEventListener("abort", abort)
-          })()
-    if ("stopped" in signal ? signal.stopped() : signal.aborted) abort()
-    let port: Port | undefined
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const pending = new Map<number, { trace: CallTrace; start: number }>()
-    try {
-      if (controller.signal.aborted) throw new Error("Sandbox cancelled")
-      const source = compileScript(script, budget.maxBytes)
-      return await new Promise<RunResult>((resolve, reject) => {
-        let finished = false
-        const fail = (message: string) => {
-          finished = true
-          reject(new Error(message))
-        }
+  ): Effect.Effect<RunResult, SandboxError> {
+    return Effect.suspend(() => {
+      const calls: CallTrace[] = []
+      const logs: string[] = []
+      const toSandboxError = (cause: unknown) =>
+        new SandboxError({ message: messageOf(cause), calls, console: logs, cause })
+
+      return Effect.gen(function* () {
+        const { budget, names, source } = yield* Effect.try({
+          try: () => {
+            const budget = limits(OFFSTAGE, policy)
+            const names = Object.keys(tools)
+            for (const name of names) {
+              if (
+                !name.split(".").every((s) => /^[A-Za-z_$][\w$]*$/.test(s)) ||
+                names.some((n) => n.startsWith(name + "."))
+              )
+                throw new TypeError(`Invalid host tool: ${name}`)
+            }
+            if ("stopped" in signal ? signal.stopped() : signal.aborted) throw new Error("Sandbox cancelled")
+            if (policy.launcher === "worker" && !options.worker) throw new Error("Sandbox worker factory required")
+            return { budget, names, source: compileScript(script, budget.maxBytes) }
+          },
+          catch: (cause) => cause,
+        })
+        const decisions = names.filter((name) => typeof tools[name] !== "function" && tools[name].quota === "decision")
+        const controller = new AbortController()
+        const pending = new Map<number, { trace: CallTrace; start: number }>()
+        const done = yield* Deferred.make<RunResult, Error>()
+        let port: Port | undefined
+
+        const fail = (message: string) => Deferred.doneUnsafe(done, Exit.fail(new Error(message)))
         const accept = (event: GuestEvent) => {
-          if (finished || controller.signal.aborted) return
+          if (controller.signal.aborted) return
           switch (event.kind) {
             case "error":
               return fail(event.message)
@@ -142,8 +151,7 @@ export async function prepareSandbox(
               logs.push(event.text)
               return
             case "done":
-              finished = true
-              resolve({ value: event.value, calls, console: logs })
+              Deferred.doneUnsafe(done, Exit.succeed({ value: event.value, calls, console: logs }))
               return
             case "call": {
               const { name, id, args } = event
@@ -152,22 +160,28 @@ export async function prepareSandbox(
               const start = performance.now()
               calls.push(trace)
               pending.set(id, { trace, start })
-              void Promise.resolve()
-                .then(() => {
-                  controller.signal.throwIfAborted()
-                  const tool = tools[name]
-                  const input: (Json | undefined)[] = args.slice()
-                  for (const i of event.absent ?? []) input[i] = undefined
-                  return (typeof tool === "function" ? tool : tool.run)(input, controller.signal)
-                })
+              const runTool = () => {
+                controller.signal.throwIfAborted()
+                const tool = tools[name]
+                const input: (Json | undefined)[] = args.slice()
+                for (const i of event.absent ?? []) input[i] = undefined
+                return (typeof tool === "function" ? tool : tool.run)(input, controller.signal)
+              }
+              let invocation: Promise<unknown>
+              try {
+                invocation = Promise.resolve(runTool())
+              } catch (cause) {
+                invocation = Promise.reject(cause)
+              }
+              void invocation
                 .then((value) => {
-                  if (finished || controller.signal.aborted) return
+                  if (controller.signal.aborted) return
                   const checked = value === undefined ? undefined : (JSON.parse(encode(value, budget.maxBytes)) as Json)
                   trace.status = "ok"
                   port?.reply(checked === undefined ? { id, ok: true } : { id, ok: true, value: checked })
                 })
                 .catch((cause: unknown) => {
-                  if (finished || controller.signal.aborted) return
+                  if (controller.signal.aborted) return
                   trace.status = "error"
                   const message = messageOf(cause)
                   port?.reply({ id, ok: false, message: message.slice(0, Math.min(4096, budget.maxBytes)) })
@@ -178,27 +192,49 @@ export async function prepareSandbox(
             }
           }
         }
-        controller.signal.addEventListener("abort", () => fail("Sandbox cancelled"), { once: true })
-        timer = setTimeout(() => fail("Sandbox wall timeout"), budget.timeoutMs)
-        const decisions = names.filter((name) => typeof tools[name] !== "function" && tools[name].quota === "decision")
-        if (policy.launcher === "worker" && !options.worker) return fail("Sandbox worker factory required")
-        port = launch(
+
+        const execution = withPort(
           image,
           { source, names, decisions, budget },
           accept,
           policy.launcher === "inline" ? undefined : options.worker,
+          (opened) => {
+            port = opened
+            return Deferred.await(done)
+          },
         )
-      })
-    } catch (cause) {
-      throw new SandboxError({ message: messageOf(cause), calls, console: logs, cause })
-    } finally {
-      if (timer !== undefined) clearTimeout(timer)
-      unsubscribe()
-      controller.abort()
-      port?.close()
-      for (const { trace, start } of pending.values()) trace.ms = performance.now() - start
-      pending.clear()
-    }
+        const cancelled = ("onStop" in signal ? signal.onStop : awaitAbort(signal)).pipe(
+          Effect.andThen(Effect.fail(new Error("Sandbox cancelled"))),
+        )
+        const timed = Effect.raceFirst(execution, cancelled).pipe(
+          Effect.timeoutOption(budget.timeoutMs),
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.fail(new Error("Sandbox wall timeout")),
+              onSome: Effect.succeed,
+            }),
+          ),
+        )
+        return yield* timed.pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              controller.abort()
+              for (const { trace, start } of pending.values()) trace.ms = performance.now() - start
+              pending.clear()
+            }),
+          ),
+        )
+      }).pipe(Effect.catch((cause) => Effect.fail(toSandboxError(cause))))
+    })
+  }
+
+  function runCodeMode(
+    script: string,
+    tools: HostTools,
+    signal: AbortSignal | TurnSignal,
+    policy: Policy & { launcher?: "worker" | "inline" } = {},
+  ): Promise<RunResult> {
+    return Effect.runPromise(runCodeModeEffect(script, tools, signal, policy))
   }
 
   return {
@@ -206,5 +242,6 @@ export async function prepareSandbox(
     evalPure: (moduleCode: string, fnName: string, args: readonly Json[], policy?: Policy) =>
       preparePure(moduleCode)(fnName, args, policy),
     runCodeMode,
+    runCodeModeEffect,
   }
 }
