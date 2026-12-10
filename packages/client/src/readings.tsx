@@ -229,46 +229,48 @@ export const Settlement = (props: { node: Node }) => {
   const busy = read(working)
   const byParent = read(childrenByParent)
   return (
-    <For each={postStages}>
-      {(stage) => (
-        <Show
-          when={
-            props.node.stages?.[stage]?.status === "failed" &&
-            (stage !== "passage" || !byParent().get(props.node.id)?.length)
-          }
-        >
-          <aside class="settlement">
-            <Warning aria-hidden="true" />
-            <div class="body">
-              <p>{stageLabel(stage)}</p>
-              <p class="detail">
-                <StageFailure code={props.node.stages?.[stage]?.code} />
-              </p>
-            </div>
-            <div class="btns">
-              <button
-                type="button"
-                class="btn sm"
-                disabled={busy()}
-                aria-label={t("readings.retryStage", { stage: stageLabel(stage) })}
-                onClick={() => turn.runStage(props.node.id, stage)}
-              >
-                {t("common.retry")}
-              </button>
-              <button
-                type="button"
-                class="btn sm"
-                disabled={busy()}
-                aria-label={t("readings.skipStage", { stage: stageLabel(stage) })}
-                onClick={() => turn.skipStage(props.node.id, stage)}
-              >
-                {t("readings.skip")}
-              </button>
-            </div>
-          </aside>
-        </Show>
-      )}
-    </For>
+    <Show when={!isSettlingNode(props.node.id)}>
+      <For each={postStages}>
+        {(stage) => (
+          <Show
+            when={
+              props.node.stages?.[stage]?.status === "failed" &&
+              (stage !== "passage" || !byParent().get(props.node.id)?.length)
+            }
+          >
+            <aside class="settlement">
+              <Warning aria-hidden="true" />
+              <div class="body">
+                <p>{stageLabel(stage)}</p>
+                <p class="detail">
+                  <StageFailure code={props.node.stages?.[stage]?.code} />
+                </p>
+              </div>
+              <div class="btns">
+                <button
+                  type="button"
+                  class="btn sm"
+                  disabled={busy()}
+                  aria-label={t("readings.retryStage", { stage: stageLabel(stage) })}
+                  onClick={() => turn.runStage(props.node.id, stage)}
+                >
+                  {t("common.retry")}
+                </button>
+                <button
+                  type="button"
+                  class="btn sm"
+                  disabled={busy()}
+                  aria-label={t("readings.skipStage", { stage: stageLabel(stage) })}
+                  onClick={() => turn.skipStage(props.node.id, stage)}
+                >
+                  {t("readings.skip")}
+                </button>
+              </div>
+            </aside>
+          </Show>
+        )}
+      </For>
+    </Show>
   )
 }
 
