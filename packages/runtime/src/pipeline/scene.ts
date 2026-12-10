@@ -10,6 +10,7 @@ import type { Node } from "../derived.ts"
 import { textOf as proseOf, type Input } from "../journal.ts"
 import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
 import type { Guarded } from "./signal.ts"
+import { stripMachinePreparation } from "./notebook.ts"
 import { unpolished, unrecordedTo } from "./outcome.ts"
 import * as Log from "../log.ts"
 import type { Assembly } from "../assembly.ts"
@@ -292,7 +293,8 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
   ): Change | undefined => {
     const r = reduce(turnOf(nodeId))
     if (!r) return undefined
-    const next = emit ? stageWrite(r.node) : Log.replace(held.log, r.node)
+    const target = r.fold ? stripMachinePreparation(r.node) : r.node
+    const next = emit ? stageWrite(target) : Log.replace(held.log, target)
     let invalidated: NodeId[] = []
     if (r.fold)
       try {
@@ -302,6 +304,13 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
         throw new Rejected({ message: `node ${nodeId}: the turns after it do not fold over this change (${why})` })
       }
     const c = change(emit ? commit(emit, next) : held.commit(next))
+    if (r.fold && invalidated.length) {
+      for (const id of invalidated) {
+        const cur = turnOf(id)
+        const cleaned = stripMachinePreparation(cur)
+        if (cleaned !== cur) held.commit(Log.replace(held.log, cleaned))
+      }
+    }
     return invalidated.length ? { ...c, invalidated } : c
   }
   /** `amend` under an action: the change on its stream, a fold that throws the stream's failure. */

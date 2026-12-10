@@ -35,19 +35,12 @@ const unrecorded = (t: Turn, recorded: (id: string) => boolean): Turn["products"
   ...Object.fromEntries(Object.entries(t.passageSeed?.products ?? {}).filter(([id]) => recorded(id))),
 })
 
-/** Machine notes depend on this record. Invalidate them in the same commit, even if the next input
- *  preempts the new background pass. The player's own replacement still belongs to this node. */
-const withoutPreparation = (turn: Turn): Turn => {
-  const { notebook, motifs: _, ...node } = turn
-  return node.notebookEdited ? { ...node, notebook } : node
-}
-
 /** The node with a record's answer in, in place of any record before it: its products over the node's without the last
  *  record's (a theater's stays), its changes and readout answers whole, the record committed. */
 export const recordedTo = (t: Turn, rec: RecordResult, recorded: (id: string) => boolean): Turn =>
   setStage(
     {
-      ...withoutPreparation(t),
+      ...t,
       products: { ...unrecorded(t, recorded), ...rec.products },
       changes: rec.changes,
       answers: rec.answers,
@@ -58,6 +51,6 @@ export const recordedTo = (t: Turn, rec: RecordResult, recorded: (id: string) =>
 
 /** The node's record taken back: no changes, no answers, none of its products, the record declined. */
 export const unrecordedTo = (t: Turn, recorded: (id: string) => boolean): Turn =>
-  setStage({ ...withoutPreparation(t), products: unrecorded(t, recorded), changes: [], answers: {} }, "record", {
+  setStage({ ...t, products: unrecorded(t, recorded), changes: [], answers: {} }, "record", {
     status: "skipped",
   })

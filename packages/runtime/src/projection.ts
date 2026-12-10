@@ -135,7 +135,12 @@ export const timelineNode = (
   },
 })
 
-export const turnDetail = (n: Node, before: State, rules: Rules): TurnDetail => ({
+export const turnDetail = (
+  n: Node,
+  before: State,
+  rules: Rules,
+  notebook: Turn["notebook"] = n.turn.notebook,
+): TurnDetail => ({
   id: n.id,
   deliveries: n.delivered,
   fieldChanges: fieldChanges(n, before, rules),
@@ -163,7 +168,7 @@ export const turnDetail = (n: Node, before: State, rules: Rules): TurnDetail => 
   })),
   events: n.events,
   ...(n.turn.direction && { direction: n.turn.direction }),
-  ...(n.turn.notebook && { notebook: n.turn.notebook }),
+  ...(notebook && { notebook }),
   products: n.turn.products,
   ...(n.turn.rawProse !== undefined && { rawProse: n.turn.rawProse }),
 })

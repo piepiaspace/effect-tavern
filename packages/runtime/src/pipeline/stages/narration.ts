@@ -287,11 +287,10 @@ export const narrationFor = (
       let direction = base?.direction
       if (!reused) {
         const ready = boundary ? undefined : path.at(-1)?.notebook?.nextDirection
+        const freshContext = selected.length > 0 || lookup.delivered.length > 0 || (gate?.offered.length ?? 0) > 0
         const directed = yield* untilStop(
           signal,
-          Effect.result(
-            director.direction(emit, path, pre, input, deliveries, lookup.delivered.length > 0, !!boundary),
-          ),
+          Effect.result(director.direction(emit, path, pre, input, deliveries, freshContext, !!boundary)),
         )
         if (Option.isNone(directed)) return undefined
         if (directed.value._tag === "Failure") stages.direct = failed(directed.value.failure)

@@ -39,6 +39,7 @@ import { worldEffects, worldValue } from "./world.ts"
 import { pipelineFor } from "./pipeline/run.ts"
 import { storyLog } from "./pipeline/story.ts"
 import { emitting } from "./pipeline/events.ts"
+import { resolveNotebook } from "./pipeline/notebook.ts"
 
 export type Turn = TurnOf
 export const phases = ["lookup", "direct", "narrate", "polish", "record"] as const
@@ -418,8 +419,14 @@ export const makeSession = ({
     },
     detail: (id: NodeId) => {
       const S = now()
-      const t = turnOf(id)
-      return turnDetail(S.derived.at(chain(id)).node(false), S.derived.at(chain(t.parent)).state, S.card.rules)
+      const path = chain(id)
+      const t = path.at(-1)!
+      return turnDetail(
+        S.derived.at(path).node(false),
+        S.derived.at(path.slice(0, -1)).state,
+        S.card.rules,
+        resolveNotebook(path, t.notebook?.nextDirection),
+      )
     },
     node: (id: NodeId): Node => now().project(turnOf(id)),
     /** Complete in-process snapshot for runtime consumers; HTTP uses timeline(). */
