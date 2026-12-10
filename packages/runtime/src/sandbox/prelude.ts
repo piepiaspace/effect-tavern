@@ -3,6 +3,41 @@ import { stringifyJson } from "./policy.ts"
 export const lockdown = String.raw`
 (() => {
   "use strict";
+  if (typeof globalThis.structuredClone !== "function") {
+    const clone = (value, seen) => {
+      if (value === null || typeof value !== "object") {
+        if (typeof value === "function" || typeof value === "symbol") throw new TypeError("Value could not be cloned");
+        return value;
+      }
+      if (seen.has(value)) return seen.get(value);
+      if (Array.isArray(value)) {
+        const out = [];
+        seen.set(value, out);
+        for (let i = 0; i < value.length; i++) out[i] = clone(value[i], seen);
+        return out;
+      }
+      if (value instanceof RegExp) return new RegExp(value.source, value.flags);
+      if (value instanceof Map) {
+        const out = new Map();
+        seen.set(value, out);
+        for (const [k, v] of value) out.set(clone(k, seen), clone(v, seen));
+        return out;
+      }
+      if (value instanceof Set) {
+        const out = new Set();
+        seen.set(value, out);
+        for (const v of value) out.add(clone(v, seen));
+        return out;
+      }
+      if (ArrayBuffer.isView(value)) return new value.constructor(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength));
+      if (value instanceof ArrayBuffer) return value.slice(0);
+      const out = Object.create(Object.getPrototypeOf(value) === null ? null : Object.prototype);
+      seen.set(value, out);
+      for (const key of Object.keys(value)) out[key] = clone(value[key], seen);
+      return out;
+    };
+    globalThis.structuredClone = function structuredClone(value) { return clone(value, new Map()); };
+  }
   const queue = [], seen = new Set([globalThis]);
   function visit(value) {
     if (value === null || (typeof value !== "object" && typeof value !== "function") || seen.has(value)) return;
@@ -99,12 +134,25 @@ export const bootstrap = String.raw`(function(bridge, namesJson) {
   function fail(e) {
     let message = String(e);
     if (e instanceof Error && e.stack) message += "\n" + e.stack.split("\n").filter(line => !line.includes("bridge.js")).join("\n");
-    const binding = /\b(host|console) is not initialized\b/.exec(message);
-    if (binding) message += "\nA local binding hides the global " + binding[1] + "; rename it.";
+    const binding = /\b(host|console) is not initialized\b|redeclaration of '(host|console)'/.exec(message);
+    const hidden = binding && (binding[1] || binding[2]);
+    if (hidden) message += "\nA local binding hides the global " + hidden + "; rename it.";
     send({kind:"error", message});
   }
   return {
-    run(thunk) { thunk().then(value => send({kind:"done", value})).catch(fail); },
+    run(thunk) {
+      Promise.resolve().then(thunk)
+        .then(v => typeof v === "function" ? v() : v)
+        .then(value => send({kind:"done", value}))
+        .catch(fail);
+    },
+    runAsync(promise) {
+      Promise.resolve(promise)
+        .then(r => r && typeof r === "object" && "value" in r ? r.value : r)
+        .then(v => typeof v === "function" ? v() : v)
+        .then(value => send({kind:"done", value}))
+        .catch(fail);
+    },
     reply(json) {
       const r = JSON.parse(json), job = pending.get(r.id);
       if (!job) return;

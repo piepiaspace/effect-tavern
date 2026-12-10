@@ -85,8 +85,19 @@ export function startGuest(image: Realm, request: Start, post: (event: GuestEven
       )
       receive = scope.escape(controller.getProp("reply"))
       drive(() => {
-        const thunk = vm!.evalCode("(async () => {" + request.source + "\n})", "codemode.js", EvalFlags.STRICT)
-        vm!.callFunction(controller.getProp("run"), vm!.undefined, thunk)
+        let bytecode: Uint8Array | undefined
+        try {
+          bytecode = vm!.compile(request.source, "codemode.js", EvalFlags.ASYNC | EvalFlags.STRICT)
+        } catch {
+          // Scripts with top-level `return` fail EvalFlags.ASYNC compilation; wrap as an async function body.
+        }
+        if (bytecode) {
+          const promise = vm!.evalBytecode(bytecode)
+          vm!.callFunction(controller.getProp("runAsync"), vm!.undefined, promise)
+        } else {
+          const thunk = vm!.evalCode("(async () => {" + request.source + "\n})", "codemode.js", EvalFlags.STRICT)
+          vm!.callFunction(controller.getProp("run"), vm!.undefined, thunk)
+        }
       })
     })
   } catch (cause) {

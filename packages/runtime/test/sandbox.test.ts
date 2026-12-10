@@ -178,6 +178,29 @@ for (const launcher of ["inline", "worker"] as const) {
       /limit/,
     )
   })
+  test(`${launcher} supports structuredClone and common LLM wrapper idioms`, async () => {
+    const tools: HostTools = { "state.get": () => ({ count: 2, nested: { ok: true } }) }
+    assert.deepEqual(
+      (await run("const s = structuredClone(await host.state.get()); s.count++; return s;", tools)).value,
+      { count: 3, nested: { ok: true } },
+    )
+    assert.deepEqual(
+      (await run("async () => { const s = await host.state.get(); s.count += 2; return s; }", tools)).value,
+      { count: 4, nested: { ok: true } },
+    )
+    assert.deepEqual(
+      (await run("(async () => { const s = await host.state.get(); s.count += 3; return s; })()", tools)).value,
+      { count: 5, nested: { ok: true } },
+    )
+    assert.deepEqual(
+      (await run("async function main() { const s = await host.state.get(); s.count += 4; return s; } main();", tools))
+        .value,
+      { count: 6, nested: { ok: true } },
+    )
+    assert.deepEqual((await run("const s = await host.state.get(); ({ total: s.count + 5 })", tools)).value, {
+      total: 7,
+    })
+  })
 }
 
 test("worker admission is bounded across sandboxes and cancels queued calls without starting a worker", async () => {
