@@ -12,7 +12,7 @@ import type { Card } from "../src/card.ts"
 import { PackId, ProductId, ResourceId } from "../src/ids.ts"
 import type { Rows } from "../src/layer.ts"
 import * as Log from "../src/log.ts"
-import type { Product } from "../src/product.ts"
+import type { Theater } from "../src/theater.ts"
 import { timelineKey } from "../src/assembly.ts"
 import { makeSession, outcome } from "../src/session.ts"
 import { parseCard } from "../support/author.ts"
@@ -21,10 +21,10 @@ import { defaultAnswer, readStage } from "../support/script.ts"
 const ferry = validateCard(
   parseCard(readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")),
 ).card!
-// the theater product on, so turns carry it; banned words of its own
+// the theater on, so turns carry it; banned words of its own
 const card: Card = {
   ...ferry,
-  products: ferry.products!.map((p) => (p.id === "inner" ? { ...p, on: true } : p)),
+  theaters: ferry.theaters!.map((p) => (p.id === "inner" ? { ...p, on: true } : p)),
   lexicon: [{ id: "sigh", pattern: "不由得.{0,8}" }],
 }
 const pin = ResourceId.make("pack:starter/pin")
@@ -43,30 +43,20 @@ const rows: Rows = {
       },
       { id: "aside", title: "旁白", text: "ASIDE BODY" },
     ],
-    products: [
+    theaters: [
       {
         id: ProductId.make("options"),
         label: "行动选项",
-        role: "theater",
         surface: "composer",
-        shape: { kind: "list", max: 4 },
+        schema: { type: "array", items: { type: "string" }, maxItems: 4 },
         text: "Four inputs that could come next.",
-      },
-      {
-        id: ProductId.make("notes"),
-        label: "事件摘要",
-        role: "chronicle",
-        shape: { kind: "list" },
-        fold: "append",
-        feed: true,
-        text: "What the scene settled.",
       },
     ],
     lexicon: [{ id: "breath", pattern: "倒吸一口凉气" }],
     snippets: [{ id: "look", name: "环顾", text: "我环顾{{place}}" }],
   },
 }
-const model = fake((o) => defaultAnswer(readStage(o), { inner: "心声", options: ["上船", "等潮"], notes: ["记下"] }))
+const model = fake((o) => defaultAnswer(readStage(o), { inner: "心声", options: ["上船", "等潮"] }))
 
 // greet, act, act with the standing face invoked, a swipe of it (a branch), and one more act on the swipe
 const played = makeSession({ card, rows: () => rows, model: () => model })
@@ -96,11 +86,6 @@ const Mutation = {
   text: Schema.Boolean,
   label: Schema.Boolean,
   trigger: Schema.Boolean,
-  surface: Schema.Boolean,
-  fold: Schema.Boolean,
-  feed: Schema.Boolean,
-  recall: Schema.Boolean,
-  chronicle: Schema.Literals(["keep", "drop", "add"]),
   entryEnabled: Schema.Boolean,
   entryText: Schema.Boolean,
   fiction: Schema.Boolean,
@@ -114,12 +99,6 @@ const Mutation = {
 }
 type Mutation = { readonly [K in keyof typeof Mutation]: (typeof Mutation)[K]["Type"] }
 
-const diary: Product = {
-  id: ProductId.make("diary"),
-  role: "chronicle",
-  shape: { kind: "text" },
-  text: "A line for the diary.",
-}
 const lexiconMutation = (
   m: (typeof Mutation)["cardLexicon"]["Type"],
   lexicon: NonNullable<Card["lexicon"]>,
@@ -133,33 +112,29 @@ const lexiconMutation = (
 const snippetMutation = (
   m: Mutation["snippets"],
   snippets: NonNullable<NonNullable<Rows["pack"]>["snippets"]>,
-): NonNullable<Rows["pack"]>["snippets"] => {
+): NonNullable<NonNullable<Rows["pack"]>["snippets"]> => {
   if (m === "text") return snippets.map((s) => ({ ...s, name: s.name + "四周", text: s.text + "四周" }))
   if (m === "add") return [...snippets, { id: "wait", name: "等", text: "我等{{char}}开口", note: true }]
   if (m === "drop") return []
   return snippets
 }
-const productMutation =
+const theaterMutation =
   (m: Mutation) =>
-  <P extends Product>(p: P): P => {
+  <P extends Theater>(p: P): P => {
     let q: P = { ...p }
-    if (m.on && p.role !== "world") q = { ...q, on: !(p.on ?? true) }
+    if (m.on) q = { ...q, on: !(p.on ?? true) }
     if (m.text) q = { ...q, text: p.text + " 改写" }
     if (m.label) q = { ...q, label: `改名${p.id}` }
     if (m.trigger && p.id === "inner") q = { ...q, trigger: "demand" }
-    if (m.surface && p.id === "options") q = { ...q, surface: "theater" }
-    if (m.fold && p.id === "notes") q = { ...q, fold: "latest" }
-    if (m.feed && p.role === "chronicle") q = { ...q, feed: !p.feed }
-    if (m.recall && p.id === "notes") q = { ...q, recall: true }
     return q
   }
 const mutate = (m: Mutation): { card: Card; rows: Rows } => {
-  const product = productMutation(m)
+  const theater = theaterMutation(m)
   const pack = rows.pack!
   return {
     card: {
       ...card,
-      products: [...card.products!.map(product), ...(m.chronicle === "add" ? [diary] : [])],
+      theaters: card.theaters!.map(theater),
       fiction: m.fiction ? card.fiction.map((f) => ({ ...f, text: `${f.text ?? ""} 改写` })) : card.fiction,
       greetings: m.greetings ? card.greetings.map((g) => ({ ...g, text: `${g.text ?? ""} 改写` })) : card.greetings,
       guard: m.guard ? [...card.guard, "没有提到天气以外的事"] : card.guard,
@@ -179,7 +154,7 @@ const mutate = (m: Mutation): { card: Card; rows: Rows } => {
           ...(m.entryEnabled && { enabled: false }),
           ...(m.entryText && { text: e.text + " 改写" }),
         })),
-        products: pack.products!.filter((p) => m.chronicle !== "drop" || p.role !== "chronicle").map(product),
+        theaters: pack.theaters!.map(theater),
         lexicon: lexiconMutation(m.packLexicon, pack.lexicon!),
         snippets: snippetMutation(m.snippets, pack.snippets!),
       },
@@ -204,14 +179,13 @@ const withPin = (r: Rows, title: string): Rows => ({
   pack: { ...r.pack!, entries: r.pack!.entries!.map((e) => (e.id === "pin" ? { ...e, title } : e)) },
 })
 const kept: Record<string, (c: Card, r: Rows) => { card: Card; rows: Rows }> = {
-  "rules.readouts": (c, r) => ({
-    card: { ...c, rules: { ...c.rules, readouts: c.rules.readouts!.filter((q) => q.id !== "sky") } },
-    rows: r,
-  }),
-  "a world product's initial": (c, r) => ({
+  "state.initial": (c, r) => ({
     card: {
       ...c,
-      products: c.products!.map((p) => (p.id === "boat" ? { ...p, initial: { aboard: true, moor: "江心" } } : p)),
+      state: {
+        ...c.state!,
+        initial: { ...(c.state!.initial as Record<string, unknown>), boat: { aboard: true, moor: "江心" } },
+      },
     },
     rows: r,
   }),
@@ -232,7 +206,7 @@ const kept: Record<string, (c: Card, r: Rows) => { card: Card; rows: Rows }> = {
     card: {
       ...c,
       catalogs: c.catalogs!.map((cat, i) =>
-        i === 0 ? { ...cat, items: [...cat.items, { id: "extra", url: "x.png" }] } : cat,
+        i === 0 ? { ...cat, items: [...cat.items, { id: "extra", variants: ["x.png"] }] } : cat,
       ),
     },
     rows: r,
@@ -250,19 +224,16 @@ it("a change the timeline reads moves the key, on a card with views and on one w
       assert.notEqual(timelineKey(next.card, next.rows), key, name)
     }
   }
-  // a chronicle product a media binding reads is projected by its shape (media.ts `projectNodeMedia`), so it stays
+  // a theater's schema is kept in timelineKey because media bindings and views read it
   const bound = (c: Card) =>
     timelineKey(
       {
         ...c,
-        products: c.products!.map((p) =>
-          p.id === "ferry_cg" && p.shape.kind === "table" ? { ...p, shape: { ...p.shape, max: 1 } } : p,
-        ),
+        theaters: c.theaters!.map((p) => (p.id === "ferry_cg" ? { ...p, schema: { ...p.schema, maxItems: 1 } } : p)),
       },
       rows,
     )
   assert.notEqual(bound(card), base.key)
-  assert.equal(bound(plain), timelineKey(plain, rows))
 })
 
 // ───────── the chip of an invoked entry once it is off ─────────

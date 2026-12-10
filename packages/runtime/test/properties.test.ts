@@ -2,11 +2,8 @@ import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { Arbitrary, Effect, Schema } from "effect"
 import { pieces, placeIn, prose, runs, share, sizes, upTo } from "../../provider/test/arbitraries.ts"
-import { ProductId } from "../src/ids.ts"
 import * as Log from "../src/log.ts"
-import type { Product } from "../src/product.ts"
 import { IncompleteStream, readTurnEvents, TURN_END_FRAME } from "../src/sse.ts"
-import { initialWorld, recordTransaction, worldOn } from "../src/world.ts"
 
 // ───────── sse.ts ─────────
 const streams = {
@@ -116,66 +113,5 @@ it.prop(
       assert.deepEqual(replica, log)
     }
   },
-  runs,
-)
-
-// ───────── world.ts ─────────
-const people: Product = {
-  id: ProductId.make("people"),
-  role: "world",
-  text: "People",
-  shape: { kind: "table", max: 2, columns: [{ key: "name", type: "text" }] },
-}
-const scene: Product = {
-  id: ProductId.make("scene"),
-  role: "world",
-  text: "Scene",
-  shape: { kind: "record", keys: [{ key: "place", type: "text" }] },
-  initial: { place: "inn" },
-}
-const products = [people, scene]
-
-it.effect.prop(
-  "a refused write changes nothing, the entry world is never touched, and the changes replay to the result",
-  {
-    ops: Arbitrary.array(
-      Arbitrary.all({
-        op: Arbitrary.schema(Schema.Literals(["insert", "patch", "remove", "place", "nothing"])),
-        id: Arbitrary.schema(Schema.Literals(["e1", "e2", "e3", "absent"])),
-        text: prose,
-      }),
-      { maxLength: 20 },
-    ),
-  },
-  ({ ops }) =>
-    Effect.promise(async () => {
-      const base = initialWorld(products)
-      const entry = structuredClone(base)
-      let made = 0
-      const { tools, current } = recordTransaction(products, base, undefined, undefined, () => `e${++made}`)
-      const call = (name: string, input: unknown) =>
-        tools[name].execute(input, { toolCallId: "x", signal: new AbortController().signal })
-      for (const { op, id, text } of ops) {
-        const before = current()
-        const result = await (op === "insert"
-          ? call("insert_people", { data: { name: text } })
-          : op === "patch"
-            ? call("patch_people", { entityId: id, patch: { name: text } })
-            : op === "remove"
-              ? call("remove_people", { entityId: id })
-              : call("patch_scene", { patch: op === "place" ? { place: text } : {} }))
-        if (!result.ok) {
-          assert.deepEqual(current(), before)
-          assert.equal((await call("finish_record", {})).ok, false)
-        }
-        assert.deepEqual(base, entry)
-      }
-      for (const target of ["people:insert", "people:e1", "people:e2", "people:e3", "people:absent", "scene"])
-        await call("discard_error", { target })
-      const finished = await call("finish_record", {})
-      assert.equal(finished.ok, true)
-      if (finished.ok)
-        assert.deepEqual(worldOn(products, [finished.value as Parameters<typeof worldOn>[1][number]]), current())
-    }),
   runs,
 )

@@ -39,8 +39,8 @@ test("SHA-256 of the canonical UTF-8 JSON, shared by installed and browser-autho
   const card = await loadCard("wuxia")
   // Cross-realm objects have different prototypes; compare their wire value.
   assert.equal(JSON.stringify(browser.checkValue(card, player)), JSON.stringify(checkValue(card, player)))
-  assert.ok(browser.checkValue({ ...card, rules: null }).diagnostics.some((d) => d.level === "error"))
-  assert.deepEqual(browser.applyCompile(card, { over: { path: "hp", op: "lte", value: 0 }, bindings: [] }).rules.over, {
+  assert.ok(browser.checkValue({ ...card, state: null }).diagnostics.some((d) => d.level === "error"))
+  assert.deepEqual(browser.applyCompile(card, { over: { path: "hp", op: "lte", value: 0 }, bindings: [] }).over, {
     path: "hp",
     op: "lte",
     value: 0,

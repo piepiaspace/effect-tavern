@@ -22,11 +22,11 @@ const yandao = await loadCard("yandao")
 const answers: Record<string, string> = {
   lookup: '{"read":[],"more":false}',
   direct: "{}",
-  record: '{"notes":"","options":[],"answers":{"tension":"same"}}',
+  record: '{"state":{},"events":[]}',
 }
 const scripted = fake((o) =>
   readStage(o).phase === "record"
-    ? defaultAnswer(readStage(o), { notes: "", options: [], answers: { tension: "same" } })
+    ? defaultAnswer(readStage(o), { state: {}, events: [] })
     : {
         text: (o.responseFormat?.type === "json" && answers[o.responseFormat.name!]) || "PROSE",
       },
@@ -36,7 +36,7 @@ const S = makeSession({ card: yandao, rows: () => player, model })
 const root = S.greet(yandao.greetings[1]).node!.id
 const calls = new Map<string, readonly Message[]>()
 beforeAll(async () => {
-  S.setField(root, [{ path: "局势", set: 8 }])
+  S.setField(root, [{ op: "replace", path: "/局势", value: 8 }])
   await Effect.runPromise(
     Stream.runForEach(S.act(root, { text: "", note: "继续" }), (e) =>
       Effect.sync(() => {
@@ -56,7 +56,7 @@ const at = (stage: "narrate" | "lookup" | "record") =>
 // narrate: the prefix messages match the preview document, and every active fragment printed in `head` is in them
 const n = at("narrate")
 test("the view shows the narrate document the session sends", () => {
-  assert.deepEqual(n.state, { 局势: 8, 起点: "血案" })
+  assert.deepEqual(n.state, { 局势: 8, 起点: "血案", 记事: [] })
   assert.deepEqual(sent("narrate").slice(0, 2), n.doc.map(text).slice(0, 2))
   const on = n.sections[0].text.split(/\n(?=\[)/).filter((f) => !f.split("\n")[0].endsWith("(off)"))
   const head = on.map((f) =>
@@ -81,71 +81,56 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
   const r = at("record")
   assert.doesNotMatch(r.sections[0].text, /冷峻白描|全知群像视角/)
   assert.deepEqual(sent("record").slice(0, -1), r.doc.map(text).slice(0, -1))
-  for (const line of r.sections.find((x) => x.name === "record")!.text.split("\n"))
-    assert.ok(sent("record").join("\n").includes(line), line)
-  // a card whose readouts are all gated off at this state: no Questions line in either document
-  const gated: Card = {
-    ...yandao,
-    rules: {
-      ...yandao.rules,
-      readouts: yandao.rules.readouts!.map((q) => ({ ...q, when: { path: "局势", op: "lt", value: 0 } as const })),
-    },
-  }
-  const G = makeSession({ card: gated, rows: () => player, model })
-  calls.clear()
-  await Effect.runPromise(
-    Stream.runForEach(G.act(G.greet(gated.greetings[0]).node!.id, { text: "", note: "继续" }), (e) =>
-      Effect.sync(() => {
-        if (e.kind === "call" && !e.product) calls.set(e.phase, e.msgs)
-      }),
-    ),
-  )
-  const quiet = view(gated, player, { stage: "record" }).doc.map(text)
-  assert.ok(!quiet.join("\n").includes("Questions:"))
-  assert.equal(calls.has("record"), false) // only the independent options request remains
-  // the band ↔ readout section puts the band on 局势 directly above the readout that moves it
-  assert.match(n.sections[3].text, /^tension moves 局势\n {2}band tense [^]*\n {2}readout: [^]*\n {4}worse: /)
-  // openings: one line per greeting with what its `do` puts in play. ri's third opening sits on the confession threshold:
-  // the window is open and the readout is asked on turn 1, before the player has said a word (#83, read here, not live).
+  // openings: one line per greeting with what its `patches` put in play. ri's third opening sits on the confession
+  // threshold: the window is open on turn 1, before the player has said a word (#83, read here, not live).
+  const church =
+    '"church":{"place":"教堂","time":"午后","attire":"圣女礼装","note":"彩绘玻璃映出温暖光影，空气里有淡淡的熏香与茶香。"}'
   assert.deepEqual(openings(await loadCard("ri"), player), [
-    "greeting 0  好感度=15 恋人=false 哥哥=false  bands: band--100  windows: -  readouts: affinity",
-    "greeting 1  好感度=0 恋人=false 哥哥=false  bands: band--100  windows: -  readouts: affinity",
-    "greeting 2  好感度=60 恋人=false 哥哥=false  bands: band-60  windows: kokuhaku→2  readouts: affinity, confession",
+    `greeting 0  {"好感度":15,"恋人":false,"哥哥":false,${church}}  bands: band--100  windows: -`,
+    `greeting 1  {"好感度":0,"恋人":false,"哥哥":false,${church}}  bands: band--100  windows: -`,
+    `greeting 2  {"好感度":60,"恋人":false,"哥哥":false,${church}}  bands: band-60  windows: kokuhaku→2`,
   ])
   // fields: what the client draws each shown field as; ri's 好感度 is a scale cut by its six bands, hidden switches stay out
-  assert.deepEqual(fields(await loadCard("ri")), ["field 好感度  scale -30..100  cuts 0 20 40 60 80 90"])
+  assert.deepEqual(fields(await loadCard("ri")), [
+    "field /好感度  scale -30..100  cuts 0 20 40 60 80 90",
+    "field /church/place  steps 教堂 | 小镇街道 | 面包房 | 市场 | 诊所 | 池边",
+    "field /church/time  steps 清晨 | 午后 | 黄昏 | 夜晚",
+    "field /church/attire  steps 圣女礼装 | 米色针织私服 | 淡粉约会连衣裙",
+    "field /church/note  value",
+  ])
   assert.deepEqual(fields(await loadCard("wuxia")), [
-    "field hp  gauge 0..100",
-    "field foe  value",
-    "field bond  scale -30..100  cuts 0 8",
+    "field /hp  gauge 0..100",
+    "field /foe  value",
+    "field /bond  scale -30..100  cuts 0 8",
+    "field /scene/place  value",
+    "field /scene/present  value",
+    "field /people  value",
   ])
   assert.deepEqual(fields(await loadCard("yandao")), [
-    "field 局势  gauge 0..10  cuts 6",
-    "field 起点  steps 平静 | 血案",
+    "field /局势  gauge 0..10  cuts 6",
+    "field /起点  steps 平静 | 血案",
+    "field /记事  value",
   ])
-  assert.deepEqual(openings(await loadCard("banxing"), player), [
-    "greeting 0  (no fields)  bands: -  windows: -  readouts: -",
-  ])
+  assert.deepEqual(openings(await loadCard("banxing"), player), ["greeting 0  {}  bands: -  windows: -"])
   assert.throws(() => view(yandao, player, { state: { 起点: "fight" } }))
   assert.throws(() => view(yandao, player, { greeting: 5 }), /greeting 5/)
   for (const name of cardNames) assert.equal((await run("check", cardFile(name).pathname)).exitCode, 0, name)
   assert.match(
     (await run("check", cardFile("yandao").pathname)).stdout,
-    /^greeting 1 {2}局势=7 起点=血案 {2}bands: tense, blood/m,
+    /^greeting 1 {2}\{"局势":7,"起点":"血案","记事":\[\]\} {2}bands: tense, blood/m,
   )
   const bad: Card = {
     id: CardId.make("bad"),
     fiction: [],
     greetings: [{ text: "开场。" }],
-    rules: { fields: [] },
-    lore: [{ id: "x", layers: ["一层。"], unlock: { all: [] }, offer: { event: "nobody" } }],
+    lore: [{ id: "x", layers: ["一层。"], unlock: { all: [] }, offer: { path: "/ghost", is: 1 } }],
     guard: [],
   }
   const file = join(mkdtempSync(join(tmpdir(), "card-")), "bad.yaml")
   writeFileSync(file, Bun.YAML.stringify(bad))
   const failed = await run("check", file)
   assert.equal(failed.exitCode, 1)
-  assert.match(failed.stdout, /error orphan-event lore\.x\.offer/)
+  assert.match(failed.stdout, /error state-type lore\.x\.offer/)
   const missing = await run("view", "nope")
   assert.equal(missing.exitCode, 1)
   assert.match(missing.stderr, /nope/)
@@ -232,19 +217,31 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     )
     assert.match(withPack("lookup").doc.map(text).join("\n"), /pack:craft\/cinema 电影化场景调度 — 潜台词与空间张力/)
   }
-  // Empty-history preview uses the same world, permissions and state-expanded asks as a real turn.
+  // Empty-history preview uses the same state, permissions and state-expanded asks as a real turn.
   {
+    const baseProps = (yandao.state!.schema as { properties: Record<string, unknown> }).properties
     const card: Card = {
       ...yandao,
-      products: [
+      state: {
+        schema: {
+          ...yandao.state!.schema,
+          properties: {
+            ...baseProps,
+            scene: {
+              type: "object",
+              properties: { place: { type: "string" } },
+              required: ["place"],
+            },
+          },
+          required: ["局势", "起点", "记事", "scene"],
+        },
+        initial: { ...(yandao.state!.initial as Record<string, unknown>), scene: { place: "inn" } },
+      },
+      theaters: [
         {
           id: ProductId.make("scene"),
-          role: "world",
           on: true,
-          feed: true,
-          text: "At {{world.scene.place}}, score {{fields.局势}}",
-          shape: { kind: "record", keys: [{ key: "place", type: "text" }] },
-          initial: { place: "inn" },
+          text: "At {{state.scene.place}}, score {{state.局势}}",
         },
       ],
       lore: [
@@ -309,15 +306,10 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       assert.deepEqual(actual, preview(stage, "manual").doc.map(text).slice(0, -1))
     }
     for (const stage of ["lookup", "narrate", "record"] as const) {
-      const current = preview(stage)
-        .doc.map(text)
-        .join("\n")
-        .split("\n")
-        .find((x) => x.startsWith("Current:"))!
-      assert.match(current, /scene=.*inn/)
-      assert.ok(sent(stage).join("\n").includes(current))
+      const stateText = preview(stage).doc.map(text).join("\n")
+      assert.match(stateText, /"place":\s*"inn"/)
+      assert.ok(sent(stage).join("\n").includes('"place": "inn"') || sent(stage).join("\n").includes('"place":"inn"'))
     }
-    assert.match(preview("record").doc.map(text).join("\n"), /scene: At inn, score 2/)
   }
   // a hat worn on the view (#220, #221): its delivery tool printed, and under its wrap the description with the context
   {
@@ -353,42 +345,47 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     const ferry = new URL("../../../samples/ferry/ferry.yaml", import.meta.url).pathname
     const opening = await run("view", ferry, "--views")
     assert.equal(opening.exitCode, 0, opening.stderr)
-    assert.match(opening.stdout, /^ferry at \{"潮位":1,"天气":"晴"\}, opening 0 \(node 0\)\n/)
+    assert.match(
+      opening.stdout,
+      /^ferry at \{"潮位":1,"天气":"晴","boat":\{"aboard":false,"moor":"岸边"\}\}, opening 0 \(node 0\)\n/,
+    )
     assert.match(
       opening.stdout,
       /── view ferry_hud 沧江渡口风物栏 ──\nresidency latest {2}when \(none\) {2}consumes nothing\nmounted here\n/,
     )
-    assert.match(opening.stdout, /<details> data-attr-weather fields\.天气 +→ "晴" {2}· data-weather="晴"/)
-    assert.match(opening.stdout, /<span> data-text world\.boat\.moor +→ "岸边"/)
+    assert.match(opening.stdout, /<details> data-attr-weather state\.天气 +→ "晴" {2}· data-weather="晴"/)
+    assert.match(opening.stdout, /<span> data-text state\.boat\.moor +→ "岸边"/)
     assert.match(opening.stdout, /<div> data-media media\.passenger +→ no hit {2}· element left out · not shown/)
-    assert.match(opening.stdout, /\n {2}world {4}boat \{aboard, moor\}\n/)
+    assert.match(opening.stdout, /\n {2}state {4}潮位 1; 天气 "晴"; boat \{aboard, moor\}\n/)
     assert.match(opening.stdout, /not mounted here: a turn view with nothing to show/)
     assert.match(opening.stdout, /note: opening node: theater products exist only after a turn/)
     assert.match(opening.stdout, /<p> data-text value +→ undefined \(nothing at this path\)/)
-    assert.match(opening.stdout, /\n {2}world {4}absent for a turn view\n/)
     // the second opening and a field set on it, as the player's 改数值 would
     const rain = await run("view", ferry, "--views", "--greeting", "1", "--state", "潮位=3")
-    assert.match(rain.stdout, /^ferry at \{"潮位":3,"天气":"雨"\}, opening 1/)
-    assert.match(rain.stdout, /data-var-tide fields\.潮位 +→ 3 {2}· --tide: 3/)
-    // a scenario: the world record after its turns; --step reads an earlier node
+    assert.match(rain.stdout, /^ferry at \{"潮位":3,"天气":"雨","boat":\{"aboard":false,"moor":"岸边"\}\}, opening 1/)
+    assert.match(rain.stdout, /data-var-tide state\.潮位 +→ 3 {2}· --tide: 3/)
+    // a scenario: the state after its turns; --step reads an earlier node
     const dir = mkdtempSync(join(tmpdir(), "views-"))
     const scenario = join(dir, "ferry.scenario.yaml")
     writeFileSync(
       scenario,
       Bun.YAML.stringify({
         greeting: 0,
-        steps: [{ text: "等潮" }, { text: "上船", replies: { record: [{ boat: { aboard: true, moor: "江心" } }] } }],
+        steps: [
+          { text: "等潮" },
+          { text: "上船", replies: { record: [{ state: { 潮位: 2, boat: { aboard: true, moor: "江心" } } }] } },
+        ],
       }),
     )
     const played = await run("view", ferry, "--views", "--scenario", scenario)
     assert.equal(played.exitCode, 0, played.stderr)
     assert.match(played.stdout, /after scenario step 2 of 2 \(node 2\)/)
-    assert.match(played.stdout, /<div> data-if world\.boat\.aboard +→ true {2}· shows/)
+    assert.match(played.stdout, /<div> data-if state\.boat\.aboard +→ true {2}· shows/)
     assert.match(played.stdout, /data-media media\.passenger +→ passenger\/\w+ {2}· https:\/\/media\.tavern\.example\//)
     assert.match(played.stdout, /inner is made only when the player asks for it \(on: false\)/)
     assert.doesNotMatch(played.stdout, /opening node/)
     const first = await run("view", ferry, "--views", "--scenario", scenario, "--step", "1")
-    assert.match(first.stdout, /after scenario step 1 of 2 \(node 1\)[^]*world\.boat\.aboard +→ false/)
+    assert.match(first.stdout, /after scenario step 1 of 2 \(node 1\)[^]*state\.boat\.aboard +→ false/)
     // JSON: the same report, stable keys
     const json = JSON.parse((await run("view", ferry, "--views", "--json")).stdout)
     assert.deepEqual(Object.keys(json), ["card", "node", "at", "views"])
@@ -403,7 +400,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       tag: "span",
       depth: 3,
       directive: "data-text",
-      path: "world.boat.moor",
+      path: "state.boat.moor",
       type: "string",
       value: '"岸边"',
       raw: "岸边",

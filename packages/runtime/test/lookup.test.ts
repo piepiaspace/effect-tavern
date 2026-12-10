@@ -48,7 +48,7 @@ const fixture = (
   })
   const other = fake((o) => defaultAnswer(readStage(o), { notes: "a note" }))
   const S = makeSession({
-    card: { ...chat, lore: entries, products: [] },
+    card: { ...chat, lore: entries, theaters: [] },
     rows: () => ({}),
     model: (p) => (p === "lookup" ? light : other),
     decision,
@@ -103,7 +103,7 @@ test("A standing card face exposes sections on turn one", async () => {
   assert.ok(JSON.stringify(messages.slice(1)).includes(tail.text))
   const seen: string[] = []
   const reopened = makeSession({
-    card: { ...chat, lore: [atlas, growing].map((e) => ({ ...e, enabled: false })), products: [] },
+    card: { ...chat, lore: [atlas, growing].map((e) => ({ ...e, enabled: false })), theaters: [] },
     rows: () => ({}),
     store: { read: () => snapshot(f.S.log), write: () => {} },
     model: () =>
@@ -688,10 +688,9 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
   ]
   const context: Parameters<typeof resourcesAt>[0] = {
     lore: makeLore([]),
-    state: { fields: {}, world: {}, lore: {} },
+    state: { state: {}, lore: {} },
     seen: [],
     packs,
-    products: [],
   }
   const res = resourcesAt(context)
   assert.deepEqual(resourcesAt({ ...context, packs: packs.map((e) => ({ ...e, tag: "length" })) }), res)
@@ -771,7 +770,7 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
   // `manual` stays invisible until `/` invoked, then unlocks its sections.
   const containers = resourcesAt({
     lore: makeLore([{ id: "index", layers: [""], unlock: () => 1, sections: [{ id: "map", text: "Harbor map." }] }]),
-    state: { fields: {}, world: {}, lore: {} },
+    state: { state: {}, lore: {} },
     seen: [],
     packs: [
       {
@@ -795,7 +794,6 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
         sections: [{ id: "s3", title: "分节丙", text: "手动分节正文。" }],
       },
     ],
-    products: [],
   })
   const dirLookup = contextLookup(containers, [])
   assert.deepEqual(

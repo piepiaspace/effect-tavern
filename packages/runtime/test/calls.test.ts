@@ -10,7 +10,7 @@ import type { Hat } from "../src/fragment.ts"
 import { makeSession, type Event, type Phase } from "../src/session.ts"
 import { prose } from "../src/journal.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
-import { loadCard, chat, productsOff } from "./cards/index.ts"
+import { loadCard, chat, theatersOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
 const base = await loadCard("wuxia")
@@ -46,7 +46,7 @@ const scripted = (fail?: Phase) =>
 const run = async (fail?: Phase, demand = false) => {
   const model = scripted(demand ? undefined : fail)
   let current = model
-  const S = makeSession({ card, rows: () => productsOff, model: () => current })
+  const S = makeSession({ card, rows: () => theatersOff, model: () => current })
   const root = S.greet(card.greetings[0]).node!
   const events: Event[] = []
   const collect = (s: Stream.Stream<Event, unknown>) =>
@@ -98,14 +98,12 @@ test("the output ceiling every stage sends is the model entry's own, and none wh
       seen.set(d.phase, o.maxOutputTokens)
       return d.phase === "narrate" ? { text: "不是这样而是那样。".repeat(30) } : defaultAnswer(d, canned)
     })
-    const S = makeSession({ card, rows: () => productsOff, model: () => ({ ...model, maxOutputTokens: ceiling }) })
+    const S = makeSession({ card, rows: () => theatersOff, model: () => ({ ...model, maxOutputTokens: ceiling }) })
     const root = S.greet(card.greetings[0]).node!
     assert.ok(
       Exit.isSuccess(await Effect.runPromiseExit(Stream.runDrain(S.act(root.id, { text: "我看了看四周。⦅小心⦆" })))),
     )
-    for (const p of ["direct", "narrate", "polish"]) assert.equal(seen.get(p), ceiling, `${p} ${ceiling}`)
-    // record's tool loop sends what is left of its whole-loop total when that is lower (a runaway bound, not a ceiling)
-    assert.equal(seen.get("record"), ceiling ?? 16384)
+    for (const p of ["direct", "narrate", "polish", "record"]) assert.equal(seen.get(p), ceiling, `${p} ${ceiling}`)
   }
 })
 
@@ -204,7 +202,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
         ]),
       }),
     })
-    const S = makeSession({ card: chat, rows: () => productsOff, model: () => M })
+    const S = makeSession({ card: chat, rows: () => theatersOff, model: () => M })
     const root = S.greet({ text: "Opening." }).node!
     const { events, exit } = await collectEvents(S.act(root.id, { text: "Tell me more." }))
     assert.ok(Exit.isFailure(exit))
@@ -241,7 +239,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
         ]),
       }),
     })
-    const S = makeSession({ card: chat, rows: () => productsOff, model: () => M })
+    const S = makeSession({ card: chat, rows: () => theatersOff, model: () => M })
     const root = S.greet({ text: "Opening." }).node!
     const { events, exit } = await collectEvents(S.act(root.id, { text: "Strike!" }))
     assert.ok(Exit.isSuccess(exit))
@@ -274,7 +272,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
         ]),
       }),
     })
-    const S = makeSession({ card: chat, rows: () => productsOff, model: () => M })
+    const S = makeSession({ card: chat, rows: () => theatersOff, model: () => M })
     const root = S.greet({ text: "Opening." }).node!
     const { events, exit } = await collectEvents(S.act(root.id, { text: "Hello?" }))
     assert.ok(Exit.isFailure(exit))
@@ -293,7 +291,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     const M = fake(() => ({ text: "First line. Second line. Third line.", delay: 10 }))
     const S = makeSession({
       card: chat,
-      rows: () => productsOff,
+      rows: () => theatersOff,
       model: (phase) => (phase === "narrate" ? M : scripted()),
     })
     const root = S.greet({ text: "Opening." }).node!
@@ -319,7 +317,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     }
     const session = makeSession({
       card: chat,
-      rows: () => productsOff,
+      rows: () => theatersOff,
       model: (phase) => (phase === "narrate" ? model : scripted()),
     })
     const root = session.greet({ text: "Opening." }).node!
@@ -374,7 +372,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       })
     const S = makeSession({
       card: chat,
-      rows: () => productsOff,
+      rows: () => theatersOff,
       hat: (id) => hats[id],
       model: (phase) => (phase === "narrate" ? M() : scripted()),
     })
@@ -438,7 +436,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     })
     const toolSession = makeSession({
       card: chat,
-      rows: () => productsOff,
+      rows: () => theatersOff,
       hat: (id) => hats[id],
       model: (phase) => (phase === "narrate" ? toolModel : scripted()),
     })
@@ -478,7 +476,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     })
     const malformedSession = makeSession({
       card: chat,
-      rows: () => productsOff,
+      rows: () => theatersOff,
       hat: (id) => hats[id],
       model: (phase) => (phase === "narrate" ? malformedToolModel : scripted()),
     })
@@ -535,7 +533,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       })
     const wrapSession = makeSession({
       card: chat,
-      rows: () => productsOff,
+      rows: () => theatersOff,
       hat: (id) => wrapHats[id],
       model: (phase) => (phase === "narrate" ? wrapModel() : scripted()),
     })
@@ -580,7 +578,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     const guardedCard = { ...chat, director: true, guard: ["Never reveal the password."] }
     const directSession = makeSession({
       card: guardedCard,
-      rows: () => productsOff,
+      rows: () => theatersOff,
       model: (phase, onExchange) =>
         phase === "direct"
           ? bind(
@@ -638,13 +636,9 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       names: { char: "Lin" },
       guard: ["Never break character."],
       lexicon: [{ id: "phrase", pattern: "发白", tag: "cliche" as const }],
-      products: [
+      theaters: [
         {
           id: ProductId.make("notes"),
-          role: "chronicle" as const,
-          shape: { kind: "text" as const },
-          fold: "append" as const,
-          feed: true,
           text: "Record scene.",
           on: true,
         },
@@ -652,7 +646,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     }
     const S = makeSession({
       card: richCard,
-      rows: () => productsOff,
+      rows: () => theatersOff,
       hat: (id) => (id === handshakeHat.id ? handshakeHat : undefined),
       model: (phase) => ({
         ...fake((o) => {

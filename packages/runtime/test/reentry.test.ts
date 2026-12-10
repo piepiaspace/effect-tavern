@@ -7,7 +7,7 @@ import { makeSession, outcome, type Store, type Turn } from "../src/session.ts"
 import { prepareCard } from "../src/assembly.ts"
 import type { Card } from "../src/card.ts"
 import { ProductId } from "../src/ids.ts"
-import type { Product } from "../src/product.ts"
+import type { Theater } from "../src/theater.ts"
 import { prose } from "../src/journal.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
@@ -16,25 +16,13 @@ import { chat } from "./cards/index.ts"
 
 const act = (s: ReturnType<typeof makeSession>) => outcome(s.act(s.log.head, { text: "continue" }))
 const again = (node: Turn["id"], stage: "record" | "polish" | "theater") => ({ kind: "runStage" as const, node, stage })
-const scene: Product = {
-  id: ProductId.make("scene"),
-  role: "world",
-  on: true,
-  shape: { kind: "record", keys: [{ key: "place", type: "text" }] },
-  text: "Location",
-}
-const notes: Product = {
-  id: ProductId.make("notes"),
-  role: "chronicle",
-  on: true,
-  shape: { kind: "text" },
-  text: "Notes",
-}
+const notes: Theater = { id: ProductId.make("notes"), text: "Notes" }
+const harbor = { state: { scene: { place: "harbor" } } }
 
-it.effect("replacing an earlier record refolds exactly its subtree and a bad descendant aborts the write", () =>
+it.effect("replacing an earlier record refolds exactly its subtree", () =>
   Effect.gen(function* () {
     let place = "forest"
-    let card: Card = { ...chat, products: [scene, notes], passages: [] }
+    let card: Card = { ...chat, passages: [] }
     let saved: Log.Snapshot<Turn> | undefined
     const writes: Log.Change<Turn>[] = []
     const store: Store = {
@@ -46,14 +34,7 @@ it.effect("replacing an earlier record refolds exactly its subtree and a bad des
     }
     const model = fake((o) => {
       const d = readStage(o)
-      if (d.phase === "record")
-        return {
-          text: "",
-          toolCalls: [
-            ...(place ? [{ name: "patch_scene", input: { patch: { place } } }] : []),
-            { name: "finish_record", input: { notes: "memo" } },
-          ],
-        }
+      if (d.phase === "record") return { text: JSON.stringify(place ? { state: { scene: { place } } } : {}) }
       return defaultAnswer(d)
     })
     const create = () => makeSession({ card, rows: () => ({}), model: () => model, store })
@@ -71,21 +52,14 @@ it.effect("replacing an earlier record refolds exactly its subtree and a bad des
     const amended = events.find((e) => e.kind === "change")
     assert.deepEqual(amended?.invalidated, [child.id, leaf.id])
     assert.equal(reloaded.log.nodes.size, 4)
-    assert.equal(reloaded.log.nodes.get(target.id)!.changes.length, 1)
-    assert.deepEqual(reloaded.context(leaf.id).world.scene, { place })
-    // A card revision retired a readout present only on a descendant in the saved story.
-    saved = {
-      ...saved!,
-      nodes: saved!.nodes.map((t) => (t.id === leaf.id ? { ...t, answers: { retired: "yes" } } : t)),
-    }
-    const broken = create()
-    const before = JSON.stringify(saved)
-    writes.length = 0
-    const error = yield* Effect.flip(Stream.runDrain(broken.runStage(again(target.id, "record"))))
-    assert.equal(error._tag, "tavern/Rejected")
-    assert.match(error.message, /do not fold.*retired/)
-    assert.equal(JSON.stringify(saved), before)
-    assert.ok(writes.every((c) => !c.node))
+    assert.deepEqual(reloaded.log.nodes.get(target.id)!.patches, [
+      { op: "replace", path: "/scene/place", value: "harbor" },
+    ])
+    assert.deepEqual((reloaded.context(leaf.id).state as { scene: unknown }).scene, { place, present: [] })
+    // the record's rerun wrote its own node, then stripped its descendants' machine preparation: the passage that now
+    // opens on the leaf is not run by it
+    assert.ok(writes.some((c) => c.node?.id === target.id))
+    assert.equal(reloaded.log.nodes.size, 4)
   }),
 )
 
@@ -96,7 +70,7 @@ it.effect("failed and stopped reruns keep the committed journal byte-for-byte an
     const filed: { node: Turn["id"]; phase: string }[] = []
     const model = fake((o) => defaultAnswer(readStage(o), { notes: "memo" }))
     const s = makeSession({
-      card: { ...chat, products: [notes] },
+      card: { ...chat, theaters: [notes] },
       rows: () => ({}),
       model: (phase) => {
         if (phase === "record" && mode !== "normal") {
@@ -132,7 +106,7 @@ it.effect("repolish reads the original against today's lexicon and skip restores
   Effect.gen(function* () {
     const text = "他缓缓转身。她微微点头。".repeat(50)
     let pattern = "缓缓"
-    const card = () => prepareCard({ ...chat, products: [], lexicon: [{ id: "rule", pattern }] }, 0)
+    const card = () => prepareCard({ ...chat, lexicon: [{ id: "rule", pattern }] }, 0)
     const model = fake((o) => {
       const d = readStage(o)
       if (d.phase === "narrate") return { text }
@@ -154,49 +128,49 @@ it.effect("repolish reads the original against today's lexicon and skip restores
   }),
 )
 
-it.effect("a passage's own record can close and reopen the leaf while preserving its digest", () =>
+it.effect("a passage's own record can close and reopen the leaf while preserving its opening", () =>
   Effect.gen(function* () {
     const card: Card = {
       ...chat,
-      products: [notes],
+      heading: undefined,
       fiction: [],
-      rules: {
-        fields: [{ path: "clock", type: "int", initial: 0 }],
-        readouts: [
-          { id: "time", text: "Time?", options: [{ id: "tick", text: "tick", do: [{ path: "clock", add: 1 }] }] },
-        ],
-        over: { path: "clock", op: "gte", value: 2 },
+      state: {
+        schema: { type: "object", properties: { clock: { type: "integer" } }, required: ["clock"] },
+        initial: { clock: 0 },
       },
-      passages: [{ when: { all: [] }, text: "Dawn", digest: ["notes"] }],
+      over: { path: "clock", op: "gte", value: 2 },
+      passages: [
+        { when: { path: "clock", is: 0 }, text: "Dawn", patches: [{ op: "replace", path: "/clock", value: 1 }] },
+      ],
     }
+    let draft = {}
     const model = fake((o) => {
       const d = readStage(o)
-      return defaultAnswer(d, { notes: d.subject.includes("preceding story transcript") ? "digest" : "scene" })
+      return d.phase === "record" ? { text: JSON.stringify(draft) } : defaultAnswer(d)
     })
     const s = makeSession({ card, rows: () => ({}), model: () => model })
     const t = yield* act(s)
     assert.ok(t.passage)
+    assert.equal((s.context(t.id).state as { clock: number }).clock, 1)
+    draft = { state: { clock: 2 } }
     const next = yield* outcome(s.runStage(again(t.id, "record")))
     assert.equal(next.end, "over")
     s.skipStage(t.id, "record")
-    assert.deepEqual([s.timelineNode(t.id).end, s.detail(t.id).products.notes, s.log.nodes.size], ["end", "digest", 2])
+    assert.deepEqual(
+      [s.timelineNode(t.id).end, (s.context(t.id).state as { clock: number }).clock, s.log.nodes.size],
+      ["end", 1, 2],
+    )
   }),
 )
 
 it.effect("automatic theaters with a committed result buffer newly enabled products until they all succeed", () =>
   Effect.gen(function* () {
-    const product = (id: string): Product => ({
-      id: ProductId.make(id),
-      role: "theater",
-      on: true,
-      shape: { kind: "text" },
-      text: id,
-    })
+    const product = (id: string): Theater => ({ id: ProductId.make(id), text: id })
     let products = [product("first")]
     let attempts = 0
     const model = fake((o) => defaultAnswer(readStage(o), { first: "one", second: "two", third: "three" }))
     const s = makeSession({
-      card: () => prepareCard({ ...chat, products }, 0),
+      card: () => prepareCard({ ...chat, theaters: products }, 0),
       rows: () => ({}),
       model: (phase) => {
         if (phase === "record" && ++attempts === 3) throw new NoModel()
@@ -210,7 +184,7 @@ it.effect("automatic theaters with a committed result buffer newly enabled produ
     assert.ok(err instanceof NoModel)
     assert.equal(JSON.stringify(s.log.nodes.get(t.id)), JSON.stringify(t))
     const node = yield* outcome(s.runStage(again(t.id, "theater")))
-    assert.deepEqual(node.products, { first: "one", second: "two", third: "three" })
+    assert.deepEqual(node.theaters, { first: "one", second: "two", third: "three" })
     products = [...products, { ...product("closed"), when: { any: [] } }]
     const events = yield* Stream.runCollect(s.runStage(again(t.id, "theater")))
     assert.ok(events.every((e) => e.kind !== "change"))
@@ -222,12 +196,8 @@ it.effect("a rule ending can be taken back to the exact interrupted prose end af
     ["stopped", "truncated"] as const,
     (end) =>
       Effect.gen(function* () {
-        const card: Card = {
-          ...chat,
-          products: [scene, notes],
-          rules: { ...chat.rules, over: { path: "world.scene.place", is: "harbor" } },
-        }
-        const model = fake((o) => defaultAnswer(readStage(o), { scene: { place: "harbor" }, notes: "memo" }))
+        const card: Card = { ...chat, over: { path: "scene.place", is: "harbor" } }
+        const model = fake((o) => defaultAnswer(readStage(o), harbor))
         const opening = makeSession({ card, model: () => model, rows: () => ({}) }).greet({ text: "draft" }).node!.turn
         const partial: Turn = {
           ...opening,
@@ -269,7 +239,7 @@ it.effect("repairing a failed automatic theater by name commits its product and 
       return defaultAnswer(stage, { aside: "a word" })
     })
     const s = makeSession({
-      card: { ...chat, products: [{ id, role: "theater", text: "aside", shape: { kind: "text" }, on: true }] },
+      card: { ...chat, theaters: [{ id, text: "aside" }] },
       rows: () => ({}),
       model: () => model,
       store: { read: () => undefined, write: (c) => writes.push(c) },
@@ -284,7 +254,7 @@ it.effect("repairing a failed automatic theater by name commits its product and 
     assert.equal(events.filter((e) => e.kind === "change").length, 1)
     assert.equal(writes.length, 1)
     assert.deepEqual(
-      [writes[0].node?.products[id], writes[0].node?.stages?.theater],
+      [writes[0].node?.theaters[id], writes[0].node?.stages?.theater],
       ["a word", { status: "committed" }],
     )
   }),
@@ -292,13 +262,9 @@ it.effect("repairing a failed automatic theater by name commits its product and 
 
 it.effect("edit and reword land before their own record can end the story", () =>
   Effect.gen(function* () {
-    const card: Card = {
-      ...chat,
-      products: [scene, notes],
-      rules: { ...chat.rules, over: { path: "world.scene.place", is: "harbor" } },
-    }
+    const card: Card = { ...chat, over: { path: "scene.place", is: "harbor" } }
     let fail = false
-    const model = fake((o) => defaultAnswer(readStage(o), { scene: { place: "harbor" }, notes: "memo" }))
+    const model = fake((o) => defaultAnswer(readStage(o), harbor))
     const s = makeSession({
       card,
       rows: () => ({}),
@@ -311,7 +277,7 @@ it.effect("edit and reword land before their own record can end the story", () =
     const closed = yield* outcome(s.runStage(again(opening, "record")))
     assert.equal(closed.beforeOver, "end")
     const edited = yield* outcome(s.edit(opening, { text: "New opening" }))
-    assert.deepEqual([edited.end, edited.beforeOver, edited.changes, edited.products], ["end", undefined, [], {}])
+    assert.deepEqual([edited.end, edited.beforeOver, edited.patches, edited.theaters], ["end", undefined, [], {}])
     const base = yield* act(s)
     assert.equal(base.end, "over")
     fail = true
@@ -322,8 +288,8 @@ it.effect("edit and reword land before their own record can end the story", () =
           const events = yield* Stream.runCollect(stream)
           const landed = events.find((e) => e.kind === "change")?.node?.turn
           assert.deepEqual(
-            [landed?.end, landed?.beforeOver, landed?.changes, landed?.answers],
-            ["end", undefined, [], {}],
+            [landed?.end, landed?.beforeOver, landed?.patches, landed?.events],
+            ["end", undefined, [], []],
           )
           const sibling = s.log.nodes.get(s.log.head!)!
           assert.deepEqual([sibling.end, sibling.stages?.record?.code], ["end", "no-model"])
@@ -334,12 +300,21 @@ it.effect("edit and reword land before their own record can end the story", () =
   }),
 )
 
-it.effect("retired ancestor readouts reject every stage re-entry without a write or model call", () =>
+it.effect("an ancestor the card can no longer read rejects every stage re-entry without a write or model call", () =>
   Effect.gen(function* () {
+    // the card retyped `bond` since the story wrote a string to it: its lock cannot compare it to 8
     const card: Card = {
       ...chat,
       passages: [{ when: { all: [] }, text: "Later" }],
-      products: [{ ...notes, role: "theater" }],
+      theaters: [notes],
+      lore: [
+        {
+          id: "li",
+          layers: ["one", "two"],
+          unlock: [{ all: [] }, { path: "bond", op: "gte", value: 8 }],
+          offer: { any: [] },
+        },
+      ],
     }
     const original = makeSession({ card, rows: () => ({}), model: () => fake(() => ({ text: "line" })) })
     const root = original.greet({ text: "opening" }).node!.turn
@@ -349,7 +324,10 @@ it.effect("retired ancestor readouts reject every stage re-entry without a write
       rows: () => ({}),
       model: () => assert.fail("unreadable scene called a model"),
       store: {
-        read: () => ({ head: child!.id, nodes: [{ ...root, answers: { retired: "old" } }, child!] }),
+        read: () => ({
+          head: child!.id,
+          nodes: [{ ...root, patches: [{ op: "replace", path: "/bond", value: "close" }] }, child!],
+        }),
         write: () => assert.fail("unreadable scene wrote a change"),
       },
     })
@@ -360,7 +338,7 @@ it.effect("retired ancestor readouts reject every stage re-entry without a write
           const action = { kind: "runStage" as const, node: child!.id, stage }
           const error = yield* Effect.flip(Stream.runDrain(broken.runStage(action)))
           assert.equal(error._tag, "tavern/Rejected")
-          assert.match(error.message, /retired/)
+          assert.match(error.message, /cannot be read.*bond is not a number/)
         }),
       { discard: true },
     )
@@ -377,7 +355,7 @@ it.effect("retrying a failed theater clears obsolete failures in one change with
     [{ on: false }, { when: { any: [] } }] as const,
     (change) =>
       Effect.gen(function* () {
-        let product: Product = { ...notes, role: "theater" }
+        let product: Theater = notes
         let requests = 0
         const model = fake((o) => {
           if (readStage(o).phase === "record") {
@@ -387,7 +365,7 @@ it.effect("retrying a failed theater clears obsolete failures in one change with
           return defaultAnswer(readStage(o))
         })
         const s = makeSession({
-          card: () => prepareCard({ ...chat, products: [product] }, 0),
+          card: () => prepareCard({ ...chat, theaters: [product] }, 0),
           rows: () => ({}),
           model: () => model,
         })
@@ -404,37 +382,4 @@ it.effect("retrying a failed theater clears obsolete failures in one change with
       }),
     { discard: true },
   ),
-)
-
-it.effect("record recovery uses the questions eligible when the prose landed", () =>
-  Effect.gen(function* () {
-    const shut = { any: [] }
-    let products: readonly Product[] = [{ ...notes, when: shut }]
-    const query = { id: "weather", text: "Weather?", when: shut, options: [{ id: "sun", text: "Sun", do: [] }] }
-    const card = () =>
-      prepareCard(
-        {
-          ...chat,
-          products,
-          rules: { ...chat.rules, readouts: [query] },
-          passages: [{ when: { all: [] }, text: "Later" }],
-        },
-        0,
-      )
-    const s = makeSession({ card, rows: () => ({}), model: () => fake((o) => defaultAnswer(readStage(o))) })
-    const opening = s.greet({ text: "Opening" }).node!.id
-    assert.equal(s.timelineNode(opening).recordTargets, undefined)
-    const events = yield* Stream.runCollect(s.act(opening, { text: "Continue" }))
-    const narrated = events.find((e) => e.kind === "change")!.node!.id
-    const passage = s.log.head!
-    assert.notEqual(narrated, passage)
-    products = [notes]
-    assert.deepEqual(s.timelineNode(narrated).recordTargets, { products: [], readouts: [] })
-    assert.equal(s.timelineNode(passage).recordTargets, undefined)
-    const landed = yield* Stream.runCollect(s.act(passage, { text: "Go" }))
-    assert.deepEqual(landed.find((e) => e.kind === "change")?.node?.turn.recordTargets, {
-      products: [notes.id],
-      readouts: [],
-    })
-  }),
 )

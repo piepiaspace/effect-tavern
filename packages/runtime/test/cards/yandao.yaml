@@ -34,41 +34,37 @@ fiction:
     when: { path: 起点, is: 血案 }
     text: |-
       镇上人都记得三天前货栈门口那一场：差役断了胳膊，驼夫开了头，县衙拿人的告示还贴在卡子上。两边都在等对方先低头。
-# Two greetings (the ecosystem's "IF line" openings): the second starts after the fight. Its `do` sets the tension, flips
-# the `起点` enum that one fiction variant reads, and emits the event that opens the lore's second layer on turn 1.
+# Two greetings (the ecosystem's "IF line" openings): the second starts after the fight. Its patches set the tension and flip
+# the `起点` enum that one fiction variant reads; its event opens the lore's second layer on turn 1.
 greetings:
   - text: |-
       黄昏。盐津镇的石板街上，货栈的伙计把最后一垛盐包抬进门，门板合上，街面只剩挑水的和收摊的。县衙前新立的查验卡空着，两个差役坐在条凳上剥花生。河面上没有船。沈大娘的货栈门口挂着灯，灯下没人。
-  - do:
-      - { path: 局势, set: 7 }
-      - { path: 起点, set: 血案 }
-      - { event: 冲突:升级 }
+  - patches:
+      - { op: replace, path: /局势, value: 7 }
+      - { op: replace, path: /起点, value: 血案 }
+    events: [冲突:升级]
     text: |-
       三天前，货栈门口动了手。沈二的驼夫和查验卡的差役推搡起来，一个差役被盐包砸断了胳膊，一个驼夫额头开了口子，血洒在石板上，冲了两桶水还看得见印子。县衙贴了告示要拿打人的驼夫，沈大娘闭门不见客，沈二带着驼队停在镇外十里的渡口。天没黑透，街上就没人了。
-rules:
-  fields:
-    - { path: 局势, label: 局势, group: World, type: int, min: 0, max: 10, initial: 2, start: true }
-    - { path: 起点, label: 起点, group: World, type: enum, options: [平静, 血案], initial: 平静, start: true }
-  readouts:
-    - id: tension
-      text: 这一幕之后，官府与盐帮之间的局势
-      options:
-        - id: eased
-          text: 双方各退一步、达成暂时妥协或当场散去对峙
-          do:
-            - { path: 局势, add: -2 }
-        - id: same
-          text: 仅作试探周旋或日常往来，僵局未见松动也未升级
-          do: []
-        - id: worse
-          text: 言辞交锋激烈、查验受阻或街面风声鹤唳，对峙进一步紧绷
-          do:
-            - { path: 局势, add: 2 }
-        - id: broke
-          text: 当场动了手、砸了货栈卡子或见了血
-          do:
-            - { path: 局势, add: 4 }
-            - { event: 冲突:升级 }
+state:
+  schema:
+    type: object
+    properties:
+      局势:
+        type: integer
+        minimum: 0
+        maximum: 10
+        x-group: World
+        x-start: true
+        x-prompt: |-
+          这一幕之后官府与盐帮之间的局势：双方各退一步、暂时妥协或当场散去减 2；仅作试探周旋、僵局未动不变；言辞交锋激烈、查验受阻、对峙紧绷加 2；当场动手、砸了卡子或见了血加 4，并记事件 冲突:升级
+      起点: { enum: [平静, 血案], x-group: World, x-start: true }
+      记事:
+        type: array
+        x-fold: append
+        x-prompt: 记事只记事实：谁做了什么、谁说了什么要紧的话、什么变了、新出现的人名和地名。不写景物、天气和气氛，不评价文字。一两句话；没有则不写。
+        items: { type: string }
+    required: [局势, 起点, 记事]
+  initial: { 局势: 2, 起点: 平静, 记事: [] }
 lore:
   - id: perspective
     title: 叙述视角
@@ -82,13 +78,3 @@ lore:
     offer: { event: 冲突:升级 }
 guard: []
 director: true
-# A world card's notes came back as scenery. The fix is the question, not the mechanism:
-products:
-  - id: notes
-    role: chronicle
-    shape: { kind: text }
-    fold: append
-    feed: true
-    on: false
-    text: |-
-      记事只记事实：谁做了什么、谁说了什么要紧的话、什么变了、新出现的人名和地名。不写景物、天气和气氛，不评价文字。一两句话。

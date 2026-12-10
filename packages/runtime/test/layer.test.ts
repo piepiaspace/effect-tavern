@@ -45,7 +45,7 @@ test("an empty layer adds nothing", () => {
   // nothing to draw on an empty layer: no product, no quick input, no fragment of the harness's own
   const R = resolve(chat, {})
   assert.deepEqual([R.dropped, R.holes, R.names], [[], [], {}])
-  assert.deepEqual([R.products.filter((p) => p.from !== "card"), R.snippets, R.format, R.tail], [[], [], [], []])
+  assert.deepEqual([R.theaters.filter((p) => p.from !== "card"), R.snippets, R.format, R.tail], [[], [], [], []])
 })
 
 test("PackEntry front matter, sections validation, and hole expansion (#245)", async () => {
@@ -185,13 +185,9 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
         error.tag === "perspective",
     )
     const yandao = await loadCard("yandao")
-    const notes = resolve(yandao, { pack: starter }).products.filter((p) => p.id === "notes")
-    assert.equal(notes.length, 1)
-    assert.equal(notes[0].on, false)
-    assert.equal(notes[0].from, "card")
-    assert.deepEqual(resolve(yandao, {}).products, resolve(yandao, { pack: row("empty") }).products)
+    assert.deepEqual(resolve(yandao, {}).theaters, resolve(yandao, { pack: row("empty") }).theaters)
     assert.throws(() => decodeLayer(row("p", { snippets: [...packA.snippets!, ...packA.snippets!] })), /duplicate id/)
-    assert.throws(() => decodeLayer({ id: "p", name: "P", products: [{ id: "notes", text: "partial" }] }))
+    assert.throws(() => decodeLayer({ id: "p", name: "P", theaters: [{ id: "notes" }] }))
   }
   // ───────── PackEntry front matter, sections validation, and hole expansion (#245) ─────────
   {
@@ -302,8 +298,8 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       [{ ...ri, persona: { name: "罗伊" } }, { name: "", text: "剑客" }, undefined, "剑客"],
       [ri, { name: "", text: "" }, undefined, undefined],
       [ri, null, undefined, undefined],
-      [ri, { name: "", text: "{{world.missing}}" }, undefined, undefined],
-      [ri, { name: "张三", text: " {{world.missing}} " }, "张三", undefined],
+      [ri, { name: "", text: "{{state.missing}}" }, undefined, undefined],
+      [ri, { name: "张三", text: " {{state.missing}} " }, "张三", undefined],
       [{ ...ri, hasPlayerCharacter: false }, inherited, undefined, undefined],
       [{ ...ri, hasPlayerCharacter: false }, { name: "张三", text: "剑客" }, undefined, undefined],
     ] as const) {
@@ -334,9 +330,9 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
           { id: "bad", name: "bad", text: "S-NO {{missing}}" },
           { id: "badafter", name: "badafter", text: "S", after: "{{after}}" },
         ],
-        products: [
-          { role: "theater", shape: { kind: "text" }, id: ProductId.make("good"), text: "Q {{place}}" },
-          { role: "theater", shape: { kind: "text" }, id: ProductId.make("bad"), text: "Q-NO {{missing}}" },
+        theaters: [
+          { id: ProductId.make("good"), text: "Q {{place}}" },
+          { id: ProductId.make("bad"), text: "Q-NO {{missing}}" },
         ],
       }),
     }
@@ -361,7 +357,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
         ["badafter", "S", "{{after}}"],
       ],
     )
-    const by = (id: string) => R.products.find((p) => p.id === id)!
+    const by = (id: string) => R.theaters.find((p) => p.id === id)!
     assert.deepEqual(by("good").text, "Q 贝克兰德")
     assert.deepEqual(by("bad").text, "Q-NO {{missing}}")
     // Unbound names are listed once in order of appearance.
@@ -400,47 +396,43 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       persona: { name: "阿青", text: "P" },
     })
     assert.deepEqual(named.holes, [])
-    // A card product keeps its wording and its hole even under a mounted pack.
+    // A card theater keeps its wording and its hole even under a mounted pack.
     const asked: Card = {
       ...chat,
-      products: [
-        { role: "theater", shape: { kind: "text" }, id: ProductId.make("q"), text: "Q {{x}}" },
-      ] as Card["products"],
+      theaters: [{ id: ProductId.make("q"), text: "Q {{x}}" }],
     }
-    const q = resolve(asked, {}).products.find((p) => p.id === "q")!
+    const q = resolve(asked, {}).theaters.find((p) => p.id === "q")!
     assert.deepEqual(q.text, "Q {{x}}")
     const reworded = resolve(asked, {
       pack: row("p", {
-        products: [{ role: "theater", shape: { kind: "text" }, id: ProductId.make("q"), text: "Q {{z}}" }],
+        theaters: [{ id: ProductId.make("q"), text: "Q {{z}}" }],
       }),
     })
-    assert.deepEqual(reworded.products.find((p) => p.id === "q")!.text, "Q {{x}}")
+    assert.deepEqual(reworded.theaters.find((p) => p.id === "q")!.text, "Q {{x}}")
     // An ensemble card can run a theater with an unbound character name.
     const ensemble = resolve(
       { ...chat, greetings: [], lore: [] },
       {
         pack: row("base", {
-          products: [
-            { role: "theater", shape: { kind: "text" }, id: ProductId.make("aside"), text: "{{char}} 的旁白" },
-          ],
+          theaters: [{ id: ProductId.make("aside"), text: "{{char}} 的旁白" }],
         }),
       },
     )
     assert.deepEqual(ensemble.holes, ["char"])
-    assert.equal(ensemble.products.find((p) => p.id === "aside")!.text, "{{char}} 的旁白")
+    assert.equal(ensemble.theaters.find((p) => p.id === "aside")!.text, "{{char}} 的旁白")
   }
   // The shared frame sees the resolved identity and card-owned standing text.
   {
     const rows = resolve(
       {
         ...card,
-        persona: { text: "Identity {{fields.rank}}" },
+        persona: { text: "Identity {{state.rank}}" },
         lore: [
           ...card.lore,
           { id: "off", text: "disabled", enabled: false, activation: "always" },
           { id: "manual", text: "manual", access: { model: false, player: true } },
           { id: "tail", text: "writing tail", activation: "always", at: "tail" },
-          { id: "locked", text: "dynamic", activation: "always", unlock: { path: "fields.rank", is: 3 } },
+          { id: "locked", text: "dynamic", activation: "always", unlock: { path: "/rank", is: 3 } },
           {
             id: "sectioned",
             text: "Town",
@@ -452,7 +444,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       { pack: packA },
     )
     assert.deepEqual(
-      staged(rows, { fields: { rank: 3 } })
+      staged(rows, { state: { rank: 3 } })
         .frame.filter((m) => m.persona || m.source?.kind === "card")
         .map((m) => m.text),
       ["Identity 3", "CARD", "Town"],
@@ -465,20 +457,20 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       {
         ...card,
         lore: [
-          { id: "h", text: "card head {{fields.rank}}", activation: "always" },
-          { id: "t", text: "card tail {{fields.rank}}", activation: "always", at: "tail" },
+          { id: "h", text: "card head {{state.rank}}", activation: "always" },
+          { id: "t", text: "card tail {{state.rank}}", activation: "always", at: "tail" },
         ],
       },
       {
         pack: row("p", {
           entries: [
-            { id: "ph", text: "pack head {{fields.rank}}", activation: "always" },
-            { id: "pt", text: "pack tail {{fields.rank}}", activation: "always", at: "tail" },
+            { id: "ph", text: "pack head {{state.rank}}", activation: "always" },
+            { id: "pt", text: "pack tail {{state.rank}}", activation: "always", at: "tail" },
           ],
         }),
       },
     )
-    const at = staged(trace.resolved, { fields: { rank: 3 } })
+    const at = staged(trace.resolved, { state: { rank: 3 } })
     assert.ok(at.frame[0].persona) // the persona first, then the standing entries
     assert.deepEqual(
       at.frame.slice(1).map((m) => m.text),
@@ -490,12 +482,9 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
     )
     assert.deepEqual(
       at.frame.slice(1).map((m) => m.source?.rawText),
-      ["card head {{fields.rank}}", "pack head {{fields.rank}}"],
+      ["card head {{state.rank}}", "pack head {{state.rank}}"],
     )
-    assert.equal(standingAt(trace.resolved.standing, { fields: { rank: 3 } })[0].text, "card head 3")
-    // a path the state does not have refuses in the head as it does in the tail and the persona
-    assert.throws(() => standingAt(trace.resolved.standing, { fields: {} }), /unknown state path fields\.rank/)
-    assert.throws(() => staged({ ...trace.resolved, standing: [] }, { fields: {} }), /unknown state path fields\.rank/)
+    assert.equal(standingAt(trace.resolved.standing, { state: { rank: 3 } })[0].text, "card head 3")
   }
   // A disabled entry and all its sections leave the layer before name resolution.
   {

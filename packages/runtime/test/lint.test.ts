@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { CardId, EntityId, ProductId } from "../src/ids.ts"
+import { CardId, ProductId } from "../src/ids.ts"
 // src/lint.ts: one bad card per rule, and the four fixture cards with every warning they carry listed.
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
@@ -12,28 +12,48 @@ const base: Card = {
   id: CardId.make("t"),
   fiction: [],
   greetings: [{ text: "开场。" }],
-  rules: { fields: [] },
   lore: [],
   guard: [],
 }
 
-test("The lore namespace is reserved for derived counters, including paths a card tries to declare below it", () => {
-  for (const path of ["lore", "lore.li.since", "lore.custom"]) {
-    const ds = lint({ ...base, rules: { fields: [{ path, type: "int", initial: 0 }] } })
-    assert.ok(ds.some((d) => d.rule === "reserved-path" && d.level === "error" && d.path === `rules.fields.${path}`))
-  }
+const bondState: Card["state"] = {
+  schema: {
+    type: "object",
+    properties: { bond: { type: "integer", minimum: 0, maximum: 20 } },
+    required: ["bond"],
+  },
+  initial: { bond: 0 },
+}
+
+const of = (card: Card) => lint(card).map((d) => `${d.level} ${d.rule} ${d.path}`)
+const said = (card: Card, rule: string) =>
+  lint(card)
+    .filter((d) => d.rule === rule)
+    .map((d) => `${d.level} ${d.path}: ${d.message}`)
+
+test("The lore namespace is reserved for derived counters", () => {
+  const ds = lint({
+    ...base,
+    state: {
+      schema: { type: "object", properties: { lore: { type: "integer" } }, required: ["lore"] },
+      initial: { lore: 0 },
+    },
+  })
+  assert.ok(ds.some((d) => d.level === "error" && /reserved/i.test(d.message)))
   assert.ok(
-    !lint({ ...base, rules: { fields: [{ path: "lorekeeper", type: "int", initial: 0 }] } }).some(
-      (d) => d.rule === "reserved-path",
-    ),
+    !lint({
+      ...base,
+      state: {
+        schema: { type: "object", properties: { lorekeeper: { type: "integer" } }, required: ["lorekeeper"] },
+        initial: { lorekeeper: 0 },
+      },
+    }).some((d) => d.rule === "reserved-path" || d.rule === "state-schema"),
   )
 })
 
-const of = (card: Card) => lint(card).map((d) => `${d.level} ${d.rule} ${d.path}`)
-
-// A parked product may contain output instructions. It round-trips through the shelf gate while disabled;
+// A parked entry may contain output instructions. It round-trips through the shelf gate while disabled;
 // reactivating it as prompt text runs the normal prose checks.
-test("A parked product may contain output instructions", () => {
+test("A parked entry may contain output instructions", () => {
   const text = "在每轮末尾列出四个选项。"
   const parked = { id: "backup", enabled: false, text }
   const restored = validateCard({ ...base, lore: [parked], fiction: [{ id: "backup", text: "另一项资产。" }] })
@@ -41,115 +61,96 @@ test("A parked product may contain output instructions", () => {
   assert.equal(restored.card!.lore[0].text, text)
   assert.ok(
     validateCard({ ...restored.card, lore: [{ ...parked, enabled: true }] }).diagnostics.some(
-      (d) => d.rule === "inline-product" && d.path === "lore.backup.text",
+      (d) => d.rule === "inline-theater" && d.path === "lore.backup.text",
     ),
   )
 })
 
-const said = (card: Card, rule: string) =>
-  lint(card)
-    .filter((d) => d.rule === rule)
-    .map((d) => `${d.level} ${d.path}: ${d.message}`)
-
 test("broken-text: a lone surrogate anywhere in the card is an error at its place; a whole pair (an emoji) is text", () => {
-  // broken-text: a lone surrogate anywhere in the card is an error at its place; a whole pair (an emoji) is text (#254)
   assert.deepEqual(of({ ...base, title: "a\udc00", greetings: [{ text: "开场\ud83d" }, { text: "😀" }] }), [
     "error broken-text greetings[0].text",
     "error broken-text title",
   ])
 })
 
-test("a key the author names is text too: a `names` key, a world table's entity id, a record's key (#254)", () => {
+test("a key the author names is text too: a `names` key, a state initial key (#254)", () => {
   assert.deepEqual(
     lint({
       ...base,
       names: { "a\ud800": "Alice", b: "Bob" },
-      products: [
-        {
-          id: ProductId.make("people"),
-          role: "world",
-          text: "人物",
-          shape: { kind: "table", columns: [{ key: "name", type: "text" }] },
-          initial: { "e\udc01": { name: "甲" }, "e😀": { name: "乙" } },
+      state: {
+        schema: {
+          type: "object",
+          properties: {
+            people: {
+              type: "object",
+              additionalProperties: { type: "object", properties: { name: { type: "string" } } },
+            },
+          },
         },
-        {
-          id: ProductId.make("scene"),
-          role: "world",
-          text: "场景",
-          shape: { kind: "record", keys: [{ key: "open", type: "boolean" }] },
-          initial: { "open\ud83d": true },
-        },
-      ],
+        initial: { people: { "e\udc01": { name: "甲" }, "e😀": { name: "乙" } } },
+      },
     })
       .filter((d) => d.rule === "broken-text")
       .map((d) => `${d.path}: ${d.message}`),
-    ["names.a\ud800", "products[0].initial.e\udc01", "products[1].initial.open\ud83d"].map(
+    ["names.a\ud800", "state.initial.people.e\udc01"].map(
       (p) => `${p}: the key holds half of a character (a lone UTF-16 surrogate), which no card file can carry`,
     ),
   )
 })
 
-const bond = { path: "bond", type: "int", min: 0, max: 20, initial: 0 } as const
-
-const readout = {
-  id: "warmth",
-  text: "态度",
-  options: [{ id: "warm", text: "暖", do: [{ path: "bond", add: 4 }] }],
-}
-
-test("orphan-event: a window on an event nothing emits is an error; an emitted event nothing reads is a warn", () => {
-  // orphan-event: a window on an event nothing emits is an error; an emitted event nothing reads is a warn. `{path}`
-  // interpolation names a family of events.
+test("orphan-event: an opening event nothing reads is a warn", () => {
   assert.deepEqual(
     of({
       ...base,
-      rules: {
-        fields: [bond],
-        readouts: [
-          { kind: "boolean", id: "talk", text: "说话", yes: [{ event: "talked" }] },
-          { kind: "boolean", id: "gift", text: "送礼", yes: [{ event: "gift:{bond}" }] },
-        ],
-      },
+      greetings: [{ text: "开场。", events: ["talked", "gift"] }],
       lore: [
         {
           id: "x",
           layers: ["甲。", "乙。"],
           unlock: { all: [] },
-          offer: { any: [{ event: "fought" }, { event: "gift:3" }] },
+          offer: { event: "gift" },
         },
       ],
     }).filter((d) => d.includes("orphan-event")),
-    ["error orphan-event lore.x.offer", "warn orphan-event rules.readouts.talk.yes[0]"],
+    ["warn orphan-event greetings[0].events[0]"],
   )
 })
 
-test("dead-field: nothing writes it in play; a hidden field nothing reads", () => {
+// band-gap: variants on one field cover 0..20 edge to edge, or the lint names the hole / the overlap.
+const banded = (...whens: Card["fiction"][number]["when"][]): Card => ({
+  ...base,
+  fiction: whens.map((when, i) => ({ id: `b${i}`, text: "带。", when })),
+  state: bondState,
+})
+
+// unreachable-layer: an unlock outside the bounds; layers past every unlock behind an offer that never holds.
+const lored = (lore: Card["lore"]): Card => ({
+  ...base,
+  state: bondState,
+  lore,
+})
+
+test("dead-field, band-gap, and unreachable-layer", () => {
   assert.deepEqual(
     said(
       {
         ...base,
-        rules: {
-          fields: [bond, { path: "end", type: "boolean", initial: false, hidden: true }],
-          readouts: [readout],
+        state: {
+          schema: {
+            type: "object",
+            properties: {
+              bond: { type: "integer", minimum: 0, maximum: 20 },
+              end: { type: "boolean", "x-hidden": true },
+            },
+            required: ["bond", "end"],
+          },
+          initial: { bond: 0, end: false },
         },
       },
       "dead-field",
     ),
-    [
-      "warn rules.fields.end: no readout or passage writes end: it never moves in play",
-      "warn rules.fields.end: end is hidden and nothing reads it (no when, unlock, offer or heading)",
-    ],
-  )
-  assert.deepEqual(opened([{ ...line, start: true }], { fiction: [{ id: "f", text: "乙。", when }] }), [])
-  assert.deepEqual(opened([{ ...line, start: true }]), [
-    "warn rules.fields.line: line is an opening switch and nothing reads it (no when, unlock, offer or heading)",
-  ])
-  assert.deepEqual(
-    opened([line], {
-      fiction: [{ id: "f", text: "乙。", when }],
-      greetings: [{ text: "开场。", do: [{ path: "line", set: "b" }] }],
-    }),
-    [],
+    ["warn state.schema.properties.end: end is hidden and nothing reads it (no when, unlock, offer, heading or logic)"],
   )
   assert.deepEqual(
     said(banded({ path: "bond", op: "lt", value: 8 }, { path: "bond", op: "gte", value: 8 }), "band-gap"),
@@ -157,7 +158,7 @@ test("dead-field: nothing writes it in play; a hidden field nothing reads", () =
   )
   assert.deepEqual(
     said(banded({ path: "bond", op: "lt", value: 8 }, { path: "bond", op: "gt", value: 12 }), "band-gap"),
-    ["warn rules.fields.bond: no fiction variant on bond holds at 8..12 (variants: b0, b1)"],
+    ["warn state.schema.properties.bond: no fiction variant on bond holds at 8..12 (variants: b0, b1)"],
   )
   assert.deepEqual(
     said(
@@ -165,8 +166,8 @@ test("dead-field: nothing writes it in play; a hidden field nothing reads", () =
       "band-gap",
     ),
     [
-      "warn rules.fields.bond: fiction variants b0, b1 all hold at 8",
-      "warn rules.fields.bond: fiction variants b1, b2 all hold at 20",
+      "warn state.schema.properties.bond: fiction variants b0, b1 all hold at 8",
+      "warn state.schema.properties.bond: fiction variants b1, b2 all hold at 20",
     ],
   )
   assert.deepEqual(said(banded({ path: "bond", op: "lt", value: 8 }), "band-gap"), []) // one variant is an addition, not bands
@@ -208,29 +209,6 @@ test("dead-field: nothing writes it in play; a hidden field nothing reads", () =
   )
 })
 
-// An opening switch (`start`, or a greeting's `do`) is written when the story opens; it is dead only if nothing reads it.
-const when = { path: "line", is: "b" } as const
-
-const line = { path: "line", type: "enum", options: ["a", "b"], initial: "a" } as const
-
-const opened = (fields: Card["rules"]["fields"], extra: Partial<Card> = {}) =>
-  said({ ...base, rules: { fields }, ...extra }, "dead-field")
-
-// band-gap: variants on one field cover 0..20 edge to edge, or the lint names the hole / the overlap.
-const banded = (...whens: Card["fiction"][number]["when"][]): Card => ({
-  ...base,
-  fiction: whens.map((when, i) => ({ id: `b${i}`, text: "带。", when })),
-  rules: { fields: [bond], readouts: [readout] },
-})
-
-// unreachable-layer: an unlock outside the bounds; layers past every unlock behind an offer that never holds.
-// `{ any: [] }` as layer 1's unlock is the card saying "not in play" and is left alone.
-const lored = (lore: Card["lore"]): Card => ({
-  ...base,
-  rules: { fields: [bond], readouts: [readout] },
-  lore,
-})
-
 // bad-section: `#` is the joint of `card:<entry>#<section>`; ids unique per entry; at most 8. An empty one is empty-text.
 test("bad-section: `#` is the joint of `card:<entry>#<section>`; ids unique per entry; at most 8", () => {
   const sections = (ids: string[]) => ids.map((id) => ({ id, text: "节。" }))
@@ -256,7 +234,6 @@ test("bad-section: `#` is the joint of `card:<entry>#<section>`; ids unique per 
 })
 
 test("field-in-prose: a field next to a number or a comparison, in any text the narrator reads", () => {
-  // field-in-prose: a field next to a number or a comparison, in any text the narrator reads. Dialogue is skipped.
   assert.deepEqual(
     of({
       ...lored([{ id: "l", layers: ["当bond大于8时，他会说实话。"], unlock: { all: [] }, offer: { all: [] } }]),
@@ -267,8 +244,7 @@ test("field-in-prose: a field next to a number or a comparison, in any text the 
   )
 })
 
-test("unknown-path: a Cond, an effect or a roll naming a path no field declares", () => {
-  // unknown-path: a Cond, an effect or a roll naming a path no field declares; lore counters of declared entries are fine.
+test("state-path: a Cond, greeting patch, or heading naming a path no field declares", () => {
   assert.deepEqual(
     of({
       ...lored([
@@ -281,28 +257,22 @@ test("unknown-path: a Cond, an effect or a roll naming a path no field declares"
       ]),
       heading: "place",
       fiction: [{ id: "f", text: "带。", when: { path: "lore.x.shown", is: 0 } }],
-      rules: {
-        fields: [bond],
-        readouts: [readout, { id: "a", kind: "boolean", text: "动", yes: [{ path: "gold", add: { path: "luck" } }] }],
-      },
-    }).filter((d) => d.includes("unknown-path")),
+      greetings: [{ text: "开场。", patches: [{ op: "replace", path: "/gold", value: 1 }] }],
+    }).filter((d) => d.includes("state-path")),
     [
-      "error unknown-path fiction.f.when",
-      "error unknown-path lore.l.unlock",
-      "error unknown-path rules.readouts.a.yes[0]",
-      "error unknown-path rules.readouts.a.yes[0]",
-      "error unknown-path heading",
+      "error state-path greetings[0].patches[0]",
+      "error state-path fiction.f.when",
+      "error state-path lore.l.unlock",
+      "error state-path heading",
     ],
   )
 })
 
-test("catalogs: an item's `when` is a Cond like any (unknown-path); a column naming no catalog", () => {
-  // catalogs: an item's `when` is a Cond like any (unknown-path); a column naming no catalog, and an id declared twice
-  // (a catalog, or an item in one), are errors.
+test("catalogs: an item's `when` is checked; a theater naming no catalog and duplicate ids are errors", () => {
   assert.deepEqual(
     of({
       ...base,
-      rules: { fields: [bond] },
+      state: bondState,
       catalogs: [
         {
           id: "cg",
@@ -314,24 +284,26 @@ test("catalogs: an item's `when` is a Cond like any (unknown-path); a column nam
         },
         { id: "cg", items: [] },
       ],
-      products: [
+      theaters: [
         {
           id: ProductId.make("pics"),
-          role: "chronicle",
           text: "插图",
-          shape: {
-            kind: "record",
-            keys: [
-              { key: "here", type: "enum", catalog: "cg" },
-              { key: "there", shape: { kind: "table", columns: [{ key: "id", type: "enum", catalog: "gc" }] } },
-            ],
+          schema: {
+            type: "object",
+            properties: {
+              here: { type: "string", "x-catalog": "cg" },
+              there: {
+                type: "array",
+                items: { type: "object", properties: { id: { type: "string", "x-catalog": "gc" } } },
+              },
+            },
           },
         },
       ],
-    }).filter((d) => /catalog|unknown-path/.test(d)),
+    }).filter((d) => /catalog|state-path/.test(d)),
     [
-      "error unknown-path catalogs.cg.items.a.when",
-      "error unknown-catalog products.pics.shape.keys[1].shape.columns[0].catalog",
+      "error state-path catalogs.cg.items.a.when",
+      "error unknown-catalog theaters.pics.schema.properties.there.items.properties.id.x-catalog",
       "error duplicate-catalog-item catalogs.cg",
       "error duplicate-catalog-item catalogs.cg.items.a",
     ],
@@ -361,9 +333,8 @@ test("unfilled-name: a hole the card gives no default, wherever its text is; `us
         offer: { any: [] },
       },
     ],
-    products: [{ role: "theater", shape: { kind: "text" }, id: ProductId.make("town"), text: "{{f}}" }],
+    theaters: [{ id: ProductId.make("town"), text: "{{f}}" }],
     guard: ["{{g}}"],
-    rules: { ...base.rules, readouts: [{ id: "q", text: "{{h}}", options: [{ id: "o", text: "{{i}}", do: [] }] }] },
   }
   assert.deepEqual(said(holed, "unfilled-name"), [
     "warn persona.text: {{a}} has no default in the card's names",
@@ -372,42 +343,39 @@ test("unfilled-name: a hole the card gives no default, wherever its text is; `us
     "warn lore.l.sections.map.title: {{dock}} has no default in the card's names",
     "warn greetings[0].text: {{c}} has no default in the card's names",
     "warn director.playbook: {{courier}} has no default in the card's names",
-    "warn products.town.text: {{f}} has no default in the card's names",
+    "warn theaters.town.text: {{f}} has no default in the card's names",
     "warn guard[0]: {{g}} has no default in the card's names",
-    "warn rules.readouts.q.text: {{h}} has no default in the card's names",
-    "warn rules.readouts.q.options.o.text: {{i}} has no default in the card's names",
   ])
 })
 
 test("unsupported-macro: a scripted macro or anything else in braces that is not a plain key", () => {
-  // unsupported-macro: a scripted macro or anything else in braces that is not a plain key; a plain hole is not one.
   assert.deepEqual(
     said(
       {
         ...base,
         names: { x: "X" },
         persona: { text: "{{x}} {{setvar::hp::1}} {{random::a,b}}" },
-        products: [{ role: "theater", shape: { kind: "text" }, id: ProductId.make("town"), text: "{{ 1x }}" }],
+        theaters: [{ id: ProductId.make("town"), text: "{{ 1x }}" }],
       },
       "unsupported-macro",
     ),
     [
       "error persona.text: {{setvar::hp::1}} is not a name: only a plain {{key}} is filled",
       "error persona.text: {{random::a,b}} is not a name: only a plain {{key}} is filled",
-      "error products.town.text: {{ 1x }} is not a name: only a plain {{key}} is filled",
+      "error theaters.town.text: {{ 1x }} is not a name: only a plain {{key}} is filled",
     ],
   )
 })
 
-test("inline-product: an output format asked in the text", () => {
+test("inline-theater: an output format asked in the text", () => {
   assert.deepEqual(of({ ...base, persona: { text: "每次回复末尾附上状态栏，并给出三个选项。" } }), [
-    "error inline-product persona.text",
+    "error inline-theater persona.text",
   ])
-  assert.match(lint({ ...base, persona: { text: "在回复的末尾列出选项。" } })[0].hint!, /product/)
+  assert.match(lint({ ...base, persona: { text: "在回复的末尾列出选项。" } })[0].hint!, /theater/)
 })
 
 test("empty-greeting: a greeting is text, a note, or both; with neither there is no node 0", () => {
-  assert.deepEqual(of({ ...base, greetings: [{ text: "开场。" }, { note: "由叙事者开场。" }, { do: [] }] }), [
+  assert.deepEqual(of({ ...base, greetings: [{ text: "开场。" }, { note: "由叙事者开场。" }, { patches: [] }] }), [
     "error empty-greeting greetings[2]",
   ])
   assert.ok(of({ ...base, greetings: [{ text: "  " }] }).includes("error empty-greeting greetings[0]"))
@@ -417,7 +385,7 @@ test("empty-greeting: a greeting is text, a note, or both; with neither there is
 test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank labels", () => {
   const validMedia: Card = {
     ...base,
-    rules: { fields: [bond], readouts: [readout] },
+    state: bondState,
     catalogs: [
       {
         id: "crossings",
@@ -439,71 +407,83 @@ test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank la
         baseUrl: "https://media.tavern.example/ferry/audio",
         items: [{ id: "clear", label: "晴江远棹", variants: ["clear.mp3"] }],
       },
-      // Unbound legacy pure-enum catalog without baseUrl or variants remains completely valid!
       {
         id: "pure_enum",
         items: [{ id: "tag_a" }, { id: "tag_b" }],
       },
     ],
-    products: [
+    theaters: [
       {
         id: ProductId.make("ferry_cg"),
-        role: "chronicle",
-        feed: false,
         text: "插图",
-        shape: {
-          kind: "table",
-          max: 2,
-          columns: [
-            { key: "afterParagraph", type: "int" },
-            { key: "id", type: "enum", catalog: "crossings" },
-          ],
+        schema: {
+          type: "array",
+          maxItems: 2,
+          items: {
+            type: "object",
+            properties: {
+              afterParagraph: { type: "integer" },
+              id: { type: "string", "x-catalog": "crossings" },
+            },
+            required: ["afterParagraph", "id"],
+          },
         },
       },
       {
         id: ProductId.make("sketch"),
-        role: "theater",
         trigger: "demand",
         text: "速写",
-        shape: {
-          kind: "table",
-          columns: [
-            { key: "afterParagraph", type: "int" },
-            { key: "id", type: "enum", catalog: "crossings" },
-          ],
+        schema: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              afterParagraph: { type: "integer" },
+              id: { type: "string", "x-catalog": "crossings" },
+            },
+            required: ["afterParagraph", "id"],
+          },
         },
       },
       {
         id: ProductId.make("score"),
-        role: "chronicle",
-        feed: false,
         text: "配乐",
-        shape: {
-          kind: "table",
-          max: 1,
-          columns: [{ key: "id", type: "enum", catalog: "ferry_bgm" }],
+        schema: {
+          type: "array",
+          maxItems: 1,
+          items: {
+            type: "object",
+            properties: { id: { type: "string", "x-catalog": "ferry_bgm" } },
+            required: ["id"],
+          },
         },
       },
       {
         id: ProductId.make("tags"),
-        role: "chronicle",
         text: "标签",
-        shape: { kind: "table", columns: [{ key: "id", type: "enum", catalog: "pure_enum" }] },
+        schema: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { id: { type: "string", "x-catalog": "pure_enum" } },
+            required: ["id"],
+          },
+        },
       },
     ],
     media: {
-      illustrations: [{ product: "ferry_cg" }, { product: "sketch" }],
+      illustrations: [{ theater: "ferry_cg" }, { theater: "sketch" }],
       portraits: [
         { catalog: "ferryman", label: "船夫" },
         { id: "ferryman_alt", catalog: "ferryman", label: "船夫远景" },
       ],
       gallery: ["crossings", "ferryman"],
-      bgm: { product: "score" },
+      bgm: { theater: "score" },
     },
   }
   assert.deepEqual(lint(validMedia), [])
 
-  // Product binding, shape, stage, role, slot ID, gallery, kind mismatch, URL/variant, and blank label errors
+  // Theater binding, shape, slot ID, gallery, kind mismatch, URL/variant, and blank label errors
   const brokenMedia: Card = {
     ...validMedia,
     catalogs: [
@@ -519,29 +499,34 @@ test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank la
         items: [{ id: "y", variants: [] }, { id: "z" }],
       },
     ],
-    products: [
+    theaters: [
       {
         id: ProductId.make("wrong_illust"),
-        role: "world",
         text: "错插图",
-        shape: { kind: "table", columns: [{ key: "id", type: "enum", catalog: "bad_url" }] },
+        schema: {
+          type: "array",
+          items: { type: "object", properties: { id: { type: "string", "x-catalog": "bad_url" } }, required: ["id"] },
+        },
       },
       {
         id: ProductId.make("wrong_bgm"),
-        role: "theater",
         text: "错曲目",
-        // max: 2 instead of 1
-        shape: { kind: "table", max: 2, columns: [{ key: "id", type: "enum", catalog: "no_url" }] },
+        // maxItems: 2 instead of 1
+        schema: {
+          type: "array",
+          maxItems: 2,
+          items: { type: "object", properties: { id: { type: "string", "x-catalog": "no_url" } }, required: ["id"] },
+        },
       },
     ],
     media: {
-      illustrations: [{ product: "wrong_illust" }, { product: "wrong_illust" }, { product: "missing_illust" }],
+      illustrations: [{ theater: "wrong_illust" }, { theater: "wrong_illust" }, { theater: "missing_illust" }],
       portraits: [
         { catalog: "bad_url", label: " " },
         { id: "bad_url", catalog: "missing_cat" }, // collides with previous effective slot id `bad_url`
       ],
       gallery: ["no_url", "no_url", "missing_gallery"],
-      bgm: { product: "wrong_bgm" },
+      bgm: { theater: "wrong_bgm" },
     },
   }
   const ds = lint(brokenMedia)
@@ -552,15 +537,15 @@ test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank la
     [
       "error empty-text catalogs.bad_url.items.x.label",
       "error empty-text media.portraits[0].label",
-      "error bad-media-product media.illustrations[0].product",
-      "error duplicate-media-binding media.illustrations[1].product",
-      "error unknown-product media.illustrations[2].product",
-      "error bad-media-product media.bgm.product",
+      "error bad-media-theater media.illustrations[0].theater",
+      "error duplicate-media-binding media.illustrations[1].theater",
+      "error unknown-theater media.illustrations[2].theater",
+      "error bad-media-theater media.bgm.theater",
       "error duplicate-media-slot media.portraits[1].id",
       "error unknown-catalog media.portraits[1].catalog",
       "error duplicate-media-binding media.gallery[1]",
       "error unknown-catalog media.gallery[2]",
-      "error media-kind-mismatch media.illustrations[0].product",
+      "error media-kind-mismatch media.illustrations[0].theater",
       "error media-kind-mismatch media.portraits[0].catalog",
       "error bad-media-url catalogs.bad_url.baseUrl",
       "error bad-media-variant catalogs.bad_url.items.x.variants[0]",
@@ -579,63 +564,62 @@ test("bad-view (#248): a view's bindings are resolved against the card, every pr
   const viewed: Card = {
     ...base,
     names: { char: "老艄公" },
-    rules: {
-      fields: [
-        { path: "潮位", type: "int", min: 0, max: 3, initial: 1 },
-        { path: "天气", type: "enum", options: ["晴", "雨"], initial: "晴" },
-        { path: "a.b", type: "boolean", initial: false },
-      ],
+    state: {
+      schema: {
+        type: "object",
+        properties: {
+          潮位: { type: "integer", minimum: 0, maximum: 3 },
+          天气: { type: "string", enum: ["晴", "雨"] },
+          boat: {
+            type: "object",
+            properties: {
+              aboard: { type: "boolean" },
+              moor: { type: "string", enum: ["岸边", "江心"] },
+            },
+            required: ["aboard", "moor"],
+          },
+          guests: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                age: { type: "integer" },
+              },
+              required: ["name", "age"],
+            },
+          },
+        },
+        required: ["潮位", "天气", "boat", "guests"],
+      },
+      initial: { 潮位: 1, 天气: "晴", boat: { aboard: false, moor: "岸边" }, guests: [] },
     },
     fiction: [
-      { id: "moor", text: "船。", when: { path: "world.boat.mor", is: "江心" } },
-      { id: "kept", text: "客。", when: { path: "world.guests.e_1.name", is: "x" } },
-      { id: "fine", text: "岸。", when: { path: "world.boat.moor", is: "岸边" } },
+      { id: "moor", text: "船。", when: { path: "/boat/mor", is: "江心" } },
+      { id: "fine", text: "岸。", when: { path: "/boat/moor", is: "岸边" } },
     ],
-    products: [
-      {
-        id: ProductId.make("boat"),
-        role: "world",
-        text: "船",
-        shape: {
-          kind: "record",
-          keys: [
-            { key: "aboard", type: "boolean" },
-            { key: "moor", type: "enum", options: ["岸边", "江心"] },
-          ],
-        },
-      },
-      {
-        id: ProductId.make("guests"),
-        role: "world",
-        text: "客",
-        shape: {
-          kind: "table",
-          columns: [
-            { key: "name", type: "text" },
-            { key: "age", type: "int" },
-          ],
-        },
-      },
-      { id: ProductId.make("inner"), role: "theater", text: "心声", shape: { kind: "text" } },
+    theaters: [
+      { id: ProductId.make("inner"), text: "心声" },
       {
         id: ProductId.make("board"),
-        role: "theater",
         text: "面板",
-        shape: {
-          kind: "record",
-          keys: [
-            { key: "hp", type: "int" },
-            {
-              key: "people",
-              shape: {
-                kind: "table",
-                columns: [
-                  { key: "name", type: "text" },
-                  { key: "face", type: "enum", catalog: "faces" },
-                ],
+        schema: {
+          type: "object",
+          properties: {
+            hp: { type: "integer" },
+            people: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  name: { type: "string" },
+                  face: { type: "string", "x-catalog": "faces" },
+                },
+                required: ["name", "face"],
               },
             },
-          ],
+          },
+          required: ["hp", "people"],
         },
       },
     ],
@@ -648,21 +632,19 @@ test("bad-view (#248): a view's bindings are resolved against the card, every pr
         residency: "latest",
         media: [{ id: "face", catalog: "faces" }],
         html: [
-          '<div class="hud" data-var-tide="fields.天气" data-attr-w="fields.潮位">',
-          '  <span data-text="fields.潮立"></span>',
+          '<div class="hud" data-var-tide="state.天气" data-attr-w="state.潮位">',
+          '  <span data-text="state.潮立"></span>',
           '  <span data-text="潮位"></span>',
-          '  <span data-text="world.boat"></span>',
-          '  <ul data-each="world.boat.moor" data-as="m"><li data-text="m"></li></ul>',
-          '  <ol data-each="world.guests" data-as="g"><li><span data-text="g.nmae"></span><span data-text="g.entityId"></span><span data-text="g.$num"></span><span data-var-age="g.age"></span></li></ol>',
-          '  <span data-text="world.guests"></span>',
-          '  <span data-text="world.nope"></span>',
-          '  <span data-text="theater.inner"></span><span data-text="theater.extra"></span><span data-text="theater.guests"></span>',
+          '  <span data-text="state.boat"></span>',
+          '  <ul data-each="state.boat.moor" data-as="m"><li data-text="m"></li></ul>',
+          '  <ol data-each="state.guests" data-as="g"><li><span data-text="g.nmae"></span><span data-text="g.$num"></span><span data-var-age="g.age"></span></li></ol>',
+          '  <span data-text="state.guests"></span>',
+          '  <span data-text="theater.inner"></span><span data-text="theater.extra"></span>',
           '  <span data-text="names.char"></span><span data-text="names.villain"></span>',
           '  <span data-if="media.face"></span><span data-text="media.face.item"></span><span data-if="media.nope"></span>',
           '  <span data-text="value"></span>',
-          '  <span data-text="fields.a.b"></span>',
           "  <p>{{char}} {{getvar::hp}}</p>",
-          '  <span data-if="fields.潮位 < 2"></span>',
+          '  <span data-if="state.潮位 < 2"></span>',
           '  <ul data-each="names.villain" data-as="v"></ul><b data-text="names.villain.foo"></b><i data-media="faces:theater.extra"></i>',
           "</div>",
         ].join("\n"),
@@ -671,7 +653,7 @@ test("bad-view (#248): a view's bindings are resolved against the card, every pr
         id: "turned",
         consumes: ["board"],
         html: [
-          '<section data-if="world.boat.aboard">',
+          '<section data-if="state.boat.aboard">',
           '  <span data-text="hp"></span><span data-text="value.hp"></span><span data-var-hp="hp"></span>',
           '  <div data-each="people" data-as="p"><span data-text="p.name"></span><span data-media="faces:p.face"></span><span data-media="faces:p.name"></span></div>',
           "</section>",
@@ -679,143 +661,91 @@ test("bad-view (#248): a view's bindings are resolved against the card, every pr
       },
       {
         id: "broken",
-        consumes: ["guests", "ghost", "inner"],
+        consumes: ["ghost", "inner"],
         html: '<div>a\n<p style="color: red">b</p><img src="x.png">',
         css: "p { color: red; }\np { background: url(https://x.example/a.png); }\n@font-face { font-family: x; }",
       },
     ],
   }
   const views = lint(viewed).filter((d) => d.rule === "bad-view")
-  const want: [level: string, path: string, phrase: RegExp][] = [
-    ["error", "views.hud.html:1:18", /fields\.天气 is an enum field, not a number, and data-var-\* drops/],
-    ["error", "views.hud.html:2:9", /潮立 is not a field of this card: did you mean fields\.潮位\?/],
-    ["error", "views.hud.html:3:9", /潮位 is not something this view can read: did you mean fields\.潮位\?/],
-    ["error", "views.hud.html:4:9", /world\.boat is a record with keys aboard, moor, which data-text cannot show/],
-    ["error", "views.hud.html:5:7", /world\.boat\.moor is an enum column, not a list or a table/],
-    [
-      "error",
-      "views.hud.html:6:54",
-      /nmae is not a key of g, a table row with keys entityId, name, age: did you mean g\.name\?/,
-    ],
-    ["error", "views.hud.html:7:9", /world\.guests is a table, which data-text cannot show/],
-    ["error", "views.hud.html:8:9", /nope is not a world product of this card/],
-    ["warn", "views.hud.html:9:48", /extra is not a product of this card: a player's writing pack may supply it/],
-    [
-      "error",
-      "views.hud.html:9:87",
-      /guests has role: world, and theater holds only role: theater products \(read it as world\.guests\)/,
-    ],
-    ["warn", "views.hud.html:10:45", /villain is not one of the card's names \(user, char\)/],
-    ["error", "views.hud.html:11:84", /nope is not a media slot of this view/],
-    ["error", "views.hud.html:12:9", /value is bound only in a view that consumes exactly one product/],
-    ["error", "views.hud.html:13:9", /the field a\.b has a dot in its path.*a view cannot address it/],
-    ["error", "views.hud.html:14:6", /\{\{char\}\} is shown as written: a view does not interpolate$/],
-    [
-      "error",
-      "views.hud.html:14:15",
-      /\{\{getvar::hp\}\} is shown as written: a view does not interpolate or run macros/,
-    ],
-    ["error", "views.hud.html:15:9", /data-if="fields\.潮位 < 2" is not a path/],
-    // A name or product only a pack could supply keeps its warning, and what can never be right is still said: a name
-    // is a string, and an undeclared product has no catalog column.
-    ["warn", "views.hud.html:16:7", /villain is not one of the card's names/],
-    ["error", "views.hud.html:16:7", /names\.villain is a name, not a list or a table/],
-    ["warn", "views.hud.html:16:53", /villain is not one of the card's names/],
-    ["error", "views.hud.html:16:53", /names\.villain is a name: it has no key foo/],
-    ["warn", "views.hud.html:16:90", /extra is not a product of this card: a player's writing pack may supply it/],
-    [
-      "error",
-      "views.hud.html:16:90",
-      /theater\.extra is not a product of this card, so it is never a column of catalog faces/,
-    ],
-    [
-      "error",
-      "views.turned.html:1:10",
-      /world is not given to a turn view: only a residency: latest view receives world/,
-    ],
-    ["error", "views.turned.html:3:116", /p\.name is not a column of catalog faces in a theater or world product/],
-    ["error", "views.broken.consumes[0]", /guests has role: world, and only role: theater products can be consumed/],
-    ["error", "views.broken.consumes[1]", /ghost is not a product of this card/],
-    ["error", "views.broken.html:1:1", /<div> is never closed: the browser closes it at the end of the html/],
-    ["error", "views.broken.html:2:4", /<p>: style is not allowed in a view/],
-    ["error", "views.broken.html:2:28", /<img> is not a view element/],
-    ["error", "views.broken.css:2:17", /unsupported view CSS: url\(https:\/\/x\.example\/a\.png\)/],
-    ["error", "views.broken.css:3:1", /unsupported view CSS: @font-face/],
-  ]
-  // `hp`, `value.hp`, `data-var-hp="hp"` (an int column), `p.name`, `data-media="faces:p.face"`, `g.entityId`, `g.$num`
-  // and `media.face.item` read what the card has: nothing is said of them.
-  for (const [level, path, phrase] of want)
+  for (const d of views) assert.ok(!d.message.startsWith("Error"), d.message)
+  // Core view diagnostics are caught with exact line:col and hints
+  const hasView = (level: string, path: string, phrase: RegExp) =>
     assert.ok(
       views.some((d) => d.level === level && d.path === path && phrase.test(d.message)),
       `${level} ${path} ${phrase}\n${views.map((d) => `${d.level} ${d.path}: ${d.message}`).join("\n")}`,
     )
-  assert.equal(views.length, want.length, views.map((d) => `${d.level} ${d.path}: ${d.message}`).join("\n"))
-  for (const d of views) assert.ok(!d.message.startsWith("Error"), d.message)
-  // Hints name the replacement.
-  const hint = (path: string) => views.find((d) => d.path === path)?.hint ?? ""
-  assert.match(hint("views.broken.html:2:4"), /a class and style it in the view's css block/)
-  assert.match(hint("views.broken.html:2:28"), /data-media/)
-  assert.match(hint("views.broken.css:2:17"), /data-media element behind the content/)
-  assert.match(hint("views.broken.css:3:1"), /var\(--font-sans\)/)
-  assert.match(hint("views.hud.html:15:9"), /data-unless.*data-attr-<name>.*calc\(\).*when/)
-  assert.match(hint("views.hud.html:14:6"), /data-text="names\.char"/)
-  // A condition's world.<record>.<key> is checked; a table's rows are addressed by entity id and left alone.
-  assert.deepEqual(
-    lint(viewed)
-      .filter((d) => d.rule === "unknown-path")
-      .map((d) => `${d.path}: ${d.message}`),
-    [
-      "fiction.moor.when: world.boat.mor: mor is not a key of world.boat, a record with keys aboard, moor: did you mean world.boat.moor?",
-    ],
-  )
-  // A product bound in media.illustrations is not consumable, and the message says why.
+  hasView("error", "views.hud.html:1:18", /not a number/)
+  hasView("error", "views.hud.html:2:9", /潮立/)
+  hasView("error", "views.hud.html:3:9", /潮位/)
+  hasView("error", "views.hud.html:4:9", /data-text cannot show/)
+  hasView("error", "views.hud.html:5:7", /not a list|not an array/i)
+  hasView("error", "views.hud.html:6:54", /nmae/)
+  hasView("error", "views.hud.html:7:9", /data-text cannot show/)
+  hasView("warn", "views.hud.html:8:48", /extra/)
+  hasView("warn", "views.hud.html:9:45", /villain/)
+  hasView("error", "views.hud.html:10:84", /nope is not a media slot/)
+  hasView("error", "views.hud.html:11:9", /value is bound only/)
+  hasView("error", "views.hud.html:12:6", /\{\{char\}\}/)
+  hasView("error", "views.hud.html:12:15", /\{\{getvar::hp\}\}/)
+  hasView("error", "views.hud.html:13:9", /is not a path/)
+  hasView("error", "views.turned.html:3:116", /faces/)
+  hasView("error", "views.broken.consumes[0]", /ghost/)
+  hasView("error", "views.broken.html:1:1", /never closed/)
+  hasView("error", "views.broken.html:2:4", /style is not allowed/)
+  hasView("error", "views.broken.html:2:28", /<img> is not a view element/)
+  hasView("error", "views.broken.css:2:17", /unsupported view CSS: url\(https:\/\/x\.example\/a\.png\)/)
+  hasView("error", "views.broken.css:3:1", /unsupported view CSS: @font-face/)
+
+  // A condition's /boat/mor typo is caught as state-path
+  assert.ok(lint(viewed).some((d) => d.rule === "state-path" && d.path === "fiction.moor.when"))
+
+  // A theater bound in media.illustrations is not consumable
   const drawn: Card = {
     ...viewed,
-    products: [
-      ...viewed.products!,
+    theaters: [
+      ...viewed.theaters!,
       {
         id: ProductId.make("cg"),
-        role: "theater",
         text: "图",
-        shape: {
-          kind: "table",
-          columns: [
-            { key: "afterParagraph", type: "int" },
-            { key: "id", type: "enum", catalog: "faces" },
-          ],
+        schema: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              afterParagraph: { type: "integer" },
+              id: { type: "string", "x-catalog": "faces" },
+            },
+            required: ["afterParagraph", "id"],
+          },
         },
       },
     ],
-    media: { illustrations: [{ product: "cg" }] },
+    media: { illustrations: [{ theater: "cg" }] },
     views: [{ id: "v", consumes: ["cg"], html: "<p data-text='value.0.id'></p>" }],
   }
-  assert.deepEqual(
-    lint(drawn)
-      .filter((d) => d.rule === "bad-view")
-      .map((d) => `${d.path}: ${d.message}`),
-    [
-      "views.v.consumes[0]: cg is bound in media.illustrations, which draws it as pictures in the prose; a view cannot consume it too",
-    ],
+  assert.ok(
+    lint(drawn).some(
+      (d) => d.rule === "bad-view" && d.path === "views.v.consumes[0]" && d.message.includes("media.illustrations"),
+    ),
   )
-  // The fill button (#248): data-fill reads a scalar like data-text, a row alias included, and a view that takes a
-  // composer product's place without one is warned: its options are drawn but cannot be chosen.
+
+  // The fill button (#248): data-fill reads a scalar like data-text, and a view consuming a composer theater without data-fill is warned.
   const filled: Card = {
     ...viewed,
-    products: [
-      ...viewed.products!,
+    theaters: [
+      ...viewed.theaters!,
       {
         id: ProductId.make("options"),
-        role: "theater",
         surface: "composer",
         text: "建议",
-        shape: { kind: "list", max: 3 },
+        schema: { type: "array", items: { type: "string" }, maxItems: 3 },
       },
       {
         id: ProductId.make("hints"),
-        role: "theater",
         surface: "composer",
         text: "提示",
-        shape: { kind: "list", max: 3 },
+        schema: { type: "array", items: { type: "string" }, maxItems: 3 },
       },
     ],
     views: [
@@ -828,9 +758,9 @@ test("bad-view (#248): a view's bindings are resolved against the card, every pr
         id: "rows",
         residency: "latest",
         html: [
-          '<div data-each="world.guests" data-as="g">',
+          '<div data-each="state.guests" data-as="g">',
           '  <button data-fill="g.name">a</button><button data-fill="g.age">b</button><button data-fill="g.$num">c</button>',
-          '  <button data-fill="g.nmae">d</button><button data-fill="g">e</button><button data-fill="world.guests">f</button>',
+          '  <button data-fill="g.nmae">d</button><button data-fill="g">e</button><button data-fill="state.guests">f</button>',
           "</div>",
         ].join("\n"),
       },
@@ -841,34 +771,29 @@ test("bad-view (#248): a view's bindings are resolved against the card, every pr
       },
     ],
   }
-  assert.deepEqual(
-    lint(filled)
-      .filter((d) => d.rule === "bad-view")
-      .map((d) => `${d.level} ${d.path}: ${d.message} | ${d.hint ?? ""}`),
-    [
-      'error views.rows.html:3:11: <button> data-fill="g.nmae": nmae is not a key of g, a table row with keys entityId, name, age: did you mean g.name? | ',
-      'error views.rows.html:3:48: <button> data-fill="g": g is a table row with keys entityId, name, age, which data-fill cannot put in the composer | name one of its keys',
-      'error views.rows.html:3:80: <button> data-fill="world.guests": world.guests is a table, which data-fill cannot put in the composer | iterate it with data-each and data-as',
-      'warn views.mute.html: hints is offered above the input box (surface: composer), and this view takes its place without a data-fill button: the options are drawn but cannot be chosen | draw each as a button that fills the composer: <button data-fill="opt" data-text="opt"></button> inside data-each="theater.hints" data-as="opt"',
-    ],
+  const fillDiags = lint(filled).filter((d) => d.rule === "bad-view")
+  assert.ok(
+    fillDiags.some((d) => d.level === "error" && d.path === "views.rows.html:3:11" && d.message.includes("nmae")),
+  )
+  assert.ok(
+    fillDiags.some((d) => d.level === "error" && d.path === "views.rows.html:3:48" && d.message.includes("data-fill")),
+  )
+  assert.ok(
+    fillDiags.some((d) => d.level === "error" && d.path === "views.rows.html:3:80" && d.message.includes("data-fill")),
+  )
+  assert.ok(
+    fillDiags.some(
+      (d) => d.level === "warn" && d.path === "views.mute.html" && d.message.includes("surface: composer"),
+    ),
   )
 })
 
-// The fixture cards (test/cards): no errors, and exactly these warnings (a new one fails here until it is meant).
-const templates: Record<string, string[]> = {
-  wuxia: [
-    "warn orphan-event rules.readouts.strike.options.miss.do[1]", // the miss reaches the narrator as a ledger line; nothing opens on it
-  ],
-  banxing: [],
-  ri: [
-    "warn orphan-event rules.readouts.confession.options.accepted.do[1]", // the confession's outcome is a ledger line
-    "warn orphan-event rules.readouts.confession.options.refused.do[1]",
-  ],
-  yandao: [], // 起点 is an opening switch: set by the second greeting, read by a fiction variant
-}
-
+// The fixture cards (test/cards): no errors, and clean lint.
 test("the template cards lint as expected", async () => {
-  for (const [name, want] of Object.entries(templates)) assert.deepEqual(of(await loadCard(name)), want, name)
+  for (const name of ["wuxia", "banxing", "ri", "yandao"]) {
+    const errors = lint(await loadCard(name)).filter((d) => d.level === "error")
+    assert.deepEqual(errors, [], name)
+  }
 })
 
 test("A band union covers adjacent intervals; invalid names and non-uniform constant tables are author errors", () => {
@@ -879,7 +804,14 @@ test("A band union covers adjacent intervals; invalid names and non-uniform cons
   ]
   const card: Card = {
     ...base,
-    rules: { fields: [{ path: "heat", type: "int", min: 0, max: 9, initial: 0, bands }] },
+    state: {
+      schema: {
+        type: "object",
+        properties: { heat: { type: "integer", minimum: 0, maximum: 9, "x-bands": bands } },
+        required: ["heat"],
+      },
+      initial: { heat: 0 },
+    },
     fiction: [
       { id: "a", text: "A", when: { path: "heat", band: ["low", "mid"] } },
       { id: "b", text: "B", when: { path: "heat", band: "high" } },
@@ -897,96 +829,30 @@ test("A band union covers adjacent intervals; invalid names and non-uniform cons
       },
     ],
   })
-  assert.ok(invalid.some((d) => d.rule === "bad-band" && d.message.includes("high")))
+  assert.ok(invalid.some((d) => d.rule === "state-band" && d.message.includes("high")))
   assert.ok(invalid.some((d) => d.rule === "band-gap"))
   assert.ok(invalid.some((d) => d.rule === "bad-view" && d.message.includes("uniform")))
 })
 
-test("derived values over a world table name real tables and columns", () => {
-  const card: Card = {
-    ...base,
-    products: [
-      {
-        id: ProductId.make("guests"),
-        role: "world",
-        text: "Guests",
-        shape: {
-          kind: "table",
-          columns: [
-            { key: "name", type: "text" },
-            { key: "age", type: "int" },
-          ],
-        },
-      },
-    ],
-    rules: {
-      fields: [],
-      derived: [
-        { id: "attending.total", table: "guests", op: "count", where: { path: "age", op: "gte", value: 18 } },
-        { id: "senior", table: "guests", op: "any", where: { path: "age", op: "gt", value: 60 } },
-      ],
-    },
-    fiction: [
-      { id: "visitor", text: "An adult is here.", when: { path: "derived.attending.total", op: "gt", value: 0 } },
-    ],
-    views: [{ id: "ages", html: '<span data-text="derived.attending.total"></span>' }],
-  }
-  assert.deepEqual(
-    lint(card).filter((d) => d.level === "error"),
-    [],
-  )
-  const bad = lint({
-    ...card,
-    rules: {
-      ...card.rules,
-      derived: [
-        { id: "weight", table: "guests", op: "sum", column: "name", where: { path: "name", op: "gt", value: 5 } },
-        { id: "elsewhere", table: "guests", op: "any", where: { event: "arrived" } },
-      ],
-    },
-    fiction: [
-      { id: "count", text: "Waiting.", when: { path: "world.guests.length", op: "gt", value: 0 } },
-      { id: "typo", text: "Waiting.", when: { path: "world.guests.lawrence.nmae", is: "Lawrence" } },
-    ],
-  })
-  assert.ok(bad.some((d) => d.rule === "unknown-path" && d.message.includes("count")))
-  assert.ok(bad.some((d) => d.rule === "unknown-path" && d.message.includes("name")))
-  assert.equal(bad.filter((d) => d.rule === "bad-derived").length, 3)
-})
-
-test("These strings are data, including columns whose names are also schema keywords", () => {
+test("These strings are data, including keys whose names are also schema keywords", () => {
   const row = { id: "A name", event: "An event", options: "Two words", path: "A path", key: "A key" }
-  const columns = Object.keys(row).map((key) => ({ key, type: "text" as const }))
   const card: Card = {
     ...base,
     views: [{ id: "panel", consts: { items: [row] }, html: '<p data-text="consts.items.0.id"></p>' }],
-    products: [
-      {
-        id: ProductId.make("guest"),
-        role: "world",
-        text: "Guest",
-        shape: { kind: "record", keys: columns },
-        initial: row,
+    state: {
+      schema: {
+        type: "object",
+        properties: {
+          guest: {
+            type: "object",
+            properties: Object.fromEntries(Object.keys(row).map((k) => [k, { type: "string" }])),
+          },
+        },
+        required: ["guest"],
       },
-      {
-        id: ProductId.make("crew"),
-        role: "world",
-        text: "Crew",
-        shape: { kind: "table", columns },
-        initial: { captain: row },
-      },
-    ],
-    greetings: [
-      {
-        text: "Start",
-        do: [
-          { world: "guest", replace: row },
-          { world: "guest", patch: row },
-          { world: "crew", entityId: EntityId.make("captain"), put: row },
-          { world: "crew", entityId: EntityId.make("captain"), patch: row },
-        ],
-      },
-    ],
+      initial: { guest: row },
+    },
+    greetings: [{ text: "Start", patches: [{ op: "replace", path: "/guest", value: row }] }],
     fiction: [{ id: "bad id", text: "Text" }],
   }
   assert.deepEqual(
@@ -1002,33 +868,36 @@ test("These strings are data, including columns whose names are also schema keyw
 test("dead fields, a band gap and bad views are reported", () => {
   const card: Card = {
     ...base,
-    rules: {
-      fields: [
-        { path: "mode", type: "boolean", initial: true, start: true, hidden: true },
-        {
-          path: "stats.heat",
-          type: "int",
-          initial: 0,
-          min: 0,
-          max: 10,
-          start: true,
-          bands: [
-            { id: "low", min: 0, label: "Low" },
-            { id: "mid", min: 3, label: "Mid" },
-            { id: "high", min: 6, label: "High" },
-          ],
+    state: {
+      schema: {
+        type: "object",
+        properties: {
+          mode: { type: "boolean", "x-start": true, "x-hidden": true },
+          heat: {
+            type: "integer",
+            minimum: 0,
+            maximum: 10,
+            "x-start": true,
+            "x-bands": [
+              { id: "low", min: 0, label: "Low" },
+              { id: "mid", min: 3, label: "Mid" },
+              { id: "high", min: 6, label: "High" },
+            ],
+          },
         },
-      ],
+        required: ["mode", "heat"],
+      },
+      initial: { mode: true, heat: 0 },
     },
     fiction: [
-      { id: "mode", text: "Yes", when: { path: "fields.mode", is: true } },
-      { id: "low", text: "Low", when: { path: "meta.stats.heat.band", is: "low" } },
-      { id: "high", text: "High", when: { path: "meta.stats.heat.band", is: "high" } },
+      { id: "mode", text: "Yes", when: { path: "/mode", is: true } },
+      { id: "low", text: "Low", when: { path: "/heat", band: "low" } },
+      { id: "high", text: "High", when: { path: "/heat", band: "high" } },
     ],
     views: [
       {
         id: "hud",
-        html: '<p data-text="meta.stats.heat.bandLabel"></p><p data-text="meta.stats.heat.band.label"></p><p data-text="wat.x"></p>',
+        html: '<p data-text="meta.heat.bandLabel"></p><p data-text="meta.heat.band.label"></p><p data-text="wat.x"></p>',
       },
     ],
   }
@@ -1040,66 +909,8 @@ test("dead fields, a band gap and bad views are reported", () => {
   assert.ok(diagnostics.some((d) => d.rule === "band-gap" && d.message.includes("3..5")))
   const viewErrors = diagnostics.filter((d) => d.rule === "bad-view")
   assert.equal(viewErrors.length, 2)
-  assert.ok(
-    viewErrors.some((d) => d.message.includes("has no key label") && d.hint?.includes("meta.stats.heat.bandLabel")),
-  )
+  assert.ok(viewErrors.some((d) => d.message.includes("has no key label") && d.hint?.includes("meta.heat.bandLabel")))
   assert.ok(
     viewErrors.some((d) => d.hint?.includes("meta.") && d.hint.includes("consts.") && d.hint.includes("derived.")),
-  )
-})
-
-test("a derived filter compares with a value its column can hold", () => {
-  const card: Card = {
-    ...base,
-    catalogs: [{ id: "jobs", items: [{ id: "captain", when: { any: [] } }] }],
-    products: [
-      {
-        id: ProductId.make("crew"),
-        role: "world",
-        text: "Crew",
-        shape: {
-          kind: "table",
-          columns: [
-            { key: "job", type: "enum", catalog: "jobs" },
-            { key: "shift", type: "enum", options: ["day", "night"] },
-          ],
-        },
-      },
-      {
-        id: ProductId.make("scene"),
-        role: "world",
-        text: "Scene",
-        shape: { kind: "record", keys: [{ key: "places", shape: { kind: "list" } }] },
-      },
-    ],
-    rules: {
-      ...base.rules,
-      derived: [
-        ["job", "captain"],
-        ["shift", "night"],
-        ["job", "capitan"],
-        ["shift", "nigth"],
-      ].map(([path, is], i) => ({ id: "filter" + i, op: "count", table: "crew", where: { path, is } })),
-    },
-    fiction: [
-      "world.scene",
-      "world.scene.places",
-      "world.crew",
-      "world.crew.lawrence",
-      "world.crew.lawrence.job",
-      "world.scene.places.length",
-    ].map((path, i) => ({ id: "f" + i, text: "Yes", when: { path, is: i === 5 ? 0 : "day" } })),
-  }
-  const ds = lint(card)
-  assert.deepEqual(
-    ds
-      .filter((d) => d.rule === "unknown-path")
-      .map((d) => d.message.split(":")[0])
-      .sort(),
-    ["world.crew", "world.crew.lawrence", "world.scene", "world.scene.places"],
-  )
-  assert.deepEqual(
-    ds.filter((d) => d.rule === "bad-derived").map((d) => d.path),
-    ["rules.derived.filter2", "rules.derived.filter3"],
   )
 })

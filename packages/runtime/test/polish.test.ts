@@ -5,6 +5,7 @@ import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import type { Card } from "../src/card.ts"
 import { fieldLexicon } from "../src/lint.ts"
+import { compileState, pointerToTokens } from "../src/state.ts"
 import {
   Entry,
   type Rule,
@@ -184,9 +185,13 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
       ...card.lore.flatMap((e) => [...(e.layers ?? [e.text!]), ...(e.sections ?? []).map((x) => x.text)]),
       ...[...card.greetings, ...(card.passages ?? [])].flatMap((g) => [g.text ?? "", g.note ?? ""]).filter(Boolean),
     ]
-    const fieldsOf = (card: Card) => fieldLexicon(card.rules.fields) // the very lexicon `field-in-prose` scans with
-    const 他 = { path: "他", type: "int", initial: 0 } as const // a field named so that prose is full of it
-    const 你 = { path: "你", type: "int", initial: 0 } as const
+    const fieldsOf = (card: Card) =>
+      fieldLexicon(
+        compileState(card.state)
+          .listFields()
+          .map((f) => pointerToTokens(f.pointer).join(".")),
+      ) // the very lexicon `field-in-prose` scans with
+    const 他你 = fieldLexicon(["他", "你"]) // fields named so that prose is full of them
     const slop: Rule[] = [
       { pattern: "指节.{0,18}?白", tag: "cliche" },
       { pattern: "喉结.{0,18}?滚动", tag: "cliche" },
@@ -254,24 +259,14 @@ test("Sentence bounds: CJK and ASCII terminators (a run counts once), the closin
         [`${n} slop`, prose(card), slop, 0],
         [`${n} slop floor`, prose(card), slop, FLOOR], // as the polish stage scans a turn
         [`${n} fields`, prose(card), fieldsOf(card), 0],
-        [`${n} fields 他 你`, prose(card), fieldsOf({ ...card, rules: { ...card.rules, fields: [他, 你] } }), 0],
+        [`${n} fields 他 你`, prose(card), 他你, 0],
       ]),
       ["tricky slop", tricky, slop, 0],
       ["dialogue slop", dialogue, slop, 0],
       ["dialogue slop floor", dialogue, slop, FLOOR],
-      [
-        "dialogue fields 他 你",
-        dialogue,
-        fieldsOf({ ...cards[0][1], rules: { ...cards[0][1].rules, fields: [他, 你] } }),
-        0,
-      ],
+      ["dialogue fields 他 你", dialogue, 他你, 0],
       ["tricky fields", tricky, fieldsOf(cards[0][1]), 0],
-      [
-        "tricky fields 他 你",
-        tricky,
-        fieldsOf({ ...cards[0][1], rules: { ...cards[0][1].rules, fields: [他, 你] } }),
-        0,
-      ],
+      ["tricky fields 他 你", tricky, 他你, 0],
     ]
     const found = Object.fromEntries(
       cases.map(([name, texts, lexicon, floor]) => [
@@ -356,10 +351,7 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   assert.ok(!splitEcho.some((x) => x.hits.includes("银紫竖瞳光")))
 
   // 5. Compact fieldLexicon (#320): 2 patterns per field instead of 34
-  const fl = fieldLexicon([
-    { path: "hp", type: "number", initial: 10 },
-    { path: "gold", type: "number", initial: 0 },
-  ])
+  const fl = fieldLexicon(["hp", "gold"])
   assert.equal(fl.length, 4)
 
   // 6. PolishConfig schema

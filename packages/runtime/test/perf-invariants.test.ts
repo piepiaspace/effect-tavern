@@ -55,11 +55,11 @@ test("derived incremental gated() stays accurate across multi-turn paths, amendm
     input: { text: "go" },
     read: [],
     deliveries: [],
-    answers: {},
-    changes: [],
+    patches: [],
+    events: [],
     end: "end",
     reply: [{ type: "text", text: "ok" }],
-    products: {},
+    theaters: {},
     ...patch,
   })
 
@@ -68,26 +68,30 @@ test("derived incremental gated() stays accurate across multi-turn paths, amendm
   const A1 = assemble(prepareCard(full, 0), {})
   const D1 = derivedFor(core, A1, policy)
 
+  const bond = (value: number) => [{ op: "replace" as const, path: "/bond", value }]
   const t0 = mkTurn(null, {
-    answers: { warmth: "warm" },
+    patches: bond(4),
     read: [
       { id: "li", layer: 1 },
       { id: "li", layer: 2 },
     ],
   })
-  const t1 = mkTurn(t0.id, { answers: { warmth: "warm" } })
-  const t2 = mkTurn(t1.id, { answers: { warmth: "cold" } })
+  const t1 = mkTurn(t0.id, { patches: bond(8) })
+  const t2 = mkTurn(t1.id, { patches: bond(3) })
   const path = [t0, t1, t2]
 
+  const loreOf = (d: ReturnType<typeof D1.at>, extra?: readonly { id: string; layer: number }[]) =>
+    d.gated(extra).lore as Record<string, unknown>
+
   // Warm cache on full path and prefix
-  assert.deepEqual(D1.at([t0]).gated().lore.li, { since: 1, shown: 1, floor: 1 })
-  assert.deepEqual(D1.at(path).gated().lore.li, { since: 3, shown: 1, floor: 2 })
+  assert.deepEqual(loreOf(D1.at([t0])).li, { since: 1, shown: 1, floor: 1 })
+  assert.deepEqual(loreOf(D1.at(path)).li, { since: 3, shown: 1, floor: 2 })
   // Extra disclosure in current turn counts as since=0, shown+1
-  assert.deepEqual(D1.at(path).gated([{ id: "li", layer: 2 }]).lore.li, { since: 0, shown: 2, floor: 2 })
+  assert.deepEqual(loreOf(D1.at(path), [{ id: "li", layer: 2 }]).li, { since: 0, shown: 2, floor: 2 })
 
   // Amending an ancestor turn invalidates descendant gate prefix
-  const t1Cold = { ...t1, answers: { warmth: "cold" } }
-  assert.deepEqual(D1.at([t0, t1Cold, t2]).gated().lore.li, { since: 3, shown: 1, floor: 1 })
+  const t1Cold = { ...t1, patches: bond(3) }
+  assert.deepEqual(loreOf(D1.at([t0, t1Cold, t2])).li, { since: 3, shown: 1, floor: 1 })
 
   // Editing lore on the card invalidates gate table even with the same mechanicsKey
   const editedCard = {
@@ -99,7 +103,7 @@ test("derived incremental gated() stays accurate across multi-turn paths, amendm
   const A2 = assemble(prepareCard(editedCard, 0), {})
   const D2 = derivedFor(core, A2, policy)
   assert.equal(A2.mechanicsKey, A1.mechanicsKey)
-  assert.deepEqual(D2.at(path).gated().lore.li, { since: 3, shown: 1, floor: 1 })
+  assert.deepEqual(loreOf(D2.at(path)).li, { since: 3, shown: 1, floor: 1 })
 })
 
 test("derived gated() and lore.counters() preserve own-property lookup for __proto__ lore ID", () => {
@@ -117,6 +121,7 @@ test("derived gated() and lore.counters() preserve own-property lookup for __pro
   const A = assemble(prepareCard(card, 0), {})
   const D = derivedFor(makeTurnMemoCore(), A, () => ({ budget: 1000, keep: 2, block: 2 }))
   const gated = D.at([]).gated()
-  assert.equal(Object.hasOwn(gated.lore, "__proto__"), true)
-  assert.deepEqual(gated.lore["__proto__"], { since: Infinity, shown: 0, floor: 1 })
+  const lore = gated.lore as Record<string, unknown>
+  assert.equal(Object.hasOwn(lore, "__proto__"), true)
+  assert.deepEqual(lore["__proto__"], { since: Infinity, shown: 0, floor: 1 })
 })

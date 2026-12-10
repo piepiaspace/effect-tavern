@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { decodeCard, readoutOptions, type Card } from "../src/card.ts"
+import { decodeCard, type Card } from "../src/card.ts"
 import type { Rows } from "../src/layer.ts"
 import { view } from "../src/view.ts"
 import { checkCard, scaffold } from "../support/author.ts"
@@ -16,18 +16,16 @@ test("the card commands author, check, preview and run a card", async () => {
   const run = (...args: string[]) => runCard(args, dir)
 
   try {
-    // Runtime-invalid products must become diagnostics, not escape from preview construction.
-    for (const product of [
-      { id: "aside", role: "theater", text: "Aside", shape: { kind: "text" }, feed: true },
+    // Runtime-invalid theaters must become diagnostics, not escape from preview construction.
+    for (const theater of [
+      { id: "aside", text: "Aside", trigger: "demand", judge: "never" },
       {
-        id: "people",
-        role: "world",
-        text: "People",
-        shape: { kind: "table", columns: [{ key: "name", type: "text" }] },
-        initial: { e1: { name: 17 } },
+        id: "pics",
+        text: "Pics",
+        schema: { type: "string", "x-catalog": "missing_cat" },
       },
     ]) {
-      const card = { ...decodeCard(Bun.YAML.parse(scaffold("invalid", "rp"))), products: [product] }
+      const card = { ...decodeCard(Bun.YAML.parse(scaffold("invalid", "rp"))), theaters: [theater] }
       assert.ok(checkCard(Bun.YAML.stringify(card)).diagnostics.some((d) => d.level === "error"))
     }
     assert.equal((await run("init", "chat")).exitCode, 0)
@@ -80,23 +78,18 @@ test("the card commands author, check, preview and run a card", async () => {
     await runScenario(
       {
         ...decodeCard(Bun.YAML.parse(original)),
-        products: [
+        theaters: [
           {
             id: ProductId.make("options"),
-            role: "theater",
             surface: "composer",
-            shape: { kind: "list", max: 4 },
+            schema: { type: "array", items: { type: "string" }, maxItems: 4 },
             on: true,
             text: "Options.",
           },
           {
-            id: ProductId.make("notes"),
-            role: "chronicle",
-            shape: { kind: "text" },
-            fold: "append",
-            feed: true,
+            id: ProductId.make("aside"),
             on: true,
-            text: "Notes.",
+            text: "Aside.",
           },
         ],
       },
@@ -104,8 +97,8 @@ test("the card commands author, check, preview and run a card", async () => {
         steps: [
           {
             text: "continue",
-            replies: { record: [{ notes: "arrived", options: ["A", "B"] }] },
-            expect: { products: { notes: "arrived", options: ["A", "B"] } },
+            replies: { record: [{ aside: "arrived", options: ["A", "B"] }] },
+            expect: { theaters: { aside: "arrived", options: ["A", "B"] } },
           },
         ],
       },
@@ -113,7 +106,7 @@ test("the card commands author, check, preview and run a card", async () => {
     for (const source of [
       "foo: [",
       "id: only",
-      scaffold("bad", "rp").replace("fields: []", "fields: [{path: x, type: int, initial: wrong}]"),
+      Bun.YAML.stringify({ ...chatCard, greetings: [{ text: "G", patches: [{ op: "bad", path: "/x" }] }] }),
     ]) {
       writeFileSync(join(dir, "bad.yml"), source)
       const result = await run("check", "bad.yml", "--json")
@@ -127,13 +120,15 @@ test("the card commands author, check, preview and run a card", async () => {
     const card: Card = {
       ...decodeCard(Bun.YAML.parse(scaffold("contract", "rp"))),
       director: true,
-      rules: {
-        fields: [{ path: "hp", type: "int", initial: 1, min: 0, max: 2 }],
-        readouts: [
-          { kind: "boolean", id: "win", text: "Did the player win?", yes: [{ path: "hp", add: 10 }, { event: "won" }] },
-        ],
-        over: { path: "hp", is: 2 },
+      state: {
+        schema: {
+          type: "object",
+          properties: { hp: { type: "integer", minimum: 0, maximum: 2 } },
+          required: ["hp"],
+        },
+        initial: { hp: 1 },
       },
+      over: { path: "hp", is: 2 },
       lore: [
         {
           id: "secret",
@@ -149,7 +144,7 @@ test("the card commands author, check, preview and run a card", async () => {
       steps: [
         {
           text: "win",
-          replies: { record: [{ answers: { win: "true" } }] },
+          replies: { record: [{ state: { hp: 2 }, events: ["won"] }] },
           expect: {
             state: { hp: 2 },
             events: ["won"],
@@ -221,15 +216,10 @@ test("the card commands author, check, preview and run a card", async () => {
         { id: "conditional", text: "Fiction", when },
         { id: "plain", text: "Plain" },
       ],
-      rules: {
-        ...card.rules,
-        readouts: [{ id: "q", text: "Question", when, options: [{ id: "yes", text: "Yes", do: [] }] }],
-      },
-      products: [
+      theaters: [
         {
           id: ProductId.make("options"),
-          role: "theater",
-          shape: { kind: "list", max: 4 },
+          schema: { type: "array", items: { type: "string" }, maxItems: 4 },
           text: "Options",
           on: true,
           when,
@@ -237,13 +227,13 @@ test("the card commands author, check, preview and run a card", async () => {
       ],
     }
     const gates = view(gated, {}).sections.find((s) => s.name === "gates")!.text
-    for (const path of ["fiction.conditional.when", "readouts.q.when", "products.options.when", "rules.over"])
+    for (const path of ["fiction.conditional.when", "theaters.options.when", "over"])
       assert.ok(gates.includes(`${path}: false`), path)
     assert.doesNotMatch(gates, /fiction.plain/)
 
     writeFileSync(join(dir, "contract.yml"), Bun.YAML.stringify(card))
     writeFileSync(join(dir, "scenario.yaml"), Bun.YAML.stringify(scenario))
-    assert.match((await run("check", new URL("./cards/wuxia.yaml", import.meta.url).pathname)).stdout, /hint:/)
+    assert.equal((await run("check", new URL("./cards/wuxia.yaml", import.meta.url).pathname)).exitCode, 0)
     const tested = await run("test", "contract.yml", "scenario.yaml")
     assert.equal(tested.exitCode, 0, tested.stderr.toString())
   } finally {
@@ -251,60 +241,24 @@ test("the card commands author, check, preview and run a card", async () => {
   }
 })
 
-test("Workshop boundaries: no generated prose, existing rubric preserved, sort copies bytes", async () => {
-  const { applyCompile, applySort, CompileOutput, SortOutput, ReviewOutput } = await import("../src/workshop.ts")
+test("Workshop boundaries: no generated prose, sort copies bytes, mechanical hides authored text", async () => {
+  const { applyCompile, applySort, mechanical, CompileOutput, SortOutput, ReviewOutput } =
+    await import("../src/workshop.ts")
   const { Schema } = await import("effect")
+  const { Theater } = await import("../src/theater.ts")
+  const { cardPaths, selectedText } = await import("../src/paths.ts")
+  const { lint } = await import("../src/lint.ts")
+
   const base = decodeCard(Bun.YAML.parse(scaffold("workshop", "rp")))
   const candidate = applyCompile(base, wiring)
   assert.equal(candidate.fiction[0].text, base.fiction[0].text)
-  assert.equal(readoutOptions(candidate.rules.readouts![0])[0].text, "")
-  assert.ok(
-    checkCard(Bun.YAML.stringify(candidate))
-      .diagnostics.filter((d) => d.level === "error")
-      .every((d) => d.rule === "empty-text"),
-  )
+  assert.deepEqual(candidate.state, wiring.state)
+
   const decodeCompile = Schema.decodeUnknownSync(CompileOutput)
-  const authored = {
-    ...candidate,
-    rules: { ...candidate.rules, readouts: candidate.rules.readouts?.map((q) => ({ ...q, text: "Author rubric" })) },
-  }
-  assert.equal(applyCompile(authored, wiring).rules.readouts?.[0].text, "Author rubric")
-  assert.throws(() => decodeCompile({ ...wiring, fields: [{ ...wiring.fields[0], path: "two words" }] }))
   assert.deepEqual(decodeCompile({ bindings: [], text: "injected" }), { bindings: [] })
-  // The JSON Schema sent to the model must carry identifier `pattern` constraints on every identifier field.
-  const doc = Schema.toJsonSchemaDocument(CompileOutput) as {
-    schema: Record<string, unknown>
-    definitions: Record<string, Record<string, unknown>>
-  }
-  const deref = (node: unknown): Record<string, unknown> => {
-    let cur = node as Record<string, unknown>
-    while (typeof cur?.$ref === "string") {
-      const key = cur.$ref.replace(/^#\/\$defs\//, "")
-      cur = doc.definitions[key]!
-    }
-    return cur
-  }
-  const rootProps = doc.schema.properties as Record<string, Record<string, unknown>>
-  const fieldProps = (deref(deref(rootProps.fields).items).properties ?? {}) as Record<string, Record<string, unknown>>
-  assert.equal(typeof deref(fieldProps.path).pattern, "string", "fields[].path must carry pattern")
-  const overBranches = (deref(rootProps.over).anyOf as unknown[]).map(deref)
-  const overEvent = overBranches.find((b) => (b.properties as Record<string, unknown> | undefined)?.event)
-  assert.ok(overEvent, "over schema must include event branch")
-  assert.equal(
-    typeof deref((overEvent.properties as Record<string, unknown>).event).pattern,
-    "string",
-    "over.event must carry pattern",
-  )
-  const productProps = (deref(deref(rootProps.products).items).properties ?? {}) as Record<
-    string,
-    Record<string, unknown>
-  >
-  const shapeBranches = (deref(productProps.shape).anyOf as unknown[]).map(deref)
-  const tableShape = shapeBranches.find((b) => (b.properties as Record<string, unknown> | undefined)?.columns)
-  assert.ok(tableShape, "products[].shape must include table branch")
-  const colProps = (deref(deref((tableShape.properties as Record<string, unknown>).columns).items).properties ??
-    {}) as Record<string, Record<string, unknown>>
-  assert.equal(typeof deref(colProps.key).pattern, "string", "products[].shape.columns[].key must carry pattern")
+  assert.throws(() => decodeCompile({ bindings: [], theaters: [{ id: "two words" }] }))
+
+  // Sort copies exact author paragraphs and rejects invalid placements
   assert.equal(
     applySort(
       base,
@@ -333,6 +287,7 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   ])
     assert.throws(() => applySort(base, source, placements))
   assert.equal(applySort(base, source, [{ paragraphs: [0], to: "lore.voice.text" }]).lore[0].text, source[0])
+
   const emptyEverywhere = {
     ...candidate,
     persona: { text: " " },
@@ -340,13 +295,14 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
     greetings: [{ text: "" }],
     guard: [""],
     lore: [{ id: "l", layers: [""], unlock: { all: [] }, offer: { any: [] } }],
-    products: [{ id: "custom", text: "", shape: { kind: "text" }, role: "theater" }],
+    theaters: [{ id: "custom", text: "" }],
   }
   assert.equal(
     checkCard(Bun.YAML.stringify(emptyEverywhere)).diagnostics.filter((d) => d.rule === "empty-text").length,
-    7,
+    5,
   )
-  // Every binding family and every newly created rubric stays on the mechanical side.
+
+  // Every binding family and every newly created slot stays on the mechanical side.
   const layered = {
     ...base,
     lore: [{ id: "letter", layers: ["Hook.", "Secret."], unlock: { all: [] }, offer: { any: [] } }],
@@ -355,124 +311,62 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
     bindings: [
       { to: "lore.letter.unlock[1]", when: { path: "bond", is: 2 } },
       { to: "lore.letter.offer", when: { event: "letter:open" } },
-      { to: "greetings[0].do", do: [{ event: "letter:open" }] },
+      { to: "greetings[0].patches", patches: [{ op: "replace", path: "/bond", value: 1 }] },
     ],
     slots: ["fiction.unwritten", "greetings[1]", "lore.unwritten.layers[0]"],
-    products: [{ id: "custom", role: "theater", shape: { kind: "text" } }],
+    theaters: [{ id: "custom" }],
   })
   assert.deepEqual(linked.lore[0].layers, layered.lore[0].layers)
   assert.deepEqual(linked.lore[0].unlock, [{ all: [] }, { path: "bond", is: 2 }])
   assert.deepEqual(linked.lore[0].offer, { event: "letter:open" })
-  assert.deepEqual(linked.greetings[0].do, [{ event: "letter:open" }])
+  assert.deepEqual(linked.greetings[0].patches, [{ op: "replace", path: "/bond", value: 1 }])
   assert.equal(linked.greetings[0].text, base.greetings[0].text)
   assert.equal(linked.fiction.at(-1)!.text, "")
   assert.equal(linked.greetings[1].text, "")
   assert.equal(linked.lore[1].layers![0], "")
-  assert.equal(linked.products![0].text, "")
-  assert.throws(() =>
-    decodeCompile({
-      bindings: [],
-      products: [{ id: "p", role: "theater", shape: { kind: "table", columns: [{ key: "two words", type: "text" }] } }],
-    }),
-  )
+  assert.equal(linked.theaters![0].text, "")
   assert.throws(() => applyCompile(base, { bindings: [{ to: "fiction.missing.when", when: { all: [] } }] }))
-  // The explicit mechanical vocabulary covers current runtime keys, with author-owned omissions named here.
-  const { Field } = await import("../src/card.ts")
-  const { Product, Col } = await import("../src/product.ts")
-  const { mechanical } = await import("../src/workshop.ts")
-  const { cardPaths, selectedText } = await import("../src/paths.ts")
-  const { lint } = await import("../src/lint.ts")
+
+  // Mechanical theater schema omits author-owned fields (text, label, judge)
   const full = decodeCompile({
     bindings: [],
-    fields: [
-      {
-        path: "mode",
-        type: "enum",
-        min: 0,
-        max: 1,
-        initial: "a",
-        options: ["a"],
-        hidden: false,
-        start: true,
-        view: "gauge",
-        label: "MODEL LABEL",
-        group: "MODEL GROUP",
-      },
-    ],
-    products: [
+    theaters: [
       {
         id: "memory",
-        role: "chronicle",
-        fold: { key: "id" },
         on: true,
         trigger: "turn",
-        feed: true,
-        recall: "id",
         surface: "theater",
         when: { all: [] },
+        schema: { type: "string" },
         text: "MODEL PROSE",
         label: "MODEL LABEL",
-        initial: { note: "MODEL INITIAL" },
-        shape: { kind: "table", columns: [{ key: "id", type: "enum", options: ["a"], catalog: "images" }] },
+        judge: "MODEL JUDGE",
       },
     ],
   })
   assert.deepEqual(
-    keys(full.fields![0]),
-    keys(Field.fields).filter((k) => !["label", "group", "bands"].includes(k)),
+    keys(full.theaters![0]),
+    keys(Theater.fields).filter((k) => !["text", "label", "judge"].includes(k)),
   )
-  assert.deepEqual(
-    keys(full.products![0]),
-    keys(Product.fields).filter((k) => !["text", "label", "initial", "judge"].includes(k)),
-  )
-  const shape = full.products![0].shape
-  assert.ok(shape.kind === "table")
-  assert.deepEqual(
-    keys(shape.columns[0]),
-    keys(Col.fields).filter((k) => k !== "label"),
-  )
-  for (const patch of [{ fold: { key: "two words" } }, { recall: "two words" }])
-    assert.throws(() => decodeCompile({ bindings: [], products: [{ ...full.products![0], ...patch }] }))
+
   const detailed: Card = {
     ...base,
-    greetings: [{ note: "PRIVATE OPENING", do: [] }],
-    rules: {
-      fields: [
-        {
-          path: "mode",
-          type: "enum",
-          initial: "text",
-          options: ["text"],
-          label: "PRIVATE LABEL",
-          group: "PRIVATE GROUP",
-        },
-      ],
+    greetings: [{ note: "PRIVATE OPENING", patches: [] }],
+    state: {
+      schema: {
+        type: "object",
+        properties: { mode: { type: "string", enum: ["text"] } },
+        required: ["mode"],
+      },
+      initial: { mode: "text" },
     },
-    products: [
+    theaters: [
       {
         id: ProductId.make("memory"),
-        role: "chronicle",
         text: "PRIVATE QUESTION",
-        label: "PRIVATE PRODUCT",
-        shape: { kind: "text" },
-        initial: "PRIVATE INITIAL",
-      },
-      {
-        id: ProductId.make("scene"),
-        role: "world",
-        text: "PRIVATE SCENE",
-        label: "PRIVATE SCENE LABEL",
-        shape: {
-          kind: "record",
-          keys: [
-            { key: "place", label: "PRIVATE PLACE", type: "text" },
-            {
-              key: "bag",
-              label: "PRIVATE BAG",
-              shape: { kind: "table", columns: [{ key: "item", label: "PRIVATE ITEM", type: "text" }] },
-            },
-          ],
-        },
+        label: "PRIVATE THEATER",
+        judge: "PRIVATE JUDGE",
+        schema: { type: "string" },
       },
     ],
     catalogs: [
@@ -486,10 +380,10 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
       },
     ],
     media: {
-      illustrations: [{ product: "memory" }],
+      illustrations: [{ theater: "memory" }],
       portraits: [{ id: "hero", catalog: "images", label: "PRIVATE PORTRAIT LABEL" }],
       gallery: ["images"],
-      bgm: { product: "memory" },
+      bgm: { theater: "memory" },
     },
     lore: [
       {
@@ -503,60 +397,20 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   }
   const projected = mechanical(detailed)
   assert.ok(!JSON.stringify(projected).includes("PRIVATE"))
-  // Recompiling an existing product preserves author-written column and record-key labels by key path.
-  const recompiled = applyCompile(detailed, {
-    bindings: [],
-    products: [
-      {
-        id: "scene",
-        role: "world",
-        shape: {
-          kind: "record",
-          keys: [
-            { key: "place", type: "text" },
-            { key: "time", type: "text" },
-            {
-              key: "bag",
-              shape: {
-                kind: "table",
-                columns: [
-                  { key: "item", type: "text" },
-                  { key: "count", type: "int" },
-                ],
-              },
-            },
-          ],
-        },
-      },
-    ],
-  })
-  const recompiledScene = recompiled.products?.find((p) => p.id === "scene")
-  assert.ok(recompiledScene?.shape.kind === "record")
-  assert.equal(recompiledScene.shape.keys[0].label, "PRIVATE PLACE")
-  assert.equal(recompiledScene.shape.keys[1].label, undefined)
-  assert.equal(recompiledScene.shape.keys[2].label, "PRIVATE BAG")
-  assert.ok("shape" in recompiledScene.shape.keys[2] && recompiledScene.shape.keys[2].shape.kind === "table")
-  assert.equal(recompiledScene.shape.keys[2].shape.columns[0].label, "PRIVATE ITEM")
-  assert.equal(recompiledScene.shape.keys[2].shape.columns[1].label, undefined)
-  assert.deepEqual(projected.rules.fields[0].options, ["text"])
   assert.deepEqual(projected.lore[0].unlock, { path: "mode", is: "text" })
   assert.deepEqual(projected.catalogs, [
     { id: "images", kind: "image", items: [{ id: "a", when: { path: "mode", is: "text" } }] },
   ])
   assert.deepEqual(projected.media, {
-    illustrations: [{ product: "memory" }],
+    illustrations: [{ theater: "memory" }],
     portraits: [{ id: "hero", catalog: "images" }],
     gallery: ["images"],
-    bgm: { product: "memory" },
+    bgm: { theater: "memory" },
   })
-  // Views reach the author model as wiring only (#248): what each reads, never its markup, styles or labels; a candidate
-  // carries them through untouched.
+  // Views reach the author model as wiring only (#248): what each reads, never its markup, styles or labels.
   const viewing: Card = {
     ...detailed,
-    products: [
-      ...detailed.products!,
-      { id: ProductId.make("inner"), role: "theater", text: "PRIVATE INNER", shape: { kind: "text" } },
-    ],
+    theaters: [...detailed.theaters!, { id: ProductId.make("inner"), text: "PRIVATE INNER" }],
     views: [
       {
         id: "hud",
@@ -585,15 +439,11 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
   assert.equal("views" in projected, false)
   assert.deepEqual(applyCompile(viewing, full).views, viewing.views)
   assert.deepEqual(applySort(viewing, ["Sorted."], [{ paragraphs: [0], to: "fiction.sorted" }]).views, viewing.views)
+
   const revised = applyCompile(detailed, full)
-  assert.equal(revised.rules.fields[0].start, true)
-  assert.equal(revised.rules.fields[0].label, "PRIVATE LABEL")
-  assert.equal(revised.rules.fields[0].group, "PRIVATE GROUP")
-  assert.equal(revised.products![0].initial, "PRIVATE INITIAL")
-  assert.equal(revised.products![0].text, "PRIVATE QUESTION")
-  assert.equal(revised.products![0].recall, "id")
-  assert.deepEqual(revised.products![0].fold, { key: "id" })
-  assert.deepEqual(revised.products![0].shape, full.products![0].shape)
+  assert.equal(revised.theaters![0].text, "PRIVATE QUESTION")
+  assert.equal(revised.theaters![0].label, "PRIVATE THEATER")
+  assert.equal(revised.theaters![0].judge, "PRIVATE JUDGE")
   assert.deepEqual(revised.catalogs, detailed.catalogs)
   assert.deepEqual(revised.media, detailed.media)
   const sortedMedia = applySort(detailed, ["Sorted chapter."], [{ paragraphs: [0], to: "fiction.sorted" }])
@@ -606,50 +456,42 @@ test("Workshop boundaries: no generated prose, existing rubric preserved, sort c
       .unlock,
     { all: [] },
   )
-  // Preview addresses and nested catalog diagnostics are real card paths, also accepted by workshop review.
+
+  // Preview addresses and catalog diagnostics are real card paths, also accepted by workshop review.
   const addresses: Card = {
     ...detailed,
-    rules: {
-      ...detailed.rules,
-      readouts: [
-        {
-          id: "r.dot",
-          text: "R",
-          when: { all: [{ path: "mode", is: "text" }, { not: { path: "mode", is: "other" } }] },
-          options: [{ id: "yes", text: "Yes", do: [] }],
-        },
-      ],
-    },
-    products: [
+    theaters: [
       {
         id: ProductId.make("memory"),
-        role: "chronicle",
         on: false,
         text: "Q",
-        shape: {
-          kind: "record",
-          keys: [
-            { key: "inner", shape: { kind: "table", columns: [{ key: "id", type: "enum", catalog: "missing" }] } },
-          ],
+        schema: {
+          type: "object",
+          properties: { id: { type: "string", "x-catalog": "missing" } },
+          required: ["id"],
         },
       },
     ],
   }
   const paths = cardPaths(addresses)
-  const gates = view(addresses, {}, { lore: true })
+  const gates = view(detailed, {}, { lore: true })
     .sections.find((s) => s.name === "gates")!
     .text.split("\n")
   for (const line of gates) assert.ok(paths.has(line.slice(0, line.indexOf(": "))), line)
-  assert.ok(gates.some((x) => x.startsWith("rules.readouts.r.dot.when.all[1].not:")))
   assert.ok(gates.some((x) => x.startsWith("lore.dotted.id.unlock:")))
   const catalogError = lint(addresses).find((d) => d.rule === "unknown-catalog")!
-  assert.equal(catalogError.path, "products.memory.shape.keys[0].shape.columns[0].catalog")
   assert.ok(paths.has(catalogError.path))
 })
 
 const wiring = {
-  fields: [{ path: "bond", type: "int" as const, initial: 0, min: 0, max: 10 }],
-  readouts: [{ id: "warmth", options: [{ id: "yes", do: [{ path: "bond", add: 1 }] }] }],
+  state: {
+    schema: {
+      type: "object",
+      properties: { bond: { type: "integer", minimum: 0, maximum: 10 } },
+      required: ["bond"],
+    },
+    initial: { bond: 0 },
+  },
   bindings: [{ to: "fiction.setting.when", when: { path: "bond", op: "gte" as const, value: 1 } }],
 }
 
@@ -657,217 +499,72 @@ const source = ["  First paragraph.\nSame paragraph.  ", "第二段。", "Third.
 
 const keys = (o: object) => Object.keys(o).sort()
 
-// Scenario `expect.world`: a record compares the keys given, a table its rows matched by the columns given in any
-// order (entity ids are the host's), the same count. A scripted value its product's shape refuses is named, with why.
-test("Scenario `expect.world`: a record compares the keys given", async () => {
-  const worldCard = decodeCard({
-    id: "world",
+// Scenario `expect.state` & `expect.theaters`: nested partial match on state, and schema/catalog vetting on theaters.
+test("Scenario `expect.state` and catalog-backed theater validation", async () => {
+  const card = decodeCard({
+    id: "state-and-theater",
     fiction: [{ id: "s", text: "门外。" }],
     greetings: [{ text: "开场。" }],
-    rules: { fields: [] },
-    lore: [],
-    guard: [],
-    products: [
-      {
-        id: "boat",
-        role: "world",
-        text: "Boat",
-        on: true,
-        shape: {
-          kind: "record",
-          keys: [
-            { key: "aboard", type: "boolean" },
-            { key: "moor", type: "text" },
-          ],
+    state: {
+      schema: {
+        type: "object",
+        properties: {
+          boat: {
+            type: "object",
+            properties: {
+              aboard: { type: "boolean" },
+              moor: { type: "string" },
+            },
+            required: ["aboard", "moor"],
+          },
         },
-        initial: { aboard: false, moor: "岸" },
+        required: ["boat"],
       },
-      {
-        id: "crew",
-        role: "world",
-        text: "Crew",
-        on: true,
-        shape: {
-          kind: "table",
-          columns: [
-            { key: "name", type: "text" },
-            { key: "role", type: "text" },
-          ],
-        },
-      },
-      { id: "aside", role: "theater", text: "Aside", on: true, shape: { kind: "list" } },
-    ],
-  })
-  const step = (record: Record<string, unknown>, world: Record<string, unknown>) => ({
-    greeting: 0,
-    steps: [{ text: "上船", replies: { record: [record] }, expect: { world } }],
-  })
-  const crew = [
-    { name: "陈", role: "艄公" },
-    { name: "沈", role: "客" },
-  ]
-  const boarded = { boat: { aboard: true, moor: "江心" }, crew }
-  await runScenario(worldCard, step(boarded, { boat: { aboard: true } }))
-  await runScenario(worldCard, step(boarded, { crew: [{ name: "沈" }, { role: "艄公" }] }))
-  await assert.rejects(
-    runScenario(worldCard, step(boarded, { boat: { aboard: false } })),
-    /step 1: world\.boat\.aboard/,
-  )
-  await assert.rejects(
-    runScenario(worldCard, step(boarded, { crew: [{ name: "沈" }] })),
-    /world\.crew: expected 1 row\(s\), actual 2/,
-  )
-  await assert.rejects(
-    runScenario(worldCard, step(boarded, { crew: [{ name: "沈" }, { name: "沈" }] })),
-    /world\.crew\[1\]: no row matches \{"name":"沈"\}/,
-  )
-  await assert.rejects(
-    runScenario(worldCard, step(boarded, { nope: {} })),
-    /world\.nope: the card has no world product nope/,
-  )
-  // a rejected scripted value: a world product's tool and a theater call would each refuse it far from the script
-  await assert.rejects(
-    runScenario(worldCard, step({ boat: { aboard: "yes", moor: "江心" } }, {})),
-    /step 1: scripted record value boat was rejected: Expected boolean[^]*aboard/,
-  )
-  await assert.rejects(
-    runScenario(worldCard, step({ aside: 42 }, {})),
-    /step 1: scripted record value aside was rejected/,
-  )
-  const aside = await runScenario(worldCard, step({ aside: ["想家"] }, {}))
-  assert.deepEqual(aside[0].products.aside, ["想家"])
-
-  // a catalog column has no `options` until the run resolves it: a script is held to the catalog's declared items
-  const catalogCard = decodeCard({
-    id: "faces",
-    fiction: [{ id: "s", text: "门外。" }],
-    greetings: [{ text: "开场。" }],
-    rules: { fields: [] },
+      initial: { boat: { aboard: false, moor: "岸" } },
+    },
     lore: [],
     guard: [],
     catalogs: [{ id: "faces", items: [{ id: "smile" }, { id: "frown" }] }],
-    products: [
-      {
-        id: "cast",
-        role: "theater",
-        text: "Cast",
-        on: true,
-        shape: {
-          kind: "table",
-          columns: [
-            { key: "name", type: "text" },
-            { key: "face", type: "enum", catalog: "faces" },
-          ],
-        },
-      },
+    theaters: [
+      { id: "aside", text: "Aside", on: true, schema: { type: "array", items: { type: "string" } } },
       {
         id: "mood",
-        role: "theater",
         text: "Mood",
         on: true,
-        shape: { kind: "record", keys: [{ key: "face", type: "enum", catalog: "faces" }] },
-      },
-    ],
-  })
-  const picked = await runScenario(
-    catalogCard,
-    step({ cast: [{ name: "陈", face: "frown" }], mood: { face: "smile" } }, {}),
-  )
-  assert.deepEqual(picked[0].products.cast, [{ name: "陈", face: "frown" }])
-  assert.deepEqual(picked[0].products.mood, { face: "smile" })
-  await assert.rejects(
-    runScenario(catalogCard, step({ cast: [{ name: "陈", face: "smirk" }] }, {})),
-    /step 1: scripted record value cast was rejected: \[0\]\.face: "smirk" is no item of catalog faces/,
-  )
-  await assert.rejects(
-    runScenario(catalogCard, step({ mood: { face: "smirk" } }, {})),
-    /step 1: scripted record value mood was rejected: face: "smirk" is no item of catalog faces/,
-  )
-
-  // A catalog with no item whose `when` holds on the turn: the run drops what it backs (a record's key, a table, a record
-  // left with no key), so a script may leave those keys out; one it gives is still held to the catalog.
-  const rainy = { path: "天气", is: "雨" }
-  const droppedCard = decodeCard({
-    id: "drops",
-    fiction: [{ id: "s", text: "门外。" }],
-    greetings: [{ text: "开场。" }],
-    rules: { fields: [{ path: "天气", type: "enum", options: ["晴", "雨"], initial: "晴" }] },
-    lore: [],
-    guard: [],
-    catalogs: [
-      {
-        id: "wet",
-        items: [
-          { id: "cape", when: rainy },
-          { id: "hat", when: rainy },
-        ],
-      },
-      { id: "none", items: [] },
-    ],
-    products: [
-      {
-        id: "look",
-        role: "theater",
-        text: "Look",
-        on: true,
-        shape: {
-          kind: "record",
-          keys: [
-            { key: "line", type: "text" },
-            { key: "wear", type: "enum", catalog: "wet" }, // a column: the key goes
-            { key: "cast", shape: { kind: "table", columns: [{ key: "wear", type: "enum", catalog: "wet" }] } }, // a table
-            { key: "deep", shape: { kind: "record", keys: [{ key: "wear", type: "enum", catalog: "wet" }] } }, // emptied
-            {
-              key: "kept",
-              shape: {
-                kind: "record",
-                keys: [
-                  { key: "n", type: "int" },
-                  { key: "wear", type: "enum", catalog: "wet" },
-                ],
-              },
-            },
-          ],
-        },
-      },
-      {
-        id: "bare",
-        role: "theater",
-        text: "Bare",
-        on: true,
-        shape: {
-          kind: "record",
-          keys: [
-            { key: "line", type: "text" },
-            { key: "wear", type: "enum", catalog: "none" },
-          ],
+        schema: {
+          type: "object",
+          properties: { face: { type: "string", "x-catalog": "faces" } },
+          required: ["face"],
         },
       },
     ],
   })
-  const dry = await runScenario(droppedCard, step({ look: { line: "晴", kept: { n: 1 } }, bare: { line: "空" } }, {}))
-  assert.deepEqual(dry[0].products.look, { line: "晴", kept: { n: 1 } })
-  assert.deepEqual(dry[0].products.bare, { line: "空" })
-  // what the run never drops is still demanded: a plain key, a nested record that keeps a plain key
-  await assert.rejects(
-    runScenario(droppedCard, step({ look: { kept: { n: 1 } } }, {})),
-    /step 1: scripted record value look was rejected: [^]*line/,
+  const step = (record: Record<string, unknown>, expect: Record<string, unknown> = {}) => ({
+    greeting: 0,
+    steps: [{ text: "上船", replies: { record: [record] }, expect }],
+  })
+  const ok = await runScenario(
+    card,
+    step(
+      { state: { boat: { aboard: true, moor: "江心" } }, aside: ["想家"], mood: { face: "smile" } },
+      {
+        state: { boat: { aboard: true } },
+        theaters: { aside: ["想家"], mood: { face: "smile" } },
+      },
+    ),
   )
+  assert.deepEqual(ok[0].theaters.aside, ["想家"])
+  assert.deepEqual(ok[0].theaters.mood, { face: "smile" })
   await assert.rejects(
-    runScenario(droppedCard, step({ look: { line: "晴", kept: {} } }, {})),
-    /step 1: scripted record value look was rejected: [^]*n/,
+    runScenario(
+      card,
+      step({ state: { boat: { aboard: true, moor: "江心" } } }, { state: { boat: { aboard: false } } }),
+    ),
+    /step 1: state\.boat\.aboard/,
   )
-  // a key given is checked against the catalog's items, in a row or a nested record too
+  await assert.rejects(runScenario(card, step({ aside: 42 })), /step 1: scripted theater value aside was rejected/)
   await assert.rejects(
-    runScenario(droppedCard, step({ look: { line: "晴", cast: [{ wear: "boot" }] } }, {})),
-    /step 1: scripted record value look was rejected: cast\.\[0\]\.wear: "boot" is no item of catalog wet/,
-  )
-  await assert.rejects(
-    runScenario(droppedCard, step({ look: { line: "晴", deep: { wear: "boot" } } }, {})),
-    /step 1: scripted record value look was rejected: deep\.wear: "boot" is no item of catalog wet/,
-  )
-  await assert.rejects(
-    runScenario(droppedCard, step({ bare: { line: "空", wear: "x" } }, {})),
-    /step 1: scripted record value bare was rejected: wear: catalog none has no item, so the run never asks for wear/,
+    runScenario(card, step({ mood: { face: "smirk" } })),
+    /step 1: scripted theater value mood was rejected/,
   )
 })

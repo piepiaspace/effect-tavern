@@ -19,9 +19,8 @@ import {
   resolveCatalogVariant,
   resolveMediaUrl,
 } from "../src/media.ts"
-import type { Catalog } from "../src/product.ts"
+import type { Catalog } from "../src/theater.ts"
 import { cardView, makeSession, type Event, type Turn } from "../src/session.ts"
-import { view } from "../src/view.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
 test("Production HTTPS URL & relative file validation", () => {
@@ -220,7 +219,7 @@ const sampleCatalogs: Catalog[] = [
         when: {
           all: [
             { path: "潮位", op: "gte", value: 2 },
-            { path: "world.boat.aboard", is: true },
+            { path: "boat.aboard", is: true },
           ],
         },
         variants: ["aboard.webp"],
@@ -257,24 +256,26 @@ const sampleCatalogs: Catalog[] = [
 ]
 
 // ───────── 3. Session, CardView, view(), and TimelineNode.media projection ─────────
-// Field guards reuse settled fields; world and lore share one full context for the node.
+// State guards reuse settled state; lore shares one full context for the node.
 test("Session, CardView, view() and TimelineNode.media projection", () => {
-  const fields = { 潮位: 2, 天气: "晴" }
+  const state = { 潮位: 2, 天气: "晴", boat: { aboard: true } }
   let calls = 0
   const project = (...slots: string[]) =>
     projectNodeMedia({
       media: { portraits: slots.map((catalog) => ({ catalog })) },
       catalogs: sampleCatalogs,
-      products: [],
-      turnProducts: {},
-      fields,
+      theaters: [],
+      turnTheaters: {},
+      state,
       events: [],
       context: () => {
         calls++
-        return { fields, world: { boat: { aboard: true } }, lore: { ledger: { floor: 1 } } }
+        return { state, lore: { ledger: { floor: 1 } } }
       },
     })
   assert.equal(project("ferryman")?.portraits?.[0].item, "high_tide")
+  assert.equal(calls, 0)
+  assert.equal(project("passenger")?.portraits?.[0].item, "aboard_night")
   assert.equal(calls, 0)
   assert.equal(project("passenger", "witness")?.portraits?.length, 2)
   assert.equal(calls, 1)
@@ -288,7 +289,6 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     id: "legacy",
     fiction: [],
     greetings: [{ text: "开场。" }],
-    rules: { fields: [] },
     lore: [],
     guard: [],
   })
@@ -306,31 +306,35 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     assert.equal("media" in S.timelineNode(root.id), false)
     assert.equal("media" in S.timeline().nodes[0], false)
   }
-  // Media card exercising illustrations (chronicle + custom-ID demand theater), bgm, and multi-slot portraits (fields, world, lore).
+  // Media card exercising illustrations (automatic + custom-ID demand theater), bgm, and multi-slot portraits (state, lore).
   const ferryCard: Card = decodeCard({
     id: "ferry",
     title: "渡口",
     fiction: [{ id: "cast", text: "老艄公守着渡船。" }],
     greetings: [
       { text: "晴岸薄雾，渡船泊在桩边。" },
-      { text: "乌云压江，雨点打湿竹篷。", do: [{ path: "天气", set: "雨" }] },
+      { text: "乌云压江，雨点打湿竹篷。", patches: [{ op: "replace", path: "/天气", value: "雨" }] },
     ],
-    rules: {
-      fields: [
-        { path: "潮位", type: "int", min: 0, max: 3, initial: 1, label: "潮位", group: "江面" },
-        { path: "天气", type: "enum", options: ["晴", "雨"], initial: "晴", start: true, label: "天气", group: "江面" },
-      ],
-      readouts: [
-        {
-          id: "tide_shift",
-          text: "潮水变化",
-          options: [
-            { id: "rise", text: "涨潮", do: [{ path: "潮位", add: 1 }] },
-            { id: "hold", text: "平潮", do: [] },
-            { id: "ebb", text: "退潮", do: [{ path: "潮位", add: -1 }] },
-          ],
+    state: {
+      schema: {
+        type: "object",
+        properties: {
+          潮位: { type: "integer", minimum: 0, maximum: 3, "x-label": "潮位", "x-group": "江面" },
+          天气: { enum: ["晴", "雨"], "x-start": true, "x-label": "天气", "x-group": "江面" },
+          boat: {
+            type: "object",
+            "x-label": "渡船状态",
+            "x-prompt": "渡船停靠与乘客登船状态",
+            properties: {
+              aboard: { type: "boolean" },
+              moor: { enum: ["岸边", "江心", "对岸"] },
+            },
+            required: ["aboard", "moor"],
+          },
         },
-      ],
+        required: ["潮位", "天气", "boat"],
+      },
+      initial: { 潮位: 1, 天气: "晴", boat: { aboard: false, moor: "岸边" } },
     },
     lore: [
       {
@@ -342,82 +346,71 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     ],
     guard: [],
     catalogs: sampleCatalogs,
-    products: [
-      {
-        id: "boat",
-        role: "world",
-        label: "渡船状态",
-        text: "渡船停靠与乘客登船状态",
-        shape: {
-          kind: "record",
-          keys: [
-            { key: "aboard", type: "boolean" },
-            { key: "moor", type: "enum", options: ["岸边", "江心", "对岸"] },
-          ],
-        },
-        initial: { aboard: false, moor: "岸边" },
-      },
+    theaters: [
       {
         id: "ferry_cg",
-        role: "chronicle",
-        feed: false,
         label: "渡口插图",
         text: "按段落挑出插图",
-        shape: {
-          kind: "table",
-          max: 2,
-          columns: [
-            { key: "afterParagraph", type: "int" },
-            { key: "id", type: "enum", catalog: "crossings" },
-          ],
+        schema: {
+          type: "array",
+          maxItems: 2,
+          items: {
+            type: "object",
+            properties: {
+              afterParagraph: { type: "integer", minimum: 1 },
+              id: { type: "string", "x-catalog": "crossings" },
+            },
+            required: ["afterParagraph", "id"],
+          },
         },
       },
       {
         id: "scene_sketch",
-        role: "theater",
-        trigger: "demand",
+        on: false,
         label: "随手速写",
         text: "按需补画一幅速写",
-        shape: {
-          kind: "table",
-          max: 2,
-          columns: [
-            { key: "afterParagraph", type: "int" },
-            { key: "id", type: "enum", catalog: "crossings" },
-          ],
+        schema: {
+          type: "array",
+          maxItems: 2,
+          items: {
+            type: "object",
+            properties: {
+              afterParagraph: { type: "integer", minimum: 1 },
+              id: { type: "string", "x-catalog": "crossings" },
+            },
+            required: ["afterParagraph", "id"],
+          },
         },
       },
       {
         id: "score",
-        role: "chronicle",
-        feed: false,
         label: "江上曲目",
         text: "挑选本轮曲目",
-        shape: {
-          kind: "table",
-          max: 1,
-          columns: [{ key: "id", type: "enum", catalog: "ferry_bgm" }],
+        schema: {
+          type: "array",
+          maxItems: 1,
+          items: {
+            type: "object",
+            properties: { id: { type: "string", "x-catalog": "ferry_bgm" } },
+            required: ["id"],
+          },
         },
       },
     ],
     media: {
-      illustrations: [{ product: "ferry_cg" }, { product: "scene_sketch" }],
+      illustrations: [{ theater: "ferry_cg" }, { theater: "scene_sketch" }],
       portraits: [
         { catalog: "ferryman", label: "船夫" },
         { catalog: "passenger", label: "乘客" },
         { id: "ledger_witness", catalog: "witness", label: "证人" },
       ],
       gallery: ["crossings", "ferryman"],
-      bgm: { product: "score" },
+      bgm: { theater: "score" },
     },
   })
   const cv = cardView(ferryCard)
   assert.deepEqual(cv.media, ferryCard.media)
   assert.deepEqual(cv.catalogs, sampleCatalogs)
-  // CLI view(stage: "record") uses unified catalogsOf and includes surviving `[id: label]` pairs only.
-  const recordPreview = view(ferryCard, {}, { stage: "record" })
-  assert.match(recordPreview.text, /ferry_cg: 按段落挑出插图 \[misty_pier: 渡口薄雾\]/)
-  assert.match(recordPreview.text, /score: 挑选本轮曲目 \[clear_water: 晴江远棹\]/)
   // Persistent in-memory store to verify reconnect snapshot matches incremental projections byte-for-byte.
   let savedSnapshot: Log.Snapshot<Turn> | undefined
   const store: Log.Store<Turn> = {
@@ -438,18 +431,22 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     const d = readStage(o)
     if (d.phase === "narrate") return { text: "第一段江风。\n\n第二段潮水。" }
     if (d.phase === "record") {
-      const promptText = o.prompt.map(fakeText).join("\n")
-      recordPrompts.push(promptText)
-      // Independent demand theater call via object() (no tools)
-      if (!o.tools?.length) {
+      const callText = `${o.prompt.map(fakeText).join("\n")}\n${JSON.stringify(o.responseFormat)}`
+      recordPrompts.push(callText)
+      if (d.asked.includes("scene_sketch")) {
         return { text: JSON.stringify({ scene_sketch: sketchPlans.shift() ?? [] }) }
       }
-      const plan = recordPlans.shift()!
+      if (d.asked.includes("ferry_cg")) {
+        return { text: JSON.stringify({ ferry_cg: cgPlans.shift() ?? [] }) }
+      }
+      if (d.asked.includes("score")) {
+        return { text: JSON.stringify({ score: scorePlans.shift() ?? [] }) }
+      }
+      const plan = statePlans.shift()
       return defaultAnswer(d, {
-        ...(plan.boat && { boat: plan.boat }),
-        ferry_cg: plan.cg,
-        score: plan.score,
-        answers: { tide_shift: plan.tide },
+        state: plan
+          ? { ...(plan.tide !== undefined && { 潮位: plan.tide }), ...(plan.boat && { boat: plan.boat }) }
+          : {},
       })
     }
     return defaultAnswer(d, {})
@@ -461,43 +458,44 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
   })
   assert.deepEqual(S.timelineNode(g0.id), S.projectTimeline(g0))
-  // Turn 1: boat.aboard becomes true AND readout `rise` moves 潮位 1 -> 2; record produces mist illustration & clear_water bgm.
-  // Note: during Turn 1's record request, pre-readout 潮位 is 1, so only `misty_pier` and `clear_water` are surviving options!
-  recordPlans.push({
-    boat: { aboard: true, moor: "江心" },
-    cg: [{ afterParagraph: 2, id: "misty_pier" }],
-    score: [{ id: "clear_water" }],
-    tide: "rise",
-  })
+  // Turn 1: boat.aboard becomes true AND 潮位 moves 1 -> 2; theaters produce mist illustration & clear_water bgm.
+  // Note: during Turn 1's theater requests, pre-record 潮位 is 1, so only `misty_pier` and `clear_water` are open!
+  statePlans.push({ boat: { aboard: true, moor: "江心" }, tide: 2 })
+  cgPlans.push([{ afterParagraph: 2, id: "misty_pier" }])
+  scorePlans.push([{ id: "clear_water" }])
   const t1Events = await collect(S.act(g0.id, { text: "请渡客上船，解缆开船。" }))
-  assert.match(recordPrompts[0], /ferry_cg: 按段落挑出插图 \[misty_pier: 渡口薄雾\]/)
-  assert.match(recordPrompts[0], /score: 挑选本轮曲目 \[clear_water: 晴江远棹\]/)
+  assert.ok(
+    recordPrompts.some((p) => p.includes("ferry_cg:") && p.includes('"misty_pier"') && !p.includes('"night_crossing"')),
+  )
+  assert.ok(
+    recordPrompts.some((p) => p.includes("score:") && p.includes('"clear_water"') && !p.includes('"night_rain"')),
+  )
   const n1 = t1Events.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
   assert.deepEqual(S.projectTimeline(n1).media, {
-    illustrations: [{ productId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 2 }],
+    illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 2 }],
     portraits: [
       { id: "ferryman", catalog: "ferryman", item: "high_tide" },
       { id: "passenger", catalog: "passenger", item: "aboard_night" },
     ],
     bgm: { catalog: "ferry_bgm", id: "clear_water" },
   })
-  // Turn 2: 潮位 starts at 2 (so `night_crossing` is now in the surviving pool!), readout `rise` moves 潮位 2 -> 3 (unlocking lore.ledger.floor=1!),
+  // Turn 2: 潮位 starts at 2 (so `night_crossing` is now in the surviving pool!), 潮位 moves 2 -> 3 (unlocking lore.ledger.floor=1!),
   // and empty `score: []` omits `media.bgm`!
-  recordPlans.push({
-    cg: [
-      { afterParagraph: 1, id: "night_crossing" },
-      { afterParagraph: 2, id: "misty_pier" },
-    ],
-    score: [],
-    tide: "rise",
-  })
+  statePlans.push({ tide: 3 })
+  cgPlans.push([
+    { afterParagraph: 1, id: "night_crossing" },
+    { afterParagraph: 2, id: "misty_pier" },
+  ])
+  scorePlans.push([])
   const t2Events = await collect(S.act(n1.id, { text: "往江心撑去。" }))
-  assert.match(recordPrompts.at(-1)!, /ferry_cg: 按段落挑出插图 \[night_crossing: 夜航潮涨 \| misty_pier: 渡口薄雾\]/)
+  assert.ok(
+    recordPrompts.some((p) => p.includes("ferry_cg:") && p.includes('"night_crossing"') && p.includes('"misty_pier"')),
+  )
   const n2 = t2Events.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
   assert.deepEqual(S.projectTimeline(n2).media, {
     illustrations: [
-      { productId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 1 },
-      { productId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 2 },
+      { theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 1 },
+      { theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 2 },
     ],
     portraits: [
       { id: "ferryman", catalog: "ferryman", item: "high_tide" },
@@ -506,16 +504,16 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     ],
   })
   assert.equal("bgm" in S.projectTimeline(n2).media!, false)
-  // Demand custom-ID theater product `scene_sketch` on n2: merges in binding order (`ferry_cg` then `scene_sketch`).
+  // Demand custom-ID theater `scene_sketch` on n2: merges in binding order (`ferry_cg` then `scene_sketch`).
   sketchPlans.push([{ afterParagraph: 2, id: "night_crossing" }])
   const dEvents = await collect(
     S.runStage({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("scene_sketch") }),
   )
   const n2AfterSketch = dEvents.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
   assert.deepEqual(S.projectTimeline(n2AfterSketch).media?.illustrations, [
-    { productId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 1 },
-    { productId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 2 },
-    { productId: "scene_sketch", catalog: "crossings", id: "night_crossing", afterParagraph: 2 },
+    { theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 1 },
+    { theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 2 },
+    { theaterId: "scene_sketch", catalog: "crossings", id: "night_crossing", afterParagraph: 2 },
   ])
   // Re-demand `scene_sketch` returning empty `[]`: `theater.scene_sketch` remains `[]`, while `media.illustrations` drops it.
   sketchPlans.push([])
@@ -525,15 +523,14 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   const n2Cleared = dEmptyEvents.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
   assert.deepEqual(S.projectTimeline(n2Cleared).theater.scene_sketch, [])
   assert.deepEqual(S.projectTimeline(n2Cleared).media?.illustrations, [
-    { productId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 1 },
-    { productId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 2 },
+    { theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 1 },
+    { theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 2 },
   ])
   // Ancestor `setField` on root `g0`: set 潮位=0 and 天气=雨.
-  // g0 ferryman becomes `rain_cape`; n1 (潮位 0+1=1 < 2) loses `passenger` and ferryman becomes `rain_cape`;
-  // n2 (潮位 1+1=2 >= 2) keeps `high_tide` & `passenger`, and `lore.ledger.floor` drops to 0 so `ledger_witness` leaves!
+  // g0 ferryman becomes `rain_cape`; n1 replaces 潮位 to 2 (high_tide + aboard_night), n2 replaces 潮位 to 3 (ledger_witness).
   const fieldChange = S.setField(g0.id, [
-    { path: "潮位", set: 0 },
-    { path: "天气", set: "雨" },
+    { op: "replace", path: "/潮位", value: 0 },
+    { op: "replace", path: "/天气", value: "雨" },
   ])
   assert.deepEqual(fieldChange.invalidated, [n1.id, n2.id])
   const incG0 = S.projectTimeline(fieldChange.node!)
@@ -542,42 +539,41 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   assert.deepEqual(incG0.media, {
     portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
   })
-  assert.deepEqual(incN1.media?.portraits, [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }])
+  assert.deepEqual(incN1.media?.portraits, [
+    { id: "ferryman", catalog: "ferryman", item: "high_tide" },
+    { id: "passenger", catalog: "passenger", item: "aboard_night" },
+  ])
   assert.deepEqual(incN2.media?.portraits, [
     { id: "ferryman", catalog: "ferryman", item: "high_tide" },
     { id: "passenger", catalog: "passenger", item: "aboard_night" },
+    { id: "ledger_witness", catalog: "witness", item: "seen_ledger" },
   ])
   // Verify full equivalence across incremental projections, `S.timeline()`, and a freshly reopened session over `store`!
   const fullTimeline = S.timeline()
   assert.deepEqual(fullTimeline.nodes, [incG0, incN1, incN2])
   const reopened = makeSession({ card: ferryCard, rows: () => ({}), model: () => scripted, store })
   assert.deepEqual(reopened.timeline(), fullTimeline)
-  // Replay the same journal after the author narrows table visibility or removes an item.
-  for (const change of ["filter", "remove"] as const) {
+  // Replay the same journal after the author removes an item from the catalog.
+  {
     const card = decodeCard({
       ...ferryCard,
       catalogs: sampleCatalogs.map((c) => ({
         ...c,
-        items: c.items.filter((item) => change !== "remove" || !["misty_pier", "clear_water"].includes(item.id)),
+        items: c.items.filter((item) => !["misty_pier", "clear_water"].includes(item.id)),
       })),
-      products: ferryCard.products?.map((p) => {
-        if (change !== "filter" || p.shape?.kind !== "table") return p
-        const allowed = p.id === "score" ? "night_rain" : "night_crossing"
-        return { ...p, shape: { ...p.shape, filter: { path: "id", is: allowed } } }
-      }),
     })
     const replay = makeSession({ card, rows: () => ({}), model: () => scripted, store })
     assert.equal(replay.timelineNode(n1.id).media?.bgm, undefined)
     assert.equal(replay.timelineNode(n1.id).media?.illustrations, undefined)
     assert.deepEqual(replay.timelineNode(n2.id).media?.illustrations, [
-      { productId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 1 },
+      { theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 1 },
     ])
   }
   // After the ancestor edit the weather is rainy, but the previously selected sunny track is still declared.
   assert.equal(incN1.media?.bgm?.id, "clear_water")
   const eventCard = decodeCard({
     ...legacyCard,
-    greetings: [{ text: "靠岸。", do: [{ event: "arrival" }] }, { text: "船已停稳。" }],
+    greetings: [{ text: "靠岸。", events: ["arrival"] }, { text: "船已停稳。" }],
     media: { portraits: [{ catalog: "boat" }] },
     catalogs: [{ id: "boat", items: [{ id: "arriving", when: { event: "arrival" } }, { id: "still" }] }],
   })
@@ -592,7 +588,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   // Card whose media has NO portraits and whose node produces empty illustrations/bgm omits `TimelineNode.media` completely.
   const cgOnlyCard = decodeCard({
     ...ferryCard,
-    media: { illustrations: [{ product: "ferry_cg" }], bgm: { product: "score" } },
+    media: { illustrations: [{ theater: "ferry_cg" }], bgm: { theater: "score" } },
   })
   const S2 = makeSession({ card: cgOnlyCard, rows: () => ({}), model: () => scripted })
   const cgRoot = S2.greet(cgOnlyCard.greetings[0]).node!
@@ -601,13 +597,13 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   assert.equal("media" in S2.timeline().nodes[0], false)
 })
 
-const recordPlans: Array<{
+const statePlans: Array<{
   boat?: { aboard: boolean; moor: "岸边" | "江心" | "对岸" }
-  cg: readonly { afterParagraph: number; id: string }[]
-  score: readonly { id: string }[]
-  tide: "rise" | "hold" | "ebb"
+  tide?: number
 }> = []
 
+const cgPlans: Array<readonly { afterParagraph: number; id: string }[]> = []
+const scorePlans: Array<readonly { id: string }[]> = []
 const sketchPlans: Array<readonly { afterParagraph: number; id: string }[]> = []
 
 const recordPrompts: string[] = []

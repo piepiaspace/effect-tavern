@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { validateCard } from "../src/author.ts"
 import { resolve as resolveLayer } from "../src/layer.ts"
+import { compileState } from "../src/state.ts"
 import { compileCardViews } from "../src/view-template.ts"
 import { readPath, viewBindings } from "../src/view-bindings.ts"
 import { parseCard } from "../support/author.ts"
@@ -18,7 +19,7 @@ const checked = validateCard(parseCard(readFileSync(resolve(dir, "status-view.ya
 test("The `radio` view on the second turn: two rows, each with a picture from the `faces` catalog", async () => {
   assert.deepEqual(checked.diagnostics, [])
   const card = checked.card!
-  const products = resolveLayer(card, plain).products
+  const theaters = resolveLayer(card, plain).theaters
   const results = await runScenario(
     card,
     Bun.YAML.parse(readFileSync(resolve(dir, "status-view.scenario.yaml"), "utf8")),
@@ -30,12 +31,12 @@ test("The `radio` view on the second turn: two rows, each with a picture from th
   const last = results[1]
   const bindings = viewBindings({
     view: radio,
-    node: { id: 2, fields: last.state, theater: last.products },
-    products,
+    node: { id: 2, state: last.state, theater: last.theaters },
+    theaters,
     names: card.names,
   })
   assert.equal(readPath(bindings.scope, "value.length"), 2)
-  assert.equal(readPath(bindings.scope, "fields.weather"), "晴")
+  assert.equal(readPath(bindings.scope, "state.weather"), "晴")
   assert.deepEqual(bindings.image("faces:voice.face", { voice: "value.1" }), {
     kind: "illustration",
     nodeId: 2,
@@ -47,9 +48,9 @@ test("The `radio` view on the second turn: two rows, each with a picture from th
   const hud = views.find((v) => v.id === "hud")!
   const hudScope = viewBindings({
     view: hud,
-    node: { id: 2, fields: last.state, theater: last.products },
-    fields: card.rules.fields,
-    products,
+    node: { id: 2, state: last.state, theater: last.theaters },
+    compiledState: compileState(card.state),
+    theaters,
     names: card.names,
     context: { derived: { supply_total: 9 } },
   }).scope

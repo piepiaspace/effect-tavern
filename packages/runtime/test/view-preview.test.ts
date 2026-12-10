@@ -3,7 +3,7 @@ import { NodeId, ProductId } from "../src/ids.ts"
 // src/view-preview.ts: the binding report and text output behind `card view --views`, against hand-made nodes
 // shaped as the session projects them (TimelineNode), and the mount rule the client's eligibleNodeViews applies.
 import assert from "node:assert/strict"
-import type { Catalog, Product } from "../src/product.ts"
+import type { Catalog, Theater } from "../src/theater.ts"
 import type { TimelineNode } from "../src/projection.ts"
 import { viewBindings } from "../src/view-bindings.ts"
 import { bindingReport, describe, mountOf, previewText, previewViews } from "../src/view-preview.ts"
@@ -20,7 +20,7 @@ const node = (over: Partial<TimelineNode> = {}): TimelineNode => ({
   theater: {},
   end: "end",
   deliverySummary: [],
-  changeSummary: { fields: 0, deliveries: 0, products: 0 },
+  changeSummary: { patches: 0, deliveries: 0, theaters: 0 },
   ...over,
 })
 const catalogs: Catalog[] = [
@@ -46,71 +46,73 @@ test("describe: a short typed rendering", () => {
   )
 })
 
-test("Every directive, on a latest view reading the head's fields and world", () => {
+test("Every directive, on a latest view reading the head's state", () => {
   const view = compiled({
     id: "hud",
     residency: "latest",
     html: [
-      '<details data-open="latest" data-attr-weather="fields.sky" data-var-tide="fields.tide" data-var-bad="fields.sky">',
-      '<summary data-text="fields.sky"></summary>',
-      '<p data-if="world.boat.aboard">aboard</p><p data-unless="world.boat.aboard">ashore</p>',
-      '<ul data-each="world.crew" data-as="m"><li data-attr-role="m.role"><b data-text="m.name"></b>',
+      '<details data-open="latest" data-attr-weather="state.sky" data-var-tide="state.tide" data-var-bad="state.sky">',
+      '<summary data-text="state.sky"></summary>',
+      '<p data-if="state.boat.aboard">aboard</p><p data-unless="state.boat.aboard">ashore</p>',
+      '<ul data-each="state.crew" data-as="m"><li data-attr-role="m.role"><b data-text="m.name"></b>',
       '<i data-each="m.tags" data-as="t"><span data-text="t"></span></i>',
       '<input type="radio" name="pick" id="r"><label for="r">x</label></li></ul>',
-      '<em data-text="world.boat"></em><svg viewBox="0 0 1 1"><path d="M0 0"></path></svg><br>',
+      '<em data-text="state.boat"></em><svg viewBox="0 0 1 1"><path d="M0 0"></path></svg><br>',
       "<span>&lt;&amp;</span>",
       "</details>",
     ].join(""),
   })
-  const world = {
+  const state = {
+    sky: "雨",
+    tide: 2,
     boat: { aboard: false, moor: "岸边" },
     crew: [
       { entityId: "e1", name: "陈", role: "艄公", tags: ["老", "稳"] },
       { entityId: "e2", name: "沈", role: "客", tags: [] },
     ],
   }
-  const n = node({ latestContext: { fields: { sky: "雨", tide: 2 }, world } })
+  const n = node({ latestContext: { state, derived: {} } })
   const report = bindingReport(view, viewBindings({ view, node: n, names: {}, context: n.latestContext }), catalogs)
   const find = (directive: string, path: string) => report.find((b) => b.directive === directive && b.path === path)!
-  assert.equal(find("data-var-bad", "fields.sky").effect, "not a finite number: dropped")
-  assert.equal(find("data-var-tide", "fields.tide").effect, "--tide: 2")
-  assert.equal(find("data-if", "world.boat.aboard").effect, "hides")
+  assert.equal(find("data-var-bad", "state.sky").effect, "not a finite number: dropped")
+  assert.equal(find("data-var-tide", "state.tide").effect, "--tide: 2")
+  assert.equal(find("data-if", "state.boat.aboard").effect, "hides")
   assert.deepEqual(
-    [find("data-each", "world.crew").rows, find("data-each", "world.crew").rowKeys],
+    [find("data-each", "state.crew").rows, find("data-each", "state.crew").rowKeys],
     [2, ["entityId", "name", "role", "tags"]],
   )
-  assert.deepEqual(find("data-text", "m.name").row, { each: "world.crew", index: 0 })
+  assert.deepEqual(find("data-text", "m.name").row, { each: "state.crew", index: 0 })
   assert.equal(find("data-text", "m.name").raw, "陈")
-  assert.equal(find("data-text", "world.boat").effect, "renders empty for an object")
+  assert.equal(find("data-text", "state.boat").effect, "renders empty for an object")
   assert.equal(find("data-text", "t").value, '"老"') // the nested each reads its first row
 })
 
 test("A misspelled path is reported as resolving to nothing, never silently empty", () => {
-  const view = compiled({ id: "typo", residency: "latest", html: '<p data-text="feilds.sky"></p>' })
-  const n = node({ latestContext: { fields: { sky: "雨" }, world: {}, derived: { crewCount: 0 } } })
+  const view = compiled({ id: "typo", residency: "latest", html: '<p data-text="sttae.sky"></p>' })
+  const n = node({ latestContext: { state: { sky: "雨" }, derived: { crewCount: 0 } } })
   const [b] = bindingReport(view, viewBindings({ view, node: n, names: {}, context: n.latestContext }), catalogs)
   assert.deepEqual([b.type, b.value, b.effect], ["undefined", "undefined", "renders empty"])
-  const [r] = previewViews({ views: [view], node: n, products: [], names: {}, catalogs, head: true, opening: false })
-  assert.match(previewText([r]), /<p> data-text feilds\.sky +→ undefined \(nothing at this path\)/)
-  assert.deepEqual(r.scope.fields, ["sky"])
+  const [r] = previewViews({ views: [view], node: n, theaters: [], names: {}, catalogs, head: true, opening: false })
+  assert.match(previewText([r]), /<p> data-text sttae\.sky +→ undefined \(nothing at this path\)/)
+  assert.deepEqual(r.scope.state, { sky: '"雨"' })
   assert.deepEqual(r.scope.derived, ["crewCount"])
   assert.match(previewText([r]), /^  derived +crewCount$/m)
 })
 
-// One consumed record product: its keys are bare aliases, `value` is the record, and a catalog column resolves to an
-// image by the column's provenance (hit) while a string elsewhere does not (miss: the element is left out)
-test("One consumed record product: its keys are bare aliases, `value` is the record", () => {
-  const products: Product[] = [
+// One consumed object theater: its keys are bare aliases, `value` is the object, and an x-catalog property resolves to an
+// image by the schema's provenance (hit) while a string elsewhere does not (miss: the element is left out)
+test("One consumed object theater: its keys are bare aliases, `value` is the object", () => {
+  const theaters: Theater[] = [
     {
       id: ProductId.make("scene"),
-      role: "theater",
       text: "",
-      shape: {
-        kind: "record",
-        keys: [
-          { key: "mood", type: "text" },
-          { key: "pic", type: "enum", options: ["dock", "bare"], catalog: "cg" },
-        ],
+      schema: {
+        type: "object",
+        properties: {
+          mood: { type: "string" },
+          pic: { type: "string", enum: ["dock", "bare"], "x-catalog": "cg" },
+        },
+        required: ["mood", "pic"],
       },
     },
   ]
@@ -122,13 +124,12 @@ test("One consumed record product: its keys are bare aliases, `value` is the rec
       '<div data-media="cg:pic" data-fit="contain"></div><div class="miss" data-media="cg:mood"></div>',
     ].join(""),
   })
-  const n = node({ theater: { scene: { mood: "静", pic: "dock" } }, fields: { sky: "晴" } })
-  const [r] = previewViews({ views: [view], node: n, products, names: {}, catalogs, head: true, opening: false })
+  const n = node({ theater: { scene: { mood: "静", pic: "dock" } }, state: { sky: "晴" } })
+  const [r] = previewViews({ views: [view], node: n, theaters, names: {}, catalogs, head: true, opening: false })
   assert.deepEqual(r.consumes, [{ id: "scene", value: true, type: "object" }])
   assert.deepEqual(r.scope.aliases, ["mood", "pic"])
   assert.equal(r.scope.derived, null)
   assert.doesNotMatch(previewText([r]), /^  derived /m)
-  assert.equal(r.scope.world, null) // a turn view has no world
   const media = r.bindings.filter((b) => b.directive === "data-media")
   assert.deepEqual(media[0].media, { catalog: "cg", item: "dock", url: "https://media.example/cg/dock.webp" })
   assert.deepEqual([media[1].media, media[1].value], [null, "no hit"])
@@ -136,7 +137,7 @@ test("One consumed record product: its keys are bare aliases, `value` is the rec
   const [bare] = previewViews({
     views: [view],
     node: node({ theater: { scene: { mood: "静", pic: "bare" } } }),
-    products,
+    theaters,
     names: {},
     catalogs,
     head: true,
@@ -158,7 +159,7 @@ test("A view media slot (`media.<slot>`) hits through the node's viewMedia; a sl
     html: '<div data-media="media.a"></div><div data-media="media.b"></div>',
   })
   const n = node({
-    latestContext: { fields: {}, world: {} },
+    latestContext: { state: {}, derived: {} },
     media: { viewMedia: [{ viewId: "v", id: "a", catalog: "cg", item: "dock" }] },
   })
   const report = bindingReport(view, viewBindings({ view, node: n, names: {}, context: n.latestContext }), catalogs)
@@ -204,11 +205,11 @@ test("Mounting, as the client decides it", () => {
       mountOf(view, n, head).reason,
       viewMount(view, { applies: viewApplies(view, n), head, theater: n.theater }),
     )
-  // an opening says why a consumed product is empty, and a product made only on demand says so too
+  // an opening says why a consumed theater is empty, and a theater made only on demand says so too
   const [r] = previewViews({
     views: [turn],
     node: node({ parent: null }),
-    products: [{ id: ProductId.make("scene"), role: "theater", on: false, shape: { kind: "text" } }],
+    theaters: [{ id: ProductId.make("scene"), on: false }],
     names: {},
     catalogs,
     head: true,
@@ -225,8 +226,8 @@ test("A fill button: binding report says what it fills or why it is disabled", (
     id: "opts",
     residency: "latest",
     html: [
-      '<ul data-each="world.opts" data-as="o"><li><button data-fill="o.say"><span data-text="o.label"></span></button></li></ul>',
-      '<button data-fill="fields.blank">空</button><button data-fill="fields.go" aria-label="出发"></button>',
+      '<ul data-each="state.opts" data-as="o"><li><button data-fill="o.say"><span data-text="o.label"></span></button></li></ul>',
+      '<button data-fill="state.blank">空</button><button data-fill="state.go" aria-label="出发"></button>',
       "<p>长<wbr>句</p>",
     ].join(""),
   })
@@ -234,26 +235,25 @@ test("A fill button: binding report says what it fills or why it is disabled", (
     { say: "上船", label: "登船" },
     { say: "等", label: "" },
   ]
-  const fields = { blank: "  ", go: "走" }
-  const n = node({ latestContext: { fields, world: { opts } } })
+  const n = node({ latestContext: { state: { blank: "  ", go: "走", opts }, derived: {} } })
 
-  const [r] = previewViews({ views: [view], node: n, products: [], names: {}, catalogs, head: true, opening: false })
+  const [r] = previewViews({ views: [view], node: n, theaters: [], names: {}, catalogs, head: true, opening: false })
   const fills = r.bindings.filter((b) => b.directive === "data-fill")
   assert.deepEqual(
     fills.map((b) => [b.path, b.fill]),
     [
       ["o.say", { text: "上船" }],
-      ["fields.blank", { text: "  ", disabled: "blank" }],
-      ["fields.go", { text: "走" }],
+      ["state.blank", { text: "  ", disabled: "blank" }],
+      ["state.go", { text: "走" }],
     ],
   )
   const text = previewText([r])
-  assert.match(text, /<button> data-fill o\.say +→ "上船" {2}· fills the composer with "上船" · row 1 of world\.opts/)
-  assert.match(text, /data-fill fields\.blank +→ " {2}" {2}· disabled: nothing but blank at its path/)
+  assert.match(text, /<button> data-fill o\.say +→ "上船" {2}· fills the composer with "上船" · row 1 of state\.opts/)
+  assert.match(text, /data-fill state\.blank +→ " {2}" {2}· disabled: nothing but blank at its path/)
   const [past] = previewViews({
     views: [view],
     node: n,
-    products: [],
+    theaters: [],
     names: {},
     catalogs,
     head: false,
@@ -261,7 +261,7 @@ test("A fill button: binding report says what it fills or why it is disabled", (
   })
   assert.equal(past.mounted, false) // a latest view is not on history at all
   // the report reads a data-each body in its first row: here the row with no name
-  const unnamed = { fields, world: { opts: [opts[1]] } }
+  const unnamed = { state: { blank: "  ", go: "走", opts: [opts[1]] }, derived: {} }
   const second = bindingReport(
     view,
     viewBindings({ view, node: node({ latestContext: unnamed }), names: {}, context: unnamed }),
@@ -271,7 +271,7 @@ test("A fill button: binding report says what it fills or why it is disabled", (
   assert.deepEqual(second.find((b) => b.path === "o.say")?.fill, { text: "等", disabled: "unnamed" })
   assert.deepEqual(
     bindingReport(view, viewBindings({ view, node: n, names: {}, context: n.latestContext }), catalogs, false).find(
-      (b) => b.path === "fields.go",
+      (b) => b.path === "state.go",
     )?.fill,
     { text: "走", disabled: "not-latest" },
   )

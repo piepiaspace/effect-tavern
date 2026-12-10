@@ -101,14 +101,14 @@ test("checkPackValue reports valid pack, unfilled holes, and rejects invalid str
       { id: "p1", text: "一", tag: "perspective", activation: "always" },
       { id: "p2", text: "二", tag: "perspective", activation: "always" },
     ],
-    products: [{ id: "w", role: "world", text: "x", shape: { kind: "text" } }],
+    theaters: [{ id: "w", text: "x", when: { all: [] } }],
     names: { user: "禁写" },
   })
   const rules = new Set(bad.diagnostics.filter((d) => d.level === "error").map((d) => d.rule))
   assert.ok(rules.has("pack-id"))
   assert.ok(rules.has("entry"))
   assert.ok(rules.has("palette"))
-  assert.ok(rules.has("product"))
+  assert.ok(rules.has("theater"))
   assert.ok(rules.has("name"))
 
   const badName = checkPackValue({ id: "x", name: "X", names: { broken: "a\nb" } })
