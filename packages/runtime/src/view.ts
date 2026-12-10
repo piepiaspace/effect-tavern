@@ -235,7 +235,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
           history: proseText ? [{ input: inputText, prose: proseText }] : [],
           playbook: typeof card.director === "object" ? expand(card.director.playbook, R.names) : undefined,
           rules: lines(card.guard, R.names),
-          state: JSON.stringify(gated),
+          state: context,
           recalled: sent.map((d) => d.text),
         }
       : stage === "lookup"

@@ -249,14 +249,11 @@ const run = async () => {
 
   await press(t("workshop.director"))
   await type(t("workshop.playbook"), "第二幕从沈青离城写起。")
-  await type(t("workshop.deviationJudge"), "玩家是否阻拦沈青？")
   await settled()
   const director = last().director
   check(
-    typeof director === "object" &&
-      director.playbook === "第二幕从沈青离城写起。" &&
-      director.deviationJudge === "玩家是否阻拦沈青？",
-    "the workshop saves the playbook and its optional deviation criterion",
+    typeof director === "object" && director.playbook === "第二幕从沈青离城写起。",
+    "the workshop saves the director's playbook",
   )
   await press(t("workshop.director"))
   await settled()

@@ -33,7 +33,8 @@ import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/pr
 import type { Card, State } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
-import { callStory as call, readNodeDetail } from "./story-wire.ts"
+import { acceptListing, callStory as call, fetchStories, postAction, readStoryEvents } from "./story-wire.ts"
+export { fetchStories } from "./story-wire.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
@@ -43,13 +44,14 @@ import type {
   CheckpointMutation,
   CheckpointStanding,
 } from "@effect-tavern/runtime/src/storage.ts"
-import { isIncompleteStream, readTurnEvents } from "@effect-tavern/runtime/src/sse-stream.ts"
+import { isIncompleteStream } from "@effect-tavern/runtime/src/sse-stream.ts"
 import type { Call } from "./inspect.ts"
 import type { Hit } from "./stories.ts"
 import {
   apply,
   updateTimeline,
   openStreams,
+  preparing,
   card,
   cards,
   depots,
@@ -84,6 +86,12 @@ const got = async <T>(res: Promise<Response>): Promise<T> => responseValue<T>(aw
 
 const contextVersion = make((get) => [get(log), get(card)])
 const contexts = readCache<ActiveContextView>(1)
+const selectedStory = make((get) => get(stories)?.current)
+const storyUpdated = make((get) => {
+  const listing = get(stories)
+  return listing?.stories.find((row) => row.id === listing.current)?.updated
+})
+const detailVersion = make((get) => [get(log), get(selectedStory), get(storyUpdated), get(preparing)])
 const details = readCache<TurnDetail>(8)
 const traces = readCache<readonly Call[]>(1)
 // Include story identity even when two stories use the same numeric node id.
@@ -91,9 +99,9 @@ const readKey = (node: NodeId | null) => `${registry.get(stories)?.current}/${no
 export const fetchContext = (node: NodeId | null): Promise<ApiSuccess<"story", "context">> =>
   contexts(readKey(node), registry.get(contextVersion), () => got(call(`${base}/context?node=${node ?? "root"}`)))
 export const fetchDetail = (node: NodeId): Promise<ApiSuccess<"story", "nodeDetail">> =>
-  details(readKey(node), registry.get(log), () => readNodeDetail(node))
+  details(readKey(node), detailVersion(), () => got(call(`${base}/nodes/${node}/detail`)))
 export const fetchTrace = (node: NodeId): Promise<readonly Call[]> =>
-  traces(readKey(node), registry.get(log), () => got(call(`${base}/nodes/${node}/trace`)))
+  traces(readKey(node), detailVersion(), () => got(call(`${base}/nodes/${node}/trace`)))
 
 export const fetchNodes = async (): Promise<void> => {
   const story = registry.get(stories)?.current
@@ -178,11 +186,6 @@ export const dropNodes = async (id: NodeId): Promise<void> => {
   updateTimeline(c)
   await fetchStories() // the head moved: the row's last line and size follow
 }
-/** A listing read or answered by a write keeps the client's own `current`: to a request that names no story (a tab on
- *  a card's page) the server names its newest, and which story the client is on is its tabs' (tabs.ts). The first
- *  listing, at boot, is taken as given. */
-const keep = (l: Listing): void => registry.update(stories, (prev) => (prev ? { ...l, current: prev.current } : l))
-export const fetchStories = async (): Promise<void> => keep(await got(call(`${base}/stories`)))
 export const fetchPersonas = async (): Promise<void> => registry.set(personas, await got(call(`${base}/personas`)))
 /** The card page and its tools edit preferences for the next opening, even when Begin reuses a zero-node story. */
 export const onCardPage = (t: Tab): boolean => t.page === "card" || t.under.includes("card")
@@ -349,7 +352,7 @@ export const putLocalNames = (card: CardId, edit: (row: Local) => Local) =>
   writeLocal(card, "/names", (row) => ({ names: edit(row).names ?? {} }))
 /** At Begin a reused empty story takes the same current card preference as a newly created story. */
 export const useCardPack = async (id: StoryId) =>
-  keep(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))
+  acceptListing(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))
 export const pickStoryPack = (id: StoryId, pack: PackId | null): Promise<void> => stage.wrote(patchStory(id, { pack }))
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
@@ -669,15 +672,11 @@ export interface Ends {
 }
 /** Sends one action; returns what closes its stream (the turn goes on on the server). */
 export const send = (action: Action, ends?: Ends): (() => void) =>
-  listen((signal) => call(base, { method: "POST", body: JSON.stringify(action), signal }), apply, ends)
+  listen((signal) => postAction(action, undefined, signal), apply, ends)
 /** Starts an action on a specific story id without touching the active tab's slots (used when a home send finishes
  *  after the player switched tabs: once the server accepts the request, the turn runs to completion on the server). */
 export const sendTo = async (storyId: StoryId, action: Action): Promise<void> => {
-  const res = await fetch(base, {
-    method: "POST",
-    headers: { "x-tavern-story": String(storyId) },
-    body: JSON.stringify(action),
-  })
+  const res = await postAction(action, storyId)
   if (!res.ok) throw await responseError(res)
   void res.body?.cancel().catch(() => {})
 }
@@ -686,22 +685,6 @@ export const attach = (ends?: Ends): (() => void) => listen((signal) => call(`${
 /** The player's stop (`POST /stop`): "withdrawn" before the first character, "halted" after it, null when idle. */
 export const stop = async (): Promise<ApiSuccess<"story", "stop">["stopped"]> =>
   (await got<ApiSuccess<"story", "stop">>(call(`${base}/stop`, { method: "POST" }))).stopped
-/** `body` as it comes, with `broke()` called when a read of it fails: the transport's failure, told apart from the
- *  decoder's over the bytes it did deliver. */
-const watched = (body: ReadableStream<Uint8Array>, broke: () => void): ReadableStream<Uint8Array> => {
-  const reader = body.getReader()
-  return new ReadableStream<Uint8Array>({
-    async pull(c) {
-      const chunk = await reader.read().catch((e: unknown) => {
-        broke()
-        throw e
-      })
-      if (chunk.done) c.close()
-      else c.enqueue(chunk.value)
-    },
-    cancel: (why) => reader.cancel(why),
-  })
-}
 /** Reads an SSE response into `emit` until it ends or is closed; a 204 is nothing to read. */
 export const listen = (
   open: (signal: AbortSignal) => Promise<Response>,
@@ -730,23 +713,19 @@ export const listen = (
         if (!ac.signal.aborted) ends.idle?.()
         return
       }
-      if (!res.ok) throw await responseError(res)
-      if (!res.body) throw new Error("missing event stream")
-      if (ac.signal.aborted) {
-        void res.body.cancel().catch(() => {})
-        return
-      }
-      opened = true
-      registry.update(openStreams, (count) => count + 1)
-      const body = ends.lost ? watched(res.body, () => (broken = true)) : res.body
-      const ended = await readTurnEvents<Wire>(
-        body,
+      const ended = await readStoryEvents(
+        res,
         (e) => {
           heard = true
           if (e.kind === "error") finished = true
           emit(e)
         },
         ac.signal,
+        () => {
+          opened = true
+          registry.update(openStreams, (count) => count + 1)
+        },
+        ends.lost ? () => (broken = true) : undefined,
       )
       if (ac.signal.aborted) return
       if (!ended && !finished && ends.lost) return ends.lost(heard)

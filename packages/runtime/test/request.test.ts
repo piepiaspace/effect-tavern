@@ -43,7 +43,7 @@ const asks: Record<Ask["stage"], Ask> = {
   direct: {
     stage: "direct",
     rules: ["B does not die"],
-    state: '{"hp":40}',
+    state: { fields: { hp: 40 }, world: {} },
     playbook: "Find Li",
     history: [{ input: "hello", prose: "PROSE#1" }],
   },
@@ -254,7 +254,7 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
 
   assert.equal(
     text(line.direct[2]),
-    '<playbook>\nFind Li\n</playbook>\n\n<rules>\nB does not die\n</rules>\n\n<recent_scenes>\nPlayer\'s line: hello\n\nPROSE#1\n</recent_scenes>\n\n<state>\n{"hp":40}\n</state>\n\nPlayer note: 虚晃一招',
+    '<playbook>\nFind Li\n</playbook>\n\n<rules>\nB does not die\n</rules>\n\n<recent_scenes>\nPlayer\'s line: hello\n\nPROSE#1\n</recent_scenes>\n\n<state>\n{"fields":{"hp":40},"world":{}}\n</state>\n\nPlayer note: 虚晃一招',
   )
   assert.match(text(line.direct[3]), /^<input>\n我拔剑。\n<\/input>\n\n\S/)
 
@@ -334,7 +334,7 @@ test("no empty XML containers or bare comment messages in any stage", () => {
   const bareComment = /^<!--[^\n]*-->$/
   const bareAsks: Ask[] = [
     { stage: "lookup", ledger: [], context: [], catalog: "Available (0, complete):" },
-    { stage: "direct", rules: [], state: "{}", history: [] },
+    { stage: "direct", rules: [], state: { fields: {}, world: {} }, history: [] },
     bareNarrate,
     { stage: "polish", guide: [], prose: "P" },
     { stage: "record", known: "", asks: [], prose: "P" },

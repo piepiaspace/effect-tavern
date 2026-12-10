@@ -697,10 +697,9 @@ const zh = {
     beats: "大纲进度",
     offscreen: "幕后动线",
     direction: "本轮导引",
-    stop: "停止导演预演",
+    stop: "停止后台准备",
   },
   workshop: {
-    deviationJudge: "何时调整导演导引",
     director: "导演",
     playbook: "导演大纲",
     playerCharacter: "有固定玩家角色",

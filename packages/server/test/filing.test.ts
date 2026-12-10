@@ -1,4 +1,5 @@
 import { it } from "@effect/vitest"
+import { vi } from "vite-plus/test"
 import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
 // Calls filed at the store's seam (log.ts `Store` meta, session.ts `Filed`, sqlite.ts `store`): a node change and the
 // calls that ride on it are one write batch; calls with no node change ride a node-less change under a node already
@@ -131,6 +132,27 @@ it("calls with no node change ride a node-less change under a node already there
   h.commit([h.log, { head: h.log.head }], { node: NodeId.make(0), calls: [call("record", "after")] })
   assert.deepEqual(data.calls(story).list(), {})
   data.close()
+})
+
+it("the shelf observes trace-only commits and orders stories even within the same millisecond", () => {
+  const data = open(":memory:")
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1234)
+  try {
+    const card = CardId.make("filed")
+    const story = data.stories.create(card)
+    const h = L.hold(data.store<N>(story))
+    h.commit(L.add(h.log, { parent: null, text: "a" }))
+    const before = data.stories.list()[0].updated
+    const other = data.stories.create(card)
+    assert.equal(data.stories.list()[0].id, other)
+    h.commit([h.log, { head: h.log.head }], { node: NodeId.make(0), calls: [call("direct")] })
+    const [first, second] = data.stories.list()
+    assert.deepEqual([first.id, second.id], [story, other])
+    assert.ok(first.updated > second.updated && second.updated > before)
+  } finally {
+    clock.mockRestore()
+    data.close()
+  }
 })
 
 it.effect("a record that fails after its node landed files the failed call under that node", () =>

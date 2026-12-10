@@ -2,19 +2,22 @@ import { Button } from "@ui-sdk/solid/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
 import type { StageNotebook } from "@effect-tavern/runtime/src/journal.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { Caret, Edit } from "./icons.tsx"
 import { t } from "./i18n.ts"
-import { preparing, stories, working } from "./store.ts"
+import { stories, working } from "./store.ts"
 import { notify } from "./toast.ts"
-import { readNodeDetail, saveNotebook } from "./story-wire.ts"
+import type { TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
+import { AsyncView } from "./async-view.tsx"
+import { saveNotebook } from "./story-wire.ts"
+import { fetchDetail } from "./wire.ts"
 
 const fields = ["nextDirection", "beats", "offscreen"] as const
 const entries = (text: string, original?: readonly string[]) =>
   original?.join("\n") === text ? original : text.split("\n").filter((line) => line.trim())
 
-export const Notebook = (props: { id: NodeId }) => {
+export const Notebook = (props: { id: NodeId; detail?: () => TurnDetail }) => {
   const listing = read(stories)
   const target = createMemo(
     () => {
@@ -25,38 +28,35 @@ export const Notebook = (props: { id: NodeId }) => {
   )
   return (
     <Show when={target()} keyed>
-      {(node) => <NodeNotebook {...node} />}
+      {(node) => {
+        const [open, setOpen] = createSignal(false)
+        return (
+          <Collapsible open={open()} onOpenChange={setOpen}>
+            <CollapsibleTrigger class="inline-flex items-center gap-1 text-footnote text-ink-2">
+              <Caret aria-hidden="true" />
+              {t("notebook.title")}
+            </CollapsibleTrigger>
+            <CollapsiblePanel class="grid gap-2 pt-2">
+              <Show when={open()}>
+                <AsyncView>
+                  <NodeNotebook {...node} detail={props.detail} />
+                </AsyncView>
+              </Show>
+            </CollapsiblePanel>
+          </Collapsible>
+        )
+      }}
     </Show>
   )
 }
 
-const NodeNotebook = (props: { id: NodeId; story: StoryId }) => {
+const NodeNotebook = (props: { id: NodeId; story: StoryId; detail?: () => TurnDetail }) => {
   const busy = read(working)
   const [draft, setDraft] = createSignal<Record<(typeof fields)[number], string>>()
   const [saving, setSaving] = createSignal(false)
-  const background = read(preparing)
-  const [open, setOpen] = createSignal(false)
-  const [notebook, setNotebook] = createSignal<StageNotebook>()
-  const [ready, setReady] = createSignal(false)
+  const detail = createMemo(() => (props.detail ? props.detail() : fetchDetail(props.id)))
+  const notebook = () => detail().notebook
   let original: StageNotebook | undefined
-  let generation = 0
-  createEffect(
-    () => [open(), background() === props.id, props.id] as const,
-    ([opened, , id]) => {
-      const version = ++generation
-      if (!opened) return
-      setReady(false)
-      void readNodeDetail(id, props.story)
-        .then((snapshot) => {
-          if (version !== generation) return
-          setNotebook(snapshot.notebook)
-          setReady(true)
-        })
-        .catch(() => {
-          if (version === generation) notify.error(t("common.actionFailed"))
-        })
-    },
-  )
   const begin = () => {
     original = notebook()
     setDraft({
@@ -78,9 +78,6 @@ const NodeNotebook = (props: { id: NodeId; story: StoryId }) => {
     setSaving(true)
     try {
       await saveNotebook(props.story, props.id, notebook)
-      generation++
-      setNotebook(notebook)
-      setReady(true)
       setDraft(undefined)
     } catch {
       notify.error(t("common.saveFailed"))
@@ -89,65 +86,57 @@ const NodeNotebook = (props: { id: NodeId; story: StoryId }) => {
     }
   }
   return (
-    <Collapsible open={open()} onOpenChange={setOpen}>
-      <CollapsibleTrigger class="inline-flex items-center gap-1 text-footnote text-ink-2">
-        <Caret aria-hidden="true" />
-        {t("notebook.title")}
-      </CollapsibleTrigger>
-      <CollapsiblePanel class="grid gap-2 pt-2">
-        <Show
-          when={draft()}
-          fallback={
-            <>
-              <For each={fields}>
-                {(field) => (
-                  <Show when={notebook()?.[field]}>
-                    {(value) => (
-                      <div class="grid gap-1">
-                        <span class="text-caption text-ink-2">{t(`notebook.${field}`)}</span>
-                        <div class="whitespace-pre-wrap wrap-anywhere">
-                          {typeof value() === "string" ? value() : (value() as readonly string[]).join("\n")}
-                        </div>
-                      </div>
-                    )}
-                  </Show>
+    <Show
+      when={draft()}
+      fallback={
+        <>
+          <For each={fields}>
+            {(field) => (
+              <Show when={notebook()?.[field]}>
+                {(value) => (
+                  <div class="grid gap-1">
+                    <span class="text-caption text-ink-2">{t(`notebook.${field}`)}</span>
+                    <div class="whitespace-pre-wrap wrap-anywhere">
+                      {typeof value() === "string" ? value() : (value() as readonly string[]).join("\n")}
+                    </div>
+                  </div>
                 )}
-              </For>
-              <Button class="btn sm justify-self-start" disabled={busy() || !ready()} onClick={begin}>
-                <Edit aria-hidden="true" />
-                {t("notebook.edit")}
-              </Button>
-            </>
-          }
-        >
-          {(form) => (
-            <>
-              <For each={fields}>
-                {(field) => (
-                  <label class="grid gap-1 text-footnote text-ink-2">
-                    {t(`notebook.${field}`)}
-                    <textarea
-                      class="field"
-                      rows={2}
-                      value={form()[field]}
-                      disabled={saving()}
-                      onInput={(e) => setDraft({ ...form(), [field]: e.currentTarget.value })}
-                    />
-                  </label>
-                )}
-              </For>
-              <div class="flex gap-2">
-                <Button class="btn sm" disabled={saving() || busy()} onClick={() => void save()}>
-                  {t("common.save")}
-                </Button>
-                <Button class="btn sm" disabled={saving()} onClick={() => setDraft(undefined)}>
-                  {t("common.cancel")}
-                </Button>
-              </div>
-            </>
-          )}
-        </Show>
-      </CollapsiblePanel>
-    </Collapsible>
+              </Show>
+            )}
+          </For>
+          <Button class="btn sm justify-self-start" disabled={busy()} onClick={begin}>
+            <Edit aria-hidden="true" />
+            {t("notebook.edit")}
+          </Button>
+        </>
+      }
+    >
+      {(form) => (
+        <>
+          <For each={fields}>
+            {(field) => (
+              <label class="grid gap-1 text-footnote text-ink-2">
+                {t(`notebook.${field}`)}
+                <textarea
+                  class="field"
+                  rows={2}
+                  value={form()[field]}
+                  disabled={saving()}
+                  onInput={(e) => setDraft({ ...form(), [field]: e.currentTarget.value })}
+                />
+              </label>
+            )}
+          </For>
+          <div class="flex gap-2">
+            <Button class="btn sm" disabled={saving() || busy()} onClick={() => void save()}>
+              {t("common.save")}
+            </Button>
+            <Button class="btn sm" disabled={saving()} onClick={() => setDraft(undefined)}>
+              {t("common.cancel")}
+            </Button>
+          </div>
+        </>
+      )}
+    </Show>
   )
 }

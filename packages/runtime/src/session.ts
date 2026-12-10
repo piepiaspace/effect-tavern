@@ -496,6 +496,7 @@ export const makeSession = ({
         rawProse: ___,
         stageRevision: _rev,
         notebook: _notebook,
+        notebookEdited: _edited,
         motifs: _motifs,
         beforeOver,
         ...t
@@ -530,12 +531,11 @@ export const makeSession = ({
       })
     },
     prepareNotebook: (id: NodeId, active: () => boolean): Events | undefined => {
-      if (!getPrepared().card.director) return
       const A = assembly()
       return scope(A).prepareNotebook(id, () => active() && assembly() === A)
     },
     setNotebook: (id: NodeId, notebook: StageNotebook): Change =>
-      now().amend(id, (cur) => ({ node: { ...cur, notebook }, fold: false }))!,
+      now().amend(id, (cur) => ({ node: { ...cur, notebook, notebookEdited: true }, fold: false }))!,
     /** The player sets fields on a node (a status bar's +/-): effects appended to the node's `adjust`, validated against
      *  the card's bounds and enums now, replayed in the fold after everything the turn itself did. Every descendant sees
      *  it. A value outside the field throws and leaves the node as it was. */

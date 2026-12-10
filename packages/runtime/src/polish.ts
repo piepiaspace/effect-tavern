@@ -299,7 +299,7 @@ const compile = (pattern: string): RegExp | null => {
 /** Whether `pattern` is a non-empty, syntactically valid JS RegExp. */
 export const isValidPattern = (pattern: string): boolean => compile(pattern) !== null
 
-const forEachNarrationSegment = (
+export const forEachNarrationSegment = (
   masked: string,
   start: number,
   end: number,
@@ -680,11 +680,11 @@ export const marked = (text: string, targets: readonly Target[]) => {
 export const splice = (
   text: string,
   targets: readonly Target[],
-  out: Readonly<Record<string, string>>,
+  out: Readonly<Record<string, string | undefined>>,
   { allowDelete = true }: { allowDelete?: boolean } = {},
 ) => {
   if (!targets.length) return text
-  const hasBlank = allowDelete && targets.some((t) => out[t.id] !== undefined && !out[t.id].trim())
+  const hasBlank = allowDelete && targets.some((t) => out[t.id]?.trim() === "")
   let allowAllBlanks = false
   if (hasBlank) {
     let at = 0

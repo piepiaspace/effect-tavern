@@ -360,6 +360,7 @@ export const Composer = () => {
               class="icon"
               aria-label={t("notebook.stop")}
               title={t("notebook.stop")}
+              disabled={turn.stoppingPreparation() !== null}
               onPointerDown={keep}
               onClick={() => void turn.stop()}
             >

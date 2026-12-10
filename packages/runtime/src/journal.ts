@@ -40,6 +40,7 @@ export interface Turn {
   beforeOver?: Exclude<TurnEnd, "over"> // how this leaf ended before a record made rules.over hold
   direction?: string // the complete direction supplied to the narrator for this turn
   notebook?: StageNotebook // branch-local notes for the next turn
+  notebookEdited?: true // a player's complete replacement, including an explicit clear
   motifs?: readonly string[] // offstage editorial material, separate from the player’s notebook
   reply: readonly Part[] // the model's output as parts; the prose is `textOf(reply)` and non-authoritative
   adjust?: readonly (typeof Effect_.Type)[] // the player's field edits on this node, applied last in the fold; replayed like any effect

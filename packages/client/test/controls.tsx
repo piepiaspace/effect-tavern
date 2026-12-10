@@ -97,9 +97,19 @@ let cpStanding:
   updatedAt: null,
 }
 const cpCalls: string[] = []
+let stopCalls = 0
+let releaseStop: (() => void) | undefined
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   if (typeof init?.body === "string") requests.push(init.body)
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+  if (url.endsWith("/stop")) {
+    stopCalls++
+    await new Promise<void>((resolve) => {
+      releaseStop = resolve
+    })
+    return Response.json({ stopped: "halted" })
+  }
+  if (url.endsWith("/stories")) return Response.json(registry.get(stories))
   if (url.includes("/checkpoints/hat/h-cp")) {
     if ((init?.method ?? "GET") === "GET") {
       cpCalls.push("GET")
@@ -723,6 +733,13 @@ const run = async () => {
       sendBtn()?.disabled === false && document.querySelector(`button[aria-label="${t("notebook.stop")}"]`),
       "sleep-time direction can be stopped independently while Send remains available",
     )
+    const stopButton = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("notebook.stop")}"]`)
+    stopButton?.click()
+    check(await until(() => stopButton?.disabled && releaseStop), "Stop acknowledges the pending request")
+    stopButton?.click()
+    check(stopCalls === 1 && !sendBtn()?.disabled, "a slow Stop cannot be sent twice or hold Send")
+    releaseStop?.()
+    await quiet()
     registry.set(stories, storyListing)
   }
   registry.set(stage, "narrate")

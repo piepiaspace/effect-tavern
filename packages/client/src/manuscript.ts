@@ -41,7 +41,6 @@ export interface Manuscript {
   summary: string
   hasPlayerCharacter: boolean
   director: boolean
-  deviationJudge: string
   playbook: string
   personaName: string
   personaText: string
@@ -140,7 +139,6 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   summary: card.summary ?? "",
   hasPlayerCharacter: card.hasPlayerCharacter !== false,
   director: !!card.director,
-  deviationJudge: typeof card.director === "object" ? (card.director.deviationJudge ?? "") : "",
   playbook: typeof card.director === "object" ? card.director.playbook : "",
   personaName: card.persona?.name ?? "",
   personaText: card.persona?.text ?? "",
@@ -154,7 +152,6 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
   const text = [
     m.personaText,
     m.playbook,
-    m.deviationJudge,
     ...m.openings.flatMap((o) => [o.text, o.note ?? ""]),
     ...m.prompts.flatMap((p) => [
       p.title,
@@ -307,16 +304,11 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
     next = put(next, "hasPlayerCharacter", m.hasPlayerCharacter ? undefined : false)
   const director = card.director
   const priorBook = typeof director === "object" ? director.playbook : ""
-  const priorJudge = typeof director === "object" ? (director.deviationJudge ?? "") : ""
-  if (m.director !== !!director || m.playbook !== priorBook || m.deviationJudge !== priorJudge) {
+  if (m.director !== !!director || m.playbook !== priorBook) {
     const codeMode = typeof director === "object" ? director.codeMode : undefined
     const spec =
-      m.playbook.trim() || m.deviationJudge.trim() || codeMode !== undefined
-        ? {
-            playbook: m.playbook,
-            ...(m.deviationJudge.trim() && { deviationJudge: m.deviationJudge }),
-            ...(codeMode !== undefined && { codeMode }),
-          }
+      m.playbook.trim() || codeMode !== undefined
+        ? { playbook: m.playbook, ...(codeMode !== undefined && { codeMode }) }
         : true
     next = put(next, "director", m.director ? spec : undefined)
   }

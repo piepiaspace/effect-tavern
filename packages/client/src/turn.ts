@@ -16,6 +16,7 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { whenActive as watched } from "./host.ts"
+import { make } from "./atom.ts"
 import { t } from "./i18n.ts"
 import { notify } from "./toast.ts"
 import {
@@ -109,6 +110,7 @@ export const createTurn = ({
   let waiting: (() => void) | undefined // a reconnect waiting for the page to be active
   let before: L.Log<Node> | null = null // the timeline as it stood when the turn in flight began or was first attached
   let asked: Action | undefined // the action that began it, when this client sent it (none for one attached on landing)
+  const stoppingPreparation = make<symbol | null>(null)
   // A stop on its way: a stream that ends meanwhile may be its withdrawal (the server ends the stream empty), so it is
   // read again only once the stop is answered and did not withdraw the turn.
   let stopping: object | undefined
@@ -321,15 +323,19 @@ export const createTurn = ({
       registry.set(error, null)
       go({ kind: "runStage", node: id, stage: "theater", product })
     },
+    stoppingPreparation,
     stop: async (): Promise<void> => {
       if (!registry.get(working)) {
-        if (registry.get(preparing) !== undefined) {
-          try {
-            await stop()
-            await wire.fetchStories()
-          } catch {
-            notifyError?.(t("common.actionFailed"))
-          }
+        if (registry.get(preparing) === undefined || registry.get(stoppingPreparation)) return
+        const request = Symbol()
+        registry.set(stoppingPreparation, request)
+        try {
+          await stop()
+          await wire.fetchStories()
+        } catch {
+          if (registry.get(stoppingPreparation) === request) notifyError?.(t("common.actionFailed"))
+        } finally {
+          if (registry.get(stoppingPreparation) === request) registry.set(stoppingPreparation, null)
         }
         return
       }
@@ -375,6 +381,7 @@ export const createTurn = ({
     abandon: (): void => {
       clearCheckout()
       quiet()
+      registry.set(stoppingPreparation, null)
       ;[before, asked, stopping, missed] = [null, undefined, undefined, false]
       for (const close of streams) close()
       streams = []
