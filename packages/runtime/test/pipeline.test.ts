@@ -357,6 +357,34 @@ test("outline and offscreen memory cross quiet turns and transcript cuts only on
   assert.doesNotMatch(requests.at(-1)!, /Guard relieved|Courier at sea|Sibling-only plan/)
 })
 
+test("director can clear resolved beats and offscreen threads with empty lists", async () => {
+  const requests: string[] = []
+  let reply = JSON.stringify({ offscreen: [] })
+  const S = makeSession({
+    card: { ...chat, products: [], director: true },
+    rows: () => ({}),
+    model: () =>
+      fake((o) => {
+        const d = readStage(o)
+        if (d.phase === "direct") {
+          requests.push(o.prompt.map(fakeText).join("\n"))
+          return { text: reply }
+        }
+        return defaultAnswer(d)
+      }),
+  })
+  const root = S.greet({ text: "Harbor dusk." }).node!
+  S.setNotebook(root.id, { beats: ["Act 1"], offscreen: ["Courier at sea"] })
+  const first = await Effect.runPromise(outcome(S.act(root.id, { text: "wait" })))
+  await Effect.runPromise(Stream.runDrain(S.prepareNotebook(first.id, () => true)!))
+  assert.deepEqual(S.detail(first.id).notebook, { offscreen: [] })
+  reply = "{}"
+  const second = await Effect.runPromise(outcome(S.act(first.id, { text: "continue" })))
+  await Effect.runPromise(Stream.runDrain(S.prepareNotebook(second.id, () => true)!))
+  assert.match(requests.at(-1)!, /"beats":\["Act 1"\]/)
+  assert.doesNotMatch(requests.at(-1)!, /Courier at sea/)
+})
+
 test("a successful rerecord invalidates machine preparation and preserves a player's replacement", async () => {
   let quiet = false
   let broken = false

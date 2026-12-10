@@ -368,4 +368,12 @@ test("a successful probe continues and a valid commit closes on the same tool ca
     assert.equal(requests.length, rounds.length)
     if (rounds.length === 2) assert.match(JSON.stringify(requests[1].prompt), /inspect/)
   }
+  const { model, requests } = script([
+    [call("0", "run_code", { kind: "inspect" }), call("1", "run_code", { kind: "commit" })],
+  ])
+  const out = await run(model, o)
+  assert.equal(out.status, "completed")
+  assert.equal(requests.length, 1)
+  assert.equal(out.trace[0].calls.length, 2)
+  assert.equal(out.trace[0].calls[0].result.ok, true)
 })

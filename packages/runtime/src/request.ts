@@ -87,11 +87,11 @@ const NOTE = {
 const LOOKUP =
   'Choose the context this turn needs from what <input> names, asks about or acts on. The Available line above lists what can be read: when it is complete, read the IDs needed or stop, in one step; otherwise it gives the counts and the entries matching <input>, and other names can be searched. Use the player note as well as the line: read directly requested references and applicable scene or writing guidance. Skip incidental comparisons and explicitly declined entries. Follow references in the returned text when needed. <recalled_context> and Current are already supplied. Once sufficient—or if nothing is needed—stop with one brief status note (e.g. "No additional context needed."); never reply to <input>, write dialogue, or continue the story.'
 const DIRECT =
-  "Give the narrator a short nextDirection for this input only when the playbook, recent scenes or recalled context calls for one. Respect the player's change of course. Return an empty object for an ordinary transition. Do not write dialogue or narrate."
+  "Provide a brief nextDirection for the narrator only when the playbook, rules, recent scenes, or recalled context call for guidance. Follow the player's lead when they redirect the scene; leave nextDirection unset for an ordinary continuation. Do not write dialogue or narrate."
 const SLEEP_DIRECT =
-  "Read the settled state and recent scenes. Prepare a brief nextDirection for the following turn only if the scene has a concrete next beat. Record beats only for actual outline progress and offscreen only for consequential off-stage movement. Prefer an empty object on quiet turns. Never invent activity to fill a field or write the player's next move."
+  "Review the settled state and recent scenes. Set a brief nextDirection for the following turn only if a concrete next beat is emerging. Keep beats and offscreen as concise lists of currently active outline progress and consequential off-stage developments—carry forward what is still active, drop what has resolved (return an empty list to clear a resolved list), and leave fields unset on quiet turns. Never invent activity to fill a field or dictate the player's next move."
 const REVIEW_MOTIFS =
-  "List a motif only when a distinctive image or turn of phrase recurs across several of these scenes. Give one short description per repeated pattern in the motifs field. Omit it when none recur."
+  "List a motif only when a distinctive image or turn of phrase recurs across multiple scenes above. Give one short description per repeated pattern in motifs, or omit it when none recur."
 const RECORD_TOOLS =
   "Use the native tools only for facts already established in <scene>; never continue the story, write prose, or infer events beyond <scene>. Read current values before updating. Insert creates an entity with a host-generated ID; patch changes defined fields; remove deletes an entity. Omit unchanged data. Finish by calling finish_record once with the required fields, even if no world data changed."
 /** The readouts' rule of evidence, once, before the Questions line (#83: a question the scene raised but did not settle
@@ -723,7 +723,14 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
     case "direct":
       if (a.sleep === "motifs")
         return {
-          messages: [sys(STAGE_ROLE), tagged("draft", a.history.map((s) => s.prose).join("\n\n"), REVIEW_MOTIFS)],
+          messages: [
+            sys(STAGE_ROLE),
+            usr(
+              [tag("recent_scenes", a.history.map((s) => tag("scene", s.prose)).join("\n\n")), REVIEW_MOTIFS].join(
+                "\n\n",
+              ),
+            ),
+          ],
           traces: [],
           omitted,
         }
@@ -735,7 +742,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ...lines("rules", a.rules),
             ...lines(
               "recent_scenes",
-              a.history.map((scene) => sceneBody({ text: scene.input }, scene.prose)),
+              a.history.map((scene) => tag("scene", sceneBody({ text: scene.input }, scene.prose))),
               "\n\n",
             ),
             tag("state", JSON.stringify({ fields: a.state.fields, world: a.state.world, derived: a.state.derived })),

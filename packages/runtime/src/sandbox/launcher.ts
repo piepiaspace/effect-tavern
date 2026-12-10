@@ -82,7 +82,8 @@ export function launch(
         worker.onmessageerror = () => post({ kind: "error", message: "Invalid sandbox worker message" })
         worker.postMessage({ kind: "start", data: { image, request, stop } } satisfies WorkerRequest)
       } catch (cause) {
-        if (!worker) release()
+        if (worker) close()
+        else release()
         post({ kind: "error", message: messageOf(cause) })
       }
     },

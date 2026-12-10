@@ -106,6 +106,7 @@ export const makeTurn = (
     preparing = job
     job.fiber = Effect.runFork(
       Stream.runDrain(observe({ kind: "sleepDirect", node }, events)).pipe(
+        Effect.ignoreCause,
         Effect.ensuring(
           Effect.sync(() => {
             if (preparing !== job) return

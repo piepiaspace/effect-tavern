@@ -254,7 +254,7 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
 
   assert.equal(
     text(line.direct[2]),
-    '<playbook>\nFind Li\n</playbook>\n\n<rules>\nB does not die\n</rules>\n\n<recent_scenes>\nPlayer\'s line: hello\n\nPROSE#1\n</recent_scenes>\n\n<state>\n{"fields":{"hp":40},"world":{}}\n</state>\n\nPlayer note: 虚晃一招',
+    '<playbook>\nFind Li\n</playbook>\n\n<rules>\nB does not die\n</rules>\n\n<recent_scenes>\n<scene>\nPlayer\'s line: hello\n\nPROSE#1\n</scene>\n</recent_scenes>\n\n<state>\n{"fields":{"hp":40},"world":{}}\n</state>\n\nPlayer note: 虚晃一招',
   )
   assert.match(text(line.direct[3]), /^<input>\n我拔剑。\n<\/input>\n\n\S/)
 
