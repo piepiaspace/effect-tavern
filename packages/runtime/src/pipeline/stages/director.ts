@@ -25,12 +25,16 @@ const branchNotebook = (path: readonly Turn[], nextDirection?: string): StageNot
   let offscreen: StageNotebook["offscreen"]
   for (let i = path.length - 1; i >= 0; i--) {
     const node = path[i]
-    beats ??= node.notebook?.beats
-    offscreen ??= node.notebook?.offscreen
-    if (node.notebookEdited || (beats && offscreen)) break
+    if (beats === undefined && node.notebook?.beats !== undefined) beats = node.notebook.beats
+    if (offscreen === undefined && node.notebook?.offscreen !== undefined) offscreen = node.notebook.offscreen
+    if (node.notebookEdited || (beats !== undefined && offscreen !== undefined)) break
   }
-  return nextDirection || beats || offscreen
-    ? { ...(nextDirection && { nextDirection }), ...(beats && { beats }), ...(offscreen && { offscreen }) }
+  return nextDirection || beats?.length || offscreen?.length
+    ? {
+        ...(nextDirection && { nextDirection }),
+        ...(beats?.length && { beats }),
+        ...(offscreen?.length && { offscreen }),
+      }
     : undefined
 }
 
@@ -96,7 +100,7 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
           { deviation: { type: "boolean", instructions: DEVIATION } },
           (answers) => {
             const p = probabilityOf(answers.deviation)
-            return { lines: [{ label: DEVIATION, p, band: [HI, HI] }], value: p !== null && p > HI }
+            return { lines: [{ label: DEVIATION, p, band: [HI, HI] }], ...(p !== null && { value: p > HI }) }
           },
           { semantic: true },
         )
@@ -127,29 +131,24 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
       (emit) =>
         Effect.gen(function* () {
           const state = scene.derived.at(path).context()
+          const inherited = direct ? branchNotebook(path.slice(0, -1)) : undefined
           const notes: typeof EditorialNotes.Type = yield* calls.obj(
             emit,
             "direct",
             direct ? (review ? EditorialNotes : StageNotebook) : Motifs,
             direct
-              ? guide(
-                  history,
-                  state,
-                  node.input,
-                  branchNotebook(path.slice(0, -1)),
-                  node.deliveries,
-                  review ? "review" : "notebook",
-                )
+              ? guide(history, state, node.input, inherited, node.deliveries, review ? "review" : "notebook")
               : calls.ask(state, node.input, { stage: "direct", sleep: "motifs", history }),
           )
           const direction = notes.nextDirection?.trim()
-          const progress = notes.beats?.filter((s) => s.trim())
-          const movements = notes.offscreen?.filter((s) => s.trim())
+          const progress = notes.beats?.map((s) => s.trim()).filter(Boolean)
+          const movements = notes.offscreen?.map((s) => s.trim()).filter(Boolean)
           const motifs = review ? [...new Set(notes.motifs?.map((s) => s.trim()).filter(Boolean))] : []
-          const notebook = {
+          const notebook: StageNotebook = {
             ...(direction && { nextDirection: direction }),
-            ...(progress?.length && { beats: progress }),
-            ...(movements?.length && { offscreen: movements }),
+            ...(progress !== undefined && (progress.length > 0 || inherited?.beats?.length) && { beats: progress }),
+            ...(movements !== undefined &&
+              (movements.length > 0 || inherited?.offscreen?.length) && { offscreen: movements }),
           }
           const changeSet = {
             ...(Object.keys(notebook).length && { notebook }),

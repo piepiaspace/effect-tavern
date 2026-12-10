@@ -195,14 +195,15 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
             const signature = canonical([call.toolName, call.input])
             const previous = cache.get(call.toolCallId)
             const isFinish = "tool" in completion && completion.tool === call.toolName
+            const isTerminalOnly = isFinish && !completion.when
             let result: ToolResult
             let replayed = false
             if (previous && previous.signature !== signature)
               throw new Error(`toolCallId ${call.toolCallId} was reused with different input`)
-            if (isFinish && (position !== r.toolCalls.length - 1 || failedThisStep)) {
+            if (isTerminalOnly && (position !== r.toolCalls.length - 1 || failedThisStep)) {
               result = error(
                 "completion_blocked",
-                "Completion must be last, after successful preceding calls. Correct errors and finish with a new toolCallId.",
+                "Completion must be last, after successful preceding calls. Correct the errors and try again.",
               )
             } else if (previous) {
               result = copy(previous.result)
@@ -242,8 +243,9 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
                 },
               ],
             })
-            if (isFinish && result.ok && (!completion.when || completion.when(result.value)))
-              return completed(result.value)
+            if (isFinish && result.ok && (!completion.when || completion.when(result.value))) {
+              if (position === r.toolCalls.length - 1 && !failedThisStep) return completed(result.value)
+            }
           }
         }
         return exhausted("steps")

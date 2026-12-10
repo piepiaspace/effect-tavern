@@ -109,3 +109,30 @@ test("late notebook commits compare the captured branch and author guidance befo
     }
   }
 })
+
+test("a failing background preparation clears preparing cleanly without breaking the story", async () => {
+  const card = { ...chat, director: { playbook: "The west gate is closed." } }
+  const data = open(":memory:")
+  const lib = library({
+    data,
+    model: () =>
+      fake((call) => {
+        const doc = readStage(call)
+        if (doc.phase === "direct" && Object.hasOwn(doc.schemas ?? {}, "beats")) throw new Error("upstream 503")
+        return defaultAnswer(doc, { options: [] })
+      }),
+  })
+  try {
+    lib.cards.install(card, { via: "file" })
+    const story = lib.stories.create(card.id)
+    await collect(lib.submit(story, { kind: "greet" }))
+    await collect(lib.submit(story, { kind: "act", input: { text: "Wait by the gate." } }))
+    await vi.waitFor(() => assert.equal(lib.turn(story).preparing, undefined))
+    assert.equal(lib.turn(story).busy, null)
+    const next = await collect(lib.submit(story, { kind: "act", input: { text: "Try again." } }))
+    assert.ok(next.every((e) => e.kind !== "error"))
+  } finally {
+    lib.abort()
+    data.close()
+  }
+})

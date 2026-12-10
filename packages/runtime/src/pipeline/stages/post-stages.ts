@@ -86,7 +86,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         ...(text.length >= FLOOR
           ? (resolved.polish?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim())
           : []),
-        ...(motifs?.length
+        ...(motifs?.length && calls.hasDecision()
           ? [
               {
                 id: "recent-motifs",
