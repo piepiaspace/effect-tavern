@@ -4,6 +4,7 @@ import { CardId } from "../src/ids.ts"
 import { cardIdError, checkValue } from "../src/author.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import { starter } from "./rows.ts"
+import { bunPreparePure } from "./sandbox.ts"
 
 /** A card's text as a value: YAML, and JSON with it (a JSON document is a YAML one). Not yet decoded. */
 export const parseCard = (text: string): unknown => Bun.YAML.parse(text)
@@ -14,7 +15,7 @@ export const readCard = async (path: string | URL): Promise<Card> => decodeCard(
 
 export const checkCard = (source: string): ReturnType<typeof checkValue> => {
   try {
-    return checkValue(parseCard(source), starter)
+    return checkValue(parseCard(source), starter, { preparePure: bunPreparePure })
   } catch (e) {
     return {
       ...checkValue(undefined),

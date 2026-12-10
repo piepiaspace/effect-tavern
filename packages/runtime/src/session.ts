@@ -36,6 +36,7 @@ import { expandInput } from "./names.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Theater } from "./theater.ts"
 import { applyPatch, StateError } from "./state.ts"
+import type { PureInvoker } from "./state-check.ts"
 import { pipelineFor } from "./pipeline/run.ts"
 import { storyLog } from "./pipeline/story.ts"
 import { emitting } from "./pipeline/events.ts"
@@ -162,6 +163,7 @@ export const makeSession = ({
   store,
   hat,
   policy: P = policyFor(),
+  preparePure,
 }: {
   /** The card: one fixed card, or its latest version read on every request (library.ts: the shelf's `prepared`), so a
    *  card edit reaches an open story with no new session. */
@@ -178,8 +180,10 @@ export const makeSession = ({
   // the fold boundary, a value or read on every fold (library.ts: the narrate model's window, so a routing edit is in
   // force from the next request); tests pass a small budget to fold short scripted prose
   policy?: Policy | (() => Policy)
+  /** Optional QuickJS pure-logic compiler for inline `Card` values with `card.logic`. */
+  preparePure?: (source: string) => PureInvoker
 }) => {
-  const fixed = typeof card === "function" ? undefined : prepareCard(card, 0)
+  const fixed = typeof card === "function" ? undefined : prepareCard(card, 0, undefined, { preparePure })
   const getPrepared = typeof card === "function" ? card : () => fixed!
   const story = storyLog(store)
   const { held, chain, turnOf, rest, commit } = story
@@ -541,6 +545,8 @@ export const makeSession = ({
           const targetPath = op.path.endsWith("/-") ? op.path.slice(0, -2) + "/0" : op.path
           const node = S.compiledState.resolvePointer(targetPath)
           if (!node) throw new Rejected({ message: `${op.path}: unknown state path` })
+          if (op.op === "remove" && !node.optional)
+            throw new Rejected({ message: `${op.path}: cannot remove required state field` })
           if ((op.op === "add" || op.op === "replace") && node.validate) node.validate(op.value)
         }
         applyPatch(currentState, patches)

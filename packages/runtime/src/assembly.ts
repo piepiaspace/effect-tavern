@@ -100,9 +100,7 @@ export const prepareCard = (
       : card.logic && options?.preparePure
         ? compileCardLogic(cardLogicSource(card.logic), options.preparePure)
         : undefined
-  const state = sameMechanics
-    ? previous.state
-    : compileState(card.state, logic?.hasNormalize ? (next, prev) => logic.normalize(next, prev) : undefined)
+  const state = sameMechanics ? previous.state : compileState(card.state)
   const sameViews = previous && canonicalJson(previous.card.views ?? []) === canonicalJson(card.views ?? [])
   return {
     card,

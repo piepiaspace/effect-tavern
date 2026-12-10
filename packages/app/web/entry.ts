@@ -2,14 +2,22 @@
 // routing names, and the client's fetch of /api is answered by the server's own handler, the Wire a listener mounts.
 import { served } from "./host.ts"
 import { showFailure, started } from "./failure.ts"
+import { preparePageSandbox } from "./sandbox.ts"
 import { openSqlite } from "@effect-tavern/server/src/sqlite.ts"
 import { standalone } from "@effect-tavern/server/src/host.ts"
 import { refresh } from "@effect-tavern/server/src/names.ts"
 
 try {
   const data = openSqlite("tavern.db")
-  served.resolve(standalone(data, { page: true }).handler)
-  void refresh(data)
+  void preparePageSandbox()
+    .then(
+      (s) => s.preparePure,
+      () => undefined,
+    )
+    .then((preparePure) => {
+      served.resolve(standalone(data, { page: true, preparePure }).handler)
+      void refresh(data)
+    })
 } catch (e) {
   // a library this build cannot read (one a newer app has upgraded, say): every /api request fails with it, and the
   // client would draw an empty app over that. The player is told instead (failure.ts).

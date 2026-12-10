@@ -14,6 +14,7 @@ import {
   ReviewOutput,
 } from "@effect-tavern/runtime/src/workshop.ts"
 import { selectedText, cardPaths } from "@effect-tavern/runtime/src/paths.ts"
+import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { Effect, Schema } from "effect"
 
 const prompts = {
@@ -22,7 +23,7 @@ const prompts = {
   sort: "Place whole paragraph indices at lore.<new-id>.text, fiction.<new-id>, greetings[n], or lore.<id>.layers[n]; append only and combine paragraphs in source order.",
   review: "Report consistency warnings at existing card paths.",
 }
-export const author = (model: () => Model) => {
+export const author = (model: () => Model, options?: { readonly preparePure?: (source: string) => PureInvoker }) => {
   const ask = async <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
     schema: S,
     operation: keyof typeof prompts,
@@ -53,12 +54,12 @@ export const author = (model: () => Model) => {
       const prompt = { card: mechanical(card), selected, intent: input.intent }
       let output = await ask(CompileOutput, "compile", prompt)
       let candidate = applyCompile(card, output)
-      let diagnostics = validateCard(candidate).diagnostics
+      let diagnostics = validateCard(candidate, options).diagnostics
       const repair = diagnostics.filter((d) => d.level === "error" && d.rule !== "empty-text")
       if (repair.length) {
         output = await ask(CompileOutput, "compile", { ...prompt, previous: output, diagnostics: repair })
         candidate = applyCompile(card, output)
-        diagnostics = validateCard(candidate).diagnostics
+        diagnostics = validateCard(candidate, options).diagnostics
       }
       return { candidate, diagnostics }
     },

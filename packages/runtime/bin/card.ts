@@ -12,6 +12,7 @@ import { view } from "../src/view.ts"
 import { phases } from "../src/session.ts"
 import { previewText, previewViews } from "../src/view-preview.ts"
 import { plain, starter } from "../support/rows.ts"
+import { bunPreparePure } from "../support/sandbox.ts"
 import { viewNode } from "../support/view-node.ts"
 
 const card = Argument.String("card").pipe(Argument.withDescription("path to a .yaml card file"))
@@ -287,6 +288,7 @@ const show = Command.make(
               prose: Option.getOrUndefined(prose),
               lore,
               ...(worn && { hat: worn }),
+              preparePure: bunPreparePure,
             },
           ),
         catch: (e) => (e as Error).message,

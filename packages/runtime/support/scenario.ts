@@ -10,6 +10,7 @@ import { TurnEnd } from "../src/stage-state.ts"
 import { compileState, getAtPointer } from "../src/state.ts"
 import { compileTheaterSchema } from "../src/theater.ts"
 import { plain } from "./rows.ts"
+import { bunPreparePure } from "./sandbox.ts"
 import { defaultAnswer, readStage } from "./script.ts"
 
 const Expect = Schema.Struct({
@@ -140,7 +141,7 @@ export const playScenario = async (
     return defaultAnswer(doc, { state: {}, events: [], options: [] })
   })
 
-  const session = makeSession({ card, rows: () => rows, model: () => model })
+  const session = makeSession({ card, rows: () => rows, model: () => model, preparePure: bunPreparePure })
   if (scenario.greeting !== undefined) {
     const greeting = card.greetings[scenario.greeting]
     if (!greeting) throw new Error(`unknown greeting ${scenario.greeting}`)

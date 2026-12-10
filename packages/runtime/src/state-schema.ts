@@ -349,9 +349,10 @@ export const renderTsType = (
           readAnnotations(prop.annotations),
           readAnnotations(repAnnotations(deref(prop.type, refs))),
         )
+        const oneLine = (s: string) => s.replace(/\s*\r?\n\s*/g, " ").trim()
         const hints: string[] = []
-        if (ann.prompt) hints.push(`@x-prompt ${ann.prompt}`)
-        else if (ann.description) hints.push(ann.description)
+        if (ann.prompt) hints.push(`@x-prompt ${oneLine(ann.prompt)}`)
+        else if (ann.description) hints.push(oneLine(ann.description))
         if (ann.label && ann.label !== key) hints.push(`label: ${ann.label}`)
         if (ann.hidden) hints.push(`@x-hidden`)
         const comment = hints.length ? ` // ${hints.join(" | ")}` : ""

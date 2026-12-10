@@ -16,7 +16,8 @@ import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
 import { prepareHat } from "./preview.ts"
 import { requestDetailed, turnDirection, type Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
-import { applyPatch, compileState, fieldLabel, getAtPointer, type CompiledState } from "./state.ts"
+import { applyPatch, cardLogicSource, compileState, fieldLabel, getAtPointer, type CompiledState } from "./state.ts"
+import { compileCardLogic, type PureInvoker } from "./state-check.ts"
 import { tokens } from "./tokens.ts"
 import type { OmittedItem } from "./trace.ts"
 
@@ -31,6 +32,7 @@ export interface Options {
   prose?: string
   lore?: boolean
   hat?: Hat
+  preparePure?: (source: string) => PureInvoker
 }
 
 export interface Section {
@@ -84,6 +86,7 @@ export const overrides = (
 
 export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const stage = o.stage ?? "narrate"
+  const logic = card.logic && o.preparePure ? compileCardLogic(cardLogicSource(card.logic), o.preparePure) : undefined
   const compiled = compileState(card.state)
   const g = o.greeting === undefined ? undefined : card.greetings[o.greeting]
   if (o.greeting !== undefined && !g) throw new Error(`greeting ${o.greeting}: the card has ${card.greetings.length}`)
@@ -105,7 +108,11 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     }
     return out
   }
-  const scope = (st: Schema.Json) => ({ state: st, derived: {}, meta: metaOf(st) })
+  const scope = (st: Schema.Json) => ({
+    state: st,
+    derived: logic?.hasDerive ? logic.derive(st) : {},
+    meta: metaOf(st),
+  })
   const context = scope(s)
   const events = [...(g?.events ?? []), ...(o.events ?? [])]
   const fiction = fill(card.fiction, R.names)

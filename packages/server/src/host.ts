@@ -2,6 +2,7 @@
 // shelf is what the library's store holds. The settings are the caller's, read once by cli/config.ts.
 import { fake } from "@effect-tavern/provider/src/fake.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
+import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { mkdirSync } from "node:fs"
 import { libraryFile } from "./announce.ts"
 import type { Config } from "./cli/config.ts"
@@ -14,13 +15,18 @@ export const openHost = async (
   logbook?: Logbook, // the running server's (start.ts); a command's library keeps a silent one
 ) => {
   mkdirSync(dir, { recursive: true })
-  return standalone(open(libraryFile(dir)), { scripted, page }, logbook)
+  const { bunPreparePure } = await import("@effect-tavern/runtime/support/sandbox.ts")
+  return standalone(open(libraryFile(dir)), { scripted, page, preparePure: bunPreparePure }, logbook)
 }
 
 /** The standalone tavern over a library already open: `openHost`'s, and the app's (packages/app), whose host holds the file. */
 export const standalone = (
   data: ReturnType<typeof open>,
-  { scripted, page }: { scripted?: boolean; page?: boolean },
+  {
+    scripted,
+    page,
+    preparePure,
+  }: { scripted?: boolean; page?: boolean; preparePure?: (source: string) => PureInvoker },
   logbook = openLogbook({ level: "quiet" }),
 ) => {
   const model = scripted ? fake((call) => defaultAnswer(readStage(call), { notes: "", options: [] })) : undefined
@@ -28,6 +34,7 @@ export const standalone = (
     data,
     scripted,
     page,
+    ...(preparePure && { preparePure }),
     ...(model && { model: () => model, pinned: true }),
     logbook,
   })

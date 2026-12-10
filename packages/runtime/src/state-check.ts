@@ -285,12 +285,12 @@ export const checkCardLogicEffect = (
             })
             continue
           }
-          const r3 = logic.normalize(r1, r1, seed)
+          const r3 = logic.normalize(r1, sample, seed)
           if (canonicalJson(r1) !== canonicalJson(r3)) {
             issues.push({
               fn: "normalize",
               kind: "non-idempotent",
-              message: "normalize is not idempotent: normalize(normalize(s, s)) !== normalize(s, s)",
+              message: "normalize is not idempotent: normalize(normalize(s, s), s) !== normalize(s, s)",
               sample,
             })
           }

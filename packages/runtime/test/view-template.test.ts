@@ -377,7 +377,7 @@ test("The css is never name-filled either: a macro in a string or a custom prope
       css: '.pct::after { content: "{{getvar::hp}}%"; }\n/* {{note}} */\n:host { --who: "{{char}}"; --tide: "{{ state.潮位 }}"; }',
     }),
     [
-      'error css:1:25 {{getvar::hp}} is shown as written: a view does not interpolate or run macros | css holds no data: put the text in the html with data-text="fields.<x>", or bind a number with data-var-<name> and read var(--<name>)',
+      'error css:1:25 {{getvar::hp}} is shown as written: a view does not interpolate or run macros | css holds no data: put the text in the html with data-text="state.<x>", or bind a number with data-var-<name> and read var(--<name>)',
       'error css:3:17 {{char}} is shown as written: a view does not interpolate | css holds no data: put the text in the html with data-text="names.char", or bind a number with data-var-<name> and read var(--<name>)',
       'error css:3:37 {{ state.潮位 }} is shown as written: a view does not interpolate | css holds no data: put the text in the html with data-text="state.潮位", or bind a number with data-var-<name> and read var(--<name>)',
     ],

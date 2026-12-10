@@ -297,12 +297,20 @@ const theaterTexts = (card: Card): [string, string | undefined][] =>
     [`theaters.${t.id}.text`, t.text],
     [`theaters.${t.id}.judge`, t.judge],
   ])
+const promptStrings = (node: unknown, path: string): [string, string][] => {
+  if (!node || typeof node !== "object") return []
+  if (Array.isArray(node)) return node.flatMap((x, i) => promptStrings(x, `${path}[${i}]`))
+  return Object.entries(node).flatMap(([k, v]): [string, string][] =>
+    k === "x-prompt" && typeof v === "string" ? [[path + ".x-prompt", v]] : promptStrings(v, path + "." + k),
+  )
+}
 const named = (card: Card): [string, string][] => [
   ...texts(card),
   ...(typeof card.director === "object" ? [["director.playbook", card.director.playbook] as [string, string]] : []),
   ...(card.views ?? []).flatMap((v) => constStrings("views." + v.id + ".consts", v.consts ?? {})),
   ...theaterTexts(card).filter((x): x is [string, string] => x[1] !== undefined),
   ...card.guard.map((g, i): [string, string] => [`guard[${i}]`, g]),
+  ...(card.state ? promptStrings(card.state.schema, "state.schema") : []),
 ]
 
 // ───────── JSON Schema fragments: catalogs and media shapes ─────────
@@ -540,6 +548,53 @@ const rules: Rule[] = [
         }),
       ),
     ),
+  // State interpolation holes (`{{/path}}`, `{{state.*}}`, `{{derived.*}}`, `{{meta.*}}`, `{{lore.*}}`) must name
+  // paths that exist in the card's state, derived output, or lore.
+  (card, compiled, options) => {
+    const out: Diagnostic[] = []
+    const entries = new Set(card.lore.map((e) => e.id))
+    for (const [at, t] of named(card)) {
+      for (const [, raw] of t.matchAll(STATE_HOLE)) {
+        const v = varOf(raw)
+        if (v.ns === "lore") {
+          const dot = v.key.lastIndexOf(".")
+          const id = dot < 0 ? v.key : v.key.slice(0, dot)
+          if (!entries.has(id))
+            out.push({
+              rule: "state-path",
+              level: "error",
+              path: at,
+              message: `{{${raw}}}: unknown lore entry "${id}"`,
+            })
+        } else if (v.ns === "meta") {
+          if (!compiled.resolvePointer(v.pointer))
+            out.push({
+              rule: "state-path",
+              level: "error",
+              path: at,
+              message: `{{${raw}}}: unknown state path "${v.pointer}"`,
+            })
+        } else if (v.ns === "derived") {
+          const key = v.key.split(".")[0] ?? ""
+          if (options?.derivedKeys && key && !options.derivedKeys.has(key))
+            out.push({
+              rule: "state-path",
+              level: "warn",
+              path: at,
+              message: `{{${raw}}}: derived key "${key}" was not present in card.logic.derive(initial)`,
+            })
+        } else if (v.ns === "state" && !compiled.resolvePointer(v.pointer)) {
+          out.push({
+            rule: "state-path",
+            level: "error",
+            path: at,
+            message: `{{${raw}}}: unknown state path "${v.pointer}"`,
+          })
+        }
+      }
+    }
+    return out
+  },
   // A path the schema does not have holds nowhere, and decode never sees it: every Cond and the heading are checked
   // against the compiled state (state-check.ts); a lore counter names a declared entry, metadata a declared field.
   (card, compiled, options) => {
@@ -792,7 +847,7 @@ const rules: Rule[] = [
   },
   // Views, the closed media bindings (`Card.media`), `Catalog.kind` consistency, and production HTTPS asset paths on
   // bound catalogs.
-  (card, compiled) => {
+  (card, compiled, options) => {
     if (!card.media && !card.views?.length) return []
     const media = card.media ?? {}
     const out: Diagnostic[] = []
@@ -842,7 +897,7 @@ const rules: Rule[] = [
         else consumers.push({ catalog: slot.catalog, expected: "image", path })
       }
       const inspected = inspectView(view)
-      const bound = checkViewBindings(inspected, view, card, compiled)
+      const bound = checkViewBindings(inspected, view, card, compiled, options?.derivedKeys)
       // A view that consumes a composer theater takes its chips away: without a data-fill button nothing is chosen.
       const fills = (nodes: TemplateNode[]): boolean =>
         nodes.some((n) => typeof n !== "string" && ("data-fill" in n.attrs || fills(n.children)))

@@ -234,10 +234,11 @@ export const compileState = (
           cur = prop.type
           continue
         }
-        if (cur.indexSignatures.length > 0) {
+        const liveIdx = cur.indexSignatures.find((idx) => deref(idx.type, representation.references)._tag !== "Never")
+        if (liveIdx) {
           outerAnn = {}
           optional = true
-          cur = cur.indexSignatures[0].type
+          cur = liveIdx.type
           continue
         }
         pointerCache.set(key, undefined)

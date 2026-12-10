@@ -87,6 +87,7 @@ import {
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import type { StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
 import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
+import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { policyFor } from "@effect-tavern/runtime/src/history.ts"
 import {
   previewNarrate,
@@ -203,6 +204,7 @@ export const library = ({
   logbook = openLogbook(),
   sessionCap = SESSIONS,
   preparedBytes,
+  preparePure,
 }: {
   data: Data
   model?: (phase: Phase, onExchange?: CompileOptions["onExchange"]) => Model
@@ -211,15 +213,14 @@ export const library = ({
   logbook?: Logbook
   sessionCap?: number // idle sessions kept (session-cache.ts); a test's own
   preparedBytes?: number // the shelf's browse pool (prepared-cache.ts); a test's own
+  preparePure?: (source: string) => PureInvoker
 }) => {
+  const pureOpt = preparePure ? { preparePure } : undefined
   const network =
     (c: { proxy?: string | false }): Fetch =>
     (input, init) =>
       outbound(input, init, c.proxy ?? data.network.read() ?? undefined)
   const fetch = cardFetch ?? network({})
-  // The open stories (session-cache.ts): a session reads its card and rows on every request, so a card edit or a pack
-  // toggle reaches it with no reopening, and a turn in flight keeps the assembly it began on (runtime session.ts). Idle
-  // ones are bounded; a story with a turn in flight or an unheard failure is pinned.
   const liveCards = new Map<CardId, number>()
   const sessions = sessionCache<StoryId, { session: Session; turn: Turn; card: CardId }>({
     capacity: sessionCap,
@@ -232,8 +233,6 @@ export const library = ({
       cards.trim()
     },
   })
-  // The install's cards (shelf.ts), each prepared once per version and kept while a session is on it. A card removed
-  // takes the open sessions on it along: a turn in flight is aborted before its stories are deleted.
   const cards = shelf(data, {
     removing: (card) => {
       for (const [id, cached] of sessions.entries()) {
@@ -244,6 +243,7 @@ export const library = ({
     },
     live: (card) => liveCards.has(card),
     ...(preparedBytes !== undefined && { budget: preparedBytes }),
+    ...pureOpt,
   })
   const routing = (): Routing => (data.routing.read() as Routing | undefined) ?? {}
   const providerOf = (id: string): Provider => {
@@ -666,7 +666,7 @@ export const library = ({
       const p = data.providers.get(pair.provider)
       return `${p?.name || pair.provider} / ${pair.model}`
     },
-    author: author(() => model("author")),
+    author: author(() => model("author"), pureOpt),
     checkpoints: {
       get: (kind: CheckpointKind, id: string) => readCheckpoint(kind, id).status,
       mutate: (kind: CheckpointKind, id: string, request: CheckpointMutation) => {
@@ -1025,7 +1025,7 @@ export const library = ({
                 let card: Card | PreparedCard
                 let cardId: CardId
                 if (req.candidateCard !== undefined) {
-                  const { card: checked, diagnostics } = validateCard(req.candidateCard)
+                  const { card: checked, diagnostics } = validateCard(req.candidateCard, pureOpt)
                   const errors = diagnostics.filter((d) => d.level === "error")
                   if (!checked || errors.length)
                     throw new PreviewError({
@@ -1158,18 +1158,19 @@ export const library = ({
         connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
         ...(req.input !== undefined && { input: req.input }),
       })
-      if (!routeError) return preview
-      return {
-        ...preview,
-        diagnostics: [
-          ...preview.diagnostics,
-          { level: "warn", code: "connection_unavailable", message: routeError.message },
-        ],
-      }
+      return routeError
+        ? {
+            ...preview,
+            diagnostics: [
+              ...preview.diagnostics,
+              { level: "warn", code: "connection_unavailable", message: routeError.message },
+            ],
+          }
+        : preview
     },
     personas: {
-      list: (): Persona[] => data.personas.listMarked(),
-      put: (p: Persona): Persona[] => data.personas.putAndList(p),
+      list: data.personas.listMarked,
+      put: data.personas.putAndList,
       del: data.personas.del,
       delAndList: data.personas.delAndList,
     },

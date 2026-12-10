@@ -19,6 +19,7 @@ import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { FREE_CHAT_ID, type CardRow, type Origin } from "@effect-tavern/runtime/src/library.ts"
 import { prepareCard, type Facets, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
+import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { parseCard, printCard } from "@effect-tavern/runtime/support/author.ts"
 import type { Data } from "./data.ts"
 import type { CardWritten } from "./sqlite.ts"
@@ -42,8 +43,8 @@ const blank = (id: string, title?: string): Card => ({
 })
 
 /** Through the gate or not at all: the card, or `card-invalid` carrying every error line. */
-const checkedCard = (value: unknown): Card => {
-  const { card, diagnostics } = validateCard(value)
+const checkedCard = (value: unknown, preparePure?: (source: string) => PureInvoker): Card => {
+  const { card, diagnostics } = validateCard(value, preparePure ? { preparePure } : undefined)
   const errors = diagnostics.filter((d) => d.level === "error")
   if (!card || errors.length)
     throw new Refused({
@@ -61,12 +62,15 @@ export const shelf = (
     removing = () => {},
     live = () => false,
     budget,
+    preparePure,
   }: {
     removing?: (id: string) => void
     live?: (id: CardId) => boolean // a card some open session is on (library.ts): its prepared form is never dropped
     budget?: number // the browse pool's bytes (prepared-cache.ts `PREPARED_BYTES`)
+    preparePure?: (source: string) => PureInvoker
   } = {},
 ) => {
+  const pureOpt = preparePure ? { preparePure } : undefined
   const row = data.cards.row
   // Every card the shelf writes or reads lands here prepared (runtime assembly.ts `prepareCard`): the shelf is the only
   // writer of the card table, so what it holds is the card as stored.
@@ -81,7 +85,7 @@ export const shelf = (
   }
   /** A card read from the table, prepared and kept, weighed by its json. */
   const stored = (id: CardId, json: string, parsed?: Record<string, unknown>): PreparedCard => {
-    const p = prepareCard(decodeCard({ ...(parsed ?? JSON.parse(json)), id }), json.length)
+    const p = prepareCard(decodeCard({ ...(parsed ?? JSON.parse(json)), id }), json.length, undefined, pureOpt)
     cache.set(id, p)
     return p
   }
@@ -99,7 +103,7 @@ export const shelf = (
   /** A card through the gate, prepared once: its facets go beside the json, and the prepared form is kept, weighed by
    *  the json the write stored. The shelf row as written; none when the write lost to a concurrent one. */
   const write = (card: Card, store: (facets: Facets) => CardWritten | undefined): CardRow | undefined => {
-    const p = prepareCard(card, 0, cache.get(card.id))
+    const p = prepareCard(card, 0, cache.get(card.id), pureOpt)
     const written = store(p.meta.facets)
     if (written === undefined) return undefined
     cache.set(card.id, { ...p, bytes: written.bytes })
@@ -134,7 +138,7 @@ export const shelf = (
     const getCurrentRev = () => (currentRev ??= cardRevision(getRaw()))
     if (was !== undefined && was !== getCurrentRev())
       throw new Refused({ code: "card-changed", message: `card ${id} has changed since it was read`, status: 409 })
-    const card = checkedCard(value)
+    const card = checkedCard(value, preparePure)
     if (card.id !== id)
       throw new Refused({ code: "card-invalid", message: `error schema id: the card is ${card.id}, not ${id}` })
     const { id: _id, ...body } = card
@@ -177,7 +181,7 @@ export const shelf = (
         const card = decodeCard({ ...JSON.parse(saved.json), id })
         const next = change(card)
         if (next === card) return row(id)!
-        const checked = checkedCard(next)
+        const checked = checkedCard(next, preparePure)
         const written = write(checked, (f) => data.cards.replace(id, saved, checked, f, { ...origin, edited: true }))
         if (written) return written
       }
@@ -194,7 +198,7 @@ export const shelf = (
     inactiveBytes: cache.inactiveBytes,
     revision: rev,
     revisionOf: cardRevision,
-    restore: (value: unknown, origin: Origin) => put(checkedCard(value), origin, false),
+    restore: (value: unknown, origin: Origin) => put(checkedCard(value, preparePure), origin, false),
     has: (id: string) => row(id) !== undefined,
     /** A card's text (YAML or JSON) or its value, onto the shelf as `origin` says it came. An id already here is
      *  `card-exists` unless `replace`: two authors may pick one id, and only the caller knows this is the same card again. */
@@ -209,7 +213,7 @@ export const shelf = (
             message: `error schema $: ${e instanceof Error ? e.message : String(e)}`,
           })
         }
-      const card = checkedCard(value)
+      const card = checkedCard(value, preparePure)
       if (row(card.id)?.origin.via === "builtin")
         throw new Refused({ code: "card-invalid", message: `error schema id: ${card.id} is reserved` })
       if (!replace && row(card.id))
