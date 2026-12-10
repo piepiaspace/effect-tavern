@@ -72,8 +72,8 @@ export class StageError extends Schema.TaggedError<StageError>()("tavern/StageEr
 export interface StageOptions {
   tools: Readonly<Record<string, StageTool>>
   /** Text completion is suitable for read-only lookup. A named completion tool must validate
-   *  the whole transaction, including unresolved domain errors, and return its final value. */
-  completion: { tool: string } | { text: true }
+   *  the whole transaction, including unresolved domain errors. A false when(value) keeps a successful probe in the conversation. */
+  completion: { tool: string; when?: (value: unknown) => boolean } | { text: true }
   budget: StageBudget
   call?: CallOptions
   /** Incremental trace remains observable even when the Effect is interrupted. Must not throw. */
@@ -242,7 +242,8 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
                 },
               ],
             })
-            if (isFinish && result.ok) return completed(result.value)
+            if (isFinish && result.ok && (!completion.when || completion.when(result.value)))
+              return completed(result.value)
           }
         }
         return exhausted("steps")
