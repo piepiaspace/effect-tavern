@@ -316,6 +316,7 @@ const run = async () => {
   check(last().names?.guild === "盐帮" && !last().names?.org, `alias renamed: ${JSON.stringify(last().names)}`)
   await press(t("workshop.editAlias", { key: "guild" }))
   await press(t("common.delete"))
+  await press(t("common.delete"), document.querySelector(".confirm")!)
   await settled()
   check(!last().names?.guild && !!key(t("workshop.addAlias")), "deleting an alias restores the add slot")
 

@@ -1,6 +1,6 @@
 import { nameOk } from "@effect-tavern/runtime/src/names.ts"
 import { createSignal, For, Show } from "solid-js"
-import { dialogHandle, Modal } from "./controls.tsx"
+import { ask, dialogHandle, Modal } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Plus } from "./icons.tsx"
 import { validNameKey } from "./manuscript.ts"
@@ -73,8 +73,12 @@ export const WorkshopAliases = (props: {
   const remove = () => {
     const current = target()
     if (!current?.initialKey) return
-    props.onRemove(current.initialKey)
-    editor.close()
+    const key = current.initialKey
+    const onRemove = props.onRemove
+    ask(t("workshop.confirmDeleteAlias", { key }), () => {
+      onRemove(key)
+      editor.close()
+    })
   }
 
   const visible = () => props.keys.slice(0, MAX_WORKSHOP_ALIASES)
