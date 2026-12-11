@@ -147,7 +147,6 @@ export const WorkshopAliases = (props: {
                     class="field"
                     enterkeyhint="next"
                     readonly={cur().lockKey}
-                    autofocus={!cur().lockKey}
                     value={keyDraft()}
                     placeholder={t("workshop.aliasKeyPlaceholder")}
                     aria-label={t("workshop.aliasKey")}
@@ -159,7 +158,6 @@ export const WorkshopAliases = (props: {
                   <input
                     class="field"
                     enterkeyhint="done"
-                    autofocus={cur().lockKey}
                     value={valDraft()}
                     placeholder={t("packs.defaultValue")}
                     aria-label={t("workshop.aliasValue")}
