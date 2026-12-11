@@ -159,6 +159,41 @@ export type Ask =
       prose: string
     }
 
+/** Shared `direct` stage Ask builder for both the live pipeline and offline `card view --stage direct`. */
+export const directAsk = (o: {
+  readonly sleep?: "notebook" | "review"
+  readonly playbook?: string
+  readonly rules: readonly string[]
+  readonly history: readonly { input: string; prose: string }[]
+  readonly state: unknown
+  readonly derived?: Readonly<Record<string, unknown>>
+  readonly notebook?: StageNotebook
+  readonly recalled?: readonly string[]
+}): Extract<Ask, { stage: "direct"; rules: readonly string[] }> => ({
+  stage: "direct",
+  ...(o.sleep !== undefined && { sleep: o.sleep }),
+  ...(o.playbook !== undefined && { playbook: o.playbook }),
+  rules: o.rules,
+  history: o.history,
+  state: { state: o.state, ...(o.derived !== undefined && { derived: o.derived }) },
+  ...(o.notebook !== undefined && { notebook: o.notebook }),
+  ...(o.recalled !== undefined && { recalled: o.recalled }),
+})
+
+/** Shared `record` stage Ask builder for both the live pipeline and offline `card view --stage record`. */
+export const recordAsk = (o: {
+  readonly state?: string
+  readonly schema?: string
+  readonly direction?: string
+  readonly prose: string
+}): Extract<Ask, { stage: "record" }> => ({
+  stage: "record",
+  ...(o.state !== undefined && { state: o.state }),
+  ...(o.schema !== undefined && { schema: o.schema }),
+  ...(o.direction !== undefined && { direction: o.direction }),
+  prose: o.prose,
+})
+
 const sys = (content: string): Message => ({ role: "system", content })
 const usr = (content: string): Message => ({ role: "user", content })
 const toP =

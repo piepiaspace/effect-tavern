@@ -4,7 +4,7 @@ import { HI, probabilityOf } from "../../decision.ts"
 import { epoch } from "../../history.ts"
 import { lines } from "../../names.ts"
 import { StageNotebook, prose, type Input } from "../../journal.ts"
-import { tag } from "../../request.ts"
+import { directAsk, tag } from "../../request.ts"
 import type { DeliverySnapshot } from "../../context.ts"
 import type { callsFor } from "../calls.ts"
 import { emitting, type Emit } from "../events.ts"
@@ -39,19 +39,20 @@ export const directorFor = (scene: Scene, story: StoryLog, calls: ReturnType<typ
     recalled: readonly DeliverySnapshot[],
     sleep?: "notebook" | "review",
   ) =>
-    calls.ask(state, input, {
-      stage: "direct",
-      sleep,
-      playbook,
-      rules: lines(scene.card.guard, scene.layer().names),
-      history,
-      state: {
+    calls.ask(
+      state,
+      input,
+      directAsk({
+        sleep,
+        playbook,
+        rules: lines(scene.card.guard, scene.layer().names),
+        history,
         state: scene.compiledState.visibleState(state.state as import("effect").Schema.Json),
         derived: state.derived as Readonly<Record<string, unknown>> | undefined,
-      },
-      notebook,
-      recalled: recalled.map((entry) => entry.text),
-    })
+        notebook,
+        recalled: recalled.map((entry) => entry.text),
+      }),
+    )
 
   const direction = (
     emit: Emit,

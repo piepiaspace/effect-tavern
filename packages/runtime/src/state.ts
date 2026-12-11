@@ -352,10 +352,31 @@ export const compileState = (
   }
 
   const visibleState = (state: Schema.Json): Schema.Json => {
+    const refs = representation.references
     const strip = (value: Schema.Json, rep: SchemaRepresentation.Representation): Schema.Json | undefined => {
-      const cur = deref(rep, representation.references)
+      const cur = deref(rep, refs)
       if (readAnnotations(repAnnotations(cur)).hidden) return undefined
-      if (cur._tag === "Objects" && value && typeof value === "object" && !Array.isArray(value)) {
+      if (value === null) return null
+      if (cur._tag === "Union") {
+        const nonNull = cur.types.filter((t) => deref(t, refs)._tag !== "Null")
+        const branch =
+          nonNull.length === 1
+            ? nonNull[0]
+            : Array.isArray(value)
+              ? nonNull.find((t) => deref(t, refs)._tag === "Arrays")
+              : typeof value === "object"
+                ? nonNull.find((t) => deref(t, refs)._tag === "Objects")
+                : undefined
+        return branch ? strip(value, branch) : value
+      }
+      if (cur._tag === "Arrays" && Array.isArray(value))
+        return value
+          .map((item, i) => {
+            const itemRep = i < cur.elements.length ? cur.elements[i].type : cur.rest[0]
+            return itemRep ? strip(item, itemRep) : item
+          })
+          .filter((x): x is Schema.Json => x !== undefined)
+      if (cur._tag === "Objects" && typeof value === "object" && !Array.isArray(value)) {
         const out: Record<string, Schema.Json> = {}
         const props = new Map(cur.propertySignatures.map((p) => [String(p.name), p]))
         for (const [k, v] of Object.entries(value as Record<string, Schema.Json>)) {
@@ -363,7 +384,7 @@ export const compileState = (
           if (prop) {
             const ann = mergeAnnotations(
               readAnnotations(prop.annotations),
-              readAnnotations(repAnnotations(deref(prop.type, representation.references))),
+              readAnnotations(repAnnotations(deref(prop.type, refs))),
             )
             if (ann.hidden) continue
             const next = strip(v, prop.type)
@@ -371,9 +392,7 @@ export const compileState = (
           } else if (cur.indexSignatures.length > 0) {
             const next = strip(v, cur.indexSignatures[0].type)
             if (next !== undefined) out[k] = next
-          } else {
-            out[k] = v
-          }
+          } else out[k] = v
         }
         return out
       }

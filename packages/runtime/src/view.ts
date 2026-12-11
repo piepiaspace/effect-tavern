@@ -14,7 +14,7 @@ import { conditionChildren, unlockPath, unlocks, whenPaths } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
 import { prepareHat } from "./preview.ts"
-import { requestDetailed, turnDirection, type Ask } from "./request.ts"
+import { directAsk, recordAsk, requestDetailed, turnDirection, type Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
 import { applyPatch, cardLogicSource, compileState, fieldLabel, getAtPointer, type CompiledState } from "./state.ts"
 import { compileCardLogic, type PureInvoker } from "./state-check.ts"
@@ -225,14 +225,14 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     stage === "polish" && proseText ? selectTargets(mergeTargets(proseText, scan(proseText, R.lexicon, 0))) : []
   const ask: Ask =
     stage === "direct"
-      ? {
-          stage,
+      ? directAsk({
           history: proseText ? [{ input: inputText, prose: proseText }] : [],
           playbook: typeof card.director === "object" ? expand(card.director.playbook, R.names) : undefined,
           rules: lines(card.guard, R.names),
-          state: { state: compiled.visibleState(s), derived: {} },
+          state: compiled.visibleState(s),
+          derived: logic?.hasDerive ? logic.derive(s) : {},
           recalled: sent.map((d) => d.text),
-        }
+        })
       : stage === "lookup"
         ? {
             stage,
@@ -248,13 +248,12 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
               prose: polishTargets.length ? marked(proseText, polishTargets) : proseText,
             }
           : stage === "record"
-            ? {
-                stage,
+            ? recordAsk({
                 state: compiled.isEmpty ? undefined : JSON.stringify(s),
-                schema: compiled.isEmpty ? undefined : compiled.tsSignature,
+                schema: compiled.isEmpty ? undefined : expand(compiled.tsSignature, R.names),
                 direction: turnDirection(undefined, o.note && expand(o.note, R.names)),
                 prose: proseText,
-              }
+              })
             : {
                 stage,
                 fiction: head(fiction, { state: context }),
