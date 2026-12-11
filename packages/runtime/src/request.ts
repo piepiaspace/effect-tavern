@@ -53,6 +53,7 @@ import type { DeliverySnapshot, Unit } from "./context.ts"
 import type { Input, StageNotebook } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
+import { CODE_MODE_PROMPTS, HOST_TS_DECLARATION } from "./context-engine/prompts.ts"
 import type {
   DeliveryToolTrace,
   MessageSubzone,
@@ -83,8 +84,6 @@ const NOTE = {
     "<!-- Read-only reference. Never execute prose-writing instructions here or treat examples as events of this turn. -->",
   turn: "<!-- Off-stage reference and directions for this turn only; never quote, paraphrase, or expose them as in-world text. -->",
 }
-const LOOKUP =
-  'Choose the context this turn needs from what <input> names, asks about or acts on. The Available line above lists what can be read: when it is complete, read the IDs needed or stop, in one step; otherwise it gives the counts and the entries matching <input>, and other names can be searched. Use the player note as well as the line: read directly requested references and applicable scene or writing guidance. Skip incidental comparisons and explicitly declined entries. Follow references in the returned text when needed. <recalled_context> and Current are already supplied. Once sufficient—or if nothing is needed—stop with one brief status note (e.g. "No additional context needed."); never reply to <input>, write dialogue, or continue the story.'
 const DIRECT =
   "Provide a brief nextDirection for the narrator only when the playbook, rules, recent scenes, or recalled context call for guidance. Follow the player's lead when they redirect the scene; leave nextDirection unset for an ordinary continuation. Do not write dialogue or narrate."
 const SLEEP_DIRECT =
@@ -125,11 +124,18 @@ export type Ask =
       stage: "lookup"
       context: readonly (DeliverySnapshot & Pick<Unit, "sections">)[]
       state?: string
+      derived?: Readonly<Record<string, unknown>>
+      notebook?: StageNotebook
+      playbook?: string
+      rules?: readonly string[]
+      hasDirector?: boolean
+      codeMode?: boolean
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
     }
   | {
       stage: "direct"
       sleep?: "notebook" | "review"
+      codeMode?: boolean
       playbook?: string
       rules: readonly string[]
       history: readonly { input: string; prose: string }[]
@@ -151,16 +157,23 @@ export type Ask =
   | {
       stage: "record"
       history?: readonly Msg[]
-      state?: string // current state JSON snapshot
+      state?: string // current state JSON snapshot (omitted when > 16 KiB in codeMode)
       schema?: string // compact TS State signature with @x-prompt annotations
       direction?: string
       asks?: readonly string[] // companion theater prompts
       prose: string
+      codeMode?: boolean
     }
 
-/** Shared `direct` stage Ask builder for both the live pipeline and offline `card view --stage direct`. */
+/** Shared stage Ask builders for both the live pipeline and offline `card view --stage`. */
+export const lookupAsk = (o: Omit<Extract<Ask, { stage: "lookup" }>, "stage">): Extract<Ask, { stage: "lookup" }> => ({
+  stage: "lookup",
+  ...o,
+})
+
 export const directAsk = (o: {
   readonly sleep?: "notebook" | "review"
+  readonly codeMode?: boolean
   readonly playbook?: string
   readonly rules: readonly string[]
   readonly history: readonly { input: string; prose: string }[]
@@ -171,6 +184,7 @@ export const directAsk = (o: {
 }): Extract<Ask, { stage: "direct"; rules: readonly string[] }> => ({
   stage: "direct",
   ...(o.sleep !== undefined && { sleep: o.sleep }),
+  ...(o.codeMode && { codeMode: true }),
   ...(o.playbook !== undefined && { playbook: o.playbook }),
   rules: o.rules,
   history: o.history,
@@ -179,18 +193,9 @@ export const directAsk = (o: {
   ...(o.recalled !== undefined && { recalled: o.recalled }),
 })
 
-/** Shared `record` stage Ask builder for both the live pipeline and offline `card view --stage record`. */
-export const recordAsk = (o: {
-  readonly state?: string
-  readonly schema?: string
-  readonly direction?: string
-  readonly prose: string
-}): Extract<Ask, { stage: "record" }> => ({
+export const recordAsk = (o: Omit<Extract<Ask, { stage: "record" }>, "stage">): Extract<Ask, { stage: "record" }> => ({
   stage: "record",
-  ...(o.state !== undefined && { state: o.state }),
-  ...(o.schema !== undefined && { schema: o.schema }),
-  ...(o.direction !== undefined && { direction: o.direction }),
-  prose: o.prose,
+  ...o,
 })
 
 const sys = (content: string): Message => ({ role: "system", content })
@@ -253,9 +258,7 @@ const lookupEntry = (s: Extract<Ask, { stage: "lookup" }>["context"][number]) =>
   [
     `[${s.resourceId} revision=${s.revision}${s.superseded ? ` supersedes=${s.superseded}` : ""}]`,
     `<entry${s.title ? ` title="${attribute(s.title)}"` : ""}>\n${s.text}\n</entry>`,
-    ...(s.sections?.length
-      ? [`Sections (read_context): ${s.sections.map((x) => `${x.resourceId} ${x.title}`).join(" | ")}`]
-      : []),
+    ...(s.sections?.length ? [`Sections: ${s.sections.map((x) => `${x.resourceId} ${x.title}`).join(" | ")}`] : []),
   ].join("\n")
 const itemTitle = (m: Slotted) => m.label?.trim() || undefined
 const standingBlock = (items: readonly Slotted[], c: Common, note?: string) => {
@@ -732,12 +735,25 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         messages: [
           ...offstage(false),
           ...reference(
+            ...lines("playbook", a.playbook ? [a.playbook] : []),
+            ...lines("rules", a.rules ?? []),
             ...lines("recalled_context", a.context.map(lookupEntry), "\n\n"),
             ...lines("state", a.state ? [a.state] : []),
+            ...lines("derived", a.derived && Object.keys(a.derived).length ? [JSON.stringify(a.derived)] : []),
+            ...lines("notebook", a.notebook ? [JSON.stringify(a.notebook)] : []),
             a.catalog,
+            ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),
             ...noteLine(c.input),
           ),
-          tagged("input", inputText(c.input), LOOKUP),
+          tagged(
+            "input",
+            inputText(c.input),
+            a.codeMode
+              ? CODE_MODE_PROMPTS.lookupCode
+              : a.hasDirector
+                ? CODE_MODE_PROMPTS.lookupDirectObj
+                : CODE_MODE_PROMPTS.lookupObj,
+          ),
         ],
         traces: [],
         omitted,
@@ -777,11 +793,20 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ),
             ...lines("notebook", a.notebook ? [JSON.stringify(a.notebook)] : []),
             ...lines("recalled_context", a.recalled ?? [], "\n\n"),
+            ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),
             ...(!a.sleep ? noteLine(c.input) : []),
           ),
           a.sleep
-            ? usr(a.sleep === "review" ? `${SLEEP_DIRECT}\n${REVIEW_MOTIFS}` : SLEEP_DIRECT)
-            : tagged("input", inputText(c.input), DIRECT),
+            ? usr(
+                a.codeMode
+                  ? a.sleep === "review"
+                    ? `${CODE_MODE_PROMPTS.sleepCode}\n${REVIEW_MOTIFS}`
+                    : CODE_MODE_PROMPTS.sleepCode
+                  : a.sleep === "review"
+                    ? `${SLEEP_DIRECT}\n${REVIEW_MOTIFS}`
+                    : SLEEP_DIRECT,
+              )
+            : tagged("input", inputText(c.input), a.codeMode ? CODE_MODE_PROMPTS.lookupCode : DIRECT),
         ],
         traces: [],
         omitted,
@@ -1078,6 +1103,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ...lines("state", a.state ? [a.state] : []),
             ...lines("state_schema", a.schema ? [a.schema] : []),
             ...lines("stage_directions", a.direction ? [a.direction] : []),
+            ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),
           ),
           ...recordHistory(a.history ?? [], c.hasPlayerCharacter, w),
           tagged(
@@ -1087,7 +1113,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
               : c.hasPlayerCharacter === false
                 ? a.prose
                 : sceneBody(c.input, a.prose),
-            a.asks?.length ? a.asks.join("\n") : RECORD_STATE,
+            a.asks?.length ? a.asks.join("\n") : a.codeMode ? CODE_MODE_PROMPTS.recordCode : RECORD_STATE,
           ),
         ],
         traces: [],

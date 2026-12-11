@@ -1,16 +1,21 @@
 /// <reference types="bun" />
 import { readFileSync } from "node:fs"
 import wasm from "quickjs-wasi/quickjs.wasm" with { type: "file" }
-import { preparePureSync } from "../src/sandbox/index.ts"
+import { prepareSandboxSync, type RunCodeModeEffect } from "../src/sandbox/index.ts"
 import type { PureInvoker } from "../src/state-check.ts"
 
-let cached: ((source: string) => PureInvoker) | undefined
+let cached: ReturnType<typeof prepareSandboxSync> | undefined
 
-/** Lazily compiles the shipped QuickJS WASM once on first card.logic use in Bun hosts and compiled binaries. */
-export const bunPreparePure = (source: string): PureInvoker => {
+/** Lazily compiles the shipped QuickJS WASM once on first sandbox use in Bun hosts and compiled binaries. */
+export const bunSandbox = () => {
   if (!cached) {
     const bytes = readFileSync(wasm)
-    cached = preparePureSync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+    cached = prepareSandboxSync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
   }
-  return cached(source)
+  return cached
 }
+
+export const bunPreparePure = (source: string): PureInvoker => bunSandbox().preparePure(source)
+
+export const bunRunCodeModeEffect: RunCodeModeEffect = (script, tools, signal, policy) =>
+  bunSandbox().runCodeModeEffect(script, tools, signal, policy)

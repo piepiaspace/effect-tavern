@@ -153,12 +153,13 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
     phase: Phase,
     schema: S,
     messages: (model: Model) => Message[],
-    about?: AskMeta,
+    about?: AskMeta & { readonly resolved?: Model },
   ) =>
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const t0 = Date.now()
-      const M = yield* resolveModel(phase, emit, about)
+      const { resolved, ...askAbout } = about ?? {}
+      const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
       const msgs = messages(M)
       // effort and the output ceiling are the bound model entry's own: the harness names neither (an unset one sends
       // nothing), since a thinking model's reasoning counts against any ceiling the harness would pick
@@ -168,14 +169,14 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
         effort: M.effort,
         maxOutputTokens: M.maxOutputTokens,
       }).pipe(
-        Effect.tapError((e) => emit({ ...failedCall(phase, msgs, model, t0, e), ...about })),
+        Effect.tapError((e) => emit({ ...failedCall(phase, msgs, model, t0, e), ...askAbout })),
         // cut by a Stop or a skip: the call is still the node's, said cancelled
         Effect.onInterrupt(() =>
           emit({
             kind: "call",
             phase,
             msgs,
-            ...about,
+            ...askAbout,
             out: { status: "cancelled" },
             usage: NO_USAGE,
             at: t0,
@@ -188,7 +189,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
         kind: "call",
         phase,
         msgs,
-        ...about,
+        ...askAbout,
         out: r.value,
         usage: r.usage,
         at: t0,
@@ -264,22 +265,33 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       return v?.value
     })
 
-  /** Both native stages report the full SDK tool trace, including cancellation. */
+  /** Native tool stages report the full SDK tool trace, including cancellation and nested decide usage. */
   const native = (
     emit: Emit,
-    phase: "lookup" | "record",
+    phase: "lookup" | "direct" | "record",
     messages: (model: Model) => Message[],
     options: StageOptions,
-    about?: AskMeta,
+    about?: AskMeta & { readonly extraUsage?: () => Usage; readonly resolved?: Model },
   ) =>
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const started = Date.now()
       const events: StageEvent[] = []
       let reported = false
-      const M = yield* resolveModel(phase, emit, about)
+      const { extraUsage, resolved, ...askAbout } = about ?? {}
+      const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
       const msgs = messages(M)
       const model = nameOf(M.model)
+      const sumUsage = (u: Usage): Usage => {
+        const extra = extraUsage?.()
+        if (!extra) return u
+        return {
+          input: u.input + extra.input,
+          output: u.output + extra.output,
+          cacheRead: u.cacheRead + extra.cacheRead,
+          cacheWrite: u.cacheWrite + extra.cacheWrite,
+        }
+      }
       const report = (out: object, usage: Usage, fault?: Fault) =>
         Effect.gen(function* () {
           reported = true
@@ -287,9 +299,9 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
             kind: "call",
             phase,
             msgs,
-            ...about,
+            ...askAbout,
             out: { ...out, budget: options.budget },
-            usage,
+            usage: sumUsage(usage),
             at: started,
             ms: Date.now() - started,
             ...(model && { model }),

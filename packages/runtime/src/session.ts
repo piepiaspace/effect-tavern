@@ -36,6 +36,8 @@ import { expandInput } from "./names.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Theater } from "./theater.ts"
 import { applyPatch, StateError } from "./state.ts"
+import { createMemoryEvidencePort, type StoryEvidencePort } from "./context-engine/index.ts"
+import type { RunCodeModeEffect } from "./sandbox/index.ts"
 import type { PureInvoker } from "./state-check.ts"
 import { pipelineFor } from "./pipeline/run.ts"
 import { storyLog } from "./pipeline/story.ts"
@@ -164,6 +166,8 @@ export const makeSession = ({
   hat,
   policy: P = policyFor(),
   preparePure,
+  runCodeModeEffect,
+  evidence,
 }: {
   /** The card: one fixed card, or its latest version read on every request (library.ts: the shelf's `prepared`), so a
    *  card edit reaches an open story with no new session. */
@@ -182,10 +186,15 @@ export const makeSession = ({
   policy?: Policy | (() => Policy)
   /** Optional QuickJS pure-logic compiler for inline `Card` values with `card.logic`. */
   preparePure?: (source: string) => PureInvoker
+  /** Optional QuickJS Tier 1 Code Mode runner for off-stage stages. */
+  runCodeModeEffect?: RunCodeModeEffect
+  /** Optional read-only branch evidence port (defaults to in-memory Log.chain adapter). */
+  evidence?: StoryEvidencePort
 }) => {
   const fixed = typeof card === "function" ? undefined : prepareCard(card, 0, undefined, { preparePure })
   const getPrepared = typeof card === "function" ? card : () => fixed!
   const story = storyLog(store)
+  const evidencePort = evidence ?? createMemoryEvidencePort(() => story.held.log)
   const { held, chain, turnOf, rest, commit } = story
   let policy: Policy | undefined // one read for a synchronous snapshot; never retained across requests
   const policyOf = () => (typeof P === "function" ? P() : P)
@@ -195,7 +204,13 @@ export const makeSession = ({
    *  through record, its theaters and its passage; a synchronous read takes one per call. */
   const scope = (A: Assembly) => {
     const derived = derivedFor(core, A, () => policy ?? policyOf())
-    const pipeline = pipelineFor(A, story, derived, { model: modelFor, decision: decisionFor, hat })
+    const pipeline = pipelineFor(
+      A,
+      story,
+      derived,
+      { model: modelFor, decision: decisionFor, hat },
+      { evidence: evidencePort, runCodeModeEffect },
+    )
     const { card, compiledState, theaters, catalogs, layer, change } = pipeline
     const views = A.prepared.views
     const moveHead = (next: Parameters<typeof held.commit>[0]) => {

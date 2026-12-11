@@ -590,9 +590,18 @@ const model = () =>
     const doc = readStage(o)
     if (doc.phase === "lookup") {
       const refs = o.prompt.some((m) => m.role === "tool") ? [] : (picks.shift() ?? [])
-      return refs.length
-        ? { text: "", toolCalls: [{ name: "read_context", input: { refs: refs.map((r) => `pack:${r}`) } }] }
-        : { text: "Done" }
+      const ids = refs.map((r) => `pack:${r}`)
+      return doc.tools.includes("run_code")
+        ? {
+            text: "",
+            toolCalls: [
+              {
+                name: "run_code",
+                input: { code: `return { kind: "commit", value: { deliver: ${JSON.stringify(ids)} } }` },
+              },
+            ],
+          }
+        : { text: JSON.stringify({ deliver: ids }) }
     }
     return doc.phase === "narrate" ? prose : defaultAnswer(doc, canned)
   })

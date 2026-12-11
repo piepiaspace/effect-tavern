@@ -10,7 +10,7 @@ import { TurnEnd } from "../src/stage-state.ts"
 import { compileState, getAtPointer } from "../src/state.ts"
 import { compileTheaterSchema } from "../src/theater.ts"
 import { plain } from "./rows.ts"
-import { bunPreparePure } from "./sandbox.ts"
+import { bunPreparePure, bunRunCodeModeEffect } from "./sandbox.ts"
 import { defaultAnswer, readStage } from "./script.ts"
 
 const Expect = Schema.Struct({
@@ -108,25 +108,39 @@ export const playScenario = async (
       }
       if (doc.phase === "lookup") {
         if (!queue.length) {
-          if (lookupCalled) return { text: "No additional context needed." }
+          if (lookupCalled) return defaultAnswer(doc)
           throw new Error("script exhausted: lookup")
         }
         const reply = queue.shift()
         if (isObject(reply) && Array.isArray(reply.read)) {
           lookupCalled = true
-          return { text: "", toolCalls: [{ name: "read_context", input: { refs: reply.read } }] }
+          return doc.tools.includes("run_code")
+            ? {
+                text: "",
+                toolCalls: [
+                  {
+                    name: "run_code",
+                    input: { code: `return { kind: "commit", value: { deliver: ${JSON.stringify(reply.read)} } }` },
+                  },
+                ],
+              }
+            : { text: JSON.stringify({ deliver: reply.read }) }
         }
         if (isObject(reply) && typeof reply.search === "string") {
           lookupCalled = true
-          return {
-            text: "",
-            toolCalls: [
-              {
-                name: "search_context",
-                input: { query: reply.search, ...(typeof reply.scope === "string" ? { scope: reply.scope } : {}) },
-              },
-            ],
-          }
+          return doc.tools.includes("run_code")
+            ? {
+                text: "",
+                toolCalls: [
+                  {
+                    name: "run_code",
+                    input: {
+                      code: `const hits = await host.lore.search(${JSON.stringify(reply.search)}); return { kind: "inspect", value: hits }`,
+                    },
+                  },
+                ],
+              }
+            : { text: '{"deliver":[]}' }
         }
         return { text: typeof reply === "string" ? reply : JSON.stringify(reply) }
       }
@@ -141,7 +155,13 @@ export const playScenario = async (
     return defaultAnswer(doc, { state: {}, events: [], options: [] })
   })
 
-  const session = makeSession({ card, rows: () => rows, model: () => model, preparePure: bunPreparePure })
+  const session = makeSession({
+    card,
+    rows: () => rows,
+    model: () => model,
+    preparePure: bunPreparePure,
+    runCodeModeEffect: bunRunCodeModeEffect,
+  })
   if (scenario.greeting !== undefined) {
     const greeting = card.greetings[scenario.greeting]
     if (!greeting) throw new Error(`unknown greeting ${scenario.greeting}`)

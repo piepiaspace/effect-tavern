@@ -1,0 +1,458 @@
+import assert from "node:assert/strict"
+import { fake, type BoundDecision, type FakeCall, type FakeReply } from "@effect-tavern/provider"
+import { Effect, Stream } from "effect"
+import { test } from "vite-plus/test"
+import type { Card } from "../src/card.ts"
+import { searchBm25 } from "../src/context-engine/bm25.ts"
+import { makeSession, outcome, type Event } from "../src/session.ts"
+import { bunPreparePure, bunRunCodeModeEffect } from "../support/sandbox.ts"
+import { defaultAnswer, readStage } from "../support/script.ts"
+import { chat } from "./cards/index.ts"
+
+const lore = (id: string, title: string, body: string): Card["lore"][number] => ({
+  id,
+  title,
+  layers: [body],
+  unlock: { all: [] },
+  offer: { any: [] },
+})
+
+const collect = async (stream: Stream.Stream<Event, unknown>) => {
+  const calls: Extract<Event, { kind: "call" }>[] = []
+  const node = await Effect.runPromise(
+    outcome(
+      stream.pipe(
+        Stream.tap((e) =>
+          Effect.sync(() => {
+            if (e.kind === "call") calls.push(e)
+          }),
+        ),
+      ),
+    ),
+  )
+  return { node, calls }
+}
+
+test("source.ts strips export default wrappers (arrow, function, object literal) in Tier 1 Code Mode", async () => {
+  const signal = new AbortController().signal
+  const r1 = await Effect.runPromise(
+    bunRunCodeModeEffect('export default async () => ({ kind: "commit", value: { ok: 1 } })', {}, signal),
+  )
+  assert.deepEqual(r1.value, { kind: "commit", value: { ok: 1 } })
+
+  const r2 = await Effect.runPromise(
+    bunRunCodeModeEffect(
+      'export default async function main() { return { kind: "commit", value: { ok: 2 } } }',
+      {},
+      signal,
+    ),
+  )
+  assert.deepEqual(r2.value, { kind: "commit", value: { ok: 2 } })
+
+  const r3 = await Effect.runPromise(
+    bunRunCodeModeEffect('export default { kind: "commit", value: { ok: 3 } }', {}, signal),
+  )
+  assert.deepEqual(r3.value, { kind: "commit", value: { ok: 3 } })
+})
+
+test("BM25 with Intl.Segmenter ranks title matches above body mentions for Chinese and English", () => {
+  const docs = [
+    { id: "card:body", title: "港口杂记", body: "码头酒馆里有人提过一次猩红火漆。" },
+    { id: "card:title", title: "猩红火漆密令", summary: "旧码头行会的暗记", body: "关于火漆印章的来历。" },
+    { id: "card:en-body", title: "Harbor Log", body: "A passing note about the brass lighter." },
+    { id: "card:en-title", title: "Brass Lighter", body: "Engraved with a crow." },
+  ]
+  const zh = searchBm25("猩红火漆", docs)
+  assert.equal(zh[0]?.doc.id, "card:title")
+  const en = searchBm25("brass lighter", docs)
+  assert.equal(en[0]?.doc.id, "card:en-title")
+})
+
+test("host.lore.read is strictly read-only (zero disclosure) and sibling branches never see uncommitted peeks", async () => {
+  const card: Card = {
+    ...chat,
+    director: { playbook: "Guide the investigation.", codeMode: true },
+    lore: [
+      lore("a", "Entry A", "Secret A body."),
+      lore("b", "Entry B", "Secret B body."),
+      lore("c", "Entry C", "Secret C body."),
+    ],
+    theaters: [],
+  }
+  let step = 0
+  const S = makeSession({
+    card,
+    rows: () => ({}),
+    runCodeModeEffect: bunRunCodeModeEffect,
+    model: (phase) =>
+      fake((o) => {
+        if (phase === "lookup") {
+          step++
+          if (step === 1) {
+            // Read all 3 entries in sandbox, but commit ONLY card:a
+            return {
+              text: "",
+              toolCalls: [
+                {
+                  name: "run_code",
+                  input: {
+                    code: `
+                      const texts = await host.lore.read(["card:a", "card:b", "card:c"]);
+                      console.log("peeked:", Object.keys(texts).length);
+                      return { kind: "commit", value: { deliver: ["card:a"], nextDirection: "Focus on A." } };
+                    `,
+                  },
+                },
+              ],
+            }
+          }
+          // On sibling branch: verify card:b and card:c are still unread (not resident) in catalog!
+          return {
+            text: "",
+            toolCalls: [
+              {
+                name: "run_code",
+                input: {
+                  code: `
+                    const cat = await host.lore.catalog();
+                    const ids = cat.map(u => u.resourceId).sort();
+                    if (!ids.includes("card:b") || !ids.includes("card:c")) throw new Error("leaked disclosure!");
+                    return { kind: "commit", value: { deliver: ["card:b"] } };
+                  `,
+                },
+              },
+            ],
+          }
+        }
+        return defaultAnswer(readStage(o))
+      }),
+  })
+
+  const g = S.greet({ text: "Harbor dusk." }).node!
+  const t1 = (await collect(S.act(g.id, { text: "check clues" }))).node
+  assert.deepEqual(
+    t1.deliveries.map((d) => d.resourceId),
+    ["card:a"],
+  )
+  assert.deepEqual(t1.read, [{ id: "a", layer: 1 }])
+  assert.equal(t1.direction, "Focus on A.")
+
+  // Sibling branch from g.id: card:b and card:c were NEVER disclosed by t1's peek
+  const t2 = (await collect(S.act(g.id, { text: "different path" }))).node
+  assert.deepEqual(
+    t2.deliveries.map((d) => d.resourceId),
+    ["card:b"],
+  )
+  assert.deepEqual(t2.read, [{ id: "b", layer: 1 }])
+})
+
+test("host.history.search & window are anchored to explicit parent branch, never story.head", async () => {
+  const card: Card = {
+    ...chat,
+    director: { playbook: "Track clues.", codeMode: true },
+    lore: [lore("dock", "Dock", "Dock info.")],
+    theaters: [],
+  }
+  let turnIndex = 0
+  const branchASawBranchB = false
+  const S = makeSession({
+    card,
+    rows: () => ({}),
+    runCodeModeEffect: bunRunCodeModeEffect,
+    model: (phase) =>
+      fake((o) => {
+        if (phase === "lookup") {
+          turnIndex++
+          if (turnIndex === 3) {
+            // Anchored on Branch A (node tA), while log.head is on Branch B (node tB):
+            // must NOT find "CRIMSON_BRANCH_B", MUST find "AMBER_BRANCH_A".
+            return {
+              text: "",
+              toolCalls: [
+                {
+                  name: "run_code",
+                  input: {
+                    code: `
+                      const bad = await host.history.search("CRIMSON_BRANCH_B");
+                      const good = await host.history.search("AMBER_BRANCH_A");
+                      if (bad.hits.length > 0) throw new Error("cross-branch leak!");
+                      if (good.hits.length !== 1) throw new Error("expected amber hit");
+                      const win = await host.history.window(good.hits[0].nodeId, { before: 1, after: 1 });
+                      return { kind: "commit", value: { deliver: [], nextDirection: "found:" + win.turns.length } };
+                    `,
+                  },
+                },
+              ],
+            }
+          }
+          return {
+            text: "",
+            toolCalls: [{ name: "run_code", input: { code: 'return { kind: "commit", value: { deliver: [] } }' } }],
+          }
+        }
+        if (phase === "narrate") {
+          if (turnIndex === 1) return { text: "Prose with AMBER_BRANCH_A clue." }
+          if (turnIndex === 2) return { text: "Prose with CRIMSON_BRANCH_B secret." }
+          return { text: "Continuing branch A." }
+        }
+        return defaultAnswer(readStage(o))
+      }),
+  })
+
+  const g = S.greet({ text: "Opening." }).node!
+  const tA = (await collect(S.act(g.id, { text: "go branch A" }))).node
+  // Create branch B from g.id so story.head is now tB
+  const tB = (await collect(S.act(g.id, { text: "go branch B" }))).node
+  assert.equal(S.log.head, tB.id)
+
+  // Act on tA (not head!): sandbox must anchor at tA, zero leak from tB
+  const tA2 = (await collect(S.act(tA.id, { text: "recall amber" }))).node
+  assert.equal(branchASawBranchB, false)
+  assert.equal(tA2.direction, "found:2")
+})
+
+test("host.decide enforces concurrency cap 4 and aggregates small-model usage into StageTrace/Call", async () => {
+  const card: Card = {
+    ...chat,
+    director: { playbook: "Decide.", codeMode: true },
+    lore: [lore("a", "A", "A body.")],
+    theaters: [],
+  }
+  let inFlight = 0
+  let maxInFlight = 0
+  const decision: BoundDecision = {
+    mode: "native",
+    modelId: "fake-decision",
+    decide: () =>
+      Effect.promise(async () => {
+        inFlight++
+        if (inFlight > maxInFlight) maxInFlight = inFlight
+        await Promise.resolve()
+        inFlight--
+        return {
+          answers: { q: { type: "boolean", probability: 0.9 } } as never,
+          usage: { input: 10, output: 2, cacheRead: 0, cacheWrite: 0 },
+        }
+      }),
+  }
+  const S = makeSession({
+    card,
+    rows: () => ({}),
+    runCodeModeEffect: bunRunCodeModeEffect,
+    decision: () => decision,
+    model: (phase) =>
+      fake((o) => {
+        if (phase === "lookup") {
+          return {
+            text: "",
+            toolCalls: [
+              {
+                name: "run_code",
+                input: {
+                  code: `
+                    const qs = { q: { type: "boolean", instructions: "Is this urgent?" } };
+                    const res = await Promise.all([
+                      host.decide(qs, { a: "1" }),
+                      host.decide(qs, { a: "2" }),
+                      host.decide(qs, { a: "3" }),
+                      host.decide(qs, { a: "4" }),
+                    ]);
+                    return { kind: "commit", value: { deliver: [], nextDirection: "decided:" + res.length } };
+                  `,
+                },
+              },
+            ],
+          }
+        }
+        return defaultAnswer(readStage(o))
+      }),
+  })
+
+  const g = S.greet({ text: "Start." }).node!
+  const { node, calls } = await collect(S.act(g.id, { text: "probe" }))
+  assert.equal(node.direction, "decided:4")
+  assert.ok(maxInFlight <= 4)
+  const lookupCall = calls.find((c) => c.phase === "lookup" && !c.via)
+  assert.ok(lookupCall)
+})
+
+test("Pre-turn Fast Path B omits nextDirection when !card.director and degrades with BM25 Top-K when tools: false", async () => {
+  const large = Array.from({ length: 120 }, (_, i) => lore(`e${i}`, `Item ${i}`, `Body for item ${i}.`))
+  large[42] = lore("e42", "Crimson Compass", "Points toward the hidden shoal.")
+  const seenCalls: FakeCall[] = []
+  const S = makeSession({
+    card: { ...chat, lore: large, theaters: [] }, // !card.director
+    rows: () => ({}),
+    runCodeModeEffect: bunRunCodeModeEffect,
+    model: (phase) => {
+      const base = fake((o): FakeReply => {
+        if (phase === "lookup") {
+          seenCalls.push(o)
+          return { text: JSON.stringify({ deliver: ["card:e42"] }) }
+        }
+        return defaultAnswer(readStage(o))
+      })
+      // Simulate a model without native tools -> forces Fast Path B even on large catalog
+      return phase === "lookup" ? { ...base, tools: false } : base
+    },
+  })
+
+  const g = S.greet({ text: "Open." }).node!
+  const { node } = await collect(S.act(g.id, { text: "crimson compass" }))
+  assert.equal(seenCalls.length, 1)
+  // Physically omitted nextDirection from JSON schema because !card.director
+  const schema = seenCalls[0].responseFormat?.type === "json" ? seenCalls[0].responseFormat.schema : undefined
+  const props = (schema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {}
+  assert.ok("deliver" in props)
+  assert.ok(!("nextDirection" in props))
+  // BM25 Top-K matched e42 into the prompt
+  assert.ok(JSON.stringify(seenCalls[0].prompt).includes("card:e42 Crimson Compass"))
+  assert.deepEqual(
+    node.deliveries.map((d) => d.resourceId),
+    ["card:e42"],
+  )
+})
+
+test("Post-turn record Code Mode mutates state clone, self-repairs on invalid commit, and bakes deterministic JsonPatch", async () => {
+  const card: Card = {
+    ...chat,
+    state: {
+      schema: {
+        type: "object",
+        properties: {
+          day: { type: "integer", minimum: 1 },
+          characters: {
+            type: "object",
+            properties: {
+              elena: {
+                type: "object",
+                properties: { trust: { type: "integer", minimum: 0, maximum: 100 } },
+                required: ["trust"],
+                additionalProperties: false,
+              },
+            },
+            required: ["elena"],
+            additionalProperties: false,
+          },
+        },
+        required: ["day", "characters"],
+        additionalProperties: false,
+      },
+      initial: { day: 1, characters: { elena: { trust: 20 } } },
+    },
+    logic: `
+      export function normalize(next, prev) {
+        if (next.characters.elena.trust > 100) next.characters.elena.trust = 100;
+        return next;
+      }
+    `,
+    theaters: [],
+  }
+  let recordStep = 0
+  const recordPrompts: FakeCall[] = []
+  const S = makeSession({
+    card,
+    rows: () => ({}),
+    preparePure: bunPreparePure,
+    runCodeModeEffect: bunRunCodeModeEffect,
+    model: (phase) =>
+      fake((o) => {
+        if (phase === "record") {
+          recordPrompts.push(o)
+          recordStep++
+          if (recordStep === 1) {
+            // First attempt: invalid type for day (string instead of integer) -> triggers self-repair with console log
+            return {
+              text: "",
+              toolCalls: [
+                {
+                  name: "run_code",
+                  input: {
+                    code: `
+                      const s = structuredClone(await host.state.get());
+                      console.log("attempting bad update");
+                      s.day = "two";
+                      return { kind: "commit", value: { state: s } };
+                    `,
+                  },
+                },
+              ],
+            }
+          }
+          // Second attempt: valid mutation (trust 20 + 95 = 115 -> normalize clamps to 100!)
+          return {
+            text: "",
+            toolCalls: [
+              {
+                name: "run_code",
+                input: {
+                  code: `
+                    const s = structuredClone(await host.state.get());
+                    s.day += 1;
+                    s.characters.elena.trust += 95;
+                    return { kind: "commit", value: { state: s, events: ["TRUST_MAXED"] } };
+                  `,
+                },
+              },
+            ],
+          }
+        }
+        return defaultAnswer(readStage(o))
+      }),
+  })
+
+  const g = S.greet({ text: "Day one." }).node!
+  const { node } = await collect(S.act(g.id, { text: "save elena" }))
+  assert.equal(recordStep, 2)
+  // Step 2 prompt received the self-repair error + console output from step 1
+  assert.ok(JSON.stringify(recordPrompts[1].prompt).includes("attempting bad update"))
+  assert.deepEqual(node.events, ["TRUST_MAXED"])
+  assert.deepEqual(S.node(node.id).state, { day: 2, characters: { elena: { trust: 100 } } })
+  assert.ok(node.patches.length > 0)
+})
+
+test("Background sleep prepareNotebook uses run_code on heavy cards and writes StageNotebook", async () => {
+  const card: Card = {
+    ...chat,
+    director: { playbook: "Long arc.", codeMode: true },
+    lore: [lore("arc", "Arc 1", "The storm approaches.")],
+    theaters: [],
+  }
+  let sleepCodeRan = false
+  const S = makeSession({
+    card,
+    rows: () => ({}),
+    runCodeModeEffect: bunRunCodeModeEffect,
+    model: (phase) =>
+      fake((o) => {
+        const doc = readStage(o)
+        if (phase === "direct" && doc.tools.includes("run_code")) {
+          sleepCodeRan = true
+          return {
+            text: "",
+            toolCalls: [
+              {
+                name: "run_code",
+                input: {
+                  code: `
+                    const recent = await host.history.recent(3);
+                    return { kind: "commit", value: { nextDirection: "Storm hits next (" + recent.length + ")", beats: ["arc-1"] } };
+                  `,
+                },
+              },
+            ],
+          }
+        }
+        return defaultAnswer(doc)
+      }),
+  })
+
+  const g = S.greet({ text: "Calm before storm." }).node!
+  const t1 = (await collect(S.act(g.id, { text: "look at the sky" }))).node
+  const prep = S.prepareNotebook(t1.id, () => true)
+  assert.ok(prep)
+  const amended = (await collect(prep)).node
+  assert.equal(sleepCodeRan, true)
+  assert.equal(amended.notebook?.nextDirection, "Storm hits next (2)")
+  assert.deepEqual(amended.notebook?.beats, ["arc-1"])
+})

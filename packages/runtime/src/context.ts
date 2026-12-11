@@ -7,8 +7,6 @@ import type { PackEntry } from "./layer.ts"
 import type { PlayerCatalogItem } from "./projection.ts"
 import { sha256 } from "@noble/hashes/sha2.js"
 import { bytesToHex } from "@noble/hashes/utils.js"
-import { Schema } from "effect"
-import { stageTool } from "@effect-tavern/provider/src/stage-tool.ts"
 export { policy } from "./lore.ts"
 import { policy, fixedPosition, sectionTitle, type Disclosure, type ContextPolicy } from "./lore.ts"
 
@@ -181,7 +179,6 @@ export const residentOn = (
     .map(({ snap }) => snap)
 }
 
-const Scope = Schema.Literals(["all", "card", "pack"])
 // Whole chunks between spaces and punctuation; a CJK chunk found nowhere (an unspaced phrase such as 拉毗的过去) falls
 // back to its character bigrams. No word segmenter: ICU splits unknown names into single characters.
 const termsOf = (q: string, haystacks: readonly string[]) => [
@@ -408,19 +405,43 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
     for (const r of pool) counts[r.source] = (counts[r.source] ?? 0) + 1
     return { complete: false, counts, matched: query.trim() ? search(query) : [] }
   }
-  const tools = {
-    search_context: stageTool(
-      Schema.Struct({ query: Schema.String, scope: Schema.optionalKey(Scope) }),
-      "Search unlocked, model-readable context not listed in full above. Pass space-separated keywords in Chinese or English (names, places, topics), not a sentence. Returns at most 8 summaries, excluding resident revisions. An entry may list `sections` (deeper text, read by their resourceId); `resident: true` means only its sections are left to read.",
-      async ({ query, scope }) => ({ ok: true, value: search(query, scope) }),
-    ),
-    read_context: stageTool(
-      Schema.Struct({ refs: Schema.Array(Schema.String) }),
-      "Read up to 8 resource IDs, as listed under Available or returned by search_context. Full frozen snapshots are delivered to the narrator. Already resident revisions need no repeat read. A result's `sections` are its entry's deeper text, read only when the turn needs them.",
-      async ({ refs }) => read(refs),
-    ),
+  /** Strictly read-only peek over authorized resources (up to 8 IDs): zero delivery or disclosure side effects. */
+  const peek = (refs: readonly string[]) => {
+    const ids = [...new Set(refs)]
+    if (ids.length > 8)
+      return {
+        ok: false as const,
+        code: "too_many_refs",
+        message: "Read at most 8 resources per call.",
+      }
+    const out: Record<string, string> = {}
+    for (const id of ids) {
+      const r = byId.get(id)
+      if (!r || !open(r))
+        return {
+          ok: false as const,
+          code: "unavailable_resource",
+          message: `${id}: unavailable; search for accessible resources.`,
+        }
+      out[id] = r.text
+    }
+    return { ok: true as const, value: out }
   }
-  return { tools, readable, units, search, catalog, read, told, delivered, disclosures }
+  const searchDocs = () =>
+    readable().map((r) => {
+      const sections = sectionsOf(r.resourceId)
+      return {
+        id: r.resourceId,
+        title: r.title.slice(0, 160),
+        ...(r.summary && { summary: r.summary.replace(/\s+/g, " ").slice(0, 240) }),
+        body: [
+          ...(unheld(r) ? [r.text] : []),
+          ...sections.map((x) => (x.text.startsWith(x.title) ? x.text : `${x.title}\n${x.text}`)),
+        ].join("\n"),
+      }
+    })
+  const hasReadableSections = () => readable().some((r) => sectionsOf(r.resourceId).length > 0)
+  return { readable, units, search, searchDocs, hasReadableSections, catalog, read, peek, told, delivered, disclosures }
 }
 
 /** Materialize unlocked lore and pack entries before applying reader permissions. */

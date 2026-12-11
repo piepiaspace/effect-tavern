@@ -72,13 +72,26 @@ test("the retired manual invoke is refused", async () => {
       ],
     },
   }
-  const model = fake((o) =>
-    readStage(o).phase === "lookup" &&
-    o.prompt.some((m) => typeof m.content === "string" && m.content.includes("pack:p/manual#s1")) &&
-    !o.prompt.some((m) => m.role === "tool")
-      ? { text: "", toolCalls: [{ name: "read_context", input: { refs: ["pack:p/manual#s1"] } }] }
-      : defaultAnswer(readStage(o), { notes: "a note", scene: { place: "Here", present: [] }, people: [] }),
-  )
+  const model = fake((o) => {
+    const doc = readStage(o)
+    if (
+      doc.phase === "lookup" &&
+      o.prompt.some((m) => typeof m.content === "string" && m.content.includes("pack:p/manual#s1"))
+    ) {
+      return doc.tools.includes("run_code")
+        ? {
+            text: "",
+            toolCalls: [
+              {
+                name: "run_code",
+                input: { code: 'return { kind: "commit", value: { deliver: ["pack:p/manual#s1"] } }' },
+              },
+            ],
+          }
+        : { text: JSON.stringify({ deliver: ["pack:p/manual#s1"] }) }
+    }
+    return defaultAnswer(doc, { notes: "a note", scene: { place: "Here", present: [] }, people: [] })
+  })
   const S = makeSession({ card, rows: () => rows, model: () => model, policy: { budget: 0, keep: 2, block: 2 } })
   await Effect.runPromise(
     Effect.gen(function* () {

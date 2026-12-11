@@ -10,8 +10,8 @@ import { refresh } from "@effect-tavern/server/src/names.ts"
 try {
   const data = openSqlite("tavern.db")
   void preparePageSandbox().then(
-    ({ preparePure }) => {
-      served.resolve(standalone(data, { page: true, preparePure }).handler)
+    ({ preparePure, runCodeModeEffect }) => {
+      served.resolve(standalone(data, { page: true, preparePure, runCodeModeEffect }).handler)
       void refresh(data)
     },
     (e) => {

@@ -150,7 +150,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     let i = calls().length
     const t1 = yield* go(S.act(null, { text: "ask about li" }))
     assert.ok(!str(prompts("lookup")[0]).includes("Index:"))
-    assert.deepEqual(since(i), ["lookup", "direct", "narrate", "record", "record"])
+    assert.deepEqual(since(i), ["lookup", "narrate", "record", "record"])
     assert.deepEqual(t1.read, [{ id: "li", layer: 1 }])
     assert.equal(S.node(t1.id).delivered[0].text, full.lore.find((e) => e.id === "li")!.layers![0])
     assert.ok(
@@ -305,7 +305,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.equal(stateOf(g).bond, 8)
     i = calls().length
     const t9 = yield* go(S.act(g.turn.id, { text: "wait" }))
-    assert.deepEqual(since(i), ["lookup", "direct", "narrate", "record", "record"])
+    assert.deepEqual(since(i), ["lookup", "narrate", "record", "record"])
     assert.deepEqual(t9.read, [
       { id: "li", layer: 1 },
       { id: "li", layer: 2 },
@@ -448,7 +448,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     const phases = made()
       .slice(before)
       .map((e) => e.phase)
-    assert.deepEqual([light, phases.filter((p) => p === "lookup").length], [3, 1])
+    assert.deepEqual([light, phases.filter((p) => p === "lookup").length], [1, 1])
     assert.ok(phases.includes("narrate") && phases.includes("record")) // unnamed: the default answered them
     // ───────── The connection's hat, resolved per request by id; a tail-placed player fragment ─────────
     const H = makeSession({
@@ -583,7 +583,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     const d0 = yield* go(
       perform(dyn, { kind: "greet", patches: [{ op: "replace", path: "/bond", value: 8 }], note: "a wish" }),
     )
-    assert.deepEqual(since(i), ["lookup", "direct", "narrate", "record", "record"])
+    assert.deepEqual(since(i), ["lookup", "narrate", "record", "record"])
     assert.deepEqual(
       [d0.parent, d0.input, d0.opening],
       [

@@ -1,42 +1,25 @@
 import { withLoreOffers } from "../../lore-delivery.ts"
 import { NodeId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
-import {
-  catalogBlock,
-  contextLookup,
-  turnDeliveries,
-  freeze,
-  latest,
-  type DeliverySnapshot,
-  type Unit,
-} from "../../context.ts"
+import { turnDeliveries, freeze, latest, type DeliverySnapshot } from "../../context.ts"
+import type { ContextEngine } from "../../context-engine/index.ts"
 import { ModelError, modelError, streamed, type Message, type Model, type Usage } from "@effect-tavern/provider"
-import { Effect, Option, Stream, type Schema } from "effect"
+import { Effect, Stream, type Schema } from "effect"
 import { applyPatch } from "../../state.ts"
 import type { Hat } from "../../fragment.ts"
 import { textOf as proseOf, type Input, type Opening } from "../../journal.ts"
-import type { SiblingKind, StageKey, StageMap, StageRecord } from "../../stage-state.ts"
-import { untilStop, type TurnSignal } from "../signal.ts"
+import type { SiblingKind, StageMap } from "../../stage-state.ts"
+import type { TurnSignal } from "../signal.ts"
 import * as Log from "../../log.ts"
 import type { Disclosure } from "../../lore.ts"
 import { expandInput } from "../../names.ts"
 import { prepareNarrate, stripTraceRawText } from "../../preview.ts"
-import { turnDirection, type DetailedRequest } from "../../request.ts"
+import { type DetailedRequest } from "../../request.ts"
 import type { MessageTrace, WireErrorInfo } from "../../trace.ts"
-import { lookupQuestions, lookupSelect } from "../../decision.ts"
-import type { directorFor } from "./director.ts"
 import type { Emit } from "../events.ts"
 import type { StoryLog } from "../story.ts"
 import { failed, type Scene, type Reading, type Transition } from "../scene.ts"
-import {
-  nameOf,
-  failedCall,
-  NO_USAGE,
-  type Decided,
-  type ModelServices,
-  type DeliveryMeta,
-  type callsFor,
-} from "../calls.ts"
+import { nameOf, failedCall, NO_USAGE, type ModelServices, type DeliveryMeta, type callsFor } from "../calls.ts"
 import type { Turn, Event, TurnError, DraftTarget } from "../../session.ts"
 
 /** The call options a narrate request's hat asks for: the delivery tool as request.ts resolved it. */
@@ -134,11 +117,11 @@ export const narrationFor = (
   story: StoryLog,
   calls: ReturnType<typeof callsFor>,
   hat: ModelServices["hat"],
-  director: ReturnType<typeof directorFor>,
+  contextEngine: ContextEngine,
 ) => {
   const { card, compiledState, derived, layer, layerTrace, packNames, L, change, passageDone } = scene
   const { held, chain, turnOf, commit } = story
-  const { ask, resolveModel, resolveDecision, native, decisionPass } = calls
+  const { resolveModel } = calls
   /** One turn up to its node: lookup and direct degrade in place (their failure is a stage outcome on the node, the turn
    *  goes on without them), narrate lands the node the moment it has prose. Nothing (undefined)
    *  when the run was stopped before any node. */
@@ -199,91 +182,32 @@ export const narrationFor = (
         )
         looked.push(...added.flatMap((r) => r.disclosures))
       }
-      const stages: { -readonly [K in StageKey]?: StageRecord } = {}
-      const hasInput = !!(input.text || input.note || input.invoke?.length)
-      const lookup = contextLookup(resources, latest([...resident, ...deliveries]))
+      const prepared = yield* contextEngine.prepareTurn({
+        emit,
+        signal,
+        path,
+        anchorNodeId: parent,
+        seed: held.log.next,
+        boundary: !!boundary,
+        reused,
+        input,
+        openState,
+        pre,
+        resources,
+        resident,
+        deliveries,
+        looked,
+        selectedCount: selected.length,
+        baseDirection: base?.direction,
+        runGate: (before) => here.gate({ state: openState, events: openEvents, before }),
+        applyOffers: (cur, offered) => withLoreOffers(cur, resident, L().entries, offered),
+      })
+      if (!prepared) return undefined
+      deliveries = prepared.deliveries
+      const { disclosures, direction, stages } = prepared
       const visibleStateText = compiledState.isEmpty ? undefined : JSON.stringify(compiledState.visibleState(openState))
-      if (!reused && hasInput && lookup.readable().length) {
-        // One catalog view per turn (#168), two exclusive readers: a complete one goes to a native decision model when
-        // there is one, and its answer settles lookup alone (an entry's `judge`, #314, asked in place of its title). On
-        // an llm decision model or an incomplete view, the unread entries with a `judge` go to the decision model
-        // alone first: what it surfaces is read, and it settles lookup when they are all there is to read. Anything
-        // else (no decision model, a failed or blocked call, an answer with no probability, entries left unasked) runs
-        // the LLM loop with the view, taken after those reads, in its first request.
-        const scene = !boundary && path.length ? proseOf(path.at(-1)!.reply) : ""
-        const pass = (units: readonly Unit[], settles: boolean, semantic: boolean, decided: Decided) => {
-          const q = lookupQuestions({ scene, input, units })
-          return decisionPass(
-            emit,
-            "lookup",
-            q.state,
-            q.questions,
-            (answers) => {
-              const s = lookupSelect(answers, units)
-              const r = s.ids && lookup.read(s.ids) // read_context's own delivery: freeze, held, disclosures
-              if (!r || !r.ok) return { lines: s.lines.map(({ read: _read, ...l }) => l) } // nothing was delivered
-              const delivered = s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []
-              return { lines: s.lines, ...(settles && { value: delivered }), delivered }
-            },
-            { semantic, decided },
-          )
-        }
-        const looking = Effect.gen(function* () {
-          const decider = yield* Effect.result(resolveDecision("lookup", emit))
-          const llm = decider._tag === "Success" && decider.success?.mode === "llm"
-          const first = lookup.catalog(input.text || input.note || "")
-          const units = lookup.units()
-          const judged = units.filter((u) => u.judge)
-          const settled =
-            !llm && first.complete
-              ? yield* pass(first.units, true, false, decider)
-              : judged.length
-                ? yield* pass(judged, judged.length === units.length, true, decider)
-                : undefined
-          if (settled !== undefined) return
-          const view = lookup.catalog(input.text || input.note || "")
-          yield* native(
-            emit,
-            "lookup",
-            ask(pre, input, {
-              stage: "lookup",
-              // lookup's own reading: an entry's unread sections listed under it; narrate's `told` stays bare
-              context: latest([...resident, ...deliveries, ...lookup.delivered]).map(lookup.told),
-              state: visibleStateText,
-              catalog: catalogBlock(view),
-            }),
-            {
-              tools: lookup.tools,
-              completion: { text: true },
-              budget: { maxSteps: 5, maxTotalOutputTokens: 8192, timeoutMs: 60000 },
-              call: { name: "lookup" },
-            },
-          )
-        })
-        const done = yield* untilStop(signal, Effect.result(looking))
-        if (Option.isNone(done)) return undefined
-        // lookup degrades: what its tools read before it failed stays delivered, the turn goes on without the rest
-        if (done.value._tag === "Failure") stages.lookup = failed(done.value.failure)
-        deliveries.push(...lookup.delivered)
-        looked.push(...lookup.disclosures)
-      }
       const end: Turn["end"] = reused && base!.end === "over" && !base!.beforeOver ? "over" : "end"
       const gateEvents = [...openEvents, ...here.post]
-      const gate = reused ? undefined : here.gate({ state: openState, events: openEvents, before: looked })
-      const disclosures = gate?.disclosures ?? looked
-      if (gate) deliveries = withLoreOffers(deliveries, resident, L().entries, gate.offered)
-      let direction = base?.direction
-      if (!reused) {
-        const ready = boundary ? undefined : path.at(-1)?.notebook?.nextDirection
-        const freshContext = selected.length > 0 || lookup.delivered.length > 0 || (gate?.offered.length ?? 0) > 0
-        const directed = yield* untilStop(
-          signal,
-          Effect.result(director.direction(emit, path, pre, input, deliveries, freshContext, !!boundary)),
-        )
-        if (Option.isNone(directed)) return undefined
-        if (directed.value._tag === "Failure") stages.direct = failed(directed.value.failure)
-        direction = turnDirection(directed.value._tag === "Success" ? directed.value.success : ready, input.note)
-      }
       const sum = boundary ? undefined : here.summary()
       /** narrate, streamed: a stop halts the stream and keeps what it wrote; a `length` finish is asked to go on once
        *  with the partial as a trailing assistant message when the connection declares `prefill`. */

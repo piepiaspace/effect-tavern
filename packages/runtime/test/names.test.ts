@@ -90,17 +90,18 @@ test("A session: known and unknown names at each entry point", async () => {
     const doc = readStage(o)
     if (doc.phase === "lookup") {
       const refs = o.prompt.some((m) => m.role === "tool") ? [] : (picks.shift() ?? [])
-      return refs.length
+      const ids = refs.map((id) => `${id.includes("/") ? "pack" : "card"}:${id}`)
+      return doc.tools.includes("run_code")
         ? {
             text: "",
             toolCalls: [
               {
-                name: "read_context",
-                input: { refs: refs.map((id) => `${id.includes("/") ? "pack" : "card"}:${id}`) },
+                name: "run_code",
+                input: { code: `return { kind: "commit", value: { deliver: ${JSON.stringify(ids)} } }` },
               },
             ],
           }
-        : { text: "Done" }
+        : { text: JSON.stringify({ deliver: ids }) }
     }
     if (doc.phase === "narrate") return prose
     return defaultAnswer(doc, canned)

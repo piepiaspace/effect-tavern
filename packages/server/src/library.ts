@@ -15,14 +15,8 @@ import { readInput } from "./request-input.ts"
 import { mask, modelError, ModelError } from "@effect-tavern/provider"
 import { diagnose, publicFailure } from "./failure.ts"
 import { InvalidRequest, NoStory } from "./errors.ts"
-// The library behind the wire: every card's stories and the player's personas. A story is a session over its rows in
-// data.ts on the card its row names (`story.card`, read off the shelf on every request), with the player's
-// rows the library stores (runtime layer.ts; the install's default pack under the card), and the turn in flight beside it (turn.ts): a
-// turn is the story's, it runs to its end whoever listens, one at a time per story and with no lock across stories.
-// Each story snapshots its card's choice at creation. A following story uses the card persona or its snapshotted
-// library default. A picked story uses that library persona, and an explicit null pick disables both.
-// Deleting a persona drops it from every story, every card pick and the default mark (no silent fallback). The
-// library holds no "open story": each request names its own (serve.ts reads `x-tavern-story`) and `session(id)` opens
+// The library behind the wire: stories, personas, packs, cards, and turns over `data.ts`.
+// Each request names its story (`x-tavern-story`); `session(id)` opens it on demand from the cache.
 // that story's session on first use and keeps it, so two clients on two stories never move each other. What every story shares is
 // the install's: the player's rows, personas, hats, providers and routing. A hat is the player's too, worn where the
 // routing puts it (`Routing.hat`, `stageHats`) and read from the table on every request the same way: an edit is in
@@ -87,6 +81,7 @@ import {
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import type { StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
 import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
+import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { policyFor } from "@effect-tavern/runtime/src/history.ts"
 import {
@@ -205,15 +200,17 @@ export const library = ({
   sessionCap = SESSIONS,
   preparedBytes,
   preparePure,
+  runCodeModeEffect,
 }: {
   data: Data
   model?: (phase: Phase, onExchange?: CompileOptions["onExchange"]) => Model
   pinned?: boolean
-  fetch?: Fetch // what a card library is read over (depot.ts); a test's own
+  fetch?: Fetch
   logbook?: Logbook
-  sessionCap?: number // idle sessions kept (session-cache.ts); a test's own
-  preparedBytes?: number // the shelf's browse pool (prepared-cache.ts); a test's own
+  sessionCap?: number
+  preparedBytes?: number
   preparePure?: (source: string) => PureInvoker
+  runCodeModeEffect?: RunCodeModeEffect
 }) => {
   const pureOpt = preparePure ? { preparePure } : undefined
   const network =
@@ -612,6 +609,8 @@ export const library = ({
       store,
       hat,
       policy,
+      evidence: data.evidence(id),
+      ...(runCodeModeEffect && { runCodeModeEffect }),
     })
     const title = () => {
       const r = row(id)

@@ -111,8 +111,9 @@ const story = (
   }
   const data = open(":memory:")
   const lib = library({ data, model: () => model })
-  lib.cards.install(card, { via: "file" })
-  const id = lib.stories.create(card.id)
+  const testCard = gates.direct ? { ...card, lore: [] } : card
+  lib.cards.install(testCard, { via: "file" })
+  const id = lib.stories.create(testCard.id)
   return { lib, data, id, asked: () => asked, log }
 }
 
