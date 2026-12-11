@@ -2,6 +2,7 @@ import solid from "@solidjs/vite-plugin"
 import tailwindcss from "@tailwindcss/vite"
 import { readFile, stat } from "node:fs/promises"
 import type { IncomingMessage, ServerResponse } from "node:http"
+import { createRequire } from "node:module"
 import type { AddressInfo } from "node:net"
 import { extname, normalize, resolve, sep } from "node:path"
 import { FileSystemIconLoader } from "unplugin-icons/loaders"
@@ -52,8 +53,27 @@ interface Session {
   handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>
   announce: (at: AddressInfo, scheme: "http" | "https") => Promise<() => void>
 }
+const WASM_FILE_PREFIX = "\0quickjs-wasi-file:"
+
 const api = (): Plugin => ({
   name: "tavern-api",
+  enforce: "pre",
+  // Vite's SSR runner ignores Bun's `with { type: "file" }` and parses `.wasm` as an ESM WebAssembly module
+  // (failing on its `env` import). Emulate Bun's file import by returning the resolved filesystem path.
+  resolveId(id, importer, options) {
+    if ((this.environment?.name === "ssr" || options?.ssr) && id === "quickjs-wasi/quickjs.wasm") {
+      const from =
+        importer && !importer.startsWith("\0") ? importer : resolve(import.meta.dirname, "../runtime/package.json")
+      return WASM_FILE_PREFIX + createRequire(from).resolve(id)
+    }
+    return null
+  },
+  load(id) {
+    if (id.startsWith(WASM_FILE_PREFIX)) {
+      return `export default ${JSON.stringify(id.slice(WASM_FILE_PREFIX.length))}`
+    }
+    return null
+  },
   configureServer(server) {
     const entry = resolve(import.meta.dirname, "../server/src/dev.ts")
     const dataRoot = resolve(
