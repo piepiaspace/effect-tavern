@@ -32,6 +32,7 @@ export const pipelineFor = (
   const contextEngine = createContextEngine({
     card: A.prepared.card,
     compiledState: A.prepared.state,
+    compiledLogic: A.prepared.logic,
     named: (text) => expand(text, A.resolved.names),
     rules: () => cardRules(A.prepared.card, A.resolved.names),
     calls,

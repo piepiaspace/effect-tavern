@@ -6,6 +6,7 @@ import { prose as proseOf, type Turn } from "../journal.ts"
 import type { callsFor } from "../pipeline/calls.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { CompiledState } from "../state.ts"
+import type { CompiledLogic } from "../state-check.ts"
 import type { StoryEvidencePort } from "./evidence.ts"
 
 export const RECORD_STATE_SNAPSHOT_MAX_BYTES = 16 * 1024
@@ -13,6 +14,7 @@ export const RECORD_STATE_SNAPSHOT_MAX_BYTES = 16 * 1024
 export interface ContextEngineDeps {
   readonly card: Card
   readonly compiledState: CompiledState
+  readonly compiledLogic?: CompiledLogic
   readonly named: (text: string) => string
   readonly rules: () => readonly string[]
   readonly calls: ReturnType<typeof callsFor>
@@ -61,30 +63,33 @@ const explicitCodeMode = (card: Card): boolean | undefined =>
 /** Auto-enable predicate for post-turn `record` Code Mode. */
 export const shouldUseRecordCodeMode = ({
   compiledState,
+  compiledLogic,
   card,
   model,
   hasSandbox,
 }: {
   readonly compiledState: CompiledState
+  readonly compiledLogic?: Pick<CompiledLogic, "hasNormalize">
   readonly card: Card
   readonly model: Pick<Model, "tools">
   readonly hasSandbox: boolean
 }): boolean => {
   if (!hasSandbox || model.tools === false) return false
-  const explicit = explicitCodeMode(card)
-  if (explicit === false) return false
-  return explicit === true || compiledState.isComplex || Boolean(card.logic)
+  if (explicitCodeMode(card) === false) return false
+  return compiledState.isComplex || Boolean(compiledLogic?.hasNormalize)
 }
 
 /** Auto-enable predicate for pre-turn `lookup + direct` and sleep `prepareNotebook` Code Mode. */
 export const shouldUseDirectCodeMode = ({
   card,
+  needDirect = true,
   catalog,
   hasReadableSections,
   model,
   hasSandbox,
 }: {
   readonly card: Card
+  readonly needDirect?: boolean
   readonly catalog?: Pick<Catalog, "complete">
   readonly hasReadableSections?: boolean
   readonly model: Pick<Model, "tools">
@@ -93,5 +98,6 @@ export const shouldUseDirectCodeMode = ({
   if (!hasSandbox || model.tools === false) return false
   const explicit = explicitCodeMode(card)
   if (explicit === false) return false
-  return explicit === true || Boolean(card.logic) || catalog?.complete === false || Boolean(hasReadableSections)
+  if (!needDirect) return catalog?.complete === false || Boolean(hasReadableSections)
+  return explicit === true || catalog?.complete === false || Boolean(hasReadableSections)
 }

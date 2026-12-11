@@ -1,4 +1,5 @@
 import { Effect, JsonPatch, JsonSchema, Schema, SchemaRepresentation } from "effect"
+import { isComplexRepresentation } from "./state-complexity.ts"
 import {
   classify,
   closeDeclaredObjects,
@@ -161,10 +162,7 @@ export const EMPTY_STATE_SPEC: StateSpec = {
   initial: {},
 }
 
-export const compileState = (
-  spec: StateSpec = EMPTY_STATE_SPEC,
-  normalize?: (next: Schema.Json, prev: Schema.Json) => Schema.Json,
-): CompiledState => {
+export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState => {
   // a Cond or a view reads these heads as their own namespaces (cond.ts `lookup`): a state key there would be shadowed
   const props = (spec.schema as { properties?: Record<string, unknown> }).properties ?? {}
   for (const key of ["state", "derived", "lore", "meta"])
@@ -193,8 +191,7 @@ export const compileState = (
           : new StateError({ message: cause instanceof Error ? cause.message : String(cause) }),
     })
 
-  const normalizedInitial = normalize ? normalize(structuredClone(spec.initial), spec.initial) : spec.initial
-  const initial = validate(normalizedInitial)
+  const initial = validate(spec.initial)
   const tsSignature = `type State = ${renderTsType(representation.representation, representation.references)};`
 
   const rootRep = deref(representation.representation, representation.references)
@@ -204,13 +201,7 @@ export const compileState = (
       ? rootRep.indexSignatures.filter((s) => deref(s.type, representation.references)._tag !== "Never")
       : []
   const isEmpty = rootRep._tag === "Objects" && rootRep.propertySignatures.length === 0 && openKeys.length === 0
-  const isComplex =
-    rootRep._tag === "Objects" &&
-    (openKeys.length > 0 ||
-      rootRep.propertySignatures.some((p) => {
-        const k = classify(p.type, representation.references).kind
-        return k === "object" || k === "array"
-      }))
+  const isComplex = isComplexRepresentation(representation.representation, representation.references)
 
   const pointerCache = new Map<string, ResolvedNode | undefined>()
   const resolvePointer = (path: string): ResolvedNode | undefined => {
@@ -415,8 +406,7 @@ export const compileState = (
     draft: Schema.Json,
     fn?: (next: Schema.Json, prev: Schema.Json) => Schema.Json,
   ): JsonPatch.JsonPatch => {
-    const effective = fn ?? normalize
-    const valid = validate(effective ? effective(structuredClone(draft), base) : draft)
+    const valid = validate(fn ? fn(structuredClone(draft), base) : draft)
     return JsonPatch.get(base, valid)
   }
 
