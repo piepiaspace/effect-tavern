@@ -232,10 +232,15 @@ export const lineHits = (l: Line, q: string): number => {
   if (l.of.kind === "call") return rowHits(l.of.row, q)
   if (l.of.kind !== "step") return 0
   const { step } = l.of
-  return [reasoning(step), said(step), ...step.calls.flatMap((c) => [shownValue(c.input), shownResult(c)])].reduce(
-    (n, text) => n + count(text, q),
-    0,
-  )
+  return [
+    reasoning(step),
+    said(step),
+    ...step.calls.flatMap((c) => {
+      const rc = runCodeDetail(c)
+      if (!rc) return [shownValue(c.input), shownResult(c)]
+      return [rc.code, rc.console.join("\n"), rc.error ?? (rc.value !== undefined ? shownValue(rc.value) : "")]
+    }),
+  ].reduce((n, text) => n + count(text, q), 0)
 }
 /** A line's matches and those of the lines under it. */
 export const allHits = (l: Line, q: string): number =>
@@ -308,11 +313,26 @@ export interface Recorded {
   state?: unknown
   events: readonly string[]
 }
+/** Unified stage commit payload extractor (works identically for `calls.obj` and `run_code` commits). */
+export const committedValue = (out: unknown): unknown => {
+  const native = nativeTrace(out)
+  if (!native) return out
+  if (native.status !== "completed") return undefined
+  if (isObj(out) && isObj(out["value"]) && out["value"]["kind"] === "commit") return out["value"]["value"]
+  for (let i = native.steps.length - 1; i >= 0; i--) {
+    const calls = native.steps[i].calls
+    for (let j = calls.length - 1; j >= 0; j--) {
+      const rc = runCodeDetail(calls[j])
+      if (rc?.kind === "commit") return rc.value
+    }
+  }
+  return undefined
+}
 export const recorded = (r: Row): Recorded | undefined => {
   if (r.phase !== "record" || r.call.product || r.call.via === "decision" || r.call.fault) return undefined
-  const out = r.call.out
-  if (!out || typeof out !== "object" || "status" in out) return undefined
-  const v = out as { state?: unknown; events?: readonly string[] }
+  const val = committedValue(r.call.out)
+  if (!isObj(val)) return undefined
+  const v = val as { state?: unknown; events?: readonly string[] }
   return { ...(v.state !== undefined && { state: v.state }), events: v.events ?? [] }
 }
 
@@ -370,6 +390,8 @@ export interface Facts {
   product: (id: string) => Asked | undefined
   /** A state path's shown name: the field's `x-label`, else its dot path. */
   label: (pointer: string) => string
+  /** Optional resourceId -> title map (e.g. from the node's frozen deliveries). */
+  resourceTitle?: (id: string) => string | undefined
 }
 
 /** A theater's shown name. */
@@ -488,8 +510,14 @@ export const digest = (r: Row, f: Facts): Digest => {
   if (native) {
     const bad = abnormal(native.status)
     const calls = native.steps.flatMap((s) => s.calls)
-    const names = r.phase === "lookup" ? [...readTitles(calls), ...committedDeliveries(calls)] : []
-    return { pills: [...(bad ? [bad] : []), ...names.map((text) => ({ text }))] }
+    const cv = committedValue(out)
+    const cvObj = isObj(cv) ? cv : undefined
+    if (r.phase === "record" && !r.call.product) {
+      return { pills: [...(bad ? [bad] : []), ...written(r, f).map((text) => ({ text }))] }
+    }
+    const names = r.phase === "lookup" ? [...readTitles(calls), ...committedDeliveries(calls, f)] : []
+    const dir = typeof cvObj?.["nextDirection"] === "string" ? firstSentence(cvObj["nextDirection"]) : undefined
+    return { pills: [...(bad ? [bad] : []), ...names.map((text) => ({ text }))], ...(dir && { line: dir }) }
   }
   // a call that failed has no answer: the row says so, and the page words the fault (inspector.tsx)
   if (r.call.fault && r.call.via !== "decision") return { pills: [{ word: "failed", tone: "bad" }] }
@@ -543,17 +571,14 @@ export interface RunCodeStepView {
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 
-/** Extract structured sandbox script, bridge calls, console output, and decide usage from a `run_code` tool trace. */
-export const runCodeDetail = (c: StageStep["calls"][number]): RunCodeStepView | undefined => {
-  if (c.name !== "run_code") return undefined
-  const code = isObj(c.input) && typeof c.input["code"] === "string" ? c.input["code"] : ""
-  if (!c.result.ok) {
-    return { code, calls: [], console: [], error: c.result.message }
-  }
-  const val = c.result.value
-  if (!isObj(val)) return { code, value: val, calls: [], console: [] }
-  const kind = val["kind"] === "inspect" || val["kind"] === "commit" ? val["kind"] : undefined
-  const sb = isObj(val["sandbox"]) ? val["sandbox"] : undefined
+const parseSandboxMeta = (
+  raw: unknown,
+): {
+  calls: RunCodeBridgeCall[]
+  console: string[]
+  decideUsage?: Call["usage"]
+} => {
+  const sb = isObj(raw) ? raw : undefined
   const rawCalls = Array.isArray(sb?.["calls"]) ? sb["calls"] : []
   const calls: RunCodeBridgeCall[] = rawCalls.flatMap((x) =>
     isObj(x) && typeof x["name"] === "string" && typeof x["ms"] === "number"
@@ -570,22 +595,42 @@ export const runCodeDetail = (c: StageStep["calls"][number]): RunCodeStepView | 
     ? sb["console"].filter((line): line is string => typeof line === "string")
     : []
   const du = isObj(sb?.["decideUsage"]) ? (sb["decideUsage"] as unknown as Call["usage"]) : undefined
+  return { calls, console: consoleLines, ...(du && { decideUsage: du }) }
+}
+
+/** Extract structured sandbox script, bridge calls, console output, and decide usage from a `run_code` tool trace. */
+export const runCodeDetail = (c: StageStep["calls"][number]): RunCodeStepView | undefined => {
+  if (c.name !== "run_code") return undefined
+  const code = isObj(c.input) && typeof c.input["code"] === "string" ? c.input["code"] : ""
+  if (!c.result.ok) {
+    const meta = parseSandboxMeta(c.result.detail)
+    return { code, ...meta, error: c.result.message }
+  }
+  const val = c.result.value
+  if (!isObj(val)) return { code, value: val, calls: [], console: [] }
+  const kind = val["kind"] === "inspect" || val["kind"] === "commit" ? val["kind"] : undefined
+  const meta = parseSandboxMeta(val["sandbox"])
   return {
     code,
     ...(kind && { kind }),
     value: val["value"],
-    calls,
-    console: consoleLines,
-    ...(du && { decideUsage: du }),
+    ...meta,
   }
 }
 
-const committedDeliveries = (calls: readonly StageStep["calls"][number][]): string[] => {
+const committedDeliveries = (
+  calls: readonly StageStep["calls"][number][],
+  f: Pick<Facts, "resourceTitle">,
+): string[] => {
   const out: string[] = []
   for (const c of calls) {
     const rc = runCodeDetail(c)
     if (rc?.kind !== "commit" || !isObj(rc.value) || !Array.isArray(rc.value["deliver"])) continue
-    for (const id of rc.value["deliver"]) if (typeof id === "string" && !out.includes(id)) out.push(id)
+    for (const id of rc.value["deliver"]) {
+      if (typeof id !== "string") continue
+      const label = f.resourceTitle?.(id) || id
+      if (!out.includes(label)) out.push(label)
+    }
   }
   return out
 }

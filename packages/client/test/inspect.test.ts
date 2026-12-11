@@ -520,4 +520,44 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
   assert.equal(detail.calls[0].name, "lore.read")
   assert.deepEqual(detail.console, ["peeked 1"])
   assert.equal(detail.decideUsage?.input, 50)
+
+  // Failed run_code step retains structured detail (calls, console, decideUsage)
+  const failedCall = {
+    toolCallId: "tc-2",
+    name: "run_code",
+    input: { code: "throw new Error('boom')" },
+    result: {
+      ok: false as const,
+      code: "sandbox_error",
+      message: "Error: boom",
+      detail: {
+        calls: [{ name: "history.search", status: "ok", ms: 3.1 }],
+        console: ["before crash"],
+        decideUsage: { input: 12, output: 3, cacheRead: 0, cacheWrite: 0 },
+      },
+    },
+    replayed: false,
+    ms: 10,
+  }
+  const failDetail = runCodeDetail(failedCall)
+  assert.ok(failDetail)
+  assert.equal(failDetail.error, "Error: boom")
+  assert.equal(failDetail.calls.length, 1)
+  assert.deepEqual(failDetail.console, ["before crash"])
+  assert.equal(failDetail.decideUsage?.input, 12)
+
+  // Code Mode record commit projects into `recorded` and `digest`
+  const recRow = {
+    phase: "record" as const,
+    status: "ok" as const,
+    call: {
+      ...call("record"),
+      out: {
+        status: "completed",
+        value: { kind: "commit", value: { state: { day: 2 }, events: ["E1"] } },
+        trace: [],
+      },
+    },
+  }
+  assert.deepEqual(recorded(recRow), { state: { day: 2 }, events: ["E1"] })
 })
