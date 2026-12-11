@@ -128,6 +128,7 @@ export type Ask =
       notebook?: StageNotebook
       playbook?: string
       rules?: readonly string[]
+      history?: readonly { input: string; prose: string }[]
       hasDirector?: boolean
       codeMode?: boolean
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
@@ -156,7 +157,6 @@ export type Ask =
   | { stage: "polish"; guide: readonly string[]; prose: string; motifs?: readonly string[] }
   | {
       stage: "record"
-      history?: readonly Msg[]
       state?: string // current state JSON snapshot (omitted when > 16 KiB in codeMode)
       schema?: string // compact TS State signature with @x-prompt annotations
       direction?: string
@@ -280,20 +280,12 @@ const standingBlock = (items: readonly Slotted[], c: Common, note?: string) => {
 }
 /** The fold's opening, before its text: the same bytes in narrate's transcript and the off-stage ledger. */
 const SUMMARY = "<story_summary>\n"
-const summaryBlock = (text: string) => `${SUMMARY}${text}\n</story_summary>`
 /** Lines in a tag, or nothing when there are none. */
 const lines = (name: string, ls: readonly string[], sep = "\n") => (ls.length ? [tag(name, ls.join(sep))] : [])
 /** An off-stage pass's reference: its blocks in one system message, none when there are none. */
 const reference = (...blocks: readonly string[]) => (blocks.length ? [sys(blocks.join("\n\n"))] : [])
 
 // ───────── The input and scene material ─────────
-/** In free narration each published scene gets a neutral user turn, including an opening with no player input. */
-const recordHistory = (history: readonly Msg[], hasPlayerCharacter: boolean | undefined, wire: Wire): Message[] =>
-  history.flatMap((m): Message[] => {
-    if (m.summaryRange) return [sys(summaryBlock(m.text))]
-    if (hasPlayerCharacter !== false || m.role === "system") return [toP(wire)(m)]
-    return m.role === "assistant" ? [usr("Continue."), { role: "assistant", content: m.text }] : []
-  })
 /** The note supplies this turn’s user message when no line was submitted; an invocation-only turn uses "Continue.". */
 const inputText = (i: Input) => (i.text.trim() ? i.text : i.note?.trim() ? i.note : i.invoke?.length ? "Continue." : "")
 /** Freeze both sources together so replay uses the actual directions sent. */
@@ -737,6 +729,11 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ...reference(
             ...lines("playbook", a.playbook ? [a.playbook] : []),
             ...lines("rules", a.rules ?? []),
+            ...lines(
+              "recent_scenes",
+              (a.history ?? []).map((scene) => tag("scene", sceneBody({ text: scene.input }, scene.prose))),
+              "\n\n",
+            ),
             ...lines("recalled_context", a.context.map(lookupEntry), "\n\n"),
             ...lines("state", a.state ? [a.state] : []),
             ...lines("derived", a.derived && Object.keys(a.derived).length ? [JSON.stringify(a.derived)] : []),
@@ -749,7 +746,9 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             "input",
             inputText(c.input),
             a.codeMode
-              ? CODE_MODE_PROMPTS.lookupCode
+              ? a.hasDirector
+                ? CODE_MODE_PROMPTS.lookupDirectCode
+                : CODE_MODE_PROMPTS.lookupCode
               : a.hasDirector
                 ? CODE_MODE_PROMPTS.lookupDirectObj
                 : CODE_MODE_PROMPTS.lookupObj,
@@ -806,7 +805,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
                     ? `${SLEEP_DIRECT}\n${REVIEW_MOTIFS}`
                     : SLEEP_DIRECT,
               )
-            : tagged("input", inputText(c.input), a.codeMode ? CODE_MODE_PROMPTS.lookupCode : DIRECT),
+            : tagged("input", inputText(c.input), a.codeMode ? CODE_MODE_PROMPTS.directCode : DIRECT),
         ],
         traces: [],
         omitted,
@@ -1105,14 +1104,9 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ...lines("stage_directions", a.direction ? [a.direction] : []),
             ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),
           ),
-          ...recordHistory(a.history ?? [], c.hasPlayerCharacter, w),
           tagged(
             "scene",
-            a.history
-              ? "Use the preceding story transcript as context for this interval."
-              : c.hasPlayerCharacter === false
-                ? a.prose
-                : sceneBody(c.input, a.prose),
+            c.hasPlayerCharacter === false ? a.prose : sceneBody(c.input, a.prose),
             a.asks?.length ? a.asks.join("\n") : a.codeMode ? CODE_MODE_PROMPTS.recordCode : RECORD_STATE,
           ),
         ],

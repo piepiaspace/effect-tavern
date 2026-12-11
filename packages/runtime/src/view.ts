@@ -3,6 +3,12 @@ import type { JsonPatch, Schema } from "effect"
 import { activeLore, drawn, type Card } from "./card.ts"
 import { holds, lookup, type Cond } from "./cond.ts"
 import { catalogBlock, contextLookup, freeze, latest, resourcesAt, turnDeliveries } from "./context.ts"
+import { utf8Bytes } from "./context-engine/evidence.ts"
+import {
+  RECORD_STATE_SNAPSHOT_MAX_BYTES,
+  shouldUseDirectCodeMode,
+  shouldUseRecordCodeMode,
+} from "./context-engine/shared.ts"
 import { floorAt } from "./derived.ts"
 import { head, staged, standingAt, type Hat, type HeadInput } from "./fragment.ts"
 import { entryResourceId } from "./ids.ts"
@@ -223,9 +229,31 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const proseText = o.prose ?? ""
   const polishTargets =
     stage === "polish" && proseText ? selectTargets(mergeTargets(proseText, scan(proseText, R.lexicon, 0))) : []
+  const lookupCatalog = lookupContext.catalog(expand(inputText || o.note || "", R.names))
+  const directCode = shouldUseDirectCodeMode({
+    card,
+    catalog: lookupCatalog,
+    hasReadableSections: lookupContext.hasReadableSections(),
+    model: {},
+    hasSandbox: true,
+  })
+  const recordCode = shouldUseRecordCodeMode({
+    compiledState: compiled,
+    card,
+    model: {},
+    hasSandbox: true,
+  })
+  const fullStateJson = compiled.isEmpty ? undefined : JSON.stringify(s)
+  const recordStateInline =
+    fullStateJson === undefined
+      ? undefined
+      : !recordCode || utf8Bytes(fullStateJson) <= RECORD_STATE_SNAPSHOT_MAX_BYTES
+        ? fullStateJson
+        : undefined
   const ask: Ask =
     stage === "direct"
       ? directAsk({
+          codeMode: directCode,
           history: proseText ? [{ input: inputText, prose: proseText }] : [],
           playbook: typeof card.director === "object" ? expand(card.director.playbook, R.names) : undefined,
           rules: lines(card.guard, R.names),
@@ -237,7 +265,14 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
         ? lookupAsk({
             context: frozen.map(lookupContext.told),
             state: visibleStateText,
-            catalog: catalogBlock(lookupContext.catalog(expand(inputText || o.note || "", R.names))),
+            ...(card.director && {
+              history: g?.text ? [{ input: "", prose: expand(g.text, R.names) }] : undefined,
+              playbook: typeof card.director === "object" ? expand(card.director.playbook, R.names) : undefined,
+              rules: lines(card.guard, R.names),
+              hasDirector: true,
+            }),
+            codeMode: directCode,
+            catalog: catalogBlock(lookupCatalog),
           })
         : stage === "polish"
           ? {
@@ -247,10 +282,11 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
             }
           : stage === "record"
             ? recordAsk({
-                state: compiled.isEmpty ? undefined : JSON.stringify(s),
+                state: recordStateInline,
                 schema: compiled.isEmpty ? undefined : expand(compiled.tsSignature, R.names),
                 direction: turnDirection(undefined, o.note && expand(o.note, R.names)),
                 prose: proseText,
+                codeMode: recordCode,
               })
             : {
                 stage,

@@ -1,38 +1,23 @@
-// Main-thread `host.{state, lore, history, decide}` bridge assembly and `run_code` StageTool for Tier 1 Code Mode.
+// Main-thread async `host.{lore, history, decide}` bridge + sync `Start.snapshot` assembly and `run_code` StageTool.
 import { type BoundDecision, type Question, type StageTool, type Usage, stageTool } from "@effect-tavern/provider"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Semaphore } from "effect"
 import type { contextLookup } from "../context.ts"
 import { NodeId } from "../ids.ts"
 import { textOf as proseOf, type StageNotebook, type Turn } from "../journal.ts"
 import type { TurnSignal } from "../pipeline/signal.ts"
-import { SandboxError, type CallTrace, type HostTools, type RunCodeModeEffect } from "../sandbox/index.ts"
+import {
+  SandboxError,
+  type CallTrace,
+  type HostTools,
+  type RunCodeModeEffect,
+  type SandboxSnapshot,
+} from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
-import { getAtPointer } from "../state.ts"
 import { searchBm25 } from "./bm25.ts"
 import type { StoryEvidencePort } from "./evidence.ts"
+import { isTurnInput, type DecideUsageAccumulator } from "./shared.ts"
 
 const MAX_DECIDE_CONCURRENCY = 4
-
-const createSemaphore = (max: number) => {
-  let active = 0
-  const waiters: (() => void)[] = []
-  return {
-    acquire: () =>
-      active < max
-        ? (active++, Promise.resolve())
-        : new Promise<void>((resolve) => {
-            waiters.push(() => {
-              active++
-              resolve()
-            })
-          }),
-    release: () => {
-      active--
-      const next = waiters.shift()
-      if (next) next()
-    },
-  }
-}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 
@@ -99,17 +84,6 @@ const validateQuestions = (raw: unknown): Record<string, Question> => {
   return out
 }
 
-const isTurnInput = (input: Turn["input"]): boolean =>
-  input.text !== "" || input.note !== undefined || (input.invoke !== undefined && input.invoke.length > 0)
-
-export interface DecideUsageAccumulator {
-  input: number
-  output: number
-  cacheRead: number
-  cacheWrite: number
-  calls: number
-}
-
 export interface OffstageHostOptions {
   /** Explicit branch anchor node (pre-turn = parent, post-turn/sleep = current node). Never story.head. */
   readonly anchorNodeId: NodeId | null
@@ -124,18 +98,15 @@ export interface OffstageHostOptions {
   readonly decideUsage?: DecideUsageAccumulator
 }
 
-export const emptyDecideUsage = (): DecideUsageAccumulator => ({
-  input: 0,
-  output: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  calls: 0,
-})
+export interface OffstageHost {
+  readonly tools: HostTools
+  readonly snapshot: SandboxSnapshot
+}
 
-/** Assemble main-thread `host.{state, lore, history, decide}` tools bound to an explicit `(anchorNodeId, anchorPath)`. */
-export const createOffstageHost = (opts: OffstageHostOptions): HostTools => {
+/** Assemble sync `Start.snapshot` (`host.state.*`) and main-thread async RPC bridges (`host.{lore, history, decide}`). */
+export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
   const { anchorNodeId, anchorPath, evidence, state, derived, notebook, lookup, decision, decideUsage } = opts
-  const semaphore = createSemaphore(MAX_DECIDE_CONCURRENCY)
+  const semaphore = Semaphore.makeUnsafe(MAX_DECIDE_CONCURRENCY)
 
   const recentTurns = (rawCount?: unknown) => {
     const requested = typeof rawCount === "number" && Number.isFinite(rawCount) ? Math.floor(rawCount) : 5
@@ -148,15 +119,13 @@ export const createOffstageHost = (opts: OffstageHostOptions): HostTools => {
     return numbered.slice(-limit)
   }
 
-  return {
-    "state.get": () => asJson(state),
-    "state.pointer": ([path]) => {
-      if (typeof path !== "string") throw new TypeError("host.state.pointer(path): path must be a string")
-      return asJson(getAtPointer(state, path) ?? null)
-    },
-    "state.derived": () => asJson(derived),
-    "state.notebook": () => asJson(notebook ?? null),
+  const snapshot: SandboxSnapshot = {
+    state: asJson(state),
+    derived: asJson(derived) as Readonly<Record<string, Json>>,
+    ...(notebook !== undefined && { notebook: asJson(notebook) }),
+  }
 
+  const tools: HostTools = {
     "lore.catalog": () => asJson(lookup ? lookup.units() : []),
     "lore.search": ([query, rawLimit]) => {
       if (typeof query !== "string") throw new TypeError("host.lore.search(query, limit?): query must be a string")
@@ -232,24 +201,26 @@ export const createOffstageHost = (opts: OffstageHostOptions): HostTools => {
           : typeof rawContext === "string"
             ? rawContext
             : ""
-        await semaphore.acquire()
-        try {
-          abortSignal.throwIfAborted()
-          const result = await Effect.runPromise(decision.decide(contextStr, questions, { maxRetries: 0 }))
-          if (decideUsage) {
-            decideUsage.input += result.usage.input
-            decideUsage.output += result.usage.output
-            decideUsage.cacheRead += result.usage.cacheRead
-            decideUsage.cacheWrite += result.usage.cacheWrite
-            decideUsage.calls += 1
-          }
-          return asJson(result.answers)
-        } finally {
-          semaphore.release()
-        }
+        // Native Effect Semaphore + AbortSignal propagation: cancellation immediately drops queued permits and aborts HTTP.
+        const effect = semaphore.withPermits(1)(
+          Effect.gen(function* () {
+            const result = yield* decision.decide(contextStr, questions, { maxRetries: 0 })
+            if (decideUsage) {
+              decideUsage.input += result.usage.input
+              decideUsage.output += result.usage.output
+              decideUsage.cacheRead += result.usage.cacheRead
+              decideUsage.cacheWrite += result.usage.cacheWrite
+              decideUsage.calls += 1
+            }
+            return asJson(result.answers)
+          }),
+        )
+        return Effect.runPromise(effect, { signal: abortSignal })
       },
     },
   }
+
+  return { tools, snapshot }
 }
 
 export interface SandboxStepMeta {
@@ -287,7 +258,7 @@ export const createRunCodeTool = <T>({
   decideUsage,
 }: {
   readonly runCodeModeEffect: RunCodeModeEffect
-  readonly host: HostTools
+  readonly host: OffstageHost
   readonly signal: TurnSignal
   readonly seed: number
   readonly maxSteps: number
@@ -316,17 +287,24 @@ export const createRunCodeTool = <T>({
 
     try {
       const res = await Effect.runPromise(
-        runCodeModeEffect(code, host, abort.signal, { seed }).pipe(
+        runCodeModeEffect(code, host.tools, abort.signal, { seed, snapshot: host.snapshot }).pipe(
           Effect.map((ok) => ({ ok: true as const, value: ok })),
           Effect.catch((err: SandboxError) => Effect.succeed({ ok: false as const, err })),
         ),
+        { signal: abort.signal },
       )
       const du = stepDecideUsage()
       if (!res.ok) {
+        const detail: SandboxStepMeta = {
+          calls: res.err.calls,
+          console: res.err.console,
+          ...(du && { decideUsage: du }),
+        }
         return {
           ok: false as const,
           code: "sandbox_error",
           message: formatFailure(res.err.message, res.err.calls, res.err.console),
+          detail,
         }
       }
       const sandbox: SandboxStepMeta = {
@@ -344,6 +322,7 @@ export const createRunCodeTool = <T>({
             res.value.calls,
             res.value.console,
           ),
+          detail: sandbox,
         }
       }
       if (raw["kind"] === "inspect") {
@@ -366,6 +345,7 @@ export const createRunCodeTool = <T>({
           ok: false as const,
           code: "invalid_commit",
           message: formatFailure(checked.message, res.value.calls, res.value.console),
+          detail: sandbox,
         }
       }
       return {

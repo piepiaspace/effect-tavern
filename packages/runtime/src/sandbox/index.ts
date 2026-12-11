@@ -20,16 +20,17 @@ import {
   type Json,
   type Policy,
   type RunResult,
+  type SandboxSnapshot,
 } from "./policy.ts"
 
 export { SandboxError } from "./policy.ts"
-export type { CallTrace, HostTools, Policy, RunResult } from "./policy.ts"
+export type { CallTrace, HostTools, Policy, RunResult, SandboxSnapshot } from "./policy.ts"
 
 export type RunCodeModeEffect = (
   script: string,
   tools: HostTools,
   signal: AbortSignal | TurnSignal,
-  policy?: Policy & { launcher?: "worker" | "inline" },
+  policy?: Policy & { launcher?: "worker" | "inline"; snapshot?: SandboxSnapshot },
 ) => Effect.Effect<RunResult, SandboxError>
 
 export interface SandboxRuntime {
@@ -178,7 +179,7 @@ function makeSandbox(wasm: WebAssembly.Module, options: { worker?: () => Worker 
     script: string,
     tools: HostTools,
     signal: AbortSignal | TurnSignal,
-    policy: Policy & { launcher?: "worker" | "inline" } = {},
+    policy: Policy & { launcher?: "worker" | "inline"; snapshot?: SandboxSnapshot } = {},
   ): Effect.Effect<RunResult, SandboxError> {
     return Effect.suspend(() => {
       const calls: CallTrace[] = []
@@ -264,7 +265,7 @@ function makeSandbox(wasm: WebAssembly.Module, options: { worker?: () => Worker 
 
         const execution = withPort(
           image,
-          { source, names, decisions, budget },
+          { source, names, decisions, budget, ...(policy.snapshot && { snapshot: policy.snapshot }) },
           accept,
           policy.launcher === "inline" ? undefined : options.worker,
           (opened) => {
@@ -301,7 +302,7 @@ function makeSandbox(wasm: WebAssembly.Module, options: { worker?: () => Worker 
     script: string,
     tools: HostTools,
     signal: AbortSignal | TurnSignal,
-    policy: Policy & { launcher?: "worker" | "inline" } = {},
+    policy: Policy & { launcher?: "worker" | "inline"; snapshot?: SandboxSnapshot } = {},
   ): Promise<RunResult> {
     return Effect.runPromise(runCodeModeEffect(script, tools, signal, policy))
   }

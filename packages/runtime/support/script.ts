@@ -124,8 +124,21 @@ export const defaultAnswer = (doc: StageDoc, canned: Record<string, unknown> = {
       return json(Object.fromEntries(doc.targets))
     case "record": {
       if (doc.tools.includes("run_code")) {
+        const events = canned.events !== undefined ? `, events: ${JSON.stringify(canned.events)}` : ""
+        if (canned.state !== undefined) {
+          const code = [
+            "const merge = (a, b) => {",
+            "  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) return b;",
+            "  const out = { ...a };",
+            "  for (const [k, v] of Object.entries(b)) out[k] = merge(out[k], v);",
+            "  return out;",
+            "};",
+            `const next = merge(structuredClone(host.state.get()), ${JSON.stringify(canned.state)});`,
+            `return { kind: "commit", value: { state: next${events} } };`,
+          ].join("\n")
+          return { text: "", toolCalls: [{ name: "run_code", input: { code } }] }
+        }
         return commitCode({
-          ...(canned.state !== undefined && { state: canned.state }),
           ...(canned.events !== undefined && { events: canned.events }),
         })
       }

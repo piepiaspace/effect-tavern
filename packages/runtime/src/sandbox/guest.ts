@@ -82,6 +82,7 @@ export function startGuest(image: Realm, request: Start, post: (event: GuestEven
         vm!.undefined,
         raw,
         vm!.newString(JSON.stringify(request.names)),
+        vm!.newString(request.snapshot ? JSON.stringify(request.snapshot) : "null"),
       )
       receive = scope.escape(controller.getProp("reply"))
       drive(() => {

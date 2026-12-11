@@ -178,7 +178,8 @@ test("host.history.search & window are anchored to explicit parent branch, never
                       if (bad.hits.length > 0) throw new Error("cross-branch leak!");
                       if (good.hits.length !== 1) throw new Error("expected amber hit");
                       const win = await host.history.window(good.hits[0].nodeId, { before: 1, after: 1 });
-                      return { kind: "commit", value: { deliver: [], nextDirection: "found:" + win.turns.length } };
+                      if (win.turns.length !== 2) throw new Error("expected 2 window turns, got " + win.turns.length);
+                      return { kind: "commit", value: { deliver: ["card:dock"] } };
                     `,
                   },
                 },
@@ -208,7 +209,10 @@ test("host.history.search & window are anchored to explicit parent branch, never
   // Act on tA (not head!): sandbox must anchor at tA, zero leak from tB
   const tA2 = (await collect(S.act(tA.id, { text: "recall amber" }))).node
   assert.equal(branchASawBranchB, false)
-  assert.equal(tA2.direction, "found:2")
+  assert.deepEqual(
+    tA2.deliveries.map((d) => d.resourceId),
+    ["card:dock"],
+  )
 })
 
 test("host.decide enforces concurrency cap 4 and aggregates small-model usage into StageTrace/Call", async () => {
@@ -313,7 +317,7 @@ test("Pre-turn Fast Path B omits nextDirection when !card.director and degrades 
   )
 })
 
-test("Post-turn record Code Mode mutates state clone, self-repairs on invalid commit, and bakes deterministic JsonPatch", async () => {
+test("Post-turn record Code Mode mutates sync host.state.get() without doubling x-fold:append or resurrecting deleted keys", async () => {
   const card: Card = {
     ...chat,
     state: {
@@ -321,6 +325,8 @@ test("Post-turn record Code Mode mutates state clone, self-repairs on invalid co
         type: "object",
         properties: {
           day: { type: "integer", minimum: 1 },
+          log: { type: "array", items: { type: "string" }, "x-fold": "append" },
+          flags: { type: "object", additionalProperties: { type: "boolean" } },
           characters: {
             type: "object",
             properties: {
@@ -335,10 +341,15 @@ test("Post-turn record Code Mode mutates state clone, self-repairs on invalid co
             additionalProperties: false,
           },
         },
-        required: ["day", "characters"],
+        required: ["day", "log", "flags", "characters"],
         additionalProperties: false,
       },
-      initial: { day: 1, characters: { elena: { trust: 20 } } },
+      initial: {
+        day: 1,
+        log: ["arrived"],
+        flags: { tempAlert: true, keepMe: true },
+        characters: { elena: { trust: 20 } },
+      },
     },
     logic: `
       export function normalize(next, prev) {
@@ -361,7 +372,7 @@ test("Post-turn record Code Mode mutates state clone, self-repairs on invalid co
           recordPrompts.push(o)
           recordStep++
           if (recordStep === 1) {
-            // First attempt: invalid type for day (string instead of integer) -> triggers self-repair with console log
+            // Strictly synchronous host.state.get() (no await!) + invalid type -> triggers self-repair
             return {
               text: "",
               toolCalls: [
@@ -369,7 +380,9 @@ test("Post-turn record Code Mode mutates state clone, self-repairs on invalid co
                   name: "run_code",
                   input: {
                     code: `
-                      const s = structuredClone(await host.state.get());
+                      const s = structuredClone(host.state.get());
+                      if (host.state.pointer("/characters/elena/trust") !== 20) throw new Error("sync pointer failed");
+                      if (host.state.notebook() !== undefined) throw new Error("expected undefined notebook");
                       console.log("attempting bad update");
                       s.day = "two";
                       return { kind: "commit", value: { state: s } };
@@ -379,7 +392,7 @@ test("Post-turn record Code Mode mutates state clone, self-repairs on invalid co
               ],
             }
           }
-          // Second attempt: valid mutation (trust 20 + 95 = 115 -> normalize clamps to 100!)
+          // Step 2: sync structuredClone(host.state.get()), push to x-fold:append array, delete dynamic key
           return {
             text: "",
             toolCalls: [
@@ -387,8 +400,10 @@ test("Post-turn record Code Mode mutates state clone, self-repairs on invalid co
                 name: "run_code",
                 input: {
                   code: `
-                    const s = structuredClone(await host.state.get());
+                    const s = structuredClone(host.state.get());
                     s.day += 1;
+                    s.log.push("saved-elena");
+                    delete s.flags.tempAlert;
                     s.characters.elena.trust += 95;
                     return { kind: "commit", value: { state: s, events: ["TRUST_MAXED"] } };
                   `,
@@ -402,13 +417,22 @@ test("Post-turn record Code Mode mutates state clone, self-repairs on invalid co
   })
 
   const g = S.greet({ text: "Day one." }).node!
-  const { node } = await collect(S.act(g.id, { text: "save elena" }))
+  const { node, calls } = await collect(S.act(g.id, { text: "save elena" }))
   assert.equal(recordStep, 2)
-  // Step 2 prompt received the self-repair error + console output from step 1
   assert.ok(JSON.stringify(recordPrompts[1].prompt).includes("attempting bad update"))
   assert.deepEqual(node.events, ["TRUST_MAXED"])
-  assert.deepEqual(S.node(node.id).state, { day: 2, characters: { elena: { trust: 100 } } })
-  assert.ok(node.patches.length > 0)
+  // Verify: x-fold:append array is ["arrived", "saved-elena"] (NOT doubled!), deleted key tempAlert is GONE!
+  assert.deepEqual(S.node(node.id).state, {
+    day: 2,
+    log: ["arrived", "saved-elena"],
+    flags: { keepMe: true },
+    characters: { elena: { trust: 100 } },
+  })
+  // Verify: sync host.state.* calls consumed 0 RPC bridge calls!
+  const recCall = calls.find((c) => c.phase === "record")!
+  const trace = (recCall.out as { trace: { calls: { result: { value?: { sandbox?: { calls: unknown[] } } } }[] }[] })
+    .trace
+  assert.equal(trace[1].calls[0].result.value?.sandbox?.calls.length, 0)
 })
 
 test("Background sleep prepareNotebook uses run_code on heavy cards and writes StageNotebook", async () => {

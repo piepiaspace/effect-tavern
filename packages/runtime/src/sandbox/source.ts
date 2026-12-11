@@ -6,8 +6,8 @@ export function compileScript(source: string, max: number, options: { readonly s
   const fence = /^\s*\x60{3}(?:javascript|js|typescript|ts)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}\s*$/i.exec(source)
   let raw = fence?.[1] ?? source
   if (options.stripDefaultExport) {
-    // Preserve 1:1 line numbers while turning `export default <expr>` into `return <expr>` for Tier 1 async wrapper.
-    raw = raw.replace(/^(\s*)export\s+default\s+/m, "$1return ")
+    // Match horizontal whitespace only so line numbers stay 1:1 with the submitted script.
+    raw = raw.replace(/^([ \t]*)export[ \t]+default[ \t]+/m, "$1return ")
   }
   const code = transform(raw, {
     transforms: ["typescript"],

@@ -181,50 +181,65 @@ export const packSearchHits = (
   }
 }
 
-/** Pack a chronological window of turns within `maxBytes`, preserving the target `aroundNodeId` first. */
+/** Pack a chronological window of turns within `maxBytes`, placing `aroundNodeId` first then expanding symmetrically. */
 export const packWindowTurns = (
   anchorNodeId: NodeId,
   aroundNodeId: NodeId,
   slice: readonly HistoryWindowTurn[],
   maxBytes: number,
 ): HistoryWindowResult => {
-  const turns: HistoryWindowTurn[] = []
-  let usedBytes = 80 // JSON envelope overhead
+  if (!slice.length) return { anchorNodeId, aroundNodeId, turns: [], truncated: false }
+  const centerIdx = Math.max(
+    0,
+    slice.findIndex((t) => t.nodeId === aroundNodeId),
+  )
+  // Expansion order: center, then alternating left/right around center
+  const order: number[] = [centerIdx]
+  for (let d = 1; centerIdx - d >= 0 || centerIdx + d < slice.length; d++) {
+    if (centerIdx - d >= 0) order.push(centerIdx - d)
+    if (centerIdx + d < slice.length) order.push(centerIdx + d)
+  }
+
+  const chosen = new Map<number, HistoryWindowTurn>()
+  let usedBytes = 96 // JSON envelope overhead
   let truncated = false
 
-  for (const raw of slice) {
+  for (const idx of order) {
+    const raw = slice[idx]
     const rawBytes = utf8Bytes(JSON.stringify(raw)) + 1
     if (usedBytes + rawBytes <= maxBytes) {
-      turns.push(raw)
+      chosen.set(idx, raw)
       usedBytes += rawBytes
       continue
     }
     truncated = true
-    const remaining = maxBytes - usedBytes
-    if (remaining <= 96 && turns.length > 0) break
-    const fixedBytes =
-      72 +
-      String(raw.nodeId).length +
-      String(raw.turn).length +
-      utf8Bytes(raw.input) +
-      (raw.note ? utf8Bytes(raw.note) : 0)
-    const proseBudget = Math.max(0, remaining - fixedBytes)
-    if (proseBudget > 0) {
-      const clipped = truncateUtf8(raw.prose, proseBudget)
-      turns.push({ ...raw, prose: clipped.text, truncated: true })
-    } else if (turns.length === 0) {
-      const half = Math.max(32, Math.floor((remaining - 72) / 2))
-      turns.push({
-        nodeId: raw.nodeId,
-        turn: raw.turn,
-        input: truncateUtf8(raw.input, half).text,
-        ...(raw.note ? { note: truncateUtf8(raw.note, 64).text } : {}),
-        prose: truncateUtf8(raw.prose, half).text,
-        truncated: true,
-      })
+    if (chosen.size === 0) {
+      // Center turn alone exceeds maxBytes: trim prose/input to guarantee the target anchor is returned
+      const remaining = Math.max(128, maxBytes - usedBytes)
+      const fixedBytes =
+        72 +
+        String(raw.nodeId).length +
+        String(raw.turn).length +
+        utf8Bytes(raw.input) +
+        (raw.note ? utf8Bytes(raw.note) : 0)
+      const proseBudget = Math.max(0, remaining - fixedBytes)
+      if (proseBudget > 0) {
+        chosen.set(idx, { ...raw, prose: truncateUtf8(raw.prose, proseBudget).text, truncated: true })
+      } else {
+        const half = Math.max(32, Math.floor((remaining - 72) / 2))
+        chosen.set(idx, {
+          nodeId: raw.nodeId,
+          turn: raw.turn,
+          input: truncateUtf8(raw.input, half).text,
+          ...(raw.note ? { note: truncateUtf8(raw.note, 64).text } : {}),
+          prose: truncateUtf8(raw.prose, half).text,
+          truncated: true,
+        })
+      }
+      break
     }
-    break
   }
 
+  const turns = [...chosen.entries()].sort((a, b) => a[0] - b[0]).map(([, t]) => t)
   return { anchorNodeId, aroundNodeId, turns, truncated }
 }

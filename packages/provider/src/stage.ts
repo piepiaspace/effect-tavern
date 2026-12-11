@@ -28,7 +28,12 @@ import type { StageTool, ToolResult } from "./stage-tool.ts"
 const TraceMessage = Schema.declare((v): v is Message => modelMessageSchema.safeParse(v).success)
 const ToolResultSchema = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(true), value: Schema.Unknown }),
-  Schema.Struct({ ok: Schema.Literal(false), code: Schema.String, message: Schema.String }),
+  Schema.Struct({
+    ok: Schema.Literal(false),
+    code: Schema.String,
+    message: Schema.String,
+    detail: Schema.optionalKey(Schema.Unknown),
+  }),
 ])
 const ToolTrace = Schema.Struct({
   toolCallId: Schema.String,
@@ -232,6 +237,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
             }
             step.calls.push(callTrace)
             emit({ kind: "tool", step: index, call: callTrace })
+            const wireResult = result.ok ? result : { ok: false, code: result.code, message: result.message }
             messages.push({
               role: "tool",
               content: [
@@ -239,7 +245,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
                   type: "tool-result",
                   toolCallId: call.toolCallId,
                   toolName: call.toolName,
-                  output: { type: result.ok ? "text" : "error-text", value: JSON.stringify(result) },
+                  output: { type: result.ok ? "text" : "error-text", value: JSON.stringify(wireResult) },
                 },
               ],
             })

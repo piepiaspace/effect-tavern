@@ -87,11 +87,18 @@ export function encode(value: unknown, max: number): string {
   return checkSize(text, max)
 }
 
+export interface SandboxSnapshot {
+  readonly state?: Json
+  readonly derived?: Readonly<Record<string, Json>>
+  readonly notebook?: Json
+}
+
 export interface Start {
   source: string
   names: string[]
   decisions: string[]
   budget: ReturnType<typeof limits>
+  snapshot?: SandboxSnapshot
 }
 export type GuestEvent =
   | { kind: "call"; id: number; name: string; args: Json[]; absent?: number[] }
