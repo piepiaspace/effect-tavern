@@ -17,6 +17,15 @@ export const bundleServer = (o: { outdir?: string; version: string }) =>
         setup(b) {
           b.onResolve({ filter: /proxy-host\.ts$/ }, () => ({ path: at("./proxy-host.ts") }))
           b.onResolve({ filter: /^bun:sqlite$/ }, () => ({ path: at("./sqlite.ts") }))
+          // bundleSandbox emits the single quickjs.wasm beside server.js; avoid duplicating it here.
+          b.onResolve({ filter: /^quickjs-wasi\/quickjs\.wasm$/ }, () => ({
+            path: "quickjs.wasm",
+            namespace: "page-wasm",
+          }))
+          b.onLoad({ filter: /.*/, namespace: "page-wasm" }, () => ({
+            contents: 'export default "./quickjs.wasm"',
+            loader: "js",
+          }))
         },
       },
     ],

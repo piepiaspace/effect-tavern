@@ -5,11 +5,9 @@ import { cardIdError, checkValue } from "../src/author.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import { starter } from "./rows.ts"
 import { bunPreparePure } from "./sandbox.ts"
+import { parseCard, printCard } from "./yaml.ts"
 
-/** A card's text as a value: YAML, and JSON with it (a JSON document is a YAML one). Not yet decoded. */
-export const parseCard = (text: string): unknown => Bun.YAML.parse(text)
-/** A card as the text a card file holds: `parseCard(printCard(card))` decodes to the same card. */
-export const printCard = (card: Card): string => Bun.YAML.stringify(card, null, 2)
+export { parseCard, printCard }
 /** A card file: YAML, decoded through the Card schema. A missing file fails naming it (ENOENT, with the path). */
 export const readCard = async (path: string | URL): Promise<Card> => decodeCard(parseCard(await Bun.file(path).text()))
 

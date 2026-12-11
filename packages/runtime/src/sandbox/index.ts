@@ -38,7 +38,41 @@ function makePureCompiler(wasm: WebAssembly.Module) {
       compiler.dispose()
     }
     const length = new TextEncoder().encode(source).byteLength
-    return (fnName: string, args: readonly Json[], policy: Policy = {}): Json => {
+    const exported = new Set<string>()
+    {
+      const budget = limits(PURE, {})
+      let deadline = performance.now() + Math.min(budget.timeoutMs, budget.cpuMs)
+      const expired = () => performance.now() >= deadline
+      const inspector = restoreRealm(image, budget, expired)
+      try {
+        inspector.withScope(() => {
+          const inspect = inspector.evalCode(
+            `(module) => {
+            let read = () => { throw new TypeError("Pure module did not initialize synchronously"); };
+            module.then(ns => { read = () => JSON.stringify(Object.keys(ns).filter(k => typeof ns[k] === "function")); }, error => { read = () => { throw error; }; });
+            return () => read();
+          }`,
+            "pure-inspect.js",
+          )
+          deadline = performance.now() + Math.min(budget.timeoutMs, budget.cpuMs)
+          const module = inspector.evalBytecode(bytecode)
+          const read = inspector.callFunction(inspect, inspector.undefined, module)
+          while (inspector.executePendingJobs(50) === 50) {
+            if (expired()) throw new Error("Sandbox execution timed out")
+          }
+          const out = inspector.callFunction(read, inspector.undefined)
+          if (expired()) throw new Error("Sandbox execution timed out")
+          if (!out.isString) throw new TypeError("Expected a synchronous module export list")
+          for (const name of JSON.parse(out.toString()) as string[]) exported.add(name)
+        })
+      } catch (cause) {
+        const message = messageOf(cause)
+        throw new Error(message === "interrupted" && expired() ? "Sandbox execution timed out" : message, { cause })
+      } finally {
+        inspector.dispose()
+      }
+    }
+    const invoker = (fnName: string, args: readonly Json[], policy: Policy = {}): Json => {
       const budget = limits(PURE, policy)
       if (length > budget.maxBytes) throw new RangeError("Sandbox byte limit exceeded")
       if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(fnName)) throw new TypeError("Invalid pure function name")
@@ -78,6 +112,7 @@ function makePureCompiler(wasm: WebAssembly.Module) {
         vm.dispose()
       }
     }
+    return Object.assign(invoker, { exports: exported })
   }
 
   // Loaded cards retain their prepared function. Bound the convenience evalPure cache too.

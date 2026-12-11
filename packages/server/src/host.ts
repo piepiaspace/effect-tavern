@@ -8,6 +8,7 @@ import { libraryFile } from "./announce.ts"
 import type { Config } from "./cli/config.ts"
 import { open } from "./data.ts"
 import { openLogbook, type Logbook } from "./logbook.ts"
+import { prepareBunSandbox } from "./sandbox-host.ts"
 import { tavern } from "./tavern.ts"
 
 export const openHost = async (
@@ -15,9 +16,7 @@ export const openHost = async (
   logbook?: Logbook, // the running server's (start.ts); a command's library keeps a silent one
 ) => {
   mkdirSync(dir, { recursive: true })
-  const preparePure = import.meta.url.includes("$bunfs")
-    ? (await (await import("./sandbox-host.ts")).prepareBunSandbox()).preparePure
-    : (await import("@effect-tavern/runtime/support/sandbox.ts")).bunPreparePure
+  const { preparePure } = await prepareBunSandbox()
   return standalone(open(libraryFile(dir)), { scripted, page, preparePure }, logbook)
 }
 

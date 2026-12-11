@@ -12,10 +12,13 @@ import { compileCardViews } from "../src/view-template.ts"
 import { readPath, viewBindings } from "../src/view-bindings.ts"
 import { parseCard } from "../support/author.ts"
 import { plain } from "../support/rows.ts"
+import { bunPreparePure } from "../support/sandbox.ts"
 import { runScenario } from "../support/scenario.ts"
 
 const dir = resolve(import.meta.dirname, "../../../skills/card-author/examples")
-const checked = validateCard(parseCard(readFileSync(resolve(dir, "status-view.yaml"), "utf8")))
+const checked = validateCard(parseCard(readFileSync(resolve(dir, "status-view.yaml"), "utf8")), {
+  preparePure: bunPreparePure,
+})
 test("The `radio` view on the second turn: two rows, each with a picture from the `faces` catalog", async () => {
   assert.deepEqual(checked.diagnostics, [])
   const card = checked.card!
@@ -63,6 +66,8 @@ test("The `radio` view on the second turn: two rows, each with a picture from th
 })
 
 test("The minimal starter template also passes validation with zero diagnostics", () => {
-  const starter = validateCard(parseCard(readFileSync(resolve(dir, "starter.yaml"), "utf8")))
+  const starter = validateCard(parseCard(readFileSync(resolve(dir, "starter.yaml"), "utf8")), {
+    preparePure: bunPreparePure,
+  })
   assert.deepEqual(starter.diagnostics, [])
 })

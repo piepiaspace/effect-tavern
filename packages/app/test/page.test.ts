@@ -35,6 +35,7 @@ beforeAll(async () => {
 
 const card = await Bun.file(new URL("../../runtime/test/cards/wuxia.yaml", import.meta.url)).text()
 const cardBytes = new TextEncoder().encode(card)
+const quickjsWasm = await Bun.file(new URL(import.meta.resolve("quickjs-wasi/quickjs.wasm"))).arrayBuffer()
 const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64")
 
 type OutboundCall = { url: string; method: string; headers: [string, string][] }
@@ -299,6 +300,9 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       },
       fetch: (input: RequestInfo | URL, init?: RequestInit) => {
         const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+        if (raw.endsWith("/quickjs.wasm")) {
+          return Promise.resolve(new Response(quickjsWasm, { headers: { "content-type": "application/wasm" } }))
+        }
         if (raw.startsWith("data:text/plain,")) return Promise.resolve(new Response(raw.slice(16)))
         if (raw.startsWith("/__save?name=")) {
           posted.push({ name: decodeURIComponent(raw.slice(13)), body: init?.body })
@@ -341,6 +345,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
             "atob",
             "btoa",
             "Intl",
+            "WebAssembly",
           ] as const
         ).map((k) => [k, globalThis[k]]),
       ),

@@ -23,8 +23,8 @@ export interface Budget {
 }
 export type Policy = Partial<Budget> & { seed?: number }
 export const PURE: Budget = {
-  cpuMs: 10,
-  timeoutMs: 10,
+  cpuMs: 50,
+  timeoutMs: 50,
   memoryBytes: 8 << 20,
   maxBytes: 256 << 10,
   maxCalls: 0,
