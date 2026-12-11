@@ -248,6 +248,12 @@ const zh = {
     detail: "详情",
     settle: "结算",
     reasoning: "思考",
+    codeInspect: "探读",
+    codeCommit: "提交",
+    codeScript: "脚本",
+    hostCalls: "宿主调用",
+    console: "控制台",
+    decideUsage: "判据用量",
   },
   manager: {
     all: "全部",

@@ -28,6 +28,7 @@ import {
   type Line,
   ordinals,
   polishPairs,
+  runCodeDetail,
   precheck,
   regions,
   rowHits,
@@ -478,4 +479,45 @@ test("polishPairs extracts target tags, judges, and unescaped hits without dupli
     },
     { id: "hit-2", before: "原句二。", after: "改句二。", tags: [], judges: ["结尾钩子"], hits: ["a>b"] },
   ])
+})
+
+test("runCodeDetail and stepOps project run_code script, host bridge calls, console, and decide usage", () => {
+  const step = {
+    index: 0,
+    messages: [],
+    calls: [
+      {
+        toolCallId: "tc-1",
+        name: "run_code",
+        input: {
+          code: 'const x = await host.lore.read(["card:a"]); return { kind: "commit", value: { deliver: ["card:a"] } }',
+        },
+        result: {
+          ok: true as const,
+          value: {
+            kind: "commit",
+            value: { deliver: ["card:a"] },
+            sandbox: {
+              calls: [
+                { name: "lore.read", status: "ok", ms: 4.2 },
+                { name: "decide", status: "ok", ms: 120.5 },
+              ],
+              console: ["peeked 1"],
+              decideUsage: { input: 50, output: 10, cacheRead: 0, cacheWrite: 0 },
+            },
+          },
+        },
+        replayed: false,
+        ms: 130,
+      },
+    ],
+  }
+  assert.deepEqual(stepOps(step), [{ kind: "code", mode: "commit", calls: 2 }])
+  const detail = runCodeDetail(step.calls[0])
+  assert.ok(detail)
+  assert.equal(detail.kind, "commit")
+  assert.equal(detail.calls.length, 2)
+  assert.equal(detail.calls[0].name, "lore.read")
+  assert.deepEqual(detail.console, ["peeked 1"])
+  assert.equal(detail.decideUsage?.input, 50)
 })

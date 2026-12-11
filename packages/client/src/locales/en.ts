@@ -249,6 +249,12 @@ const en: Dict = {
     detail: "Detail",
     settle: "Settle",
     reasoning: "Thinking",
+    codeInspect: "Inspect",
+    codeCommit: "Commit",
+    codeScript: "Script",
+    hostCalls: "Host calls",
+    console: "Console",
+    decideUsage: "Decision usage",
   },
   manager: {
     all: "All",
