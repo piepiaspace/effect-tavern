@@ -55,7 +55,6 @@ import {
   Package,
   Play,
   Prev,
-  Read,
   Record as RecordIcon,
   Reword,
   Status,
@@ -72,7 +71,6 @@ import {
   committedValue,
   defaultView,
   digest,
-  drafted,
   flat,
   labelOf,
   landing,
@@ -82,6 +80,7 @@ import {
   precheck,
   reasoning,
   recorded,
+  recordedDeltas,
   recovered,
   rows,
   runCodeDetail,
@@ -190,8 +189,6 @@ const is = <T extends { kind: string }, K extends T["kind"]>(o: T, k: K) =>
   o.kind === k ? (o as Extract<T, { kind: K }>) : undefined
 
 type Glyph = typeof Check
-/** A tool call's glyph by its name: lookup's two, any other a change. */
-const toolGlyph = (name: string): Glyph => (name === "search_context" ? Clue : name === "read_context" ? Read : Change)
 const STAGE = {
   lookup: Clue,
   direct: List,
@@ -199,8 +196,7 @@ const STAGE = {
   polish: Reword,
   record: Edit,
 } as const
-const opGlyph = (o: Op): Glyph =>
-  o.error !== undefined ? Warning : o.kind === "search" ? Clue : o.kind === "read" ? Read : Change
+const opGlyph = (o: Op): Glyph => (o.error !== undefined ? Warning : Change)
 const theaterGlyph = (f: Facts, id: string): Glyph => (f.product(id)?.surface === "composer" ? Insert : Play)
 const glyphOf = (line: Line, facts: Facts): Glyph => {
   const of = line.of
@@ -260,17 +256,6 @@ const Ops = (props: { ops: readonly Op[] }) => (
             <Icon of={opGlyph(op())} />
           </Show>
           <Switch>
-            <Match when={is(op(), "search")}>
-              {(o) => (
-                <>
-                  <span class="min-w-0 truncate">{o().query}</span>
-                  <Show when={o().n !== undefined}>
-                    <span class="font-mono text-caption">→ {o().n}</span>
-                  </Show>
-                </>
-              )}
-            </Match>
-            <Match when={is(op(), "read")}>{(o) => <span class={TRUNC}>{o().titles.join("，")}</span>}</Match>
             <Match when={is(op(), "code")}>
               {(o) => (
                 <>
@@ -455,7 +440,7 @@ const Part = (props: { icon: Glyph; title: JSX.Element; from?: string; children?
 
 /** A settlement's answer: the events it named, then each value its draft wrote under its field's name. */
 const Draft = (props: { of: Recorded; facts: Facts }) => {
-  const deltas = createMemo(() => drafted(props.of.state, props.facts))
+  const deltas = createMemo(() => recordedDeltas(props.of, props.facts))
   return (
     <Show when={props.of.events.length || deltas().length}>
       <Part icon={Status} title={t("inspector.state")}>
@@ -509,14 +494,6 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
       ? { [product]: (out as Record<string, unknown>)[product] }
       : undefined
   }
-  const readItems = () =>
-    (nativeTrace(c().out)?.steps ?? []).flatMap((s) =>
-      s.calls.flatMap((k) =>
-        k.name === "read_context" && k.result.ok && Array.isArray(k.result.value)
-          ? (k.result.value as { resourceId?: string; title?: string; text?: string }[]).filter((r) => r.text)
-          : [],
-      ),
-    )
   return (
     <>
       <Show when={c().via !== "decision"}>
@@ -533,13 +510,6 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
                 </p>
               </Show>
               <Show when={committedValue(c().out)}>{(cv) => <KeyValues of={cv()} />}</Show>
-              <For each={readItems()} keyed={false}>
-                {(r) => (
-                  <Part icon={Read} title={r().title ?? r().resourceId ?? ""}>
-                    <p class={PTEXT}>{r().text}</p>
-                  </Part>
-                )}
-              </For>
             </>
           )}
         </Match>
@@ -656,7 +626,7 @@ const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]
           <Show
             when={rc()}
             fallback={
-              <Part icon={c().result.ok ? toolGlyph(c().name) : Warning} title={c().name}>
+              <Part icon={c().result.ok ? Change : Warning} title={c().name}>
                 <pre>
                   <Marked text={shownValue(c().input)} q={props.q} />
                 </pre>

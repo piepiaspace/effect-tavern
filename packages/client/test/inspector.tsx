@@ -70,17 +70,24 @@ const patches = [
   { op: "replace", path: "/烛火", value: "四支，靠祭坛一侧全灭" },
   { op: "replace", path: "/钟楼", value: "门虚掩" },
 ]
-const read = (n: number, thought = "") =>
+const inspectStep = (n: number, thought = "") =>
   step(
     n,
     900,
     [
       tool(
-        "read_context",
-        { refs: [`r${n}`] },
+        "run_code",
+        { code: `return { kind: "inspect", value: { entry: "r${n}" } }` },
         {
           ok: true,
-          value: [{ resourceId: `r${n}`, title: `条目 ${n}`, text: "钥匙有两把，一铜一铁。" }],
+          value: {
+            kind: "inspect",
+            value: { resourceId: `r${n}`, title: `条目 ${n}`, text: "钥匙有两把，一铜一铁。" },
+            sandbox: {
+              calls: Array.from({ length: n + 1 }, () => ({ name: "lore.read", status: "ok", ms: 2 })),
+              console: [],
+            },
+          },
         },
       ),
     ],
@@ -88,30 +95,31 @@ const read = (n: number, thought = "") =>
   )
 const refusedStep = step(1, 900, [
   tool(
-    "read_context",
-    { refs: ["alie"] },
+    "run_code",
+    { code: 'return { kind: "commit", value: { deliver: ["alie"] } }' },
     {
       ok: false,
-      code: "invalid_change",
+      code: "invalid_commit",
       message: "alie: entity does not exist",
+      detail: { calls: [], console: [] },
     },
   ),
 ])
 const trace: Call[] = [
   call("lookup", 0, 4500, {
     status: "completed",
-    value: "",
+    value: { kind: "commit", value: { deliver: ["r0"] } },
     trace: [
-      read(0, "钟楼的门在正文里已经开了。"),
+      inspectStep(0, "钟楼的门在正文里已经开了。"),
       refusedStep,
-      read(2),
-      read(3),
-      read(4),
-      read(5),
-      read(6),
-      read(7),
-      read(8),
-      read(9),
+      inspectStep(2),
+      inspectStep(3),
+      inspectStep(4),
+      inspectStep(5),
+      inspectStep(6),
+      inspectStep(7),
+      inspectStep(8),
+      inspectStep(9),
     ],
   }),
   call("narrate", 15000, 9000, "阿列把灯举高了一点，光只够照到你的手。“钥匙是两把。”"),
@@ -344,9 +352,10 @@ const run = async () => {
       lines().every((el) => el.getBoundingClientRect().height >= 40),
       "a line takes a finger",
     )
+    const stepLabel = (n: number) => `${t("inspector.codeInspect")}×${n + 1}`
     // the fold key only folds
     line("lookup")!.querySelector<HTMLElement>(".tw")!.click()
-    check(await until(() => line("条目 4")), "the fold key opens lookup's steps")
+    check(await until(() => line(stepLabel(4))), "the fold key opens lookup's steps")
     check(!shows(".pane.node") && picked() === "record", "the fold key picks nothing and stays on the chain")
     const pane = $(".pane.pipeline")!
     pane.scrollTop = 120
@@ -355,7 +364,10 @@ const run = async () => {
     // arrow keys read along the chain without leaving it
     $('.chain [role="treeitem"][tabindex="0"]')!.focus()
     document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
-    check(await until(() => picked() === "条目 0"), `an arrow key picks the line under the fold key's, not ${picked()}`)
+    check(
+      await until(() => picked() === stepLabel(0)),
+      `an arrow key picks the line under the fold key's, not ${picked()}`,
+    )
     check(!shows(".pane.node"), "an arrow key stays on the chain")
     pane.scrollTop = was
     line(t("inspector.settle"))!.click()
@@ -365,7 +377,7 @@ const run = async () => {
     toPane(t("inspector.pipeline"))
     check(await until(() => shows(".pane.pipeline")), "the tab goes back to the chain")
     check(Math.abs(pane.scrollTop - was) <= 1, `the chain keeps its place: ${was}, then ${pane.scrollTop}`)
-    check(picked() === t("inspector.settle") && line("条目 4"), "the pick and the open branches stay")
+    check(picked() === t("inspector.settle") && line(stepLabel(4)), "the pick and the open branches stay")
     toPane(t("inspector.detail"))
     await until(() => shows(".pane.node"))
   } else {
@@ -391,25 +403,26 @@ const run = async () => {
   }
 
   // a step: clicking anywhere on a branch row capsule toggles expand and collapse
+  const firstStep = `${t("inspector.codeInspect")}×1`
   if (!phone) {
     line("lookup")!.click()
-    check(await until(() => line("条目 0")), "clicking a collapsed branch row expands it")
+    check(await until(() => line(firstStep)), "clicking a collapsed branch row expands it")
     line("lookup")!.click()
-    check(await until(() => !line("条目 0")), "clicking an expanded branch row collapses it")
+    check(await until(() => !line(firstStep)), "clicking an expanded branch row collapses it")
     line("lookup")!.click()
-    await until(() => line("条目 0"))
+    await until(() => line(firstStep))
   } else {
     toPane(t("inspector.pipeline"))
     await until(() => shows(".pane.pipeline"))
   }
-  line("条目 0")!.click()
+  line(firstStep)!.click()
   check(await until(() => body().includes("钟楼的门在正文里已经开了。")), "a step shows its thinking")
   check(tabs().join() === [t("inspector.result"), t("inspector.json")].join(), `a step's views: ${tabs().join()}`)
   if (phone) {
     toPane(t("inspector.pipeline"))
     await until(() => shows(".pane.pipeline"))
   }
-  line("invalid_change")!.click()
+  line("run_code")!.click()
   check(await until(() => body().includes("alie: entity does not exist")), "a refused call shows why")
   if (phone) {
     toPane(t("inspector.pipeline"))
@@ -428,7 +441,7 @@ const run = async () => {
   search.dispatchEvent(new InputEvent("input", { bubbles: true }))
   flush()
   check(
-    await until(() => picked()?.includes("invalid_change") && $(".dscroll mark")),
+    await until(() => picked()?.includes("invalid_commit") && $(".dscroll mark")),
     `a query opens the line it is in, not ${picked()}`,
   )
   check(line("lookup")?.querySelector(".hits")?.textContent === "1", "a line sums the matches under it")

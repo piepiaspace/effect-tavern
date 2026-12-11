@@ -212,8 +212,8 @@ test("a row's hits: its request and its prose answer (an object answer is not se
 
 const tool = {
   toolCallId: "t1",
-  name: "read_context",
-  input: { resourceId: "pack:p/guide" },
+  name: "run_code",
+  input: { code: 'return { kind: "inspect", value: 1 }' },
   result: { ok: false, code: "stale", message: "refresh" },
   replayed: false,
   ms: 1,
@@ -224,6 +224,7 @@ const facts: Facts = {
   product: (id) => (id === "mood" ? { id: ProductId.make(id), label: "心情", from: "card" } : undefined),
   label: (pointer) =>
     pointer === "/affinity" ? "好感度" : pointer === "/mood" ? "心情" : pointer.replace(/^\//, "").replaceAll("/", "."),
+  resourceTitle: (id) => (id === "x" ? "竹林" : undefined),
 }
 
 const row = (c: Partial<Call>, end: "end" | "stopped" = "end") =>
@@ -316,12 +317,21 @@ test("the digest shows the director note and what each record call wrote", () =>
   assert.deepEqual(digest(polished, facts).pills, [{ word: "sentences", n: 1 }])
   const lookup = row({
     phase: "lookup",
-    out: { status: "completed", value: "", trace: [step([searched]), step([read], 1)] },
+    out: {
+      status: "completed",
+      value: { kind: "commit", value: { deliver: ["x"], nextDirection: "先看竹林。再问来人。" } },
+      trace: [step([inspected]), step([committed], 1)],
+    },
   })
-  assert.deepEqual(digest(lookup, facts).pills, [{ text: "竹林" }])
-  assert.deepEqual(stepOps(step([searched, read]) as never), [
-    { kind: "search", query: "竹林 剑", n: 2 },
-    { kind: "read", titles: ["竹林"] },
+  assert.deepEqual(digest(lookup, facts), { pills: [{ text: "竹林" }], line: "先看竹林。" })
+  const lookupObj = row({
+    phase: "lookup",
+    out: { deliver: ["x"], nextDirection: "从渡口起笔。" },
+  })
+  assert.deepEqual(digest(lookupObj, facts), { pills: [{ text: "竹林" }], line: "从渡口起笔。" })
+  assert.deepEqual(stepOps(step([inspected, committed]) as never), [
+    { kind: "code", mode: "inspect", calls: 1 },
+    { kind: "code", mode: "commit", calls: 0 },
   ])
   const record = row({
     phase: "record",
@@ -332,8 +342,8 @@ test("the digest shows the director note and what each record call wrote", () =>
   })
   assert.deepEqual(digest(record, facts).pills, [{ text: "心情" }, { text: "notes" }])
   const ops = [
-    { ...searched, name: "check_scene", toolCallId: "p", result: { ok: true, value: { changed: true } } },
-    { ...searched, name: "insert_npc", toolCallId: "i", result: { ok: false, code: "invalid_change", message: "" } },
+    { ...inspected, name: "check_scene", toolCallId: "p", result: { ok: true, value: { changed: true } } },
+    { ...inspected, name: "insert_npc", toolCallId: "i", result: { ok: false, code: "invalid_change", message: "" } },
   ]
   assert.deepEqual(stepOps(step(ops) as never), [
     { kind: "op", verb: "check_scene" },
@@ -410,25 +420,29 @@ const checked = [
 // the tool stages: lookup's titles read, record's products written by their shown names, an abnormal status first
 const step = (calls: unknown[], i = 0) => ({ index: i, messages: [], calls, ms: 900 })
 
-const searched = {
+const inspected = {
   toolCallId: "s",
-  name: "search_context",
-  input: { query: "竹林 剑", scope: "all" },
-  result: { ok: true, value: [{}, {}] },
+  name: "run_code",
+  input: { code: 'return { kind: "inspect", value: await host.lore.search("竹林") }' },
+  result: {
+    ok: true,
+    value: {
+      kind: "inspect",
+      value: [],
+      sandbox: { calls: [{ name: "lore.search", status: "ok", ms: 2 }], console: [] },
+    },
+  },
   replayed: false,
   ms: 0,
 }
 
-const read = {
+const committed = {
   toolCallId: "r",
-  name: "read_context",
-  input: { refs: ["x", "y"] },
+  name: "run_code",
+  input: { code: 'return { kind: "commit", value: { deliver: ["x"] } }' },
   result: {
     ok: true,
-    value: [
-      { resourceId: "x", title: "竹林" },
-      { resourceId: "y", resident: true },
-    ],
+    value: { kind: "commit", value: { deliver: ["x"] }, sandbox: { calls: [], console: [] } },
   },
   replayed: false,
   ms: 1,
@@ -546,7 +560,7 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
   assert.deepEqual(failDetail.console, ["before crash"])
   assert.equal(failDetail.decideUsage?.input, 12)
 
-  // Code Mode record commit projects into `recorded` and `digest`
+  // Code Mode record commit carries baked patches (never floods unchanged FullNextState fields)
   const recRow = {
     phase: "record" as const,
     status: "ok" as const,
@@ -554,10 +568,17 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
       ...call("record"),
       out: {
         status: "completed",
-        value: { kind: "commit", value: { state: { day: 2 }, events: ["E1"] } },
+        value: {
+          kind: "commit",
+          value: { patches: [{ op: "replace", path: "/mood", value: "calm" }], events: ["E1"] },
+        },
         trace: [],
       },
     },
   }
-  assert.deepEqual(recorded(recRow), { state: { day: 2 }, events: ["E1"] })
+  assert.deepEqual(recorded(recRow), {
+    patches: [{ op: "replace", path: "/mood", value: "calm" }],
+    events: ["E1"],
+  })
+  assert.deepEqual(digest(recRow, facts).pills, [{ text: "心情" }])
 })
