@@ -44,7 +44,7 @@ const bm25FallbackCatalog = (lookup: ReturnType<typeof contextLookup>, query: st
   if (base.complete) return catalogBlock(base)
   const hits = query.trim() ? searchBm25(query, lookup.searchDocs(), 8) : []
   if (!hits.length) return catalogBlock(base)
-  const units = lookup.units()
+  const units = lookup.sandboxUnits()
   const matched = hits.map(({ doc }) => {
     const u = units.find((x) => x.resourceId === doc.id)
     return {
@@ -209,7 +209,9 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       let needDirect = false
       if (hasDirector) {
         const freshContext = selectedCount > 0 || lookup.delivered.length > 0 || preGate.offered.length > 0
-        if (first || freshContext) {
+        // Only probe deviation when trying to take the 0ms pass-through; if lookup already enters Phase 3,
+        // merge direct into that single LLM call so we save a decision round-trip and stay fresh after deliveries.
+        if (first || freshContext || needLookup) {
           needDirect = true
         } else if (parent) {
           const probe = yield* untilStop(signal, Effect.result(checkDeviation(emit, parent, notebook, input)))
@@ -235,6 +237,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         const model = yield* calls.resolveModel(phase, emit)
         const useCode = shouldUseDirectCodeMode({
           card,
+          needDirect,
           catalog: view,
           hasReadableSections: lookup.hasReadableSections(),
           model,
@@ -274,7 +277,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
                   return { ok: false, message: "`deliver` must be an array of resourceId strings" }
                 deliver = [...new Set(rawDeliver)]
                 if (deliver.length > 0) {
-                  const check = lookup.peek(deliver)
+                  const check = lookup.planDeliveries(deliver)
                   if (!check.ok) return { ok: false, message: check.message }
                 }
               }
@@ -365,7 +368,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             ),
             { resolved: model },
           )) as { deliver?: readonly string[]; nextDirection?: string | null }
-          const validIds = (result.deliver ?? []).filter((id) => lookup.peek([id]).ok)
+          const validIds: string[] = []
+          for (const id of result.deliver ?? []) {
+            if (lookup.planDeliveries([...validIds, id]).ok) validIds.push(id)
+          }
           if (validIds.length) lookup.read(validIds)
           if (needDirect)
             finalDirection =

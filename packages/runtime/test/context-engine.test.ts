@@ -480,3 +480,107 @@ test("Background sleep prepareNotebook uses run_code on heavy cards and writes S
   assert.equal(amended.notebook?.nextDirection, "Storm hits next (2)")
   assert.deepEqual(amended.notebook?.beats, ["arc-1"])
 })
+
+test("sandbox host.lore exposes unheld sections, planDeliveries catches >8 cap with parents, and pre-turn skips checkDeviation when needLookup", async () => {
+  const withSection = (id: string): Card["lore"][number] => ({
+    id,
+    title: `Entry ${id}`,
+    layers: [`Face ${id}`],
+    sections: [{ id: "sec", title: `Sec ${id}`, text: `Detail ${id}` }],
+    unlock: { all: [] },
+    offer: { any: [] },
+  })
+  const card: Card = {
+    ...chat,
+    director: { playbook: "Guide.", codeMode: true },
+    lore: [withSection("e1"), withSection("e2"), withSection("e3"), withSection("e4"), withSection("e5")],
+    theaters: [],
+  }
+  let directDecisionCalls = 0
+  let lookupCallCount = 0
+  let step2Attempt = 0
+  const decision: BoundDecision = {
+    mode: "llm",
+    modelId: "fake-decision",
+    decide: (state) => {
+      if (typeof state === "string" && state.includes("<playbook>")) directDecisionCalls++
+      return Effect.succeed({
+        answers: { deviation: { type: "boolean", probability: 0.1 } } as never,
+        usage: { input: 5, output: 1, cacheRead: 0, cacheWrite: 0 },
+      })
+    },
+  }
+  const S = makeSession({
+    card,
+    rows: () => ({}),
+    runCodeModeEffect: bunRunCodeModeEffect,
+    decision: () => decision,
+    model: (phase) =>
+      fake((o) => {
+        if (phase === "lookup") {
+          lookupCallCount++
+          if (lookupCallCount === 1) {
+            return {
+              text: "",
+              toolCalls: [
+                {
+                  name: "run_code",
+                  input: {
+                    code: `
+                      const cat = await host.lore.catalog();
+                      const e1 = cat.find(u => u.resourceId === "card:e1");
+                      if (!e1 || !e1.sections || e1.sections[0].resourceId !== "card:e1#sec") {
+                        throw new Error("unheld section missing from host.lore.catalog()");
+                      }
+                      return { kind: "commit", value: { deliver: [], nextDirection: "Turn 1 dir" } };
+                    `,
+                  },
+                },
+              ],
+            }
+          }
+          // Turn 2: first try committing 5 unheld sections (5 parents + 5 sections = 10 > 8) -> rejected by validateCommit!
+          step2Attempt++
+          if (step2Attempt === 1) {
+            return {
+              text: "",
+              toolCalls: [
+                {
+                  name: "run_code",
+                  input: {
+                    code: `return { kind: "commit", value: { deliver: ["card:e1#sec","card:e2#sec","card:e3#sec","card:e4#sec","card:e5#sec"], nextDirection: "Too many" } };`,
+                  },
+                },
+              ],
+            }
+          }
+          return {
+            text: "",
+            toolCalls: [
+              {
+                name: "run_code",
+                input: {
+                  code: `return { kind: "commit", value: { deliver: ["card:e1#sec"], nextDirection: "Merged turn 2 dir" } };`,
+                },
+              },
+            ],
+          }
+        }
+        return defaultAnswer(readStage(o))
+      }),
+  })
+
+  const g = S.greet({ text: "Opening." }).node!
+  const t1 = (await collect(S.act(g.id, { text: "turn 1" }))).node
+  assert.equal(t1.direction, "Turn 1 dir")
+
+  // Turn 2: not first, no freshContext, needLookup=true (decider.mode="llm") -> skips checkDeviation, merges direct!
+  const t2 = (await collect(S.act(t1.id, { text: "turn 2" }))).node
+  assert.equal(directDecisionCalls, 0)
+  assert.equal(step2Attempt, 2)
+  assert.deepEqual(
+    t2.deliveries.map((d) => d.resourceId),
+    ["card:e1", "card:e1#sec"],
+  )
+  assert.equal(t2.direction, "Merged turn 2 dir")
+})

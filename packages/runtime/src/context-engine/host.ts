@@ -126,13 +126,13 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
   }
 
   const tools: HostTools = {
-    "lore.catalog": () => asJson(lookup ? lookup.units() : []),
+    "lore.catalog": () => asJson(lookup ? lookup.sandboxUnits() : []),
     "lore.search": ([query, rawLimit]) => {
       if (typeof query !== "string") throw new TypeError("host.lore.search(query, limit?): query must be a string")
       if (!lookup) return []
       const limit =
         typeof rawLimit === "number" && Number.isFinite(rawLimit) ? Math.max(1, Math.min(16, Math.floor(rawLimit))) : 8
-      const units = lookup.units()
+      const units = lookup.sandboxUnits()
       const docs = lookup.searchDocs()
       const hits = searchBm25(query, docs, limit)
       return asJson(
