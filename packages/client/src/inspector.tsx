@@ -69,6 +69,7 @@ import {
   busy,
   cached,
   chain,
+  committedValue,
   defaultView,
   digest,
   drafted,
@@ -531,6 +532,7 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
                   <Pills pills={digest(props.row, props.facts).pills.filter((p) => p.tone)} /> {trace().reason}
                 </p>
               </Show>
+              <Show when={committedValue(c().out)}>{(cv) => <KeyValues of={cv()} />}</Show>
               <For each={readItems()} keyed={false}>
                 {(r) => (
                   <Part icon={Read} title={r().title ?? r().resourceId ?? ""}>
@@ -696,7 +698,13 @@ const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]
                             {`host.${hc().name}`}
                           </span>
                           <span class="shrink-0 text-ink-3">
-                            {`${hc().status !== "ok" ? `${hc().status} · ` : ""}${Math.round(hc().ms)}ms`}
+                            {`${
+                              hc().status === "error"
+                                ? `${t("inspector.failed")} · `
+                                : hc().status === "cancelled"
+                                  ? `${t("common.stopped")} · `
+                                  : ""
+                            }${Math.round(hc().ms)}ms`}
                           </span>
                         </div>
                       )}
@@ -714,9 +722,12 @@ const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]
                   </div>
                 </Show>
                 <Show when={detail().console.length > 0}>
-                  <pre class="text-caption text-ink-2">
-                    <Marked text={detail().console.join("\n")} q={props.q} />
-                  </pre>
+                  <div class="flex flex-col gap-0.5 py-1">
+                    <span class="text-caption text-ink-3">{t("inspector.console")}</span>
+                    <pre class="text-caption text-ink-2">
+                      <Marked text={detail().console.join("\n")} q={props.q} />
+                    </pre>
+                  </div>
                 </Show>
                 <Show when={detail().error}>
                   {(err) => (
@@ -995,7 +1006,13 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
   })
   const facts = createMemo((): Facts => {
     const v = view()
-    return { product: (id) => v?.layer.theaters.find((p) => p.id === id), label: labels(compiledOf(v?.state)) }
+    const n = node()
+    const titles = new Map<string, string>((n?.deliveries ?? []).map((d) => [d.resourceId, d.title]))
+    return {
+      product: (id) => v?.layer.theaters.find((p) => p.id === id),
+      label: labels(compiledOf(v?.state)),
+      resourceTitle: (id) => titles.get(id) || undefined,
+    }
   })
   const lines = createMemo(() => {
     const n = node()

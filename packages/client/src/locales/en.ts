@@ -251,7 +251,6 @@ const en: Dict = {
     reasoning: "Thinking",
     codeInspect: "Inspect",
     codeCommit: "Commit",
-    codeScript: "Script",
     hostCalls: "Host calls",
     console: "Console",
     decideUsage: "Decision usage",
