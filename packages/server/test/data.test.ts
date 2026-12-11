@@ -1244,8 +1244,8 @@ test("Nodes written before Step 2/3 (holding `reply` and `products` without `set
   assert.equal("settlementStatus" in migrated, false)
   assert.equal("products" in migrated, false)
   assert.equal("changes" in migrated, false)
+  assert.equal("opportunities" in migrated, false)
   assert.deepEqual(migrated["deliveries"], [])
-  assert.deepEqual(migrated["opportunities"], [])
   assert.deepEqual(migrated["patches"], [])
   assert.deepEqual(migrated["events"], [])
   assert.deepEqual(migrated["theaters"], { notes: "N" })
@@ -1642,6 +1642,11 @@ test("v23 -> v24 migration converts cards, packs, anchors, facets, and nodes to 
         passageSeed: 1,
         recordTargets: ["scene"],
         products: { aside: "A" },
+        opportunities: [{ id: "e", layer: 1, text: "x" }],
+        beats: [],
+        brief: { must: [], may: [] },
+        fired: [],
+        violated: [],
       }),
     )
     db.exec("pragma user_version = 23")
@@ -1707,7 +1712,20 @@ test("v23 -> v24 migration converts cards, packs, anchors, facets, and nodes to 
       assert.equal(lib.checkpoints.get("pack", "legacy-pack").standing.status, "clean")
 
       const node = data.store<Record<string, unknown> & L.Noded>(StoryId.make(1)).read()!.nodes[0]
-      for (const oldKey of ["changes", "answers", "adjust", "opening", "passageSeed", "recordTargets", "products"])
+      for (const oldKey of [
+        "changes",
+        "answers",
+        "adjust",
+        "opening",
+        "passageSeed",
+        "recordTargets",
+        "products",
+        "opportunities",
+        "beats",
+        "brief",
+        "fired",
+        "violated",
+      ])
         assert.equal(oldKey in node, false, oldKey)
       assert.deepEqual(node["patches"], [])
       assert.deepEqual(node["events"], [])
