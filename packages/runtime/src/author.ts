@@ -26,10 +26,22 @@ export const validateCard = (
         : undefined
     if (idError) diagnostics.push({ rule: "schema", level: "error", path: "id", message: idError })
     card = decodeCard(value)
+    let logic: ReturnType<typeof compileCardLogic> | undefined
+    if (card.logic) {
+      if (!options?.preparePure) {
+        diagnostics.push({
+          rule: "logic:sandbox",
+          level: "error",
+          path: "logic",
+          message: "card.logic requires a sandbox runtime to compile and validate",
+        })
+      } else {
+        logic = compileCardLogic(cardLogicSource(card.logic), options.preparePure)
+      }
+    }
     const compiled = compileState(card.state)
     let derivedKeys: ReadonlySet<string> | undefined
-    if (card.logic && options?.preparePure) {
-      const logic = compileCardLogic(cardLogicSource(card.logic), options.preparePure)
+    if (logic) {
       if (logic.hasDerive) {
         const initDerived = logic.derive(compiled.initial)
         derivedKeys = new Set(Object.keys(initDerived))
@@ -65,7 +77,7 @@ export const checkValue = (
     card = checked.card
     diagnostics.push(...checked.diagnostics)
     if (card && !diagnostics.some((d) => d.level === "error")) {
-      preview = view(card, rows)
+      preview = view(card, rows, options)
       greetings = openings(card, rows)
     }
   } catch (e) {

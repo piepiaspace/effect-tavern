@@ -19,8 +19,10 @@ import {
   type CompileOptions,
 } from "@effect-tavern/provider"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
-import { bunPreparePure } from "@effect-tavern/runtime/support/sandbox.ts"
-import { mkdirSync } from "node:fs"
+import { preparePureSync } from "@effect-tavern/runtime/src/sandbox/index.ts"
+import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
+import { mkdirSync, readFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { announce as announceAt, local } from "./announce.ts"
 import { open } from "./data.ts"
@@ -93,6 +95,16 @@ const scripted = Bun.env["MODEL"] === "fake"
 const scriptedModel = scripted && { ...fake(answer), hat: Bun.env["HAT"] }
 const model = scriptedModel ? () => scriptedModel : await live()
 
+let devPure: ((source: string) => PureInvoker) | undefined
+const preparePure = (source: string): PureInvoker => {
+  if (!devPure) {
+    const require = createRequire(import.meta.url)
+    const bytes = readFileSync(require.resolve("quickjs-wasi/quickjs.wasm"))
+    devPure = preparePureSync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+  }
+  return devPure(source)
+}
+
 const key = await localAnthropicKey()
 const { handler: wire } = tavern({
   data,
@@ -101,7 +113,7 @@ const { handler: wire } = tavern({
   ...(key && { seed: { key } }), // a first start puts the local key in the vault (tavern.ts `seed`)
   scripted,
   page: true, // Vite serves it
-  preparePure: bunPreparePure,
+  preparePure,
   // a guest on Vite's terminal: finished turns and failures only (logbook.ts), its file beside the library
   logbook: openLogbook({
     guest: true,

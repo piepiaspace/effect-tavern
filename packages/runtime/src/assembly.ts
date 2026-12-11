@@ -8,7 +8,7 @@ import type { CardId } from "./ids.ts"
 import { catalogsOf, resolve, resolveWithTrace, type Resolved, type ResolvedTrace, type Rows } from "./layer.ts"
 import { makeLore, namedLore, type Lore } from "./lore.ts"
 import { expand } from "./names.ts"
-import { cardLogicSource, compileState, type CompiledState } from "./state.ts"
+import { cardLogicSource, compileState, StateError, type CompiledState } from "./state.ts"
 import { compileCardLogic, type CompiledLogic, type PureInvoker } from "./state-check.ts"
 import type { Catalog, Theater } from "./theater.ts"
 import { tokens } from "./tokens.ts"
@@ -97,8 +97,13 @@ export const prepareCard = (
   const logic =
     sameMechanics && previous.logic
       ? previous.logic
-      : card.logic && options?.preparePure
-        ? compileCardLogic(cardLogicSource(card.logic), options.preparePure)
+      : card.logic
+        ? (() => {
+            if (!options?.preparePure) {
+              throw new StateError({ message: "card.logic requires a sandbox runtime (preparePure)", path: "logic" })
+            }
+            return compileCardLogic(cardLogicSource(card.logic), options.preparePure)
+          })()
         : undefined
   const state = sameMechanics ? previous.state : compileState(card.state)
   const sameViews = previous && canonicalJson(previous.card.views ?? []) === canonicalJson(card.views ?? [])

@@ -3,6 +3,7 @@ import { HatId, ModelId, PackId, PersonaId, ProviderId } from "@effect-tavern/ru
 import assert from "node:assert/strict"
 import { fake, fakeText } from "@effect-tavern/provider"
 import { readCard } from "@effect-tavern/runtime/support/author.ts"
+import { bunPreparePure } from "@effect-tavern/runtime/support/sandbox.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { chat } from "../../runtime/test/cards/index.ts"
 import { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
@@ -36,8 +37,8 @@ const post = (base: string, path: string, body: unknown, headers?: Record<string
 
 test("POST /preview card/hat facets, unsaved candidates, routing/connection meta, and 400/404 mappings", async () => {
   const data = open(":memory:")
-  shelf(data).install(lifeOfPi, { via: "file" })
-  const lib = library({ data })
+  shelf(data, { preparePure: bunPreparePure }).install(lifeOfPi, { via: "file" })
+  const lib = library({ data, preparePure: bunPreparePure })
   await withServer(lib, async (base) => {
     const postPreview = (body: unknown, headers?: Record<string, string>) => post(base, "/preview", body, headers)
     // Card facet ignores stale x-tavern-story, creates zero stories, and never persists FREE_CHAT_ID
@@ -280,10 +281,11 @@ test("Story facet branches independently and reflects PUT /hats edits without mu
 
 test("Env/pinned fallback and /hats PUT validation/normalization seam with /preview", async () => {
   const data = open(":memory:")
-  shelf(data).install(lifeOfPi, { via: "file" })
+  shelf(data, { preparePure: bunPreparePure }).install(lifeOfPi, { via: "file" })
   let llmCalls = 0
   const pinnedLib = library({
     data,
+    preparePure: bunPreparePure,
     pinned: true,
     model: () => ({
       ...fake(() => {
@@ -323,7 +325,7 @@ test("Env/pinned fallback and /hats PUT validation/normalization seam with /prev
   })
 
   // Routed capabilities.tools = false + /hats PUT normalization & bad delivery tool refusal
-  const lib = library({ data })
+  const lib = library({ data, preparePure: bunPreparePure })
   lib.providers.put({
     id: ProviderId.make("no-tools"),
     name: "No Tools Gateway",

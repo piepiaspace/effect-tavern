@@ -9,15 +9,16 @@ import { refresh } from "@effect-tavern/server/src/names.ts"
 
 try {
   const data = openSqlite("tavern.db")
-  void preparePageSandbox()
-    .then(
-      (s) => s.preparePure,
-      () => undefined,
-    )
-    .then((preparePure) => {
+  void preparePageSandbox().then(
+    ({ preparePure }) => {
       served.resolve(standalone(data, { page: true, preparePure }).handler)
       void refresh(data)
-    })
+    },
+    (e) => {
+      served.reject(e)
+      showFailure("library", e)
+    },
+  )
 } catch (e) {
   // a library this build cannot read (one a newer app has upgraded, say): every /api request fails with it, and the
   // client would draw an empty app over that. The player is told instead (failure.ts).

@@ -5,7 +5,10 @@ import { applyPatch, pointerToTokens, StateError, tokensToPointer, type Compiled
 
 // ───────── Tier 2 Card Logic (Pure Synchronous QuickJS WASM) ─────────
 
-export type PureInvoker = (fnName: string, args: readonly Json[], policy?: Policy) => Json
+export interface PureInvoker {
+  (fnName: string, args: readonly Json[], policy?: Policy): Json
+  readonly exports?: ReadonlySet<string>
+}
 
 export interface CompiledLogic {
   readonly source: string
@@ -15,13 +18,10 @@ export interface CompiledLogic {
   readonly derive: (state: Schema.Json, seed?: number) => Readonly<Record<string, Schema.Json>>
 }
 
-const exportsName = (source: string, name: string): boolean =>
-  new RegExp(String.raw`\bexport\s+(?:function|const|let|var)\s+${name}\b|\bexport\s*\{[^}]*\b${name}\b`).test(source)
-
 export const compileCardLogic = (source: string, preparePure: (src: string) => PureInvoker): CompiledLogic => {
   const invoke = preparePure(source)
-  const hasNormalize = exportsName(source, "normalize")
-  const hasDerive = exportsName(source, "derive")
+  const hasNormalize = invoke.exports?.has("normalize") ?? false
+  const hasDerive = invoke.exports?.has("derive") ?? false
   return {
     source,
     hasNormalize,
