@@ -133,7 +133,7 @@ test("Settlements are shared by every read of one path; an amended ancestor refo
   assert.deepEqual(D.at(path).context().state, { scene: { open: true } })
 })
 
-test("The summary, history, ledger and residency read one window over the same immutable branch", () => {
+test("The summary, history and residency read one window over the same immutable branch", () => {
   const d = derivedOf({ ...full, lore: [] })
   let path: Turn[] = []
   for (let i = 0; i < 4; i++) {
@@ -170,12 +170,6 @@ test("The summary, history, ledger and residency read one window over the same i
       .resident()
       .map((d) => d.resourceId),
     [],
-  )
-  assert.deepEqual(
-    view()
-      .ledger()
-      .map((m) => m.text),
-    ["Summary: T0 D0 T1 D1", " → T2,D2; read -\n3 → T3,D3; read -"],
   )
 })
 

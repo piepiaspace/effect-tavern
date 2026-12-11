@@ -11,27 +11,12 @@ import {
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import { THEME_TABLES_SQL, themesStore } from "./sqlite-themes.ts"
+import { createSqliteEvidencePort, migrateStripMemoryResources } from "./sqlite-context.ts"
 import { InvalidRequest } from "./errors.ts"
-// The install's library: one SQLite file through `bun:sqlite` (built into Bun), used as a
-// document store: a row is an id and a JSON column, trace rows share long text through blob references. The asset tables mirror the types. `pack`: the
-// player's writing packs (runtime layer.ts `Layer`), mounted per card by `local.mounts`; `pack_default`: one row or none,
-// the pack every card stands on below itself (layer.ts `Rows.defaultPack`). `local`: one row a card, the player on that card (`Local`).
-// `persona`: named frame fragments, the player's own (who they are in the fiction; a card still gives a
-// default in its frame; a story names the one in force on it, `story.persona`). `hat`: the player's hats (runtime fragment.ts `Hat`), worn where the routing puts it. `secret`:
-// the key vault (provider providers.ts `Secret`), the only table holding key material; `provider`: the player's model
-// providers, each naming a secret by id; `routing`: one row, which (provider, model) each stage runs on; `names`: one row,
-// the model-name table last fetched from models.dev and its ETag (names.ts). Export of cards
-// and stories never reads the three. `card`: the install's cards, every one of them (shelf.ts): a Card as a file, the
-// workshop or a card library gave it, its `origin` beside it; what the json holds is decoded by the caller. `depot`: the
-// card libraries the install knows, by location (depot.ts); their cards are not here until one is taken.
-// `story`: one log tree of a card, with the log's head and next beside it so an id never comes back after a drop. `node`: a
-// Turn per row, appended by the store's write. `call`: a node's `call` events (the Inspector's trace), appended when the
-// node lands or is amended, gone with the node, and kept for a story's last `traced` nodes only. The runtime never sees SQL: `store(story)` is log.ts's Store, whose
-// write is one Change in one transaction. Cards and personas travel as JSON files; the library is the install's own.
-// Only what has a caller is here: the rest of the tables get their reads and writes with the endpoint that needs them.
-// Unversioned libraries upgrade atomically to user_version=1 (`rebase`), then every library walks `steps` to the latest;
-// an open at the latest version skips all of it. `decision`: one row, the decision model's connection. `persona_default`:
-// one row or none, the persona a new story takes when its card leaves the pick to the install.
+// The install's library: one SQLite file through `bun:sqlite`, used as a document store: a row is an id and a JSON column, trace rows share long text through blob references.
+// Asset tables mirror the types: `pack`, `pack_default`, `local`, `persona`, `persona_default`, `hat`, `secret`, `provider`, `routing`, `names`, `card`, `depot`, `decision`.
+// `story` holds one log tree of a card with head/next; `node` holds one Turn per row; `call` holds Inspector traces for the last `traced` nodes.
+// Unversioned libraries upgrade atomically to user_version=1 (`rebase`), then walk `steps` to `latest`.
 // A column added after a library was made (`story.starred`, `story.persona`) is added to it on open (`migrate`): the schema's create is
 // for a fresh file. The `player` table of a library from before layer.ts goes once, on open (`fromPlayer`), and so does a `base` row (`foldIn`). The stories' search (`stories.search`) walks each story's line and reads the player's lines and
 // the prose with `instr`, enough for a phone's stories. A story listing, search or batch delete takes a card as an optional
@@ -434,6 +419,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migratePolishTags,
   THEME_TABLES_SQL,
   migrateStateTree,
+  migrateStripMemoryResources,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
@@ -996,6 +982,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       search: (card: string | undefined, query: string): Hit[] => searchStories(db, card, query),
     },
     calls: (story: StoryId) => storyCalls(db, story),
+    evidence: (story: StoryId) => createSqliteEvidencePort(db, story),
     /** What a card's view stands on, in one batch (sqlite-view.ts): at a top-level read boundary, never inside a
      *  transaction. */
     viewRows: (ask: Parameters<typeof viewRows>[1]): ViewRows => viewRows(db, ask),

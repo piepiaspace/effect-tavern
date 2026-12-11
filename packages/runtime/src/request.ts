@@ -25,7 +25,7 @@
 // breakpoint then: the tool definition precedes everything in every vendor's cache order and changes each turn.
 // The off-stage passes classify or extract (#167): `STAGE_ROLE` and a read-only `<standing_context>` as the cached head (polish and record
 // wear the hat's review.head after it; lookup and direct wear nothing), one system message of
-// reference in tags (`<story_summary>`, `<ledger>`, `<recalled_context>`, `<rules>`, `<state>`, `<guide>`;
+// reference in tags (`<story_summary>`, `<recalled_context>`, `<rules>`, `<state>`, `<guide>`;
 // lookup's Available block and the Player note as lines), then one user message holding the
 // tagged material (`<input>`, `<draft>`, `<scene>`) followed after its closing tag by the stage's task: the same
 // message boundary on Anthropic, Gemini and OpenAI-compatible, never an assistant prefill or a bare story line that
@@ -123,7 +123,6 @@ export interface Common {
 export type Ask =
   | {
       stage: "lookup"
-      ledger: readonly Msg[]
       context: readonly (DeliverySnapshot & Pick<Unit, "sections">)[]
       state?: string
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
@@ -281,9 +280,6 @@ const SUMMARY = "<story_summary>\n"
 const summaryBlock = (text: string) => `${SUMMARY}${text}\n</story_summary>`
 /** Lines in a tag, or nothing when there are none. */
 const lines = (name: string, ls: readonly string[], sep = "\n") => (ls.length ? [tag(name, ls.join(sep))] : [])
-/** The ledger's messages (history.ts `ledger`): the fold as `<story_summary>`, the tail's lines as `<ledger>`. */
-const ledgerBlocks = (ms: readonly Msg[]) =>
-  ms.map((m) => (m.summaryRange ? summaryBlock(m.text) : tag("ledger", m.text)))
 /** An off-stage pass's reference: its blocks in one system message, none when there are none. */
 const reference = (...blocks: readonly string[]) => (blocks.length ? [sys(blocks.join("\n\n"))] : [])
 
@@ -736,7 +732,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         messages: [
           ...offstage(false),
           ...reference(
-            ...ledgerBlocks(a.ledger),
             ...lines("recalled_context", a.context.map(lookupEntry), "\n\n"),
             ...lines("state", a.state ? [a.state] : []),
             a.catalog,

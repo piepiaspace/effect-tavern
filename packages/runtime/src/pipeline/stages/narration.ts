@@ -247,7 +247,6 @@ export const narrationFor = (
             "lookup",
             ask(pre, input, {
               stage: "lookup",
-              ledger: boundary ? [] : here.ledger(),
               // lookup's own reading: an entry's unread sections listed under it; narrate's `told` stays bare
               context: latest([...resident, ...deliveries, ...lookup.delivered]).map(lookup.told),
               state: visibleStateText,

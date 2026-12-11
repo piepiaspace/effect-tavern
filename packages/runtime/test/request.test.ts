@@ -27,7 +27,6 @@ const drawn = { text: "我拔剑。", note: "虚晃一招" }
 const asks: Record<Ask["stage"], Ask> = {
   lookup: {
     stage: "lookup",
-    ledger: [],
     context: [
       {
         resourceId: ResourceId.make("card:friend"),
@@ -239,17 +238,6 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.ok(lookupRef.includes("Player note: 虚晃一招"))
   assert.match(text(line.lookup[3]), /^<input>\n我拔剑。\n<\/input>\n\n\S/)
 
-  const withSummary = request(c({ text: "x" }), {
-    stage: "lookup",
-    ledger: [
-      { role: "system", text: "Summary: N1", summaryRange: { from: 1, to: 2 } },
-      { role: "system", text: "hello → -" },
-    ],
-    context: [],
-    catalog: "Available (0, complete):",
-  })
-  assert.ok(text(withSummary[2]).startsWith("<story_summary>\nSummary: N1\n</story_summary>\n\n<ledger>"))
-
   assert.equal(
     text(line.direct[2]),
     '<playbook>\nFind Li\n</playbook>\n\n<rules>\nB does not die\n</rules>\n\n<recent_scenes>\n<scene>\nPlayer\'s line: hello\n\nPROSE#1\n</scene>\n</recent_scenes>\n\n<state>\n{"hp":40}\n</state>\n\nPlayer note: 虚晃一招',
@@ -317,7 +305,7 @@ test("no empty XML containers or bare comment messages in any stage", () => {
   const emptyTag = /<([a-z_]+)[^>]*>\n(?:<!--[^\n]*-->\n)?\n?<\/\1>/
   const bareComment = /^<!--[^\n]*-->$/
   const bareAsks: Ask[] = [
-    { stage: "lookup", ledger: [], context: [], catalog: "Available (0, complete):" },
+    { stage: "lookup", context: [], catalog: "Available (0, complete):" },
     { stage: "direct", rules: [], state: { state: {} }, history: [] },
     bareNarrate,
     { stage: "polish", guide: [], prose: "P" },

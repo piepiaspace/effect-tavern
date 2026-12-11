@@ -40,27 +40,17 @@ export const ObjectId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)).
 export type ObjectId = typeof ObjectId.Type
 
 export const ResourceId = Schema.String.check(
-  Schema.isPattern(/^(?:card:[^#]+(?:#[^#]+)?|pack:(?:[^/]+\/)?[^/#]+(?:#[^#]+)?|memory:[\s\S]+\/[\s\S]*)$/),
+  Schema.isPattern(/^(?:card:[^#]+(?:#[^#]+)?|pack:(?:[^/]+\/)?[^/#]+(?:#[^#]+)?)$/),
 ).pipe(Schema.brand("ResourceId"))
 export type ResourceId = typeof ResourceId.Type
 export const isResourceId = Schema.is(ResourceId)
 
 export const entryResourceId = (source: "card" | "pack", entry: string, section?: string): ResourceId =>
   ResourceId.make(`${source}:${entry}${section === undefined ? "" : "#" + section}`)
-export const memoryResourceId = (product: ProductId, key: string): ResourceId =>
-  ResourceId.make(`memory:${product}/${encodeURIComponent(key)}`)
 
 export function parseResourceId(id: ResourceId) {
   const colon = id.indexOf(":")
   const body = id.slice(colon + 1)
-  if (id.startsWith("memory:")) {
-    const slash = body.lastIndexOf("/")
-    return {
-      source: "memory" as const,
-      product: ProductId.make(body.slice(0, slash), { disableChecks: true }),
-      encodedKey: body.slice(slash + 1),
-    }
-  }
   const slash = id.startsWith("pack:") ? body.indexOf("/") : -1
   const hash = body.indexOf("#", slash + 1)
   const entry = hash < 0 ? body : body.slice(0, hash)
