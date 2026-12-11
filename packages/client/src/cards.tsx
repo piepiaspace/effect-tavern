@@ -14,6 +14,7 @@ import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { FileInput } from "@ui-sdk/solid/file-input"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
+import { CardRow } from "./card-row.tsx"
 import { ask, dialogHandle, Modal, ToList, type Pane } from "./controls.tsx"
 import { ImportDropStage } from "./empty-art.tsx"
 import { Export, Import, Sync, Trash } from "./icons.tsx"
@@ -387,35 +388,33 @@ export const Cards = (props: Pane) => {
                 <Refusal note={note()} />
                 <For each={installed()} keyed={(c) => c.id} fallback={<div class="empty">{t("cards.empty")}</div>}>
                   {(c) => (
-                    <div class="setting-card card-row gap-2 py-3 px-4">
-                      <div class="row flex-wrap">
-                        <span class="card-name flex-initial min-w-12 font-semibold truncate">{c().title}</span>
-                        <span class="tag clip">{originOf(c().origin)}</span>
-                        <Show when={c().origin.version}>{(v) => <span class="tag mono">{v()}</span>}</Show>
-                        <Show when={c().origin.edited}>
-                          <span class="tag warn">{t("cards.edited")}</span>
-                        </Show>
-                        <span class="spacer" />
-                        <a
-                          class="icon sm no-underline [-webkit-touch-callout:none]"
-                          href={cardFile(c().id)}
-                          download
-                          onClick={(e) => void onDownload(e)?.then(done, fail)}
-                          aria-label={t("cards.exportCard")}
-                        >
-                          <Export />
-                        </a>
-                        <button
-                          type="button"
-                          class="icon sm"
-                          aria-label={t("cards.removeCard")}
-                          onClick={() => askRemoveCard(c(), { onDone: done, onFail: fail })}
-                        >
-                          <Trash />
-                        </button>
-                      </div>
-                      <Show when={c().summary}>{(s) => <p class="hint m-0 text-footnote text-ink-3">{s()}</p>}</Show>
-                    </div>
+                    <CardRow
+                      title={c().title}
+                      origin={originOf(c().origin)}
+                      version={c().origin.version}
+                      summary={c().summary}
+                      actions={
+                        <>
+                          <a
+                            class="icon sm no-underline [-webkit-touch-callout:none]"
+                            href={cardFile(c().id)}
+                            download
+                            onClick={(e) => void onDownload(e)?.then(done, fail)}
+                            aria-label={t("cards.exportCard")}
+                          >
+                            <Export />
+                          </a>
+                          <button
+                            type="button"
+                            class="icon sm"
+                            aria-label={t("cards.removeCard")}
+                            onClick={() => askRemoveCard(c(), { onDone: done, onFail: fail })}
+                          >
+                            <Trash />
+                          </button>
+                        </>
+                      }
+                    />
                   )}
                 </For>
               </div>
@@ -468,28 +467,23 @@ export const Cards = (props: Pane) => {
                       fallback={<div class="empty">{t("cards.libraryEmpty")}</div>}
                     >
                       {(e) => (
-                        <div class="setting-card card-row gap-2 py-3 px-4">
-                          <div class="row flex-wrap">
-                            <span class="card-name flex-initial min-w-12 font-semibold truncate">{e().title}</span>
-                            <Show when={e().creator}>{(c) => <span class="tag clip">{c()}</span>}</Show>
-                            <Show when={e().version}>{(ver) => <span class="tag mono">{ver()}</span>}</Show>
-                            <Show when={e().edited}>
-                              <span class="tag warn">{t("cards.edited")}</span>
-                            </Show>
-                            <span class="spacer" />
+                        <CardRow
+                          title={e().title}
+                          origin={e().creator}
+                          version={e().version}
+                          warn={e().edited && e().state === "update" ? t("cards.edited") : undefined}
+                          summary={e().summary}
+                          actions={
                             <button
                               type="button"
-                              class="btn xs"
+                              class="btn xs shrink-0"
                               disabled={e().state === "installed" || writing()}
                               onClick={() => take(d().id, e())}
                             >
                               {t(TAKE[e().state])}
                             </button>
-                          </div>
-                          <Show when={e().summary}>
-                            {(s) => <p class="hint m-0 text-footnote text-ink-3">{s()}</p>}
-                          </Show>
-                        </div>
+                          }
+                        />
                       )}
                     </For>
                   )}
