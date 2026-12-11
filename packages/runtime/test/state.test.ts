@@ -124,10 +124,51 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
     assert.equal(compiled.bandOf("/day", 28)?.id, "mid")
     assert.equal(compiled.bandOf("/day", 70)?.id, "late")
 
-    // Visible state strips x-hidden
+    // Visible state strips x-hidden (including inside arrays and nullable unions)
     const vis = compiled.visibleState(compiled.initial) as Record<string, unknown>
     assert.isFalse("secret" in vis)
     assert.equal(vis.day, 1)
+
+    const nestedHidden = compileState({
+      schema: {
+        type: "object",
+        properties: {
+          cast: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                plot: { type: "string", "x-hidden": true },
+              },
+              required: ["name", "plot"],
+            },
+          },
+          target: {
+            anyOf: [
+              {
+                type: "object",
+                properties: {
+                  title: { type: "string" },
+                  spoiler: { type: "string", "x-hidden": true },
+                },
+                required: ["title", "spoiler"],
+              },
+              { type: "null" },
+            ],
+          },
+        },
+        required: ["cast", "target"],
+      },
+      initial: {
+        cast: [{ name: "林渡", plot: "暗线" }],
+        target: { title: "旧楼", spoiler: "真相" },
+      },
+    })
+    assert.deepEqual(nestedHidden.visibleState(nestedHidden.initial), {
+      cast: [{ name: "林渡" }],
+      target: { title: "旧楼" },
+    })
 
     // TypeScript signature includes @x-prompt and nested structure
     assert.include(compiled.tsSignature, "type State =")
