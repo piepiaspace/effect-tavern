@@ -41,7 +41,7 @@ export const PROMPT_CLS = {
   grab: "flex-none w-9 h-1 mt-2 mx-auto rounded-pill bg-alpha-3 min-[72rem]:hidden",
   peek: "prompt-peek flex items-center gap-2 py-2 px-3 rounded-base bg-surface-1",
   peekDot: "prompt-peek-dot flex-none w-1.5 h-1.5 rounded-pill",
-  peekMeta: "prompt-peek-meta flex-none text-caption text-ink-3 tabular-nums whitespace-nowrap mono",
+  peekMeta: "prompt-peek-meta flex-none text-caption text-ink-3 tabular-nums whitespace-nowrap",
   modalHead: "prompt-modal-head flex items-center flex-none gap-2 min-h-[46px] px-4 min-[72rem]:gap-3 min-[72rem]:px-6",
   titleIn:
     "prompt-title-input w-full py-1 border-0 bg-transparent text-ink text-title font-semibold leading-tight tracking-[-0.02em] outline-none",
@@ -188,7 +188,7 @@ export const PackToolbar = <F extends string>(props: {
                 onClick={() => (blurField(), props.onFilter(f))}
               >
                 <span>{props.filterLabel(f)}</span>
-                <span class={[cls().filterCount, "mono"]}>{props.counts[f]}</span>
+                <span class={[cls().filterCount, "tabular-nums"]}>{props.counts[f]}</span>
               </Button>
             )}
           </For>
@@ -316,7 +316,7 @@ export const PackSection = (props: { count: number; head?: string; listClass?: s
       <Show when={props.head}>
         <div class="flex items-baseline gap-2 pt-1 pb-2 text-caption font-[550] text-ink-3">
           <span>{props.head}</span>
-          <span class="mono">{props.count}</span>
+          <span class="tabular-nums">{props.count}</span>
         </div>
       </Show>
       <div class={props.listClass ?? ["flex", "flex-col", "gap-2"]}>{props.children}</div>

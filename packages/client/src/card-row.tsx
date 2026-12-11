@@ -14,7 +14,9 @@ export const CardRow = (props: {
       <div class="flex items-baseline gap-2 min-w-0 flex-1 overflow-hidden">
         <span class="card-name font-semibold truncate">{props.title}</span>
         <Show when={props.origin}>{(o) => <span class="text-caption text-ink-3 truncate shrink-0">{o()}</span>}</Show>
-        <Show when={props.version}>{(v) => <span class="mono text-caption text-ink-3 shrink-0">{v()}</span>}</Show>
+        <Show when={props.version}>
+          {(v) => <span class="text-caption text-ink-3 shrink-0 tabular-nums">{v()}</span>}
+        </Show>
         <Show when={props.warn}>{(w) => <span class="text-caption text-warn shrink-0">{w()}</span>}</Show>
       </div>
       <div class="flex items-center gap-1 shrink-0">{props.actions}</div>

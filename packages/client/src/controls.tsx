@@ -239,7 +239,7 @@ export const Stepper = (props: {
       <NumberInputDecrement class="icon sm" aria-label={`${props.label} −`}>
         <Minus aria-hidden="true" />
       </NumberInputDecrement>
-      <NumberInputControl class="stepper-input mono" aria-label={props.label} enterkeyhint="done" />
+      <NumberInputControl class="stepper-input tabular-nums" aria-label={props.label} enterkeyhint="done" />
       <NumberInputIncrement class="icon sm" aria-label={`${props.label} +`}>
         <Plus aria-hidden="true" />
       </NumberInputIncrement>

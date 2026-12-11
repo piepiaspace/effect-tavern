@@ -124,7 +124,7 @@ export const InvocationMenu = (props: {
               <Show when={from(s).length}>
                 <CommandItem class="item" value={s} page={s} onPointerDown={keep}>
                   <span class="name">{s === "pack" ? t("settings.packs") : t("card.card")}</span>
-                  <span class="hint mono">{from(s).length}</span>
+                  <span class="hint tabular-nums">{from(s).length}</span>
                   <span aria-hidden="true">›</span>
                 </CommandItem>
               </Show>

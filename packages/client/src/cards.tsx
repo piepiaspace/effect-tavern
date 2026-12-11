@@ -306,7 +306,7 @@ export const Cards = (props: Pane) => {
             onClick={() => pick(INSTALLED)}
           >
             <span class="p-name">{t("cards.installed")}</span>
-            <span class="tag mono">{installed().length}</span>
+            <span class="tag tabular-nums">{installed().length}</span>
           </button>
           <For each={libs()} keyed={(d) => d.id}>
             {(d) => (
@@ -445,7 +445,7 @@ export const Cards = (props: Pane) => {
                 </button>
               </header>
               <div class="detail-scroll scroller gap-3">
-                <p class="hint mono m-0 text-footnote text-ink-3 wrap-anywhere">{d().location}</p>
+                <p class="hint m-0 text-footnote text-ink-3 wrap-anywhere">{d().location}</p>
                 <Refusal note={note()} />
                 <Show when={view()?.failed}>
                   <div class="setting-card none" role="alert">

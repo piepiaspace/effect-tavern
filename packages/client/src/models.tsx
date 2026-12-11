@@ -336,7 +336,7 @@ export const AddModelDialog = (props: { id: string; opener: Opener<undefined> })
               {t("models.modelId")} <span class="text-danger">*</span>
             </span>
             <input
-              class="field mono"
+              class="field"
               type="text"
               autocapitalize="none"
               autocorrect="off"

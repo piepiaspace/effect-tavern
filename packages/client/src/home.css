@@ -345,7 +345,6 @@
   border-radius: var(--radius-pill);
   background: var(--alpha-1);
   color: var(--ink-3);
-  font-family: var(--font-mono);
   font-size: var(--text-caption);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;

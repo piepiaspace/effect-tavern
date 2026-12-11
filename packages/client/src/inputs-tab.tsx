@@ -189,7 +189,7 @@ export const InputsTab = (props: {
                 onClick={() => ed.open({ snippet: false, isNew: false, draft: draftOfFormat(k()) })}
               >
                 <span class={ROW_CLS.primary}>{k().label}</span>
-                <span class={[ROW_CLS.note, "mono"]}>{caretOf(k()) || "—"}</span>
+                <span class={ROW_CLS.note}>{caretOf(k()) || "—"}</span>
                 <span class={ROW_CLS.meta}>
                   <span class={ROW_CLS.tag}>
                     {k().after !== undefined ? t("writing.caretMiddle") : t("writing.caretEnd")}
@@ -213,7 +213,7 @@ export const InputsTab = (props: {
                 onClick={() => ed.open({ snippet: true, isNew: false, draft: draftOfSnippet(s()) })}
               >
                 <span class={ROW_CLS.primary}>{s().name}</span>
-                <span class={[ROW_CLS.note, "mono"]}>{caretOf(s()) || "—"}</span>
+                <span class={ROW_CLS.note}>{caretOf(s()) || "—"}</span>
                 <span class={ROW_CLS.meta}>
                   <span class={ROW_CLS.tag}>{s().note ? t("composer.noteTag") : t("writing.inStory")}</span>
                 </span>
@@ -319,7 +319,7 @@ export const InputsTab = (props: {
                     </label>
                     <Input
                       id="input-before"
-                      class="field mono"
+                      class="field"
                       type="text"
                       autocapitalize="none"
                       autocorrect="off"
@@ -335,7 +335,7 @@ export const InputsTab = (props: {
                       <label for="input-after">{t("writing.afterCaret")}</label>
                       <Input
                         id="input-after"
-                        class="field mono"
+                        class="field"
                         type="text"
                         autocapitalize="none"
                         autocorrect="off"

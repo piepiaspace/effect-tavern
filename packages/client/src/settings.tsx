@@ -413,7 +413,7 @@ const FoldThreshold = (props: { value: number | undefined; onChange: (v: number 
           >
             <NumberInputGroup class="threshold-num inline-flex items-center h-[26px] px-2 rounded-base bg-alpha-1 hairline focus-within:shadow-[inset_0_0_0_1.5px_var(--ring)]">
               <NumberInputControl
-                class="mono w-[3ch] p-0 border-0 bg-transparent text-ink text-footnote tabular-nums text-right outline-none"
+                class="w-[3ch] p-0 border-0 bg-transparent text-ink text-footnote tabular-nums text-right outline-none"
                 aria-label={t("settings.foldThreshold")}
                 enterkeyhint="done"
               />
@@ -830,7 +830,7 @@ const Templates = (props: Pane) => {
                   <Show when={h().deliver === "tool" && !hatWraps(h())}>
                     <span class="tag">{t("settings.hatDeliverTool")}</span>
                   </Show>
-                  <span class="tag mono">{SLOTS.reduce((n, s) => n + slotOf(h(), s).length, 0)}</span>
+                  <span class="tag tabular-nums">{SLOTS.reduce((n, s) => n + slotOf(h(), s).length, 0)}</span>
                 </button>
               )
             }}
@@ -903,7 +903,7 @@ const Templates = (props: Pane) => {
                         {mountTargets()[0] ?? t("settings.mountHat")}
                       </span>
                       <Show when={mountTargets().length > 1}>
-                        <span class="mono">+{mountTargets().length - 1}</span>
+                        <span class="tabular-nums">+{mountTargets().length - 1}</span>
                       </Show>
                       <Caret class="caret" aria-hidden="true" />
                     </PopoverTrigger>
@@ -998,7 +998,7 @@ const Templates = (props: Pane) => {
                       <Show when={hatWraps(h())}>
                         <div class="flex items-center gap-2 text-ink-2 text-caption">
                           <WrapMark />
-                          <span class="mono">{hatToolName(h())}</span>
+                          <span>{hatToolName(h())}</span>
                         </div>
                       </Show>
                       <SlotEditor
@@ -1207,7 +1207,7 @@ export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; on
               <span class="hat-field-label">{t("settings.toolName")}</span>
               <input
                 type="text"
-                class="hat-tool-name mono"
+                class="hat-tool-name"
                 autocapitalize="none"
                 autocorrect="off"
                 spellcheck="false"
@@ -1357,7 +1357,7 @@ const MessageFields = (props: {
               <span class={labelCls()}>{t("settings.toolName")}</span>
               <input
                 type="text"
-                class="hat-tool-input mono"
+                class="hat-tool-input"
                 placeholder="read_file"
                 autocapitalize="none"
                 autocorrect="off"
@@ -1381,7 +1381,7 @@ const MessageFields = (props: {
               </span>
               <textarea
                 ref={autosize(() => props.toolInput)}
-                class={{ "hat-tool-input": true, mono: true, invalid: !props.toolInputOk }}
+                class={{ "hat-tool-input": true, invalid: !props.toolInputOk }}
                 rows="1"
                 autocapitalize="none"
                 autocorrect="off"
@@ -1611,7 +1611,7 @@ const SlotEditor = (props: {
       <div class="flex flex-col gap-2">
         <div class="block-title">
           <h3>{props.label}</h3>
-          <span class="tag mono">{props.said.length}</span>
+          <span class="tag tabular-nums">{props.said.length}</span>
           <div class="right">
             <button
               type="button"
@@ -1781,7 +1781,7 @@ const Personas = (props: Pane) => {
                   <div class="block-title">
                     <h3>{t("settings.personaText")}</h3>
                     <div class="right">
-                      <span class="tag mono">{t("common.chars", { n: draftLen() })}</span>
+                      <span class="tag tabular-nums">{t("common.chars", { n: draftLen() })}</span>
                     </div>
                   </div>
                   <textarea

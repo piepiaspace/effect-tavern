@@ -33,6 +33,8 @@ const WEAK = "no-weak-only-assertions"
 const RAW_HTML = "no-raw-html-controls"
 const BARE_TOOLBAR = "no-bare-toolbar-text"
 const NO_ENV = "no-env-outside-config"
+const UI_MONO = "no-ui-mono"
+const HAIRLINE = "no-hairline-divider"
 const cases: { name: string; code: string; rule: string; caught: boolean; ext?: string }[] = []
 const add = (rule: string, caught: boolean, what: string, codes: Record<string, string>, ext = "ts") => {
   for (const [form, code] of Object.entries(codes))
@@ -86,6 +88,53 @@ add(
   "tsx",
 )
 add(
+  UI_MONO,
+  true,
+  "mono / font-mono on UI chrome, inputs, and labels",
+  {
+    "span mono": 'export const A = () => <span class="tag mono">v1</span>',
+    "input font-mono": 'export const A = () => <input class="field font-mono" placeholder="key" />',
+    "array binding": 'export const A = () => <span class={["note", "mono"]}>x</span>',
+    "object binding": "export const A = () => <span class={{ mono: true }}>x</span>",
+  },
+  "tsx",
+)
+add(
+  UI_MONO,
+  false,
+  "semantic code elements and proportional UI",
+  {
+    code: 'export const A = () => <code class="font-mono">x</code>',
+    pre: 'export const A = () => <pre class="mono">x</pre>',
+    kbd: 'export const A = () => <kbd class="mono">⌘K</kbd>',
+    "proportional input": 'export const A = () => <input class="field" placeholder="key" />',
+  },
+  "tsx",
+)
+add(
+  HAIRLINE,
+  true,
+  "hairline or directional divider borders",
+  {
+    "border-t": 'export const A = () => <div class="border-t border-line" />',
+    "border-b": 'export const A = () => <div class="border-b" />',
+    "border-l-2": 'export const A = () => <div class="pl-3 border-l-2" />',
+    "divide-y": 'export const A = () => <ul class="divide-y" />',
+    "hairline var": 'export const A = () => <div class="border-b-[length:var(--hairline)]" />',
+  },
+  "tsx",
+)
+add(
+  HAIRLINE,
+  false,
+  "tonal surfaces and border-0",
+  {
+    "tonal card": 'export const A = () => <div class="rounded-card bg-surface-2 p-4" />',
+    "border-0": 'export const A = () => <input class="border-0 bg-alpha-1" />',
+  },
+  "tsx",
+)
+add(
   BARE_TOOLBAR,
   true,
   "bare ghost text button in header or beside .icon",
@@ -131,6 +180,8 @@ beforeAll(() => {
       [`tavern/${RAW_HTML}`]: "error",
       [`tavern/${BARE_TOOLBAR}`]: "error",
       [`tavern/${NO_ENV}`]: "error",
+      [`tavern/${UI_MONO}`]: "error",
+      [`tavern/${HAIRLINE}`]: "error",
     },
   }
   mkdirSync(join(dir, "cases"))

@@ -171,7 +171,7 @@ export const UpdateDialog = () => {
           >
             <div class="modal-body">
               <div class="update-version-bar">
-                <span class="font-mono update-version-span">
+                <span class="tabular-nums update-version-span">
                   {t("updater.currentToNew", {
                     current: formatVersionTag(state().currentVersion),
                     next: formatVersionTag(state().version),
@@ -204,7 +204,7 @@ export const UpdateDialog = () => {
                       {pct() !== null ? t("updater.downloadingPct", { pct: String(pct()) }) : t("updater.downloading")}
                     </span>
                     <Show when={(state().total ?? 0) > 0}>
-                      <span class="font-mono">
+                      <span class="tabular-nums">
                         {formatBytes(state().downloaded ?? 0)} / {formatBytes(state().total ?? 0)}
                       </span>
                     </Show>

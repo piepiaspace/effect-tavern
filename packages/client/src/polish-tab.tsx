@@ -536,11 +536,11 @@ export const PolishTab = (props: {
                   data-pack-item={x().id}
                   onClick={() => openLexicon(x())}
                 >
-                  <span class={[ROW_CLS.primary, { mono: !label() }]}>{title()}</span>
+                  <span class={ROW_CLS.primary}>{title()}</span>
                   <span class={ROW_CLS.meta}>
                     <span class={ROW_CLS.note}>{tagLabel(defaultTag(x()))}</span>
                     <Show when={capped()}>
-                      <span class={[ROW_CLS.tag, "mono"]}>
+                      <span class={[ROW_CLS.tag, "tabular-nums"]}>
                         {formatMax(x().max)}
                         {t("polish.maxUnit")}
                       </span>
@@ -644,7 +644,7 @@ export const PolishTab = (props: {
                           <Input
                             id="polish-pattern"
                             ref={(el) => (patternInput = el)}
-                            class="field mono"
+                            class="field"
                             type="text"
                             required
                             autocapitalize="none"
@@ -681,7 +681,7 @@ export const PolishTab = (props: {
                               <Input
                                 id="polish-max"
                                 ref={(el) => (maxInput = el)}
-                                class="field mono w-28 flex-none"
+                                class="field w-28 flex-none"
                                 type="text"
                                 inputmode="decimal"
                                 enterkeyhint="done"

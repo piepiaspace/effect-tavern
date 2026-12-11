@@ -303,10 +303,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                         }}
                       />
                     </Show>
-                    <span
-                      class="font-mono text-caption tabular-nums text-ink-3"
-                      title={t("tags.cards", { n: row()[1] })}
-                    >
+                    <span class="text-caption tabular-nums text-ink-3" title={t("tags.cards", { n: row()[1] })}>
                       {row()[1]}
                     </span>
                     <button

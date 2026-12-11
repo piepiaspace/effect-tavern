@@ -265,7 +265,7 @@ export const WritingPage = () => {
                           class="name-chip"
                           data-unfilled={view()?.layer.holes.includes(name()) ? "true" : undefined}
                         >
-                          <span class="hole-key mono">{"{{" + name() + "}}"}</span>
+                          <span class="hole-key">{"{{" + name() + "}}"}</span>
                           <Input
                             value={draft() ?? saved()}
                             onValueChange={setDraft}

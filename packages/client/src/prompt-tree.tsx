@@ -1016,7 +1016,7 @@ export const PromptTreePage = () => {
                                   </div>
                                 </Show>
                                 <Show when={res().sections.length > 0}>
-                                  <div class="flex flex-wrap gap-1 pl-3 border-l-2 border-line">
+                                  <div class="flex flex-wrap gap-1 pl-3">
                                     <For each={res().sections} keyed={(s) => s.resourceId}>
                                       {(sec) => {
                                         const canRead = () =>

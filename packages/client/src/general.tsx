@@ -168,7 +168,7 @@ export const General = () => {
                 title={t("general.copyVersion")}
                 onClick={copyVersion}
               >
-                <span class="font-mono">{displayVersion()}</span>
+                <span class="tabular-nums">{displayVersion()}</span>
                 <Show when={copied()} fallback={<Copy class="general-version-icon" aria-hidden="true" />}>
                   <Check class="general-version-icon ok" aria-hidden="true" />
                   <span class="general-version-copied">{t("general.versionCopied")}</span>

@@ -88,8 +88,8 @@ button.record-pill:active {
       align-items: center;
       gap: var(--space-1);
       .turns {
-        font-family: var(--font-mono);
         font-size: var(--text-footnote);
+        font-variant-numeric: tabular-nums;
         font-weight: 600;
         color: var(--ink-2);
       }
@@ -524,8 +524,7 @@ button.record-pill:active {
   }
   .rule {
     grid-column: 1 / -1;
-    margin: var(--space-1) var(--space-2);
-    border-top: var(--hairline) solid var(--line);
+    height: var(--space-2);
     &:is(:first-child, :last-child),
     & + .rule {
       display: none;

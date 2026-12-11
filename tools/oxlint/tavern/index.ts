@@ -10,6 +10,7 @@ import { documentedIdAssertion, documentedDefect, noDie, noOrDie, noYieldInLoop 
 import { noIdAssertion } from "./rules/no-id-assertion.ts"
 import { noRecordStringAny } from "./rules/no-record-string-any.ts"
 import { noConstantPin, noSourceTextAssertions, noWeakOnlyAssertions } from "./rules/test-quality.ts"
+import { noHairlineDivider, noUiMono } from "./rules/ui-craft.ts"
 
 export default eslintCompatPlugin({
   meta: { name: "tavern" },
@@ -29,5 +30,7 @@ export default eslintCompatPlugin({
     "no-constant-pin": noConstantPin,
     "no-source-text-assertions": noSourceTextAssertions,
     "no-weak-only-assertions": noWeakOnlyAssertions,
+    "no-ui-mono": noUiMono,
+    "no-hairline-divider": noHairlineDivider,
   },
 })

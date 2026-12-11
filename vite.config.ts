@@ -57,6 +57,17 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/client/src/media.ts": 507,
 }
 
+// Technical / developer-diagnostic views where monospace is semantically appropriate (JSON, traces, URLs, keys, node IDs).
+const MONO_TECHNICAL_FILES = [
+  "packages/client/src/inspector.tsx",
+  "packages/client/src/prompt-tree.tsx",
+  "packages/client/src/providers.tsx",
+  "packages/client/src/request-view.tsx",
+  "packages/client/src/timeline.tsx",
+  "packages/client/src/vault.tsx",
+  "packages/client/src/workshop-diagnostics.tsx",
+]
+
 // tsgo uses camelCase diagnostic names. Its Oxlint plugin exposes the same rules in kebab-case.
 const effectRules = Object.fromEntries(
   Object.entries(effectConfig.compilerOptions.plugins[0].diagnosticSeverity).map(([name, severity]) => [
@@ -288,6 +299,8 @@ export default defineConfig({
           "tavern/known-design-token": "error",
           "tavern/no-bare-toolbar-text": "error",
           "tavern/no-raw-html-controls": "error",
+          "tavern/no-ui-mono": ["error", { allow: MONO_TECHNICAL_FILES }],
+          "tavern/no-hairline-divider": "error",
           "no-restricted-imports": [
             "error",
             {

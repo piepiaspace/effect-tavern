@@ -264,7 +264,7 @@ export const Packs = (props: Pane) => {
                       <For each={holes()} keyed={(k) => k}>
                         {(k) => (
                           <label class="name-chip">
-                            <span class="hole-key mono">{`{{${k()}}}`}</span>
+                            <span class="hole-key">{`{{${k()}}}`}</span>
                             <input
                               enterkeyhint="done"
                               value={p().names?.[k()] ?? ""}

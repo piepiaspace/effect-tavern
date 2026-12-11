@@ -64,7 +64,7 @@ const Size = (props: { label: string; n: number; full?: boolean }) => (
     ]}
   >
     {props.label}
-    <span class="mono text-ink-2 text-footnote font-medium">
+    <span class="text-ink-2 text-footnote font-medium tabular-nums">
       ~{compact.format(props.n)} {t("card.tokens")}
     </span>
   </span>
@@ -80,7 +80,7 @@ const Line = (props: { c: CardView; g: Greeting; i: number }) => (
         <For each={openingTags(props.c, props.g)} keyed={false}>
           {(tag) => <span class="tag">{tag()}</span>}
         </For>
-        <span class="mono flex-none text-caption font-normal text-ink-3">~{compact.format(tokens(props.g.text))}</span>
+        <span class="flex-none text-caption text-ink-3 tabular-nums">~{compact.format(tokens(props.g.text))}</span>
       </span>
     </span>
     <span class="first whitespace-normal leading-[1.55]">{firstLine(expand(props.g.text, props.c.layer.names))}</span>
@@ -273,7 +273,7 @@ export const CardPage = () => {
           }}
         />
       </label>
-      <span class="mono ms-auto flex-none text-ink-2 text-footnote font-medium">
+      <span class="ms-auto flex-none text-ink-2 text-footnote font-medium tabular-nums">
         {at() + 1} / {openings().length}
       </span>
     </div>
@@ -541,7 +541,7 @@ export const CardPage = () => {
                 <header class="gallery-head flex flex-none items-center justify-between flex-wrap gap-2 min-h-(--control)">
                   <span class="inline-flex items-baseline gap-2 text-footnote font-semibold text-ink-2">
                     <span>{t("card.gallery")}</span>
-                    <span class="gallery-count mono text-ink-2 text-footnote font-medium tabular-nums">
+                    <span class="gallery-count text-ink-2 text-footnote font-medium tabular-nums">
                       {gallery().unlockedCount} / {gallery().totalCount}
                     </span>
                   </span>

@@ -85,7 +85,7 @@ export function OutputsSection(props: {
       >
         <div class="woutputs-title flex items-center gap-2 min-w-0">
           <h3>{t("packs.tabProducts")}</h3>
-          <span class="tag mono">
+          <span class="tag tabular-nums">
             {activeCount()} / {products.length}
           </span>
         </div>
@@ -189,7 +189,7 @@ export function OutputsSection(props: {
                     </For>
                   </CarouselIndicatorGroup>
                 </Show>
-                <span class="wprod-page-num mono ms-2 text-caption text-ink-3">
+                <span class="wprod-page-num tabular-nums ms-2 text-caption text-ink-3">
                   {currentPage()} / {pages().length}
                 </span>
               </div>

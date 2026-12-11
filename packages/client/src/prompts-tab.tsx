@@ -549,7 +549,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
             <span class="prompt-row-cols flex-none items-center text-caption text-ink-3 tabular-nums">
               <span class="truncate text-ink-2 max-[44rem]:empty:hidden">{secondaryCol()}</span>
-              <span class="whitespace-nowrap mono max-[44rem]:empty:hidden">
+              <span class="whitespace-nowrap tabular-nums max-[44rem]:empty:hidden">
                 {chars() > 0 ? t("common.chars", { n: chars() }) : ""}
               </span>
               <span class="whitespace-nowrap text-ink-2">{modeLabel(rowProps.item.mode)}</span>
@@ -649,9 +649,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                                     <Show when={active()}>
                                       {(entry) => <span class="tag clip">{displayTitleOf(entry())}</span>}
                                     </Show>
-                                    <span class="text-caption text-ink-3 tabular-nums mono">
-                                      {group().items.length}
-                                    </span>
+                                    <span class="text-caption text-ink-3 tabular-nums">{group().items.length}</span>
                                     <Caret class={C.caret} aria-hidden="true" />
                                   </span>
                                 </AccordionTrigger>
@@ -1119,7 +1117,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                           </button>
 
                           <Show when={hasSections()}>
-                            <span class="ml-auto text-caption text-ink-3 tabular-nums mono">
+                            <span class="ml-auto text-caption text-ink-3 tabular-nums">
                               {item().sections.length}/{MAX_ENTRY_SECTIONS}
                             </span>
                           </Show>
@@ -1190,7 +1188,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                                 onKeyDown={leaveInput}
                               />
                               <Show when={sec().body.trim().length > 0}>
-                                <span class="text-caption text-ink-3 tabular-nums whitespace-nowrap mono">
+                                <span class="text-caption text-ink-3 tabular-nums whitespace-nowrap">
                                   {t("common.chars", { n: sec().body.trim().length })}
                                 </span>
                               </Show>

@@ -594,7 +594,7 @@ export const ManuscriptPage = () => {
                   <For each={otherNames()} keyed={(k) => k}>
                     {(k) => (
                       <label class="name-chip">
-                        <span class="hole-key mono">{`{{${k()}}}`}</span>
+                        <span class="hole-key">{`{{${k()}}}`}</span>
                         <input
                           enterkeyhint="done"
                           value={manuscript().names[k()] ?? ""}

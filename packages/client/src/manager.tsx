@@ -273,7 +273,7 @@ export const Manager = (props: {
                       </span>
                       <span
                         class={[
-                          "flex-none font-mono text-caption",
+                          "flex-none text-caption tabular-nums",
                           s().turns === 0 ? "font-normal text-ink-3" : "font-medium text-ink-2",
                         ]}
                       >

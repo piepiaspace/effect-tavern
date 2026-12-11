@@ -316,7 +316,6 @@
   width: 3.5rem;
   height: var(--control-sm);
   border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
   font-size: var(--text-caption);
   color: var(--ink-3);
   text-align: center;

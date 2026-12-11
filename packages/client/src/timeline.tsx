@@ -349,7 +349,7 @@ export const Timeline = () => {
               {(th, i) => (
                 <>
                   <div
-                    class="absolute inline-flex h-[22px] items-center justify-between gap-2 overflow-hidden whitespace-nowrap border-0 border-b-[length:var(--hairline)] border-solid border-b-line px-half font-mono text-caption text-ink-2 data-[active]:border-b-line-strong data-[active]:font-semibold data-[active]:text-ink"
+                    class="absolute inline-flex h-[22px] items-center justify-between gap-2 overflow-hidden whitespace-nowrap rounded-sm bg-alpha-1 px-2 font-mono text-caption text-ink-2 data-[active]:bg-alpha-2 data-[active]:font-semibold data-[active]:text-ink"
                     data-active={th().root !== null && onLine().has(th().root!) ? "" : undefined}
                     style={{
                       left: `${RULER + PAD}px`,

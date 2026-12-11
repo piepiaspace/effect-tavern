@@ -859,7 +859,6 @@
     }
   }
   .count {
-    font-family: var(--font-mono);
     font-size: var(--text-caption);
     font-variant-numeric: tabular-nums;
     opacity: 0.7;
@@ -871,8 +870,7 @@
   align-content: flex-start;
   gap: var(--space-1);
   & + & {
-    padding-top: var(--space-2);
-    border-top: var(--hairline) solid var(--line);
+    margin-top: var(--space-2);
   }
 }
 .story-row {
@@ -922,8 +920,8 @@
   }
   .turns {
     flex: none;
-    font-family: var(--font-mono);
     font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
     color: var(--ink-2);
     &.zero {
       color: var(--ink-3);
@@ -1651,7 +1649,6 @@
   margin-top: var(--space-1);
 }
 .import-format-chip {
-  font-family: var(--font-mono);
   font-size: var(--text-caption);
   line-height: 1.35;
   color: var(--ink-3);

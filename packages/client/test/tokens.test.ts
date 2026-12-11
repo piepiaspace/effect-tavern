@@ -79,3 +79,46 @@ test("An anchored box names an anchor that exists: without one it falls to the v
   const adrift = [...css.matchAll(/position-anchor:\s*(--[a-z0-9-]+)/g)].map((m) => m[1]).filter((a) => !anchors.has(a))
   assert.deepEqual(adrift, [], `position-anchor without an anchor-name: ${adrift.join(", ")}`)
 })
+
+// Separate UI hierarchy with tonal surface steps and whitespace instead of directional divider borders,
+// and reserve monospace (`--font-mono`) strictly for code/markdown/diagnostics/hex color editors.
+const DIVIDER_EXEMPT_CSS = new Set(["reader.css", "inspector.css"])
+const MONO_EXEMPT_CSS = new Set([
+  "appearance.css", // hex color code input & token swatches
+  "controls.css", // .mono utility for <code>/<pre>/diagnostic views
+  "inspector.css", // developer trace & JSON viewer
+  "prompt-tree.css", // developer prompt tree inspector
+  "reader.css", // markdown <code>/<pre> blocks
+])
+
+const dividerBorderDecl = /(?<![\w-])border-(?:top|bottom|left|right|inline-start|inline-end)\s*:(?!\s*(?:0|none)\b)/g
+const monoDecl = /var\(--font-mono\)/g
+
+test("directional hairline divider borders stay out of UI stylesheets", () => {
+  const stray: string[] = []
+  for (const f of readdirSync(src).sort()) {
+    if (!f.endsWith(".css") || f === "tokens.css" || f === "tailwind.css" || DIVIDER_EXEMPT_CSS.has(f)) continue
+    const text = readFileSync(join(src, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "))
+    for (const m of text.matchAll(dividerBorderDecl)) {
+      const line = text.slice(0, m.index).split("\n").length
+      stray.push(`${f}:${line} ${m[0].trim()}`)
+    }
+  }
+  assert.deepEqual(stray, [], `directional divider borders in UI CSS:\n${stray.join("\n")}`)
+})
+
+test("monospace font-family stays restricted to code and diagnostic stylesheets", () => {
+  const stray: string[] = []
+  for (const f of readdirSync(src).sort()) {
+    if (!f.endsWith(".css") || f === "tokens.css" || f === "tailwind.css" || MONO_EXEMPT_CSS.has(f)) continue
+    // Allow explicit `code { font-family: var(--font-mono) }` rules in any stylesheet
+    const text = readFileSync(join(src, f), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "))
+      .replace(/(?:^|\n)\s*code\s*\{[^}]*\}/g, (m) => m.replace(/[^\n]/g, " "))
+    for (const m of text.matchAll(monoDecl)) {
+      const line = text.slice(0, m.index).split("\n").length
+      stray.push(`${f}:${line} ${m[0]}`)
+    }
+  }
+  assert.deepEqual(stray, [], `--font-mono outside code/diagnostic stylesheets:\n${stray.join("\n")}`)
+})
