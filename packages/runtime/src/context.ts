@@ -330,8 +330,8 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
   }
   /** Lookup gets the frozen face plus its current unread directory. */
   const told = (s: DeliverySnapshot) => ({ ...s, sections: directory(sectionsOf(s.resourceId)) })
-  /** Deliver up to 8 resources: read_context's handler, and the host's on the decision path (session.ts lookup). */
-  const read = (refs: readonly string[]) => {
+  /** Pure delivery planner (zero side effects): validates authorization, auto-includes unheld parent faces, and enforces the 8-resource cap. */
+  const planDeliveries = (refs: readonly string[]) => {
     const ids = [...new Set(refs)]
     const selected: Resource[] = []
     for (const id of ids) {
@@ -353,7 +353,13 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
         code: "too_many_refs",
         message: "Read at most 8 resources per call; a section's entry counts when it is not resident.",
       }
-    const results = selected.map((r) => {
+    return { ok: true as const, value: selected }
+  }
+  /** Deliver up to 8 resources: read_context's handler, and the host's on the decision path (session.ts lookup). */
+  const read = (refs: readonly string[]) => {
+    const planned = planDeliveries(refs)
+    if (!planned.ok) return planned
+    const results = planned.value.map((r) => {
       const previous = held.get(r.resourceId)
       if (previous?.revision === r.revision) return { resourceId: r.resourceId, revision: r.revision, resident: true }
       const snapshot = freeze(r, previous)
@@ -382,20 +388,19 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
       ...(!r.title && !summary && { excerpt: r.text.trim().slice(0, 160) }),
     }
   }
-  const units = (): Unit[] =>
+  const buildUnits = (allSections: boolean): Unit[] =>
     readable().map((r) => {
       const xs = sectionsOf(r.resourceId)
+      const showSections = (allSections || !unheld(r)) && xs.length > 0
       return {
         ...label(r),
-        // Sections are listed only under a face the request already holds: an unread entry shows its face alone, and
-        // its sections come back on its read (the tool result) or enter the catalog the turn after. The reading
-        // economy of sections, and what keeps an encyclopedia card's catalog complete: the
-        // nikke sample is 227 units / 8,355 characters this way, 386 / 14,303 with every section listed.
-        ...(unheld(r)
-          ? r.judge && { judge: r.judge }
-          : { resident: true as const, ...(xs.length ? { sections: xs.map(label) } : {}) }),
+        ...(unheld(r) ? r.judge && { judge: r.judge } : { resident: true as const }),
+        ...(showSections ? { sections: xs.map(label) } : {}),
       }
     })
+  // Catalog keeps unread entries' sections hidden for compact prompt economy; sandbox exposes all authorized sections.
+  const units = () => buildUnits(false)
+  const sandboxUnits = () => buildUnits(true)
   const catalog = (query: string): Catalog => {
     const pool = readable()
     const all = units()
@@ -441,7 +446,21 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
       }
     })
   const hasReadableSections = () => readable().some((r) => sectionsOf(r.resourceId).length > 0)
-  return { readable, units, search, searchDocs, hasReadableSections, catalog, read, peek, told, delivered, disclosures }
+  return {
+    readable,
+    units,
+    sandboxUnits,
+    search,
+    searchDocs,
+    hasReadableSections,
+    catalog,
+    planDeliveries,
+    read,
+    peek,
+    told,
+    delivered,
+    disclosures,
+  }
 }
 
 /** Materialize unlocked lore and pack entries before applying reader permissions. */
