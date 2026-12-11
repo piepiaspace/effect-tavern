@@ -21,8 +21,17 @@ export const isPackTransferError = (error: unknown): error is PackTransferFailur
   "reason" in error &&
   typeof error.reason === "string"
 
+export interface CardDiagnostic {
+  readonly level?: string
+  readonly rule?: string
+  readonly path?: string
+  readonly message: string
+}
+
 // HTTP failures have the same meaning for JSON requests and failed SSE handshakes.
-export const responseError = async (response: Response): Promise<Error & { code?: string }> => {
+export const responseError = async (
+  response: Response,
+): Promise<Error & { code?: string; diagnostics?: readonly CardDiagnostic[] }> => {
   const text = await response.text()
   let body: unknown
   try {
@@ -30,13 +39,18 @@ export const responseError = async (response: Response): Promise<Error & { code?
   } catch {
     /* A proxy can return plain text instead of the server envelope. */
   }
-  const error: Error & { code?: string } = new Error(
+  const error: Error & { code?: string; diagnostics?: readonly CardDiagnostic[] } = new Error(
     body && typeof body === "object" && "message" in body && typeof body.message === "string"
       ? body.message || `HTTP ${response.status}`
       : text.trim() || `HTTP ${response.status}`,
   )
   if (body && typeof body === "object" && "code" in body && typeof body.code === "string") {
     error.code = body.code
+    if (body.code === "card-invalid" && "diagnostics" in body && Array.isArray(body.diagnostics)) {
+      error.diagnostics = body.diagnostics.filter(
+        (d): d is CardDiagnostic => !!d && typeof d === "object" && typeof (d as CardDiagnostic).message === "string",
+      )
+    }
     if (body.code === "pack-transfer" && "reason" in body) {
       const reason = transferReasons.find((r) => r === body.reason)
       const section = "section" in body ? packSections.find((s) => s === body.section) : undefined

@@ -20,7 +20,7 @@ import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { FREE_CHAT_ID, type CardRow, type Origin } from "@effect-tavern/runtime/src/library.ts"
 import { prepareCard, type Facets, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
-import { parseCard, printCard } from "@effect-tavern/runtime/support/author.ts"
+import { parseCard, printCard } from "@effect-tavern/runtime/support/yaml.ts"
 import type { Data } from "./data.ts"
 import type { CardWritten } from "./sqlite.ts"
 import type { ViewRows } from "./sqlite-view.ts"
@@ -28,9 +28,15 @@ import { preparedCache } from "./prepared-cache.ts"
 
 /** What the shelf or a card library refuses, by a code a client draws in its own words and the status the wire answers
  *  with. `card-exists` is the one a caller answers by asking again with `replace`. */
-import { Refused } from "./errors.ts"
+import { Refused, type CardDiagnostic } from "./errors.ts"
 export { Refused } from "./errors.ts"
 const noCard = (id: string) => new Refused({ code: "no-card", message: `no card ${id}`, status: 404 })
+const invalidCard = (diagnostics: readonly CardDiagnostic[]) =>
+  new Refused({
+    code: "card-invalid",
+    message: diagnostics.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n"),
+    diagnostics,
+  })
 
 /** A card with nothing in it: what the workshop's New puts on the shelf, under the name the shelf is to call it. */
 const blank = (id: string, title?: string): Card => ({
@@ -42,15 +48,13 @@ const blank = (id: string, title?: string): Card => ({
   guard: [],
 })
 
-/** Through the gate or not at all: the card, or `card-invalid` carrying every error line. */
+/** Through the gate or not at all: the card, or `card-invalid` carrying every error diagnostic. */
 const checkedCard = (value: unknown, preparePure?: (source: string) => PureInvoker): Card => {
   const { card, diagnostics } = validateCard(value, preparePure ? { preparePure } : undefined)
-  const errors = diagnostics.filter((d) => d.level === "error")
-  if (!card || errors.length)
-    throw new Refused({
-      code: "card-invalid",
-      message: errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n"),
-    })
+  const errors: CardDiagnostic[] = diagnostics
+    .filter((d) => d.level === "error")
+    .map(({ level, rule, path, message }) => ({ level, rule, path, message }))
+  if (!card || errors.length) throw invalidCard(errors)
   return card
 }
 const hashJson = (json: string): string => bytesToHex(sha1(utf8ToBytes(json)))
@@ -131,7 +135,7 @@ export const shelf = (
     if (!saved) throw noCard(id)
     const origin: Origin = saved.origin ? JSON.parse(saved.origin) : { via: "file" }
     if (origin.via === "builtin")
-      throw new Refused({ code: "card-invalid", message: `error schema id: ${id} is reserved` })
+      throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `${id} is reserved` }])
     let raw: Record<string, unknown> | undefined
     const getRaw = () => (raw ??= JSON.parse(saved.json) as Record<string, unknown>)
     let currentRev: string | undefined
@@ -140,7 +144,7 @@ export const shelf = (
       throw new Refused({ code: "card-changed", message: `card ${id} has changed since it was read`, status: 409 })
     const card = checkedCard(value, preparePure)
     if (card.id !== id)
-      throw new Refused({ code: "card-invalid", message: `error schema id: the card is ${card.id}, not ${id}` })
+      throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `the card is ${card.id}, not ${id}` }])
     const { id: _id, ...body } = card
     const nextJson = JSON.stringify(body)
     const prev = cache.get(id) ?? stored(id, saved.json, raw)
@@ -177,7 +181,7 @@ export const shelf = (
         if (!saved) throw noCard(id)
         const origin: Origin = saved.origin ? JSON.parse(saved.origin) : { via: "file" }
         if (origin.via === "builtin")
-          throw new Refused({ code: "card-invalid", message: `error schema id: ${id} is reserved` })
+          throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `${id} is reserved` }])
         const card = decodeCard({ ...JSON.parse(saved.json), id })
         const next = change(card)
         if (next === card) return row(id)!
@@ -208,14 +212,13 @@ export const shelf = (
         try {
           value = parseCard(input)
         } catch (e) {
-          throw new Refused({
-            code: "card-invalid",
-            message: `error schema $: ${e instanceof Error ? e.message : String(e)}`,
-          })
+          throw invalidCard([
+            { level: "error", rule: "schema", path: "$", message: e instanceof Error ? e.message : String(e) },
+          ])
         }
       const card = checkedCard(value, preparePure)
       if (row(card.id)?.origin.via === "builtin")
-        throw new Refused({ code: "card-invalid", message: `error schema id: ${card.id} is reserved` })
+        throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `${card.id} is reserved` }])
       if (!replace && row(card.id))
         throw new Refused({ code: "card-exists", message: `card ${card.id} is already installed`, status: 409 })
       return put(card, origin)

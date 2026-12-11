@@ -629,7 +629,7 @@ export const library = ({
     const turn = sessions.peek(id)?.turn
     return { busy: turn?.busy ?? null, ...(turn?.preparing !== undefined && { preparing: turn.preparing }) }
   }
-  const timelineChange = (s: Session, { invalidated, node, ...change }: Change) => ({
+  const timelineChange = (s: Session, { invalidated, node, nodes: _nodes, ...change }: Change) => ({
     ...change,
     ...(node && { node: s.projectTimeline(node) }),
     ...(invalidated?.length && { updated: invalidated.map((id) => s.timelineNode(id)) }),
@@ -1035,8 +1035,8 @@ export const library = ({
                         "invalid candidate card",
                       code: "invalid-candidate",
                     })
-                  card = checked
-                  cardId = req.cardId ?? card.id
+                  card = prepareCard(checked, 0, undefined, pureOpt)
+                  cardId = req.cardId ?? card.card.id
                 } else if (req.cardId !== undefined) {
                   cardId = req.cardId
                   card = readCard(cardId)

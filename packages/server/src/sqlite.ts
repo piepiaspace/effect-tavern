@@ -1018,18 +1018,18 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       },
       write: (c: Change<T>, log: Log<T>, filed?: Filed) => {
         const steps = (c.dropped ?? []).map((id) => run("delete from node where story=? and id=?", story, id))
-        if (c.node)
+        for (const node of c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : [])
           // REPLACE deletes the row and cascades to the trace that an amendment must keep.
           steps.push(
             run(
               `insert into node (story, id, parent, json) values (?, ?, ?, ?)
                on conflict (story, id) do update set parent=excluded.parent, json=excluded.json`,
               story,
-              c.node.id,
-              c.node.parent,
-              JSON.stringify(c.node),
+              node.id,
+              node.parent,
+              JSON.stringify(node),
             ),
-            upsertNodeTextStep(story, c.node.id, c.node),
+            upsertNodeTextStep(story, node.id, node),
           )
         const { turns, lastInput } = storySummary(log)
         steps.push(

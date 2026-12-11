@@ -28,7 +28,7 @@ export const DirectorFields = (props: {
               onClick={() => void playbookEditor.open()}
             >
               <span class={{ gist: true, "text-ink-3": !props.manuscript.playbook.trim() }}>
-                {props.manuscript.playbook.trim() || t("workshop.playbookPlaceholder")}
+                {props.manuscript.playbook.trim() || "—"}
               </span>
             </button>
           </li>
@@ -38,7 +38,6 @@ export const DirectorFields = (props: {
         <textarea
           class="well-full"
           aria-label={t("workshop.playbook")}
-          placeholder={t("workshop.playbookPlaceholder")}
           value={props.manuscript.playbook}
           onInput={(e) => props.write((m) => ({ ...m, playbook: e.currentTarget.value }))}
         />

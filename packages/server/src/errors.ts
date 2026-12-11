@@ -13,6 +13,14 @@ export class InvalidRequest extends Schema.TaggedError<InvalidRequest>()("tavern
   cause: Schema.optional(Defect),
 }) {}
 
+const CardDiagnostic = Schema.Struct({
+  level: Schema.Literals(["error", "warn"]),
+  rule: Str,
+  path: Str,
+  message: Str,
+})
+export type CardDiagnostic = typeof CardDiagnostic.Type
+
 export class Refused extends Schema.TaggedError<Refused>()("tavern/Refused", {
   code: Schema.Literals([
     "cannot-reuse-story",
@@ -28,6 +36,7 @@ export class Refused extends Schema.TaggedError<Refused>()("tavern/Refused", {
   ]),
   message: Str,
   status: OptNum,
+  diagnostics: Schema.optional(Schema.Array(CardDiagnostic)),
 }) {}
 
 export class PreviewError extends Schema.TaggedError<PreviewError>()("tavern/PreviewError", {

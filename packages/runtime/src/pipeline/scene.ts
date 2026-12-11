@@ -10,6 +10,7 @@ import { NodeId } from "../ids.ts"
 import { textOf as proseOf, type Input } from "../journal.ts"
 import * as Log from "../log.ts"
 import { expand } from "../names.ts"
+import { recordAsk } from "../request.ts"
 import { Rejected } from "../rejected.ts"
 import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
 import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
@@ -72,11 +73,14 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
       }))
 
   const project = (t: Turn): Node => derived.at(chain(t.id)).node()
-  const change = (c: Log.Change<Turn>): Change => ({
-    head: c.head,
-    ...(c.dropped && { dropped: c.dropped }),
-    ...(c.node && { node: project(c.node) }),
-  })
+  const change = (c: Log.Change<Turn>): Change => {
+    const primary = c.node ?? c.nodes?.[0]
+    return {
+      head: c.head,
+      ...(c.dropped && { dropped: c.dropped }),
+      ...(primary && { node: project(primary) }),
+    }
+  }
 
   const record = (
     emit: Emit,
@@ -88,13 +92,16 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
       if (compiledState.isEmpty) return { patches: [], events: [] }
       const isOpen = (when: unknown) => holds(when as Cond, context)
       const schema = recordOutputSchema(compiledState, catalogs(), isOpen)
-      const msgs = ask(context, scene.input, {
-        stage: "record",
-        state: JSON.stringify(baseState),
-        schema: expand(compiledState.tsSignature, layer().names),
-        direction: scene.direction,
-        prose: proseOf(scene.reply),
-      })
+      const msgs = ask(
+        context,
+        scene.input,
+        recordAsk({
+          state: JSON.stringify(baseState),
+          schema: expand(compiledState.tsSignature, layer().names),
+          direction: scene.direction,
+          prose: proseOf(scene.reply),
+        }),
+      )
       const raw = (yield* obj(emit, "record", schema as Schema.Codec<unknown>, msgs)) as {
         state?: Schema.Json
         events?: readonly string[]
@@ -189,16 +196,18 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
     const r = reduce(turnOf(nodeId))
     if (!r) return undefined
     const target = r.fold ? stripMachinePreparation(r.node) : r.node
-    const next = emit ? stageWrite(target) : Log.replace(held.log, target)
-    const invalidated = r.fold ? descendantsOf(next[0], nodeId) : []
-    const c = change(emit ? commit(emit, next) : held.commit(next))
+    const bumped = emit ? { ...target, stageRevision: (turnOf(target.id).stageRevision ?? 0) + 1 } : target
+    const invalidated = r.fold ? descendantsOf(held.log, nodeId) : []
+    const updated: Turn[] = [bumped]
     if (r.fold && invalidated.length) {
       for (const id of invalidated) {
         const cur = turnOf(id)
         const cleaned = stripMachinePreparation(cur)
-        if (cleaned !== cur) held.commit(Log.replace(held.log, cleaned))
+        if (cleaned !== cur) updated.push(cleaned)
       }
     }
+    const next = Log.replaceMany(held.log, updated)
+    const c = change(emit ? commit(emit, next) : held.commit(next))
     return invalidated.length ? { ...c, invalidated } : c
   }
 
