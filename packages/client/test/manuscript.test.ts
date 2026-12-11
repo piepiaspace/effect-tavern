@@ -8,7 +8,17 @@ import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { cardNames, loadCard } from "../../runtime/test/cards/index.ts"
 import assert from "node:assert/strict"
-import { added, cardHoles, cardOf, manuscriptOf, same, withCardName, type Manuscript } from "../src/manuscript.ts"
+import {
+  added,
+  cardHoles,
+  cardOf,
+  manuscriptOf,
+  renameCardName,
+  same,
+  validNameKey,
+  withCardName,
+  type Manuscript,
+} from "../src/manuscript.ts"
 import type { PromptItem } from "../src/pack.ts"
 
 const errors = (card: Card) => validateCard(card).diagnostics.filter((d) => d.level === "error")
@@ -403,4 +413,26 @@ test("cardHoles(m, card) also scans read-only card fields (passages, playbook, g
   for (const key of ["town", "guide", "oath", "lord", "envoy", "host", "item"]) {
     assert.ok(found.includes(key), `expected ${key} in ${found.join(",")}`)
   }
+})
+
+test("validNameKey and renameCardName handle create, rename-in-place, and removal", () => {
+  assert.ok(validNameKey("char"))
+  assert.ok(validNameKey("_city_2"))
+  assert.ok(!validNameKey("user"))
+  assert.ok(!validNameKey("1bad"))
+  assert.ok(!validNameKey("bad key"))
+  let m = manuscriptOf(blank)
+  m = renameCardName(m, null, "char", "谢明昭")
+  m = renameCardName(m, null, "city", "雾港")
+  assert.deepEqual(Object.entries(m.names), [
+    ["char", "谢明昭"],
+    ["city", "雾港"],
+  ])
+  m = renameCardName(m, "char", "lead", "沈青")
+  assert.deepEqual(Object.entries(m.names), [
+    ["lead", "沈青"],
+    ["city", "雾港"],
+  ])
+  m = renameCardName(m, "lead", "lead", "")
+  assert.deepEqual(Object.entries(m.names), [["city", "雾港"]])
 })

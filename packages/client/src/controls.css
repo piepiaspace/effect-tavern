@@ -628,13 +628,18 @@ a[download].icon {
       padding-bottom: var(--safe-bottom);
       border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
       box-shadow: var(--shadow-sheet);
-      @media (width <= 29rem) {
-        width: 100%;
-        padding-inline: var(--safe-left) var(--safe-right);
+      @media (width > 29rem) {
+        &.narrow {
+          width: min(24rem, 100%);
+        }
       }
-    }
-    &.narrow {
-      width: min(24rem, 100%);
+      @media (width <= 29rem) {
+        &,
+        &.narrow {
+          width: 100%;
+          padding-inline: var(--safe-left) var(--safe-right);
+        }
+      }
     }
     &.full {
       width: 100%;

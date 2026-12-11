@@ -1,20 +1,27 @@
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The manuscript and prompt tabs share one desk so leaving either tab flushes edits at the card's revision.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import type { JSX } from "@solidjs/web"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
-import { ask, blurField, dialogHandle, Modal, Switch } from "./controls.tsx"
-import { DirectorFields } from "./director-fields.tsx"
+import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
+import { DirectorFields, PersonaFields, WorkshopRow } from "./director-fields.tsx"
 import { host } from "./host.ts"
-import { Back, Export, Import, Plus, Stack, Trash } from "./icons.tsx"
+import { Back, Export, Import, Stack, Trash } from "./icons.tsx"
 import { t } from "./i18n.ts"
-import { leaveInput } from "./layer-tabs.tsx"
-import { added, cardHoles, cardOf, manuscriptOf, same, withCardName, type Manuscript } from "./manuscript.ts"
+import {
+  added,
+  cardHoles,
+  cardOf,
+  manuscriptOf,
+  renameCardName,
+  same,
+  withCardName,
+  type Manuscript,
+} from "./manuscript.ts"
 import {
   close,
   editCard,
@@ -32,6 +39,8 @@ import { activeOf, cards, characterCards, focus, registry, tabs } from "./store.
 import { notify } from "./toast.ts"
 import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, wholeCard } from "./wire.ts"
 import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
+import { WorkshopAliases } from "./workshop-names.tsx"
+import { WorkshopOpenings } from "./workshop-openings.tsx"
 
 export const DELAY = 800
 type Standing = { is: "clean" | "saving" | "saved" } | UnsavedStanding
@@ -204,36 +213,6 @@ export const Workshop = () => {
   )
 }
 
-/** One section on the Card & openings tab: its heading with an optional + action over its content. */
-const Part = (props: { id: string; title: string; add?: string; onAdd?: () => void; children: JSX.Element }) => (
-  <section aria-labelledby={props.id}>
-    <div class="workshop-head flex items-center justify-between min-h-control-sm pl-1">
-      <h2 id={props.id}>{props.title}</h2>
-      <Show when={props.add && props.onAdd}>
-        <button type="button" class="icon sm" aria-label={props.add} onClick={() => props.onAdd?.()}>
-          <Plus />
-        </button>
-      </Show>
-    </div>
-    {props.children}
-  </section>
-)
-
-/** A long text as a row: its preview cut to two lines, opening it full size in its editor; a remove beside it where
- *  the row is one of a list. `label` names a row that stands for one fixed text. */
-const Row = (props: { text: string; empty: string; label?: string; onOpen: () => void; onRemove?: () => void }) => (
-  <li class="workshop-block flex items-center pr-2">
-    <button type="button" class="workshop-open" aria-label={props.label} onClick={() => props.onOpen()}>
-      <span class={{ gist: true, "text-ink-3": !props.text.trim() }}>{props.text.trim() || props.empty}</span>
-    </button>
-    <Show when={props.onRemove}>
-      <button type="button" class="icon sm" aria-label={t("common.delete")} onClick={() => props.onRemove?.()}>
-        <Trash />
-      </button>
-    </Show>
-  </li>
-)
-
 const leaveSingleLine = (e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
   if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return
   e.preventDefault()
@@ -341,10 +320,10 @@ export const ManuscriptPage = () => {
     if (text.trim()) ask(t("workshop.confirmRemove"), run)
     else run()
   }
-  // the two full-size editors, the persona's text and an opening: both write as they are typed in
-  const personaEditor = dialogHandle()
+  const summaryEditor = dialogHandle()
   const editor = dialogHandle()
   const [editingKey, setEditingKey] = createSignal<number | null>(null)
+  let deskEl: HTMLElement | undefined
   const openOpening = (key: number) => {
     setEditingKey(key)
     void editor.open()
@@ -527,107 +506,46 @@ export const ManuscriptPage = () => {
         </div>
       </Show>
       <Show when={here()?.desk}>
-        <TabsPanel value="card" class="workshop-body flex-1 min-h-0 overflow-y-auto overscroll-contain">
-          <div class="workshop-manuscript flex flex-col">
-            <textarea
-              ref={autosize(() => manuscript().title)}
-              class="workshop-title"
-              rows={1}
-              enterkeyhint="done"
-              aria-label={t("workshop.name")}
-              placeholder={t("workshop.name")}
-              value={manuscript().title}
-              onInput={(e) => write((m) => ({ ...m, title: e.currentTarget.value.replace(/[\r\n]+/g, " ") }))}
-              onKeyDown={leaveSingleLine}
-            />
-            <textarea
-              ref={autosize(() => manuscript().summary)}
-              class="workshop-summary"
-              rows={1}
-              enterkeyhint="done"
-              aria-label={t("workshop.summary")}
-              placeholder={t("workshop.summary")}
-              value={manuscript().summary}
-              onInput={(e) => write((m) => ({ ...m, summary: e.currentTarget.value.replace(/[\r\n]+/g, " ") }))}
-              onKeyDown={leaveSingleLine}
-            />
-            <Part id="workshop-role" title={t("workshop.playerCharacter")}>
-              <Switch
-                label={t("workshop.playerCharacter")}
-                on={manuscript().hasPlayerCharacter}
-                onFlip={() => write((m) => ({ ...m, hasPlayerCharacter: !m.hasPlayerCharacter }))}
-              />
-            </Part>
-            <Show when={manuscript().hasPlayerCharacter}>
-              <Part id="workshop-persona" title={t("workshop.defaultPersona")}>
-                <label class="grid gap-1 mt-2 text-footnote text-ink-2">
-                  <span>{t("settings.personaName")}</span>
-                  <input
-                    class="field"
-                    enterkeyhint="done"
-                    value={manuscript().personaName}
-                    placeholder={t("workshop.personaNamePlaceholder")}
-                    aria-label={t("settings.personaName")}
-                    onInput={(e) => write((m) => ({ ...m, personaName: e.currentTarget.value }))}
-                    onKeyDown={leaveInput}
-                  />
-                </label>
-                <span class="block mt-3 text-footnote text-ink-2" aria-hidden="true">
-                  {t("settings.personaText")}
-                </span>
-                <ul class="mt-1">
-                  <Row
-                    label={t("settings.personaText")}
-                    text={manuscript().personaText}
-                    empty={t("workshop.personaPlaceholder")}
-                    onOpen={() => void personaEditor.open()}
+        <TabsPanel value="card" class="workshop-desk flex-1 min-h-0" ref={(el: HTMLElement) => (deskEl = el)}>
+          <div class="workshop-sheet">
+            <div class="workshop-aside">
+              <div class="workshop-identity">
+                <textarea
+                  ref={autosize(() => manuscript().title)}
+                  class="workshop-title"
+                  rows={1}
+                  enterkeyhint="done"
+                  aria-label={t("workshop.name")}
+                  placeholder={t("workshop.name")}
+                  value={manuscript().title}
+                  onInput={(e) => write((m) => ({ ...m, title: e.currentTarget.value.replace(/[\r\n]+/g, " ") }))}
+                  onKeyDown={leaveSingleLine}
+                />
+                <ul class="workshop-summary-row">
+                  <WorkshopRow
+                    label={t("workshop.summary")}
+                    text={manuscript().summary}
+                    empty={t("workshop.summary")}
+                    onOpen={() => void summaryEditor.open()}
                   />
                 </ul>
-              </Part>
-            </Show>
-            <Part id="workshop-director" title={t("workshop.director")}>
+              </div>
+              <PersonaFields manuscript={manuscript()} write={write} />
               <DirectorFields manuscript={manuscript()} write={write} />
-            </Part>
-            <Show when={otherNames().length > 0}>
-              <Part id="workshop-names" title={t("packs.names")}>
-                <div class="name-chips mt-2">
-                  <For each={otherNames()} keyed={(k) => k}>
-                    {(k) => (
-                      <label class="name-chip">
-                        <span class="hole-key">{`{{${k()}}}`}</span>
-                        <input
-                          enterkeyhint="done"
-                          value={manuscript().names[k()] ?? ""}
-                          placeholder={t("packs.defaultValue")}
-                          aria-label={k()}
-                          onInput={(e) => write((m) => withCardName(m, k(), e.currentTarget.value))}
-                          onKeyDown={leaveInput}
-                        />
-                      </label>
-                    )}
-                  </For>
-                </div>
-              </Part>
-            </Show>
-            <Part
-              id="workshop-openings"
-              title={t("workshop.openings")}
-              add={t("workshop.addOpening")}
+              <WorkshopAliases
+                keys={otherNames()}
+                names={manuscript().names}
+                onCommit={(oldKey, nextKey, value) => write((m) => renameCardName(m, oldKey, nextKey, value))}
+                onRemove={(key) => write((m) => withCardName(m, key, ""))}
+              />
+            </div>
+            <WorkshopOpenings
+              deskEl={() => deskEl}
+              openings={manuscript().openings}
               onAdd={addOpening}
-            >
-              <ul>
-                <For each={manuscript().openings} keyed={(o) => o.key}>
-                  {(o) => (
-                    <Row
-                      text={o().text || o().note || ""}
-                      empty={t("workshop.openingText")}
-                      onOpen={() => openOpening(o().key)}
-                      onRemove={() => dropOpening(o().key, o().text || o().note || "")}
-                    />
-                  )}
-                </For>
-              </ul>
-            </Part>
+              onOpen={openOpening}
+              onRemove={dropOpening}
+            />
           </div>
         </TabsPanel>
         <TabsPanel value="prompts" class="workshop-prompts">
@@ -641,13 +559,13 @@ export const ManuscriptPage = () => {
           </Show>
         </TabsPanel>
       </Show>
-      <Modal title={t("settings.personaText")} full controller={personaEditor}>
+      <Modal title={t("workshop.summary")} full controller={summaryEditor}>
         <textarea
           class="well-full"
-          aria-label={t("settings.personaText")}
-          placeholder={t("workshop.personaPlaceholder")}
-          value={manuscript().personaText}
-          onInput={(e) => write((m) => ({ ...m, personaText: e.currentTarget.value }))}
+          aria-label={t("workshop.summary")}
+          placeholder={t("workshop.summary")}
+          value={manuscript().summary}
+          onInput={(e) => write((m) => ({ ...m, summary: e.currentTarget.value }))}
         />
       </Modal>
       <Modal title={t("workshop.openings")} full controller={editor} onClose={() => setEditingKey(null)}>

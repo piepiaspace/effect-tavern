@@ -168,12 +168,31 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
   return found.filter((k) => k !== "user")
 }
 
+const NAME_KEY_RE = /^[A-Za-z_]\w*$/
+export const validNameKey = (key: string): boolean => NAME_KEY_RE.test(key) && key !== "user"
+
 export const withCardName = (m: Manuscript, nameKey: string, value: string): Manuscript => {
   if (value === "") {
     const { [nameKey]: _, ...rest } = m.names
     return { ...m, names: rest }
   }
   return { ...m, names: { ...m.names, [nameKey]: value } }
+}
+
+export const renameCardName = (m: Manuscript, oldKey: string | null, newKey: string, value: string): Manuscript => {
+  if (!oldKey || oldKey === newKey) return withCardName(m, newKey, value)
+  const next: Record<string, string> = {}
+  let placed = false
+  for (const [k, v] of Object.entries(m.names)) {
+    if (k === oldKey) {
+      if (value !== "") next[newKey] = value
+      placed = true
+    } else if (k !== newKey) {
+      next[k] = v
+    }
+  }
+  if (!placed && value !== "") next[newKey] = value
+  return { ...m, names: next }
 }
 
 export const added = {

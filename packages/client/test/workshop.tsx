@@ -238,19 +238,25 @@ const run = async () => {
   check(last().hasPlayerCharacter === false && !key("角色设定"), "no fixed character hides the persona fields")
   role().click()
   await quiet()
-  await type("角色名", "沈青")
-  // a long text is written full size, saved as it is typed, and shows as two lines on the page
+  // a long text is written full size, saved as it is typed, and shows with the character name on the page
   const persona = "落魄书生，寄居在城南的旧书铺里。\n".repeat(60).trim()
   await press("角色设定")
+  await type("角色名", "沈青")
   await type("角色设定", persona)
   await settled()
-  check(last().persona?.text === persona, "the persona's text is saved with its editor still open")
+  check(
+    last().persona?.text === persona && last().persona?.name === "沈青",
+    "the persona's name and text are saved with its editor still open",
+  )
   const tall = fields("角色设定")[0]?.clientHeight ?? 0
   check(tall > innerHeight / 2, `its editor takes most of the screen: ${tall} of ${innerHeight}`)
   await press("关闭")
   const row = key("角色设定")
   const high = row?.clientHeight ?? 0
-  check(row?.innerText.includes("落魄书生") && high > 0 && high < 100, `its row stays two lines: ${high}px`)
+  check(
+    row?.innerText.includes("沈青") && row?.innerText.includes("落魄书生") && high > 0 && high <= 120,
+    `its row previews name and gist within fixed card height: ${high}px`,
+  )
   await type("卡片名", "雨夜")
   await settled()
   check(
@@ -278,6 +284,41 @@ const run = async () => {
   await press(t("workshop.director"))
   await settled()
   check(!last().director, "the creator can turn direction off")
+
+  // Custom aliases: add up to 6 (cap hides add slot), edit/rename, and delete via Modal
+  for (const [k, v] of [
+    ["char", "谢明昭"],
+    ["city", "雾港"],
+    ["org", "观测站"],
+    ["era", "旧历"],
+    ["ship", "渡舟"],
+    ["inn", "听雨轩"],
+  ] as const) {
+    await press(t("workshop.addAlias"))
+    await type(t("workshop.aliasKey"), k)
+    await type(t("workshop.aliasValue"), v)
+    await press(t("common.done"))
+  }
+  await settled()
+  check(
+    last().names?.char === "谢明昭" &&
+      last().names?.city === "雾港" &&
+      last().names?.org === "观测站" &&
+      last().names?.inn === "听雨轩",
+    `aliases saved: ${JSON.stringify(last().names)}`,
+  )
+  check(!key(t("workshop.addAlias")), "add alias slot hides once 6 aliases exist")
+  await press(t("workshop.editAlias", { key: "org" }))
+  await type(t("workshop.aliasKey"), "guild")
+  await type(t("workshop.aliasValue"), "盐帮")
+  await press(t("common.done"))
+  await settled()
+  check(last().names?.guild === "盐帮" && !last().names?.org, `alias renamed: ${JSON.stringify(last().names)}`)
+  await press(t("workshop.editAlias", { key: "guild" }))
+  await press(t("common.delete"))
+  await settled()
+  check(!last().names?.guild && !!key(t("workshop.addAlias")), "deleting an alias restores the add slot")
+
   // Add an opening, confirm empty opening is not saved until typed
   const beforeOpening = saves.length
   await press("添加开场")
@@ -357,7 +398,7 @@ const run = async () => {
   const untouched = saves.length
   await settled()
   check(saves.length === untouched, "opening a card saves nothing")
-  await press("从雨里写起。")
+  await press("01从雨里写起。")
   check(fields("开场指令")[0]?.value === "从雨里写起。", "note-only opening shows its direction")
   await type("开场指令", "从雪里写起。")
   await press("关闭")
@@ -416,7 +457,9 @@ const run = async () => {
   const elsewhere = { ...last(), title: "终端装的", guard: ["不替玩家说话"] }
   put(elsewhere)
   const stood = saves.length
+  await press("一句话简介")
   await type("一句话简介", "这一页的旧稿")
+  await press("关闭")
   await settled()
   check(
     Boolean(document.querySelector(".workshop-error-btn")) &&
@@ -437,14 +480,16 @@ const run = async () => {
     await until(
       () =>
         fields("卡片名")[0]?.value === "终端装的" &&
-        fields("一句话简介")[0]?.value === "" &&
+        flat(key("一句话简介")?.innerText) === "一句话简介" &&
         !document.querySelector(".workshop-error-btn"),
     ),
     `read again, the page is the shelf's card: ${fields("卡片名")[0]?.value}`,
   )
 
   // Preview flushes pending edit
+  await press("一句话简介")
   await type("一句话简介", "预览前的最后一笔")
+  await press("关闭")
   await press("请求预览")
   check(pg() === "prompt-tree" && last().summary === "预览前的最后一笔", "preview flushes the pending edit")
   close()
