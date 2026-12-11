@@ -464,7 +464,7 @@ export const ManuscriptPage = () => {
                     void (async () => {
                       if (d && !(await d.flush())) return
                       await saveUrl(href)
-                    })().catch(() => notify.error(t("workshop.failed")))
+                    })().catch(() => notify.error(t("workshop.exportFailed")))
                   }}
                 >
                   <Export />
@@ -480,7 +480,7 @@ export const ManuscriptPage = () => {
                       {
                         before: () => d?.pause(),
                         onRemoved: () => d?.letGo(),
-                        onFail: () => notify.error(t("workshop.failed")),
+                        onFail: () => notify.error(t("workshop.removeFailed")),
                       },
                     )
                   }}
