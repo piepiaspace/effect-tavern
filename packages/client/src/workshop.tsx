@@ -27,6 +27,7 @@ import {
 } from "./pages.ts"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { PromptsTab } from "./prompts-tab.tsx"
+import type { CardDiagnostic } from "./response.ts"
 import { activeOf, cards, characterCards, focus, registry, tabs } from "./store.ts"
 import { notify } from "./toast.ts"
 import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, wholeCard } from "./wire.ts"
@@ -36,10 +37,15 @@ export const DELAY = 800
 type Standing = { is: "clean" | "saving" | "saved" } | UnsavedStanding
 const unsaved = (s: Standing): s is UnsavedStanding => s.is in NOTICE
 const standingOf = (e: unknown): Standing => {
-  const why = e instanceof Error ? e.message : String(e)
   const code = e instanceof Error && "code" in e ? e.code : undefined
-  if (code === "card-invalid") return { is: "refused", why }
-  return code === "card-changed" ? { is: "changed" } : { is: "failed", why }
+  if (code === "card-invalid") {
+    const diagnostics =
+      e instanceof Error && "diagnostics" in e && Array.isArray(e.diagnostics)
+        ? (e.diagnostics as readonly CardDiagnostic[])
+        : []
+    return { is: "refused", diagnostics }
+  }
+  return code === "card-changed" ? { is: "changed" } : { is: "failed" }
 }
 
 /** One card on the desk. `read` is the card as this page read it, never moved: every save is that card with the
@@ -458,7 +464,7 @@ export const ManuscriptPage = () => {
                     void (async () => {
                       if (d && !(await d.flush())) return
                       await saveUrl(href)
-                    })().catch((err) => reportStanding(standingOf(err)))
+                    })().catch(() => notify.error(t("workshop.failed")))
                   }}
                 >
                   <Export />
@@ -474,7 +480,7 @@ export const ManuscriptPage = () => {
                       {
                         before: () => d?.pause(),
                         onRemoved: () => d?.letGo(),
-                        onFail: (err) => reportStanding(standingOf(err)),
+                        onFail: () => notify.error(t("workshop.failed")),
                       },
                     )
                   }}

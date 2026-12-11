@@ -701,7 +701,6 @@ const en: Dict = {
     director: "Director",
     errorDetails: "Save diagnostics",
     playbook: "Director playbook",
-    playbookPlaceholder: "Outline, act goals, or offstage threads (optional)…",
     playerCharacter: "Fixed player character",
     addOpening: "Add an opening",
     changed: "This card was changed elsewhere; the changes here are not saved",

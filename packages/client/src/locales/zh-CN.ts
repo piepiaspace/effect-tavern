@@ -697,7 +697,6 @@ const zh = {
     director: "导演",
     errorDetails: "保存诊断",
     playbook: "导演大纲",
-    playbookPlaceholder: "大纲底本、幕次目标或幕后角色动线（可选）……",
     playerCharacter: "有固定玩家角色",
     addOpening: "添加开场",
     changed: "这张卡在别处被改过了，这里的修改没有保存",

@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js"
 import { ask, Modal, type DialogHandle } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
+import type { CardDiagnostic } from "./response.ts"
 
 export const NOTICE: Record<"refused" | "failed" | "changed", Key> = {
   refused: "workshop.refused",
@@ -8,26 +9,12 @@ export const NOTICE: Record<"refused" | "failed" | "changed", Key> = {
   changed: "workshop.changed",
 }
 
-export type UnsavedStanding = { is: "changed" } | { is: "refused" | "failed"; why: string }
+export type UnsavedStanding =
+  | { is: "changed" }
+  | { is: "refused"; diagnostics: readonly CardDiagnostic[] }
+  | { is: "failed" }
 
-type DiagnosticLine = {
-  readonly key: string
-  readonly rule?: string
-  readonly path?: string
-  readonly message: string
-}
-
-const DIAG_LINE = /^(?:error|warn)\s+(\S+)\s+([^:]+):\s*(.*)$/
-
-const parseDiagnostics = (why: string): DiagnosticLine[] =>
-  why
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line, i) => {
-      const m = DIAG_LINE.exec(line)
-      return m ? { key: `${i}:${line}`, rule: m[1], path: m[2], message: m[3] } : { key: `${i}:${line}`, message: line }
-    })
+const diagnosticsOf = (s: UnsavedStanding): readonly CardDiagnostic[] => (s.is === "refused" ? s.diagnostics : [])
 
 export const WorkshopDiagnosticsModal = (props: {
   controller: DialogHandle
@@ -41,10 +28,13 @@ export const WorkshopDiagnosticsModal = (props: {
         <>
           <div class="drawer-body flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-3">
             <p class="m-0 text-footnote text-ink-2">{t(NOTICE[n().is])}</p>
-            <Show when={n().is !== "changed"}>
+            <Show when={diagnosticsOf(n()).length > 0}>
               <ul class="flex flex-col gap-2 m-0 p-0 list-none">
                 <For
-                  each={parseDiagnostics(((s: UnsavedStanding) => ("why" in s ? s.why : ""))(n()))}
+                  each={diagnosticsOf(n()).map((d, i) => ({
+                    ...d,
+                    key: `${i}:${d.rule ?? ""}:${d.path ?? ""}:${d.message}`,
+                  }))}
                   keyed={(d) => d.key}
                 >
                   {(d) => (
@@ -71,7 +61,7 @@ export const WorkshopDiagnosticsModal = (props: {
             </Show>
           </div>
           <div class="modal-foot flex items-center justify-end gap-2 px-4 py-3">
-            <Show when={n().is !== "changed"}>
+            <Show when={n().is === "failed"}>
               <button type="button" class="btn sm" onClick={() => props.onRetry()}>
                 {t("workshop.retry")}
               </button>

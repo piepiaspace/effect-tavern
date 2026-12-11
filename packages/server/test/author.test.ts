@@ -155,6 +155,20 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
         message:
           'error empty-text theaters.close.text: author text is empty\nerror state-path over: unknown state path "missing"',
         code: "card-invalid",
+        diagnostics: [
+          {
+            level: "error",
+            rule: "empty-text",
+            path: "theaters.close.text",
+            message: "author text is empty",
+          },
+          {
+            level: "error",
+            rule: "state-path",
+            path: "over",
+            message: 'unknown state path "missing"',
+          },
+        ],
       })
     }
     const invalidInitial = {
@@ -249,6 +263,14 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
       assert.deepEqual(await rejected.json(), {
         message: "error empty-text theaters.close.text: author text is empty",
         code: "card-invalid",
+        diagnostics: [
+          {
+            level: "error",
+            rule: "empty-text",
+            path: "theaters.close.text",
+            message: "author text is empty",
+          },
+        ],
       })
     }
     assert.deepEqual(((await (await request(wholeUrl)).json()) as { card: unknown }).card, card)

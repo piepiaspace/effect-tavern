@@ -27,9 +27,10 @@ export interface Snapshot<T> {
   readonly head: Id | null
   readonly next?: Id // absent in a snapshot written before ids were kept: one past the greatest present
 }
-/** One write as data: a node lands (new, or amended in place), the dropped leave, head is set. Also the wire event. */
+/** One write as data: one or more nodes land (new, or amended in place), the dropped leave, head is set. */
 export interface Change<T> {
   readonly node?: T
+  readonly nodes?: readonly T[]
   readonly dropped?: readonly Id[]
   readonly head: Id | null
 }
@@ -101,18 +102,21 @@ export const leaf = <T extends Noded>(log: Log<T>, id: Id): Id => under(log, id)
 
 // ───────── Writes: each decides a Change and returns the log after it; `apply` is the only mutation ─────────
 export const apply = <T extends Noded>(log: Log<T>, c: Change<T>): Log<T> => {
-  if (!c.node && !c.dropped?.length) {
+  const landed = c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : []
+  if (!landed.length && !c.dropped?.length) {
     if (c.head !== null && !log.nodes.has(c.head)) throw missing(c.head)
     return { nodes: log.nodes, head: c.head, next: log.next }
   }
   const nodes = new Map(log.nodes)
   for (const id of c.dropped ?? []) nodes.delete(id)
-  if (c.node) {
-    if (c.node.parent !== null && !nodes.has(c.node.parent)) throw missing(c.node.parent)
-    nodes.set(c.node.id, c.node)
+  let maxNext = log.next as number
+  for (const n of landed) {
+    if (n.parent !== null && !nodes.has(n.parent)) throw missing(n.parent)
+    nodes.set(n.id, n)
+    if (n.id + 1 > maxNext) maxNext = n.id + 1
   }
   if (c.head !== null && !nodes.has(c.head)) throw missing(c.head)
-  return { nodes, head: c.head, next: nextId(Math.max(log.next, c.node ? c.node.id + 1 : 0)) }
+  return { nodes, head: c.head, next: nextId(maxNext) }
 }
 const write = <T extends Noded>(log: Log<T>, c: Change<T>): Written<T> => [apply(log, c), c]
 /** A new node under its parent (null: a root); it becomes head. */
@@ -126,6 +130,15 @@ export const replace = <T extends Noded>(log: Log<T>, node: T): Written<T> => {
   const was = get(log, node.id)
   if (was.parent !== node.parent) throw new Error(`node ${node.id}: a replacement keeps its parent`)
   return write(log, { node, head: log.head })
+}
+/** Multiple nodes replaced whole in one atomic Change: id, parent and head kept. */
+export const replaceMany = <T extends Noded>(log: Log<T>, nodes: readonly T[]): Written<T> => {
+  for (const node of nodes) {
+    const was = get(log, node.id)
+    if (was.parent !== node.parent) throw new Error(`node ${node.id}: a replacement keeps its parent`)
+  }
+  if (nodes.length === 1) return write(log, { node: nodes[0], head: log.head })
+  return write(log, { nodes, head: log.head })
 }
 /** Head moves to the newest leaf under the node (a version's whole follow-up comes back); null empties the line. */
 export const checkout = <T extends Noded>(log: Log<T>, id: Id | null): Written<T> =>

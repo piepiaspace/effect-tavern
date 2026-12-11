@@ -10,6 +10,7 @@ import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
 import { ImportCardDialog } from "../src/cards.tsx"
 import { Confirm } from "../src/controls.tsx"
+import { AppToasts } from "../src/toast.tsx"
 import { close, onKey, open } from "../src/pages.ts"
 import { page, type ShelfCard } from "../src/store.ts"
 import { DELAY, ManuscriptPage, Workshop } from "../src/workshop.tsx"
@@ -131,14 +132,24 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     // the gate, as far as this page can trip it: a legacy macro in fiction or lore text
     const badFiction = card.fiction.find((f) => f.text?.includes("{{setvar"))
     const badLore = card.lore.find((e) => loreLayers(e).some((l) => l.includes("{{setvar")))
-    if (badFiction || badLore)
+    if (badFiction || badLore) {
+      const diagPath = badFiction ? `fiction.${badFiction.id}.text` : `lore.${badLore!.id}.text`
       return Response.json(
         {
-          message: `error unsupported-macro ${badFiction ? `fiction.${badFiction.id}.text` : `lore.${badLore!.id}.text`}: {{setvar}} is not supported`,
+          message: `error unsupported-macro ${diagPath}: {{setvar}} is not supported`,
           code: "card-invalid",
+          diagnostics: [
+            {
+              level: "error",
+              rule: "unsupported-macro",
+              path: diagPath,
+              message: "{{setvar}} is not supported",
+            },
+          ],
         },
         { status: 400 },
       )
+    }
     saves.push(card)
     put(card)
     if (origins.get(id)!.via !== "workshop") origins.set(id, { ...origins.get(id)!, edited: true })
@@ -162,6 +173,7 @@ render(
       </Show>
       <ImportCardDialog />
       <Confirm />
+      <AppToasts />
     </div>
   ),
   document.getElementById("root")!,
@@ -449,8 +461,13 @@ const run = async () => {
   await press("删除卡片")
   await press("删除", document.querySelector(".confirm")!)
   check(
-    await until(() => pg() === "manuscript" && Boolean(document.querySelector(".workshop-error-btn"))),
-    "failed delete surfaces error status on ManuscriptPage",
+    await until(
+      () =>
+        pg() === "manuscript" &&
+        !document.querySelector(".workshop-error-btn") &&
+        flat(document.body.textContent).includes("保存失败"),
+    ),
+    "failed delete notifies via toast without polluting autosave standing on ManuscriptPage",
   )
   await type("卡片名", "删失败后仍能保存")
   check(
