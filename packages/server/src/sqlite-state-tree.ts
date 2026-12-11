@@ -133,18 +133,34 @@ const cardOf = (row: Json): Json => {
   }
 }
 
-const OLD_NODE_KEYS = ["changes", "answers", "adjust", "opening", "passageSeed", "recordTargets", "products"]
-const nodeOf = (row: Json): Json => {
-  if (!OLD_NODE_KEYS.some((k) => k in row) && "patches" in row) return row
-  const kept = Object.fromEntries(Object.entries(row).filter(([k]) => !OLD_NODE_KEYS.includes(k)))
-  const products = row["products"]
-  return {
-    ...kept,
-    patches: [],
-    events: [],
-    theaters: products && typeof products === "object" && !Array.isArray(products) ? products : {},
-  }
-}
+const OLD_NODE_KEYS = [
+  "changes",
+  "answers",
+  "adjust",
+  "opening",
+  "passageSeed",
+  "recordTargets",
+  "products",
+  "opportunities",
+  "beats",
+  "brief",
+  "fired",
+  "violated",
+] as const
+
+const MIGRATE_NODES_SQL = `update node
+set json = json_set(
+  json_remove(json, ${OLD_NODE_KEYS.map((k) => `'$.${k}'`).join(", ")}),
+  '$.patches', case when json_type(json, '$.patches') = 'array' then json(json_extract(json, '$.patches')) else json('[]') end,
+  '$.events', case when json_type(json, '$.events') = 'array' then json(json_extract(json, '$.events')) else json('[]') end,
+  '$.theaters', case
+    when json_type(json, '$.products') = 'object' then json(json_extract(json, '$.products'))
+    when json_type(json, '$.theaters') = 'object' then json(json_extract(json, '$.theaters'))
+    else json('{}')
+  end
+)
+where json_type(json, '$.patches') is null
+   or ${OLD_NODE_KEYS.map((k) => `json_type(json, '$.${k}') is not null`).join("\n   or ")}`
 
 export function migrateStateTree(db: Database) {
   rewrite(db, "pack", "id", packOf)
@@ -173,11 +189,6 @@ export function migrateStateTree(db: Database) {
     } catch {
       setFacets.run(null, r.id)
     }
-  const rows = db.query<{ story: number; id: number; json: string }, []>("select story, id, json from node").all()
-  const update = db.query("update node set json = ? where story = ? and id = ?")
-  for (const r of rows) {
-    const before = JSON.parse(r.json) as Json
-    const after = nodeOf(before)
-    if (after !== before) update.run(JSON.stringify(after), r.story, r.id)
-  }
+  // Push node cleanup into a single SQLite JSON statement so MyGo `/__db` stays O(1) round-trips.
+  db.exec(MIGRATE_NODES_SQL)
 }
