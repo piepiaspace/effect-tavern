@@ -1,4 +1,4 @@
-import { Notebook } from "./notebook.tsx"
+import { hasNotebook, NOTEBOOK_FIELDS, NotebookEditAction, notebookSummary } from "./notebook.tsx"
 import { dynamic } from "@solidjs/web"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/solid/tree"
@@ -105,7 +105,7 @@ import { Marked, RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
 import { channelOf, fields, lineOf, versions, whens, type Element } from "./record.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { packs, activeOf, card, cards, isFreeChat, log, path, registry, tabs, type Id } from "./store.ts"
+import { packs, activeOf, card, cards, isFreeChat, log, path, registry, stories, tabs, type Id } from "./store.ts"
 import { close, editCard, open } from "./pages.ts"
 import { t, type Key } from "./i18n.ts"
 import { failureText } from "./failure.ts"
@@ -205,6 +205,8 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
       return Chat
     case "untold":
       return EyeOff
+    case "notebook":
+      return List
     case "record":
       return RecordIcon
     case "step": {
@@ -286,6 +288,7 @@ const Name = (props: { line: Line; facts: Facts }) => (
   <Switch>
     <Match when={props.line.of.kind === "input"}>{t("inspector.input")}</Match>
     <Match when={props.line.of.kind === "untold"}>{t("inspector.untold")}</Match>
+    <Match when={props.line.of.kind === "notebook"}>{t("notebook.title")}</Match>
     <Match when={props.line.of.kind === "record"}>{props.line.of.kind}</Match>
     <Match when={is(props.line.of, "call")}>
       {(of) => (
@@ -321,6 +324,7 @@ interface Shown {
   q: string
   input: string
   untold: number
+  notebook: string
 }
 /** The rest of a line: what its stage decided, in what room is left. */
 const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
@@ -343,6 +347,9 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
           <span class="min-w-0 truncate">{props.shown.input}</span>
         </Match>
         <Match when={props.line.of.kind === "untold"}>{props.shown.untold}</Match>
+        <Match when={props.line.of.kind === "notebook"}>
+          <span class="min-w-0 truncate">{props.shown.notebook}</span>
+        </Match>
         <Match when={head()}>
           {(h) => (
             <>
@@ -829,6 +836,17 @@ const Detail = (props: {
             {t("promptTree.afterNode")}
           </button>
         </Show>
+        <Show when={is(of(), "notebook") && read(stories)()?.current}>
+          {(story) => (
+            <NotebookEditAction
+              story={story()}
+              id={props.node.id}
+              notebook={() => props.node.notebook}
+              label={t("notebook.edit")}
+              class="btn sm ms-auto"
+            />
+          )}
+        </Show>
         <Show when={call()?.mode === "demand"}>
           <span class={FROM}>
             <Lightning class="size-[13px]" aria-hidden="true" />
@@ -886,6 +904,23 @@ const Detail = (props: {
                   </Part>
                 )}
               </For>
+            </Match>
+            <Match when={is(of(), "notebook")}>
+              <Show when={hasNotebook(props.node.notebook)} fallback={<p class="dim">{t("readings.none")}</p>}>
+                <For each={NOTEBOOK_FIELDS}>
+                  {(field) => (
+                    <Show when={props.node.notebook?.[field]}>
+                      {(value) => (
+                        <Part icon={List} title={t(`notebook.${field}`)}>
+                          <p class={PTEXT}>
+                            {typeof value() === "string" ? value() : (value() as readonly string[]).join("\n")}
+                          </p>
+                        </Part>
+                      )}
+                    </Show>
+                  )}
+                </For>
+              </Show>
             </Match>
             <Match when={is(of(), "record")?.landed}>
               <For each={is(of(), "record")?.rows.filter((r) => r.status === "failed") ?? []} keyed={false}>
@@ -990,6 +1025,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
       ? chain(rows(trace(), n), {
           landed: !!(changes().length || n.events.length || Object.keys(n.theaters).length),
           untold: context().playerCatalog.length > 0,
+          notebook: hasNotebook(n.notebook) || !!view()?.director,
         })
       : []
   })
@@ -1041,7 +1077,6 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                   </Show>
                 )}
               </For>
-              <Notebook id={n().id} detail={detail} />
               {/* arrow keys read along the chain; a press or Enter is what opens the detail's tab on a phone */}
               <Tree
                 class="chain"
@@ -1057,7 +1092,13 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
               >
                 <Lines
                   lines={lines()}
-                  shown={{ facts: facts(), q: props.q, input: lineOf(n()), untold: context().playerCatalog.length }}
+                  shown={{
+                    facts: facts(),
+                    q: props.q,
+                    input: lineOf(n()),
+                    untold: context().playerCatalog.length,
+                    notebook: notebookSummary(n().notebook),
+                  }}
                 />
               </Tree>
               <Show when={!trace().length}>

@@ -267,6 +267,7 @@ const run = async () => {
         "阿列没说出口的话",
         "接下来的行动",
         t("inspector.untold"),
+        t("notebook.title"),
       ]),
     `the chain: ${JSON.stringify(names())}`,
   )
@@ -274,23 +275,30 @@ const run = async () => {
   check(!line("lookup")?.classList.contains("bad"), "a lookup that got past a refusal is not red")
   check(line("record")?.querySelector(".cost")?.textContent === "10.0s", "calls side by side count once")
   check(document.documentElement.scrollWidth <= innerWidth, "the page does not scroll sideways")
-  const notebookPanel = () => $(".pane.pipeline [data-slot='collapsible-panel']")
+  if (phone) check(shows(".pane.pipeline") && !shows(".pane.node"), "the phone opens on the chain")
+  const detailPane = () => $(".pane.node")
+  const notebookDialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+  const notebookSaveBtn = () =>
+    [...(notebookDialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+      (b) => b.textContent?.trim() === t("common.save"),
+    )
+  const notebookEditBtn = () =>
+    [...(detailPane()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) =>
+      b.textContent?.includes(t("notebook.edit")),
+    )
   const loadedReads = detailReads
-  $(".pane.pipeline [data-slot='collapsible-trigger']")!.click()
+  line(t("notebook.title"))!.click()
   check(
-    await until(() => notebookPanel()?.textContent?.includes(books.get(1)!.nextDirection)),
+    await until(() => detailPane()?.textContent?.includes(books.get(1)!.nextDirection)),
     "the completed director note is readable",
   )
-  check(
-    await until(() => notebookPanel()?.querySelector<HTMLButtonElement>("button")?.disabled === false),
-    "the note is loaded before editing",
-  )
+  check(await until(() => notebookEditBtn()?.disabled === false), "the note is loaded before editing")
   check(detailReads === loadedReads, "opening the Inspector notebook reuses its loaded detail")
   const priorTraceReads = traceReads
   books.set(1, { nextDirection: "抬眼看钟。" })
   registry.set(stories, listing(1, 2))
   check(
-    await until(() => notebookPanel()?.textContent?.includes("抬眼看钟。") && traceReads > priorTraceReads),
+    await until(() => detailPane()?.textContent?.includes("抬眼看钟。") && traceReads > priorTraceReads),
     "a completed background write refreshes detail and trace even if preparing was never observed",
   )
   registry.set(stories, listing(1, 2, NodeId.make(1)))
@@ -298,12 +306,12 @@ const run = async () => {
   books.set(1, { nextDirection: "等待钟楼落锁。" })
   registry.set(stories, listing(1, 2))
   check(
-    await until(() => notebookPanel()?.textContent?.includes("等待钟楼落锁。")),
+    await until(() => detailPane()?.textContent?.includes("等待钟楼落锁。")),
     "observed background completion refreshes the open notebook",
   )
-  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
-  await until(() => notebookPanel()?.querySelector("textarea"))
-  const box = notebookPanel()?.querySelector<HTMLTextAreaElement>("textarea")
+  notebookEditBtn()?.click()
+  await until(() => notebookDialog()?.querySelector("textarea"))
+  const box = notebookDialog()?.querySelector<HTMLTextAreaElement>("textarea")
   check(box?.value === books.get(1)!.nextDirection, "editing starts with the stored note")
   if (box) {
     box.value = "让钟声打断问话。"
@@ -311,43 +319,51 @@ const run = async () => {
   }
   await quiet()
   const priorLog = registry.get(log)
-  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
+  notebookSaveBtn()?.click()
   check(
     await until(
       () =>
         registry.get(log) !== priorLog &&
         books.get(1)!.nextDirection === "让钟声打断问话。" &&
-        !notebookPanel()?.querySelector("textarea"),
+        !notebookDialog()?.querySelector("textarea"),
     ),
-    `an explicit node notebook replacement lands (stored: ${books.get(1)!.nextDirection}, editor: ${!!notebookPanel()?.querySelector("textarea")})`,
+    `an explicit node notebook replacement lands (stored: ${books.get(1)!.nextDirection}, editor: ${!!notebookDialog()?.querySelector("textarea")})`,
   )
-  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
-  await until(() => notebookPanel()?.querySelector("textarea"))
+  notebookEditBtn()?.click()
+  await until(() => notebookDialog()?.querySelector("textarea"))
   const beforeCheckout = registry.get(log)
-  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
+  notebookSaveBtn()?.click()
   registry.set(log, L.apply(beforeCheckout, { head: null }))
   await quiet()
   check(registry.get(log).head === null, "a notebook save cannot undo a later checkout in the same story")
   registry.set(log, beforeCheckout)
   await quiet()
-  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
-  await until(() => notebookPanel()?.querySelector("textarea"))
+  notebookEditBtn()?.click()
+  await until(() => notebookDialog()?.querySelector("textarea"))
   const oldStoryLog = registry.get(log)
-  notebookPanel()?.querySelector<HTMLButtonElement>("button")?.click()
+  notebookSaveBtn()?.click()
   registry.set(stories, listing(2))
   await quiet()
   check(registry.get(log) === oldStoryLog, "a delayed save on the previous story cannot amend the current story")
-  check(!notebookPanel()?.querySelector("textarea"), "a same-numbered node in another story drops the previous editor")
-  $(".pane.pipeline [data-slot='collapsible-trigger']")!.click()
+  check(!notebookDialog()?.querySelector("textarea"), "a same-numbered node in another story drops the previous editor")
   check(
-    await until(() => notebookPanel()?.textContent?.includes(books.get(2)!.nextDirection)),
+    await until(() => detailPane()?.textContent?.includes(books.get(2)!.nextDirection)),
     "the notebook reads the selected story",
   )
   registry.set(stories, { current: StoryId.make(1), stories: [] })
   await quiet()
+  if (phone) {
+    toPane(t("inspector.pipeline"))
+    await until(() => shows(".pane.pipeline"))
+  }
+  line("record")?.click()
+  await quiet()
+  if (!line(t("inspector.settle"))) {
+    line("record")?.click()
+    await quiet()
+  }
 
   if (phone) {
-    check(shows(".pane.pipeline") && !shows(".pane.node"), "the phone opens on the chain")
     check(
       lines().every((el) => el.getBoundingClientRect().height >= 40),
       "a line takes a finger",

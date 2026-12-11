@@ -43,6 +43,7 @@ export const rows = (calls: readonly Call[], turn: Pick<Turn, "end">): Row[] => 
 export type Subject =
   | { kind: "input" }
   | { kind: "untold" }
+  | { kind: "notebook" }
   | { kind: "record"; rows: Row[]; landed: boolean } // landed: its detail is what the node keeps
   | { kind: "call"; row: Row; ord?: number }
   | { kind: "step"; row: Row; step: StageStep }
@@ -52,7 +53,7 @@ export interface Line {
   kids?: Line[]
 }
 /** The turn's lines in order. `landed`: the node keeps something; `untold`: hooks are left. */
-export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolean }): Line[] => {
+export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolean; notebook?: boolean }): Line[] => {
   const ords = ordinals(rs)
   const call = (row: Row): Line => {
     const i = rs.indexOf(row)
@@ -89,6 +90,7 @@ export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolea
     if (line.of.kind === "record" && line.of.rows.length) line.kids = line.of.rows.map(call)
   }
   if (has.untold) out.push({ id: "untold", of: { kind: "untold" } })
+  if (has.notebook) out.push({ id: "notebook", of: { kind: "notebook" } })
   return out
 }
 /** Every line, parents before their children. */
