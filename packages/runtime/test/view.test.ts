@@ -12,6 +12,7 @@ import { join } from "node:path"
 import type { Card } from "../src/card.ts"
 import type { Hat } from "../src/fragment.ts"
 import { makeSession } from "../src/session.ts"
+import { bunRunCodeModeEffect } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { fields, openings, view } from "../src/view.ts"
 import { cardFile, cardNames, loadCard, starter as player } from "./cards/index.ts"
@@ -19,20 +20,12 @@ import { runCard } from "./command.ts"
 
 // A real turn on 盐道 from its second greeting, with 局势 set on the greeting node: every call's messages kept.
 const yandao = await loadCard("yandao")
-const answers: Record<string, string> = {
-  lookup: '{"read":[],"more":false}',
-  direct: "{}",
-  record: '{"state":{},"events":[]}',
-}
-const scripted = fake((o) =>
-  readStage(o).phase === "record"
-    ? defaultAnswer(readStage(o), { state: {}, events: [] })
-    : {
-        text: (o.responseFormat?.type === "json" && answers[o.responseFormat.name!]) || "PROSE",
-      },
-)
+const scripted = fake((o) => {
+  const doc = readStage(o)
+  return doc.phase === "narrate" ? { text: "PROSE" } : defaultAnswer(doc, { state: {}, events: [] })
+})
 const model = () => scripted
-const S = makeSession({ card: yandao, rows: () => player, model })
+const S = makeSession({ card: yandao, rows: () => player, model, runCodeModeEffect: bunRunCodeModeEffect })
 const root = S.greet(yandao.greetings[1]).node!.id
 const calls = new Map<string, readonly Message[]>()
 beforeAll(async () => {
@@ -268,7 +261,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       ],
     }
     const preview = (stage: "narrate" | "lookup" | "record", pin?: string) =>
-      view(card, player, { stage, pin, lore: true, note: "继续" })
+      view(card, player, { greeting: 0, stage, pin, lore: true, note: "继续" })
     const listed = section(preview("lookup"), "lore")!
     assert.match(listed, /quiet  layer 1\/1  in the index/)
     assert.doesNotMatch(listed, /manual[^\n]*in the index|auto[^\n]*in the index/)
@@ -280,6 +273,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       card,
       rows: () => player,
       model,
+      runCodeModeEffect: bunRunCodeModeEffect,
     })
     calls.clear()
     await Effect.runPromise(

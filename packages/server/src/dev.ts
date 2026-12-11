@@ -100,7 +100,10 @@ const getDevSandbox = () => {
   if (!devSandbox) {
     const require = createRequire(import.meta.url)
     const bytes = readFileSync(require.resolve("quickjs-wasi/quickjs.wasm"))
-    devSandbox = prepareSandboxSync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+    const workerUrl = new URL("./sandbox-worker.ts", import.meta.url)
+    devSandbox = prepareSandboxSync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), {
+      worker: () => new Worker(workerUrl, { type: "module" }),
+    })
   }
   return devSandbox
 }

@@ -101,14 +101,24 @@ export const sceneFor = (
     Effect.gen(function* () {
       if (compiledState.isEmpty) return { patches: [], events: [] }
       const stateSignature = expand(compiledState.tsSignature, layer().names)
-      const bake = (draftState: Schema.Json | undefined, events: readonly string[]): RecordResult => {
-        const patches = compiledState.bakePatch(
+      const normalize = logic?.hasNormalize
+        ? (next: Schema.Json, prev: Schema.Json) => logic.normalize(next, prev, scene.seed)
+        : undefined
+      // Code Mode scripts mutate a full state clone and return `FullNextState` directly (never through `mergeDraft`,
+      // which would double `x-fold: "append"` arrays or resurrect deleted dynamic keys).
+      const bakeFull = (nextState: Schema.Json | undefined, events: readonly string[]): RecordResult => ({
+        patches: compiledState.bakePatch(baseState, nextState ?? baseState, normalize),
+        events,
+      })
+      // Zero-code `calls.obj` returns a `SparseDraft` merged over `baseState`.
+      const bakeDraft = (draftState: Schema.Json | undefined, events: readonly string[]): RecordResult => ({
+        patches: compiledState.bakePatch(
           baseState,
           draftState !== undefined ? mergeDraft(baseState, draftState, compiledState) : baseState,
-          logic?.hasNormalize ? (next, prev) => logic.normalize(next, prev, scene.seed) : undefined,
-        )
-        return { patches, events }
-      }
+          normalize,
+        ),
+        events,
+      })
       const model = yield* resolveModel("record", emit)
       if (contextEngine.shouldUseRecordCodeMode(model)) {
         return yield* contextEngine.runRecordCodeMode({
@@ -123,7 +133,7 @@ export const sceneFor = (
           input: scene.input,
           direction: scene.direction,
           prose: proseOf(scene.reply),
-          bake,
+          bake: bakeFull,
           resolvedModel: model,
         })
       }
@@ -146,7 +156,7 @@ export const sceneFor = (
       // a draft that merges into an invalid state (an append past maxItems) or that the card's normalize refuses is
       // the record's failure, as a reply that does not decode is: the node keeps its prose, the record reads failed
       return yield* Effect.try({
-        try: () => bake(raw.state, raw.events ?? []),
+        try: () => bakeDraft(raw.state, raw.events ?? []),
         catch: (cause) => new ModelError({ message: cause instanceof Error ? cause.message : String(cause), cause }),
       })
     })

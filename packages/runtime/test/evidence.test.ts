@@ -110,7 +110,7 @@ test("memory StoryEvidencePort enforces anchor-bound pagination cursor and <= 32
   assert.equal(p2.hits.length, 3)
   assert.notEqual(p2.hits[0].nodeId, p1.hits[0].nodeId)
 
-  // Hard 32 KiB byte ceiling even when caller requests more
+  // Hard 32 KiB byte ceiling even when caller requests more, and center anchor `aroundNodeId` is ALWAYS preserved
   const hugeWin = port.readHistoryWindow({
     anchorNodeId: NodeId.make(12),
     aroundNodeId: NodeId.make(6),
@@ -119,5 +119,6 @@ test("memory StoryEvidencePort enforces anchor-bound pagination cursor and <= 32
     maxBytes: 1024 * 1024,
   })
   assert.equal(hugeWin.truncated, true)
+  assert.ok(hugeWin.turns.some((t) => t.nodeId === NodeId.make(6)))
   assert.ok(utf8Bytes(JSON.stringify(hugeWin)) <= MAX_EVIDENCE_BYTES + 256)
 })

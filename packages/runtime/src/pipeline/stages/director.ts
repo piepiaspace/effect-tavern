@@ -44,19 +44,21 @@ export const directorFor = (
           const here = scene.derived.at(path)
           const state = here.context()
           const inherited = direct ? resolveNotebook(path.slice(0, -1)) : undefined
-          const { signal } = makeSignal()
-          const notes = yield* contextEngine.prepareSleep({
-            emit,
-            signal,
-            path,
-            node,
-            pre: state,
-            resources: here.resources(),
-            resident: here.resident(false),
-            inherited,
-            direct,
-            review,
-          })
+          const { signal, send } = makeSignal()
+          const notes = yield* contextEngine
+            .prepareSleep({
+              emit,
+              signal,
+              path,
+              node,
+              pre: state,
+              resources: here.resources(),
+              resident: here.resident(false),
+              inherited,
+              direct,
+              review,
+            })
+            .pipe(Effect.onInterrupt(() => Effect.sync(() => void send({ kind: "stop" }))))
           const changeSet = buildSleepNotes(notes, inherited, review)
           // A quiet turn adds nothing to the branch. Rerecord already invalidated the machine's previous outputs.
           if (!changeSet || !current()) return

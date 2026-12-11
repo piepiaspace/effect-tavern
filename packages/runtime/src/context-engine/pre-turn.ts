@@ -1,6 +1,8 @@
-// Pre-turn 3-tier orchestration (`prepareTurn`):
-// 0ms pass-through | Fast Path A (BoundDecision) | Fast Path B (0-tool calls.obj) | Heavy Path C (run_code).
-import { modelError, type Usage } from "@effect-tavern/provider"
+// Unified pre-turn decision funnel (`prepareTurn`):
+// 1. 0-LLM pre-checks (BoundDecision lookup + gate offers + deviation probe) -> (needLookup, needDirect)
+// 2. 0ms pass-through when (!needLookup && !needDirect)
+// 3. At most ONE LLM call (Fast Path B `calls.obj` or Heavy Path C `run_code`) tailored to (needLookup, needDirect)
+import { modelError } from "@effect-tavern/provider"
 import { Effect, Option, Schema } from "effect"
 import { catalogBlock, contextLookup, latest, type Catalog, type DeliverySnapshot, type Resource } from "../context.ts"
 import { HI, lookupQuestions, lookupSelect, probabilityOf } from "../decision.ts"
@@ -17,14 +19,14 @@ import { directAsk, lookupAsk, tag, turnDirection } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
 import { searchBm25 } from "./bm25.ts"
+import { createOffstageHost, createRunCodeTool, isRunCodeCommit } from "./host.ts"
 import {
-  createOffstageHost,
-  createRunCodeTool,
+  decideUsageValue,
   emptyDecideUsage,
-  isRunCodeCommit,
-  type DecideUsageAccumulator,
-} from "./host.ts"
-import { shouldUseDirectCodeMode, type ContextEngineDeps } from "./shared.ts"
+  recentScenes,
+  shouldUseDirectCodeMode,
+  type ContextEngineDeps,
+} from "./shared.ts"
 
 const DEVIATION =
   "Does the player's new input sharply redirect the story away from the previous scene, stage directions or established outline? Answer yes only for a material change of course that needs fresh direction. An ordinary continuation, pause or stylistic request is no."
@@ -32,27 +34,11 @@ const DEVIATION =
 const LookupOnlyOutput = Schema.Struct({ deliver: Schema.Array(Schema.String) })
 const LookupWithDirectorOutput = Schema.Struct({
   deliver: Schema.Array(Schema.String),
-  nextDirection: Schema.optionalKey(Schema.String),
+  nextDirection: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
-const DirectionOnlyOutput = Schema.Struct({ nextDirection: Schema.optionalKey(Schema.String) })
+const DirectionOnlyOutput = Schema.Struct({ nextDirection: Schema.optionalKey(Schema.NullOr(Schema.String)) })
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
-
-const decideUsageValue = (acc: DecideUsageAccumulator): Usage => ({
-  input: acc.input,
-  output: acc.output,
-  cacheRead: acc.cacheRead,
-  cacheWrite: acc.cacheWrite,
-})
-
-const recentScenes = (path: readonly Turn[]) => {
-  const scenes: { input: string; prose: string }[] = []
-  for (let i = path.length - 1; i >= 0 && scenes.length < 5; i--) {
-    const text = proseOf(path[i])
-    if (text.trim()) scenes.push({ input: path[i].input.text, prose: text })
-  }
-  return scenes.reverse()
-}
 
 const bm25FallbackCatalog = (lookup: ReturnType<typeof contextLookup>, query: string, base: Catalog): string => {
   if (base.complete) return catalogBlock(base)
@@ -168,20 +154,14 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const ready = parent?.notebook?.nextDirection
       const notebook = hasDirector ? resolveNotebook(path, ready) : undefined
       const first = !parent || (!parent.notebook && parent.parent === null && !parent.input.text && !parent.input.note)
+      const queryText = input.text || input.note || ""
 
-      let mergedDirection: string | undefined
-      let directionSettled = !hasDirector
-
+      // ── Phase 1: 0-LLM pre-checks (BoundDecision lookup + gate offers + deviation probe) ──
+      let decider: Decided | undefined
+      let needLookup = false
       if (hasInput && lookup.readable().length > 0) {
-        const queryText = input.text || input.note || ""
         const scene = !boundary && path.length ? proseOf(path.at(-1)!) : ""
-
-        const pass = (
-          units: ReturnType<typeof lookup.units>,
-          settles: boolean,
-          semantic: boolean,
-          decided: Decided,
-        ) => {
+        const pass = (units: ReturnType<typeof lookup.units>, settles: boolean, semantic: boolean, d: Decided) => {
           const q = lookupQuestions({ scene, input, units })
           return calls.decisionPass(
             emit,
@@ -195,12 +175,11 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               const delivered = s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []
               return { lines: s.lines, ...(settles && { value: delivered }), delivered }
             },
-            { semantic, decided },
+            { semantic, decided: d },
           )
         }
-
-        const looking = Effect.gen(function* () {
-          const decider = yield* Effect.result(calls.resolveDecision("lookup", emit))
+        const preLookup = Effect.gen(function* () {
+          decider = yield* Effect.result(calls.resolveDecision("lookup", emit))
           const llm = decider._tag === "Success" && decider.success?.mode === "llm"
           const firstView = lookup.catalog(queryText)
           const units = lookup.units()
@@ -211,109 +190,160 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               : judged.length
                 ? yield* pass(judged, judged.length === units.length, true, decider)
                 : undefined
-          if (settled !== undefined) return
+          return settled === undefined
+        })
+        const done = yield* untilStop(signal, Effect.result(preLookup))
+        if (Option.isNone(done)) return undefined
+        if (done.value._tag === "Failure") stages.lookup = failed(done.value.failure)
+        else needLookup = done.value.success
+        if (lookup.delivered.length) {
+          deliveries.push(...lookup.delivered)
+          looked.push(...lookup.disclosures)
+        }
+      }
 
-          const view = lookup.catalog(queryText)
-          const model = yield* calls.resolveModel("lookup", emit)
-          const useCode = shouldUseDirectCodeMode({
-            card,
-            catalog: view,
-            hasReadableSections: lookup.hasReadableSections(),
-            model,
-            hasSandbox,
+      // Pure gate preview so `needDirect` sees any offers already open before the LLM step;
+      // actual `applyOffers` runs after lookup so layer-1 deliveries always precede layer-2 offers.
+      const preGate = runGate(looked)
+
+      let needDirect = false
+      if (hasDirector) {
+        const freshContext = selectedCount > 0 || lookup.delivered.length > 0 || preGate.offered.length > 0
+        if (first || freshContext) {
+          needDirect = true
+        } else if (parent) {
+          const probe = yield* untilStop(signal, Effect.result(checkDeviation(emit, parent, notebook, input)))
+          if (Option.isNone(probe)) return undefined
+          if (probe.value._tag === "Failure") stages.direct = failed(probe.value.failure)
+          else needDirect = Boolean(probe.value.success)
+        }
+      }
+
+      // ── Phase 2: 0ms zero-call pass-through ──
+      if (!needLookup && !needDirect) {
+        deliveries = applyOffers(deliveries, preGate.offered)
+        return { deliveries, disclosures: preGate.disclosures, direction: turnDirection(ready, input.note), stages }
+      }
+
+      // ── Phase 3: At most ONE LLM call tailored to (needLookup, needDirect) ──
+      const phase: "lookup" | "direct" = needLookup ? "lookup" : "direct"
+      const history = boundary ? [] : recentScenes(epoch(path))
+      let finalDirection = ready
+
+      const llmStep = Effect.gen(function* () {
+        const view = needLookup ? lookup.catalog(queryText) : undefined
+        const model = yield* calls.resolveModel(phase, emit)
+        const useCode = shouldUseDirectCodeMode({
+          card,
+          catalog: view,
+          hasReadableSections: lookup.hasReadableSections(),
+          model,
+          hasSandbox,
+        })
+
+        if (useCode && runCodeModeEffect) {
+          const d = decider ?? (yield* Effect.result(calls.resolveDecision(phase, emit)))
+          const decision = d._tag === "Success" ? d.success : undefined
+          const decideUsage = emptyDecideUsage()
+          const host = createOffstageHost({
+            anchorNodeId,
+            anchorPath: path,
+            evidence,
+            state: visibleState ?? {},
+            derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
+            notebook,
+            lookup,
+            decision,
+            decideUsage,
           })
 
-          if (useCode && runCodeModeEffect) {
-            const decision = decider._tag === "Success" ? decider.success : undefined
-            const decideUsage = emptyDecideUsage()
-            const host = createOffstageHost({
-              anchorNodeId,
-              anchorPath: path,
-              evidence,
-              state: visibleState ?? {},
-              derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-              notebook,
-              lookup,
-              decision,
-              decideUsage,
-            })
-
-            let committed: { deliver: readonly string[]; nextDirection?: string } | undefined
-            const tool = createRunCodeTool({
-              runCodeModeEffect,
-              host,
-              signal,
-              seed,
-              maxSteps: 4,
-              decideUsage,
-              validateCommit: (val) => {
-                if (!isRecord(val)) return { ok: false, message: "commit value must be an object" }
+          let committed: { deliver: readonly string[]; hasDirection: boolean; nextDirection?: string } | undefined
+          const tool = createRunCodeTool({
+            runCodeModeEffect,
+            host,
+            signal,
+            seed,
+            maxSteps: 4,
+            decideUsage,
+            validateCommit: (val) => {
+              if (!isRecord(val)) return { ok: false, message: "commit value must be an object" }
+              let deliver: string[] = []
+              if (needLookup && val["deliver"] !== undefined) {
                 const rawDeliver = val["deliver"]
-                let deliver: string[] = []
-                if (rawDeliver !== undefined) {
-                  if (!Array.isArray(rawDeliver) || !rawDeliver.every((x) => typeof x === "string"))
-                    return { ok: false, message: "`deliver` must be an array of resourceId strings" }
-                  deliver = [...new Set(rawDeliver)]
-                  if (deliver.length > 0) {
-                    const check = lookup.peek(deliver)
-                    if (!check.ok) return { ok: false, message: check.message }
-                  }
+                if (!Array.isArray(rawDeliver) || !rawDeliver.every((x) => typeof x === "string"))
+                  return { ok: false, message: "`deliver` must be an array of resourceId strings" }
+                deliver = [...new Set(rawDeliver)]
+                if (deliver.length > 0) {
+                  const check = lookup.peek(deliver)
+                  if (!check.ok) return { ok: false, message: check.message }
                 }
-                const rawDir = val["nextDirection"]
-                if (rawDir !== undefined && typeof rawDir !== "string")
-                  return { ok: false, message: "`nextDirection` must be a string when provided" }
-                committed = {
-                  deliver,
-                  ...(hasDirector && typeof rawDir === "string" && rawDir.trim()
-                    ? { nextDirection: rawDir.trim() }
-                    : {}),
-                }
-                return { ok: true, value: committed }
-              },
-            })
+              }
+              const rawDir = val["nextDirection"]
+              if (needDirect && rawDir !== undefined && rawDir !== null && typeof rawDir !== "string")
+                return { ok: false, message: "`nextDirection` must be a string or null when provided" }
+              const hasDir = needDirect && Object.hasOwn(val, "nextDirection")
+              committed = {
+                deliver,
+                hasDirection: hasDir,
+                ...(hasDir && typeof rawDir === "string" && rawDir.trim() ? { nextDirection: rawDir.trim() } : {}),
+              }
+              return { ok: true, value: committed }
+            },
+          })
 
-            const outcome = yield* calls.native(
-              emit,
-              "lookup",
-              calls.ask(
-                pre,
-                input,
-                lookupAsk({
-                  context: latest([...resident, ...deliveries, ...lookup.delivered]).map(lookup.told),
-                  state: visibleStateText,
-                  derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
-                  notebook,
-                  playbook,
-                  rules: hasDirector ? rules() : undefined,
-                  hasDirector,
-                  codeMode: true,
-                  catalog: catalogBlock(view),
-                }),
-              ),
-              {
-                tools: { run_code: tool },
-                completion: { tool: "run_code", when: isRunCodeCommit },
-                budget: { maxSteps: 4, maxTotalOutputTokens: 8192, timeoutMs: 60000 },
-                call: { name: "lookup" },
-              },
-              { extraUsage: () => decideUsageValue(decideUsage), resolved: model },
-            )
-            if (outcome.status === "completed" && committed) {
-              if (committed.deliver.length) {
-                const res = lookup.read(committed.deliver)
-                if (!res.ok) return yield* modelError(new Error(res.message))
-              }
-              if (hasDirector) {
-                mergedDirection = committed.nextDirection ?? ready
-                directionSettled = true
-              }
-            }
+          const askDoc = needLookup
+            ? lookupAsk({
+                context: latest([...resident, ...deliveries]).map(lookup.told),
+                state: visibleStateText,
+                derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
+                notebook: needDirect ? notebook : undefined,
+                playbook: needDirect ? playbook : undefined,
+                rules: needDirect ? rules() : undefined,
+                history: needDirect ? history : undefined,
+                hasDirector: needDirect,
+                codeMode: true,
+                catalog: catalogBlock(view!),
+              })
+            : directAsk({
+                codeMode: true,
+                playbook,
+                rules: rules(),
+                history,
+                state: visibleState ?? {},
+                derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
+                notebook,
+                recalled: deliveries.map((x) => x.text),
+              })
+
+          const outcome = yield* calls.native(
+            emit,
+            phase,
+            calls.ask(pre, input, askDoc),
+            {
+              tools: { run_code: tool },
+              completion: { tool: "run_code", when: isRunCodeCommit },
+              budget: { maxSteps: 4, maxTotalOutputTokens: 8192, timeoutMs: 60000 },
+              call: { name: phase },
+            },
+            { extraUsage: () => decideUsageValue(decideUsage), resolved: model },
+          )
+          if (outcome.status !== "completed" || !committed) {
+            stages[phase] = { status: "failed", error: `stage did not commit (${outcome.status})` }
             return
           }
+          if (committed.deliver.length) {
+            const res = lookup.read(committed.deliver)
+            if (!res.ok) return yield* modelError(new Error(res.message))
+          }
+          if (needDirect) {
+            finalDirection = committed.hasDirection ? committed.nextDirection : undefined
+          }
+          return
+        }
 
-          // Fast Path B: single 0-tool calls.obj (omit nextDirection physically when !hasDirector)
-          const wantDirection = hasDirector && (first || selectedCount > 0 || ready === undefined)
-          const outSchema = wantDirection ? LookupWithDirectorOutput : LookupOnlyOutput
+        // Fast Path B: single 0-tool `calls.obj`
+        if (needLookup) {
+          const outSchema = needDirect ? LookupWithDirectorOutput : LookupOnlyOutput
           const result = (yield* calls.obj(
             emit,
             "lookup",
@@ -322,144 +352,63 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               pre,
               input,
               lookupAsk({
-                context: latest([...resident, ...deliveries, ...lookup.delivered]).map(lookup.told),
+                context: latest([...resident, ...deliveries]).map(lookup.told),
                 state: visibleStateText,
-                derived: wantDirection ? (pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
-                notebook: wantDirection ? notebook : undefined,
-                playbook: wantDirection ? playbook : undefined,
-                rules: wantDirection ? rules() : undefined,
-                hasDirector: wantDirection,
-                catalog: bm25FallbackCatalog(lookup, queryText, view),
+                derived: needDirect ? (pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
+                notebook: needDirect ? notebook : undefined,
+                playbook: needDirect ? playbook : undefined,
+                rules: needDirect ? rules() : undefined,
+                history: needDirect ? history : undefined,
+                hasDirector: needDirect,
+                catalog: bm25FallbackCatalog(lookup, queryText, view!),
               }),
             ),
             { resolved: model },
-          )) as { deliver?: readonly string[]; nextDirection?: string }
+          )) as { deliver?: readonly string[]; nextDirection?: string | null }
           const validIds = (result.deliver ?? []).filter((id) => lookup.peek([id]).ok)
           if (validIds.length) lookup.read(validIds)
-          if (wantDirection) {
-            mergedDirection = result.nextDirection?.trim() || undefined
-            directionSettled = true
-          }
-        })
+          if (needDirect)
+            finalDirection =
+              typeof result.nextDirection === "string" ? result.nextDirection.trim() || undefined : undefined
+          return
+        }
 
-        const done = yield* untilStop(signal, Effect.result(looking))
-        if (Option.isNone(done)) return undefined
-        if (done.value._tag === "Failure") stages.lookup = failed(done.value.failure)
-        deliveries.push(...lookup.delivered)
-        looked.push(...lookup.disclosures)
-      }
-
-      const gate = runGate(looked)
-      const disclosures = gate.disclosures
-      deliveries = applyOffers(deliveries, gate.offered)
-
-      let finalDirection = ready
-      if (hasDirector && !directionSettled) {
-        const freshContext = selectedCount > 0 || lookup.delivered.length > 0 || gate.offered.length > 0
-        const directing = Effect.gen(function* () {
-          if (!first && !freshContext && parent) {
-            const deviated = yield* checkDeviation(emit, parent, notebook, input)
-            if (!deviated) return ready
-          }
-          const model = yield* calls.resolveModel("direct", emit)
-          const useCode = shouldUseDirectCodeMode({
-            card,
-            hasReadableSections: lookup.hasReadableSections(),
-            model,
-            hasSandbox,
-          })
-          if (useCode && runCodeModeEffect) {
-            const decider = yield* Effect.result(calls.resolveDecision("direct", emit))
-            const decision = decider._tag === "Success" ? decider.success : undefined
-            const decideUsage = emptyDecideUsage()
-            const host = createOffstageHost({
-              anchorNodeId,
-              anchorPath: path,
-              evidence,
+        const result = yield* calls.obj(
+          emit,
+          "direct",
+          DirectionOnlyOutput,
+          calls.ask(
+            pre,
+            input,
+            directAsk({
+              playbook,
+              rules: rules(),
+              history,
               state: visibleState ?? {},
-              derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
+              derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
               notebook,
-              lookup,
-              decision,
-              decideUsage,
-            })
-            let committedDir: string | undefined
-            const tool = createRunCodeTool({
-              runCodeModeEffect,
-              host,
-              signal,
-              seed,
-              maxSteps: 4,
-              decideUsage,
-              validateCommit: (val) => {
-                if (!isRecord(val)) return { ok: false, message: "commit value must be an object" }
-                if (val["nextDirection"] !== undefined && typeof val["nextDirection"] !== "string")
-                  return { ok: false, message: "`nextDirection` must be a string when provided" }
-                committedDir =
-                  typeof val["nextDirection"] === "string" ? val["nextDirection"].trim() || undefined : undefined
-                return { ok: true, value: { nextDirection: committedDir } }
-              },
-            })
-            const outcome = yield* calls.native(
-              emit,
-              "direct",
-              calls.ask(
-                pre,
-                input,
-                directAsk({
-                  codeMode: true,
-                  playbook,
-                  rules: rules(),
-                  history: boundary ? [] : recentScenes(epoch(path)),
-                  state: visibleState ?? {},
-                  derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
-                  notebook,
-                  recalled: deliveries.map((d) => d.text),
-                }),
-              ),
-              {
-                tools: { run_code: tool },
-                completion: { tool: "run_code", when: isRunCodeCommit },
-                budget: { maxSteps: 4, maxTotalOutputTokens: 8192, timeoutMs: 60000 },
-                call: { name: "direct" },
-              },
-              { extraUsage: () => decideUsageValue(decideUsage), resolved: model },
-            )
-            return outcome.status === "completed" ? committedDir : ready
-          }
+              recalled: deliveries.map((d) => d.text),
+            }),
+          ),
+          { resolved: model },
+        )
+        finalDirection = typeof result.nextDirection === "string" ? result.nextDirection.trim() || undefined : undefined
+      })
 
-          const result = yield* calls.obj(
-            emit,
-            "direct",
-            DirectionOnlyOutput,
-            calls.ask(
-              pre,
-              input,
-              directAsk({
-                playbook,
-                rules: rules(),
-                history: boundary ? [] : recentScenes(epoch(path)),
-                state: visibleState ?? {},
-                derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
-                notebook,
-                recalled: deliveries.map((d) => d.text),
-              }),
-            ),
-            { resolved: model },
-          )
-          return result.nextDirection?.trim() || undefined
-        })
-        const directed = yield* untilStop(signal, Effect.result(directing))
-        if (Option.isNone(directed)) return undefined
-        if (directed.value._tag === "Failure") stages.direct = failed(directed.value.failure)
-        finalDirection = directed.value._tag === "Success" ? directed.value.success : ready
-      } else if (hasDirector && directionSettled) {
-        finalDirection = mergedDirection
-      }
+      const beforeDelivered = lookup.delivered.length
+      const beforeDisclosures = lookup.disclosures.length
+      const done = yield* untilStop(signal, Effect.result(llmStep))
+      if (Option.isNone(done)) return undefined
+      if (done.value._tag === "Failure") stages[phase] = failed(done.value.failure)
+
+      if (lookup.delivered.length > beforeDelivered) deliveries.push(...lookup.delivered.slice(beforeDelivered))
+      if (lookup.disclosures.length > beforeDisclosures) looked.push(...lookup.disclosures.slice(beforeDisclosures))
+      const gate = lookup.disclosures.length > beforeDisclosures ? runGate(looked) : preGate
+      deliveries = applyOffers(deliveries, gate.offered)
 
       return {
         deliveries,
-        disclosures,
+        disclosures: gate.disclosures,
         direction: turnDirection(finalDirection, input.note),
         stages,
       }

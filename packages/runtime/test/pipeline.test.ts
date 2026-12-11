@@ -100,9 +100,8 @@ it.effect.prop(
       assert.equal(turn.rawProse ?? prose(turn), FIRST)
       if (on("lookup")) assert.equal(turn.stages?.lookup?.status, "failed")
       assert.ok(turn.deliveries.length)
-      assert.equal(turn.stages?.direct?.status, on("direct") && on("lookup") ? "failed" : undefined)
-      for (const stage of ["lookup", "direct", "polish"] as const) {
-        if (stage === "direct" && !on("lookup")) continue
+      assert.equal(turn.stages?.direct, undefined)
+      for (const stage of ["lookup", "polish"] as const) {
         const failed = turn.stages?.[stage]
         if (faults[stage] === "no-model") assert.equal(failed?.code, "no-model")
         if (faults[stage] === "connection") assert.equal(failed?.code, "provider-no-key")

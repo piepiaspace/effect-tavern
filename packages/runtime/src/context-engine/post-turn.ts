@@ -1,26 +1,25 @@
 // Post-turn & sleep off-stage orchestration (`prepareSleep` and `runRecordCodeMode`).
-import { modelError, type Model, type Usage } from "@effect-tavern/provider"
+import { modelError, type Model } from "@effect-tavern/provider"
 import { Effect, Schema } from "effect"
 import { contextLookup, latest, type DeliverySnapshot, type Resource } from "../context.ts"
 import { epoch } from "../history.ts"
 import type { NodeId } from "../ids.ts"
-import { StageNotebook, prose as proseOf, type Input, type Turn } from "../journal.ts"
+import { StageNotebook, type Input, type Turn } from "../journal.ts"
 import type { callsFor } from "../pipeline/calls.ts"
 import type { Emit } from "../pipeline/events.ts"
 import type { TurnSignal } from "../pipeline/signal.ts"
 import { directAsk, recordAsk } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import { utf8Bytes } from "./evidence.ts"
+import { createOffstageHost, createRunCodeTool, isRunCodeCommit } from "./host.ts"
 import {
-  createOffstageHost,
-  createRunCodeTool,
+  decideUsageValue,
   emptyDecideUsage,
-  isRunCodeCommit,
-  type DecideUsageAccumulator,
-} from "./host.ts"
-import { shouldUseDirectCodeMode, type ContextEngineDeps } from "./shared.ts"
-
-const RECORD_STATE_SNAPSHOT_MAX_BYTES = 16 * 1024
+  recentScenes,
+  RECORD_STATE_SNAPSHOT_MAX_BYTES,
+  shouldUseDirectCodeMode,
+  type ContextEngineDeps,
+} from "./shared.ts"
 
 const MotifsOutput = Schema.Struct({ motifs: Schema.optionalKey(Schema.Array(Schema.String)) })
 const EditorialNotesOutput = Schema.Struct({ ...StageNotebook.fields, ...MotifsOutput.fields })
@@ -28,22 +27,6 @@ const decodeEditorialNotes = Schema.decodeUnknownSync(EditorialNotesOutput)
 const decodeStageNotebook = Schema.decodeUnknownSync(StageNotebook)
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
-
-const decideUsageValue = (acc: DecideUsageAccumulator): Usage => ({
-  input: acc.input,
-  output: acc.output,
-  cacheRead: acc.cacheRead,
-  cacheWrite: acc.cacheWrite,
-})
-
-const recentScenes = (path: readonly Turn[]) => {
-  const scenes: { input: string; prose: string }[] = []
-  for (let i = path.length - 1; i >= 0 && scenes.length < 5; i--) {
-    const text = proseOf(path[i])
-    if (text.trim()) scenes.push({ input: path[i].input.text, prose: text })
-  }
-  return scenes.reverse()
-}
 
 export interface PrepareSleepInput {
   readonly emit: Emit
@@ -70,7 +53,7 @@ export interface RunRecordCodeModeInput<T> {
   readonly input: Input
   readonly direction?: string
   readonly prose: string
-  readonly bake: (draftState: Schema.Json | undefined, events: readonly string[]) => T
+  readonly bake: (nextState: Schema.Json | undefined, events: readonly string[]) => T
   readonly resolvedModel?: Model
 }
 

@@ -80,12 +80,13 @@ export const lockdown = String.raw`
 `
 
 // The settlement function and raw bridge are lexical capabilities held only by the host.
-export const bootstrap = String.raw`(function(bridge, namesJson) {
+export const bootstrap = String.raw`(function(bridge, namesJson, snapshotJson) {
   "use strict";
   const pending = new Map(), root = Object.create(null);
   let serial = 0;
   const encode = (${stringifyJson.toString()});
   const tools = Object.create(null), names = JSON.parse(namesJson);
+  const snap = snapshotJson && snapshotJson !== "null" ? JSON.parse(snapshotJson) : null;
   function send(message) { bridge(encode(message)); }
   function spell(name) { return name.toLowerCase().replace(/[^a-z0-9]/g, ""); }
   function distance(a, b) {
@@ -97,6 +98,42 @@ export const bootstrap = String.raw`(function(bridge, namesJson) {
     }
     return row[b.length];
   }
+  const allNames = names.slice();
+  if (snap) {
+    const readPtr = (obj, path) => {
+      if (typeof path !== "string") throw new TypeError("host.state.pointer(path): path must be a string");
+      if (!path || path === "/") return obj;
+      const segs = path.startsWith("/")
+        ? path.slice(1).split("/").map(s => s.replace(/~1/g, "/").replace(/~0/g, "~"))
+        : path.split(".");
+      let cur = obj;
+      for (const seg of segs) {
+        if (cur === null || typeof cur !== "object") return undefined;
+        if (Array.isArray(cur)) {
+          const idx = Number(seg);
+          if (!Number.isInteger(idx) || idx < 0 || idx >= cur.length) return undefined;
+          cur = cur[idx];
+        } else {
+          if (!Object.hasOwn(cur, seg)) return undefined;
+          cur = cur[seg];
+        }
+      }
+      return cur;
+    };
+    const stateNs = Object.create(null);
+    stateNs.get = () => structuredClone(snap.state);
+    stateNs.pointer = (path) => {
+      const val = readPtr(snap.state, path);
+      return val === undefined ? undefined : structuredClone(val);
+    };
+    stateNs.derived = () => structuredClone(snap.derived ?? {});
+    stateNs.notebook = () => (snap.notebook !== undefined ? structuredClone(snap.notebook) : undefined);
+    root.state = stateNs;
+    for (const k of ["state.get", "state.pointer", "state.derived", "state.notebook"]) {
+      tools[k] = stateNs[k.slice(6)];
+      if (!allNames.includes(k)) allNames.push(k);
+    }
+  }
   function namespace(obj, prefix) {
     for (const key of Object.keys(obj)) {
       if (typeof obj[key] !== "function") obj[key] = namespace(obj[key], prefix + key + ".");
@@ -106,9 +143,9 @@ export const bootstrap = String.raw`(function(bridge, namesJson) {
       if (typeof key !== "string" || Object.hasOwn(target, key)) return target[key];
       const path = prefix + key, normalized = spell(path);
       const matches = Object.keys(target).filter(k => spell(prefix + k) === normalized);
-      const deeper = names.filter(n => n.startsWith(prefix) && n.slice(prefix.length).includes(".") && spell(n) === normalized);
+      const deeper = allNames.filter(n => n.startsWith(prefix) && n.slice(prefix.length).includes(".") && spell(n) === normalized);
       if (matches.length + deeper.length === 1) return matches.length ? target[matches[0]] : tools[deeper[0]];
-      const ranked = names.map(n => [n, distance(normalized, spell(n))]).sort((a,b) => a[1]-b[1]);
+      const ranked = allNames.map(n => [n, distance(normalized, spell(n))]).sort((a,b) => a[1]-b[1]);
       const hints = ranked.slice(0,3).map(([n]) => "host." + n);
       throw new TypeError("host." + path + " does not exist." + (hints.length ? " Did you mean " + hints.join(", ") + "?" : ""));
     }});

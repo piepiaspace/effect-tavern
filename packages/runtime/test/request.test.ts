@@ -261,18 +261,15 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.ok(recordUser.includes("notes: Notes are the record\noptions: Four things"))
   assert.ok(!doc(line.record).includes("<invoked_context>"))
 
-  for (const h of [undefined, [{ role: "assistant", text: "Earlier scene" }] as const]) {
-    const plainRecord = request(c({ text: "go" }), {
-      stage: "record",
-      history: h,
-      asks: ["options: Imagine what the player could do next."],
-      prose: "Scene",
-    })
-    assert.equal(
-      text(plainRecord.at(-1)!).split("</scene>\n\n").at(-1),
-      "options: Imagine what the player could do next.",
-    )
-  }
+  const plainRecord = request(c({ text: "go" }), {
+    stage: "record",
+    asks: ["options: Imagine what the player could do next."],
+    prose: "Scene",
+  })
+  assert.equal(
+    text(plainRecord.at(-1)!).split("</scene>\n\n").at(-1),
+    "options: Imagine what the player could do next.",
+  )
 
   // support/script.ts readStage parses structured data lines back for every stage.
   const read = (s: Ask["stage"]) =>

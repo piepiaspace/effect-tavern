@@ -1,7 +1,9 @@
 import type { FlexibleSchema } from "ai"
 import type { Schema } from "effect"
 import { standard } from "./call.ts"
-export type ToolResult<T = unknown> = { ok: true; value: T } | { ok: false; code: string; message: string }
+export type ToolResult<T = unknown> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; message: string; detail?: unknown }
 export interface ToolContext {
   toolCallId: string
   signal: AbortSignal
