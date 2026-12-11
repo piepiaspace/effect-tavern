@@ -83,6 +83,7 @@ import {
   recorded,
   recovered,
   rows,
+  runCodeDetail,
   said,
   shownResult,
   shownValue,
@@ -269,6 +270,22 @@ const Ops = (props: { ops: readonly Op[] }) => (
               )}
             </Match>
             <Match when={is(op(), "read")}>{(o) => <span class={TRUNC}>{o().titles.join("，")}</span>}</Match>
+            <Match when={is(op(), "code")}>
+              {(o) => (
+                <>
+                  <span class={TRUNC}>
+                    {o().mode === "commit"
+                      ? t("inspector.codeCommit")
+                      : o().mode === "inspect"
+                        ? t("inspector.codeInspect")
+                        : "run_code"}
+                  </span>
+                  <Show when={o().calls > 0}>
+                    <span class="font-mono text-caption">×{o().calls}</span>
+                  </Show>
+                </>
+              )}
+            </Match>
             <Match when={is(op(), "op")}>{(o) => <span class={TRUNC}>{o().verb}</span>}</Match>
           </Switch>
           <Show when={op().error}>{(e) => <span class="font-mono text-caption">{e()}</span>}</Show>
@@ -631,20 +648,93 @@ const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]
       )}
     </Show>
     <For each={props.step.calls} keyed={(c) => c.toolCallId}>
-      {(c) => (
-        <Part icon={c().result.ok ? toolGlyph(c().name) : Warning} title={c().name}>
-          <pre>
-            <Marked text={shownValue(c().input)} q={props.q} />
-          </pre>
-          <Show when={shownResult(c())}>
-            {(text) => (
-              <pre class={{ back: true, "text-danger": !c().result.ok }}>
-                <Marked text={text()} q={props.q} />
-              </pre>
+      {(c) => {
+        const rc = () => runCodeDetail(c())
+        return (
+          <Show
+            when={rc()}
+            fallback={
+              <Part icon={c().result.ok ? toolGlyph(c().name) : Warning} title={c().name}>
+                <pre>
+                  <Marked text={shownValue(c().input)} q={props.q} />
+                </pre>
+                <Show when={shownResult(c())}>
+                  {(text) => (
+                    <pre class={{ back: true, "text-danger": !c().result.ok }}>
+                      <Marked text={text()} q={props.q} />
+                    </pre>
+                  )}
+                </Show>
+              </Part>
+            }
+          >
+            {(detail) => (
+              <Part
+                icon={c().result.ok ? Change : Warning}
+                title={
+                  detail().kind === "commit"
+                    ? `${c().name} · ${t("inspector.codeCommit")}`
+                    : detail().kind === "inspect"
+                      ? `${c().name} · ${t("inspector.codeInspect")}`
+                      : c().name
+                }
+              >
+                <Show when={detail().code}>
+                  {(code) => (
+                    <pre>
+                      <Marked text={code()} q={props.q} />
+                    </pre>
+                  )}
+                </Show>
+                <Show when={detail().calls.length > 0}>
+                  <div class="flex flex-col gap-1 py-1 text-caption font-mono text-ink-2">
+                    <span class="text-ink-3">{t("inspector.hostCalls")}</span>
+                    <For each={detail().calls} keyed={false}>
+                      {(hc) => (
+                        <div class="flex items-center justify-between gap-2">
+                          <span class={{ truncate: true, "text-danger": hc().status !== "ok" }}>
+                            {`host.${hc().name}`}
+                          </span>
+                          <span class="shrink-0 text-ink-3">
+                            {`${hc().status !== "ok" ? `${hc().status} · ` : ""}${Math.round(hc().ms)}ms`}
+                          </span>
+                        </div>
+                      )}
+                    </For>
+                    <Show when={detail().decideUsage}>
+                      {(du) => (
+                        <div class="flex items-center justify-between gap-2 text-ink-3">
+                          <span>{t("inspector.decideUsage")}</span>
+                          <span>
+                            ↑{du().input} ↓{du().output}
+                          </span>
+                        </div>
+                      )}
+                    </Show>
+                  </div>
+                </Show>
+                <Show when={detail().console.length > 0}>
+                  <pre class="text-caption text-ink-2">
+                    <Marked text={detail().console.join("\n")} q={props.q} />
+                  </pre>
+                </Show>
+                <Show when={detail().error}>
+                  {(err) => (
+                    <pre class="back text-danger">
+                      <Marked text={err()} q={props.q} />
+                    </pre>
+                  )}
+                </Show>
+                <Show when={detail().error === undefined && detail().value !== undefined}>
+                  <pre class="back">
+                    <Marked text={shownValue(detail().value)} q={props.q} />
+                  </pre>
+                </Show>
+              </Part>
             )}
           </Show>
-        </Part>
-      )}
+        )
+      }}
     </For>
   </>
 )

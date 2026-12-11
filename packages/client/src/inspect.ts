@@ -488,7 +488,7 @@ export const digest = (r: Row, f: Facts): Digest => {
   if (native) {
     const bad = abnormal(native.status)
     const calls = native.steps.flatMap((s) => s.calls)
-    const names = r.phase === "lookup" ? readTitles(calls) : []
+    const names = r.phase === "lookup" ? [...readTitles(calls), ...committedDeliveries(calls)] : []
     return { pills: [...(bad ? [bad] : []), ...names.map((text) => ({ text }))] }
   }
   // a call that failed has no answer: the row says so, and the page words the fault (inspector.tsx)
@@ -525,16 +525,85 @@ export const digest = (r: Row, f: Facts): Digest => {
   }
 }
 
-/** One item of a tool step's line: a search and its hit count, the titles read, or any other tool by its name. A step
- *  that did nothing has no items, and no line. */
+export interface RunCodeBridgeCall {
+  readonly name: string
+  readonly status: "ok" | "error" | "cancelled"
+  readonly ms: number
+}
+
+export interface RunCodeStepView {
+  readonly code: string
+  readonly kind?: "inspect" | "commit"
+  readonly value?: unknown
+  readonly calls: readonly RunCodeBridgeCall[]
+  readonly console: readonly string[]
+  readonly decideUsage?: Call["usage"]
+  readonly error?: string
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
+
+/** Extract structured sandbox script, bridge calls, console output, and decide usage from a `run_code` tool trace. */
+export const runCodeDetail = (c: StageStep["calls"][number]): RunCodeStepView | undefined => {
+  if (c.name !== "run_code") return undefined
+  const code = isObj(c.input) && typeof c.input["code"] === "string" ? c.input["code"] : ""
+  if (!c.result.ok) {
+    return { code, calls: [], console: [], error: c.result.message }
+  }
+  const val = c.result.value
+  if (!isObj(val)) return { code, value: val, calls: [], console: [] }
+  const kind = val["kind"] === "inspect" || val["kind"] === "commit" ? val["kind"] : undefined
+  const sb = isObj(val["sandbox"]) ? val["sandbox"] : undefined
+  const rawCalls = Array.isArray(sb?.["calls"]) ? sb["calls"] : []
+  const calls: RunCodeBridgeCall[] = rawCalls.flatMap((x) =>
+    isObj(x) && typeof x["name"] === "string" && typeof x["ms"] === "number"
+      ? [
+          {
+            name: x["name"],
+            status: x["status"] === "error" || x["status"] === "cancelled" ? x["status"] : "ok",
+            ms: x["ms"],
+          },
+        ]
+      : [],
+  )
+  const consoleLines = Array.isArray(sb?.["console"])
+    ? sb["console"].filter((line): line is string => typeof line === "string")
+    : []
+  const du = isObj(sb?.["decideUsage"]) ? (sb["decideUsage"] as unknown as Call["usage"]) : undefined
+  return {
+    code,
+    ...(kind && { kind }),
+    value: val["value"],
+    calls,
+    console: consoleLines,
+    ...(du && { decideUsage: du }),
+  }
+}
+
+const committedDeliveries = (calls: readonly StageStep["calls"][number][]): string[] => {
+  const out: string[] = []
+  for (const c of calls) {
+    const rc = runCodeDetail(c)
+    if (rc?.kind !== "commit" || !isObj(rc.value) || !Array.isArray(rc.value["deliver"])) continue
+    for (const id of rc.value["deliver"]) if (typeof id === "string" && !out.includes(id)) out.push(id)
+  }
+  return out
+}
+
+/** One item of a tool step's line: a search and its hit count, the titles read, a run_code step, or any other tool. */
 export type Op =
   | { kind: "search"; query: string; n?: number; error?: string }
   | { kind: "read"; titles: string[]; error?: string }
+  | { kind: "code"; mode?: "inspect" | "commit"; calls: number; error?: string }
   | { kind: "op"; verb: string; error?: string }
 export const stepOps = (step: StageStep): Op[] =>
   step.calls.flatMap((c): Op[] => {
     const error = c.result.ok ? undefined : c.result.code
     const e = error === undefined ? {} : { error }
+    if (c.name === "run_code") {
+      const rc = runCodeDetail(c)
+      return [{ kind: "code", ...(rc?.kind && { mode: rc.kind }), calls: rc?.calls.length ?? 0, ...e }]
+    }
     if (c.name === "search_context") {
       const q = (c.input as { query?: unknown } | undefined)?.query
       return [

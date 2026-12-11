@@ -19,7 +19,8 @@ Two coordinates shape a card's default play mode:
 Turn spine: `lookup / direct (when needed) → narrate → polish → record ∥ theater → passage`. A player may continue after a failed record or passage. Design later turns to read the state actually committed. A record rerun refolds descendants, and a passage can open only on a leaf.
 
 - **`narrate`** is the only stage that reads `fiction` and `transcript`. Numbers reach prose through `when`-gated `fiction` bands; the narrator also sees the visible state tree, never `x-hidden` fields.
-- **`record`** reads the prose and writes a partial state draft guided by each field's `x-prompt`; the host merges it, runs `logic.normalize`, validates it against the schema, and stores a JsonPatch.
+- **`record`** reads the prose and writes a state update guided by each field's `x-prompt` (light cards use single-step structured output; nested/array state trees or cards with `logic` automatically run sandboxed Code Mode); the host merges it, runs `logic.normalize`, validates it against the schema, and stores a JsonPatch.
+- **Heterogeneous stage routing:** Recommend pairing a flagship prose model for `narrate` with a fast, high-discipline model for off-stage `record` / `direct` / `lookup`. Set `director: { playbook, codeMode: false }` only if a card explicitly wants the zero-code fast path.
 - **Separation of concerns:** Prompt framing belongs to the runtime (`request.ts` / `Hat`); story constraints belong to `guard` (director and semantic polish); slop rewrites belong to `lexicon` (`polish`); UI status bars, panels, and option buttons belong to `views` (`ViewShell`, never sent to any model).
 
 ## 2. Two-Hat Workflow

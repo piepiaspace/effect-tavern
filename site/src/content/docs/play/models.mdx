@@ -11,6 +11,10 @@ Model connections, the decision model and hats are settings on your own install.
 
 A `Connection` stores settings such as the endpoint, model and output limit, along with the reasoning effort. Different stages can use different models. Effect Tavern sends no sampling parameters such as `temperature` or `top_p`, so the provider's defaults apply.
 
+## Stage routing
+
+Pair a flagship prose model for `narrate` with a fast, high-discipline model for off-stage `record`, `direct` and `lookup`. Off-stage stages handle structured state updates, catalog lookup and sandboxed Code Mode scripts where instruction following, restraint and low latency matter more than literary flair; a fast small or mid-size model typically cuts cost and turnaround while keeping `record` and `direct` disciplined.
+
 ## The decision model
 
 A decision connection answers structured questions. Lookup can use it to select entries from a small catalog, and automatic theaters and semantic polish can use author-defined criteria. When the director is enabled, it uses this connection to detect a sharp change of course and refresh the direction before narration.

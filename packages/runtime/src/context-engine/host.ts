@@ -11,8 +11,6 @@ import { getAtPointer } from "../state.ts"
 import { searchBm25 } from "./bm25.ts"
 import type { StoryEvidencePort } from "./evidence.ts"
 
-export { CODE_MODE_PROMPTS, HOST_TS_DECLARATION } from "./prompts.ts"
-
 const MAX_DECIDE_CONCURRENCY = 4
 
 const createSemaphore = (max: number) => {
