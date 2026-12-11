@@ -102,28 +102,3 @@ export const narratorHistory = (path: readonly Turn[], sum?: Summary, start = 0)
     ]),
   ]
 }
-
-export const ledger = (
-  path: readonly Turn[],
-  eventsOf: (t: Turn) => readonly string[],
-  sum: Summary | undefined,
-  start: number,
-): Msg[] => {
-  const tail = epoch(path).slice(start)
-  return [
-    ...(sum ? [{ role: "system", text: sum.text, summaryRange: { from: sum.from, to: sum.to } } as Msg] : []),
-    ...(tail.length
-      ? [
-          {
-            role: "system",
-            text: `${tail
-              .map(
-                (t) =>
-                  `${t.input.text} → ${eventsOf(t).join(",") || "-"}; read ${[...new Set(t.read.map((d) => d.id))].join(",") || "-"}`,
-              )
-              .join("\n")}`,
-          } as Msg,
-        ]
-      : []),
-  ]
-}

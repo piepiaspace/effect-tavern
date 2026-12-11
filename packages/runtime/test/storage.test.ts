@@ -4,11 +4,9 @@ import {
   ModelId,
   NodeId,
   PersonaId,
-  ProductId,
   ResourceId,
   StoryId,
   entryResourceId,
-  memoryResourceId,
   parseResourceId,
 } from "../src/ids.ts"
 // The storage identity of an asset follows its JSON projection on every host.
@@ -55,11 +53,5 @@ test("Index 2 is a hole, while index 1 is explicitly undefined", () => {
     pack: "old#pack",
     item: "item",
   })
-  const memory = memoryResourceId(ProductId.make("人物/甲#一"), "甲/#乙")
-  assert.deepEqual(parseResourceId(memory), {
-    source: "memory",
-    product: "人物/甲#一",
-    encodedKey: encodeURIComponent("甲/#乙"),
-  })
-  assert.throws(() => ResourceId.make("memory:missing-key-separator"))
+  assert.throws(() => ResourceId.make("memory:people/a"))
 })

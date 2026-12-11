@@ -48,8 +48,6 @@ beforeAll(async () => {
 const text = (m: Message) =>
   typeof m.content === "string" ? m.content : m.content.map((p) => ("text" in p ? p.text : "")).join("")
 const sent = (phase: string) => calls.get(phase)!.map(text)
-/** A turn's reference message less its ledger, which a preview has no path for. */
-const unledgered = (m: string) => m.replace(/<ledger>\n[\s\S]*?\n<\/ledger>(?:\n\n)?/, "")
 const at = (stage: "narrate" | "lookup" | "record") =>
   view(yandao, player, { greeting: 1, state: { 局势: "8" }, note: "继续", stage })
 
@@ -72,8 +70,8 @@ test("the view shows the narrate document the session sends", () => {
   assert.match(sent("narrate")[1], /<fiction>.*白描/s)
 })
 
-test("lookup preview matches the live reference block after removing the path ledger", () => {
-  assert.deepEqual(sent("lookup").map(unledgered).slice(0, -1), at("lookup").doc.map(text).slice(0, -1))
+test("lookup preview matches the live reference block", () => {
+  assert.deepEqual(sent("lookup").slice(0, -1), at("lookup").doc.map(text).slice(0, -1))
 })
 
 test("the catalog view, the same block in the preview and the turn (#168)", async () => {
@@ -302,7 +300,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     assert.match(preview("narrate", "manual").doc.map(text).join("\n"), clue)
     assert.match(sent("narrate").join("\n"), clue)
     for (const stage of ["lookup", "record"] as const) {
-      const actual = sent(stage).map(unledgered).slice(0, -1)
+      const actual = sent(stage).slice(0, -1)
       assert.deepEqual(actual, preview(stage, "manual").doc.map(text).slice(0, -1))
     }
     for (const stage of ["lookup", "narrate", "record"] as const) {

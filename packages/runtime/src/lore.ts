@@ -8,7 +8,7 @@ export const ContextPolicy = Schema.Struct({
 })
 export type ContextPolicy = typeof ContextPolicy.Type
 
-export const policy = (source: "card" | "pack" | "memory", p: ContextPolicy = {}) => ({
+export const policy = (source: "card" | "pack", p: ContextPolicy = {}) => ({
   access: p.access ?? { model: true, player: source === "pack" && p.activation !== "always" },
   activation: p.activation ?? "on_demand",
   residency: p.residency ?? "window",

@@ -117,7 +117,7 @@ export type Filed = { readonly node: NodeId; readonly calls: readonly Call[] }
 export type Store = Log.Store<Turn, Filed>
 /** A product as a call asked for it: what its answer is called, how it is drawn, and whose it is (layer.ts `From`). */
 export type Asked = Pick<Theater, "id" | "label" | "schema" | "surface"> & { from: string }
-export type TheaterMode = "auto" | "demand" | "interval"
+export type TheaterMode = "auto" | "demand"
 /** An action the story's state refuses now; the message is the reason, shown as the turn's error. */
 export { Rejected } from "./rejected.ts"
 /** What an action's stream can fail with. */

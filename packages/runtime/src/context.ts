@@ -12,7 +12,7 @@ import { stageTool } from "@effect-tavern/provider/src/stage-tool.ts"
 export { policy } from "./lore.ts"
 import { policy, fixedPosition, sectionTitle, type Disclosure, type ContextPolicy } from "./lore.ts"
 
-export type Source = "card" | "pack" | "memory"
+export type Source = "card" | "pack"
 export interface DeliverySnapshot {
   readonly resourceId: ResourceId
   readonly revision: string
@@ -254,7 +254,7 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
       list.push(r)
     }
   }
-  const emptyModelFace = (r: Resource) => r.source !== "memory" && !r.of && r.access.model && !r.text.trim()
+  const emptyModelFace = (r: Resource) => !r.of && r.access.model && !r.text.trim()
   const preheld = resources.filter((r) => inStandingHead(r) || emptyModelFace(r))
   const held = new Map([...injected, ...preheld].map((s) => [s.resourceId, s]))
   const delivered: DeliverySnapshot[] = []

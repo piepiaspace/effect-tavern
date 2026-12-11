@@ -1,0 +1,227 @@
+import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Database } from "bun:sqlite"
+import { test } from "vite-plus/test"
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { MAX_EVIDENCE_BYTES, utf8Bytes } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
+import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
+import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
+import * as Log from "@effect-tavern/runtime/src/log.ts"
+import { open } from "../src/data.ts"
+import { openSqlite } from "../src/sqlite.ts"
+
+const makeTurn = (id: number, parent: number | null, text: string, prose: string, note?: string): Turn => ({
+  id: NodeId.make(id),
+  parent: parent === null ? null : NodeId.make(parent),
+  seed: id,
+  input: { text, ...(note !== undefined && { note }) },
+  deliveries: [],
+  read: [],
+  end: "end",
+  reply: [{ type: "text", text: prose }],
+  patches: [],
+  events: [],
+  theaters: {},
+})
+
+const stubFacets = {
+  hasPlayerCharacter: false,
+  fields: false,
+  logic: false,
+  theaters: false,
+  lore: false,
+  openings: false,
+  tokens: 0,
+}
+
+const stubCard = (id: CardId, title: string): Card => ({
+  id,
+  title,
+  fiction: [],
+  greetings: [],
+  lore: [],
+  guard: [],
+})
+
+const writeTree = (data: ReturnType<typeof open>, cardId: CardId, turns: readonly Turn[], head: NodeId) => {
+  const storyId = data.stories.create(cardId)
+  const store = data.store<Turn>(storyId)
+  let log = Log.of<Turn>()
+  for (const t of turns) {
+    const [nextLog, change] = Log.add(log, t)
+    log = nextLog
+    store.write(change, log)
+  }
+  if (log.head !== head) {
+    const [nextLog, change] = Log.checkout(log, head)
+    log = nextLog
+    store.write(change, log)
+  }
+  return storyId
+}
+
+test("SQLite StoryEvidencePort isolates by (storyId, anchorNodeId) with FTS5 & short queries, cursor and 32 KiB cap", () => {
+  const data = open(":memory:")
+  try {
+    const cardId = CardId.make("c-evidence")
+    data.cards.put(stubCard(cardId, "Evidence"), stubFacets, { via: "file" })
+
+    const turnsA: Turn[] = [
+      makeTurn(0, null, "", "雾港码头起雾了。"),
+      makeTurn(1, 0, "检查黄铜打火机", "打火机上刻着一只乌鸦。"),
+      makeTurn(2, 1, "去七号码头找艾琳娜", "艾琳娜低声提到了旧船坞账本。", "暗线提示"),
+      makeTurn(3, 2, "追问乌鸦徽记", "乌鸦属于旧码头行会。"),
+      makeTurn(4, 1, "留在酒馆", "酒保说地窖门上有猩红火漆。"),
+      makeTurn(5, 4, "推开地窖门", "里面摆着猩红火漆和黄铜打火机。"),
+    ]
+    const story1 = writeTree(data, cardId, turnsA, NodeId.make(5))
+    // Second story with same keywords must never leak into story1
+    writeTree(data, cardId, [makeTurn(0, null, "乌鸦", "另一个故事的乌鸦与猩红火漆")], NodeId.make(0))
+
+    const port = data.evidence(story1)
+
+    // Branch A (anchor = 3) must NOT see Branch B (nodes 4, 5) even though story.head = 5
+    const cross = port.searchHistory({ anchorNodeId: NodeId.make(3), query: "猩红火漆" })
+    assert.equal(cross.hits.length, 0)
+
+    // FTS5 trigram (>=3 codepoints) on Branch A
+    const ftsA = port.searchHistory({ anchorNodeId: NodeId.make(3), query: "旧码头行会" })
+    assert.deepEqual(
+      ftsA.hits.map((h) => ({ nodeId: h.nodeId, turn: h.turn, kind: h.kind })),
+      [{ nodeId: NodeId.make(3), turn: 3, kind: "reply" }],
+    )
+
+    // Short query (<3 codepoints) fallback on Branch A
+    const shortA = port.searchHistory({ anchorNodeId: NodeId.make(3), query: "乌鸦" })
+    assert.deepEqual(
+      shortA.hits.map((h) => h.nodeId),
+      [NodeId.make(3), NodeId.make(1)],
+    )
+
+    // Pagination + anchor mismatch check
+    const page1 = port.searchHistory({ anchorNodeId: NodeId.make(3), query: "乌鸦", limit: 1 })
+    assert.equal(page1.hits.length, 1)
+    assert.equal(page1.hits[0].nodeId, NodeId.make(3))
+    assert.ok(page1.nextCursor)
+    assert.throws(
+      () => port.searchHistory({ anchorNodeId: NodeId.make(5), query: "乌鸦", cursor: page1.nextCursor }),
+      /anchor mismatch/,
+    )
+    const page2 = port.searchHistory({
+      anchorNodeId: NodeId.make(3),
+      query: "乌鸦",
+      limit: 1,
+      cursor: page1.nextCursor,
+    })
+    assert.deepEqual(
+      page2.hits.map((h) => h.nodeId),
+      [NodeId.make(1)],
+    )
+
+    // readHistoryWindow refuses off-branch node 4 when anchored at 3
+    const offBranchWin = port.readHistoryWindow({
+      anchorNodeId: NodeId.make(3),
+      aroundNodeId: NodeId.make(4),
+      before: 2,
+      after: 2,
+    })
+    assert.equal(offBranchWin.turns.length, 0)
+
+    // readHistoryWindow on Branch A preserves note and chronological order
+    const winA = port.readHistoryWindow({
+      anchorNodeId: NodeId.make(3),
+      aroundNodeId: NodeId.make(2),
+      before: 1,
+      after: 1,
+    })
+    assert.deepEqual(
+      winA.turns.map((t) => ({ nodeId: t.nodeId, turn: t.turn, note: t.note })),
+      [
+        { nodeId: NodeId.make(1), turn: 1, note: undefined },
+        { nodeId: NodeId.make(2), turn: 2, note: "暗线提示" },
+        { nodeId: NodeId.make(3), turn: 3, note: undefined },
+      ],
+    )
+
+    // Byte cap enforcement (<= 32 KiB)
+    const bigTurns: Turn[] = [makeTurn(0, null, "", "Start")]
+    for (let i = 1; i <= 10; i++) {
+      bigTurns.push(makeTurn(i, i - 1, `Turn ${i}`, `Prose ${i}: ${"z".repeat(6000)}`))
+    }
+    const bigStory = writeTree(data, cardId, bigTurns, NodeId.make(10))
+    const bigWin = data.evidence(bigStory).readHistoryWindow({
+      anchorNodeId: NodeId.make(10),
+      aroundNodeId: NodeId.make(5),
+      before: 10,
+      after: 10,
+      maxBytes: 256 * 1024,
+    })
+    assert.equal(bigWin.truncated, true)
+    assert.ok(utf8Bytes(JSON.stringify(bigWin)) <= MAX_EVIDENCE_BYTES + 256)
+  } finally {
+    data.close()
+  }
+})
+
+test("SQLite v25 migration strips residual memory: resources from node deliveries and input.invoke", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-v25-"))
+  const file = join(dir, "library.db")
+  try {
+    const initial = openSqlite(file)
+    const cardId = CardId.make("c-v25")
+    initial.cards.put(stubCard(cardId, "Legacy"), stubFacets, { via: "file" })
+    const storyId = initial.stories.create(cardId)
+    initial.close()
+
+    const rawDb = new Database(file)
+    const legacyNode = {
+      id: 0,
+      parent: null,
+      seed: 1,
+      input: { text: "hi", invoke: ["card:keep", "memory:people/e1"] },
+      deliveries: [
+        { resourceId: "card:keep", revision: "1", title: "Keep", text: "ok", source: "card", residency: "window" },
+        {
+          resourceId: "memory:people/e1",
+          revision: "2",
+          title: "Old",
+          text: "gone",
+          source: "memory",
+          residency: "window",
+        },
+      ],
+      read: [],
+      end: "end",
+      reply: [{ type: "text", text: "hello" }],
+      patches: [],
+      events: [],
+      theaters: {},
+    }
+    rawDb
+      .query("insert into node (story, id, parent, json) values (?, ?, ?, ?)")
+      .run(storyId, 0, null, JSON.stringify(legacyNode))
+    rawDb.exec("pragma user_version = 24")
+    rawDb.close()
+
+    // Re-open to trigger v25 migration
+    const upgraded = openSqlite(file)
+    try {
+      const snap = upgraded.store<Turn>(storyId).read()!
+      assert.equal(snap.nodes.length, 1)
+      assert.deepEqual(
+        snap.nodes[0].deliveries.map((d) => d.resourceId),
+        ["card:keep"],
+      )
+      assert.deepEqual(snap.nodes[0].input.invoke, ["card:keep"])
+    } finally {
+      upgraded.close()
+    }
+    const checkDb = new Database(file)
+    assert.equal(checkDb.query("pragma user_version").values()[0][0], 25)
+    checkDb.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

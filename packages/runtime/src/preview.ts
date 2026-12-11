@@ -94,7 +94,7 @@ export type ResidencyStatus = "none" | "resident_in_window" | "resident_permanen
 
 export interface ResourceEntryView {
   resourceId: ResourceId
-  origin: "card" | "pack" | "memory"
+  origin: "card" | "pack"
   title: string
   summary?: string
   text: string
@@ -577,27 +577,18 @@ export const sourceForDelivery = (
       ...(rawText !== undefined && { rawText }),
     }
   }
-  if (parsed.source === "pack") {
-    const { entry: entryId, section: sectionId, pack: from, item: entry } = parsed
-    return {
-      kind: "pack",
-      from,
-      packId: from,
-      ...(packNames?.[from] && { packName: packNames[from] }),
-      entryId,
-      ...(sectionId && { sectionId }),
-      resourceId: d.resourceId,
-      label: d.title,
-      path: sectionId ? `entries.${entry}.sections.${sectionId}` : `entries.${entry}`,
-      ...(rawText !== undefined && { rawText }),
-    }
-  }
-  const { product } = parsed
+  const { entry: entryId, section: sectionId, pack: from, item: entry } = parsed
   return {
-    kind: "story",
+    kind: "pack",
+    from,
+    packId: from,
+    ...(packNames?.[from] && { packName: packNames[from] }),
+    entryId,
+    ...(sectionId && { sectionId }),
     resourceId: d.resourceId,
     label: d.title,
-    path: `products.${product}`,
+    path: sectionId ? `entries.${entry}.sections.${sectionId}` : `entries.${entry}`,
+    ...(rawText !== undefined && { rawText }),
   }
 }
 
@@ -671,7 +662,6 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   // Only attach a template when it reproduces the frozen delivery. A resident snapshot may predate an editor change.
   const lore = new Map(activeLore(card).map((entry) => [entry.id, entry]))
   const rawDelivery = (d: DeliverySnapshot) => {
-    if (d.source === "memory") return undefined
     const id = d.resourceId.slice(d.source.length + 1)
     if (d.source === "pack") {
       const source = RT.sources.entries[id]
@@ -1293,19 +1283,6 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         resourceId: rid,
         path: `entries.${entryName}`,
       },
-    })
-  }
-
-  // Memory resources (table / list recalled rows)
-  for (const r of resources.filter((x) => x.source === "memory")) {
-    addResourceView({
-      resourceId: r.resourceId,
-      origin: "memory",
-      title: r.title,
-      text: r.text,
-      policy: r,
-      playerSelectable: r.access.player,
-      source: { kind: "story", resourceId: r.resourceId },
     })
   }
 

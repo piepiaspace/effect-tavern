@@ -290,7 +290,7 @@ const r = (id: string, text: string, patch: Partial<Resource> = {}): Resource =>
   title: text.split(".")[0],
   text,
   revision: revision(text),
-  source: "memory",
+  source: "card",
   access: { model: true, player: false },
   activation: "on_demand",
   residency: "window",
@@ -302,9 +302,9 @@ test("The old version actually in the request is superseded, not mistaken for th
   const tc = { toolCallId: "test", signal: new AbortController().signal }
   // The old version actually in the request is superseded, not mistaken for the current one.
   {
-    const old = r("memory:people/e_li", "李鹤 青城弃徒 警惕")
+    const old = r("card:e_li", "李鹤 青城弃徒 警惕")
     const next = r(old.resourceId, "李鹤 青城弃徒 盟友")
-    const lookup = contextLookup([next, r("memory:place/p1", "福记面馆 西栅街面")], [freeze(old)])
+    const lookup = contextLookup([next, r("card:p1", "福记面馆 西栅街面")], [freeze(old)])
     assert.equal(lookup.search("李鹤 盟友")[0].supersedes, old.revision)
     const got = await lookup.tools.read_context.execute({ refs: [old.resourceId] }, tc)
     assert.equal(got.ok, true)

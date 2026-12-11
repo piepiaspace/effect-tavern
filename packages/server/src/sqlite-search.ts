@@ -210,7 +210,7 @@ const SEARCH_SHORT_CARD = shortSearchSql(true)
 const MAX_FTS_CODEPOINTS = 32
 
 /** Trigram FTS5 needs >=3 code points and rejects NUL bytes; cap recall phrase length so long repetitive queries stay fast while `instr` verifies the full needle. */
-const ftsRecallPhrase = (needle: string): string | null => {
+export const ftsRecallPhrase = (needle: string): string | null => {
   if (needle.includes("\0")) return null
   let count = 0
   let end = 0

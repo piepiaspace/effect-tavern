@@ -71,8 +71,6 @@ test("a passage opens a new window over the state it carries on", async () => {
     narratorHistory(path).map((m) => m.text),
     ["new dawn"],
   )
-  assert.ok(!JSON.stringify(D.at(path).ledger()).includes("old day"))
-  assert.ok(!JSON.stringify(D.at(path).ledger()).includes("day note"))
   const E = create({ ...card, passages: [{ when: { all: [] }, text: "ending", end: true }, ...card.passages!] })
   const e0 = E.greet(card.greetings[0])
   const e = await Effect.runPromise(outcome(E.act(e0.head, { text: "end" })))

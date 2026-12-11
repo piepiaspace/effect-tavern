@@ -239,7 +239,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
             context: frozen.map(lookupContext.told),
             state: visibleStateText,
             catalog: catalogBlock(lookupContext.catalog(expand(inputText || o.note || "", R.names))),
-            ledger: [],
           }
         : stage === "polish"
           ? {

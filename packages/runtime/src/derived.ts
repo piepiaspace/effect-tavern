@@ -9,7 +9,7 @@ import {
   type DeliverySnapshot,
   type Resource,
 } from "./context.ts"
-import { boundaryIndex, folded, ledger, makeSummaries, narratorHistory, type Policy } from "./history.ts"
+import { boundaryIndex, folded, makeSummaries, narratorHistory, type Policy } from "./history.ts"
 import type { NodeId } from "./ids.ts"
 import { deliveredIn, deliveredOn, textOf as proseOf, type Turn } from "./journal.ts"
 import { key, type Disclosure } from "./lore.ts"
@@ -365,12 +365,6 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       fold: () => retained().start,
       summary: () => retained().summary,
       history: () => narratorHistory(path, retained().summary, retained().start),
-      ledger: () => {
-        const settled = along()
-        const eventsByTurn = new Map<Turn, readonly string[]>()
-        for (let i = 0; i < path.length; i++) eventsByTurn.set(path[i], settled[i].events)
-        return ledger(path, (t) => eventsByTurn.get(t)!, retained().summary, retained().start)
-      },
       settle: (t: Turn) => settleTurn(last().state, t),
       node: (withCatalog = true): Node => {
         const t = path.at(-1)!

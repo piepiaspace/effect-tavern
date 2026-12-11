@@ -141,7 +141,7 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
     emit: Emit,
     t: Theater,
     scene: Pick<Turn, "input" | "reply" | "deliveries" | "direction">,
-    { view, context }: Pick<ReturnType<typeof sceneContext>, "view" | "context">,
+    { context }: Pick<ReturnType<typeof sceneContext>, "context">,
     mode: TheaterMode,
   ) =>
     Effect.gen(function* () {
@@ -155,8 +155,7 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
           : JSON.stringify(compiledState.visibleState(context.state as Schema.Json)),
         direction: scene.direction,
         asks: [`${t.id}: ${theaterAsk(t, context)}`],
-        prose: mode === "interval" ? "" : proseOf(scene.reply),
-        ...(mode === "interval" && { history: derived.at(view).history() }),
+        prose: proseOf(scene.reply),
       })
       const schema = Schema.Struct({ [t.id]: compiled as Schema.Codec<unknown> })
       const out = yield* obj(emit, "record", schema, msgs, { product: t.id, asks: askedOf([t]), mode })
