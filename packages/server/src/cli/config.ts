@@ -60,8 +60,8 @@ declare const TAVERN_VERSION: string | undefined
 declare const TAVERN_ASSET: string | undefined
 /** Stamped at compile (`bun build --compile --define TAVERN_VERSION='"0.9.2"'`); `dev` from source. */
 export const version: string = typeof TAVERN_VERSION === "string" && TAVERN_VERSION ? TAVERN_VERSION : "dev"
-/** Running as the compiled binary (its modules live under Bun's `$bunfs`), not from source. */
-export const compiled = import.meta.url.includes("$bunfs")
+/** Running as the compiled binary (its modules live under Bun's `$bunfs` or Windows `/~BUN/`), not from source. */
+export const compiled = import.meta.url.includes("$bunfs") || import.meta.url.includes("/~BUN/")
 /** Stamped at compile beside the version (`--define TAVERN_ASSET='"tavern-android"'`, release/targets.ts). */
 const asset = typeof TAVERN_ASSET === "string" && TAVERN_ASSET ? TAVERN_ASSET : undefined
 

@@ -21,7 +21,7 @@ export const storyLog = (store: Store | undefined) => {
    *  same store write. A commit that is not the running action's (a skip, a field set, a checkout, a drop) goes to
    *  `held.commit` itself and takes no action's calls. */
   const commit = (emit: Emit, written: Log.Written<Turn>) => {
-    const node = written[1].node
+    const node = written[1].node ?? written[1].nodes?.[0]
     const calls = node ? emit.take() : []
     return held.commit(written, node && calls.length ? { node: node.id, calls } : undefined)
   }
