@@ -232,6 +232,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const lookupCatalog = lookupContext.catalog(expand(inputText || o.note || "", R.names))
   const directCode = shouldUseDirectCodeMode({
     card,
+    needDirect: stage === "direct" || Boolean(card.director),
     catalog: lookupCatalog,
     hasReadableSections: lookupContext.hasReadableSections(),
     model: {},
@@ -239,6 +240,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   })
   const recordCode = shouldUseRecordCodeMode({
     compiledState: compiled,
+    compiledLogic: logic,
     card,
     model: {},
     hasSandbox: true,

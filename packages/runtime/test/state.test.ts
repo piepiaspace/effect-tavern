@@ -503,4 +503,65 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
     const afterOver = await Effect.runPromiseExit(outcome(session.act(t2.id, { text: "继续" })))
     assert.equal(afterOver._tag, "Failure")
   })
+
+  it("isComplex classifies shallow scalar groupings as simple and unions/deep nesting/arrays/dynamic dicts as complex", () => {
+    // ferry-like shallow static scalar grouping stays simple (calls.obj)
+    const ferryLike = compileState({
+      schema: {
+        type: "object",
+        properties: {
+          tide: { type: "integer", minimum: 0, maximum: 2 },
+          weather: { type: "string", enum: ["晴", "雨"] },
+          boat: {
+            type: "object",
+            properties: { aboard: { type: "boolean" }, moor: { type: "string" } },
+            required: ["aboard", "moor"],
+            additionalProperties: false,
+          },
+        },
+        required: ["tide", "weather", "boat"],
+        additionalProperties: false,
+      },
+      initial: { tide: 0, weather: "晴", boat: { aboard: false, moor: "北岸" } },
+    })
+    assert.equal(ferryLike.isComplex, false)
+
+    // 2+ levels of nested objects below root -> complex
+    const deepNested = compileState({
+      schema: {
+        type: "object",
+        properties: {
+          a: {
+            type: "object",
+            properties: {
+              b: {
+                type: "object",
+                properties: { c: { type: "integer" } },
+                required: ["c"],
+                additionalProperties: false,
+              },
+            },
+            required: ["b"],
+            additionalProperties: false,
+          },
+        },
+        required: ["a"],
+        additionalProperties: false,
+      },
+      initial: { a: { b: { c: 1 } } },
+    })
+    assert.equal(deepNested.isComplex, true)
+
+    // Top-level anyOf (structural union of objects) -> complex
+    const topUnion = compileState({
+      schema: {
+        anyOf: [
+          { type: "object", properties: { mode: { const: "a" }, x: { type: "integer" } }, required: ["mode", "x"] },
+          { type: "object", properties: { mode: { const: "b" }, y: { type: "string" } }, required: ["mode", "y"] },
+        ],
+      },
+      initial: { mode: "a", x: 1 },
+    })
+    assert.equal(topUnion.isComplex, true)
+  })
 })

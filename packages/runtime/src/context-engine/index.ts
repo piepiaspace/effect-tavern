@@ -15,7 +15,7 @@ export * from "./pre-turn.ts"
 export * from "./shared.ts"
 
 export const createContextEngine = (deps: ContextEngineDeps) => {
-  const { card, compiledState, runCodeModeEffect } = deps
+  const { card, compiledState, compiledLogic, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
   const prepareTurn = makePrepareTurn(deps)
   const { prepareSleep, runRecordCodeMode } = makePostTurn(deps)
@@ -26,7 +26,7 @@ export const createContextEngine = (deps: ContextEngineDeps) => {
     runRecordCodeMode,
     hasSandbox,
     shouldUseRecordCodeMode: (model: Pick<Model, "tools">) =>
-      shouldUseRecordCodeMode({ compiledState, card, model, hasSandbox }),
+      shouldUseRecordCodeMode({ compiledState, compiledLogic, card, model, hasSandbox }),
   }
 }
 
