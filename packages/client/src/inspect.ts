@@ -7,6 +7,7 @@ import type { StageStep, StageEvent, StageBudget } from "@effect-tavern/provider
 // per call (what the provider reports); a region's size is its characters.
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
 import type { Asked, Event, Phase } from "@effect-tavern/runtime/src/session.ts"
+import type { JsonPatchOp } from "@effect-tavern/runtime/src/state.ts"
 import { tokensToPointer } from "@effect-tavern/runtime/src/state.ts"
 import type { Line as DecisionLine } from "@effect-tavern/runtime/src/decision.ts"
 
@@ -307,9 +308,10 @@ export const recovered = (r: Row): number =>
     ? (nativeTrace(r.call.out)?.steps.reduce((n, s) => n + s.calls.filter((c) => !c.result.ok).length, 0) ?? 0)
     : 0
 
-/** What a settlement returned (runtime scene.ts `record`): the state draft it wrote and the events it named; nothing
- *  from one that did not finish. */
+/** What a settlement returned (runtime scene.ts `record`): baked RFC 6902 patches (Code Mode) or a sparse state draft
+ *  (`calls.obj`), plus the events it named; nothing from one that did not finish. */
 export interface Recorded {
+  patches?: readonly JsonPatchOp[]
   state?: unknown
   events: readonly string[]
 }
@@ -332,11 +334,16 @@ export const recorded = (r: Row): Recorded | undefined => {
   if (r.phase !== "record" || r.call.product || r.call.via === "decision" || r.call.fault) return undefined
   const val = committedValue(r.call.out)
   if (!isObj(val)) return undefined
-  const v = val as { state?: unknown; events?: readonly string[] }
-  return { ...(v.state !== undefined && { state: v.state }), events: v.events ?? [] }
+  const v = val as { patches?: readonly JsonPatchOp[]; state?: unknown; events?: readonly string[] }
+  const patches = Array.isArray(v.patches) ? v.patches : undefined
+  return {
+    ...(patches !== undefined && { patches }),
+    ...(v.state !== undefined && { state: v.state }),
+    events: v.events ?? [],
+  }
 }
 
-/** One value a draft wrote, by the shown name of its path. */
+/** One value a settlement wrote, by the shown name of its path. */
 export interface Delta {
   key: string
   now: unknown
@@ -350,6 +357,17 @@ const leaves = (draft: unknown, tokens: readonly string[] = []): { pointer: stri
 /** A settlement's draft as what it wrote, each value by its field's shown name. */
 export const drafted = (draft: unknown, f: Pick<Facts, "label">): Delta[] =>
   draft === undefined ? [] : leaves(draft).map(({ pointer, now }) => ({ key: f.label(pointer), now }))
+/** Real state deltas of a settlement: prefers baked RFC 6902 `patches` (avoiding FullNextState flooding), else sparse `state` draft. */
+export const recordedDeltas = (rec: Recorded | undefined, f: Pick<Facts, "label">): Delta[] => {
+  if (!rec) return []
+  if (rec.patches !== undefined) {
+    return rec.patches.map((op) => ({
+      key: f.label(op.path),
+      now: op.op === "remove" ? null : op.value,
+    }))
+  }
+  return drafted(rec.state, f)
+}
 
 // ───────── A row's head and its opened result, as data (inspector.tsx draws) ─────────
 
@@ -402,20 +420,21 @@ export const asAsked = (rs: readonly Row[], f: Facts): Facts => ({
   product: (id) => rs.flatMap((r) => r.call.asks ?? []).findLast((p) => p.id === id) ?? f.product(id),
 })
 
-/** The entry titles a lookup read (a resident revision is not read again, and carries no title). */
-const readTitles = (calls: readonly StageStep["calls"][number][]): string[] => [
-  ...new Set(
-    calls.flatMap((c) =>
-      c.name === "read_context" && c.result.ok && Array.isArray(c.result.value)
-        ? (c.result.value as { title?: unknown }[]).flatMap((x) => (typeof x.title === "string" ? [x.title] : []))
-        : [],
-    ),
-  ),
-]
-/** The fields a settlement wrote, by their shown names. */
+/** The fields a settlement actually wrote, by their shown names. */
 const written = (r: Row, f: Pick<Facts, "label">): string[] => [
-  ...new Set(drafted(recorded(r)?.state, f).map((d) => d.key)),
+  ...new Set(recordedDeltas(recorded(r), f).map((d) => d.key)),
 ]
+/** Delivered resource titles from a lookup commit (`calls.obj` or `run_code`). */
+const deliveredTitles = (cvObj: Record<string, unknown> | undefined, f: Pick<Facts, "resourceTitle">): string[] => {
+  if (!cvObj || !Array.isArray(cvObj["deliver"])) return []
+  const out: string[] = []
+  for (const id of cvObj["deliver"]) {
+    if (typeof id !== "string") continue
+    const label = f.resourceTitle?.(id) || id
+    if (!out.includes(label)) out.push(label)
+  }
+  return out
+}
 const unescapeAttr = (s: string) =>
   s
     .replace(/&gt;/g, ">")
@@ -505,22 +524,9 @@ const abnormal = (status: string): Pill | undefined =>
         : undefined
 export const digest = (r: Row, f: Facts): Digest => {
   const out = r.call.out
-  const o = (out ?? {}) as Record<string, unknown>
   const native = nativeTrace(out)
-  if (native) {
-    const bad = abnormal(native.status)
-    const calls = native.steps.flatMap((s) => s.calls)
-    const cv = committedValue(out)
-    const cvObj = isObj(cv) ? cv : undefined
-    if (r.phase === "record" && !r.call.product) {
-      return { pills: [...(bad ? [bad] : []), ...written(r, f).map((text) => ({ text }))] }
-    }
-    const names = r.phase === "lookup" ? [...readTitles(calls), ...committedDeliveries(calls, f)] : []
-    const dir = typeof cvObj?.["nextDirection"] === "string" ? firstSentence(cvObj["nextDirection"]) : undefined
-    return { pills: [...(bad ? [bad] : []), ...names.map((text) => ({ text }))], ...(dir && { line: dir }) }
-  }
   // a call that failed has no answer: the row says so, and the page words the fault (inspector.tsx)
-  if (r.call.fault && r.call.via !== "decision") return { pills: [{ word: "failed", tone: "bad" }] }
+  if (!native && r.call.fault && r.call.via !== "decision") return { pills: [{ word: "failed", tone: "bad" }] }
   if (r.call.via === "decision") {
     const x = precheck(out, r.phase)
     return {
@@ -531,9 +537,20 @@ export const digest = (r: Row, f: Facts): Digest => {
       ],
     }
   }
+  const bad = native ? abnormal(native.status) : undefined
+  const cv = committedValue(out)
+  const cvObj = isObj(cv) ? cv : undefined
+  const dir =
+    typeof cvObj?.["nextDirection"] === "string" && cvObj["nextDirection"].trim()
+      ? firstSentence(cvObj["nextDirection"])
+      : undefined
   switch (r.phase) {
+    case "lookup": {
+      const names = deliveredTitles(cvObj, f)
+      return { pills: [...(bad ? [bad] : []), ...names.map((text) => ({ text }))], ...(dir && { line: dir }) }
+    }
     case "direct":
-      return { pills: [], ...(typeof o.nextDirection === "string" && { line: firstSentence(o.nextDirection) }) }
+      return { pills: bad ? [bad] : [], ...(dir && { line: dir }) }
     case "narrate": {
       return {
         pills: r.status === "stopped" ? [{ word: "stopped", tone: "warn" }] : [],
@@ -541,15 +558,15 @@ export const digest = (r: Row, f: Facts): Digest => {
       }
     }
     case "record": {
-      if (!r.call.product) return { pills: written(r, f).map((text) => ({ text })) }
-      const value = o[r.call.product]
+      if (!r.call.product) return { pills: [...(bad ? [bad] : []), ...written(r, f).map((text) => ({ text }))] }
+      const value = cvObj?.[r.call.product]
       if (typeof value === "string" && value.trim()) return { pills: [], line: firstSentence(value) }
       return { pills: Array.isArray(value) && value.length ? [{ text: String(value.length) }] : [] }
     }
     case "polish":
       return { pills: [{ word: "sentences", n: polishPairs(r.call).filter((x) => x.before !== x.after).length }] }
     default:
-      return { pills: [] }
+      return { pills: bad ? [bad] : [] }
   }
 }
 
@@ -618,27 +635,8 @@ export const runCodeDetail = (c: StageStep["calls"][number]): RunCodeStepView | 
   }
 }
 
-const committedDeliveries = (
-  calls: readonly StageStep["calls"][number][],
-  f: Pick<Facts, "resourceTitle">,
-): string[] => {
-  const out: string[] = []
-  for (const c of calls) {
-    const rc = runCodeDetail(c)
-    if (rc?.kind !== "commit" || !isObj(rc.value) || !Array.isArray(rc.value["deliver"])) continue
-    for (const id of rc.value["deliver"]) {
-      if (typeof id !== "string") continue
-      const label = f.resourceTitle?.(id) || id
-      if (!out.includes(label)) out.push(label)
-    }
-  }
-  return out
-}
-
-/** One item of a tool step's line: a search and its hit count, the titles read, a run_code step, or any other tool. */
+/** One item of a tool step's line: a `run_code` step, or any other tool. */
 export type Op =
-  | { kind: "search"; query: string; n?: number; error?: string }
-  | { kind: "read"; titles: string[]; error?: string }
   | { kind: "code"; mode?: "inspect" | "commit"; calls: number; error?: string }
   | { kind: "op"; verb: string; error?: string }
 export const stepOps = (step: StageStep): Op[] =>
@@ -649,17 +647,5 @@ export const stepOps = (step: StageStep): Op[] =>
       const rc = runCodeDetail(c)
       return [{ kind: "code", ...(rc?.kind && { mode: rc.kind }), calls: rc?.calls.length ?? 0, ...e }]
     }
-    if (c.name === "search_context") {
-      const q = (c.input as { query?: unknown } | undefined)?.query
-      return [
-        {
-          kind: "search",
-          query: typeof q === "string" ? q : "",
-          ...(c.result.ok && Array.isArray(c.result.value) && { n: c.result.value.length }),
-          ...e,
-        },
-      ]
-    }
-    if (c.name === "read_context") return [{ kind: "read", titles: readTitles([c]), ...e }]
     return [{ kind: "op", verb: c.name, ...e }]
   })

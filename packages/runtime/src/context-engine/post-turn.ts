@@ -220,7 +220,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
             return { ok: false, message: "`events` must be an array of strings" }
           try {
             baked = bake(val["state"] as Schema.Json | undefined, (rawEvents as readonly string[] | undefined) ?? [])
-            return { ok: true, value: val }
+            return { ok: true, value: baked }
           } catch (cause) {
             return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
           }
