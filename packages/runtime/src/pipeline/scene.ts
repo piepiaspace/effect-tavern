@@ -4,6 +4,7 @@ import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Effect, Schema } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Card } from "../card.ts"
+import type { ContextEngine } from "../context-engine/index.ts"
 import { holds, type Cond } from "../cond.ts"
 import type { Derived, Node } from "../derived.ts"
 import { NodeId } from "../ids.ts"
@@ -20,7 +21,7 @@ import { failedCall, type callsFor } from "./calls.ts"
 import type { Emit } from "./events.ts"
 import { stripMachinePreparation } from "./notebook.ts"
 import { unpolished, unrecordedTo, type RecordResult } from "./outcome.ts"
-import type { Guarded } from "./signal.ts"
+import type { Guarded, TurnSignal } from "./signal.ts"
 import type { StoryLog } from "./story.ts"
 
 export type Transition = Partial<Pick<Turn, "boundary" | "passage" | "end">>
@@ -46,9 +47,15 @@ export interface Reading {
   readonly pre: Context
 }
 
-export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: ReturnType<typeof callsFor>) => {
+export const sceneFor = (
+  A: Assembly,
+  story: StoryLog,
+  derived: Derived,
+  calls: ReturnType<typeof callsFor>,
+  contextEngine: ContextEngine,
+) => {
   const { held, chain, turnOf, commit } = story
-  const { ask, obj } = calls
+  const { ask, obj, resolveModel } = calls
   const { prepared } = A
   const card = prepared.card
   const compiledState = prepared.state
@@ -84,12 +91,42 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
 
   const record = (
     emit: Emit,
+    signal: TurnSignal,
+    path: readonly Turn[],
+    anchorNodeId: NodeId,
     context: Context,
     baseState: Schema.Json,
     scene: Pick<Turn, "input" | "reply" | "deliveries" | "direction" | "seed">,
   ): Effect.Effect<RecordResult, TurnError> =>
     Effect.gen(function* () {
       if (compiledState.isEmpty) return { patches: [], events: [] }
+      const stateSignature = expand(compiledState.tsSignature, layer().names)
+      const bake = (draftState: Schema.Json | undefined, events: readonly string[]): RecordResult => {
+        const patches = compiledState.bakePatch(
+          baseState,
+          draftState !== undefined ? mergeDraft(baseState, draftState, compiledState) : baseState,
+          logic?.hasNormalize ? (next, prev) => logic.normalize(next, prev, scene.seed) : undefined,
+        )
+        return { patches, events }
+      }
+      const model = yield* resolveModel("record", emit)
+      if (contextEngine.shouldUseRecordCodeMode(model)) {
+        return yield* contextEngine.runRecordCodeMode({
+          emit,
+          signal,
+          path,
+          anchorNodeId,
+          seed: scene.seed ?? 0,
+          context,
+          baseState,
+          stateSignature,
+          input: scene.input,
+          direction: scene.direction,
+          prose: proseOf(scene.reply),
+          bake,
+          resolvedModel: model,
+        })
+      }
       const isOpen = (when: unknown) => holds(when as Cond, context)
       const schema = recordOutputSchema(compiledState, catalogs(), isOpen)
       const msgs = ask(
@@ -97,27 +134,21 @@ export const sceneFor = (A: Assembly, story: StoryLog, derived: Derived, calls: 
         scene.input,
         recordAsk({
           state: JSON.stringify(baseState),
-          schema: expand(compiledState.tsSignature, layer().names),
+          schema: stateSignature,
           direction: scene.direction,
           prose: proseOf(scene.reply),
         }),
       )
-      const raw = (yield* obj(emit, "record", schema as Schema.Codec<unknown>, msgs)) as {
+      const raw = (yield* obj(emit, "record", schema as Schema.Codec<unknown>, msgs, { resolved: model })) as {
         state?: Schema.Json
         events?: readonly string[]
       }
       // a draft that merges into an invalid state (an append past maxItems) or that the card's normalize refuses is
       // the record's failure, as a reply that does not decode is: the node keeps its prose, the record reads failed
-      const patches = yield* Effect.try({
-        try: () =>
-          compiledState.bakePatch(
-            baseState,
-            raw.state !== undefined ? mergeDraft(baseState, raw.state, compiledState) : baseState,
-            logic?.hasNormalize ? (next, prev) => logic.normalize(next, prev, scene.seed) : undefined,
-          ),
+      return yield* Effect.try({
+        try: () => bake(raw.state, raw.events ?? []),
         catch: (cause) => new ModelError({ message: cause instanceof Error ? cause.message : String(cause), cause }),
       })
-      return { patches, events: raw.events ?? [] }
     })
 
   const sceneContext = (path: readonly Turn[], node: Turn) => {

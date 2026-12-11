@@ -285,7 +285,7 @@ test("a passage opens a new window over the state it carries on", async () => {
     assert.ok(!text.includes("old note evidence"), phase)
     assert.ok(!text.includes("window evidence"), phase)
   }
-  for (const phase of ["lookup", "direct", "narrate", "record"])
+  for (const phase of ["lookup", "narrate", "record"])
     assert.ok(
       openingPrompts.some((p) => p.phase === phase),
       phase,

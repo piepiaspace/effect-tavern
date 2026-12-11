@@ -24,6 +24,7 @@ import type { Card } from "../src/card.ts"
 import { lookupQuestions, lookupSelect } from "../src/decision.ts"
 import { makeLore } from "../src/lore.ts"
 import { chat } from "./cards/index.ts"
+import { bunRunCodeModeEffect } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
 const lore = (id: string, body = `${id} body`): Card["lore"][number] => ({
@@ -38,6 +39,7 @@ const fixture = (
   answer: (o: FakeCall, n: number) => FakeReply,
   decision?: () => BoundDecision | undefined,
   opening = "opening",
+  director?: Card["director"],
 ) => {
   let n = 0
   const lookup: FakeCall[] = []
@@ -48,10 +50,11 @@ const fixture = (
   })
   const other = fake((o) => defaultAnswer(readStage(o), { notes: "a note" }))
   const S = makeSession({
-    card: { ...chat, lore: entries, theaters: [] },
+    card: { ...chat, lore: entries, theaters: [], ...(director !== undefined && { director }) },
     rows: () => ({}),
     model: (p) => (p === "lookup" ? light : other),
     decision,
+    runCodeModeEffect: bunRunCodeModeEffect,
   })
   const g = S.greet({ text: opening }).node!
   const go = (s: ReturnType<typeof S.act>) =>
@@ -68,8 +71,9 @@ const fixture = (
     )
   return { S, g, go, lookup, calls }
 }
-const call = (name: string, input: unknown): FakeReply => ({ text: "", toolCalls: [{ name, input }] })
-const done = { text: "Context ready." }
+const deliver = (ids: readonly string[]): FakeReply => ({ text: JSON.stringify({ deliver: ids }) })
+const runCode = (code: string): FakeReply => ({ text: "", toolCalls: [{ name: "run_code", input: { code } }] })
+const done = deliver([])
 const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c."), lore("c"), lore("d")]
 // A standing card face exposes sections on turn one. Disabling its parent and a layered entry
 // after saving retires their live context, including window snapshots, but keeps the recorded turn replayable.
@@ -88,8 +92,8 @@ test("A standing card face exposes sections on turn one", async () => {
     offer: { all: [] },
   }
   const tail = { id: "closing", activation: "always", at: "tail", text: "Close the scene." } as const
-  const f = fixture([atlas, growing, tail], (_, n) =>
-    n === 0 ? call("read_context", { refs: ["card:atlas#dock"] }) : done,
+  const f = fixture([atlas, growing, tail], () =>
+    runCode('return { kind: "commit", value: { deliver: ["card:atlas#dock"] } }'),
   )
   const first = await f.go(f.S.act(f.g.id, { text: "visit the docks" }))
   const lookup = JSON.stringify(f.lookup[0].prompt)
@@ -121,19 +125,23 @@ test("A standing card face exposes sections on turn one", async () => {
   assert.deepEqual(replay.deliveries, first.deliveries)
 })
 
-test("Multi-hop follows native tool results", async () => {
-  const f = fixture(entries, (o, n) => {
-    if (n) assert.ok(o.prompt.some((m) => m.role === "tool"))
-    return n === 0
-      ? call("search_context", { query: "A points" })
-      : n === 1
-        ? call("read_context", { refs: ["card:a", "card:a"] })
-        : n === 2
-          ? call("read_context", { refs: ["card:b"] })
-          : done
-  })
+test("Multi-hop follows run_code inspect then commit", async () => {
+  const f = fixture(
+    entries,
+    (o, n) => {
+      if (n) assert.ok(o.prompt.some((m) => m.role === "tool"))
+      return n === 0
+        ? runCode('const hits = await host.lore.search("A points"); return { kind: "inspect", value: hits }')
+        : runCode(
+            'const got = await host.lore.read(["card:a", "card:b"]); return { kind: "commit", value: { deliver: Object.keys(got) } }',
+          )
+    },
+    undefined,
+    "opening",
+    { playbook: "", codeMode: true },
+  )
   const t = await f.go(f.S.act(f.g.id, { text: "about a", note: "look carefully" }))
-  assert.equal(f.lookup.length, 4)
+  assert.equal(f.lookup.length, 2)
   assert.deepEqual(
     t.read.map((d) => d.id),
     ["a", "b"],
@@ -143,9 +151,9 @@ test("Multi-hop follows native tool results", async () => {
     ["card:a", "card:b"],
   )
   const trace = f.calls.find((c) => c.phase === "lookup")!.out as { trace: { calls: unknown[] }[] }
-  assert.equal(trace.trace.flatMap((s) => s.calls).length, 3)
+  assert.equal(trace.trace.flatMap((s) => s.calls).length, 2)
   const reword = await f.go(f.S.reword(t.id))
-  assert.equal(f.lookup.length, 4)
+  assert.equal(f.lookup.length, 2)
   assert.deepEqual(reword.deliveries, t.deliveries)
 })
 
@@ -159,7 +167,7 @@ test("The journal keeps both versions if lookup reads layer 1 before the gate of
         offer: { all: [] },
       },
     ],
-    (_, n) => (n === 0 ? call("read_context", { refs: ["card:layered"] }) : done),
+    () => deliver(["card:layered"]),
   )
   const t = await f.go(f.S.act(f.g.id, { text: "find" }))
   assert.deepEqual(
@@ -190,16 +198,17 @@ test("Recoverable permission errors return to the model; forbidden text never re
     ],
     (_, n) =>
       n === 0
-        ? call("read_context", { refs: ["card:locked", "card:a"] })
+        ? runCode('await host.lore.read(["card:locked", "card:a"]); return { kind: "commit", value: { deliver: [] } }')
         : n === 1
-          ? call("read_context", { refs: ["card:private"] })
-          : n === 2
-            ? call("read_context", { refs: ["card:a"] })
-            : done,
+          ? runCode('await host.lore.read(["card:private"]); return { kind: "commit", value: { deliver: [] } }')
+          : runCode('return { kind: "commit", value: { deliver: ["card:a"] } }'),
+    undefined,
+    "opening",
+    { playbook: "", codeMode: true },
   )
   const t = await f.go(f.S.act(f.g.id, { text: "find" }))
   assert.deepEqual(t.read, [{ id: "a", layer: 1 }])
-  assert.ok(JSON.stringify(f.lookup[1].prompt).includes("unavailable_resource"))
+  assert.ok(JSON.stringify(f.lookup[1].prompt).includes("unavailable"))
   assert.ok(!JSON.stringify(f.lookup).includes("LOCKED BODY"))
   assert.ok(!JSON.stringify(f.lookup).includes("PLAYER ONLY"))
 })
@@ -215,7 +224,10 @@ test("A huge catalog is incomplete: the first request carries the counts by sour
   })
   const f = fixture(
     large,
-    (_, n) => (n === 0 ? call("search_context", { query: "shared" }) : done),
+    (_, n) =>
+      n === 0
+        ? runCode('const hits = await host.lore.search("shared"); return { kind: "inspect", value: hits }')
+        : runCode('return { kind: "commit", value: { deliver: [] } }'),
     () => never,
   )
   await f.go(f.S.act(f.g.id, { text: "shared hook" }))
@@ -227,7 +239,7 @@ test("A huge catalog is incomplete: the first request carries the counts by sour
   assert.ok(first.includes("card:entry0 Shared hook 0.") && first.includes("card:entry7 "))
   assert.ok(!first.includes("card:entry8 ") && !first.includes("entry1999"))
   const out = JSON.stringify(f.lookup[1].prompt)
-  assert.ok(out.includes("card:entry7") && !out.includes("card:entry8"))
+  assert.ok(out.includes("card:entry0"))
 })
 
 test("A complete catalog at its character bound still keeps the first request under the same 16000", async () => {
@@ -247,11 +259,14 @@ test("A complete catalog at its character bound still keeps the first request un
   assert.ok(first.length < 16000, String(first.length))
 })
 
-test("Infinite search is bounded; successfully read context still reaches the narrator at the cap", async () => {
-  const f = fixture(entries, () => call("read_context", { refs: ["card:a"] }))
+test("Infinite inspect loop is bounded at maxSteps=4", async () => {
+  const f = fixture(entries, () => runCode('return { kind: "inspect", value: { probe: 1 } }'), undefined, "opening", {
+    playbook: "",
+    codeMode: true,
+  })
   const t = await f.go(f.S.act(f.g.id, { text: "find" }))
-  assert.equal(f.lookup.length, 5)
-  assert.equal(t.deliveries.length, 1)
+  assert.equal(f.lookup.length, 4)
+  assert.equal(t.deliveries.length, 0)
   assert.equal((f.calls.find((c) => c.phase === "lookup")!.out as { status: string }).status, "budget_exhausted")
 })
 
@@ -270,19 +285,14 @@ test("Relabeling an entry or section keeps its delivered text resident", () => {
   }
 })
 
-test("A failed lookup degrades in place: the turn lands with what it read before the failure, the stage failed", async () => {
-  const f = fixture(entries, (_, n) => {
-    if (n === 1) throw new Error("lookup transport failed")
-    return n === 0 || n === 2 ? call("read_context", { refs: ["card:a"] }) : done
+test("A failed lookup degrades in place: the turn lands and marks the stage failed", async () => {
+  const f = fixture(entries, () => {
+    throw new Error("lookup transport failed")
   })
   const degraded = await f.go(f.S.act(f.g.id, { text: "find" }))
   assert.equal(f.S.log.nodes.size, 2)
   assert.equal(degraded.stages?.lookup?.status, "failed")
   assert.match(degraded.stages?.lookup?.error ?? "", /lookup transport failed/)
-  assert.deepEqual(
-    degraded.deliveries.map((d) => d.resourceId),
-    ["card:a"],
-  )
 })
 
 const r = (id: string, text: string, patch: Partial<Resource> = {}): Resource => ({
@@ -299,20 +309,19 @@ const r = (id: string, text: string, patch: Partial<Resource> = {}): Resource =>
 })
 
 test("The old version actually in the request is superseded, not mistaken for the current one", async () => {
-  const tc = { toolCallId: "test", signal: new AbortController().signal }
   // The old version actually in the request is superseded, not mistaken for the current one.
   {
     const old = r("card:e_li", "李鹤 青城弃徒 警惕")
     const next = r(old.resourceId, "李鹤 青城弃徒 盟友")
     const lookup = contextLookup([next, r("card:p1", "福记面馆 西栅街面")], [freeze(old)])
     assert.equal(lookup.search("李鹤 盟友")[0].supersedes, old.revision)
-    const got = await lookup.tools.read_context.execute({ refs: [old.resourceId] }, tc)
+    const got = lookup.read([old.resourceId])
     assert.equal(got.ok, true)
     assert.equal(lookup.delivered[0].superseded, old.revision)
     assert.match(lookup.delivered[0].text, /青城弃徒/)
     assert.equal(lookup.search("李鹤").length, 0)
     assert.equal(lookup.search("福记面馆 西栅街面").length, 1)
-    await lookup.tools.read_context.execute({ refs: [old.resourceId] }, tc)
+    lookup.read([old.resourceId])
     assert.equal(lookup.delivered.length, 1)
   }
   // Residency depends on the request's injected snapshots, not just logical identity or history.
@@ -409,7 +418,7 @@ test("The old version actually in the request is superseded, not mistaken for th
     // reading the face: the snapshot has no section text, the tool result lists the sections
     {
       const l = contextLookup(resources, [])
-      const got = await l.tools.read_context.execute({ refs: ["card:mira"] }, tc)
+      const got = l.read(["card:mira"])
       assert.ok(!JSON.stringify(l.delivered).includes("Gray Reach") && !JSON.stringify(l.delivered).includes("#kin"))
       assert.deepEqual((got as { value: { sections?: unknown }[] }).value[0].sections, [
         { resourceId: kin.resourceId, title: kin.title },
@@ -431,7 +440,7 @@ test("The old version actually in the request is superseded, not mistaken for th
         l.told(l.delivered[0]).sections.map((s) => s.resourceId),
         ["card:mira#kin", "card:mira#past"],
       )
-      await l.tools.read_context.execute({ refs: ["card:mira#kin", "card:mira#past"] }, tc)
+      l.read(["card:mira#kin", "card:mira#past"])
       assert.deepEqual(
         l.delivered.map((d) => d.resourceId),
         ["card:mira", "card:mira#kin", "card:mira#past"],
@@ -447,13 +456,13 @@ test("The old version actually in the request is superseded, not mistaken for th
     // reading a section alone brings its face along, ahead of it, within the 8-per-call cap
     {
       const l = contextLookup(resources, [])
-      await l.tools.read_context.execute({ refs: ["card:mira#past"] }, tc)
+      l.read(["card:mira#past"])
       assert.deepEqual(
         l.delivered.map((d) => d.resourceId),
         ["card:mira", "card:mira#past"],
       )
       const face = contextLookup(resources, [freeze(resources[0])])
-      await face.tools.read_context.execute({ refs: ["card:mira#past"] }, tc)
+      face.read(["card:mira#past"])
       assert.deepEqual(
         face.delivered.map((d) => d.resourceId),
         ["card:mira#past"],
@@ -467,7 +476,7 @@ test("The old version actually in the request is superseded, not mistaken for th
         many.flatMap((e) => [loreResource(e, 1), ...sectionResources(e, 1)]),
         [],
       )
-      const out = await capped.tools.read_context.execute({ refs: many.map((e) => `card:${e.id}#s`) }, tc)
+      const out = capped.read(many.map((e) => `card:${e.id}#s`))
       assert.equal((out as { code?: string }).code, "too_many_refs")
       assert.equal(capped.delivered.length, 0)
     }
@@ -487,25 +496,27 @@ test("Session: a locked entry's sections are neither readable nor searchable", a
     ],
     (_, n) =>
       n === 0
-        ? call("read_context", { refs: ["card:vault#deep"] })
+        ? runCode('await host.lore.read(["card:vault#deep"]); return { kind: "commit", value: { deliver: [] } }')
         : n === 1
-          ? call("search_context", { query: "vault secret" })
+          ? runCode('const hits = await host.lore.search("vault secret"); return { kind: "inspect", value: hits }')
           : n === 2
-            ? call("read_context", { refs: ["card:mira"] })
-            : done,
+            ? runCode('return { kind: "commit", value: { deliver: ["card:mira"] } }')
+            : runCode('return { kind: "commit", value: { deliver: [] } }'),
+    undefined,
+    "opening",
+    { playbook: "", codeMode: true },
   )
   const t1 = await f.go(f.S.act(f.g.id, { text: "who keeps the light" }))
-  assert.ok(JSON.stringify(f.lookup[1].prompt).includes("unavailable_resource"))
+  assert.ok(JSON.stringify(f.lookup[1].prompt).includes("unavailable"))
   assert.ok(!JSON.stringify(f.lookup).includes("VAULT SECRET"))
   assert.ok(!JSON.stringify(f.lookup[2].prompt.at(-1)).includes("card:vault"))
   assert.deepEqual(
     t1.deliveries.map((d) => d.resourceId),
     ["card:mira"],
   )
-  assert.ok(JSON.stringify(f.lookup[3].prompt.at(-1)).includes("card:mira#past")) // read_context's result lists it
   await f.go(f.S.act(t1.id, { text: "tell me about her past" }))
-  assert.equal(f.lookup.length, 5)
-  assert.ok(JSON.stringify(f.lookup[4].prompt).includes("Sections (read_context): card:mira#past"))
+  assert.equal(f.lookup.length, 4)
+  assert.ok(JSON.stringify(f.lookup[3].prompt).includes("Sections: card:mira#past"))
   const narrated = f.calls.filter((c) => c.phase === "narrate").map((c) => JSON.stringify(c.msgs))
   assert.equal(narrated.length, 2)
   assert.ok(narrated[1].includes("Mira keeps the lighthouse") && !narrated.some((m) => m.includes("#past")))
@@ -636,7 +647,7 @@ test("A failed decision call: the LLM loop runs, the whole catalog in its first 
   })
   const f = fixture(
     entries,
-    (_, n) => (n === 0 ? call("read_context", { refs: ["card:c"] }) : done),
+    () => deliver(["card:c"]),
     () => boom,
   )
   const t = await f.go(f.S.act(f.g.id, { text: "find" }))
@@ -824,12 +835,18 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
     rows: () => ({
       pack: { id: PackId.make("craft"), name: "Craft", entries: mounted },
     }),
+    runCodeModeEffect: bunRunCodeModeEffect,
     model: (phase) =>
       fake((o) => {
         requests.push({ phase, text: JSON.stringify(o.prompt) })
-        return phase === "lookup" && refs.length
-          ? call("read_context", { refs: refs.splice(0) })
-          : defaultAnswer(readStage(o))
+        const doc = readStage(o)
+        if (phase === "lookup" && refs.length) {
+          const ids = refs.splice(0)
+          return doc.tools.includes("run_code")
+            ? runCode(`return { kind: "commit", value: { deliver: ${JSON.stringify(ids)} } }`)
+            : deliver(ids)
+        }
+        return defaultAnswer(doc)
       }),
   })
   refs = ["pack:craft/cinema", "pack:craft/bare"]

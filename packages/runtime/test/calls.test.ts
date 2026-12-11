@@ -43,10 +43,10 @@ const scripted = (fail?: Phase) =>
     return defaultAnswer(d, canned)
   })
 
-const run = async (fail?: Phase, demand = false) => {
+const run = async (fail?: Phase, demand = false, cardOverride?: typeof card) => {
   const model = scripted(demand ? undefined : fail)
   let current = model
-  const S = makeSession({ card, rows: () => theatersOff, model: () => current })
+  const S = makeSession({ card: cardOverride ?? card, rows: () => theatersOff, model: () => current })
   const root = S.greet(card.greetings[0]).node!
   const events: Event[] = []
   const collect = (s: Stream.Stream<Event, unknown>) =>
@@ -72,7 +72,7 @@ test("a turn records every call it made", async () => {
 
   assert.ok(Exit.isSuccess(ok.exit))
   const ran = new Set(stages(ok.events).map((e) => e.phase))
-  for (const p of ["lookup", "direct", "narrate", "polish", "record"] as const) assert.ok(ran.has(p), p)
+  for (const p of ["lookup", "narrate", "polish", "record"] as const) assert.ok(ran.has(p), p)
   assert.equal(calls(ok.events).length, stages(ok.events).length)
   for (const c of calls(ok.events)) {
     assert.equal(c.fault, undefined)
@@ -103,7 +103,7 @@ test("the output ceiling every stage sends is the model entry's own, and none wh
     assert.ok(
       Exit.isSuccess(await Effect.runPromiseExit(Stream.runDrain(S.act(root.id, { text: "我看了看四周。⦅小心⦆" })))),
     )
-    for (const p of ["direct", "narrate", "polish", "record"]) assert.equal(seen.get(p), ceiling, `${p} ${ceiling}`)
+    for (const p of ["lookup", "narrate", "polish", "record"]) assert.equal(seen.get(p), ceiling, `${p} ${ceiling}`)
   }
 })
 
@@ -118,7 +118,7 @@ test("failed at each stage: the stage's call carries the fault; a stage the turn
     ["record", false, false],
     ["record", true, true],
   ] as const) {
-    const { events, exit, S } = await run(phase, demand)
+    const { events, exit, S } = await run(phase, demand, phase === "direct" ? { ...card, lore: [] } : undefined)
     const label = `${phase}${demand ? " (demand)" : ""}`
     assert.equal(calls(events).length, stages(events).length, label)
     if (!fails) {

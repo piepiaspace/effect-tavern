@@ -23,7 +23,19 @@ import {
 } from "./policy.ts"
 
 export { SandboxError } from "./policy.ts"
-export type { HostTools, Policy, RunResult } from "./policy.ts"
+export type { CallTrace, HostTools, Policy, RunResult } from "./policy.ts"
+
+export type RunCodeModeEffect = (
+  script: string,
+  tools: HostTools,
+  signal: AbortSignal | TurnSignal,
+  policy?: Policy & { launcher?: "worker" | "inline" },
+) => Effect.Effect<RunResult, SandboxError>
+
+export interface SandboxRuntime {
+  readonly preparePure: (source: string) => ReturnType<ReturnType<typeof makePureCompiler>["preparePure"]>
+  readonly runCodeModeEffect: RunCodeModeEffect
+}
 
 function makePureCompiler(wasm: WebAssembly.Module) {
   const image = prepareRealm(wasm, limits(PURE, {}))
@@ -133,6 +145,14 @@ export function preparePureSync(input: Uint8Array<ArrayBuffer> | ArrayBuffer) {
   return makePureCompiler(new WebAssembly.Module(input)).preparePure
 }
 
+/** Synchronous full sandbox (Tier 2 pure + Tier 1 Code Mode) for Bun / Node / test hosts. */
+export function prepareSandboxSync(
+  input: Uint8Array<ArrayBuffer> | ArrayBuffer,
+  options: { worker?: () => Worker } = {},
+) {
+  return makeSandbox(new WebAssembly.Module(input), options)
+}
+
 // Supply the shipped quickjs-wasi/quickjs.wasm bytes (Bun.file or a bundled web asset).
 // This preparation also owns the stripped source cache; callers can drop it with their card.
 export async function prepareSandbox(
@@ -140,6 +160,10 @@ export async function prepareSandbox(
   options: { worker?: () => Worker } = {},
 ) {
   const wasm = await WebAssembly.compile(input)
+  return makeSandbox(wasm, options)
+}
+
+function makeSandbox(wasm: WebAssembly.Module, options: { worker?: () => Worker } = {}) {
   const { image, preparePure } = makePureCompiler(wasm)
 
   const awaitAbort = (signal: AbortSignal): Effect.Effect<void> =>
@@ -176,7 +200,7 @@ export async function prepareSandbox(
             }
             if ("stopped" in signal ? signal.stopped() : signal.aborted) throw new Error("Sandbox cancelled")
             if (policy.launcher === "worker" && !options.worker) throw new Error("Sandbox worker factory required")
-            return { budget, names, source: compileScript(script, budget.maxBytes) }
+            return { budget, names, source: compileScript(script, budget.maxBytes, { stripDefaultExport: true }) }
           },
           catch: (cause) => cause,
         })

@@ -14,7 +14,7 @@ import { conditionChildren, unlockPath, unlocks, whenPaths } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
 import { prepareHat } from "./preview.ts"
-import { directAsk, recordAsk, requestDetailed, turnDirection, type Ask } from "./request.ts"
+import { directAsk, lookupAsk, recordAsk, requestDetailed, turnDirection, type Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
 import { applyPatch, cardLogicSource, compileState, fieldLabel, getAtPointer, type CompiledState } from "./state.ts"
 import { compileCardLogic, type PureInvoker } from "./state-check.ts"
@@ -234,12 +234,11 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
           recalled: sent.map((d) => d.text),
         })
       : stage === "lookup"
-        ? {
-            stage,
+        ? lookupAsk({
             context: frozen.map(lookupContext.told),
             state: visibleStateText,
             catalog: catalogBlock(lookupContext.catalog(expand(inputText || o.note || "", R.names))),
-          }
+          })
         : stage === "polish"
           ? {
               stage,

@@ -2,6 +2,7 @@
 // shelf is what the library's store holds. The settings are the caller's, read once by cli/config.ts.
 import { fake } from "@effect-tavern/provider/src/fake.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
+import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { mkdirSync } from "node:fs"
 import { libraryFile } from "./announce.ts"
@@ -16,8 +17,8 @@ export const openHost = async (
   logbook?: Logbook, // the running server's (start.ts); a command's library keeps a silent one
 ) => {
   mkdirSync(dir, { recursive: true })
-  const { preparePure } = await prepareBunSandbox()
-  return standalone(open(libraryFile(dir)), { scripted, page, preparePure }, logbook)
+  const { preparePure, runCodeModeEffect } = await prepareBunSandbox()
+  return standalone(open(libraryFile(dir)), { scripted, page, preparePure, runCodeModeEffect }, logbook)
 }
 
 /** The standalone tavern over a library already open: `openHost`'s, and the app's (packages/app), whose host holds the file. */
@@ -27,7 +28,13 @@ export const standalone = (
     scripted,
     page,
     preparePure,
-  }: { scripted?: boolean; page?: boolean; preparePure?: (source: string) => PureInvoker },
+    runCodeModeEffect,
+  }: {
+    scripted?: boolean
+    page?: boolean
+    preparePure?: (source: string) => PureInvoker
+    runCodeModeEffect?: RunCodeModeEffect
+  },
   logbook = openLogbook({ level: "quiet" }),
 ) => {
   const model = scripted ? fake((call) => defaultAnswer(readStage(call), { notes: "", options: [] })) : undefined
@@ -36,6 +43,7 @@ export const standalone = (
     scripted,
     page,
     ...(preparePure && { preparePure }),
+    ...(runCodeModeEffect && { runCodeModeEffect }),
     ...(model && { model: () => model, pinned: true }),
     logbook,
   })

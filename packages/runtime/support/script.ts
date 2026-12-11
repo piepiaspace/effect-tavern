@@ -79,13 +79,19 @@ export const readStage = (o: FakeCall): StageDoc => {
   const schemas = rawProps
     ? Object.fromEntries(Object.entries(rawProps).filter(([k]) => !finish || k !== "answers"))
     : undefined
+  const hasRunCode = tools.includes("run_code")
+  const runCodePhase: Phase = last.startsWith("<scene>")
+    ? "record"
+    : msgs.some((m) => m.includes("Available ("))
+      ? "lookup"
+      : "direct"
   return {
     tools,
     subject: unwrap(last),
     phase: (tools.includes("finish_record")
       ? "record"
-      : tools.includes("search_context")
-        ? "lookup"
+      : hasRunCode
+        ? runCodePhase
         : (o.responseFormat?.type === "json" && o.responseFormat.name) || "narrate") as Phase,
     known: after(lines, "Known: ")?.split("; ").filter(Boolean) ?? [],
     questions: qs.flatMap((l) => {
@@ -105,14 +111,24 @@ export const readStage = (o: FakeCall): StageDoc => {
  *  fills each asked product from `canned`, and synthesizes one row for any uncanned enum-table schema, narrate says hello. */
 export const defaultAnswer = (doc: StageDoc, canned: Record<string, unknown> = {}): FakeReply => {
   const json = (v: unknown) => ({ text: JSON.stringify(v) })
+  const commitCode = (value: unknown): FakeReply => ({
+    text: "",
+    toolCalls: [{ name: "run_code", input: { code: `return { kind: "commit", value: ${JSON.stringify(value)} }` } }],
+  })
   switch (doc.phase) {
     case "lookup":
-      return { text: "No additional context needed." }
+      return doc.tools.includes("run_code") ? commitCode({ deliver: [] }) : json({ deliver: [] })
     case "direct":
-      return { text: "{}" }
+      return doc.tools.includes("run_code") ? commitCode({}) : { text: "{}" }
     case "polish":
       return json(Object.fromEntries(doc.targets))
     case "record": {
+      if (doc.tools.includes("run_code")) {
+        return commitCode({
+          ...(canned.state !== undefined && { state: canned.state }),
+          ...(canned.events !== undefined && { events: canned.events }),
+        })
+      }
       const cross = new Set(doc.tools.filter((t) => t.startsWith("read_")).map((t) => t.slice(5)))
       const ids = [...new Set([...doc.asked, ...Object.keys(doc.schemas ?? {})])].filter((id) => !cross.has(id))
       const products = Object.fromEntries(
@@ -136,28 +152,22 @@ export const defaultAnswer = (doc: StageDoc, canned: Record<string, unknown> = {
   }
 }
 
-/** Scripted native retrieval, used by integration fixtures. Real tool output supplies IDs. */
+/** Scripted retrieval, used by integration fixtures. */
 export const lookupAnswer = (o: FakeCall, query?: string): FakeReply => {
-  const tool = o.prompt.findLast((m) => m.role === "tool")
-  if (tool?.role === "tool") {
-    const result = tool.content.at(-1)!
-    if (
-      result.type === "tool-result" &&
-      result.toolName === "search_context" &&
-      "value" in result.output &&
-      typeof result.output.value === "string"
-    ) {
-      const value = JSON.parse(result.output.value)
-      return {
-        text: "",
-        toolCalls: [
-          { name: "read_context", input: { refs: value.value.map((r: { resourceId: string }) => r.resourceId) } },
-        ],
-      }
-    }
-    return { text: "Context ready." }
+  const fnTools = o.tools?.filter((t) => t.type === "function") ?? []
+  if (fnTools.some((t) => t.name === "run_code")) {
+    const code = query
+      ? `const hits = await host.lore.search(${JSON.stringify(query)}); return { kind: "commit", value: { deliver: hits.map(h => h.resourceId) } }`
+      : 'return { kind: "commit", value: { deliver: [] } }'
+    return { text: "", toolCalls: [{ name: "run_code", input: { code } }] }
   }
-  return query
-    ? { text: "", toolCalls: [{ name: "search_context", input: { query } }] }
-    : { text: "No additional context needed." }
+  if (!query) return { text: '{"deliver":[]}' }
+  const needle = query.toLowerCase()
+  const lines = o.prompt.map(fakeText).join("\n").split("\n")
+  const deliver: string[] = []
+  for (const line of lines) {
+    const m = /^\s*((?:card|pack):[^\s]+)\s+(.*)$/.exec(line)
+    if (m && (m[1].toLowerCase().includes(needle) || m[2].toLowerCase().includes(needle))) deliver.push(m[1])
+  }
+  return { text: JSON.stringify({ deliver }) }
 }

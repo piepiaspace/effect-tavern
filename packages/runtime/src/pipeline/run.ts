@@ -1,11 +1,14 @@
 import { Effect, Stream } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Greeting } from "../card.ts"
+import { cardRules, createContextEngine, type StoryEvidencePort } from "../context-engine/index.ts"
 import type { Derived } from "../derived.ts"
 import { NodeId } from "../ids.ts"
 import type { Input, Opening } from "../journal.ts"
 import * as Log from "../log.ts"
+import { expand } from "../names.ts"
 import { Rejected } from "../rejected.ts"
+import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { Change, Events, StageAction, Turn, TurnError } from "../session.ts"
 import { setStage, type PostStageId } from "../stage-state.ts"
 import { callsFor, type ModelServices } from "./calls.ts"
@@ -18,11 +21,26 @@ import { narrationFor, type Landed } from "./stages/narration.ts"
 import { postStagesFor } from "./stages/post-stages.ts"
 import type { StoryLog } from "./story.ts"
 
-export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, models: ModelServices) => {
+export const pipelineFor = (
+  A: Assembly,
+  story: StoryLog,
+  derived: Derived,
+  models: ModelServices,
+  runtime: { readonly evidence: StoryEvidencePort; readonly runCodeModeEffect?: RunCodeModeEffect },
+) => {
   const calls = callsFor(A, models)
-  const scene = sceneFor(A, story, derived, calls)
-  const director = directorFor(scene, story, calls)
-  const compose = narrationFor(scene, story, calls, models.hat, director)
+  const contextEngine = createContextEngine({
+    card: A.prepared.card,
+    compiledState: A.prepared.state,
+    named: (text) => expand(text, A.resolved.names),
+    rules: () => cardRules(A.prepared.card, A.resolved.names),
+    calls,
+    evidence: runtime.evidence,
+    runCodeModeEffect: runtime.runCodeModeEffect,
+  })
+  const scene = sceneFor(A, story, derived, calls, contextEngine)
+  const director = directorFor(scene, story, calls, contextEngine)
+  const compose = narrationFor(scene, story, calls, models.hat, contextEngine)
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
     named,
@@ -70,7 +88,9 @@ export const pipelineFor = (A: Assembly, story: StoryLog, derived: Derived, mode
               signal,
               nodeId,
               "record",
-              work.needsRecord ? record(emit, work.context, work.pre, node) : Effect.succeed(EMPTY_RECORD),
+              work.needsRecord
+                ? record(emit, signal, chain(nodeId), nodeId, work.context, work.pre, node)
+                : Effect.succeed(EMPTY_RECORD),
             ).pipe(
               Effect.flatMap((g) =>
                 concluded(emit, nodeId, "record", g, (rec) =>

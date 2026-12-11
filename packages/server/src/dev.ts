@@ -19,7 +19,7 @@ import {
   type CompileOptions,
 } from "@effect-tavern/provider"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
-import { preparePureSync } from "@effect-tavern/runtime/src/sandbox/index.ts"
+import { prepareSandboxSync, type RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { mkdirSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -95,15 +95,18 @@ const scripted = Bun.env["MODEL"] === "fake"
 const scriptedModel = scripted && { ...fake(answer), hat: Bun.env["HAT"] }
 const model = scriptedModel ? () => scriptedModel : await live()
 
-let devPure: ((source: string) => PureInvoker) | undefined
-const preparePure = (source: string): PureInvoker => {
-  if (!devPure) {
+let devSandbox: ReturnType<typeof prepareSandboxSync> | undefined
+const getDevSandbox = () => {
+  if (!devSandbox) {
     const require = createRequire(import.meta.url)
     const bytes = readFileSync(require.resolve("quickjs-wasi/quickjs.wasm"))
-    devPure = preparePureSync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
+    devSandbox = prepareSandboxSync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength))
   }
-  return devPure(source)
+  return devSandbox
 }
+const preparePure = (source: string): PureInvoker => getDevSandbox().preparePure(source)
+const runCodeModeEffect: RunCodeModeEffect = (script, tools, signal, policy) =>
+  getDevSandbox().runCodeModeEffect(script, tools, signal, policy)
 
 const key = await localAnthropicKey()
 const { handler: wire } = tavern({
@@ -114,6 +117,7 @@ const { handler: wire } = tavern({
   scripted,
   page: true, // Vite serves it
   preparePure,
+  runCodeModeEffect,
   // a guest on Vite's terminal: finished turns and failures only (logbook.ts), its file beside the library
   logbook: openLogbook({
     guest: true,
