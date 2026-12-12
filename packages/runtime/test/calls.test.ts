@@ -10,6 +10,7 @@ import type { Hat } from "../src/fragment.ts"
 import { makeSession, type Event, type Phase } from "../src/session.ts"
 import { prose } from "../src/journal.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
+import { emitting } from "../src/pipeline/events.ts"
 import { loadCard, chat, theatersOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
@@ -65,6 +66,35 @@ const run = async (fail?: Phase, demand = false, cardOverride?: typeof card) => 
 
 const calls = (es: readonly Event[]) => es.filter((e) => e.kind === "call")
 const stages = (es: readonly Event[]) => es.filter((e) => e.kind === "stage")
+
+test("concurrent decision responses retain their request attempt and phase", async () => {
+  const events = await Effect.runPromise(
+    Stream.runCollect(
+      emitting(
+        (emit) =>
+          Effect.sync(() => {
+            const observe = emit.observe("record", "decision")
+            const first = {}
+            const second = {}
+            observe({ kind: "request", url: "https://example.test/first" }, "decision", first)
+            observe({ kind: "request", url: "https://example.test/second" }, "decision", second)
+            observe({ kind: "response", status: 500, ms: 2 }, "decision", second)
+            observe({ kind: "response", status: 200, ms: 3 }, "decision", first)
+          }),
+        () => {},
+      ),
+    ),
+  )
+  assert.deepEqual(
+    events.map((e) => e.kind === "exchange" && [e.phase, e.via, e.attempt]),
+    [
+      ["record", "decision", 1],
+      ["record", "decision", 2],
+      ["record", "decision", 2],
+      ["record", "decision", 1],
+    ],
+  )
+})
 
 test("a turn records every call it made", async () => {
   // a landed turn: one call per stage begun, none with a fault, each naming the model

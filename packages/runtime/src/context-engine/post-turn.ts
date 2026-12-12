@@ -61,7 +61,8 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
   const { card, compiledState, named, rules, calls, evidence, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
   const directorSpec = card.director
-  const playbook = typeof directorSpec === "object" ? named(directorSpec.playbook) : undefined
+  const playbook =
+    typeof directorSpec === "object" && directorSpec.playbook !== undefined ? named(directorSpec.playbook) : undefined
 
   const prepareSleep = (args: PrepareSleepInput): Effect.Effect<typeof EditorialNotesOutput.Type, TurnError> =>
     Effect.gen(function* () {

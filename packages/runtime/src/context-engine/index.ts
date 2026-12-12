@@ -6,7 +6,6 @@ import { makePostTurn } from "./post-turn.ts"
 import { makePrepareTurn } from "./pre-turn.ts"
 import { shouldUseRecordCodeMode, type ContextEngineDeps } from "./shared.ts"
 
-export * from "./bm25.ts"
 export * from "./evidence.ts"
 export * from "./host.ts"
 export * from "./memory-port.ts"

@@ -4,7 +4,7 @@
 // 3. At most ONE LLM call (Fast Path B `calls.obj` or Heavy Path C `run_code`) tailored to (needLookup, needDirect)
 import { modelError } from "@effect-tavern/provider"
 import { Effect, Option, Schema } from "effect"
-import { catalogBlock, contextLookup, latest, type Catalog, type DeliverySnapshot, type Resource } from "../context.ts"
+import { catalogBlock, contextLookup, latest, type DeliverySnapshot, type Resource } from "../context.ts"
 import { HI, lookupQuestions, lookupSelect, probabilityOf } from "../decision.ts"
 import { epoch } from "../history.ts"
 import type { NodeId } from "../ids.ts"
@@ -18,7 +18,6 @@ import { untilStop, type TurnSignal } from "../pipeline/signal.ts"
 import { directAsk, lookupAsk, tag, turnDirection } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
-import { searchBm25 } from "./bm25.ts"
 import { createOffstageHost, createRunCodeTool, isRunCodeCommit } from "./host.ts"
 import {
   decideUsageValue,
@@ -39,24 +38,6 @@ const LookupWithDirectorOutput = Schema.Struct({
 const DirectionOnlyOutput = Schema.Struct({ nextDirection: Schema.optionalKey(Schema.NullOr(Schema.String)) })
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
-
-const bm25FallbackCatalog = (lookup: ReturnType<typeof contextLookup>, query: string, base: Catalog): string => {
-  if (base.complete) return catalogBlock(base)
-  const hits = query.trim() ? searchBm25(query, lookup.searchDocs(), 8) : []
-  if (!hits.length) return catalogBlock(base)
-  const units = lookup.sandboxUnits()
-  const matched = hits.map(({ doc }) => {
-    const u = units.find((x) => x.resourceId === doc.id)
-    return {
-      resourceId: doc.id,
-      title: doc.title,
-      ...(doc.summary && { summary: doc.summary }),
-      ...(u?.resident && { resident: true as const }),
-      ...(u?.sections?.length && { sections: u.sections.map((s) => ({ resourceId: s.resourceId, title: s.title })) }),
-    }
-  })
-  return catalogBlock({ complete: false, counts: base.counts, matched })
-}
 
 export interface PrepareTurnInput {
   readonly emit: Emit
@@ -93,7 +74,8 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
   const { card, compiledState, named, rules, calls, evidence, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
   const directorSpec = card.director
-  const playbook = typeof directorSpec === "object" ? named(directorSpec.playbook) : undefined
+  const playbook =
+    typeof directorSpec === "object" && directorSpec.playbook !== undefined ? named(directorSpec.playbook) : undefined
   const hasDirector = Boolean(directorSpec)
 
   const checkDeviation = (emit: Emit, parent: Turn, notebook: StageNotebook | undefined, input: Input) => {
@@ -173,7 +155,14 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               const r = s.ids && lookup.read(s.ids)
               if (!r || !r.ok) return { lines: s.lines.map(({ read: _read, ...l }) => l) }
               const delivered = s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []
-              return { lines: s.lines, ...(settles && { value: delivered }), delivered }
+              return {
+                lines: s.lines,
+                ...(settles &&
+                  !(hasSandbox && r.value.some((item) => "sections" in item && item.sections?.length)) && {
+                    value: delivered,
+                  }),
+                delivered,
+              }
             },
             { semantic, decided: d },
           )
@@ -245,7 +234,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         })
 
         if (useCode && runCodeModeEffect) {
-          const d = decider ?? (yield* Effect.result(calls.resolveDecision(phase, emit)))
+          const d = phase === "lookup" && decider ? decider : yield* Effect.result(calls.resolveDecision(phase, emit))
           const decision = d._tag === "Success" ? d.success : undefined
           const decideUsage = emptyDecideUsage()
           const host = createOffstageHost({
@@ -332,6 +321,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           )
           if (outcome.status !== "completed" || !committed) {
             stages[phase] = { status: "failed", error: `stage did not commit (${outcome.status})` }
+            if (needLookup && needDirect) stages.direct = stages[phase]
             return
           }
           if (committed.deliver.length) {
@@ -363,7 +353,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
                 rules: needDirect ? rules() : undefined,
                 history: needDirect ? history : undefined,
                 hasDirector: needDirect,
-                catalog: bm25FallbackCatalog(lookup, queryText, view!),
+                catalog: catalogBlock(view!),
               }),
             ),
             { resolved: model },
@@ -405,7 +395,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const beforeDisclosures = lookup.disclosures.length
       const done = yield* untilStop(signal, Effect.result(llmStep))
       if (Option.isNone(done)) return undefined
-      if (done.value._tag === "Failure") stages[phase] = failed(done.value.failure)
+      if (done.value._tag === "Failure") {
+        stages[phase] = failed(done.value.failure)
+        if (needLookup && needDirect) stages.direct = stages[phase]
+      }
 
       if (lookup.delivered.length > beforeDelivered) deliveries.push(...lookup.delivered.slice(beforeDelivered))
       if (lookup.disclosures.length > beforeDisclosures) looked.push(...lookup.disclosures.slice(beforeDisclosures))

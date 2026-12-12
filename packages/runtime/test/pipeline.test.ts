@@ -100,7 +100,8 @@ it.effect.prop(
       assert.equal(turn.rawProse ?? prose(turn), FIRST)
       if (on("lookup")) assert.equal(turn.stages?.lookup?.status, "failed")
       assert.ok(turn.deliveries.length)
-      assert.equal(turn.stages?.direct, undefined)
+      if (on("lookup")) assert.deepEqual(turn.stages?.direct, turn.stages?.lookup)
+      else assert.equal(turn.stages?.direct, undefined)
       for (const stage of ["lookup", "polish"] as const) {
         const failed = turn.stages?.[stage]
         if (faults[stage] === "no-model") assert.equal(failed?.code, "no-model")

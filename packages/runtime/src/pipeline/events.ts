@@ -6,7 +6,7 @@ import type { Call, Event, Events, Phase, TurnError } from "../session.ts"
 
 /** `take`: the calls reported since the last take, for the action's next commit to file. */
 export type Emit = ((e: Event) => Effect.Effect<void>) & {
-  observe: (phase: Phase) => OnExchange
+  observe: (phase: Phase, via?: "decision") => OnExchange
   take: () => Call[]
   /** Whether the run is stopped, read at once (`TurnSignal.stopped`). */
   stopped: () => boolean
@@ -25,11 +25,23 @@ export const emitting = (
     let serial = 0
     const calls: Call[] = []
     let last: NodeId | undefined
-    const observe = (phase: Phase): OnExchange => {
+    const observe = (phase: Phase, via?: "decision"): OnExchange => {
       let attempt = 0
-      return (exchange, model) => {
-        if (exchange.kind === "request") attempt = ++serial
-        Queue.offerUnsafe(q, { kind: "exchange", phase, attempt, model, exchange })
+      const requests = new WeakMap<object, number>()
+      return (exchange, model, request) => {
+        if (exchange.kind === "request") {
+          attempt = ++serial
+          if (request) requests.set(request, attempt)
+        }
+        const correlated = request ? requests.get(request) : undefined
+        Queue.offerUnsafe(q, {
+          kind: "exchange",
+          phase,
+          attempt: correlated ?? attempt,
+          model,
+          exchange,
+          ...(via && { via }),
+        })
       }
     }
     const emit = Object.assign(

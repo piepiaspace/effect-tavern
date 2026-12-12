@@ -11,6 +11,17 @@ export interface Input {
   invoke?: readonly ResourceId[] // entries requested by the player this turn
 }
 
+/** The same turn boundary for persisted story summaries and in-memory evidence. */
+export const isTurnInput = (input: unknown): boolean => {
+  if (!input || typeof input !== "object") return false
+  const value = input as { text?: unknown; note?: unknown; invoke?: unknown }
+  return (
+    (typeof value.text === "string" && value.text !== "") ||
+    (value.note !== undefined && value.note !== null) ||
+    (Array.isArray(value.invoke) && value.invoke.length > 0)
+  )
+}
+
 export const StageNotebook = Schema.Struct({
   nextDirection: Schema.optionalKey(Schema.String),
   beats: Schema.optionalKey(Schema.Array(Schema.String)),

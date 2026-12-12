@@ -46,7 +46,6 @@ export const Theater = Schema.Struct({
   judge: Schema.optionalKey(Schema.String), // automatic theater only: semantic skip gate (#314)
 })
 export type Theater = typeof Theater.Type
-export const decodeTheaters = Schema.decodeUnknownSync(Schema.Array(Theater))
 
 export const isComposerTheater = (t: Pick<Theater, "surface">): boolean => t.surface === "composer"
 

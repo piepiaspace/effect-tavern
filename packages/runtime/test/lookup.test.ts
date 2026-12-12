@@ -129,7 +129,11 @@ test("Multi-hop follows run_code inspect then commit", async () => {
   const f = fixture(
     entries,
     (o, n) => {
-      if (n) assert.ok(o.prompt.some((m) => m.role === "tool"))
+      if (n) {
+        const toolResults = o.prompt.filter((m) => m.role === "tool")
+        assert.ok(toolResults.length)
+        assert.doesNotMatch(JSON.stringify(toolResults), /"sandbox"|"calls"|"console"|"decideUsage"/)
+      }
       return n === 0
         ? runCode('const hits = await host.lore.search("A points"); return { kind: "inspect", value: hits }')
         : runCode(
@@ -152,6 +156,7 @@ test("Multi-hop follows run_code inspect then commit", async () => {
   )
   const trace = f.calls.find((c) => c.phase === "lookup")!.out as { trace: { calls: unknown[] }[] }
   assert.equal(trace.trace.flatMap((s) => s.calls).length, 2)
+  assert.match(JSON.stringify(trace.trace[0]?.calls[0]), /"detail":\{"calls"/)
   const reword = await f.go(f.S.reword(t.id))
   assert.equal(f.lookup.length, 2)
   assert.deepEqual(reword.deliveries, t.deliveries)
@@ -549,10 +554,8 @@ test("The decision model over a complete catalog (#168, decision.ts) Selection, 
   assert.deepEqual(lookupSelect(Object.fromEntries(ps.map((_, i) => [`u${i}`, { probability: 0.1 }])), units).ids, [])
 })
 
-// In the turn: a complete catalog settled by the decision model, no LLM lookup call. An unread entry is asked by its
-// face alone; once the request holds it, its section is asked the turn after. Both go through read_context's own
-// path (snapshots, disclosures).
-test("In the turn: a complete catalog settled by the decision model, no LLM lookup call", async () => {
+// Native decisions read the parent face first, then Code Mode can inspect and select its sections in the same turn.
+test("Native lookup continues into sections during the same turn", async () => {
   const mira = {
     ...lore("mira", "Mira keeps the lighthouse."),
     sections: [{ id: "past", title: "Mira's years at sea.", text: "Mira's years at sea." }],
@@ -573,15 +576,15 @@ test("In the turn: a complete catalog settled by the decision model, no LLM look
   const scene = `开场。\n\n${"钟声从教堂传来。".repeat(200)}\n\n落幕。`
   const f = fixture(
     [...entries, mira],
-    () => done,
+    () => runCode('return { kind: "commit", value: { deliver: ["card:mira#past"] } }'),
     () => decision,
     scene,
   )
   const t = await f.go(f.S.act(f.g.id, { text: "her years at sea", note: "slow down" }))
-  assert.equal(f.lookup.length, 0)
+  assert.equal(f.lookup.length, 1)
   assert.deepEqual(
     t.deliveries.map((d) => d.resourceId),
-    ["card:mira"],
+    ["card:mira", "card:mira#past"],
   )
   assert.deepEqual(t.read, [{ id: "mira", layer: 1 }])
   assert.equal(sent.length, 1)
@@ -591,19 +594,16 @@ test("In the turn: a complete catalog settled by the decision model, no LLM look
   const row = f.calls.find((c) => c.via === "decision")!
   assert.equal(row.phase, "lookup")
   const out = row.out as { lines: { label: string; read?: true }[]; verdict: string; delivered: string[] }
-  assert.equal(out.verdict, "pass")
+  assert.equal(out.verdict, "escalate")
   assert.equal(out.lines.length, 5)
   assert.deepEqual(out.delivered, ["Mira keeps the lighthouse."])
   assert.deepEqual(
     out.lines.filter((l) => l.read).map((l) => l.label),
     ["Mira keeps the lighthouse."],
   )
-  // the turn after: the face is held, so its section is asked, and read
   const t2 = await f.go(f.S.act(t.id, { text: "her years at sea" }))
-  assert.equal(f.lookup.length, 0)
-  assert.ok(sent[1].questions.some((q) => q.includes("Mira's years at sea.")))
-  assert.ok(sent[1].questions.some((q) => q.includes("Mira keeps the lighthouse. › Mira's years at sea.")))
-  assert.ok(t2.deliveries.some((d) => d.resourceId === "card:mira#past"))
+  assert.equal(f.lookup.length, 1)
+  assert.ok(!t2.deliveries.some((d) => d.resourceId === "card:mira#past"))
 })
 
 test("Unlabeled faces and sections still use a single Decision pass, with authored evidence for the question", async () => {

@@ -44,7 +44,6 @@ export interface SourceRef {
   rawText?: string
   nodeId?: NodeId
   summaryRange?: { from: number; to: number }
-  pendingUpstream?: boolean
 }
 
 export type SpanKind =
@@ -58,7 +57,6 @@ export type SpanKind =
   | "input"
   | "context"
   | "turn"
-  | "correction"
   | "tail"
   | "wrap" // `harness.narrate.wrap`: the user message the harness adds under a hat's wrap (#220)
 
@@ -83,7 +81,6 @@ export type MessageSubzone =
   | "input"
   | "context"
   | "turn"
-  | "correction"
   | "tail"
   | "hat-tail"
   | "continuation" // the partial assistant reply on a length continuation

@@ -1,5 +1,5 @@
 // Pure in-memory StoryEvidencePort backed by Log.chain for runtime tests and offline `tavern card test`.
-import { textOf, type Turn } from "../journal.ts"
+import { isTurnInput, textOf, type Turn } from "../journal.ts"
 import * as Log from "../log.ts"
 import {
   clampLimit,
@@ -14,9 +14,6 @@ import {
   type HistoryWindowTurn,
   type StoryEvidencePort,
 } from "./evidence.ts"
-
-const isTurnInput = (input: Turn["input"]): boolean =>
-  input.text !== "" || input.note !== undefined || (input.invoke !== undefined && input.invoke.length > 0)
 
 export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvidencePort => ({
   searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {

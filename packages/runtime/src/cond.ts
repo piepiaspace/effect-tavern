@@ -58,6 +58,18 @@ export const lookup = (s: State, path: string): unknown => {
     if (!path.startsWith("/") && bucket && typeof bucket === "object" && Object.hasOwn(bucket, joined)) {
       return (bucket as Record<string, unknown>)[joined]
     }
+    if (head === "meta" && bucket && typeof bucket === "object") {
+      const fields = Object.keys(bucket as Record<string, unknown>)
+        .map((key) => ({ key, dot: key.startsWith("/") ? pointerToTokens(key).join(".") : key }))
+        .filter(({ dot }) => rest.join(".") === dot || rest.join(".").startsWith(dot + "."))
+        .sort((a, b) => b.dot.length - a.dot.length)
+      const field = fields[0]
+      if (field) {
+        const entry = (bucket as Record<string, unknown>)[field.key]
+        const tail = rest.slice(field.dot.split(".").length)
+        return tail.length ? getAtPointer(entry, tokensToPointer(tail)) : entry
+      }
+    }
     return getAtPointer(bucket, tokensToPointer(rest))
   }
   if (head === "state" && s.state && typeof s.state === "object") {
@@ -78,7 +90,8 @@ export const holds = (c: Cond, s: State, events: readonly string[] = []): boolea
   if ("not" in c) return !holds(c.not, s, events)
   if ("event" in c) return events.includes(c.event)
   if ("band" in c) {
-    const ptr = normalizePointer(c.path.replace(/^state\./, ""))
+    const statePath = c.path.replace(/^state\./, "").replace(/^\/state(?=\/|$)/, "")
+    const ptr = normalizePointer(statePath)
     const meta = s.meta as Record<string, { band?: string }> | undefined
     const band = meta?.[ptr]?.band ?? meta?.[c.path]?.band
     return typeof band === "string" && (typeof c.band === "string" ? c.band === band : c.band.includes(band))

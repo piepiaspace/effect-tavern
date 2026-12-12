@@ -33,7 +33,14 @@ export const lockdown = String.raw`
       if (value instanceof ArrayBuffer) return value.slice(0);
       const out = Object.create(Object.getPrototypeOf(value) === null ? null : Object.prototype);
       seen.set(value, out);
-      for (const key of Object.keys(value)) out[key] = clone(value[key], seen);
+      for (const key of Object.keys(value)) {
+        Object.defineProperty(out, key, {
+          value: clone(value[key], seen),
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+      }
       return out;
     };
     globalThis.structuredClone = function structuredClone(value) { return clone(value, new Map()); };
@@ -102,7 +109,7 @@ export const bootstrap = String.raw`(function(bridge, namesJson, snapshotJson) {
   if (snap) {
     const readPtr = (obj, path) => {
       if (typeof path !== "string") throw new TypeError("host.state.pointer(path): path must be a string");
-      if (!path || path === "/") return obj;
+      if (!path) return obj;
       const segs = path.startsWith("/")
         ? path.slice(1).split("/").map(s => s.replace(/~1/g, "/").replace(/~0/g, "~"))
         : path.split(".");

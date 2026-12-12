@@ -22,7 +22,7 @@ import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
 import { prepareHat } from "./preview.ts"
 import { directAsk, lookupAsk, recordAsk, requestDetailed, turnDirection, type Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
-import { applyPatch, cardLogicSource, compileState, fieldLabel, getAtPointer, type CompiledState } from "./state.ts"
+import { applyPatch, cardLogicSource, compileState, fieldMeta, type CompiledState } from "./state.ts"
 import { compileCardLogic, type PureInvoker } from "./state-check.ts"
 import { tokens } from "./tokens.ts"
 import type { OmittedItem } from "./trace.ts"
@@ -102,22 +102,10 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const overridePatch = overrides(compiled, openedState, o.state)
   const s = overridePatch.length ? applyPatch(openedState, overridePatch) : openedState
 
-  const metaOf = (st: Schema.Json) => {
-    const out: Record<string, { label: string; band?: string; bandLabel?: string }> = {}
-    for (const f of compiled.listFields()) {
-      if (!f.annotations.bands?.length) continue
-      const band = compiled.bandOf(f.pointer, getAtPointer(st, f.pointer))
-      out[f.pointer] = {
-        label: fieldLabel(f),
-        ...(band ? { band: band.id, bandLabel: band.label } : {}),
-      }
-    }
-    return out
-  }
   const scope = (st: Schema.Json) => ({
     state: st,
     derived: logic?.hasDerive ? logic.derive(st) : {},
-    meta: metaOf(st),
+    meta: fieldMeta(compiled, st),
   })
   const context = scope(s)
   const events = [...(g?.events ?? []), ...(o.events ?? [])]
@@ -257,7 +245,10 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       ? directAsk({
           codeMode: directCode,
           history: proseText ? [{ input: inputText, prose: proseText }] : [],
-          playbook: typeof card.director === "object" ? expand(card.director.playbook, R.names) : undefined,
+          playbook:
+            typeof card.director === "object" && card.director.playbook !== undefined
+              ? expand(card.director.playbook, R.names)
+              : undefined,
           rules: lines(card.guard, R.names),
           state: compiled.visibleState(s),
           derived: logic?.hasDerive ? logic.derive(s) : {},
@@ -269,7 +260,10 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
             state: visibleStateText,
             ...(card.director && {
               history: g?.text ? [{ input: "", prose: expand(g.text, R.names) }] : undefined,
-              playbook: typeof card.director === "object" ? expand(card.director.playbook, R.names) : undefined,
+              playbook:
+                typeof card.director === "object" && card.director.playbook !== undefined
+                  ? expand(card.director.playbook, R.names)
+                  : undefined,
               rules: lines(card.guard, R.names),
               hasDirector: true,
             }),

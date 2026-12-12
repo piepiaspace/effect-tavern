@@ -5,7 +5,7 @@ import { turnDeliveries, freeze, latest, type DeliverySnapshot } from "../../con
 import type { ContextEngine } from "../../context-engine/index.ts"
 import { ModelError, modelError, streamed, type Message, type Model, type Usage } from "@effect-tavern/provider"
 import { Effect, Stream, type Schema } from "effect"
-import { applyPatch } from "../../state.ts"
+import { replayPatch } from "../../state-replay.ts"
 import type { Hat } from "../../fragment.ts"
 import { textOf as proseOf, type Input, type Opening } from "../../journal.ts"
 import type { SiblingKind, StageMap } from "../../stage-state.ts"
@@ -147,7 +147,7 @@ export const narrationFor = (
       const opening = start ?? base?.opening
       const openPatches = opening?.patches ?? []
       const openEvents = opening?.events ?? []
-      const openState: Schema.Json = openPatches.length ? applyPatch(here.state, openPatches) : here.state
+      const openState: Schema.Json = openPatches.length ? replayPatch(here.state, openPatches) : here.state
       const pre = here.context(openState)
       const resources = here.resources(openState)
       const resident = here.resident(!!boundary)

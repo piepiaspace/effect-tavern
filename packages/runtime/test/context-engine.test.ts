@@ -3,7 +3,11 @@ import { fake, type BoundDecision, type FakeCall, type FakeReply } from "@effect
 import { Effect, Stream } from "effect"
 import { test } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
-import { searchBm25 } from "../src/context-engine/bm25.ts"
+import { contextLookup, resourcesAt } from "../src/context.ts"
+import { createRunCodeTool } from "../src/context-engine/host.ts"
+import { emptyDecideUsage } from "../src/context-engine/shared.ts"
+import { makeSignal } from "../src/pipeline/signal.ts"
+import { makeLore } from "../src/lore.ts"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
@@ -33,6 +37,122 @@ const collect = async (stream: Stream.Stream<Event, unknown>) => {
   return { node, calls }
 }
 
+test("run_code forwards the live TurnSignal and cancels a pending host call", async () => {
+  const stop = makeSignal()
+  const entered = Promise.withResolvers<void>()
+  const aborted = Promise.withResolvers<void>()
+  const tool = createRunCodeTool({
+    runCodeModeEffect: (code, tools, signal, policy) => {
+      assert.equal(signal, stop.signal)
+      return bunRunCodeModeEffect(code, tools, signal, policy)
+    },
+    host: {
+      snapshot: { state: {}, derived: {} },
+      tools: {
+        wait: (_args, signal) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener(
+              "abort",
+              () => {
+                aborted.resolve()
+                reject(new Error("host cancelled"))
+              },
+              { once: true },
+            )
+            entered.resolve()
+          }),
+      },
+    },
+    signal: stop.signal,
+    seed: 1,
+    maxSteps: 4,
+    decideUsage: emptyDecideUsage(),
+    validateCommit: (value) => ({ ok: true, value }),
+  })
+  const pending = tool.execute(
+    { code: 'await host.wait(); return { kind: "commit", value: {} };' },
+    {
+      toolCallId: "cancelled",
+      signal: new AbortController().signal,
+    },
+  )
+  await entered.promise
+  stop.send({ kind: "stop" })
+  const result = await pending
+  await aborted.promise
+  assert.equal(result.ok, false)
+  if (!result.ok) assert.match(result.message, /cancelled/)
+})
+
+test("Code Mode validates normalized catalog changes while retaining closed historical selections", async () => {
+  for (const attempts of [
+    ["scalar", "array", "preserved"],
+    ["normalized", "preserved"],
+  ]) {
+    const prompts: string[] = []
+    const pick = { type: "string", "x-catalog": "faces" }
+    const S = makeSession({
+      card: {
+        ...chat,
+        theaters: [],
+        state: {
+          schema: {
+            type: "object",
+            properties: {
+              mode: { type: "string" },
+              face: pick,
+              people: { type: "array", items: { type: "object", properties: { face: pick }, required: ["face"] } },
+            },
+            required: ["mode", "face", "people"],
+          },
+          initial: { mode: "initial", face: "historical", people: [{ face: "historical" }] },
+        },
+        catalogs: [
+          {
+            id: "faces",
+            items: [{ id: "historical", when: { any: [] } }, { id: "closed", when: { any: [] } }, { id: "open" }],
+          },
+        ],
+        logic: 'export function normalize(next) { if (next.mode === "normalized") next.face = "closed"; return next; }',
+      },
+      rows: () => ({}),
+      preparePure: bunPreparePure,
+      runCodeModeEffect: bunRunCodeModeEffect,
+      model: (phase) =>
+        fake((o) => {
+          if (phase !== "record") return defaultAnswer(readStage(o))
+          prompts.push(JSON.stringify(o.prompt))
+          const mode = attempts.shift()
+          assert.ok(mode)
+          const update =
+            mode === "scalar" ? 's.face = "closed";' : mode === "array" ? 's.people.push({ face: "closed" });' : ""
+          return {
+            text: "",
+            toolCalls: [
+              {
+                name: "run_code",
+                input: {
+                  code: `
+        const s = structuredClone(host.state.get());
+        s.mode = ${JSON.stringify(mode)};
+        ${update}
+        return { kind: "commit", value: { state: s } };
+      `,
+                },
+              },
+            ],
+          }
+        }),
+    })
+    const { node } = await collect(S.act(null, { text: "go" }))
+    assert.equal(attempts.length, 0)
+    assert.equal(node.stages?.record?.status, "committed")
+    assert.ok(prompts[0].includes('@x-catalog \\"faces\\" available IDs [\\"open\\"]'))
+    for (const prompt of prompts.slice(1)) assert.match(prompt, /unavailable catalog selection/)
+    assert.deepEqual(S.node(node.id).state, { mode: "preserved", face: "historical", people: [{ face: "historical" }] })
+  }
+})
+
 test("source.ts strips export default wrappers (arrow, function, object literal) in Tier 1 Code Mode", async () => {
   const signal = new AbortController().signal
   const r1 = await Effect.runPromise(
@@ -55,17 +175,34 @@ test("source.ts strips export default wrappers (arrow, function, object literal)
   assert.deepEqual(r3.value, { kind: "commit", value: { ok: 3 } })
 })
 
-test("BM25 with Intl.Segmenter ranks title matches above body mentions for Chinese and English", () => {
-  const docs = [
-    { id: "card:body", title: "港口杂记", body: "码头酒馆里有人提过一次猩红火漆。" },
-    { id: "card:title", title: "猩红火漆密令", summary: "旧码头行会的暗记", body: "关于火漆印章的来历。" },
-    { id: "card:en-body", title: "Harbor Log", body: "A passing note about the brass lighter." },
-    { id: "card:en-title", title: "Brass Lighter", body: "Engraved with a crow." },
+test("Shared lore search ranks authored names above body mentions across Chinese and English", () => {
+  const entries = [
+    lore("body", "港口杂记", "沈寄舟来过码头，提起猩红火漆与 brass lighter。"),
+    lore("title", "猩红火漆密令", "旧码头行会的暗记。"),
+    lore("name", "沈寄舟", "关于船长的来历。"),
+    lore("en-title", "Brass Lighter", "Engraved with a crow."),
   ]
-  const zh = searchBm25("猩红火漆", docs)
-  assert.equal(zh[0]?.doc.id, "card:title")
-  const en = searchBm25("brass lighter", docs)
-  assert.equal(en[0]?.doc.id, "card:en-title")
+  const lookup = contextLookup(
+    resourcesAt({
+      lore: makeLore(
+        entries.map((entry) => ({
+          id: entry.id,
+          title: entry.title,
+          layers: entry.layers ?? [entry.text ?? ""],
+          unlock: () => 1,
+        })),
+      ),
+      state: {},
+      seen: [],
+      packs: [],
+    }),
+    [],
+  )
+  assert.equal(lookup.search("猩红火漆")[0]?.resourceId, "card:title")
+  assert.equal(lookup.search("brass lighter")[0]?.resourceId, "card:en-title")
+  assert.equal(lookup.search("沈寄舟")[0]?.resourceId, "card:name")
+  lookup.read(["card:name"])
+  assert.ok(!lookup.search("沈寄舟").some((hit) => hit.resourceId === "card:name"))
 })
 
 test("host.lore.read is strictly read-only (zero disclosure) and sibling branches never see uncommitted peeks", async () => {

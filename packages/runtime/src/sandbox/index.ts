@@ -33,11 +33,6 @@ export type RunCodeModeEffect = (
   policy?: Policy & { launcher?: "worker" | "inline"; snapshot?: SandboxSnapshot },
 ) => Effect.Effect<RunResult, SandboxError>
 
-export interface SandboxRuntime {
-  readonly preparePure: (source: string) => ReturnType<ReturnType<typeof makePureCompiler>["preparePure"]>
-  readonly runCodeModeEffect: RunCodeModeEffect
-}
-
 function makePureCompiler(wasm: WebAssembly.Module) {
   const image = prepareRealm(wasm, limits(PURE, {}))
 
@@ -139,11 +134,6 @@ function makePureCompiler(wasm: WebAssembly.Module) {
   }
 
   return { image, preparePure }
-}
-
-/** Synchronous pure-only sandbox compiler for Bun / Node hosts (CLI, card check, server). */
-export function preparePureSync(input: Uint8Array<ArrayBuffer> | ArrayBuffer) {
-  return makePureCompiler(new WebAssembly.Module(input)).preparePure
 }
 
 /** Synchronous full sandbox (Tier 2 pure + Tier 1 Code Mode) for Bun / Node / test hosts. */

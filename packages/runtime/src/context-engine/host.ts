@@ -3,7 +3,7 @@ import { type BoundDecision, type Question, type StageTool, type Usage, stageToo
 import { Effect, Schema, Semaphore } from "effect"
 import type { contextLookup } from "../context.ts"
 import { NodeId } from "../ids.ts"
-import { textOf as proseOf, type StageNotebook, type Turn } from "../journal.ts"
+import { isTurnInput, textOf as proseOf, type StageNotebook, type Turn } from "../journal.ts"
 import type { TurnSignal } from "../pipeline/signal.ts"
 import {
   SandboxError,
@@ -13,9 +13,8 @@ import {
   type SandboxSnapshot,
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
-import { searchBm25 } from "./bm25.ts"
 import type { StoryEvidencePort } from "./evidence.ts"
-import { isTurnInput, type DecideUsageAccumulator } from "./shared.ts"
+import type { DecideUsageAccumulator } from "./shared.ts"
 
 const MAX_DECIDE_CONCURRENCY = 4
 
@@ -132,23 +131,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
       if (!lookup) return []
       const limit =
         typeof rawLimit === "number" && Number.isFinite(rawLimit) ? Math.max(1, Math.min(16, Math.floor(rawLimit))) : 8
-      const units = lookup.sandboxUnits()
-      const docs = lookup.searchDocs()
-      const hits = searchBm25(query, docs, limit)
-      return asJson(
-        hits.map(({ doc }) => {
-          const unit = units.find((u) => u.resourceId === doc.id)
-          return {
-            resourceId: doc.id,
-            title: doc.title,
-            ...(doc.summary && { summary: doc.summary }),
-            ...(unit?.resident && { resident: true as const }),
-            ...(unit?.sections?.length && {
-              sections: unit.sections.map((s) => ({ resourceId: s.resourceId, title: s.title })),
-            }),
-          }
-        }),
-      )
+      return asJson(lookup.search(query, "all", limit))
     },
     "lore.read": ([rawIds]) => {
       if (!Array.isArray(rawIds) || !rawIds.every((x) => typeof x === "string"))
@@ -230,7 +213,7 @@ export interface SandboxStepMeta {
 }
 
 export type RunCodeOutcome<T> =
-  | { readonly kind: "inspect"; readonly value: unknown; readonly sandbox: SandboxStepMeta; readonly hint?: string }
+  | { readonly kind: "inspect"; readonly value: unknown; readonly hint?: string }
   | { readonly kind: "commit"; readonly value: T; readonly sandbox: SandboxStepMeta }
 
 export const isRunCodeCommit = (v: unknown): v is { readonly kind: "commit"; readonly value: unknown } =>
@@ -287,7 +270,7 @@ export const createRunCodeTool = <T>({
 
     try {
       const res = await Effect.runPromise(
-        runCodeModeEffect(code, host.tools, abort.signal, { seed, snapshot: host.snapshot }).pipe(
+        runCodeModeEffect(code, host.tools, signal, { seed, snapshot: host.snapshot }).pipe(
           Effect.map((ok) => ({ ok: true as const, value: ok })),
           Effect.catch((err: SandboxError) => Effect.succeed({ ok: false as const, err })),
         ),
@@ -332,11 +315,11 @@ export const createRunCodeTool = <T>({
           value: {
             kind: "inspect",
             value: raw["value"],
-            sandbox,
             ...(isPenultimate && {
               hint: 'Final step remaining: return `{ kind: "commit", value: ... }` now.',
             }),
           } satisfies RunCodeOutcome<T>,
+          detail: sandbox,
         }
       }
       const checked = validateCommit(raw["value"])

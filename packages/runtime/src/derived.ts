@@ -1,4 +1,5 @@
-import type { JsonPatch, Schema } from "effect"
+import { replayPatch } from "./state-replay.ts"
+import type { Schema } from "effect"
 import type { Assembly } from "./assembly.ts"
 import { holds, type Cond, type State as Paths } from "./cond.ts"
 import {
@@ -14,7 +15,7 @@ import type { NodeId } from "./ids.ts"
 import { deliveredIn, deliveredOn, textOf as proseOf, type Turn } from "./journal.ts"
 import { key, type Disclosure } from "./lore.ts"
 import type { PlayerCatalogItem } from "./projection.ts"
-import { applyPatch, fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
+import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
 import { tokens } from "./tokens.ts"
 
@@ -65,39 +66,14 @@ const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
     return logic.derive(state)
   }
 
-  /** A stored patch replayed over its parent's state as it is now. A correction on an ancestor (setField) is never
-   *  refused for its descendants, so an op may meet a path that is gone: a `replace` whose key is gone adds it, an op
-   *  whose parent is gone is dropped, and the rest of the patch still lands. */
-  const replay = (base: Schema.Json, patch: readonly JsonPatch.JsonPatchOperation[]): Schema.Json => {
-    if (!patch.length) return base
-    try {
-      return applyPatch(base, patch)
-    } catch {
-      let cur = base
-      for (const op of patch) {
-        try {
-          cur = applyPatch(cur, [op])
-        } catch {
-          if (op.op !== "replace") continue
-          try {
-            cur = applyPatch(cur, [{ ...op, op: "add" }])
-          } catch {
-            // the op's parent is gone: nothing of it stands
-          }
-        }
-      }
-      return cur
-    }
-  }
-
   // prev ─opening→ pre ─patches→ afterTurn ─adjustPatch→ state: the player's correction wins over everything the turn
   // did. `post` is what this turn emitted that no gate of its own could read: a record answers after the prose, and a
   // static greeting has no gate, so its opening's events wait for the next turn's; a narrated opening read them itself.
   const settleFresh = (prev: Schema.Json, t: Turn) => {
     const openEvents = t.opening?.events ?? []
-    const pre = replay(prev, t.opening?.patches ?? [])
-    const afterTurn = replay(pre, t.patches)
-    const state = replay(afterTurn, t.adjustPatch ?? [])
+    const pre = replayPatch(prev, t.opening?.patches ?? [])
+    const afterTurn = replayPatch(pre, t.patches)
+    const state = replayPatch(afterTurn, t.adjustPatch ?? [])
     const gated = !!(t.input.text || t.input.note || t.input.invoke?.length)
     return {
       state,
@@ -375,7 +351,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
           turn: t,
           state: settled.state,
           derived: deriveOf(settled.state),
-          ...(heading ? { heading: title(heading, settled.state) } : {}),
+          ...(heading ? { heading: title(heading, compiled.visibleState(settled.state)) } : {}),
           events: settled.events,
           delivered: t.deliveries,
           playerCatalog: withCatalog ? playerCatalog(ownResources()) : [],

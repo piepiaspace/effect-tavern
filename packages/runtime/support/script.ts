@@ -7,8 +7,6 @@ import type { Phase } from "../src/session.ts"
 export interface StageDoc {
   phase: Phase
   subject: string // the unwrapped <input> / <draft> / <scene> text, or the last message's text on narrate
-  known: string[] // record's Known: items
-  questions: { id: string; options: string[] }[] // record's readout questions, option ids
   asked: string[] // record's product asks
   schemas?: Readonly<Record<string, unknown>> // per-product JSON schemas on record / theater calls
   tools: string[]
@@ -16,8 +14,6 @@ export interface StageDoc {
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
-const after = (lines: readonly string[], label: string) => lines.find((l) => l.startsWith(label))?.slice(label.length)
-const head = (s: string, sep: string) => s.slice(0, s.indexOf(sep)).trim()
 const unwrap = (s: string) =>
   /^<(?:input|draft|scene)>\n([\s\S]*?)\n<\/(?:input|draft|scene)>(?:\n|$)/.exec(s)?.[1] ?? s
 
@@ -60,25 +56,11 @@ const enumTableFallback = (s: unknown): unknown[] | undefined => {
 export const readStage = (o: FakeCall): StageDoc => {
   const msgs = o.prompt.map(fakeText)
   const last = msgs.at(-1) ?? ""
-  const lines = msgs.flatMap((m) => m.split("\n"))
-  const recordTask = last.split("\n</scene>\n\n")[1]?.split("\nQuestions: ")[0]?.split("\n") ?? []
-  const qs =
-    msgs
-      .find((m) => m.includes("\nQuestions: "))
-      ?.split("\nQuestions: ")[1]!
-      .split("\n") ?? []
+  const recordTask = last.split("\n</scene>\n\n")[1]?.split("\n") ?? []
   const fnTools = o.tools?.filter((t) => t.type === "function") ?? []
   const tools = fnTools.map((t) => t.name)
-  const finish = fnTools.find((t) => t.name === "finish_record")
-  const rootSchema = finish
-    ? finish.inputSchema
-    : o.responseFormat?.type === "json"
-      ? o.responseFormat.schema
-      : undefined
-  const rawProps = isRecord(rootSchema) && isRecord(rootSchema.properties) ? rootSchema.properties : undefined
-  const schemas = rawProps
-    ? Object.fromEntries(Object.entries(rawProps).filter(([k]) => !finish || k !== "answers"))
-    : undefined
+  const rootSchema = o.responseFormat?.type === "json" ? o.responseFormat.schema : undefined
+  const schemas = isRecord(rootSchema) && isRecord(rootSchema.properties) ? rootSchema.properties : undefined
   const hasRunCode = tools.includes("run_code")
   const runCodePhase: Phase = last.startsWith("<scene>")
     ? "record"
@@ -88,16 +70,9 @@ export const readStage = (o: FakeCall): StageDoc => {
   return {
     tools,
     subject: unwrap(last),
-    phase: (tools.includes("finish_record")
-      ? "record"
-      : hasRunCode
-        ? runCodePhase
-        : (o.responseFormat?.type === "json" && o.responseFormat.name) || "narrate") as Phase,
-    known: after(lines, "Known: ")?.split("; ").filter(Boolean) ?? [],
-    questions: qs.flatMap((l) => {
-      const m = /^(\S+): .*\[(.*)\]$/.exec(l)
-      return m ? [{ id: m[1], options: m[2].split(" | ").map((x) => head(x, ":")) }] : []
-    }),
+    phase: (hasRunCode
+      ? runCodePhase
+      : (o.responseFormat?.type === "json" && o.responseFormat.name) || "narrate") as Phase,
     asked: recordTask.flatMap((l) => /^(\w+): /.exec(l)?.[1] ?? []),
     ...(schemas && { schemas }),
     targets: [...last.matchAll(/<target id="(hit-\d+)"[^>]*>(.*?)<\/target>/g)].map(
@@ -107,8 +82,7 @@ export const readStage = (o: FakeCall): StageDoc => {
 }
 
 /** A well-formed answer for the stage, in `fake()`'s reply shape: lookup reads nothing, direct leaves the notebook
- *  empty, polish echoes every target, record answers each question with its first option,
- *  fills each asked product from `canned`, and synthesizes one row for any uncanned enum-table schema, narrate says hello. */
+ *  empty, polish echoes every target, record fills each asked theater from `canned`, and synthesizes one row for any uncanned enum-table schema, narrate says hello. */
 export const defaultAnswer = (doc: StageDoc, canned: Record<string, unknown> = {}): FakeReply => {
   const json = (v: unknown) => ({ text: JSON.stringify(v) })
   const commitCode = (value: unknown): FakeReply => ({
@@ -142,23 +116,12 @@ export const defaultAnswer = (doc: StageDoc, canned: Record<string, unknown> = {
           ...(canned.events !== undefined && { events: canned.events }),
         })
       }
-      const cross = new Set(doc.tools.filter((t) => t.startsWith("read_")).map((t) => t.slice(5)))
-      const ids = [...new Set([...doc.asked, ...Object.keys(doc.schemas ?? {})])].filter((id) => !cross.has(id))
-      const products = Object.fromEntries(
-        ids.map((id) => [id, Object.hasOwn(canned, id) ? canned[id] : enumTableFallback(doc.schemas?.[id])]),
+      const ids = [...new Set([...doc.asked, ...Object.keys(doc.schemas ?? {})])]
+      return json(
+        Object.fromEntries(
+          ids.map((id) => [id, Object.hasOwn(canned, id) ? canned[id] : enumTableFallback(doc.schemas?.[id])]),
+        ),
       )
-      if (!doc.tools.includes("finish_record")) return json(products)
-      const calls: NonNullable<FakeReply["toolCalls"]>[number][] = []
-      for (const id of cross) {
-        const value = canned[id]
-        if (value === undefined || value === "" || (Array.isArray(value) && !value.length)) continue
-        if (doc.tools.includes(`insert_${id}`))
-          for (const data of value as unknown[]) calls.push({ name: `insert_${id}`, input: { data } })
-        else calls.push({ name: `replace_${id}`, input: { value } })
-      }
-      const answers = canned.answers ?? Object.fromEntries(doc.questions.map((q) => [q.id, q.options[0]]))
-      calls.push({ name: "finish_record", input: doc.questions.length ? { ...products, answers } : products })
-      return { text: "", toolCalls: calls }
     }
     case "narrate":
       return { text: "hello world" }

@@ -45,9 +45,6 @@ export const decideUsageValue = (acc: DecideUsageAccumulator): Usage => ({
   cacheWrite: acc.cacheWrite,
 })
 
-export const isTurnInput = (input: Turn["input"]): boolean =>
-  input.text !== "" || input.note !== undefined || (input.invoke !== undefined && input.invoke.length > 0)
-
 export const recentScenes = (path: readonly Turn[]) => {
   const scenes: { input: string; prose: string }[] = []
   for (let i = path.length - 1; i >= 0 && scenes.length < 5; i--) {

@@ -29,8 +29,6 @@ export const Fragment = Schema.Struct({
 })
 export type Fragment = typeof Fragment.Type
 
-export const decodeFragments = Schema.decodeUnknownSync(Schema.Array(Fragment))
-
 /** What the model wrote, as parts: the prose, and reasoning carrying whatever the provider needs to take it back. */
 export type Part =
   | { type: "text"; text: string }

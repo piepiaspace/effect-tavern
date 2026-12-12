@@ -7,7 +7,7 @@ export type Label = (path: string) => string
 
 export const labels = (compiled: CompiledState): Label => {
   const m = new Map(compiled.listFields().map((f) => [f.pointer, fieldLabel(f)]))
-  return (p) => m.get(normalizePointer(p)) ?? p
+  return (p) => m.get(normalizePointer(p.replace(/^state\./, "").replace(/^\/state(?=\/|$)/, ""))) ?? p
 }
 
 const OP = { lt: "<", lte: "≤", gt: ">", gte: "≥" } as const

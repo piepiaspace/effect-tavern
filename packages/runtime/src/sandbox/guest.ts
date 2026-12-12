@@ -64,7 +64,11 @@ export function startGuest(image: Realm, request: Start, post: (event: GuestEven
         }
       }
     } catch (cause) {
-      finish({ kind: "error", message: interrupted() ? "Sandbox execution timed out" : messageOf(cause) })
+      const message = messageOf(cause)
+      finish({
+        kind: "error",
+        message: message === "interrupted" && interrupted() ? "Sandbox execution timed out" : message,
+      })
     } finally {
       remaining -= performance.now() - start
       deadline = Infinity

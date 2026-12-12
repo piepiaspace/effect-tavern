@@ -14,6 +14,7 @@ import { parseCard } from "../support/author.ts"
 import { plain } from "../support/rows.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
 import { runScenario } from "../support/scenario.ts"
+import { viewNode } from "../support/view-node.ts"
 
 const dir = resolve(import.meta.dirname, "../../../skills/card-author/examples")
 const checked = validateCard(parseCard(readFileSync(resolve(dir, "status-view.yaml"), "utf8")), {
@@ -63,6 +64,14 @@ test("The `radio` view on the second turn: two rows, each with a picture from th
   assert.equal(readPath(hudScope, "meta.warmth.ratio"), 0.6)
   assert.equal(readPath(hudScope, "derived.supply_total"), 9)
   assert.equal(readPath(hudScope, "consts.chores.0.label"), "添一块柴")
+})
+
+test("card view --views prepares card logic before projecting views", async () => {
+  const input = await viewNode(checked.card!)
+  assert.deepEqual(
+    input.views.map((view) => view.id),
+    ["hud", "radio"],
+  )
 })
 
 test("The minimal starter template also passes validation with zero diagnostics", () => {

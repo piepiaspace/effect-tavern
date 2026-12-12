@@ -4,9 +4,11 @@
 import type { Card } from "../src/card.ts"
 import type { Layer } from "../src/layer.ts"
 import { cardView } from "../src/session.ts"
+import { prepareCard } from "../src/assembly.ts"
 import { overrides } from "../src/view.ts"
 import type { PreviewInput } from "../src/view-preview.ts"
 import { plain } from "./rows.ts"
+import { bunPreparePure } from "./sandbox.ts"
 import { decodeScenario, playScenario } from "./scenario.ts"
 
 export interface At {
@@ -52,7 +54,8 @@ export const viewNode = async (card: Card, at: At = {}): Promise<PreviewInput & 
   const patches = overrides(session.compiledState, session.node(head).state, at.state)
   if (patches.length) session.setField(head, patches)
   const node = session.timelineNode(head)
-  const view = cardView(card, at.pack ? { pack: at.pack } : plain)
+  const prepared = prepareCard(card, 0, undefined, { preparePure: bunPreparePure })
+  const view = cardView(prepared, at.pack ? { pack: at.pack } : plain)
   return {
     views: view.views ?? [],
     node,

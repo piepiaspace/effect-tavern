@@ -204,7 +204,10 @@ const show = Command.make(
       Flag.withDescription("field=value, set after the greeting; repeat the flag for more fields"),
       Flag.optional,
     ),
-    greeting: Flag.Int("greeting").pipe(Flag.withDescription("apply greetings[n].do first (0-based)"), Flag.optional),
+    greeting: Flag.Int("greeting").pipe(
+      Flag.withDescription("select the greeting to preview (0-based)"),
+      Flag.optional,
+    ),
     stage: Flag.Literals("stage", phases).pipe(
       Flag.withDescription("the stage whose document to print (default narrate)"),
       Flag.optional,

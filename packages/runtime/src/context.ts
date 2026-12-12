@@ -274,25 +274,26 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
   /** The search units: an entry (never a section) whose own face is unread, or that still has an unread section. */
   const readable = () =>
     resources.filter((r) => !r.of && accessible(r) && ((open(r) && unheld(r)) || sectionsOf(r.resourceId).length))
-  const search = (query: string, scope: "all" | Source = "all") => {
-    const pool = readable()
-      .filter((r) => scope === "all" || r.source === scope)
-      .map((r) => {
-        const sections = sectionsOf(r.resourceId)
-        return {
-          r,
-          sections,
-          name: r.resourceId.toLowerCase().replace(/^.*[:/]/, ""),
-          anchor: [r.resourceId, r.title, ...(r.summary ? [r.summary] : [])].join("\n").toLowerCase(),
-          // a resident face is already in the request: only its name and its unread sections can match
-          text: [
-            ...(unheld(r) ? [r.text] : []),
-            ...sections.map((x) => (x.text.startsWith(x.title) ? x.text : `${x.title}\n${x.text}`)),
-          ]
-            .join("\n")
-            .toLowerCase(),
-        }
-      })
+  const buildSearchIndex = () =>
+    readable().map((r) => {
+      const sections = sectionsOf(r.resourceId)
+      return {
+        r,
+        sections,
+        name: r.resourceId.toLowerCase().replace(/^.*[:/]/, ""),
+        anchor: [r.resourceId, r.title, ...(r.summary ? [r.summary] : [])].join("\n").toLowerCase(),
+        // a resident face is already in the request: only its name and its unread sections can match
+        text: [
+          ...(unheld(r) ? [r.text] : []),
+          ...sections.map((x) => (x.text.startsWith(x.title) ? x.text : `${x.title}\n${x.text}`)),
+        ]
+          .join("\n")
+          .toLowerCase(),
+      }
+    })
+  let searchIndex: ReturnType<typeof buildSearchIndex> | undefined
+  const search = (query: string, scope: "all" | Source = "all", limit = 8) => {
+    const pool = (searchIndex ??= buildSearchIndex()).filter(({ r }) => scope === "all" || r.source === scope)
     const terms = termsOf(
       query,
       pool.flatMap((x) => [x.anchor, x.text]),
@@ -310,7 +311,7 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
       .map((x) => ({ ...x, s: score(x) }))
       .filter(({ s }) => s[0] + s[2] > 0)
       .sort((a, b) => b.s.reduce((d, n, i) => d || n - a.s[i], 0))
-      .slice(0, 8)
+      .slice(0, limit)
       .map(({ r, sections }) => {
         const summary = r.summary?.replace(/\s+/g, " ").slice(0, 240)
         return {
@@ -364,6 +365,7 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
       if (previous?.revision === r.revision) return { resourceId: r.resourceId, revision: r.revision, resident: true }
       const snapshot = freeze(r, previous)
       held.set(r.resourceId, snapshot)
+      searchIndex = undefined
       delivered.push(snapshot)
       disclosures.push(...r.disclosures)
       return snapshot
@@ -432,26 +434,12 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
     }
     return { ok: true as const, value: out }
   }
-  const searchDocs = () =>
-    readable().map((r) => {
-      const sections = sectionsOf(r.resourceId)
-      return {
-        id: r.resourceId,
-        title: r.title.slice(0, 160),
-        ...(r.summary && { summary: r.summary.replace(/\s+/g, " ").slice(0, 240) }),
-        body: [
-          ...(unheld(r) ? [r.text] : []),
-          ...sections.map((x) => (x.text.startsWith(x.title) ? x.text : `${x.title}\n${x.text}`)),
-        ].join("\n"),
-      }
-    })
   const hasReadableSections = () => readable().some((r) => sectionsOf(r.resourceId).length > 0)
   return {
     readable,
     units,
     sandboxUnits,
     search,
-    searchDocs,
     hasReadableSections,
     catalog,
     planDeliveries,

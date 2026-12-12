@@ -122,7 +122,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
   const resolveDecision = (phase: Phase, emit: Emit) =>
     Effect.gen(function* () {
       yield* running(emit.stopped)
-      const D = yield* configured(() => decisionFor?.(emit.observe(phase)))
+      const D = yield* configured(() => decisionFor?.(emit.observe(phase, "decision")))
       return D && unlessStoppedDecision(D, emit.stopped)
     })
   const ask = (state: Paths, input: Input, a: Ask) => (M: Model) => {
@@ -153,12 +153,12 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
     phase: Phase,
     schema: S,
     messages: (model: Model) => Message[],
-    about?: AskMeta & { readonly resolved?: Model },
+    about?: AskMeta & { readonly resolved?: Model; readonly validate?: (value: S["Type"]) => void },
   ) =>
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const t0 = Date.now()
-      const { resolved, ...askAbout } = about ?? {}
+      const { resolved, validate, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
       const msgs = messages(M)
       // effort and the output ceiling are the bound model entry's own: the harness names neither (an unset one sends
@@ -169,6 +169,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
         effort: M.effort,
         maxOutputTokens: M.maxOutputTokens,
       }).pipe(
+        Effect.tap((result) => Effect.try({ try: () => validate?.(result.value), catch: modelError })),
         Effect.tapError((e) => emit({ ...failedCall(phase, msgs, model, t0, e), ...askAbout })),
         // cut by a Stop or a skip: the call is still the node's, said cancelled
         Effect.onInterrupt(() =>

@@ -18,8 +18,6 @@ test("Hand-built StageDoc & raw JSON Schema variants", () => {
   const legacyDoc: StageDoc = {
     phase: "record",
     subject: "scene",
-    known: [],
-    questions: [],
     asked: ["notes", "custom_cg"],
     tools: [],
     targets: [],

@@ -80,7 +80,7 @@ export interface DraftTarget {
   readonly input: Input
 }
 export type Event =
-  | { kind: "exchange"; phase: Phase; attempt: number; model: string; exchange: Exchange }
+  | { kind: "exchange"; phase: Phase; attempt: number; model: string; exchange: Exchange; via?: "decision" }
   | { kind: "stage"; phase: Phase; draft?: DraftTarget }
   | { kind: "delta"; part: Part }
   // `via: "decision"`: a stage's pass on the decision model (`decisionPass`), not a language model call
@@ -363,6 +363,13 @@ export const makeSession = ({
           return Stream.fail(new Rejected({ message: `${op.path}: not a field the player sets at the start` }))
       }
       const patches = [...(g.patches ?? []), ...(a.patches ?? [])]
+      if (patches.length) {
+        try {
+          compiledState.validate(applyPatch(compiledState.initial, patches))
+        } catch (cause) {
+          return Stream.fail(new Rejected({ message: cause instanceof Error ? cause.message : String(cause) }))
+        }
+      }
       const events = g.events ?? []
       const note = [g.note?.trim() && g.note, a.note?.trim() && a.note].filter(Boolean).join("\n\n")
       if (g.text?.trim() && !note)
@@ -548,7 +555,7 @@ export const makeSession = ({
       return scope(A).prepareNotebook(id, () => active() && assembly() === A)
     },
     setNotebook: (id: NodeId, notebook: StageNotebook): Change =>
-      now().amend(id, (cur) => ({ node: { ...cur, notebook, notebookEdited: true }, fold: false }))!,
+      now().amend(id, (cur) => ({ node: { ...cur, notebook, notebookEdited: true }, fold: true }))!,
     /** Player sovereignty: validates each patch op against its target sub-schema on the current node and appends to
      *  `adjustPatch` (applied last in the fold). Never refuses a player edit because of old descendant branches. */
     setField: (nodeId: NodeId, patches: readonly JsonPatch.JsonPatchOperation[]): Change => {
@@ -564,7 +571,7 @@ export const makeSession = ({
             throw new Rejected({ message: `${op.path}: cannot remove required state field` })
           if ((op.op === "add" || op.op === "replace") && node.validate) node.validate(op.value)
         }
-        applyPatch(currentState, patches)
+        S.compiledState.validate(applyPatch(currentState, patches))
       } catch (cause) {
         if (cause instanceof Rejected) throw cause
         if (cause instanceof StateError || Schema.isSchemaError(cause)) throw new Rejected({ message: cause.message })

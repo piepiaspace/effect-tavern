@@ -128,6 +128,8 @@ export const decodeEvidenceCursor = (cursor: string | undefined, anchorNodeId: N
   if (!m) throw new Error(`invalid evidence cursor: ${cursor}`)
   const cursorAnchor = Number(m[1])
   const offset = Number(m[2])
+  if (!Number.isSafeInteger(cursorAnchor) || !Number.isSafeInteger(offset))
+    throw new Error(`invalid evidence cursor: ${cursor}`)
   if (cursorAnchor !== anchorNodeId)
     throw new Error(`evidence cursor anchor mismatch: expected ${anchorNodeId}, got ${cursorAnchor}`)
   return offset

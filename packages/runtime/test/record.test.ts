@@ -4,7 +4,7 @@ import { NodeId, ProductId, ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
 import { fake, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Fiber, Schema, Stream } from "effect"
-import { makeSession, outcome, type Turn } from "../src/session.ts"
+import { makeSession, outcome, type Turn, type Event } from "../src/session.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { checkValue } from "../src/author.ts"
 import { viewBindings } from "../src/view-bindings.ts"
@@ -43,6 +43,37 @@ test("Inactive theaters and passages have the same persistence cost as plain cha
       [[node.id, undefined]],
     )
   }
+})
+
+test("Session edits and openings validate the complete resulting state", async () => {
+  const state: StateSpec = {
+    schema: {
+      type: "object",
+      properties: {
+        list: { type: "array", items: { type: "string" }, maxItems: 1, "x-start": true },
+      },
+      required: ["list"],
+    },
+    initial: { list: ["one"] },
+  }
+  const T = makeSession({
+    card: {
+      ...chat,
+      state,
+      greetings: [{ text: "Start", patches: [{ op: "replace", path: "/list", value: ["one", "two"] }] }],
+    },
+    rows: () => theatersOff,
+    model: () => fake((o) => defaultAnswer(readStage(o))),
+  })
+  const root = T.greet({ text: "Base" }).node!.id
+
+  assert.throws(
+    () => T.setField(root, [{ op: "replace", path: "/list", value: ["one", "two"] }]),
+    /length of at most 1/i,
+  )
+  assert.deepEqual(T.context(root).state, { list: ["one"] })
+  await assert.rejects(Effect.runPromise(Stream.runDrain(T.begin({ greeting: 0 }))), /length of at most 1/i)
+  assert.equal(T.log.nodes.size, 1)
 })
 
 let replies: FakeReply[] = []
@@ -558,8 +589,20 @@ test("A draft that merges past the schema fails the record and writes nothing", 
     rows: () => ({}),
     model: () => fake((o) => (isStateRecord(o) ? json({ state: { log: ["b"] } }) : defaultAnswer(readStage(o)))),
   })
-  const t = await Effect.runPromise(outcome(T.act(null, { text: "go" })))
+  const calls: Extract<Event, { kind: "call" }>[] = []
+  const t = await Effect.runPromise(
+    outcome(
+      T.act(null, { text: "go" }).pipe(
+        Stream.tap((event) =>
+          Effect.sync(() => {
+            if (event.kind === "call") calls.push(event)
+          }),
+        ),
+      ),
+    ),
+  )
   assert.equal(t.stages?.record?.status, "failed")
+  assert.ok(calls.find((call) => call.phase === "record")?.fault)
   assert.match(t.stages?.record?.error ?? "", /at most 1/)
   assert.deepEqual(t.patches, [])
   assert.deepEqual(T.context(t.id).state, { log: ["a"] })
