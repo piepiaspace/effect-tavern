@@ -46,6 +46,5 @@ Full-stack harness for AI roleplay and interactive fiction — breaking SillyTav
 - `packages/server` — SQLite store, HTTP/SSE host, `tavern` CLI
 - `packages/client` — Solid 2.0 + `@ui-sdk` web client
 - `packages/app` — desktop/mobile webview app (Go / MyGo)
-- `packages/systemproxy` — OS proxy detection (Go)
 - `site/` — docs site (follow `site/AGENT.md`)
 - `skills/`, `samples/`, `tools/` — agent skills, exemplar cards, repo scripts

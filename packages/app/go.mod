@@ -4,7 +4,6 @@ go 1.27.4
 
 require (
 	github.com/egoist/mygo v1.0.0-beta.12
-	github.com/piepiaspace/effect-tavern/packages/systemproxy v0.0.0
 	golang.org/x/net v0.59.0
 	modernc.org/sqlite v1.62.0
 )
@@ -31,5 +30,3 @@ require (
 )
 
 tool github.com/egoist/mygo/cmd/mygo
-
-replace github.com/piepiaspace/effect-tavern/packages/systemproxy => ../systemproxy

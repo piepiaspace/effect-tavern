@@ -12,7 +12,6 @@ import (
 
 	"github.com/egoist/mygo/netproxy"
 	"github.com/egoist/mygo/plugins/fetch"
-	desktop "github.com/piepiaspace/effect-tavern/packages/systemproxy"
 	"golang.org/x/net/http/httpproxy"
 )
 
@@ -96,7 +95,7 @@ func environmentRoute(r *http.Request, cfg *httpproxy.Config, lowerAll, upperAll
 }
 
 var systemProxy = netproxy.Proxy
-var osOnlyProxy = func(r *http.Request) (*url.URL, error) { return desktop.Lookup(r.Context(), r.URL) }
+var osOnlyProxy = func(r *http.Request) (*url.URL, error) { return netproxy.System(r.URL), nil }
 var defaultAppProxy = readDefaultProxy
 
 // updaterHTTPClient returns an http.Client whose transport routes through the app's saved default proxy
