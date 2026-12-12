@@ -297,6 +297,10 @@ const theaterTexts = (card: Card): [string, string | undefined][] =>
     [`theaters.${t.id}.text`, t.text],
     [`theaters.${t.id}.judge`, t.judge],
   ])
+const directorPlaybook = (card: Card): [string, string][] =>
+  typeof card.director === "object" && card.director.playbook !== undefined
+    ? [["director.playbook", card.director.playbook]]
+    : []
 const promptStrings = (node: unknown, path: string): [string, string][] => {
   if (!node || typeof node !== "object") return []
   if (Array.isArray(node)) return node.flatMap((x, i) => promptStrings(x, `${path}[${i}]`))
@@ -306,13 +310,12 @@ const promptStrings = (node: unknown, path: string): [string, string][] => {
 }
 const named = (card: Card): [string, string][] => [
   ...texts(card),
-  ...(typeof card.director === "object" ? [["director.playbook", card.director.playbook] as [string, string]] : []),
+  ...directorPlaybook(card),
   ...(card.views ?? []).flatMap((v) => constStrings("views." + v.id + ".consts", v.consts ?? {})),
   ...theaterTexts(card).filter((x): x is [string, string] => x[1] !== undefined),
   ...card.guard.map((g, i): [string, string] => [`guard[${i}]`, g]),
   ...(card.state ? promptStrings(card.state.schema, "state.schema") : []),
 ]
-
 // ───────── JSON Schema fragments: catalogs and media shapes ─────────
 /** The `x-catalog` names a JSON Schema carries, each with its place. */
 const catalogRefs = (node: unknown, path: string): [string, string][] => {
@@ -462,7 +465,7 @@ const rules: Rule[] = [
       ]),
       ...card.guard.map((t, i): [string, string] => [`guard[${i}]`, t]),
       ...loreTexts(card.lore),
-      ...(typeof card.director === "object" ? [["director.playbook", card.director.playbook] as [string, string]] : []),
+      ...directorPlaybook(card),
       ...theaterTexts(card),
       ...(card.catalogs ?? []).flatMap((c) =>
         c.items.map((i): [string, string | undefined] => [`catalogs.${c.id}.items.${i.id}.label`, i.label]),

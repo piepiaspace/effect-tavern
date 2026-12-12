@@ -1,5 +1,7 @@
 import { JsonPointer, JsonSchema, Schema, SchemaAST, SchemaRepresentation } from "effect"
 
+export { partialJsonSchema } from "./partial-json-schema.ts"
+
 export const StateBand = Schema.Struct({
   id: Schema.String,
   min: Schema.Finite,
@@ -83,8 +85,6 @@ export const mergeAnnotations = (outer: StateAnnotations, inner: StateAnnotation
 })
 
 // ───────── JSON Pointer Utilities ─────────
-
-export const isJsonPointer = (path: string): boolean => path === "" || path.startsWith("/")
 
 export const pointerToTokens = (path: string): readonly string[] => {
   if (path === "") return []
@@ -287,28 +287,34 @@ export const resolveAstAtTokens = (ast: SchemaAST.AST, tokens: readonly string[]
     }
     return undefined
   }
-  return unwrapAst(cur)
+  return cur
 }
 
 // ───────── TypeScript Signature Renderer ─────────
 
 const formatKey = (k: string) => (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k) ? k : JSON.stringify(k))
+const referenceTypeName = (raw: string) => {
+  const name = raw.replace(/[^A-Za-z0-9_$]/g, "_")
+  return /^[A-Za-z_$]/.test(name) ? name : `Ref_${name}`
+}
 
 export const renderTsType = (
   rep: SchemaRepresentation.Representation,
   refs: SchemaRepresentation.References,
   indent = 0,
   seen = new Set<string>(),
+  referenceNames: Readonly<Record<string, string>> = {},
 ): string => {
   if (rep._tag === "Reference") {
-    if (seen.has(rep.$ref)) return rep.$ref
+    if (referenceNames[rep.$ref]) return referenceNames[rep.$ref]
+    if (seen.has(rep.$ref)) return referenceTypeName(rep.$ref)
     const target = refs[rep.$ref]
     if (!target) return "unknown"
     const nextSeen = new Set(seen)
     nextSeen.add(rep.$ref)
-    return renderTsType(target, refs, indent, nextSeen)
+    return renderTsType(target, refs, indent, nextSeen, referenceNames)
   }
-  if (rep._tag === "Suspend") return renderTsType(rep.thunk, refs, indent, seen)
+  if (rep._tag === "Suspend") return renderTsType(rep.thunk, refs, indent, seen, referenceNames)
   switch (rep._tag) {
     case "String":
       return "string"
@@ -331,12 +337,12 @@ export const renderTsType = (
     case "Enum":
       return rep.enums.map(([, v]) => JSON.stringify(v)).join(" | ") || "never"
     case "Union":
-      return rep.types.map((t) => renderTsType(t, refs, indent, seen)).join(" | ") || "never"
+      return rep.types.map((t) => renderTsType(t, refs, indent, seen, referenceNames)).join(" | ") || "never"
     case "Arrays": {
       if (rep.elements.length > 0 && rep.rest.length === 0) {
-        return `[${rep.elements.map((e) => `${renderTsType(e.type, refs, indent, seen)}${e.isOptional ? "?" : ""}`).join(", ")}]`
+        return `[${rep.elements.map((e) => `${renderTsType(e.type, refs, indent, seen, referenceNames)}${e.isOptional ? "?" : ""}`).join(", ")}]`
       }
-      const item = rep.rest[0] ? renderTsType(rep.rest[0], refs, indent, seen) : "unknown"
+      const item = rep.rest[0] ? renderTsType(rep.rest[0], refs, indent, seen, referenceNames) : "unknown"
       return item.includes(" | ") ? `(${item})[]` : `${item}[]`
     }
     case "Objects": {
@@ -355,13 +361,15 @@ export const renderTsType = (
         else if (ann.description) hints.push(oneLine(ann.description))
         if (ann.label && ann.label !== key) hints.push(`label: ${ann.label}`)
         if (ann.hidden) hints.push(`@x-hidden`)
+        if (ann.fold) hints.push(`@x-fold ${ann.fold}`)
+        if (ann.catalog) hints.push(`@x-catalog ${ann.catalog}`)
         const comment = hints.length ? ` // ${hints.join(" | ")}` : ""
         lines.push(
-          `${pad}${formatKey(key)}${prop.isOptional ? "?" : ""}: ${renderTsType(prop.type, refs, indent + 1, seen)};${comment}`,
+          `${pad}${formatKey(key)}${prop.isOptional ? "?" : ""}: ${renderTsType(prop.type, refs, indent + 1, seen, referenceNames)};${comment}`,
         )
       }
       for (const idx of rep.indexSignatures) {
-        lines.push(`${pad}[key: string]: ${renderTsType(idx.type, refs, indent + 1, seen)};`)
+        lines.push(`${pad}[key: string]: ${renderTsType(idx.type, refs, indent + 1, seen, referenceNames)};`)
       }
       return lines.length ? `{\n${lines.join("\n")}\n${closePad}}` : "Record<string, never>"
     }
@@ -428,20 +436,6 @@ const mapSchemaChildren = (
   return out
 }
 
-export const closeDeclaredObjects = (schema: Record<string, unknown>): Record<string, unknown> => {
-  const walk = (node: unknown, inItems: boolean): unknown => {
-    if (!node || typeof node !== "object") return node
-    if (Array.isArray(node)) return node.map((item) => walk(item, inItems))
-    const out = mapSchemaChildren(node as Record<string, unknown>, walk, inItems)
-    if (out === CLOSED) return node
-    if (out.properties && typeof out.properties === "object" && !("additionalProperties" in out)) {
-      out.additionalProperties = false
-    }
-    return out
-  }
-  return walk(schema, false) as Record<string, unknown>
-}
-
 /**
  * Resolves `x-catalog` annotations to live `enum` values of currently-open catalog items.
  * Returns `undefined` when a required field or array element's catalog has 0 open items (so callers can skip the
@@ -477,23 +471,10 @@ export const resolveCatalogsInJsonSchema = (
   return result === CLOSED ? undefined : (result as Record<string, unknown>)
 }
 
-const SKIP_REQUIRED = new Set(["required"])
-/**
- * Relaxes `required` along object-merge paths so sparse partial drafts pass validation,
- * while preserving `required` inside array `items` / `prefixItems` (which replace/append whole elements).
- */
-export const partialJsonSchema = (schema: Record<string, unknown>): Record<string, unknown> => {
-  const walk = (node: unknown, inItems: boolean): unknown => {
-    if (!node || typeof node !== "object") return node
-    if (Array.isArray(node)) return node.map((item) => walk(item, inItems))
-    return mapSchemaChildren(node as Record<string, unknown>, walk, inItems, SKIP_REQUIRED)
-  }
-  return walk(schema, false) as Record<string, unknown>
-}
-
 export const compileJsonSchema = (schema: Record<string, unknown>): Schema.Top => {
-  const doc = JsonSchema.fromSchemaDraft2020_12(closeDeclaredObjects(schema))
+  const doc = JsonSchema.fromSchemaDraft2020_12(schema)
   return SchemaRepresentation.fromJsonSchemaDocument(doc, {
+    closeObjects: true,
     includeAnnotationKey: (key) => key.startsWith("x-"),
     patterns: "apply",
   })

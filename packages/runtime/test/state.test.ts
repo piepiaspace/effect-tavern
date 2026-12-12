@@ -3,7 +3,16 @@ import { Effect } from "effect"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { prepareSandbox } from "../src/sandbox/index.ts"
-import { applyPatch, compileState, getAtPointer, mergeDraft, recordOutputSchema, type StateSpec } from "../src/state.ts"
+import {
+  applyPatch,
+  compileJsonSchema,
+  compileState,
+  getAtPointer,
+  mergeDraft,
+  partialJsonSchema,
+  recordOutputSchema,
+  type StateSpec,
+} from "../src/state.ts"
 import {
   checkCardLogicEffect,
   checkCondAgainstState,
@@ -109,6 +118,7 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
     const aboardNode = compiled.resolvePointer("/boat/aboard")
     assert.equal(aboardNode?.kind, "boolean")
     assert.equal(compiled.resolvePointer("boat.aboard")?.pointer, "/boat/aboard")
+    assert.isTrue(compiled.resolvePointer("/secret")?.annotations.hidden)
 
     // Dynamic dictionary (additionalProperties)
     const dynamicTrust = compiled.resolvePointer("/trust/李母")
@@ -170,11 +180,68 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
       target: { title: "旧楼" },
     })
 
+    const hiddenParent = compileState({
+      schema: {
+        type: "object",
+        properties: {
+          private: {
+            type: "object",
+            "x-hidden": true,
+            properties: { note: { type: "string" } },
+          },
+        },
+      },
+      initial: { private: { note: "secret" } },
+    })
+    assert.isTrue(hiddenParent.resolvePointer("/private/note")?.annotations.hidden)
+
+    const unionHidden = compileState({
+      schema: {
+        anyOf: [
+          {
+            type: "object",
+            properties: { kind: { const: "public" }, value: { type: "string" } },
+            required: ["kind", "value"],
+          },
+          {
+            type: "object",
+            properties: {
+              kind: { const: "private" },
+              value: { type: "string", "x-hidden": true },
+            },
+            required: ["kind", "value"],
+          },
+        ],
+      },
+      initial: { kind: "private", value: "secret" },
+    })
+    assert.deepEqual(unionHidden.visibleState(unionHidden.initial), { kind: "private" })
+
     // TypeScript signature includes @x-prompt and nested structure
     assert.include(compiled.tsSignature, "type State =")
     assert.include(compiled.tsSignature, "@x-prompt 每过一整天 +1")
     assert.include(compiled.tsSignature, "aboard: boolean;")
     assert.include(compiled.tsSignature, "[key: string]: number;")
+  })
+
+  it("includes fold and catalog annotations in the Code Mode state contract", () => {
+    const compiled = compileState({
+      schema: {
+        type: "object",
+        properties: {
+          log: {
+            type: "array",
+            items: { type: "string" },
+            "x-fold": "append",
+          },
+          face: { type: "string", "x-catalog": "faces" },
+        },
+      },
+      initial: { log: ["start"], face: "ri" },
+    })
+
+    assert.include(compiled.tsSignature, "log?: string[]; // @x-fold append")
+    assert.include(compiled.tsSignature, "face?: string; // @x-catalog faces")
   })
 
   it("bakes deterministic RFC 6902 JsonPatch, rejects excess properties, and supports player setAtPointer", () => {
@@ -218,6 +285,47 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
     assert.equal(getAtPointer(applyPatch(applied, adjust), "/weather"), "雨")
     assert.throws(() => compiled.setAtPointer(applied, "/weather", "台风"))
     assert.throws(() => compiled.setAtPointer(applied, "/day", 999))
+  })
+
+  it("validates nullable leaf values when setting state pointers", () => {
+    const compiled = compileState({
+      schema: {
+        type: "object",
+        properties: { note: { type: ["string", "null"] } },
+        required: ["note"],
+      },
+      initial: { note: "kept" },
+    })
+    assert.deepEqual(compiled.setAtPointer(compiled.initial, "/note", null), [
+      { op: "replace", path: "/note", value: null },
+    ])
+  })
+
+  it("closes composed declared objects while retaining open dictionaries", () => {
+    const codec = compileJsonSchema({
+      $defs: { Base: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } },
+      allOf: [{ $ref: "#/$defs/Base" }],
+    }) as Schema.Codec<unknown>
+    assert.deepEqual(Schema.decodeUnknownSync(codec)({ name: "Mira" }), { name: "Mira" })
+    assert.deepEqual(Schema.decodeUnknownSync(codec)({ name: "Mira", extra: true }), { name: "Mira" })
+    assert.throws(() => Schema.decodeUnknownSync(codec)({ extra: true }))
+
+    const dictionary = compileJsonSchema({ type: "object" }) as Schema.Codec<unknown>
+    assert.deepEqual(Schema.decodeUnknownSync(dictionary)({ extra: true }), { extra: true })
+  })
+
+  it("keeps array item requirements while allowing sparse object drafts", () => {
+    const partial = partialJsonSchema({
+      $defs: { Entry: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+      type: "object",
+      properties: {
+        entry: { $ref: "#/$defs/Entry" },
+        entries: { type: "array", items: { $ref: "#/$defs/Entry" } },
+      },
+    })
+    const decode = Schema.decodeUnknownSync(compileJsonSchema(partial) as Schema.Codec<unknown>)
+    assert.deepEqual(decode({ entry: {}, entries: [{ id: "full" }] }), { entry: {}, entries: [{ id: "full" }] })
+    assert.throws(() => decode({ entries: [{}] }))
   })
 
   it.effect("runs Tier 2 card.logic in QuickJS WASM and verifies properties via Effect Arbitrary", () =>
@@ -284,6 +392,7 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
     assert.isTrue(holds({ path: "/derived/phase", is: "early" }, ctx))
     assert.isTrue(holds({ path: "/lore/baishadu/floor", op: "gte", value: 2 }, ctx))
     assert.isTrue(holds({ path: "/day", band: "early" }, ctx))
+    assert.isTrue(holds({ path: "/state/day", band: "early" }, ctx))
     assert.equal(expandState("Day {{/day}} ({{/boat/moor}} / {{derived.phase}})", ctx), "Day 1 (岸边 / early)")
 
     // Single-step record output schema accepts sparse partial state + events

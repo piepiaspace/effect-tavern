@@ -9,6 +9,7 @@ import { cardView } from "../src/session.ts"
 import { holds, lookup } from "../src/cond.ts"
 import { ProductId } from "../src/ids.ts"
 import { applyPatch, compileState, fieldMeta } from "../src/state.ts"
+import { labels } from "../src/phrase.ts"
 
 test("Cond's leaves: state paths, derived/lore namespaces, and turn events", () => {
   assert.equal(holds({ path: "npc.trust", is: 3 }, { "npc.trust": 3, npc: { trust: 1 } }), true)
@@ -58,6 +59,9 @@ test("Greeting patches, card metadata, duplicate fiction id, catalogs, and theat
   assert.deepEqual(catalogued.theaters, [pics])
   assert.deepEqual(cardView(catalogued).catalogs, [cg])
   assert.throws(() => decodeCard({ ...full, catalogs: [{ id: "cg" }] }))
+  assert.equal(decodeCard({ ...full, director: {} }).director, true)
+  assert.deepEqual(decodeCard({ ...full, director: { codeMode: false } }).director, { codeMode: false })
+  assert.deepEqual(decodeCard({ ...full, director: { codeMode: true } }).director, { codeMode: true })
 })
 
 // catalogs: items by id with an optional `when` and variant files; a theater string property names one via `x-catalog`;
@@ -85,6 +89,8 @@ test("a card is a YAML file by name: a missing one fails naming the file", async
 })
 
 test("What a client draws a field as", () => {
+  for (const path of ["heat", "/heat", "state.heat", "/state/heat"])
+    assert.deepEqual(cuts("/heat", 0, 10, [{ path, op: "gte", value: 3 }]), [3])
   // What a client draws a field as. Cuts: 0 (when min < 0 < max) and any threshold on the path strictly inside
   // (min, max), sorted and deduplicated; gt / lte on an int turn one above their value. Then the verdict: a scale below
   // zero or with two or more stages, else a gauge, unless `x-view` says; an enum steps, a one-sided int a value row.
@@ -214,10 +220,15 @@ test("A declared band may have no match below its first threshold", () => {
     initial: { stats: { heat: -1 }, age: 8 },
   })
   const meta = fieldMeta(compiled, compiled.initial)
+  const label = labels(compiled)
+  for (const path of ["stats.heat", "/stats/heat", "state.stats.heat", "/state/stats/heat"])
+    assert.equal(label(path), "stats.heat")
   const state = { state: compiled.initial, meta, derived: { "party.size": 0 } }
   assert.equal(lookup(state, "derived.party.size"), 0)
   assert.equal(meta["/stats/heat"]?.label, "stats.heat")
   assert.equal(meta["/stats/heat"]?.bandLabel, undefined)
+  assert.equal(lookup(state, "meta.stats.heat.label"), "stats.heat")
+  assert.equal(lookup(state, "/meta/~1stats~1heat/label"), "stats.heat")
   assert.equal(holds({ path: "/stats/heat", band: "warm" }, state), false)
   assert.equal(lookup(state, "derived.typo"), undefined)
   assert.equal(lookup(state, "derived.constructor"), undefined)

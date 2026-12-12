@@ -101,4 +101,23 @@ describe("compat-schema (openai-compatible strict optional normalization)", () =
     assert.deepEqual(decoded, { kind: "b", keepNull: null })
     assert.deepEqual(Schema.decodeUnknownSync(Multi)(decoded), { kind: "b", keepNull: null })
   })
+
+  it("decodes optional nullable fields through an allOf object reference", () => {
+    const composedSchema = {
+      $defs: {
+        Entry: {
+          type: "object",
+          properties: {
+            omitted: { type: "string" },
+            explicit: { allOf: [{ type: ["string", "null"] }, { minLength: 1 }] },
+          },
+          required: [],
+        },
+      },
+      allOf: [{ $ref: "#/$defs/Entry" }],
+    }
+    assert.deepEqual(stripSyntheticNulls({ omitted: null, explicit: { value: null } }, composedSchema), {
+      explicit: null,
+    })
+  })
 })

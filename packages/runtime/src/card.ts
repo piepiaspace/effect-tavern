@@ -21,7 +21,7 @@ const cutsOf = (c: Cond | undefined, pointer: string): number[] =>
         ? c.any.flatMap((x) => cutsOf(x, pointer))
         : "not" in c
           ? cutsOf(c.not, pointer)
-          : "op" in c && normalizePointer(c.path.replace(/^state\./, "")) === pointer
+          : "op" in c && normalizePointer(c.path.replace(/^state\./, "").replace(/^\/state(?=\/|$)/, "")) === pointer
             ? [c.op === "gt" || c.op === "lte" ? c.value + 1 : c.value]
             : []
 
@@ -119,7 +119,7 @@ export type ShownGreeting = ReturnType<typeof shownGreeting>
 export const DirectorSpec = Schema.Union([
   Schema.Boolean,
   Schema.Struct({
-    playbook: Schema.String,
+    playbook: Schema.optionalKey(Schema.String),
     codeMode: Schema.optionalKey(Schema.Boolean),
   }),
 ])
@@ -158,5 +158,7 @@ export const decodeCard = (value: unknown): Card => {
   if (value && typeof value === "object" && "lore" in value) checkContextPolicies(value.lore)
   const card = decodeCardSchema(value)
   for (const field of ["fiction", "lore", "lexicon", "theaters"] as const) checkAssetIds(field, card[field])
-  return card
+  return typeof card.director === "object" && Object.keys(card.director).length === 0
+    ? { ...card, director: true }
+    : card
 }

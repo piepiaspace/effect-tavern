@@ -1,8 +1,9 @@
 import { Effect, JsonPatch, JsonSchema, Schema, SchemaRepresentation } from "effect"
 import { isComplexRepresentation } from "./state-complexity.ts"
+import { selectVisibleUnionBranch } from "./state-visible-union.ts"
+import { renderTsSignature } from "./state-ts-signature.ts"
 import {
   classify,
-  closeDeclaredObjects,
   compileJsonSchema,
   deref,
   getAtPointer,
@@ -12,7 +13,6 @@ import {
   partialJsonSchema,
   pointerToTokens,
   readAnnotations,
-  renderTsType,
   repAnnotations,
   resolveAstAtTokens,
   resolveCatalogsInJsonSchema,
@@ -29,7 +29,6 @@ export {
   deref,
   getAtPointer,
   hasAtPointer,
-  isJsonPointer,
   mergeAnnotations,
   normalizePointer,
   partialJsonSchema,
@@ -167,9 +166,9 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
   const props = (spec.schema as { properties?: Record<string, unknown> }).properties ?? {}
   for (const key of ["state", "derived", "lore", "meta"])
     if (Object.hasOwn(props, key)) throw new StateError({ message: `/${key}: reserved state key`, path: `/${key}` })
-  const closed = closeDeclaredObjects(spec.schema)
-  const jsonSchema = JsonSchema.fromSchemaDraft2020_12(closed)
+  const jsonSchema = JsonSchema.fromSchemaDraft2020_12(spec.schema)
   const codec = SchemaRepresentation.fromJsonSchemaDocument(jsonSchema, {
+    closeObjects: true,
     includeAnnotationKey: (key) => key.startsWith("x-"),
     patterns: "apply",
   })
@@ -192,7 +191,7 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     })
 
   const initial = validate(spec.initial)
-  const tsSignature = `type State = ${renderTsType(representation.representation, representation.references)};`
+  const tsSignature = renderTsSignature(representation.representation, representation.references)
 
   const rootRep = deref(representation.representation, representation.references)
   // a closed object (`additionalProperties: false`) carries an index signature of Never: it admits no key
@@ -210,6 +209,7 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     const tokens = pointerToTokens(key)
     let cur: SchemaRepresentation.Representation = representation.representation
     let outerAnn: StateAnnotations = {}
+    let inheritedHidden = readAnnotations(repAnnotations(deref(cur, representation.references))).hidden === true
     let optional = false
     for (const token of tokens) {
       cur = deref(cur, representation.references)
@@ -217,10 +217,12 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
         const nonNull = cur.types.map((t) => deref(t, representation.references)).filter((t) => t._tag !== "Null")
         if (nonNull.length === 1) cur = nonNull[0]!
       }
+      inheritedHidden ||= readAnnotations(repAnnotations(deref(cur, representation.references))).hidden === true
       if (cur._tag === "Objects") {
         const prop = cur.propertySignatures.find((p) => String(p.name) === token)
         if (prop) {
           outerAnn = readAnnotations(prop.annotations)
+          inheritedHidden ||= outerAnn.hidden === true
           optional = prop.isOptional
           cur = prop.type
           continue
@@ -257,7 +259,11 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
       return undefined
     }
     const target = deref(cur, representation.references)
-    const annotations = mergeAnnotations(outerAnn, readAnnotations(repAnnotations(target)))
+    inheritedHidden ||= readAnnotations(repAnnotations(target)).hidden === true
+    const annotations = {
+      ...mergeAnnotations(outerAnn, readAnnotations(repAnnotations(target))),
+      ...(inheritedHidden ? { hidden: true } : {}),
+    }
     const info = classify(target, representation.references)
     const subAst = resolveAstAtTokens(codec.ast, tokens)
     const subDecode = subAst ? Schema.decodeUnknownSync(Schema.make<Schema.Codec<Schema.Json>>(subAst)) : undefined
@@ -349,15 +355,7 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
       if (readAnnotations(repAnnotations(cur)).hidden) return undefined
       if (value === null) return null
       if (cur._tag === "Union") {
-        const nonNull = cur.types.filter((t) => deref(t, refs)._tag !== "Null")
-        const branch =
-          nonNull.length === 1
-            ? nonNull[0]
-            : Array.isArray(value)
-              ? nonNull.find((t) => deref(t, refs)._tag === "Arrays")
-              : typeof value === "object"
-                ? nonNull.find((t) => deref(t, refs)._tag === "Objects")
-                : undefined
+        const branch = selectVisibleUnionBranch(cur.types, refs, value)
         return branch ? strip(value, branch) : value
       }
       if (cur._tag === "Arrays" && Array.isArray(value))

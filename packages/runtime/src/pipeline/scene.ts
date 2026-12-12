@@ -1,4 +1,5 @@
-import { ModelError, modelError } from "@effect-tavern/provider"
+import { catalogSelectionHints, validateCatalogChanges } from "../state-catalog.ts"
+import { modelError } from "@effect-tavern/provider"
 import { mask, readFault } from "@effect-tavern/provider/src/fault.ts"
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Effect, Schema } from "effect"
@@ -15,7 +16,7 @@ import { recordAsk } from "../request.ts"
 import { Rejected } from "../rejected.ts"
 import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
 import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
-import { mergeDraft, recordOutputSchema } from "../state.ts"
+import { applyPatch, mergeDraft, recordOutputSchema } from "../state.ts"
 import { compileTheaterSchema, isAutoTheater, theaterAsk, type Theater } from "../theater.ts"
 import { failedCall, type callsFor } from "./calls.ts"
 import type { Emit } from "./events.ts"
@@ -106,10 +107,13 @@ export const sceneFor = (
         : undefined
       // Code Mode scripts mutate a full state clone and return `FullNextState` directly (never through `mergeDraft`,
       // which would double `x-fold: "append"` arrays or resurrect deleted dynamic keys).
-      const bakeFull = (nextState: Schema.Json | undefined, events: readonly string[]): RecordResult => ({
-        patches: compiledState.bakePatch(baseState, nextState ?? baseState, normalize),
-        events,
-      })
+      const bakeFull = (nextState: Schema.Json | undefined, events: readonly string[]): RecordResult => {
+        const patches = compiledState.bakePatch(baseState, nextState ?? baseState, normalize)
+        validateCatalogChanges(compiledState, baseState, applyPatch(baseState, patches), catalogs(), (when) =>
+          holds(when as Cond, context),
+        )
+        return { patches, events }
+      }
       // Zero-code `calls.obj` returns a `SparseDraft` merged over `baseState`.
       const bakeDraft = (draftState: Schema.Json | undefined, events: readonly string[]): RecordResult => ({
         patches: compiledState.bakePatch(
@@ -129,7 +133,12 @@ export const sceneFor = (
           seed: scene.seed ?? 0,
           context,
           baseState,
-          stateSignature,
+          stateSignature: [
+            stateSignature,
+            catalogSelectionHints(compiledState, catalogs(), (when) => holds(when as Cond, context)),
+          ]
+            .filter(Boolean)
+            .join("\n"),
           input: scene.input,
           direction: scene.direction,
           prose: proseOf(scene.reply),
@@ -149,16 +158,15 @@ export const sceneFor = (
           prose: proseOf(scene.reply),
         }),
       )
-      const raw = (yield* obj(emit, "record", schema as Schema.Codec<unknown>, msgs, { resolved: model })) as {
-        state?: Schema.Json
-        events?: readonly string[]
-      }
-      // a draft that merges into an invalid state (an append past maxItems) or that the card's normalize refuses is
-      // the record's failure, as a reply that does not decode is: the node keeps its prose, the record reads failed
-      return yield* Effect.try({
-        try: () => bakeDraft(raw.state, raw.events ?? []),
-        catch: (cause) => new ModelError({ message: cause instanceof Error ? cause.message : String(cause), cause }),
+      let settled: RecordResult = { patches: [], events: [] }
+      yield* obj(emit, "record", schema as Schema.Codec<unknown>, msgs, {
+        resolved: model,
+        validate: (value) => {
+          const raw = value as { state?: Schema.Json; events?: readonly string[] }
+          settled = bakeDraft(raw.state, raw.events ?? [])
+        },
       })
+      return settled
     })
 
   const sceneContext = (path: readonly Turn[], node: Turn) => {
