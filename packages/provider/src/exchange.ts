@@ -5,7 +5,7 @@ import { causes, mask, rawError, readFault, type Fault } from "./fault.ts"
 export type Exchange =
   | { kind: "request"; url: string; body?: string }
   | { kind: "response"; status?: number; ms: number; requestId?: string; body?: string; error?: string }
-export type OnExchange = (event: Exchange, model: string) => void
+export type OnExchange = (event: Exchange, model: string, request?: object) => void
 
 export function observe(onExchange: OnExchange, model: string, credential: string, headers?: Record<string, string>) {
   const credentials = [
@@ -16,13 +16,14 @@ export function observe(onExchange: OnExchange, model: string, credential: strin
   ]
   const emit = (event: Exchange) => {
     try {
-      onExchange(event, model)
+      onExchange(event, model, request)
     } catch {
       /* An observer cannot change a model call. */
     }
   }
   const clean = (text: string) =>
     mask(credentials.reduce((s, secret) => (secret ? s.replaceAll(secret, "****") : s), text))
+  let request: object = {}
   let at = 0
   let status: number | undefined
   let requestId: string | undefined
@@ -62,6 +63,7 @@ export function observe(onExchange: OnExchange, model: string, credential: strin
   const wrap =
     (inner: Fetch): Fetch =>
     async (input, init) => {
+      request = {}
       active = true
       at = performance.now()
       status = undefined

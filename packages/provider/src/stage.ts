@@ -27,7 +27,7 @@ export * from "./stage-tool.ts"
 import type { StageTool, ToolResult } from "./stage-tool.ts"
 const TraceMessage = Schema.declare((v): v is Message => modelMessageSchema.safeParse(v).success)
 const ToolResultSchema = Schema.Union([
-  Schema.Struct({ ok: Schema.Literal(true), value: Schema.Unknown }),
+  Schema.Struct({ ok: Schema.Literal(true), value: Schema.Unknown, detail: Schema.optionalKey(Schema.Unknown) }),
   Schema.Struct({
     ok: Schema.Literal(false),
     code: Schema.String,
@@ -205,7 +205,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
             let replayed = false
             if (previous && previous.signature !== signature)
               throw new Error(`toolCallId ${call.toolCallId} was reused with different input`)
-            if (isTerminalOnly && (position !== r.toolCalls.length - 1 || failedThisStep)) {
+            if (isFinish && (failedThisStep || (isTerminalOnly && position !== r.toolCalls.length - 1))) {
               result = error(
                 "completion_blocked",
                 "Completion must be last, after successful preceding calls. Correct the errors and try again.",
@@ -237,7 +237,9 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
             }
             step.calls.push(callTrace)
             emit({ kind: "tool", step: index, call: callTrace })
-            const wireResult = result.ok ? result : { ok: false, code: result.code, message: result.message }
+            const wireResult = result.ok
+              ? { ok: true, value: result.value }
+              : { ok: false, code: result.code, message: result.message }
             messages.push({
               role: "tool",
               content: [
@@ -250,7 +252,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
               ],
             })
             if (isFinish && result.ok && (!completion.when || completion.when(result.value))) {
-              if (position === r.toolCalls.length - 1 && !failedThisStep) return completed(result.value)
+              return completed(result.value)
             }
           }
         }

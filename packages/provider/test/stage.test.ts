@@ -74,6 +74,22 @@ test("Ordered execution, explicit completion in the same step, and immutable res
   assert.deepEqual(out.usage, { input: 3, output: 2, cacheRead: 1, cacheWrite: 1 })
 })
 
+test("Tool diagnostics stay in the trace while subsequent model requests receive only the result", async () => {
+  const { model, requests } = script([[call("inspect", "inspect")], [call("finish", "finish")]])
+  const detail = { sandbox: { calls: ["private-host-call"], console: ["private-console"], decideUsage: 7 } }
+  const o = options()
+  o.tools = {
+    ...o.tools,
+    inspect: stageTool(empty, "Inspect", async () => ({ ok: true, value: "public-result", detail })),
+  }
+  const out = await run(model, o)
+  assert.equal(out.status, "completed")
+  assert.deepEqual(out.trace[0].calls[0].result, { ok: true, value: "public-result", detail })
+  const prompt = JSON.stringify(requests[1].prompt)
+  assert.match(prompt, /public-result/)
+  assert.doesNotMatch(prompt, /private-host-call|private-console|decideUsage|sandbox/)
+})
+
 // Duplicate IDs replay only within this attempt. Identical Effect execution starts with a fresh cache.
 test("Duplicate IDs replay only within this attempt", async () => {
   const { model } = script([
@@ -376,4 +392,15 @@ test("a successful probe continues and a valid commit closes on the same tool ca
   assert.equal(requests.length, 1)
   assert.equal(out.trace[0].calls.length, 2)
   assert.equal(out.trace[0].calls[0].result.ok, true)
+
+  const committed = script([
+    [call("commit-first", "run_code", { kind: "commit" }), call("ignored", "run_code", { kind: "inspect" })],
+  ])
+  const closed = await run(committed.model, o)
+  assert.equal(closed.status, "completed")
+  assert.equal(committed.requests.length, 1)
+  assert.deepEqual(
+    closed.trace[0].calls.map((c) => c.toolCallId),
+    ["commit-first"],
+  )
 })
