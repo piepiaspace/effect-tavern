@@ -217,6 +217,9 @@ export const migrateStateTreeRemnants = (db: Database): void => {
   db.exec(`
     update routing set json = json_remove(json, '$.stages.decide', '$.stages.check', '$.stageHats.check');
     update node set json = json_remove(json, '$.stages.check');
+    update node set json = json_remove(json, '$.stages')
+      where json_type(node.json, '$.stages') = 'object'
+        and not exists (select 1 from json_each(node.json, '$.stages'));
     update node set json = json_remove(json, '$.sibling') where json_extract(json, '$.sibling') = 'rewrite';
 
   `)

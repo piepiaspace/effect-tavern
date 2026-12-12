@@ -37,6 +37,9 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
         theaters: { aside: "legacy output" },
       }),
     )
+    db.query("insert into node(story,id,parent,json) values(1,1,0,?)").run(
+      JSON.stringify({ id: 1, parent: 0, stages: { check: { status: "committed" } } }),
+    )
     db.exec("pragma user_version=25")
     db.close()
     open(file).close()
@@ -53,6 +56,10 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
         parent: null,
         stages: { record: { status: "committed" } },
         theaters: { aside: "legacy output" },
+      })
+      assert.deepEqual(JSON.parse((after.query("select json from node where id = 1").get() as { json: string }).json), {
+        id: 1,
+        parent: 0,
       })
     } finally {
       after.close()
