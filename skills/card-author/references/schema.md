@@ -36,9 +36,10 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 
 ### 2. `fiction`: Characters, Cast & State Bands
 
-- Array of `Fragment`: `{ id, label?, text, role?, enabled?, when? }`.
+- Array of `Fragment`: `{ id, label?, text?, role?, enabled?, when?, at? }`.
 - `label` names the module on the Card Page without exposing `text`.
 - `when` turns a fragment into a state-gated **band**.
+- `at` places the fragment at `head` (the default shared prefix) or `tail` (the end of the narrator request only).
 
 ### 3. `greetings` & `passages`
 
@@ -49,7 +50,7 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 - **`passages`**: `[{ when: Cond, text?, note?, patches?, events?, boundary?: boolean, end?: boolean }]`.
   - Evaluated first-match-wins, non-reentrantly, after a player turn's `record` commits.
   - Patches set values; they never compute. A counter is an append (`{ op: add, path: /days/-, value: … }`) that `logic.derive` counts.
-  - `boundary: true` starts a new transcript window (a chapter break): `narratorHistory`, `ledger` and `window` lore restart while state and lore floors keep folding over the whole path.
+  - `boundary: true` starts a new transcript window (a chapter break): narrator history and `window`-resident lore restart while state and lore floors keep folding over the whole path.
   - `end: true` marks the passage node `end: "over"`.
 
 ### 4. `state`, `logic` & `over`
@@ -97,7 +98,7 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
   - Reserved top-level state keys: `state`, `derived`, `lore`, `meta`.
 - **`names`:** `{ user?, char?, [key]: string }` single-pass `{{key}}` expansion (`unfilled-name` warn, `unsupported-macro` error).
 - **`guard`:** Story constraints for the director and optional post-prose paragraph review.
-- **`director`:** `true` enables a general director. Use `{ playbook: "…" }` for a written outline. With a decision connection, the director checks whether the player has changed course. After settlement it may leave a notebook with `nextDirection` for the immediate child and branch notes in `beats` or `offscreen`. A quiet turn can leave no notebook.
+- **`director`** accepts `true` or an object with optional `playbook` (a written outline) and `codeMode` (a Code Mode setting). Every object enables the director stage. `{ codeMode: false }` enables a general director and disables automatic Code Mode for the card. An empty object is normalized to `true`. With a decision connection, the director checks whether the player has changed course. After settlement it may leave a notebook with `nextDirection` for the immediate child and branch notes in `beats` or `offscreen`. A quiet turn can leave no notebook.
 - **`lexicon`:** `[{ id, label?, pattern, tag?, max?, enabled? }]`
   - `label`: optional human-readable rule name shown in UI (falls back to `pattern`).
   - `pattern`: standard JS RegExp body without leading/trailing `/`, compiled with `g` (e.g. `深吸了?一口气`, `嘴角.{0,12}?(勾起|挂着)`, `(仿佛|宛如|犹如)`). Scanned per non-dialogue segment inside each sentence so `.` never crosses newlines, sentence bounds, or dialogue quotes while inline short `“…”` scare-quotes stay visible.

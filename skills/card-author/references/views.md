@@ -26,17 +26,17 @@ views:
 
 Directives take **plain dotted paths** only—no expressions, comparisons, arithmetic, negation, or `{{macros}}` inside `html`/`css`. `card check` resolves every path and type statically.
 
-| Root                                 | Availability                 | Contents                                                                                                                                         |
-| ------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `state.<path>`                       | `latest`, `turn`             | The state tree at that turn: scalars, nested objects by key, arrays (`data-each`).                                                               |
-| `meta.<field>.*`                     | `latest`, `turn`             | Read-only field metadata: `label`, `min`, `max`, `ratio` (`0..1` when both `min` & `max` declared), `band`, `bandLabel` (when `bands` declared). |
-| `derived.<key>`                      | `latest` only                | What `logic.derive(state)` returned.                                                                                                             |
-| `theater.<id>…`                      | `latest`, `turn`             | That turn's theater values (readable without consuming).                                                                                         |
-| `consts.<key>…`                      | `latest`, `turn`             | View's own `consts` tree (arrays must have uniform element/row shapes; strings run `names` expansion).                                           |
-| `media.<slot>`                       | `latest`, `turn`             | View's own `media` slot (truthy when a catalog item applies).                                                                                    |
-| `names.<key>`                        | `latest`, `turn`             | `user`, `char`, and card `names`.                                                                                                                |
-| `value` (and record keys)            | When `consumes` has length 1 | The single consumed theater's value; if it is an object, its keys are also top-level names.                                                      |
-| `<row>`, `<row>.<col>`, `<row>.$num` | Inside `data-each`           | Current item, its columns, and 1-based index.                                                                                                    |
+| Root                                 | Availability                 | Contents                                                                                                                                               |
+| ------------------------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `state.<path>`                       | `latest`, `turn`             | The state tree at that turn: scalars, nested objects by key, arrays (`data-each`).                                                                     |
+| `meta.<field>.*`                     | `latest`, `turn`             | Read-only field metadata: `label`, `min`, `max`, `ratio` (`0..1` when both `min` & `max` declared), `band`, `bandLabel` (when `x-bands` are declared). |
+| `derived.<key>`                      | `latest` only                | What `logic.derive(state)` returned.                                                                                                                   |
+| `theater.<id>…`                      | `latest`, `turn`             | That turn's theater values (readable without consuming).                                                                                               |
+| `consts.<key>…`                      | `latest`, `turn`             | View's own `consts` tree (arrays must have uniform element/row shapes; strings run `names` expansion).                                                 |
+| `media.<slot>`                       | `latest`, `turn`             | View's own `media` slot (truthy when a catalog item applies).                                                                                          |
+| `names.<key>`                        | `latest`, `turn`             | `user`, `char`, and card `names`.                                                                                                                      |
+| `value` (and record keys)            | When `consumes` has length 1 | The single consumed theater's value; if it is an object, its keys are also top-level names.                                                            |
+| `<row>`, `<row>.<col>`, `<row>.$num` | Inside `data-each`           | Current item, its columns, and 1-based index.                                                                                                          |
 
 Arrays also expose `.length` and numeric indices (`value.0`). `chronicle`, `lore`, events, and turn numbers are not in scope.
 
@@ -70,7 +70,7 @@ Button constraints: `<button>` must have `data-fill` (and nothing else may); no 
 See [examples/starter.yaml](../examples/starter.yaml) and [examples/status-view.yaml](../examples/status-view.yaml) for full tested snippets:
 
 - **Normalized gauge + band styling:** Bind `data-var-ratio="meta.<f>.ratio"` and `data-attr-band="meta.<f>.band"` on the root, then use `width: calc(var(--ratio, 0) * 100%)` and `[data-band="..."]` CSS rules, with `data-text="meta.<f>.bandLabel"` for the stage badge.
-- **Threshold alerts without expressions:** Prefer `Field.bands` + `[data-band="..."]`, a `when`-gated second view, or an enum + `data-attr-*`.
+- **Threshold alerts without expressions:** Prefer `x-bands` + `[data-band="..."]`, a `when`-gated second view, or an enum + `data-attr-*`.
 - **Static quick-action buttons:** Put static prompt lists in `views[].consts` and render with `data-each="consts.<key>"` + `<button data-fill="act.prompt" data-text="act.label">`, keeping state for what the story tracks.
 - **Tabs without JS:** Hidden `<input type="radio">` + `<label for>` + `#id:checked ~ .panel` (panels must be later siblings of inputs).
 - **Background image:** CSS `url()` only allows `#id`; place an absolutely positioned `data-media` element with `z-index: -1` inside an `isolation: isolate` container.
@@ -104,7 +104,7 @@ Or run steps individually:
 | Regex `<style>` block                         | View `css:`                                                                      |
 | Inline `style="width:{{getvar::hp}}%"`        | `data-var-ratio="meta.hp.ratio"` + `width: calc(var(--ratio, 0) * 100%)`         |
 | `{{getvar::x}}` / `{{user}}` / `{{char}}`     | `state.x` / `names.user` / `names.char`                                          |
-| JS threshold coloring                         | `Field.bands` + `data-attr-band="meta.<f>.band"` (or `when`-gated view)          |
+| JS threshold coloring                         | `x-bands` + `data-attr-band="meta.<f>.band"` (or `when`-gated view)              |
 | `<img src="…">` / CSS `background: url(…)`    | `https://` catalog + `data-media` (positioned behind content for backdrops)      |
 | JS tabs / click-to-fold                       | Radio inputs + `:checked ~` / `<details data-open="latest">`                     |
 | JSON blob rendered by JS                      | a state array or a theater array + `data-each`                                   |

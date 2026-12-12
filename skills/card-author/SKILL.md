@@ -9,7 +9,7 @@ Use canonical terms from `GLOSSARY.md`: `stage`, `turn`, `slot`, `band`, `state`
 
 ## 1. Core Model
 
-A card is declarative YAML/JSON validated by `Card` (`packages/runtime/src/card.ts`). Lore and recall can enable lookup. A director can prepare the next scene from an authored playbook.
+A card is declarative YAML/JSON validated by `Card` (`packages/runtime/src/card.ts`). Lore and recall can enable lookup. An enabled director can prepare the next scene with or without an authored playbook.
 
 Two coordinates shape a card's default play mode:
 
@@ -20,7 +20,7 @@ Turn spine: `lookup / direct (when needed) → narrate → polish → record ∥
 
 - **`narrate`** is the only stage that reads `fiction` and `transcript`. Numbers reach prose through `when`-gated `fiction` bands; the narrator also sees the visible state tree, never `x-hidden` fields.
 - **`record`** reads the prose and writes a state update guided by each field's `x-prompt` (light cards use single-step structured output; nested/array state trees or cards with `logic` automatically run sandboxed Code Mode); the host merges it, runs `logic.normalize`, validates it against the schema, and stores a JsonPatch.
-- **Heterogeneous stage routing:** Recommend pairing a flagship prose model for `narrate` with a fast, high-discipline model for off-stage `record` / `direct` / `lookup`. Set `director: { playbook, codeMode: false }` only if a card explicitly wants the zero-code fast path.
+- **Heterogeneous stage routing:** Recommend pairing a flagship prose model for `narrate` with a fast, high-discipline model for off-stage `record` / `direct` / `lookup`. `director` accepts `true` or an object with optional `playbook` and `codeMode`. Every director object enables the director stage, including `{ codeMode: false }`, which disables automatic Code Mode for that card. An empty object is normalized to `true`.
 - **Separation of concerns:** Prompt framing belongs to the runtime (`request.ts` / `Hat`); story constraints belong to `guard` (director and semantic polish); slop rewrites belong to `lexicon` (`polish`); UI status bars, panels, and option buttons belong to `views` (`ViewShell`, never sent to any model).
 
 ## 2. Two-Hat Workflow
@@ -29,10 +29,10 @@ Build or revise cards in strict order:
 
 1. **Hat 1 — Architect (Mechanism & Skeleton)**
    - Keep prose to one-line placeholders.
-   - Set coordinates (`persona` + `input`), the `state` tree (`x-bands` where staged, an `x-prompt` per judged subtree), `logic` for invariants and counts, `over`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` conditions, `greetings` (`patches`/`note`), `passages`, `theaters`, `catalogs`, `media`, and `views`.
+   - Set the player identity (`persona` and `hasPlayerCharacter`), the `state` tree (`x-bands` where staged, an `x-prompt` per judged subtree), `logic` for invariants and counts, `over`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` conditions, `greetings` (`patches`/`note`), `passages`, `theaters`, `catalogs`, `media`, and `views`.
    - **Done when:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes.
 2. **Hat 2 — Novelist (Prose & Voice)**
-   - Freeze the mechanism. Load [references/prose-craft.md](references/prose-craft.md) for prose, authenticity, and standing-instruction discipline. Fill `frame`, `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
+   - Freeze the mechanism. Load [references/prose-craft.md](references/prose-craft.md) for prose, authenticity, and standing-instruction discipline. Fill `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
    - **Done when:** `card check` passes (`empty-text`, `unfilled-name`), `card view` confirms prompt assembly across boundary states (including `--pack` / `--plain`, `--stage direct|polish`, `--input` / `--note`, and `omitted` traces), and `card view --views --scenario <file>` confirms every view mounts and binds cleanly.
 
 ## 3. Author Prose Boundaries

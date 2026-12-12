@@ -1,6 +1,6 @@
 # Prose Craft & Voice Direction
 
-Load when filling Hat 2 (Novelist) prose (`frame`, `fiction`, `lore`, `greetings`, `passages`) or writing standing instructions for a card or writing pack.
+Load when filling Hat 2 (Novelist) prose (`fiction`, `lore`, `greetings`, `passages`) or writing standing instructions for a card or writing pack.
 
 ## 1. Anchor the Target
 

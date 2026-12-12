@@ -4,7 +4,7 @@ Irreducible invariants for the SQLite library, card shelf, HTTP/SSE host, and `t
 
 ## SQLite Migrations
 
-- Any schema change requires a new `user_version` step in `packages/server/src/data.ts` `upgrade`: a stamped library skips initial `CREATE` statements on open.
+- Any schema change requires a new `user_version` step in `packages/server/src/sqlite.ts` `upgrade`: a stamped library skips initial `CREATE` statements on open.
 
 ## Network & Shelf Boundaries
 

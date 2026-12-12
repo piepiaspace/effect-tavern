@@ -35,7 +35,7 @@ The first five commands work on local files and call no models. The last three u
 | `tavern card view <card>` | Shows exactly what a stage reads. Add `--views` to preview views |
 | `tavern card test <card> [scenario]` | Tests with scripted replies. Without a scenario, it tries one turn |
 | `tavern card unroll <legacy-card>` | Unrolls a SillyTavern PNG or JSON card |
-| `tavern card compile <card>` | Writes rules. Use `--select` for the relevant content and `--intent` to say what you want |
+| `tavern card compile <card>` | Builds state, ending conditions, theater wiring and bindings from selected prose. Use `--intent` to describe the result |
 | `tavern card sort <card> <draft>` | Places a draft into the card, paragraph by paragraph |
 | `tavern card review <card>` | Checks the card for inconsistencies |
 
@@ -44,7 +44,6 @@ With `view`, use `--stage` (`narrate`, `direct`, `record`, `lookup`, `polish`) t
 A test scenario is a YAML file:
 
 ```yaml
-seed: 42
 greeting: 0
 steps:
   - text: 向前走

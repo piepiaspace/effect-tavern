@@ -44,6 +44,8 @@ See the [CLI page](/reference/) for how to use each command.
 | Constraints for the director and stock phrases to polish | `guard`, `lexicon` |
 | Images, audio and panels in the story | `catalogs`, `media`, `views` |
 
+Set `director: true` for a general director, or use an object with an optional `playbook` and `codeMode`. Every director object enables the director stage. `{ codeMode: false }` keeps the director enabled and disables automatic Code Mode. An empty object is normalized to `true`.
+
 ## Three key mechanisms
 
 **State bands.** Use `x-bands` to name the ranges of a numeric field. Conditions and views can then share those names instead of repeating thresholds.
@@ -65,7 +67,7 @@ See the [CLI page](/reference/) for how to use each command.
 
 The Workshop includes a web editor and command-line tools:
 
-- `compile` writes the mechanism (state, logic and bindings) from your intent and leaves existing prose unchanged.
+- `compile` builds the card's state, ending condition, theater wiring and bindings from selected prose and your intent. Theater text remains yours to write.
 - `sort` places a draft's paragraphs into the card without rewriting them.
 - `review` checks for inconsistencies and reports them without editing the card.
 

@@ -33,13 +33,13 @@ The **Inspector** lists a turn step by step on the left: input, model calls, too
 
 ## Card Workshop
 
-The Workshop has two tabs: one for the card's details, player identity and openings, and one for prompts. Edits save automatically to the card on the shelf, with no separate draft. Anything the Workshop does not show is left unchanged.
+The Workshop has two tabs: one for the card's details, player identity, openings, director outline and aliases, and one for prompts. Edits save automatically to the card on the shelf, with no separate draft. Anything the Workshop does not show is left unchanged.
 
 ## State, controls and styles
 
 - Components run once when mounted. Shared state connects through `atom.ts` and `bridge.ts`.
 - Pickers, menus, dialogs and gestures use `@ui-sdk` first, for consistent focus, keyboard and touch behavior.
-- The CSS layers are `ui-sdk`, `tokens`, `components`, `card` and `user`. Later layers take priority.
+- The CSS layers are `ui-sdk`, `tokens`, `components`, `utilities`, `card` and `user`. Later layers take priority.
 - System features such as downloads and the clipboard go through `host.ts`, with separate implementations for the app and browser.
 
 `vp run verify:ui` operates the interface in a browser and checks Solid's diagnostics. `test/imports.test.ts` keeps server code out of the browser bundle.

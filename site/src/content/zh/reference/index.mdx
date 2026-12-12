@@ -35,7 +35,7 @@ sidebar:
 | `tavern card view <卡片>` | 查看某个阶段实际读到的内容；加 `--views` 可以预览视图 |
 | `tavern card test <卡片> [场景]` | 用预设回复测试；不指定场景时，会试跑一轮 |
 | `tavern card unroll <旧卡>` | 展开 SillyTavern 的 PNG 或 JSON 卡片 |
-| `tavern card compile <卡片>` | 用 `--select` 指定相关内容，再用 `--intent` 描述需求，生成规则 |
+| `tavern card compile <卡片>` | 根据选中的正文生成状态、结束条件、小剧场接线与绑定；用 `--intent` 描述需求 |
 | `tavern card sort <卡片> <草稿>` | 按段落把草稿放进卡片 |
 | `tavern card review <卡片>` | 检查前后是否一致 |
 
@@ -44,7 +44,6 @@ sidebar:
 测试场景是一份 YAML 文件：
 
 ```yaml
-seed: 42
 greeting: 0
 steps:
   - text: 向前走
