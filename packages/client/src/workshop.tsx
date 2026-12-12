@@ -573,7 +573,7 @@ export const ManuscriptPage = () => {
           {(o) => (
             <div class="flex flex-1 min-h-0 flex-col">
               <Show when={o().note !== undefined}>
-                <label class="pt-2 px-4 pb-0 text-ink-3 text-footnote" for="workshop-opening-note">
+                <label class="pt-2 px-4 min-[72rem]:px-5 pb-0 text-ink-3 text-footnote" for="workshop-opening-note">
                   {t("workshop.openingNote")}
                 </label>
                 <textarea
@@ -583,7 +583,7 @@ export const ManuscriptPage = () => {
                   value={o().note}
                   onInput={(ev) => setOpening(o().key, "note", ev.currentTarget.value)}
                 />
-                <label class="pt-2 px-4 pb-0 text-ink-3 text-footnote" for="workshop-opening-text">
+                <label class="pt-2 px-4 min-[72rem]:px-5 pb-0 text-ink-3 text-footnote" for="workshop-opening-text">
                   {t("workshop.openingText")}
                 </label>
               </Show>

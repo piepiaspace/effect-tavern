@@ -9,7 +9,9 @@
   .workshop-body,
   .manifest .intro,
   .manifest .opening .wscroll,
-  .field-well textarea
+  .field-well textarea,
+  .well-full,
+  .modal-body
 ) {
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
@@ -617,8 +619,15 @@ a[download].icon {
     width: min(24rem, calc(100% - 2 * var(--space-4)));
   }
   &.full {
-    width: min(48rem, calc(100% - 2 * var(--space-4)));
-    height: calc(100dvh - 2 * var(--space-4));
+    width: min(46rem, calc(100% - 2 * var(--space-6)));
+    height: min(46rem, calc(100dvh - 2 * var(--space-7)));
+    max-height: calc(100dvh - 2 * var(--space-7));
+    .modal-head {
+      padding: 0 var(--space-4) 0 var(--space-5);
+    }
+    .well-full {
+      padding: var(--space-2) var(--space-5) var(--space-6);
+    }
   }
   @media (width < 72rem) {
     &:not(.full) {
@@ -649,13 +658,13 @@ a[download].icon {
       border-radius: 0;
       box-shadow: none;
       .modal-head {
-        padding-top: var(--safe-top);
+        padding: var(--safe-top) var(--space-3) 0 var(--space-4);
       }
       .modal-foot {
         padding-bottom: calc(var(--space-3) + var(--safe-bottom));
       }
       .well-full {
-        padding-bottom: calc(var(--space-4) + var(--safe-bottom));
+        padding: var(--space-2) var(--space-4) calc(var(--space-6) + var(--safe-bottom));
       }
     }
   }
@@ -673,6 +682,7 @@ a[download].icon {
   resize: none;
   outline: none;
   overflow-wrap: anywhere;
+  overscroll-behavior: contain;
 }
 .modal-body {
   display: flex;
@@ -683,7 +693,6 @@ a[download].icon {
   padding: var(--space-4);
   overflow: hidden auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 /* Coarse-pointer 44px touch rings on ~20px controls (home toggles, tag ×) using z-index -1 within isolated rows (#226). */
 @media (hover: hover) and (pointer: fine) {

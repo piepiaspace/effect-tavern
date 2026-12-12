@@ -76,7 +76,7 @@ export const PersonaFields = (props: {
       </Show>
       <Modal title={t("workshop.defaultPersona")} full controller={personaEditor}>
         <div class="flex flex-1 min-h-0 flex-col">
-          <label class="grid gap-1 pt-3 px-4 pb-2 text-footnote text-ink-2">
+          <label class="grid gap-1 pt-2 px-4 min-[72rem]:px-5 pb-2 text-footnote text-ink-2">
             <span>{t("settings.personaName")}</span>
             <input
               class="field"
