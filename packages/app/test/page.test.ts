@@ -18,6 +18,7 @@ import { runInNewContext } from "node:vm"
 import { beforeAll, test } from "vite-plus/test"
 import { bundleGuard, bundleServer, withServer } from "../web/bundle.ts"
 import { verbatim } from "../../runtime/test/cards/index.ts"
+import { bunPreparePure, bunRunCodeModeEffect } from "../../runtime/support/sandbox.ts"
 
 let code: string
 beforeAll(async () => {
@@ -26,8 +27,14 @@ beforeAll(async () => {
   try {
     const built = await bundleServer({ outdir, version: "test" })
     assert.ok(built.success, built.logs.map((l) => l.message).join("\n"))
+    assert.ok((await Bun.file(join(outdir, "server.js")).text()).includes('"./sandbox.js"'))
     // run as a script, import.meta as a module in the page has it (no `main`)
-    code = (await Bun.file(join(outdir, "server.js")).text()).replaceAll("import.meta", "({ url: location.href })")
+    code = (await Bun.file(join(outdir, "server.js")).text())
+      .replace(
+        /import\{preparePageSandbox as (\w+)\}from"\.\/sandbox\.js";/,
+        "const $1=async()=>({preparePure:globalThis.pageSandbox.preparePure,runCodeModeEffect:globalThis.pageSandbox.runCodeModeEffect});",
+      )
+      .replaceAll("import.meta", "({ url: location.href })")
   } finally {
     rmSync(outdir, { recursive: true, force: true })
   }
@@ -351,6 +358,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       ),
     } as Record<string, unknown>
     page["globalThis"] = page
+    page["pageSandbox"] = { preparePure: bunPreparePure, runCodeModeEffect: bunRunCodeModeEffect }
     // Delete Promise.withResolvers (WebKit < 17.4) and ReadableStream.prototype[Symbol.asyncIterator] (WebKit < 26.4)
     // inside the VM realm so regressions fail immediately here.
     void runInNewContext(
@@ -690,7 +698,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   })
   assert.match(await told.text(), /^event: change$/m)
   // the library's migrations crossed the bridge in full, v18's stage outcomes (#308), v21's FTS5 search (#321), and v24's state tree (#331) among them, none nested in another
-  assert.equal(db.query("pragma user_version").values()[0][0], 25)
+  assert.equal(db.query("pragma user_version").values()[0][0], 26)
   assert.ok(statements.some((s) => s.sql.includes("'$.stages'")))
   assert.ok(statements.some((s) => s.sql.includes("node_fts")))
 
