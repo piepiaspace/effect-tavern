@@ -138,7 +138,7 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   summary: card.summary ?? "",
   hasPlayerCharacter: card.hasPlayerCharacter !== false,
   director: !!card.director,
-  playbook: typeof card.director === "object" ? card.director.playbook : "",
+  playbook: typeof card.director === "object" ? (card.director.playbook ?? "") : "",
   personaName: card.persona?.name ?? "",
   personaText: card.persona?.text ?? "",
   names: card.names ? { ...card.names } : {},
@@ -148,6 +148,19 @@ export const manuscriptOf = (card: Card): Manuscript => ({
 
 /** Every `{{key}}` placeholder referenced across the manuscript's texts (and any read-only card texts), plus any keys already in `m.names`. */
 export const cardHoles = (m: Manuscript, card?: Card): string[] => {
+  const promptsIn = (value: unknown): string[] => {
+    if (!value || typeof value !== "object") return []
+    return Object.entries(value).flatMap(([key, child]) => [
+      ...(key === "x-prompt" && typeof child === "string" ? [child] : []),
+      ...promptsIn(child),
+    ])
+  }
+  const stringsIn = (value: unknown): string[] =>
+    typeof value === "string"
+      ? [value]
+      : value && typeof value === "object"
+        ? Object.values(value).flatMap(stringsIn)
+        : []
   const text = [
     m.personaText,
     m.playbook,
@@ -162,6 +175,8 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
     ...(card?.guard ?? []),
     ...(card?.passages ?? []).flatMap((g) => [g.text ?? "", g.note ?? ""]),
     ...(card?.theaters ?? []).flatMap((p) => [p.text, p.judge ?? ""]),
+    ...promptsIn(card?.state),
+    ...(card?.views ?? []).flatMap((view) => stringsIn(view.consts)),
   ].join("\n")
   const found = holes(text)
   for (const k of Object.keys(m.names)) if (!found.includes(k)) found.push(k)
@@ -320,12 +335,12 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
   if (m.hasPlayerCharacter !== (card.hasPlayerCharacter !== false))
     next = put(next, "hasPlayerCharacter", m.hasPlayerCharacter ? undefined : false)
   const director = card.director
-  const priorBook = typeof director === "object" ? director.playbook : ""
+  const priorBook = typeof director === "object" ? (director.playbook ?? "") : ""
   if (m.director !== !!director || m.playbook !== priorBook) {
     const codeMode = typeof director === "object" ? director.codeMode : undefined
     const spec =
       m.playbook.trim() || codeMode !== undefined
-        ? { playbook: m.playbook, ...(codeMode !== undefined && { codeMode }) }
+        ? { ...(m.playbook.trim() && { playbook: m.playbook }), ...(codeMode !== undefined && { codeMode }) }
         : true
     next = put(next, "director", m.director ? spec : undefined)
   }

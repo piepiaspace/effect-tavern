@@ -104,7 +104,11 @@ export const ViewBlock = (props: Props) => {
       const directive = contentDirective(a)
       const loop = directive === "each" ? ++loopSequence : 0
       const get = (key: string) => readPath(data(), a[key])
-      const media = () => image(a["data-media"], aliases())
+      const media = createMemo(() => image(a["data-media"], aliases()), {
+        equals: (a, b) =>
+          a === b ||
+          (!!a && !!b && a.src === b.src && a.label === b.label && a.aspect === b.aspect && a.focus === b.focus),
+      })
       const attributes = () => {
         const out: Record<string, unknown> = n.svg ? { xmlns: "http://www.w3.org/2000/svg" } : {}
         const style: Record<string, string> = {}

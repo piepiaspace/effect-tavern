@@ -1,4 +1,14 @@
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import {
+  Carousel,
+  CarouselContent,
+  CarouselIndicator,
+  CarouselIndicatorGroup,
+  CarouselItem,
+  CarouselNext,
+  CarouselPrevious,
+  CarouselViewport,
+} from "@ui-sdk/solid/carousel"
 import { WorkshopRow } from "./director-fields.tsx"
 import { t } from "./i18n.ts"
 import { Clue, Next, Plus, Prev } from "./icons.tsx"
@@ -8,10 +18,6 @@ const MAX_PER_PAGE = 6
 // Each opening row is 76px (4.75rem) tall with 8px gap between rows; pager footer + gap takes 48px.
 const ROW_STRIDE = 84
 const PAGER_RESERVE = 48
-const WHEEL_THRESHOLD = 24
-const WHEEL_COOLDOWN_MS = 360
-const WHEEL_IDLE_MS = 140
-const SWIPE_THRESHOLD = 40
 
 export const WorkshopOpenings = (props: {
   deskEl: () => HTMLElement | undefined
@@ -52,8 +58,6 @@ export const WorkshopOpenings = (props: {
     equals: (a, b) => a.length === b.length,
   })
   const currentPage = () => Math.max(1, Math.min(page(), Math.max(1, pages().length)))
-  const canPrev = () => currentPage() > 1
-  const canNext = () => currentPage() < pages().length
 
   const go = (next: number) => {
     const total = Math.max(1, pages().length)
@@ -71,61 +75,8 @@ export const WorkshopOpenings = (props: {
     observer.observe(pane)
     observer.observe(heading)
     measure()
-
-    let accum = 0
-    let lockedUntil = 0
-    let idleTimer: ReturnType<typeof setTimeout> | undefined
-    const resetAccum = () => {
-      accum = 0
-      clearTimeout(idleTimer)
-      idleTimer = undefined
-    }
-    const onWheel = (e: WheelEvent) => {
-      if (pages().length <= 1) return
-      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || e.deltaX === 0) return
-      e.preventDefault()
-      const now = performance.now()
-      if (now < lockedUntil) return
-      if (accum !== 0 && Math.sign(e.deltaX) !== Math.sign(accum)) accum = 0
-      accum += e.deltaX
-      clearTimeout(idleTimer)
-      idleTimer = setTimeout(resetAccum, WHEEL_IDLE_MS)
-      if (Math.abs(accum) >= WHEEL_THRESHOLD) {
-        const dir = accum > 0 ? 1 : -1
-        resetAccum()
-        lockedUntil = now + WHEEL_COOLDOWN_MS
-        go(currentPage() + dir)
-      }
-    }
-
-    let touchX = 0
-    let touchY = 0
-    const onTouchStart = (e: TouchEvent) => {
-      const t0 = e.touches[0]
-      if (!t0) return
-      touchX = t0.clientX
-      touchY = t0.clientY
-    }
-    const onTouchEnd = (e: TouchEvent) => {
-      if (pages().length <= 1) return
-      const t0 = e.changedTouches[0]
-      if (!t0) return
-      const dx = t0.clientX - touchX
-      const dy = t0.clientY - touchY
-      if (Math.abs(dx) >= SWIPE_THRESHOLD && Math.abs(dx) > Math.abs(dy)) {
-        go(currentPage() + (dx < 0 ? 1 : -1))
-      }
-    }
-
-    pane.addEventListener("wheel", onWheel, { passive: false })
-    pane.addEventListener("touchstart", onTouchStart, { passive: true })
-    pane.addEventListener("touchend", onTouchEnd, { passive: true })
     return () => {
       observer.disconnect()
-      clearTimeout(idleTimer)
-      pane.removeEventListener("wheel", onWheel)
-      pane.removeEventListener("touchstart", onTouchStart)
-      pane.removeEventListener("touchend", onTouchEnd)
     }
   })
 
@@ -198,41 +149,22 @@ export const WorkshopOpenings = (props: {
             </div>
           }
         >
-          <div
+          <Carousel
             class="workshop-openings-carousel flex flex-col flex-1 gap-3 min-w-0 min-h-0"
-            role="region"
-            aria-roledescription="carousel"
             aria-label={t("workshop.openings")}
+            page={currentPage()}
+            slidesPerPage={1}
+            onPageChange={(next) => go(next)}
           >
-            <div
-              class="workshop-openings-viewport flex-1 min-h-0 overflow-hidden"
+            <CarouselViewport
+              class="workshop-openings-viewport flex-1 min-h-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
               data-swipe={pages().length > 1 ? "own" : undefined}
-              onKeyDown={(e) => {
-                if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-                if (e.key === "ArrowRight") {
-                  e.preventDefault()
-                  go(currentPage() + 1)
-                } else if (e.key === "ArrowLeft") {
-                  e.preventDefault()
-                  go(currentPage() - 1)
-                }
-              }}
             >
-              <div
-                class="workshop-openings-track flex items-start"
-                style={{ transform: `translate3d(${(1 - currentPage()) * 100}%, 0, 0)` }}
-              >
+              <CarouselContent class="workshop-openings-track flex items-start">
                 <For each={pages()} keyed={(n) => n}>
                   {(n) => {
-                    const active = () => n() + 1 === currentPage()
                     return (
-                      <div
-                        class="workshop-openings-page flex-[0_0_100%] min-w-0"
-                        role="group"
-                        aria-roledescription="slide"
-                        aria-label={t("writing.pageStatus", { page: n() + 1, total: pages().length })}
-                        inert={!active() || undefined}
-                      >
+                      <CarouselItem class="workshop-openings-page flex-[0_0_100%] min-w-0">
                         <ul>
                           <For
                             each={listed().slice(n() * pageSize(), (n() + 1) * pageSize())}
@@ -251,55 +183,41 @@ export const WorkshopOpenings = (props: {
                             )}
                           </For>
                         </ul>
-                      </div>
+                      </CarouselItem>
                     )
                   }}
                 </For>
-              </div>
-            </div>
+              </CarouselContent>
+            </CarouselViewport>
             <Show when={pages().length > 1}>
               <footer class="workshop-openings-pager flex flex-none items-center justify-between h-9 gap-2 px-2 rounded-card bg-surface-2 shadow-1">
-                <button
-                  type="button"
-                  class="icon sm"
-                  aria-label={t("writing.prevPage")}
-                  disabled={!canPrev()}
-                  onClick={() => go(currentPage() - 1)}
-                >
+                <CarouselPrevious class="icon sm" aria-label={t("writing.prevPage")}>
                   <Prev />
-                </button>
+                </CarouselPrevious>
                 <div class="flex items-center gap-1">
                   <Show when={pages().length <= 7}>
-                    <div class="flex items-center gap-1">
+                    <CarouselIndicatorGroup class="flex items-center gap-1" aria-label={t("workshop.openings")}>
                       <For each={pages()} keyed={(n) => n}>
                         {(n) => (
-                          <button
-                            type="button"
+                          <CarouselIndicator
                             class="workshop-openings-dot"
-                            aria-current={n() + 1 === currentPage() ? "page" : undefined}
+                            page={n() + 1}
                             aria-label={t("writing.pageStatus", { page: n() + 1, total: pages().length })}
-                            onClick={() => go(n() + 1)}
                           />
                         )}
                       </For>
-                    </div>
+                    </CarouselIndicatorGroup>
                   </Show>
                   <span class="tabular-nums ms-2 text-caption text-ink-3">
                     {currentPage()} / {pages().length}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  class="icon sm"
-                  aria-label={t("writing.nextPage")}
-                  disabled={!canNext()}
-                  onClick={() => go(currentPage() + 1)}
-                >
+                <CarouselNext class="icon sm" aria-label={t("writing.nextPage")}>
                   <Next />
-                </button>
+                </CarouselNext>
               </footer>
             </Show>
-          </div>
+          </Carousel>
         </Show>
       </Show>
     </section>

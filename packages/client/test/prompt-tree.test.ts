@@ -15,7 +15,6 @@ import {
   defaultMemory,
   forgetPreviewHat,
   getPromptTreeMemory,
-  lookupRuns,
   messageText,
   modifiedFields,
   moveCut,
@@ -167,29 +166,6 @@ test("Reset reads the page's own fields: on once one is set off its opening valu
   assert.equal(modifiedFields({ score: 2 }, views), 1)
   assert.equal(modifiedFields({ score: 0, mood: "calm" }, views), 0)
   assert.equal(modifiedFields({ score: 1, mood: "tense", gone: 3 }, views), 2)
-})
-
-test("Simulated reads apply on a turn with input, a note opening's note counting as one", () => {
-  const none = { inputText: "", inputNote: "" }
-  assert.equal(lookupRuns(none, null), false)
-  assert.equal(lookupRuns({ ...none, inputText: "Look" }, null), true)
-  assert.equal(lookupRuns({ ...none, inputNote: "Slow" }, null), true)
-  assert.equal(lookupRuns({ ...none, inputInvoke: ["pack:p/skill"] }, null), true)
-  const opening = (greetingIndex: number | null) =>
-    ({
-      facet: "card",
-      opening: {
-        greetingIndex,
-        eventOptions: [],
-        greetings: [
-          { index: 0, label: "Dock", noteOnly: false },
-          { index: 1, label: "Storm", noteOnly: true },
-        ],
-      },
-    }) as unknown as PreviewNarrateResult
-  assert.equal(lookupRuns(none, opening(0)), false)
-  assert.equal(lookupRuns(none, opening(1)), true)
-  assert.equal(lookupRuns(none, opening(null)), false)
 })
 
 // No second Prompt Tree on the stack (#219): an entrance over a Prompt Tree on the same subject goes back to it as it
@@ -404,6 +380,27 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
   assert.equal(scrubbedExplicit.traces[0].spans[1].source.whenResult, undefined)
   assert.equal(scrubbedExplicit.traces[0].spans[1].source.whenDetails, undefined)
   assert.deepEqual(scrubbedExplicit.omitted, [publicOmitted])
+  const pointerSecret = scrubPlayPreview({
+    ...outline,
+    fields: [
+      { path: "/a~1b", label: "secret", type: "integer" as const, initial: 0, value: 1, hidden: true, start: false },
+    ],
+    traces: [
+      {
+        ...outline.traces[0],
+        spans: [
+          {
+            ...gated,
+            source: {
+              ...gated.source,
+              whenDetails: [{ path: "state.a/b", label: "secret", expr: "state.a/b > 0", passed: true, actual: 1 }],
+            },
+          },
+        ],
+      },
+    ],
+  })
+  assert.equal(pointerSecret.traces[0].spans[0].source.whenDetails, undefined)
   const toolDiagPreview = previewNarrate({
     facet: "card",
     card: {
@@ -659,4 +656,18 @@ test("the template alone has no card's fields or resources, and passes through a
   assert.equal(hatOnly.facet, "hat")
   assert.equal("card" in hatOnly, false)
   assert.equal(scrubPlayPreview(hatOnly), hatOnly)
+})
+
+test("card preview requests preserve JSON state values", () => {
+  openPromptTree({ owner: "card", cardId: CardId.make("life-of-pi") })
+  patchPromptTreeMemory(10, {
+    fields: { "/count": 2, "/enabled": false, "/optional": null, "/nested": { label: "kept" } },
+  })
+  const request = buildPreviewRequest(getPromptTreeMemory(10)!)
+  assert.deepEqual(request.facet === "card" ? request.fields : undefined, {
+    "/count": 2,
+    "/enabled": false,
+    "/optional": null,
+    "/nested": { label: "kept" },
+  })
 })

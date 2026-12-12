@@ -175,13 +175,6 @@
 .workshop-openings-viewport {
   margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-4));
 }
-.workshop-openings-track {
-  transition: transform var(--dur-5) var(--ease-spring);
-  will-change: transform;
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
-}
 .workshop-openings-page {
   padding: var(--space-2) var(--space-4);
 }
@@ -194,7 +187,7 @@
   transition:
     width var(--dur-2) var(--ease),
     background var(--dur-2) var(--ease);
-  &[aria-current="page"] {
+  &[aria-selected="true"] {
     width: 16px;
     background: var(--primary);
   }

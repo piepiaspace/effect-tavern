@@ -10,6 +10,7 @@ import type {
   WrapTrace,
 } from "@effect-tavern/runtime/src/trace.ts"
 import type { PreviewDiagnostic, PreviewFieldView, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
+import { normalizePointer } from "@effect-tavern/runtime/src/state-schema.ts"
 import { onCardPage, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
 import { activeOf, isFreeChat, registry, stories, tabs, type Tab } from "./store.ts"
@@ -194,10 +195,7 @@ export const buildPreviewRequest = (mem: PromptTreeMemory): PreviewRequest => {
     }
   }
 
-  const fields: Record<string, string | number | boolean> = {}
-  for (const [k, v] of Object.entries(mem.fields)) {
-    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") fields[k] = v
-  }
+  const fields = mem.fields
   return {
     facet: "card",
     cardId: mem.cardId,
@@ -225,14 +223,6 @@ export const modifiedFields = (
   fields: PromptTreeMemory["fields"],
   views: readonly Pick<PreviewFieldView, "path" | "initial">[],
 ): number => views.filter((f) => Object.hasOwn(fields, f.path) && fields[f.path] !== f.initial).length
-
-/** Whether lookup runs on a real turn: any turn with input (text, note, or player invoke), or a note-only opening. */
-export const lookupRuns = (
-  mem: Pick<PromptTreeMemory, "inputText" | "inputNote"> & { inputInvoke?: readonly string[] },
-  r: PreviewNarrateResult | null,
-) =>
-  !!(mem.inputText || mem.inputNote || mem.inputInvoke?.length) ||
-  (r?.facet === "card" && !!r.opening.greetings.find((g) => g.index === r.opening.greetingIndex)?.noteOnly)
 
 export type SourceTarget =
   | { kind: "workshop"; cardId: CardId; tab: "card" | "prompts" }
@@ -467,9 +457,10 @@ export const reusePreviewOutline = (
  *  references. The template alone has neither, and passes through. */
 export const scrubPlayPreview = (r: PreviewNarrateResult): PreviewNarrateResult => {
   if (r.facet === "hat") return r
-  const hidden = new Set(r.fields.filter((f) => f.hidden).map((f) => f.path.replace(/^fields\./, "")))
+  const statePath = (path: string) => normalizePointer(path.replace(/^(?:fields|state)\./, ""))
+  const hidden = new Set(r.fields.filter((f) => f.hidden).map((f) => statePath(f.path)))
   const secret = (s: SourceRef | undefined) =>
-    hidden.size > 0 && !!s?.whenDetails?.some((d) => hidden.has(d.path.replace(/^fields\./, "")))
+    hidden.size > 0 && !!s?.whenDetails?.some((d) => hidden.has(statePath(d.path)))
   const scrub = <S extends SourceRef | undefined>(s: S): S => {
     if (!s || !secret(s)) return s
     const { when: _w, whenText: _t, whenResult: _r, whenDetails: _d, ...rest } = s

@@ -328,7 +328,7 @@ export default defineConfig({
       treeshake: {
         moduleSideEffects: [
           {
-            test: /\/(?:runtime|provider)\/src\/(?:ids|card|layer|product|storage|context|fragment|providers|decision|decision-types|decision-thresholds|decision-drivers|fault|preview|view-template|view-shell|request|world|projection|lore|names|media|cond|canonical-json|pack-assets|pack-check|polish|starter-pack|workshop|rejected|sse|sse-stream|proxy|url|stage|stage-state|session|api)\.ts$/,
+            test: /\/(?:runtime|provider)\/src\/(?:ids|card|layer|theater|state(?:-[a-z-]+)?|storage|context|fragment|providers|decision|decision-thresholds|fault|preview|view-template|view-shell|request|projection|lore|names|media|cond|canonical-json|pack-assets|pack-check|polish|starter-pack|workshop|rejected|sse|sse-stream|proxy|url|stage|stage-tool|decide|compat-schema|stage-state|session|api)\.ts$/,
             sideEffects: false,
           },
         ],

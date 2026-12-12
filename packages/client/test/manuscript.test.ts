@@ -300,6 +300,7 @@ test("Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`
     playbook: "留意门外的人。",
     codeMode: false,
   })
+  assert.deepEqual(cardOf(made, { ...m, playbook: "" }).director, { codeMode: false })
   assert.equal(cardOf(made, { ...m, director: false }).director, undefined)
   assert.equal(m.prompts[3].layers?.length, 2)
   // Editing constrained fiction keeps `when`/`role` and order; editing layered/gated lore keeps `unlock`/`offer`; editing an opening keeps `note` and its effects
@@ -400,17 +401,22 @@ test("The shipped `samples/ferry/ferry.yaml` sample card roundtrips key-for-key 
   assert.deepEqual(errors(cardOf(ferry, m)), [])
 })
 
-test("cardHoles(m, card) also scans read-only card fields (passages, playbook, guard, theaters)", () => {
+test("cardHoles(m, card) also scans read-only card fields, state prompts, and view constants", () => {
   const cardWithMacros: Card = {
     ...blank,
     passages: [{ when: { path: "step", op: "gte", value: 1 }, text: "来到{{town}}。", note: "{{guide}}带路。" }],
     guard: ["不要替{{user}}做决定，也别漏掉{{oath}}。"],
     director: { playbook: "{{lord}}向{{envoy}}索回应兑现的诺言。" },
     theaters: [{ id: ProductId.make("note"), label: "记录", text: "记下{{item}}的去向", judge: "{{host}}在场" }],
+    state: {
+      schema: { type: "object", properties: { oath: { type: "string", "x-prompt": "{{scribe}}守护誓言" } } },
+      initial: {},
+    },
+    views: [{ id: "hud", consts: { caption: "{{scribeName}}的旅程" }, html: "<span></span>" }],
   }
   const found = cardHoles(manuscriptOf(cardWithMacros), cardWithMacros)
   assert.ok(!found.includes("user"))
-  for (const key of ["town", "guide", "oath", "lord", "envoy", "host", "item"]) {
+  for (const key of ["town", "guide", "oath", "lord", "envoy", "host", "item", "scribe", "scribeName"]) {
     assert.ok(found.includes(key), `expected ${key} in ${found.join(",")}`)
   }
 })

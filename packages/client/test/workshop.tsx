@@ -14,6 +14,7 @@ import { AppToasts } from "../src/toast.tsx"
 import { close, onKey, open } from "../src/pages.ts"
 import { page, type ShelfCard } from "../src/store.ts"
 import { DELAY, ManuscriptPage, Workshop } from "../src/workshop.tsx"
+import { WorkshopOpenings } from "../src/workshop-openings.tsx"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
@@ -221,6 +222,36 @@ const settled = async () => {
 const last = () => saves.at(-1)!
 
 const run = async () => {
+  const openingsHost = document.createElement("div")
+  openingsHost.style.cssText = "width: 600px; height: 600px; display: flex"
+  document.body.append(openingsHost)
+  const closeOpenings = render(
+    () => (
+      <WorkshopOpenings
+        deskEl={() => undefined}
+        openings={Array.from({ length: 8 }, (_, index) => ({ key: index + 1, text: `开场${index + 1}` }))}
+        onAdd={() => {}}
+        onOpen={() => {}}
+        onRemove={() => {}}
+      />
+    ),
+    openingsHost,
+  )
+  await quiet()
+  const openingsCarousel = openingsHost.querySelector('[aria-roledescription="carousel"]')
+  check(
+    openingsCarousel?.getAttribute("aria-label") === "开场" &&
+      openingsHost.querySelectorAll('[aria-roledescription="slide"]').length === 2,
+    "opening pages use the named ui-sdk carousel",
+  )
+  openingsHost.querySelector<HTMLButtonElement>('[aria-label="下一页"]')?.click()
+  check(
+    await until(() => openingsHost.querySelector(".workshop-openings-pager span")?.textContent === "2 / 2"),
+    "opening carousel advances with its accessible next control",
+  )
+  closeOpenings()
+  openingsHost.remove()
+
   open("workshop")
   await quiet()
   check(words().includes("盐道") && key("新建卡片"), `the list shows the shelf and New: ${words()}`)

@@ -25,6 +25,26 @@ import { countEffectiveIllustrations, illustrationTheaterIds, type Media } from 
 import { t } from "./i18n.ts"
 import type { CardView } from "./store.ts"
 
+type JsonSchema = Readonly<Record<string, unknown>>
+
+const schemaAt = (schema: JsonSchema, pointer: string): JsonSchema | undefined => {
+  let current: unknown = schema
+  for (const token of pointerToTokens(pointer)) {
+    if (!isSchema(current)) return undefined
+    const child =
+      current.type === "array" || (Array.isArray(current.type) && current.type.includes("array"))
+        ? current.items
+        : isSchema(current.properties)
+          ? current.properties[token]
+          : undefined
+    current = child
+  }
+  return isSchema(current) ? current : undefined
+}
+
+const isSchema = (value: unknown): value is JsonSchema =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
 export type Element =
   | { kind: "steps"; path: string; label: string; options: readonly string[]; was: number; now: number } // enum: indexes into options
   | {
@@ -39,7 +59,7 @@ export type Element =
       scale: boolean
     } // integer with both bounds; cuts: the stage thresholds inside (min, max), sorted; scale: a point on an axis, not a stock
   | { kind: "value"; path: string; label: string; was: unknown; now: unknown } // any other scalar
-  | { kind: "data"; path: string; label: string; value: unknown } // a list or an object, drawn as its value
+  | { kind: "data"; path: string; label: string; value: unknown; schema?: JsonSchema } // a list or an object, drawn as its value
   | { kind: "clue"; id: string; text: string }
 
 const isData = (node: Pick<ResolvedNode, "kind">) => node.kind === "array" || node.kind === "object"
@@ -56,10 +76,11 @@ export const reading = (
   was: unknown,
   now: unknown,
   whens: readonly (Cond | undefined)[] = [],
+  schema?: JsonSchema,
 ): Element => {
   const path = f.pointer
   const label = fieldLabel(f)
-  if (isData(f)) return { kind: "data", path, label, value: was === now ? now : gained(was, now) }
+  if (isData(f)) return { kind: "data", path, label, value: was === now ? now : gained(was, now), schema }
   const d = drawn(f, whens)
   if (d.as === "steps") {
     const options = f.enumValues!.map(String)
@@ -96,7 +117,13 @@ export const fields = (
   const out = shown
     .filter((f) => detail.patches.some((op) => touched(op.path)(f)))
     .map((f) =>
-      reading(f, getAtPointer(detail.beforeState, f.pointer), getAtPointer(detail.afterState, f.pointer), whens),
+      reading(
+        f,
+        getAtPointer(detail.beforeState, f.pointer),
+        getAtPointer(detail.afterState, f.pointer),
+        whens,
+        schemaAt(compiled.jsonSchema.schema as JsonSchema, f.pointer),
+      ),
     )
   const loose = [...new Set(detail.patches.map((op) => op.path))].filter((p) => !shown.some(touched(p)))
   for (const path of loose)
@@ -188,7 +215,7 @@ export const status = (
       bucket = []
       groups.set(group, bucket)
     }
-    bucket.push(reading(f, v, v, whens))
+    bucket.push(reading(f, v, v, whens, schemaAt(compiled.jsonSchema.schema, f.pointer)))
   }
   return [...groups].filter(([, items]) => items.length).map(([group, items]) => (group ? { group, items } : { items }))
 }

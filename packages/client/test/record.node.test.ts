@@ -101,7 +101,13 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
     // an object written whole is read by its own fields
     { kind: "value", path: "/scene/place", label: "地点", was: undefined, now: "渡口" },
     // an appended chronicle shows what it gained
-    { kind: "data", path: "/log", label: "纪事", value: ["过江"] },
+    {
+      kind: "data",
+      path: "/log",
+      label: "纪事",
+      value: ["过江"],
+      schema: { type: "array", items: { type: "string" }, "x-fold": "append", "x-label": "纪事" },
+    },
     // a path no field covers still shows
     { kind: "value", path: "/extra", label: "extra", was: undefined, now: 1 },
     { kind: "clue", id: "card:li", text: "a clue" },
@@ -114,7 +120,15 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
       beforeState: { log: ["启程"] },
       afterState: { log: ["改"] },
     }),
-    [{ kind: "data", path: "/log", label: "纪事", value: ["改"] }],
+    [
+      {
+        kind: "data",
+        path: "/log",
+        label: "纪事",
+        value: ["改"],
+        schema: { type: "array", items: { type: "string" }, "x-fold": "append", "x-label": "纪事" },
+      },
+    ],
   )
   assert.deepEqual(
     status(compiled, { hp: 30, foe: 20, mood: "high", log: ["启程"], secret: 3 }).map((g) => [
@@ -184,6 +198,30 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
     "留",
   ])
   assert.deepEqual(suggestions(undefined, { theater: { next: ["走"] } }), [])
+})
+
+test("a data reading carries nested object and item annotations into its renderer", () => {
+  const state = compileState({
+    schema: {
+      type: "object",
+      properties: {
+        rows: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { name: { type: "string", "x-label": "姓名" } },
+          },
+        },
+      },
+    },
+    initial: { rows: [] },
+  })
+  const item = status(state, { rows: [{ name: "阿青" }] })[0]?.items[0]
+  assert.equal(item?.kind, "data")
+  assert.deepEqual(item?.kind === "data" ? item.schema : undefined, {
+    type: "array",
+    items: { type: "object", properties: { name: { type: "string", "x-label": "姓名" } } },
+  })
 })
 
 test("versions are told apart from the sentence where they differ, not from the opening they share", () => {

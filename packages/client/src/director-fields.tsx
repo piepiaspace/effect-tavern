@@ -33,7 +33,14 @@ export const WorkshopRow = (props: {
         </span>
       </button>
       <Show when={props.onRemove}>
-        <button type="button" class="icon sm" aria-label={t("common.delete")} onClick={() => props.onRemove?.()}>
+        <button
+          type="button"
+          class="icon sm"
+          aria-label={
+            props.index === undefined ? t("common.delete") : t("promptTree.removeOpening", { n: props.index + 1 })
+          }
+          onClick={() => props.onRemove?.()}
+        >
           <Trash />
         </button>
       </Show>

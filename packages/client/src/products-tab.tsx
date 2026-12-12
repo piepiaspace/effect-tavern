@@ -1,6 +1,6 @@
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
-import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
+import { isComposerTheater, type Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Input } from "@ui-sdk/solid/input"
 import { Textarea } from "@ui-sdk/solid/textarea"
@@ -20,7 +20,7 @@ interface EditingProduct extends ProductEditDraft {
   on: boolean
 }
 
-const isBuiltIn = (p: Theater) => productKind(p) !== "theater"
+const isBuiltIn = (p: Theater) => isComposerTheater(p)
 const sameItems = (a: readonly Theater[], b: readonly Theater[]) =>
   a.length === b.length && a.every((item, i) => item === b[i])
 
@@ -88,7 +88,7 @@ export const ProductsTab = (props: {
     const finish = ed.beginSave()
     if (!finish) return
     if (await finish(persistDraft())) {
-      if (filter() !== "all" && (d.kind !== "theater" || filter() !== d.trigger)) setFilter("all")
+      if (d.kind === "theater" && filter() !== "all" && filter() !== d.trigger) setFilter("all")
       if (query().trim()) setQuery("")
       dlg.close()
     }
@@ -126,7 +126,6 @@ export const ProductsTab = (props: {
 
   const shownBuiltIns = createMemo(
     () => {
-      if (filter() !== "all") return []
       const needle = query().trim().toLowerCase()
       return builtIns().filter((p) => matchesQuery(p, needle))
     },

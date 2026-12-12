@@ -359,9 +359,8 @@ export const PromptTreePage = () => {
         lastShown = { context, value }
         cacheChanged((n) => n + 1)
       }
-    } catch (e) {
-      if (!controller.signal.aborted && key === requestEntry().key)
-        setErrMsg(e instanceof Error ? e.message : String(e))
+    } catch {
+      if (!controller.signal.aborted && key === requestEntry().key) setErrMsg(t("promptTree.previewError"))
     } finally {
       clearTimeout(busyTimer)
       if (!controller.signal.aborted) {

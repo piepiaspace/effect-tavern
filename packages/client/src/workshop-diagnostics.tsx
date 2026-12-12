@@ -53,7 +53,7 @@ export const WorkshopDiagnosticsModal = (props: {
                           </Show>
                         </div>
                       </Show>
-                      <p class="m-0 text-footnote text-ink-1 wrap-anywhere">{d().message}</p>
+                      <p class="m-0 text-footnote text-ink wrap-anywhere">{d().message}</p>
                     </li>
                   )}
                 </For>

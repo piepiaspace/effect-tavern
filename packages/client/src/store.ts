@@ -40,7 +40,7 @@ import type {
   Attach,
   Failure,
 } from "@effect-tavern/runtime/src/projection.ts"
-import { createMemo, createProjection } from "solid-js"
+import { createMemo, createProjection, markRaw } from "solid-js"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
 import { closable, type Closable } from "./back.ts"
@@ -106,7 +106,9 @@ export const storyCard = Atom.inRoot(() => {
       const next = view && view.id === id ? view : held?.id === id ? held : null
       if (next === held) return
       held = next
-      return { current: next }
+      // State specs are immutable compilation inputs. Replace the whole spec on refresh so the compiler's
+      // identity cache stays valid and compiling a schema does not subscribe a view to every schema property.
+      return { current: next && { ...next, state: next.state && markRaw(next.state) } }
     },
     { current: null },
     { key: (x: { id?: string; path?: string }) => x?.id ?? x?.path, name: "storyCard" },

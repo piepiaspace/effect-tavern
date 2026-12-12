@@ -517,7 +517,7 @@ export const Reading = (props: { el: Element }) => (
       {(el) => (
         <div class="product">
           <span class="plabel">{el().label}</span>
-          <Value value={el().value} />
+          <Value value={el().value} schema={el().schema} />
         </div>
       )}
     </Match>

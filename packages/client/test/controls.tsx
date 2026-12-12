@@ -1532,6 +1532,13 @@ const run = async () => {
         text: "写一段小剧场",
         trigger: "demand",
       },
+      {
+        id: ProductId.make("composer-1"),
+        label: "输入建议",
+        text: "给出几个可选动作",
+        surface: "composer",
+        schema: { type: "array", items: { type: "string" } },
+      },
     ],
     format: [{ id: "fmt-1", label: "「」", text: "「", after: "」" }],
     snippets: [{ id: "sn-1", name: "继续", text: "继续描写。" }],
@@ -1551,6 +1558,12 @@ const run = async () => {
   )
   await quiet()
   checkAllNamed()
+  const demandFilter = await agent.act({ steps: [{ ref: t("packs.onDemand"), action: "press" }] })
+  await quiet()
+  check(
+    demandFilter.ok && !!prodHost.querySelector('[data-pack-item="composer-1"]'),
+    "composer products remain visible while filtering demand theaters",
+  )
   const editProd = await agent.act({
     steps: [
       { ref: t("packs.editTheater", { name: "小剧场" }), action: "press" },

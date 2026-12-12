@@ -131,7 +131,7 @@ export type PreviewRequest = { hatId?: string | null; candidateHat?: Hat; input?
       cardId?: string
       candidateCard?: Card
       greetingIndex?: number | null
-      fields?: Readonly<Record<string, string | number | boolean>> // a value per state pointer, over the opening's
+      fields?: Readonly<Record<string, unknown>> // a value per state pointer, over the opening's
       events?: readonly string[]
     } & PreviewAssumed)
   | ({ facet: "story"; storyId: StoryId; nodeId?: NodeId | null } & PreviewAssumed)

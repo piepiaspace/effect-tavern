@@ -44,7 +44,6 @@ export default {
       "appearance.preset*",
       "appearance.role.*",
       "cards.exists",
-      "cards.inUse",
       "cards.invalid",
       "cards.unreadable",
       "cards.isCard",
