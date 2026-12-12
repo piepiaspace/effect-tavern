@@ -7,6 +7,7 @@ import {
   fieldMeta,
   mergeAnnotations,
   pointerToTokens,
+  readScopePath,
   readAnnotations,
   repAnnotations,
   type CompiledState,
@@ -22,6 +23,7 @@ export const readPath = (scope: Scope, path: string): unknown => {
   if (Object.hasOwn(scope, path)) return scope[path]
   const tokens = pointerToTokens(path)
   if (!tokens.length) return scope
+  if (["state", "fields", "derived", "lore", "meta"].includes(tokens[0])) return readScopePath(scope, path)
   let cur: unknown = scope
   for (const token of tokens) {
     if (cur === null || cur === undefined || typeof cur !== "object") return undefined

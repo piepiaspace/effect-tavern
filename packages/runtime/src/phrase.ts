@@ -1,13 +1,16 @@
 // Declared rules as phrases: a condition or patch op in the words a player reads on the card page.
 import type { JsonPatch } from "effect"
 import type { Cond } from "./cond.ts"
-import { fieldLabel, normalizePointer, type CompiledState } from "./state.ts"
+import { fieldLabel, parseScopePath, type CompiledState } from "./state.ts"
 
 export type Label = (path: string) => string
 
 export const labels = (compiled: CompiledState): Label => {
   const m = new Map(compiled.listFields().map((f) => [f.pointer, fieldLabel(f)]))
-  return (p) => m.get(normalizePointer(p.replace(/^state\./, "").replace(/^\/state(?=\/|$)/, ""))) ?? p
+  return (p) => {
+    const parsed = parseScopePath(p)
+    return parsed.namespace === "state" ? (m.get(parsed.pointer) ?? p) : p
+  }
 }
 
 const OP = { lt: "<", lte: "≤", gt: ">", gte: "≥" } as const

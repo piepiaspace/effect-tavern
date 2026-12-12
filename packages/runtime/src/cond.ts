@@ -1,7 +1,7 @@
 // Closed declarative predicate tree over unified state paths (JSON Pointer or unambiguous dot-path).
 // Evaluable, GUI-able, statically checkable against CompiledState, and decodable via Effect Schema.
 import { Schema } from "effect"
-import { getAtPointer, hasAtPointer, normalizePointer, pointerToTokens, tokensToPointer } from "./state.ts"
+import { getAtPointer, hasAtPointer, parseScopePath, pointerToTokens, readScopePath, tokensToPointer } from "./state.ts"
 
 export type Cond =
   | { readonly path: string; readonly is: string | number | boolean | null }
@@ -38,50 +38,26 @@ export type State = Record<string, unknown>
 export const stateNamespaces = ["state", "lore", "meta", "derived"] as const
 
 export const namespaceOf = (path: string): (typeof stateNamespaces)[number] | undefined => {
-  const first = pointerToTokens(path)[0]
-  return (stateNamespaces as readonly string[]).includes(first ?? "")
-    ? (first as (typeof stateNamespaces)[number])
-    : undefined
+  const parsed = parseScopePath(path)
+  return parsed.namespace === "state" && !["state", "fields"].includes(pointerToTokens(path)[0] ?? "")
+    ? undefined
+    : parsed.namespace
 }
 
 /** Resolves a JSON Pointer (`/a/b`, `/derived/x`, `/lore/id/floor`) or dot-path (`a.b`, `derived.x`) against a state context. */
 export const lookup = (s: State, path: string): unknown => {
   const tokens = pointerToTokens(path)
   if (!tokens.length) return s.state ?? s
-  const [head, ...rest] = tokens
-
-  if (head === "derived" || head === "lore" || head === "meta") {
-    const bucket = s[head]
-    if (bucket === undefined) return undefined
-    if (!rest.length) return bucket
-    const joined = rest.join(".")
-    if (!path.startsWith("/") && bucket && typeof bucket === "object" && Object.hasOwn(bucket, joined)) {
-      return (bucket as Record<string, unknown>)[joined]
-    }
-    if (head === "meta" && bucket && typeof bucket === "object") {
-      const fields = Object.keys(bucket as Record<string, unknown>)
-        .map((key) => ({ key, dot: key.startsWith("/") ? pointerToTokens(key).join(".") : key }))
-        .filter(({ dot }) => rest.join(".") === dot || rest.join(".").startsWith(dot + "."))
-        .sort((a, b) => b.dot.length - a.dot.length)
-      const field = fields[0]
-      if (field) {
-        const entry = (bucket as Record<string, unknown>)[field.key]
-        const tail = rest.slice(field.dot.split(".").length)
-        return tail.length ? getAtPointer(entry, tokensToPointer(tail)) : entry
-      }
-    }
-    return getAtPointer(bucket, tokensToPointer(rest))
-  }
-  if (head === "state" && s.state && typeof s.state === "object") {
-    return rest.length ? getAtPointer(s.state, tokensToPointer(rest)) : s.state
-  }
-
+  const parsed = readScopePath(s, path)
+  if (parsed !== undefined) return parsed
+  const first = tokens[0]
+  if (first === "state" || first === "fields") return undefined
+  if (first === "derived" || first === "lore" || first === "meta") return undefined
   const root = s.state !== undefined && typeof s.state === "object" && s.state !== null ? s.state : s
-  if (!path.startsWith("/") && typeof root === "object" && root !== null && Object.hasOwn(root, path)) {
+  if (!path.startsWith("/") && typeof root === "object" && root !== null && Object.hasOwn(root, path))
     return (root as Record<string, unknown>)[path]
-  }
-  const ptr = tokensToPointer(tokens)
-  return hasAtPointer(root, ptr) ? getAtPointer(root, ptr) : undefined
+  const pointer = tokensToPointer(tokens)
+  return hasAtPointer(root, pointer) ? getAtPointer(root, pointer) : undefined
 }
 
 export const holds = (c: Cond, s: State, events: readonly string[] = []): boolean => {
@@ -90,10 +66,9 @@ export const holds = (c: Cond, s: State, events: readonly string[] = []): boolea
   if ("not" in c) return !holds(c.not, s, events)
   if ("event" in c) return events.includes(c.event)
   if ("band" in c) {
-    const statePath = c.path.replace(/^state\./, "").replace(/^\/state(?=\/|$)/, "")
-    const ptr = normalizePointer(statePath)
-    const meta = s.meta as Record<string, { band?: string }> | undefined
-    const band = meta?.[ptr]?.band ?? meta?.[c.path]?.band
+    const tokens = pointerToTokens(c.path)
+    const field = tokens[0] === "state" ? tokens.slice(1) : tokens
+    const band = readScopePath(s, tokensToPointer(["meta", ...field, "band"]))
     return typeof band === "string" && (typeof c.band === "string" ? c.band === band : c.band.includes(band))
   }
   const v = lookup(s, c.path)

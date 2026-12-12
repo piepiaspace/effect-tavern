@@ -202,7 +202,7 @@ export interface PreviewFieldView {
   start: boolean
   min?: number
   max?: number
-  options?: readonly string[]
+  options?: readonly Schema.Json[]
   value: unknown
   initial: unknown
 }
@@ -1332,7 +1332,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       start: !!f.annotations.start,
       ...(f.min !== undefined && { min: f.min }),
       ...(f.max !== undefined && { max: f.max }),
-      ...(f.enumValues !== undefined && { options: f.enumValues.map(String) }),
+      ...(f.enumValues !== undefined && { options: f.enumValues }),
       value: getAtPointer(overriddenState, f.pointer),
       initial: getAtPointer(openedState, f.pointer),
     })),

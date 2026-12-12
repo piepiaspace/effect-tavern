@@ -6,11 +6,16 @@ import { checkAssetIds, checkContextPolicies, entryFields, fixedPosition, judgeM
 import { Media } from "./media.ts"
 import { Name, Names } from "./names.ts"
 import { Entry } from "./polish.ts"
-import { CardLogic, JsonPatchSchema, normalizePointer, StateSpec, type ResolvedNode } from "./state.ts"
+import { CardLogic, JsonPatchSchema, normalizePointer, parseScopePath, StateSpec, type ResolvedNode } from "./state.ts"
 import { Catalog, Theater } from "./theater.ts"
 import { ViewShell } from "./view-shell.ts"
 
 // ───────── Display & Meter Helpers (over CompiledState ResolvedNode) ─────────
+
+const statePointer = (path: string): string | undefined => {
+  const parsed = parseScopePath(path)
+  return parsed.namespace === "state" ? parsed.pointer : undefined
+}
 
 const cutsOf = (c: Cond | undefined, pointer: string): number[] =>
   !c
@@ -21,7 +26,7 @@ const cutsOf = (c: Cond | undefined, pointer: string): number[] =>
         ? c.any.flatMap((x) => cutsOf(x, pointer))
         : "not" in c
           ? cutsOf(c.not, pointer)
-          : "op" in c && normalizePointer(c.path.replace(/^state\./, "").replace(/^\/state(?=\/|$)/, "")) === pointer
+          : "op" in c && statePointer(c.path) === pointer
             ? [c.op === "gt" || c.op === "lte" ? c.value + 1 : c.value]
             : []
 

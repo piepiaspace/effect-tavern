@@ -1,4 +1,5 @@
 import type { Schema, SchemaRepresentation } from "effect"
+import { selectVisibleUnionBranch } from "./state-representation.ts"
 import {
   StateError,
   deref,
@@ -9,7 +10,6 @@ import {
   type CatalogLike,
   type StateAnnotations,
 } from "./state.ts"
-import { selectVisibleUnionBranch } from "./state-visible-union.ts"
 
 /** Include live choices for catalogs referenced by the state contract. */
 export const catalogSelectionHints = (

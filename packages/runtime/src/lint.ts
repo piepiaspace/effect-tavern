@@ -14,6 +14,7 @@ import {
   compileState,
   fieldMeta,
   normalizePointer,
+  parseScopePath,
   pointerToTokens,
   tokensToPointer,
   type CompiledState,
@@ -40,7 +41,6 @@ export interface LintOptions {
 }
 type Rule = (card: Card, compiled: CompiledState, options: LintOptions) => Diagnostic[]
 
-// ───────── the card's own graph ─────────
 type Leaf = Exclude<Cond, { all: unknown } | { any: unknown } | { not: unknown }>
 type PathLeaf = Extract<Cond, { path: string }>
 const leaves = (c: Cond): Leaf[] =>
@@ -78,7 +78,7 @@ const varOf = (path: string): Var => {
   const [head, ...rest] = pointerToTokens(path)
   if (head === "meta") return { ns: "meta", pointer: tokensToPointer(rest.slice(0, -1)), key: rest.at(-1) ?? "" }
   if (head === "lore" || head === "derived") return { ns: head, key: rest.join(".") }
-  return { ns: "state", pointer: head === "state" ? tokensToPointer(rest) : normalizePointer(path) }
+  return { ns: "state", pointer: parseScopePath(path).pointer }
 }
 const varKey = (v: Var) => ("pointer" in v ? "s:" + v.pointer : v.ns + ":" + v.key)
 const dotted = (pointer: string) => pointerToTokens(pointer).join(".")

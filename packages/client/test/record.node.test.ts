@@ -218,10 +218,11 @@ test("a data reading carries nested object and item annotations into its rendere
   })
   const item = status(state, { rows: [{ name: "阿青" }] })[0]?.items[0]
   assert.equal(item?.kind, "data")
-  assert.deepEqual(item?.kind === "data" ? item.schema : undefined, {
-    type: "array",
-    items: { type: "object", properties: { name: { type: "string", "x-label": "姓名" } } },
-  })
+  if (item?.kind !== "data") throw new Error("rows should be shown as structured data")
+  const schema = item.schema
+  assert.equal(schema?.type, "array")
+  const items = schema?.items as { properties?: Record<string, { "x-label"?: string }> } | undefined
+  assert.equal(items?.properties?.name?.["x-label"], "姓名")
 })
 
 test("versions are told apart from the sentence where they differ, not from the opening they share", () => {

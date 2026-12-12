@@ -1,8 +1,5 @@
-// Prompt Tree: a read-only cut of the narrate request, made on what the page that opened it owns (prompt-tree-state.ts
-// `PromptTreeOwner`): the template alone, a card at an opening, or a story's node for the player's eyes.
-// Outline-first, calm 2-column layout: left shows ordered narrate messages, cache breakpoints, role rewrites,
-// prefill conflicts, and clickable source attribution (with collapsed omitted & resources sections);
-// right holds the cut's controls as the result's facet offers them (sample card, opening, fields, story node, input).
+// Prompt Tree is a read-only cut of the narrate request, scoped to the template, opening, or story node that owns it.
+// The left side shows the request and source attribution, while the right side holds controls for the active facet.
 import type { CardId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import type { PreviewNarrateResult, ResourceEntryView } from "@effect-tavern/runtime/src/preview.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
@@ -46,6 +43,8 @@ import {
   tabs,
 } from "./store.ts"
 import { fetchPreview, fetchStoryNodes } from "./wire.ts"
+
+const enumKey = (value: unknown) => JSON.stringify(value)
 
 const OMITTED_REASON: Record<OmittedReason, Key> = {
   when_false: "promptTree.reasonWhenFalse",
@@ -1300,9 +1299,15 @@ export const PromptTreePage = () => {
                             <Menu
                               small
                               label={f().label}
-                              value={fieldText()}
-                              options={(f().options ?? []).map((opt) => ({ value: opt, label: opt }))}
-                              onPick={(v) => setField(f().path, v)}
+                              value={enumKey(localVal()) ?? ""}
+                              options={(f().options ?? []).map((option) => ({
+                                value: enumKey(option),
+                                label: typeof option === "string" ? option : JSON.stringify(option),
+                              }))}
+                              onPick={(v) => {
+                                const option = (f().options ?? []).find((item) => enumKey(item) === v)
+                                if (option !== undefined) setField(f().path, option)
+                              }}
                             />
                           </Show>
                           <Show when={f().type === "string"}>

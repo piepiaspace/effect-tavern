@@ -474,6 +474,7 @@ export const resolveCatalogsInJsonSchema = (
 export const compileJsonSchema = (schema: Record<string, unknown>): Schema.Top => {
   const doc = JsonSchema.fromSchemaDraft2020_12(schema)
   return SchemaRepresentation.fromJsonSchemaDocument(doc, {
+    // oxlint-disable-next-line effecttsgo/experimental-api-usage -- object closing after composition is required to preserve allOf semantics.
     closeObjects: true,
     includeAnnotationKey: (key) => key.startsWith("x-"),
     patterns: "apply",

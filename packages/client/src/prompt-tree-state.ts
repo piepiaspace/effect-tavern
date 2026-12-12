@@ -10,7 +10,7 @@ import type {
   WrapTrace,
 } from "@effect-tavern/runtime/src/trace.ts"
 import type { PreviewDiagnostic, PreviewFieldView, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
-import { normalizePointer } from "@effect-tavern/runtime/src/state-schema.ts"
+import { parseScopePath } from "@effect-tavern/runtime/src/state.ts"
 import { onCardPage, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
 import { activeOf, isFreeChat, registry, stories, tabs, type Tab } from "./store.ts"
@@ -453,14 +453,24 @@ export const reusePreviewOutline = (
       }
     : next
 
-/** Filter author-only hidden-field conditions and locked resources for play-entry previews while preserving unchanged
- *  references. The template alone has neither, and passes through. */
 export const scrubPlayPreview = (r: PreviewNarrateResult): PreviewNarrateResult => {
   if (r.facet === "hat") return r
-  const statePath = (path: string) => normalizePointer(path.replace(/^(?:fields|state)\./, ""))
-  const hidden = new Set(r.fields.filter((f) => f.hidden).map((f) => statePath(f.path)))
+  const statePath = (path: string) => {
+    const parsed = parseScopePath(path)
+    return parsed.namespace === "state" ? parsed.pointer : undefined
+  }
+  const hidden = new Set(
+    r.fields
+      .filter((f) => f.hidden)
+      .map((f) => statePath(f.path))
+      .filter(Boolean),
+  )
   const secret = (s: SourceRef | undefined) =>
-    hidden.size > 0 && !!s?.whenDetails?.some((d) => hidden.has(statePath(d.path)))
+    hidden.size > 0 &&
+    !!s?.whenDetails?.some((d) => {
+      const path = statePath(d.path)
+      return path !== undefined && hidden.has(path)
+    })
   const scrub = <S extends SourceRef | undefined>(s: S): S => {
     if (!s || !secret(s)) return s
     const { when: _w, whenText: _t, whenResult: _r, whenDetails: _d, ...rest } = s

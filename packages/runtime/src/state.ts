@@ -1,7 +1,6 @@
 import { Effect, JsonPatch, JsonSchema, Schema, SchemaRepresentation } from "effect"
 import { isComplexRepresentation } from "./state-complexity.ts"
-import { selectVisibleUnionBranch } from "./state-visible-union.ts"
-import { renderTsSignature } from "./state-ts-signature.ts"
+import { renderTsSignature, selectVisibleUnionBranch } from "./state-representation.ts"
 import {
   classify,
   compileJsonSchema,
@@ -22,6 +21,8 @@ import {
   type StateAnnotations,
   type StateBand,
 } from "./state-schema.ts"
+
+export { parseScopePath, readScopePath } from "./state-path.ts"
 
 export {
   classify,
@@ -44,7 +45,7 @@ export {
   type StateAnnotations,
 } from "./state-schema.ts"
 
-// ───────── Schemas ─────────
+export { renderTsSignature, selectVisibleUnionBranch } from "./state-representation.ts"
 
 export const JsonPatchOp = Schema.Union([
   Schema.Struct({
@@ -94,6 +95,7 @@ export interface ResolvedNode {
   readonly min?: number
   readonly max?: number
   readonly validate?: (value: unknown) => Schema.Json
+  readonly jsonSchema?: () => JsonSchema.Document<"draft-2020-12">
 }
 
 export interface CompiledState {
@@ -168,6 +170,7 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     if (Object.hasOwn(props, key)) throw new StateError({ message: `/${key}: reserved state key`, path: `/${key}` })
   const jsonSchema = JsonSchema.fromSchemaDraft2020_12(spec.schema)
   const codec = SchemaRepresentation.fromJsonSchemaDocument(jsonSchema, {
+    // oxlint-disable-next-line effecttsgo/experimental-api-usage -- closing after composition is required to preserve allOf semantics.
     closeObjects: true,
     includeAnnotationKey: (key) => key.startsWith("x-"),
     patterns: "apply",
@@ -267,6 +270,7 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     const info = classify(target, representation.references)
     const subAst = resolveAstAtTokens(codec.ast, tokens)
     const subDecode = subAst ? Schema.decodeUnknownSync(Schema.make<Schema.Codec<Schema.Json>>(subAst)) : undefined
+    let projectedSchema: JsonSchema.Document<"draft-2020-12"> | undefined
     const resolved: ResolvedNode = {
       pointer: tokensToPointer(tokens),
       rep: target,
@@ -291,6 +295,14 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
             },
           }
         : {}),
+      jsonSchema: () =>
+        (projectedSchema ??= SchemaRepresentation.toJsonSchemaDocument(
+          {
+            representation: target,
+            references: representation.references,
+          },
+          { includeAnnotationKey: (key) => key.startsWith("x-") },
+        )),
     }
     pointerCache.set(key, resolved)
     return resolved

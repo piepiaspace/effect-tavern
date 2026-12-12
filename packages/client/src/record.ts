@@ -27,24 +27,6 @@ import type { CardView } from "./store.ts"
 
 type JsonSchema = Readonly<Record<string, unknown>>
 
-const schemaAt = (schema: JsonSchema, pointer: string): JsonSchema | undefined => {
-  let current: unknown = schema
-  for (const token of pointerToTokens(pointer)) {
-    if (!isSchema(current)) return undefined
-    const child =
-      current.type === "array" || (Array.isArray(current.type) && current.type.includes("array"))
-        ? current.items
-        : isSchema(current.properties)
-          ? current.properties[token]
-          : undefined
-    current = child
-  }
-  return isSchema(current) ? current : undefined
-}
-
-const isSchema = (value: unknown): value is JsonSchema =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-
 export type Element =
   | { kind: "steps"; path: string; label: string; options: readonly string[]; was: number; now: number } // enum: indexes into options
   | {
@@ -122,7 +104,7 @@ export const fields = (
         getAtPointer(detail.beforeState, f.pointer),
         getAtPointer(detail.afterState, f.pointer),
         whens,
-        schemaAt(compiled.jsonSchema.schema as JsonSchema, f.pointer),
+        compiled.resolvePointer(f.pointer)?.jsonSchema?.().schema,
       ),
     )
   const loose = [...new Set(detail.patches.map((op) => op.path))].filter((p) => !shown.some(touched(p)))
@@ -215,7 +197,7 @@ export const status = (
       bucket = []
       groups.set(group, bucket)
     }
-    bucket.push(reading(f, v, v, whens, schemaAt(compiled.jsonSchema.schema, f.pointer)))
+    bucket.push(reading(f, v, v, whens, f.jsonSchema?.().schema))
   }
   return [...groups].filter(([, items]) => items.length).map(([group, items]) => (group ? { group, items } : { items }))
 }
