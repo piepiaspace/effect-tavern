@@ -8,7 +8,8 @@
   "buildCommand": "bun web/build.ts",
   "ios": {
     "minimumSystemVersion": "17.5",
-    "team": "4PG5LBH388"
+    "team": "4PG5LBH388",
+    "darkIcon": "icon/icon-dark.png"
   },
   "android": {
     "keystore": "upload.jks",
