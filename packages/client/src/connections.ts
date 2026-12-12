@@ -3,6 +3,7 @@
 // listing (the format rule: a listed model on another endpoint takes the listing's format unless the player set one),
 // one entry's format and capabilities, the request drawer's draft and its way back, and the routing pairs as the menus
 // encode them. models.tsx, providers.tsx and settings.tsx draw and write; this file only answers.
+import type { CacheMode } from "@effect-tavern/provider/src/cache.ts"
 import { DEFAULTS, type Capabilities } from "@effect-tavern/provider/src/capabilities.ts"
 import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
@@ -324,7 +325,7 @@ export const proxyMode = (value?: string | false) =>
 export interface Request {
   defaultFormat: Format
   endpoints: Record<Format, { url: string; exactPrefix: boolean }>
-  cache: "5m" | "1h" | "off"
+  cache: CacheMode
   proxy: ReturnType<typeof proxyMode>
   proxyUrl: string
   headers: [string, string][]

@@ -327,11 +327,11 @@ const modelIdOf = (model: LanguageModel): string | undefined => {
   return id || undefined
 }
 
-const effectiveOptions = (m: Model, o: CallOptions): CallOptions => ({
+export const effectiveOptions = (m: Model, o: CallOptions): CallOptions => ({
   ...(m.maxOutputTokens !== undefined && { maxOutputTokens: m.maxOutputTokens }),
   ...(m.effort !== undefined && { effort: m.effort }),
-  ...(m.cache === "off" && { cache: "off" as const }),
   ...o,
+  ...(o.cache === "off" || m.cache === "off" ? { cache: "off" as const } : {}),
 })
 
 const structuredToolChoice = (

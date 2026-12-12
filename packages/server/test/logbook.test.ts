@@ -949,3 +949,16 @@ test("words table parity in zh and en (self-contained without importing packages
     fileBroken: "cannot write the log file in /srv/log (ENOSPC); stories go on",
   })
 })
+
+test("readRequest does not count Gemini cache_control { mode: 'off' } as a cache breakpoint", () => {
+  const r = readRequest(
+    JSON.stringify({
+      systemInstruction: { parts: [{ text: "head" }] },
+      contents: [{ role: "user", parts: [{ text: "hi" }] }],
+      cache_control: { mode: "off" },
+    }),
+  )
+  assert.ok(r)
+  assert.equal(r.cache, 0)
+  assert.ok(r.facts.some((f) => f.includes('cache_control {"mode":"off"}')))
+})

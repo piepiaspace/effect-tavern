@@ -3,6 +3,7 @@
 import { modelMessageSchema, generateText, type ToolSet } from "ai"
 import { Effect, Option, Schema } from "effect"
 import {
+  effectiveOptions,
   observedError,
   replyText,
   settings,
@@ -116,8 +117,8 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
     }
     const attempt = Effect.tryPromise({
       try: async (signal): Promise<StageOutcome> => {
-        const effectiveCache = options.call?.cache === "off" || model.cache === "off" ? ("off" as const) : undefined
-        const messages = wireForModel(model, initial, effectiveCache)
+        const eff = effectiveOptions(model, options.call ?? {})
+        const messages = wireForModel(model, initial, eff.cache)
         if (model.tools === false) throw new Error("this connection does not support native tool calling")
         const { budget, completion } = options
         for (const [key, value] of Object.entries(budget))
@@ -151,11 +152,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
           const started = Date.now()
           const r = await generateText({
             model: model.model,
-            ...settings(
-              model.format,
-              { effort: model.effort, ...(effectiveCache && { cache: effectiveCache }), ...options.call },
-              typeof model.model === "string" ? model.model : model.model.modelId,
-            ),
+            ...settings(model.format, eff, typeof model.model === "string" ? model.model : model.model.modelId),
             maxOutputTokens: Number.isFinite(limit) ? limit : undefined,
             maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget/trace
             messages,

@@ -1,7 +1,7 @@
 // Shared read-only Request Assembly Outline used by both Prompt Tree and Inspector.
 // Default view is a compact outline (message order, cache breakpoints, role rewrites, prefill conflict, clickable source spans);
 // full message prose expands on demand. Gracefully falls back to region-only view for legacy Inspector calls without `trace`.
-import type { Message } from "@effect-tavern/provider/src/call.ts"
+import type { CacheMode, Message } from "@effect-tavern/provider/src/call.ts"
 import type {
   DeliveryToolTrace,
   MessageTrace,
@@ -224,7 +224,7 @@ export interface RequestViewProps {
   /** The hat's wrap (#220): the wrapped messages' traces and their sections in `tool.description`; `messages` and
    *  `traces` are then the outer shell, after the tool in the order the model meets them. */
   wrap?: Pick<WrapTrace, "traces" | "sections" | "context">
-  cache?: "5m" | "1h" | "off"
+  cache?: CacheMode
   wireError?: WireErrorInfo
   deliver?: "text" | "tool"
   q?: string
@@ -618,7 +618,7 @@ export const RequestView = (props: RequestViewProps) => {
                       </div>
                     )}
                   </For>
-                  <Show when={r().breakpoint}>
+                  <Show when={r().breakpoint && props.cache !== "off"}>
                     <div class="bp" title={t("inspector.breakpoint")}>
                       {r().name} {fmt(r().chars)}c
                     </div>

@@ -38,11 +38,15 @@ const fact = (k: string, v: unknown) =>
       : json(v).length <= 60
         ? `${k} ${json(v)}`
         : k
+const isBreakpointMark = (x: unknown) => !(isObj(x) && x["mode"] === "off")
 const marks = (v: unknown): number =>
   Array.isArray(v)
     ? v.reduce((n: number, x) => n + marks(x), 0)
     : isObj(v)
-      ? Object.entries(v).reduce((n, [k, x]) => n + (k === "cache_control" ? 1 : marks(x)), 0)
+      ? Object.entries(v).reduce(
+          (n, [k, x]) => n + (k === "cache_control" ? (isBreakpointMark(x) ? 1 : 0) : marks(x)),
+          0,
+        )
       : 0
 const toolNames = (tools: unknown) =>
   Array.isArray(tools)

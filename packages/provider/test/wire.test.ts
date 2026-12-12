@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { Effect, Stream } from "effect"
 import { bind, type Trace } from "../src/connection.ts"
 import { fake } from "../src/fake.ts"
-import { breakpoint, replyText, stream, text, wire, type Message } from "../src/call.ts"
+import { breakpoint, effectiveOptions, replyText, stream, text, wire, type Message } from "../src/call.ts"
 
 // [sys, usr, sys, asst, sys]; the last one carries a cache breakpoint, which must survive the role change
 const sys = (content: string): Message => ({ role: "system", content })
@@ -363,4 +363,9 @@ test('cache: "off" translates per format: Gemini injects cache_control visible t
       }
     }
   }
+})
+
+test('effectiveOptions keeps connection-level cache: "off" even when call options pass { cache: undefined }', () => {
+  const m = { format: "gemini" as const, model: "gemini-4-hydrogen", prefill: false, cache: "off" as const }
+  assert.equal(effectiveOptions(m, { cache: undefined }).cache, "off")
 })
