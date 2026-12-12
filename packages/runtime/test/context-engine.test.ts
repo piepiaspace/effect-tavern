@@ -567,9 +567,8 @@ test("Post-turn record Code Mode mutates sync host.state.get() without doubling 
   })
   // Verify: sync host.state.* calls consumed 0 RPC bridge calls!
   const recCall = calls.find((c) => c.phase === "record")!
-  const trace = (recCall.out as { trace: { calls: { result: { value?: { sandbox?: { calls: unknown[] } } } }[] }[] })
-    .trace
-  assert.equal(trace[1].calls[0].result.value?.sandbox?.calls.length, 0)
+  const trace = (recCall.out as { trace: { calls: { result: { detail?: { calls: unknown[] } } }[] }[] }).trace
+  assert.equal(trace[1].calls[0].result.detail?.calls.length, 0)
 })
 
 test("Background sleep prepareNotebook uses run_code on heavy cards and writes StageNotebook", async () => {
