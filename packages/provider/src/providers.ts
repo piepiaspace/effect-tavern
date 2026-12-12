@@ -40,7 +40,7 @@ export const Provider = Schema.Struct({
     gemini: Schema.optionalKey(Endpoint),
   }),
   secret: Schema.optionalKey(SecretId), // a secret id; none = no key
-  cacheTtl: Schema.optionalKey(Schema.Literals(["5m", "1h"])),
+  cache: Schema.optionalKey(Schema.Literals(["5m", "1h", "off"])),
   proxy: Schema.optionalKey(ProxySetting),
   headers: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   models: Schema.Array(ModelEntry),
@@ -122,7 +122,7 @@ export const connection = (p: Provider, m: ModelEntry, s: Secret | undefined): C
     credential: s.type === "api_key" ? { type: "api_key", key: s.value } : { type: "auth_token", token: s.value },
     model: m.id,
     ...(m.capabilities && { capabilities: m.capabilities }),
-    ...(p.cacheTtl && { cacheTtl: p.cacheTtl }),
+    ...(p.cache && { cache: p.cache }),
     ...(p.headers && { headers: p.headers }),
     ...(p.proxy !== undefined && { proxy: p.proxy }),
     ...(m.effort !== undefined && { effort: m.effort }),

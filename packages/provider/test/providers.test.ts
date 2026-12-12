@@ -17,7 +17,7 @@ const p: Provider = {
     "openai-compatible": { url: "https://relay.example/openai", exactPrefix: true },
   },
   secret: SecretId.make("s"),
-  cacheTtl: "1h",
+  cache: "1h",
   proxy: false,
   models: [],
 }
@@ -29,7 +29,7 @@ test("a provider and a model make one connection", () => {
     endpoint: { url: "https://relay.example", resolution: "format-default" },
     credential: { type: "auth_token", token: key.value },
     model: "claude",
-    cacheTtl: "1h",
+    cache: "1h",
     proxy: false,
   })
   const over = connection(

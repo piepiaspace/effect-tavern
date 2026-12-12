@@ -15,6 +15,7 @@ import {
   type ToolSet,
 } from "ai"
 import { Cause, Effect, Queue, Schema, Stream } from "effect"
+import { GEMINI_CACHE_OFF_HEADER, stripCacheControl, type CacheMode } from "./cache.ts"
 import type { Capabilities } from "./capabilities.ts"
 import { compatStrictSchema } from "./compat-schema.ts"
 import type { Observer } from "./exchange.ts"
@@ -57,22 +58,13 @@ export interface CallOptions {
   /** The delivery tool's name, description and `text` parameter description under `deliver: "tool"`; an absent or
    *  blank field keeps the default. A name not every vendor accepts fails the call before it is sent. */
   deliverTool?: DeliverTool
+  /** `"off"`: disable cache writes (Anthropic strips breakpoints; Gemini sends `cache_control: { mode: "off" }`). */
+  cache?: "off"
   /** Merged under the model's own provider key; use for anything the connection config does not name. */
   providerOptions?: Record<string, Record<string, unknown>>
 }
 
-/** Cache breakpoint on a message. Anthropic needs explicit markers (at most four, each caching the prefix up to it,
- *  nothing below the model's minimum prefix); OpenAI and Gemini cache prefixes on their own and ignore it. The TTL is the
- *  connection's call: 5m for traffic under five minutes apart, 1h (twice the write price) for a human who replies
- *  within the hour; 1h markers must precede 5m ones in the request. */
-export type CacheTtl = "5m" | "1h"
-export const breakpoint = <M extends Message>(m: M, ttl?: CacheTtl): M => ({
-  ...m,
-  providerOptions: {
-    ...m.providerOptions,
-    anthropic: { cacheControl: { type: "ephemeral", ...(ttl === "1h" ? { ttl } : {}) } },
-  },
-})
+export { breakpoint, type CacheMode, type CacheTtl } from "./cache.ts"
 
 const GEMINI_BUDGET: Record<Effort, number> = { off: 0, low: 2048, medium: 8192, high: 24576, max: 32768 }
 const GEMINI_1_RE = /(^|[/.])gemini-1(?:[.-]|$)/i
@@ -157,8 +149,8 @@ export const signedOnly = (m: Message): Message | undefined => {
  *  no leading system block opened the prompt (`head === 0`); those go out as `user`, content unchanged, while leading
  *  system messages (the head) stay untouched. Gemini takes system messages only as the leading run (they become
  *  systemInstruction; @ai-sdk/google throws on any later one), so every system message after the first non-system one
- *  goes out as user, content unchanged. */
-export const wire = (format: Format, assembled: readonly Message[], prefill?: boolean): Message[] => {
+ *  goes out as user, content unchanged. When `cache === "off"`, Anthropic strips every `cacheControl` breakpoint. */
+export const wire = (format: Format, assembled: readonly Message[], prefill?: boolean, cache?: "off"): Message[] => {
   const messages: Message[] = []
   for (const m of assembled) {
     const kept = format === "anthropic" ? signedOnly(m) : m
@@ -167,14 +159,15 @@ export const wire = (format: Format, assembled: readonly Message[], prefill?: bo
       continue
     }
     // a message left out keeps its zone's cache breakpoint: it moves to the message before
-    const cache = m.providerOptions?.anthropic?.cacheControl
+    if (cache === "off") continue
+    const cc = m.providerOptions?.anthropic?.cacheControl
     const prev = messages.at(-1)
-    if (cache && prev)
+    if (cc && prev)
       messages[messages.length - 1] = {
         ...prev,
         providerOptions: {
           ...prev.providerOptions,
-          anthropic: { ...prev.providerOptions?.anthropic, cacheControl: cache },
+          anthropic: { ...prev.providerOptions?.anthropic, cacheControl: cc },
         },
       }
   }
@@ -185,21 +178,22 @@ export const wire = (format: Format, assembled: readonly Message[], prefill?: bo
     )
   const head = messages.findIndex((m) => m.role !== "system")
   return messages.map((m, i) => {
-    if (m.role !== "system") return m
+    const msg = format === "anthropic" && cache === "off" ? stripCacheControl(m) : m
+    if (msg.role !== "system") return msg
     const prev = messages[i - 1]?.role
     const rewrite =
       format === "anthropic"
         ? head === 0 || prev === "assistant" || prev === "tool"
         : format === "gemini" && head >= 0 && i > head
-    return rewrite ? { ...m, role: "user" } : m
+    return rewrite ? { ...msg, role: "user" } : msg
   })
 }
 
 /** Apply the bound connection's capabilities to the assembled messages before any SDK call. */
-export const wireForModel = (model: Model, messages: readonly Message[]): Message[] => {
+export const wireForModel = (model: Model, messages: readonly Message[], cache?: "off"): Message[] => {
   if (model.tools === false && messages.some((m) => m.role === "tool"))
     throw new Error("hat tool handshake requires native tool calling on this connection")
-  return wire(model.format, messages, model.prefill)
+  return wire(model.format, messages, model.prefill, cache === "off" || model.cache === "off" ? "off" : undefined)
 }
 
 const mergeProviderOptions = (
@@ -228,6 +222,7 @@ export const settings = (format: Format, o: CallOptions, modelId?: string) => ({
   allowSystemInMessages: true, // the head and mid-history lore are system messages in the message list; ai 7 refuses them by default
   maxOutputTokens: o.maxOutputTokens,
   maxRetries: o.maxRetries,
+  ...(format === "gemini" && o.cache === "off" ? { headers: { [GEMINI_CACHE_OFF_HEADER]: "off" } } : {}),
   // No sampling parameters: the harness holds no opinion on them. Claude rejects temperature, Kimi K2.5+ accepts
   // one fixed value only, and an unset field is never sent.
   providerOptions: mergeProviderOptions(
@@ -323,7 +318,7 @@ export interface Model {
   reasoningBack?: boolean
   effort?: Effort
   maxOutputTokens?: number
-  ttl?: CacheTtl // the head's cache lifetime; the connection's setting
+  cache?: CacheMode // the connection's cache policy ("5m" | "1h" | "off")
   hat?: string // the connection's hat, a library id (`Connection.hat`), read per request through makeSession's `hat`
 }
 
@@ -335,6 +330,7 @@ const modelIdOf = (model: LanguageModel): string | undefined => {
 const effectiveOptions = (m: Model, o: CallOptions): CallOptions => ({
   ...(m.maxOutputTokens !== undefined && { maxOutputTokens: m.maxOutputTokens }),
   ...(m.effort !== undefined && { effort: m.effort }),
+  ...(m.cache === "off" && { cache: "off" as const }),
   ...o,
 })
 
@@ -633,7 +629,7 @@ export const object = <S extends Schema.Top & Schema.Constraint & Schema.Constra
     try: async (abortSignal) => {
       const eff = effectiveOptions(m, o)
       const modelId = modelIdOf(m.model)
-      const wired = wireForModel(m, messages)
+      const wired = wireForModel(m, messages, eff.cache)
       const output = standard(schema)
       const spy = spyGenerate(m.model)
       const toolMode = m.structured === "tool"
@@ -832,7 +828,7 @@ export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}
     try: async (abortSignal) => {
       const eff = effectiveOptions(m, o)
       const modelId = modelIdOf(m.model)
-      const wired = wireForModel(m, messages)
+      const wired = wireForModel(m, messages, eff.cache)
       const tool = eff.deliver === "tool" ? deliverToolOf(eff) : undefined
       const spy = tool ? spyGenerate(m.model) : undefined
       try {
@@ -896,7 +892,11 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
   Effect.try({
     try: () => {
       const eff = effectiveOptions(m, o)
-      return { eff, tool: eff.deliver === "tool" ? deliverToolOf(eff) : undefined, wired: wireForModel(m, messages) }
+      return {
+        eff,
+        tool: eff.deliver === "tool" ? deliverToolOf(eff) : undefined,
+        wired: wireForModel(m, messages, eff.cache),
+      }
     },
     catch: modelError,
   }).pipe(

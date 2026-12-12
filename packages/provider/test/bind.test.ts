@@ -19,7 +19,7 @@ const p: Provider = {
     "openai-compatible": { url: "https://relay.example/v1", exactPrefix: true },
   },
   secret: SecretId.make("s"),
-  cacheTtl: "1h",
+  cache: "1h",
   models: [],
 }
 
@@ -42,13 +42,13 @@ test("every knob set: the entry's over the format's defaults (anthropic: no pref
     reasoningBack: false,
     effort: "high",
     maxOutputTokens: 2048,
-    ttl: "1h",
+    cache: "1h",
     hat: "h",
   })
 })
 
 test("nothing set: the format's defaults (gemini: prefill false), and no key for what is absent", () => {
-  const { cacheTtl: _, ...bare } = p
+  const { cache: _, ...bare } = p
   const { model: _plainModel, ...plain } = bind(connection(bare, { id: ModelId.make("g"), format: "gemini" }, key))
   assert.deepEqual(plain, { format: "gemini", tools: true, prefill: false, structured: "schema", reasoningBack: true })
   assert.equal(bind(connection(p, { id: ModelId.make("text-only"), capabilities: { tools: false } }, key)).tools, false)

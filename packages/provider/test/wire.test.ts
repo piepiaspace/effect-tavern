@@ -266,3 +266,101 @@ test("a left-out reasoning-only message hands its cache breakpoint to the messag
   assert.equal(out.length, 3)
   assert.deepEqual(out[1].providerOptions, cc)
 })
+
+test('wire("anthropic", ..., "off") strips every cacheControl breakpoint while keeping other providerOptions', () => {
+  const out = wire(
+    "anthropic",
+    [
+      breakpoint(sys("head"), "1h"),
+      {
+        role: "user",
+        content: "hi",
+        providerOptions: {
+          anthropic: { cacheControl: { type: "ephemeral" }, keepMe: true },
+          other: { x: 1 },
+        },
+      },
+      {
+        role: "assistant",
+        content: [{ type: "reasoning", text: "unsigned" }],
+        providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
+      },
+      { role: "user", content: "go" },
+    ],
+    undefined,
+    "off",
+  )
+  assert.equal(out.length, 3)
+  assert.equal(out[0].providerOptions, undefined)
+  assert.deepEqual(out[1].providerOptions, { anthropic: { keepMe: true }, other: { x: 1 } })
+  assert.equal(out[2].providerOptions, undefined)
+})
+
+test('cache: "off" translates per format: Gemini injects cache_control visible to observer; Anthropic strips breakpoints; OpenAI-compatible sends neither', async () => {
+  for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
+    for (const mode of ["default", "call-off", "conn-off"] as const) {
+      const observedBodies: string[] = []
+      let seenHeaders: Headers | undefined
+      const bound = bind(
+        {
+          id: `t/${format}/${mode}`,
+          format,
+          endpoint: { url: "https://example.test", resolution: "format-default" },
+          credential: { type: "api_key", key: "k" },
+          model: format === "gemini" ? "gemini-4-hydrogen" : "m",
+          ...(mode === "conn-off" && { cache: "off" as const }),
+        },
+        {
+          onExchange: (ev) => {
+            if (ev.kind === "request" && ev.body) observedBodies.push(ev.body)
+          },
+          fetch: async (_input, init) => {
+            seenHeaders = new Headers(init?.headers)
+            if (format === "anthropic") {
+              return Response.json({
+                id: "msg_1",
+                type: "message",
+                role: "assistant",
+                model: "m",
+                content: [{ type: "text", text: "ok" }],
+                stop_reason: "end_turn",
+                usage: { input_tokens: 5, output_tokens: 1 },
+              })
+            }
+            if (format === "gemini") {
+              return Response.json({
+                candidates: [{ content: { role: "model", parts: [{ text: "ok" }] }, finishReason: "STOP" }],
+                usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 1, totalTokenCount: 6 },
+              })
+            }
+            return Response.json({
+              id: "chatcmpl-1",
+              object: "chat.completion",
+              created: 1,
+              model: "m",
+              choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+              usage: { prompt_tokens: 5, completion_tokens: 1, total_tokens: 6 },
+            })
+          },
+        },
+      )
+      const msgs: Message[] = [breakpoint(sys("head"), "1h"), { role: "user", content: "hi" }]
+      const out = await Effect.runPromise(
+        text(bound, msgs, { effort: "off", maxOutputTokens: 16, ...(mode === "call-off" && { cache: "off" }) }),
+      )
+      assert.equal(out.text, "ok")
+      assert.equal(seenHeaders?.has("x-tavern-cache-control"), false)
+      const body = JSON.parse(observedBodies[0])
+      const off = mode !== "default"
+      if (format === "gemini") {
+        if (off) assert.deepEqual(body.cache_control, { mode: "off" })
+        else assert.equal("cache_control" in body, false)
+      } else if (format === "anthropic") {
+        if (off) assert.equal(body.system[0].cache_control, undefined)
+        else assert.deepEqual(body.system[0].cache_control, { type: "ephemeral", ttl: "1h" })
+      } else {
+        assert.equal("cache_control" in body, false)
+      }
+    }
+  }
+})

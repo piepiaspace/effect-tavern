@@ -5,6 +5,7 @@ import { createAnthropic } from "@ai-sdk/anthropic"
 import { createGoogleGenerativeAI } from "@ai-sdk/google"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import type { LanguageModel } from "ai"
+import { geminiCacheFetch, type CacheMode } from "./cache.ts"
 import type { Effort, Model } from "./call.ts"
 import { capabilities, type Capabilities } from "./capabilities.ts"
 import { formatsOf, plan, type Endpoint, type Format } from "./url.ts"
@@ -32,8 +33,8 @@ export interface Connection {
   credential: Credential
   model: string
   capabilities?: Partial<Capabilities>
-  /** Lifetime of the head's cache entry: 1h when a person is on the other end (replies 5–60 minutes apart), else 5m. */
-  cacheTtl?: "5m" | "1h"
+  /** Cache policy: `"5m"` / `"1h"` lifetime (Anthropic breakpoint TTL), or `"off"` to disable cache writes. */
+  cache?: CacheMode
   headers?: Record<string, string>
   /** Unset inherits the install default, "system" follows the host, false connects directly, a URL selects a proxy. */
   proxy?: string | false
@@ -121,7 +122,8 @@ export const providerFetch = (c: Pick<Connection, "proxy" | "headers">, o: Compi
 
 export const compile = (c: Connection, o: CompileOptions = {}): LanguageModel => {
   const { base } = plan(c.format, c.endpoint, c.model)
-  const fetch = providerFetch(c, o)
+  const baseFetch = providerFetch(c, o)
+  const fetch = c.format === "gemini" ? geminiCacheFetch(c.cache === "off", baseFetch) : baseFetch
   // ai-sdk types `fetch` as `typeof fetch`, which under Bun types also requires `preconnect`; the SDK only calls it
   const common = { baseURL: base, headers: c.headers, fetch: fetch as typeof globalThis.fetch }
   const cred = c.credential
@@ -164,7 +166,7 @@ export const bind = (c: Connection, o?: CompileOptions): Model => {
     reasoningBack: caps.reasoningBack,
     ...(c.effort !== undefined && { effort: c.effort }),
     ...(c.maxOutputTokens !== undefined && { maxOutputTokens: c.maxOutputTokens }),
-    ...(c.cacheTtl !== undefined && { ttl: c.cacheTtl }),
+    ...(c.cache !== undefined && { cache: c.cache }),
     ...(c.hat !== undefined && { hat: c.hat }),
   }
 }

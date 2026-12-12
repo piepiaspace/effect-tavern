@@ -116,7 +116,8 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
     }
     const attempt = Effect.tryPromise({
       try: async (signal): Promise<StageOutcome> => {
-        const messages = wireForModel(model, initial)
+        const effectiveCache = options.call?.cache === "off" || model.cache === "off" ? ("off" as const) : undefined
+        const messages = wireForModel(model, initial, effectiveCache)
         if (model.tools === false) throw new Error("this connection does not support native tool calling")
         const { budget, completion } = options
         for (const [key, value] of Object.entries(budget))
@@ -152,7 +153,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
             model: model.model,
             ...settings(
               model.format,
-              { effort: model.effort, ...options.call },
+              { effort: model.effort, ...(effectiveCache && { cache: effectiveCache }), ...options.call },
               typeof model.model === "string" ? model.model : model.model.modelId,
             ),
             maxOutputTokens: Number.isFinite(limit) ? limit : undefined,
