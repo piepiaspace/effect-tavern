@@ -628,7 +628,7 @@ export const runCodeDetail = (c: StageStep["calls"][number]): RunCodeStepView | 
   const val = c.result.value
   if (!isObj(val)) return { code, value: val, calls: [], console: [] }
   const kind = val["kind"] === "inspect" || val["kind"] === "commit" ? val["kind"] : undefined
-  const meta = parseSandboxMeta(val["sandbox"])
+  const meta = parseSandboxMeta(c.result.detail ?? val["sandbox"])
   return {
     code,
     ...(kind && { kind }),

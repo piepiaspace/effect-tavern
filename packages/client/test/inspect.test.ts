@@ -429,8 +429,8 @@ const inspected = {
     value: {
       kind: "inspect",
       value: [],
-      sandbox: { calls: [{ name: "lore.search", status: "ok", ms: 2 }], console: [] },
     },
+    detail: { calls: [{ name: "lore.search", status: "ok", ms: 2 }], console: [] },
   },
   replayed: false,
   ms: 0,
@@ -442,7 +442,8 @@ const committed = {
   input: { code: 'return { kind: "commit", value: { deliver: ["x"] } }' },
   result: {
     ok: true,
-    value: { kind: "commit", value: { deliver: ["x"] }, sandbox: { calls: [], console: [] } },
+    value: { kind: "commit", value: { deliver: ["x"] } },
+    detail: { calls: [], console: [] },
   },
   replayed: false,
   ms: 1,

@@ -214,7 +214,7 @@ export interface SandboxStepMeta {
 
 export type RunCodeOutcome<T> =
   | { readonly kind: "inspect"; readonly value: unknown; readonly hint?: string }
-  | { readonly kind: "commit"; readonly value: T; readonly sandbox: SandboxStepMeta }
+  | { readonly kind: "commit"; readonly value: T }
 
 export const isRunCodeCommit = (v: unknown): v is { readonly kind: "commit"; readonly value: unknown } =>
   isRecord(v) && v["kind"] === "commit"
@@ -336,8 +336,8 @@ export const createRunCodeTool = <T>({
         value: {
           kind: "commit",
           value: checked.value,
-          sandbox,
         } satisfies RunCodeOutcome<T>,
+        detail: sandbox,
       }
     } finally {
       ctx.signal.removeEventListener("abort", onAbort)
